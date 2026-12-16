@@ -304,30 +304,32 @@ async fn retire(
         .execute(&mut *tx)
         .await
         .unwrap();
-    // Retire only synthetic Off settings; preserve authorization/slot history.
-    let retired = sqlx::query(
-        "DELETE FROM book_paid_opening_settings
-         WHERE book_id=ANY($1) AND owner_user_id=$2 AND mode='off'",
-    )
-    .bind(active.as_slice())
-    .bind(owner)
-    .execute(&mut *tx)
-    .await
-    .unwrap();
-    assert_eq!(retired.rows_affected(), 4);
-    // Remove only synthetic, never-authorized scale rows. Retain the four
-    // real authorization/slot ledgers disabled for subsequent shared tests.
-    let deleted = sqlx::query(
-        "DELETE FROM books WHERE owner_user_id=$1
-           AND source_identity LIKE $2 AND NOT (id=ANY($3))",
+    // Preserve RESTRICT-protected ownership history. The final disposable
+    // service is destroyed by CI, not by a physical Book deletion path.
+    let retained: (i64, i64, i64) = sqlx::query_as(
+        "SELECT
+           (SELECT count(*) FROM books WHERE owner_user_id=$1 AND source_identity LIKE $2),
+           (SELECT count(*) FROM book_members m JOIN books b ON b.id=m.book_id
+            WHERE b.owner_user_id=$1 AND b.source_identity LIKE $2
+              AND m.user_id=$1 AND m.role='owner'),
+           (SELECT count(*) FROM book_paid_opening_settings s JOIN books b ON b.id=s.book_id
+            WHERE b.owner_user_id=$1 AND b.source_identity LIKE $2 AND s.mode='off')",
     )
     .bind(owner)
     .bind(format!("{prefix}%"))
-    .bind(active.as_slice())
-    .execute(&mut *tx)
+    .fetch_one(&mut *tx)
     .await
     .unwrap();
-    assert_eq!(deleted.rows_affected(), u64::try_from(CATALOG - 4).unwrap());
+    assert_eq!(retained, (CATALOG, CATALOG, SETTINGS));
+    let live: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM book_paid_free_opening_slots
+         WHERE book_id=ANY($1) AND closed_at IS NULL AND policy_invalidated_at IS NULL",
+    )
+    .bind(active.as_slice())
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(live, 0);
     tx.commit().await.unwrap();
 }
 
@@ -337,6 +339,10 @@ async fn enot_opening_scale_sweep_sparse_catalog_and_busy_frontier() {
     let url = std::env::var("TEST_DATABASE_URL").unwrap();
     assert_eq!(url, "postgresql://tor_app:tor-ci-app@127.0.0.1:5432/tor_ci");
     assert_eq!(std::env::var("GITHUB_ACTIONS").as_deref(), Ok("true"));
+    assert_eq!(
+        std::env::var("TOR_CI_DROP_U_SCALE_FINAL").as_deref(),
+        Ok("1")
+    );
     let pool = PgPool::connect(&url).await.unwrap();
     let identity: (String, String) = sqlx::query_as("SELECT current_database(), current_user")
         .fetch_one(&pool)

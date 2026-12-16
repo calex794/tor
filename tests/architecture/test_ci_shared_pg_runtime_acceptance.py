@@ -66,6 +66,36 @@ class SharedPgRuntimeAcceptanceTests(unittest.TestCase):
             rows = [line.split("\t") for line in trace.read_text().splitlines()] if trace.exists() else []
             return result, rows
 
+    def test_scale_is_required_after_shared_foundation_runtime(self):
+        scale = "paid_opening_settings::scale::enot_opening_scale_sweep_sparse_catalog_and_busy_frontier"
+        for filename in ("tor-integration.yml", "tor-pg-runtime.yml"):
+            with self.subTest(filename=filename):
+                text = (WORKFLOWS / filename).read_text()
+                job = re.split(r"\n  [a-z][a-z0-9-]+:\n",
+                               text.split("\n  postgres-runtime:\n", 1)[1],
+                               maxsplit=1)[0]
+                step = "      - name: Final DROP-U planner scale comparison (disposable foundation only)\n"
+                self.assertEqual(job.count(step), 1)
+                self.assertLess(job.index("Line A credential and login audit PostgreSQL checks"),
+                                job.index(step))
+                self.assertLess(job.index(step),
+                                job.index("Collect coverage after successful runtime acceptance"))
+                body = job.split(step, 1)[1].split("      - name:", 1)[0]
+                self.assertIn("if: ${{ matrix.shard == 'foundation' }}", body)
+                self.assertIn("TOR_CI_DROP_U_SCALE_FINAL: '1'", body)
+                self.assertIn("set -o pipefail", body)
+                self.assertIn(scale + " -- --ignored --exact --test-threads=1 --nocapture", body)
+                self.assertIn("grep -q '^DROP_U_TARIFF_PLANNER_AB_OK '", body)
+                self.assertIn("grep -q '^DROP_U_TARIFF_PLANNER_SCALE_OK '", body)
+                self.assertNotIn("continue-on-error:", body)
+        result, rows = self.invoke("foundation")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        scheduled = [row[0] for row in rows if "--test scheduled_release_pg " in row[0]]
+        self.assertEqual(scheduled, [
+            "test -p tor-books --test scheduled_release_pg -- --ignored --test-threads=1"
+            " --skip enot_opening_scale_sweep_sparse_catalog_and_busy_frontier"
+        ])
+
     def test_all_three_shards_keep_counts_order_timing_and_feature_flags(self):
         cases = (
             ("foundation", 61, 61, "ril_rollups_pg", "paid_assets_pg",

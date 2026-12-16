@@ -459,6 +459,15 @@ jobs:
           cargo test -p tor-reading --test notification_preferences_pg -- --ignored --test-threads=1
           cargo test -p tor-web --test account_access_audit_pg -- --ignored --test-threads=1
           cargo test -p tor-web --test account_sessions_http_pg a_03_ -- --ignored --test-threads=1
+      - name: Final DROP-U planner scale comparison (disposable foundation only)
+        if: ${{ matrix.shard == 'foundation' }}
+        env:
+          TOR_CI_DROP_U_SCALE_FINAL: '1'
+        run: |
+          set -o pipefail
+          cargo test -p tor-books --test scheduled_release_pg paid_opening_settings::scale::enot_opening_scale_sweep_sparse_catalog_and_busy_frontier -- --ignored --exact --test-threads=1 --nocapture | tee "$RUNNER_TEMP/drop-u-planner-scale.log"
+          grep -q '^DROP_U_TARIFF_PLANNER_AB_OK ' "$RUNNER_TEMP/drop-u-planner-scale.log"
+          grep -q '^DROP_U_TARIFF_PLANNER_SCALE_OK ' "$RUNNER_TEMP/drop-u-planner-scale.log"
       - name: Collect coverage after successful runtime acceptance
         if: ${{ success() && ((github.event_name == 'workflow_dispatch' && inputs.collect_coverage) || (github.event_name == 'pull_request' && contains(format('-{0}-', github.head_ref), '-test-coverage-'))) }}
         run: |

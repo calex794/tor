@@ -743,3 +743,23 @@ isolates repeated planning cost; due execution concurrency and reader
 interference need separate load evidence. Remove only the synthetic retired
 settings after disabling them, so explicit high fixture IDs cannot pollute
 later keyset tests. Preserve the four authorization/slot histories.
+
+### Final disposable scale fixture lifecycle
+
+The first paired run reached the A/B evidence, then PostgreSQL correctly
+rejected deleting owned books because book_members retains RESTRICT-protected
+history. Do not remove members or weaken that invariant to clean a test.
+Supersede physical-deletion cleanup: run the unchanged 100k/1024 comparison
+as the final database-consuming foundation workflow step, after all shared
+runtime and Line A checks and before the passive coverage collector.
+The ordinary scheduled_release_pg invocation excludes only the exact scale
+case; the final step executes it exactly once under a CI-only attestation and
+requires both real output markers. Disable the four exact policies and retire
+their fixture slots, preserve all 100k books and owner memberships and all
+1024 Off settings until GitHub destroys the disposable service. Verify counts
+and no live fixture slot. No production table or FK changes.
+
+Required CI uses the reviewed Docker Official Images ECR PostgreSQL location.
+Manual wrappers retain their existing image source; the parity assertion
+permits only that explicit image line difference in addition to preflight,
+not missing steps, services, tests or weaker guards.

@@ -76,13 +76,17 @@ class WorkflowWiringTests(unittest.TestCase):
                 )
                 self.assertIn("    needs: [select, preflight]\n    if: " + gate + "\n",
                               sections[job_id])
-                # The specialized job body must remain byte-identical to its
-                # manual counterpart, apart from its preflight dependency.
+                # Keep exact job parity except preflight and the explicitly
+                # reviewed official-registry location used by required CI.
                 manual = job_sections(old)[job_id]
                 expected = manual.replace(
                     "    needs: select\n    if: " + workflow_gate(suite) + "\n",
                     "    needs: [select, preflight]\n    if: " + gate + "\n",
                     1,
+                )
+                expected = expected.replace(
+                    "        image: postgres:18\n",
+                    "        image: public.ecr.aws/docker/library/postgres:18\n",
                 )
                 self.assertNotEqual(manual, expected)
                 self.assertEqual(sections[job_id], expected)
