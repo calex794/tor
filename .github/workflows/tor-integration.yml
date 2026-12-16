@@ -142,7 +142,7 @@ jobs:
     timeout-minutes: ${{ (((github.event_name == 'workflow_dispatch' && inputs.collect_coverage) || (github.event_name == 'pull_request' && contains(format('-{0}-', github.head_ref), '-test-coverage-'))) || (github.event_name == 'workflow_dispatch' && inputs.s061_previous_sha != '')) && 75 || 30 }}
     services:
       postgres:
-        image: postgres:18
+        image: public.ecr.aws/docker/library/postgres:18
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: tor-ci-postgres
@@ -504,7 +504,7 @@ jobs:
         lane: [current, historical]
     services:
       postgres:
-        image: postgres:18
+        image: public.ecr.aws/docker/library/postgres:18
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: isolated-ci-only
@@ -566,7 +566,7 @@ jobs:
     timeout-minutes: 35
     services:
       postgres:
-        image: postgres:18
+        image: public.ecr.aws/docker/library/postgres:18
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: isolated-ci-only
@@ -615,7 +615,7 @@ jobs:
     timeout-minutes: 12
     services:
       postgres:
-        image: postgres:18
+        image: public.ecr.aws/docker/library/postgres:18
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: tor-disposable-ci-only
@@ -655,7 +655,7 @@ jobs:
     timeout-minutes: ${{ (inputs.client_perf_profile || 'ci') == 'ci' && 30 || 100 }}
     services:
       postgres:
-        image: postgres:18
+        image: public.ecr.aws/docker/library/postgres:18
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: tor-reader-ci-superuser
@@ -917,7 +917,7 @@ jobs:
     timeout-minutes: 40
     services:
       postgres:
-        image: postgres:18
+        image: public.ecr.aws/docker/library/postgres:18
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: tor-cover-browser-ci-superuser
@@ -1110,7 +1110,7 @@ jobs:
     timeout-minutes: 55
     services:
       postgres:
-        image: postgres:18
+        image: public.ecr.aws/docker/library/postgres:18
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: tor-obs09-pg
@@ -1188,7 +1188,7 @@ jobs:
     timeout-minutes: 25
     services:
       postgres:
-        image: postgres:18
+        image: public.ecr.aws/docker/library/postgres:18
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: tor-f02-ci-superuser
@@ -1282,7 +1282,7 @@ jobs:
       import_evidence: ${{ steps.foundation.outputs.import_evidence }}
     services:
       postgres:
-        image: postgres:18
+        image: public.ecr.aws/docker/library/postgres:18
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: tor-ci-postgres
@@ -1389,7 +1389,7 @@ jobs:
       foundation_evidence: ${{ steps.foundation.outputs.foundation_evidence }}
     services:
       postgres:
-        image: postgres:18
+        image: public.ecr.aws/docker/library/postgres:18
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: tor-ci-postgres
@@ -1498,7 +1498,7 @@ jobs:
       foundation_evidence: ${{ steps.foundation.outputs.foundation_evidence }}
     services:
       postgres:
-        image: postgres:18
+        image: public.ecr.aws/docker/library/postgres:18
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: tor-ci-postgres

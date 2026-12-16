@@ -23,7 +23,8 @@ class SharedS3CoverActionTests(unittest.TestCase):
                                maxsplit=1)[0]
                 for required in (
                     "    runs-on: ubuntu-24.04", "    timeout-minutes: 55",
-                    "image: postgres:18", "persist-credentials: false",
+                    ("image: public.ecr.aws/docker/library/postgres:18"
+                              if filename == "tor-integration.yml" else "image: postgres:18"), "persist-credentials: false",
                     "PGHOST: 127.0.0.1", "TEST_DATABASE_URL:",
                     "MIGRATOR_URL:",
                 ):

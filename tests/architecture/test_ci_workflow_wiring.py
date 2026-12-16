@@ -128,7 +128,8 @@ class WorkflowWiringTests(unittest.TestCase):
                 body = job_sections((WORKFLOWS / workflow).read_text())["pg-rec-browser"]
                 self.assertIn("lane: [current, historical]", body)
                 self.assertIn("fail-fast: false", body)
-                self.assertIn("image: postgres:18", body)
+                self.assertIn(("image: public.ecr.aws/docker/library/postgres:18"
+                              if workflow == "tor-integration.yml" else "image: postgres:18"), body)
                 self.assertIn("TOR_REC13_LANE: ${{ matrix.lane }}", body)
                 self.assertIn("run: bash tools/rec13_browser_acceptance.sh", body)
                 self.assertIn(
@@ -188,8 +189,9 @@ class WorkflowWiringTests(unittest.TestCase):
         self.assertEqual(len(READING_ANALYTICS_TEST_FILES), 36)
         required = job_sections((WORKFLOWS / CI_WORKFLOW).read_text())
         manual = job_sections((WORKFLOWS / "tor-pg-reading-analytics.yml").read_text())
-        for body in (required["pg-reading-analytics"], manual["pg-reading-analytics"]):
-            self.assertIn("image: postgres:18", body)
+        for body, image in ((required["pg-reading-analytics"], "public.ecr.aws/docker/library/postgres:18"),
+                            (manual["pg-reading-analytics"], "postgres:18")):
+            self.assertIn("image: " + image, body)
             self.assertIn("LEGACY_ANALYTICS_DATABASE_URL:", body)
             self.assertIn("LEGACY_ANALYTICS_MIGRATOR_URL:", body)
             self.assertIn("COLLECTION_RETIREMENT_UPGRADE_DATABASE_URL:", body)
@@ -398,7 +400,8 @@ class WorkflowWiringTests(unittest.TestCase):
             self.assertNotIn("bash tools/rec13_browser_acceptance.sh", core)
         for filename in (CI_WORKFLOW, "tor-pg-rec-browser.yml"):
             browser = job_sections((WORKFLOWS / filename).read_text())["pg-rec-browser"]
-            self.assertIn("image: postgres:18", browser)
+            self.assertIn(("image: public.ecr.aws/docker/library/postgres:18"
+                              if filename == "tor-integration.yml" else "image: postgres:18"), browser)
             self.assertIn("TEST_DATABASE_URL: postgresql://tor_app:", browser)
             self.assertIn("LEGACY_ANALYTICS_DATABASE_URL:", browser)
             self.assertIn("COLLECTION_RETIREMENT_APP_DATABASE_URL:", browser)
@@ -834,6 +837,18 @@ class WorkflowWiringTests(unittest.TestCase):
                 self.assertIn(joined, line_a)
                 self.assertIn("cargo test -p tor-web --test password_change_http_pg a_07_", line_a)
                 self.assertIn("cargo test -p tor-web --test account_sessions_http_pg a_03_", line_a)
+
+    def test_required_ci_uses_official_public_registry_for_postgres(self):
+        sections = job_sections((WORKFLOWS / CI_WORKFLOW).read_text())
+        images = re.findall(r"(?m)^\s+image:\s+(\S*postgres:18)\s*$",
+                            (WORKFLOWS / CI_WORKFLOW).read_text())
+        self.assertEqual(images, ["public.ecr.aws/docker/library/postgres:18"] * 11)
+        self.assertIn("image: public.ecr.aws/docker/library/postgres:18", sections["postgres-runtime"])
+        scan = (WORKFLOWS / "perf-static-pilot.yml").read_text()
+        self.assertIn("docker pull public.ecr.aws/docker/library/ubuntu:24.04", scan)
+        self.assertIn("--entrypoint /tools/cargo-perf public.ecr.aws/docker/library/ubuntu:24.04", scan)
+        self.assertIn("--entrypoint /tools/ast-grep public.ecr.aws/docker/library/ubuntu:24.04", scan)
+        self.assertNotIn("docker pull ubuntu:24.04", scan)
 
     def test_preflight_is_fast_and_all_expensive_jobs_depend_on_it(self):
         sections = job_sections((WORKFLOWS / CI_WORKFLOW).read_text())

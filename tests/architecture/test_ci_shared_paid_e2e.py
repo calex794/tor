@@ -181,7 +181,8 @@ class SharedPaidE2EAcceptanceTests(unittest.TestCase):
                                maxsplit=1)[0]
                 self.assertIn("foundation_evidence: ${{ steps.foundation.outputs.foundation_evidence }}", job)
                 self.assertEqual(job.count("        id: foundation\n"), 1)
-                self.assertIn("image: postgres:18", job)
+                self.assertIn(("image: public.ecr.aws/docker/library/postgres:18"
+                              if filename == "tor-integration.yml" else "image: postgres:18"), job)
                 self.assertIn("    strategy:\n      fail-fast: false\n"
                               "      matrix:\n        lane: [paid, free, import]\n", job)
                 self.assertIn("TOR_PAID_E2E_LANE: ${{ matrix.lane }}", job)

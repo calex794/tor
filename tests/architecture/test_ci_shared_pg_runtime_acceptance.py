@@ -32,7 +32,8 @@ class SharedPgRuntimeAcceptanceTests(unittest.TestCase):
                 self.assertEqual(job.count(PG_RUNTIME_CALL), 1)
                 self.assertIn("shard: [foundation, reading, commerce]", job)
                 self.assertIn("CI_PG_SHARD: ${{ matrix.shard }}", job)
-                self.assertIn("image: postgres:18", job)
+                self.assertIn(("image: public.ecr.aws/docker/library/postgres:18"
+                              if filename == "tor-integration.yml" else "image: postgres:18"), job)
                 self.assertIn("fail-fast: false", job)
                 self.assertLess(job.index("Advance explicit-ID fixture sequences as schema owner"),
                                 job.index(PG_RUNTIME_CALL))
