@@ -652,7 +652,7 @@ jobs:
     needs: [select, preflight]
     if: ${{ !cancelled() && needs.preflight.result == 'success' && (needs.select.result != 'success' || fromJSON(needs.select.outputs.suites || '{"reader_browser":true}').reader_browser) }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: ${{ (inputs.client_perf_profile || 'ci') == 'ci' && 30 || 100 }}
     services:
       postgres:
         image: postgres:18
@@ -748,6 +748,8 @@ jobs:
           chromium_probe
           echo "CI_BROWSER_CHROMIUM_SETUP_SECONDS seconds=$((SECONDS-ci_chromium_setup_started))"
       - name: Browse chapter, TOC, mobile layout and locked URLs
+        env:
+          CLIENT_PERF_PROFILE: ${{ inputs.client_perf_profile || 'ci' }}
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/reader-shots"
@@ -774,7 +776,16 @@ jobs:
           TOR_CLIENT_PERF_DIR="$RUNNER_TEMP/client-perf" node tools/client_perf_browser.cjs
           node --test tools/client_perf_assets_ab.test.cjs
           TOR_CLIENT_PERF_DIR="$RUNNER_TEMP/client-perf" node tools/client_perf_assets_ab.cjs
+          node --test tools/reuse_toc_dialog.test.cjs
+          export TOR_CLIENT_PERF_EXPECT_PRIVATE_COUNT=1000
+          if [[ "$CLIENT_PERF_PROFILE" != ci ]]; then
+            export TOR_CLIENT_PERF_EXPECT_PRIVATE_COUNT=10000
+            TOR_CLIENT_PERF_PROFILE=extended TOR_CLIENT_PERF_DIR="$RUNNER_TEMP/client-perf" node tools/client_perf_private_toc.cjs
+          else
+          TOR_CLIENT_PERF_DIR="$RUNNER_TEMP/client-perf" node tools/client_perf_private_toc.cjs
+          fi
           TOR_CLIENT_PERF_DIR="$RUNNER_TEMP/client-perf" node tools/client_perf_media.cjs
+          TOR_CLIENT_PERF_DIR="$RUNNER_TEMP/client-perf" node tools/client_perf_free_media.cjs
           TOR_READER_SHOTS="$RUNNER_TEMP/reader-shots" ci_timed_browser tools/reader_visual_smoke.cjs
           node --check tools/br060_archive_browser_pg.cjs
           TOR_READER_SHOTS="$RUNNER_TEMP/reader-shots" ci_timed_browser tools/br060_archive_browser_pg.cjs
@@ -798,6 +809,23 @@ jobs:
           TOR_READER_SHOTS="$RUNNER_TEMP/reader-shots" ci_timed_browser tools/s039_payout_post_browser.cjs
           # Scale fixtures run last, after the small-catalog functional tests.
           TOR_CLIENT_PERF_DIR="$RUNNER_TEMP/client-perf" node tools/client_perf_scale.cjs
+          export TOR_CLIENT_PERF_DIR="$RUNNER_TEMP/client-perf"
+          case "$CLIENT_PERF_PROFILE" in
+            ci) export TOR_CLIENT_PERF_HEADED=0 TOR_CLIENT_PERF_IDLE_MS=5000 ;;
+            headed-smoke) export TOR_CLIENT_PERF_HEADED=1 TOR_CLIENT_PERF_IDLE_MS=5000 ;;
+            headed-30m) export TOR_CLIENT_PERF_HEADED=1 TOR_CLIENT_PERF_IDLE_MS=1800000 ;;
+            headed-60m) export TOR_CLIENT_PERF_HEADED=1 TOR_CLIENT_PERF_IDLE_MS=3600000 ;;
+            *) echo "Invalid client perf profile" >&2; exit 2 ;;
+          esac
+          if [[ "$TOR_CLIENT_PERF_HEADED" == 1 ]]; then
+            npx playwright install --with-deps chromium
+            command -v xvfb-run
+            xvfb-run -a node tools/client_perf_session.cjs
+          else
+          TOR_CLIENT_PERF_DIR="$RUNNER_TEMP/client-perf" node tools/client_perf_session.cjs
+          fi
+          node --test tools/client_perf_acceptance.test.cjs
+          node tools/client_perf_acceptance.cjs
       - name: S059 real SQL delay, operator diagnostics and writer recovery
         run: python3 tools/operator_trace_pg_smoke.py
       - name: Preserve S059 measured acceptance

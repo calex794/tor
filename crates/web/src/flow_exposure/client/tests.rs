@@ -27,7 +27,10 @@ mod cases {
                     async move { response }
                 }),
             )
-            .layer(middleware::from_fn(append_script))
+            .layer(middleware::from_fn_with_state(
+                None::<Runtime>,
+                append_script,
+            ))
             .layer(Extension(issuer))
             .oneshot(Request::builder().uri("/").body(Body::empty()).unwrap())
             .await

@@ -1247,13 +1247,37 @@ class WorkflowWiringTests(unittest.TestCase):
         self.assertNotIn("flow-reading-mutations.yml",
                          (WORKFLOWS / CI_WORKFLOW).read_text())
 
+    def test_flow_next_real_ttl_is_isolated_and_opt_in(self):
+        text = (WORKFLOWS / "flow-next-real-ttl.yml").read_text()
+        self.assertEqual(set(job_sections(text)), {"real-ttl"})
+        for required in (
+            "  workflow_dispatch:", "  pull_request:", "contents: read",
+            "github.event.pull_request.head.repo.full_name == github.repository",
+            "persist-credentials: false", "image: postgres:18",
+            "PGHOST: 127.0.0.1", "tools/ci_prepare_isolated_pg.sh",
+            "TOR_CI_FLOW_NEXT_TTL_SOAK: '1'", "cargo fmt --all -- --check",
+            "cargo test --locked -p tor-recommendations",
+            "FLOW_NEXT_REAL_TTL_COUNTS_OK", "set -o pipefail",
+            "timeout-minutes: 65", "actions/upload-artifact@v4",
+        ):
+            self.assertIn(required, text)
+        self.assertEqual(text.count("cargo run --locked -p tor-migrations --bin tor-migrate"), 2)
+        for forbidden in (
+            "contents: write", "pull_request_target:", "secrets.",
+            "secrets:", "  push:", "continue-on-error:", "environment:",
+            "--privileged", "ssh ",
+        ):
+            self.assertNotIn(forbidden, text)
+        self.assertNotIn("flow-next-real-ttl.yml",
+                         (WORKFLOWS / CI_WORKFLOW).read_text())
+
     def test_no_unknown_workflows_or_missing_harness(self):
         known = ({filename for filename, _ in SUITES.values()}
                  | {CI_WORKFLOW, "rules.yml", "ci-selection.yml", "tor-nightly.yml",
                     "reuse-audit.yml", "rustsec.yml", "perf-static-pilot.yml",
                     "perf-static-pack-cpu.yml", "rust-modernization-audit.yml",
                     "tor-rust-fuzz.yml", "tor-global-coverage.yml", "tor-fuzz-mutation.yml",
-                    "flow-reading-mutations.yml"}
+                    "flow-reading-mutations.yml", "flow-next-real-ttl.yml"}
                  | MANUAL_WORKFLOWS | BUILD_ONLY_WORKFLOWS | PERFORMANCE_WORKFLOWS | ISOLATED_GATEWAY_WORKFLOWS | ACCEPTANCE_WORKFLOWS)
         self.assertEqual({p.name for p in WORKFLOWS.glob("*.yml")}, known)
         self.assertEqual(set(SUITES), set(SUITE_JOB_IDS))

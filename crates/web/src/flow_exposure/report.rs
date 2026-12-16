@@ -192,19 +192,26 @@ pub(super) async fn page(
     } else {
         None
     };
+    let shadow = match report.as_ref() {
+        Some((report, _)) if window == ReportWindow::Closed => {
+            super::shadow_report::load(&state, &filter, report, deadline).await
+        }
+        _ => None,
+    };
     secure((
         if report.is_some() {
             StatusCode::OK
         } else {
             StatusCode::SERVICE_UNAVAILABLE
         },
-        super::render::page(
+        super::render::page_with_shadow(
             &filter,
             window,
             report.as_ref().map(|r| &r.0),
             report.as_ref().and_then(|r| r.1.as_ref()),
             reading.as_ref(),
             state.queue_snapshot(),
+            shadow.as_ref(),
         ),
     ))
 }

@@ -1,0 +1,228 @@
+'use strict';
+// H-02/H-05/H-11: real PostgreSQL, actual pages, no mocked network.
+// Report-only OS/heap/timing samples; deterministic content and scope checks.
+const assert=require('node:assert/strict');
+const path=require('node:path');
+const {execFileSync}=require('node:child_process');
+const {setTimeout:delay}=require('node:timers/promises');
+const {chromium}=require('playwright');
+const {attachPageProbe,processSnapshot,writeReport}=require('./client_perf_metrics.cjs');
+const SITE='http://127.0.0.1:3098';
+const OUT=process.env.TOR_CLIENT_PERF_DIR||'client-perf-report';
+const headed=process.env.TOR_CLIENT_PERF_HEADED==='1';
+const idleMs=Number(process.env.TOR_CLIENT_PERF_IDLE_MS||5000);
+assert(Number.isInteger(idleMs)&&idleMs>=1000&&idleMs<=3600000,'idle interval');
+const devices=[['desktop',1440,900],['mobile',390,844]];
+const chapterId=number=>730101000+number;
+const readerURL=number=>SITE+'/reader/'+chapterId(number);
+
+function seed(){
+  const url=process.env.APP_URL,db=new URL(url||'invalid:');
+  assert(process.env.GITHUB_ACTIONS==='true'&&
+    ['postgres:','postgresql:'].includes(db.protocol)&&db.hostname==='127.0.0.1'&&
+    db.port==='5432'&&db.pathname==='/tor_ci'&&db.username==='tor_app',
+    'session fixture requires disposable CI tor_ci');
+  let result;
+  try{
+    result=execFileSync('psql',[url,'-X','-qAt','-v','ON_ERROR_STOP=1','-f',
+      path.join(__dirname,'client_perf_session_fixture.sql')],
+      {encoding:'utf8',stdio:['ignore','pipe','inherit'],timeout:120000});
+  }catch{throw Error('session fixture seed failed');}
+  assert.deepEqual(result.trim().split('\n'),['1000','100|20000|20000','1099']);
+}
+
+async function newContext(browser,device){
+  return browser.newContext({viewport:{width:device[1],height:device[2]},deviceScaleFactor:1});
+}
+async function chapterWitness(page,number){
+  const article=page.locator('#chapter-text');
+  await article.waitFor({state:'visible',timeout:15000});
+  const text=await article.textContent();
+  assert(text.includes('CLIENT-PERF-SESSION-'+number+'-BEGIN')&&
+    text.includes('CLIENT-PERF-SESSION-'+number+'-END'),'wrong or incomplete chapter');
+  assert(!text.includes('PRIVATE-PERF')&&!text.includes('HIDDEN-PERF'));
+  assert.equal(new URL(page.url()).pathname,'/reader/'+chapterId(number));
+}
+async function openChapter(page,probe,number){
+  probe.resetNetwork();
+  const response=await page.goto(readerURL(number),{waitUntil:'load',timeout:30000});
+  assert.equal(response.status(),200);
+  await chapterWitness(page,number);
+}
+
+async function homeSnapshot(page,probe,label){
+  const result=await page.evaluate(()=>{
+    const ids=[...document.querySelectorAll('.book-mini-card__link[href^="/books/"]')]
+      .map(node=>Number(node.getAttribute('href').split('/').at(-1)));
+    return {cards:ids.length,uniqueCards:new Set(ids).size,
+      fixtureCards:ids.filter(id=>id>=7300001&&id<=7301000).length,
+      coverImages:document.querySelectorAll('.book-mini-card__cover img').length,
+      blocks:[...document.querySelectorAll('[data-tor-home-block]')]
+        .filter(node=>node.getClientRects().length&&node.textContent.trim()).length};
+  });
+  return {cards:result,performance:await probe.snapshot(label)};
+}
+
+async function catalogue(browser,report){
+  for(const device of devices){
+    const context=await newContext(browser,device);
+    try{
+      const page=await context.newPage(),probe=await attachPageProbe(page);
+      // The database count is verified independently of the page; record the
+      // actually displayed guest cards, not the number of books in the DB.
+      const home=[];
+      for(let index=0;index<2;index++){
+        probe.resetNetwork();
+        const response=await page.goto(SITE+'/',{waitUntil:'load',timeout:30000});
+        assert.equal(response.status(),200);
+        await page.locator('[data-tor-home-block="latest"]').waitFor({state:'visible'});
+        await page.waitForTimeout(250);
+        home.push(await homeSnapshot(page,probe,index?'warm':'cold'));
+      }
+      probe.resetNetwork();
+      const response=await page.goto(SITE+'/catalog?q='+encodeURIComponent('Клиентперфмасштаб'),
+        {waitUntil:'load',timeout:30000});
+      assert.equal(response.status(),200);
+      const fixtureLinks=await page.locator('a[href^="/books/"]').evaluateAll(nodes=>
+        nodes.map(n=>Number(n.getAttribute('href').split('/').at(-1)))
+          .filter(id=>id>=7300001&&id<=7301000).length);
+      assert(fixtureLinks>0,'seeded public catalogue not visible');
+      report.catalogue.push({device:device[0],home,catalogueFixtureLinks:fixtureLinks,
+        catalogue:await probe.snapshot('catalogue-search')});
+    }finally{await context.close();}
+  }
+}
+async function lifecycle(browser,session,report){
+  const context=await newContext(browser,devices[0]);
+  try{
+    const page=await context.newPage(),probe=await attachPageProbe(page);
+    await page.addInitScript(()=>{
+      window.__clientPerfRestored=false;
+      window.addEventListener('pageshow',event=>{window.__clientPerfRestored=event.persisted;});
+    });
+    const visited=new Set(),checkpoints=[];
+    for(let n=1;n<=100;n++){
+      await openChapter(page,probe,n);
+      visited.add(chapterId(n));
+      if(n===1||n%10===0){
+        const sample=await probe.snapshot('chapter-'+n,{gc:true});
+        checkpoints.push({number:n,sample,processes:await processSnapshot(session)});
+      }
+    }
+    assert.equal(visited.size,100);
+    // Browser history exercises real document restoration. Do not equate
+    // history success with BFCache: record its actual pageshow witness.
+    const history=[];
+    for(const [number,action] of [[99,'back'],[100,'forward']]){
+      probe.resetNetwork();
+      if(action==='back')await page.goBack({waitUntil:'domcontentloaded',timeout:30000});
+      else await page.goForward({waitUntil:'domcontentloaded',timeout:30000});
+      await chapterWitness(page,number);
+      await page.waitForTimeout(100);
+      history.push({action,number,bfcacheRestored:await page.evaluate(()=>window.__clientPerfRestored===true),
+        sample:await probe.snapshot('history-'+action,{gc:true})});
+    }
+    report.lifecycle={distinctChapters:visited.size,sourceCharsPerChapter:20000,checkpoints,history};
+  }finally{await context.close();}
+}
+
+async function cpuPoints(session){
+  const {processInfo}=await session.send('SystemInfo.getProcessInfo');
+  return new Map(processInfo.map(p=>[p.id,{type:p.type,cpu:p.cpuTime}]));
+}
+function cpuDelta(before,after){
+  const groups={};
+  for(const [pid,p] of after){
+    const old=before.get(pid);
+    if(!old||old.type!==p.type||p.cpu<old.cpu)continue;
+    const g=groups[p.type]||={matched:0,cpuSeconds:0};
+    g.matched++;g.cpuSeconds+=p.cpu-old.cpu;
+  }
+  return {groups,started:[...after.keys()].filter(pid=>!before.has(pid)).length,
+    exited:[...before.keys()].filter(pid=>!after.has(pid)).length};
+}
+async function visibility(pages){
+  const values=await Promise.all(pages.map(({page})=>page.evaluate(()=>document.visibilityState)));
+  return values.reduce((counts,value)=>(counts[value]=(counts[value]||0)+1,counts),{});
+}
+
+async function tabs(browser,session,report){
+  const context=await newContext(browser,devices[0]);
+  const pages=[];
+  try{
+    report.tabs.emptyBrowser=await processSnapshot(session);
+    for(const count of [1,5,10,20]){
+      while(pages.length<count){
+        const page=await context.newPage(),probe=await attachPageProbe(page);
+        await openChapter(page,probe,pages.length+1);
+        pages.push({page,probe});
+      }
+      await pages.at(-1).page.bringToFront();
+      report.tabs.scale.push({count,processes:await processSnapshot(session),
+        visibility:await visibility(pages),sample:await pages.at(-1).probe.snapshot('last-opened')});
+    }
+    // No browser-side eval or synthetic timer between CPU snapshots.
+    // OS process-group deltas include the browser, renderer and GPU, not
+    // an inferred per-tab or physical power draw.
+    await pages.at(-1).page.bringToFront();
+    report.tabs.visibilityBeforeIdle=await visibility(pages);
+    if(headed)assert((report.tabs.visibilityBeforeIdle.hidden||0)>0,'headed run did not observe a hidden tab');
+    const start=Date.now();
+    let previous=await cpuPoints(session),lastTime=start;
+    while(Date.now()-start<idleMs){
+      await delay(Math.min(60000,Math.max(1,idleMs-(Date.now()-start))));
+      const current=await cpuPoints(session),now=Date.now();
+      report.tabs.idle.push({elapsedMs:now-start,intervalMs:now-lastTime,
+        cpu:cpuDelta(previous,current),processes:await processSnapshot(session)});
+      previous=current;lastTime=now;
+    }
+    report.tabs.visibilityAfterIdle=await visibility(pages);
+    await pages[0].page.bringToFront();
+    await chapterWitness(pages[0].page,1);
+    report.tabs.resumed=await pages[0].probe.snapshot('resumed');
+    for(const item of pages.slice(1))await item.page.close();
+    await delay(250);
+    report.tabs.afterClose={remaining:context.pages().length,
+      processes:await processSnapshot(session),sample:await pages[0].probe.snapshot('one-tab-after-close',{gc:true})};
+    assert.equal(report.tabs.afterClose.remaining,1);
+  }finally{await context.close();}
+}
+
+async function main(){
+  seed();
+  // Do not disable Chromium's background throttling in the headed profile.
+  const ignored=['--disable-back-forward-cache'];
+  if(headed)ignored.push('--disable-background-timer-throttling',
+    '--disable-backgrounding-occluded-windows','--disable-renderer-backgrounding');
+  const browser=await chromium.launch({headless:!headed,ignoreDefaultArgs:ignored});
+  const report={schema:'tor.client-perf-session.v1',chromium:browser.version(),
+    sha:execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim(),
+    headed,idleMs,fixture:{publicBooks:1000,publicChapters:1099,longChapters:100},
+    catalogue:[],lifecycle:null,tabs:{scale:[],idle:[]}};
+  try{
+    const session=await browser.newBrowserCDPSession();
+    console.log('TOR_CLIENT_PERF_SESSION_CASE catalogue');
+    await catalogue(browser,report);
+    console.log('TOR_CLIENT_PERF_SESSION_CASE distinct-chapters');
+    await lifecycle(browser,session,report);
+    console.log('TOR_CLIENT_PERF_SESSION_CASE tabs');
+    await tabs(browser,session,report);
+    assert.equal(report.catalogue.length,2);
+    assert.equal(report.lifecycle.checkpoints.length,11);
+    assert.equal(report.tabs.scale.length,4);
+    report.complete=true;
+    console.log('TOR_CLIENT_PERF_SESSION '+JSON.stringify({
+      fixture:report.fixture,headed,idleMs,
+      home:report.catalogue.map(x=>({device:x.device,cold:x.home[0].cards,warm:x.home[1].cards,
+        heap:x.home[0].performance.heap.usedSize,dom:x.home[0].performance.dom.nodes,
+        catalogueFixtureLinks:x.catalogueFixtureLinks})),
+      chapters:report.lifecycle.distinctChapters,
+      heap:report.lifecycle.checkpoints.map(x=>({number:x.number,bytes:x.sample.heap.usedSize,nodes:x.sample.dom.nodes})),
+      history:report.lifecycle.history.map(({sample,...x})=>x),
+      tabs:report.tabs.scale.map(x=>({count:x.count,visibility:x.visibility,
+        renderer:x.processes.renderer||null})),
+      idle:report.tabs.idle,afterClose:report.tabs.afterClose.remaining
+    }));
+  }finally{writeReport(OUT,'session-scale.json',report);await browser.close();}
+}
+main().catch(error=>{console.error(error.message);process.exitCode=1;});
