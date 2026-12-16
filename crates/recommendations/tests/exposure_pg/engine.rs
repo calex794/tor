@@ -198,12 +198,12 @@ async fn engine_expired_pending_receipt_survives_until_projected() {
     let keys = Keyring::new(Key::new(9, [9; 32]).unwrap(), None).unwrap();
     let cards = [f.card(0), f.card(0), f.card(1)];
     // Historical accepted fixture, not a production clock override.
-    let (_, row) = keys.issue(now - 182 * 86_400_000, &cards).unwrap();
+    let (tag, row) = keys.issue(now - 182 * 86_400_000, &cards).unwrap();
     let shard = i16::from(row.digest[0] % 16);
     let mut tx = f.pool.begin().await.unwrap();
     sqlx::query(
         "INSERT INTO public.flow_engine_pages(digest,shard,key_id,nonce,manifest,cards,
-         issued_ms,expires_ms,last_ordinal,pending_count) VALUES($1,$2,$3,$4,$5,3,$6,$7,1,1)",
+         issued_ms,expires_ms,last_ordinal,pending_count,heartbeat_mask) VALUES($1,$2,$3,$4,$5,3,$6,$7,1,1,5)",
     )
     .bind(row.digest.as_slice())
     .bind(shard)
@@ -238,6 +238,29 @@ async fn engine_expired_pending_receipt_survives_until_projected() {
     tx.commit().await.unwrap();
 
     let store = PgFlowEngine::new(f.pool.clone());
+    // An expired historical page may retain a committed bit, but cannot admit a new one.
+    let lease = health
+        .start_epoch(
+            &worker_registration_key().unwrap(),
+            None,
+            now,
+            HealthCounters::default(),
+        )
+        .await
+        .unwrap();
+    let mut heartbeat = [0_u8; 34];
+    heartbeat[..2].copy_from_slice(&[2, 1]);
+    heartbeat[2..].copy_from_slice(&tag);
+    let replay = store
+        .append_heartbeat(&keys, &heartbeat, lease.epoch)
+        .await
+        .unwrap();
+    assert!(!replay);
+    heartbeat[1] = 2;
+    assert!(matches!(
+        store.append_heartbeat(&keys, &heartbeat, lease.epoch).await,
+        Err(tor_recommendations::domain::exposure::ExposureError::Expired)
+    ));
     assert!(!store.reap_next(30_000).await.unwrap());
     assert!(!store.projection_is_clear().await.unwrap());
     let mut blocker = f.pool.begin().await.unwrap();
@@ -256,6 +279,15 @@ async fn engine_expired_pending_receipt_survives_until_projected() {
     assert_eq!(store.prune_hourly().await.unwrap(), 0);
     assert!(store.reap_next(30_000).await.unwrap());
     assert!(!store.reap_next(30_000).await.unwrap());
+    let bucket = row.issued_ms / 3_600_000 * 3_600_000;
+    let observed: (i64, i64) = sqlx::query_as(
+        "SELECT observed_pages,observed_slots FROM flow_engine_heartbeat_hourly WHERE bucket_ms=$1",
+    )
+    .bind(bucket)
+    .fetch_one(&f.pool)
+    .await
+    .unwrap();
+    assert_eq!(observed, (1, 2));
     for (index, expected) in [(0, (2, 1, 1, 1)), (1, (1, 0, 0, 1))] {
         let actual: (i64, i64, i64, i64) = sqlx::query_as(
             "SELECT opportunities,rendered,views,expired_unobserved
@@ -295,6 +327,14 @@ async fn engine_expired_pending_receipt_survives_until_projected() {
     .await
     .unwrap();
     assert_eq!(store.prune_hourly().await.unwrap(), 2);
+    let expired: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM flow_engine_heartbeat_hourly WHERE bucket_ms=$1",
+    )
+    .bind(bucket)
+    .fetch_one(&f.pool)
+    .await
+    .unwrap();
+    assert_eq!(expired, 0);
     let surviving: Vec<i64> = sqlx::query_scalar(
         "SELECT bucket_ms FROM public.flow_engine_hourly WHERE book_id=ANY($1::bigint[])",
     )

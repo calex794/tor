@@ -270,12 +270,9 @@ async fn flow_reading_periods_count_accounts_once_without_truncating_or_rebuildi
     }
     // Each burst of canonical facts above creates only one observed episode.
     // The forged source, future fact and repeated delivery must not count.
-    for (baseline, (current, previous)) in before_episodes.iter().zip([
-        (1, 1),
-        (3, 1),
-        (4, 1),
-        (5, 1),
-    ]) {
+    for (baseline, (current, previous)) in
+        before_episodes.iter().zip([(1, 1), (3, 1), (4, 1), (5, 1)])
+    {
         let report = repo.reading_episode_report(baseline.days).await.unwrap();
         for (old, new, starts) in [
             (&baseline.current, &report.current, current),
@@ -308,7 +305,10 @@ async fn flow_reading_periods_count_accounts_once_without_truncating_or_rebuildi
     assert_eq!(erased.current.counts, before[3].current.counts);
     assert_eq!(erased.previous.counts, before[3].previous.counts);
     let erased_episodes = repo.reading_episode_report(90).await.unwrap();
-    assert_eq!(erased_episodes.current.counts, before_episodes[3].current.counts);
+    assert_eq!(
+        erased_episodes.current.counts,
+        before_episodes[3].current.counts
+    );
     assert_eq!(
         erased_episodes.previous.counts,
         before_episodes[3].previous.counts

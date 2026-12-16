@@ -7,14 +7,15 @@ impl PgFlowEngine {
         let check = async {
             let mut tx = self.transaction().await?;
             let installed: bool = sqlx::query_scalar(
-                "SELECT (SELECT count(*)=2 FROM public._sqlx_migrations
-                    WHERE version IN (202999212200,202999212201) AND success)
+                "SELECT (SELECT count(*)=3 FROM public._sqlx_migrations
+                    WHERE version IN (202999212200,202999212201,202999212202) AND success)
                     AND to_regclass('public.flow_engine_pages') IS NOT NULL
                     AND to_regclass('public.flow_engine_receipts') IS NOT NULL
                     AND to_regclass('public.flow_engine_hourly') IS NOT NULL
                     AND to_regclass('public.flow_engine_capacity') IS NOT NULL
                     AND to_regclass('public.flow_engine_shadow_links') IS NOT NULL
-                    AND to_regclass('public.flow_engine_shadow_hourly') IS NOT NULL",
+                    AND to_regclass('public.flow_engine_shadow_hourly') IS NOT NULL
+                    AND to_regclass('public.flow_engine_heartbeat_hourly') IS NOT NULL",
             )
             .fetch_one(&mut *tx)
             .await?;
@@ -71,6 +72,23 @@ impl PgFlowEngine {
              DELETE FROM public.flow_engine_shadow_hourly h USING expired e
              WHERE (h.bucket_ms,h.book_id,h.surface,h.campaign_id,h.slot)=
                    (e.bucket_ms,e.book_id,e.surface,e.campaign_id,e.slot)",
+        )
+        .bind(cutoff)
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query(
+            "WITH boundary AS MATERIALIZED (
+               SELECT LEAST($1,COALESCE(
+                 (SELECT ((expires_ms-900000)/3600000)*3600000
+                  FROM public.flow_engine_pages ORDER BY expires_ms,digest LIMIT 1),$1
+               )) AS cutoff
+             ), expired AS MATERIALIZED (
+               SELECT bucket_ms FROM public.flow_engine_heartbeat_hourly
+               WHERE bucket_ms<(SELECT cutoff FROM boundary)
+               ORDER BY bucket_ms LIMIT 1000 FOR UPDATE SKIP LOCKED
+             )
+             DELETE FROM public.flow_engine_heartbeat_hourly h USING expired e
+             WHERE h.bucket_ms=e.bucket_ms",
         )
         .bind(cutoff)
         .execute(&mut *tx)
