@@ -7,21 +7,22 @@ const fs=require('node:fs');
 const vm=require('node:vm');
 const path=require('node:path');
 const source=fs.readFileSync(path.join(__dirname,'../crates/web/assets/flow_observations.js'),'utf8');
-function fixture(respond=()=>Promise.resolve({status:204}), marker=null) {
+function fixture(respond=()=>Promise.resolve({status:204}), marker=null, ordinals=['0']) {
   let now=0,next=0,intersection;
   const timers=new Map(),callbacks=new Map(),sent=[],compact=[];
   class Element {
-    constructor(){this.isConnected=true;this.handlers=new Map();}
-    getAttribute(){return 'A'.repeat(43);}
+    constructor(ordinal='0',proof='A'.repeat(43)){this.isConnected=true;this.handlers=new Map();this.ordinal=ordinal;this.proof=proof;}
+    getAttribute(name){return name==='data-flow-index'?this.ordinal:this.proof;}
     addEventListener(name,fn){this.handlers.set(name,fn);}
     contains(link){return link===this.link;}
     closest(){return this;}
   }
-  const element=new Element();element.link=new Element();
+  const elements=ordinals.map((ordinal,index)=>new Element(ordinal,String.fromCharCode(65+index).repeat(43)));
+  const element=elements[0];for(const item of elements)item.link=new Element();
   const document={visibilityState:'visible',querySelector:selector=>{
     assert.equal(selector,'meta[name="tor-flow-page"]');
     return marker;
-  },querySelectorAll:()=>[element],addEventListener:(name,fn)=>callbacks.set(name,fn)};
+  },querySelectorAll:()=>elements,addEventListener:(name,fn)=>callbacks.set(name,fn)};
   function IntersectionObserver(callback){intersection=callback;this.observe=()=>{};}
   const context={document,Element,IntersectionObserver,performance:{now:()=>now},
     window:{IntersectionObserver,addEventListener:(name,fn)=>callbacks.set(name,fn)},
@@ -79,4 +80,19 @@ test('a count mismatch keeps only legacy delivery',async()=>{
   f.visible('hidden');f.pagehide();await f.advance(10000);
   assert.deepEqual(f.sent.map(e=>e.body.kind),['rendered']);
   assert.deepEqual(f.compact,[]);
+});
+
+test('reordered DOM keeps server ordinals and rejects duplicate or absent ordinals',async()=>{
+  const marker={content:'A'.repeat(43),dataset:{cards:'2'}};
+  const f=fixture(undefined,marker,['1','0']);
+  f.ratio(1);await f.advance(1200);
+  assert.equal(f.compact.length,2);
+  assert.equal(f.compact[0][36],3);
+  assert.equal(f.compact[1][37],2,'view must belong to server ordinal 1, not DOM ordinal 0');
+  for(const order of [['0','0'],['0',null],['0','2']]){
+    const rejected=fixture(undefined,marker,order);
+    await rejected.advance(1200);
+    assert.equal(rejected.compact.length,0);
+    assert.equal(rejected.sent.length,2,'legacy observation must remain active');
+  }
 });
