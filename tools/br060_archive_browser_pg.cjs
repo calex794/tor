@@ -635,9 +635,23 @@ async function main() {
     assert.equal(wideArchive, 400, 'archive pages must be bounded at 60');
     await middleToc.locator('summary').click();
     const viewport = middleToc.locator('[data-archive-toc-scroll]');
-    await viewport.evaluate(el => {
+    // The native details toggle resets any in-flight pagination and
+    // positions the current chapter. Do not send an edge scroll before it.
+    await fresh.waitForFunction(() => {
+      const root = document.querySelector('[data-archive-toc]');
+      const pane = root?.querySelector('[data-archive-toc-scroll]');
+      return root?.open && pane && pane.scrollHeight > pane.clientHeight &&
+        document.activeElement === root.querySelector('[data-archive-toc-close]') &&
+        document.body.style.overflow === 'hidden';
+    });
+    await fresh.evaluate(() => new Promise(resolve =>
+      requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await viewport.evaluate(async el => {
+      if (el.scrollTop <= 1) {
+        el.scrollTop = (el.scrollHeight - el.clientHeight) / 2;
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      }
       el.scrollTop = 0;
-      el.dispatchEvent(new Event('scroll'));
     });
     await fresh.waitForFunction(() =>
       document.querySelectorAll('.archive-toc__row').length > 50, null, { timeout: 15000 });
@@ -646,10 +660,7 @@ async function main() {
     assert((await middleToc.locator('.archive-toc__title').allTextContents())
       .some(text => text.startsWith('Глава 1.')),
       'first archived chapter must be reachable without leaving the modal');
-    await viewport.evaluate(el => {
-      el.scrollTop = el.scrollHeight;
-      el.dispatchEvent(new Event('scroll'));
-    });
+    await viewport.evaluate(el => { el.scrollTop = el.scrollHeight; });
     await fresh.waitForFunction(count =>
       document.querySelectorAll('.archive-toc__row').length > count,
     previousLoaded, { timeout: 15000 });
