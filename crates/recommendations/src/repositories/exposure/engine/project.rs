@@ -10,7 +10,8 @@ impl PgFlowEngine {
              WHERE NOT opportunities_applied OR pending_count>0
              ORDER BY issued_ms,digest LIMIT 1 FOR UPDATE SKIP LOCKED"
         )))
-        .fetch_optional(&mut *tx).await?;
+        .fetch_optional(&mut *tx)
+        .await?;
         let Some(row) = row else {
             return Ok(false);
         };
@@ -21,9 +22,14 @@ impl PgFlowEngine {
             "SELECT sequence,rendered,viewed,clicked FROM public.flow_engine_receipts
              WHERE page=$1 AND NOT applied ORDER BY ordinal LIMIT 8 FOR UPDATE",
         )
-        .bind(digest.as_slice()).fetch_all(&mut *tx).await?;
+        .bind(digest.as_slice())
+        .fetch_all(&mut *tx)
+        .await?;
         let receipts = rows.iter().map(masks).collect::<Result<Vec<_>, _>>()?;
-        let sequences = rows.iter().map(|r| r.try_get::<i16, _>("sequence")).collect::<Result<Vec<_>, _>>()?;
+        let sequences = rows
+            .iter()
+            .map(|r| r.try_get::<i16, _>("sequence"))
+            .collect::<Result<Vec<_>, _>>()?;
         let applied = i16::try_from(sequences.len()).map_err(|_| ExposureError::Unavailable)?;
         if applied != page.pending.min(8) {
             return Err(ExposureError::Unavailable);
@@ -34,8 +40,13 @@ impl PgFlowEngine {
             "UPDATE public.flow_engine_receipts SET applied=true WHERE page=$1
              AND sequence=ANY($2::smallint[]) AND NOT applied",
         )
-        .bind(digest.as_slice()).bind(&sequences).execute(&mut *tx).await?;
-        if updated.rows_affected() != u64::try_from(applied).map_err(|_| ExposureError::Unavailable)? {
+        .bind(digest.as_slice())
+        .bind(&sequences)
+        .execute(&mut *tx)
+        .await?;
+        if updated.rows_affected()
+            != u64::try_from(applied).map_err(|_| ExposureError::Unavailable)?
+        {
             return Err(ExposureError::Unavailable);
         }
         sqlx::query(
@@ -71,7 +82,9 @@ impl PgFlowEngine {
              WHERE expires_ms<=$1 AND opportunities_applied AND pending_count=0
              ORDER BY expires_ms,digest LIMIT 1 FOR UPDATE SKIP LOCKED"
         )))
-        .bind(cutoff).fetch_optional(&mut *tx).await?;
+        .bind(cutoff)
+        .fetch_optional(&mut *tx)
+        .await?;
         let Some(row) = row else {
             return Ok(false);
         };
@@ -93,14 +106,20 @@ impl PgFlowEngine {
             .collect();
         rollup::apply(&mut tx, page.witness.issued_ms, &cards, &deltas).await?;
         sqlx::query("DELETE FROM public.flow_engine_receipts WHERE page=$1")
-            .bind(digest.as_slice()).execute(&mut *tx).await?;
+            .bind(digest.as_slice())
+            .execute(&mut *tx)
+            .await?;
         sqlx::query("DELETE FROM public.flow_engine_pages WHERE digest=$1")
-            .bind(digest.as_slice()).execute(&mut *tx).await?;
+            .bind(digest.as_slice())
+            .execute(&mut *tx)
+            .await?;
         let released = sqlx::query(
             "UPDATE public.flow_engine_capacity SET live_cards=live_cards-$2 WHERE shard=$1",
         )
-        .bind(page.shard).bind(i64::try_from(page.cards).map_err(|_| ExposureError::Unavailable)?)
-        .execute(&mut *tx).await?;
+        .bind(page.shard)
+        .bind(i64::try_from(page.cards).map_err(|_| ExposureError::Unavailable)?)
+        .execute(&mut *tx)
+        .await?;
         if released.rows_affected() != 1 {
             return Err(ExposureError::Unavailable);
         }

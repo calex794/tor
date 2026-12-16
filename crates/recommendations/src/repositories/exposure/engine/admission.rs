@@ -13,7 +13,9 @@ impl PgFlowEngine {
     ) -> Result<Tag, ExposureError> {
         if cards.is_empty()
             || cards.len() > manifest::MAX_CARDS
-            || cards.iter().any(|card| !card.valid() || card.editorial.is_some())
+            || cards
+                .iter()
+                .any(|card| !card.valid() || card.editorial.is_some())
         {
             return Err(ExposureError::Invalid);
         }
@@ -31,7 +33,9 @@ impl PgFlowEngine {
         if eligible != i64::from(count) {
             return Err(ExposureError::Forbidden);
         }
-        let (tag, row) = keys.issue(clock(&mut tx).await?, cards).ok_or(ExposureError::Unavailable)?;
+        let (tag, row) = keys
+            .issue(clock(&mut tx).await?, cards)
+            .ok_or(ExposureError::Unavailable)?;
         let shard = i16::from(row.digest[0] % 16);
         sqlx::query(
             "INSERT INTO public.flow_engine_pages(digest,shard,key_id,nonce,manifest,cards,issued_ms,expires_ms)
@@ -45,7 +49,10 @@ impl PgFlowEngine {
             "UPDATE public.flow_engine_capacity SET live_cards=live_cards+$2
              WHERE shard=$1 AND live_cards+$2<=6250",
         )
-        .bind(shard).bind(i64::from(count)).execute(&mut *tx).await?;
+        .bind(shard)
+        .bind(i64::from(count))
+        .execute(&mut *tx)
+        .await?;
         if reserved.rows_affected() != 1 {
             return Err(ExposureError::Capacity);
         }
@@ -73,10 +80,14 @@ impl PgFlowEngine {
         let row = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {PAGE_COLUMNS} FROM public.flow_engine_pages WHERE digest=$1 FOR UPDATE"
         )))
-        .bind(digest.as_slice()).fetch_optional(&mut *tx).await?
+        .bind(digest.as_slice())
+        .fetch_optional(&mut *tx)
+        .await?
         .ok_or(ExposureError::Missing)?;
         let page = Page::read(&row)?;
-        let cards = keys.authenticate(tag, &page.witness).ok_or(ExposureError::Invalid)?;
+        let cards = keys
+            .authenticate(tag, &page.witness)
+            .ok_or(ExposureError::Invalid)?;
         if cards.len() != page.cards || cards.iter().any(|card| card.editorial.is_some()) {
             return Err(ExposureError::Forbidden);
         }
@@ -87,7 +98,10 @@ impl PgFlowEngine {
             "SELECT request_digest,rendered,viewed,clicked FROM public.flow_engine_receipts
              WHERE page=$1 AND sequence=$2",
         )
-        .bind(digest.as_slice()).bind(sequence).fetch_optional(&mut *tx).await?
+        .bind(digest.as_slice())
+        .bind(sequence)
+        .fetch_optional(&mut *tx)
+        .await?
         {
             let receipt = if fixed::<32>(&old, "request_digest")? == frame.request_digest {
                 EngineReceipt::Existing(masks(&old)?)
@@ -152,7 +166,9 @@ async fn persist(
         "UPDATE public.flow_engine_capacity SET pending_receipts=pending_receipts+1
          WHERE shard=$1 AND pending_receipts<4096",
     )
-    .bind(page.shard).execute(&mut **tx).await?;
+    .bind(page.shard)
+    .execute(&mut **tx)
+    .await?;
     if reserved.rows_affected() != 1 {
         return Err(ExposureError::Capacity);
     }

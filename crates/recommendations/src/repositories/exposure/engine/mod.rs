@@ -54,8 +54,11 @@ impl PgFlowEngine {
 }
 
 async fn clock(tx: &mut Transaction<'_, Postgres>) -> Result<i64, ExposureError> {
-    Ok(sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint")
-        .fetch_one(&mut **tx).await?)
+    Ok(
+        sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint")
+            .fetch_one(&mut **tx)
+            .await?,
+    )
 }
 
 fn fixed<const N: usize>(row: &PgRow, name: &str) -> Result<[u8; N], ExposureError> {
@@ -96,7 +99,8 @@ impl Page {
     }
 
     fn manifest(&self) -> Result<Vec<CardObservation>, ExposureError> {
-        let cards = manifest::unpack(&self.witness.manifest).map_err(|_| ExposureError::Unavailable)?;
+        let cards =
+            manifest::unpack(&self.witness.manifest).map_err(|_| ExposureError::Unavailable)?;
         if cards.len() != self.cards {
             return Err(ExposureError::Unavailable);
         }

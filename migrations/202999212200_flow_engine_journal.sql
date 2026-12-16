@@ -65,7 +65,7 @@ CREATE INDEX flow_engine_campaign_hour ON public.flow_engine_hourly(campaign_id,
     WHERE campaign_id>0;
 
 -- Immutable witness and receipt evidence; only worker progress may advance.
-CREATE FUNCTION public.flow_engine_page_guard() RETURNS trigger LANGUAGE plpgsql AS $
+CREATE FUNCTION public.flow_engine_page_guard() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE i integer;
 BEGIN
     IF (NEW.digest,NEW.shard,NEW.key_id,NEW.nonce,NEW.manifest,NEW.cards,NEW.issued_ms,NEW.expires_ms)

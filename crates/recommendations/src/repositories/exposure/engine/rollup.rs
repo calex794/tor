@@ -4,7 +4,10 @@ use std::collections::BTreeMap;
 
 type Key = (i64, &'static str, i64, &'static str);
 
-fn group(cards: &[CardObservation], deltas: &[Counts]) -> Result<BTreeMap<Key, Counts>, ExposureError> {
+fn group(
+    cards: &[CardObservation],
+    deltas: &[Counts],
+) -> Result<BTreeMap<Key, Counts>, ExposureError> {
     if cards.len() != deltas.len() {
         return Err(ExposureError::Unavailable);
     }
@@ -100,7 +103,9 @@ async fn register(
     .bind(&rows.opportunities)
     .execute(&mut **tx)
     .await?;
-    if result.rows_affected() != u64::try_from(rows.books.len()).map_err(|_| ExposureError::Unavailable)? {
+    if result.rows_affected()
+        != u64::try_from(rows.books.len()).map_err(|_| ExposureError::Unavailable)?
+    {
         return Err(ExposureError::Unavailable);
     }
     Ok(())
