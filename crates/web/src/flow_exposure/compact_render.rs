@@ -7,7 +7,9 @@ use std::{
     time::Duration,
 };
 use tor_contracts::exposure::{CardObservation, ExposureSurface, ObservationIssuer};
-use tor_recommendations::domain::flow_engine::manifest::MAX_CARDS;
+use tor_recommendations::{
+    domain::flow_engine::manifest::MAX_CARDS, repositories::exposure::RegistrationProbe,
+};
 
 const PROOF_PREFIX: &str = " data-flow-proof=\"";
 // Bounded extra time for the opt-in shadow path to publish its committed witness.
@@ -95,9 +97,10 @@ pub(super) async fn signed_marker(state: &Runtime, roster: &Roster, html: &str) 
     }
     // No browser marker before the page witness has committed. Opt out on
     // uncertainty, without affecting the legacy script or the page body.
+    let probe = diagnostic_enabled().then(RegistrationProbe::default);
     let tag = match tokio::time::timeout(
         REGISTRATION_DEADLINE,
-        source.register(&cards, &legacy, epoch),
+        source.register(&cards, &legacy, epoch, probe.as_ref()),
     )
     .await
     {
@@ -113,7 +116,12 @@ pub(super) async fn signed_marker(state: &Runtime, roster: &Roster, html: &str) 
             };
             return marker_omitted(reason, cards.len());
         }
-        Err(_) => return marker_omitted("registration_deadline", cards.len()),
+        Err(_) => {
+            if let Some(probe) = probe.as_ref() {
+                eprintln!("compact registration deadline phase={}", probe.phase());
+            }
+            return marker_omitted("registration_deadline", cards.len());
+        }
     };
     Some(format!(
         "<meta name=\"tor-flow-page\" content=\"{}\" data-cards=\"{}\">",
@@ -122,14 +130,18 @@ pub(super) async fn signed_marker(state: &Runtime, roster: &Roster, html: &str) 
     ))
 }
 
-fn marker_omitted(reason: &'static str, candidates: usize) -> Option<String> {
+fn diagnostic_enabled() -> bool {
     // The normal RIL subscriber deliberately accepts numeric SQLx events only.
     // The disposable CI probe logs fixed labels and counts, never proof bytes.
     static DIAGNOSTIC: OnceLock<bool> = OnceLock::new();
-    if *DIAGNOSTIC.get_or_init(|| {
+    *DIAGNOSTIC.get_or_init(|| {
         std::env::var("GITHUB_ACTIONS").as_deref() == Ok("true")
             && std::env::var("TOR_FLOW_SCALE_DIAGNOSTIC_LOG").as_deref() == Ok("1")
-    }) {
+    })
+}
+
+fn marker_omitted(reason: &'static str, candidates: usize) -> Option<String> {
+    if diagnostic_enabled() {
         eprintln!("compact marker omitted reason={reason} candidates={candidates}");
     }
     None

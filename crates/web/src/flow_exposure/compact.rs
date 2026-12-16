@@ -18,7 +18,7 @@ use tor_recommendations::{
             witness::{Keyring, Tag},
         },
     },
-    repositories::exposure::{EngineReceipt, PgFlowEngine},
+    repositories::exposure::{EngineReceipt, PgFlowEngine, RegistrationProbe},
 };
 
 pub(super) const MEDIA_TYPE: &str = "application/octet-stream";
@@ -48,9 +48,10 @@ impl Collector {
         cards: &[CardObservation],
         legacy: &[Tag],
         epoch: i64,
+        probe: Option<&RegistrationProbe>,
     ) -> Result<Tag, ExposureError> {
         self.store
-            .register_linked(&self.keys, cards, epoch, self.editorial_enabled, legacy)
+            .register_linked_probed(&self.keys, cards, epoch, self.editorial_enabled, legacy, probe)
             .await
     }
 }

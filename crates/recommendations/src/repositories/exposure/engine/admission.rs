@@ -10,7 +10,7 @@ impl PgFlowEngine {
         cards: &[CardObservation],
         epoch: i64,
     ) -> Result<Tag, ExposureError> {
-        self.register(keys, cards, epoch, false, None).await
+        self.register(keys, cards, epoch, false, None, None).await
     }
 
     /// Register trusted render occurrences, including current editorial placements.
@@ -20,7 +20,7 @@ impl PgFlowEngine {
         cards: &[CardObservation],
         epoch: i64,
     ) -> Result<Tag, ExposureError> {
-        self.register(keys, cards, epoch, true, None).await
+        self.register(keys, cards, epoch, true, None, None).await
     }
 
     /// Shadow-only ephemeral correlation to the trusted renderer's legacy proofs.
@@ -32,10 +32,24 @@ impl PgFlowEngine {
         mixed: bool,
         legacy: &[Tag],
     ) -> Result<Tag, ExposureError> {
+        self.register_linked_probed(keys, cards, epoch, mixed, legacy, None)
+            .await
+    }
+
+    pub async fn register_linked_probed(
+        &self,
+        keys: &Keyring,
+        cards: &[CardObservation],
+        epoch: i64,
+        mixed: bool,
+        legacy: &[Tag],
+        probe: Option<&RegistrationProbe>,
+    ) -> Result<Tag, ExposureError> {
         if cards.len() != legacy.len() {
             return Err(ExposureError::Invalid);
         }
-        self.register(keys, cards, epoch, mixed, Some(legacy)).await
+        self.register(keys, cards, epoch, mixed, Some(legacy), probe)
+            .await
     }
 
     async fn register(
@@ -45,6 +59,7 @@ impl PgFlowEngine {
         epoch: i64,
         mixed: bool,
         legacy: Option<&[Tag]>,
+        probe: Option<&RegistrationProbe>,
     ) -> Result<Tag, ExposureError> {
         if cards.is_empty()
             || cards.len() > manifest::MAX_CARDS
@@ -55,8 +70,10 @@ impl PgFlowEngine {
             return Err(ExposureError::Invalid);
         }
         let count = i16::try_from(cards.len()).map_err(|_| ExposureError::Invalid)?;
-        let mut tx = self.transaction().await?;
+        let mut tx = self.transaction_probed(probe).await?;
+        RegistrationProbe::mark(probe, 3);
         epoch_fence(&mut tx, Some(epoch), false).await?;
+        RegistrationProbe::mark(probe, 4);
         let ids: Vec<_> = cards.iter().map(|card| card.book_id).collect();
         let eligible: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM unnest($1::bigint[]) AS x(book_id)
@@ -68,6 +85,7 @@ impl PgFlowEngine {
         if eligible != i64::from(count) {
             return Err(ExposureError::Forbidden);
         }
+        RegistrationProbe::mark(probe, 5);
         let editorial = super::editorial::Placements::collect(cards)?;
         editorial.lock(&mut tx).await?;
         let issued = clock(&mut tx).await?;
@@ -78,6 +96,7 @@ impl PgFlowEngine {
             .issue(issued, cards)
             .ok_or(ExposureError::Unavailable)?;
         let shard = i16::from(row.digest[0] % 16);
+        RegistrationProbe::mark(probe, 6);
         sqlx::query(
             "INSERT INTO public.flow_engine_pages(digest,shard,key_id,nonce,manifest,cards,issued_ms,expires_ms)
              VALUES($1,$2,$3,$4,$5,$6,$7,$8)",
@@ -86,6 +105,7 @@ impl PgFlowEngine {
         .bind(row.nonce.as_slice()).bind(&row.manifest).bind(count)
         .bind(row.issued_ms).bind(row.expires_ms)
         .execute(&mut *tx).await?;
+        RegistrationProbe::mark(probe, 7);
         let reserved = sqlx::query(
             "UPDATE public.flow_engine_capacity SET live_cards=live_cards+$2
              WHERE shard=$1 AND live_cards+$2<=6250",
@@ -97,10 +117,13 @@ impl PgFlowEngine {
         if reserved.rows_affected() != 1 {
             return Err(ExposureError::Capacity);
         }
+        RegistrationProbe::mark(probe, 8);
         if let Some(legacy) = legacy {
             cohort::link(&mut tx, row.digest, cards, legacy).await?;
         }
+        RegistrationProbe::mark(probe, 9);
         epoch_fence(&mut tx, Some(epoch), true).await?;
+        RegistrationProbe::mark(probe, 10);
         tx.commit().await?;
         Ok(tag)
     }
