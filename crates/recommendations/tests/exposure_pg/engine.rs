@@ -138,7 +138,7 @@ async fn engine_expired_pending_receipt_survives_until_projected() {
     let keys = Keyring::new(Key::new(9, [9; 32]).unwrap(), None).unwrap();
     let cards = [f.card(0), f.card(0), f.card(1)];
     // Historical accepted fixture, not a production clock override.
-    let (_, row) = keys.issue(now - 960_000, &cards).unwrap();
+    let (_, row) = keys.issue(now - 182 * 86_400_000, &cards).unwrap();
     let shard = i16::from(row.digest[0] % 16);
     let mut tx = f.pool.begin().await.unwrap();
     sqlx::query(
@@ -192,6 +192,8 @@ async fn engine_expired_pending_receipt_survives_until_projected() {
     blocker.rollback().await.unwrap();
     assert!(store.project_next().await.unwrap());
     assert!(store.projection_is_clear().await.unwrap());
+    // Retention must not erase the aggregate that reaping still needs.
+    assert_eq!(store.prune_hourly().await.unwrap(), 0);
     assert!(store.reap_next(30_000).await.unwrap());
     assert!(!store.reap_next(30_000).await.unwrap());
     for (index, expected) in [(0, (2, 1, 1, 1)), (1, (1, 0, 0, 1))] {
@@ -222,6 +224,25 @@ async fn engine_expired_pending_receipt_survives_until_projected() {
     .await
     .unwrap();
     assert_eq!(reserved, (0, 0));
+    let recent = now - now % 3_600_000;
+    sqlx::query(
+        "INSERT INTO public.flow_engine_hourly(bucket_ms,book_id,surface,campaign_id,slot,opportunities)
+         VALUES($1,$2,'home',0,'',1)",
+    )
+    .bind(recent)
+    .bind(f.books[0])
+    .execute(&f.pool)
+    .await
+    .unwrap();
+    assert_eq!(store.prune_hourly().await.unwrap(), 2);
+    let surviving: Vec<i64> = sqlx::query_scalar(
+        "SELECT bucket_ms FROM public.flow_engine_hourly WHERE book_id=ANY($1::bigint[])",
+    )
+    .bind(&f.books)
+    .fetch_all(&f.pool)
+    .await
+    .unwrap();
+    assert_eq!(surviving, vec![recent]);
     sqlx::query("DELETE FROM public.flow_engine_hourly WHERE book_id=ANY($1::bigint[])")
         .bind(&f.books)
         .execute(&f.pool)

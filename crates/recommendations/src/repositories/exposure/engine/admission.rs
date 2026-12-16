@@ -95,7 +95,7 @@ impl PgFlowEngine {
         actor: Option<i64>,
         epoch: i64,
     ) -> Result<EngineReceipt, ExposureError> {
-        self.append(keys, bytes, actor, epoch, false).await
+        self.append(keys, bytes, actor, epoch, false, false).await
     }
 
     /// Append to a mixed page without changing an already committed receipt.
@@ -106,7 +106,20 @@ impl PgFlowEngine {
         actor: Option<i64>,
         epoch: i64,
     ) -> Result<EngineReceipt, ExposureError> {
-        self.append(keys, bytes, actor, epoch, true).await
+        self.append(keys, bytes, actor, epoch, true, true).await
+    }
+
+    /// Apply the live web editorial switch to new admissions, not immutable replays.
+    pub async fn append_shadow(
+        &self,
+        keys: &Keyring,
+        bytes: &[u8],
+        actor: Option<i64>,
+        epoch: i64,
+        editorial_enabled: bool,
+    ) -> Result<EngineReceipt, ExposureError> {
+        self.append(keys, bytes, actor, epoch, true, editorial_enabled)
+            .await
     }
 
     async fn append(
@@ -116,6 +129,7 @@ impl PgFlowEngine {
         actor: Option<i64>,
         epoch: i64,
         mixed: bool,
+        editorial_enabled: bool,
     ) -> Result<EngineReceipt, ExposureError> {
         if bytes.len() > wire::MAX_FRAME_BYTES {
             return Err(ExposureError::Invalid);
@@ -166,11 +180,23 @@ impl PgFlowEngine {
             return Err(ExposureError::Expired);
         }
         let editorial = super::editorial::Placements::collect(&cards)?;
-        editorial.lock(&mut tx).await?;
+        if editorial_enabled {
+            editorial.lock(&mut tx).await?;
+        }
         let stamp = reserve_receipt(&mut tx, &page).await?;
         let ids: Vec<_> = cards.iter().map(|card| card.book_id).collect();
-        let allowed =
-            allowed(&mut tx, &ids, actor).await? & !editorial.denied(&mut tx, stamp).await?;
+        let denied = if editorial_enabled {
+            editorial.denied(&mut tx, stamp).await?
+        } else {
+            cards.iter().enumerate().fold(0_u128, |mask, (i, card)| {
+                if card.editorial.is_some() {
+                    mask | (1_u128 << i)
+                } else {
+                    mask
+                }
+            })
+        };
+        let allowed = allowed(&mut tx, &ids, actor).await? & !denied;
         let mut accepted = frame.masks.map(|mask| mask & allowed);
         if stamp - page.witness.issued_ms < 1000 {
             accepted[1] = 0;

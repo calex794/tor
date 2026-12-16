@@ -1,4 +1,4 @@
-//! Default-disconnected FLOW-ENGINE journal owner. No HTTP or runtime switch here.
+//! FLOW-ENGINE journal owner. No HTTP or runtime switch here.
 use super::write::epoch_fence;
 use crate::domain::{
     exposure::{Counts, ExposureError},
@@ -16,6 +16,7 @@ mod admission;
 mod editorial;
 mod project;
 mod quiescent;
+mod retention;
 mod rollup;
 
 #[derive(Clone)]
