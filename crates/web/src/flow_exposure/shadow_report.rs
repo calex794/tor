@@ -28,12 +28,7 @@ pub(super) async fn load(
     if ids.is_empty() {
         return None;
     }
-    // One extra closed hour avoids claiming that the 30s receipt grace elapsed
-    // merely because the existing report's 15-minute TTL boundary elapsed.
-    let bucket = report
-        .until_epoch
-        .checked_mul(1000)?
-        .checked_sub(7_200_000)?;
+    let bucket = shadow_bucket(report.until_epoch, report.checked_at_epoch)?;
     let evidence = timeout_at(deadline, source.cohort_closed_hour(bucket, &ids))
         .await
         .ok()
@@ -43,6 +38,20 @@ pub(super) async fn load(
         books: ids.len(),
         evidence,
     })
+}
+
+fn shadow_bucket(report_until: i64, checked_at: i64) -> Option<i64> {
+    const HOUR: i64 = 3600;
+    // The main report's rounded second can be slightly ahead of DB clock.
+    // Wait the 15-minute TTL, 30-second grace and one rounding-safe second.
+    let compact_until = checked_at
+        .checked_sub(931)?
+        .div_euclid(HOUR)
+        .checked_mul(HOUR)?;
+    let bucket = report_until.min(compact_until).checked_sub(HOUR)?;
+    (bucket >= 0 && bucket % HOUR == 0)
+        .then_some(bucket)?
+        .checked_mul(1000)
 }
 
 impl Panel {
@@ -89,5 +98,23 @@ impl Panel {
             }
         }
         out.push_str("<p>Совпадение выборки не доказывает полноту браузерных сигналов или всего трафика. Повторные запросы имеют разные метрики и не сравниваются как равные.</p></section>");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn selects_latest_safe_hour_for_closed_and_calendar_reports() {
+        let until = 18 * 3600;
+        let preceding = 16 * 3_600_000;
+        let just_closed = 17 * 3_600_000;
+        assert_eq!(shadow_bucket(until, until + 900), Some(preceding));
+        assert_eq!(shadow_bucket(until, until + 930), Some(preceding));
+        assert_eq!(shadow_bucket(until, until + 931), Some(just_closed));
+        assert_eq!(shadow_bucket(24 * 3600, until + 931), Some(just_closed));
+        assert_eq!(shadow_bucket(17 * 3600, until + 931), Some(preceding));
+        assert_eq!(shadow_bucket(i64::MAX, i64::MIN), None);
     }
 }
