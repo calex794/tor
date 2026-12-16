@@ -1,7 +1,9 @@
 //! Real keyset sweep across a sparse 100k-book disposable catalog.
 use super::*;
-use std::io::Write;
-use std::time::{Duration, Instant};
+use std::{
+    io::Write,
+    time::{Duration, Instant},
+};
 use tor_books::repositories::postgres::PaidOpeningPlanOutcome;
 
 const CATALOG: i64 = 100_000;
@@ -45,11 +47,7 @@ async fn seed(pool: &PgPool, owner: i64, prefix: &str) -> i64 {
     boundary
 }
 
-async fn enable(
-    service: &PgAuthoring,
-    digest: &[u8; 32],
-    active: &[i64; 4],
-) {
+async fn enable(service: &PgAuthoring, digest: &[u8; 32], active: &[i64; 4]) {
     for &id in active {
         assert_eq!(
             service
@@ -152,6 +150,19 @@ async fn sweep(
         .unwrap();
         assert_eq!(slots, 1);
     }
+    let effects: (i64, i64, i64, i64) = sqlx::query_as(
+        "SELECT
+           (SELECT count(*) FROM book_paid_opening_authorizations WHERE book_id>$1 AND book_id<=$2),
+           (SELECT count(*) FROM book_paid_free_opening_slots WHERE book_id>$1 AND book_id<=$2),
+           (SELECT count(*) FROM book_paid_opening_execution_caps WHERE book_id>$1 AND book_id<=$2),
+           (SELECT count(*) FROM chapter_tariff_transition_receipts WHERE book_id>$1 AND book_id<=$2)",
+    )
+    .bind(boundary)
+    .bind(boundary + CATALOG)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert_eq!(effects, (4, 4, 4, 0));
     times
 }
 
