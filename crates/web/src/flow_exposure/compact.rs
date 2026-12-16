@@ -46,13 +46,12 @@ impl Collector {
     pub(super) async fn register(
         &self,
         cards: &[CardObservation],
+        legacy: &[Tag],
         epoch: i64,
     ) -> Result<Tag, ExposureError> {
-        if self.editorial_enabled {
-            self.store.register_mixed(&self.keys, cards, epoch).await
-        } else {
-            self.store.register_organic(&self.keys, cards, epoch).await
-        }
+        self.store
+            .register_linked(&self.keys, cards, epoch, self.editorial_enabled, legacy)
+            .await
     }
 }
 

@@ -291,6 +291,17 @@ async fn check_engine(
         .clone()
         .with_compact_engine(Keyring::new(key, None).unwrap());
     let (compact, tag) = trial_home_tag(runtime.clone(), [organic, ad, ad]).await;
+    let digest: Tag = Sha256::digest(tag).into();
+    assert_eq!(
+        sql(
+            &f.url,
+            &format!(
+                "SELECT count(*) FROM flow_engine_shadow_links WHERE page=decode('{}','hex')",
+                hex::encode(digest)
+            )
+        ),
+        "3"
+    );
     let mut frame = vec![1, 3, 1, 0];
     frame.extend_from_slice(&tag);
     frame.extend_from_slice(&[0, 0, 7]); // Click all three, no synthesized views.

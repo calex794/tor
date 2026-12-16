@@ -105,6 +105,7 @@ impl PgFlowEngine {
             })
             .collect();
         rollup::apply(&mut tx, page.witness.issued_ms, &cards, &deltas).await?;
+        cohort::finish(&mut tx, &page).await?;
         sqlx::query("DELETE FROM public.flow_engine_receipts WHERE page=$1")
             .bind(digest.as_slice())
             .execute(&mut *tx)

@@ -104,3 +104,28 @@ compares opportunities/rendered/views/clicks/expired-unobserved per key and
 reports missing keys and distinct replay metrics. Empty or settled data is not
 proof of equal coverage. Shadow opt-outs, independently timed issuance and
 transport failures mean that whole-site totals cannot yet certify parity.
+
+## Matched cohort diagnostics (implementation, acceptance pending)
+
+The shadow renderer now registers the same occurrence roster and a bounded
+list of independent legacy proof digests in the compact issuance transaction.
+There is no user/session/browser identifier and no bearer token. A single
+statement-level legacy expiry hook captures final bits from actual expired,
+metadata-matching legacy proofs in the deletion transaction; it skips locked
+links rather than waiting on the compact finalizer. This adds an indexed
+shadow-table check to legacy expiry even when the shadow is off. Its overhead
+and lock behavior must be included in SCALE. No legacy admission or report
+counter is changed. Compact reaping compares each paired occurrence before
+atomically rolling up the cohort and deleting all links with the page.
+Uncaptured legacy final state is missing, a different UTC hour is a boundary
+mismatch; neither is imputed as zero. Mismatch counts compare the individual
+final rendered/viewed/clicked bits, not just totals that could cancel out.
+The 181-day bounded retention also covers shadow cohort aggregates. The
+read-only capacity audit compares all 16 reservations with actual page cards
+and unapplied receipts in one statement. It never silently repairs evidence.
+The closed-hour cohort query compares only explicit book IDs, reports the
+legacy opportunity denominator separately, and does not claim whole-site
+coverage, empty-window parity, or a zero missing-callback rate. A committed
+registration is not proof of delivery to the browser. Actual report rendering,
+real-browser matched scenarios, crash injection and exact-head CI still need
+acceptance before merge. The shadow remains disabled by default.

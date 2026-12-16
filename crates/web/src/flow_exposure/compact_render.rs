@@ -71,7 +71,16 @@ pub(super) fn begin(state: &Runtime, request: &mut Request) -> Option<Arc<Roster
 pub(super) async fn signed_marker(state: &Runtime, roster: &Roster, html: &str) -> Option<String> {
     let source = state.compact.as_ref()?;
     let epoch = state.gate.epoch()?;
-    let cards = matching_cards(&roster.cards.lock().ok()?, html)?;
+    let (cards, legacy) = {
+        let candidates = roster.cards.lock().ok()?;
+        let cards = matching_cards(&candidates, html)?;
+        let legacy = candidates
+            .iter()
+            .map(|(proof, _)| tor_recommendations::services::exposure::digest(proof))
+            .collect::<Result<Vec<_>, _>>()
+            .ok()?;
+        (cards, legacy)
+    };
     if cards
         .iter()
         .any(|card| !roster.surfaces.contains(&card.surface))
@@ -80,10 +89,13 @@ pub(super) async fn signed_marker(state: &Runtime, roster: &Roster, html: &str) 
     }
     // No browser marker before the page witness has committed. Opt out on
     // uncertainty, without affecting the legacy script or the page body.
-    let tag = tokio::time::timeout(Duration::from_millis(90), source.register(&cards, epoch))
-        .await
-        .ok()?
-        .ok()?;
+    let tag = tokio::time::timeout(
+        Duration::from_millis(90),
+        source.register(&cards, &legacy, epoch),
+    )
+    .await
+    .ok()?
+    .ok()?;
     Some(format!(
         "<meta name=\"tor-flow-page\" content=\"{}\" data-cards=\"{}\">",
         URL_SAFE_NO_PAD.encode(tag),
