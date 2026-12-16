@@ -84,11 +84,11 @@ mod operator_overview;
 mod operator_traces;
 mod package_purchase_link;
 mod pages;
-pub mod release_version;
 #[cfg(feature = "s3-paid")]
 pub mod paid_author_assets;
 #[cfg(feature = "s3-paid")]
 pub mod paid_author_publish;
+pub mod release_version;
 #[cfg(feature = "s3-free")]
 pub use free_s3_router::router_with_postgres_reading_auth_free_s3;
 mod paid_grants_http;
