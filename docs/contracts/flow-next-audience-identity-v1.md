@@ -37,7 +37,26 @@ Counts remain exact for existing FLOW opportunities, views, clicks and C canonic
 
 ## 4. HLL and storage experiment
 
-Start with synthetic data only. Compare exact sorted sets, sparse/dense HLL or HLL++ with p=12 and p=14 as test candidates. A dense 6-bit packing uses 3 or 12 KiB respectively, theoretical asymptotic standard error 1.625% or 0.8125%; actual serialized/PG size and empirical tails must be measured. No production precision or promotion threshold selected. Exact sparse lists of hashes remain linkable/pseudonymous state, not anonymized by their representation.
+### 2026-12-16 owner priority: resource-first approximate reach
+
+Owner clarified that exact unique reach, including small books, is not required; minimize memory/storage and write amplification with acceptable statistical error. This does not relax exact FLOW/C/finance counters, admission, privacy, coverage, or the independent rollout gate. Supersedes the original p12/p14-first experiment plan; no production precision is approved yet.
+
+Use the same HLL register semantics in sparse and dense representations, not a mandatory Exact Set. Exact sets belong in independent synthetic test oracles only. Candidate baseline: p8 (256 registers), with Ertl estimation, p7/p9/p10 as comparison arms. Prefer one compatible precision/hash domain for rollups; do not make site/author precision higher by upsampling book sketches. Any separate higher-precision cohort needs its own measured benefit and compatible direct contributions, not summation of counts. Namespace and metric separation remain mandatory.
+
+| Precision | Dense 6-bit payload | Asymptotic relative standard error | Max observed RMSE | Max observed p95 absolute relative error, n >= 25 |
+| --- | ---: | ---: | ---: | ---: |
+| p7 | 96 B | 9.19% | 9.52% | 19.23% |
+| p8 | 192 B | 6.50% | 6.63% | 14.03% |
+| p9 | 384 B | 4.60% | 4.94% | 8.89% |
+| p10 | 768 B | 3.25% | 3.17% | 5.86% |
+
+Synthetic exploratory evidence (2026-12-16): NumPy default_rng seeds 20261216..20261343, 128 nested uniform 64-bit hash streams, n = 1, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 10000, 100000; low p hash bits select register, leading-zero count plus one on remaining bits, register maxima; Ertl histogram estimator (sigma/tau, alpha = 1/(2 ln 2)). RMSE is the maximum across tested cardinalities of sqrt(mean(relative error squared)); p95 is the maximum across n >= 25 of the empirical 95th percentile of absolute relative error. Low counts have discrete collision errors: at n=5 p8 empirical p95 was 19.37%, about one reader, not a failure of a fixed percentage SLA. This is exploratory model evidence, not Rust/PG acceptance, a guarantee on error tails, or measured resource usage. Independent Rust oracle must reproduce and extend it (including n=0, 1M, deterministic rank edge cases, duplicate/skewed inputs, confidence and absolute errors at low n).
+
+Candidate sparse encoding: sorted unique (register index, rank) entries, 2 bytes each for p7..p10; dense payload packed 6 bits/register. Empty/unobserved scopes allocate no persisted row. Switch representation by actual encoded byte cost (p8 dense at 96 occupied registers or earlier when headers justify it). Canonical encoding, bounded decode, strict rank/index and duplicate validation, version/precision/hash-domain checks; register-max merges must preserve identical register arrays across sparse/dense and partition/replay. Do not retain complete identity hashes in sketches. Compare packed persisted payload with simpler byte-per-register working buffers; CPU, allocator and peak RSS may favor the latter. No extra compression tiers or external service without measured net savings.
+
+For p8, observed median modeled payload (excluding headers, allocation and database overhead): n=1: 2 B; 5: 10 B; 25: 48 B; 50: 92 B; 100: 168 B; >=250: 192 B for tested cardinalities. One million dense aggregates use ~183.1 MiB of register payload (p12 ~2.86 GiB; p14 ~11.44 GiB). This is one aggregate per scope, not a forecast of table size or total retention: count active scope-days, metrics and namespaces separately. Sparse lists of full identity hashes are not required and pseudonymity/anonymization still requires review.
+
+Prioritize bounded working set, serialized bytes, total table/index size, WAL bytes, CPU, throughput, projection lag and request tail latency over reducing unique-reach error below the useful range. Provisional experiment target: p8 RMSE <= 10% across tested nonzero sizes, report p95/p99 and absolute count errors rather than claim a 10% hard maximum; compare resource use with p7/p9/p10 and the existing exact-counter-only baseline. Quantify a bounded worker budget (start with an 8 MiB candidate for active sketch working state including map overhead; measure actual RSS separately). On budget pressure flush/coalesce in durable transactions, never drop acknowledged work. Freeze real acceptance thresholds only after measured baseline and review.
 
 Allocate only for observed scope/day/metric. Do not preallocate for every book/chapter/hour. Start with site/day, then observed book/day, and campaign only if justified; do not multiply all dimensions eagerly. Preserve exact hourly FLOW reporting (currently 181 days); choose separate identified-state and sketch retention after review. Use bounded background aggregation in Rust/PostgreSQL first. Compare grouped merges and coalescing versus per-event updates. No new Redis/ClickHouse or dependency before evidence and normal dependency review. Merge compatible sketches by register maxima, version/hash/precision checks; union by actual set overlap, not addition of estimates. Bounded decode and allocation; incompatible or corrupt sketch returns explicit error/Unknown.
 
@@ -56,11 +75,11 @@ New path default-off with separate kill switch and fail-closed eligibility; keep
 | Package | Deliverable / gate |
 | --- | --- |
 | HLL-01 | F/A/C/I inventory of existing canonical identity, retired gates, exact sources and purpose/legal matrix; separate metrics for accounts/guests; synthetic fixtures allowed before legal review |
-| HLL-02 | Pure Rust exact vs adaptive sketch oracle: deterministic vectors, 0/1/low/high cardinality, empirical error distributions over seeds, duplicates, partition/union parity, version mismatch, malformed inputs, memory bounds |
+| HLL-02 | Pure Rust sparse/dense p7..p10 HLL + Ertl vs independent exact oracle: deterministic vectors, 0/1/low/high cardinality, empirical RMSE/tails and absolute low-count errors, duplicates, partition/union parity, version mismatch, malformed inputs, measured memory/CPU bounds |
 | HLL-03 | Synthetic PG storage and grouped projection experiment in existing exposure_pg target; same exact counters, rollback/restart/replay/expiry, bytes/WAL/lag and active-key budgets |
 | HLL-04 | New isolated binding/eligibility and erasure contract; actual HTTP/browser actor change, forgery, logout/revocation, late/replay, no-JS and anonymous fallback; no changes to legacy guards |
 | HLL-05 | Only after HLL-01/04 review and prerequisite FLOW-NEXT durable mixed HTTP, per-key parity and retention gates: additive migration and default-off worker/rollup; independent C exact oracle |
 | HLL-06 | Coverage and aggregate-only reports, author scope and small-cell protection; realistic mixed load, 1M books, actual TTL/autovacuum and retention evidence; require exact-head and post-merge CI |
 | HLL-07 | Separate scope proposals for sessions, D1/D7/D30 and attribution; evaluate bounded joins, erasure and legal basis before implementing or enabling them |
 
-No invented readiness percentage. All packages are planned, not implemented. Existing FLOW-NEXT-RETENTION-04, mixed signed HTTP, exact metric/health parity and load gates remain mandatory; HLL work does not replace them.
+No invented readiness percentage. HLL-02 has exploratory synthetic model evidence only; all runtime packages remain planned, not implemented. Existing FLOW-NEXT-RETENTION-04, mixed signed HTTP, exact metric/health parity and load gates remain mandatory; HLL work does not replace them.
