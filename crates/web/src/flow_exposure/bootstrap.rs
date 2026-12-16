@@ -58,6 +58,11 @@ async fn start_inner(
                 );
                 if store.available().await {
                     runtime = runtime.with_compact_policy(keys, crate::editorial_http::enabled());
+                    if std::env::var("TOR_FLOW_HEARTBEAT_SHADOW_ENABLED").as_deref() == Ok("1")
+                        && let Some(collector) = runtime.compact.as_mut()
+                    {
+                        collector.enable_heartbeat();
+                    }
                 } else {
                     tracing::warn!("FLOW compact shadow schema unavailable; legacy remains active");
                 }
