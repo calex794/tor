@@ -43,18 +43,25 @@ async function lane(browser,index,start){
     try{
       const answer=await page.goto(origin+'/',{waitUntil:'domcontentloaded',timeout:4500});
       if(!answer||answer.status()!==200){rows.push({second,status:answer?.status()||'no_response'});continue;}
-      const cards=page.locator('[data-flow-proof]');
-      const left=await cards.count();
-      const marker=page.locator('meta[name="tor-flow-page"]');
-      const count=await marker.count();
-      const stated=count===1?Number(await marker.getAttribute('data-cards')):null;
-      const token=count===1?await marker.getAttribute('content'):null;
-      const valid=count===1&&stated===left&&left>0&&left<=128&&/^[A-Za-z0-9_-]{43}$/.test(token||'');
-      const matches=await page.evaluate(()=>document.visibilityState==='visible');
-      rows.push({second,status:200,latencyMs:Math.round(performance.now()-before),cards:left,
-        foreground:matches,marker:valid?markerDigest(token):null,
-        consistent: mode==='compact'?valid:count===0});
-      if(left>0)await cards.first().scrollIntoViewIfNeeded({timeout:750}).catch(()=>{});
+      // Read the roster and its marker in one DOM turn; do not compare two snapshots
+      // when a legacy rail is replaced asynchronously.
+      const state=await page.evaluate(()=>{
+        const markers=document.querySelectorAll('meta[name="tor-flow-page"]');
+        const cards=document.querySelectorAll('[data-flow-proof]');
+        return {count:markers.length, cards:cards.length,
+          stated:markers.length===1?Number(markers[0].getAttribute('data-cards')):null,
+          token:markers.length===1?markers[0].getAttribute('content'):null,
+          foreground:document.visibilityState==='visible'};
+      });
+      const {count,cards,stated,token,foreground}=state;
+      const markerState=count===0?'missing':count!==1?'duplicate':
+        !/^[A-Za-z0-9_-]{43}$/.test(token||'')?'malformed':
+          stated!==cards||cards<1||cards>128?'roster_mismatch':'signed';
+      const valid=markerState==='signed';
+      rows.push({second,status:200,latencyMs:Math.round(performance.now()-before),cards,stated,
+        foreground,markerState,marker:valid?markerDigest(token):null,
+        consistent:mode==='compact'?valid:count===0});
+      if(cards>0)await page.locator('[data-flow-proof]').first().scrollIntoViewIfNeeded({timeout:750}).catch(()=>{});
       await pause(Math.max(0,1100-(performance.now()-before)));
     }catch(error){rows.push({second,status:'navigation_uncertain',kind:error.name});}
   }

@@ -2,6 +2,7 @@
 import http from 'k6/http';
 import {sleep, check} from 'k6';
 import execution from 'k6/execution';
+import { Counter } from 'k6/metrics';
 const origin = 'http://127.0.0.1:3089';
 const endpoint = origin + '/api/v1/me/progress/free';
 const seconds = Number(__ENV.TOR_FLOW_SCALE_SECONDS || '30');
@@ -33,6 +34,13 @@ export function setup() {
   }
   return {users};
 }
+const statusKeys=['401','403','409','429','5xx','transport','other'];
+const failureCounts=Object.fromEntries(['read','write'].flatMap(operation=>
+  statusKeys.map(status=>[operation+'_'+status,new Counter('flow_progress_failure_'+operation+'_'+status)])));
+function failure(operation,status){
+  const key=statusKeys.includes(String(status))?String(status):status>=500?'5xx':!status?'transport':'other';
+  failureCounts[operation+'_'+key].add(1);
+}
 let jar;
 export default function(data){
   const before=Date.now();
@@ -45,12 +53,17 @@ export default function(data){
   }
   const headers={Origin:origin};
   const get=http.get(endpoint+'?chapter_id=401',{jar,headers,tags:{name:'progress_current'}});
-  if(!check(get,{'progress can be read':r=>r.status===200}))return;
+  if(!check(get,{'progress can be read':r=>r.status===200})){
+    failure('read',get.status);
+    return;
+  }
   const previous=get.json(),next=Number(previous.revision)+1;
   const put=http.put(endpoint,JSON.stringify({chapter_id:'401',version_id:'501',block_id:1,
     char_offset:next,expected_revision:previous.revision}),
     {jar,headers:{...headers,'x-csrf-token':user.csrf,'Content-Type':'application/json'},
       tags:{name:'forward_progress_write'}});
-  check(put,{'new offset committed once':r=>r.status===200&&Number(r.json().revision)===next});
+  if(!check(put,{'new offset committed once':r=>r.status===200&&Number(r.json().revision)===next})){
+    failure('write',put.status);
+  }
   sleep(Math.max(0,1000-(Date.now()-before))/1000);
 }

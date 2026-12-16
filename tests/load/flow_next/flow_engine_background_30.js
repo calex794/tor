@@ -20,7 +20,7 @@ export const options = {
   scenarios: {
     flow_scale_background: {
       executor: 'constant-arrival-rate', rate, timeUnit: '1s', duration: duration + 's',
-      preAllocatedVUs: 45, maxVUs: 140, gracefulStop: '5s',
+      preAllocatedVUs: 140, maxVUs: 140, gracefulStop: '5s',
     },
   },
   thresholds: { dropped_iterations: ['count==0'] },
