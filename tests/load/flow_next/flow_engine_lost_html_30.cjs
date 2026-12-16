@@ -46,9 +46,14 @@ function lostState(id) {
       await new Promise(resolve=>setTimeout(resolve,100));
     }
     assert.equal(state,'t|0|0','a lost page records opportunities but no browser receipt');
-    const recovered=await page.goto(origin+'/',{waitUntil:'domcontentloaded',timeout:5000});
+    console.log('FLOW_SCALE_LOST_HTML_PERSISTENCE_OK registered=true projected=true receipts=0');
+    // Chromium may still be committing its error document after a canceled
+    // navigation. A fresh browser context cannot inherit that navigation.
+    await page.close();
+    const recoveryPage=await browser.newPage({ javaScriptEnabled:false });
+    const recovered=await recoveryPage.goto(origin+'/',{waitUntil:'domcontentloaded',timeout:5000});
     assert.equal(recovered.status(),200);
-    const next=await page.locator('meta[name="tor-flow-page"]').getAttribute('content',{timeout:1500});
+    const next=await recoveryPage.locator('meta[name="tor-flow-page"]').getAttribute('content',{timeout:1500});
     assert.notEqual(digest(next),upstreamId);
     console.log('FLOW_SCALE_LOST_HTML_OK registered=true projected=true receipts=0 fresh_marker=true');
   } finally { await browser.close(); }
