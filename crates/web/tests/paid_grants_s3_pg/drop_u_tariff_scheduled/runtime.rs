@@ -133,7 +133,9 @@ async fn rejected(url: &str) {
     let mut reason = String::new();
     std::io::Read::read_to_string(&mut process.0.stderr.take().unwrap(), &mut reason).unwrap();
     assert!(!status.success());
-    assert!(reason.contains("DROP-U tariff worker requires prepared guest-prefix and chapter SEO workers"));
+    assert!(reason.contains(
+        "DROP-U tariff worker requires prepared guest-prefix and chapter SEO workers"
+    ));
 }
 
 async fn operator_row(http: &reqwest::Client, origin: &str) -> String {
@@ -214,9 +216,10 @@ async fn witness(
     assert_eq!(fixture.counters(), "2|0|f|0|0|2");
 
     let (cmd, origin) = command(fixture.url, false);
-    let process = start(cmd, &origin, &http).await;
+    let mut process = start(cmd, &origin, &http).await;
     assert!(operator_row(&http, &origin).await.contains("Отключён настройкой"));
     tokio::time::sleep(Duration::from_secs(17)).await;
+    process.alive();
     assert_eq!(fixture.counters(), "2|0|f|0|0|2");
     process.stop().await;
 
@@ -224,10 +227,20 @@ async fn witness(
     let mut process = start(cmd, &origin, &http).await;
     wait_for(&mut process, fixture, "1|1|f|1|0|2").await;
     assert_body(&http, &origin, first).await;
-    assert!(operator_row(&http, &origin).await.contains("Запущен в текущем процессе"));
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let row = operator_row(&http, &origin).await;
+            assert!(row.contains("Запущен в текущем процессе"));
+            if row.contains("Циклы с продвижением</dt><dd>1</dd>") {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    })
+    .await
+    .expect("actual completed worker cycle must be observable");
     process.stop().await;
     fixture.assert_opened(first).await;
-    assert_eq!(fixture.candidate(second.pinned).await, *second);
     assert_eq!(fixture.counters(), "1|1|f|1|0|2");
     let epoch = scalar(
         fixture.url,
@@ -242,6 +255,7 @@ async fn witness(
         fixture.url,
         &format!("UPDATE chapters SET admin_hold=false WHERE id={id}"),
     );
+    assert_eq!(fixture.candidate(second.pinned).await, *second);
     expire(fixture, claim);
     let (cmd, origin) = command(fixture.url, true);
     let mut process = start(cmd, &origin, &http).await;
