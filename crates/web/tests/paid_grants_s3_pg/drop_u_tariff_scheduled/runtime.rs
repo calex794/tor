@@ -20,13 +20,11 @@ impl Process {
     }
 
     async fn stop(mut self) {
-        assert!(
-            Command::new("kill")
-                .args(["-TERM", &self.0.id().to_string()])
-                .status()
-                .unwrap()
-                .success()
-        );
+        assert!(Command::new("kill")
+            .args(["-TERM", &self.0.id().to_string()])
+            .status()
+            .unwrap()
+            .success());
         let status = tokio::time::timeout(Duration::from_secs(30), async {
             loop {
                 if let Some(status) = self.0.try_wait().unwrap() {
@@ -42,10 +40,7 @@ impl Process {
 }
 
 fn command(url: &str, enabled: bool) -> (Command, String) {
-    assert_eq!(
-        url,
-        "postgresql://tor_app:tor-ci-app@127.0.0.1:5432/tor_ci"
-    );
+    assert_eq!(url, "postgresql://tor_app:tor-ci-app@127.0.0.1:5432/tor_ci");
     assert_eq!(env::var("GITHUB_ACTIONS").as_deref(), Ok("true"));
     assert_eq!(env::var("TOR_TEST_S3_ENDPOINT").as_deref(), Ok(ENDPOINT));
     let local = std::net::TcpListener::bind("127.0.0.1:0")
@@ -133,9 +128,8 @@ async fn rejected(url: &str) {
     let mut reason = String::new();
     std::io::Read::read_to_string(&mut process.0.stderr.take().unwrap(), &mut reason).unwrap();
     assert!(!status.success());
-    assert!(reason.contains(
-        "DROP-U tariff worker requires prepared guest-prefix and chapter SEO workers"
-    ));
+    assert!(reason
+        .contains("DROP-U tariff worker requires prepared guest-prefix and chapter SEO workers"));
 }
 
 async fn operator_row(http: &reqwest::Client, origin: &str) -> String {
@@ -173,13 +167,18 @@ async fn wait_for(process: &mut Process, fixture: &Fixture<'_>, expected: &str) 
 async fn assert_body(http: &reqwest::Client, origin: &str, candidate: &TariffCandidate) {
     let id = candidate.pinned.chapter_id.get();
     let response = http
-        .get(format!("{origin}/api/v1/chapters/{id}/free-grant?format=source"))
+        .get(format!(
+            "{origin}/api/v1/chapters/{id}/free-grant?format=source"
+        ))
         .header(header::ORIGIN, PUBLIC_ORIGIN)
         .send()
         .await
         .unwrap();
     assert_eq!(response.status(), StatusCode::OK);
-    assert_eq!(response.text().await.unwrap(), "Exact scheduled encrypted text");
+    assert_eq!(
+        response.text().await.unwrap(),
+        "Exact scheduled encrypted text"
+    );
 }
 
 fn expire(fixture: &Fixture<'_>, claim: &PaidOpeningSlotClaim) {
@@ -217,7 +216,9 @@ async fn witness(
 
     let (cmd, origin) = command(fixture.url, false);
     let mut process = start(cmd, &origin, &http).await;
-    assert!(operator_row(&http, &origin).await.contains("Отключён настройкой"));
+    assert!(operator_row(&http, &origin)
+        .await
+        .contains("Отключён настройкой"));
     tokio::time::sleep(Duration::from_secs(17)).await;
     process.alive();
     assert_eq!(fixture.counters(), "2|0|f|0|0|2");
