@@ -23,20 +23,7 @@ use tor_web::worker_runtime::{self, Worker};
 /// No schema changes happen during HTTP startup.
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn Error>> {
-    // Read the actual compiled release without loading credentials or services.
-    if env::args().nth(1).as_deref() == Some("--release-sha") {
-        println!("{}", tor_web::release_version::git_sha().unwrap_or("unknown"));
-        return Ok(());
-    }
-    // Read the actual compiled profile without loading credentials or services.
-    if env::args().nth(1).as_deref() == Some("--release-capabilities") {
-        println!(
-            "TOR_RELEASE_CAPABILITIES s3-covers={} s3-free={} s3-paid={} s3-chapter-import={}",
-            cfg!(feature = "s3-covers"),
-            cfg!(feature = "s3-free"),
-            cfg!(feature = "s3-paid"),
-            cfg!(feature = "s3-chapter-import"),
-        );
+    if tor_web::release_version::print_cli_information(env::args().nth(1).as_deref()) {
         return Ok(());
     }
     let bind = env::var("TOR_LISTEN_ADDR").unwrap_or_else(|_| "127.0.0.1:3000".to_owned());
