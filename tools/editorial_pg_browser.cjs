@@ -9,6 +9,9 @@ const db=process.env.APP_URL||'';
 const base=process.env.TOR_EDITORIAL_BASE||'http://127.0.0.1:3108';
 const shots=process.env.TOR_EDITORIAL_SHOTS||'/tmp/editorial-shots';
 const expectObservations=process.env.TOR_EDITORIAL_EXPECT_OBSERVATIONS==='1';
+const expectCompact=process.env.TOR_EDITORIAL_EXPECT_COMPACT==='1';
+const {createHash}=require('node:crypto');
+const compactSlots=new Set();
 const parsed=new URL(db);
 assert.equal(parsed.protocol,'postgresql:');assert.equal(parsed.hostname,'127.0.0.1');
 assert.equal(parsed.port,'5432');assert.equal(parsed.pathname,'/tor_ci');
@@ -92,10 +95,39 @@ function observationResponses(page){
  const events=[];
  page.on('response',response=>{
   if(response.url()!==base+'/api/v1/flow/observations')return;
+  if(response.request().headers()['content-type']==='application/octet-stream')return;
   const body=response.request().postDataJSON();
   events.push({proof:body.proof,kind:body.kind,status:response.status()});
  });
  return events;
+}
+async function compactCard(page,card,campaign,proof){
+ const route=new URL(page.url()).pathname;
+ if(route.startsWith('/read/')){
+  assert.equal(await page.locator('meta[name="tor-flow-page"]').count(),0,'private reader is not a compact surface');
+  return;
+ }
+ const surface=route==='/'?'home':route.startsWith('/books/')?'book_detail':'reader_end';
+ const marker=page.locator('meta[name="tor-flow-page"]');
+ assert.equal(await marker.count(),1,'missing signed compact marker on '+route);
+ const nodes=page.locator('[data-flow-proof]');
+ const count=await nodes.count();
+ assert.equal(await marker.getAttribute('data-cards'),String(count));
+ const raw=await card.getAttribute('data-flow-index');
+ assert.match(raw,/^(0|[1-9][0-9]{0,2})$/);
+ const ordinal=Number(raw);
+ assert.ok(ordinal<count);
+ const hash=token=>{
+  assert.match(token,/^[A-Za-z0-9_-]{43}$/);
+  return createHash('sha256').update(Buffer.from(token,'base64url')).digest('hex');
+ };
+ const compact=hash(await marker.getAttribute('content')), legacy=hash(proof);
+ const byte=ordinal>>>3,bit=1<<(ordinal&7);
+ const linkage="FROM flow_engine_shadow_links l JOIN flow_engine_pages p ON p.digest=l.page WHERE l.page=decode('"+compact+"','hex') AND l.legacy_digest=decode('"+legacy+"','hex') AND l.ordinal="+ordinal+" AND l.campaign_id="+campaign+" AND l.surface='"+surface+"'";
+ const slot=sql("SELECT l.slot "+linkage);
+ assert.ok(['home_featured','home_promo_strip','book_detail_related','chapter_end_free'].includes(slot));
+ await poll(()=>assert.equal(sql("SELECT ((get_byte(p.rendered,"+byte+")&"+bit+")<>0 AND (get_byte(p.viewed,"+byte+")&"+bit+")<>0)::int "+linkage+" AND p.opportunities_applied AND p.pending_count=0"),'1','matched compact card was not projected'));
+ compactSlots.add(slot);
 }
 async function observedCard(page,card,campaign,before,response,events){
  // F proofs are minted by the server only while its collector lease
@@ -129,6 +161,7 @@ async function observedCard(page,card,campaign,before,response,events){
    assert.ok(sums(campaign)[2]>before,'This navigation did not increase its campaign view aggregate');
   });
   assert.deepEqual(await violations(),[],`CSP violations on ${page.url()}`);
+  if(expectCompact)await compactCard(page,card,campaign,proof);
  }catch(error){
   const callbacks=events.filter(event=>event.proof===proof).map(({kind,status})=>({kind,status}));
   const csp=(await currentResponse.allHeaders())['content-security-policy'];
@@ -414,6 +447,10 @@ async function observedCard(page,card,campaign,before,response,events){
   sql(`UPDATE account_roles SET is_active=false WHERE user_id=${actor} AND role='administrator'`);await privateResponse(await page.goto(base+PAGE),403);
   assert.equal(sql('SELECT (SELECT count(*) FROM reader_wallet_entries)||\'|\'||(SELECT count(*) FROM reader_chapter_completions)||\'|\'||(SELECT count(*) FROM rec_subjects)'),baseline);
   assert.ok((await guest.cookies()).length===0);assert.ok((await admin.cookies()).every(c=>['tor-dev-session','tor-dev-csrf'].includes(c.name)));
+  if(expectCompact){
+   assert.deepEqual([...compactSlots].sort(),['book_detail_related','chapter_end_free','home_featured','home_promo_strip']);
+   console.log('FLOW_ENGINE_PUBLIC_SURFACES_OK: real home, book detail, free reader, all four editorial slots; private reader excluded');
+  }
   await guest.close();await admin.close();
   console.log(`PASS editorial native no-JS create/activate/pause/update/end; four real slots;390/1440;live safety;shared observations=${expectObservations}`);
  } finally {

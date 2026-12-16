@@ -52,6 +52,11 @@ fn shared_browser_vector_preserves_occurrences_and_rejects_malformed_frames() {
         .map(|i| u8::from_str_radix(&source[i..i + 2], 16).unwrap())
         .collect();
     let (sequence, slots) = decode(&bytes, 65).unwrap();
+    use tor_recommendations::domain::flow_engine::wire as engine;
+    let production = engine::decode(&bytes, 65).unwrap();
+    assert_eq!(production.sequence, sequence);
+    assert_eq!(production.tag.as_slice(), &bytes[4..36]);
+    assert_eq!(production.masks, [1 | (1 << 64), 1 << 64, 1 << 7]);
     assert_eq!(sequence, 17);
     assert_eq!(slots[0], [true, false, false]);
     assert_eq!(slots[7], [false, false, true]);
@@ -61,6 +66,7 @@ fn shared_browser_vector_preserves_occurrences_and_rejects_malformed_frames() {
     assert_eq!(slots.iter().filter(|s| s[2]).count(), 1);
     for end in 0..bytes.len() {
         assert!(decode(&bytes[..end], 65).is_none());
+        assert!(engine::decode(&bytes[..end], 65).is_none());
     }
     for (at, value) in [
         (0, 2),
@@ -74,8 +80,10 @@ fn shared_browser_vector_preserves_occurrences_and_rejects_malformed_frames() {
         let mut bad = bytes.clone();
         bad[at] = value;
         assert!(decode(&bad, 65).is_none());
+        assert!(engine::decode(&bad, 65).is_none());
     }
     let mut extra = bytes;
     extra.push(0);
     assert!(decode(&extra, 65).is_none());
+    assert!(engine::decode(&extra, 65).is_none());
 }
