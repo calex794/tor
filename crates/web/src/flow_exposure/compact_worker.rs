@@ -9,6 +9,7 @@ const IDLE: Duration = Duration::from_millis(150);
 const BACKOFF: Duration = Duration::from_secs(1);
 const STEP_LIMIT: Duration = Duration::from_secs(2);
 const DRAIN_LIMIT: Duration = Duration::from_secs(6);
+const PRUNE_PERIOD: Duration = Duration::from_secs(60);
 
 pub struct CompactWorker {
     stop: oneshot::Sender<()>,
@@ -20,6 +21,10 @@ impl CompactWorker {
         let (stop, signal) = oneshot::channel();
         let task = tokio::spawn(run(store, signal));
         Self { stop, task }
+    }
+
+    pub(super) fn abort(self) {
+        self.task.abort();
     }
 
     /// The admission endpoint and renderer must both have stopped accepting work.
@@ -41,6 +46,7 @@ impl CompactWorker {
 
 async fn run(store: PgFlowEngine, mut signal: oneshot::Receiver<()>) -> bool {
     let mut pause = Duration::ZERO;
+    let mut next_prune = tokio::time::Instant::now();
     loop {
         tokio::select! {
             biased;
@@ -52,6 +58,15 @@ async fn run(store: PgFlowEngine, mut signal: oneshot::Receiver<()>) -> bool {
             Ok(Ok(false)) => IDLE,
             _ => BACKOFF,
         };
+        if tokio::time::Instant::now() >= next_prune {
+            if !matches!(
+                tokio::time::timeout(STEP_LIMIT, store.prune_hourly()).await,
+                Ok(Ok(_))
+            ) {
+                tracing::warn!("FLOW compact shadow hourly cleanup incomplete");
+            }
+            next_prune = tokio::time::Instant::now() + PRUNE_PERIOD;
+        }
     }
 }
 
@@ -70,7 +85,10 @@ async fn drain(store: &PgFlowEngine) -> bool {
                 }
                 store.projection_is_clear().await
             };
-            if matches!(tokio::time::timeout(STEP_LIMIT, attempt).await, Ok(Ok(true))) {
+            if matches!(
+                tokio::time::timeout(STEP_LIMIT, attempt).await,
+                Ok(Ok(true))
+            ) {
                 return true;
             }
             tokio::time::sleep(BUSY).await;

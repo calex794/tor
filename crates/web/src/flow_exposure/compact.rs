@@ -27,13 +27,15 @@ pub(super) const MEDIA_TYPE: &str = "application/octet-stream";
 pub(super) struct Collector {
     store: PgFlowEngine,
     keys: Arc<Keyring>,
+    editorial_enabled: bool,
 }
 
 impl Collector {
-    pub(super) fn new(accounts: &PgAccounts, keys: Keyring) -> Self {
+    pub(super) fn new(accounts: &PgAccounts, keys: Keyring, editorial_enabled: bool) -> Self {
         Self {
             store: PgFlowEngine::new(accounts.pool().clone()),
             keys: Arc::new(keys),
+            editorial_enabled,
         }
     }
 
@@ -46,7 +48,11 @@ impl Collector {
         cards: &[CardObservation],
         epoch: i64,
     ) -> Result<Tag, ExposureError> {
-        self.store.register_mixed(&self.keys, cards, epoch).await
+        if self.editorial_enabled {
+            self.store.register_mixed(&self.keys, cards, epoch).await
+        } else {
+            self.store.register_organic(&self.keys, cards, epoch).await
+        }
     }
 }
 
@@ -99,6 +105,12 @@ async fn append(
     };
     collector
         .store
-        .append_mixed(&collector.keys, frame, actor, epoch)
+        .append_shadow(
+            &collector.keys,
+            frame,
+            actor,
+            epoch,
+            collector.editorial_enabled,
+        )
         .await
 }

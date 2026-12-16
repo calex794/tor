@@ -303,6 +303,16 @@ async fn check_engine(
         engine.append_mixed(&keys, &frame, None, epoch).await,
         Ok(EngineReceipt::Existing([0, 0, 7]))
     );
+    assert_eq!(
+        engine.append_shadow(&keys, &frame, None, epoch, false).await,
+        Ok(EngineReceipt::Existing([0, 0, 7]))
+    );
+    frame[2] = 3;
+    assert_eq!(
+        engine.append_shadow(&keys, &frame, None, epoch, false).await,
+        Ok(EngineReceipt::Stored([0, 0, 1]))
+    );
+    frame[2] = 1;
     command(store, admin, Action::Pause, active).await;
     private(
         &send_compact(&compact, ORIGIN, &frame).await,

@@ -21,6 +21,7 @@ use tor_recommendations::{
 mod bootstrap;
 mod client;
 mod compact;
+mod compact_config;
 mod compact_render;
 mod compact_worker;
 mod control;
@@ -147,13 +148,25 @@ impl Runtime {
             },
         )
     }
-    /// Explicit opt-in; production bootstrap continues to use the JSON collector.
+    /// Explicit opt-in; legacy JSON remains the authoritative source.
     #[must_use]
     pub fn with_compact_engine(
-        mut self,
+        self,
         keys: tor_recommendations::domain::flow_engine::witness::Keyring,
     ) -> Self {
-        self.compact = Some(compact::Collector::new(&self.accounts, keys));
+        self.with_compact_policy(keys, true)
+    }
+
+    fn with_compact_policy(
+        mut self,
+        keys: tor_recommendations::domain::flow_engine::witness::Keyring,
+        editorial_enabled: bool,
+    ) -> Self {
+        self.compact = Some(compact::Collector::new(
+            &self.accounts,
+            keys,
+            editorial_enabled && self.guard.is_some(),
+        ));
         self
     }
 
