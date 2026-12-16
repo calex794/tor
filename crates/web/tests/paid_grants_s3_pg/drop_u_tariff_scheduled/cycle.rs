@@ -160,3 +160,89 @@ async fn check_future(
         ),
     );
 }
+
+/// A held oldest frontier must not starve other books in the due queue.
+pub(super) async fn verify_ready_batch(
+    url: &str,
+    (owner, session): (i64, &str),
+    storage: (&S3PrivateStore, &Arc<ContentKek>),
+) {
+    let held = fixture(url, owner, storage, "batch-held").await;
+    let second = fixture(url, owner, storage, "batch-second").await;
+    let third = fixture(url, owner, storage, "batch-third").await;
+    let first = publish(&held, storage.0, storage.1, 1).await;
+    let next = publish(&second, storage.0, storage.1, 1).await;
+    let last = publish(&third, storage.0, storage.1, 1).await;
+    for f in [&held, &second, &third] {
+        prepare_book(url, &f.catalog, f.book, session, 1).await;
+    }
+    let id = first.pinned.chapter_id.get();
+    pg(
+        url,
+        &format!("UPDATE chapters SET admin_hold=true WHERE id={id}"),
+    );
+    pg(
+        url,
+        &format!(
+            "UPDATE book_paid_free_opening_slots
+             SET lease_expires_at=statement_timestamp()-INTERVAL '1 second'
+             WHERE book_id IN ({},{},{}) AND closed_at IS NULL",
+            held.book, second.book, third.book
+        ),
+    );
+    let mut worker = ScheduledTariffWorker::from_cursor(held.book - 1).unwrap();
+    let batch = worker.run_ready_batch(&held.catalog, &held.source).await;
+    assert_eq!(
+        batch.planning,
+        ScheduledTariffPlanning::Page {
+            scanned: 3,
+            prepared: 0,
+            skipped: 3,
+            failed: 0,
+        }
+    );
+    assert!(batch.execution.iter().any(|tick| tick.book_id == Some(held.book)
+        && tick.stop == ScheduledTariffTickStop::Blocked(first.pinned.chapter_id)));
+    assert!(batch
+        .execution
+        .iter()
+        .any(|tick| tick.book_id == Some(second.book) && tick.opened == 1));
+    assert_eq!(held.counters(), "1|0|f|0|0|1");
+    assert_eq!(second.counters(), "0|1|t|1|0|1");
+    assert_eq!(third.counters(), "1|0|f|0|0|1");
+    second.assert_opened(&next).await;
+
+    let batch = worker.run_ready_batch(&held.catalog, &held.source).await;
+    assert!(batch
+        .execution
+        .iter()
+        .any(|tick| tick.book_id == Some(third.book) && tick.opened == 1));
+    third.assert_opened(&last).await;
+    assert_eq!(held.counters(), "1|0|f|0|0|1");
+    assert_eq!(held.reads.load(Ordering::SeqCst), 2);
+    pg(
+        url,
+        &format!("UPDATE chapters SET admin_hold=false WHERE id={id}"),
+    );
+    assert_eq!(held.candidate(first.pinned).await, first);
+    pg(
+        url,
+        &format!(
+            "UPDATE book_paid_free_opening_slots
+             SET lease_expires_at=statement_timestamp()-INTERVAL '1 second'
+             WHERE book_id={} AND closed_at IS NULL",
+            held.book
+        ),
+    );
+    let batch = worker.run_ready_batch(&held.catalog, &held.source).await;
+    assert!(batch
+        .execution
+        .iter()
+        .any(|tick| tick.book_id == Some(held.book) && tick.opened == 1));
+    held.assert_opened(&first).await;
+    for f in [&held, &second, &third] {
+        assert_eq!(f.counters(), "0|1|t|1|0|1");
+    }
+    assert_eq!(held.reads.load(Ordering::SeqCst), 3);
+    println!("DROP_U_TARIFF_READY_BATCH_OK");
+}
