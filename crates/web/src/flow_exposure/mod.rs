@@ -20,6 +20,7 @@ use tor_recommendations::{
 };
 mod bootstrap;
 mod client;
+mod compact;
 mod control;
 mod gate;
 mod ingest;
@@ -94,6 +95,7 @@ pub struct Runtime {
     accounts: PgAccounts,
     cookies: CookiePolicy,
     store: PgExposure,
+    compact: Option<compact::Collector>,
     issuer: Arc<dyn ObservationIssuer>,
     counters: Arc<Counters>,
     guard: Option<Arc<dyn EditorialObservationGuard>>,
@@ -122,6 +124,7 @@ impl Runtime {
                 accounts,
                 cookies: CookiePolicy { origin, secure },
                 store: store.clone(),
+                compact: None,
                 issuer,
                 counters: counters.clone(),
                 guard,
@@ -141,6 +144,16 @@ impl Runtime {
             },
         )
     }
+    /// Explicit opt-in; production bootstrap continues to use the JSON collector.
+    #[must_use]
+    pub fn with_compact_engine(
+        mut self,
+        keys: tor_recommendations::domain::flow_engine::witness::Keyring,
+    ) -> Self {
+        self.compact = Some(compact::Collector::new(&self.accounts, keys));
+        self
+    }
+
     pub fn issuer(&self) -> Arc<dyn ObservationIssuer> {
         self.issuer.clone()
     }

@@ -271,7 +271,13 @@ async fn check_engine(
     .parse::<i64>()
     .unwrap();
     let engine = PgFlowEngine::new(pool);
-    let keys = Keyring::new(Key::new(1, [5; 32]).unwrap(), None).unwrap();
+    let key = Key::new(1, [5; 32]).unwrap();
+    let keys = Keyring::new(key.clone(), None).unwrap();
+    let compact = f
+        .runtime
+        .clone()
+        .with_compact_engine(Keyring::new(key, None).unwrap())
+        .attach(Router::new());
     let ad = card(f.book, PromotionSlot::ALL[0], active);
     let mut stale = ad;
     stale.editorial.as_mut().unwrap().revision -= 1;
@@ -291,25 +297,42 @@ async fn check_engine(
     let mut frame = vec![1, 3, 1, 0];
     frame.extend_from_slice(&tag);
     frame.extend_from_slice(&[0, 0, 7]); // Click all three, no synthesized views.
+    check_compact_rejections(&f.app, &compact, &frame).await;
+    private(
+        &send_compact(&compact, ORIGIN, &frame).await,
+        StatusCode::NO_CONTENT,
+    );
     assert_eq!(
         engine.append_mixed(&keys, &frame, None, epoch).await,
-        Ok(EngineReceipt::Stored([0, 0, 7]))
+        Ok(EngineReceipt::Existing([0, 0, 7]))
     );
     command(store, admin, Action::Pause, active).await;
+    private(
+        &send_compact(&compact, ORIGIN, &frame).await,
+        StatusCode::NO_CONTENT,
+    );
     assert_eq!(
         engine.append_mixed(&keys, &frame, None, epoch).await,
         Ok(EngineReceipt::Existing([0, 0, 7]))
     );
     frame[38] = 3;
+    private(
+        &send_compact(&compact, ORIGIN, &frame).await,
+        StatusCode::CONFLICT,
+    );
     assert_eq!(
         engine.append_mixed(&keys, &frame, None, epoch).await,
         Ok(EngineReceipt::Conflict)
     );
     frame[2] = 2;
     frame[38] = 7;
+    private(
+        &send_compact(&compact, ORIGIN, &frame).await,
+        StatusCode::NO_CONTENT,
+    );
     assert_eq!(
         engine.append_mixed(&keys, &frame, None, epoch).await,
-        Ok(EngineReceipt::Stored([0, 0, 1]))
+        Ok(EngineReceipt::Existing([0, 0, 1]))
     );
     assert!(engine.project_next().await.unwrap());
     assert_eq!(
@@ -324,6 +347,52 @@ async fn check_engine(
         format!("0||1|1\n{}|home_promo_strip|2|2", active.campaign_id)
     );
     clean_engine(f, tag);
+
+    let legacy = f.proof().await;
+    private(
+        &f.send(
+            "POST",
+            API,
+            "",
+            ORIGIN,
+            &payload(&legacy, "click").to_string(),
+        )
+        .await,
+        StatusCode::NO_CONTENT,
+    );
+}
+
+async fn check_compact_rejections(legacy: &Router, compact: &Router, frame: &[u8]) {
+    private(
+        &send_compact(legacy, ORIGIN, frame).await,
+        StatusCode::UNSUPPORTED_MEDIA_TYPE,
+    );
+    private(
+        &send_compact(compact, "http://127.0.0.1:3110", frame).await,
+        StatusCode::FORBIDDEN,
+    );
+    private(
+        &send_compact(compact, ORIGIN, &[0; 597]).await,
+        StatusCode::PAYLOAD_TOO_LARGE,
+    );
+    private(
+        &send_compact(compact, ORIGIN, &[]).await,
+        StatusCode::BAD_REQUEST,
+    );
+}
+
+async fn send_compact(app: &Router, origin: &str, frame: &[u8]) -> Response {
+    app.clone()
+        .oneshot(
+            Request::post(API)
+                .header(header::ORIGIN, origin)
+                .header(header::CONTENT_TYPE, "application/octet-stream")
+                .header("x-tor-observation", "1")
+                .body(Body::from(frame.to_vec()))
+                .unwrap(),
+        )
+        .await
+        .unwrap()
 }
 
 fn clean_engine(f: &Fixture, tag: Tag) {
