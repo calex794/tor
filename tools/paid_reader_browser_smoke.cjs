@@ -5,6 +5,7 @@ const assert = require("node:assert/strict");
 const { createCipheriv, createHash } = require("node:crypto");
 const { gzipSync } = require("node:zlib");
 const fs = require("node:fs");
+const { execFileSync } = require("node:child_process");
 const path = require("node:path");
 const { URL: URLClass } = require("node:url");
 
@@ -196,6 +197,9 @@ async function testDevice(browser, name, width, height, tamper) {
       await status.getByText("Не удалось открыть главу", { exact: false }).waitFor();
       await inspect(page, name, false);
       if (probe) perf.writeReport(perfDir, "paid-" + name + ".json", {
+        schema: "tor.client-perf-paid-smoke.v1", complete: true,
+        sha: execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim(),
+        chromium: browser.version(),
         fixture: "paid-webcrypto-mocked-grant-s3", device: name,
         sample: await probe.snapshot("tamper-denied"),
       });
@@ -207,6 +211,9 @@ async function testDevice(browser, name, width, height, tamper) {
         .includes("<img src=x onerror="), "HTML wasn't literal text");
       await inspect(page, name, true);
       if (probe) perf.writeReport(perfDir, "paid-" + name + ".json", {
+        schema: "tor.client-perf-paid-smoke.v1", complete: true,
+        sha: execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim(),
+        chromium: browser.version(),
         fixture: "paid-webcrypto-mocked-grant-s3", device: name,
         sample: await probe.snapshot("decrypted-and-rendered"),
       });
