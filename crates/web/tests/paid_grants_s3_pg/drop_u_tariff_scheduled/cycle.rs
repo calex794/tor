@@ -201,8 +201,11 @@ pub(super) async fn verify_ready_batch(
             failed: 0,
         }
     );
-    assert!(batch.execution.iter().any(|tick| tick.book_id == Some(held.book)
-        && tick.stop == ScheduledTariffTickStop::Blocked(first.pinned.chapter_id)));
+    assert!(batch
+        .execution
+        .iter()
+        .any(|tick| tick.book_id == Some(held.book)
+            && tick.stop == ScheduledTariffTickStop::Blocked(first.pinned.chapter_id)));
     assert!(batch
         .execution
         .iter()

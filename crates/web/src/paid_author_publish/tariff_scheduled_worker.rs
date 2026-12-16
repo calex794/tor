@@ -152,7 +152,10 @@ pub fn start_scheduled_tariff_background<S: PrivateObjectStore + 'static>(
             cycle.finish(outcome);
             pause = batch_pause(&report, outcome);
             if matches!(outcome, Outcome::Failure | Outcome::Timeout) {
-                tracing::warn!(?report, "DROP-U tariff batch incomplete; durable state retained");
+                tracing::warn!(
+                    ?report,
+                    "DROP-U tariff batch incomplete; durable state retained"
+                );
             } else {
                 tracing::debug!(?report, "DROP-U tariff batch complete");
             }
