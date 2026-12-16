@@ -37,9 +37,15 @@ export function setup() {
 const statusKeys=['401','403','409','429','500','502','503','504','5xx','transport','other'];
 const failureCounts=Object.fromEntries(['read','write'].flatMap(operation=>
   statusKeys.map(status=>[operation+'_'+status,new Counter('flow_progress_failure_'+operation+'_'+status)])));
-function failure(operation,status){
+function failure(operation,response){
+  const {status,timings}=response;
   const key=statusKeys.includes(String(status))?String(status):status>=500?'5xx':!status?'transport':'other';
   failureCounts[operation+'_'+key].add(1);
+  // Numeric-only failure evidence for the isolated runner. Never print headers, cookies or payloads.
+  const ms=value=>Number.isFinite(value)?Math.round(value):null;
+  console.warn(JSON.stringify({kind:'FLOW_SCALE_PROGRESS_FAILURE',atMs:Date.now(),operation,status,
+    lane:execution.vu.idInTest,iteration:execution.scenario.iterationInTest,
+    durationMs:ms(timings?.duration),waitingMs:ms(timings?.waiting)}));
 }
 let jar;
 export default function(data){
@@ -54,7 +60,7 @@ export default function(data){
   const headers={Origin:origin};
   const get=http.get(endpoint+'?chapter_id=401',{jar,headers,tags:{name:'progress_current'}});
   if(!check(get,{'progress can be read':r=>r.status===200})){
-    failure('read',get.status);
+    failure('read',get);
     return;
   }
   const previous=get.json(),next=Number(previous.revision)+1;
@@ -63,7 +69,7 @@ export default function(data){
     {jar,headers:{...headers,'x-csrf-token':user.csrf,'Content-Type':'application/json'},
       tags:{name:'forward_progress_write'}});
   if(!check(put,{'new offset committed once':r=>r.status===200&&Number(r.json().revision)===next})){
-    failure('write',put.status);
+    failure('write',put);
   }
   sleep(Math.max(0,1000-(Date.now()-before))/1000);
 }

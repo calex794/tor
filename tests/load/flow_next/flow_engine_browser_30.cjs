@@ -40,9 +40,10 @@ async function lane(browser,index,start){
     await pause(due-performance.now());
     if(performance.now()-due>500){rows.push({second,status:'not_started_late'});continue;}
     const before=performance.now();
+    const startedAtMs=Date.now();
     try{
       const answer=await page.goto(origin+'/',{waitUntil:'domcontentloaded',timeout:4500});
-      if(!answer||answer.status()!==200){rows.push({second,status:answer?.status()||'no_response'});continue;}
+      if(!answer||answer.status()!==200){rows.push({second,startedAtMs,completedAtMs:Date.now(),status:answer?.status()||'no_response'});continue;}
       // Read the roster and its marker in one DOM turn; do not compare two snapshots
       // when a legacy rail is replaced asynchronously.
       const state=await page.evaluate(()=>{
@@ -61,12 +62,12 @@ async function lane(browser,index,start){
         !/^[A-Za-z0-9_-]{43}$/.test(token||'')?'malformed':
           stated!==cards||cards<1||cards>128?'roster_mismatch':!ordinalsValid?'ordinal_mismatch':'signed';
       const valid=markerState==='signed';
-      rows.push({second,status:200,latencyMs:Math.round(performance.now()-before),cards,stated,
+      rows.push({second,startedAtMs,completedAtMs:Date.now(),status:200,latencyMs:Math.round(performance.now()-before),cards,stated,
         foreground,markerState,marker:valid?markerDigest(token):null,
         consistent:mode==='compact'?valid:count===0});
       if(cards>0)await page.locator('[data-flow-proof]').first().scrollIntoViewIfNeeded({timeout:750}).catch(()=>{});
       await pause(Math.max(0,1100-(performance.now()-before)));
-    }catch(error){rows.push({second,status:'navigation_uncertain',kind:error.name});}
+    }catch(error){rows.push({second,startedAtMs,completedAtMs:Date.now(),status:'navigation_uncertain',kind:error.name});}
   }
 }
 (async()=>{
