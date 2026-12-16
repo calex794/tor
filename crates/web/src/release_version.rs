@@ -6,6 +6,22 @@ pub fn git_sha() -> Option<&'static str> {
     validated_sha(option_env!("TOR_BUILD_SHA"))
 }
 
+/// Handle release inspection before credentials, database or HTTP startup.
+pub fn print_cli_information(argument: Option<&str>) -> bool {
+    match argument {
+        Some("--release-sha") => println!("{}", git_sha().unwrap_or("unknown")),
+        Some("--release-capabilities") => println!(
+            "TOR_RELEASE_CAPABILITIES s3-covers={} s3-free={} s3-paid={} s3-chapter-import={}",
+            cfg!(feature = "s3-covers"),
+            cfg!(feature = "s3-free"),
+            cfg!(feature = "s3-paid"),
+            cfg!(feature = "s3-chapter-import"),
+        ),
+        _ => return false,
+    }
+    true
+}
+
 fn validated_sha(value: Option<&str>) -> Option<&str> {
     value.filter(|sha| {
         sha.len() == 40
