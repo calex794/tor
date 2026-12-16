@@ -160,6 +160,7 @@ TEST_SUITES = {
     "tools/client_perf_browser.cjs": {"reader_browser"},
     "tools/client_perf_metrics.cjs": {"reader_browser", "paid_e2e"},
     "tools/client_perf_real_paid_media.cjs": {"paid_e2e"},
+    "tools/client_perf_real_paid_toc.cjs": {"paid_e2e"},
     "tools/client_perf_metrics.test.cjs": {"reader_browser"},
     "tools/client_perf_assets_ab.cjs": {"reader_browser"},
     "tools/client_perf_assets_ab.test.cjs": {"reader_browser"},

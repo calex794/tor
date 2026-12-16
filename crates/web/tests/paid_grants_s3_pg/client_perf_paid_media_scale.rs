@@ -103,6 +103,56 @@ async fn publish(
     pinned
 }
 
+// Real neighboring metadata, like the existing mixed TOC fixture.
+// The first edition is the actual encrypted/purchased anchor, while locked
+// neighboring bodies are synthetic legacy rows, not deliverable S3 objects.
+fn seed_toc(url: &str, pinned: ChapterVersionRef) -> Vec<Value> {
+    let book = scalar(
+        url,
+        &format!(
+            "SELECT book_id FROM chapters WHERE id={}",
+            pinned.chapter_id.get()
+        ),
+    );
+    pg(
+        url,
+        &format!(
+            "BEGIN;
+             INSERT INTO chapters(book_id,chapter_no,title,visibility,access_level,price_amount,reader_released_at)
+             SELECT {book},n,
+               CASE WHEN n=1001 THEN 'CLIENT-PERF-HIDDEN-DRAFT'
+                    WHEN n=1002 THEN 'CLIENT-PERF-HIDDEN-FUTURE'
+                    ELSE 'TOC fixture '||n END,
+               CASE WHEN n=1001 THEN 'draft' ELSE 'public' END,
+               CASE WHEN n%3=0 AND n<=1000 THEN 'paid' ELSE 'free' END,
+               CASE WHEN n%3=0 AND n<=1000 THEN 175 ELSE 0 END,
+               CASE WHEN n=1002 THEN now()+interval '3 days' ELSE NULL END
+             FROM generate_series(2,1002) n;
+             INSERT INTO chapter_versions(chapter_id,version_no,body_markdown)
+             SELECT id,1,'CLIENT-PERF-TOC-BODY-NOT-METADATA'
+             FROM chapters WHERE book_id={book} AND chapter_no>1;
+             INSERT INTO chapter_publications(chapter_id,version_id)
+             SELECT c.id,v.id FROM chapters c JOIN chapter_versions v ON v.chapter_id=c.id
+             WHERE c.book_id={book} AND c.chapter_no>1;
+             COMMIT;"
+        ),
+    );
+    let rows: Vec<Value> = serde_json::from_str(&pg(
+        url,
+        &format!(
+            "SELECT json_agg(json_build_object('id',id::text,'number',chapter_no,
+                 'state',CASE WHEN chapter_no=1 THEN 'current'
+                              WHEN access_level='paid' THEN 'locked' ELSE 'free' END)
+                 ORDER BY chapter_no)
+             FROM chapters WHERE book_id={book} AND chapter_no<=1000"
+        ),
+    ))
+    .unwrap();
+    assert_eq!(rows.len(), 1000);
+    assert_eq!(rows[0]["id"], pinned.chapter_id.wire());
+    rows
+}
+
 pub(super) async fn verify(
     fixture: &Fixture<'_>,
     storage: (&PgStorageRegistry, &S3PrivateStore, &Arc<ContentKek>),
@@ -111,6 +161,7 @@ pub(super) async fn verify(
         .map(|index| format!("b18bf0c4-2026-4050-8354-{:012x}", 0x1000 + index))
         .collect();
     let pinned = publish(fixture, storage, &assets).await;
+    let toc = seed_toc(fixture.url, pinned);
     let catalog = PgCatalog::connect(fixture.url).await.unwrap();
     let accounts = PgAccounts::from_pool(catalog.pool().clone());
     let (buyer, token) = user(&accounts, "client-perf-paid-media@tor-ci.example").await;
@@ -136,5 +187,5 @@ pub(super) async fn verify(
         .unwrap()
         .purchase_id
         .get();
-    browser::verify_scale(fixture, pinned, &token, purchase, &assets).await;
+    browser::verify_scale(fixture, pinned, &token, purchase, &assets, &toc).await;
 }
