@@ -339,10 +339,7 @@ async fn enot_opening_scale_sweep_sparse_catalog_and_busy_frontier() {
     let url = std::env::var("TEST_DATABASE_URL").unwrap();
     assert_eq!(url, "postgresql://tor_app:tor-ci-app@127.0.0.1:5432/tor_ci");
     assert_eq!(std::env::var("GITHUB_ACTIONS").as_deref(), Ok("true"));
-    assert_eq!(
-        std::env::var("TOR_CI_DROP_U_SCALE_FINAL").as_deref(),
-        Ok("1")
-    );
+    assert_eq!(std::env::var("TOR_CI_DROP_U_SCALE_FINAL").as_deref(), Ok("1"));
     let pool = PgPool::connect(&url).await.unwrap();
     let identity: (String, String) = sqlx::query_as("SELECT current_database(), current_user")
         .fetch_one(&pool)

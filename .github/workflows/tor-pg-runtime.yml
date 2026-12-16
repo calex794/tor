@@ -356,8 +356,8 @@ jobs:
         run: |
           set -o pipefail
           cargo test -p tor-books --test scheduled_release_pg paid_opening_settings::scale::enot_opening_scale_sweep_sparse_catalog_and_busy_frontier -- --ignored --exact --test-threads=1 --nocapture | tee "$RUNNER_TEMP/drop-u-planner-scale.log"
-          grep -q '^DROP_U_TARIFF_PLANNER_AB_OK ' "$RUNNER_TEMP/drop-u-planner-scale.log"
-          grep -q '^DROP_U_TARIFF_PLANNER_SCALE_OK ' "$RUNNER_TEMP/drop-u-planner-scale.log"
+          grep -Eq '(^|[[:space:]])DROP_U_TARIFF_PLANNER_AB_OK catalog=100000 settings=1024 baseline_pages=33 ready_pages=5 baseline_us=' "$RUNNER_TEMP/drop-u-planner-scale.log"
+          grep -Eq '(^|[[:space:]])DROP_U_TARIFF_PLANNER_SCALE_OK catalog=100000 settings=1024 pages=33 sweep_ms=' "$RUNNER_TEMP/drop-u-planner-scale.log"
       - name: Collect coverage after successful runtime acceptance
         if: ${{ success() && ((github.event_name == 'workflow_dispatch' && inputs.collect_coverage) || (github.event_name == 'pull_request' && contains(format('-{0}-', github.head_ref), '-test-coverage-'))) }}
         run: |
