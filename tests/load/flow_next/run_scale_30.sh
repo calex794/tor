@@ -124,6 +124,24 @@ deny=0
 if [[ "${TOR_SCALE_DIAGNOSTIC:-0}" == 1 && "${TOR_SCALE_FINAL:-0}" != 1 ]]; then
   run_stage legacy-diagnostic tor_scale_legacy legacy 180 || deny=1
   run_stage compact-diagnostic tor_ci compact 180 || deny=1
+  # Matched compact control: prevent only the 30-day signal round from
+  # claiming this disposable clone, without changing application code or
+  # turning off any collectors. Preserve the normal short gate above.
+  control_url="${TEST_DATABASE_URL%/*}/tor_scale_probe"
+  [[ "$(psql_app "$control_url" -c 'SELECT current_database(),current_user')" == 'tor_scale_probe|tor_app' ]] || exit 2
+  [[ "$(psql_app "$control_url" -c "UPDATE flow_signal_rounds SET lease_until_ms=floor(extract(epoch FROM clock_timestamp()+interval '10 minutes')*1000)::bigint WHERE days=30 AND epoch=0 AND NOT committed AND lease_until_ms=0 RETURNING days")" == 30 ]] || exit 2
+  run_stage compact-held-30d-diagnostic tor_scale_probe compact 180 || deny=1
+  normal_log="$root/compact-diagnostic/server.log"
+  control_log="$root/compact-held-30d-diagnostic/server.log"
+  if grep -Eq 'TOR_FLOW_SIGNAL_SUMMARY .* days=30 ' "$normal_log" &&
+     grep -Eq 'TOR_FLOW_SIGNAL_SUMMARY .* days=(1|7|90) ' "$control_log" &&
+     ! grep -Eq 'TOR_FLOW_SIGNAL_SUMMARY .* days=30 ' "$control_log" &&
+     [[ "$(psql_app "$control_url" -c 'SELECT epoch=0 AND NOT committed AND lease_until_ms>floor(extract(epoch FROM clock_timestamp())*1000)::bigint FROM flow_signal_rounds WHERE days=30')" == t ]]; then
+    echo FLOW_SCALE_SIGNAL_CONTROL_OK
+  else
+    echo FLOW_SCALE_SIGNAL_CONTROL_UNVERIFIED
+    deny=1
+  fi
   exit "$deny"
 fi
 run_stage legacy-smoke tor_scale_legacy legacy 30 || deny=1
