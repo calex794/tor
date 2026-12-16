@@ -133,7 +133,7 @@ pub(super) async fn signed_marker(state: &Runtime, roster: &Roster, html: &str) 
     ))
 }
 
-fn diagnostic_enabled() -> bool {
+pub(super) fn diagnostic_enabled() -> bool {
     // The normal RIL subscriber deliberately accepts numeric SQLx events only.
     // The disposable CI probe logs fixed labels and counts, never proof bytes.
     static DIAGNOSTIC: OnceLock<bool> = OnceLock::new();
