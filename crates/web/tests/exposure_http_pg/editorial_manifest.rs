@@ -304,12 +304,16 @@ async fn check_engine(
         Ok(EngineReceipt::Existing([0, 0, 7]))
     );
     assert_eq!(
-        engine.append_shadow(&keys, &frame, None, epoch, false).await,
+        engine
+            .append_shadow(&keys, &frame, None, epoch, false)
+            .await,
         Ok(EngineReceipt::Existing([0, 0, 7]))
     );
     frame[2] = 3;
     assert_eq!(
-        engine.append_shadow(&keys, &frame, None, epoch, false).await,
+        engine
+            .append_shadow(&keys, &frame, None, epoch, false)
+            .await,
         Ok(EngineReceipt::Stored([0, 0, 1]))
     );
     frame[2] = 1;

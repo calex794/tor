@@ -1,4 +1,4 @@
-//! Collect only trusted renderer output, scoped to one opted-in HOME response.
+//! Collect only trusted renderer output on the existing public observation surfaces.
 use super::Runtime;
 use axum::{extract::Request, http::Method};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
@@ -6,13 +6,14 @@ use std::{
     sync::{Arc, Mutex},
     time::Duration,
 };
-use tor_contracts::exposure::{CardObservation, ObservationIssuer};
+use tor_contracts::exposure::{CardObservation, ExposureSurface, ObservationIssuer};
 use tor_recommendations::domain::flow_engine::manifest::MAX_CARDS;
 
 const PROOF_PREFIX: &str = " data-flow-proof=\"";
 
 pub(super) struct Roster {
     legacy: Arc<dyn ObservationIssuer>,
+    surfaces: &'static [ExposureSurface],
     cards: Mutex<Vec<(String, CardObservation)>>,
 }
 
@@ -31,17 +32,35 @@ impl ObservationIssuer for Roster {
     }
 }
 
+fn numeric_path(path: &str, prefix: &str) -> bool {
+    path.strip_prefix(prefix).is_some_and(|id| {
+        id.parse::<u64>()
+            .is_ok_and(|value| value > 0 && value.to_string() == id)
+    })
+}
+
+fn public_surfaces(path: &str) -> Option<&'static [ExposureSurface]> {
+    match path {
+        "/" => Some(&[ExposureSurface::Home]),
+        "/catalog" => Some(&[ExposureSurface::Catalog, ExposureSurface::Search]),
+        path if numeric_path(path, "/books/") => Some(&[ExposureSurface::BookDetail]),
+        path if numeric_path(path, "/reader/") => Some(&[ExposureSurface::ReaderEnd]),
+        _ => None,
+    }
+}
+
 pub(super) fn begin(state: &Runtime, request: &mut Request) -> Option<Arc<Roster>> {
-    let home = request.method() == Method::GET && request.uri().path() == "/";
-    if state.compact.is_none() || !home {
+    if state.compact.is_none() || request.method() != Method::GET {
         return None;
     }
+    let surfaces = public_surfaces(request.uri().path())?;
     let legacy = request
         .extensions()
         .get::<Arc<dyn ObservationIssuer>>()
         .cloned()?;
     let roster = Arc::new(Roster {
         legacy,
+        surfaces,
         cards: Mutex::default(),
     });
     let issuer: Arc<dyn ObservationIssuer> = roster.clone();
@@ -53,6 +72,12 @@ pub(super) async fn signed_marker(state: &Runtime, roster: &Roster, html: &str) 
     let source = state.compact.as_ref()?;
     let epoch = state.gate.epoch()?;
     let cards = matching_cards(&roster.cards.lock().ok()?, html)?;
+    if cards
+        .iter()
+        .any(|card| !roster.surfaces.contains(&card.surface))
+    {
+        return None;
+    }
     // No browser marker before the page witness has committed. Opt out on
     // uncertainty, without affecting the legacy script or the page body.
     let tag = tokio::time::timeout(Duration::from_millis(90), source.register(&cards, epoch))
@@ -88,7 +113,6 @@ fn matching_cards(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tor_contracts::exposure::ExposureSurface;
 
     fn proof(c: char) -> String {
         std::iter::repeat_n(c, 43).collect()
@@ -107,6 +131,34 @@ mod tests {
             .iter()
             .map(|token| format!("<article data-flow-proof=\"{token}\"></article>"))
             .collect()
+    }
+
+    #[test]
+    fn public_paths_are_exact_and_do_not_admit_private_or_api_routes() {
+        assert_eq!(public_surfaces("/"), Some(&[ExposureSurface::Home][..]));
+        assert_eq!(
+            public_surfaces("/catalog"),
+            Some(&[ExposureSurface::Catalog, ExposureSurface::Search][..])
+        );
+        assert_eq!(
+            public_surfaces("/books/42"),
+            Some(&[ExposureSurface::BookDetail][..])
+        );
+        assert_eq!(
+            public_surfaces("/reader/42"),
+            Some(&[ExposureSurface::ReaderEnd][..])
+        );
+        for path in [
+            "/reader/0",
+            "/reader/042",
+            "/reader/42/",
+            "/reader/42/private",
+            "/read/odmen/42",
+            "/api/v1/books/42",
+            "/library",
+        ] {
+            assert!(public_surfaces(path).is_none());
+        }
     }
 
     #[test]

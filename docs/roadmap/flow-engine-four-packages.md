@@ -14,12 +14,16 @@ counts, 17 automatic count-table vacuums. Final 10403840 physical bytes and
 - [x] Additive schema and organic repository: sharded reservations, immutable
   receipts, per-key UTC rollups, bounded projection and expiry reclamation.
   First installed-PG acceptance pending; no runtime connection yet.
-- [ ] Mixed editorial admission, worker supervision, full expiry/rollback and
-  capacity reconciliation; 181-day shadow aggregate pruning and reports.
-- [ ] Real web issuer/collector and browser wiring, live ACL/Hide/editorial
-  authority, existing epoch/coverage semantics, default-off shadow mode.
-- [ ] Exact closed-window parity including replay policy and 181-day reporting.
-- [ ] Complete browser-to-PG evidence, crash and backlog tests; combined CI.
+- [x] Mixed editorial admission, supervised worker, default-off managed shadow,
+  bounded 181-day aggregate pruning guarded by the oldest retained page.
+- [x] Real web issuer/collector and browser wiring on existing public observation
+  routes; live ACL/Hide/editorial policy and existing epoch fences.
+- [x] Bounded read-only closed-hour key diagnostic: equal-semantic counts,
+  missing keys, settled state and separate replay/duplicate-bit metrics.
+- [ ] Durable shadow coverage and exact matched-cohort parity across hour
+  boundaries; report integration without changing existing report semantics.
+- [ ] Complete real Chromium-to-PG evidence on all public surfaces, crash,
+  backlog and capacity reconciliation tests; combined CI and acceptance.
 
 An authenticated witness is not authorization. The current legacy collector
 remains authoritative. No production route, DB migration or flag is switched
@@ -66,12 +70,37 @@ folds per-occurrence masks into UTC hour/book/surface/campaign/slot keys. Exact
 request replay is immutable, whereas distinct admitted batches can contribute
 duplicate bits; do not call this exact legacy replay metric parity. Reap only
 fully projected pages beyond explicit receipt grace. Report historical data is
-unchanged. The repository currently rejects mixed/editorial manifests: the web
-owner must connect and test real editorial authority before mixed admission.
-The worker, runtime flags, full aggregate retention and release remain pending.
+unchanged. Mixed/editorial manifests use a transactional campaign check and the managed
+web editorial enable switch for new admissions. Exact committed replay is
+immutable. No live report switch or deployment is included.
 
 The grouped rollup now uses bounded arrays and one SQL upsert for opportunities,
 one ordered-lock SQL mutation for event/expiry deltas, not one round-trip per
 card or aggregate key. Installed tests include real organic rights, duplicate
 requests, key rotation, exact grouped counts and a historical expired pending
 receipt which cannot be reaped until projection. Full CI is still required.
+
+## Managed shadow configuration (default off)
+
+`TOR_FLOW_COMPACT_SHADOW_ENABLED=1` is the only explicit enable value. The
+managed bootstrap requires the installed migration and 16 capacity shards.
+`TOR_FLOW_COMPACT_ACTIVE_KEY` is a nonzero key id, colon, canonical unpadded
+base64url 32-byte secret. Optional `TOR_FLOW_COMPACT_PREVIOUS_KEY` has the same
+format and a distinct id; keep it through the receipt grace of existing pages.
+No key value is logged or supplied by defaults. Invalid configuration or absent
+schema leaves legacy collection active. HTTP shutdown drains the independent
+compact worker before retiring the legacy epoch; lack of acknowledgment is
+logged, not counted as coverage. With the shadow disabled, retained work is
+preserved for the next enabled worker (graceful shutdown drains accepted work).
+The public route allowlist covers home, catalog/search, book detail and the
+existing free-reader card renderer; only matching trusted legacy roster entries
+are signed. The marker may fail closed without losing the legacy HTML or JSON
+path. No private/paid/admin scope is added. No new identity fields.
+
+The 181-day cleanup is bounded to 1000 aggregate keys per transaction and cannot
+prune a bucket still needed by any retained page. The closed-hour diagnostic
+checks at most 128 explicit books in one read-only repeatable-read snapshot. It
+compares opportunities/rendered/views/clicks/expired-unobserved per key and
+reports missing keys and distinct replay metrics. Empty or settled data is not
+proof of equal coverage. Shadow opt-outs, independently timed issuance and
+transport failures mean that whole-site totals cannot yet certify parity.

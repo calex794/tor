@@ -13,6 +13,8 @@ use sqlx::{postgres::PgRow, PgPool, Postgres, Row, Transaction};
 use tor_contracts::exposure::CardObservation;
 
 mod admission;
+mod comparison;
+pub use comparison::ShadowHourComparison;
 mod editorial;
 mod project;
 mod quiescent;

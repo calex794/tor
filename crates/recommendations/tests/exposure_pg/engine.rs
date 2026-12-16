@@ -250,3 +250,56 @@ async fn engine_expired_pending_receipt_survives_until_projected() {
         .unwrap();
     f.cleanup().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires disposable PostgreSQL 18 tor_ci"]
+async fn engine_closed_hour_diagnostic_distinguishes_keys_and_replay_metrics() {
+    let f = Fixture::new(2).await;
+    let store = PgFlowEngine::new(f.pool.clone());
+    let now = PgExposureHealth::new(f.pool.clone()).clock_ms().await.unwrap();
+    let bucket = now - now % 3_600_000 - 7_200_000;
+    // Independent report fixtures: this checks diagnostic SQL, not browser parity.
+    sqlx::query(
+        "INSERT INTO public.flow_observation_hourly(bucket,book_id,surface,opportunities,rendered,views,clicks,replayed)
+         SELECT to_timestamp($1::bigint::double precision/1000),x,'home',2,1,1,0,9
+         FROM unnest($2::bigint[]) x",
+    )
+    .bind(bucket)
+    .bind(&f.books)
+    .execute(&f.pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO public.flow_engine_hourly(bucket_ms,book_id,surface,campaign_id,slot,
+         opportunities,rendered,views,clicks,duplicate_bits) VALUES($1,$2,'home',0,'',2,1,1,0,3)",
+    )
+    .bind(bucket)
+    .bind(f.books[0])
+    .execute(&f.pool)
+    .await
+    .unwrap();
+    let compared = store.compare_closed_hour(bucket, &f.books).await.unwrap();
+    assert_eq!(compared.matching_keys, 1);
+    assert_eq!(compared.differing_keys, 0);
+    assert_eq!(compared.legacy_only, 1);
+    assert_eq!(compared.compact_only, 0);
+    assert_eq!(compared.legacy_replayed, 18);
+    assert_eq!(compared.compact_duplicate_bits, 3);
+    assert!(compared.settled);
+    sqlx::query("UPDATE public.flow_engine_hourly SET views=0 WHERE book_id=$1")
+        .bind(f.books[0])
+        .execute(&f.pool)
+        .await
+        .unwrap();
+    let changed = store.compare_closed_hour(bucket, &f.books).await.unwrap();
+    assert_eq!(changed.matching_keys, 0);
+    assert_eq!(changed.differing_keys, 1);
+    assert!(store.compare_closed_hour(bucket + 1, &f.books).await.is_err());
+    assert!(store.compare_closed_hour(bucket, &[]).await.is_err());
+    sqlx::query("DELETE FROM public.flow_engine_hourly WHERE book_id=ANY($1::bigint[])")
+        .bind(&f.books)
+        .execute(&f.pool)
+        .await
+        .unwrap();
+    f.cleanup().await;
+}
