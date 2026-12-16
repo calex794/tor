@@ -25,7 +25,7 @@ jobs:
     needs: select
     if: ${{ !cancelled() && (needs.select.result != 'success' || fromJSON(needs.select.outputs.suites || '{"reader_browser":true}').reader_browser) }}
     runs-on: ubuntu-24.04
-    timeout-minutes: ${{ inputs.client_perf_profile == 'ci' && 30 || 100 }}
+    timeout-minutes: ${{ (inputs.client_perf_profile || 'ci') == 'ci' && 30 || 100 }}
     services:
       postgres:
         image: postgres:18
@@ -122,7 +122,7 @@ jobs:
           echo "CI_BROWSER_CHROMIUM_SETUP_SECONDS seconds=$((SECONDS-ci_chromium_setup_started))"
       - name: Browse chapter, TOC, mobile layout and locked URLs
         env:
-          CLIENT_PERF_PROFILE: ${{ inputs.client_perf_profile }}
+          CLIENT_PERF_PROFILE: ${{ inputs.client_perf_profile || 'ci' }}
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/reader-shots"
