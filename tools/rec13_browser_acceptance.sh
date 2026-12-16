@@ -260,7 +260,7 @@ stop_server
 # Audit reservations before removing fixture evidence; never repair live data.
 psql "$TEST_DATABASE_URL" -XAtq -v ON_ERROR_STOP=1 <<'SQL'
 BEGIN;
-DO $
+DO $fixture_reconcile$
 BEGIN
  IF EXISTS (
    SELECT 1 FROM flow_engine_capacity c
@@ -268,7 +268,8 @@ BEGIN
       OR c.pending_receipts<>(SELECT COALESCE(sum(p.pending_count),0) FROM flow_engine_pages p WHERE p.shard=c.shard)
       OR c.pending_receipts<>(SELECT count(*) FROM flow_engine_receipts r JOIN flow_engine_pages p ON p.digest=r.page WHERE p.shard=c.shard AND NOT r.applied)
  ) THEN RAISE EXCEPTION 'fixture compact reservations diverged'; END IF;
-END $;
+END;
+$fixture_reconcile$;
 DELETE FROM flow_engine_receipts;
 DELETE FROM flow_engine_pages;
 DELETE FROM flow_engine_hourly;
