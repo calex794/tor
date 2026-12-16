@@ -44,29 +44,25 @@ async fn insert(
     let start = Instant::now();
     let mut tx = conn.begin().await.unwrap();
     let rows = match sketches {
-        Some(bytes) => {
-            sqlx::query(
-                "INSERT INTO reach_candidate(book_id,views,sketch)
+        Some(bytes) => sqlx::query(
+            "INSERT INTO reach_candidate(book_id,views,sketch)
                  SELECT * FROM unnest($1::bigint[],$2::bigint[],$3::bytea[])",
-            )
-            .bind(keys)
-            .bind(counts)
-            .bind(bytes)
-            .execute(&mut *tx)
-            .await
-            .unwrap()
-        }
-        None => {
-            sqlx::query(
-                "INSERT INTO reach_baseline(book_id,views)
+        )
+        .bind(keys)
+        .bind(counts)
+        .bind(bytes)
+        .execute(&mut *tx)
+        .await
+        .unwrap(),
+        None => sqlx::query(
+            "INSERT INTO reach_baseline(book_id,views)
                  SELECT * FROM unnest($1::bigint[],$2::bigint[])",
-            )
-            .bind(keys)
-            .bind(counts)
-            .execute(&mut *tx)
-            .await
-            .unwrap()
-        }
+        )
+        .bind(keys)
+        .bind(counts)
+        .execute(&mut *tx)
+        .await
+        .unwrap(),
     };
     assert_eq!(rows.rows_affected(), keys.len() as u64);
     tx.commit().await.unwrap();
