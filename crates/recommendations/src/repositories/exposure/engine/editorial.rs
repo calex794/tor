@@ -27,7 +27,10 @@ impl Placements {
         Ok(batch)
     }
 
-    pub(super) async fn lock(&self, tx: &mut Transaction<'_, Postgres>) -> Result<(), ExposureError> {
+    pub(super) async fn lock(
+        &self,
+        tx: &mut Transaction<'_, Postgres>,
+    ) -> Result<(), ExposureError> {
         if self.campaigns.is_empty() {
             return Ok(());
         }

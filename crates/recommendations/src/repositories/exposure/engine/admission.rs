@@ -135,7 +135,8 @@ impl PgFlowEngine {
         let cards = keys
             .authenticate(tag, &page.witness)
             .ok_or(ExposureError::Invalid)?;
-        if cards.len() != page.cards || (!mixed && cards.iter().any(|card| card.editorial.is_some()))
+        if cards.len() != page.cards
+            || (!mixed && cards.iter().any(|card| card.editorial.is_some()))
         {
             return Err(ExposureError::Forbidden);
         }
