@@ -655,3 +655,24 @@ SEO HTTP readiness; it remains separately controlled. The guard checks files
 without rewriting values or logging secrets. A valid configuration is not proof
 of provider access, schema readiness, binary acceptance or permission to enable
 production. No configuration is installed by this change.
+
+## DROP-U2f8: real managed process and restart witness
+
+Run the actual tor-web executable against the existing attested disposable
+PG18/loopback MinIO fixture after the accepted explicit cycle witness has
+observed no due bound claim. Use the same encrypted test bucket and V1 test
+key as the parent scenario; clear the child environment, disable the legacy
+S058 executor, and request the selected reader and both derivative workers.
+Create a two-chapter bound occurrence, hold its second chapter, and confirm
+that an omitted tariff flag leaves the first chapter paid across one polling
+period. A separately rejected boot with SEO preparation disabled must not
+change either chapter. Enable the worker: wait for one committed receipt,
+serve the exact FREE body via the real anonymous same-origin HTTP route,
+then send SIGTERM and require a successful process exit. Only after exit,
+release the test hold and expire the exact test lease to avoid a 120-second
+fixture sleep. Start a new process and observe the second commit, both
+exact original editions, one cap debit per chapter and the closed slot.
+Inspect the password-protected local operator row; no global queue cleanup.
+Mandatory DROP_U_TARIFF_SCHEDULED_PROCESS_RESTART_OK and negative missing-marker gate.
+This covers SINGLE and controlled lease expiry, not a natural 120-second
+outage, actual browser/TLS, large catalog or production throughput.
