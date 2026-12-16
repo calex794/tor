@@ -90,6 +90,29 @@ async fn engine_durable_receipts_and_grouped_rollup() {
             .unwrap(),
         EngineReceipt::Stored([1 | high, high, 1 << 7])
     );
+    // The capacity release occurs after aggregate and receipt updates.
+    // Force that last write to time out: every earlier write must roll back.
+    let mut held = f.pool.begin().await.unwrap();
+    sqlx::query("SELECT shard FROM flow_engine_capacity WHERE shard=$1 FOR UPDATE")
+        .bind(i16::from(digest[0] % 16))
+        .fetch_one(&mut *held)
+        .await
+        .unwrap();
+    assert!(reopened.project_next().await.is_err());
+    held.rollback().await.unwrap();
+    let pending_before: (i16, i64, i64) = sqlx::query_as(
+        "SELECT pending_count,
+         (SELECT count(*) FROM flow_engine_receipts WHERE page=$1 AND NOT applied),
+         (SELECT count(*) FROM flow_engine_hourly WHERE book_id=ANY($2::bigint[]))
+         FROM flow_engine_pages WHERE digest=$1",
+    )
+    .bind(digest.as_slice())
+    .bind(&f.books)
+    .fetch_one(&f.pool)
+    .await
+    .unwrap();
+    assert_eq!(pending_before, (2, 2, 0));
+    assert!(reopened.capacity_reconciled().await.unwrap());
     assert!(reopened.project_next().await.unwrap());
     assert!(!reopened.project_next().await.unwrap());
     for (index, expected) in [(0, (64, 2, 0, 1, 2)), (1, (1, 1, 1, 0, 0))] {
@@ -99,6 +122,40 @@ async fn engine_durable_receipts_and_grouped_rollup() {
         .bind(f.books[index]).fetch_one(&f.pool).await.unwrap();
         assert_eq!(actual, expected);
     }
+    // Nine new batches of already observed bits: the worker must apply no
+    // more than eight per transaction and must not grow the unique counts.
+    for sequence in 19_u8..=27 {
+        frame[2] = sequence;
+        assert_eq!(
+            reopened
+                .append_organic(&rotated, &frame, None, lease.epoch)
+                .await
+                .unwrap(),
+            EngineReceipt::Stored([1 | high, high, 1 << 7])
+        );
+    }
+    assert!(reopened.project_next().await.unwrap());
+    let tail: i16 =
+        sqlx::query_scalar("SELECT pending_count FROM flow_engine_pages WHERE digest=$1")
+            .bind(digest.as_slice())
+            .fetch_one(&f.pool)
+            .await
+            .unwrap();
+    assert_eq!(tail, 1);
+    assert!(!reopened.projection_is_clear().await.unwrap());
+    assert!(reopened.project_next().await.unwrap());
+    assert!(reopened.projection_is_clear().await.unwrap());
+    assert!(reopened.capacity_reconciled().await.unwrap());
+    let unique: (i64, i64, i64, i64) = sqlx::query_as(
+        "SELECT sum(opportunities)::bigint,sum(rendered)::bigint,
+         sum(views)::bigint,sum(clicks)::bigint FROM flow_engine_hourly
+         WHERE book_id=ANY($1::bigint[])",
+    )
+    .bind(&f.books)
+    .fetch_one(&f.pool)
+    .await
+    .unwrap();
+    assert_eq!(unique, (65, 3, 1, 1));
     assert!(!reopened.reap_next(30_000).await.unwrap());
     let pending: i64 =
         sqlx::query_scalar("SELECT sum(pending_receipts)::bigint FROM public.flow_engine_capacity")

@@ -229,7 +229,10 @@ ci_rec_step_done "rec_shares_admin_browser_acceptance"
 old_editorial_epoch="$(psql "$TEST_DATABASE_URL" -XAtq -v ON_ERROR_STOP=1 -c 'SELECT COALESCE(MAX(epoch),0) FROM flow_observation_epochs')"
 stop_server
 mv "$root/server-current.log" "$root/server-current-before-editorial.log"
-start_server "$TEST_DATABASE_URL" current
+# The isolated shadow suite owns all compact rows from this point until teardown.
+compact_empty="$(psql "$TEST_DATABASE_URL" -XAtq -v ON_ERROR_STOP=1 -c 'SELECT NOT EXISTS(SELECT 1 FROM flow_engine_pages) AND NOT EXISTS(SELECT 1 FROM flow_engine_hourly) AND NOT EXISTS(SELECT 1 FROM flow_engine_shadow_hourly) AND NOT EXISTS(SELECT 1 FROM flow_engine_capacity WHERE live_cards<>0 OR pending_receipts<>0)')"
+[[ "$compact_empty" == t ]]
+start_server "$TEST_DATABASE_URL" current 0 1
 new_editorial_epoch="$(psql "$TEST_DATABASE_URL" -XAtq -v ON_ERROR_STOP=1 -c 'SELECT COALESCE(MAX(epoch),0) FROM flow_observation_epochs')"
 if [[ ! "$old_editorial_epoch" =~ ^[0-9]+$ || ! "$new_editorial_epoch" =~ ^[0-9]+$ ]] ||
    (( new_editorial_epoch <= old_editorial_epoch )); then
@@ -242,7 +245,7 @@ editorial_epoch_ready="$(psql "$TEST_DATABASE_URL" -XAtq -v ON_ERROR_STOP=1 -c "
   exit 1
 }
 echo 'CI_EDITORIAL_FRESH_EPOCH_OK'
-NODE_PATH="$node_path" APP_URL="$TEST_DATABASE_URL" TOR_EDITORIAL_EXPECT_OBSERVATIONS=1 \
+NODE_PATH="$node_path" APP_URL="$TEST_DATABASE_URL" TOR_EDITORIAL_EXPECT_OBSERVATIONS=1 TOR_EDITORIAL_EXPECT_COMPACT=1 \
   TOR_EDITORIAL_BASE=http://127.0.0.1:3108 TOR_EDITORIAL_SHOTS="$root/shots" \
   node tools/editorial_pg_browser.cjs
 ci_rec_step_done "editorial_promotion_browser_acceptance"
@@ -262,6 +265,28 @@ start_server "$TEST_DATABASE_URL" flow-release-default-off
 NODE_PATH="$node_path" APP_URL="$TEST_DATABASE_URL" node tools/flow_release_rollback_rehearsal.cjs verify
 ci_rec_step_done "flow_release_default_off_rehearsal"
 stop_server
+# All compact rows belong to these isolated, sequential test processes.
+# Audit reservations before removing fixture evidence; never repair live data.
+psql "$TEST_DATABASE_URL" -XAtq -v ON_ERROR_STOP=1 <<'SQL'
+BEGIN;
+DO $fixture_reconcile$
+BEGIN
+ IF EXISTS (
+   SELECT 1 FROM flow_engine_capacity c
+   WHERE c.live_cards<>(SELECT COALESCE(sum(p.cards),0) FROM flow_engine_pages p WHERE p.shard=c.shard)
+      OR c.pending_receipts<>(SELECT COALESCE(sum(p.pending_count),0) FROM flow_engine_pages p WHERE p.shard=c.shard)
+      OR c.pending_receipts<>(SELECT count(*) FROM flow_engine_receipts r JOIN flow_engine_pages p ON p.digest=r.page WHERE p.shard=c.shard AND NOT r.applied)
+ ) THEN RAISE EXCEPTION 'fixture compact reservations diverged'; END IF;
+END;
+$fixture_reconcile$;
+DELETE FROM flow_engine_receipts;
+DELETE FROM flow_engine_pages;
+DELETE FROM flow_engine_hourly;
+DELETE FROM flow_engine_shadow_hourly;
+UPDATE flow_engine_capacity SET live_cards=0,pending_receipts=0;
+COMMIT;
+SQL
+echo 'FLOW_ENGINE_FIXTURE_RECONCILED_OK'
 NODE_PATH="$node_path" APP_URL="$TEST_DATABASE_URL" \
   TOR_SIGNALS_SHOTS="$root/shots" bash tools/flow_signals_browser_acceptance.sh
 ci_rec_step_done "flow_signals_browser_acceptance"

@@ -10,6 +10,7 @@ use crate::domain::{
     },
 };
 use sqlx::{postgres::PgRow, PgPool, Postgres, Row, Transaction};
+use std::sync::atomic::{AtomicU8, Ordering};
 use tor_contracts::exposure::CardObservation;
 
 mod admission;
@@ -23,6 +24,34 @@ mod project;
 mod quiescent;
 mod retention;
 mod rollup;
+
+/// Numeric, request-local progress of optional disposable CI diagnostics.
+#[derive(Default)]
+pub struct RegistrationProbe(AtomicU8);
+
+impl RegistrationProbe {
+    fn mark(probe: Option<&Self>, phase: u8) {
+        if let Some(probe) = probe {
+            probe.0.store(phase, Ordering::Relaxed);
+        }
+    }
+
+    pub fn phase(&self) -> &'static str {
+        match self.0.load(Ordering::Relaxed) {
+            1 => "pool_and_begin",
+            2 => "transaction_setup",
+            3 => "epoch_start",
+            4 => "eligibility",
+            5 => "placement",
+            6 => "page_insert",
+            7 => "capacity",
+            8 => "legacy_links",
+            9 => "epoch_close",
+            10 => "commit",
+            _ => "validation",
+        }
+    }
+}
 
 #[derive(Clone)]
 pub struct PgFlowEngine {
@@ -54,7 +83,16 @@ impl PgFlowEngine {
     }
 
     async fn transaction(&self) -> Result<Transaction<'_, Postgres>, ExposureError> {
+        self.transaction_probed(None).await
+    }
+
+    async fn transaction_probed(
+        &self,
+        probe: Option<&RegistrationProbe>,
+    ) -> Result<Transaction<'_, Postgres>, ExposureError> {
+        RegistrationProbe::mark(probe, 1);
         let mut tx = self.pool.begin().await?;
+        RegistrationProbe::mark(probe, 2);
         sqlx::query("SELECT set_config('statement_timeout','500ms',true),set_config('lock_timeout','50ms',true)")
             .execute(&mut *tx).await?;
         Ok(tx)

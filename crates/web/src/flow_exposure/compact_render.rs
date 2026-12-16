@@ -3,13 +3,19 @@ use super::Runtime;
 use axum::{extract::Request, http::Method};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use std::{
-    sync::{Arc, Mutex},
+    collections::HashMap,
+    fmt::Write as _,
+    sync::{Arc, Mutex, OnceLock},
     time::Duration,
 };
 use tor_contracts::exposure::{CardObservation, ExposureSurface, ObservationIssuer};
-use tor_recommendations::domain::flow_engine::manifest::MAX_CARDS;
+use tor_recommendations::{
+    domain::flow_engine::manifest::MAX_CARDS, repositories::exposure::RegistrationProbe,
+};
 
 const PROOF_PREFIX: &str = " data-flow-proof=\"";
+// Bounded extra time for the opt-in shadow path to publish its committed witness.
+const REGISTRATION_DEADLINE: Duration = Duration::from_millis(180);
 
 pub(super) struct Roster {
     legacy: Arc<dyn ObservationIssuer>,
@@ -70,13 +76,18 @@ pub(super) fn begin(state: &Runtime, request: &mut Request) -> Option<Arc<Roster
 
 pub(super) async fn signed_marker(state: &Runtime, roster: &Roster, html: &str) -> Option<String> {
     let source = state.compact.as_ref()?;
-    let epoch = state.gate.epoch()?;
+    let Some(epoch) = state.gate.epoch() else {
+        return marker_omitted("legacy_gate", 0);
+    };
     let (cards, legacy) = {
         let candidates = roster.cards.lock().ok()?;
-        let cards = matching_cards(&candidates, html)?;
-        let legacy = candidates
+        let Some(order) = matching_order(&candidates, html) else {
+            return marker_omitted("roster", candidates.len());
+        };
+        let cards: Vec<_> = order.iter().map(|&i| candidates[i].1).collect();
+        let legacy = order
             .iter()
-            .map(|(proof, _)| tor_recommendations::services::exposure::digest(proof))
+            .map(|&i| tor_recommendations::services::exposure::digest(&candidates[i].0))
             .collect::<Result<Vec<_>, _>>()
             .ok()?;
         (cards, legacy)
@@ -89,13 +100,32 @@ pub(super) async fn signed_marker(state: &Runtime, roster: &Roster, html: &str) 
     }
     // No browser marker before the page witness has committed. Opt out on
     // uncertainty, without affecting the legacy script or the page body.
-    let tag = tokio::time::timeout(
-        Duration::from_millis(90),
-        source.register(&cards, &legacy, epoch),
+    let probe = diagnostic_enabled().then(RegistrationProbe::default);
+    let tag = match tokio::time::timeout(
+        REGISTRATION_DEADLINE,
+        source.register(&cards, &legacy, epoch, probe.as_ref()),
     )
     .await
-    .ok()?
-    .ok()?;
+    {
+        Ok(Ok(tag)) => tag,
+        Ok(Err(error)) => {
+            use tor_recommendations::domain::exposure::ExposureError;
+            let reason = match error {
+                ExposureError::Forbidden => "policy",
+                ExposureError::Capacity => "capacity",
+                ExposureError::Contended => "contended",
+                ExposureError::Unavailable => "unavailable",
+                _ => "invalid",
+            };
+            return marker_omitted(reason, cards.len());
+        }
+        Err(_) => {
+            if let Some(probe) = probe.as_ref() {
+                eprintln!("compact registration deadline phase={}", probe.phase());
+            }
+            return marker_omitted("registration_deadline", cards.len());
+        }
+    };
     Some(format!(
         "<meta name=\"tor-flow-page\" content=\"{}\" data-cards=\"{}\">",
         URL_SAFE_NO_PAD.encode(tag),
@@ -103,23 +133,55 @@ pub(super) async fn signed_marker(state: &Runtime, roster: &Roster, html: &str) 
     ))
 }
 
-fn matching_cards(
-    candidates: &[(String, CardObservation)],
-    html: &str,
-) -> Option<Vec<CardObservation>> {
-    let mut markers = html.split(PROOF_PREFIX).skip(1);
+fn diagnostic_enabled() -> bool {
+    // The normal RIL subscriber deliberately accepts numeric SQLx events only.
+    // The disposable CI probe logs fixed labels and counts, never proof bytes.
+    static DIAGNOSTIC: OnceLock<bool> = OnceLock::new();
+    *DIAGNOSTIC.get_or_init(|| {
+        std::env::var("GITHUB_ACTIONS").as_deref() == Ok("true")
+            && std::env::var("TOR_FLOW_SCALE_DIAGNOSTIC_LOG").as_deref() == Ok("1")
+    })
+}
+
+fn marker_omitted(reason: &'static str, candidates: usize) -> Option<String> {
+    if diagnostic_enabled() {
+        eprintln!("compact marker omitted reason={reason} candidates={candidates}");
+    }
+    None
+}
+
+// Match every unique trusted issuance to the final HTML, not the order
+// in which independent server-side shelves happened to render.
+fn matching_order(candidates: &[(String, CardObservation)], html: &str) -> Option<Vec<usize>> {
     if candidates.is_empty() || candidates.len() > MAX_CARDS {
         return None;
     }
-    let mut ordered = Vec::with_capacity(candidates.len());
-    for (proof, card) in candidates {
-        let marker = markers.next()?.split_once('"')?.0;
-        if !crate::auth_cookies::valid_token(proof) || marker != proof {
+    let mut available = HashMap::with_capacity(candidates.len());
+    for (index, (proof, _)) in candidates.iter().enumerate() {
+        if !crate::auth_cookies::valid_token(proof)
+            || available.insert(proof.as_str(), index).is_some()
+        {
             return None;
         }
-        ordered.push(*card);
     }
-    markers.next().is_none().then_some(ordered)
+    let mut order = Vec::with_capacity(candidates.len());
+    for tail in html.split(PROOF_PREFIX).skip(1) {
+        let marker = tail.split_once('"')?.0;
+        order.push(available.remove(marker)?);
+    }
+    available.is_empty().then_some(order)
+}
+
+/// Only called after a complete trusted roster and its witness have committed.
+/// Preserve each occurrence ordinal even if the browser reorders home shelves.
+pub(super) fn index_markers(html: &str) -> String {
+    let mut parts = html.split(PROOF_PREFIX);
+    let mut indexed = String::with_capacity(html.len());
+    indexed.push_str(parts.next().unwrap_or_default());
+    for (index, tail) in parts.enumerate() {
+        write!(indexed, " data-flow-index=\"{index}\"{PROOF_PREFIX}{tail}").expect("String");
+    }
+    indexed
 }
 
 #[cfg(test)]
@@ -174,22 +236,28 @@ mod tests {
     }
 
     #[test]
-    fn roster_requires_exact_rendered_occurrence_order() {
+    fn roster_matches_unique_proofs_in_final_html_order() {
         let first = proof('A');
         let second = proof('B');
         let c1 = home_card(11);
         let c2 = home_card(22);
         let candidates = [(first.clone(), c1), (second.clone(), c2)];
         assert_eq!(
-            matching_cards(&candidates, &html(&[&first, &second])),
-            Some(vec![c1, c2])
+            matching_order(&candidates, &html(&[&first, &second])),
+            Some(vec![0, 1])
         );
-        assert!(matching_cards(&candidates, &html(&[&second, &first])).is_none());
-        assert!(matching_cards(&candidates, &html(&[&first, &first])).is_none());
-        assert!(matching_cards(&candidates, &html(&[&first])).is_none());
-        assert!(matching_cards(&candidates, &html(&[&first, &second, &first])).is_none());
-        assert!(matching_cards(&[], "").is_none());
+        assert_eq!(
+            matching_order(&candidates, &html(&[&second, &first])),
+            Some(vec![1, 0])
+        );
+        let indexed = index_markers(&html(&[&second, &first]));
+        assert!(indexed.contains(&format!("data-flow-index=\"0\"{PROOF_PREFIX}{second}")));
+        assert!(indexed.contains(&format!("data-flow-index=\"1\"{PROOF_PREFIX}{first}")));
+        assert!(matching_order(&candidates, &html(&[&first, &first])).is_none());
+        assert!(matching_order(&candidates, &html(&[&first])).is_none());
+        assert!(matching_order(&candidates, &html(&[&first, &second, &first])).is_none());
+        assert!(matching_order(&[], "").is_none());
         let oversized = vec![(first, c1); MAX_CARDS + 1];
-        assert!(matching_cards(&oversized, "").is_none());
+        assert!(matching_order(&oversized, "").is_none());
     }
 }

@@ -140,3 +140,19 @@ shadow-enabled server with a generated fixture key, runs real Chromium on a
 single-book search result (no-JS and actual DOM/view/navigation-click), and
 checks both journals and their exact temporary linkage. The old browser suite
 remains default-off. This is code/test wiring, not a passing acceptance result.
+
+## ENGINE closing acceptance
+
+Exact head de7b9172 passed all 6 workflows, 25/25 integration jobs; the
+current real Chromium and specialist logs contain FLOW_ENGINE_BROWSER_OK
+including a committed view with a dropped response, byte-identical retry,
+one durable receipt and unchanged unique counts. Installed PostgreSQL
+executed all four engine/cohort regression tests. The remaining coverage
+is bundled into this same PR: assign immutable HTML occurrence ordinals
+independent of server render order and browser shelf reordering; verify
+real public home, book detail and free-reader placements through both
+collectors in the existing editorial browser suite, and private-reader
+exclusion. The bounded worker test forces a late capacity lock failure
+and verifies complete rollback, then drains a nine-receipt backlog in
+8+1 transactions. Exact-head acceptance of these additions is required.
+No production enablement, historical data deletion, or new workflow.

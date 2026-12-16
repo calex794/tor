@@ -23,7 +23,7 @@ start_server() {
     enabled=1
     key="1:$(node -e 'process.stdout.write(require("node:crypto").randomBytes(32).toString("base64url"))')"
   fi
-  TOR_FLOW_COMPACT_SHADOW_ENABLED="$enabled" TOR_FLOW_COMPACT_ACTIVE_KEY="$key" \
+  TOR_FLOW_SCALE_DIAGNOSTIC_LOG="${4:-0}" TOR_FLOW_COMPACT_SHADOW_ENABLED="$enabled" TOR_FLOW_COMPACT_ACTIVE_KEY="$key" \
     TOR_AUTH_ENABLED=1 TOR_PAID_CHECKOUT_ENABLED=0 TOR_FLOW_VISITS_ENABLED=1 TOR_RECOMMENDATIONS_ENABLED=1 \
     TOR_PUBLIC_ORIGIN="$base" TOR_LISTEN_ADDR=127.0.0.1:3089 DATABASE_URL="$url" \
     ./target/release/tor-web >"$log" 2>&1 &
@@ -36,12 +36,23 @@ run_stage() {
   local url="${TEST_DATABASE_URL%/*}/$suffix" p1 p2 p3 sample
   mkdir -p "$root/$stage"
   [[ "$(psql_app "$url" -c 'SELECT current_database(),current_user')" == "$suffix|tor_app" ]] || return 2
-  start_server "$url" "$mode" "$root/$stage/server.log" || { stop_server; return 2; }
+  local trace=0
+  if [[ "$stage" == *-diagnostic || "$stage" == compact-30 || "$stage" == legacy-smoke ]]; then trace=1; fi
+  start_server "$url" "$mode" "$root/$stage/server.log" "$trace" || { stop_server; return 2; }
   local before
   before="$(psql_app "$url" -c 'SELECT pg_current_wal_insert_lsn()::text')" || { stop_server; return 2; }
   [[ "$before" =~ ^[0-9A-F]+/[0-9A-F]+$ ]] || { stop_server; return 2; }
   snapshot "$url" >"$root/$stage/before.json" || { stop_server; return 2; }
-  (while kill -0 "$pid" 2>/dev/null; do snapshot "$url"; sleep 15; done) >"$root/$stage/metrics.ndjson" & meter=$!
+  # Durably linked pages can expire before a half-hour run ends. Sample the live
+  # digests only on this disposable DB, with the same 15 s cadence as WAL metrics.
+  local digests="$root/$stage/registered-digests.txt"
+  (while kill -0 "$pid" 2>/dev/null; do
+    snapshot "$url"
+    if [[ "$stage" == compact-30 ]]; then
+      psql_app "$url" -c "SELECT encode(digest,'hex') FROM flow_engine_pages" >>"$digests"
+    fi
+    sleep 15
+  done) >"$root/$stage/metrics.ndjson" & meter=$!
   pidstat -h -r -u -p "$pid" 1 >"$root/$stage/cpu-rss.txt" & sample=$!
   TOR_FLOW_SCALE_SECONDS="$seconds" k6 run --summary-export "$root/$stage/background-k6.json" tests/load/flow_next/flow_engine_background_30.js >"$root/$stage/background.log" 2>&1 & p1=$!
   TOR_SCALE_MODE="$mode" TOR_SCALE_TICKS="$seconds" node tests/load/flow_next/flow_engine_browser_30.cjs >"$root/$stage/browser.json" 2>&1 & p2=$!
@@ -50,8 +61,44 @@ run_stage() {
   kill "$sample" 2>/dev/null || true; wait "$sample" 2>/dev/null || true
   snapshot "$url" >"$root/$stage/after-load.json"
   psql_app "$url" -c "SELECT pg_wal_lsn_diff(pg_current_wal_insert_lsn(),'$before')::bigint" >"$root/$stage/wal-bytes.txt"
+  if [[ "$stage" == *-diagnostic || "$stage" == compact-30 ]]; then
+    if [[ -n "$meter" ]]; then kill "$meter" 2>/dev/null || true; wait "$meter" 2>/dev/null || true; meter=''; fi
+    psql_app "$url" -c "SELECT encode(digest,'hex') FROM flow_engine_pages" >>"$digests"
+    LC_ALL=C sort -u "$digests" -o "$digests"
+    node - "$root/$stage" <<'NODE' || blocked=1
+const fs = require('node:fs');
+const out = process.argv[2];
+const browser = JSON.parse(fs.readFileSync(out + '/browser.json', 'utf8'));
+const server = fs.readFileSync(out + '/server.log', 'utf8');
+const registered = new Set(fs.readFileSync(out + '/registered-digests.txt', 'utf8').trim().split('\n').filter(Boolean));
+const seen = new Set(browser.samples.map(row => row.marker).filter(Boolean));
+const tally = keys => keys.reduce((acc, key) => (acc[key] = (acc[key] || 0) + 1, acc), {});
+const progress = JSON.parse(fs.readFileSync(out + '/progress-k6.json', 'utf8'));
+console.log('FLOW_SCALE_DIAGNOSTIC ' + JSON.stringify({
+  stage: out.split('/').pop(), planned: browser.planned, navigation200: browser.unique200,
+  markerStates: tally(browser.samples.map(row => row.markerState ?? String(row.status))),
+  legacyRosterSizes: tally(browser.samples.map(row => row.cards ?? 'unknown')),
+  p95HomeMs: (() => {
+    const ms = browser.samples.map(row => row.latencyMs).filter(Number.isFinite).sort((a,b) => a-b);
+    return ms[Math.ceil(0.95 * ms.length) - 1] ?? null;
+  })(),
+  registered: registered.size, observed: seen.size,
+  registeredNotObserved: [...registered].filter(digest => !seen.has(digest)).length,
+  observedNotRegistered: [...seen].filter(digest => !registered.has(digest)).length,
+  renderRejections: tally(Array.from(server.matchAll(/compact marker omitted.*?reason="?([a-z_]+)"?/g), m => m[1])),
+  transport: browser.timingMetrics,
+  registrationDeadlinePhases: tally(Array.from(server.matchAll(/compact registration deadline phase=([a-z_]+)/g), m => m[1])),
+  progressUnavailablePhases: tally(Array.from(server.matchAll(/free progress unavailable phase=([a-z_]+)/g), m => m[1])),
+  progress: Object.fromEntries(Object.entries(progress.metrics).filter(([key]) => /read|write|fail/i.test(key)))
+}));
+if (out.endsWith('/compact-30') &&
+    (seen.size !== browser.planned || registered.size !== seen.size ||
+     [...seen].some(digest => !registered.has(digest)))) process.exitCode = 1;
+NODE
+  fi
   if [[ "$seconds" == 1800 ]]; then
     # No load during this wait. It separately observes accepted-receipt/page drainage and the TTL tail.
+    (while kill -0 "$pid" 2>/dev/null; do snapshot "$url"; sleep 15; done) >>"$root/$stage/metrics.ndjson" & meter=$!
     for _ in {1..66}; do
       if [[ "$(psql_app "$url" -c 'SELECT NOT EXISTS(SELECT 1 FROM flow_engine_pages) AND NOT EXISTS(SELECT 1 FROM flow_engine_receipts) AND COALESCE((SELECT sum(pending_receipts) FROM flow_engine_capacity),0)=0')" == t ]]; then
         break
@@ -72,6 +119,12 @@ run_stage() {
   return "$blocked"
 }
 deny=0
+# Compare the same synthetic load on fresh databases, not reused signup sessions.
+if [[ "${TOR_SCALE_DIAGNOSTIC:-0}" == 1 && "${TOR_SCALE_FINAL:-0}" != 1 ]]; then
+  run_stage legacy-diagnostic tor_scale_legacy legacy 180 || deny=1
+  run_stage compact-diagnostic tor_ci compact 180 || deny=1
+  exit "$deny"
+fi
 run_stage legacy-smoke tor_scale_legacy legacy 30 || deny=1
 run_stage compact-smoke tor_scale_probe compact 30 || deny=1
 # A new candidate starts with smoke only; the user-authorized final window is explicit.

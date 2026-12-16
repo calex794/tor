@@ -6,7 +6,7 @@ import execution from 'k6/execution';
 const base = 'http://127.0.0.1:3089';
 const rate = 99;
 const duration = Number(__ENV.TOR_FLOW_SCALE_SECONDS || '30');
-if (![30, 60, 1800].includes(duration)) {
+if (![30, 60, 180, 1800].includes(duration)) {
   throw new Error('TOR_FLOW_SCALE_SECONDS must be 30, 60 or 1800 on the disposable local fixture');
 }
 const routes = [
@@ -20,7 +20,7 @@ export const options = {
   scenarios: {
     flow_scale_background: {
       executor: 'constant-arrival-rate', rate, timeUnit: '1s', duration: duration + 's',
-      preAllocatedVUs: 45, maxVUs: 140, gracefulStop: '5s',
+      preAllocatedVUs: 140, maxVUs: 140, gracefulStop: '5s',
     },
   },
   thresholds: { dropped_iterations: ['count==0'] },
