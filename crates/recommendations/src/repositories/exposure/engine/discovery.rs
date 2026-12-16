@@ -18,6 +18,10 @@ pub struct DiscoveryCohortRow {
     pub surface: ExposureSurface,
     pub editorial: bool,
     pub issued_occurrences: i64,
+    /// Existing projected totals, not new identity or bot signals.
+    pub projected_rendered: i64,
+    pub duplicate_bits: i64,
+    pub coverage_sufficient: bool,
     /// None for pre-migration or not-yet-finalized occurrences.
     pub finalized: Option<DiscoveryCohortCounts>,
     /// Complete only for retained compact opportunities, never whole-site traffic.
@@ -81,6 +85,8 @@ impl PgFlowEngine {
         let records = sqlx::query(
             "SELECT surface,campaign_id>0 AS editorial,
                 sum(opportunities)::bigint AS issued,
+                sum(rendered)::bigint AS rendered,
+                sum(duplicate_bits)::bigint AS duplicates,
                 sum(finalized_occurrences)::bigint AS finalized,
                 sum(finalized_views)::bigint AS views,
                 sum(finalized_clicks)::bigint AS clicks,
@@ -99,19 +105,29 @@ impl PgFlowEngine {
         for row in records {
             let surface: String = row.try_get("surface")?;
             let issued: i64 = row.try_get("issued")?;
+            let rendered: i64 = row.try_get("rendered")?;
+            let duplicates: i64 = row.try_get("duplicates")?;
             let counts = DiscoveryCohortCounts {
                 occurrences: row.try_get("finalized")?,
                 views: row.try_get("views")?,
                 clicks: row.try_get("clicks")?,
                 view_click_pairs: row.try_get("both")?,
             };
-            if !valid(issued, counts) {
+            if !valid(issued, counts)
+                || !(0..=issued).contains(&rendered)
+                || duplicates < 0
+                || counts.views > rendered
+                || counts.clicks > rendered
+            {
                 return Err(ExposureError::Unavailable);
             }
             rows.push(DiscoveryCohortRow {
                 surface: surface.parse().map_err(|_| ExposureError::Unavailable)?,
                 editorial: row.try_get("editorial")?,
                 issued_occurrences: issued,
+                projected_rendered: rendered,
+                duplicate_bits: duplicates,
+                coverage_sufficient: settled && coverage_sufficient(issued, rendered),
                 finalized: (counts.occurrences > 0).then_some(counts),
                 cohort_complete: settled && issued > 0 && issued == counts.occurrences,
             });
@@ -125,6 +141,14 @@ impl PgFlowEngine {
     }
 }
 
+fn coverage_sufficient(issued: i64, rendered: i64) -> bool {
+    use crate::domain::exposure::{MIN_OBSERVED_SAMPLE, MIN_OBSERVER_COVERAGE_PERCENT};
+    issued > 0
+        && (MIN_OBSERVED_SAMPLE..=issued).contains(&rendered)
+        && i128::from(rendered) * 100
+            >= i128::from(issued) * i128::from(MIN_OBSERVER_COVERAGE_PERCENT)
+}
+
 fn valid(issued: i64, counts: DiscoveryCohortCounts) -> bool {
     (0..=issued).contains(&counts.occurrences)
         && (0..=counts.occurrences).contains(&counts.views)
@@ -136,6 +160,16 @@ fn valid(issued: i64, counts: DiscoveryCohortCounts) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn coverage_requires_both_sample_and_ratio_without_overflow() {
+        assert!(!coverage_sufficient(0, 0));
+        assert!(!coverage_sufficient(19, 19));
+        assert!(!coverage_sufficient(26, 20));
+        assert!(coverage_sufficient(25, 20));
+        assert!(coverage_sufficient(i64::MAX, i64::MAX));
+        assert!(!coverage_sufficient(20, 21));
+    }
 
     #[test]
     fn disjoint_observations_cannot_be_called_a_conversion() {

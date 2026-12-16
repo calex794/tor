@@ -217,9 +217,9 @@ impl PgFlowEngine {
         };
         let allowed = allowed(&mut tx, &ids, actor).await? & !denied;
         let mut accepted = frame.masks.map(|mask| mask & allowed);
-        if stamp - page.witness.issued_ms < 1000 {
-            accepted[1] = 0;
-        }
+        accepted[1] &= frame
+            .views_within_age(bytes, count, stamp - page.witness.issued_ms)
+            .ok_or(ExposureError::Invalid)?;
         let receipt = Accepted {
             sequence,
             request: frame.request_digest,

@@ -404,6 +404,9 @@ async fn engine_closed_hour_diagnostic_distinguishes_keys_and_replay_metrics() {
     assert_eq!(unknown.rows.len(), 1);
     assert_eq!(unknown.rows[0].finalized, None);
     assert!(!unknown.rows[0].cohort_complete);
+    assert_eq!(unknown.rows[0].projected_rendered, 1);
+    assert_eq!(unknown.rows[0].duplicate_bits, 3);
+    assert!(!unknown.rows[0].coverage_sufficient);
     sqlx::query("UPDATE public.flow_engine_hourly SET views=0 WHERE book_id=$1")
         .bind(f.books[0])
         .execute(&f.pool)
@@ -436,5 +439,99 @@ async fn engine_closed_hour_diagnostic_distinguishes_keys_and_replay_metrics() {
         .execute(&f.pool)
         .await
         .unwrap();
+    f.cleanup().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires disposable PostgreSQL 18 tor_ci"]
+async fn engine_rejects_impossible_view_age_without_rewriting_receipts() {
+    let f = Fixture::new(1).await;
+    let health = PgExposureHealth::new(f.pool.clone());
+    let now = health.clock_ms().await.unwrap();
+    let lease = health
+        .start_epoch(
+            &worker_registration_key().unwrap(),
+            None,
+            now,
+            HealthCounters::default(),
+        )
+        .await
+        .unwrap();
+    let store = PgFlowEngine::new(f.pool.clone());
+    let keys = Keyring::new(Key::new(11, [11; 32]).unwrap(), None).unwrap();
+    let tag = store
+        .register_organic(&keys, &[f.card(0)], lease.epoch)
+        .await
+        .unwrap();
+    let digest: Tag = Sha256::digest(tag).into();
+    let mut frame = vec![0_u8; 43];
+    frame[..4].copy_from_slice(&[1, 1, 1, 0]);
+    frame[4..36].copy_from_slice(&tag);
+    frame[36..40].copy_from_slice(&[1, 1, 1, 188]);
+    frame[40..43].copy_from_slice(&900_000_u32.to_le_bytes()[..3]);
+    assert_eq!(
+        store
+            .append_organic(&keys, &frame, None, lease.epoch)
+            .await
+            .unwrap(),
+        EngineReceipt::Stored([1, 0, 1])
+    );
+    tokio::time::sleep(Duration::from_millis(1050)).await;
+    assert_eq!(
+        store
+            .append_organic(&keys, &frame, None, lease.epoch)
+            .await
+            .unwrap(),
+        EngineReceipt::Existing([1, 0, 1])
+    );
+    frame[40..43].copy_from_slice(&1000_u32.to_le_bytes()[..3]);
+    assert_eq!(
+        store
+            .append_organic(&keys, &frame, None, lease.epoch)
+            .await
+            .unwrap(),
+        EngineReceipt::Conflict
+    );
+    frame[2] = 2;
+    assert_eq!(
+        store
+            .append_organic(&keys, &frame, None, lease.epoch)
+            .await
+            .unwrap(),
+        EngineReceipt::Stored([1, 1, 1])
+    );
+    assert!(store.project_next().await.unwrap());
+    assert!(store.projection_is_clear().await.unwrap());
+    assert!(store.capacity_reconciled().await.unwrap());
+    let counts: (i64, i64, i64) = sqlx::query_as(
+        "SELECT rendered,views,clicks FROM flow_engine_hourly WHERE book_id=$1",
+    )
+    .bind(f.books[0])
+    .fetch_one(&f.pool)
+    .await
+    .unwrap();
+    assert_eq!(counts, (1, 1, 1));
+    let mut tx = f.pool.begin().await.unwrap();
+    sqlx::query("DELETE FROM public.flow_engine_receipts WHERE page=$1")
+        .bind(digest.as_slice())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM public.flow_engine_pages WHERE digest=$1")
+        .bind(digest.as_slice())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE public.flow_engine_capacity SET live_cards=live_cards-1 WHERE shard=$1")
+        .bind(i16::from(digest[0] % 16))
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM public.flow_engine_hourly WHERE book_id=$1")
+        .bind(f.books[0])
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
     f.cleanup().await;
 }
