@@ -676,3 +676,34 @@ Inspect the password-protected local operator row; no global queue cleanup.
 Mandatory DROP_U_TARIFF_SCHEDULED_PROCESS_RESTART_OK and negative missing-marker gate.
 This covers SINGLE and controlled lease expiry, not a natural 120-second
 outage, actual browser/TLS, large catalog or production throughput.
+
+## DROP-U-QUEUE: bounded ready batches over the durable slot index
+
+Reuse the existing PostgreSQL due-slot index, exact authorization, epoch,
+cap, receipt and selected-source implementation. Do not introduce a second
+execution queue. The planner uses an indexed keyset prefix of at most 256
+settings as a snapshot hint, bypassing ineligible, already-planned and
+exact exhausted-cap rows before opening at most 32 individual planning
+transactions. Recheck all actual authority inside the original Book-locked
+planner. Advance only through visited candidates; wrap at exhaustion.
+This retains a bounded reconciliation sweep for policy/owner changes; it is
+not a fully event-driven persisted planning queue. Existing explicit test
+API and 32-entry planner remain available as the baseline witness.
+
+The managed runtime polls one planning future and two independent bounded
+slot ticks concurrently in the same parent task. PostgreSQL SKIP LOCKED and
+the existing 120s lease fence remain the sole claim authority. At most 20
+chapters per claim, 90s total per tick, 45s planning budget. One completed
+batch records health; any error/deadline is visible. Sleep 100ms while a
+sweep remains or a slot was claimed, otherwise 15s; errors use 15s backoff.
+No spawned child tasks, unbounded fanout, changed tariff authorization or
+provider writes. A held book retains its existing lease-based retry while
+other due books progress. No new schema or dependencies. Test three due
+books including a held oldest frontier, distinct claims, exact read and
+receipt counts, cap conservation, inherited-policy revision reconciliation,
+and no lost tail beyond the 32-transaction bound.
+Require DROP_U_TARIFF_READY_BATCH_OK in the paid lane and missing-marker
+gate. Verify accepted real-process restart witness again.
+The 256-row bound applies to materialized candidate rows, not all SQL work;
+measure actual sparse/dense sweeps, due-queue latency, CPU/RAM and reader
+interference before rollout or raising concurrency. No production activation.
