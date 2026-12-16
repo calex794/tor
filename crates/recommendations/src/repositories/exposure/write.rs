@@ -217,7 +217,7 @@ fn fits_pending_capacity(live: i64, incoming: usize) -> bool {
 // the live epoch across commit only, never across aggregate/proof contention.
 // If the worker retired in between, the whole transaction rolls back: 503,
 // not an expired proof (410) or an invented observation.
-async fn epoch_fence(
+pub(super) async fn epoch_fence(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     epoch: Option<i64>,
     lock: bool,
