@@ -70,10 +70,14 @@ pub(super) fn begin(state: &Runtime, request: &mut Request) -> Option<Arc<Roster
 
 pub(super) async fn signed_marker(state: &Runtime, roster: &Roster, html: &str) -> Option<String> {
     let source = state.compact.as_ref()?;
-    let epoch = state.gate.epoch()?;
+    let Some(epoch) = state.gate.epoch() else {
+        return marker_omitted("legacy_gate", 0);
+    };
     let (cards, legacy) = {
         let candidates = roster.cards.lock().ok()?;
-        let cards = matching_cards(&candidates, html)?;
+        let Some(cards) = matching_cards(&candidates, html) else {
+            return marker_omitted("roster", candidates.len());
+        };
         let legacy = candidates
             .iter()
             .map(|(proof, _)| tor_recommendations::services::exposure::digest(proof))
@@ -89,18 +93,36 @@ pub(super) async fn signed_marker(state: &Runtime, roster: &Roster, html: &str) 
     }
     // No browser marker before the page witness has committed. Opt out on
     // uncertainty, without affecting the legacy script or the page body.
-    let tag = tokio::time::timeout(
+    let tag = match tokio::time::timeout(
         Duration::from_millis(90),
         source.register(&cards, &legacy, epoch),
     )
     .await
-    .ok()?
-    .ok()?;
+    {
+        Ok(Ok(tag)) => tag,
+        Ok(Err(error)) => {
+            use tor_recommendations::domain::exposure::ExposureError;
+            let reason = match error {
+                ExposureError::Forbidden => "policy",
+                ExposureError::Capacity => "capacity",
+                ExposureError::Contended => "contended",
+                ExposureError::Unavailable => "unavailable",
+                _ => "invalid",
+            };
+            return marker_omitted(reason, cards.len());
+        }
+        Err(_) => return marker_omitted("registration_deadline", cards.len()),
+    };
     Some(format!(
         "<meta name=\"tor-flow-page\" content=\"{}\" data-cards=\"{}\">",
         URL_SAFE_NO_PAD.encode(tag),
         cards.len(),
     ))
+}
+
+fn marker_omitted(reason: &'static str, candidates: usize) -> Option<String> {
+    tracing::debug!(target: "tor_flow_scale", reason, candidates, "compact marker omitted");
+    None
 }
 
 fn matching_cards(

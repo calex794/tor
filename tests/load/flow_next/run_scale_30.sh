@@ -23,7 +23,7 @@ start_server() {
     enabled=1
     key="1:$(node -e 'process.stdout.write(require("node:crypto").randomBytes(32).toString("base64url"))')"
   fi
-  TOR_FLOW_COMPACT_SHADOW_ENABLED="$enabled" TOR_FLOW_COMPACT_ACTIVE_KEY="$key" \
+  RUST_LOG="${RUST_LOG:-info},tor_flow_scale=debug" TOR_FLOW_COMPACT_SHADOW_ENABLED="$enabled" TOR_FLOW_COMPACT_ACTIVE_KEY="$key" \
     TOR_AUTH_ENABLED=1 TOR_PAID_CHECKOUT_ENABLED=0 TOR_FLOW_VISITS_ENABLED=1 TOR_RECOMMENDATIONS_ENABLED=1 \
     TOR_PUBLIC_ORIGIN="$base" TOR_LISTEN_ADDR=127.0.0.1:3089 DATABASE_URL="$url" \
     ./target/release/tor-web >"$log" 2>&1 &
@@ -50,6 +50,29 @@ run_stage() {
   kill "$sample" 2>/dev/null || true; wait "$sample" 2>/dev/null || true
   snapshot "$url" >"$root/$stage/after-load.json"
   psql_app "$url" -c "SELECT pg_wal_lsn_diff(pg_current_wal_insert_lsn(),'$before')::bigint" >"$root/$stage/wal-bytes.txt"
+  if [[ "$stage" == compact-diagnostic ]]; then
+    psql_app "$url" -c "SELECT encode(digest,'hex') FROM flow_engine_pages ORDER BY digest" >"$root/$stage/registered-digests.txt"
+    node - "$root/$stage" <<'NODE'
+const fs = require('node:fs');
+const out = process.argv[2];
+const browser = JSON.parse(fs.readFileSync(out + '/browser.json', 'utf8'));
+const server = fs.readFileSync(out + '/server.log', 'utf8');
+const registered = new Set(fs.readFileSync(out + '/registered-digests.txt', 'utf8').trim().split('\n').filter(Boolean));
+const seen = new Set(browser.samples.map(row => row.marker).filter(Boolean));
+const tally = keys => keys.reduce((acc, key) => (acc[key] = (acc[key] || 0) + 1, acc), {});
+const progress = JSON.parse(fs.readFileSync(out + '/progress-k6.json', 'utf8'));
+console.log('FLOW_SCALE_DIAGNOSTIC ' + JSON.stringify({
+  planned: browser.planned, navigation200: browser.unique200,
+  markerStates: tally(browser.samples.map(row => row.markerState ?? String(row.status))),
+  registered: registered.size, observed: seen.size,
+  registeredNotObserved: [...registered].filter(digest => !seen.has(digest)).length,
+  observedNotRegistered: [...seen].filter(digest => !registered.has(digest)).length,
+  renderRejections: tally(Array.from(server.matchAll(/compact marker omitted.*?reason="?([a-z_]+)"?/g), m => m[1])),
+  transport: browser.timingMetrics,
+  progress: Object.fromEntries(Object.entries(progress.metrics).filter(([key]) => /read|write|fail/i.test(key)))
+}));
+NODE
+  fi
   if [[ "$seconds" == 1800 ]]; then
     # No load during this wait. It separately observes accepted-receipt/page drainage and the TTL tail.
     for _ in {1..66}; do
@@ -74,6 +97,10 @@ run_stage() {
 deny=0
 run_stage legacy-smoke tor_scale_legacy legacy 30 || deny=1
 run_stage compact-smoke tor_scale_probe compact 30 || deny=1
+# Short diagnostic only, never a substitute for the quality gate.
+if [[ "${TOR_SCALE_DIAGNOSTIC:-0}" == 1 ]]; then
+  run_stage compact-diagnostic tor_ci compact 180 || deny=1
+fi
 # A new candidate starts with smoke only; the user-authorized final window is explicit.
 if [[ "${TOR_SCALE_FINAL:-0}" == 1 ]]; then
   # Fit issuance in one database UTC hour where possible, without increasing load.
