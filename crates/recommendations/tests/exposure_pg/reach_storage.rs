@@ -148,6 +148,19 @@ async fn compare_precision(conn: &mut PgConnection, p: u8) {
         }
     }
 
+    // Independent Python register oracle for this fixed synthetic workload.
+    // These are serialized bytes, not measured PostgreSQL heap or RSS.
+    let (expected_wire, expected_peak) = match p {
+        7 => (176_240, 11_120),
+        8 => (238_970, 15_098),
+        9 => (291_040, 18_400),
+        10 => (374_680, 23_704),
+        _ => unreachable!(),
+    };
+    assert_eq!(expected_views, 578_912);
+    assert_eq!(wire_bytes, expected_wire);
+    assert_eq!(peak_batch_bytes, expected_peak);
+
     let totals: (i64, i64, i64) = sqlx::query_as(
         "SELECT count(*),sum(c.views)::bigint,sum(octet_length(c.sketch))::bigint
          FROM reach_candidate c JOIN reach_baseline b USING(bucket_day,book_id)
