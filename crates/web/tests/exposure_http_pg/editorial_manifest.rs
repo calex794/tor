@@ -360,16 +360,14 @@ async fn check_engine(
 }
 
 async fn trial_home_tag(runtime: Runtime, cards: [CardObservation; 3]) -> (Router, Tag) {
-    let home = move |axum::Extension(issuer): axum::Extension<Arc<dyn ObservationIssuer>>| {
-        async move {
-            let mut html = "<html><head></head><body>".to_owned();
-            for card in cards {
-                let proof = issuer.issue(card).expect("live trusted renderer issuer");
-                html.push_str(&format!("<article data-flow-proof=\"{proof}\"></article>"));
-            }
-            html.push_str("</body></html>");
-            axum::response::Html(html)
+    let home = move |axum::Extension(issuer): axum::Extension<Arc<dyn ObservationIssuer>>| async move {
+        let mut html = "<html><head></head><body>".to_owned();
+        for card in cards {
+            let proof = issuer.issue(card).expect("live trusted renderer issuer");
+            html.push_str(&format!("<article data-flow-proof=\"{proof}\"></article>"));
         }
+        html.push_str("</body></html>");
+        axum::response::Html(html)
     };
     let app = runtime.attach(Router::new().route("/", axum::routing::get(home)));
     let response = app

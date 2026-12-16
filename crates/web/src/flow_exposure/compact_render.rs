@@ -19,7 +19,11 @@ pub(super) struct Roster {
 impl ObservationIssuer for Roster {
     fn issue(&self, card: CardObservation) -> Option<String> {
         let proof = self.legacy.issue(card)?;
-        let room = self.cards.lock().ok().filter(|cards| cards.len() <= MAX_CARDS);
+        let room = self
+            .cards
+            .lock()
+            .ok()
+            .filter(|cards| cards.len() <= MAX_CARDS);
         if let Some(mut cards) = room {
             cards.push((proof.clone(), card));
         }
@@ -45,11 +49,7 @@ pub(super) fn begin(state: &Runtime, request: &mut Request) -> Option<Arc<Roster
     Some(roster)
 }
 
-pub(super) async fn signed_marker(
-    state: &Runtime,
-    roster: &Roster,
-    html: &str,
-) -> Option<String> {
+pub(super) async fn signed_marker(state: &Runtime, roster: &Roster, html: &str) -> Option<String> {
     let source = state.compact.as_ref()?;
     let epoch = state.gate.epoch()?;
     let cards = matching_cards(&roster.cards.lock().ok()?, html)?;
