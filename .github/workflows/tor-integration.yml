@@ -854,7 +854,6 @@ jobs:
           path: ${{ runner.temp }}/reader-shots/*.png
           if-no-files-found: warn
           retention-days: 14
-
   visual:
     needs: [select, preflight]
     if: ${{ !cancelled() && needs.preflight.result == 'success' && (needs.select.result != 'success' || fromJSON(needs.select.outputs.suites || '{"visual":true}').visual) }}
