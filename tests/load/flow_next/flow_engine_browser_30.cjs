@@ -11,7 +11,7 @@ const n=Number(process.env.TOR_SCALE_TICKS||1800);
 assert.match(origin,/^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}$/);
 assert.equal(process.env.TOR_SCALE_FIXTURE_ACK,'synthetic-only');
 assert.ok(['legacy','compact'].includes(mode));
-assert.ok([6,30,60,1800].includes(n));
+assert.ok([6,30,60,180,1800].includes(n));
 const endpoint=origin+'/api/v1/flow/observations';
 const pause=ms=>new Promise(r=>setTimeout(r,Math.max(0,ms)));
 const markerDigest=token=>createHash('sha256').update(Buffer.from(token,'base64url')).digest('hex');

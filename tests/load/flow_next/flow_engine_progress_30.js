@@ -6,7 +6,7 @@ import { Counter } from 'k6/metrics';
 const origin = 'http://127.0.0.1:3089';
 const endpoint = origin + '/api/v1/me/progress/free';
 const seconds = Number(__ENV.TOR_FLOW_SCALE_SECONDS || '30');
-if (![30,60,1800].includes(seconds)) throw new Error('disposable FLOW settings only');
+if (![30,60,180,1800].includes(seconds)) throw new Error('disposable FLOW settings only');
 export const options = {
   noCookiesReset: true,
   scenarios: {progress: {executor:'per-vu-iterations', vus:2, iterations:seconds, maxDuration:(seconds+30)+'s'}},
