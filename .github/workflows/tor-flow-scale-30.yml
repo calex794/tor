@@ -1,0 +1,108 @@
+name: TOR FLOW-SCALE 30 minute isolated
+on:
+  pull_request:
+    paths:
+      - .github/workflows/tor-flow-scale-30.yml
+      - tests/load/flow_next/flow_engine_*_30.*
+      - tests/load/flow_next/seed_scale_catalog.sql
+      - tests/load/flow_next/run_scale_30.sh
+  workflow_dispatch:
+    inputs:
+      final_30:
+        description: Run the single final 30-minute fixture instead of only the paired smoke
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  scale-isolated:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: tor-load-ci-superuser
+          POSTGRES_DB: postgres
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      PGHOST: 127.0.0.1
+      PGUSER: postgres
+      PGDATABASE: postgres
+      PGPASSWORD: tor-load-ci-superuser
+      TEST_DATABASE_URL: postgresql://tor_app:tor-load-ci-app@127.0.0.1:5432/tor_ci
+      MIGRATOR_URL: postgresql://tor_migrator:tor-load-ci-migrate@127.0.0.1:5432/tor_ci
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: '1.100.1'
+      - uses: Swatinem/rust-cache@v2
+      - name: PostgreSQL tools and k6
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y postgresql-client sysstat
+          curl -fsSL https://dl.k6.io/key.gpg | gpg --dearmor | sudo tee /usr/share/keyrings/k6-archive-keyring.gpg >/dev/null
+          echo "deb [signed-by=/usr/share/keyrings/k6-archive-keyring.gpg] https://dl.k6.io/deb stable main" | sudo tee /etc/apt/sources.list.d/k6.list
+          sudo apt-get update -qq
+          sudo apt-get install -y k6
+      - name: Create disposable database and application role
+        run: |
+          psql -X -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE ROLE tor_migrator LOGIN PASSWORD 'tor-load-ci-migrate';
+          CREATE ROLE tor_app LOGIN PASSWORD 'tor-load-ci-app';
+          CREATE DATABASE tor_ci OWNER tor_migrator;
+          SQL
+          psql -X -v ON_ERROR_STOP=1 -d tor_ci <<'SQL'
+          REVOKE ALL ON DATABASE tor_ci FROM PUBLIC;
+          GRANT CONNECT ON DATABASE tor_ci TO tor_app;
+          REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+          GRANT USAGE ON SCHEMA public TO tor_app;
+          ALTER DEFAULT PRIVILEGES FOR ROLE tor_migrator IN SCHEMA public
+            GRANT SELECT,INSERT,UPDATE,DELETE ON TABLES TO tor_app;
+          ALTER DEFAULT PRIVILEGES FOR ROLE tor_migrator IN SCHEMA public
+            GRANT USAGE,SELECT ON SEQUENCES TO tor_app;
+          SQL
+      - name: Install Chromium in the fixture runner
+        run: |
+          npm install --prefix "$RUNNER_TEMP/tor-scale-node" --no-save playwright@1.56.1
+          "$RUNNER_TEMP/tor-scale-node/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Migrate and seed the full disposable scale catalogue
+        run: |
+          DATABASE_URL="$MIGRATOR_URL" cargo run -p tor-migrations --bin tor-migrate
+          psql -X -v ON_ERROR_STOP=1 "$TEST_DATABASE_URL" -v catalog_size=1000000 -f tests/load/flow_next/seed_scale_catalog.sql
+          psql -X -v ON_ERROR_STOP=1 "$MIGRATOR_URL" -c 'ANALYZE books'
+          psql -X -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE DATABASE tor_scale_legacy TEMPLATE tor_ci OWNER tor_migrator;
+          CREATE DATABASE tor_scale_probe TEMPLATE tor_ci OWNER tor_migrator;
+          REVOKE ALL ON DATABASE tor_scale_legacy FROM PUBLIC;
+          REVOKE ALL ON DATABASE tor_scale_probe FROM PUBLIC;
+          GRANT CONNECT ON DATABASE tor_scale_legacy TO tor_app;
+          GRANT CONNECT ON DATABASE tor_scale_probe TO tor_app;
+          SQL
+      - name: Build exact release candidate
+        run: cargo build --release -p tor-web
+      - name: Paired smoke or optional final 30-minute comparison
+        env:
+          TOR_SCALE_FINAL: ${{ github.event_name == 'workflow_dispatch' && inputs.final_30 && '1' || '0' }}
+        run: |
+          export TOR_SCALE_PLAYWRIGHT="$RUNNER_TEMP/tor-scale-node/node_modules/playwright"
+          bash tests/load/flow_next/run_scale_30.sh
+      - name: Preserve both application and database evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tor-flow-scale-isolated-evidence
+          path: ${{ runner.temp }}/tor-flow-scale-30/
+          if-no-files-found: warn

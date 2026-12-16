@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+# Keep target, role and dataset disposable; never address deployed TOR.
+set -euo pipefail
+export TOR_SCALE_FIXTURE_ACK=synthetic-only TOR_SCALE_ORIGIN=http://127.0.0.1:3089
+base=http://127.0.0.1:3089
+root="${RUNNER_TEMP:?}/tor-flow-scale-30"
+mkdir -p "$root"
+[[ "${GITHUB_ACTIONS:-}" == true && "${TEST_DATABASE_URL:-}" =~ ^postgresql://tor_app:[a-zA-Z0-9._-]+@127\.0\.0\.1:5432/tor_ci$ ]] || exit 2
+pid='' meter=''
+stop_server() {
+  if [[ -n "$meter" ]]; then kill "$meter" 2>/dev/null || true; wait "$meter" 2>/dev/null || true; meter=''; fi
+  if [[ -n "$pid" ]]; then kill -TERM "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; pid=''; fi
+}
+trap stop_server EXIT
+psql_app() { local url="$1"; shift; psql -X -qAt -v ON_ERROR_STOP=1 "$url" "$@"; }
+snapshot() {
+  psql_app "$1" -c "SELECT json_build_object('at',clock_timestamp(),'wal',pg_current_wal_insert_lsn()::text,'live',sum(live_cards),'pending',sum(pending_receipts),'largest_shard',max(live_cards),'page_bytes',pg_total_relation_size('flow_engine_pages'),'receipt_bytes',pg_total_relation_size('flow_engine_receipts'),'cohort_bytes',pg_total_relation_size('flow_engine_shadow_hourly')) FROM flow_engine_capacity"
+}
+start_server() {
+  local url="$1" mode="$2" log="$3" enabled=0 key=''
+  if [[ "$mode" == compact ]]; then
+    enabled=1
+    key="1:$(node -e 'process.stdout.write(require("node:crypto").randomBytes(32).toString("base64url"))')"
+  fi
+  TOR_FLOW_COMPACT_SHADOW_ENABLED="$enabled" TOR_FLOW_COMPACT_ACTIVE_KEY="$key" \
+    TOR_AUTH_ENABLED=1 TOR_PAID_CHECKOUT_ENABLED=0 TOR_FLOW_VISITS_ENABLED=1 TOR_RECOMMENDATIONS_ENABLED=1 \
+    TOR_PUBLIC_ORIGIN="$base" TOR_LISTEN_ADDR=127.0.0.1:3089 DATABASE_URL="$url" \
+    ./target/release/tor-web >"$log" 2>&1 &
+  pid=$!
+  for _ in {1..45}; do curl -fsS "$base/readyz" >/dev/null 2>&1 && break; kill -0 "$pid"; sleep 1; done
+  curl -fsS "$base/readyz" >/dev/null || return 1
+}
+run_stage() {
+  local stage="$1" suffix="$2" mode="$3" seconds="$4" blocked=0
+  local url="${TEST_DATABASE_URL%/*}/$suffix" p1 p2 p3 sample
+  mkdir -p "$root/$stage"
+  [[ "$(psql_app "$url" -c 'SELECT current_database(),current_user')" == "$suffix|tor_app" ]] || return 2
+  start_server "$url" "$mode" "$root/$stage/server.log" || { stop_server; return 2; }
+  local before
+  before="$(psql_app "$url" -c 'SELECT pg_current_wal_insert_lsn()::text')" || { stop_server; return 2; }
+  [[ "$before" =~ ^[0-9A-F]+/[0-9A-F]+$ ]] || { stop_server; return 2; }
+  snapshot "$url" >"$root/$stage/before.json" || { stop_server; return 2; }
+  (while kill -0 "$pid" 2>/dev/null; do snapshot "$url"; sleep 15; done) >"$root/$stage/metrics.ndjson" & meter=$!
+  pidstat -h -r -u -p "$pid" 1 >"$root/$stage/cpu-rss.txt" & sample=$!
+  TOR_FLOW_SCALE_SECONDS="$seconds" k6 run --summary-export "$root/$stage/background-k6.json" tests/load/flow_next/flow_engine_background_30.js >"$root/$stage/background.log" 2>&1 & p1=$!
+  TOR_SCALE_MODE="$mode" TOR_SCALE_TICKS="$seconds" node tests/load/flow_next/flow_engine_browser_30.cjs >"$root/$stage/browser.json" 2>&1 & p2=$!
+  TOR_FLOW_SCALE_SECONDS="$seconds" k6 run --summary-export "$root/$stage/progress-k6.json" tests/load/flow_next/flow_engine_progress_30.js >"$root/$stage/progress.log" 2>&1 & p3=$!
+  wait "$p1" || blocked=1; wait "$p2" || blocked=1; wait "$p3" || blocked=1;
+  kill "$sample" 2>/dev/null || true; wait "$sample" 2>/dev/null || true
+  snapshot "$url" >"$root/$stage/after-load.json"
+  psql_app "$url" -c "SELECT pg_wal_lsn_diff(pg_current_wal_insert_lsn(),'$before')::bigint" >"$root/$stage/wal-bytes.txt"
+  if [[ "$seconds" == 1800 ]]; then
+    # No load during this wait. It separately observes accepted-receipt/page drainage and the TTL tail.
+    for _ in {1..66}; do
+      if [[ "$(psql_app "$url" -c 'SELECT NOT EXISTS(SELECT 1 FROM flow_engine_pages) AND NOT EXISTS(SELECT 1 FROM flow_engine_receipts) AND COALESCE((SELECT sum(pending_receipts) FROM flow_engine_capacity),0)=0')" == t ]]; then
+        break
+      fi
+      sleep 15
+    done
+    snapshot "$url" >"$root/$stage/after-drain.json"
+    psql_app "$url" -c "SELECT row_to_json(h) FROM flow_engine_shadow_hourly h ORDER BY bucket_ms,book_id,surface,campaign_id,slot" >"$root/$stage/matched-cohorts.ndjson"
+    psql_app "$url" -c "SELECT NOT EXISTS(SELECT 1 FROM flow_engine_pages) AND NOT EXISTS(SELECT 1 FROM flow_engine_receipts) AND COALESCE((SELECT sum(pending_receipts) FROM flow_engine_capacity),0)=0" >"$root/$stage/drained.txt"
+    grep -qx t "$root/$stage/drained.txt" || blocked=1
+    # Positive proof is mandatory; emptiness after TTL is not evidence that the traffic was counted.
+    local selection_check
+    selection_check="$(psql_app "$url" -c 'SELECT COALESCE(sum(selected),0)>0 AND COALESCE(sum(matched),0)>0 AND COALESCE(sum(mismatched),0)=0 AND COALESCE(sum(missing),0)=0 AND COALESCE(sum(boundary),0)=0 FROM flow_engine_shadow_hourly')"
+    printf "%s\n" "$selection_check" >"$root/$stage/positive-matched.txt"
+    [[ "$selection_check" == t ]] || blocked=1
+  fi
+  stop_server
+  return "$blocked"
+}
+deny=0
+run_stage legacy-smoke tor_scale_legacy legacy 30 || deny=1
+run_stage compact-smoke tor_scale_probe compact 30 || deny=1
+# A new candidate starts with smoke only; the user-authorized final window is explicit.
+if [[ "${TOR_SCALE_FINAL:-0}" == 1 ]]; then
+  run_stage compact-30 tor_ci compact 1800 || deny=1
+fi
+exit "$deny"
