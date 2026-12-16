@@ -23,6 +23,11 @@ use tor_web::worker_runtime::{self, Worker};
 /// No schema changes happen during HTTP startup.
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn Error>> {
+    // Read the actual compiled release without loading credentials or services.
+    if env::args().nth(1).as_deref() == Some("--release-sha") {
+        println!("{}", tor_web::release_version::git_sha().unwrap_or("unknown"));
+        return Ok(());
+    }
     // Read the actual compiled profile without loading credentials or services.
     if env::args().nth(1).as_deref() == Some("--release-capabilities") {
         println!(
