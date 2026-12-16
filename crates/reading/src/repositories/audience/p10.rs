@@ -4,10 +4,7 @@ use crate::services::audience::{validate_period, AudienceReport};
 use sqlx::Row;
 use tor_contracts::flow::audience_p10::{AudienceSketch, Scope};
 
-const P10_SQL: &str = concat!(
-    include_str!("evidence.sql"),
-    include_str!("p10.sql"),
-);
+const P10_SQL: &str = concat!(include_str!("evidence.sql"), include_str!("p10.sql"),);
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct P10PeriodEstimate {

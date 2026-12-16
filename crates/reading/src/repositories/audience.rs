@@ -5,6 +5,7 @@ mod canonical;
 mod closed;
 mod intent;
 mod p10;
+mod reading_episodes;
 mod time;
 mod transaction;
 
@@ -12,6 +13,7 @@ use crate::services::audience::{
     validate_period, AudienceCounts, AudienceError, AudiencePeriod, AudienceReport,
 };
 pub use p10::{P10PeriodEstimate, P10ShadowReport};
+pub use reading_episodes::{ReadingEpisodeCounts, ReadingEpisodePeriod, ReadingEpisodeReport};
 use sqlx::{postgres::PgRow, PgPool, Row};
 use transaction::ReportTimeout;
 
@@ -26,7 +28,7 @@ impl PgAudience {
     }
 
     /// Two adjacent equal intervals share one database snapshot and UTC anchor.
-    /// Identity is used only inside COUNT(DISTINCT), never returned or persisted.
+    /// For this report identity is used only inside COUNT(DISTINCT), never returned or persisted.
     pub async fn report(&self, days: i32) -> Result<AudienceReport, AudienceError> {
         validate_period(days)?;
         let mut tx = self.begin_report(ReportTimeout::StatementOnly).await?;
