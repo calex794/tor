@@ -256,7 +256,10 @@ async fn engine_expired_pending_receipt_survives_until_projected() {
 async fn engine_closed_hour_diagnostic_distinguishes_keys_and_replay_metrics() {
     let f = Fixture::new(2).await;
     let store = PgFlowEngine::new(f.pool.clone());
-    let now = PgExposureHealth::new(f.pool.clone()).clock_ms().await.unwrap();
+    let now = PgExposureHealth::new(f.pool.clone())
+        .clock_ms()
+        .await
+        .unwrap();
     let bucket = now - now % 3_600_000 - 7_200_000;
     // Independent report fixtures: this checks diagnostic SQL, not browser parity.
     sqlx::query(
@@ -294,7 +297,10 @@ async fn engine_closed_hour_diagnostic_distinguishes_keys_and_replay_metrics() {
     let changed = store.compare_closed_hour(bucket, &f.books).await.unwrap();
     assert_eq!(changed.matching_keys, 0);
     assert_eq!(changed.differing_keys, 1);
-    assert!(store.compare_closed_hour(bucket + 1, &f.books).await.is_err());
+    assert!(store
+        .compare_closed_hour(bucket + 1, &f.books)
+        .await
+        .is_err());
     assert!(store.compare_closed_hour(bucket, &[]).await.is_err());
     sqlx::query("DELETE FROM public.flow_engine_hourly WHERE book_id=ANY($1::bigint[])")
         .bind(&f.books)
