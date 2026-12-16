@@ -23,7 +23,7 @@ start_server() {
     enabled=1
     key="1:$(node -e 'process.stdout.write(require("node:crypto").randomBytes(32).toString("base64url"))')"
   fi
-  RUST_LOG="${RUST_LOG:-info},tor_flow_scale=debug" TOR_FLOW_COMPACT_SHADOW_ENABLED="$enabled" TOR_FLOW_COMPACT_ACTIVE_KEY="$key" \
+  TOR_FLOW_SCALE_DIAGNOSTIC_LOG="${4:-0}" TOR_FLOW_COMPACT_SHADOW_ENABLED="$enabled" TOR_FLOW_COMPACT_ACTIVE_KEY="$key" \
     TOR_AUTH_ENABLED=1 TOR_PAID_CHECKOUT_ENABLED=0 TOR_FLOW_VISITS_ENABLED=1 TOR_RECOMMENDATIONS_ENABLED=1 \
     TOR_PUBLIC_ORIGIN="$base" TOR_LISTEN_ADDR=127.0.0.1:3089 DATABASE_URL="$url" \
     ./target/release/tor-web >"$log" 2>&1 &
@@ -36,7 +36,9 @@ run_stage() {
   local url="${TEST_DATABASE_URL%/*}/$suffix" p1 p2 p3 sample
   mkdir -p "$root/$stage"
   [[ "$(psql_app "$url" -c 'SELECT current_database(),current_user')" == "$suffix|tor_app" ]] || return 2
-  start_server "$url" "$mode" "$root/$stage/server.log" || { stop_server; return 2; }
+  local trace=0
+  if [[ "$stage" == compact-diagnostic ]]; then trace=1; fi
+  start_server "$url" "$mode" "$root/$stage/server.log" "$trace" || { stop_server; return 2; }
   local before
   before="$(psql_app "$url" -c 'SELECT pg_current_wal_insert_lsn()::text')" || { stop_server; return 2; }
   [[ "$before" =~ ^[0-9A-F]+/[0-9A-F]+$ ]] || { stop_server; return 2; }

@@ -3,7 +3,7 @@ use super::Runtime;
 use axum::{extract::Request, http::Method};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use std::{
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, OnceLock},
     time::Duration,
 };
 use tor_contracts::exposure::{CardObservation, ExposureSurface, ObservationIssuer};
@@ -121,7 +121,15 @@ pub(super) async fn signed_marker(state: &Runtime, roster: &Roster, html: &str) 
 }
 
 fn marker_omitted(reason: &'static str, candidates: usize) -> Option<String> {
-    tracing::debug!(target: "tor_flow_scale", reason, candidates, "compact marker omitted");
+    // The normal RIL subscriber deliberately accepts numeric SQLx events only.
+    // The disposable CI probe logs fixed labels and counts, never proof bytes.
+    static DIAGNOSTIC: OnceLock<bool> = OnceLock::new();
+    if *DIAGNOSTIC.get_or_init(|| {
+        std::env::var("GITHUB_ACTIONS").as_deref() == Ok("true")
+            && std::env::var("TOR_FLOW_SCALE_DIAGNOSTIC_LOG").as_deref() == Ok("1")
+    }) {
+        eprintln!("compact marker omitted reason={reason} candidates={candidates}");
+    }
     None
 }
 
