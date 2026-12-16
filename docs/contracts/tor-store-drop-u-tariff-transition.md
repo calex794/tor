@@ -617,3 +617,24 @@ No tariff worker registration, activation, schema migration, key rotation,
 provider writes or deployment. Full exact-head CI, actual binary PG/MinIO
 browser/startup acceptance, retained-version and load/recovery evidence,
 and operator configuration review remain required before activation.
+
+## DROP-U2f9: sparse-catalog planner scale witness
+
+Exercise the existing accepted planning API on disposable PostgreSQL with
+100,000 synthetic books, 1,024 explicit settings and four real enabled
+policies. Start at the pre-fixture maximum ID. One locked first book must
+not prevent later pages from reaching the last enabled book. Require exact
+keyset coverage, 32-entry pages, an empty terminating page, recovery of the
+busy book on replay, unchanged caps, no duplicate slots or receipts. Report
+actual SQL/page-sweep elapsed time without the 15-second runtime pause.
+The current one-page-per-cycle runtime has a separate scheduling latency
+floor: 1,024 settings require 32 non-empty cycles (at least 480 seconds
+including initial delay), and 100,000 settings require 3,125 such cycles
+(at least 46,875 seconds). These bounds concern configured settings, not
+unconfigured catalog books. The fixture does not establish production
+throughput, worst-case due queue latency, or readiness to activate at that
+scale. Before enabling at high cardinality, shorten sweep latency without
+relaxing the existing bounded execution/lease or authorization fences.
+The fixture removes only its disposable, never-authorized scale books and
+preserves the four disabled authorization/slot histories. No production
+source, migration, dependency or activation change.
