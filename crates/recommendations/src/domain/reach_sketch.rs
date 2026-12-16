@@ -233,9 +233,10 @@ impl ReachSketch {
                 if payload.len() >= dense_bytes || !payload.len().is_multiple_of(2) {
                     return Err(ReachError::InvalidEncoding);
                 }
+                let (pairs, _) = payload.as_chunks::<2>();
                 let mut previous = None;
-                for pair in payload.chunks_exact(2) {
-                    let entry = u16::from_be_bytes([pair[0], pair[1]]);
+                for &pair in pairs {
+                    let entry = u16::from_be_bytes(pair);
                     let index = usize::from(entry >> 6);
                     let rank = (entry & MASK) as u8;
                     if index >= sketch.count()
@@ -247,12 +248,8 @@ impl ReachSketch {
                     }
                     previous = Some(index);
                 }
-                sketch.registers = Registers::Sparse(
-                    payload
-                        .chunks_exact(2)
-                        .map(|pair| u16::from_be_bytes([pair[0], pair[1]]))
-                        .collect(),
-                );
+                sketch.registers =
+                    Registers::Sparse(pairs.iter().copied().map(u16::from_be_bytes).collect());
             }
             DENSE => {
                 if payload.len() != dense_bytes {
