@@ -27,7 +27,12 @@ impl Worker {
         };
         let (stop, receiver) = oneshot::channel();
         let join = tokio::spawn(self.run_managed(receiver));
-        ObservationCollector { join, stop, probe }
+        ObservationCollector {
+            join,
+            stop,
+            probe,
+            compact: None,
+        }
     }
     /// Called before exposing an issuer. Repeated attempts reuse the registration
     /// key, including when the previous SQL commit succeeded but timed out.
