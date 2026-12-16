@@ -503,13 +503,12 @@ async fn engine_rejects_impossible_view_age_without_rewriting_receipts() {
     assert!(store.project_next().await.unwrap());
     assert!(store.projection_is_clear().await.unwrap());
     assert!(store.capacity_reconciled().await.unwrap());
-    let counts: (i64, i64, i64) = sqlx::query_as(
-        "SELECT rendered,views,clicks FROM flow_engine_hourly WHERE book_id=$1",
-    )
-    .bind(f.books[0])
-    .fetch_one(&f.pool)
-    .await
-    .unwrap();
+    let counts: (i64, i64, i64) =
+        sqlx::query_as("SELECT rendered,views,clicks FROM flow_engine_hourly WHERE book_id=$1")
+            .bind(f.books[0])
+            .fetch_one(&f.pool)
+            .await
+            .unwrap();
     assert_eq!(counts, (1, 1, 1));
     let mut tx = f.pool.begin().await.unwrap();
     sqlx::query("DELETE FROM public.flow_engine_receipts WHERE page=$1")
