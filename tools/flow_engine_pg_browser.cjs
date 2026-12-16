@@ -57,8 +57,12 @@ async function open(page, label, book) {
   });
   assert.equal(await card.count(), 1);
   const token = await card.getAttribute('data-flow-proof');
-  const ordinal = proofs.indexOf(token);
-  assert.ok(ordinal >= 0);
+  const ordinal = Number(await card.getAttribute('data-flow-index'));
+  assert.ok(Number.isInteger(ordinal) && ordinal >= 0 && ordinal < proofs.length);
+  assert.ok(proofs.includes(token));
+  const indices = await page.locator('[data-flow-proof]').evaluateAll(nodes =>
+    nodes.map(node => Number(node.getAttribute('data-flow-index'))).sort((a,b)=>a-b));
+  assert.deepEqual(indices, Array.from({length:proofs.length},(_,index)=>index));
   const old = digest(token);
   const compact = digest(await marker.getAttribute('content'));
   assert.equal(sql("SELECT count(*) FROM flow_engine_shadow_links WHERE page=decode('" + compact + "','hex') AND legacy_digest=decode('" + old + "','hex') AND ordinal=" + ordinal), '1');

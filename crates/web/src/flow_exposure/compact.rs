@@ -51,7 +51,14 @@ impl Collector {
         probe: Option<&RegistrationProbe>,
     ) -> Result<Tag, ExposureError> {
         self.store
-            .register_linked_probed(&self.keys, cards, epoch, self.editorial_enabled, legacy, probe)
+            .register_linked_probed(
+                &self.keys,
+                cards,
+                epoch,
+                self.editorial_enabled,
+                legacy,
+                probe,
+            )
             .await
     }
 }

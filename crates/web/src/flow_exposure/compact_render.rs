@@ -3,6 +3,8 @@ use super::Runtime;
 use axum::{extract::Request, http::Method};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use std::{
+    collections::HashMap,
+    fmt::Write as _,
     sync::{Arc, Mutex, OnceLock},
     time::Duration,
 };
@@ -79,12 +81,13 @@ pub(super) async fn signed_marker(state: &Runtime, roster: &Roster, html: &str) 
     };
     let (cards, legacy) = {
         let candidates = roster.cards.lock().ok()?;
-        let Some(cards) = matching_cards(&candidates, html) else {
+        let Some(order) = matching_order(&candidates, html) else {
             return marker_omitted("roster", candidates.len());
         };
-        let legacy = candidates
+        let cards: Vec<_> = order.iter().map(|&i| candidates[i].1).collect();
+        let legacy = order
             .iter()
-            .map(|(proof, _)| tor_recommendations::services::exposure::digest(proof))
+            .map(|&i| tor_recommendations::services::exposure::digest(&candidates[i].0))
             .collect::<Result<Vec<_>, _>>()
             .ok()?;
         (cards, legacy)
@@ -147,23 +150,38 @@ fn marker_omitted(reason: &'static str, candidates: usize) -> Option<String> {
     None
 }
 
-fn matching_cards(
-    candidates: &[(String, CardObservation)],
-    html: &str,
-) -> Option<Vec<CardObservation>> {
-    let mut markers = html.split(PROOF_PREFIX).skip(1);
+// Match every unique trusted issuance to the final HTML, not the order
+// in which independent server-side shelves happened to render.
+fn matching_order(candidates: &[(String, CardObservation)], html: &str) -> Option<Vec<usize>> {
     if candidates.is_empty() || candidates.len() > MAX_CARDS {
         return None;
     }
-    let mut ordered = Vec::with_capacity(candidates.len());
-    for (proof, card) in candidates {
-        let marker = markers.next()?.split_once('"')?.0;
-        if !crate::auth_cookies::valid_token(proof) || marker != proof {
+    let mut available = HashMap::with_capacity(candidates.len());
+    for (index, (proof, _)) in candidates.iter().enumerate() {
+        if !crate::auth_cookies::valid_token(proof)
+            || available.insert(proof.as_str(), index).is_some()
+        {
             return None;
         }
-        ordered.push(*card);
     }
-    markers.next().is_none().then_some(ordered)
+    let mut order = Vec::with_capacity(candidates.len());
+    for tail in html.split(PROOF_PREFIX).skip(1) {
+        let marker = tail.split_once('"')?.0;
+        order.push(available.remove(marker)?);
+    }
+    available.is_empty().then_some(order)
+}
+
+/// Only called after a complete trusted roster and its witness have committed.
+/// Preserve each occurrence ordinal even if the browser reorders home shelves.
+pub(super) fn index_markers(html: &str) -> String {
+    let mut parts = html.split(PROOF_PREFIX);
+    let mut indexed = String::with_capacity(html.len());
+    indexed.push_str(parts.next().unwrap_or_default());
+    for (index, tail) in parts.enumerate() {
+        write!(indexed, " data-flow-index=\"{index}\"{PROOF_PREFIX}{tail}").expect("String");
+    }
+    indexed
 }
 
 #[cfg(test)]
@@ -218,22 +236,28 @@ mod tests {
     }
 
     #[test]
-    fn roster_requires_exact_rendered_occurrence_order() {
+    fn roster_matches_unique_proofs_in_final_html_order() {
         let first = proof('A');
         let second = proof('B');
         let c1 = home_card(11);
         let c2 = home_card(22);
         let candidates = [(first.clone(), c1), (second.clone(), c2)];
         assert_eq!(
-            matching_cards(&candidates, &html(&[&first, &second])),
-            Some(vec![c1, c2])
+            matching_order(&candidates, &html(&[&first, &second])),
+            Some(vec![0, 1])
         );
-        assert!(matching_cards(&candidates, &html(&[&second, &first])).is_none());
-        assert!(matching_cards(&candidates, &html(&[&first, &first])).is_none());
-        assert!(matching_cards(&candidates, &html(&[&first])).is_none());
-        assert!(matching_cards(&candidates, &html(&[&first, &second, &first])).is_none());
-        assert!(matching_cards(&[], "").is_none());
+        assert_eq!(
+            matching_order(&candidates, &html(&[&second, &first])),
+            Some(vec![1, 0])
+        );
+        let indexed = index_markers(&html(&[&second, &first]));
+        assert!(indexed.contains(&format!("data-flow-index=\"0\"{PROOF_PREFIX}{second}")));
+        assert!(indexed.contains(&format!("data-flow-index=\"1\"{PROOF_PREFIX}{first}")));
+        assert!(matching_order(&candidates, &html(&[&first, &first])).is_none());
+        assert!(matching_order(&candidates, &html(&[&first])).is_none());
+        assert!(matching_order(&candidates, &html(&[&first, &second, &first])).is_none());
+        assert!(matching_order(&[], "").is_none());
         let oversized = vec![(first, c1); MAX_CARDS + 1];
-        assert!(matching_cards(&oversized, "").is_none());
+        assert!(matching_order(&oversized, "").is_none());
     }
 }

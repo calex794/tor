@@ -48,15 +48,18 @@ async function lane(browser,index,start){
       const state=await page.evaluate(()=>{
         const markers=document.querySelectorAll('meta[name="tor-flow-page"]');
         const cards=document.querySelectorAll('[data-flow-proof]');
+        const ordinals = Array.from(cards, c => c.getAttribute('data-flow-index'));
         return {count:markers.length, cards:cards.length,
+          ordinalsValid: ordinals.every(i => /^(0|[1-9][0-9]*)$/.test(i ?? '') && Number(i) < ordinals.length) &&
+            new Set(ordinals).size===ordinals.length,
           stated:markers.length===1?Number(markers[0].getAttribute('data-cards')):null,
           token:markers.length===1?markers[0].getAttribute('content'):null,
           foreground:document.visibilityState==='visible'};
       });
-      const {count,cards,stated,token,foreground}=state;
+      const {count,cards,stated,token,foreground,ordinalsValid}=state;
       const markerState=count===0?'missing':count!==1?'duplicate':
         !/^[A-Za-z0-9_-]{43}$/.test(token||'')?'malformed':
-          stated!==cards||cards<1||cards>128?'roster_mismatch':'signed';
+          stated!==cards||cards<1||cards>128?'roster_mismatch':!ordinalsValid?'ordinal_mismatch':'signed';
       const valid=markerState==='signed';
       rows.push({second,status:200,latencyMs:Math.round(performance.now()-before),cards,stated,
         foreground,markerState,marker:valid?markerDigest(token):null,

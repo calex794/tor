@@ -37,7 +37,7 @@ run_stage() {
   mkdir -p "$root/$stage"
   [[ "$(psql_app "$url" -c 'SELECT current_database(),current_user')" == "$suffix|tor_app" ]] || return 2
   local trace=0
-  if [[ "$stage" == compact-diagnostic ]]; then trace=1; fi
+  if [[ "$stage" == *-diagnostic ]]; then trace=1; fi
   start_server "$url" "$mode" "$root/$stage/server.log" "$trace" || { stop_server; return 2; }
   local before
   before="$(psql_app "$url" -c 'SELECT pg_current_wal_insert_lsn()::text')" || { stop_server; return 2; }
@@ -72,6 +72,7 @@ console.log('FLOW_SCALE_DIAGNOSTIC ' + JSON.stringify({
   renderRejections: tally(Array.from(server.matchAll(/compact marker omitted.*?reason="?([a-z_]+)"?/g), m => m[1])),
   transport: browser.timingMetrics,
   registrationDeadlinePhases: tally(Array.from(server.matchAll(/compact registration deadline phase=([a-z_]+)/g), m => m[1])),
+  progressUnavailablePhases: tally(Array.from(server.matchAll(/free progress unavailable phase=([a-z_]+)/g), m => m[1])),
   progress: Object.fromEntries(Object.entries(progress.metrics).filter(([key]) => /read|write|fail/i.test(key)))
 }));
 NODE
