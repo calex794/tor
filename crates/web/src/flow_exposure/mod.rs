@@ -21,6 +21,7 @@ use tor_recommendations::{
 mod bootstrap;
 mod client;
 mod compact;
+mod compact_render;
 mod control;
 mod gate;
 mod ingest;
@@ -168,8 +169,9 @@ impl Runtime {
     }
     pub fn attach(self, app: Router) -> Router {
         let issuer = self.issuer();
+        let state = self.clone();
         self.attach_routes(app)
-            .layer(middleware::from_fn(client::append_script))
+            .layer(middleware::from_fn_with_state(state, client::append_script))
             .layer(Extension(issuer))
     }
     /// Historical reports survive an intentionally disabled or unavailable collector.

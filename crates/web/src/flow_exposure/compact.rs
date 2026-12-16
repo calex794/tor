@@ -9,10 +9,14 @@ use axum::{
 };
 use std::{sync::Arc, time::Duration};
 use tor_accounts::{repositories::PgAccounts, services::security::session_token_digest};
+use tor_contracts::exposure::CardObservation;
 use tor_recommendations::{
     domain::{
         exposure::ExposureError,
-        flow_engine::{wire::MAX_FRAME_BYTES, witness::Keyring},
+        flow_engine::{
+            wire::MAX_FRAME_BYTES,
+            witness::{Keyring, Tag},
+        },
     },
     repositories::exposure::{EngineReceipt, PgFlowEngine},
 };
@@ -31,6 +35,14 @@ impl Collector {
             store: PgFlowEngine::new(accounts.pool().clone()),
             keys: Arc::new(keys),
         }
+    }
+
+    pub(super) async fn register(
+        &self,
+        cards: &[CardObservation],
+        epoch: i64,
+    ) -> Result<Tag, ExposureError> {
+        self.store.register_mixed(&self.keys, cards, epoch).await
     }
 }
 

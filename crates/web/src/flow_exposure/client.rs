@@ -1,6 +1,7 @@
+use super::{compact_render, Runtime};
 use axum::{
     body::{to_bytes, Body, HttpBody},
-    extract::Request,
+    extract::{Request, State},
     http::{header, HeaderMap, HeaderValue, Method, StatusCode},
     middleware::Next,
     response::{IntoResponse, Response},
@@ -55,7 +56,11 @@ pub(super) async fn script() -> Response {
     )
         .into_response()
 }
-pub(super) async fn append_script(mut request: Request, next: Next) -> Response {
+pub(super) async fn append_script(
+    State(state): State<Runtime>,
+    mut request: Request,
+    next: Next,
+) -> Response {
     let has_issuer = request
         .extensions()
         .get::<std::sync::Arc<dyn tor_contracts::exposure::ObservationIssuer>>()
@@ -68,6 +73,7 @@ pub(super) async fn append_script(mut request: Request, next: Next) -> Response 
             .extensions_mut()
             .remove::<std::sync::Arc<dyn tor_contracts::exposure::ObservationIssuer>>();
     }
+    let roster = compact_render::begin(&state, &mut request);
     let mut response = next.run(request).await;
     let html_response = response
         .headers()
@@ -136,6 +142,12 @@ pub(super) async fn append_script(mut request: Request, next: Next) -> Response 
         let updated = observation_policy(policy);
         if let Ok(value) = HeaderValue::from_str(&updated) {
             parts.headers.insert("content-security-policy", value);
+        }
+    }
+    if let (Some(roster), Some(head)) = (roster, original.find("</head>")) {
+        let marker = compact_render::signed_marker(&state, &roster, original).await;
+        if let Some(marker) = marker {
+            html.insert_str(head, &marker);
         }
     }
     parts.headers.remove(header::CONTENT_LENGTH);

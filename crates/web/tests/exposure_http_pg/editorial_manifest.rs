@@ -1,6 +1,7 @@
 //! FLOW-NEXT: mixed occurrence authority against the real legacy HTTP collector.
 //! This is an independent test boundary, not a production compact endpoint.
 use super::*;
+use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use time::{format_description::well_known::Rfc3339, OffsetDateTime};
@@ -273,11 +274,6 @@ async fn check_engine(
     let engine = PgFlowEngine::new(pool);
     let key = Key::new(1, [5; 32]).unwrap();
     let keys = Keyring::new(key.clone(), None).unwrap();
-    let compact = f
-        .runtime
-        .clone()
-        .with_compact_engine(Keyring::new(key, None).unwrap())
-        .attach(Router::new());
     let ad = card(f.book, PromotionSlot::ALL[0], active);
     let mut stale = ad;
     stale.editorial.as_mut().unwrap().revision -= 1;
@@ -290,10 +286,11 @@ async fn check_engine(
         engine.register_mixed(&keys, &[organic, stale], epoch).await,
         Err(ExposureError::Forbidden)
     );
-    let tag = engine
-        .register_mixed(&keys, &[organic, ad, ad], epoch)
-        .await
-        .unwrap();
+    let runtime = f
+        .runtime
+        .clone()
+        .with_compact_engine(Keyring::new(key, None).unwrap());
+    let (compact, tag) = trial_home_tag(runtime, [organic, ad, ad]).await;
     let mut frame = vec![1, 3, 1, 0];
     frame.extend_from_slice(&tag);
     frame.extend_from_slice(&[0, 0, 7]); // Click all three, no synthesized views.
@@ -360,6 +357,40 @@ async fn check_engine(
         .await,
         StatusCode::NO_CONTENT,
     );
+}
+
+async fn trial_home_tag(runtime: Runtime, cards: [CardObservation; 3]) -> (Router, Tag) {
+    let home = move |axum::Extension(issuer): axum::Extension<Arc<dyn ObservationIssuer>>| {
+        async move {
+            let mut html = "<html><head></head><body>".to_owned();
+            for card in cards {
+                let proof = issuer.issue(card).expect("live trusted renderer issuer");
+                html.push_str(&format!("<article data-flow-proof=\"{proof}\"></article>"));
+            }
+            html.push_str("</body></html>");
+            axum::response::Html(html)
+        }
+    };
+    let app = runtime.attach(Router::new().route("/", axum::routing::get(home)));
+    let response = app
+        .clone()
+        .oneshot(Request::get("/").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+    let bytes = to_bytes(response.into_body(), 32 * 1024).await.unwrap();
+    let html = std::str::from_utf8(&bytes).unwrap();
+    let (marker, rest) = html
+        .split_once("<meta name=\"tor-flow-page\" content=\"")
+        .unwrap()
+        .1
+        .split_once('"')
+        .unwrap();
+    assert!(rest.starts_with(" data-cards=\"3\">"));
+    assert!(html.contains("/assets/flow-observations.js"));
+    let tag = URL_SAFE_NO_PAD.decode(marker).unwrap().try_into().unwrap();
+    (app, tag)
 }
 
 async fn check_compact_rejections(legacy: &Router, compact: &Router, frame: &[u8]) {
