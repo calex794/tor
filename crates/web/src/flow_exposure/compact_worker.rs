@@ -70,7 +70,10 @@ async fn drain(store: &PgFlowEngine) -> bool {
                 }
                 store.projection_is_clear().await
             };
-            if matches!(tokio::time::timeout(STEP_LIMIT, attempt).await, Ok(Ok(true))) {
+            if matches!(
+                tokio::time::timeout(STEP_LIMIT, attempt).await,
+                Ok(Ok(true))
+            ) {
                 return true;
             }
             tokio::time::sleep(BUSY).await;
