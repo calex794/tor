@@ -69,39 +69,70 @@ async fn seed(conn: &mut PgConnection) {
 // identity, receipt protocol or authorization mechanism. The receipt, exact
 // counters and sketch writes share a transaction. The experiment pre-seeds
 // all active keys; concurrent creation of new scopes is not covered.
-async fn apply_batch(conn: &mut PgConnection, batch: i64, force: bool, commit: bool) -> (u64, u64) {
+async fn apply_group(
+    conn: &mut PgConnection,
+    batches: &[i64],
+    force: bool,
+    commit: bool,
+) -> (u64, u64, u64) {
+    // At most three fixture batches and 256 observed scopes per transaction.
+    // Sorted, distinct IDs make receipt lock order deterministic.
+    assert!(!batches.is_empty() && batches.len() <= 3);
+    assert!(batches.iter().all(|id| (1..=3).contains(id)));
+    assert!(batches.windows(2).all(|pair| pair[0] < pair[1]));
+
     let before = wal_position(conn).await;
     let began = Instant::now();
     let mut tx = conn.begin().await.unwrap();
-    let receipt = sqlx::query(
-        "INSERT INTO reach_update_receipt(batch_id) VALUES($1)
-         ON CONFLICT DO NOTHING",
+    let admitted: Vec<i64> = sqlx::query_scalar(
+        "INSERT INTO reach_update_receipt(batch_id)
+         SELECT batch_id FROM unnest($1::bigint[]) AS t(batch_id)
+         ORDER BY batch_id ON CONFLICT DO NOTHING RETURNING batch_id",
     )
-    .bind(batch)
-    .execute(&mut *tx)
-    .await
-    .unwrap()
-    .rows_affected();
-
-    if receipt == 0 {
-        tx.commit().await.unwrap();
-        return (0, 0);
-    }
-
-    let rows: Vec<(i64, Vec<u8>)> = sqlx::query_as(
-        "SELECT book_id,sketch FROM reach_update_sketch ORDER BY book_id FOR UPDATE",
-    )
+    .bind(batches)
     .fetch_all(&mut *tx)
     .await
     .unwrap();
-    assert_eq!(rows.len(), BOOKS as usize);
+
+    if admitted.is_empty() {
+        tx.commit().await.unwrap();
+        return (0, 0, 0);
+    }
+
+    // Combine all admitted contributions before locking any aggregate rows.
+    // One sketch per scope, no per-reader queue or retained identity list.
+    let all_keys: Vec<i64> = (1..=BOOKS).collect();
+    let mut deltas = Vec::with_capacity(all_keys.len());
+    let mut delta_payload = 0usize;
+    for &book in &all_keys {
+        let mut delta = ReachSketch::new(8, DOMAIN).unwrap();
+        for &batch in &admitted {
+            add_readers(&mut delta, book, first_reader(book, batch), 16);
+        }
+        delta_payload += delta.allocated_payload_bytes();
+        deltas.push(delta);
+    }
+    assert!(delta_payload <= all_keys.len() * 192);
+    let delta_bytes = deltas.capacity() * std::mem::size_of::<ReachSketch>() + delta_payload;
+
+    let rows: Vec<(i64, Vec<u8>)> = sqlx::query_as(
+        "SELECT book_id,sketch FROM reach_update_sketch
+         WHERE book_id=ANY($1::bigint[]) ORDER BY book_id FOR UPDATE",
+    )
+    .bind(&all_keys)
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(rows.len(), all_keys.len());
+    let locked = rows.len() as u64;
     let mut keys = Vec::new();
     let mut bytes = Vec::new();
     let mut changed = 0u64;
-    for (book, old_bytes) in rows {
+    for ((book, old_bytes), (expected_book, delta)) in
+        rows.into_iter().zip(all_keys.iter().zip(deltas))
+    {
+        assert_eq!(book, *expected_book);
         let mut sketch = ReachSketch::decode(&old_bytes).unwrap();
-        let mut delta = ReachSketch::new(8, DOMAIN).unwrap();
-        add_readers(&mut delta, book, first_reader(book, batch), 16);
         let merged = sketch.merge(&delta).unwrap();
         changed += u64::from(merged);
         if force || merged {
@@ -129,11 +160,15 @@ async fn apply_batch(conn: &mut PgConnection, batch: i64, force: bool, commit: b
     };
     assert_eq!(written, keys.len() as u64);
 
-    let exact = sqlx::query("UPDATE reach_update_exact SET views=views+16")
-        .execute(&mut *tx)
-        .await
-        .unwrap()
-        .rows_affected();
+    let exact = sqlx::query(
+        "UPDATE reach_update_exact SET views=views+$1 WHERE book_id=ANY($2::bigint[])",
+    )
+    .bind(16 * admitted.len() as i64)
+    .bind(&all_keys)
+    .execute(&mut *tx)
+    .await
+    .unwrap()
+    .rows_affected();
     assert_eq!(exact, BOOKS as u64);
     if commit {
         tx.commit().await.unwrap();
@@ -144,10 +179,11 @@ async fn apply_batch(conn: &mut PgConnection, batch: i64, force: bool, commit: b
     let wal = wal_since(conn, &before).await;
     writeln!(
         std::io::stdout().lock(),
-        "FLOW_HLL_UPDATE batch={batch} force={force} committed={commit} changed={changed} sketch_rows_written={written} exact_rows_written={exact} transaction_us={elapsed} cluster_wal_delta_bytes={wal}",
+        "FLOW_HLL_UPDATE batches={batches:?} admitted={} force={force} committed={commit} changed={changed} sketch_rows_locked={locked} sketch_rows_written={written} exact_rows_written={exact} delta_bytes={delta_bytes} transaction_us={elapsed} cluster_wal_delta_bytes={wal}",
+        admitted.len(),
     )
     .unwrap();
-    (changed, written)
+    (changed, written, locked)
 }
 
 async fn snapshot(conn: &mut PgConnection) -> Vec<(i64, i64, Vec<u8>)> {
@@ -169,24 +205,26 @@ async fn receipt_count(conn: &mut PgConnection) -> i64 {
 
 async fn compare_mode(conn: &mut PgConnection, force: bool) -> Vec<(i64, i64, Vec<u8>)> {
     seed(conn).await;
-    let (_, first) = apply_batch(conn, 1, force, true).await;
-    assert_eq!(first, if force { 256 } else { 0 });
+    assert_eq!(
+        apply_group(conn, &[1], force, true).await,
+        (0, if force { 256 } else { 0 }, 256)
+    );
     let after_first = snapshot(conn).await;
-    assert_eq!(apply_batch(conn, 1, force, true).await, (0, 0));
+    assert_eq!(apply_group(conn, &[1], force, true).await, (0, 0, 0));
     assert_eq!(snapshot(conn).await, after_first);
     assert_eq!(receipt_count(conn).await, 1);
 
     assert_eq!(
-        apply_batch(conn, 2, force, true).await,
-        (64, if force { 256 } else { 64 })
+        apply_group(conn, &[2], force, true).await,
+        (64, if force { 256 } else { 64 }, 256)
     );
     let before_rollback = snapshot(conn).await;
-    assert_eq!(apply_batch(conn, 3, force, false).await, (256, 256));
+    assert_eq!(apply_group(conn, &[3], force, false).await, (256, 256, 256));
     assert_eq!(snapshot(conn).await, before_rollback);
     assert_eq!(receipt_count(conn).await, 2);
-    assert_eq!(apply_batch(conn, 3, force, true).await, (256, 256));
+    assert_eq!(apply_group(conn, &[3], force, true).await, (256, 256, 256));
     let final_rows = snapshot(conn).await;
-    assert_eq!(apply_batch(conn, 3, force, true).await, (0, 0));
+    assert_eq!(apply_group(conn, &[3], force, true).await, (0, 0, 0));
     assert_eq!(snapshot(conn).await, final_rows);
     assert_eq!(receipt_count(conn).await, 3);
     assert_eq!(final_rows.len(), BOOKS as usize);
@@ -204,6 +242,44 @@ async fn compare_mode(conn: &mut PgConnection, force: bool) -> Vec<(i64, i64, Ve
         assert_eq!(*bytes, expected.encode());
     }
     final_rows
+}
+
+async fn compare_grouped(conn: &mut PgConnection, expected: &[(i64, i64, Vec<u8>)]) {
+    seed(conn).await;
+    let initial = snapshot(conn).await;
+    assert_eq!(
+        apply_group(conn, &[1, 2, 3], false, false).await,
+        (256, 256, 256)
+    );
+    assert_eq!(snapshot(conn).await, initial);
+    assert_eq!(receipt_count(conn).await, 0);
+
+    // All three fresh batches: one bounded lock/read pass, one write per
+    // changed sketch and one exact counter UPDATE per scope.
+    assert_eq!(
+        apply_group(conn, &[1, 2, 3], false, true).await,
+        (256, 256, 256)
+    );
+    assert_eq!(snapshot(conn).await, expected);
+    assert_eq!(receipt_count(conn).await, 3);
+    assert_eq!(apply_group(conn, &[1, 2, 3], false, true).await, (0, 0, 0));
+    assert_eq!(snapshot(conn).await, expected);
+
+    // Mixed replay plus fresh work: count only newly admitted batches.
+    seed(conn).await;
+    assert_eq!(apply_group(conn, &[1], false, true).await, (0, 0, 256));
+    assert_eq!(
+        apply_group(conn, &[1, 2, 3], false, true).await,
+        (256, 256, 256)
+    );
+    assert_eq!(receipt_count(conn).await, 3);
+    assert_eq!(snapshot(conn).await, expected);
+    std::io::stdout()
+        .lock()
+        .write_all(
+            b"FLOW_HLL_COALESCE_OK separate_locks=768 grouped_locks=256 mixed_replay=true rollback=true exact_parity=true\n",
+        )
+        .unwrap();
 }
 
 pub(super) async fn compare_updates(conn: &mut PgConnection) {
@@ -232,6 +308,7 @@ pub(super) async fn compare_updates(conn: &mut PgConnection) {
     let forced = compare_mode(conn, true).await;
     let optimized = compare_mode(conn, false).await;
     assert_eq!(forced, optimized);
+    compare_grouped(conn, &optimized).await;
     for statement in [
         "DROP TABLE reach_update_receipt",
         "DROP TABLE reach_update_sketch",
