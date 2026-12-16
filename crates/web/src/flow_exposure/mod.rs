@@ -33,6 +33,7 @@ use gate::Gate;
 pub use gate::QueueProbe;
 mod render;
 mod report;
+mod shadow_report;
 mod worker;
 pub use bootstrap::{start, start_managed};
 pub use worker::Worker;

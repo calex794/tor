@@ -55,34 +55,53 @@ async fn matched_cohort_preserves_final_bits_and_exposes_gaps() {
     let store = PgFlowEngine::new(f.pool.clone());
     assert!(store.capacity_reconciled().await.unwrap());
     assert!(!store.reap_next(30_000).await.unwrap());
-    assert!(!store.cohort_closed_hour(bucket, &f.books).await.unwrap().settled);
+    assert!(
+        !store
+            .cohort_closed_hour(bucket, &f.books)
+            .await
+            .unwrap()
+            .settled
+    );
     f.store.prune().await.unwrap();
     assert!(store.project_next().await.unwrap());
     assert!(store.reap_next(30_000).await.unwrap());
     assert!(!store.reap_next(30_000).await.unwrap());
     let result = store.cohort_closed_hour(bucket, &f.books).await.unwrap();
     assert_eq!(
-        (result.selected, result.matched, result.missing, result.boundary, result.mismatched),
+        (
+            result.selected,
+            result.matched,
+            result.missing,
+            result.boundary,
+            result.mismatched
+        ),
         (4, 2, 1, 1, 1)
     );
     assert_eq!(
-        (result.legacy_rendered, result.legacy_views, result.legacy_clicks),
+        (
+            result.legacy_rendered,
+            result.legacy_views,
+            result.legacy_clicks
+        ),
         (1, 1, 0)
     );
     assert_eq!(
-        (result.compact_rendered, result.compact_views, result.compact_clicks),
+        (
+            result.compact_rendered,
+            result.compact_views,
+            result.compact_clicks
+        ),
         (2, 1, 1)
     );
     assert_eq!(result.legacy_opportunities, 2);
     assert!(result.settled);
     assert!(store.capacity_reconciled().await.unwrap());
-    let links: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM public.flow_engine_shadow_links WHERE page=$1",
-    )
-    .bind(page.digest.as_slice())
-    .fetch_one(&f.pool)
-    .await
-    .unwrap();
+    let links: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM public.flow_engine_shadow_links WHERE page=$1")
+            .bind(page.digest.as_slice())
+            .fetch_one(&f.pool)
+            .await
+            .unwrap();
     assert_eq!(links, 0);
     sqlx::query("DELETE FROM public.flow_engine_shadow_hourly WHERE book_id=$1")
         .bind(f.books[0])
@@ -124,7 +143,11 @@ async fn seed_legacy(
         if index == 3 {
             continue;
         }
-        let old_bucket = if index == 2 { bucket - 3_600_000 } else { bucket };
+        let old_bucket = if index == 2 {
+            bucket - 3_600_000
+        } else {
+            bucket
+        };
         let stamp = if index == 2 { bucket - 1 } else { bucket + 1 };
         sqlx::query(
             "INSERT INTO public.flow_observation_proofs(digest,book_id,surface,bucket,issued_at,
@@ -158,8 +181,10 @@ async fn seed_legacy(
         .await
         .unwrap();
     }
-    sqlx::query("UPDATE public.flow_observation_state SET live_proofs=live_proofs+3 WHERE singleton")
-        .execute(&mut **tx)
-        .await
-        .unwrap();
+    sqlx::query(
+        "UPDATE public.flow_observation_state SET live_proofs=live_proofs+3 WHERE singleton",
+    )
+    .execute(&mut **tx)
+    .await
+    .unwrap();
 }

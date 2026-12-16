@@ -20,8 +20,9 @@ counts, 17 automatic count-table vacuums. Final 10403840 physical bytes and
   routes; live ACL/Hide/editorial policy and existing epoch fences.
 - [x] Bounded read-only closed-hour key diagnostic: equal-semantic counts,
   missing keys, settled state and separate replay/duplicate-bit metrics.
-- [ ] Durable shadow coverage and exact matched-cohort parity across hour
-  boundaries; report integration without changing existing report semantics.
+- [x] Durable matched-cohort expiry diagnostics, explicit missing/boundary
+  classification, admin closed-hour panel without changing existing reports.
+  Exact production coverage is not yet demonstrated.
 - [ ] Complete real Chromium-to-PG evidence on all public surfaces, crash,
   backlog and capacity reconciliation tests; combined CI and acceptance.
 
@@ -129,3 +130,13 @@ coverage, empty-window parity, or a zero missing-callback rate. A committed
 registration is not proof of delivery to the browser. Actual report rendering,
 real-browser matched scenarios, crash injection and exact-head CI still need
 acceptance before merge. The shadow remains disabled by default.
+
+The existing administrator exposure report includes an optional compact-shadow
+panel for one older completed UTC hour and the current page's book IDs when
+no placement filter is active. It shares the existing request deadline,
+reports unavailable or unsettled evidence explicitly, and does not change any
+legacy totals. The isolated REC browser harness starts a separate managed
+shadow-enabled server with a generated fixture key, runs real Chromium on a
+single-book search result (no-JS and actual DOM/view/navigation-click), and
+checks both journals and their exact temporary linkage. The old browser suite
+remains default-off. This is code/test wiring, not a passing acceptance result.

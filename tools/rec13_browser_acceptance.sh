@@ -131,10 +131,16 @@ start_server() {
   local editorial_flag=0
   if [[ "$fixture_name" == current ]]; then editorial_flag=1; fi
   local surprises_optin="${3:-0}"
+  local compact_optin="${4:-0}"
+  local compact_test_key=''
+  if [[ "$compact_optin" == 1 ]]; then
+    compact_test_key="1:$(node -e "process.stdout.write(require('node:crypto').randomBytes(32).toString('base64url'))")"
+  fi
   local surprise_test_key=''
   if [[ "$surprises_optin" == 1 ]]; then
     surprise_test_key="$(node -e "process.stdout.write(require('node:crypto').randomBytes(32).toString('base64url'))")"
   fi
+  TOR_FLOW_COMPACT_SHADOW_ENABLED="$compact_optin" TOR_FLOW_COMPACT_ACTIVE_KEY="$compact_test_key" \
   TOR_SURPRISE_HTTP_ENABLED="$surprises_optin" TOR_SURPRISE_HMAC_KEY="$surprise_test_key" \
     TOR_EDITORIAL_PROMOTION_ENABLED="$editorial_flag" TOR_AUTH_ENABLED=1 TOR_FLOW_VISITS_ENABLED=1 TOR_READING_RETURNS_ENABLED=1 TOR_BOOK_READING_RETURNS_ENABLED=1 TOR_RECOMMENDATIONS_ENABLED=1 TOR_REC_ATTRIBUTION_ENABLED=1 TOR_ORGANIC_ATTRIBUTION_ENABLED=1 \
     TOR_PUBLIC_ORIGIN=http://127.0.0.1:3108 TOR_LISTEN_ADDR=127.0.0.1:3108 \
@@ -240,6 +246,12 @@ NODE_PATH="$node_path" APP_URL="$TEST_DATABASE_URL" TOR_EDITORIAL_EXPECT_OBSERVA
   TOR_EDITORIAL_BASE=http://127.0.0.1:3108 TOR_EDITORIAL_SHOTS="$root/shots" \
   node tools/editorial_pg_browser.cjs
 ci_rec_step_done "editorial_promotion_browser_acceptance"
+stop_server
+# Exercise the real managed opt-in separately from the legacy browser journeys.
+start_server "$TEST_DATABASE_URL" compact 0 1
+NODE_PATH="$node_path" APP_URL="$TEST_DATABASE_URL" \
+  TOR_EXPOSURE_BASE=http://127.0.0.1:3108 node tools/flow_engine_pg_browser.cjs
+ci_rec_step_done "flow_engine_browser_acceptance"
 stop_server
 NODE_PATH="$node_path" APP_URL="$TEST_DATABASE_URL" \
   TOR_SIGNALS_SHOTS="$root/shots" bash tools/flow_signals_browser_acceptance.sh
