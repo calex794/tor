@@ -189,7 +189,7 @@ fn malformed_or_noncanonical_inputs_are_rejected() {
 #[test]
 fn deterministic_p8_accuracy_smoke() {
     let mut squared = [0.0; 4];
-    let sizes = [25, 100, 1_000, 10_000];
+    let sizes = [25u32, 100, 1_000, 10_000];
     for seed in 0..64u64 {
         let mut h = sketch(DEFAULT_REACH_PRECISION);
         let mut offset = 0;
