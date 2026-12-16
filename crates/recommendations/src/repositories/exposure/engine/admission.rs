@@ -3,19 +3,38 @@ use crate::repositories::feedback::discovery::ACTOR_DISCOVERY_CTE;
 use sha2::{Digest, Sha256};
 
 impl PgFlowEngine {
-    /// Initial organic-only integration. Mixed manifests are rejected until
-    /// the real web editorial guard is connected. A tag is released after COMMIT.
+    /// Organic-only entry point. A tag is released after COMMIT.
     pub async fn register_organic(
         &self,
         keys: &Keyring,
         cards: &[CardObservation],
         epoch: i64,
     ) -> Result<Tag, ExposureError> {
+        self.register(keys, cards, epoch, false).await
+    }
+
+    /// Register trusted render occurrences, including current editorial placements.
+    pub async fn register_mixed(
+        &self,
+        keys: &Keyring,
+        cards: &[CardObservation],
+        epoch: i64,
+    ) -> Result<Tag, ExposureError> {
+        self.register(keys, cards, epoch, true).await
+    }
+
+    async fn register(
+        &self,
+        keys: &Keyring,
+        cards: &[CardObservation],
+        epoch: i64,
+        mixed: bool,
+    ) -> Result<Tag, ExposureError> {
         if cards.is_empty()
             || cards.len() > manifest::MAX_CARDS
             || cards
                 .iter()
-                .any(|card| !card.valid() || card.editorial.is_some())
+                .any(|card| !card.valid() || (!mixed && card.editorial.is_some()))
         {
             return Err(ExposureError::Invalid);
         }
@@ -33,8 +52,14 @@ impl PgFlowEngine {
         if eligible != i64::from(count) {
             return Err(ExposureError::Forbidden);
         }
+        let editorial = super::editorial::Placements::collect(cards)?;
+        editorial.lock(&mut tx).await?;
+        let issued = clock(&mut tx).await?;
+        if editorial.denied(&mut tx, issued).await? != 0 {
+            return Err(ExposureError::Forbidden);
+        }
         let (tag, row) = keys
-            .issue(clock(&mut tx).await?, cards)
+            .issue(issued, cards)
             .ok_or(ExposureError::Unavailable)?;
         let shard = i16::from(row.digest[0] % 16);
         sqlx::query(
@@ -70,6 +95,28 @@ impl PgFlowEngine {
         actor: Option<i64>,
         epoch: i64,
     ) -> Result<EngineReceipt, ExposureError> {
+        self.append(keys, bytes, actor, epoch, false).await
+    }
+
+    /// Append to a mixed page without changing an already committed receipt.
+    pub async fn append_mixed(
+        &self,
+        keys: &Keyring,
+        bytes: &[u8],
+        actor: Option<i64>,
+        epoch: i64,
+    ) -> Result<EngineReceipt, ExposureError> {
+        self.append(keys, bytes, actor, epoch, true).await
+    }
+
+    async fn append(
+        &self,
+        keys: &Keyring,
+        bytes: &[u8],
+        actor: Option<i64>,
+        epoch: i64,
+        mixed: bool,
+    ) -> Result<EngineReceipt, ExposureError> {
         if bytes.len() > wire::MAX_FRAME_BYTES {
             return Err(ExposureError::Invalid);
         }
@@ -88,7 +135,8 @@ impl PgFlowEngine {
         let cards = keys
             .authenticate(tag, &page.witness)
             .ok_or(ExposureError::Invalid)?;
-        if cards.len() != page.cards || cards.iter().any(|card| card.editorial.is_some()) {
+        if cards.len() != page.cards || (!mixed && cards.iter().any(|card| card.editorial.is_some()))
+        {
             return Err(ExposureError::Forbidden);
         }
         let count = u8::try_from(page.cards).map_err(|_| ExposureError::Invalid)?;
@@ -116,13 +164,23 @@ impl PgFlowEngine {
         if !(page.witness.issued_ms..page.witness.expires_ms).contains(&now) {
             return Err(ExposureError::Expired);
         }
+        let editorial = super::editorial::Placements::collect(&cards)?;
+        editorial.lock(&mut tx).await?;
+        let stamp = reserve_receipt(&mut tx, &page).await?;
         let ids: Vec<_> = cards.iter().map(|card| card.book_id).collect();
-        let allowed = allowed(&mut tx, &ids, actor).await?;
+        let allowed =
+            allowed(&mut tx, &ids, actor).await? & !editorial.denied(&mut tx, stamp).await?;
         let mut accepted = frame.masks.map(|mask| mask & allowed);
-        if now - page.witness.issued_ms < 1000 {
+        if stamp - page.witness.issued_ms < 1000 {
             accepted[1] = 0;
         }
-        persist(&mut tx, &page, sequence, frame.request_digest, accepted).await?;
+        let receipt = Accepted {
+            sequence,
+            request: frame.request_digest,
+            masks: accepted,
+            stamp,
+        };
+        persist(&mut tx, &page, &receipt).await?;
         epoch_fence(&mut tx, Some(epoch), true).await?;
         tx.commit().await?;
         Ok(EngineReceipt::Stored(accepted))
@@ -153,15 +211,10 @@ async fn allowed(
     Ok(result)
 }
 
-async fn persist(
+async fn reserve_receipt(
     tx: &mut Transaction<'_, Postgres>,
     page: &Page,
-    sequence: i16,
-    request: Tag,
-    accepted: Masks,
-) -> Result<(), ExposureError> {
-    let digest = page.witness.digest;
-    let ordinal = page.ordinal.checked_add(1).ok_or(ExposureError::Capacity)?;
+) -> Result<i64, ExposureError> {
     let reserved = sqlx::query(
         "UPDATE public.flow_engine_capacity SET pending_receipts=pending_receipts+1
          WHERE shard=$1 AND pending_receipts<4096",
@@ -176,11 +229,29 @@ async fn persist(
     if !(page.witness.issued_ms..page.witness.expires_ms).contains(&stamp) {
         return Err(ExposureError::Expired);
     }
+    Ok(stamp)
+}
+
+struct Accepted {
+    sequence: i16,
+    request: Tag,
+    masks: Masks,
+    stamp: i64,
+}
+
+async fn persist(
+    tx: &mut Transaction<'_, Postgres>,
+    page: &Page,
+    receipt: &Accepted,
+) -> Result<(), ExposureError> {
+    let digest = page.witness.digest;
+    let ordinal = page.ordinal.checked_add(1).ok_or(ExposureError::Capacity)?;
+    let accepted = receipt.masks;
     sqlx::query(
         "INSERT INTO public.flow_engine_receipts(page,sequence,ordinal,request_digest,accepted_ms,rendered,viewed,clicked)
          VALUES($1,$2,$3,$4,$5,$6,$7,$8)",
     )
-    .bind(digest.as_slice()).bind(sequence).bind(ordinal).bind(request.as_slice()).bind(stamp)
+    .bind(digest.as_slice()).bind(receipt.sequence).bind(ordinal).bind(receipt.request.as_slice()).bind(receipt.stamp)
     .bind(accepted[0].to_le_bytes().as_slice()).bind(accepted[1].to_le_bytes().as_slice())
     .bind(accepted[2].to_le_bytes().as_slice()).execute(&mut **tx).await?;
     sqlx::query(

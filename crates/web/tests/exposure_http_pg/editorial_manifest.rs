@@ -1,6 +1,7 @@
 //! FLOW-NEXT: mixed occurrence authority against the real legacy HTTP collector.
 //! This is an independent test boundary, not a production compact endpoint.
 use super::*;
+use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use time::{format_description::well_known::Rfc3339, OffsetDateTime};
 use tor_ads::{
@@ -9,6 +10,14 @@ use tor_ads::{
     },
     repositories::editorial::PgEditorial,
     services::editorial::Editorial,
+};
+
+use tor_recommendations::{
+    domain::{
+        exposure::ExposureError,
+        flow_engine::witness::{Key, Keyring, Tag},
+    },
+    repositories::exposure::{EngineReceipt, PgFlowEngine},
 };
 
 #[path = "../../../recommendations/tests/flow_next_page_model.rs"]
@@ -239,5 +248,98 @@ async fn compact_mixed_occurrences_match_live_editorial_http_authority() {
     );
     assert_eq!(actual, expected);
     println!("FLOW_NEXT_EDITORIAL_ORACLE_OK occurrences=40 scenarios=5 slots=4");
+    sql(
+        &f.url,
+        &format!("UPDATE books SET admin_hold=false WHERE id={}", f.book),
+    );
+    check_engine(&f, &catalog, &admin, &store, &resumed).await;
     f.cleanup().await;
+}
+
+async fn check_engine(
+    f: &Fixture,
+    catalog: &PgCatalog,
+    admin: &Administrator,
+    store: &PgEditorial,
+    active: &Receipt,
+) {
+    let pool = catalog.pool();
+    let epoch = sql(
+        &f.url,
+        "SELECT max(epoch) FROM flow_observation_epochs WHERE NOT retired",
+    )
+    .parse::<i64>()
+    .unwrap();
+    let engine = PgFlowEngine::new(pool);
+    let keys = Keyring::new(Key::new(1, [5; 32]).unwrap(), None).unwrap();
+    let ad = card(f.book, PromotionSlot::ALL[0], active);
+    let mut stale = ad;
+    stale.editorial.as_mut().unwrap().revision -= 1;
+    let organic = CardObservation {
+        book_id: f.book,
+        surface: ExposureSurface::Home,
+        editorial: None,
+    };
+    assert_eq!(
+        engine.register_mixed(&keys, &[organic, stale], epoch).await,
+        Err(ExposureError::Forbidden)
+    );
+    let tag = engine
+        .register_mixed(&keys, &[organic, ad, ad], epoch)
+        .await
+        .unwrap();
+    let mut frame = vec![1, 3, 1, 0];
+    frame.extend_from_slice(&tag);
+    frame.extend_from_slice(&[0, 0, 7]); // Click all three, no synthesized views.
+    assert_eq!(
+        engine.append_mixed(&keys, &frame, None, epoch).await,
+        Ok(EngineReceipt::Stored([0, 0, 7]))
+    );
+    command(store, admin, Action::Pause, active).await;
+    assert_eq!(
+        engine.append_mixed(&keys, &frame, None, epoch).await,
+        Ok(EngineReceipt::Existing([0, 0, 7]))
+    );
+    frame[38] = 3;
+    assert_eq!(
+        engine.append_mixed(&keys, &frame, None, epoch).await,
+        Ok(EngineReceipt::Conflict)
+    );
+    frame[2] = 2;
+    frame[38] = 7;
+    assert_eq!(
+        engine.append_mixed(&keys, &frame, None, epoch).await,
+        Ok(EngineReceipt::Stored([0, 0, 1]))
+    );
+    assert!(engine.project_next().await.unwrap());
+    assert_eq!(
+        sql(
+            &f.url,
+            &format!(
+                "SELECT campaign_id||'|'||slot||'|'||opportunities||'|'||clicks
+                 FROM flow_engine_hourly WHERE book_id={} ORDER BY campaign_id",
+                f.book
+            ),
+        ),
+        format!("0||1|1\n{}|home_promo_strip|2|2", active.campaign_id)
+    );
+    clean_engine(f, tag);
+}
+
+fn clean_engine(f: &Fixture, tag: Tag) {
+    let digest: Tag = Sha256::digest(tag).into();
+    let shard = digest[0] % 16;
+    let hex = hex::encode(digest);
+    let book = f.book;
+    sql(
+        &f.url,
+        &format!(
+            "BEGIN;
+             DELETE FROM flow_engine_receipts WHERE page=decode('{hex}','hex');
+             DELETE FROM flow_engine_pages WHERE digest=decode('{hex}','hex');
+             UPDATE flow_engine_capacity SET live_cards=live_cards-3 WHERE shard={shard};
+             DELETE FROM flow_engine_hourly WHERE book_id={book};
+             COMMIT"
+        ),
+    );
 }
