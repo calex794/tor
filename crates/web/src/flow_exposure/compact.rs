@@ -86,7 +86,9 @@ pub(super) async fn event(state: &Runtime, headers: &HeaderMap, request: Request
         };
         let outcome = tokio::time::timeout(
             Duration::from_millis(950),
-            collector.store.append_heartbeat(&collector.keys, &bytes, epoch),
+            collector
+                .store
+                .append_heartbeat(&collector.keys, &bytes, epoch),
         )
         .await;
         let status = match outcome {

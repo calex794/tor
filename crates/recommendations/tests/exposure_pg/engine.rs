@@ -327,13 +327,12 @@ async fn engine_expired_pending_receipt_survives_until_projected() {
     .await
     .unwrap();
     assert_eq!(store.prune_hourly().await.unwrap(), 2);
-    let expired: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM flow_engine_heartbeat_hourly WHERE bucket_ms=$1",
-    )
-    .bind(bucket)
-    .fetch_one(&f.pool)
-    .await
-    .unwrap();
+    let expired: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM flow_engine_heartbeat_hourly WHERE bucket_ms=$1")
+            .bind(bucket)
+            .fetch_one(&f.pool)
+            .await
+            .unwrap();
     assert_eq!(expired, 0);
     let surviving: Vec<i64> = sqlx::query_scalar(
         "SELECT bucket_ms FROM public.flow_engine_hourly WHERE book_id=ANY($1::bigint[])",

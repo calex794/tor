@@ -380,3 +380,6 @@ mod canonical;
 
 #[path = "audience_pg/time.rs"]
 mod time;
+
+#[path = "audience_pg/retained_returns.rs"]
+mod retained_returns;

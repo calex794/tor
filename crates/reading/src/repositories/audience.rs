@@ -6,6 +6,7 @@ mod closed;
 mod intent;
 mod p10;
 mod reading_episodes;
+mod retained_returns;
 mod time;
 mod transaction;
 
@@ -14,6 +15,7 @@ use crate::services::audience::{
 };
 pub use p10::{P10PeriodEstimate, P10ShadowReport};
 pub use reading_episodes::{ReadingEpisodeCounts, ReadingEpisodePeriod, ReadingEpisodeReport};
+pub use retained_returns::{CompletionCohort, CompletionCohortCounts, CompletionReturnReport};
 use sqlx::{postgres::PgRow, PgPool, Row};
 use transaction::ReportTimeout;
 
