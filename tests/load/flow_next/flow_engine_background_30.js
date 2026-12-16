@@ -7,7 +7,7 @@ const base = 'http://127.0.0.1:3089';
 const rate = 99;
 const duration = Number(__ENV.TOR_FLOW_SCALE_SECONDS || '30');
 if (![30, 60, 180, 1800].includes(duration)) {
-  throw new Error('TOR_FLOW_SCALE_SECONDS must be 30, 60 or 1800 on the disposable local fixture');
+  throw new Error('TOR_FLOW_SCALE_SECONDS must be 30, 60, 180 or 1800 on the disposable local fixture');
 }
 const routes = [
   ['/api/v1/books', 'catalog'],
@@ -23,7 +23,14 @@ export const options = {
       preAllocatedVUs: 140, maxVUs: 140, gracefulStop: '5s',
     },
   },
-  thresholds: { dropped_iterations: ['count==0'] },
+  // A diagnostic run must not appear successful just because the generator
+  // kept its schedule: every planned API request must actually return 200.
+  thresholds: {
+    dropped_iterations: ['count==0'],
+    iterations: ['count==' + (rate * duration)],
+    checks: ['rate==1'],
+    http_req_failed: ['rate==0'],
+  },
 };
 
 export default function () {
