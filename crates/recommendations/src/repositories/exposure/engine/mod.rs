@@ -18,6 +18,8 @@ mod cohort_read;
 pub use cohort_read::ShadowCohortSummary;
 mod comparison;
 pub use comparison::ShadowHourComparison;
+mod discovery;
+pub use discovery::{DiscoveryCohortCounts, DiscoveryCohortRow, DiscoveryHour};
 mod editorial;
 mod heartbeat;
 mod project;

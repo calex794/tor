@@ -7,8 +7,8 @@ impl PgFlowEngine {
         let check = async {
             let mut tx = self.transaction().await?;
             let installed: bool = sqlx::query_scalar(
-                "SELECT (SELECT count(*)=3 FROM public._sqlx_migrations
-                    WHERE version IN (202999212200,202999212201,202999212202) AND success)
+                "SELECT (SELECT count(*)=4 FROM public._sqlx_migrations
+                    WHERE version IN (202999212200,202999212201,202999212202,202999212203) AND success)
                     AND to_regclass('public.flow_engine_pages') IS NOT NULL
                     AND to_regclass('public.flow_engine_receipts') IS NOT NULL
                     AND to_regclass('public.flow_engine_hourly') IS NOT NULL

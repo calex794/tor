@@ -217,13 +217,14 @@ async fn engine_expired_pending_receipt_survives_until_projected() {
     .unwrap();
     sqlx::query(
         "INSERT INTO public.flow_engine_receipts(page,sequence,ordinal,request_digest,
-         accepted_ms,rendered,viewed,clicked) VALUES($1,1,1,$2,$3,$4,$5,$4)",
+         accepted_ms,rendered,viewed,clicked) VALUES($1,1,1,$2,$3,$4,$5,$6)",
     )
     .bind(row.digest.as_slice())
     .bind([1_u8; 32].as_slice())
     .bind(row.issued_ms + 1000)
     .bind([0_u8; 16].as_slice())
     .bind(1_u128.to_le_bytes().as_slice())
+    .bind(3_u128.to_le_bytes().as_slice())
     .execute(&mut *tx)
     .await
     .unwrap();
@@ -288,7 +289,7 @@ async fn engine_expired_pending_receipt_survives_until_projected() {
     .await
     .unwrap();
     assert_eq!(observed, (1, 2));
-    for (index, expected) in [(0, (2, 1, 1, 1)), (1, (1, 0, 0, 1))] {
+    for (index, expected) in [(0, (2, 2, 1, 1)), (1, (1, 0, 0, 1))] {
         let actual: (i64, i64, i64, i64) = sqlx::query_as(
             "SELECT opportunities,rendered,views,expired_unobserved
              FROM public.flow_engine_hourly WHERE book_id=$1",
@@ -299,6 +300,16 @@ async fn engine_expired_pending_receipt_survives_until_projected() {
         .unwrap();
         assert_eq!(actual, expected);
     }
+    let discovery: (i64, i64, i64, i64) = sqlx::query_as(
+        "SELECT finalized_occurrences,finalized_views,finalized_clicks,view_click_pairs
+         FROM flow_engine_hourly WHERE book_id=$1",
+    )
+    .bind(f.books[0])
+    .fetch_one(&f.pool)
+    .await
+    .unwrap();
+    // Two distinct occurrences of the same book: both clicked, only one viewed.
+    assert_eq!(discovery, (2, 1, 2, 1));
     let remaining: i64 = sqlx::query_scalar(
         "SELECT (SELECT count(*) FROM public.flow_engine_pages WHERE digest=$1)
            +(SELECT count(*) FROM public.flow_engine_receipts WHERE page=$1)",
@@ -388,6 +399,11 @@ async fn engine_closed_hour_diagnostic_distinguishes_keys_and_replay_metrics() {
     assert_eq!(compared.legacy_replayed, 18);
     assert_eq!(compared.compact_duplicate_bits, 3);
     assert!(compared.settled);
+    let unknown = store.discovery_closed_hour(bucket, &f.books).await.unwrap();
+    assert!(unknown.settled);
+    assert_eq!(unknown.rows.len(), 1);
+    assert_eq!(unknown.rows[0].finalized, None);
+    assert!(!unknown.rows[0].cohort_complete);
     sqlx::query("UPDATE public.flow_engine_hourly SET views=0 WHERE book_id=$1")
         .bind(f.books[0])
         .execute(&f.pool)
@@ -401,6 +417,20 @@ async fn engine_closed_hour_diagnostic_distinguishes_keys_and_replay_metrics() {
         .await
         .is_err());
     assert!(store.compare_closed_hour(bucket, &[]).await.is_err());
+    sqlx::query(
+        "UPDATE public.flow_engine_hourly SET views=1,clicks=1,expired_unobserved=1,
+         finalized_occurrences=2,finalized_views=1,finalized_clicks=1,view_click_pairs=1
+         WHERE book_id=$1",
+    )
+    .bind(f.books[0])
+    .execute(&f.pool)
+    .await
+    .unwrap();
+    let known = store.discovery_closed_hour(bucket, &f.books).await.unwrap();
+    assert!(known.rows[0].cohort_complete);
+    let counts = known.rows[0].finalized.unwrap();
+    assert_eq!((counts.occurrences, counts.views, counts.clicks), (2, 1, 1));
+    assert_eq!(counts.view_click_pairs, 1);
     sqlx::query("DELETE FROM public.flow_engine_hourly WHERE book_id=ANY($1::bigint[])")
         .bind(&f.books)
         .execute(&f.pool)

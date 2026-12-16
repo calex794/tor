@@ -98,13 +98,7 @@ impl PgFlowEngine {
         if pending {
             return Err(ExposureError::Unavailable);
         }
-        let deltas: Vec<_> = (0..page.cards)
-            .map(|i| Counts {
-                expired_unobserved: i64::from(page.masks[1] & (1_u128 << i) == 0),
-                ..Counts::default()
-            })
-            .collect();
-        rollup::apply(&mut tx, page.witness.issued_ms, &cards, &deltas).await?;
+        rollup::finalize(&mut tx, page.witness.issued_ms, &cards, page.masks).await?;
         cohort::finish(&mut tx, &page).await?;
         heartbeat::finish(&mut tx, &page).await?;
         sqlx::query("DELETE FROM public.flow_engine_receipts WHERE page=$1")

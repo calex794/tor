@@ -57,7 +57,8 @@ impl PgAudience {
         if rows.len() != 2 * ids.len() {
             return Err(AudienceError::Unavailable);
         }
-        let closed_before_day: String = rows[0].try_get("closed_before_day").map_err(unavailable)?;
+        let closed_before_day: String =
+            rows[0].try_get("closed_before_day").map_err(unavailable)?;
         let mut cohorts = Vec::with_capacity(rows.len());
         for (index, row) in rows.iter().enumerate() {
             let book_id: i64 = row.try_get("book_id").map_err(unavailable)?;
