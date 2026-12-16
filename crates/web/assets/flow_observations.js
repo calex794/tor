@@ -69,7 +69,13 @@
   }
   const nodes = Array.from(document.querySelectorAll('[data-flow-proof]'));
   const transport = compactTransport();
-  const compact = transport && nodes.length === transport.count ? transport : null;
+  const ordinals = transport ? nodes.map(node => {
+    const raw = node.getAttribute('data-flow-index');
+    return raw !== null && /^(0|[1-9][0-9]{0,2})$/.test(raw) ? Number(raw) : -1;
+  }) : [];
+  const compact = transport && nodes.length === transport.count &&
+    ordinals.every(index => index >= 0 && index < transport.count) &&
+    new Set(ordinals).size === transport.count ? transport : null;
   const endpoint = '/api/v1/flow/observations';
   function emit(state, kind, details = {}) {
     if (state.sent.has(kind)) return;
@@ -116,7 +122,8 @@
   for (const [index, element] of nodes.slice(0, 128).entries()) {
     const proof = element.getAttribute('data-flow-proof');
     if (!/^[A-Za-z0-9_-]{43}$/.test(proof || '')) continue;
-    const state = {element, proof, index, ratio: 0, timer: null, since: null, sent: new Set()};
+    const state = {element, proof, index: compact ? ordinals[index] : index,
+      ratio: 0, timer: null, since: null, sent: new Set()};
     states.set(element, state); emit(state, 'rendered'); observer.observe(element);
     element.addEventListener('click', event => {
       const link = event.target instanceof Element ? event.target.closest('a[data-flow-link]') : null;

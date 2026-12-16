@@ -150,6 +150,7 @@ pub(super) async fn append_script(
         let marker = compact_render::signed_marker(&state, &roster, original).await;
         if let Some(marker) = marker {
             html.insert_str(head, &marker);
+            html = compact_render::index_markers(&html);
         }
     }
     parts.headers.remove(header::CONTENT_LENGTH);
