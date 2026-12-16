@@ -11,6 +11,8 @@ use tor_recommendations::{
 };
 #[path = "support/current_analytics.rs"]
 mod current_analytics;
+#[path = "exposure_pg/engine.rs"]
+mod engine;
 #[path = "exposure_pg/fixtures.rs"]
 mod fixtures;
 #[path = "exposure_pg/flow_next_journal.rs"]

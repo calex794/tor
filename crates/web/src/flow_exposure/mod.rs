@@ -20,14 +20,20 @@ use tor_recommendations::{
 };
 mod bootstrap;
 mod client;
+mod compact;
+mod compact_config;
+mod compact_render;
+mod compact_worker;
 mod control;
 mod gate;
 mod ingest;
+pub use compact_worker::CompactWorker;
 pub use control::ObservationCollector;
 use gate::Gate;
 pub use gate::QueueProbe;
 mod render;
 mod report;
+mod shadow_report;
 mod worker;
 pub use bootstrap::{start, start_managed};
 pub use worker::Worker;
@@ -94,6 +100,7 @@ pub struct Runtime {
     accounts: PgAccounts,
     cookies: CookiePolicy,
     store: PgExposure,
+    compact: Option<compact::Collector>,
     issuer: Arc<dyn ObservationIssuer>,
     counters: Arc<Counters>,
     guard: Option<Arc<dyn EditorialObservationGuard>>,
@@ -122,6 +129,7 @@ impl Runtime {
                 accounts,
                 cookies: CookiePolicy { origin, secure },
                 store: store.clone(),
+                compact: None,
                 issuer,
                 counters: counters.clone(),
                 guard,
@@ -141,6 +149,35 @@ impl Runtime {
             },
         )
     }
+    /// Explicit opt-in; legacy JSON remains the authoritative source.
+    #[must_use]
+    pub fn with_compact_engine(
+        self,
+        keys: tor_recommendations::domain::flow_engine::witness::Keyring,
+    ) -> Self {
+        self.with_compact_policy(keys, true)
+    }
+
+    fn with_compact_policy(
+        mut self,
+        keys: tor_recommendations::domain::flow_engine::witness::Keyring,
+        editorial_enabled: bool,
+    ) -> Self {
+        self.compact = Some(compact::Collector::new(
+            &self.accounts,
+            keys,
+            editorial_enabled && self.guard.is_some(),
+        ));
+        self
+    }
+
+    /// The caller owns lifecycle and drains HTTP before stopping this trial worker.
+    pub fn spawn_compact_worker(&self) -> Option<CompactWorker> {
+        self.compact
+            .as_ref()
+            .map(|collector| CompactWorker::spawn(collector.store()))
+    }
+
     pub fn issuer(&self) -> Arc<dyn ObservationIssuer> {
         self.issuer.clone()
     }
@@ -155,8 +192,9 @@ impl Runtime {
     }
     pub fn attach(self, app: Router) -> Router {
         let issuer = self.issuer();
+        let state = Some(self.clone());
         self.attach_routes(app)
-            .layer(middleware::from_fn(client::append_script))
+            .layer(middleware::from_fn_with_state(state, client::append_script))
             .layer(Extension(issuer))
     }
     /// Historical reports survive an intentionally disabled or unavailable collector.
