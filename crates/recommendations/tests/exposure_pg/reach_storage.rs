@@ -5,6 +5,9 @@ use std::io::Write;
 use std::time::Instant;
 use tor_recommendations::domain::reach_sketch::ReachSketch;
 
+#[path = "reach_storage/reach_updates.rs"]
+mod reach_updates;
+
 const ACTIVE_BOOKS: i64 = 4096;
 const BATCH: i64 = 256;
 const DOMAIN: u64 = 42;
@@ -251,6 +254,8 @@ pub(super) async fn compare_storage(f: &Fixture) {
     for p in [7, 8, 9, 10] {
         compare_precision(&mut conn, p).await;
     }
+
+    reach_updates::compare_updates(&mut conn).await;
 
     for statement in ["DROP TABLE reach_candidate", "DROP TABLE reach_baseline"] {
         sqlx::query(sqlx::AssertSqlSafe(statement))
