@@ -76,6 +76,9 @@ run_stage legacy-smoke tor_scale_legacy legacy 30 || deny=1
 run_stage compact-smoke tor_scale_probe compact 30 || deny=1
 # A new candidate starts with smoke only; the user-authorized final window is explicit.
 if [[ "${TOR_SCALE_FINAL:-0}" == 1 ]]; then
+  # Fit issuance in one database UTC hour where possible, without increasing load.
+  phase=$(( $(date -u +%s) % 3600 ))
+  if (( phase > 1740 )); then sleep "$((3600 - phase + 5))"; fi
   run_stage compact-30 tor_ci compact 1800 || deny=1
 fi
 exit "$deny"
