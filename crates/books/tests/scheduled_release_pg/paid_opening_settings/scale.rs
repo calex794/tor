@@ -224,7 +224,12 @@ async fn enot_opening_scale_sweep_sparse_catalog_and_busy_frontier() {
     let (owner, digest) = actor(&pool).await;
     let prefix = format!("ci:drop-u-scale:{owner}:");
     let boundary = seed(&pool, owner, &prefix).await;
-    let active = [boundary + 1, boundary + 32, boundary + 512, boundary + SETTINGS];
+    let active = [
+        boundary + 1,
+        boundary + 32,
+        boundary + 512,
+        boundary + SETTINGS,
+    ];
     enable(&service, &digest, &active).await;
     let started = Instant::now();
     let mut times = sweep(&pool, &service, boundary, &active).await;
