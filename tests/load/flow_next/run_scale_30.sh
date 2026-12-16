@@ -142,6 +142,13 @@ if [[ "${TOR_SCALE_DIAGNOSTIC:-0}" == 1 && "${TOR_SCALE_FINAL:-0}" != 1 ]]; then
     echo FLOW_SCALE_SIGNAL_CONTROL_UNVERIFIED
     deny=1
   fi
+  if start_server "$control_url" compact "$root/transport-server.log" 1; then
+    TOR_TEST_PROOF_DB="$control_url" node tests/load/flow_next/flow_engine_lost_html_30.cjs >"$root/transport-proof.log" 2>&1 || deny=1
+  else
+    deny=1
+  fi
+  stop_server
+  if [[ -f "$root/transport-proof.log" ]]; then cat "$root/transport-proof.log"; fi
   exit "$deny"
 fi
 run_stage legacy-smoke tor_scale_legacy legacy 30 || deny=1
