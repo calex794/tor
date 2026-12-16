@@ -93,8 +93,7 @@ impl ReachSketch {
     /// True only when a register increases. Duplicate hashes are idempotent.
     pub fn insert_hash(&mut self, hash: u64) -> bool {
         let index = (hash & ((1u64 << self.precision) - 1)) as usize;
-        let rank = ((hash >> self.precision).leading_zeros() - u32::from(self.precision) + 1)
-            as u8;
+        let rank = ((hash >> self.precision).leading_zeros() - u32::from(self.precision) + 1) as u8;
         self.insert_rank(index, rank)
     }
 
@@ -120,16 +119,19 @@ impl ReachSketch {
                         if (entries.len() + 1) * 2 >= dense_bytes {
                             let mut bytes = vec![0; dense_bytes].into_boxed_slice();
                             for &entry in entries.iter() {
-                                write_rank(&mut bytes, usize::from(entry >> 6), (entry & MASK) as u8);
+                                write_rank(
+                                    &mut bytes,
+                                    usize::from(entry >> 6),
+                                    (entry & MASK) as u8,
+                                );
                             }
                             write_rank(&mut bytes, index, rank);
                             self.registers = Registers::Dense(bytes);
                         } else {
                             // Bound sparse capacity by the dense payload size.
                             if entries.len() == entries.capacity() {
-                                let target = (entries.capacity() * 2)
-                                    .max(1)
-                                    .min(dense_bytes / 2 - 1);
+                                let target =
+                                    (entries.capacity() * 2).max(1).min(dense_bytes / 2 - 1);
                                 entries.reserve_exact(target - entries.len());
                             }
                             entries.insert(pos, key | u16::from(rank));
