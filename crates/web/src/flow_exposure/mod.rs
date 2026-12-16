@@ -169,7 +169,7 @@ impl Runtime {
     }
     pub fn attach(self, app: Router) -> Router {
         let issuer = self.issuer();
-        let state = self.clone();
+        let state = Some(self.clone());
         self.attach_routes(app)
             .layer(middleware::from_fn_with_state(state, client::append_script))
             .layer(Extension(issuer))

@@ -57,7 +57,7 @@ pub(super) async fn script() -> Response {
         .into_response()
 }
 pub(super) async fn append_script(
-    State(state): State<Runtime>,
+    State(state): State<Option<Runtime>>,
     mut request: Request,
     next: Next,
 ) -> Response {
@@ -73,7 +73,9 @@ pub(super) async fn append_script(
             .extensions_mut()
             .remove::<std::sync::Arc<dyn tor_contracts::exposure::ObservationIssuer>>();
     }
-    let roster = compact_render::begin(&state, &mut request);
+    let roster = state
+        .as_ref()
+        .and_then(|state| compact_render::begin(state, &mut request));
     let mut response = next.run(request).await;
     let html_response = response
         .headers()
@@ -144,7 +146,7 @@ pub(super) async fn append_script(
             parts.headers.insert("content-security-policy", value);
         }
     }
-    if let (Some(roster), Some(head)) = (roster, original.find("</head>")) {
+    if let (Some(state), Some(roster), Some(head)) = (state, roster, original.find("</head>")) {
         let marker = compact_render::signed_marker(&state, &roster, original).await;
         if let Some(marker) = marker {
             html.insert_str(head, &marker);
