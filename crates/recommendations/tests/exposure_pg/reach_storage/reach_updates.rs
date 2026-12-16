@@ -69,12 +69,7 @@ async fn seed(conn: &mut PgConnection) {
 // identity, receipt protocol or authorization mechanism. The receipt, exact
 // counters and sketch writes share a transaction. The experiment pre-seeds
 // all active keys; concurrent creation of new scopes is not covered.
-async fn apply_batch(
-    conn: &mut PgConnection,
-    batch: i64,
-    force: bool,
-    commit: bool,
-) -> (u64, u64) {
+async fn apply_batch(conn: &mut PgConnection, batch: i64, force: bool, commit: bool) -> (u64, u64) {
     let before = wal_position(conn).await;
     let began = Instant::now();
     let mut tx = conn.begin().await.unwrap();
@@ -108,11 +103,10 @@ async fn apply_batch(
         let mut delta = ReachSketch::new(8, DOMAIN).unwrap();
         add_readers(&mut delta, book, first_reader(book, batch), 16);
         let merged = sketch.merge(&delta).unwrap();
-        let next = sketch.encode();
-        let different = next != old_bytes;
-        assert_eq!(merged, different);
-        changed += u64::from(different);
-        if force || different {
+        changed += u64::from(merged);
+        if force || merged {
+            let next = sketch.encode();
+            assert_eq!(merged, next != old_bytes);
             keys.push(book);
             bytes.push(next);
         }
