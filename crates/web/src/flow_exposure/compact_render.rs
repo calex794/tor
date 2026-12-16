@@ -10,6 +10,8 @@ use tor_contracts::exposure::{CardObservation, ExposureSurface, ObservationIssue
 use tor_recommendations::domain::flow_engine::manifest::MAX_CARDS;
 
 const PROOF_PREFIX: &str = " data-flow-proof=\"";
+// Bounded extra time for the opt-in shadow path to publish its committed witness.
+const REGISTRATION_DEADLINE: Duration = Duration::from_millis(180);
 
 pub(super) struct Roster {
     legacy: Arc<dyn ObservationIssuer>,
@@ -94,7 +96,7 @@ pub(super) async fn signed_marker(state: &Runtime, roster: &Roster, html: &str) 
     // No browser marker before the page witness has committed. Opt out on
     // uncertainty, without affecting the legacy script or the page body.
     let tag = match tokio::time::timeout(
-        Duration::from_millis(90),
+        REGISTRATION_DEADLINE,
         source.register(&cards, &legacy, epoch),
     )
     .await
