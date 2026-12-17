@@ -102,10 +102,7 @@ pub async fn prepare(
     Ok(ready(probe, required)?.then_some(Pending { author, allow_paid }))
 }
 
-async fn drain_due_book_slots(
-    author: &PgAuthoring,
-    allow_paid: bool,
-) -> Result<bool, AuthorError> {
+async fn drain_due_book_slots(author: &PgAuthoring, allow_paid: bool) -> Result<bool, AuthorError> {
     let mut processed = false;
     for _ in 0..MAX_BOOK_OCCURRENCES_PER_TICK {
         // A fresh, unguessable token fences this attempt against a later
