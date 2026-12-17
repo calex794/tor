@@ -132,7 +132,7 @@ pub(super) async fn event(state: &Runtime, headers: &HeaderMap, request: Request
     private_response(status, &[])
 }
 
-fn scale_diagnostic_enabled() -> bool {
+pub(super) fn scale_diagnostic_enabled() -> bool {
     static DIAGNOSTIC: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *DIAGNOSTIC.get_or_init(|| {
         std::env::var("GITHUB_ACTIONS").as_deref() == Ok("true")
