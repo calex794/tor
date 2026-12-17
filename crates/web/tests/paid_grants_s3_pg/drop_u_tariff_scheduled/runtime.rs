@@ -4,6 +4,8 @@ use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 
 #[path = "runtime/crash.rs"]
 mod crash;
+#[path = "runtime/jitter.rs"]
+mod jitter;
 #[path = "runtime/scale.rs"]
 mod scale;
 
@@ -317,6 +319,13 @@ pub(super) async fn verify(
     println!("DROP_U_TARIFF_SCHEDULED_PROCESS_RESTART_OK");
     Box::pin(crash::verify(url, (owner, session), (store, kek))).await;
     if env::var("TOR_CI_DROP_U_READER_LOAD").as_deref() == Ok("1") {
+        Box::pin(jitter::verify(
+            &fixture,
+            session,
+            (store, kek),
+            [&first, &second],
+        ))
+        .await;
         Box::pin(scale::verify(
             &fixture,
             session,

@@ -109,6 +109,7 @@ if name == "cargo" and "paid_grants_s3_pg" in args and os.environ.get("TOR_CI_DR
     for marker in ("DROP_U_TARIFF_READER_BASELINE_OK",
                    "DROP_U_TARIFF_READER_MIXED_OK",
                    "DROP_U_TARIFF_READER_DRAIN_OK",
+                   "DROP_U_SCHEDULE_JITTER_RUNTIME_OK",
                    "DROP_U_TARIFF_READER_RESOURCES_OK phase=baseline",
                    "DROP_U_TARIFF_READER_RESOURCES_OK phase=mixed"):
         if os.environ.get("OMIT_EVIDENCE") != marker:
@@ -212,7 +213,8 @@ class SharedPaidE2EAcceptanceTests(unittest.TestCase):
                 )
                 scale_gate = (
                     "(matrix.lane == 'paid' && ((github.event_name == 'pull_request' && "
-                    "contains(format('-{0}-', github.head_ref), '-drop-u-scale-reader-')) || "
+                    "(contains(format('-{0}-', github.head_ref), '-drop-u-scale-reader-') || "
+                    "contains(format('-{0}-', github.head_ref), '-drop-u-release-consolidated-'))) || "
                     "(github.event_name == 'workflow_dispatch' && inputs.drop_u_reader_load)))"
                 )
                 timeout = ("    timeout-minutes: ${{ (" + coverage_gate + " || "
@@ -302,6 +304,7 @@ class SharedPaidE2EAcceptanceTests(unittest.TestCase):
         for marker in ("DROP_U_TARIFF_READER_BASELINE_OK",
                        "DROP_U_TARIFF_READER_MIXED_OK",
                        "DROP_U_TARIFF_READER_DRAIN_OK",
+                       "DROP_U_SCHEDULE_JITTER_RUNTIME_OK",
                        "DROP_U_TARIFF_READER_RESOURCES_OK phase=baseline",
                        "DROP_U_TARIFF_READER_RESOURCES_OK phase=mixed"):
             with self.subTest(marker=marker):
@@ -314,6 +317,15 @@ class SharedPaidE2EAcceptanceTests(unittest.TestCase):
                 self.assertIn(marker, result.stderr)
                 self.assertIsNone(receipt)
                 self.assertEqual(leftovers, [])
+        result, calls, receipt, leftovers = self.invoke(
+            PAID_E2E_SCRIPTS[2], override={
+                "GITHUB_HEAD_REF": "test/drop-u-release-consolidated-ci",
+                "OMIT_EVIDENCE": "DROP_U_SCHEDULE_JITTER_RUNTIME_OK",
+            })
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("DROP_U_SCHEDULE_JITTER_RUNTIME_OK", result.stderr)
+        self.assertIsNone(receipt)
+        self.assertEqual(leftovers, [])
         result, calls, receipt, leftovers = self.invoke(
             PAID_E2E_SCRIPTS[2], override={"TOR_CI_DROP_U_READER_LOAD": "1"})
         self.assertEqual(result.returncode, 0, result.stderr)

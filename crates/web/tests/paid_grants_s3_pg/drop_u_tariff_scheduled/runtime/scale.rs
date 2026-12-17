@@ -102,7 +102,7 @@ struct Phase {
     infrastructure: resource::Report,
 }
 
-async fn reads(
+pub(super) async fn reads(
     http: reqwest::Client,
     origin: String,
     ids: [i64; 2],

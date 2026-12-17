@@ -39,6 +39,12 @@ Existing exact-mode tests still run. Test markers are
 SCHEDULE_JITTER_DISTRIBUTION_OK, SCHEDULE_JITTER_DROP_U_OK and
 SCHEDULE_JITTER_S058_OK. No timings claimed until real CI completes.
 
-Next: opt-in real managed-process joint S058/DROP-U reader load with
-arrival histogram, queue age, completion lag and separate resources,
-then decide if any concurrency/rate adjustment is needed.
+The consolidated release branch also opts in to the managed-process
+reader-load lane. The joint runtime witness starts both workers with
+jitter enabled, prepares an unclaimed DROP-U slot and a pending S058
+chapter with future dispatch times, and runs concurrent HTTP readers.
+It checks both early-admission fences, exact completion receipts,
+unchanged paid edition, the next nominal S058 cursor, and reader
+progress. The distinct required marker is DROP_U_SCHEDULE_JITTER_RUNTIME_OK.
+Existing resource and queue-drain witnesses remain required.
+This is a bounded joint functional load witness, not a saturation SLA.
