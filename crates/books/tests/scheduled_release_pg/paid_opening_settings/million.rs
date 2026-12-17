@@ -216,7 +216,10 @@ async fn enot_opening_scale_million_catalog_and_dense_ready_frontier() {
     assert_eq!(effects(&pool, boundary).await, (255, 255, 255, 0));
     held.rollback().await.unwrap();
 
-    let replay = service.plan_ready_paid_opening_page(boundary).await.unwrap();
+    let replay = service
+        .plan_ready_paid_opening_page(boundary)
+        .await
+        .unwrap();
     let first = &replay.entries[0];
     assert_eq!(first.book_id, active[0]);
     let PaidOpeningPlanOutcome::Prepared(recovered) = first.outcome else {
