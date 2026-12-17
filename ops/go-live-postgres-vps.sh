@@ -286,10 +286,13 @@ def validate(values, locations):
     for name, enabled in ((chapter_seo_worker, chapter_seo_preparation),
                           (chapter_seo_ready, values.get(chapter_seo_ready) == "1")):
         if enabled:
-            setting(values.get(seo_mode) == "public", name, "requires-public-seo-mode")
+            # Inferred preparation has no source line of its own. Attribute
+            # prerequisites to the explicit tariff request, not a missing key.
+            source = name if name in locations else "TOR_DROP_U_SCHEDULED_TARIFF_ENABLED"
+            setting(values.get(seo_mode) == "public", source, "requires-public-seo-mode")
             for required in (chapter_seo_generation, "TOR_FREE_S3_BUCKET",
                              "TOR_FREE_S3_PUBLIC_ORIGIN"):
-                setting(required in values, name, "missing-" + required)
+                setting(required in values, source, "missing-" + required)
     if values.get(chapter_seo_ready) == "1":
         for required in (seo_ready, "TOR_FREE_PACK_READER_ENABLED"):
             setting(values.get(required) == "1", chapter_seo_ready, "requires-" + required)
