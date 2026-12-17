@@ -90,7 +90,8 @@ impl ScheduledTariffWorker {
         catalog: &PgCatalog,
         source: &PgSelectedChapterSource<S>,
     ) -> ScheduledTariffBatch {
-        self.run_ready_batch_with_jitter(catalog, source, false).await
+        self.run_ready_batch_with_jitter(catalog, source, false)
+            .await
     }
 
     async fn run_ready_batch_with_jitter<S: PrivateObjectStore>(

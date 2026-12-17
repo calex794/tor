@@ -11,13 +11,12 @@ async fn pool() -> PgPool {
 async fn spread_book(pool: &PgPool, owner: i64, domain: &str) -> (i64, i64) {
     for _ in 0..32 {
         let id = book(pool, owner).await;
-        let offset: i32 =
-            sqlx::query_scalar("SELECT tor_schedule_jitter_seconds($1,$2)")
-                .bind(id)
-                .bind(domain)
-                .fetch_one(pool)
-                .await
-                .unwrap();
+        let offset: i32 = sqlx::query_scalar("SELECT tor_schedule_jitter_seconds($1,$2)")
+            .bind(id)
+            .bind(domain)
+            .fetch_one(pool)
+            .await
+            .unwrap();
         if offset >= 120 {
             sqlx::query("UPDATE books SET visibility='public' WHERE id=$1")
                 .bind(id)
@@ -122,7 +121,10 @@ async fn jitter_paid_admission_preserves_exact_target_and_lease_recovery() {
         .collect();
     assert_eq!(claims.len(), 1);
     let claim = &claims[0];
-    assert_eq!((claim.book_id, claim.target_unix, claim.claim_epoch), (book, target, 1));
+    assert_eq!(
+        (claim.book_id, claim.target_unix, claim.claim_epoch),
+        (book, target, 1)
+    );
     assert_eq!(plan(&pool, snapshot, dispatch + 1).await, planned);
     assert!(restarted
         .claim_bound_paid_opening_slot_at_with_jitter(dispatch + 119, true)
@@ -134,7 +136,14 @@ async fn jitter_paid_admission_preserves_exact_target_and_lease_recovery() {
         .await
         .unwrap()
         .unwrap();
-    assert_eq!((recovered.book_id, recovered.target_unix, recovered.claim_epoch), (book, target, 2));
+    assert_eq!(
+        (
+            recovered.book_id,
+            recovered.target_unix,
+            recovered.claim_epoch
+        ),
+        (book, target, 2)
+    );
     assert_eq!(recovered.verified_chapters, 0);
     let remaining: i32 = sqlx::query_scalar(
         "SELECT remaining_openings FROM book_paid_opening_execution_caps WHERE book_id=$1",
@@ -246,13 +255,12 @@ async fn jitter_s058_publication_keeps_nominal_order_and_next_cursor() {
             .release_bound_book_slot(&claim, &token)
             .await
             .unwrap();
-        let published: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM chapter_publications WHERE chapter_id=$1",
-        )
-        .bind(chapter)
-        .fetch_one(&pool)
-        .await
-        .unwrap();
+        let published: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM chapter_publications WHERE chapter_id=$1")
+                .bind(chapter)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
         assert_eq!(published, 1);
         let (nominal, effective): (i64, i64) = sqlx::query_as(
             "SELECT extract(epoch FROM next_slot_at)::bigint,
