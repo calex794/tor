@@ -172,19 +172,42 @@ async function visibility(pages,active=pages.length-1){
   return values.reduce((counts,value)=>(counts[value]=(counts[value]||0)+1,counts),{});
 }
 
-async function activateTab(session,item){
-  if(headed)await session.send('Target.activateTarget',{targetId:item.targetId});
-  else await item.page.bringToFront();
+// Test-process-only adapter for the pinned Playwright version. The driver's
+// own CDP session enables focus emulation during main-frame initialization;
+// setting false through a second CDP session does not undo that override.
+// Preserve native Chromium visibility/throttling without changing any app code
+// or the installed dependency on disk. Fail closed if its API/version changes.
+function nativeFocusAdapter(){
+  const root=path.dirname(require.resolve('playwright-core/package.json',{
+    paths:[path.dirname(require.resolve('playwright/package.json'))]
+  }));
+  assert.equal(require(path.join(root,'package.json')).version,'1.56.1',
+    'review native-focus adapter on Playwright upgrades');
+  const {CRSession}=require(path.join(root,'lib/server/chromium/crConnection.js'));
+  assert.equal(typeof CRSession?.prototype?.send,'function','missing pinned CDP transport');
+  const original=CRSession.prototype.send;
+  let overrides=0;
+  CRSession.prototype.send=function(method,params,...rest){
+    if(method==='Emulation.setFocusEmulationEnabled'&&params?.enabled===true){
+      overrides++;
+      params={...params,enabled:false};
+    }
+    return original.call(this,method,params,...rest);
+  };
+  return {count:()=>overrides,restore:()=>{CRSession.prototype.send=original;}};
+}
+
+async function activateTab(_session,item){
+  await item.page.bringToFront();
 }
 
 async function prepareRealTab(context,session,page){
-  // Playwright 1.56.1 emulates focus on every Chromium page by default.
-  // Leave native focus/visibility in charge for the headed idle workload.
-  const focus=await context.newCDPSession(page);
-  await focus.send('Emulation.setFocusEmulationEnabled',{enabled:false});
-  const {targetInfo}=await focus.send('Target.getTargetInfo');
-  const {windowId}=await session.send('Browser.getWindowForTarget',{targetId:targetInfo.targetId});
-  return {focus,targetId:targetInfo.targetId,windowId};
+  const inspection=await context.newCDPSession(page);
+  try{
+    const {targetInfo}=await inspection.send('Target.getTargetInfo');
+    const {windowId}=await session.send('Browser.getWindowForTarget',{targetId:targetInfo.targetId});
+    return {windowId};
+  }finally{await inspection.detach();}
 }
 
 async function tabs(browser,session,report){
@@ -237,6 +260,7 @@ async function main(){
   const ignored=['--disable-back-forward-cache'];
   if(headed)ignored.push('--disable-background-timer-throttling',
     '--disable-backgrounding-occluded-windows','--disable-renderer-backgrounding');
+  const nativeFocus=headed?nativeFocusAdapter():null;
   const browser=await chromium.launch({headless:!headed,ignoreDefaultArgs:ignored});
   const report={schema:'tor.client-perf-session.v1',chromium:browser.version(),
     sha:execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim(),
@@ -253,6 +277,8 @@ async function main(){
     assert.equal(report.catalogue.length,2);
     assert.equal(report.lifecycle.checkpoints.length,11);
     assert.equal(report.tabs.scale.length,4);
+    if(headed)assert(nativeFocus.count()>=20,'native-focus adapter did not observe the original CDP requests');
+    report.nativeFocusOverrides=nativeFocus?.count()||0;
     report.complete=true;
     console.log('TOR_CLIENT_PERF_SESSION '+JSON.stringify({
       fixture:report.fixture,headed,idleMs,
@@ -266,6 +292,11 @@ async function main(){
         renderer:x.processes.renderer||null})),
       idle:report.tabs.idle,afterClose:report.tabs.afterClose.remaining
     }));
-  }finally{writeReport(OUT,'session-scale.json',report);await browser.close();}
+  }finally{
+    report.nativeFocusOverrides=nativeFocus?.count()||0;
+    console.log('TOR_CLIENT_PERF_NATIVE_FOCUS '+JSON.stringify({headed,overrides:report.nativeFocusOverrides}));
+    try{writeReport(OUT,'session-scale.json',report);await browser.close();}
+    finally{nativeFocus?.restore();}
+  }
 }
 main().catch(error=>{console.error(error.message);process.exitCode=1;});
