@@ -33,6 +33,18 @@ impl PgAuthoring {
         token: &str,
         allow_paid: bool,
     ) -> Result<Option<BookSlotClaim>, AuthorError> {
+        self.claim_due_book_slot_scoped_with_jitter(token, allow_paid, false)
+            .await
+    }
+
+    /// Admission uses the indexed dispatch timestamp when jitter is enabled.
+    /// The nominal cursor and occurrence identity remain unchanged.
+    pub async fn claim_due_book_slot_scoped_with_jitter(
+        &self,
+        token: &str,
+        allow_paid: bool,
+        jitter: bool,
+    ) -> Result<Option<BookSlotClaim>, AuthorError> {
         if !valid_command_key(token) {
             return Err(AuthorError::Invalid);
         }
@@ -41,10 +53,16 @@ impl PgAuthoring {
             .begin()
             .await
             .map_err(|_| AuthorError::Unavailable)?;
-        let book: Option<i64> = sqlx::query_scalar(
+        // Internal column names only; statement time gives an indexable bound.
+        let due_column = if jitter {
+            "dispatch_at"
+        } else {
+            "next_slot_at"
+        };
+        let select = format!(
             "SELECT b.id FROM books b
              JOIN book_delayed_publication_settings s ON s.book_id=b.id
-             WHERE s.enabled AND s.next_slot_at<=clock_timestamp()
+             WHERE s.enabled AND s.{due_column}<=statement_timestamp()
                AND NOT b.admin_hold AND NOT b.is_deleted
                AND ($1 OR COALESCE((
                    SELECT c.access_level<>'paid' FROM chapters c
@@ -67,25 +85,27 @@ impl PgAuthoring {
                        OR (o.status='processing'
                            AND o.processing_lease_expires_at>clock_timestamp()))
                )
-             ORDER BY s.next_slot_at,b.id
-             FOR UPDATE OF b SKIP LOCKED LIMIT 1",
-        )
-        .bind(allow_paid)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(|_| AuthorError::Unavailable)?;
+             ORDER BY s.{due_column},b.id
+             FOR UPDATE OF b SKIP LOCKED LIMIT 1"
+        );
+        let book: Option<i64> = sqlx::query_scalar(&select)
+            .bind(allow_paid)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(|_| AuthorError::Unavailable)?;
         let Some(book) = book else {
             return Ok(None);
         };
-        let active: Option<i64> = sqlx::query_scalar(
+        let select_active = format!(
             "SELECT book_id FROM book_delayed_publication_settings
-             WHERE book_id=$1 AND enabled AND next_slot_at<=clock_timestamp()
-             FOR UPDATE",
-        )
-        .bind(book)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(|_| AuthorError::Unavailable)?;
+             WHERE book_id=$1 AND enabled AND {due_column}<=statement_timestamp()
+             FOR UPDATE"
+        );
+        let active: Option<i64> = sqlx::query_scalar(&select_active)
+            .bind(book)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(|_| AuthorError::Unavailable)?;
         if active.is_none() {
             return Ok(None);
         }
@@ -104,7 +124,7 @@ impl PgAuthoring {
         .execute(&mut *tx)
         .await
         .map_err(|_| AuthorError::Unavailable)?;
-        let row = sqlx::query(
+        let claim_sql = format!(
             r#"UPDATE book_delayed_publication_occurrences o
                SET status='processing',
                    attempt_count=o.attempt_count+1,
@@ -117,7 +137,7 @@ impl PgAuthoring {
                  AND o.schedule_revision=s.schedule_revision
                  AND o.target_at=s.next_slot_at
                  AND o.slot_index=s.next_slot_index
-                 AND s.enabled AND s.next_slot_at<=clock_timestamp()
+                 AND s.enabled AND s.{due_column}<=statement_timestamp()
                  AND (o.status='pending'
                       OR (o.status='processing' AND
                           o.processing_lease_expires_at<=clock_timestamp()))
@@ -125,13 +145,14 @@ impl PgAuthoring {
                          to_char(o.local_date,'YYYY-MM-DD') AS local_date,
                          to_char(o.target_at AT TIME ZONE 'UTC',
                                 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS target_utc,
-                         o.attempt_count"#,
-        )
-        .bind(book)
-        .bind(token)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(|_| AuthorError::Unavailable)?;
+                         o.attempt_count"#
+        );
+        let row = sqlx::query(&claim_sql)
+            .bind(book)
+            .bind(token)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(|_| AuthorError::Unavailable)?;
         let claim = row
             .map(|row| {
                 Ok(BookSlotClaim {

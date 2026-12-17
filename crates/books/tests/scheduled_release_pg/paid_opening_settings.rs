@@ -1,5 +1,7 @@
 use super::*;
 
+#[path = "paid_opening_settings/jitter.rs"]
+mod jitter;
 #[path = "paid_opening_settings/million.rs"]
 mod million;
 #[path = "paid_opening_settings/planner.rs"]

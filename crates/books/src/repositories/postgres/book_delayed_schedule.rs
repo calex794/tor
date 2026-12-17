@@ -165,7 +165,7 @@ impl PgAuthoring {
     /// cursor, or schedule table, without changing DB state.
     pub async fn probe_book_schedule_worker(&self) -> Result<(), AuthorError> {
         sqlx::query(
-            "SELECT s.book_id,s.schedule_revision,s.next_slot_at,s.next_slot_index,
+            "SELECT s.book_id,s.schedule_revision,s.next_slot_at,s.next_slot_index,s.dispatch_at,
                     o.processing_token,o.attempt_count,o.processing_lease_expires_at,
                     sl.minute_of_day
              FROM book_delayed_publication_settings s

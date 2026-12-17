@@ -258,7 +258,8 @@ impl PgAuthoring {
         &self,
         now_unix: i64,
     ) -> Result<Option<PaidOpeningSlotClaim>, AuthorError> {
-        self.claim_paid_opening_slot_inner(now_unix, false).await
+        self.claim_paid_opening_slot_inner(now_unix, false, false)
+            .await
     }
 
     /// Configured orchestration claims only settings-backed, active slots.
@@ -267,7 +268,18 @@ impl PgAuthoring {
         &self,
         now_unix: i64,
     ) -> Result<Option<PaidOpeningSlotClaim>, AuthorError> {
-        self.claim_paid_opening_slot_inner(now_unix, true).await
+        self.claim_bound_paid_opening_slot_at_with_jitter(now_unix, false)
+            .await
+    }
+
+    /// Jitter changes only first admission, not the occurrence or retry lease.
+    pub async fn claim_bound_paid_opening_slot_at_with_jitter(
+        &self,
+        now_unix: i64,
+        jitter: bool,
+    ) -> Result<Option<PaidOpeningSlotClaim>, AuthorError> {
+        self.claim_paid_opening_slot_inner(now_unix, true, jitter)
+            .await
     }
 
     /// Runtime-facing claim samples database time instead of a test clock.
@@ -275,29 +287,40 @@ impl PgAuthoring {
     pub async fn claim_bound_paid_opening_slot(
         &self,
     ) -> Result<Option<PaidOpeningSlotClaim>, AuthorError> {
+        self.claim_bound_paid_opening_slot_with_jitter(false).await
+    }
+
+    pub async fn claim_bound_paid_opening_slot_with_jitter(
+        &self,
+        jitter: bool,
+    ) -> Result<Option<PaidOpeningSlotClaim>, AuthorError> {
         let now: i64 =
             sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint")
                 .fetch_one(&self.pool)
                 .await
                 .map_err(|_| AuthorError::Unavailable)?;
-        self.claim_bound_paid_opening_slot_at(now).await
+        self.claim_bound_paid_opening_slot_at_with_jitter(now, jitter)
+            .await
     }
 
     async fn claim_paid_opening_slot_inner(
         &self,
         now_unix: i64,
         require_bound: bool,
+        jitter: bool,
     ) -> Result<Option<PaidOpeningSlotClaim>, AuthorError> {
         if !(0..=MAX_UNIX_TIME - LEASE_SECONDS).contains(&now_unix) {
             return Err(AuthorError::Invalid);
         }
-        let row: Option<(i64, i64, i64, i64, i32, i32)> = sqlx::query_as(
+        // Only these two internal constants select the indexed SQL expression.
+        let due_column = if jitter { "dispatch_at" } else { "target_at" };
+        let statement = format!(
             "WITH next AS (
                  SELECT book_id,policy_revision,target_at
                  FROM book_paid_free_opening_slots s
                  WHERE closed_at IS NULL AND policy_invalidated_at IS NULL
                    AND verified_chapters<planned_chapters
-                   AND COALESCE(lease_expires_at,target_at)<=to_timestamp($1::bigint::double precision)
+                   AND COALESCE(lease_expires_at,{due_column})<=to_timestamp($1::bigint::double precision)
                    AND claim_epoch<9223372036854775807
                    AND (NOT $3 OR EXISTS (
                        SELECT 1 FROM book_paid_opening_execution_caps cap
@@ -328,7 +351,7 @@ impl PgAuthoring {
                                  AND setting.cadence_enabled AND setting.configured_cap<>0)
                          )
                    ))
-                 ORDER BY COALESCE(lease_expires_at,target_at),target_at,book_id,policy_revision
+                 ORDER BY COALESCE(lease_expires_at,{due_column}),target_at,book_id,policy_revision
                  FOR UPDATE OF s SKIP LOCKED LIMIT 1
              )
              UPDATE book_paid_free_opening_slots AS slot
@@ -338,14 +361,15 @@ impl PgAuthoring {
              WHERE slot.book_id=next.book_id AND slot.policy_revision=next.policy_revision
                AND slot.target_at=next.target_at
              RETURNING slot.book_id,slot.policy_revision,extract(epoch FROM slot.target_at)::bigint,
-                       slot.claim_epoch,slot.planned_chapters,slot.verified_chapters",
-        )
-        .bind(now_unix)
-        .bind(LEASE_SECONDS)
-        .bind(require_bound)
-        .fetch_optional(&self.pool)
-        .await
-        .map_err(|_| AuthorError::Unavailable)?;
+                       slot.claim_epoch,slot.planned_chapters,slot.verified_chapters"
+        );
+        let row: Option<(i64, i64, i64, i64, i32, i32)> = sqlx::query_as(&statement)
+            .bind(now_unix)
+            .bind(LEASE_SECONDS)
+            .bind(require_bound)
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(|_| AuthorError::Unavailable)?;
         Ok(row.map(
             |(
                 book_id,
