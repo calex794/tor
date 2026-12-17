@@ -2,7 +2,7 @@
 use super::*;
 
 // FND-00h: the production entry point, rather than a manually wired test
-// router, must select the bodyless writer only with explicit operator opt-in.
+// router, must select the bodyless writer only with explicit modern opt-in.
 struct PaidRuntime(std::process::Child);
 
 impl Drop for PaidRuntime {
@@ -158,12 +158,18 @@ async fn fnd00_paid_runtime_explicit_opt_in_and_restart_preserve_bodyless_source
     let (mut invalid, _) = runtime_command(&url, bucket);
     invalid
         .env("TOR_PAID_AUTHOR_S3_ONLY_ENABLED", "1")
-        .env_remove("TOR_PAID_AUTHOR_PUBLISH_ENABLED");
+        .env("TOR_PAID_AUTHOR_PUBLISH_ENABLED", "0");
     assert_rejected_boot(
         invalid,
         "Paid author S3-only mode requires enabled paid author publication",
     )
     .await;
+    let (mut invalid, _) = runtime_command(&url, bucket);
+    invalid
+        .env("TOR_PAID_AUTHOR_S3_ONLY_ENABLED", "1")
+        .env_remove("TOR_PAID_AUTHOR_PUBLISH_ENABLED")
+        .env_remove("TOR_PAID_GRANTS_ENABLED");
+    assert_rejected_boot(invalid, "Paid author publication requires enabled paid grants").await;
     let (mut invalid, _) = runtime_command(&url, bucket);
     invalid
         .env("TOR_PAID_AUTHOR_S3_ONLY_ENABLED", "1")
@@ -183,7 +189,9 @@ async fn fnd00_paid_runtime_explicit_opt_in_and_restart_preserve_bodyless_source
         "number=1&title=Runtime%20paid&body=FND00%20runtime%20private%20bodyless%20V1&access=paid&price_amount=100&command_key={key}&csrf_token={csrf}"
     );
     let (mut enabled, origin) = runtime_command(&url, bucket);
-    enabled.env("TOR_PAID_AUTHOR_S3_ONLY_ENABLED", "1");
+    enabled
+        .env("TOR_PAID_AUTHOR_S3_ONLY_ENABLED", "1")
+        .env_remove("TOR_PAID_AUTHOR_PUBLISH_ENABLED");
     let runtime = start_paid_runtime(enabled, &origin, &http).await;
     let route = format!("/me/books/{book}/chapters");
     for _ in 0..2 {
