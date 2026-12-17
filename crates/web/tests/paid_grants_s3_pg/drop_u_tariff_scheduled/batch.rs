@@ -114,10 +114,7 @@ pub(super) async fn verify(
     assert_eq!(failed.opened(), 0);
     assert_eq!(
         failed.ticks,
-        vec![jobs[4].tick(
-            0,
-            ScheduledTariffTickStop::Failed(AuthorError::Unavailable)
-        )]
+        vec![jobs[4].tick(0, ScheduledTariffTickStop::Failed(AuthorError::Unavailable))]
     );
     assert_eq!(jobs[0].fixture.failed_reads.load(Ordering::SeqCst), 1);
     assert_eq!(jobs[4].fixture.counters(), "1|0|f|0|0|1");

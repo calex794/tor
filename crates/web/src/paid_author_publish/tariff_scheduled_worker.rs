@@ -1,7 +1,5 @@
 //! Bounded periodic orchestration, started only by an explicit ready runtime.
-use super::{
-    run_verified_scheduled_tariff_batch, ScheduledTariffBatch, ScheduledTariffTickStop,
-};
+use super::{run_verified_scheduled_tariff_batch, ScheduledTariffBatch, ScheduledTariffTickStop};
 use crate::worker_runtime::{self, Outcome, Worker};
 use std::{sync::Arc, time::Duration};
 use tor_books::{

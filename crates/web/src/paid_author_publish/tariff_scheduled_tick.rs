@@ -64,9 +64,14 @@ pub async fn run_verified_scheduled_tariff_tick<S: PrivateObjectStore>(
     catalog: &PgCatalog,
     source: &PgSelectedChapterSource<S>,
 ) -> ScheduledTariffTick {
-    run_tick(catalog, source, Instant::now() + TICK_BUDGET, MAX_BATCH_STEPS)
-        .await
-        .0
+    run_tick(
+        catalog,
+        source,
+        Instant::now() + TICK_BUDGET,
+        MAX_BATCH_STEPS,
+    )
+    .await
+    .0
 }
 
 /// Claim and drain at most four occurrences serially, never resetting the
