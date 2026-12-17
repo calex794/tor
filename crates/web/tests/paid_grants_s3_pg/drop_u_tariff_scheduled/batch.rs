@@ -1,5 +1,8 @@
 //! Real PG/MinIO multi-occurrence execution and shared work budget.
 use super::*;
+
+#[path = "batch_replicas.rs"]
+mod replicas;
 use tor_web::paid_author_publish::{
     run_verified_scheduled_tariff_batch, ScheduledTariffTick, ScheduledTariffTickStop,
 };
@@ -132,6 +135,7 @@ pub(super) async fn verify(
     assert_eq!(jobs[0].fixture.reads.load(Ordering::SeqCst), 6);
     Box::pin(verify_shared_steps(url, actor, storage)).await;
     println!("DROP_U_TARIFF_SCHEDULED_EXECUTION_BATCH_OK");
+    Box::pin(replicas::verify(url, actor, storage)).await;
 }
 
 async fn verify_shared_steps(
