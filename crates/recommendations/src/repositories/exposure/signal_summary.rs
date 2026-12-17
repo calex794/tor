@@ -14,7 +14,7 @@ impl PgExposure {
         }
         let mut tx = self.pool.begin().await?;
         report::limits(&mut tx).await?;
-        let row = sqlx::query(include_str!("signal_summary.sql"))
+        let row = sqlx::query(self.read_source.sql(include_str!("signal_summary.sql")))
             .bind(days)
             .fetch_one(&mut *tx)
             .await?;
@@ -32,7 +32,10 @@ impl PgExposure {
                 low_labels: row.try_get("low_labels")?,
             },
         };
-        let health = PgExposureHealth::report_in(&mut tx, days, summary.until_epoch).await?;
+        let health = self
+            .read_source
+            .health(&mut tx, days, summary.until_epoch)
+            .await?;
         tx.commit().await?;
         Ok((summary, health))
     }

@@ -38,6 +38,16 @@ mod worker;
 pub use bootstrap::{start, start_managed};
 pub use worker::Worker;
 
+/// Every live consumer selects the same explicit observation authority.
+/// Invalid configuration must not silently activate legacy policy inputs.
+pub(crate) fn configured_read_store(store: PgExposure) -> PgExposure {
+    use compact_config::Mode;
+    store.with_compact_reads(!matches!(
+        compact_config::mode_from_env(),
+        Ok(Mode::Legacy | Mode::Shadow)
+    ))
+}
+
 #[derive(Default)]
 struct Counters {
     queued: AtomicU64,
@@ -185,6 +195,7 @@ impl Runtime {
     // Standalone mode never exposes a legacy issuer, even before readiness.
     fn disable_legacy(&mut self) {
         self.compact_only = true;
+        self.store = self.store.clone().with_compact_reads(true);
         self.issuer = Arc::new(DisabledIssuer);
     }
 

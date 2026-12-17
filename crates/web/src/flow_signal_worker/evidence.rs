@@ -115,9 +115,10 @@ pub(super) fn exposure(
     days: i32,
     sources: &SignalSources,
     report: Option<(ExposureSignalSummary, ExposureHealth)>,
+    compact: bool,
 ) -> Vec<SignalObservation> {
     let scope = source_scope(&[
-        "cards",
+        if compact { "cards-compact" } else { "cards" },
         "closed-utc-hours-ttl900",
         sources.origin.as_deref().unwrap_or("unconfigured"),
     ]);

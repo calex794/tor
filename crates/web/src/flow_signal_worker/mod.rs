@@ -58,7 +58,7 @@ impl SignalWorker {
             journal: PgFlowSignals::new(pool.clone()),
             html: PgFlowAudience::new(pool.clone()),
             reading: PgAudience::new(pool.clone()),
-            exposure: PgExposure::new(pool.clone()),
+            exposure: crate::flow_exposure::configured_read_store(PgExposure::new(pool.clone())),
             seo: PgSeoAnalytics::new(pool.clone()),
             pages: PgPublicPages::new(pool),
             sources,
@@ -124,7 +124,12 @@ impl SignalWorker {
             );
         }
         let exposure = exposure.ok().and_then(Result::ok);
-        observations.extend(evidence::exposure(days, &self.sources, exposure));
+        observations.extend(evidence::exposure(
+            days,
+            &self.sources,
+            exposure,
+            self.exposure.compact_reads(),
+        ));
         self.journal.record_round(lease, &observations).await?;
         Ok(true)
     }
