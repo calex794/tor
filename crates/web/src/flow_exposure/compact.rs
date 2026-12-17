@@ -23,6 +23,16 @@ use tor_recommendations::{
     repositories::exposure::{EngineReceipt, PgFlowEngine, RegistrationProbe},
 };
 
+#[cfg(feature = "test-flow-deferred")]
+const DEFERRED_VERSION: u8 = 3;
+
+#[cfg(feature = "test-flow-deferred")]
+pub(super) fn deferred_fixture_enabled(state: &Runtime) -> bool {
+    state.compact_only
+        && std::env::var("GITHUB_ACTIONS").as_deref() == Ok("true")
+        && std::env::var("TOR_TEST_FLOW_DEFERRED").as_deref() == Ok("1")
+}
+
 pub(super) const MEDIA_TYPE: &str = "application/octet-stream";
 
 #[derive(Clone)]
@@ -59,6 +69,21 @@ impl Collector {
 
     pub(super) fn wake(&self) -> Arc<Notify> {
         Arc::clone(&self.wake)
+    }
+
+    #[cfg(feature = "test-flow-deferred")]
+    pub(super) fn issue_deferred_marker(
+        &self,
+        cards: &[CardObservation],
+        epoch: i64,
+    ) -> Option<Vec<u8>> {
+        let issued = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .ok()?;
+        let issued_ms = i64::try_from(issued.as_millis()).ok()?;
+        tor_recommendations::domain::flow_engine::witness::deferred::issue(
+            &self.keys, epoch, issued_ms, cards,
+        )
     }
 
     pub(super) async fn register(
@@ -108,7 +133,18 @@ pub(super) async fn event(state: &Runtime, headers: &HeaderMap, request: Request
         Ok(bytes) => bytes,
         Err(error) => return private_response(error.status(), &[]),
     };
-    if bytes.len() > MAX_FRAME_BYTES {
+    #[cfg(feature = "test-flow-deferred")]
+    let max_frame = if bytes.first() == Some(&DEFERRED_VERSION) {
+        if !deferred_fixture_enabled(state) {
+            return private_response(StatusCode::UNSUPPORTED_MEDIA_TYPE, &[]);
+        }
+        1 + tor_recommendations::domain::flow_engine::witness::deferred::MAX_SUBMISSION_BYTES
+    } else {
+        MAX_FRAME_BYTES
+    };
+    #[cfg(not(feature = "test-flow-deferred"))]
+    let max_frame = MAX_FRAME_BYTES;
+    if bytes.len() > max_frame {
         return private_response(StatusCode::PAYLOAD_TOO_LARGE, &[]);
     }
     if bytes.first() == Some(&heartbeat::VERSION) {
@@ -199,6 +235,16 @@ async fn append(
         None => None,
     };
     *phase = "journal";
+    #[cfg(feature = "test-flow-deferred")]
+    if frame.first() == Some(&DEFERRED_VERSION) {
+        if !deferred_fixture_enabled(state) {
+            return Err(ExposureError::Forbidden);
+        }
+        return collector
+            .store
+            .append_deferred_organic(&collector.keys, &frame[1..], actor, epoch)
+            .await;
+    }
     collector
         .store
         .append_shadow(
