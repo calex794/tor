@@ -249,7 +249,10 @@ mod tests {
             state.merge(frame(0, 1 | (1 << 29), 0), 30),
             Err(MergeError::OutsideSession)
         );
-        assert_eq!(state.merge(frame(30, 1, 1), 30), Err(MergeError::FutureSlot));
+        assert_eq!(
+            state.merge(frame(30, 1, 1), 30),
+            Err(MergeError::FutureSlot)
+        );
         assert_eq!(state, empty);
         let end = 29 + SESSION_SLOTS;
         for slot in 29..end {

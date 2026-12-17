@@ -86,3 +86,18 @@ References:
 - https://docs.snowplow.io/docs/modeling-your-data/modeling-your-data-with-dbt/package-mechanics/incremental-processing/
 - https://nightlies.apache.org/flink/flink-docs-stable/docs/dev/datastream/operators/windows/
 - docs/roadmap/flow-intelligence-p10-candidate.md
+
+## A2 candidate implementation
+
+The isolated JS model and real Chromium loopback harness are under
+`tests/load/flow_reading_session/`. Sampling uses 1s ticks, a 1.5s maximum
+continuity gap, 60% visible segment geometry, one second segment dwell,
+90s default idle (60/90/120 supported), cumulative edition coverage and
+aligned UTC full-slot masks. Four bounded in-flight frames and immutable
+ACK comparison preserve newer dirty state; transport failures are unknown.
+Adaptive 30–300s scheduling and lifecycle flush do not create idle empty
+frames. Production clock, scope, auth, durability, multi-page session and
+cross-tab identity binding remain B gates. Seven deterministic JS scenarios
+passed an isolated V8 check; Node/Chromium and Rust CI are still pending.
+The existing specialist CI runs the same model tests and a real loopback
+browser fixture; it is not production evidence. No new workflow or service.
