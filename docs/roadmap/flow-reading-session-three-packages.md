@@ -1,0 +1,223 @@
+# FLOW reading sessions: accelerated three-package delivery
+
+Status: A1 isolated candidate only; no installed schema, endpoint, production
+identity collection, session cookies, feature switch or deployment. Work from
+main 7bb780f5. Do not modify the exact candidate under SCALE (#1925), or revive
+the retired subject collector. Current FLOW page proof is actor-free.
+
+## Reuse and boundaries
+
+- Existing C-owned verified chapter-start/completion episode SQL remains the
+  source for the narrower 30-minute observed-episode diagnostic. It is not
+  continuous attention and must not be added to client time as a second count.
+- Existing FLOW signing, bounded receipt admission, epoch fencing, projection,
+  and source-aware coverage semantics are reused. Existing page-local v2
+  heartbeat (34 bytes, 29 slots, 900s witness) stays unchanged until acceptance.
+- A separate explicit reviewed subject/consent/erasure contract is required for
+  cross-page linkage. A short-lived session identifier is not an account or a
+  unique person. No fingerprinting, IP-derived identity or reuse of retired
+  tables. Same-book D7/D30 uses existing permitted reading facts where possible.
+- A chapter edition must be verified by the server before segment masks can
+  be combined. Client telemetry is a claim, not proof of reading, access,
+  advertising billing, payment, completion or a causal conversion.
+
+## A — measurement and protocol
+
+A1 is the pure Rust model in flow_engine/reading_session.rs. It has a canonical
+19-byte unsigned payload (version + absolute 30-second UTC slot index + two
+30-bit masks + 16-bit edition-scoped coverage). This is an experimental
+payload, NOT a new version on the existing HTTP endpoint. Authentication and
+transport framing are additional. Time slots represent completed intervals;
+engaged is a subset of foreground. No interpolation over suspended timers
+or hidden tabs. Partial intervals and missing data remain unknown. Aggregate
+overlapping tabs via bitwise OR, not a sum of per-page counters. A new
+engagement bit can enrich a prior foreground bit without adding time twice.
+
+The sparse activity state keeps only occupied aligned 15-minute windows;
+24h session bounds imply at most 97 entries, even if unaligned. Two u32
+masks and u64 window index occupy 16 bytes of fields per entry, excluding
+Vec capacity, allocator, metadata and DB overhead. The 16 segment bits
+belong to one immutable edition and must never be merged across editions.
+Tests cover wire validation, exact repeat, overlapping windows, late delivery,
+bounds, no mutation on refusal and an independent boolean slot oracle.
+
+A2: implement a deterministic JS candidate on test pages, full foreground
+slots, tentative engagement based on a 60/90/120s idle comparison, 16 text
+segments, and cumulative masks. Adaptive scheduling 30/60/120/240/300s,
+reset on meaningful activity; no empty idle sends. Flush on visibility change
+and pagehide, do not claim delivery; retry unchanged data under the allowed
+admission horizon. Use real Chromium scenarios for hidden pages, simultaneous
+tabs, bfcache, suspended timers, slow reading and mobile scroll. Compare
+against existing 30s heartbeat with an independent oracle; never sample away
+money/entitlement or accepted-event evidence.
+
+## B — incremental server session engine
+
+One durable admission path on the existing compact collector, not a parallel
+production analytics stack. First prove an allowed session identity and
+short-lived signed renewal scheme distinct from card authorization. Use
+server-derived witness scope and completed-slot boundary, authenticated
+expiry/epoch, bounded late delivery, and exact replay before allowing state
+mutation. A1 is not an admission implementation. No client-controlled IDs
+or timestamps are authoritative. Define 30min idle and 24h hard cap as test
+parameters; never reopen finalized sessions without bounded correction.
+Deduplicate across tabs by absolute slots; per-chapter coverage stays separate
+from site time. Keep a bounded dirty queue and coalesce by session/edition
+before transactional projection; record delta and receipt atomically. Use
+real logged PostgreSQL, rollback/restart and late-retry tests. Raw detailed
+evidence TTL candidate 72h, not a retention policy until approval. Measure
+physical bytes, row locks, WAL, RSS, CPU, backlog and exact evidence coverage.
+
+## C — use and acceptance
+
+First read-only aggregate reports: observed episode counts, foreground
+time, estimated engaged time, observed segment coverage, next-chapter
+continuation, coverage/unknown. D1/D7/D30 and attribution are separate
+metrics with independently authorized linkage; do not infer them from
+unrelated counters. Confirmed purchase and chapter completion stay exact
+in their existing owners. No promotion or ranking switch until validated.
+Prove a single integrated candidate with existing CI, real browser + PG
+fault tests and short acceptance, then one representative 30-minute
+million-book run. Production activation and rollback are separate decisions.
+No additional service or dependency is required by A1.
+
+References:
+- https://help.chartbeat.com/hc/en-us/articles/360045890913-User-Engagement-Tracking-Methodology
+- https://docs.snowplow.io/docs/modeling-your-data/modeling-your-data-with-dbt/package-mechanics/incremental-processing/
+- https://nightlies.apache.org/flink/flink-docs-stable/docs/dev/datastream/operators/windows/
+- docs/roadmap/flow-intelligence-p10-candidate.md
+
+## A2 candidate implementation
+
+The isolated JS model and real Chromium loopback harness are under
+`tests/load/flow_reading_session/`. Sampling uses 1s ticks, a 1.5s maximum
+continuity gap, 60% visible segment geometry, one second segment dwell,
+90s default idle (60/90/120 supported), cumulative edition coverage and
+aligned UTC full-slot masks. Four bounded in-flight frames and immutable
+ACK comparison preserve newer dirty state; transport failures are unknown.
+Adaptive 30–300s scheduling and lifecycle flush do not create idle empty
+frames. Production clock, scope, auth, durability, multi-page session and
+cross-tab identity binding remain B gates. Seven deterministic JS scenarios
+passed an isolated V8 check; Node/Chromium and Rust CI are still pending.
+The existing specialist CI runs the same model tests and a real loopback
+browser fixture; it is not production evidence. No new workflow or service.
+
+## B1 — transactional storage experiment
+
+A2 exact head 882b2b30 passed REC feedback acceptance, including all six
+Rust reading-session tests, all seven Node scenarios and the actual
+Chromium loopback marker FLOW_READING_SESSION_BROWSER_OK. Full integration
+was still running when checked; no production collection.
+
+B1 adds an ignored real-PG test to the existing exposure_pg acceptance.
+Two ordinary logged tables in a newly created disposable tor_ci schema,
+restricted tor_app DML, synchronous commits, time union per session/window
+and progress union per session/edition. The fixture uses pre-authorized
+artificial keys and a frozen clock, not a new identity or runtime endpoint.
+The input adapter rejects malformed/future/out-of-scope claims, including
+progress-only windows. Group up to 256 frames before acquiring row locks;
+two ordered SQL upserts per transaction, with changed-only OR and no
+separate durable row per cumulative frame. The transaction itself is the
+projection boundary; the existing FLOW admission/receipt design is not
+replaced. Lock-failure rollback, concurrent overlap, reconnect, out-of-order
+delivery and replay are tested against independent sets of slots/segments.
+For 256 sessions and 2048 claims the independently calculated expected
+writes are 1280/1280 time/edition rows individually vs 512/512 batched,
+2048 transactions vs 8. The measured time, WAL (cluster-wide), physical
+bytes and correctness marker must come from real CI; these expected counts
+are not benchmark results.
+
+B2 remains: authenticated session and immutable chapter scope, allowed
+linkage policy, database clock/expiry and bounded retention/closure,
+runtime/worker integration with existing FLOW, no parallel production
+collector. No installed migration, runtime identity, settings or VPS change.
+
+## B2a — candidate authenticated admission
+
+B1 exact-head specialist and integration workflows stopped at the same
+Rustfmt diagnostic in ReadingFrame::parts; no storage benchmark executed.
+B2a fixes that diagnostic and adds domain-separated HMAC-SHA256 admission
+using the existing dependencies, a 900s grant capped by a 24h session,
+server-derived binding/session/edition/epoch, active and previous keys,
+and strict completed-slot and progress-window checks. Renewal cannot claim
+full slots from before its issuance; the previous unexpired grant remains
+eligible under the same live scope. The 19-byte evidence remains unchanged;
+32-byte authentication is additional. The tag is not an entitlement.
+
+The synthetic PostgreSQL fixture uses transaction_timestamp() and checks
+signed admission, wrong epoch, expiry and changed-only replay before
+projection. All new tests and actual timing/WAL evidence remain pending CI.
+The real issuer, live authorized scope lookup, revocation/idle closure,
+receipt lookup, bounded retention and existing FLOW collector integration
+remain gates. No production identity, schema, switch or deployment.
+
+## B2b — lifecycle and bounded retention experiment
+
+Exact head d562a902: Repository rules, cargo-perf and HTTP load passed;
+specialist and integration stopped at Rustfmt. Apply the exact logged
+formatting fixes. No B1/B2a PostgreSQL success is claimed yet.
+
+A second disposable schema reuses the logged mask projection and adds a
+row-locked live-session gate (synthetic pre-authorized claims), epoch check,
+30-minute idle closure and 24-hour hard closure. Exact replay does not extend
+last_seen. Closing uses a bounded SKIP LOCKED batch and atomically increments
+one UTC finalization-day rollup; this is not a reading-day report. Failed
+transactions leave both raw state and aggregate unchanged. The retained
+closed rows block reopening until a bounded 72-hour post-closure cleanup;
+foreign-key cascades remove session masks and edition masks without deleting
+the anonymous final aggregate. Test parameters, not deployed retention
+policy. No real admission endpoint, durable expired-grant receipt lookup,
+consent or revocation issuer, global session capacity, or runtime worker
+integration yet. The fixture clock is deliberately advanced from actual
+PostgreSQL time without waiting days. New tests require real CI acceptance.
+
+B2b follow-up: select candidate session row locks in a separate statement
+before calculating final totals under READ COMMITTED. This avoids a stale
+mask snapshot when a writer commits just before the closing lock is acquired.
+The fixture holds one writer's row lock while a second connection closes
+another session, then closes the skipped row. The batch limit bounds session
+count, not total edition rows; a production per-session edition cap is still
+required. No production integration or retention policy is claimed.
+
+## B3a — compile repair and signed live admission
+
+Exact head 68344432 passed Rustfmt, repository rules, HTTP load, cargo-perf
+and the real Chromium marker. Three test compile errors (E0308, E0716 twice)
+blocked storage tests: return rows_affected from pruning and bind both
+concurrent claim arrays before join. No real PG performance result yet.
+
+The candidate adapter checks the signed grant, live session row and database
+clock after acquiring the session lock, then updates masks and last_seen in
+one transaction. It rejects retired epochs and admits no new edition past
+512 stored edition masks per session (experimental limit). Existing editions
+can still be enriched; a rejected new edition cannot add time. The fixture
+runs with a synthetic issuer in the same disposable schema. Existing FLOW
+compact.rs and PgFlowEngine already own same-origin ingestion, transaction
+limits, epoch_fence before/after writes, and the supervised worker. Production
+integration must reuse those owners rather than start another worker. This
+adapter is not yet a runtime route or an installed migration. Live consent,
+revocation binding, a global capacity limit, expired receipt replay and the
+wire dispatch remain unimplemented; no changes to #1925 or VPS.
+
+## B3b — verified baseline and compact transport candidate
+
+Exact head 06259b89: all five workflows passed, Integration CI 25/25.
+REC acceptance job 154715665824 and pg-reading-analytics job 154715904080
+both independently confirmed signed admission, three real PG tests and
+browser geometry. For 2048 claims/256 sessions, batch 1 vs 256:
+2048 vs 8 commits; 2560 vs 1024 changed rows; 1894964 vs 17521 us
+(1070376 vs 11772 us in integration); 594200 vs 207744 cluster WAL bytes
+(594280 vs 207784 in integration); identical 180224 physical bytes.
+These are disposable projection microbenchmarks, not HTTP throughput.
+
+Reserve compact envelope version 3, exactly 52 bytes: one version byte,
+32-byte grant tag, canonical 19-byte evidence. Existing card v1 and page
+heartbeat v2 do not decode it. Rust and JS codecs share a golden vector;
+Chromium loopback uses a synthetic fixed tag and checks the independent
+binary layout and existing same-origin observation header name. The signed
+live PG fixture now parses the exact envelope before admission and verifies
+malformed and tampered requests leave the projection unchanged.
+No runtime routing, production issuance, cookie, identity linkage,
+worker, migration or deployment is enabled. The existing FLOW ingress
+still does not accept v3; candidate versions and tag storage/lookup need
+live integration and policy review. New-head acceptance is pending.
