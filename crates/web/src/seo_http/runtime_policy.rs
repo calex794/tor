@@ -81,10 +81,9 @@ mod tests {
                 for chapters in [None, Some("0"), Some("1")] {
                     for worker in [None, Some("0"), Some("1")] {
                         for tariff in [false, true] {
-                            let policy = SeoRuntimePolicy::select(
-                                mode, books, chapters, worker, tariff,
-                            )
-                            .unwrap();
+                            let policy =
+                                SeoRuntimePolicy::select(mode, books, chapters, worker, tariff)
+                                    .unwrap();
                             let public = mode == Some("public");
                             assert_eq!(policy.public_policy, public);
                             assert_eq!(policy.books, public && books == Some("1"));

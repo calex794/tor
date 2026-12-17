@@ -54,9 +54,8 @@ fn selection(
 }
 
 pub fn requested(demo: bool, tariff_requested: bool) -> Result<Option<Config>, Box<dyn Error>> {
-    let policy = tor_web::seo_http::runtime_policy::SeoRuntimePolicy::from_environment(
-        tariff_requested,
-    )?;
+    let policy =
+        tor_web::seo_http::runtime_policy::SeoRuntimePolicy::from_environment(tariff_requested)?;
     // One explicit scope can request preparation, but it does not bypass
     // the existing runtime, provider, schema or render-generation checks.
     let setting = Some(if policy.preparation { "1" } else { "0" });

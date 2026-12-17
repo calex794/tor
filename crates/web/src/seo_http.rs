@@ -31,8 +31,7 @@ fn trusted_origin() -> Option<TrustedSeoOrigin> {
 }
 
 fn indexing_active() -> bool {
-    runtime_policy::SeoRuntimePolicy::from_environment(false)
-        .is_ok_and(|policy| policy.books)
+    runtime_policy::SeoRuntimePolicy::from_environment(false).is_ok_and(|policy| policy.books)
         && trusted_origin().is_some()
 }
 

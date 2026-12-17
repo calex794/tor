@@ -3,7 +3,8 @@ use super::{
     chapter_delivery::{self, VerifiedGuestChapter},
     chapter_page,
     chapter_sitemap::ChapterSitemap,
-    runtime_policy::SeoRuntimePolicy, trusted_origin, BOOKS_PER_SITEMAP, MAX_SITEMAP_PARTS,
+    runtime_policy::SeoRuntimePolicy,
+    trusted_origin, BOOKS_PER_SITEMAP, MAX_SITEMAP_PARTS,
 };
 use crate::{author_chapter_http::FreeContent, AppState};
 use axum::{
