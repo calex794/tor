@@ -1,4 +1,6 @@
 //! Authenticate immutable page metadata, not human attention or book access.
+pub mod deferred;
+
 use super::manifest;
 use crate::domain::exposure::PROOF_TTL_SECONDS;
 use hmac::{Hmac, Mac};
