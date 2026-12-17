@@ -113,10 +113,13 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 <<'SQL'
           CREATE DATABASE tor_scale_legacy TEMPLATE tor_ci OWNER tor_migrator;
           CREATE DATABASE tor_scale_probe TEMPLATE tor_ci OWNER tor_migrator;
+          CREATE DATABASE tor_scale_budget TEMPLATE tor_ci OWNER tor_migrator;
           REVOKE ALL ON DATABASE tor_scale_legacy FROM PUBLIC;
           REVOKE ALL ON DATABASE tor_scale_probe FROM PUBLIC;
+          REVOKE ALL ON DATABASE tor_scale_budget FROM PUBLIC;
           GRANT CONNECT ON DATABASE tor_scale_legacy TO tor_app;
           GRANT CONNECT ON DATABASE tor_scale_probe TO tor_app;
+          GRANT CONNECT ON DATABASE tor_scale_budget TO tor_app;
           SQL
       - name: Build exact release candidate
         run: cargo build --release -p tor-web
@@ -124,6 +127,7 @@ jobs:
         env:
           TOR_SCALE_ORIGIN: http://127.0.0.1:3089
           TOR_SCALE_DIAGNOSTIC: ${{ ((github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'i/tor-flow-scale-30' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'push' && github.ref == 'refs/heads/i/tor-flow-scale-combined-ci')) && '1' || '0' }}
+          TOR_SCALE_BUDGET_CONTROL: ${{ github.event_name == 'push' && github.ref == 'refs/heads/i/tor-flow-scale-combined-ci' && '1' || '0' }}
           TOR_SCALE_FINAL: ${{ github.event_name == 'workflow_dispatch' && inputs.final_30 && '1' || '0' }}
         run: |
           export TOR_SCALE_PLAYWRIGHT="$RUNNER_TEMP/tor-scale-node/node_modules/playwright"

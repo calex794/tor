@@ -23,7 +23,7 @@ start_server() {
     enabled=1
     key="1:$(node -e 'process.stdout.write(require("node:crypto").randomBytes(32).toString("base64url"))')"
   fi
-  TOR_FLOW_HEARTBEAT_SHADOW_ENABLED="${6:-0}" TOR_CI_PERF02_POOL_TIMING="${5:-0}" TOR_FLOW_SCALE_DIAGNOSTIC_LOG="${4:-0}" TOR_FLOW_COMPACT_SHADOW_ENABLED="$enabled" TOR_FLOW_COMPACT_ACTIVE_KEY="$key" \
+  TOR_FLOW_SCALE_BUDGET_CONTROL="${7:-0}" TOR_FLOW_HEARTBEAT_SHADOW_ENABLED="${6:-0}" TOR_CI_PERF02_POOL_TIMING="${5:-0}" TOR_FLOW_SCALE_DIAGNOSTIC_LOG="${4:-0}" TOR_FLOW_COMPACT_SHADOW_ENABLED="$enabled" TOR_FLOW_COMPACT_ACTIVE_KEY="$key" \
     TOR_AUTH_ENABLED=1 TOR_PAID_CHECKOUT_ENABLED=0 TOR_FLOW_VISITS_ENABLED=1 TOR_RECOMMENDATIONS_ENABLED=1 \
     TOR_PUBLIC_ORIGIN="$base" TOR_LISTEN_ADDR=127.0.0.1:3089 DATABASE_URL="$url" \
     ./target/release/tor-web >"$log" 2>&1 &
@@ -36,10 +36,11 @@ run_stage() {
   local url="${TEST_DATABASE_URL%/*}/$suffix" p1 p2 p3 sample
   mkdir -p "$root/$stage"
   [[ "$(psql_app "$url" -c 'SELECT current_database(),current_user')" == "$suffix|tor_app" ]] || return 2
-  local trace=0 pool_timing=0
+  local trace=0 pool_timing=0 budget_control=0
+  if [[ "$stage" == compact-budget-180-diagnostic && "$suffix" == tor_scale_budget ]]; then budget_control=1; fi
   if [[ "$stage" == *-diagnostic ]]; then pool_timing=1; fi
   if [[ "$stage" == *-diagnostic || "$stage" == compact-30 || "$stage" == legacy-smoke ]]; then trace=1; fi
-  start_server "$url" "$mode" "$root/$stage/server.log" "$trace" "$pool_timing" || { stop_server; return 2; }
+  start_server "$url" "$mode" "$root/$stage/server.log" "$trace" "$pool_timing" 0 "$budget_control" || { stop_server; return 2; }
   local before
   before="$(psql_app "$url" -c 'SELECT pg_current_wal_insert_lsn()::text')" || { stop_server; return 2; }
   [[ "$before" =~ ^[0-9A-F]+/[0-9A-F]+$ ]] || { stop_server; return 2; }
@@ -131,6 +132,10 @@ if [[ "${TOR_SCALE_DIAGNOSTIC:-0}" == 1 && "${TOR_SCALE_FINAL:-0}" != 1 ]]; then
   [[ "$(psql_app "$control_url" -c 'SELECT current_database(),current_user')" == 'tor_scale_probe|tor_app' ]] || exit 2
   [[ "$(psql_app "$control_url" -c "UPDATE flow_signal_rounds SET lease_until_ms=floor(extract(epoch FROM clock_timestamp()+interval '10 minutes')*1000)::bigint WHERE days=30 AND epoch=0 AND NOT committed AND lease_until_ms=0 RETURNING days")" == 30 ]] || exit 2
   run_stage compact-held-30d-diagnostic tor_scale_probe compact 180 || deny=1
+  if [[ "${TOR_SCALE_BUDGET_CONTROL:-0}" == 1 ]]; then
+    run_stage compact-budget-180-diagnostic tor_scale_budget compact 180 || deny=1
+    grep -qx "compact render diagnostic budget_ms=180" "$root/compact-budget-180-diagnostic/server.log" || deny=1
+  fi
   normal_log="$root/compact-diagnostic/server.log"
   control_log="$root/compact-held-30d-diagnostic/server.log"
   if grep -Eq 'TOR_FLOW_SIGNAL_SUMMARY .* days=30 ' "$normal_log" &&

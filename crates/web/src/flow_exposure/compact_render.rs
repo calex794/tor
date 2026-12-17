@@ -96,8 +96,16 @@ pub(super) async fn signed_marker(state: &Runtime, roster: &Roster, html: &str) 
     }
     // No browser marker before the page witness has committed. Opt out on
     // uncertainty, without affecting the legacy script or the page body.
+    let budget = if super::compact::scale_diagnostic_enabled()
+        && std::env::var("TOR_FLOW_SCALE_BUDGET_CONTROL").as_deref() == Ok("1")
+    {
+        eprintln!("compact render diagnostic budget_ms=180");
+        Duration::from_millis(180)
+    } else {
+        Duration::from_millis(90)
+    };
     let tag = match tokio::time::timeout(
-        Duration::from_millis(90),
+        budget,
         source.register(&cards, &legacy, epoch),
     )
     .await
