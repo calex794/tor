@@ -92,9 +92,7 @@ impl PgFlowEngine {
         // Every caller still commits or rolls back the same atomic journal work.
         Ok(self
             .pool
-            .begin_with(
-                "BEGIN; SET LOCAL statement_timeout='500ms'; SET LOCAL lock_timeout='50ms'",
-            )
+            .begin_with("BEGIN; SET LOCAL statement_timeout='500ms'; SET LOCAL lock_timeout='50ms'")
             .await?)
     }
 
