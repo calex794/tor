@@ -205,3 +205,28 @@ fn deterministic_p8_accuracy_smoke() {
         assert!(rmse <= 0.10, "n={} RMSE={rmse}", sizes[index]);
     }
 }
+
+#[test]
+fn aggregate_rank_import_matches_direct_and_rejects_bad_inputs() {
+    for p in 7..=10 {
+        for size in [0, 1, 25, 100, 1_000, 10_000] {
+            let mut direct = sketch(p);
+            let mut ranks = vec![0_i32; 1usize << p];
+            for i in 0..size {
+                let hash = mixed(i);
+                direct.insert_hash(hash);
+                let bits = format!("{hash:064b}");
+                let cut = 64 - usize::from(p);
+                let index = usize::from_str_radix(&bits[cut..], 2).unwrap();
+                let rank = bits[..cut].bytes().take_while(|&b| b == b'0').count() + 1;
+                ranks[index] = ranks[index].max(rank as i32);
+            }
+            assert_eq!(ReachSketch::from_ranks(p, 42, &ranks).unwrap(), direct);
+            assert!(ReachSketch::from_ranks(p, 42, &ranks[1..]).is_err());
+            ranks[0] = -1;
+            assert!(ReachSketch::from_ranks(p, 42, &ranks).is_err());
+            ranks[0] = 66 - i32::from(p);
+            assert!(ReachSketch::from_ranks(p, 42, &ranks).is_err());
+        }
+    }
+}

@@ -253,10 +253,13 @@ async fn flow_reading_periods_count_accounts_once_without_truncating_or_rebuildi
         assert_eq!(increase(&baseline.current, &report.current), current);
         assert_eq!(increase(&baseline.previous, &report.previous), previous);
         assert!(!format!("{report:?}").contains("Private analytics title"));
-        let shadow = repo.p10_shadow_report(baseline.days).await.unwrap();
+        let p8 = repo.reach_shadow_report(baseline.days).await.unwrap();
+        let p10 = repo.p10_shadow_report(baseline.days).await.unwrap();
         for (exact, estimate) in [
-            (&shadow.exact.current, shadow.current),
-            (&shadow.exact.previous, shadow.previous),
+            (&p8.exact.current, p8.current),
+            (&p8.exact.previous, p8.previous),
+            (&p10.exact.current, p10.current),
+            (&p10.exact.previous, p10.previous),
         ] {
             match (exact.counts, estimate.unique_readers) {
                 (Some(counts), Some(value)) => {

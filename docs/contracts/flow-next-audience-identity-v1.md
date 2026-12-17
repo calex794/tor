@@ -83,3 +83,7 @@ New path default-off with separate kill switch and fail-closed eligibility; keep
 | HLL-07 | Separate scope proposals for sessions, D1/D7/D30 and attribution; evaluate bounded joins, erasure and legal basis before implementing or enabling them |
 
 No invented readiness percentage. HLL-02 has exploratory synthetic model evidence only; all runtime packages remain planned, not implemented. Existing FLOW-NEXT-RETENTION-04, mixed signed HTTP, exact metric/health parity and load gates remain mandatory; HLL work does not replace them.
+
+### HLL-04A candidate: shared core
+
+The F-owned experimental kernel moves to tor_contracts with its independent register oracle. Both F and C use the low-bit index, high-bit rank, Ertl and TH v1 encoding; the named p10 adapter remains solely for comparisons. C adds an explicit p8 shadow report using the existing read-only evidence snapshot. Existing p10 wire v2 is rejected, not converted; no persisted v2 audience exists in this candidate. This is not HLL-04 identity/erasure acceptance and does not authorize collection or deployment.

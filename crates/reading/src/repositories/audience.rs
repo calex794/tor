@@ -13,7 +13,7 @@ mod transaction;
 use crate::services::audience::{
     validate_period, AudienceCounts, AudienceError, AudiencePeriod, AudienceReport,
 };
-pub use p10::{P10PeriodEstimate, P10ShadowReport};
+pub use p10::{P10PeriodEstimate, P10ShadowReport, ReachPeriodEstimate, ReachShadowReport};
 pub use reading_episodes::{ReadingEpisodeCounts, ReadingEpisodePeriod, ReadingEpisodeReport};
 pub use retained_returns::{CompletionCohort, CompletionCohortCounts, CompletionReturnReport};
 use sqlx::{postgres::PgRow, PgPool, Row};
