@@ -101,11 +101,24 @@ pub(super) async fn event(state: &Runtime, headers: &HeaderMap, request: Request
         };
         return private_response(status, &[]);
     }
+    let mut phase = "gate";
     let outcome = tokio::time::timeout(
         Duration::from_millis(950),
-        append(state, collector, headers, &bytes),
+        append(state, collector, headers, &bytes, &mut phase),
     )
     .await;
+    if scale_diagnostic_enabled() {
+        let reason = match &outcome {
+            Err(_) => Some("deadline"),
+            Ok(Err(ExposureError::Unavailable)) => Some("unavailable"),
+            Ok(Err(ExposureError::Capacity)) => Some("capacity"),
+            Ok(Err(ExposureError::Contended)) => Some("contended"),
+            _ => None,
+        };
+        if let Some(reason) = reason {
+            eprintln!("compact collector unavailable phase={phase} reason={reason}");
+        }
+    }
     let status = match outcome {
         Ok(Ok(EngineReceipt::Stored(_) | EngineReceipt::Existing(_))) => StatusCode::NO_CONTENT,
         Ok(Ok(EngineReceipt::Conflict)) => StatusCode::CONFLICT,
@@ -119,13 +132,23 @@ pub(super) async fn event(state: &Runtime, headers: &HeaderMap, request: Request
     private_response(status, &[])
 }
 
+fn scale_diagnostic_enabled() -> bool {
+    static DIAGNOSTIC: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *DIAGNOSTIC.get_or_init(|| {
+        std::env::var("GITHUB_ACTIONS").as_deref() == Ok("true")
+            && std::env::var("TOR_FLOW_SCALE_DIAGNOSTIC_LOG").as_deref() == Ok("1")
+    })
+}
+
 async fn append(
     state: &Runtime,
     collector: &Collector,
     headers: &HeaderMap,
     frame: &[u8],
+    phase: &mut &'static str,
 ) -> Result<EngineReceipt, ExposureError> {
     let epoch = state.gate.epoch().ok_or(ExposureError::Unavailable)?;
+    *phase = "session";
     let actor = match state.cookies.session_token(headers) {
         Some(token) => Some(
             state
@@ -137,6 +160,7 @@ async fn append(
         ),
         None => None,
     };
+    *phase = "journal";
     collector
         .store
         .append_shadow(

@@ -1,5 +1,8 @@
 name: TOR FLOW-SCALE 30 minute isolated
 on:
+  push:
+    branches:
+      - i/tor-flow-scale-combined-ci
   pull_request:
     paths:
       - .github/workflows/tor-flow-scale-30.yml
@@ -23,7 +26,7 @@ jobs:
     timeout-minutes: 105
     services:
       postgres:
-        image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'i/tor-flow-scale-30' && github.event.pull_request.head.repo.full_name == github.repository) && 'postgres:18' || '' }}
+        image: ${{ !(((github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'i/tor-flow-scale-30' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'push' && github.ref == 'refs/heads/i/tor-flow-scale-combined-ci'))) && 'postgres:18' || '' }}
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: tor-load-ci-superuser
@@ -58,7 +61,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y k6
       - name: Start official PostgreSQL 18 on the isolated diagnostic runner
-        if: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'i/tor-flow-scale-30' && github.event.pull_request.head.repo.full_name == github.repository }}
+        if: ${{ ((github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'i/tor-flow-scale-30' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'push' && github.ref == 'refs/heads/i/tor-flow-scale-combined-ci')) }}
         run: |
           set -euo pipefail
           sudo apt-get update -qq
@@ -120,7 +123,7 @@ jobs:
       - name: Paired diagnostic, smoke, or explicit 30-minute acceptance
         env:
           TOR_SCALE_ORIGIN: http://127.0.0.1:3089
-          TOR_SCALE_DIAGNOSTIC: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'i/tor-flow-scale-30' && github.event.pull_request.head.repo.full_name == github.repository && '1' || '0' }}
+          TOR_SCALE_DIAGNOSTIC: ${{ ((github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'i/tor-flow-scale-30' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'push' && github.ref == 'refs/heads/i/tor-flow-scale-combined-ci')) && '1' || '0' }}
           TOR_SCALE_FINAL: ${{ github.event_name == 'workflow_dispatch' && inputs.final_30 && '1' || '0' }}
         run: |
           export TOR_SCALE_PLAYWRIGHT="$RUNNER_TEMP/tor-scale-node/node_modules/playwright"
