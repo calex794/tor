@@ -154,9 +154,37 @@ function cpuDelta(before,after){
   return {groups,started:[...after.keys()].filter(pid=>!before.has(pid)).length,
     exited:[...before.keys()].filter(pid=>!after.has(pid)).length};
 }
-async function visibility(pages){
-  const values=await Promise.all(pages.map(({page})=>page.evaluate(()=>document.visibilityState)));
+async function visibility(pages,active=pages.length-1){
+  const read=()=>Promise.all(pages.map(({page})=>page.evaluate(()=>document.visibilityState)));
+  let values=await read();
+  if(headed){
+    const expected=pages.map((_,index)=>index===active?'visible':'hidden');
+    const deadline=Date.now()+5000;
+    while(values.some((value,index)=>value!==expected[index])&&Date.now()<deadline){
+      await delay(100);
+      values=await read();
+    }
+    console.log('TOR_CLIENT_PERF_TAB_VISIBILITY '+JSON.stringify({
+      active,values,windowIds:pages.map(item=>item.windowId)
+    }));
+    assert.deepEqual(values,expected,'headed tabs must observe one real foreground tab and all other tabs hidden');
+  }
   return values.reduce((counts,value)=>(counts[value]=(counts[value]||0)+1,counts),{});
+}
+
+async function activateTab(session,item){
+  if(headed)await session.send('Target.activateTarget',{targetId:item.targetId});
+  else await item.page.bringToFront();
+}
+
+async function prepareRealTab(context,session,page){
+  // Playwright 1.56.1 emulates focus on every Chromium page by default.
+  // Leave native focus/visibility in charge for the headed idle workload.
+  const focus=await context.newCDPSession(page);
+  await focus.send('Emulation.setFocusEmulationEnabled',{enabled:false});
+  const {targetInfo}=await focus.send('Target.getTargetInfo');
+  const {windowId}=await session.send('Browser.getWindowForTarget',{targetId:targetInfo.targetId});
+  return {focus,targetId:targetInfo.targetId,windowId};
 }
 
 async function tabs(browser,session,report){
@@ -168,18 +196,19 @@ async function tabs(browser,session,report){
       while(pages.length<count){
         const page=await context.newPage(),probe=await attachPageProbe(page);
         await openChapter(page,probe,pages.length+1);
-        pages.push({page,probe});
+        const native=headed?await prepareRealTab(context,session,page):{};
+        pages.push({page,probe,...native});
+        if(headed)assert.equal(native.windowId,pages[0].windowId,'headed workload requires tabs in one actual Chromium window');
       }
-      await pages.at(-1).page.bringToFront();
+      await activateTab(session,pages.at(-1));
       report.tabs.scale.push({count,processes:await processSnapshot(session),
         visibility:await visibility(pages),sample:await pages.at(-1).probe.snapshot('last-opened')});
     }
     // No browser-side eval or synthetic timer between CPU snapshots.
     // OS process-group deltas include the browser, renderer and GPU, not
     // an inferred per-tab or physical power draw.
-    await pages.at(-1).page.bringToFront();
+    await activateTab(session,pages.at(-1));
     report.tabs.visibilityBeforeIdle=await visibility(pages);
-    if(headed)assert((report.tabs.visibilityBeforeIdle.hidden||0)>0,'headed run did not observe a hidden tab');
     const start=Date.now();
     let previous=await cpuPoints(session),lastTime=start;
     while(Date.now()-start<idleMs){
@@ -190,7 +219,8 @@ async function tabs(browser,session,report){
       previous=current;lastTime=now;
     }
     report.tabs.visibilityAfterIdle=await visibility(pages);
-    await pages[0].page.bringToFront();
+    await activateTab(session,pages[0]);
+    if(headed)report.tabs.visibilityAfterResume=await visibility(pages,0);
     await chapterWitness(pages[0].page,1);
     report.tabs.resumed=await pages[0].probe.snapshot('resumed');
     for(const item of pages.slice(1))await item.page.close();
