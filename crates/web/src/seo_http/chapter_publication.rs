@@ -3,7 +3,7 @@ use super::{
     chapter_delivery::{self, VerifiedGuestChapter},
     chapter_page,
     chapter_sitemap::ChapterSitemap,
-    indexing_active, trusted_origin, BOOKS_PER_SITEMAP, MAX_SITEMAP_PARTS,
+    runtime_policy::SeoRuntimePolicy, trusted_origin, BOOKS_PER_SITEMAP, MAX_SITEMAP_PARTS,
 };
 use crate::{author_chapter_http::FreeContent, AppState};
 use axum::{
@@ -29,8 +29,7 @@ impl ChapterPublication {
         // The global book gate alone cannot activate chapter publication.
         // Require an actual configured verified FREE source on this router:
         // a PG-only or demo process cannot advertise bodyless S3 receipts.
-        if !indexing_active()
-            || std::env::var("TOR_CHAPTER_SEO_HTTP_READY").as_deref() != Ok("1")
+        if !SeoRuntimePolicy::from_environment(false).is_ok_and(|policy| policy.chapters)
             || state.follow_control.is_none()
             || state.reader.is_none()
             || state.search.is_none()

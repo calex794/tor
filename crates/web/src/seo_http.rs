@@ -9,6 +9,7 @@ pub mod chapter_refresh;
 #[cfg(feature = "s3-free")]
 pub mod chapter_runtime;
 pub mod chapter_sitemap;
+pub mod runtime_policy;
 
 use super::{auth_cookies, author_chapter_http::FreeContent, pages, AppState};
 use axum::{
@@ -30,8 +31,8 @@ fn trusted_origin() -> Option<TrustedSeoOrigin> {
 }
 
 fn indexing_active() -> bool {
-    std::env::var("TOR_SEO_MODE").as_deref() == Ok("public")
-        && std::env::var("TOR_SEO_HTTP_READY").as_deref() == Ok("1")
+    runtime_policy::SeoRuntimePolicy::from_environment(false)
+        .is_ok_and(|policy| policy.books)
         && trusted_origin().is_some()
 }
 
