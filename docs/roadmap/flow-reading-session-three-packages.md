@@ -131,3 +131,22 @@ B2 remains: authenticated session and immutable chapter scope, allowed
 linkage policy, database clock/expiry and bounded retention/closure,
 runtime/worker integration with existing FLOW, no parallel production
 collector. No installed migration, runtime identity, settings or VPS change.
+
+## B2a — candidate authenticated admission
+
+B1 exact-head specialist and integration workflows stopped at the same
+Rustfmt diagnostic in ReadingFrame::parts; no storage benchmark executed.
+B2a fixes that diagnostic and adds domain-separated HMAC-SHA256 admission
+using the existing dependencies, a 900s grant capped by a 24h session,
+server-derived binding/session/edition/epoch, active and previous keys,
+and strict completed-slot and progress-window checks. Renewal cannot claim
+full slots from before its issuance; the previous unexpired grant remains
+eligible under the same live scope. The 19-byte evidence remains unchanged;
+32-byte authentication is additional. The tag is not an entitlement.
+
+The synthetic PostgreSQL fixture uses transaction_timestamp() and checks
+signed admission, wrong epoch, expiry and changed-only replay before
+projection. All new tests and actual timing/WAL evidence remain pending CI.
+The real issuer, live authorized scope lookup, revocation/idle closure,
+receipt lookup, bounded retention and existing FLOW collector integration
+remain gates. No production identity, schema, switch or deployment.

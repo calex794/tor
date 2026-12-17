@@ -1,4 +1,6 @@
-//! Isolated reading-session evidence model. No identity, authorization or runtime wiring.
+//! Isolated reading-session evidence model. No production identity or runtime wiring.
+pub mod grant;
+
 pub const SLOT_SECONDS: u64 = 30;
 pub const WINDOW_SLOTS: u64 = 30;
 pub const SESSION_SLOTS: u64 = 24 * 60 * 60 / SLOT_SECONDS;
@@ -59,7 +61,12 @@ impl ReadingFrame {
 
     /// Canonical window and masks for a trusted projection adapter.
     pub fn parts(self) -> (u64, u32, u32, u16) {
-        (self.start_slot, self.foreground, self.engaged, self.segments)
+        (
+            self.start_slot,
+            self.foreground,
+            self.engaged,
+            self.segments,
+        )
     }
 
     /// The caller must merge this only within the authenticated edition scope.

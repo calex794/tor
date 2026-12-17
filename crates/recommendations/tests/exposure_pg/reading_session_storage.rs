@@ -328,6 +328,8 @@ async fn reading_session_grouped_storage_is_atomic_and_replay_safe() {
     assert_eq!(after.engaged.len(), 4);
     assert_eq!(after.segments.len(), 4);
     clear(&mut owner).await;
+    signed_admission(&mut first).await;
+    clear(&mut owner).await;
 
     let mut workload = Vec::new();
     for sid in 1..=256_i64 {
@@ -401,6 +403,63 @@ async fn reading_session_grouped_storage_is_atomic_and_replay_safe() {
     writeln!(
         std::io::stdout().lock(),
         "FLOW_READING_SESSION_PG_OK logged=2 sessions=256 claims=2048 replay=true concurrency=true rollback=true reconnect=true"
+    )
+    .unwrap();
+}
+
+/// A real transaction clock, externally authorized synthetic scope and a
+/// signed frame before the same atomic projection. No browser identity.
+async fn signed_admission(conn: &mut PgConnection) {
+    use tor_recommendations::domain::flow_engine::reading_session::grant::{
+        GrantKey, GrantKeyring, Scope,
+    };
+    let mut tx = conn.begin().await.unwrap();
+    let seconds: i64 = sqlx::query_scalar(
+        "SELECT floor(extract(epoch FROM transaction_timestamp()))::bigint",
+    )
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    let now = u64::try_from(seconds).unwrap();
+    let scope = Scope {
+        session_id: 1001,
+        edition_id: 2001,
+        epoch: 1,
+        binding: [8; 32],
+        session_started_at: now - 120,
+    };
+    let ring = GrantKeyring::new(GrantKey::new(1, [9; 32]).unwrap(), None).unwrap();
+    let (tag, grant) = ring.issue(scope, now - 90).unwrap();
+    let slot = now / 30 - 1;
+    let window = slot / WINDOW_SLOTS * WINDOW_SLOTS;
+    let bit = 1 << (slot - window);
+    let bytes = ReadingFrame::new(window, bit, bit, 1).unwrap().encode();
+    let wrong = Scope {
+        epoch: 2,
+        ..scope
+    };
+    assert!(ring.admit(grant, &tag, wrong, now, &bytes).is_none());
+    assert!(
+        ring.admit(grant, &tag, scope, grant.expires_at(), &bytes)
+            .is_none()
+    );
+    let accepted = ring.admit(grant, &tag, scope, now, &bytes).unwrap();
+    let (window, foreground, engaged, segments) = accepted.parts();
+    let claim = Claim {
+        sid: i64::try_from(scope.session_id).unwrap(),
+        edition: i64::try_from(scope.edition_id).unwrap(),
+        window: i64::try_from(window).unwrap(),
+        foreground: i32::try_from(foreground).unwrap(),
+        engaged: i32::try_from(engaged).unwrap(),
+        segments: i32::from(segments),
+    };
+    assert_eq!(apply(&mut tx, &[claim]).await.unwrap(), (1, 1));
+    assert_eq!(apply(&mut tx, &[claim]).await.unwrap(), (0, 0));
+    tx.commit().await.unwrap();
+    assert_eq!(read(conn).await, Oracle::from_claims(&[claim]));
+    writeln!(
+        std::io::stdout().lock(),
+        "FLOW_READING_SESSION_SIGNED_PG_OK clock=transaction scope=true replay=true expiry=true"
     )
     .unwrap();
 }
