@@ -1,6 +1,7 @@
 """Execute the actual go-live runtime guard with private synthetic files."""
 from pathlib import Path
 import base64
+import json
 import os
 import subprocess
 import tempfile
@@ -492,7 +493,7 @@ stat() {
         self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_retired_collection_switches_remain_outside_vps_allowlist(self):
-        catalog = __import__("json").loads(
+        catalog = json.loads(
             (ROOT / "docs/contracts/runtime-switches-v2.json").read_text(encoding="utf-8"))
         for name in catalog["retired_runtime_switches"]:
             for bit in (0, 1):
