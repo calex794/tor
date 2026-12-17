@@ -525,11 +525,10 @@ async fn verify_retention(conn: &mut PgConnection, schema: &str) {
     assert_eq!(ttl_count(conn).await, 1);
     assert!(!ttl_admit(conn, 1, 1).await);
     assert!(!ttl_admit(conn, 1, 3002).await);
-    let live: Vec<(i64, bool)> =
-        sqlx::query_as("SELECT id,applied FROM ttl_receipt ORDER BY id")
-            .fetch_all(&mut *conn)
-            .await
-            .unwrap();
+    let live: Vec<(i64, bool)> = sqlx::query_as("SELECT id,applied FROM ttl_receipt ORDER BY id")
+        .fetch_all(&mut *conn)
+        .await
+        .unwrap();
     assert_eq!(live, vec![(2049, true), (3000, false)]);
     let bytes_after_delete = ttl_size(conn).await;
     sqlx::query("VACUUM (ANALYZE) ttl_bucket,ttl_receipt")
