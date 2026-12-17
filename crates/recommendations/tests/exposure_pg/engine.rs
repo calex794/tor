@@ -534,3 +534,68 @@ async fn engine_rejects_impossible_view_age_without_rewriting_receipts() {
     tx.commit().await.unwrap();
     f.cleanup().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires disposable PostgreSQL 18 tor_ci"]
+async fn deferred_marker_respects_book_hold_and_new_admission_expiry_pg() {
+    use tor_recommendations::domain::flow_engine::witness::deferred;
+    fn packet(marker: &[u8], sequence: u16) -> Vec<u8> {
+        let mut bytes = u16::try_from(marker.len()).unwrap().to_be_bytes().to_vec();
+        bytes.extend_from_slice(marker);
+        let mut frame = [0; 39];
+        frame[0..2].copy_from_slice(&[1, 1]);
+        frame[2..4].copy_from_slice(&sequence.to_le_bytes());
+        frame[4..36].copy_from_slice(&marker[marker.len()-32..]);
+        frame[36] = 1;
+        bytes.extend_from_slice(&frame);
+        bytes
+    }
+    let f = Fixture::new(1).await;
+    let health = PgExposureHealth::new(f.pool.clone());
+    let now = health.clock_ms().await.unwrap();
+    let lease = health.start_epoch(&worker_registration_key().unwrap(), None, now, HealthCounters::default())
+        .await.unwrap();
+    let epoch = lease.epoch;
+    let keys = Keyring::new(Key::new(72, [72; 32]).unwrap(), None).unwrap();
+    let store = PgFlowEngine::new(f.pool.clone());
+    let expired = deferred::issue(&keys, epoch, 0, &[f.card(0)]).unwrap();
+    let expired_digest = deferred::verify(&keys, &expired, epoch, 0).unwrap().digest;
+    assert!(matches!(
+        store.append_deferred_organic(&keys, &packet(&expired,1), None, epoch).await,
+        Err(ExposureError::Expired)
+    ));
+    let exists: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM flow_engine_pages WHERE digest=$1)")
+        .bind(expired_digest.as_slice()).fetch_one(&f.pool).await.unwrap();
+    assert!(!exists);
+    assert!(store.capacity_reconciled().await.unwrap());
+
+    let token = deferred::issue(&keys, epoch, now, &[f.card(0)]).unwrap();
+    let digest = deferred::verify(&keys, &token, epoch, now).unwrap().digest;
+    f.book_change("admin_hold=true").await;
+    let same = packet(&token,1);
+    assert_eq!(store.append_deferred_organic(&keys, &same, None, epoch).await.unwrap(),
+        EngineReceipt::Stored([0,0,0]));
+    f.book_change("admin_hold=false").await;
+    assert_eq!(store.append_deferred_organic(&keys, &same, None, epoch).await.unwrap(),
+        EngineReceipt::Existing([0,0,0]));
+    assert_eq!(store.append_deferred_organic(&keys, &packet(&token,2), None, epoch).await.unwrap(),
+        EngineReceipt::Stored([1,0,0]));
+    for _ in 0..4 {
+        if store.projection_is_clear().await.unwrap() { break; }
+        store.project_next().await.unwrap();
+    }
+    assert!(store.projection_is_clear().await.unwrap());
+    assert!(store.capacity_reconciled().await.unwrap());
+    let rendered: i64 = sqlx::query_scalar("SELECT sum(rendered)::bigint FROM flow_engine_hourly WHERE book_id=$1")
+        .bind(f.books[0]).fetch_one(&f.pool).await.unwrap();
+    assert_eq!(rendered,1);
+    let mut tx = f.pool.begin().await.unwrap();
+    sqlx::query("DELETE FROM flow_engine_receipts WHERE page=$1").bind(digest.as_slice()).execute(&mut *tx).await.unwrap();
+    sqlx::query("DELETE FROM flow_engine_pages WHERE digest=$1").bind(digest.as_slice()).execute(&mut *tx).await.unwrap();
+    sqlx::query("UPDATE flow_engine_capacity SET live_cards=live_cards-1 WHERE shard=$1")
+        .bind(i16::from(digest[0] % 16)).execute(&mut *tx).await.unwrap();
+    sqlx::query("DELETE FROM flow_engine_hourly WHERE book_id=$1")
+        .bind(f.books[0]).execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    f.cleanup().await;
+}

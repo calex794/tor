@@ -1,0 +1,88 @@
+name: TOR FLOW deferred live authority PG
+on:
+  push:
+    branches:
+      - i/tor-flow-deferred-authority-probe
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  scale-isolated:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    services:
+      postgres:
+        image: ${{ !(github.event_name == 'push' && github.ref == 'refs/heads/i/tor-flow-deferred-authority-probe') && 'postgres:18' || '' }}
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: tor-load-ci-superuser
+          POSTGRES_DB: postgres
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      PGHOST: 127.0.0.1
+      PGUSER: postgres
+      PGDATABASE: postgres
+      PGPASSWORD: tor-load-ci-superuser
+      TEST_DATABASE_URL: postgresql://tor_app:tor-load-ci-app@127.0.0.1:5432/tor_ci
+      MIGRATOR_URL: postgresql://tor_migrator:tor-load-ci-migrate@127.0.0.1:5432/tor_ci
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: '1.100.1'
+      - uses: Swatinem/rust-cache@v2
+      - name: PostgreSQL client
+        run: sudo apt-get update -qq && sudo apt-get install -y postgresql-client
+      - name: Start official PostgreSQL 18 on the isolated diagnostic runner
+        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/i/tor-flow-deferred-authority-probe' }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends postgresql-common
+          printf '\ncreate_main_cluster = false\n' | sudo tee -a /etc/postgresql-common/createcluster.conf >/dev/null
+          sudo install -d -m 0755 /usr/share/postgresql-common/pgdg
+          sudo curl --proto '=https' -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc
+          printf '%s\n' 'deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt noble-pgdg main' | sudo tee /etc/apt/sources.list.d/tor-pg-diagnostic.list >/dev/null
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends postgresql-18
+          bin=/usr/lib/postgresql/18/bin
+          "$bin/postgres" --version
+          if "$bin/pg_isready" -h 127.0.0.1 -p 5432 >/dev/null; then exit 2; fi
+          mkdir -p "$RUNNER_TEMP/tor-flow-scale-30"
+          pw=$(mktemp)
+          trap 'rm -f -- "$pw"' EXIT
+          printf '%s\n' "$PGPASSWORD" > "$pw"
+          "$bin/initdb" -D "$RUNNER_TEMP/tor-scale-postgres" --username=postgres --auth-local=scram-sha-256 --auth-host=scram-sha-256 --pwfile="$pw" --encoding=UTF8 --locale=C.UTF-8
+          "$bin/pg_ctl" -D "$RUNNER_TEMP/tor-scale-postgres" -l "$RUNNER_TEMP/tor-flow-scale-30/postgres-native.log" -o "-h 127.0.0.1 -p 5432 -k '$RUNNER_TEMP'" -w start
+          "$bin/psql" -X -v ON_ERROR_STOP=1 -c 'SHOW server_version'
+      - name: Create disposable database and application role
+        run: |
+          psql -X -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE ROLE tor_migrator LOGIN PASSWORD 'tor-load-ci-migrate';
+          CREATE ROLE tor_app LOGIN PASSWORD 'tor-load-ci-app';
+          CREATE DATABASE tor_ci OWNER tor_migrator;
+          ALTER DATABASE tor_ci SET tor.flow_scale_ci = 'disposable';
+          SQL
+          psql -X -v ON_ERROR_STOP=1 -d tor_ci <<'SQL'
+          REVOKE ALL ON DATABASE tor_ci FROM PUBLIC;
+          GRANT CONNECT ON DATABASE tor_ci TO tor_app;
+          REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+          GRANT USAGE ON SCHEMA public TO tor_app;
+          ALTER DEFAULT PRIVILEGES FOR ROLE tor_migrator IN SCHEMA public
+            GRANT SELECT,INSERT,UPDATE,DELETE ON TABLES TO tor_app;
+          ALTER DEFAULT PRIVILEGES FOR ROLE tor_migrator IN SCHEMA public
+            GRANT USAGE,SELECT ON SEQUENCES TO tor_app;
+          SQL
+      - name: Migrate disposable PostgreSQL
+        run: DATABASE_URL="$MIGRATOR_URL" cargo run --locked -p tor-migrations --bin tor-migrate
+      - name: Test atomic deferred admission
+        run: cargo test --locked -p tor-recommendations --test exposure_pg deferred_marker_respects_book_hold_and_new_admission_expiry_pg -- --ignored --nocapture
