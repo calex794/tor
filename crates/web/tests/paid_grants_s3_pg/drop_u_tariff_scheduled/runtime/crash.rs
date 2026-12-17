@@ -38,19 +38,20 @@ pub(super) async fn verify(
         ),
     );
     assert!(remaining(&fixture, expiry) > 60);
-    assert_partial(&fixture, &second, epoch, expiry).await;
+    assert_partial(&fixture, &second, epoch, expiry);
 
     // Child::kill is SIGKILL on the Linux CI runner, not graceful shutdown.
     let killed_at = std::time::Instant::now();
     process.0.kill().unwrap();
     assert!(!process.0.wait().unwrap().success());
     drop(process);
-    assert_partial(&fixture, &second, epoch, expiry).await;
+    assert_partial(&fixture, &second, epoch, expiry);
 
     pg(
         url,
         &format!("UPDATE chapters SET admin_hold=false WHERE id={id}"),
     );
+    assert_eq!(fixture.candidate(second.pinned).await, second);
     let (cmd, origin) = command(url, true);
     let mut replacement = start(cmd, &origin, &http).await;
     assert!(remaining(&fixture, expiry) > 30);
@@ -64,7 +65,7 @@ pub(super) async fn verify(
             if remaining(&fixture, expiry) <= 3 {
                 break;
             }
-            assert_partial(&fixture, &second, epoch, expiry).await;
+            assert_partial(&fixture, &second, epoch, expiry);
             checks += 1;
             tokio::time::sleep(Duration::from_secs(2)).await;
         }
@@ -90,6 +91,20 @@ pub(super) async fn verify(
         ),
         epoch + 1
     );
+    assert_eq!(
+        scalar(
+            url,
+            &format!(
+                "SELECT count(*) FROM chapter_tariff_transition_receipts
+                 WHERE book_id={} AND chapter_id={id} AND claim_epoch={}
+                   AND recorded_at>=to_timestamp({expiry}::double precision)",
+                fixture.book,
+                epoch + 1
+            ),
+        ),
+        1,
+        "the second durable receipt cannot precede natural lease expiration"
+    );
     println!(
         "DROP_U_TARIFF_NATURAL_CRASH_RECOVERY_OK chapters=2 live_checks={checks} recovery_ms={}",
         killed_at.elapsed().as_millis()
@@ -104,13 +119,25 @@ fn remaining(fixture: &Fixture<'_>, expiry: i64) -> i64 {
     )
 }
 
-async fn assert_partial(fixture: &Fixture<'_>, second: &TariffCandidate, epoch: i64, expiry: i64) {
+fn assert_partial(fixture: &Fixture<'_>, second: &TariffCandidate, epoch: i64, expiry: i64) {
     assert_eq!(fixture.counters(), "1|1|f|1|0|2");
-    // Chapter hold is a temporary fixture control, not a new edition.
-    let current = fixture.candidate(second.pinned).await;
-    assert_eq!(current.pinned, second.pinned);
-    assert_eq!(current.price_amount, second.price_amount);
-    assert_eq!(current.chapter_revision, second.chapter_revision);
+    // The production candidate inspector intentionally excludes held chapters.
+    // Read the exact pinned publication and price without bypassing that guard.
+    assert_eq!(
+        scalar(
+            fixture.url,
+            &format!(
+                "SELECT count(*) FROM chapters c JOIN chapter_publications p ON p.chapter_id=c.id
+                 WHERE c.id={} AND p.version_id={} AND c.price_amount={}
+                   AND c.edit_revision={} AND c.access_level='paid'",
+                second.pinned.chapter_id.get(),
+                second.pinned.version_id.get(),
+                second.price_amount,
+                second.chapter_revision
+            ),
+        ),
+        1
+    );
     assert_eq!(
         scalar(
             fixture.url,
