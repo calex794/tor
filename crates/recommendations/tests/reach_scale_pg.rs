@@ -328,6 +328,226 @@ async fn run_scale(conn: &mut PgConnection, schema: &str, scopes: i64, workers: 
     .unwrap();
 }
 
+// Test-only expiry policy. The installed FLOW retention and its exact
+// counters are not changed. All admission/cleanup locks share the bucket row.
+async fn ttl_admit(conn: &mut PgConnection, bucket: i64, receipt: i64) -> bool {
+    let mut tx = conn.begin().await.unwrap();
+    let eligible: Option<bool> = sqlx::query_scalar(
+        "SELECT expires_at>clock_timestamp() FROM ttl_bucket WHERE id=$1 FOR UPDATE",
+    )
+    .bind(bucket)
+    .fetch_optional(&mut *tx)
+    .await
+    .unwrap();
+    if eligible != Some(true) {
+        tx.commit().await.unwrap();
+        return false;
+    }
+    let inserted = sqlx::query(
+        "INSERT INTO ttl_receipt(id,bucket_id,applied)
+         VALUES($1,$2,false) ON CONFLICT DO NOTHING",
+    )
+    .bind(receipt)
+    .bind(bucket)
+    .execute(&mut *tx)
+    .await
+    .unwrap()
+    .rows_affected();
+    if inserted == 1 {
+        sqlx::query("UPDATE ttl_bucket SET pending=pending+1 WHERE id=$1")
+            .bind(bucket)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+    }
+    tx.commit().await.unwrap();
+    inserted == 1
+}
+
+async fn ttl_cleanup(conn: &mut PgConnection, commit: bool) -> usize {
+    let mut tx = conn.begin().await.unwrap();
+    let keys: Vec<i64> = sqlx::query_scalar(
+        "SELECT id FROM ttl_bucket
+         WHERE expires_at<=clock_timestamp() AND pending=0
+         ORDER BY expires_at,id LIMIT $1 FOR UPDATE SKIP LOCKED",
+    )
+    .bind(BATCH)
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
+    assert!(keys.len() <= BATCH as usize);
+    sqlx::query("DELETE FROM ttl_receipt WHERE bucket_id=ANY($1::bigint[]) AND applied")
+        .bind(&keys)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    // A non-cascading FK independently prevents deletion of a bucket with
+    // any surviving receipt, including pending work.
+    let deleted = sqlx::query("DELETE FROM ttl_bucket WHERE id=ANY($1::bigint[]) AND pending=0")
+        .bind(&keys)
+        .execute(&mut *tx)
+        .await
+        .unwrap()
+        .rows_affected();
+    assert_eq!(deleted, keys.len() as u64);
+    if commit {
+        tx.commit().await.unwrap();
+    } else {
+        tx.rollback().await.unwrap();
+    }
+    keys.len()
+}
+
+async fn ttl_count(conn: &mut PgConnection) -> i64 {
+    sqlx::query_scalar("SELECT count(*) FROM ttl_bucket")
+        .fetch_one(conn)
+        .await
+        .unwrap()
+}
+
+async fn ttl_size(conn: &mut PgConnection) -> i64 {
+    sqlx::query_scalar(
+        "SELECT pg_total_relation_size('ttl_bucket')+pg_total_relation_size('ttl_receipt')",
+    )
+    .fetch_one(conn)
+    .await
+    .unwrap()
+}
+
+async fn ttl_apply_pending(conn: &mut PgConnection) {
+    let mut tx = conn.begin().await.unwrap();
+    let (pending, views, bytes): (i64, i64, Vec<u8>) =
+        sqlx::query_as("SELECT pending,views,sketch FROM ttl_bucket WHERE id=1 FOR UPDATE")
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+    assert_eq!((pending, views), (1, 2));
+    let mut current = ReachSketch::decode(&bytes).unwrap();
+    let delta = sketch(1, 1, 1);
+    current.merge(&delta).unwrap();
+    let applied = sqlx::query("UPDATE ttl_receipt SET applied=true WHERE id=1 AND NOT applied")
+        .execute(&mut *tx)
+        .await
+        .unwrap()
+        .rows_affected();
+    assert_eq!(applied, 1);
+    sqlx::query("UPDATE ttl_bucket SET pending=pending-1,views=views+2,sketch=$1 WHERE id=1")
+        .bind(current.encode())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let row: (i64, i64, Vec<u8>) =
+        sqlx::query_as("SELECT pending,views,sketch FROM ttl_bucket WHERE id=1")
+            .fetch_one(conn)
+            .await
+            .unwrap();
+    assert_eq!(row, (0, 4, sketch(1, 0, 2).encode()));
+}
+
+async fn verify_retention(conn: &mut PgConnection, schema: &str) {
+    for statement in [
+        "CREATE TABLE ttl_bucket(id bigint PRIMARY KEY,expires_at timestamptz NOT NULL,pending bigint NOT NULL CHECK(pending>=0),views bigint NOT NULL,sketch bytea NOT NULL)",
+        "CREATE INDEX ttl_expiry ON ttl_bucket(expires_at,id) WHERE pending=0",
+        "CREATE TABLE ttl_receipt(id bigint PRIMARY KEY,bucket_id bigint NOT NULL REFERENCES ttl_bucket(id),applied boolean NOT NULL)",
+        "CREATE INDEX ttl_receipt_bucket ON ttl_receipt(bucket_id)",
+    ] {
+        sqlx::query(sqlx::AssertSqlSafe(statement))
+            .execute(&mut *conn)
+            .await
+            .unwrap();
+    }
+    let initial = sketch(1, 0, 1).encode();
+    sqlx::query(
+        "INSERT INTO ttl_bucket
+         SELECT id,clock_timestamp()+interval '10 minutes',
+                CASE WHEN id=1 THEN 1 ELSE 0 END,2,$1
+         FROM generate_series(1,2049) AS id",
+    )
+    .bind(initial)
+    .execute(&mut *conn)
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO ttl_receipt SELECT id,id,id<>1 FROM ttl_bucket")
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+    assert!(ttl_admit(conn, 2049, 3000).await);
+    assert!(!ttl_admit(conn, 2049, 3000).await);
+    sqlx::query(
+        "UPDATE ttl_bucket SET expires_at=clock_timestamp()+interval '1 second' WHERE id<=2048",
+    )
+    .execute(&mut *conn)
+    .await
+    .unwrap();
+    sqlx::query("SELECT pg_sleep(1.1)")
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+    let expired: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM ttl_bucket WHERE expires_at<=clock_timestamp()")
+            .fetch_one(&mut *conn)
+            .await
+            .unwrap();
+    assert_eq!(expired, 2048);
+    assert!(!ttl_admit(conn, 1, 3001).await);
+    let bytes_before = ttl_size(conn).await;
+
+    let mut other = owner(schema).await;
+    let mut gate = other.begin().await.unwrap();
+    let locked: i64 = sqlx::query_scalar("SELECT id FROM ttl_bucket WHERE id=2 FOR UPDATE")
+        .fetch_one(&mut *gate)
+        .await
+        .unwrap();
+    assert_eq!(locked, 2);
+    assert_eq!(ttl_cleanup(conn, false).await, BATCH as usize);
+    assert_eq!(ttl_count(conn).await, 2049);
+    let mut deleted = 0;
+    loop {
+        let n = ttl_cleanup(conn, true).await;
+        deleted += n;
+        if n == 0 {
+            break;
+        }
+    }
+    assert_eq!(deleted, 2046);
+    assert_eq!(ttl_count(conn).await, 3);
+    let remaining: Vec<i64> = sqlx::query_scalar("SELECT id FROM ttl_bucket ORDER BY id")
+        .fetch_all(&mut *conn)
+        .await
+        .unwrap();
+    assert_eq!(remaining, vec![1, 2, 2049]);
+    gate.commit().await.unwrap();
+    other.close().await.unwrap();
+    assert_eq!(ttl_cleanup(conn, true).await, 1);
+    ttl_apply_pending(conn).await;
+    assert_eq!(ttl_cleanup(conn, true).await, 1);
+    assert_eq!(ttl_count(conn).await, 1);
+    assert!(!ttl_admit(conn, 1, 1).await);
+    assert!(!ttl_admit(conn, 1, 3002).await);
+    let live: Vec<(i64, bool)> =
+        sqlx::query_as("SELECT id,applied FROM ttl_receipt ORDER BY id")
+            .fetch_all(&mut *conn)
+            .await
+            .unwrap();
+    assert_eq!(live, vec![(2049, true), (3000, false)]);
+    let bytes_after_delete = ttl_size(conn).await;
+    sqlx::query("VACUUM (ANALYZE) ttl_bucket,ttl_receipt")
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+    let bytes_after_vacuum = ttl_size(conn).await;
+    writeln!(
+        std::io::stdout().lock(),
+        "FLOW_HLL_TTL_OK expired=2048 deleted=2048 live=1 pending_preserved=true locked_skipped=true natural_expiry=true rollback=true late_rejected=true batch={BATCH} bytes_before={bytes_before} bytes_after_delete={bytes_after_delete} bytes_after_vacuum={bytes_after_vacuum}",
+    )
+    .unwrap();
+    sqlx::query("DROP TABLE ttl_receipt,ttl_bucket")
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 8)]
 #[ignore = "requires disposable PostgreSQL 18 tor_ci; dedicated scale evidence"]
 async fn p8_scale_bounded_batches_and_concurrent_scope_creation() {
@@ -371,6 +591,7 @@ async fn p8_scale_bounded_batches_and_concurrent_scope_creation() {
     for (scopes, workers) in [(100_000, 1), (100_000, 2), (100_000, 4), (1_000_000, 8)] {
         run_scale(&mut conn, &schema, scopes, workers).await;
     }
+    verify_retention(&mut conn, &schema).await;
     sqlx::query("DROP TABLE scale_exact,scale_sketch,scale_receipt")
         .execute(&mut conn)
         .await
