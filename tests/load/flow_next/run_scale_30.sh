@@ -33,7 +33,7 @@ start_server() {
 }
 run_stage() {
   local stage="$1" suffix="$2" mode="$3" seconds="$4" blocked=0
-  local url="${TEST_DATABASE_URL%/*}/$suffix" p1 p2 p3 sample
+  local url="${TEST_DATABASE_URL%/*}/$suffix" p1 p2 p3 sample pg_sample
   mkdir -p "$root/$stage"
   [[ "$(psql_app "$url" -c 'SELECT current_database(),current_user')" == "$suffix|tor_app" ]] || return 2
   local trace=0 pool_timing=0
@@ -55,11 +55,14 @@ run_stage() {
     sleep 15
   done) >"$root/$stage/metrics.ndjson" & meter=$!
   pidstat -h -r -u -p "$pid" 1 >"$root/$stage/cpu-rss.txt" & sample=$!
+  # Per-process PostgreSQL CPU/RSS; summed RSS is not unique physical memory.
+  pidstat -h -r -u -C '^postgres$' 1 >"$root/$stage/postgres-cpu-rss.txt" & pg_sample=$!
   TOR_FLOW_SCALE_SECONDS="$seconds" k6 run --summary-export "$root/$stage/background-k6.json" tests/load/flow_next/flow_engine_background_30.js >"$root/$stage/background.log" 2>&1 & p1=$!
   TOR_SCALE_MODE="$mode" TOR_SCALE_TICKS="$seconds" node tests/load/flow_next/flow_engine_browser_30.cjs >"$root/$stage/browser.json" 2>&1 & p2=$!
   TOR_FLOW_SCALE_SECONDS="$seconds" k6 run --summary-export "$root/$stage/progress-k6.json" tests/load/flow_next/flow_engine_progress_30.js >"$root/$stage/progress.log" 2>&1 & p3=$!
   wait "$p1" || blocked=1; wait "$p2" || blocked=1; wait "$p3" || blocked=1;
-  kill "$sample" 2>/dev/null || true; wait "$sample" 2>/dev/null || true
+  kill "$sample" "$pg_sample" 2>/dev/null || true
+  wait "$sample" 2>/dev/null || true; wait "$pg_sample" 2>/dev/null || true
   snapshot "$url" >"$root/$stage/after-load.json"
   psql_app "$url" -c "SELECT pg_wal_lsn_diff(pg_current_wal_insert_lsn(),'$before')::bigint" >"$root/$stage/wal-bytes.txt"
   if [[ "$stage" == *-diagnostic || "$stage" == *-30 ]]; then
@@ -119,6 +122,12 @@ NODE
   stop_server
   return "$blocked"
 }
+run_recovery() {
+  local url="${TEST_DATABASE_URL%/*}/tor_scale_probe"
+  [[ "$(psql_app "$url" -c 'SELECT current_database(),current_user')" == 'tor_scale_probe|tor_app' ]] || return 2
+  node --check tests/load/flow_next/flow_engine_recovery_30.cjs || return 2
+  TOR_TEST_PROOF_DB="$url" node tests/load/flow_next/flow_engine_recovery_30.cjs 2>&1 | tee "$root/recovery-proof.log"
+}
 deny=0
 # Compare the same synthetic load on fresh databases, not reused signup sessions.
 if [[ "${TOR_SCALE_DIAGNOSTIC:-0}" == 1 && "${TOR_SCALE_FINAL:-0}" != 1 ]]; then
@@ -151,6 +160,7 @@ if [[ "${TOR_SCALE_DIAGNOSTIC:-0}" == 1 && "${TOR_SCALE_FINAL:-0}" != 1 ]]; then
   fi
   stop_server
   if [[ -f "$root/transport-proof.log" ]]; then cat "$root/transport-proof.log"; fi
+  run_recovery || deny=1
   exit "$deny"
 fi
 # Final acceptance uses two fresh clones of the same seeded catalogue, one
@@ -162,6 +172,7 @@ if [[ "${TOR_SCALE_FINAL:-0}" == 1 ]]; then
   phase=$(( $(date -u +%s) % 3600 ))
   if (( phase > 1740 )); then sleep "$((3600 - phase + 5))"; fi
   run_stage compact-30 tor_ci compact 1800 || deny=1
+  run_recovery || deny=1
 else
   run_stage legacy-smoke tor_scale_legacy legacy 30 || deny=1
   run_stage compact-smoke tor_scale_probe compact 30 || deny=1

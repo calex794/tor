@@ -20,7 +20,7 @@ concurrency:
 jobs:
   scale-isolated:
     runs-on: ubuntu-24.04
-    timeout-minutes: 150
+    timeout-minutes: 165
     services:
       postgres:
         image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'i/tor-flow-scale-30' && github.event.pull_request.head.repo.full_name == github.repository) && 'postgres:18' || '' }}
