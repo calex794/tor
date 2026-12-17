@@ -61,7 +61,7 @@ impl PgFlowEngine {
                     .ok_or(ExposureError::Unavailable)?
             }
         };
-        if page.cards != i16::from(count)
+        if page.cards != usize::from(count)
             || page.witness.key_id != marker.key_id
             || page.witness.nonce != marker.nonce
             || page.witness.issued_ms != marker.issued_ms
