@@ -93,7 +93,8 @@ console.log('FLOW_SCALE_DIAGNOSTIC ' + JSON.stringify({
   transport: browser.timingMetrics,
   registrationDeadlinePhases: tally(Array.from(server.matchAll(/compact registration deadline phase=([a-z_]+)/g), m => m[1])),
   progressUnavailablePhases: tally(Array.from(server.matchAll(/free progress unavailable phase=([a-z_]+)/g), m => m[1])),
-  progress: Object.fromEntries(Object.entries(progress.metrics).filter(([key]) => /read|write|fail/i.test(key)))
+  sessionActorFailureStages: tally(Array.from(server.matchAll(/session actor unavailable phase=([a-z_]+) reason=([a-z_]+)/g), m => m[1] + ':' + m[2])),
+  progress: Object.fromEntries(Object.entries(progress.metrics).filter(([key]) => /read|write|fail|iterations/i.test(key)))
 }));
 if (out.endsWith('/compact-30') &&
     (seen.size !== browser.planned || registered.size !== seen.size ||
@@ -130,6 +131,12 @@ run_recovery() {
 }
 deny=0
 # Compare the same synthetic load on fresh databases, not reused signup sessions.
+if [[ "${TOR_SCALE_POSITION_ONLY:-0}" == 1 ]]; then
+  [[ "${GITHUB_REF:-}" == refs/heads/i/tor-flow-position-phase-probe && "${TOR_SCALE_FINAL:-0}" == 0 ]] || exit 2
+  run_stage legacy-diagnostic tor_scale_legacy legacy 180
+  exit "$?"
+fi
+
 if [[ "${TOR_SCALE_DIAGNOSTIC:-0}" == 1 && "${TOR_SCALE_FINAL:-0}" != 1 ]]; then
   run_stage legacy-diagnostic tor_scale_legacy legacy 180 || deny=1
   run_stage compact-diagnostic tor_ci compact 180 || deny=1

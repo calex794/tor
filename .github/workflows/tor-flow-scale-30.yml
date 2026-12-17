@@ -1,17 +1,8 @@
-name: TOR FLOW-SCALE 30 minute isolated
+name: TOR FLOW legacy position phase probe
 on:
-  pull_request:
-    paths:
-      - .github/workflows/tor-flow-scale-30.yml
-      - tests/load/flow_next/flow_engine_*_30.*
-      - tests/load/flow_next/seed_scale_catalog.sql
-      - tests/load/flow_next/run_scale_30.sh
-  workflow_dispatch:
-    inputs:
-      final_30:
-        description: Run two isolated 30-minute profiles (legacy-only and compact shadow)
-        type: boolean
-        default: false
+  push:
+    branches:
+      - i/tor-flow-position-phase-probe
 permissions:
   contents: read
 concurrency:
@@ -20,16 +11,10 @@ concurrency:
 jobs:
   scale-isolated:
     runs-on: ubuntu-24.04
-    timeout-minutes: 165
-    # The explicit same-repository PR title opt-in is an alternative to manual
-    # dispatch for this disposable fixture. Never run on production or forks.
-    strategy:
-      fail-fast: false
-      matrix:
-        profile: ${{ fromJSON(github.event_name == 'workflow_dispatch' && inputs.final_30 && '["final"]' || github.event_name == 'pull_request' && github.event.pull_request.number == 1925 && github.event.pull_request.head.ref == 'i/tor-flow-scale-30' && github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.title, '[scale-final]') && '["short","final"]' || '["short"]') }}
+    timeout-minutes: 40
     services:
       postgres:
-        image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'i/tor-flow-scale-30' && github.event.pull_request.head.repo.full_name == github.repository) && 'postgres:18' || '' }}
+        image: ${{ !(github.event_name == 'push' && github.ref == 'refs/heads/i/tor-flow-position-phase-probe') && 'postgres:18' || '' }}
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: tor-load-ci-superuser
@@ -64,7 +49,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y k6
       - name: Start official PostgreSQL 18 on the isolated diagnostic runner
-        if: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'i/tor-flow-scale-30' && github.event.pull_request.head.repo.full_name == github.repository }}
+        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/i/tor-flow-position-phase-probe' }}
         run: |
           set -euo pipefail
           sudo apt-get update -qq
@@ -126,8 +111,9 @@ jobs:
       - name: Paired diagnostic, smoke, or explicit paired 30-minute acceptance
         env:
           TOR_SCALE_ORIGIN: http://127.0.0.1:3089
-          TOR_SCALE_DIAGNOSTIC: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'i/tor-flow-scale-30' && github.event.pull_request.head.repo.full_name == github.repository && '1' || '0' }}
-          TOR_SCALE_FINAL: ${{ matrix.profile == 'final' && '1' || '0' }}
+          TOR_SCALE_DIAGNOSTIC: ${{ github.event_name == 'push' && github.ref == 'refs/heads/i/tor-flow-position-phase-probe' && '1' || '0' }}
+          TOR_SCALE_FINAL: '0'
+          TOR_SCALE_POSITION_ONLY: '1'
         run: |
           export TOR_SCALE_PLAYWRIGHT="$RUNNER_TEMP/tor-scale-node/node_modules/playwright"
           bash tests/load/flow_next/run_scale_30.sh
@@ -135,6 +121,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: tor-flow-scale-isolated-evidence-${{ matrix.profile }}
+          name: tor-flow-legacy-position-evidence
           path: ${{ runner.temp }}/tor-flow-scale-30/
           if-no-files-found: warn
