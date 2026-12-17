@@ -123,6 +123,20 @@ NODE
   return "$blocked"
 }
 deny=0
+# A release rehearsal on the dedicated synthetic CI branch is not a load rerun.
+if [[ "${TOR_SCALE_RELEASE_ONLY:-0}" == 1 ]]; then
+  [[ "${TOR_SCALE_FINAL:-0}" != 1 && "${GITHUB_REF:-}" == refs/heads/i/tor-flow-scale-combined-ci ]] || exit 2
+  control_url="${TEST_DATABASE_URL%/*}/tor_scale_probe"
+  [[ "$(psql_app "$control_url" -c 'SELECT current_database(),current_user')" == 'tor_scale_probe|tor_app' ]] || exit 2
+  rm -f "$root/heartbeat-page.digest"
+  start_server "$control_url" compact "$root/transport-server.log" 1 0 1 || exit 2
+  TOR_TEST_PROOF_DB="$control_url" node tests/load/flow_next/flow_engine_heartbeat_30.cjs
+  stop_server
+  start_server "$control_url" legacy "$root/rollback-server.log" || exit 2
+  TOR_TEST_HEARTBEAT_MODE=off TOR_TEST_PROOF_DB="$control_url" node tests/load/flow_next/flow_engine_heartbeat_30.cjs
+  stop_server
+  exit 0
+fi
 # Compare the same synthetic load on fresh databases, not reused signup sessions.
 if [[ "${TOR_SCALE_DIAGNOSTIC:-0}" == 1 && "${TOR_SCALE_FINAL:-0}" != 1 ]]; then
   run_stage legacy-diagnostic tor_scale_legacy legacy 180 || deny=1

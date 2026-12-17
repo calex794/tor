@@ -128,6 +128,7 @@ jobs:
           TOR_SCALE_ORIGIN: http://127.0.0.1:3089
           TOR_SCALE_DIAGNOSTIC: ${{ ((github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'i/tor-flow-scale-30' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'push' && github.ref == 'refs/heads/i/tor-flow-scale-combined-ci')) && '1' || '0' }}
           TOR_SCALE_BUDGET_CONTROL: ${{ github.event_name == 'push' && github.ref == 'refs/heads/i/tor-flow-scale-combined-ci' && '1' || '0' }}
+          TOR_SCALE_RELEASE_ONLY: ${{ github.event_name == 'push' && github.ref == 'refs/heads/i/tor-flow-scale-combined-ci' && '1' || '0' }}
           TOR_SCALE_FINAL: ${{ github.event_name == 'workflow_dispatch' && inputs.final_30 && '1' || '0' }}
         run: |
           export TOR_SCALE_PLAYWRIGHT="$RUNNER_TEMP/tor-scale-node/node_modules/playwright"
