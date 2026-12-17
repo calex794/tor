@@ -45,7 +45,39 @@ pub struct Grant {
     expires_at: u64,
 }
 
+/// Metadata from a trusted durable issuer, never from a browser frame.
+/// Restoring this record is not authorization: admit still verifies the
+/// HMAC, current server scope, epoch and database clock.
+#[derive(Clone, Copy)]
+pub struct GrantRecord {
+    pub scope: Scope,
+    pub key_id: u32,
+    pub issued_at: u64,
+    pub expires_at: u64,
+}
+
 impl Grant {
+    pub fn record(self) -> GrantRecord {
+        GrantRecord {
+            scope: self.scope,
+            key_id: self.key_id,
+            issued_at: self.issued_at,
+            expires_at: self.expires_at,
+        }
+    }
+
+    pub fn restore(record: GrantRecord) -> Option<Self> {
+        if record.key_id == 0 || expiry(record.scope, record.issued_at)? != record.expires_at {
+            return None;
+        }
+        Some(Self {
+            scope: record.scope,
+            key_id: record.key_id,
+            issued_at: record.issued_at,
+            expires_at: record.expires_at,
+        })
+    }
+
     pub fn expires_at(self) -> u64 {
         self.expires_at
     }
@@ -243,6 +275,47 @@ mod tests {
             .is_none());
         assert!(ring
             .admit(grant, &tag, scope, grant.expires_at(), &progress.encode())
+            .is_none());
+    }
+
+    #[test]
+    fn durable_record_restore_still_requires_authentication() {
+        let old = ring();
+        let scope = scope();
+        let (tag, grant) = old.issue(scope, 90_005).unwrap();
+        let record = grant.record();
+        let rotated = GrantKeyring::new(
+            GrantKey::new(2, [2; 32]).unwrap(),
+            Some(GrantKey::new(1, [1; 32]).unwrap()),
+        )
+        .unwrap();
+        let bytes = ReadingFrame::new(3000, 6, 2, 1).unwrap().encode();
+        let restored = Grant::restore(record).unwrap();
+        assert!(rotated.admit(restored, &tag, scope, 90_100, &bytes).is_some());
+        assert!(Grant::restore(GrantRecord {
+            key_id: 0,
+            ..record
+        })
+        .is_none());
+        assert!(Grant::restore(GrantRecord {
+            expires_at: record.expires_at + 1,
+            ..record
+        })
+        .is_none());
+        let tampered_scope = Scope {
+            edition_id: 23,
+            ..scope
+        };
+        let tampered = Grant::restore(GrantRecord {
+            scope: tampered_scope,
+            ..record
+        })
+        .unwrap();
+        assert!(rotated
+            .admit(tampered, &tag, tampered_scope, 90_100, &bytes)
+            .is_none());
+        assert!(rotated
+            .admit(restored, &tag, scope, record.expires_at, &bytes)
             .is_none());
     }
 
