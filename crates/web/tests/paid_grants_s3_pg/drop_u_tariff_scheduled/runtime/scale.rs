@@ -14,7 +14,12 @@ struct Resource {
 
 fn resources(pid: u32) -> Resource {
     let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap();
-    let fields: Vec<&str> = stat.rsplit_once(')').unwrap().1.split_whitespace().collect();
+    let fields: Vec<&str> = stat
+        .rsplit_once(')')
+        .unwrap()
+        .1
+        .split_whitespace()
+        .collect();
     let cpu_ticks = fields[11].parse::<u64>().unwrap() + fields[12].parse::<u64>().unwrap();
     let status = std::fs::read_to_string(format!("/proc/{pid}/status")).unwrap();
     let rss_kib = status
@@ -37,11 +42,13 @@ struct Queue<'a> {
 
 impl Queue<'_> {
     async fn receipts(&self) -> i64 {
-        sqlx::query_scalar("SELECT count(*) FROM chapter_tariff_transition_receipts WHERE book_id=ANY($1)")
-            .bind(self.books.as_slice())
-            .fetch_one(&self.catalog.pool())
-            .await
-            .unwrap()
+        sqlx::query_scalar(
+            "SELECT count(*) FROM chapter_tariff_transition_receipts WHERE book_id=ANY($1)",
+        )
+        .bind(self.books.as_slice())
+        .fetch_one(&self.catalog.pool())
+        .await
+        .unwrap()
     }
 
     async fn release(&self) {
@@ -88,7 +95,10 @@ async fn reads(
             .await
             .unwrap();
         assert_eq!(response.status(), StatusCode::OK);
-        assert_eq!(response.text().await.unwrap(), "Exact scheduled encrypted text");
+        assert_eq!(
+            response.text().await.unwrap(),
+            "Exact scheduled encrypted text"
+        );
         samples.push(u64::try_from(start.elapsed().as_micros()).unwrap());
         completed.fetch_add(1, Ordering::SeqCst);
         next = (next + 1) % ids.len();
@@ -176,9 +186,18 @@ async fn phase(
     assert!(samples.len() >= READERS);
     assert_eq!(samples.len(), completed.load(Ordering::SeqCst));
     if active {
-        assert!(observed_partial, "must observe actual partial queue progress");
-        assert!(drain_ms.is_some(), "queue must drain within the reader window");
-        assert!(reads_during_drain > 0, "reader responses must overlap the drain");
+        assert!(
+            observed_partial,
+            "must observe actual partial queue progress"
+        );
+        assert!(
+            drain_ms.is_some(),
+            "queue must drain within the reader window"
+        );
+        assert!(
+            reads_during_drain > 0,
+            "reader responses must overlap the drain"
+        );
         assert_eq!(queue.receipts().await, queue.expected);
     } else {
         assert_eq!(queue.receipts().await, 0);
@@ -230,7 +249,14 @@ pub(super) async fn verify(
         for number in 1..=CHAPTERS {
             chapters.push(publish(&fixture, storage.0, storage.1, number).await);
         }
-        prepare_book(stable.url, &fixture.catalog, fixture.book, session, CHAPTERS).await;
+        prepare_book(
+            stable.url,
+            &fixture.catalog,
+            fixture.book,
+            session,
+            CHAPTERS,
+        )
+        .await;
         let held = sqlx::query(
             "UPDATE book_paid_free_opening_slots SET lease_expires_at=clock_timestamp()+interval '10 minutes'
              WHERE book_id=$1 AND closed_at IS NULL",
