@@ -18,6 +18,12 @@ case "$lane" in
   paid|free|import) ;;
   *) echo 'Unknown or missing paid E2E lane' >&2; exit 2 ;;
 esac
+if [[ "$lane" == paid && ( "${TOR_CI_DROP_U_READER_LOAD:-}" == 1 ||
+      "-${GITHUB_HEAD_REF:-}-" == *-drop-u-scale-reader-* ) ]]; then
+  export TOR_CI_DROP_U_READER_LOAD=1
+else
+  unset TOR_CI_DROP_U_READER_LOAD
+fi
 export TOR_PAID_GRANT_FIXTURE_PATH="$RUNNER_TEMP/paid-grant-e2e.json"
 foundation_log="$(mktemp "$RUNNER_TEMP/tor-fnd07.XXXXXXXX")"
 snapshot_log="$(mktemp "$RUNNER_TEMP/tor-s3-snapshot.XXXXXXXX")"
@@ -93,6 +99,14 @@ if [[ "$lane" == paid ]]; then
       exit 1
     fi
   done
+  if [[ "${TOR_CI_DROP_U_READER_LOAD:-}" == 1 ]]; then
+    for marker in DROP_U_TARIFF_READER_BASELINE_OK DROP_U_TARIFF_READER_MIXED_OK DROP_U_TARIFF_READER_DRAIN_OK; do
+      if ! grep -Eq "^$marker " "$snapshot_log"; then
+        echo "Missing required DROP-U reader load proof: $marker" >&2
+        exit 1
+      fi
+    done
+  fi
   node tools/layer_reader_minio_chromium_e2e.cjs
   # Keep the 30s S3 URL checks next to their fixture, never after slow Cargo tests.
   node tools/paid_grant_webcrypto_e2e.mjs
