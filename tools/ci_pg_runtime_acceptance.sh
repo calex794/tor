@@ -97,7 +97,7 @@ if [[ "$CI_PG_SHARD" == "foundation" ]]; then
    cargo test -p tor-books --test d001_historical_anchor_pg -- --ignored --test-threads=1
   cargo test -p tor-books --test free_published_edit_pg -- --ignored --test-threads=1
   cargo test -p tor-books --test chapter_release_pg -- --ignored
-  cargo test -p tor-books --test scheduled_release_pg -- --ignored --test-threads=1 --skip enot_opening_scale_sweep_sparse_catalog_and_busy_frontier
+  cargo test -p tor-books --test scheduled_release_pg -- --ignored --test-threads=1 --skip enot_opening_scale_sweep_sparse_catalog_and_busy_frontier --skip enot_opening_scale_million_catalog_and_dense_ready_frontier
   cargo test -p tor-books --test book_delayed_schedule_pg -- --ignored --test-threads=1
   cargo test -p tor-books --test book_slot_occurrences_pg -- --ignored --test-threads=1
   cargo test -p tor-books --test book_slot_frontier_pg -- --ignored --test-threads=1

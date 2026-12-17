@@ -88,8 +88,13 @@ async function home(actor){
     const ids=selector=>[...document.querySelectorAll(selector)]
       .map(a=>Number(a.getAttribute('href')?.match(/^\/books\/(\d+)$/)?.[1]))
       .filter(n=>Number.isSafeInteger(n)&&n>0);
+    const ordinary=[...document.querySelectorAll('.book-mini-card a[data-flow-link][href^="/books/"]')]
+      .filter(a=>!a.closest('[data-rec-panel]')&&a.getClientRects().length&&
+        getComputedStyle(a).visibility!=='hidden')
+      .map(a=>Number(a.getAttribute('href')?.match(/^\/books\/(\d+)$/)?.[1]))
+      .filter(n=>Number.isSafeInteger(n)&&n>0);
     return {all:ids('a[data-flow-link][href^="/books/"]'),
-      rec:ids('[data-rec-panel] a[data-rec-link][href^="/books/"]')};
+      ordinary:[...new Set(ordinary)],rec:ids('[data-rec-panel] a[data-rec-link][href^="/books/"]')};
   });
   assert.equal(new Set(result.all).size,result.all.length,'duplicate canonical HOME card');
   assert.equal(new Set(result.rec).size,result.rec.length,'duplicate recommendation');
@@ -187,20 +192,30 @@ async function loadVisible(actor,approved){
     const actors=[await account(browser,'desktop',desktop),await account(browser,'mobile',mobile)];
     const all=[...inventory];
     await read(actors[0],all[0]);await read(actors[1],all[1]);
-    const initial=await Promise.all(actors.map(home));
-    const targets=new Set();
-    for(const entry of initial){
-      const rec=entry.rec.filter(n=>inventory.has(n));
-      const other=entry.all.filter(n=>inventory.has(n)&&!rec.includes(n));
-      assert(rec.length>=5&&other.length>=16,'rich HOME fixture coverage unavailable');
-      for(const n of [...rec,...other.slice(0,16)])targets.add(n);
-    }
-    assert(targets.size>=21&&targets.size<=64,'unexpected cover generation workload');
+    // Native HOME recommendation panels currently render text-only cards.
+    // Stress actual ordinary cover-bearing shelves alongside native recommendations,
+    // not hypothetical cover images inside the recommendation panel.
     const approved=new Set(),hashes=new Set();
-    for(const book of targets){
-      await cover(owner,reviewer,book,hashes);
-      approved.add(book);
-      if(approved.size%8===0)console.log('TOR_CLIENT_PERF_RICH_HOME_COVERS '+approved.size);
+    for(let round=0;round<3;round++){
+      const entries=await Promise.all(actors.map(home));
+      const targets=new Set();
+      for(const entry of entries){
+        const eligible=entry.ordinary.filter(n=>inventory.has(n));
+        assert(eligible.length>=24,'not enough real ordinary HOME card identities');
+        const ready=eligible.filter(n=>approved.has(n)).length;
+        for(const n of eligible.filter(n=>!approved.has(n)).slice(0,Math.max(0,24-ready)))targets.add(n);
+      }
+      console.log('TOR_CLIENT_PERF_RICH_HOME_TARGETS '+JSON.stringify({
+        round,approved:approved.size,additional:targets.size,
+        actors:entries.map(e=>({ordinary:e.ordinary.length,recommendations:e.rec.length,
+          covered:e.ordinary.filter(n=>approved.has(n)).length}))}));
+      if(!targets.size)break;
+      assert(approved.size+targets.size<=64,'bounded rich HOME upload budget exhausted');
+      for(const book of targets){
+        await cover(owner,reviewer,book,hashes);
+        approved.add(book);
+        if(approved.size%8===0)console.log('TOR_CLIENT_PERF_RICH_HOME_COVERS '+approved.size);
+      }
     }
     assert.equal(hashes.size,approved.size);
     await owner.context.close();await reviewer.context.close();
@@ -218,13 +233,19 @@ async function loadVisible(actor,approved){
         const initialSample=await captureHome(actor.page,probe,'rich-home-initial');
         results.push({device,scheme,phase:'initial',sample:initialSample});
         const loaded=await loadVisible(actor,approved);
-        const loadedRec=loaded.filter(n=>entry.rec.includes(n));
-        assert(loaded.length>=16,'too few verified real covers on the same personalized HOME');
-        assert(loadedRec.length>=5,'too few verified covers in native recommendation cards');
+        const loadedOrdinary=loaded.filter(n=>entry.ordinary.includes(n));
+        const visibleApproved=entry.ordinary.filter(n=>approved.has(n));
+        console.log('TOR_CLIENT_PERF_RICH_HOME_DECODE '+JSON.stringify({
+          device,scheme,approved:approved.size,ordinary:entry.ordinary.length,
+          visibleApproved:visibleApproved.length,loaded:loaded.length,
+          loadedOrdinary:loadedOrdinary.length,nativeRecommendations:entry.rec.length}));
+        assert(loadedOrdinary.length>=16,'too few decoded real covers in ordinary cards on the same personalized HOME');
+        assert(entry.rec.length>=5,'too few native recommendation links on the same HOME');
         const sample=await captureHome(actor.page,probe,'rich-home-decoded');
         assert(sample.home.loadedCovers>=loaded.length&&sample.home.loadedCoverPixels>0);
-        const witness={verifiedDistinctCovers:loaded.length,verifiedRecommendationCovers:loadedRec.length,
-          fixtureBooks:inventory.size,approvedDistinctRasters:approved.size};
+        const witness={verifiedDistinctCovers:loaded.length,verifiedOrdinaryCovers:loadedOrdinary.length,
+          nativeRecommendationLinks:entry.rec.length,fixtureBooks:inventory.size,
+          approvedDistinctRasters:approved.size};
         results.push({device,scheme,phase:'decoded',witness,sample});
         console.log('TOR_CLIENT_PERF_RICH_HOME '+JSON.stringify({device,scheme,...witness}));
       }

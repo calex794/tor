@@ -25,3 +25,7 @@ before claiming acceptance.
 ## First real CI attempt
 
 Run 49956305747: 23/25 jobs passed. The pre-existing four H-web-11 owner cover cases and account checks passed; the new workload failed before catalogue insertion because PostgreSQL interpreted `'+n'` as numeric addition. Correct to text concatenation `||n`, keep all acceptance requirements, and re-run on the updated main. No joint rich HOME measurements yet.
+
+## Second real CI attempt and corrected scenario
+
+Run 50054951458 (23/25) uploaded and approved at least 24 distinct real WebP covers, but failed the combined page coverage assertion. Source review of `recommendation_http/decorate.rs` and `recommendation_http/pages.rs::panel_observed` confirms that the native HOME recommendation panel is text-only; it deliberately does not render cover images. The former requirement of five covered REC cards was incompatible with the product. It is not a storage or decoding failure. Replace that requirement with at least five native REC links and at least sixteen distinct verified decoded ordinary shelf covers on the same authenticated page, all four viewport/theme cases. Keep real processing, moderation, 1,000 books, independent reading histories, distinct digests, and ordinary lazy loading. Prepare at least 24 actual ordinary card identities per reader with up to three refresh rounds and the existing 64-upload cap to tolerate changes in shelf composition. Report actual coverage counts before assertions. No production markup changes and no simulated image responses.
