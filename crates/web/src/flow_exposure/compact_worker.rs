@@ -46,32 +46,61 @@ impl CompactWorker {
     }
 }
 
+#[derive(Clone, Copy)]
+enum WaitState {
+    Initial,
+    Busy,
+    HealthyIdle,
+    ErrorBackoff,
+}
+
+impl WaitState {
+    fn delay(self) -> Duration {
+        match self {
+            Self::Initial => Duration::ZERO,
+            Self::Busy => BUSY,
+            Self::HealthyIdle => IDLE,
+            Self::ErrorBackoff => BACKOFF,
+        }
+    }
+}
+
+async fn wait_for_step(
+    state: WaitState,
+    stop: &mut oneshot::Receiver<()>,
+    wake: &Notify,
+) -> Option<bool> {
+    tokio::select! {
+        biased;
+        request = stop => Some(request.is_ok()),
+        () = tokio::time::sleep(state.delay()) => None,
+        () = wake.notified(), if matches!(state, WaitState::HealthyIdle) => None,
+    }
+}
+
 async fn run(store: PgFlowEngine, mut signal: oneshot::Receiver<()>, wake: Arc<Notify>) -> bool {
-    let mut pause = Duration::ZERO;
+    let mut state = WaitState::Initial;
     let mut next_reap = tokio::time::Instant::now();
     // Avoid a retention sweep competing with the first HTTP requests.
     let mut next_prune = tokio::time::Instant::now() + PRUNE_PERIOD;
     loop {
-        tokio::select! {
-            biased;
-            request = &mut signal => return request.is_ok() && drain(&store).await,
-            () = tokio::time::sleep(pause) => {}
-            () = wake.notified(), if pause == IDLE => {}
+        if let Some(requested) = wait_for_step(state, &mut signal, &wake).await {
+            return requested && drain(&store).await;
         }
         let reap_due = tokio::time::Instant::now() >= next_reap;
         match tokio::time::timeout(STEP_LIMIT, step(&store, reap_due)).await {
             Ok(Ok((projected, reaped))) => {
-                pause = if projected || reaped == Some(true) {
-                    BUSY
+                state = if projected || reaped == Some(true) {
+                    WaitState::Busy
                 } else {
-                    IDLE
+                    WaitState::HealthyIdle
                 };
                 if let Some(reaped) = reaped {
                     next_reap = tokio::time::Instant::now() + if reaped { BUSY } else { IDLE };
                 }
             }
             _ => {
-                pause = BACKOFF;
+                state = WaitState::ErrorBackoff;
                 next_reap = tokio::time::Instant::now() + BACKOFF;
             }
         }
@@ -117,4 +146,45 @@ async fn drain(store: &PgFlowEngine) -> bool {
     })
     .await
     .unwrap_or(false)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{future::Future, task::Poll};
+
+    #[tokio::test]
+    async fn stored_notification_wakes_healthy_idle() {
+        let (_send, mut stop) = oneshot::channel();
+        let wake = Notify::new();
+        wake.notify_one();
+        let mut step = std::pin::pin!(wait_for_step(WaitState::HealthyIdle, &mut stop, &wake));
+        let first = std::future::poll_fn(|cx| Poll::Ready(step.as_mut().poll(cx))).await;
+        assert_eq!(first, Poll::Ready(None));
+    }
+
+    #[tokio::test]
+    async fn stored_notification_does_not_skip_error_backoff() {
+        let (_send, mut stop) = oneshot::channel();
+        let wake = Notify::new();
+        wake.notify_one();
+        let started = tokio::time::Instant::now();
+        let mut step = std::pin::pin!(wait_for_step(WaitState::ErrorBackoff, &mut stop, &wake));
+        let first = std::future::poll_fn(|cx| Poll::Ready(step.as_mut().poll(cx))).await;
+        assert_eq!(first, Poll::Pending);
+        assert_eq!(step.await, None);
+        assert!(started.elapsed() >= BACKOFF);
+    }
+
+    #[tokio::test]
+    async fn stop_takes_precedence_over_a_stored_notification() {
+        let (send, mut stop) = oneshot::channel();
+        let wake = Notify::new();
+        wake.notify_one();
+        send.send(()).unwrap();
+        assert_eq!(
+            wait_for_step(WaitState::HealthyIdle, &mut stop, &wake).await,
+            Some(true)
+        );
+    }
 }

@@ -1,0 +1,22 @@
+name: TOR FLOW worker backoff probe
+on:
+  push:
+    branches:
+      - i/tor-flow-worker-backoff-probe
+permissions:
+  contents: read
+jobs:
+  worker-backoff:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: '1.100.1'
+          components: rustfmt
+      - uses: Swatinem/rust-cache@v2
+      - run: rustfmt --edition 2024 --check crates/web/src/flow_exposure/compact_worker.rs
+      - run: cargo test --locked -p tor-web --lib flow_exposure::compact_worker::tests -- --nocapture
