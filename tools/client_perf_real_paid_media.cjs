@@ -57,6 +57,7 @@ async function verifyScale(page,fixture,viewport){
   const selector='[data-paid-content] .reader-content__image-frame';
   await page.waitForFunction(({selector,count})=>document.querySelectorAll(selector).length===count,
     {selector,count:COUNT},{timeout:30000});
+  await require('./client_perf_real_paid_toc.cjs').verifyToc(page,fixture,viewport);
   const frames=page.locator(selector);
   const stats=()=>page.evaluate(()=>window.__clientPerfRealMedia());
   async function visit(index){

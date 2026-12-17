@@ -7,6 +7,7 @@ struct BrowserCase<'a> {
     purchase: Option<i64>,
     failure: bool,
     assets: Option<&'a [String]>,
+    toc: Option<&'a [Value]>,
 }
 
 pub(super) async fn verify(fixture: &Fixture<'_>, token: &str, purchase: Option<i64>) {
@@ -24,6 +25,7 @@ pub(super) async fn verify(fixture: &Fixture<'_>, token: &str, purchase: Option<
                 purchase,
                 failure,
                 assets: None,
+                toc: None,
             },
         )
         .await;
@@ -36,6 +38,7 @@ pub(super) async fn verify_scale(
     token: &str,
     purchase: i64,
     assets: &[String],
+    toc: &[Value],
 ) {
     run_case(
         fixture,
@@ -46,6 +49,7 @@ pub(super) async fn verify_scale(
             purchase: Some(purchase),
             failure: false,
             assets: Some(assets),
+            toc: Some(toc),
         },
     )
     .await;
@@ -79,6 +83,7 @@ async fn run_case(
         "purchase": case.purchase.map(|id| id.to_string()),
         "failure": case.failure,
         "scale_assets": case.assets,
+        "scale_toc": case.toc,
     });
     let scale = case.assets.is_some();
     let timeout = if scale { "180s" } else { "90s" };
@@ -120,13 +125,18 @@ async fn run_case(
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(stdout.lines().any(|line| line == marker));
     if scale {
-        let results: Vec<_> = stdout
-            .lines()
-            .filter(|line| line.starts_with("TOR_CLIENT_PERF_REAL_PAID_MEDIA "))
-            .collect();
-        assert_eq!(results.len(), 2);
-        for line in results {
-            println!("{line}");
+        for marker in [
+            "TOR_CLIENT_PERF_REAL_PAID_MEDIA ",
+            "TOR_CLIENT_PERF_REAL_PAID_TOC ",
+        ] {
+            let results: Vec<_> = stdout
+                .lines()
+                .filter(|line| line.starts_with(marker))
+                .collect();
+            assert_eq!(results.len(), 2);
+            for line in results {
+                println!("{line}");
+            }
         }
     }
 }
