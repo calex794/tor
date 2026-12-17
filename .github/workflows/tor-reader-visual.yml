@@ -1,5 +1,7 @@
 name: TOR PostgreSQL reader browser
 on:
+  push:
+    branches: [client-perf-soak-evidence-30m]
   workflow_dispatch:
     inputs:
       client_perf_profile:
@@ -23,9 +25,9 @@ jobs:
       caller: reader_browser
   reader-browser:
     needs: select
-    if: ${{ !cancelled() && (needs.select.result != 'success' || fromJSON(needs.select.outputs.suites || '{"reader_browser":true}').reader_browser) }}
+    if: ${{ !cancelled() && (github.event_name == 'push' || needs.select.result != 'success' || fromJSON(needs.select.outputs.suites || '{"reader_browser":true}').reader_browser) }}
     runs-on: ubuntu-24.04
-    timeout-minutes: ${{ (inputs.client_perf_profile || 'ci') == 'ci' && 30 || 100 }}
+    timeout-minutes: ${{ (inputs.client_perf_profile || (github.event_name == 'push' && 'headed-30m') || 'ci') == 'ci' && 30 || 100 }}
     services:
       postgres:
         image: postgres:18
@@ -122,7 +124,7 @@ jobs:
           echo "CI_BROWSER_CHROMIUM_SETUP_SECONDS seconds=$((SECONDS-ci_chromium_setup_started))"
       - name: Browse chapter, TOC, mobile layout and locked URLs
         env:
-          CLIENT_PERF_PROFILE: ${{ inputs.client_perf_profile || 'ci' }}
+          CLIENT_PERF_PROFILE: ${{ inputs.client_perf_profile || (github.event_name == 'push' && 'headed-30m') || 'ci' }}
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/reader-shots"
