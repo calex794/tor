@@ -14,13 +14,21 @@ pub(super) struct PaidFlags {
     pub scheduled_tariff: bool,
 }
 
-fn flag(name: &str, invalid: &'static str) -> Result<bool, &'static str> {
+fn optional_flag(name: &str, invalid: &'static str) -> Result<Option<bool>, &'static str> {
     match env::var(name) {
-        Ok(value) if value == "1" => Ok(true),
-        Ok(value) if value == "0" => Ok(false),
-        Err(env::VarError::NotPresent) => Ok(false),
+        Ok(value) if value == "1" => Ok(Some(true)),
+        Ok(value) if value == "0" => Ok(Some(false)),
+        Err(env::VarError::NotPresent) => Ok(None),
         _ => Err(invalid),
     }
+}
+
+fn flag(name: &str, invalid: &'static str) -> Result<bool, &'static str> {
+    Ok(optional_flag(name, invalid)?.unwrap_or(false))
+}
+
+fn author_selection(explicit: Option<bool>, s3_only: bool) -> bool {
+    explicit.unwrap_or(s3_only)
 }
 
 fn validate(
@@ -64,19 +72,23 @@ fn validate_selected_reader(
 }
 
 pub(super) fn from_environment(demo: bool) -> Result<PaidFlags, &'static str> {
+    let s3_only = flag(
+        "TOR_PAID_AUTHOR_S3_ONLY_ENABLED",
+        "TOR_PAID_AUTHOR_S3_ONLY_ENABLED must be 0 or 1",
+    )?;
+    let author = optional_flag(
+        "TOR_PAID_AUTHOR_PUBLISH_ENABLED",
+        "TOR_PAID_AUTHOR_PUBLISH_ENABLED must be 0 or 1",
+    )?;
     let flags = PaidFlags {
         grants: flag(
             "TOR_PAID_GRANTS_ENABLED",
             "TOR_PAID_GRANTS_ENABLED must be 0 or 1",
         )?,
-        author: flag(
-            "TOR_PAID_AUTHOR_PUBLISH_ENABLED",
-            "TOR_PAID_AUTHOR_PUBLISH_ENABLED must be 0 or 1",
-        )?,
-        s3_only: flag(
-            "TOR_PAID_AUTHOR_S3_ONLY_ENABLED",
-            "TOR_PAID_AUTHOR_S3_ONLY_ENABLED must be 0 or 1",
-        )?,
+        // S3-only explicitly requests the modern write path. Never infer
+        // paid grants from this choice; existing readers are independent.
+        author: author_selection(author, s3_only),
+        s3_only,
         selected_reader: flag(
             "TOR_DROP_U_SELECTED_READER_ENABLED",
             "TOR_DROP_U_SELECTED_READER_ENABLED must be 0 or 1",
@@ -181,6 +193,30 @@ mod tests {
             validate(flags(true, true, true), false, true, true, true),
             Ok(flags(true, true, true))
         );
+    }
+
+    #[test]
+    fn modern_author_shorthand_preserves_read_only_and_explicit_legacy_choices() {
+        for grants in [false, true] {
+            for s3_only in [false, true] {
+                for explicit in [None, Some(false), Some(true)] {
+                    let author = author_selection(explicit, s3_only);
+                    assert_eq!(author, explicit.unwrap_or(s3_only));
+                    let config = flags(grants, author, s3_only);
+                    let accepted = validate(config, false, true, true, true);
+                    if (author && !grants) || (s3_only && !author) {
+                        assert!(accepted.is_err());
+                    } else {
+                        assert_eq!(accepted, Ok(config));
+                    }
+                }
+            }
+        }
+        let read_only = flags(true, author_selection(None, false), false);
+        assert!(read_only.grants && !read_only.author && !read_only.s3_only);
+        let modern = flags(true, author_selection(None, true), true);
+        assert!(modern.author && modern.s3_only);
+        assert!(validate(modern, false, true, true, false).is_err());
     }
 
     #[test]

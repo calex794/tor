@@ -15,8 +15,24 @@ class RuntimeFlagInventoryTests(unittest.TestCase):
         self.assertEqual(
             {name for name, item in data["boolean"].items()
              if item["disposition"] == "legacy_alias"},
-            {"TOR_PASSWORD_RESET_ENABLED", "TOR_PASSWORD_RESET_QUEUE_ENABLED"},
+            {"TOR_PASSWORD_RESET_ENABLED", "TOR_PASSWORD_RESET_QUEUE_ENABLED",
+             "TOR_PAID_AUTHOR_PUBLISH_ENABLED"},
         )
+
+    def test_retired_collection_is_not_a_production_option(self):
+        data = catalog(ROOT)
+        retired = data["retired_runtime_switches"]
+        reviewed = data["reviewed_outside_guard"]
+        self.assertEqual(len(retired), 7)
+        self.assertEqual(len(reviewed), 7)
+        self.assertFalse(set(retired) & set(data["boolean"]))
+        for name, item in retired.items():
+            contract = (ROOT / item["contract"]).read_text(encoding="utf-8")
+            witness = (ROOT / item["witness"]).read_text(encoding="utf-8")
+            self.assertIn(name, contract)
+            self.assertIn('.env("' + name + '", "1")', witness)
+        self.assertIn("TOR_FLOW_OBSERVATIONS_ENABLED", reviewed)
+        self.assertNotIn("TOR_FLOW_OBSERVATIONS_ENABLED", retired)
 
     def test_source_scan_keeps_context_and_deduplicates_names(self):
         result = parse_matches(
@@ -34,7 +50,9 @@ class RuntimeFlagInventoryTests(unittest.TestCase):
 
     def test_real_repository_inventory_is_reviewable_in_ci(self):
         data = report(ROOT)
-        self.assertEqual(data["canonical_booleans_excluding_legacy_aliases"], 26)
+        self.assertEqual(data["canonical_booleans_excluding_legacy_aliases"], 25)
+        self.assertFalse(set(data["retired_runtime_switches"])
+                         & set(data["additional_rust_switch_shaped_names"]))
         self.assertIn("rust_source", data["references"]["TOR_MAIL_DISPATCH_WORKER_ENABLED"])
         print("TOR_RUNTIME_FLAG_INVENTORY_OK "
               f"guarded={data['guarded_booleans']} "

@@ -349,12 +349,18 @@ def validate(values, locations):
     if values.get("TOR_PAID_GRANTS_ENABLED") == "1":
         for required in ("TOR_CONTENT_KEK_V1", "TOR_PAID_S3_BUCKET", "TOR_PAID_S3_PUBLIC_ORIGIN"):
             setting(required in values, "TOR_PAID_GRANTS_ENABLED", "missing-" + required)
-    if values.get("TOR_PAID_AUTHOR_PUBLISH_ENABLED") == "1":
+    author_flag = "TOR_PAID_AUTHOR_PUBLISH_ENABLED"
+    s3_only_flag = "TOR_PAID_AUTHOR_S3_ONLY_ENABLED"
+    s3_only = values.get(s3_only_flag) == "1"
+    # The modern publishing mode implies its own author path only when
+    # the legacy author selector is absent. Grants always remain explicit.
+    author = values.get(author_flag, "1" if s3_only else "0") == "1"
+    if author:
         setting(values.get("TOR_PAID_GRANTS_ENABLED") == "1",
-                "TOR_PAID_AUTHOR_PUBLISH_ENABLED", "paid-grants-not-enabled")
-    if values.get("TOR_PAID_AUTHOR_S3_ONLY_ENABLED") == "1":
-        setting(values.get("TOR_PAID_AUTHOR_PUBLISH_ENABLED") == "1",
-                "TOR_PAID_AUTHOR_S3_ONLY_ENABLED", "paid-author-not-enabled")
+                author_flag if author_flag in values else s3_only_flag,
+                "paid-grants-not-enabled")
+    if s3_only:
+        setting(author, s3_only_flag, "paid-author-not-enabled")
     selected_reader = "TOR_DROP_U_SELECTED_READER_ENABLED"
     scheduled_tariff = "TOR_DROP_U_SCHEDULED_TARIFF_ENABLED"
     if values.get(selected_reader) == "1":

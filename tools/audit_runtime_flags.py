@@ -49,6 +49,16 @@ def catalog(root):
     if any(not NAME.fullmatch(name) or not item["reason"] or not item["disposition"]
            for name, item in data["boolean"].items()):
         raise ValueError("invalid boolean switch catalog")
+    retired = set(data.get("retired_runtime_switches", {}))
+    reviewed = set(data.get("reviewed_outside_guard", {}))
+    if (retired & actual) or (reviewed & actual) or (retired & reviewed):
+        raise ValueError("retired/outside-guard switch classification overlaps live guard")
+    for item in data.get("retired_runtime_switches", {}).values():
+        if not (root / item["contract"]).is_file() or not (root / item["witness"]).is_file():
+            raise ValueError("missing retirement evidence")
+    for name, item in data.get("reviewed_outside_guard", {}).items():
+        if name not in (root / item["source"]).read_text(encoding="utf-8"):
+            raise ValueError(f"reviewed switch source changed: {name}")
     return data
 
 
@@ -97,7 +107,10 @@ def report(root):
     data = catalog(root)
     refs = discover(root)
     booleans = data["boolean"]
-    known = set(booleans) | set(data["fixed_service"]) | set(data["modes"])
+    retired = data.get("retired_runtime_switches", {})
+    reviewed = data.get("reviewed_outside_guard", {})
+    known = (set(booleans) | set(data["fixed_service"]) | set(data["modes"])
+             | set(retired) | set(reviewed))
     aliases = [name for name, item in booleans.items()
                if item["disposition"] == "legacy_alias"]
     candidates = sorted(name for name, locations in refs.items()
@@ -110,6 +123,8 @@ def report(root):
         "fixed_service": data["fixed_service"],
         "modes": data["modes"],
         "guarded_dispositions": booleans,
+        "retired_runtime_switches": retired,
+        "reviewed_outside_guard": reviewed,
         "distinct_tor_names": len(refs),
         "additional_rust_switch_shaped_names": candidates,
         "references": refs,
@@ -127,6 +142,12 @@ def main():
         for key in ("guarded_booleans", "canonical_booleans_excluding_legacy_aliases",
                     "legacy_aliases", "distinct_tor_names"):
             print(f"{key}={data[key]}")
+        print("Retired collection switches (do not enable):")
+        for name in sorted(data["retired_runtime_switches"]):
+            print(name)
+        print("Reviewed active switches outside VPS guard:")
+        for name, item in sorted(data["reviewed_outside_guard"].items()):
+            print(f"{name}: {item['disposition']}")
         print("Additional switch-shaped Rust names (review individually):")
         for name in data["additional_rust_switch_shaped_names"]:
             print(name)

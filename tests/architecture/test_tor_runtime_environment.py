@@ -491,6 +491,18 @@ stat() {
         result = self.guard(diagnostic=True)
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_retired_collection_switches_remain_outside_vps_allowlist(self):
+        catalog = __import__("json").loads(
+            (ROOT / "docs/contracts/runtime-switches-v2.json").read_text(encoding="utf-8"))
+        for name in catalog["retired_runtime_switches"]:
+            for bit in (0, 1):
+                with self.subTest(name=name, bit=bit):
+                    self.install(f"{name}={bit}\n")
+                    result = self.guard(diagnostic=True)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn("parameter=unknown reason=unsupported-parameter",
+                                  result.stderr)
+
     def test_paid_grants_require_bucket_origin_and_key_before_sqlx(self):
         self.db.write_text(DB_LINE + "\nTOR_PAID_GRANTS_ENABLED=1\n")
         result = self.guard(diagnostic=True)
@@ -503,8 +515,37 @@ stat() {
                      "TOR_PAID_S3_PUBLIC_ORIGIN=https://storage.example.invalid\n")
         self.assertEqual(self.guard().returncode, 0)
         self.install("TOR_PAID_AUTHOR_S3_ONLY_ENABLED=1\n")
-        self.assertIn("parameter=TOR_PAID_AUTHOR_S3_ONLY_ENABLED reason=paid-author-not-enabled",
-                      self.guard(diagnostic=True).stderr)
+        result = self.guard(diagnostic=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("parameter=TOR_PAID_GRANTS_ENABLED reason=missing-TOR_CONTENT_KEK_V1",
+                      result.stderr)
+
+    def test_paid_author_shorthand_does_not_infer_grants_or_override_legacy_off(self):
+        grants = "TOR_PAID_GRANTS_ENABLED"
+        author = "TOR_PAID_AUTHOR_PUBLISH_ENABLED"
+        modern = "TOR_PAID_AUTHOR_S3_ONLY_ENABLED"
+        keys = (f"TOR_CONTENT_KEK_V1={V1}\n"
+                "TOR_PAID_S3_BUCKET=paid-private-ci\n"
+                "TOR_PAID_S3_PUBLIC_ORIGIN=https://storage.example.invalid\n")
+        from itertools import product
+        for read, write, s3 in product((None, "0", "1"), repeat=3):
+            with self.subTest(read=read, write=write, s3=s3):
+                selected = {name: value for name, value in
+                            zip((grants, author, modern), (read, write, s3))
+                            if value is not None}
+                self.install(keys + "".join(f"{key}={value}\n"
+                                            for key, value in selected.items()))
+                original = self.runtime.read_bytes()
+                effective_write = write == "1" if write is not None else s3 == "1"
+                expected = ((not effective_write or read == "1")
+                            and (s3 != "1" or effective_write))
+                result = self.guard(diagnostic=True)
+                self.assertEqual(result.returncode == 0, expected, result.stderr)
+                self.assertEqual(self.runtime.read_bytes(), original)
+        self.install(keys + f"{grants}=1\n{modern}=1\n{author}=0\n")
+        self.assertIn("reason=paid-author-not-enabled", self.guard(diagnostic=True).stderr)
+        self.install(keys + f"{modern}=1\n")
+        self.assertIn("reason=paid-grants-not-enabled", self.guard(diagnostic=True).stderr)
 
     def test_drop_u_flags_default_off_strict_and_disjoint(self):
         names = ("TOR_DROP_U_SELECTED_READER_ENABLED",
@@ -582,6 +623,10 @@ stat() {
         self.assertEqual(self.guard(diagnostic=True).stdout, "TOR_RUNTIME_ENV_OK\n")
         self.assertEqual(self.guard().returncode, 0)
         self.assertEqual(self.runtime.read_bytes(), original)
+        shorthand = dict(values)
+        del shorthand["TOR_PAID_AUTHOR_PUBLISH_ENABLED"]
+        self.install(content(shorthand))
+        self.assertEqual(self.guard(diagnostic=True).stdout, "TOR_RUNTIME_ENV_OK\n")
         for required in ("TOR_DROP_U_SELECTED_READER_ENABLED",
                          "TOR_PAID_AUTHOR_S3_ONLY_ENABLED",
                          "TOR_GUEST_PREFIX_WORKER_ENABLED",
