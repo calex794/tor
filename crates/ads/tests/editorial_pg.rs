@@ -609,6 +609,7 @@ async fn database_rejects_stale_or_forged_administrator_and_bounds_locked_work()
     f.clean().await;
 }
 
+#[path = "editorial_pg/live_candidate_hint.rs"]
 mod live_candidate_hint;
 
 #[tokio::test]
