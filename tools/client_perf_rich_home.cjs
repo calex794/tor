@@ -51,7 +51,7 @@ function seed(owner){
     "WHERE source_identity LIKE '"+prefix+"%'; "+
     "INSERT INTO chapters(book_id,chapter_no,title,visibility,access_level,price_amount) "+
     "SELECT id,1,'Настоящее чтение','public','free',0 FROM books WHERE source_identity LIKE '"+prefix+"%'; "+
-    "INSERT INTO chapter_versions(chapter_id,version_no,body_markdown) SELECT c.id,1,repeat('Readable text ',40) "+
+    "INSERT INTO chapter_versions(chapter_id,version_no,body_markdown) SELECT c.id,1,'Readable text' "+
     "FROM chapters c JOIN books b ON b.id=c.book_id WHERE b.source_identity LIKE '"+prefix+"%'; "+
     "INSERT INTO chapter_publications(chapter_id,version_id) SELECT c.id,v.id FROM chapters c "+
     "JOIN chapter_versions v ON v.chapter_id=c.id JOIN books b ON b.id=c.book_id "+
