@@ -88,8 +88,7 @@ fn linux_memory_kib() -> (u64, u64) {
 }
 
 fn wire_alloc(rows: &[Vec<u8>], capacity: usize) -> usize {
-    capacity * std::mem::size_of::<Vec<u8>>()
-        + rows.iter().map(Vec::capacity).sum::<usize>()
+    capacity * std::mem::size_of::<Vec<u8>>() + rows.iter().map(Vec::capacity).sum::<usize>()
 }
 
 // A receipt and both aggregate relations commit together. All writers take
@@ -165,7 +164,10 @@ async fn apply(
     assert_eq!(inserted.len() + existing.len(), keys.len());
     buffers += inserted.capacity() * std::mem::size_of::<i64>()
         + existing.capacity() * std::mem::size_of::<(i64, Vec<u8>)>()
-        + existing.iter().map(|(_, bytes)| bytes.capacity()).sum::<usize>();
+        + existing
+            .iter()
+            .map(|(_, bytes)| bytes.capacity())
+            .sum::<usize>();
 
     let mut changed_keys = Vec::new();
     let mut changed_bytes = Vec::new();
@@ -232,9 +234,7 @@ async fn run_worker(
     for (index, start) in (end..=scopes).step_by(BATCH as usize).enumerate() {
         if index % workers == worker {
             let end = (start + BATCH).min(scopes + 1);
-            let committed = apply(&mut conn, start, start, end, 0, true)
-                .await
-                .unwrap();
+            let committed = apply(&mut conn, start, start, end, 0, true).await.unwrap();
             peak = peak.max(committed);
         }
     }
