@@ -1,0 +1,406 @@
+//! Logged PostgreSQL projection experiment. Only synthetic fixture scopes.
+//! No installed schema, runtime endpoint, or identity collection.
+use super::*;
+use sqlx::{Connection, PgConnection, Postgres, Transaction};
+use std::collections::BTreeSet;
+use std::io::Write;
+use tor_recommendations::domain::flow_engine::reading_session::{
+    ReadingFrame, SessionActivity, WINDOW_SLOTS,
+};
+
+const FIRST: u64 = 3000;
+const COMPLETED: u64 = 3060;
+const MAX_BATCH: usize = 256;
+
+#[derive(Clone, Copy)]
+struct Claim {
+    sid: i64,
+    edition: i64,
+    window: i64,
+    foreground: i32,
+    engaged: i32,
+    segments: i32,
+}
+
+// Frozen test clock and pre-authorized fixture keys. Production must bind
+// these values to a server-issued grant and a transactional admission clock.
+fn admit(sid: i64, edition: i64, bytes: &[u8]) -> Option<Claim> {
+    if sid <= 0 || edition <= 0 {
+        return None;
+    }
+    let frame = ReadingFrame::decode(bytes)?;
+    let (window, foreground, engaged, segments) = frame.parts();
+    let end = window.checked_add(WINDOW_SLOTS - 1)?;
+    if end < FIRST || window > COMPLETED {
+        return None;
+    }
+    let mut activity = SessionActivity::new(FIRST)?;
+    activity.merge(frame, COMPLETED).ok()?;
+    Some(Claim {
+        sid,
+        edition,
+        window: i64::try_from(window).ok()?,
+        foreground: i32::try_from(foreground).ok()?,
+        engaged: i32::try_from(engaged).ok()?,
+        segments: i32::from(segments),
+    })
+}
+
+fn claim(sid: i64, edition: i64, window: u64, f: u32, e: u32, p: u16) -> Claim {
+    let frame = ReadingFrame::new(window, f, e, p).unwrap();
+    admit(sid, edition, &frame.encode()).unwrap()
+}
+
+async fn configure(conn: &mut PgConnection, schema: &str) {
+    sqlx::query("SELECT set_config('search_path',$1,false)")
+        .bind(schema)
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+    let actual: String = sqlx::query_scalar("SELECT current_schema()::text")
+        .fetch_one(&mut *conn)
+        .await
+        .unwrap();
+    assert_eq!(actual, schema);
+    for command in [
+        "SET statement_timeout='5s'",
+        "SET lock_timeout='3s'",
+        "SET synchronous_commit=on",
+    ] {
+        sqlx::query(sqlx::AssertSqlSafe(command))
+            .execute(&mut *conn)
+            .await
+            .unwrap();
+    }
+}
+
+async fn app(schema: &str) -> PgConnection {
+    let url = current_analytics::url("TEST_DATABASE_URL", "tor_app");
+    let mut conn = PgConnection::connect(&url).await.unwrap();
+    let identity: (String, String) =
+        sqlx::query_as("SELECT current_database()::text,current_user::text")
+            .fetch_one(&mut conn)
+            .await
+            .unwrap();
+    assert_eq!(identity, ("tor_ci".to_owned(), "tor_app".to_owned()));
+    configure(&mut conn, schema).await;
+    let create: bool = sqlx::query_scalar("SELECT has_schema_privilege($1,'CREATE')")
+        .bind(schema)
+        .fetch_one(&mut conn)
+        .await
+        .unwrap();
+    assert!(!create);
+    conn
+}
+
+async fn install(owner: &mut PgConnection, schema: &str) {
+    sqlx::query(sqlx::AssertSqlSafe(format!("CREATE SCHEMA {schema}")))
+        .execute(&mut *owner)
+        .await
+        .unwrap();
+    configure(owner, schema).await;
+    for statement in [
+        "CREATE TABLE rs_time (
+           sid bigint NOT NULL CHECK(sid>0),
+           window_slot bigint NOT NULL CHECK(window_slot>=0 AND window_slot%30=0),
+           foreground integer NOT NULL CHECK(foreground BETWEEN 1 AND 1073741823),
+           engaged integer NOT NULL CHECK(engaged>=0 AND (engaged & ~foreground)=0),
+           PRIMARY KEY(sid,window_slot)
+         )",
+        "CREATE TABLE rs_edition (
+           sid bigint NOT NULL CHECK(sid>0),
+           edition bigint NOT NULL CHECK(edition>0),
+           segments integer NOT NULL CHECK(segments BETWEEN 1 AND 65535),
+           PRIMARY KEY(sid,edition)
+         )",
+    ] {
+        sqlx::query(sqlx::AssertSqlSafe(statement))
+            .execute(&mut *owner)
+            .await
+            .unwrap();
+    }
+    for grant in [
+        format!("GRANT USAGE ON SCHEMA {schema} TO tor_app"),
+        format!("GRANT SELECT,INSERT,UPDATE ON ALL TABLES IN SCHEMA {schema} TO tor_app"),
+    ] {
+        sqlx::query(sqlx::AssertSqlSafe(grant))
+            .execute(&mut *owner)
+            .await
+            .unwrap();
+    }
+    let logged: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+         WHERE n.nspname=$1 AND c.relname IN ('rs_time','rs_edition')
+           AND c.relpersistence='p' AND c.relkind='r'",
+    )
+    .bind(schema)
+    .fetch_one(&mut *owner)
+    .await
+    .unwrap();
+    assert_eq!(logged, 2);
+    let fsync: String = sqlx::query_scalar("SHOW fsync")
+        .fetch_one(&mut *owner)
+        .await
+        .unwrap();
+    assert_eq!(fsync, "on");
+}
+
+// Group before row locking. OR against the latest committed row under the
+// SQL upsert lock, never against a stale read. The two tables are committed
+// atomically; repeating cumulative bits is idempotent. Authenticated FLOW
+// admission and its separate durable receipts remain a subsequent gate.
+async fn apply(
+    tx: &mut Transaction<'_, Postgres>,
+    claims: &[Claim],
+) -> Result<(u64, u64), sqlx::Error> {
+    assert!(!claims.is_empty() && claims.len() <= MAX_BATCH);
+    let sid: Vec<_> = claims.iter().map(|c| c.sid).collect();
+    let window: Vec<_> = claims.iter().map(|c| c.window).collect();
+    let edition: Vec<_> = claims.iter().map(|c| c.edition).collect();
+    let foreground: Vec<_> = claims.iter().map(|c| c.foreground).collect();
+    let engaged: Vec<_> = claims.iter().map(|c| c.engaged).collect();
+    let segments: Vec<_> = claims.iter().map(|c| c.segments).collect();
+    let time = sqlx::query(
+        "INSERT INTO rs_time(sid,window_slot,foreground,engaged)
+         SELECT sid,window_slot,bit_or(foreground),bit_or(engaged)
+         FROM unnest($1::bigint[],$2::bigint[],$3::integer[],$4::integer[])
+           AS src(sid,window_slot,foreground,engaged)
+         WHERE foreground<>0 GROUP BY sid,window_slot ORDER BY sid,window_slot
+         ON CONFLICT(sid,window_slot) DO UPDATE SET
+           foreground=rs_time.foreground | EXCLUDED.foreground,
+           engaged=rs_time.engaged | EXCLUDED.engaged
+         WHERE (EXCLUDED.foreground & ~rs_time.foreground)<>0
+            OR (EXCLUDED.engaged & ~rs_time.engaged)<>0",
+    )
+    .bind(&sid)
+    .bind(&window)
+    .bind(&foreground)
+    .bind(&engaged)
+    .execute(&mut **tx)
+    .await?
+    .rows_affected();
+    let progress = sqlx::query(
+        "INSERT INTO rs_edition(sid,edition,segments)
+         SELECT sid,edition,bit_or(segments)
+         FROM unnest($1::bigint[],$2::bigint[],$3::integer[])
+           AS src(sid,edition,segments)
+         WHERE segments<>0 GROUP BY sid,edition ORDER BY sid,edition
+         ON CONFLICT(sid,edition) DO UPDATE SET
+           segments=rs_edition.segments | EXCLUDED.segments
+         WHERE (EXCLUDED.segments & ~rs_edition.segments)<>0",
+    )
+    .bind(&sid)
+    .bind(&edition)
+    .bind(&segments)
+    .execute(&mut **tx)
+    .await?
+    .rows_affected();
+    Ok((time, progress))
+}
+
+async fn commit(conn: &mut PgConnection, claims: &[Claim]) -> (u64, u64) {
+    let mut tx = conn.begin().await.unwrap();
+    let writes = apply(&mut tx, claims).await.unwrap();
+    tx.commit().await.unwrap();
+    writes
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Oracle {
+    foreground: BTreeSet<(i64, i64)>,
+    engaged: BTreeSet<(i64, i64)>,
+    segments: BTreeSet<(i64, i64, u32)>,
+}
+
+impl Oracle {
+    fn time(&mut self, sid: i64, start: i64, foreground: i32, engaged: i32) {
+        for bit in 0..30 {
+            if foreground & (1 << bit) != 0 {
+                self.foreground.insert((sid, start + i64::from(bit)));
+            }
+            if engaged & (1 << bit) != 0 {
+                self.engaged.insert((sid, start + i64::from(bit)));
+            }
+        }
+    }
+
+    fn progress(&mut self, sid: i64, edition: i64, segments: i32) {
+        for bit in 0..16_u32 {
+            if segments & (1 << bit) != 0 {
+                self.segments.insert((sid, edition, bit));
+            }
+        }
+    }
+
+    fn from_claims(claims: &[Claim]) -> Self {
+        let mut oracle = Self::default();
+        for c in claims {
+            oracle.time(c.sid, c.window, c.foreground, c.engaged);
+            oracle.progress(c.sid, c.edition, c.segments);
+        }
+        oracle
+    }
+}
+
+async fn read(conn: &mut PgConnection) -> Oracle {
+    let mut oracle = Oracle::default();
+    let times: Vec<(i64, i64, i32, i32)> =
+        sqlx::query_as("SELECT sid,window_slot,foreground,engaged FROM rs_time")
+            .fetch_all(&mut *conn)
+            .await
+            .unwrap();
+    for (sid, window, foreground, engaged) in times {
+        oracle.time(sid, window, foreground, engaged);
+    }
+    let editions: Vec<(i64, i64, i32)> =
+        sqlx::query_as("SELECT sid,edition,segments FROM rs_edition")
+            .fetch_all(&mut *conn)
+            .await
+            .unwrap();
+    for (sid, edition, segments) in editions {
+        oracle.progress(sid, edition, segments);
+    }
+    oracle
+}
+
+async fn clear(owner: &mut PgConnection) {
+    sqlx::query("TRUNCATE rs_time,rs_edition")
+        .execute(owner)
+        .await
+        .unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires disposable PostgreSQL 18 tor_ci"]
+async fn reading_session_grouped_storage_is_atomic_and_replay_safe() {
+    let fixture = Fixture::new(1).await;
+    let schema = format!("fn_reading_{}", fixture.actor);
+    let mut owner = fixture.flow_next_owner().await;
+    install(&mut owner, &schema).await;
+    let mut first = app(&schema).await;
+    let mut second = app(&schema).await;
+
+    assert!(admit(1, 1, &[0; 19]).is_none());
+    let future = ReadingFrame::new(COMPLETED, 1, 1, 1).unwrap();
+    assert!(admit(1, 1, &future.encode()).is_none());
+    let stale = ReadingFrame::new(FIRST - 30, 0, 0, 1).unwrap();
+    assert!(admit(1, 1, &stale.encode()).is_none());
+    let progress_only = ReadingFrame::new(COMPLETED, 0, 0, 1).unwrap();
+    assert!(admit(1, 1, &progress_only.encode()).is_some());
+
+    let a = claim(1, 1, FIRST, 7, 3, 5);
+    let b = claim(1, 2, FIRST, 6, 6, 8);
+    let late = claim(1, 1, FIRST + 30, 9, 1, 16);
+    assert_eq!(commit(&mut first, &[a]).await, (1, 1));
+    first.close().await.unwrap();
+    let mut first = app(&schema).await;
+    assert_eq!(commit(&mut first, &[a]).await, (0, 0));
+    let before = read(&mut second).await;
+    // Fail the progress write after time changed: neither can commit.
+    let mut tx = first.begin().await.unwrap();
+    sqlx::query("SET LOCAL lock_timeout='100ms'")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let mut blocker = second.begin().await.unwrap();
+    sqlx::query("LOCK TABLE rs_edition IN ACCESS EXCLUSIVE MODE")
+        .execute(&mut *blocker)
+        .await
+        .unwrap();
+    assert!(apply(&mut tx, &[late]).await.is_err());
+    tx.rollback().await.unwrap();
+    blocker.rollback().await.unwrap();
+    assert_eq!(read(&mut second).await, before);
+
+    let (left, right) = tokio::join!(
+        commit(&mut first, &[b, late]),
+        commit(&mut second, &[late, a, b])
+    );
+    assert!(left.0 + right.0 >= 1);
+    first.close().await.unwrap();
+    second.close().await.unwrap();
+    let mut first = app(&schema).await;
+    let expected = Oracle::from_claims(&[a, b, late]);
+    assert_eq!(read(&mut first).await, expected);
+    assert_eq!(commit(&mut first, &[late, b, a]).await, (0, 0));
+    let after = read(&mut first).await;
+    assert_eq!(after.foreground.len(), 5);
+    assert_eq!(after.engaged.len(), 4);
+    assert_eq!(after.segments.len(), 4);
+    clear(&mut owner).await;
+
+    let mut workload = Vec::new();
+    for sid in 1..=256_i64 {
+        for (edition, window, f, e, p) in [
+            (1, FIRST, 1, 1, 1),
+            (1, FIRST, 3, 1, 3),
+            (2, FIRST, 6, 2, 4),
+            (1, FIRST, 3, 1, 3),
+            (2, FIRST + 30, 7, 3, 12),
+            (2, FIRST + 30, 7, 7, 12),
+            (1, FIRST, 1, 1, 1),
+            (1, FIRST + 30, 0, 0, 16),
+        ] {
+            workload.push(claim(sid, edition, window, f, e, p));
+        }
+    }
+    let expected = Oracle::from_claims(&workload);
+    let mut writes = Vec::new();
+    for batch in [1, MAX_BATCH] {
+        clear(&mut owner).await;
+        let wal_before = flow_next_storage::wal_position(&mut owner).await;
+        let started = std::time::Instant::now();
+        let mut affected = (0_u64, 0_u64);
+        for chunk in workload.chunks(batch) {
+            let n = commit(&mut first, chunk).await;
+            affected.0 += n.0;
+            affected.1 += n.1;
+        }
+        let micros = started.elapsed().as_micros();
+        let wal = flow_next_storage::wal_since(&mut owner, &wal_before).await;
+        assert_eq!(read(&mut first).await, expected);
+        let physical: i64 = sqlx::query_scalar(
+            "SELECT pg_total_relation_size('rs_time')+pg_total_relation_size('rs_edition')",
+        )
+        .fetch_one(&mut first)
+        .await
+        .unwrap();
+        let transactions = workload.len().div_ceil(batch);
+        writeln!(
+            std::io::stdout().lock(),
+            "FLOW_READING_SESSION_PG batch={batch} claims={} transactions={transactions} time_writes={} edition_writes={} foreground_slots={} engaged_slots={} segment_bits={} commit_us={micros} cluster_wal_bytes={wal} physical_bytes={physical}",
+            workload.len(),
+            affected.0,
+            affected.1,
+            expected.foreground.len(),
+            expected.engaged.len(),
+            expected.segments.len()
+        )
+        .unwrap();
+        writes.push(affected);
+    }
+    assert_eq!(writes[0], (1280, 1280));
+    assert_eq!(writes[1], (512, 512));
+    for chunk in workload.chunks(MAX_BATCH) {
+        assert_eq!(commit(&mut first, chunk).await, (0, 0));
+    }
+    assert_eq!(read(&mut first).await, expected);
+    first.close().await.unwrap();
+    for statement in ["DROP TABLE rs_time", "DROP TABLE rs_edition"] {
+        sqlx::query(sqlx::AssertSqlSafe(statement))
+            .execute(&mut owner)
+            .await
+            .unwrap();
+    }
+    sqlx::query(sqlx::AssertSqlSafe(format!("DROP SCHEMA {schema}")))
+        .execute(&mut owner)
+        .await
+        .unwrap();
+    owner.close().await.unwrap();
+    fixture.cleanup().await;
+    writeln!(
+        std::io::stdout().lock(),
+        "FLOW_READING_SESSION_PG_OK logged=2 sessions=256 claims=2048 replay=true concurrency=true rollback=true reconnect=true"
+    )
+    .unwrap();
+}

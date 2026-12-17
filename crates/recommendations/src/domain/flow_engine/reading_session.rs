@@ -57,6 +57,11 @@ impl ReadingFrame {
         )
     }
 
+    /// Canonical window and masks for a trusted projection adapter.
+    pub fn parts(self) -> (u64, u32, u32, u16) {
+        (self.start_slot, self.foreground, self.engaged, self.segments)
+    }
+
     /// The caller must merge this only within the authenticated edition scope.
     pub fn segments(self) -> u16 {
         self.segments

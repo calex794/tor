@@ -101,3 +101,33 @@ cross-tab identity binding remain B gates. Seven deterministic JS scenarios
 passed an isolated V8 check; Node/Chromium and Rust CI are still pending.
 The existing specialist CI runs the same model tests and a real loopback
 browser fixture; it is not production evidence. No new workflow or service.
+
+## B1 — transactional storage experiment
+
+A2 exact head 882b2b30 passed REC feedback acceptance, including all six
+Rust reading-session tests, all seven Node scenarios and the actual
+Chromium loopback marker FLOW_READING_SESSION_BROWSER_OK. Full integration
+was still running when checked; no production collection.
+
+B1 adds an ignored real-PG test to the existing exposure_pg acceptance.
+Two ordinary logged tables in a newly created disposable tor_ci schema,
+restricted tor_app DML, synchronous commits, time union per session/window
+and progress union per session/edition. The fixture uses pre-authorized
+artificial keys and a frozen clock, not a new identity or runtime endpoint.
+The input adapter rejects malformed/future/out-of-scope claims, including
+progress-only windows. Group up to 256 frames before acquiring row locks;
+two ordered SQL upserts per transaction, with changed-only OR and no
+separate durable row per cumulative frame. The transaction itself is the
+projection boundary; the existing FLOW admission/receipt design is not
+replaced. Lock-failure rollback, concurrent overlap, reconnect, out-of-order
+delivery and replay are tested against independent sets of slots/segments.
+For 256 sessions and 2048 claims the independently calculated expected
+writes are 1280/1280 time/edition rows individually vs 512/512 batched,
+2048 transactions vs 8. The measured time, WAL (cluster-wide), physical
+bytes and correctness marker must come from real CI; these expected counts
+are not benchmark results.
+
+B2 remains: authenticated session and immutable chapter scope, allowed
+linkage policy, database clock/expiry and bounded retention/closure,
+runtime/worker integration with existing FLOW, no parallel production
+collector. No installed migration, runtime identity, settings or VPS change.
