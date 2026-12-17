@@ -221,4 +221,5 @@ jobs:
           path: |
             ${{ runner.temp }}/rec13-browser/*.log
             ${{ runner.temp }}/rec13-browser/shots/*.png
+            ${{ runner.temp }}/rec13-browser/shots/client-perf-home-*.json
           retention-days: 3
