@@ -625,14 +625,26 @@ stat() {
         self.assertEqual(self.guard().returncode, 0)
         self.assertEqual(self.runtime.read_bytes(), original)
         shorthand = dict(values)
+        derivatives = ("TOR_GUEST_PREFIX_WORKER_ENABLED", "TOR_CHAPTER_SEO_WORKER_ENABLED")
         del shorthand["TOR_PAID_AUTHOR_PUBLISH_ENABLED"]
+        for name in derivatives:
+            del shorthand[name]
         self.install(content(shorthand))
         self.assertEqual(self.guard(diagnostic=True).stdout, "TOR_RUNTIME_ENV_OK\n")
+        self.assertEqual(self.guard().returncode, 0)
+        for required in ("TOR_CHAPTER_SEO_RENDER_GENERATION", "TOR_FREE_S3_BUCKET",
+                         "TOR_FREE_S3_PUBLIC_ORIGIN", "TOR_SEO_MODE"):
+            incomplete = dict(shorthand)
+            del incomplete[required]
+            self.install(content(incomplete))
+            result = self.guard(diagnostic=True)
+            self.assertNotEqual(result.returncode, 0)
+            reason = ("requires-public-seo-mode" if required == "TOR_SEO_MODE"
+                      else "missing-" + required)
+            self.assertIn("reason=" + reason, result.stderr)
         for required in ("TOR_DROP_U_SELECTED_READER_ENABLED",
-                         "TOR_PAID_AUTHOR_S3_ONLY_ENABLED",
-                         "TOR_GUEST_PREFIX_WORKER_ENABLED",
-                         "TOR_CHAPTER_SEO_WORKER_ENABLED"):
-            for value in (None, "0"):
+                         "TOR_PAID_AUTHOR_S3_ONLY_ENABLED", *derivatives):
+            for value in (("0",) if required in derivatives else (None, "0")):
                 with self.subTest(required=required, value=value):
                     incomplete = dict(values)
                     if value is None:
