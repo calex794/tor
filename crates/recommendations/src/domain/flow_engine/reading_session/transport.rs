@@ -1,6 +1,6 @@
 //! Experimental compact collector envelope. Parsing is not authorization.
 //! Versions 1 (card events) and 2 (page heartbeat) remain independent.
-use super::{FRAME_BYTES, ReadingFrame, grant::Tag};
+use super::{grant::Tag, ReadingFrame, FRAME_BYTES};
 
 pub const VERSION: u8 = 3;
 pub const ENVELOPE_BYTES: usize = 1 + 32 + FRAME_BYTES;
