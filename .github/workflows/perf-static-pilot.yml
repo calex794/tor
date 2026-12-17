@@ -96,7 +96,7 @@ jobs:
           printf 'archive_sha256=%s\n' "$sha" >> "$root/report/input.txt"
           tar -xzf "$root/tool.tar.gz" -C "$root/bin" cargo-perf
           chmod 0755 "$root/bin/cargo-perf"
-          docker pull ubuntu:24.04
+          docker pull public.ecr.aws/docker/library/ubuntu:24.04
       - name: Run offline read-only scans
         shell: bash
         run: |
@@ -113,7 +113,7 @@ jobs:
               --user "$(id -u):$(id -g)" --tmpfs /tmp:rw,nosuid,nodev,size=64m \
               -e HOME=/tmp -e CARGO_PERF_VERBOSE=1 -e RAYON_NUM_THREADS=2 \
               -v "$source:/src:ro" -v "$root/bin:/tools:ro" -w /src \
-              --entrypoint /tools/cargo-perf ubuntu:24.04 "$@" \
+              --entrypoint /tools/cargo-perf public.ecr.aws/docker/library/ubuntu:24.04 "$@" \
               > "$root/report/$label.stdout" 2> "$root/report/$label.stderr" || rc=$?
             docker inspect -f '{{.State.OOMKilled}}' "$name" > "$root/report/$label.oom" 2>/dev/null || true
             docker rm -f "$name" >/dev/null 2>&1 || true
@@ -239,7 +239,7 @@ jobs:
               --user "$(id -u):$(id -g)" --tmpfs /tmp:rw,nosuid,nodev,size=64m \
               -e HOME=/tmp -v "$source:/src:ro" -v "$root/bin:/tools:ro" \
               -v "$root/ast-rules:/rules:ro" -w /src \
-              --entrypoint /tools/ast-grep ubuntu:24.04 "$@" \
+              --entrypoint /tools/ast-grep public.ecr.aws/docker/library/ubuntu:24.04 "$@" \
               > "$root/report/$label.stdout" 2> "$root/report/$label.stderr" || rc=$?
             docker inspect -f '{{.State.OOMKilled}}' "$name" > "$root/report/$label.oom" 2>/dev/null || true
             docker rm -f "$name" >/dev/null 2>&1 || true

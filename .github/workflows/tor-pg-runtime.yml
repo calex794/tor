@@ -7,6 +7,11 @@ on:
         required: false
         type: boolean
         default: false
+      drop_u_scale_million:
+        description: 'Opt in to the final disposable million-book DROP-U planner witness'
+        required: false
+        type: boolean
+        default: false
       s061_previous_sha:
         description: 'Optional previous TOR SHA for the populated-schema upgrade and rollback drill'
         required: false
@@ -29,7 +34,7 @@ jobs:
       fail-fast: false
       matrix:
         shard: [foundation, reading, commerce]
-    timeout-minutes: ${{ (((github.event_name == 'workflow_dispatch' && inputs.collect_coverage) || (github.event_name == 'pull_request' && contains(format('-{0}-', github.head_ref), '-test-coverage-'))) || (github.event_name == 'workflow_dispatch' && inputs.s061_previous_sha != '')) && 75 || 30 }}
+    timeout-minutes: ${{ (((github.event_name == 'workflow_dispatch' && inputs.collect_coverage) || (github.event_name == 'pull_request' && contains(format('-{0}-', github.head_ref), '-test-coverage-'))) || (github.event_name == 'workflow_dispatch' && inputs.s061_previous_sha != '') || (matrix.shard == 'foundation' && ((github.event_name == 'pull_request' && contains(format('-{0}-', github.head_ref), '-drop-u-scale-million-')) || (github.event_name == 'workflow_dispatch' && inputs.drop_u_scale_million)))) && 75 || 30 }}
     services:
       postgres:
         image: postgres:18
@@ -349,6 +354,25 @@ jobs:
           cargo test -p tor-reading --test notification_preferences_pg -- --ignored --test-threads=1
           cargo test -p tor-web --test account_access_audit_pg -- --ignored --test-threads=1
           cargo test -p tor-web --test account_sessions_http_pg a_03_ -- --ignored --test-threads=1
+      - name: Final DROP-U planner scale comparison (disposable foundation only)
+        if: ${{ matrix.shard == 'foundation' }}
+        env:
+          TOR_CI_DROP_U_SCALE_FINAL: '1'
+        run: |
+          set -o pipefail
+          cargo test -p tor-books --test scheduled_release_pg paid_opening_settings::scale::enot_opening_scale_sweep_sparse_catalog_and_busy_frontier -- --ignored --exact --test-threads=1 --nocapture | tee "$RUNNER_TEMP/drop-u-planner-scale.log"
+          grep -Eq '(^|[[:space:]])DROP_U_TARIFF_PLANNER_AB_OK catalog=100000 settings=1024 baseline_pages=33 ready_pages=5 baseline_us=' "$RUNNER_TEMP/drop-u-planner-scale.log"
+          grep -Eq '(^|[[:space:]])DROP_U_TARIFF_PLANNER_SCALE_OK catalog=100000 settings=1024 pages=33 sweep_ms=' "$RUNNER_TEMP/drop-u-planner-scale.log"
+      - name: Opt-in DROP-U million-book planner acceptance (disposable foundation only)
+        if: ${{ matrix.shard == 'foundation' && ((github.event_name == 'pull_request' && contains(format('-{0}-', github.head_ref), '-drop-u-scale-million-')) || (github.event_name == 'workflow_dispatch' && inputs.drop_u_scale_million)) }}
+        env:
+          TOR_CI_DROP_U_SCALE_MILLION: '1'
+        run: |
+          set -o pipefail
+          cargo test -p tor-books --test scheduled_release_pg paid_opening_settings::million::enot_opening_scale_million_catalog_and_dense_ready_frontier -- --ignored --exact --test-threads=1 --nocapture | tee "$RUNNER_TEMP/drop-u-million.log"
+          grep -Eq '(^|[[:space:]])DROP_U_TARIFF_MILLION_FRONTIER_OK catalog=1000000 settings=10240 active=256 cold_pages=' "$RUNNER_TEMP/drop-u-million.log"
+          grep -Eq '(^|[[:space:]])DROP_U_TARIFF_MILLION_AB_OK baseline_pages=321 ready_pages=41 baseline_us=' "$RUNNER_TEMP/drop-u-million.log"
+          grep -Eq '(^|[[:space:]])DROP_U_TARIFF_MILLION_RESOURCE_OK seed_ms=' "$RUNNER_TEMP/drop-u-million.log"
       - name: Collect coverage after successful runtime acceptance
         if: ${{ success() && ((github.event_name == 'workflow_dispatch' && inputs.collect_coverage) || (github.event_name == 'pull_request' && contains(format('-{0}-', github.head_ref), '-test-coverage-'))) }}
         run: |

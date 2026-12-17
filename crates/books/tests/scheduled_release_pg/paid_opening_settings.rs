@@ -1,7 +1,11 @@
 use super::*;
 
+#[path = "paid_opening_settings/million.rs"]
+mod million;
 #[path = "paid_opening_settings/planner.rs"]
 mod planner;
+#[path = "paid_opening_settings/scale.rs"]
+mod scale;
 use tor_books::{
     repositories::postgres::{
         PaidOpeningCadence, PaidOpeningSlotClaim, PaidOpeningWrite, PreparedPaidOpeningSlot,
