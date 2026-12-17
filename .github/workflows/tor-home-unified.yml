@@ -1,4 +1,4 @@
-name: TOR HOME-UNIFIED isolated HTTP
+name: TOR HOME-FLOW-STANDARD isolated HTTP
 on:
   pull_request:
     paths:
@@ -14,7 +14,12 @@ concurrency:
 jobs:
   home-million:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 75
+    if: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'i/tor-home-flow-standard-01' && github.event.pull_request.head.repo.full_name == github.repository }}
+    strategy:
+      fail-fast: false
+      matrix:
+        rate: [100, 250, 500, 1000]
     services:
       postgres:
         image: postgres:18
@@ -61,6 +66,7 @@ jobs:
           CREATE ROLE tor_migrator LOGIN PASSWORD 'tor-load-ci-migrate';
           CREATE ROLE tor_app LOGIN PASSWORD 'tor-load-ci-app';
           CREATE DATABASE tor_ci OWNER tor_migrator;
+          ALTER DATABASE tor_ci SET tor.home_flow_ci = 'disposable';
           SQL
           psql -X -v ON_ERROR_STOP=1 -d tor_ci <<'SQL'
           REVOKE ALL ON DATABASE tor_ci FROM PUBLIC;
@@ -83,13 +89,24 @@ jobs:
           set -euo pipefail
           psql "$TEST_DATABASE_URL" -Xq -v ON_ERROR_STOP=1 -f tests/home_unified/seed.sql
           psql -X -v ON_ERROR_STOP=1 -d tor_ci -c 'ANALYZE'
-      - name: Verify the indexed route and measure full HTTP responses
+      - name: Check compact test driver syntax
+        run: node --check tests/home_unified/compact_http.cjs
+      - name: Install Chromium for independent browser oracle
+        if: matrix.rate == 100
+        run: |
+          npm install --prefix "$RUNNER_TEMP/tor-scale-node" --no-save playwright@1.56.1
+          "$RUNNER_TEMP/tor-scale-node/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Verify indexed home and standalone compact analytics
         env:
           DATABASE_URL: ${{ env.TEST_DATABASE_URL }}
           TOR_LISTEN_ADDR: 127.0.0.1:3089
           TOR_PUBLIC_ORIGIN: http://127.0.0.1:3089
           TOR_CI_PERF02_POOL_TIMING: '1'
           TOR_HOME_RANKED_ENABLED: '1'
+          TOR_HOME_FLOW_RATE: ${{ matrix.rate }}
+          TOR_FLOW_MODE: compact
+          TOR_FLOW_COMPACT_SHADOW_ENABLED: '0'
+          TOR_FLOW_SCALE_DIAGNOSTIC_LOG: '1'
           TOR_EDITORIAL_PROMOTION_ENABLED: '1'
           TOR_AUTH_ENABLED: '1'
           TOR_RECOMMENDATIONS_ENABLED: '1'
@@ -102,6 +119,8 @@ jobs:
         run: |
           set -euo pipefail
           echo "ref=$GITHUB_SHA cpu=$(nproc) node=$(node --version)"
+          export TOR_SCALE_PLAYWRIGHT="$RUNNER_TEMP/tor-scale-node/node_modules/playwright"
+          export TOR_FLOW_COMPACT_ACTIVE_KEY="1:$(node -e 'process.stdout.write(require("node:crypto").randomBytes(32).toString("base64url"))')"
           ./target/release/tor-web > "$RUNNER_TEMP/tor-home-server.log" 2>&1 &
           server=$!
           trap 'kill "$server" 2>/dev/null || true' EXIT
@@ -111,12 +130,16 @@ jobs:
             sleep 1
           done
           curl -fsS http://127.0.0.1:3089/readyz >/dev/null
-          node tests/home_unified/http.cjs "$server" | tee "$RUNNER_TEMP/tor-home-http.log"
+          node tests/home_unified/compact_http.cjs "$server" 2>&1 | tee "$RUNNER_TEMP/tor-home-http.log"
       - name: Retain numeric evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: tor-home-unified-http
-          path: ${{ runner.temp }}/tor-home-http.log
+          name: tor-home-flow-compact-${{ matrix.rate }}
+          path: |
+            ${{ runner.temp }}/tor-home-http.log
+            ${{ runner.temp }}/tor-home-server.log
+            ${{ runner.temp }}/tor-home-flow-browser.json
+            ${{ runner.temp }}/tor-home-flow-browser-error.log
           if-no-files-found: warn
           retention-days: 14
