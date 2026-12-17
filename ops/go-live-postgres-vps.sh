@@ -58,6 +58,7 @@ from pathlib import Path
 flags = {
     "TOR_PAID_GRANTS_ENABLED", "TOR_PAID_AUTHOR_PUBLISH_ENABLED",
     "TOR_PAID_AUTHOR_S3_ONLY_ENABLED", "TOR_FREE_PACK_READER_ENABLED",
+    "TOR_DROP_U_SELECTED_READER_ENABLED", "TOR_DROP_U_SCHEDULED_TARIFF_ENABLED",
     "TOR_CHAPTER_IMPORT_PACK_DIRECT_ENABLED", "TOR_DROP_PACK_WORKER_ENABLED",
     "TOR_DROP_PACK_PLANNER_ENABLED", "TOR_DROP_PACK_CUTOVER_ENABLED",
     # AVAIL: compatible 0/1 overrides for default-on product capabilities.
@@ -347,6 +348,19 @@ def validate(values, locations):
     if values.get("TOR_PAID_AUTHOR_S3_ONLY_ENABLED") == "1":
         setting(values.get("TOR_PAID_AUTHOR_PUBLISH_ENABLED") == "1",
                 "TOR_PAID_AUTHOR_S3_ONLY_ENABLED", "paid-author-not-enabled")
+    selected_reader = "TOR_DROP_U_SELECTED_READER_ENABLED"
+    scheduled_tariff = "TOR_DROP_U_SCHEDULED_TARIFF_ENABLED"
+    if values.get(selected_reader) == "1":
+        setting(values.get("TOR_PAID_GRANTS_ENABLED") == "1", selected_reader,
+                "requires-TOR_PAID_GRANTS_ENABLED")
+        for required in ("TOR_FREE_S3_BUCKET", "TOR_FREE_S3_PUBLIC_ORIGIN"):
+            setting(required in values, selected_reader, "missing-" + required)
+    if values.get(scheduled_tariff) == "1":
+        # The first rollout needs explicit acknowledgements of both derivative
+        # workers; the binary independently probes their real readiness.
+        for required in (selected_reader, "TOR_PAID_AUTHOR_S3_ONLY_ENABLED",
+                         "TOR_GUEST_PREFIX_WORKER_ENABLED", chapter_seo_worker):
+            setting(values.get(required) == "1", scheduled_tariff, "requires-" + required)
 
 
 try:

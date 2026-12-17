@@ -2,6 +2,8 @@ use super::*;
 
 #[path = "paid_opening_settings/planner.rs"]
 mod planner;
+#[path = "paid_opening_settings/planner_scale.rs"]
+mod planner_scale;
 use tor_books::{
     repositories::postgres::{
         PaidOpeningCadence, PaidOpeningSlotClaim, PaidOpeningWrite, PreparedPaidOpeningSlot,

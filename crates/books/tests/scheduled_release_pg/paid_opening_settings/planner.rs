@@ -87,6 +87,7 @@ async fn enot_opening_planner_pages_live_settings_without_spending_or_refilling(
     assert_eq!(std::env::var("GITHUB_ACTIONS").as_deref(), Ok("true"));
     let pool = PgPool::connect(&url).await.unwrap();
     let service = PgAuthoring::new(pool.clone());
+    service.probe_paid_opening_worker().await.unwrap();
     let (owner, digest) = actor(&pool).await;
     // Explicit IDs in shared CI fixtures need not advance the Book sequence.
     // Use a real sequence-generated boundary before the unconfigured book.

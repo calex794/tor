@@ -29,6 +29,25 @@ pub struct PaidOpeningPlanPage {
 }
 
 impl PgAuthoring {
+    /// Check the exact planner/claim/receipt schema without preparing a slot.
+    pub async fn probe_paid_opening_worker(&self) -> Result<(), AuthorError> {
+        sqlx::query(
+            "SELECT s.book_id,s.revision,a.revision,p.id,c.remaining_openings,
+                    o.claim_epoch,o.policy_invalidated_at,r.chapter_id
+             FROM book_paid_opening_settings s
+             LEFT JOIN author_paid_opening_defaults a ON a.user_id=s.owner_user_id
+             LEFT JOIN book_paid_opening_authorizations p ON p.book_id=s.book_id
+             LEFT JOIN book_paid_opening_execution_caps c ON c.book_id=s.book_id
+             LEFT JOIN book_paid_free_opening_slots o ON o.book_id=s.book_id
+             LEFT JOIN chapter_tariff_transition_receipts r ON false
+             LIMIT 0",
+        )
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|_| AuthorError::Unavailable)?;
+        Ok(())
+    }
+
     /// Explicit orchestration only. Scans settings, not the entire catalog.
     /// No session fabrication, provider access, timer or chapter mutation.
     pub async fn plan_paid_opening_page(

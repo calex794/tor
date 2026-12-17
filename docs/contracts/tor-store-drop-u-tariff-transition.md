@@ -617,3 +617,62 @@ No tariff worker registration, activation, schema migration, key rotation,
 provider writes or deployment. Full exact-head CI, actual binary PG/MinIO
 browser/startup acceptance, retained-version and load/recovery evidence,
 and operator configuration review remain required before activation.
+
+## DROP-U2f7: explicit managed tariff runtime (default off)
+
+TOR_DROP_U_SCHEDULED_TARIFF_ENABLED is a separate strict 0/1 opt-in.
+Require the selected-reader runtime and bodyless PAID author mode with
+all their existing grants/auth/database/S3 gates. For the initial rollout,
+also require both prepared guest-prefix and chapter SEO workers. Probe the
+planner/claim/receipt schema with a four-second deadline and no mutation.
+The worker shares the existing selected text source Arc; do not construct
+another SDK client or keyring. Keep a pending value until the HTTP listener
+binds, and register exactly one handle with managed Backgrounds. On HTTP
+shutdown/error abort and join it; PostgreSQL leases and exact committed
+receipts recover interrupted work. The old S058 publication worker remains
+independent and does not become a tariff-copy fallback.
+
+Record the explicit default-off/readiness/start status and completed local
+cycle outcomes on the existing password-protected operator overview. A
+replayed plan or held frontier is not proof of progress, a deadline or
+technical failure must remain visible, and the 180-second local staleness
+threshold exceeds the configured 150-second full-cycle budget. Counters do
+not replace the durable cap/receipt ledger or prove remote-worker health.
+No migration, dependency or production configuration change. Actual binary
+PG/MinIO startup/restart/HTTP acceptance, scale/fairness testing and the
+operator deployment-environment allowlist review remain activation gates.
+
+### Deployment admission for selected reader and scheduled tariff
+
+The existing read-only VPS environment guard admits both reviewed default-off
+flags as strict booleans. Selected-reader admission requires explicit PAID
+grants plus the FREE bucket/origin; the existing PAID bucket/origin/key and
+S3-only author dependencies are not relaxed. Scheduled tariff additionally
+requires explicit selected reader, S3-only author, guest-prefix and chapter
+SEO preparation flags. The existing SEO worker admission validates the public
+SEO mode and reviewed generation. Preparation does not require public chapter
+SEO HTTP readiness; it remains separately controlled. The guard checks files
+without rewriting values or logging secrets. A valid configuration is not proof
+of provider access, schema readiness, binary acceptance or permission to enable
+production. No configuration is installed by this change.
+
+## DROP-U2f8: real managed process and restart witness
+
+Run the actual tor-web executable against the existing attested disposable
+PG18/loopback MinIO fixture after the accepted explicit cycle witness has
+observed no due bound claim. Use the same encrypted test bucket and V1 test
+key as the parent scenario; clear the child environment, disable the legacy
+S058 executor, and request the selected reader and both derivative workers.
+Create a two-chapter bound occurrence, hold its second chapter, and confirm
+that an omitted tariff flag leaves the first chapter paid across one polling
+period. A separately rejected boot with SEO preparation disabled must not
+change either chapter. Enable the worker: wait for one committed receipt,
+serve the exact FREE body via the real anonymous same-origin HTTP route,
+then send SIGTERM and require a successful process exit. Only after exit,
+release the test hold and expire the exact test lease to avoid a 120-second
+fixture sleep. Start a new process and observe the second commit, both
+exact original editions, one cap debit per chapter and the closed slot.
+Inspect the password-protected local operator row; no global queue cleanup.
+Mandatory DROP_U_TARIFF_SCHEDULED_PROCESS_RESTART_OK and negative missing-marker gate.
+This covers SINGLE and controlled lease expiry, not a natural 120-second
+outage, actual browser/TLS, large catalog or production throughput.
