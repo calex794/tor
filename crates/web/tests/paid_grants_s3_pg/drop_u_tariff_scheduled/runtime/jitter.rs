@@ -222,7 +222,6 @@ pub(super) async fn verify(
     .expect("both real jitter workers must complete");
     assert!(early_paid >= 5 && early_delayed >= 5);
     paid.assert_opened(&candidate).await;
-    assert_body(&http, &origin, &candidate).await;
     assert_eq!(
         scalar(
             stable.url,
@@ -264,6 +263,9 @@ pub(super) async fn verify(
         requests += joined.unwrap().len();
     }
     assert_eq!(requests, completed.load(Ordering::SeqCst));
+    // The 16 readers already fill the source route's 16 permits. Verify
+    // the newly opened text after all readers finish, not as a 17th request.
+    assert_body(&http, &origin, &candidate).await;
     process.stop().await;
     println!(
         "DROP_U_SCHEDULE_JITTER_RUNTIME_OK paid_offset={paid_offset} delayed_offset={delayed_offset} early_paid={early_paid} early_delayed={early_delayed} reader_requests={requests}"
