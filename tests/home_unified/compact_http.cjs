@@ -14,12 +14,14 @@ const {validate}=require('./http.cjs');
 const {percentile,parseDiagnostics}=require('./diagnostics.cjs');
 const rate=Number(process.env.TOR_HOME_FLOW_RATE);
 const poolSize=Number(process.env.TOR_CI_HOME_POOL_SIZE||3);
+const stageSeconds=Number(process.env.TOR_HOME_FLOW_SECONDS||10);
+const liveCardLimit=Number(process.env.TOR_CI_HOME_FLOW_LIVE_CARDS||6250);
 const pid=Number(process.argv[2]);
 const origin='http://127.0.0.1:3089';
 const out=process.env.RUNNER_TEMP;
 const agent=new http.Agent({keepAlive:true,maxSockets:256});
 const pgArgs=['-XAtq','-h','127.0.0.1','-U','postgres','-d','tor_ci','-v','ON_ERROR_STOP=1'];
-const pg=sql=>execFileSync('psql',[...pgArgs,'-c',sql],{encoding:'utf8',timeout:15000}).trim();
+const pg=sql=>execFileSync('psql',[...pgArgs,'-c',sql],{encoding:'utf8',timeout:15000,maxBuffer:16*1024*1024}).trim();
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
 const cookie=i=>i%2?'tor-dev-session='+String(1+((i-1)/2)%128).padStart(43,'0'):'';
 const add=(a,b)=>Object.fromEntries(Object.keys(a).map(k=>[k,a[k]+b[k]]));
@@ -51,6 +53,7 @@ const groupDelta=(a,b)=>Object.fromEntries([...new Set([...Object.keys(a),...Obj
 const liveConnections=()=>Number(pg("SELECT count(*) FROM pg_stat_activity WHERE usename='tor_app' AND datname='tor_ci'"));
 const legacyEmpty=()=>pg("SELECT NOT (EXISTS(SELECT 1 FROM flow_observation_proofs) OR EXISTS(SELECT 1 FROM flow_observation_hourly) OR EXISTS(SELECT 1 FROM flow_engine_shadow_links) OR EXISTS(SELECT 1 FROM flow_engine_shadow_hourly))")==='t';
 const clear=()=>pg("SELECT NOT (EXISTS(SELECT 1 FROM flow_engine_pages WHERE NOT opportunities_applied OR pending_count>0) OR EXISTS(SELECT 1 FROM flow_engine_receipts WHERE NOT applied) OR EXISTS(SELECT 1 FROM flow_engine_capacity WHERE pending_receipts>0))")==='t';
+const storage=()=>JSON.parse(pg("SELECT json_build_object('pages',pg_total_relation_size('flow_engine_pages'),'receipts',pg_total_relation_size('flow_engine_receipts'),'hourly',pg_total_relation_size('flow_engine_hourly'),'page_count',(SELECT count(*) FROM flow_engine_pages),'receipt_count',(SELECT count(*) FROM flow_engine_receipts),'pending_pages',(SELECT count(*) FROM flow_engine_pages WHERE NOT opportunities_applied OR pending_count>0),'pending_receipts',(SELECT sum(pending_receipts) FROM flow_engine_capacity),'live_cards',(SELECT sum(live_cards) FROM flow_engine_capacity),'max_shard_cards',(SELECT max(live_cards) FROM flow_engine_capacity))"));
 const revision=()=>BigInt(pg('SELECT revision FROM home_rank_epoch WHERE singleton'));
 const rss=()=>Number(readFileSync('/proc/'+pid+'/status','utf8').match(/VmRSS:\s*(\d+)/)[1])/1024;
 const hwm=()=>Number(readFileSync('/proc/'+pid+'/status','utf8').match(/VmHWM:\s*(\d+)/)[1])/1024;
@@ -173,9 +176,9 @@ const cohort=()=>({offered:0,complete:0,full:0,dropped:0,results:{},markers:{},a
 function summarize(c,wall){return {offered:c.offered,complete:c.complete,full:c.full,dropped:c.dropped,results:c.results,markers:c.markers,acks:c.acks,
   complete_per_second:+(c.complete/wall).toFixed(1),full_per_second:+(c.full/wall).toFixed(1),p95_ms:percentile(c.nav,.95),p99_ms:percentile(c.nav,.99),service_p95_ms:percentile(c.service,.95)};}
 async function stage(){
-  const seconds=10,total=rate*seconds;
+  const seconds=stageSeconds,total=rate*seconds;
   assert.ok(await settle(),'pre-stage projection not settled');
-  const before=snapshot(),sqlBefore=stats(),groupsBefore=groups(),connectionsBefore=liveConnections(),epochBefore=revision(),cpuBefore=cpu(),begin=Date.now();
+  const before=snapshot(),storageBefore=storage(),sqlBefore=stats(),groupsBefore=groups(),connectionsBefore=liveConnections(),epochBefore=revision(),cpuBefore=cpu(),begin=Date.now();
   const logOffset=readFileSync(out+'/tor-home-server.log','utf8').length;
   let peak=rss(),duplicateWitness=0,editError=null;
   const samples={guest:cohort(),member:cohort()},seen={},pending=new Set(),drops={scheduler:0,capacity:0};
@@ -203,7 +206,8 @@ async function stage(){
   }
   await Promise.all(pending);clearInterval(sampler);
   const wall=(performance.now()-t0)/1000,finished=Date.now(),cpuAfter=cpu(),editMs=await mutation,epochAfter=revision();
-  const projected=await settle(),after=snapshot(),sql=diff(sqlBefore,stats()),pages=newPages(before,after);
+  const storageAtEnd=storage(),settleStarted=performance.now();
+  const projected=await settle(),settleMs=Math.round(performance.now()-settleStarted),after=snapshot(),storageAfter=storage(),sql=diff(sqlBefore,stats()),pages=newPages(before,after);
   const actual=diff(before.totals,after.totals);
   const expected={opportunities:0,rendered:0,views:0,clicks:0};
   let acked=0,wrongCards=0,wrongMask=0;
@@ -224,7 +228,7 @@ async function stage(){
   const markers={};for(const m of stageLog.matchAll(/compact marker omitted reason=([a-z_]+)/g))tally(markers,m[1]);
   const deadlinePhases={};for(const m of stageLog.matchAll(/compact registration deadline phase=([a-z_]+)/g))tally(deadlinePhases,m[1]);
   const wal=Number(pg("SELECT pg_wal_lsn_diff('"+after.wal+"','"+before.wal+"')::bigint"));
-  const summary={rate,poolSize,connectionsBefore,connectionsAfter:liveConnections(),queryGroups:groupDelta(groupsBefore,groups()),seconds,total,complete,full,p95_ms:percentile(nav,.95),p99_ms:percentile(nav,.99),service_p95_ms:percentile(service,.95),
+  const summary={rate,poolSize,liveCardLimit,storageBefore,storageAtEnd,storageAfter,settleMs,connectionsBefore,connectionsAfter:liveConnections(),queryGroups:groupDelta(groupsBefore,groups()),seconds,total,complete,full,p95_ms:percentile(nav,.95),p99_ms:percentile(nav,.99),service_p95_ms:percentile(service,.95),
     complete_per_second:+(complete/wall).toFixed(1),full_per_second:+(full/wall).toFixed(1),byCohort,drops,editMs,editError,epochAdvanced:epochAfter>epochBefore,
     indexed:sql.indexed_hydrates,reference:sql.reference_queries,weighted:sql.weighted_reads,sql,diagnostics,diagnosticError,
     rss_peak_mib:Math.ceil(peak),lifetime_hwm_mib:Math.ceil(hwm()),cpu_pct:Math.round(100*(cpuAfter-cpuBefore)/wall),wal_bytes:wal,
@@ -240,7 +244,9 @@ async function main(){
   assert.equal(process.env.GITHUB_ACTIONS,'true');
   assert.equal(process.env.TOR_FLOW_MODE,'compact');
   assert.equal(process.env.TOR_HOME_RANKED_ENABLED,'1');
-  assert.ok([3,6].includes(poolSize));
+  assert.equal(poolSize,3);
+  assert.ok([10,60].includes(stageSeconds));
+  assert.equal(liveCardLimit,stageSeconds===60?50000:6250);
   assert.equal(process.env.TOR_FLOW_COMPACT_SHADOW_ENABLED,'0');
   assert.match(process.env.TEST_DATABASE_URL||'',/^postgresql:\/\/tor_app:[a-zA-Z0-9._-]+@127\.0\.0\.1:5432\/tor_ci$/);
   assert.ok([100,250,500,1000].includes(rate)&&Number.isInteger(pid)&&pid>1&&out);
