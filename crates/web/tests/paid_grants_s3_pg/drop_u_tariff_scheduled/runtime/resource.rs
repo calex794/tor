@@ -1,5 +1,5 @@
 //! Exact disposable service resource sources, not host-wide estimates.
-use super::{resources, PgCatalog};
+use super::{query_pg, resources};
 use std::{
     env, fs,
     path::{Path, PathBuf},
@@ -100,17 +100,23 @@ impl Probe {
     }
 }
 
-type Stats = (i64, i64, i64, i64, i64, i64, i64, String);
+type Stats = [i64; 8];
 
-async fn stats(catalog: &PgCatalog) -> Stats {
-    sqlx::query_as(
+async fn stats(url: &str) -> Stats {
+    let output = query_pg(
+        url,
         "SELECT xact_commit,xact_rollback,blks_read,blks_hit,temp_bytes,tup_updated,
-                deadlocks,pg_current_wal_insert_lsn()::text
-         FROM pg_stat_database WHERE datname=current_database()",
+                deadlocks,pg_wal_lsn_diff(pg_current_wal_insert_lsn(),'0/0')::bigint
+         FROM pg_stat_database WHERE datname=current_database()"
+            .to_owned(),
     )
-    .fetch_one(&catalog.pool())
-    .await
-    .unwrap()
+    .await;
+    output
+        .split('|')
+        .map(|field| field.parse::<i64>().unwrap())
+        .collect::<Vec<_>>()
+        .try_into()
+        .unwrap()
 }
 
 fn delta(before: i64, after: i64) -> i64 {
@@ -126,8 +132,8 @@ pub(super) struct Window {
 }
 
 impl Window {
-    pub(super) async fn start(probe: &Probe, catalog: &PgCatalog) -> Self {
-        let stats = stats(catalog).await;
+    pub(super) async fn start(probe: &Probe, url: &str) -> Self {
+        let stats = stats(url).await;
         let initial = probe.sample();
         Self {
             initial,
@@ -146,18 +152,11 @@ impl Window {
         self.observe(probe.sample());
     }
 
-    pub(super) async fn finish(mut self, probe: &Probe, catalog: &PgCatalog) -> Report {
+    pub(super) async fn finish(mut self, probe: &Probe, url: &str) -> Report {
         let end = probe.sample();
         self.observe(end);
-        let after = stats(catalog).await;
-        let wal_bytes: i64 =
-            sqlx::query_scalar("SELECT pg_wal_lsn_diff($2::text::pg_lsn,$1::text::pg_lsn)::bigint")
-                .bind(&self.stats.7)
-                .bind(&after.7)
-                .fetch_one(&catalog.pool())
-                .await
-                .unwrap();
-        assert!(wal_bytes >= 0);
+        let after = stats(url).await;
+        let wal_bytes = delta(self.stats[7], after[7]);
         Report {
             pg_cpu_us: end.pg_cpu_us.checked_sub(self.initial.pg_cpu_us).unwrap(),
             pg_peak_bytes: self.pg_peak_bytes,
@@ -166,13 +165,13 @@ impl Window {
                 .checked_sub(self.initial.minio_cpu_ticks)
                 .unwrap(),
             minio_peak_rss_kib: self.minio_peak_rss_kib,
-            commits: delta(self.stats.0, after.0),
-            rollbacks: delta(self.stats.1, after.1),
-            blocks_read: delta(self.stats.2, after.2),
-            blocks_hit: delta(self.stats.3, after.3),
-            temp_bytes: delta(self.stats.4, after.4),
-            tuples_updated: delta(self.stats.5, after.5),
-            deadlocks: delta(self.stats.6, after.6),
+            commits: delta(self.stats[0], after[0]),
+            rollbacks: delta(self.stats[1], after[1]),
+            blocks_read: delta(self.stats[2], after[2]),
+            blocks_hit: delta(self.stats[3], after[3]),
+            temp_bytes: delta(self.stats[4], after[4]),
+            tuples_updated: delta(self.stats[5], after[5]),
+            deadlocks: delta(self.stats[6], after[6]),
             wal_bytes,
         }
     }
@@ -216,7 +215,10 @@ impl Report {
 #[test]
 fn exact_cgroup_cpu_counter() {
     assert_eq!(
-        counter("usage_usec 123\nuser_usec 100\nsystem_usec 23\n", "usage_usec"),
+        counter(
+            "usage_usec 123\nuser_usec 100\nsystem_usec 23\n",
+            "usage_usec"
+        ),
         123
     );
 }
