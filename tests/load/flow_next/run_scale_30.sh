@@ -158,6 +158,12 @@ if [[ "${TOR_SCALE_DIAGNOSTIC:-0}" == 1 && "${TOR_SCALE_FINAL:-0}" != 1 ]]; then
     deny=1
   fi
   stop_server
+  if start_server "$control_url" legacy "$root/rollback-server.log"; then
+    TOR_TEST_HEARTBEAT_MODE=off TOR_TEST_PROOF_DB="$control_url" node tests/load/flow_next/flow_engine_heartbeat_30.cjs >>"$root/transport-proof.log" 2>&1 || deny=1
+  else
+    deny=1
+  fi
+  stop_server
   if [[ -f "$root/transport-proof.log" ]]; then cat "$root/transport-proof.log"; fi
   exit "$deny"
 fi
