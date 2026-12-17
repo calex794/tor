@@ -15,6 +15,8 @@ pub const MAX_MARKER_BYTES: usize = HEADER + 2 + 9 * manifest::MAX_CARDS + TAG_B
 #[derive(Debug, PartialEq, Eq)]
 pub struct VerifiedMarker {
     pub digest: Tag,
+    pub(crate) nonce: Tag,
+    pub(crate) key_id: u32,
     pub issued_ms: i64,
     pub expires_ms: i64,
     pub cards: Vec<CardObservation>,
@@ -152,6 +154,8 @@ fn authenticate(keys: &Keyring, marker: &[u8], current_epoch: i64) -> Option<Ver
     }
     Some(VerifiedMarker {
         digest: Sha256::digest(tag).into(),
+        nonce: body[29..HEADER].try_into().ok()?,
+        key_id,
         issued_ms,
         expires_ms,
         cards,

@@ -1,4 +1,6 @@
 use super::*;
+
+mod deferred;
 use crate::repositories::feedback::discovery::ACTOR_DISCOVERY_CTE;
 use sha2::{Digest, Sha256};
 

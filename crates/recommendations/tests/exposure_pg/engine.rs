@@ -534,3 +534,109 @@ async fn engine_rejects_impossible_view_age_without_rewriting_receipts() {
     tx.commit().await.unwrap();
     f.cleanup().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires disposable PostgreSQL 18 tor_ci"]
+async fn deferred_marker_atomic_admission_and_replay_pg() {
+    use tor_recommendations::domain::flow_engine::witness::deferred;
+    let f = Fixture::new(1).await;
+    let health = PgExposureHealth::new(f.pool.clone());
+    let now = health.clock_ms().await.unwrap();
+    let lease = health
+        .start_epoch(
+            &worker_registration_key().unwrap(),
+            None,
+            now,
+            HealthCounters::default(),
+        )
+        .await
+        .unwrap();
+    let store = PgFlowEngine::new(f.pool.clone());
+    let keys = Keyring::new(Key::new(71, [71; 32]).unwrap(), None).unwrap();
+    let marker = deferred::issue(&keys, lease.epoch, now, &[f.card(0)]).unwrap();
+    let mut packet = u16::try_from(marker.len()).unwrap().to_be_bytes().to_vec();
+    packet.extend_from_slice(&marker);
+    let mut payload = [0; 39];
+    payload[..4].copy_from_slice(&[1, 1, 1, 0]);
+    payload[4..36].copy_from_slice(&marker[marker.len() - 32..]);
+    payload[36] = 1;
+    packet.extend_from_slice(&payload);
+    let digest: Tag = deferred::verify(&keys, &marker, lease.epoch, now)
+        .unwrap()
+        .digest;
+    let shard = i16::from(digest[0] % 16);
+    let present = || {
+        sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS(SELECT 1 FROM flow_engine_pages WHERE digest=$1)",
+        )
+        .bind(digest.as_slice())
+        .fetch_one(&f.pool)
+    };
+    assert!(!present().await.unwrap());
+    let mut hold = f.pool.begin().await.unwrap();
+    sqlx::query("SELECT shard FROM flow_engine_capacity WHERE shard=$1 FOR UPDATE")
+        .bind(shard)
+        .fetch_one(&mut *hold)
+        .await
+        .unwrap();
+    assert!(
+        store
+            .append_deferred_organic(&keys, &packet, None, lease.epoch)
+            .await
+            .is_err()
+    );
+    hold.rollback().await.unwrap();
+    assert!(!present().await.unwrap());
+    assert!(store.capacity_reconciled().await.unwrap());
+    let (a, b) = tokio::join!(
+        store.append_deferred_organic(&keys, &packet, None, lease.epoch),
+        store.append_deferred_organic(&keys, &packet, None, lease.epoch),
+    );
+    let (a, b) = (a.unwrap(), b.unwrap());
+    let expected = [1, 0, 0];
+    assert!(
+        (a == EngineReceipt::Stored(expected) && b == EngineReceipt::Existing(expected))
+            || (b == EngineReceipt::Stored(expected) && a == EngineReceipt::Existing(expected))
+    );
+    let mut conflict = packet.clone();
+    *conflict.last_mut().unwrap() = 1;
+    assert_eq!(
+        store
+            .append_deferred_organic(&keys, &conflict, None, lease.epoch)
+            .await
+            .unwrap(),
+        EngineReceipt::Conflict
+    );
+    assert!(store.project_next().await.unwrap());
+    assert!(store.projection_is_clear().await.unwrap());
+    assert!(store.capacity_reconciled().await.unwrap());
+    let count: i64 = sqlx::query_scalar("SELECT sum(rendered)::bigint FROM flow_engine_hourly WHERE book_id=$1")
+        .bind(f.books[0])
+        .fetch_one(&f.pool)
+        .await
+        .unwrap();
+    assert_eq!(count, 1);
+    let mut tx = f.pool.begin().await.unwrap();
+    sqlx::query("DELETE FROM flow_engine_receipts WHERE page=$1")
+        .bind(digest.as_slice())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM flow_engine_pages WHERE digest=$1")
+        .bind(digest.as_slice())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE flow_engine_capacity SET live_cards=live_cards-1 WHERE shard=$1")
+        .bind(shard)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM flow_engine_hourly WHERE book_id=$1")
+        .bind(f.books[0])
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    f.cleanup().await;
+}
