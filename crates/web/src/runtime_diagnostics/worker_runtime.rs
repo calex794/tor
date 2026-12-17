@@ -9,16 +9,18 @@ pub enum Worker {
     Schedule,
     GuestPrefix,
     ChapterSeo,
+    ScheduledTariff,
 }
 
 impl Worker {
-    pub(crate) const ALL: [Self; 6] = [
+    pub(crate) const ALL: [Self; 7] = [
         Self::Moderation,
         Self::Covers,
         Self::Import,
         Self::Schedule,
         Self::GuestPrefix,
         Self::ChapterSeo,
+        Self::ScheduledTariff,
     ];
 }
 

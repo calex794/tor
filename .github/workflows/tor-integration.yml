@@ -142,7 +142,7 @@ jobs:
     timeout-minutes: ${{ (((github.event_name == 'workflow_dispatch' && inputs.collect_coverage) || (github.event_name == 'pull_request' && contains(format('-{0}-', github.head_ref), '-test-coverage-'))) || (github.event_name == 'workflow_dispatch' && inputs.s061_previous_sha != '')) && 75 || 30 }}
     services:
       postgres:
-        image: postgres:18
+        image: public.ecr.aws/docker/library/postgres:18
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: tor-ci-postgres
@@ -459,6 +459,15 @@ jobs:
           cargo test -p tor-reading --test notification_preferences_pg -- --ignored --test-threads=1
           cargo test -p tor-web --test account_access_audit_pg -- --ignored --test-threads=1
           cargo test -p tor-web --test account_sessions_http_pg a_03_ -- --ignored --test-threads=1
+      - name: Final DROP-U planner scale comparison (disposable foundation only)
+        if: ${{ matrix.shard == 'foundation' }}
+        env:
+          TOR_CI_DROP_U_SCALE_FINAL: '1'
+        run: |
+          set -o pipefail
+          cargo test -p tor-books --test scheduled_release_pg paid_opening_settings::scale::enot_opening_scale_sweep_sparse_catalog_and_busy_frontier -- --ignored --exact --test-threads=1 --nocapture | tee "$RUNNER_TEMP/drop-u-planner-scale.log"
+          grep -Eq '(^|[[:space:]])DROP_U_TARIFF_PLANNER_AB_OK catalog=100000 settings=1024 baseline_pages=33 ready_pages=5 baseline_us=' "$RUNNER_TEMP/drop-u-planner-scale.log"
+          grep -Eq '(^|[[:space:]])DROP_U_TARIFF_PLANNER_SCALE_OK catalog=100000 settings=1024 pages=33 sweep_ms=' "$RUNNER_TEMP/drop-u-planner-scale.log"
       - name: Collect coverage after successful runtime acceptance
         if: ${{ success() && ((github.event_name == 'workflow_dispatch' && inputs.collect_coverage) || (github.event_name == 'pull_request' && contains(format('-{0}-', github.head_ref), '-test-coverage-'))) }}
         run: |
@@ -504,7 +513,7 @@ jobs:
         lane: [current, historical]
     services:
       postgres:
-        image: postgres:18
+        image: public.ecr.aws/docker/library/postgres:18
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: isolated-ci-only
@@ -567,7 +576,7 @@ jobs:
     timeout-minutes: 35
     services:
       postgres:
-        image: postgres:18
+        image: public.ecr.aws/docker/library/postgres:18
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: isolated-ci-only
@@ -616,7 +625,7 @@ jobs:
     timeout-minutes: 12
     services:
       postgres:
-        image: postgres:18
+        image: public.ecr.aws/docker/library/postgres:18
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: tor-disposable-ci-only
@@ -656,7 +665,7 @@ jobs:
     timeout-minutes: ${{ (inputs.client_perf_profile || 'ci') == 'ci' && 30 || 100 }}
     services:
       postgres:
-        image: postgres:18
+        image: public.ecr.aws/docker/library/postgres:18
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: tor-reader-ci-superuser
@@ -918,7 +927,7 @@ jobs:
     timeout-minutes: 40
     services:
       postgres:
-        image: postgres:18
+        image: public.ecr.aws/docker/library/postgres:18
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: tor-cover-browser-ci-superuser
@@ -1119,7 +1128,7 @@ jobs:
     timeout-minutes: 55
     services:
       postgres:
-        image: postgres:18
+        image: public.ecr.aws/docker/library/postgres:18
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: tor-obs09-pg
@@ -1197,7 +1206,7 @@ jobs:
     timeout-minutes: 25
     services:
       postgres:
-        image: postgres:18
+        image: public.ecr.aws/docker/library/postgres:18
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: tor-f02-ci-superuser
@@ -1291,7 +1300,7 @@ jobs:
       import_evidence: ${{ steps.foundation.outputs.import_evidence }}
     services:
       postgres:
-        image: postgres:18
+        image: public.ecr.aws/docker/library/postgres:18
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: tor-ci-postgres
@@ -1398,7 +1407,7 @@ jobs:
       foundation_evidence: ${{ steps.foundation.outputs.foundation_evidence }}
     services:
       postgres:
-        image: postgres:18
+        image: public.ecr.aws/docker/library/postgres:18
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: tor-ci-postgres
@@ -1507,7 +1516,7 @@ jobs:
       foundation_evidence: ${{ steps.foundation.outputs.foundation_evidence }}
     services:
       postgres:
-        image: postgres:18
+        image: public.ecr.aws/docker/library/postgres:18
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: tor-ci-postgres

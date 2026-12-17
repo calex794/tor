@@ -95,6 +95,8 @@ if name == "cargo" and "paid_grants_s3_pg" in args:
                    "DROP_U_TARIFF_STRESS_PACK_OK",
                    "DROP_U_TARIFF_SCHEDULED_TICK_OK",
                    "DROP_U_TARIFF_SCHEDULED_CYCLE_OK",
+                   "DROP_U_TARIFF_SCHEDULED_PROCESS_RESTART_OK",
+                   "DROP_U_TARIFF_READY_BATCH_OK",
                    "DROP_U_RUNTIME_VERIFIED_READER_OK",
                    "DROP_U_PAID_ASSET_VERIFIED_HTTP_OK",
                    "DROP_U_PAID_ASSET_VERIFIED_CHROMIUM_OK",
@@ -179,7 +181,8 @@ class SharedPaidE2EAcceptanceTests(unittest.TestCase):
                                maxsplit=1)[0]
                 self.assertIn("foundation_evidence: ${{ steps.foundation.outputs.foundation_evidence }}", job)
                 self.assertEqual(job.count("        id: foundation\n"), 1)
-                self.assertIn("image: postgres:18", job)
+                self.assertIn(("image: public.ecr.aws/docker/library/postgres:18"
+                              if filename == "tor-integration.yml" else "image: postgres:18"), job)
                 self.assertIn("    strategy:\n      fail-fast: false\n"
                               "      matrix:\n        lane: [paid, free, import]\n", job)
                 self.assertIn("TOR_PAID_E2E_LANE: ${{ matrix.lane }}", job)
@@ -423,6 +426,8 @@ class SharedPaidE2EAcceptanceTests(unittest.TestCase):
             "DROP_U_TARIFF_STRESS_PACK_OK",
             "DROP_U_TARIFF_SCHEDULED_TICK_OK",
             "DROP_U_TARIFF_SCHEDULED_CYCLE_OK",
+            "DROP_U_TARIFF_SCHEDULED_PROCESS_RESTART_OK",
+            "DROP_U_TARIFF_READY_BATCH_OK",
             "DROP_U_RUNTIME_VERIFIED_READER_OK",
             "DROP_U_PAID_ASSET_VERIFIED_HTTP_OK",
             "DROP_U_PAID_ASSET_VERIFIED_CHROMIUM_OK",
