@@ -1,0 +1,236 @@
+'use strict';
+// H-02/H-11: joint authenticated HOME + real cover storage resource evidence.
+// All writes target the disposable CI database, worker and loopback MinIO.
+const assert=require('node:assert/strict');
+const {randomBytes,createHash}=require('node:crypto');
+const {execFileSync}=require('node:child_process');
+const {chromium}=require('playwright');
+const {setFixtureDisplayName}=require('./browser_profile_fixture.cjs');
+const {attachPageProbe}=require('./client_perf_metrics.cjs');
+const {captureHome,reportHome}=require('./client_perf_home.cjs');
+const base='http://127.0.0.1:3098';
+const db=process.env.APP_URL;
+const output=process.env.TOR_COVER_BROWSER_SHOTS;
+const url=new URL(db||'invalid:');
+assert(process.env.GITHUB_ACTIONS==='true'&&
+  ['postgres:','postgresql:'].includes(url.protocol)&&url.hostname==='127.0.0.1'&&
+  url.port==='5432'&&url.pathname==='/tor_ci'&&url.username==='tor_app'&&
+  !url.search&&!url.hash&&output&&
+  process.env.TOR_COVER_S3_BUCKET==='tor-private-cover-ci'&&
+  process.env.AWS_ENDPOINT_URL_S3==='http://127.0.0.1:9000','disposable rich HOME fixture only');
+const run=Date.now().toString();
+const prefix='ci:client-perf-rich-home:'+run+':';
+function pg(statement){
+  return execFileSync('psql',['-XAtq','-v','ON_ERROR_STOP=1','--dbname',db,
+    '--command',statement],{encoding:'utf8',timeout:30000,stdio:['ignore','pipe','inherit']}).trim();
+}
+function id(value){
+  const n=Number(value);
+  assert(Number.isSafeInteger(n)&&n>0,'invalid fixture identity');
+  return n;
+}
+async function account(browser,name,viewport){
+  const context=await browser.newContext({viewport,deviceScaleFactor:1});
+  const page=await context.newPage();
+  const email='client-perf-rich-'+name+'-'+run+'@example.invalid';
+  await page.goto(base+'/register');
+  await page.getByLabel('Электронная почта').fill(email);
+  await page.getByLabel('Пароль (12–128 символов)').fill(randomBytes(24).toString('hex'));
+  await page.getByRole('button',{name:'Создать учётную запись'}).click();
+  await page.waitForURL('**/me');
+  await setFixtureDisplayName(page,'Rich HOME '+name+' '+run);
+  return {context,page,user:id(pg("SELECT id FROM users WHERE email_normalized='"+email+"'"))};
+}
+function seed(owner){
+  pg("BEGIN; INSERT INTO books(source_identity,target_language,title,visibility,access_level,owner_user_id,genres) "+
+    "SELECT '"+prefix+"'||n,'ru','Rich HOME '+n,'public','basic',"+owner+",ARRAY['Фэнтези'] "+
+    "FROM generate_series(1,1000) n; "+
+    "INSERT INTO book_members(book_id,user_id,role) SELECT id,"+owner+",'owner' FROM books "+
+    "WHERE source_identity LIKE '"+prefix+"%' ON CONFLICT(book_id,user_id) DO NOTHING; "+
+    "INSERT INTO book_recommendation_audiences(book_id,audience) SELECT id,'general' FROM books "+
+    "WHERE source_identity LIKE '"+prefix+"%'; "+
+    "INSERT INTO chapters(book_id,chapter_no,title,visibility,access_level,price_amount) "+
+    "SELECT id,1,'Настоящее чтение','public','free',0 FROM books WHERE source_identity LIKE '"+prefix+"%'; "+
+    "INSERT INTO chapter_versions(chapter_id,version_no,body_markdown) SELECT c.id,1,repeat('Readable text ',40) "+
+    "FROM chapters c JOIN books b ON b.id=c.book_id WHERE b.source_identity LIKE '"+prefix+"%'; "+
+    "INSERT INTO chapter_publications(chapter_id,version_id) SELECT c.id,v.id FROM chapters c "+
+    "JOIN chapter_versions v ON v.chapter_id=c.id JOIN books b ON b.id=c.book_id "+
+    "WHERE b.source_identity LIKE '"+prefix+"%'; COMMIT;");
+  const ids=pg("SELECT id FROM books WHERE source_identity LIKE '"+prefix+"%' AND visibility='public' ORDER BY id").split('\n').map(id);
+  assert.equal(ids.length,1000);
+  assert.equal(Number(pg("SELECT count(*) FROM rec_public_books WHERE id IN("+ids.join(',')+")")),1000);
+  return new Set(ids);
+}
+async function read(actor,book){
+  const [chapter,version]=pg("SELECT c.id,v.id FROM chapters c JOIN chapter_publications p ON p.chapter_id=c.id "+
+    "JOIN chapter_versions v ON v.id=p.version_id WHERE c.book_id="+book).split('|').map(id);
+  const page=actor.page;
+  assert.equal((await page.goto(base+'/reader/'+chapter)).status(),200);
+  await page.waitForFunction(()=>document.querySelector('[data-free-progress-chapter]')?.dataset.freeProgressReady==='1');
+  await page.evaluate(async ({chapter,version})=>{
+    const csrf=document.querySelector('[data-free-progress-chapter]').dataset.freeProgressCsrf;
+    async function save(offset,revision){
+      const response=await fetch('/api/v1/me/progress/free',{method:'PUT',credentials:'same-origin',
+        headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},
+        body:JSON.stringify({chapter_id:String(chapter),version_id:String(version),block_id:1,
+          char_offset:offset,expected_revision:revision})});
+      if(!response.ok)throw Error('real reader progress rejected: '+response.status);
+      return response.json();
+    }
+    const first=await save(3,0);
+    await save(13,first.revision);
+  },{chapter,version});
+  assert.equal(Number(pg('SELECT count(*) FROM reader_chapter_completions WHERE user_id='+actor.user)),1);
+}
+async function home(actor){
+  assert.equal((await actor.page.goto(base+'/')).status(),200);
+  const result=await actor.page.evaluate(()=>{
+    const ids=selector=>[...document.querySelectorAll(selector)]
+      .map(a=>Number(a.getAttribute('href')?.match(/^\/books\/(\d+)$/)?.[1]))
+      .filter(n=>Number.isSafeInteger(n)&&n>0);
+    return {all:ids('a[data-flow-link][href^="/books/"]'),
+      rec:ids('[data-rec-panel] a[data-rec-link][href^="/books/"]')};
+  });
+  assert.equal(new Set(result.all).size,result.all.length,'duplicate canonical HOME card');
+  assert.equal(new Set(result.rec).size,result.rec.length,'duplicate recommendation');
+  assert(result.rec.length>=5,'personalized HOME has fewer than five recommendation links');
+  return result;
+}
+async function png(page,book){
+  // Synthetic but distinct 480x720 textured source rasters, not shared 1px assets.
+  const data=await page.evaluate(book=>{
+    const canvas=document.createElement('canvas');
+    canvas.width=480;canvas.height=720;
+    const c=canvas.getContext('2d');
+    let state=book>>>0;
+    const rand=()=>{state=(Math.imul(state,1664525)+1013904223)>>>0;return state/4294967296;};
+    const gradient=c.createLinearGradient(0,0,480,720);
+    gradient.addColorStop(0,'hsl('+Math.floor(rand()*360)+' 65% 35%)');
+    gradient.addColorStop(1,'hsl('+Math.floor(rand()*360)+' 70% 65%)');
+    c.fillStyle=gradient;c.fillRect(0,0,480,720);
+    for(let i=0;i<600;i++){
+      c.fillStyle='rgba('+Math.floor(rand()*255)+','+Math.floor(rand()*255)+','+
+        Math.floor(rand()*255)+',0.35)';
+      c.fillRect(Math.floor(rand()*480),Math.floor(rand()*720),10+Math.floor(rand()*90),6+Math.floor(rand()*55));
+    }
+    c.fillStyle='white';c.font='bold 40px sans-serif';c.fillText(String(book),25,670);
+    return canvas.toDataURL('image/png').split(',')[1];
+  },book);
+  return Buffer.from(data,'base64');
+}
+async function cover(owner,reviewer,book,hashes){
+  const page=owner.page,review=reviewer.page;
+  const settings=base+'/me/books/'+book+'/settings/covers';
+  const publicCard=base+'/covers/'+book+'/card.webp';
+  assert.equal((await page.goto(settings)).status(),200,'fixture owner lost cover access');
+  await page.locator('[data-cover-picker-input]').setInputFiles({
+    name:'rich-home-'+book+'.png',mimeType:'image/png',buffer:await png(page,book)});
+  await page.getByRole('button',{name:'Загрузить обложку'}).click();
+  await page.waitForURL(settings);
+  assert.equal((await owner.context.request.get(publicCard)).status(),404,'unapproved cover leaked');
+  const selector='form[action^="/moderation/covers/"][action$="/decision"]';
+  const candidate=review.locator('article').filter({has:review.locator(selector),hasText:'Книга #'+book+' ·'});
+  for(let attempt=0;attempt<50;attempt++){
+    assert.equal((await review.goto(base+'/moderation/covers')).status(),200);
+    if(await candidate.count()===1)break;
+    await review.waitForTimeout(1000);
+  }
+  assert.equal(await candidate.count(),1,'cover worker did not expose exact candidate');
+  const preview=await reviewer.context.request.get(base+await candidate.locator('img[src^="/moderation/covers/"]').getAttribute('src'));
+  assert.equal(preview.status(),200);
+  const previewBytes=await preview.body();
+  assert.equal(previewBytes.subarray(8,12).toString(),'WEBP');
+  await preview.dispose();
+  const decision=r=>r.request().method()==='POST'&&/\/moderation\/covers\/\d+\/decision$/.test(r.url());
+  const [confirm]=await Promise.all([review.waitForResponse(decision),
+    candidate.locator(selector).locator('button[name=action][value=approve]').click()]);
+  assert.equal(confirm.status(),200);
+  assert.equal((await owner.context.request.get(publicCard)).status(),404,'confirmation published cover prematurely');
+  const [approved]=await Promise.all([review.waitForResponse(decision),
+    review.getByRole('button',{name:'Одобрить обложку'}).focus().then(()=>review.keyboard.press('Enter'))]);
+  assert.equal(approved.status(),303);
+  await review.waitForURL(base+'/moderation/covers',{waitUntil:'load'});
+  const response=await owner.context.request.get(publicCard);
+  assert.equal(response.status(),200,'approved public WebP unavailable');
+  const bytes=await response.body();
+  assert.equal(bytes.subarray(0,4).toString(),'RIFF');
+  assert.equal(bytes.subarray(8,12).toString(),'WEBP');
+  const digest=createHash('sha256').update(bytes).digest('hex');
+  assert(!hashes.has(digest),'cover fixture reused identical raster bytes');
+  hashes.add(digest);
+  await response.dispose();
+}
+async function loadVisible(actor,approved){
+  const page=actor.page;
+  const ids=await page.locator('img[src^="/covers/"][src$="/card.webp"]').evaluateAll(
+    images=>[...new Set(images.map(img=>Number(img.getAttribute('src').split('/')[2])))]);
+  for(const book of ids.filter(n=>approved.has(n))){
+    const image=page.locator('img[src="/covers/'+book+'/card.webp"]').first();
+    if(!await image.isVisible())continue;
+    await image.scrollIntoViewIfNeeded();
+    await page.waitForFunction(book=>[...document.querySelectorAll('img[src="/covers/'+book+'/card.webp"]')]
+      .some(img=>img.complete&&img.naturalWidth>0&&img.naturalHeight>0),book,{timeout:15000});
+  }
+  const loaded=await page.locator('img[src^="/covers/"][src$="/card.webp"]').evaluateAll(
+    images=>[...new Set(images.filter(img=>img.complete&&img.naturalWidth>0&&img.naturalHeight>0)
+      .map(img=>Number(img.getAttribute('src').split('/')[2])))]);
+  return loaded.filter(n=>approved.has(n));
+}
+(async()=>{
+  const browser=await chromium.launch({headless:true});
+  try{
+    const desktop={width:1440,height:900},mobile={width:390,height:844};
+    const owner=await account(browser,'owner',desktop);
+    const reviewer=await account(browser,'reviewer',desktop);
+    pg('INSERT INTO account_roles(user_id,role,is_active) VALUES('+reviewer.user+",'moderator',TRUE)");
+    const inventory=seed(owner.user);
+    const actors=[await account(browser,'desktop',desktop),await account(browser,'mobile',mobile)];
+    const all=[...inventory];
+    await read(actors[0],all[0]);await read(actors[1],all[1]);
+    const initial=await Promise.all(actors.map(home));
+    const targets=new Set();
+    for(const entry of initial){
+      const rec=entry.rec.filter(n=>inventory.has(n));
+      const other=entry.all.filter(n=>inventory.has(n)&&!rec.includes(n));
+      assert(rec.length>=5&&other.length>=16,'rich HOME fixture coverage unavailable');
+      for(const n of [...rec,...other.slice(0,16)])targets.add(n);
+    }
+    assert(targets.size>=21&&targets.size<=64,'unexpected cover generation workload');
+    const approved=new Set(),hashes=new Set();
+    for(const book of targets){
+      await cover(owner,reviewer,book,hashes);
+      approved.add(book);
+      if(approved.size%8===0)console.log('TOR_CLIENT_PERF_RICH_HOME_COVERS '+approved.size);
+    }
+    assert.equal(hashes.size,approved.size);
+    await owner.context.close();await reviewer.context.close();
+    const results=[];
+    for(const [index,actor] of actors.entries()){
+      // New browser pages avoid retaining previous navigation in the sampled page.
+      await actor.page.close();
+      actor.page=await actor.context.newPage();
+      const probe=await attachPageProbe(actor.page);
+      const device=index===0?'desktop':'mobile';
+      for(const scheme of ['light','dark']){
+        await actor.page.emulateMedia({colorScheme:scheme});
+        probe.resetNetwork();
+        const entry=await home(actor);
+        const initialSample=await captureHome(actor.page,probe,'rich-home-initial');
+        results.push({device,scheme,phase:'initial',sample:initialSample});
+        const loaded=await loadVisible(actor,approved);
+        const loadedRec=loaded.filter(n=>entry.rec.includes(n));
+        assert(loaded.length>=16,'too few verified real covers on the same personalized HOME');
+        assert(loadedRec.length>=5,'too few verified covers in native recommendation cards');
+        const sample=await captureHome(actor.page,probe,'rich-home-decoded');
+        assert(sample.home.loadedCovers>=loaded.length&&sample.home.loadedCoverPixels>0);
+        const witness={verifiedDistinctCovers:loaded.length,verifiedRecommendationCovers:loadedRec.length,
+          fixtureBooks:inventory.size,approvedDistinctRasters:approved.size};
+        results.push({device,scheme,phase:'decoded',witness,sample});
+        console.log('TOR_CLIENT_PERF_RICH_HOME '+JSON.stringify({device,scheme,...witness}));
+      }
+      await actor.context.close();
+    }
+    assert.equal(results.length,8);
+    reportHome(browser,output,'client-perf-home-rich.json','real-pg-minio-rich-personalized-home',results);
+  }finally{await browser.close();}
+})().catch(error=>{console.error(error.stack||error);process.exitCode=1;});
