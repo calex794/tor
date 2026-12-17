@@ -3,10 +3,84 @@
   'use strict';
   if (!('IntersectionObserver' in window)) return;
   const states = new Map();
+  function compactTransport() {
+    const marker = document.querySelector('meta[name="tor-flow-page"]');
+    const rawTag = marker?.content;
+    const count = Number(marker?.dataset.cards);
+    if (!rawTag || !/^[A-Za-z0-9_-]{43}$/.test(rawTag) ||
+        !Number.isInteger(count) || count < 1 || count > 128) return null;
+    let tag;
+    try {
+      tag = Uint8Array.from(atob(rawTag.replace(/-/g, '+').replace(/_/g, '/') + '='),
+        ch => ch.charCodeAt(0));
+    } catch (_) { return null; }
+    if (tag.length !== 32) return null;
+    const width = Math.ceil(count / 8);
+    const eventKinds = ['rendered', 'view', 'click'];
+    let bits = new Uint8Array(3 * width), views = new Map(), seq = 0, timer = null;
+    const retryMs = [150, 400, 1200];
+
+    async function send(frame, retry = 0) {
+      try {
+        const response = await fetch('/api/v1/flow/observations', {
+          method: 'POST', credentials: 'same-origin', cache: 'no-store',
+          referrerPolicy: 'no-referrer', keepalive: true,
+          headers: {'Content-Type': 'application/octet-stream', 'X-Tor-Observation': '1'},
+          body: frame
+        });
+        if ((response.status === 425 || response.status === 503) && retry < retryMs.length) {
+          setTimeout(() => send(frame, retry + 1), retryMs[retry]);
+        }
+      } catch (_) {
+        if (retry < retryMs.length) setTimeout(() => send(frame, retry + 1), retryMs[retry]);
+      }
+    }
+
+    function flush() {
+      clearTimeout(timer);
+      timer = null;
+      if (seq >= 3 * count || !bits.some(Boolean)) return;
+      const frame = new Uint8Array(36 + bits.length + 4 * views.size);
+      frame.set([1, count, 0, 0]);
+      new DataView(frame.buffer).setUint16(2, ++seq, true);
+      frame.set(tag, 4);
+      frame.set(bits, 36);
+      let at = 36 + bits.length;
+      for (const index of Array.from(views.keys()).sort((a, b) => a - b)) {
+        const view = views.get(index), ms = view.continuous_visible_ms;
+        frame.set([128 | view.visible_percent, ms & 255, (ms >>> 8) & 255, (ms >>> 16) & 255], at);
+        at += 4;
+      }
+      bits = new Uint8Array(3 * width);
+      views = new Map();
+      void send(frame);
+    }
+
+    function offer(index, kind, details) {
+      const type = eventKinds.indexOf(kind);
+      if (!Number.isInteger(index) || index < 0 || index >= count || type < 0) return;
+      const pos = type * width + (index >>> 3);
+      bits[pos] |= 1 << (index & 7);
+      if (type === 1) views.set(index, details);
+      timer ??= setTimeout(flush, 150);
+    }
+    window.addEventListener('pagehide', flush);
+    return {count, offer, flush};
+  }
+  const nodes = Array.from(document.querySelectorAll('[data-flow-proof]'));
+  const transport = compactTransport();
+  const ordinals = transport ? nodes.map(node => {
+    const raw = node.getAttribute('data-flow-index');
+    return raw !== null && /^(0|[1-9][0-9]{0,2})$/.test(raw) ? Number(raw) : -1;
+  }) : [];
+  const compact = transport && nodes.length === transport.count &&
+    ordinals.every(index => index >= 0 && index < transport.count) &&
+    new Set(ordinals).size === transport.count ? transport : null;
   const endpoint = '/api/v1/flow/observations';
   function emit(state, kind, details = {}) {
     if (state.sent.has(kind)) return;
     state.sent.add(kind);
+    compact?.offer(state.index, kind, details);
     const body = JSON.stringify({proof: state.proof, kind, ...details});
     async function attempt(retry) {
       try {
@@ -45,10 +119,11 @@
       state.ratio = entry.intersectionRatio; update(state);
     }
   }, {threshold: [0, 0.6, 1]});
-  for (const element of Array.from(document.querySelectorAll('[data-flow-proof]')).slice(0, 128)) {
+  for (const [index, element] of nodes.slice(0, 128).entries()) {
     const proof = element.getAttribute('data-flow-proof');
     if (!/^[A-Za-z0-9_-]{43}$/.test(proof || '')) continue;
-    const state = {element, proof, ratio: 0, timer: null, since: null, sent: new Set()};
+    const state = {element, proof, index: compact ? ordinals[index] : index,
+      ratio: 0, timer: null, since: null, sent: new Set()};
     states.set(element, state); emit(state, 'rendered'); observer.observe(element);
     element.addEventListener('click', event => {
       const link = event.target instanceof Element ? event.target.closest('a[data-flow-link]') : null;
@@ -57,6 +132,8 @@
   }
   document.addEventListener('visibilitychange', () => {
     for (const state of states.values()) { reset(state); update(state); }
+    // Mobile browsers may suspend timers while hidden without a pagehide event.
+    if (document.visibilityState === 'hidden') compact?.flush();
   });
   window.addEventListener('pagehide', () => { for (const state of states.values()) reset(state); });
 })();

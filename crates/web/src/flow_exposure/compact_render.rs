@@ -1,0 +1,219 @@
+//! Collect only trusted renderer output on the existing public observation surfaces.
+use super::Runtime;
+use axum::{extract::Request, http::Method};
+use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
+use std::{
+    collections::HashMap,
+    fmt::Write as _,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
+use tor_contracts::exposure::{CardObservation, ExposureSurface, ObservationIssuer};
+use tor_recommendations::domain::flow_engine::manifest::MAX_CARDS;
+
+const PROOF_PREFIX: &str = " data-flow-proof=\"";
+
+pub(super) struct Roster {
+    legacy: Arc<dyn ObservationIssuer>,
+    surfaces: &'static [ExposureSurface],
+    cards: Mutex<Vec<(String, CardObservation)>>,
+}
+
+impl ObservationIssuer for Roster {
+    fn issue(&self, card: CardObservation) -> Option<String> {
+        let proof = self.legacy.issue(card)?;
+        let room = self
+            .cards
+            .lock()
+            .ok()
+            .filter(|cards| cards.len() <= MAX_CARDS);
+        if let Some(mut cards) = room {
+            cards.push((proof.clone(), card));
+        }
+        Some(proof)
+    }
+}
+
+fn numeric_path(path: &str, prefix: &str) -> bool {
+    path.strip_prefix(prefix).is_some_and(|id| {
+        id.parse::<u64>()
+            .is_ok_and(|value| value > 0 && value.to_string() == id)
+    })
+}
+
+fn public_surfaces(path: &str) -> Option<&'static [ExposureSurface]> {
+    match path {
+        "/" => Some(&[ExposureSurface::Home]),
+        "/catalog" => Some(&[ExposureSurface::Catalog, ExposureSurface::Search]),
+        path if numeric_path(path, "/books/") => Some(&[ExposureSurface::BookDetail]),
+        path if numeric_path(path, "/reader/") => Some(&[ExposureSurface::ReaderEnd]),
+        _ => None,
+    }
+}
+
+pub(super) fn begin(state: &Runtime, request: &mut Request) -> Option<Arc<Roster>> {
+    if state.compact.is_none() || request.method() != Method::GET {
+        return None;
+    }
+    let surfaces = public_surfaces(request.uri().path())?;
+    let legacy = request
+        .extensions()
+        .get::<Arc<dyn ObservationIssuer>>()
+        .cloned()?;
+    let roster = Arc::new(Roster {
+        legacy,
+        surfaces,
+        cards: Mutex::default(),
+    });
+    let issuer: Arc<dyn ObservationIssuer> = roster.clone();
+    request.extensions_mut().insert(issuer);
+    Some(roster)
+}
+
+pub(super) async fn signed_marker(state: &Runtime, roster: &Roster, html: &str) -> Option<String> {
+    let source = state.compact.as_ref()?;
+    let epoch = state.gate.epoch()?;
+    let (cards, legacy) = {
+        let candidates = roster.cards.lock().ok()?;
+        let order = matching_order(&candidates, html)?;
+        let cards: Vec<_> = order.iter().map(|&i| candidates[i].1).collect();
+        let legacy = order
+            .iter()
+            .map(|&i| tor_recommendations::services::exposure::digest(&candidates[i].0))
+            .collect::<Result<Vec<_>, _>>()
+            .ok()?;
+        (cards, legacy)
+    };
+    if cards
+        .iter()
+        .any(|card| !roster.surfaces.contains(&card.surface))
+    {
+        return None;
+    }
+    // No browser marker before the page witness has committed. Opt out on
+    // uncertainty, without affecting the legacy script or the page body.
+    let tag = tokio::time::timeout(
+        Duration::from_millis(90),
+        source.register(&cards, &legacy, epoch),
+    )
+    .await
+    .ok()?
+    .ok()?;
+    Some(format!(
+        "<meta name=\"tor-flow-page\" content=\"{}\" data-cards=\"{}\">",
+        URL_SAFE_NO_PAD.encode(tag),
+        cards.len(),
+    ))
+}
+
+// Match every unique trusted issuance to the final HTML, not the order
+// in which independent server-side shelves happened to render.
+fn matching_order(candidates: &[(String, CardObservation)], html: &str) -> Option<Vec<usize>> {
+    if candidates.is_empty() || candidates.len() > MAX_CARDS {
+        return None;
+    }
+    let mut available = HashMap::with_capacity(candidates.len());
+    for (index, (proof, _)) in candidates.iter().enumerate() {
+        if !crate::auth_cookies::valid_token(proof)
+            || available.insert(proof.as_str(), index).is_some()
+        {
+            return None;
+        }
+    }
+    let mut order = Vec::with_capacity(candidates.len());
+    for tail in html.split(PROOF_PREFIX).skip(1) {
+        let marker = tail.split_once('"')?.0;
+        order.push(available.remove(marker)?);
+    }
+    available.is_empty().then_some(order)
+}
+
+/// Only called after a complete trusted roster and its witness have committed.
+/// Preserve each occurrence ordinal even if the browser reorders home shelves.
+pub(super) fn index_markers(html: &str) -> String {
+    let mut parts = html.split(PROOF_PREFIX);
+    let mut indexed = String::with_capacity(html.len());
+    indexed.push_str(parts.next().unwrap_or_default());
+    for (index, tail) in parts.enumerate() {
+        write!(indexed, " data-flow-index=\"{index}\"{PROOF_PREFIX}{tail}").expect("String");
+    }
+    indexed
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn proof(c: char) -> String {
+        std::iter::repeat_n(c, 43).collect()
+    }
+
+    fn home_card(book_id: i64) -> CardObservation {
+        CardObservation {
+            book_id,
+            surface: ExposureSurface::Home,
+            editorial: None,
+        }
+    }
+
+    fn html(tokens: &[&str]) -> String {
+        tokens
+            .iter()
+            .map(|token| format!("<article data-flow-proof=\"{token}\"></article>"))
+            .collect()
+    }
+
+    #[test]
+    fn public_paths_are_exact_and_do_not_admit_private_or_api_routes() {
+        assert_eq!(public_surfaces("/"), Some(&[ExposureSurface::Home][..]));
+        assert_eq!(
+            public_surfaces("/catalog"),
+            Some(&[ExposureSurface::Catalog, ExposureSurface::Search][..])
+        );
+        assert_eq!(
+            public_surfaces("/books/42"),
+            Some(&[ExposureSurface::BookDetail][..])
+        );
+        assert_eq!(
+            public_surfaces("/reader/42"),
+            Some(&[ExposureSurface::ReaderEnd][..])
+        );
+        for path in [
+            "/reader/0",
+            "/reader/042",
+            "/reader/42/",
+            "/reader/42/private",
+            "/read/odmen/42",
+            "/api/v1/books/42",
+            "/library",
+        ] {
+            assert!(public_surfaces(path).is_none());
+        }
+    }
+
+    #[test]
+    fn roster_matches_unique_proofs_in_final_html_order() {
+        let first = proof('A');
+        let second = proof('B');
+        let c1 = home_card(11);
+        let c2 = home_card(22);
+        let candidates = [(first.clone(), c1), (second.clone(), c2)];
+        assert_eq!(
+            matching_order(&candidates, &html(&[&first, &second])),
+            Some(vec![0, 1])
+        );
+        assert_eq!(
+            matching_order(&candidates, &html(&[&second, &first])),
+            Some(vec![1, 0])
+        );
+        let indexed = index_markers(&html(&[&second, &first]));
+        assert!(indexed.contains(&format!("data-flow-index=\"0\"{PROOF_PREFIX}{second}")));
+        assert!(indexed.contains(&format!("data-flow-index=\"1\"{PROOF_PREFIX}{first}")));
+        assert!(matching_order(&candidates, &html(&[&first, &first])).is_none());
+        assert!(matching_order(&candidates, &html(&[&first])).is_none());
+        assert!(matching_order(&candidates, &html(&[&first, &second, &first])).is_none());
+        assert!(matching_order(&[], "").is_none());
+        let oversized = vec![(first, c1); MAX_CARDS + 1];
+        assert!(matching_order(&oversized, "").is_none());
+    }
+}

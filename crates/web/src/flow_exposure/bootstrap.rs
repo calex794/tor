@@ -6,13 +6,21 @@ use tor_accounts::repositories::PgAccounts;
 /// Public AUTH=0 installations without an origin remain uninstrumented. The
 /// authenticated production branch already validates this same origin in main.
 pub async fn start(app: Router, accounts: Option<PgAccounts>) -> (Router, Option<JoinHandle<()>>) {
-    let (app, collector) = start_managed(app, accounts).await;
+    let (app, collector) = start_inner(app, accounts, false).await;
     (app, collector.map(|c| c.join))
 }
 
 pub async fn start_managed(
     app: Router,
     accounts: Option<PgAccounts>,
+) -> (Router, Option<ObservationCollector>) {
+    start_inner(app, accounts, true).await
+}
+
+async fn start_inner(
+    app: Router,
+    accounts: Option<PgAccounts>,
+    managed: bool,
 ) -> (Router, Option<ObservationCollector>) {
     let Some(accounts) = accounts else {
         return (app, None);
@@ -33,7 +41,7 @@ pub async fn start_managed(
     }
     let secure = origin.starts_with("https://");
     let guard = crate::editorial_http::observation_guard(&accounts);
-    let (runtime, mut worker) = Runtime::new(accounts, origin, secure, Some(guard));
+    let (mut runtime, mut worker) = Runtime::new(accounts, origin, secure, Some(guard));
     let enabled = !std::env::var("TOR_FLOW_OBSERVATIONS_ENABLED")
         .is_ok_and(|v| matches!(v.as_str(), "0" | "false" | "off"));
     if !enabled || !worker.store.available().await || !worker.health.available().await {
@@ -42,6 +50,26 @@ pub async fn start_managed(
     if worker.prepare().await.is_err() {
         return (runtime.attach_routes(app), None);
     }
-    let collector = worker.spawn_managed();
+    if managed {
+        match super::compact_config::from_env() {
+            Ok(Some(keys)) => {
+                let store = tor_recommendations::repositories::exposure::PgFlowEngine::new(
+                    runtime.accounts.pool().clone(),
+                );
+                if store.available().await {
+                    runtime = runtime.with_compact_policy(keys, crate::editorial_http::enabled());
+                } else {
+                    tracing::warn!("FLOW compact shadow schema unavailable; legacy remains active");
+                }
+            }
+            Ok(None) => {}
+            Err(()) => {
+                tracing::warn!("FLOW compact shadow configuration invalid; legacy remains active");
+            }
+        }
+    }
+    let compact = runtime.spawn_compact_worker();
+    let mut collector = worker.spawn_managed();
+    collector.compact = compact;
     (runtime.attach(app), Some(collector))
 }
