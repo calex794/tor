@@ -98,10 +98,7 @@ async fn run_contention(
     // Retry every receipt, including rolled-back and already committed work.
     let mut reopened = worker(f, schema).await;
     let retry = apply_group(&mut reopened, &[1, 2, 3], false, true).await;
-    assert_eq!(
-        retry,
-        if commit_first { (0, 0, 0) } else { (0, 0, 256) }
-    );
+    assert_eq!(retry, if commit_first { (0, 0, 0) } else { (0, 0, 256) });
     assert_eq!(snapshot(&mut reopened).await, expected);
     assert_eq!(receipt_count(&mut reopened).await, 3);
     assert_eq!(
