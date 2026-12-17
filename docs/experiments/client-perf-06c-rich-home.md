@@ -21,3 +21,7 @@ synthetic; only selected inventory books have covers, not all 1,000. No request
 interception, production changes, threshold calibration or deployment.
 The additional workload is bounded to 64 processed covers; require CI evidence
 before claiming acceptance.
+
+## First real CI attempt
+
+Run 49956305747: 23/25 jobs passed. The pre-existing four H-web-11 owner cover cases and account checks passed; the new workload failed before catalogue insertion because PostgreSQL interpreted `'+n'` as numeric addition. Correct to text concatenation `||n`, keep all acceptance requirements, and re-run on the updated main. No joint rich HOME measurements yet.

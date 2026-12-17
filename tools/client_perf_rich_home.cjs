@@ -43,7 +43,7 @@ async function account(browser,name,viewport){
 }
 function seed(owner){
   pg("BEGIN; INSERT INTO books(source_identity,target_language,title,visibility,access_level,owner_user_id,genres) "+
-    "SELECT '"+prefix+"'||n,'ru','Rich HOME '+n,'public','basic',"+owner+",ARRAY['Фэнтези'] "+
+    "SELECT '"+prefix+"'||n,'ru','Rich HOME '||n,'public','basic',"+owner+",ARRAY['Фэнтези'] "+
     "FROM generate_series(1,1000) n; "+
     "INSERT INTO book_members(book_id,user_id,role) SELECT id,"+owner+",'owner' FROM books "+
     "WHERE source_identity LIKE '"+prefix+"%' ON CONFLICT(book_id,user_id) DO NOTHING; "+

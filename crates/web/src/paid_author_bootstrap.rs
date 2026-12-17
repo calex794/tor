@@ -11,6 +11,7 @@ pub(super) struct PaidFlags {
     pub author: bool,
     pub s3_only: bool,
     pub selected_reader: bool,
+    pub scheduled_tariff: bool,
 }
 
 fn flag(name: &str, invalid: &'static str) -> Result<bool, &'static str> {
@@ -43,6 +44,9 @@ fn validate(
     }
     if flags.grants && !compiled_s3_paid {
         return Err("Paid grants require a build with --features s3-paid");
+    }
+    if flags.scheduled_tariff && !(flags.selected_reader && flags.s3_only) {
+        return Err("DROP-U tariff worker requires selected reader and S3-only PAID author mode");
     }
     Ok(flags)
 }
@@ -77,6 +81,10 @@ pub(super) fn from_environment(demo: bool) -> Result<PaidFlags, &'static str> {
             "TOR_DROP_U_SELECTED_READER_ENABLED",
             "TOR_DROP_U_SELECTED_READER_ENABLED must be 0 or 1",
         )?,
+        scheduled_tariff: flag(
+            "TOR_DROP_U_SCHEDULED_TARIFF_ENABLED",
+            "TOR_DROP_U_SCHEDULED_TARIFF_ENABLED must be 0 or 1",
+        )?,
     };
     validate_selected_reader(
         flags.selected_reader,
@@ -93,6 +101,11 @@ pub(super) fn from_environment(demo: bool) -> Result<PaidFlags, &'static str> {
     )
 }
 
+pub(super) fn record_tariff_startup(requested: bool, ready: bool) {
+    use tor_web::worker_runtime::{self, Worker};
+    worker_runtime::record_startup(Worker::ScheduledTariff, !requested, requested, ready);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -103,6 +116,7 @@ mod tests {
             author,
             s3_only,
             selected_reader: false,
+            scheduled_tariff: false,
         }
     }
 
@@ -119,6 +133,22 @@ mod tests {
                         grants && free_feature && free_bucket,
                     );
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn scheduled_tariff_requires_explicit_reader_and_bodyless_author() {
+        for selected_reader in [false, true] {
+            for s3_only in [false, true] {
+                let mut config = flags(true, true, s3_only);
+                config.selected_reader = selected_reader;
+                assert!(validate(config, false, true, true, true).is_ok());
+                config.scheduled_tariff = true;
+                assert_eq!(
+                    validate(config, false, true, true, true).is_ok(),
+                    selected_reader && s3_only,
+                );
             }
         }
     }

@@ -617,3 +617,149 @@ No tariff worker registration, activation, schema migration, key rotation,
 provider writes or deployment. Full exact-head CI, actual binary PG/MinIO
 browser/startup acceptance, retained-version and load/recovery evidence,
 and operator configuration review remain required before activation.
+
+## DROP-U2f7: explicit managed tariff runtime (default off)
+
+TOR_DROP_U_SCHEDULED_TARIFF_ENABLED is a separate strict 0/1 opt-in.
+Require the selected-reader runtime and bodyless PAID author mode with
+all their existing grants/auth/database/S3 gates. For the initial rollout,
+also require both prepared guest-prefix and chapter SEO workers. Probe the
+planner/claim/receipt schema with a four-second deadline and no mutation.
+The worker shares the existing selected text source Arc; do not construct
+another SDK client or keyring. Keep a pending value until the HTTP listener
+binds, and register exactly one handle with managed Backgrounds. On HTTP
+shutdown/error abort and join it; PostgreSQL leases and exact committed
+receipts recover interrupted work. The old S058 publication worker remains
+independent and does not become a tariff-copy fallback.
+
+Record the explicit default-off/readiness/start status and completed local
+cycle outcomes on the existing password-protected operator overview. A
+replayed plan or held frontier is not proof of progress, a deadline or
+technical failure must remain visible, and the 180-second local staleness
+threshold exceeds the configured 150-second full-cycle budget. Counters do
+not replace the durable cap/receipt ledger or prove remote-worker health.
+No migration, dependency or production configuration change. Actual binary
+PG/MinIO startup/restart/HTTP acceptance, scale/fairness testing and the
+operator deployment-environment allowlist review remain activation gates.
+
+### Deployment admission for selected reader and scheduled tariff
+
+The existing read-only VPS environment guard admits both reviewed default-off
+flags as strict booleans. Selected-reader admission requires explicit PAID
+grants plus the FREE bucket/origin; the existing PAID bucket/origin/key and
+S3-only author dependencies are not relaxed. Scheduled tariff additionally
+requires explicit selected reader, S3-only author, guest-prefix and chapter
+SEO preparation flags. The existing SEO worker admission validates the public
+SEO mode and reviewed generation. Preparation does not require public chapter
+SEO HTTP readiness; it remains separately controlled. The guard checks files
+without rewriting values or logging secrets. A valid configuration is not proof
+of provider access, schema readiness, binary acceptance or permission to enable
+production. No configuration is installed by this change.
+
+## DROP-U2f8: real managed process and restart witness
+
+Run the actual tor-web executable against the existing attested disposable
+PG18/loopback MinIO fixture after the accepted explicit cycle witness has
+observed no due bound claim. Use the same encrypted test bucket and V1 test
+key as the parent scenario; clear the child environment, disable the legacy
+S058 executor, and request the selected reader and both derivative workers.
+Create a two-chapter bound occurrence, hold its second chapter, and confirm
+that an omitted tariff flag leaves the first chapter paid across one polling
+period. A separately rejected boot with SEO preparation disabled must not
+change either chapter. Enable the worker: wait for one committed receipt,
+serve the exact FREE body via the real anonymous same-origin HTTP route,
+then send SIGTERM and require a successful process exit. Only after exit,
+release the test hold and expire the exact test lease to avoid a 120-second
+fixture sleep. Start a new process and observe the second commit, both
+exact original editions, one cap debit per chapter and the closed slot.
+Inspect the password-protected local operator row; no global queue cleanup.
+Mandatory DROP_U_TARIFF_SCHEDULED_PROCESS_RESTART_OK and negative missing-marker gate.
+This covers SINGLE and controlled lease expiry, not a natural 120-second
+outage, actual browser/TLS, large catalog or production throughput.
+
+## DROP-U-QUEUE: bounded ready batches over the durable slot index
+
+Reuse the existing PostgreSQL due-slot index, exact authorization, epoch,
+cap, receipt and selected-source implementation. Do not introduce a second
+execution queue. The planner uses an indexed keyset prefix of at most 256
+settings as a snapshot hint, bypassing ineligible, already-planned and
+exact exhausted-cap rows before opening at most 32 individual planning
+transactions. Recheck all actual authority inside the original Book-locked
+planner. Advance only through visited candidates; wrap at exhaustion.
+This retains a bounded reconciliation sweep for policy/owner changes; it is
+not a fully event-driven persisted planning queue. Existing explicit test
+API and 32-entry planner remain available as the baseline witness.
+
+The managed runtime polls one planning future and two independent bounded
+slot ticks concurrently in the same parent task. PostgreSQL SKIP LOCKED and
+the existing 120s lease fence remain the sole claim authority. At most 20
+chapters per claim, 90s total per tick, 45s planning budget. One completed
+batch records health; any error/deadline is visible. Sleep 100ms while a
+sweep remains or a slot was claimed, otherwise 15s; errors use 15s backoff.
+No spawned child tasks, unbounded fanout, changed tariff authorization or
+provider writes. A held book retains its existing lease-based retry while
+other due books progress. No new schema or dependencies. Test three due
+books including a held oldest frontier, distinct claims, exact read and
+receipt counts, cap conservation, inherited-policy revision reconciliation,
+and no lost tail beyond the 32-transaction bound.
+Require DROP_U_TARIFF_READY_BATCH_OK in the paid lane and missing-marker
+gate. Verify accepted real-process restart witness again.
+The 256-row bound applies to materialized candidate rows, not all SQL work;
+measure actual sparse/dense sweeps, due-queue latency, CPU/RAM and reader
+interference before rollout or raising concurrency. No production activation.
+
+## DROP-U2f9: sparse-catalog planner scale witness
+
+Exercise the existing accepted planning API on disposable PostgreSQL with
+100,000 synthetic books, 1,024 explicit settings and four real enabled
+policies. Start at the pre-fixture maximum ID. One locked first book must
+not prevent later pages from reaching the last enabled book. Require exact
+keyset coverage, 32-entry pages, an empty terminating page, recovery of the
+busy book on replay, unchanged caps, no duplicate slots or receipts. Report
+actual SQL/page-sweep elapsed time without the 15-second runtime pause.
+The current one-page-per-cycle runtime has a separate scheduling latency
+floor: 1,024 settings require 32 non-empty cycles (at least 480 seconds
+including initial delay), and 100,000 settings require 3,125 such cycles
+(at least 46,875 seconds). These bounds concern configured settings, not
+unconfigured catalog books. The fixture does not establish production
+throughput, worst-case due queue latency, or readiness to activate at that
+scale. Before enabling at high cardinality, shorten sweep latency without
+relaxing the existing bounded execution/lease or authorization fences.
+The fixture removes only its disposable, never-authorized scale books and
+preserves the four disabled authorization/slot histories. No production
+source, migration, dependency or activation change.
+
+### Paired baseline/ready replay on the same catalog
+
+Preserve the original cold/locked sweep. After all four active slots have
+been prepared, compare the baseline 32-row API with the ready 256-row API
+in baseline/ready/ready/baseline order. Every pass must visit the identical
+1,024 IDs in order, terminate in 33 versus 5 pages (including the empty
+terminator), preserve exact slot/cap/epoch snapshots and leave only four
+authorizations, four slots, four caps and zero receipts. Report all four
+elapsed times in microseconds via DROP_U_TARIFF_PLANNER_AB_OK. No claim
+of speedup before execution, and no timing-dependent CI assertion. This
+isolates repeated planning cost; due execution concurrency and reader
+interference need separate load evidence. Remove only the synthetic retired
+settings after disabling them, so explicit high fixture IDs cannot pollute
+later keyset tests. Preserve the four authorization/slot histories.
+
+### Final disposable scale fixture lifecycle
+
+The first paired run reached the A/B evidence, then PostgreSQL correctly
+rejected deleting owned books because book_members retains RESTRICT-protected
+history. Do not remove members or weaken that invariant to clean a test.
+Supersede physical-deletion cleanup: run the unchanged 100k/1024 comparison
+as the final database-consuming foundation workflow step, after all shared
+runtime and Line A checks and before the passive coverage collector.
+The ordinary scheduled_release_pg invocation excludes only the exact scale
+case; the final step executes it exactly once under a CI-only attestation and
+requires both real output markers. Disable the four exact policies and retire
+their fixture slots, preserve all 100k books and owner memberships and all
+1024 Off settings until GitHub destroys the disposable service. Verify counts
+and no live fixture slot. No production table or FK changes.
+
+Required CI uses the reviewed Docker Official Images ECR PostgreSQL location.
+Manual wrappers retain their existing image source; the parity assertion
+permits only that explicit image line difference in addition to preflight,
+not missing steps, services, tests or weaker guards.

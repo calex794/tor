@@ -40,8 +40,9 @@ async fn main() -> Result<(), Box<dyn Error>> {
     // S3-only paid author writes require explicit independent operator consent.
     // This does not modify any deployed flag or production storage.
     let paid_flags = paid_author_bootstrap::from_environment(demo)?;
-    #[cfg(not(feature = "s3-paid"))]
-    let _ = paid_flags;
+    paid_author_bootstrap::record_tariff_startup(paid_flags.scheduled_tariff, false);
+    #[cfg(feature = "s3-paid")]
+    let mut pending_tariff = None;
     let g09_operator_enabled = g09_bootstrap::enabled(demo)?;
     let guest_prefix_mode = guest_prefix_bootstrap::requested(demo)?;
     let mut pending_guest_prefix = None;
@@ -415,7 +416,12 @@ async fn main() -> Result<(), Box<dyn Error>> {
                     paid_flags,
                     paid_s3.as_ref(),
                     (&mut pending_guest_prefix, &mut pending_seo_worker),
-                )?;
+                )
+                .await?;
+                #[cfg(feature = "s3-paid")]
+                {
+                    pending_tariff = paid.scheduled_tariff;
+                }
                 #[cfg(feature = "s3-paid")]
                 let scheduled_paid = paid.signer.is_some() && paid.author.is_some();
                 #[cfg(not(feature = "s3-paid"))]
@@ -497,18 +503,8 @@ async fn main() -> Result<(), Box<dyn Error>> {
         chapter_import_requested,
         pending_chapter_import_worker.is_some(),
     );
-    worker_runtime::record_startup(
-        Worker::Schedule,
-        env::var("TOR_SCHEDULED_RELEASE_WORKER_ENABLED").as_deref() == Ok("0"),
-        schedule_mode.0,
-        pending_scheduled_release_worker.is_some(),
-    );
-    worker_runtime::record_startup(
-        Worker::GuestPrefix,
-        env::var("TOR_GUEST_PREFIX_WORKER_ENABLED").as_deref() == Ok("0"),
-        guest_prefix_mode.0,
-        pending_guest_prefix.is_some(),
-    );
+    book_schedule_worker::record_startup(schedule_mode, pending_scheduled_release_worker.is_some());
+    guest_prefix_bootstrap::record_startup(guest_prefix_mode, pending_guest_prefix.is_some());
     worker_runtime::record_chapter_seo_startup(seo_worker_requested, pending_seo_worker.is_some());
     let listener = tokio::net::TcpListener::bind(address).await?;
     // Bounded background task, fenced by PostgreSQL SKIP LOCKED and lease_epoch.
@@ -574,6 +570,8 @@ async fn main() -> Result<(), Box<dyn Error>> {
         tor_web::flow_runtime::Backgrounds::start(pending_security_retention.clone())?;
     backgrounds.extend(pending_guest_prefix.map(guest_prefix_bootstrap::start));
     backgrounds.extend(pending_seo_worker.map(chapter_seo_bootstrap::start));
+    #[cfg(feature = "s3-paid")]
+    backgrounds.extend(pending_tariff.map(paid_author_bootstrap::runtime::start_tariff));
     let (app, observations) =
         tor_web::flow_exposure::start_managed(app, pending_security_retention.clone()).await;
     let account_retention =

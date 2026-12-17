@@ -12,6 +12,8 @@ mod edge_cases;
 mod fences;
 #[path = "drop_u_tariff_scheduled/recovery.rs"]
 mod recovery;
+#[path = "drop_u_tariff_scheduled/runtime.rs"]
+mod runtime;
 #[path = "drop_u_tariff_scheduled/stress.rs"]
 mod stress;
 #[path = "drop_u_tariff_scheduled/tick.rs"]
@@ -303,6 +305,13 @@ pub(super) async fn verify(
     println!("DROP_U_TARIFF_STRESS_SINGLE_OK");
     Box::pin(tick::verify(url, (owner, session), (store, kek))).await;
     Box::pin(cycle::verify(url, (owner, session), (store, kek))).await;
+    Box::pin(cycle::verify_ready_batch(
+        url,
+        (owner, session),
+        (store, kek),
+    ))
+    .await;
+    Box::pin(runtime::verify(url, (owner, session), (store, kek))).await;
 }
 
 async fn verify_occurrence(
