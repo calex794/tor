@@ -144,8 +144,8 @@ pub(super) async fn verify(
         .build()
         .unwrap();
     let (mut cmd, origin) = command(stable.url, true);
-    cmd.env("TOR_SCHEDULED_RELEASE_WORKER_ENABLED", "1")
-        .env("TOR_SCHEDULE_JITTER_ENABLED", "1");
+    // The managed runtime must apply jitter without a separate selector.
+    cmd.env("TOR_SCHEDULED_RELEASE_WORKER_ENABLED", "1");
     let mut process = start(cmd, &origin, &http).await;
     let ready_now = scalar(
         stable.url,

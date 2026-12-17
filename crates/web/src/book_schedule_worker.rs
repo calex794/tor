@@ -105,7 +105,6 @@ pub async fn prepare(
 async fn drain_due_book_slots(
     author: &PgAuthoring,
     allow_paid: bool,
-    jitter: bool,
 ) -> Result<bool, AuthorError> {
     let mut processed = false;
     for _ in 0..MAX_BOOK_OCCURRENCES_PER_TICK {
@@ -113,7 +112,7 @@ async fn drain_due_book_slots(
         // worker reclaiming the same occurrence after its lease expires.
         let token = generate_session_token();
         let Some(claim) = author
-            .claim_due_book_slot_scoped_with_jitter(&token, allow_paid, jitter)
+            .claim_due_book_slot_scoped_with_jitter(&token, allow_paid, true)
             .await?
         else {
             break;
@@ -145,8 +144,7 @@ pub fn start(pending: Pending) -> tokio::task::JoinHandle<()> {
     worker_runtime::started(Worker::Schedule);
     println!("TOR S058 scheduled release worker enabled");
     println!("TOR S058 paid schedule release enabled={allow_paid}");
-    let jitter = env::var("TOR_SCHEDULE_JITTER_ENABLED").as_deref() == Ok("1");
-    println!("TOR S058 schedule jitter enabled={jitter}");
+    println!("TOR S058 schedule jitter enabled=true");
     tokio::spawn(async move {
         let mut interval = tokio::time::interval(std::time::Duration::from_secs(15));
         interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -167,7 +165,7 @@ pub fn start(pending: Pending) -> tokio::task::JoinHandle<()> {
                     }
                 }
             }
-            match drain_due_book_slots(&author, allow_paid, jitter).await {
+            match drain_due_book_slots(&author, allow_paid).await {
                 Ok(value) => processed |= value,
                 Err(error) => {
                     failed = true;
