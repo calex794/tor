@@ -89,6 +89,7 @@ console.log('FLOW_SCALE_DIAGNOSTIC ' + JSON.stringify({
   observedNotRegistered: [...seen].filter(digest => !registered.has(digest)).length,
   renderRejections: tally(Array.from(server.matchAll(/compact marker omitted.*?reason="?([a-z_]+)"?/g), m => m[1])),
   transport: browser.timingMetrics,
+  collectorFailureStages: tally(Array.from(server.matchAll(/compact collector unavailable phase=([a-z_]+) reason=([a-z_]+)/g), m => `${m[1]}_${m[2]}`)),
   registrationDeadlinePhases: tally(Array.from(server.matchAll(/compact registration deadline phase=([a-z_]+)/g), m => m[1])),
   progressUnavailablePhases: tally(Array.from(server.matchAll(/free progress unavailable phase=([a-z_]+)/g), m => m[1])),
   progress: Object.fromEntries(Object.entries(progress.metrics).filter(([key]) => /read|write|fail/i.test(key)))

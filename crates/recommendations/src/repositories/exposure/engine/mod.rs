@@ -10,6 +10,7 @@ use crate::domain::{
     },
 };
 use sqlx::{postgres::PgRow, PgPool, Postgres, Row, Transaction};
+use std::sync::atomic::{AtomicU8, Ordering};
 use tor_contracts::exposure::CardObservation;
 
 mod admission;
@@ -58,10 +59,25 @@ impl PgFlowEngine {
     }
 
     async fn transaction(&self) -> Result<Transaction<'_, Postgres>, ExposureError> {
+        self.transaction_probed(None).await
+    }
+
+    async fn transaction_probed(
+        &self,
+        probe: Option<&AtomicU8>,
+    ) -> Result<Transaction<'_, Postgres>, ExposureError> {
+        registration_phase(probe, 1);
         let mut tx = self.pool.begin().await?;
+        registration_phase(probe, 2);
         sqlx::query("SELECT set_config('statement_timeout','500ms',true),set_config('lock_timeout','50ms',true)")
             .execute(&mut *tx).await?;
         Ok(tx)
+    }
+}
+
+fn registration_phase(probe: Option<&AtomicU8>, phase: u8) {
+    if let Some(probe) = probe {
+        probe.store(phase, Ordering::Relaxed);
     }
 }
 

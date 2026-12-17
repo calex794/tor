@@ -59,9 +59,17 @@ impl Collector {
         cards: &[CardObservation],
         legacy: &[Tag],
         epoch: i64,
+        probe: Option<&std::sync::atomic::AtomicU8>,
     ) -> Result<Tag, ExposureError> {
         self.store
-            .register_linked(&self.keys, cards, epoch, self.editorial_enabled, legacy)
+            .register_linked_probed(
+                &self.keys,
+                cards,
+                epoch,
+                self.editorial_enabled,
+                legacy,
+                probe,
+            )
             .await
     }
 }

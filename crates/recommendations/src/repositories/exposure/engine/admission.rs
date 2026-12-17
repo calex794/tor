@@ -10,7 +10,7 @@ impl PgFlowEngine {
         cards: &[CardObservation],
         epoch: i64,
     ) -> Result<Tag, ExposureError> {
-        self.register(keys, cards, epoch, false, None).await
+        self.register(keys, cards, epoch, false, None, None).await
     }
 
     /// Register trusted render occurrences, including current editorial placements.
@@ -20,7 +20,7 @@ impl PgFlowEngine {
         cards: &[CardObservation],
         epoch: i64,
     ) -> Result<Tag, ExposureError> {
-        self.register(keys, cards, epoch, true, None).await
+        self.register(keys, cards, epoch, true, None, None).await
     }
 
     /// Shadow-only ephemeral correlation to the trusted renderer's legacy proofs.
@@ -32,10 +32,24 @@ impl PgFlowEngine {
         mixed: bool,
         legacy: &[Tag],
     ) -> Result<Tag, ExposureError> {
+        self.register_linked_probed(keys, cards, epoch, mixed, legacy, None)
+            .await
+    }
+
+    pub async fn register_linked_probed(
+        &self,
+        keys: &Keyring,
+        cards: &[CardObservation],
+        epoch: i64,
+        mixed: bool,
+        legacy: &[Tag],
+        probe: Option<&AtomicU8>,
+    ) -> Result<Tag, ExposureError> {
         if cards.len() != legacy.len() {
             return Err(ExposureError::Invalid);
         }
-        self.register(keys, cards, epoch, mixed, Some(legacy)).await
+        self.register(keys, cards, epoch, mixed, Some(legacy), probe)
+            .await
     }
 
     async fn register(
@@ -45,6 +59,7 @@ impl PgFlowEngine {
         epoch: i64,
         mixed: bool,
         legacy: Option<&[Tag]>,
+        probe: Option<&AtomicU8>,
     ) -> Result<Tag, ExposureError> {
         if cards.is_empty()
             || cards.len() > manifest::MAX_CARDS
@@ -55,7 +70,8 @@ impl PgFlowEngine {
             return Err(ExposureError::Invalid);
         }
         let count = i16::try_from(cards.len()).map_err(|_| ExposureError::Invalid)?;
-        let mut tx = self.transaction().await?;
+        let mut tx = self.transaction_probed(probe).await?;
+        registration_phase(probe, 3);
         epoch_fence(&mut tx, Some(epoch), false).await?;
         let ids: Vec<_> = cards.iter().map(|card| card.book_id).collect();
         let eligible: i64 = sqlx::query_scalar(
@@ -101,7 +117,9 @@ impl PgFlowEngine {
             cohort::link(&mut tx, row.digest, cards, legacy).await?;
         }
         epoch_fence(&mut tx, Some(epoch), true).await?;
+        registration_phase(probe, 4);
         tx.commit().await?;
+        registration_phase(probe, 5);
         Ok(tag)
     }
 

@@ -104,9 +104,10 @@ pub(super) async fn signed_marker(state: &Runtime, roster: &Roster, html: &str) 
     } else {
         Duration::from_millis(90)
     };
+    let probe = super::compact::scale_diagnostic_enabled().then(std::sync::atomic::AtomicU8::default);
     let tag = match tokio::time::timeout(
         budget,
-        source.register(&cards, &legacy, epoch),
+        source.register(&cards, &legacy, epoch, probe.as_ref()),
     )
     .await
     {
@@ -122,7 +123,20 @@ pub(super) async fn signed_marker(state: &Runtime, roster: &Roster, html: &str) 
             };
             return marker_omitted(reason, cards.len());
         }
-        Err(_) => return marker_omitted("registration_deadline", cards.len()),
+        Err(_) => {
+            if let Some(probe) = probe.as_ref() {
+                let phase = match probe.load(std::sync::atomic::Ordering::Relaxed) {
+                    1 => "pool_and_begin",
+                    2 => "transaction_setup",
+                    3 => "transaction_work",
+                    4 => "commit",
+                    5 => "committed",
+                    _ => "validation",
+                };
+                eprintln!("compact registration deadline phase={phase}");
+            }
+            return marker_omitted("registration_deadline", cards.len());
+        }
     };
     let heartbeat = if source.heartbeat_enabled() {
         " data-heartbeat=\"1\""
