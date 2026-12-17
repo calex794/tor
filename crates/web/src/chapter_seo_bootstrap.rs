@@ -53,14 +53,17 @@ fn selection(
     Ok(Some((generation, origin)))
 }
 
-pub fn requested(demo: bool) -> Result<Option<Config>, Box<dyn Error>> {
+pub fn requested(demo: bool, tariff_requested: bool) -> Result<Option<Config>, Box<dyn Error>> {
     let setting = match env::var("TOR_CHAPTER_SEO_WORKER_ENABLED") {
         Ok(value) => Some(value),
         Err(env::VarError::NotPresent) => None,
         Err(error) => return Err(error.into()),
     };
+    // Preparing SEO receipts is part of an explicitly requested DROP-U
+    // worker. This does not request public HTTP admission.
+    let setting = setting.as_deref().or(tariff_requested.then_some("1"));
     Ok(selection(
-        setting.as_deref(),
+        setting,
         !demo
             && env::var_os("DATABASE_URL").is_some()
             && env::var("TOR_AUTH_ENABLED").as_deref() == Ok("1")
