@@ -13,6 +13,7 @@ const {setTimeout:sleep}=require('node:timers/promises');
 const {validate}=require('./http.cjs');
 const {percentile,parseDiagnostics}=require('./diagnostics.cjs');
 const rate=Number(process.env.TOR_HOME_FLOW_RATE);
+const poolSize=Number(process.env.TOR_CI_HOME_POOL_SIZE||3);
 const pid=Number(process.argv[2]);
 const origin='http://127.0.0.1:3089';
 const out=process.env.RUNNER_TEMP;
@@ -26,6 +27,28 @@ const diff=(a,b)=>Object.fromEntries(Object.keys(a).map(k=>[k,b[k]-a[k]]));
 const tally=(m,k)=>{m[k]=(m[k]||0)+1;};
 const totals=()=>JSON.parse(pg("SELECT json_build_object('opportunities',coalesce(sum(opportunities),0),'rendered',coalesce(sum(rendered),0),'views',coalesce(sum(views),0),'clicks',coalesce(sum(clicks),0)) FROM flow_engine_hourly"));
 const stats=()=>JSON.parse(pg("SELECT json_build_object('indexed_hydrates',coalesce(sum(calls) FILTER(WHERE query LIKE '%requested%' AND query LIKE '%score_genres%'),0),'reference_queries',coalesce(sum(calls) FILTER(WHERE query LIKE '%rotating_editorial%' OR query LIKE '%raw_recent AS MATERIALIZED%'),0),'weighted_reads',coalesce(sum(calls) FILTER(WHERE query LIKE '%weighted_terms%'),0),'calls',coalesce(sum(calls),0),'exec_ms',coalesce(sum(total_exec_time),0)) FROM pg_stat_statements WHERE userid=(SELECT oid FROM pg_roles WHERE rolname='tor_app') AND dbid=(SELECT oid FROM pg_database WHERE datname=current_database())"));
+// Fixed numeric categories: never publish query text or bound parameters.
+const groups=()=>JSON.parse(pg(`SELECT coalesce(json_object_agg(kind,json_build_object('calls',calls,'ms',ms,'hits',hits,'reads',reads)),'{}'::json)
+ FROM (SELECT kind,sum(calls) calls,sum(total_exec_time) ms,sum(shared_blks_hit) hits,sum(shared_blks_read) reads
+ FROM (SELECT calls,total_exec_time,shared_blks_hit,shared_blks_read,
+ CASE
+ WHEN query LIKE '%weighted_terms%' THEN 'interests'
+ WHEN query LIKE '%requested%' AND query LIKE '%score_genres%' THEN 'home_hydrate'
+ WHEN query LIKE '%home_rank_epoch%' THEN 'home_authority'
+ WHEN query LIKE '%rotating_editorial%' OR query LIKE '%raw_recent AS MATERIALIZED%' THEN 'home_reference'
+ WHEN query LIKE '%flow_observation_epochs%' OR query LIKE '%flow_observation_health_hourly%' THEN 'flow_health'
+ WHEN query LIKE '%flow_engine_capacity%' THEN 'flow_capacity'
+ WHEN query LIKE '%flow_engine_pages%' THEN 'flow_pages'
+ WHEN query LIKE '%flow_engine_receipts%' THEN 'flow_receipts'
+ WHEN query LIKE '%flow_engine_hourly%' THEN 'flow_hourly'
+ WHEN query LIKE '%rec_materializable_books%' THEN 'live_eligibility'
+ WHEN query LIKE '%sessions%' THEN 'session'
+ WHEN query ~* '^(BEGIN|COMMIT|ROLLBACK|SET LOCAL)' OR query LIKE 'SELECT set_config%' THEN 'transaction'
+ ELSE 'other' END AS kind
+ FROM pg_stat_statements WHERE userid=(SELECT oid FROM pg_roles WHERE rolname='tor_app')
+ AND dbid=(SELECT oid FROM pg_database WHERE datname=current_database())) q GROUP BY kind) g`));
+const groupDelta=(a,b)=>Object.fromEntries([...new Set([...Object.keys(a),...Object.keys(b)])].map(k=>[k,Object.fromEntries(['calls','ms','hits','reads'].map(m=>[m,Math.round(((b[k]?.[m]||0)-(a[k]?.[m]||0))*1000)/1000]))]));
+const liveConnections=()=>Number(pg("SELECT count(*) FROM pg_stat_activity WHERE usename='tor_app' AND datname='tor_ci'"));
 const legacyEmpty=()=>pg("SELECT NOT (EXISTS(SELECT 1 FROM flow_observation_proofs) OR EXISTS(SELECT 1 FROM flow_observation_hourly) OR EXISTS(SELECT 1 FROM flow_engine_shadow_links) OR EXISTS(SELECT 1 FROM flow_engine_shadow_hourly))")==='t';
 const clear=()=>pg("SELECT NOT (EXISTS(SELECT 1 FROM flow_engine_pages WHERE NOT opportunities_applied OR pending_count>0) OR EXISTS(SELECT 1 FROM flow_engine_receipts WHERE NOT applied) OR EXISTS(SELECT 1 FROM flow_engine_capacity WHERE pending_receipts>0))")==='t';
 const revision=()=>BigInt(pg('SELECT revision FROM home_rank_epoch WHERE singleton'));
@@ -152,7 +175,8 @@ function summarize(c,wall){return {offered:c.offered,complete:c.complete,full:c.
 async function stage(){
   const seconds=10,total=rate*seconds;
   assert.ok(await settle(),'pre-stage projection not settled');
-  const before=snapshot(),sqlBefore=stats(),epochBefore=revision(),cpuBefore=cpu(),begin=Date.now();
+  const before=snapshot(),sqlBefore=stats(),groupsBefore=groups(),connectionsBefore=liveConnections(),epochBefore=revision(),cpuBefore=cpu(),begin=Date.now();
+  const logOffset=readFileSync(out+'/tor-home-server.log','utf8').length;
   let peak=rss(),duplicateWitness=0,editError=null;
   const samples={guest:cohort(),member:cohort()},seen={},pending=new Set(),drops={scheduler:0,capacity:0};
   const sampler=setInterval(()=>{peak=Math.max(peak,rss());},200);
@@ -196,14 +220,15 @@ async function stage(){
   let diagnostics=null,diagnosticError=null;
   const log=readFileSync(out+'/tor-home-server.log','utf8');
   try{diagnostics=parseDiagnostics(log,begin,finished);}catch(e){diagnosticError=e.message;}
-  const markers={};for(const m of log.matchAll(/compact marker omitted reason=([a-z_]+)/g))tally(markers,m[1]);
-  const deadlinePhases={};for(const m of log.matchAll(/compact registration deadline phase=([a-z_]+)/g))tally(deadlinePhases,m[1]);
+  const stageLog=log.slice(logOffset);
+  const markers={};for(const m of stageLog.matchAll(/compact marker omitted reason=([a-z_]+)/g))tally(markers,m[1]);
+  const deadlinePhases={};for(const m of stageLog.matchAll(/compact registration deadline phase=([a-z_]+)/g))tally(deadlinePhases,m[1]);
   const wal=Number(pg("SELECT pg_wal_lsn_diff('"+after.wal+"','"+before.wal+"')::bigint"));
-  const summary={rate,seconds,total,complete,full,p95_ms:percentile(nav,.95),p99_ms:percentile(nav,.99),service_p95_ms:percentile(service,.95),
+  const summary={rate,poolSize,connectionsBefore,connectionsAfter:liveConnections(),queryGroups:groupDelta(groupsBefore,groups()),seconds,total,complete,full,p95_ms:percentile(nav,.95),p99_ms:percentile(nav,.99),service_p95_ms:percentile(service,.95),
     complete_per_second:+(complete/wall).toFixed(1),full_per_second:+(full/wall).toFixed(1),byCohort,drops,editMs,editError,epochAdvanced:epochAfter>epochBefore,
     indexed:sql.indexed_hydrates,reference:sql.reference_queries,weighted:sql.weighted_reads,sql,diagnostics,diagnosticError,
     rss_peak_mib:Math.ceil(peak),lifetime_hwm_mib:Math.ceil(hwm()),cpu_pct:Math.round(100*(cpuAfter-cpuBefore)/wall),wal_bytes:wal,
-    capacity_before:before.capacity,capacity_after:after.capacity,marker_rejections_process:markers,deadline_phases_process:deadlinePhases,
+    capacity_before:before.capacity,capacity_after:after.capacity,marker_rejections_stage:markers,deadline_phases_stage:deadlinePhases,
     expected,actual,registered:Object.keys(pages).length,observed:Object.keys(seen).length,acked,duplicateWitness,wrongCards,wrongMask,projected,exact,legacyEmpty:after.legacyEmpty};
   summary.accepted=complete===total&&full===total&&summary.p95_ms<500&&summary.service_p95_ms<1000&&
     sql.indexed_hydrates>=total&&sql.weighted_reads>0&&summary.epochAdvanced&&editMs!==null&&
@@ -215,6 +240,7 @@ async function main(){
   assert.equal(process.env.GITHUB_ACTIONS,'true');
   assert.equal(process.env.TOR_FLOW_MODE,'compact');
   assert.equal(process.env.TOR_HOME_RANKED_ENABLED,'1');
+  assert.ok([3,6].includes(poolSize));
   assert.equal(process.env.TOR_FLOW_COMPACT_SHADOW_ENABLED,'0');
   assert.match(process.env.TEST_DATABASE_URL||'',/^postgresql:\/\/tor_app:[a-zA-Z0-9._-]+@127\.0\.0\.1:5432\/tor_ci$/);
   assert.ok([100,250,500,1000].includes(rate)&&Number.isInteger(pid)&&pid>1&&out);
