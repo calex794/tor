@@ -30,7 +30,7 @@ const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
   frame[36] = 1; // One rendered slot; no view or click.
   const stored = () => sql("SELECT count(*) || '|' || COALESCE(min(encode(request_digest,'hex')),'') FROM flow_engine_receipts WHERE page=decode('" + id + "','hex')");
   const post = () => fetch(origin + '/api/v1/flow/observations', {
-    method: 'POST', headers: { 'Content-Type': 'application/octet-stream', Origin: origin },
+    method: 'POST', headers: { 'Content-Type': 'application/octet-stream', 'X-Tor-Observation': '1', Origin: origin },
     body: frame, signal: AbortSignal.timeout(2000),
   });
   const held = spawn('psql', [...args, "BEGIN; SELECT digest FROM flow_engine_pages WHERE digest=decode('" +
