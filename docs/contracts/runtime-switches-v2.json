@@ -1,0 +1,210 @@
+{
+  "schema": "tor.runtime_switches.v2",
+  "scope": "Production VPS guard, not current live environment. Dispositions are proposed unless legacy_alias.",
+  "fixed_service": {
+    "TOR_AUTH_ENABLED": "1",
+    "TOR_DEMO_MODE": "0"
+  },
+  "modes": {
+    "TOR_SEO_MODE": [
+      "disabled",
+      "pilot",
+      "public"
+    ]
+  },
+  "boolean": {
+    "TOR_PAID_GRANTS_ENABLED": {
+      "disposition": "retain",
+      "reason": "Purchased-content delivery/readiness; never equate stopping sales with revoking existing entitlements."
+    },
+    "TOR_PAID_AUTHOR_PUBLISH_ENABLED": {
+      "disposition": "legacy_alias",
+      "reason": "Optional for explicit S3-only publishing; historical explicit author/legacy write selection preserved. Grants stay independent."
+    },
+    "TOR_PAID_AUTHOR_S3_ONLY_ENABLED": {
+      "disposition": "retain",
+      "reason": "Canonical modern publishing switch; does not infer grants. Revisit name after historical storage retirement."
+    },
+    "TOR_FREE_PACK_READER_ENABLED": {
+      "disposition": "retire_after_migration",
+      "reason": "Canonical FREE PACK delivery only after verified reader/rollback coverage."
+    },
+    "TOR_DROP_U_SELECTED_READER_ENABLED": {
+      "disposition": "retire_after_migration",
+      "reason": "DROP-U dual-reader transition; require old/new storage compatibility."
+    },
+    "TOR_DROP_U_SCHEDULED_TARIFF_ENABLED": {
+      "disposition": "retain",
+      "reason": "Emergency stop for automated tariff changes."
+    },
+    "TOR_CHAPTER_IMPORT_PACK_DIRECT_ENABLED": {
+      "disposition": "retire_after_migration",
+      "reason": "Direct PACK import transition; verify all import/recovery paths."
+    },
+    "TOR_DROP_PACK_WORKER_ENABLED": {
+      "disposition": "consolidate",
+      "reason": "PACK runtime readiness; retain migration stop until old placements are gone."
+    },
+    "TOR_DROP_PACK_PLANNER_ENABLED": {
+      "disposition": "consolidate",
+      "reason": "Planner depends on PACK worker; preserve ability to drain without new planning during migration."
+    },
+    "TOR_DROP_PACK_CUTOVER_ENABLED": {
+      "disposition": "retire_after_migration",
+      "reason": "Data-changing cutover; do not make automatic until migration acceptance."
+    },
+    "TOR_RECOMMENDATIONS_ENABLED": {
+      "disposition": "retain",
+      "reason": "Product/runtime emergency stop for recommendation serving."
+    },
+    "TOR_EDITORIAL_PROMOTION_ENABLED": {
+      "disposition": "admin_candidate",
+      "reason": "Product availability; evaluate operator-owned persisted setting."
+    },
+    "TOR_LAYER_PAGES_ENABLED": {
+      "disposition": "automatic_candidate",
+      "reason": "Stable product surface; readiness and authorizations remain enforced."
+    },
+    "TOR_S020_ACCESS_EDITOR_ENABLED": {
+      "disposition": "automatic_candidate",
+      "reason": "Stable editor surface; all access/ownership checks remain enforced."
+    },
+    "TOR_MOD_OVERDUE_OBSERVER_ENABLED": {
+      "disposition": "automatic_candidate",
+      "reason": "Background observer; retain temporary stop until health and recovery are accepted."
+    },
+    "TOR_COVER_WORKER_ENABLED": {
+      "disposition": "automatic_candidate",
+      "reason": "Start when provider and schema are ready; preserve safe delivery and retry."
+    },
+    "TOR_CHAPTER_IMPORT_WORKER_ENABLED": {
+      "disposition": "retain",
+      "reason": "Stop ingress/worker safely; avoid stranded or silently discarded imports."
+    },
+    "TOR_SCHEDULED_RELEASE_WORKER_ENABLED": {
+      "disposition": "retain",
+      "reason": "Emergency stop for automatic publication, not manual publication."
+    },
+    "TOR_GUEST_PREFIX_WORKER_ENABLED": {
+      "disposition": "automatic_candidate",
+      "reason": "Derived guest fragment readiness; retain fail-closed reader behavior."
+    },
+    "TOR_PASSWORD_RESET_ENABLED": {
+      "disposition": "legacy_alias",
+      "reason": "Optional with single managed worker selector; existing explicit legacy configurations preserved."
+    },
+    "TOR_PASSWORD_RESET_QUEUE_ENABLED": {
+      "disposition": "legacy_alias",
+      "reason": "Optional with single managed worker selector; isolated legacy tests preserved."
+    },
+    "TOR_MAIL_DISPATCH_WORKER_ENABLED": {
+      "disposition": "retain",
+      "reason": "Canonical managed mail selector when both legacy ingress settings are absent; still requires keys and operator launch authority."
+    },
+    "TOR_MAIL_CAPTURE_REGISTRATION": {
+      "disposition": "admin_candidate",
+      "reason": "Capture-only is distinct from outbound sending; preserve purpose and privacy boundary."
+    },
+    "TOR_MAIL_REGISTRATION_DISPATCH_ENABLED": {
+      "disposition": "admin_candidate",
+      "reason": "Explicit registration purpose; capture and managed runtime required."
+    },
+    "TOR_MAIL_SUPPORT_DISPATCH_ENABLED": {
+      "disposition": "admin_candidate",
+      "reason": "Explicit support-reply purpose; verified recipient and managed runtime required."
+    },
+    "TOR_SEO_HTTP_READY": {
+      "disposition": "readiness_candidate",
+      "reason": "Replace operator acknowledgement only with real equivalent readiness evidence."
+    },
+    "TOR_CHAPTER_SEO_WORKER_ENABLED": {
+      "disposition": "automatic_candidate",
+      "reason": "Managed derivative worker; schema/storage and generation gates remain."
+    },
+    "TOR_CHAPTER_SEO_HTTP_READY": {
+      "disposition": "readiness_candidate",
+      "reason": "Separate HTTP serving from background preparation; preserve receipt checks."
+    }
+  },
+  "retired_runtime_switches": {
+    "TOR_REC_ATTRIBUTION_ENABLED": {
+      "disposition": "retired_no_effect",
+      "contract": "docs/contracts/flow-rec-runtime-retirement-v2.md",
+      "witness": "crates/web/tests/flow_visits_http_pg/startup.rs",
+      "reason": "Legacy individual collection stopped; never reactivate by env."
+    },
+    "TOR_ORGANIC_ATTRIBUTION_ENABLED": {
+      "disposition": "retired_no_effect",
+      "contract": "docs/contracts/flow-rec-runtime-retirement-v2.md",
+      "witness": "crates/web/tests/flow_visits_http_pg/startup.rs",
+      "reason": "Legacy individual collection stopped; never reactivate by env."
+    },
+    "TOR_FLOW_VISITS_ENABLED": {
+      "disposition": "retired_no_effect",
+      "contract": "docs/contracts/flow-rec-runtime-retirement-v2.md",
+      "witness": "crates/web/tests/flow_visits_http_pg/startup.rs",
+      "reason": "Legacy individual collection stopped; never reactivate by env."
+    },
+    "TOR_READING_RETURNS_ENABLED": {
+      "disposition": "retired_no_effect",
+      "contract": "docs/contracts/flow-rec-runtime-retirement-v2.md",
+      "witness": "crates/web/tests/flow_visits_http_pg/startup.rs",
+      "reason": "Legacy individual collection stopped; never reactivate by env."
+    },
+    "TOR_BOOK_READING_RETURNS_ENABLED": {
+      "disposition": "retired_no_effect",
+      "contract": "docs/contracts/flow-rec-runtime-retirement-v2.md",
+      "witness": "crates/web/tests/flow_visits_http_pg/startup.rs",
+      "reason": "Legacy individual collection stopped; never reactivate by env."
+    },
+    "TOR_FLOW_PUBLIC_OPT_IN_ENABLED": {
+      "disposition": "retired_no_effect",
+      "contract": "docs/contracts/flow-rec-runtime-retirement-v2.md",
+      "witness": "crates/web/tests/flow_visits_http_pg/startup.rs",
+      "reason": "Legacy individual collection stopped; never reactivate by env."
+    },
+    "TOR_RIL_SINGLE_INSTANCE": {
+      "disposition": "retired_no_effect",
+      "contract": "docs/contracts/flow-rec-runtime-retirement-v2.md",
+      "witness": "crates/web/tests/flow_visits_http_pg/startup.rs",
+      "reason": "Legacy individual collection stopped; never reactivate by env."
+    }
+  },
+  "reviewed_outside_guard": {
+    "TOR_G09_OPERATOR_ENABLED": {
+      "disposition": "operator_only",
+      "source": "crates/web/src/g09_bootstrap.rs",
+      "reason": "Separate G09 operator capability; not an ordinary VPS guard flag."
+    },
+    "TOR_G09_SCHEDULE_ENABLED": {
+      "disposition": "operator_only",
+      "source": "crates/web/src/g09_bootstrap.rs",
+      "reason": "Requires enabled operator capability; preserve separate authority."
+    },
+    "TOR_CDN_COVER_LIFECYCLE_WORKER_ENABLED": {
+      "disposition": "review_provider_readiness",
+      "source": "crates/web/src/main.rs",
+      "reason": "CDN lifecycle worker has independent provider requirements."
+    },
+    "TOR_MOD_OVERDUE_BELL_DELIVERY_ENABLED": {
+      "disposition": "review_product_policy",
+      "source": "crates/web/src/main.rs",
+      "reason": "Delivery is distinct from observing overdue moderation."
+    },
+    "TOR_FLOW_OBSERVATIONS_ENABLED": {
+      "disposition": "retain_emergency_stop",
+      "source": "crates/web/src/flow_exposure/bootstrap.rs",
+      "reason": "Current observation collector; distinct from retired individual collection."
+    },
+    "TOR_FLOW_COMPACT_SHADOW_ENABLED": {
+      "disposition": "temporary_until_flow_release",
+      "source": "crates/web/src/flow_exposure/compact_config.rs",
+      "reason": "Real shadow runtime selector, not retired. FLOW release must prove new engine and key readiness."
+    },
+    "TOR_FLOW_HEARTBEAT_SHADOW_ENABLED": {
+      "disposition": "temporary_until_flow_release",
+      "source": "crates/web/src/flow_exposure/bootstrap.rs",
+      "reason": "Real shadow heartbeat selector, not retired."
+    }
+  }
+}
