@@ -41,7 +41,8 @@ impl RegistrationProbe {
 
     pub fn phase(&self) -> &'static str {
         match self.0.load(Ordering::Relaxed) {
-            1 => "pool_and_begin",
+            1 => "pool_acquire",
+            11 => "begin_transaction",
             2 => "transaction_setup",
             3 => "epoch_start",
             4 => "eligibility",
@@ -94,8 +95,14 @@ impl PgFlowEngine {
         &self,
         probe: Option<&RegistrationProbe>,
     ) -> Result<Transaction<'_, Postgres>, ExposureError> {
-        RegistrationProbe::mark(probe, 1);
-        let mut tx = self.pool.begin().await?;
+        let mut tx = if probe.is_some() {
+            RegistrationProbe::mark(probe, 1);
+            let conn = self.pool.acquire().await?;
+            RegistrationProbe::mark(probe, 11);
+            Transaction::begin(conn, None).await?
+        } else {
+            self.pool.begin().await?
+        };
         RegistrationProbe::mark(probe, 2);
         sqlx::query("SELECT set_config('statement_timeout','500ms',true),set_config('lock_timeout','50ms',true)")
             .execute(&mut *tx).await?;
