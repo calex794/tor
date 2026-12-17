@@ -184,6 +184,7 @@ jobs:
           cargo test -p tor-web --test audience_retirement_http_pg -- --ignored --test-threads=1
           cargo test -p tor-recommendations --test flow_visits_pg -- --ignored --test-threads=1
           cargo test -p tor-recommendations --test exposure_pg -- --ignored --test-threads=1
+          cargo test -p tor-recommendations --test reach_scale_pg -- --ignored --test-threads=1 --nocapture
           cargo test -p tor-web --test exposure_http_pg -- --ignored --test-threads=1
           cargo test -p tor-recommendations --test flow_signals_pg -- --ignored --test-threads=1
           cargo test -p tor-recommendations --test exposure_health_pg -- --ignored --test-threads=1
