@@ -312,15 +312,18 @@ impl PgAuthoring {
         if !(0..=MAX_UNIX_TIME - LEASE_SECONDS).contains(&now_unix) {
             return Err(AuthorError::Invalid);
         }
-        // Only these two internal constants select the indexed SQL expression.
-        let due_column = if jitter { "dispatch_at" } else { "target_at" };
-        let statement = format!(
-            "WITH next AS (
+        // Both query variants are compile-time literals; keep their indexed bounds.
+        macro_rules! statement_sql {
+            ($column:literal) => {
+                concat!(
+                    "WITH next AS (
                  SELECT book_id,policy_revision,target_at
                  FROM book_paid_free_opening_slots s
                  WHERE closed_at IS NULL AND policy_invalidated_at IS NULL
                    AND verified_chapters<planned_chapters
-                   AND COALESCE(lease_expires_at,{due_column})<=to_timestamp($1::bigint::double precision)
+                   AND COALESCE(lease_expires_at,",
+                    $column,
+                    ")<=to_timestamp($1::bigint::double precision)
                    AND claim_epoch<9223372036854775807
                    AND (NOT $3 OR EXISTS (
                        SELECT 1 FROM book_paid_opening_execution_caps cap
@@ -351,7 +354,9 @@ impl PgAuthoring {
                                  AND setting.cadence_enabled AND setting.configured_cap<>0)
                          )
                    ))
-                 ORDER BY COALESCE(lease_expires_at,{due_column}),target_at,book_id,policy_revision
+                 ORDER BY COALESCE(lease_expires_at,",
+                    $column,
+                    "),target_at,book_id,policy_revision
                  FOR UPDATE OF s SKIP LOCKED LIMIT 1
              )
              UPDATE book_paid_free_opening_slots AS slot
@@ -361,9 +366,16 @@ impl PgAuthoring {
              WHERE slot.book_id=next.book_id AND slot.policy_revision=next.policy_revision
                AND slot.target_at=next.target_at
              RETURNING slot.book_id,slot.policy_revision,extract(epoch FROM slot.target_at)::bigint,
-                       slot.claim_epoch,slot.planned_chapters,slot.verified_chapters"
-        );
-        let row: Option<(i64, i64, i64, i64, i32, i32)> = sqlx::query_as(&statement)
+                       slot.claim_epoch,slot.planned_chapters,slot.verified_chapters",
+                )
+            };
+        }
+        let statement = if jitter {
+            statement_sql!("dispatch_at")
+        } else {
+            statement_sql!("target_at")
+        };
+        let row: Option<(i64, i64, i64, i64, i32, i32)> = sqlx::query_as(statement)
             .bind(now_unix)
             .bind(LEASE_SECONDS)
             .bind(require_bound)
