@@ -25,7 +25,8 @@ ci_rec_step_done() {
   echo "CI_REC13_STEP_SECONDS stage=$stage seconds=$((SECONDS-ci_rec_started))"
   ci_rec_started=$SECONDS
 }
-cargo build -p tor-web
+test_build_sha=$(git rev-parse --verify HEAD)
+TOR_BUILD_SHA="$test_build_sha" cargo build -p tor-web
 ci_rec_step_done "cargo_build"
 # The mandatory PostgreSQL job has already installed Playwright and the
 # headless Chromium shell. Reuse them only when explicitly requested; keep
@@ -220,7 +221,7 @@ NODE_PATH="$node_path" APP_URL="$TEST_DATABASE_URL" \
 ci_rec_step_done "exposure_report_browser_acceptance"
 NODE_PATH="$node_path" APP_URL="$TEST_DATABASE_URL" \
   TOR_REC_BASE=http://127.0.0.1:3108 TOR_REC_SHOTS="$root/shots" \
-  node tools/rec_shares_admin_pg_browser.cjs
+  TOR_TEST_BUILD_SHA="$test_build_sha" node tools/rec_shares_admin_pg_browser.cjs
 ci_rec_step_done "rec_shares_admin_browser_acceptance"
 # Issue #1134: preceding REC/FLOW browser journeys can leave this collector
 # degraded after a bounded PG lock timeout. Require a new real process and
