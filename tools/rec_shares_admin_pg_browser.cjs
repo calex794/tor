@@ -59,6 +59,7 @@ async function submit(page, button) {
     await privateResponse(await guestPage.goto(base + PAGE), 401);
     assert.equal((await guestPage.goto(base + '/odmen')).status(), 404);
     assert.equal(await guestPage.locator('.admin-shell__nav').count(), 0);
+    assert.equal(await guestPage.getByTestId('admin-release-version').count(), 0);
 
     const ctx = await browser.newContext({javaScriptEnabled: false, viewport: {width: 390, height: 900}});
     const page = await ctx.newPage();
@@ -72,6 +73,7 @@ async function submit(page, button) {
     await privateResponse(await page.goto(base + PAGE), 403);
     assert.equal((await page.goto(base + '/odmen')).status(), 404);
     assert.equal(await page.locator('.admin-shell__nav').count(), 0);
+    assert.equal(await page.getByTestId('admin-release-version').count(), 0);
     sql("INSERT INTO account_roles(user_id,role) VALUES(" + actor + ",'administrator')");
     // Reuse the authorized session; GET-only, no session revocation or mail reads.
     for (const [route, current, name] of [
@@ -86,6 +88,23 @@ async function submit(page, button) {
       assert.equal(await nav.locator('[aria-current]').count(), 1);
       assert.equal(await nav.locator('[aria-current]').getAttribute('href'), current);
       if (name === 'landing') {
+        const version = page.getByTestId('admin-release-version');
+        assert.equal(await version.count(), 1);
+        assert.ok(await version.isVisible());
+        assert.match(await version.innerText(), /^Версия проекта: \d+\.\d+\.\d+/);
+        const expectedSha = process.env.TOR_TEST_BUILD_SHA;
+        const sha = version.locator('[data-build-sha]');
+        if (expectedSha) {
+          assert.match(expectedSha, /^[0-9a-f]{40}$/);
+          assert.equal(await sha.getAttribute('data-build-sha'), expectedSha);
+          assert.equal(await sha.innerText(), expectedSha.slice(0, 8));
+        } else if (await sha.count()) {
+          const fullSha = await sha.getAttribute('data-build-sha');
+          assert.match(fullSha, /^[0-9a-f]{40}$/);
+          assert.equal(await sha.innerText(), fullSha.slice(0, 8));
+        } else {
+          assert.match(await version.innerText(), /сборка не определена/);
+        }
         const attention = page.getByTestId('admin-attention-covers');
         const count = attention.locator('[data-attention-known]');
         const pending = sql("SELECT count(*) FROM book_cover_review_requests WHERE state='pending'");
