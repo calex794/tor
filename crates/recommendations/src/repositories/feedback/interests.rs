@@ -47,20 +47,24 @@ macro_rules! ranked_interests_cte {
     };
 }
 
-pub(super) const RANKED_INTERESTS_CTE: &str = ranked_interests_cte!(r#"
+pub(super) const RANKED_INTERESTS_CTE: &str = ranked_interests_cte!(
+    r#"
       JOIN rec_actor_candidates visible ON visible.id=r.book_id
       JOIN books book ON book.id=visible.id
-"#);
+"#
+);
 
 // Avoid constructing a million-row shared actor catalogue just to extract
 // interests from the reader's own rank and bookmark keys.
-const KEYED_RANKED_INTERESTS_CTE: &str = ranked_interests_cte!(r#"
+const KEYED_RANKED_INTERESTS_CTE: &str = ranked_interests_cte!(
+    r#"
       JOIN LATERAL (
         SELECT book.id,book.genres,book.tags,book.fandoms
         FROM rec_actor_candidates visible JOIN books book ON book.id=visible.id
         WHERE visible.id=r.book_id OFFSET 0
       ) book ON true
-"#);
+"#
+);
 
 // A ranked book contributes at most one vote for each of its distinct terms.
 // Explicit choices have weight eight; five ranked seeds contribute at most
