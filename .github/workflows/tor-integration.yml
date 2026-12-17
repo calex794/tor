@@ -567,6 +567,7 @@ jobs:
           path: |
             ${{ runner.temp }}/rec13-browser/*.log
             ${{ runner.temp }}/rec13-browser/shots/*.png
+            ${{ runner.temp }}/rec13-browser/shots/client-perf-home-*.json
           retention-days: 3
   pg-reading-analytics:
     needs: [select, preflight]
@@ -973,6 +974,14 @@ jobs:
         with:
           name: tor-owner-cover-real-pg-s3-390-1440
           path: ${{ runner.temp }}/cover-browser-shots/*.png
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Save HOME resource measurements
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tor-client-perf-home-cover
+          path: ${{ runner.temp }}/cover-browser-shots/client-perf-home-*.json
           if-no-files-found: warn
           retention-days: 14
   image:
