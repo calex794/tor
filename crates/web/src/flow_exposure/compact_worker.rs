@@ -1,7 +1,7 @@
 //! Separately supervised trial projection: never retires the legacy collector.
 use super::Counters;
 use std::{
-    sync::{Arc, atomic::Ordering},
+    sync::{atomic::Ordering, Arc},
     time::Duration,
 };
 use tokio::sync::Notify;

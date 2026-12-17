@@ -27,7 +27,11 @@ impl PgExposureHealth {
     }
 
     fn grace_ms(&self) -> i64 {
-        if self.compact_mode { 932_000 } else { 902_000 }
+        if self.compact_mode {
+            932_000
+        } else {
+            902_000
+        }
     }
 }
 async fn bounded<T>(

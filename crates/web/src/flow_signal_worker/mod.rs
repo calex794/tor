@@ -103,7 +103,7 @@ impl SignalWorker {
         let started = std::time::Instant::now();
         let exposure = tokio::time::timeout(
             OWNER_BUDGET,
-            self.exposure.signal_summary_closed_with_health(days),
+            self.exposure.signal_summary_for_policy(days),
         )
         .await;
         if std::env::var("GITHUB_ACTIONS").as_deref() == Ok("true")
@@ -124,12 +124,17 @@ impl SignalWorker {
             );
         }
         let exposure = exposure.ok().and_then(Result::ok);
-        observations.extend(evidence::exposure(
-            days,
-            &self.sources,
-            exposure,
-            self.exposure.compact_reads(),
-        ));
+        let compact = self.exposure.compact_reads();
+        let card_signals = match exposure {
+            Some((None, health)) => {
+                evidence::exposure_coverage(days, &self.sources, health, compact)
+            }
+            Some((Some(summary), health)) => {
+                evidence::exposure(days, &self.sources, Some((summary, health)), compact)
+            }
+            None => evidence::exposure(days, &self.sources, None, compact),
+        };
+        observations.extend(card_signals);
         self.journal.record_round(lease, &observations).await?;
         Ok(true)
     }

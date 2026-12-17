@@ -69,6 +69,9 @@ async fn compact_read_authority_isolated_from_legacy_rows_and_health() {
     assert_eq!(global.current.views - before.current.views, 14);
     assert_eq!(global.current.replayed - before.current.replayed, 5);
     assert!(!global_health.current.complete(1));
+    let (policy_summary, policy_health) = compact.signal_summary_for_policy(1).await.unwrap();
+    assert!(policy_summary.is_none());
+    assert!(!policy_health.current.complete(1));
 
     let discovery = compact.home_discovery_snapshot(&[book]).await.unwrap();
     assert!(!discovery.healthy);

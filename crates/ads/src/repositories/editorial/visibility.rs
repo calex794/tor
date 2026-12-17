@@ -17,3 +17,20 @@ pub(super) const VISIBLE_CTE: &str = r#"WITH visible AS NOT MATERIALIZED (
                    OR source_book.fandoms && p.excluded_fandoms
                    OR source_book.owner_user_id=ANY(p.excluded_owner_ids)))
         )"#;
+
+// Guest candidates are basic-only. Keep the ordered Book index as the outer
+// scan and check the existing B-owned authority for each candidate. The
+// correlated subquery prevents the security-barrier view from becoming a
+// catalogue-wide join before the bounded ordered LIMIT. No new ACL rules.
+pub(super) const GUEST_HOME_VISIBLE_CTE: &str = r#"WITH visible AS NOT MATERIALIZED (
+          SELECT source_book.id,source_book.title,source_book.created_at,
+                 source_book.owner_user_id,source_book.genres,source_book.tags,source_book.fandoms
+          FROM books source_book
+          WHERE $1::bigint IS NULL AND $2::bytea IS NULL
+            AND source_book.visibility='public' AND source_book.visibility_status='active'
+            AND source_book.lifecycle_status<>'pending_deletion'
+            AND NOT source_book.admin_hold AND NOT source_book.is_deleted
+            AND source_book.access_level='basic'
+            AND EXISTS(SELECT 1 FROM rec_materializable_books b
+                       WHERE b.id=source_book.id AND b.access_level='basic' OFFSET 0)
+        )"#;

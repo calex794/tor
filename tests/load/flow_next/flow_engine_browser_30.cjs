@@ -82,6 +82,7 @@ async function lane(browser, index, start) {
         const ordinals = Array.from(cards, c => c.getAttribute('data-flow-index'));
         return {count: markers.length, cards: cards.length,
           oldProofs: document.querySelectorAll('[data-flow-proof]').length,
+          promoCards: document.querySelectorAll('[data-promo-strip] [data-flow-index]').length,
           ordinalsValid: ordinals.every(i => /^(0|[1-9][0-9]*)$/.test(i ?? '') && Number(i) < ordinals.length) &&
             new Set(ordinals).size === ordinals.length,
           stated: Number(markers[0]?.dataset.cards),
@@ -97,6 +98,7 @@ async function lane(browser, index, start) {
       const valid = markerState === 'signed';
       rows.push({second, startedAtMs, completedAtMs: Date.now(), status: 200,
         latencyMs: Math.round(performance.now() - before), cards, stated, oldProofs,
+        promoCards: state.promoCards,
         foreground, markerState, marker: valid ? hash(Buffer.from(token, 'base64url')) : null,
         consistent: valid});
       if (cards > 0) await page.locator('[data-flow-index]').first().scrollIntoViewIfNeeded({timeout: 750}).catch(() => {});
@@ -145,10 +147,14 @@ function oracle(valid) {
     const valid = rows.filter(row => row.status === 200 && row.consistent);
     const expected = oracle(valid);
     const summary = {mode: 'standalone', planned: n, unique200: seen.size, consistent: valid.length,
-      foreground: valid.filter(row => row.foreground).length, timingMetrics: observed, expected,
+      foreground: valid.filter(row => row.foreground).length,
+      populatedPromoPages: valid.filter(row => row.promoCards > 0).length,
+      promoCards: valid.reduce((total,row) => total + row.promoCards, 0),
+      timingMetrics: observed, expected,
       samples: rows.sort((a,b) => a.second - b.second)};
     console.log(JSON.stringify(summary));
     if (seen.size !== n || valid.length !== n || summary.foreground !== n ||
+        summary.populatedPromoPages !== n ||
         observed.legacyRequests !== 0 || observed.malformed !== 0 ||
         expected.unknown !== 0 || expected.incompletePages !== 0 ||
         expected.unacknowledgedFrames !== 0 || expected.sentFrames === 0 ||

@@ -1,5 +1,9 @@
 //! One snapshot, two disjoint pools, one allocator. No financial candidates.
-use super::{begin_read, visibility::VISIBLE_CTE, PgEditorial};
+use super::{
+    begin_read,
+    visibility::{GUEST_HOME_VISIBLE_CTE, VISIBLE_CTE},
+    PgEditorial,
+};
 use crate::domain::editorial::{EditorialCard, EditorialError, HomeCard, Viewer};
 use crate::domain::home_allocation::MAX_CANDIDATES;
 use crate::domain::home_mix::{allocate_home_configured, Candidate, Source};
@@ -97,6 +101,11 @@ impl PgEditorial {
         excluded: &[i64],
     ) -> Result<Vec<PgRow>, EditorialError> {
         let mut tx = begin_read(&self.pool).await?;
+        // The HTTP optional shelf has a 250 ms budget. Stop database work
+        // before that deadline rather than continuing after caller cancellation.
+        sqlx::query("SET LOCAL statement_timeout='180ms'")
+            .execute(&mut *tx)
+            .await?;
         let rows = Self::sql_home_rows_in(&mut tx, viewer, interests, excluded).await?;
         tx.commit().await?;
         Ok(rows)
@@ -116,8 +125,13 @@ impl PgEditorial {
         // books and sweep the full positive ID range with a rotating cursor.
         // Reserve half the preferred organic budget for strongest terms using
         // predicates eligible for the existing partial taxonomy GIN indexes.
+        let visible = if viewer.is_none() {
+            GUEST_HOME_VISIBLE_CTE
+        } else {
+            VISIBLE_CTE
+        };
         let sql = format!(
-            "{VISIBLE_CTE},
+            "{visible},
              available AS NOT MATERIALIZED (
                SELECT * FROM visible WHERE NOT (id=ANY($12::bigint[]))
              ), live_campaigns AS MATERIALIZED (

@@ -97,11 +97,7 @@ impl PgExposureHealth {
         .await
     }
 }
-fn live(
-    row: &sqlx::postgres::PgRow,
-    now: i64,
-    compact_mode: bool,
-) -> Result<(), ExposureError> {
+fn live(row: &sqlx::postgres::PgRow, now: i64, compact_mode: bool) -> Result<(), ExposureError> {
     if row.try_get::<bool, _>("compact_mode")? != compact_mode {
         return Err(ExposureError::Invalid);
     }

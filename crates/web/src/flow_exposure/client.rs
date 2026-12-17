@@ -103,7 +103,10 @@ pub(super) async fn append_script(
     let bytes = match to_bytes(body, 2 * 1024 * 1024).await {
         Ok(b) => b,
         Err(_) => {
-            if let Some(state) = state.as_ref().filter(|s| s.compact_only && roster.is_some()) {
+            if let Some(state) = state
+                .as_ref()
+                .filter(|s| s.compact_only && roster.is_some())
+            {
                 state.compact_failure();
             }
             parts.status = StatusCode::SERVICE_UNAVAILABLE;

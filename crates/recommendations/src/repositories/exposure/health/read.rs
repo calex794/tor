@@ -104,7 +104,11 @@ FROM hours
         .bind(end_ms)
         .bind(middle_ms)
         .bind(compact_mode)
-        .bind(if compact_mode { 932_000_i64 } else { 902_000_i64 })
+        .bind(if compact_mode {
+            932_000_i64
+        } else {
+            902_000_i64
+        })
         .fetch_one(&mut **tx)
         .await?;
         if !row.try_get::<bool, _>("bounded")? {

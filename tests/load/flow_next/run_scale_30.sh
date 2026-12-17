@@ -95,6 +95,7 @@ const ms = browser.samples.map(row => row.latencyMs).filter(Number.isFinite).sor
 const summary = {stage: out.split('/').pop(), planned: browser.planned, navigation200: browser.unique200,
   markerStates: tally(browser.samples.map(row => row.markerState ?? String(row.status))),
   p95HomeMs: ms[Math.ceil(0.95 * ms.length) - 1] ?? null,
+  populatedPromoPages: browser.populatedPromoPages, promoCards: browser.promoCards,
   registered: registered.size, observed: seen.size,
   registeredNotObserved: [...registered].filter(digest => !seen.has(digest)).length,
   observedNotRegistered: [...seen].filter(digest => !registered.has(digest)).length,
@@ -106,6 +107,7 @@ console.log('FLOW_STANDARD_DIAGNOSTIC ' + JSON.stringify(summary));
 assert.equal(browser.mode, 'standalone');
 assert.equal(browser.consistent, browser.planned);
 assert.equal(browser.foreground, browser.planned);
+assert.equal(browser.populatedPromoPages, browser.planned, 'fixture home showcase must not disappear');
 assert.equal(seen.size, browser.planned);
 assert.equal(summary.registeredNotObserved, 0);
 assert.equal(summary.observedNotRegistered, 0);
