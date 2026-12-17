@@ -1,0 +1,88 @@
+# FLOW reading sessions: accelerated three-package delivery
+
+Status: A1 isolated candidate only; no installed schema, endpoint, production
+identity collection, session cookies, feature switch or deployment. Work from
+main 7bb780f5. Do not modify the exact candidate under SCALE (#1925), or revive
+the retired subject collector. Current FLOW page proof is actor-free.
+
+## Reuse and boundaries
+
+- Existing C-owned verified chapter-start/completion episode SQL remains the
+  source for the narrower 30-minute observed-episode diagnostic. It is not
+  continuous attention and must not be added to client time as a second count.
+- Existing FLOW signing, bounded receipt admission, epoch fencing, projection,
+  and source-aware coverage semantics are reused. Existing page-local v2
+  heartbeat (34 bytes, 29 slots, 900s witness) stays unchanged until acceptance.
+- A separate explicit reviewed subject/consent/erasure contract is required for
+  cross-page linkage. A short-lived session identifier is not an account or a
+  unique person. No fingerprinting, IP-derived identity or reuse of retired
+  tables. Same-book D7/D30 uses existing permitted reading facts where possible.
+- A chapter edition must be verified by the server before segment masks can
+  be combined. Client telemetry is a claim, not proof of reading, access,
+  advertising billing, payment, completion or a causal conversion.
+
+## A — measurement and protocol
+
+A1 is the pure Rust model in flow_engine/reading_session.rs. It has a canonical
+19-byte unsigned payload (version + absolute 30-second UTC slot index + two
+30-bit masks + 16-bit edition-scoped coverage). This is an experimental
+payload, NOT a new version on the existing HTTP endpoint. Authentication and
+transport framing are additional. Time slots represent completed intervals;
+engaged is a subset of foreground. No interpolation over suspended timers
+or hidden tabs. Partial intervals and missing data remain unknown. Aggregate
+overlapping tabs via bitwise OR, not a sum of per-page counters. A new
+engagement bit can enrich a prior foreground bit without adding time twice.
+
+The sparse activity state keeps only occupied aligned 15-minute windows;
+24h session bounds imply at most 97 entries, even if unaligned. Two u32
+masks and u64 window index occupy 16 bytes of fields per entry, excluding
+Vec capacity, allocator, metadata and DB overhead. The 16 segment bits
+belong to one immutable edition and must never be merged across editions.
+Tests cover wire validation, exact repeat, overlapping windows, late delivery,
+bounds, no mutation on refusal and an independent boolean slot oracle.
+
+A2: implement a deterministic JS candidate on test pages, full foreground
+slots, tentative engagement based on a 60/90/120s idle comparison, 16 text
+segments, and cumulative masks. Adaptive scheduling 30/60/120/240/300s,
+reset on meaningful activity; no empty idle sends. Flush on visibility change
+and pagehide, do not claim delivery; retry unchanged data under the allowed
+admission horizon. Use real Chromium scenarios for hidden pages, simultaneous
+tabs, bfcache, suspended timers, slow reading and mobile scroll. Compare
+against existing 30s heartbeat with an independent oracle; never sample away
+money/entitlement or accepted-event evidence.
+
+## B — incremental server session engine
+
+One durable admission path on the existing compact collector, not a parallel
+production analytics stack. First prove an allowed session identity and
+short-lived signed renewal scheme distinct from card authorization. Use
+server-derived witness scope and completed-slot boundary, authenticated
+expiry/epoch, bounded late delivery, and exact replay before allowing state
+mutation. A1 is not an admission implementation. No client-controlled IDs
+or timestamps are authoritative. Define 30min idle and 24h hard cap as test
+parameters; never reopen finalized sessions without bounded correction.
+Deduplicate across tabs by absolute slots; per-chapter coverage stays separate
+from site time. Keep a bounded dirty queue and coalesce by session/edition
+before transactional projection; record delta and receipt atomically. Use
+real logged PostgreSQL, rollback/restart and late-retry tests. Raw detailed
+evidence TTL candidate 72h, not a retention policy until approval. Measure
+physical bytes, row locks, WAL, RSS, CPU, backlog and exact evidence coverage.
+
+## C — use and acceptance
+
+First read-only aggregate reports: observed episode counts, foreground
+time, estimated engaged time, observed segment coverage, next-chapter
+continuation, coverage/unknown. D1/D7/D30 and attribution are separate
+metrics with independently authorized linkage; do not infer them from
+unrelated counters. Confirmed purchase and chapter completion stay exact
+in their existing owners. No promotion or ranking switch until validated.
+Prove a single integrated candidate with existing CI, real browser + PG
+fault tests and short acceptance, then one representative 30-minute
+million-book run. Production activation and rollback are separate decisions.
+No additional service or dependency is required by A1.
+
+References:
+- https://help.chartbeat.com/hc/en-us/articles/360045890913-User-Engagement-Tracking-Methodology
+- https://docs.snowplow.io/docs/modeling-your-data/modeling-your-data-with-dbt/package-mechanics/incremental-processing/
+- https://nightlies.apache.org/flink/flink-docs-stable/docs/dev/datastream/operators/windows/
+- docs/roadmap/flow-intelligence-p10-candidate.md
