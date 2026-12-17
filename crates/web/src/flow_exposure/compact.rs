@@ -8,6 +8,7 @@ use axum::{
     response::Response,
 };
 use std::{sync::Arc, time::Duration};
+use tokio::sync::Notify;
 use tor_accounts::{repositories::PgAccounts, services::security::session_token_digest};
 use tor_contracts::exposure::CardObservation;
 use tor_recommendations::{
@@ -30,6 +31,7 @@ pub(super) struct Collector {
     keys: Arc<Keyring>,
     editorial_enabled: bool,
     heartbeat_enabled: bool,
+    wake: Arc<Notify>,
 }
 
 impl Collector {
@@ -39,6 +41,7 @@ impl Collector {
             keys: Arc::new(keys),
             editorial_enabled,
             heartbeat_enabled: false,
+            wake: Arc::new(Notify::new()),
         }
     }
 
@@ -54,6 +57,10 @@ impl Collector {
         self.store.clone()
     }
 
+    pub(super) fn wake(&self) -> Arc<Notify> {
+        Arc::clone(&self.wake)
+    }
+
     pub(super) async fn register(
         &self,
         cards: &[CardObservation],
@@ -61,7 +68,8 @@ impl Collector {
         epoch: i64,
         probe: Option<&RegistrationProbe>,
     ) -> Result<Tag, ExposureError> {
-        self.store
+        let result = self
+            .store
             .register_linked_probed(
                 &self.keys,
                 cards,
@@ -70,7 +78,11 @@ impl Collector {
                 legacy,
                 probe,
             )
-            .await
+            .await;
+        if result.is_ok() {
+            self.wake.notify_one();
+        }
+        result
     }
 }
 
@@ -128,7 +140,11 @@ pub(super) async fn event(state: &Runtime, headers: &HeaderMap, request: Request
         }
     }
     let status = match outcome {
-        Ok(Ok(EngineReceipt::Stored(_) | EngineReceipt::Existing(_))) => StatusCode::NO_CONTENT,
+        Ok(Ok(EngineReceipt::Stored(_))) => {
+            collector.wake.notify_one();
+            StatusCode::NO_CONTENT
+        }
+        Ok(Ok(EngineReceipt::Existing(_))) => StatusCode::NO_CONTENT,
         Ok(Ok(EngineReceipt::Conflict)) => StatusCode::CONFLICT,
         Ok(Err(ExposureError::Invalid)) => StatusCode::BAD_REQUEST,
         Ok(Err(ExposureError::Missing | ExposureError::TooEarly)) => StatusCode::TOO_EARLY,

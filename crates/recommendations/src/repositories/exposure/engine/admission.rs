@@ -70,7 +70,12 @@ impl PgFlowEngine {
             return Err(ExposureError::Invalid);
         }
         let count = i16::try_from(cards.len()).map_err(|_| ExposureError::Invalid)?;
-        let mut tx = self.transaction_probed(probe).await?;
+        RegistrationProbe::mark(probe, 1);
+        let mut connection = self.pool.acquire().await?;
+        RegistrationProbe::mark(probe, 11);
+        let mut tx = sqlx::Connection::begin(&mut *connection).await?;
+        RegistrationProbe::mark(probe, 2);
+        Self::configure_transaction(&mut tx).await?;
         RegistrationProbe::mark(probe, 3);
         epoch_fence(&mut tx, Some(epoch), false).await?;
         RegistrationProbe::mark(probe, 4);

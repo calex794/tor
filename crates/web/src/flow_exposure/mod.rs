@@ -175,7 +175,7 @@ impl Runtime {
     pub fn spawn_compact_worker(&self) -> Option<CompactWorker> {
         self.compact
             .as_ref()
-            .map(|collector| CompactWorker::spawn(collector.store()))
+            .map(|collector| CompactWorker::spawn(collector.store(), collector.wake()))
     }
 
     pub fn issuer(&self) -> Arc<dyn ObservationIssuer> {

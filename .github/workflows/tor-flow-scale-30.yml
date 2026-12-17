@@ -21,6 +21,12 @@ jobs:
   scale-isolated:
     runs-on: ubuntu-24.04
     timeout-minutes: 165
+    # The explicit same-repository PR title opt-in is an alternative to manual
+    # dispatch for this disposable fixture. Never run on production or forks.
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: ${{ fromJSON(github.event_name == 'workflow_dispatch' && inputs.final_30 && '["final"]' || github.event_name == 'pull_request' && github.event.pull_request.number == 1925 && github.event.pull_request.head.ref == 'i/tor-flow-scale-30' && github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.title, '[scale-final]') && '["short","final"]' || '["short"]') }}
     services:
       postgres:
         image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'i/tor-flow-scale-30' && github.event.pull_request.head.repo.full_name == github.repository) && 'postgres:18' || '' }}
@@ -121,7 +127,7 @@ jobs:
         env:
           TOR_SCALE_ORIGIN: http://127.0.0.1:3089
           TOR_SCALE_DIAGNOSTIC: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'i/tor-flow-scale-30' && github.event.pull_request.head.repo.full_name == github.repository && '1' || '0' }}
-          TOR_SCALE_FINAL: ${{ github.event_name == 'workflow_dispatch' && inputs.final_30 && '1' || '0' }}
+          TOR_SCALE_FINAL: ${{ matrix.profile == 'final' && '1' || '0' }}
         run: |
           export TOR_SCALE_PLAYWRIGHT="$RUNNER_TEMP/tor-scale-node/node_modules/playwright"
           bash tests/load/flow_next/run_scale_30.sh
@@ -129,6 +135,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: tor-flow-scale-isolated-evidence
+          name: tor-flow-scale-isolated-evidence-${{ matrix.profile }}
           path: ${{ runner.temp }}/tor-flow-scale-30/
           if-no-files-found: warn

@@ -41,7 +41,8 @@ impl RegistrationProbe {
 
     pub fn phase(&self) -> &'static str {
         match self.0.load(Ordering::Relaxed) {
-            1 => "pool_and_begin",
+            1 => "pool_acquire",
+            11 => "transaction_begin",
             2 => "transaction_setup",
             3 => "epoch_start",
             4 => "eligibility",
@@ -87,19 +88,20 @@ impl PgFlowEngine {
     }
 
     async fn transaction(&self) -> Result<Transaction<'_, Postgres>, ExposureError> {
-        self.transaction_probed(None).await
+        let mut tx = self.pool.begin().await?;
+        Self::configure_transaction(&mut tx).await?;
+        Ok(tx)
     }
 
-    async fn transaction_probed(
-        &self,
-        probe: Option<&RegistrationProbe>,
-    ) -> Result<Transaction<'_, Postgres>, ExposureError> {
-        RegistrationProbe::mark(probe, 1);
-        let mut tx = self.pool.begin().await?;
-        RegistrationProbe::mark(probe, 2);
+    async fn configure_transaction(tx: &mut Transaction<'_, Postgres>) -> Result<(), ExposureError> {
         sqlx::query("SELECT set_config('statement_timeout','500ms',true),set_config('lock_timeout','50ms',true)")
-            .execute(&mut *tx).await?;
-        Ok(tx)
+            .execute(&mut **tx).await?;
+        Ok(())
+    }
+
+    /// Instantaneous, numeric pool diagnostics; not a reservation or identity.
+    pub fn pool_snapshot(&self) -> (u32, usize) {
+        (self.pool.size(), self.pool.num_idle())
     }
 }
 

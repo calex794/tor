@@ -101,6 +101,7 @@ pub(super) async fn signed_marker(state: &Runtime, roster: &Roster, html: &str) 
     // No browser marker before the page witness has committed. Opt out on
     // uncertainty, without affecting the legacy script or the page body.
     let probe = diagnostic_enabled().then(RegistrationProbe::default);
+    let pool_before = probe.as_ref().map(|_| source.store().pool_snapshot());
     let tag = match tokio::time::timeout(
         REGISTRATION_DEADLINE,
         source.register(&cards, &legacy, epoch, probe.as_ref()),
@@ -120,8 +121,13 @@ pub(super) async fn signed_marker(state: &Runtime, roster: &Roster, html: &str) 
             return marker_omitted(reason, cards.len());
         }
         Err(_) => {
-            if let Some(probe) = probe.as_ref() {
-                eprintln!("compact registration deadline phase={}", probe.phase());
+            if let (Some(probe), Some((size_before, idle_before))) = (probe.as_ref(), pool_before)
+            {
+                let (size_after, idle_after) = source.store().pool_snapshot();
+                eprintln!(
+                    "compact registration deadline phase={} pool_size_before={size_before} pool_idle_before={idle_before} pool_size_after={size_after} pool_idle_after={idle_after}",
+                    probe.phase()
+                );
             }
             return marker_omitted("registration_deadline", cards.len());
         }

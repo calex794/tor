@@ -1,11 +1,13 @@
 //! Separately supervised trial projection: never retires the legacy collector.
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
+use tokio::sync::Notify;
 use tokio::{sync::oneshot, task::JoinHandle};
 use tor_recommendations::{domain::exposure::ExposureError, repositories::exposure::PgFlowEngine};
 
 const GRACE_MS: i64 = 30_000;
 const BUSY: Duration = Duration::from_millis(5);
-const IDLE: Duration = Duration::from_millis(150);
+// Wake on durable admissions; poll as a recovery fallback, not a busy timer.
+const IDLE: Duration = Duration::from_secs(1);
 const BACKOFF: Duration = Duration::from_secs(1);
 const STEP_LIMIT: Duration = Duration::from_secs(2);
 const DRAIN_LIMIT: Duration = Duration::from_secs(6);
@@ -17,9 +19,9 @@ pub struct CompactWorker {
 }
 
 impl CompactWorker {
-    pub(super) fn spawn(store: PgFlowEngine) -> Self {
+    pub(super) fn spawn(store: PgFlowEngine, wake: Arc<Notify>) -> Self {
         let (stop, signal) = oneshot::channel();
-        let task = tokio::spawn(run(store, signal));
+        let task = tokio::spawn(run(store, signal, wake));
         Self { stop, task }
     }
 
@@ -44,20 +46,35 @@ impl CompactWorker {
     }
 }
 
-async fn run(store: PgFlowEngine, mut signal: oneshot::Receiver<()>) -> bool {
+async fn run(store: PgFlowEngine, mut signal: oneshot::Receiver<()>, wake: Arc<Notify>) -> bool {
     let mut pause = Duration::ZERO;
-    let mut next_prune = tokio::time::Instant::now();
+    let mut next_reap = tokio::time::Instant::now();
+    // Avoid a retention sweep competing with the first HTTP requests.
+    let mut next_prune = tokio::time::Instant::now() + PRUNE_PERIOD;
     loop {
         tokio::select! {
             biased;
             request = &mut signal => return request.is_ok() && drain(&store).await,
             () = tokio::time::sleep(pause) => {}
+            () = wake.notified(), if pause == IDLE => {}
         }
-        pause = match tokio::time::timeout(STEP_LIMIT, step(&store)).await {
-            Ok(Ok(true)) => BUSY,
-            Ok(Ok(false)) => IDLE,
-            _ => BACKOFF,
-        };
+        let reap_due = tokio::time::Instant::now() >= next_reap;
+        match tokio::time::timeout(STEP_LIMIT, step(&store, reap_due)).await {
+            Ok(Ok((projected, reaped))) => {
+                pause = if projected || reaped == Some(true) {
+                    BUSY
+                } else {
+                    IDLE
+                };
+                if let Some(reaped) = reaped {
+                    next_reap = tokio::time::Instant::now() + if reaped { BUSY } else { IDLE };
+                }
+            }
+            _ => {
+                pause = BACKOFF;
+                next_reap = tokio::time::Instant::now() + BACKOFF;
+            }
+        }
         if tokio::time::Instant::now() >= next_prune {
             if !matches!(
                 tokio::time::timeout(STEP_LIMIT, store.prune_hourly()).await,
@@ -70,10 +87,14 @@ async fn run(store: PgFlowEngine, mut signal: oneshot::Receiver<()>) -> bool {
     }
 }
 
-async fn step(store: &PgFlowEngine) -> Result<bool, ExposureError> {
+async fn step(store: &PgFlowEngine, reap_due: bool) -> Result<(bool, Option<bool>), ExposureError> {
     let projected = store.project_next().await?;
-    let reaped = store.reap_next(GRACE_MS).await?;
-    Ok(projected || reaped)
+    let reaped = if reap_due {
+        Some(store.reap_next(GRACE_MS).await?)
+    } else {
+        None
+    };
+    Ok((projected, reaped))
 }
 
 async fn drain(store: &PgFlowEngine) -> bool {
