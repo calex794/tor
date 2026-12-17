@@ -1,5 +1,11 @@
 use super::PgAccounts;
-use std::time::Duration;
+use std::{
+    sync::{
+        atomic::{AtomicU8, Ordering},
+        OnceLock,
+    },
+    time::Duration,
+};
 use tor_contracts::auth::{AccountRole, Actor, SessionActor, UserId};
 
 #[derive(Debug)]
@@ -22,17 +28,45 @@ impl PgAccounts {
         // Dropping a caller's future alone does not stop an in-flight SQL query.
         // Bound the server work as well as pool acquisition so an authority lock
         // cannot retain every connection shared with reader requests.
-        tokio::time::timeout(Duration::from_millis(300), self.read_session_actor(digest))
-            .await
-            .map_err(|_| sqlx::Error::PoolTimedOut)?
+        let probe = session_diagnostic_enabled().then(AtomicU8::default);
+        let outcome = tokio::time::timeout(
+            Duration::from_millis(300),
+            self.read_session_actor(digest, probe.as_ref()),
+        )
+        .await;
+        if let Some(probe) = probe.as_ref() {
+            let reason = match &outcome {
+                Err(_) => Some("outer_deadline"),
+                Ok(Err(sqlx::Error::PoolTimedOut)) => Some("pool_timeout"),
+                Ok(Err(sqlx::Error::Database(err))) => match err.code().as_deref() {
+                    Some("57014") => Some("statement_cancelled"),
+                    Some("55P03") => Some("lock_unavailable"),
+                    _ => Some("database"),
+                },
+                Ok(Err(_)) => Some("other"),
+                Ok(Ok(_)) => None,
+            };
+            if let Some(reason) = reason {
+                let phase = match probe.load(Ordering::Relaxed) {
+                    1 => "pool_begin_setup",
+                    2 => "actor_query",
+                    3 => "commit",
+                    _ => "initial",
+                };
+                eprintln!("session actor unavailable phase={phase} reason={reason}");
+            }
+        }
+        outcome.map_err(|_| sqlx::Error::PoolTimedOut)?
     }
 
     async fn read_session_actor(
         &self,
         digest: &[u8; 32],
+        probe: Option<&AtomicU8>,
     ) -> Result<Option<SessionActor>, sqlx::Error> {
         // Preserve the existing read-only and server-side deadlines, but
         // establish them in the transaction's initial round trip.
+        session_phase(probe, 1);
         let mut tx = self
             .pool()
             .begin_with(
@@ -41,6 +75,7 @@ impl PgAccounts {
                  SET LOCAL lock_timeout='25ms'",
             )
             .await?;
+        session_phase(probe, 2);
         let row: Option<(i64,bool,bool,bool)> = sqlx::query_as(
             "SELECT u.id,
                EXISTS(SELECT 1 FROM account_roles r WHERE r.user_id=u.id AND r.role='author' AND r.is_active),
@@ -49,6 +84,7 @@ impl PgAccounts {
              FROM users u JOIN sessions s ON s.user_id=u.id
              WHERE s.token_hash=$1 AND s.revoked_at IS NULL AND s.expires_at>now() AND u.account_state='active'",
         ).bind(digest.as_slice()).fetch_optional(&mut *tx).await?;
+        session_phase(probe, 3);
         tx.commit().await?;
         Ok(row.and_then(|(id, author, moderator, administrator)| {
             UserId::new(id).ok().map(|user_id| SessionActor {
@@ -137,5 +173,19 @@ impl PgAccounts {
         .await?;
         tx.commit().await?;
         Ok(())
+    }
+}
+
+fn session_diagnostic_enabled() -> bool {
+    static DIAGNOSTIC: OnceLock<bool> = OnceLock::new();
+    *DIAGNOSTIC.get_or_init(|| {
+        std::env::var("GITHUB_ACTIONS").as_deref() == Ok("true")
+            && std::env::var("TOR_FLOW_SCALE_DIAGNOSTIC_LOG").as_deref() == Ok("1")
+    })
+}
+
+fn session_phase(probe: Option<&AtomicU8>, phase: u8) {
+    if let Some(probe) = probe {
+        probe.store(phase, Ordering::Relaxed);
     }
 }

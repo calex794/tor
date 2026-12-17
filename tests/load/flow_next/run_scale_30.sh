@@ -92,6 +92,7 @@ console.log('FLOW_SCALE_DIAGNOSTIC ' + JSON.stringify({
   collectorFailureStages: tally(Array.from(server.matchAll(/compact collector unavailable phase=([a-z_]+) reason=([a-z_]+)/g), m => `${m[1]}_${m[2]}`)),
   registrationDeadlinePhases: tally(Array.from(server.matchAll(/compact registration deadline phase=([a-z_]+)/g), m => m[1])),
   progressUnavailablePhases: tally(Array.from(server.matchAll(/free progress unavailable phase=([a-z_]+)/g), m => m[1])),
+  sessionActorFailureStages: tally(Array.from(server.matchAll(/session actor unavailable phase=([a-z_]+) reason=([a-z_]+)/g), m => `${m[1]}_${m[2]}`)),
   progress: Object.fromEntries(Object.entries(progress.metrics).filter(([key]) => /read|write|fail/i.test(key)))
 }));
 if (out.endsWith('/compact-30') &&
