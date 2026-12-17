@@ -20,7 +20,7 @@ case "$lane" in
 esac
 if [[ "$lane" == paid && ( "${TOR_CI_DROP_U_READER_LOAD:-}" == 1 ||
       "-${GITHUB_HEAD_REF:-}-" == *-drop-u-scale-reader-* ||
-      "-${GITHUB_HEAD_REF:-}-" == *-drop-u-release-consolidated-* ) ]]; then
+      "${GITHUB_HEAD_REF:-}" == test/drop-u-release-consolidated-* ) ]]; then
   export TOR_CI_DROP_U_READER_LOAD=1
 else
   unset TOR_CI_DROP_U_READER_LOAD

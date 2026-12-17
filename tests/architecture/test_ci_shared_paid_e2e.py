@@ -214,7 +214,7 @@ class SharedPaidE2EAcceptanceTests(unittest.TestCase):
                 scale_gate = (
                     "(matrix.lane == 'paid' && ((github.event_name == 'pull_request' && "
                     "(contains(format('-{0}-', github.head_ref), '-drop-u-scale-reader-') || "
-                    "contains(format('-{0}-', github.head_ref), '-drop-u-release-consolidated-'))) || "
+                    "startsWith(github.head_ref, 'test/drop-u-release-consolidated-'))) || "
                     "(github.event_name == 'workflow_dispatch' && inputs.drop_u_reader_load)))"
                 )
                 timeout = ("    timeout-minutes: ${{ (" + coverage_gate + " || "
@@ -325,6 +325,13 @@ class SharedPaidE2EAcceptanceTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertIn("DROP_U_SCHEDULE_JITTER_RUNTIME_OK", result.stderr)
         self.assertIsNone(receipt)
+        self.assertEqual(leftovers, [])
+        result, calls, receipt, leftovers = self.invoke(
+            PAID_E2E_SCRIPTS[2], override={
+                "GITHUB_HEAD_REF": "test/drop-u-release-consolidated-20261217",
+            })
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(receipt, "MOCK_LANE_paid\n")
         self.assertEqual(leftovers, [])
         result, calls, receipt, leftovers = self.invoke(
             PAID_E2E_SCRIPTS[2], override={"TOR_CI_DROP_U_READER_LOAD": "1"})
