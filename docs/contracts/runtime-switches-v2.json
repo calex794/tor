@@ -43,15 +43,15 @@
     },
     "TOR_DROP_PACK_WORKER_ENABLED": {
       "disposition": "consolidate",
-      "reason": "PACK runtime readiness; retain migration stop until old placements are gone."
+      "reason": "Standalone candidate build/drain override. Explicit planner or cutover implies its required worker when omitted; explicit stop remains a rejected dependent profile."
     },
     "TOR_DROP_PACK_PLANNER_ENABLED": {
       "disposition": "consolidate",
-      "reason": "Planner depends on PACK worker; preserve ability to drain without new planning during migration."
+      "reason": "Explicit catalog planning opt-in; omission of candidate worker implies worker only. Never infer active placement cutover."
     },
     "TOR_DROP_PACK_CUTOVER_ENABLED": {
       "disposition": "retire_after_migration",
-      "reason": "Data-changing cutover; do not make automatic until migration acceptance."
+      "reason": "Explicit data-changing placement cutover, requiring reader, verified worker and schema. Keep independent stop until migration acceptance."
     },
     "TOR_RECOMMENDATIONS_ENABLED": {
       "disposition": "retain",
@@ -222,6 +222,20 @@
         "runtime provider and schema probes"
       ],
       "note": "No public HTTP admission implied. Explicit zero remains rejected for dependent profile. Standalone prewarm and guest pilot contracts unchanged."
+    },
+    "pack_worker": {
+      "trigger": "TOR_DROP_PACK_PLANNER_ENABLED=1 or TOR_DROP_PACK_CUTOVER_ENABLED=1",
+      "omit_if_no_explicit_override": [
+        "TOR_DROP_PACK_WORKER_ENABLED"
+      ],
+      "requires": [
+        "authenticated PostgreSQL",
+        "configured FREE S3",
+        "worker schema",
+        "explicit PACK reader for cutover",
+        "activation schema for cutover"
+      ],
+      "note": "No automatic planning, cutover, direct import or reader admission; explicit worker=0 is rejected for dependent profile."
     }
   }
 }

@@ -355,6 +355,27 @@ def validate(values, locations):
     if "TOR_FREE_S3_BUCKET" in values:
         setting("TOR_FREE_S3_PUBLIC_ORIGIN" in values, "TOR_FREE_S3_BUCKET",
                 "missing-TOR_FREE_S3_PUBLIC_ORIGIN")
+    # Explicit planning/cutover implies only the candidate worker when its
+    # switch is absent. Never infer the reader or the mutating cutover.
+    pack_worker = "TOR_DROP_PACK_WORKER_ENABLED"
+    pack_planner = "TOR_DROP_PACK_PLANNER_ENABLED"
+    pack_cutover = "TOR_DROP_PACK_CUTOVER_ENABLED"
+    planning = values.get(pack_planner) == "1"
+    activating = values.get(pack_cutover) == "1"
+    effective_pack_worker = values.get(
+        pack_worker, "1" if planning or activating else "0"
+    ) == "1"
+    for dependent, enabled in ((pack_planner, planning), (pack_cutover, activating)):
+        if enabled:
+            setting(effective_pack_worker, dependent, "requires-" + pack_worker)
+    if effective_pack_worker:
+        source = pack_worker if pack_worker in values else (
+            pack_planner if planning else pack_cutover
+        )
+        setting("TOR_FREE_S3_BUCKET" in values, source, "missing-TOR_FREE_S3_BUCKET")
+    if activating:
+        setting(values.get("TOR_FREE_PACK_READER_ENABLED") == "1", pack_cutover,
+                "requires-TOR_FREE_PACK_READER_ENABLED")
     if values.get("TOR_PAID_GRANTS_ENABLED") == "1":
         for required in ("TOR_CONTENT_KEK_V1", "TOR_PAID_S3_BUCKET", "TOR_PAID_S3_PUBLIC_ORIGIN"):
             setting(required in values, "TOR_PAID_GRANTS_ENABLED", "missing-" + required)

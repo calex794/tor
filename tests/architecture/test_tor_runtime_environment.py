@@ -504,6 +504,41 @@ stat() {
                     self.assertIn("parameter=unknown reason=unsupported-parameter",
                                   result.stderr)
 
+    def test_pack_worker_inference_preserves_explicit_stops_and_reader_gate(self):
+        from itertools import product
+
+        worker = "TOR_DROP_PACK_WORKER_ENABLED"
+        planner = "TOR_DROP_PACK_PLANNER_ENABLED"
+        cutover = "TOR_DROP_PACK_CUTOVER_ENABLED"
+        reader = "TOR_FREE_PACK_READER_ENABLED"
+        storage = ("TOR_FREE_S3_BUCKET=free-private-ci\n"
+                   "TOR_FREE_S3_PUBLIC_ORIGIN=https://storage.example.invalid\n")
+        for w, p, c, r in product((None, "0", "1"), (None, "1"),
+                                  (None, "1"), (None, "1")):
+            with self.subTest(worker=w, planner=p, cutover=c, reader=r):
+                values = {name: value for name, value in
+                          zip((worker, planner, cutover, reader), (w, p, c, r))
+                          if value is not None}
+                self.install(storage + "".join(f"{key}={value}\n"
+                                               for key, value in values.items()))
+                original = self.runtime.read_bytes()
+                effective = w == "1" if w is not None else p == "1" or c == "1"
+                expected = ((p != "1" and c != "1" or effective)
+                            and (c != "1" or r == "1"))
+                result = self.guard(diagnostic=True)
+                self.assertEqual(result.returncode == 0, expected, result.stderr)
+                self.assertEqual(self.runtime.read_bytes(), original)
+        for trigger in (worker, planner, cutover):
+            self.install(f"{trigger}=1\n{reader}=1\n")
+            result = self.guard(diagnostic=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("parameter=" + trigger + " reason=missing-TOR_FREE_S3_BUCKET",
+                          result.stderr)
+        self.install(storage + f"{cutover}=1\n{reader}=0\n")
+        self.assertIn("reason=requires-" + reader, self.guard(diagnostic=True).stderr)
+        self.install(storage + f"{planner}=1\n{worker}=0\n")
+        self.assertIn("reason=requires-" + worker, self.guard(diagnostic=True).stderr)
+
     def test_paid_grants_require_bucket_origin_and_key_before_sqlx(self):
         self.db.write_text(DB_LINE + "\nTOR_PAID_GRANTS_ENABLED=1\n")
         result = self.guard(diagnostic=True)
