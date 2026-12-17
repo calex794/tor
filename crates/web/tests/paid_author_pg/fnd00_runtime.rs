@@ -169,7 +169,11 @@ async fn fnd00_paid_runtime_explicit_opt_in_and_restart_preserve_bodyless_source
         .env("TOR_PAID_AUTHOR_S3_ONLY_ENABLED", "1")
         .env_remove("TOR_PAID_AUTHOR_PUBLISH_ENABLED")
         .env_remove("TOR_PAID_GRANTS_ENABLED");
-    assert_rejected_boot(invalid, "Paid author publication requires enabled paid grants").await;
+    assert_rejected_boot(
+        invalid,
+        "Paid author publication requires enabled paid grants",
+    )
+    .await;
     let (mut invalid, _) = runtime_command(&url, bucket);
     invalid
         .env("TOR_PAID_AUTHOR_S3_ONLY_ENABLED", "1")
