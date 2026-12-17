@@ -1,6 +1,6 @@
 //! Candidate signed admission for an externally authorized reading scope.
 //! This is not a login token, chapter access grant, or proof of human attention.
-use super::{ReadingFrame, SLOT_SECONDS, SESSION_SLOTS, WINDOW_SLOTS};
+use super::{ReadingFrame, SESSION_SLOTS, SLOT_SECONDS, WINDOW_SLOTS};
 use hmac::{Hmac, Mac};
 use sha2::Sha256;
 
@@ -182,10 +182,7 @@ mod tests {
         let (tag, grant) = ring.issue(scope, 90_005).unwrap();
         let frame = ReadingFrame::new(3000, 6, 2, 1).unwrap();
         let bytes = frame.encode();
-        assert_eq!(
-            ring.admit(grant, &tag, scope, 90_100, &bytes),
-            Some(frame)
-        );
+        assert_eq!(ring.admit(grant, &tag, scope, 90_100, &bytes), Some(frame));
         for wrong in [
             Scope {
                 session_id: 12,
@@ -216,10 +213,9 @@ mod tests {
             ..grant
         };
         assert!(ring.admit(forged, &tag, scope, 90_100, &bytes).is_none());
-        assert!(
-            ring.admit(grant, &tag, scope, 90_100, &bytes[..18])
-                .is_none()
-        );
+        assert!(ring
+            .admit(grant, &tag, scope, 90_100, &bytes[..18])
+            .is_none());
     }
 
     #[test]
@@ -233,24 +229,21 @@ mod tests {
             ReadingFrame::new(2970, 0, 0, 1).unwrap(),
             ReadingFrame::new(3030, 0, 0, 1).unwrap(),
         ] {
-            assert!(
-                ring.admit(grant, &tag, scope, 90_100, &frame.encode())
-                    .is_none()
-            );
+            assert!(ring
+                .admit(grant, &tag, scope, 90_100, &frame.encode())
+                .is_none());
         }
         let progress = ReadingFrame::new(3000, 0, 0, 1).unwrap();
         assert_eq!(
             ring.admit(grant, &tag, scope, 90_005, &progress.encode()),
             Some(progress)
         );
-        assert!(
-            ring.admit(grant, &tag, scope, 90_004, &progress.encode())
-                .is_none()
-        );
-        assert!(
-            ring.admit(grant, &tag, scope, grant.expires_at(), &progress.encode())
-                .is_none()
-        );
+        assert!(ring
+            .admit(grant, &tag, scope, 90_004, &progress.encode())
+            .is_none());
+        assert!(ring
+            .admit(grant, &tag, scope, grant.expires_at(), &progress.encode())
+            .is_none());
     }
 
     #[test]
@@ -266,8 +259,12 @@ mod tests {
         let bytes = ReadingFrame::new(3000, 6, 2, 1).unwrap().encode();
         assert!(rotated.admit(grant, &tag, scope, 90_100, &bytes).is_some());
         let (new_tag, renewed) = rotated.issue(scope, 90_100).unwrap();
-        assert!(rotated.admit(renewed, &new_tag, scope, 90_100, &bytes).is_none());
-        assert!(old.admit(renewed, &new_tag, scope, 90_100, &bytes).is_none());
+        assert!(rotated
+            .admit(renewed, &new_tag, scope, 90_100, &bytes)
+            .is_none());
+        assert!(old
+            .admit(renewed, &new_tag, scope, 90_100, &bytes)
+            .is_none());
         let end = scope.hard_end().unwrap();
         let (_, final_grant) = rotated.issue(scope, end - 15).unwrap();
         assert_eq!(final_grant.expires_at(), end);

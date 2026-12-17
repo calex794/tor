@@ -414,12 +414,11 @@ async fn signed_admission(conn: &mut PgConnection) {
         GrantKey, GrantKeyring, Scope,
     };
     let mut tx = conn.begin().await.unwrap();
-    let seconds: i64 = sqlx::query_scalar(
-        "SELECT floor(extract(epoch FROM transaction_timestamp()))::bigint",
-    )
-    .fetch_one(&mut *tx)
-    .await
-    .unwrap();
+    let seconds: i64 =
+        sqlx::query_scalar("SELECT floor(extract(epoch FROM transaction_timestamp()))::bigint")
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
     let now = u64::try_from(seconds).unwrap();
     let scope = Scope {
         session_id: 1001,
@@ -434,15 +433,11 @@ async fn signed_admission(conn: &mut PgConnection) {
     let window = slot / WINDOW_SLOTS * WINDOW_SLOTS;
     let bit = 1 << (slot - window);
     let bytes = ReadingFrame::new(window, bit, bit, 1).unwrap().encode();
-    let wrong = Scope {
-        epoch: 2,
-        ..scope
-    };
+    let wrong = Scope { epoch: 2, ..scope };
     assert!(ring.admit(grant, &tag, wrong, now, &bytes).is_none());
-    assert!(
-        ring.admit(grant, &tag, scope, grant.expires_at(), &bytes)
-            .is_none()
-    );
+    assert!(ring
+        .admit(grant, &tag, scope, grant.expires_at(), &bytes)
+        .is_none());
     let accepted = ring.admit(grant, &tag, scope, now, &bytes).unwrap();
     let (window, foreground, engaged, segments) = accepted.parts();
     let claim = Claim {
@@ -460,6 +455,268 @@ async fn signed_admission(conn: &mut PgConnection) {
     writeln!(
         std::io::stdout().lock(),
         "FLOW_READING_SESSION_SIGNED_PG_OK clock=transaction scope=true replay=true expiry=true"
+    )
+    .unwrap();
+}
+
+const IDLE_SECONDS: i64 = 1800;
+const DETAIL_TTL: i64 = 72 * 3600;
+const MAX_LIFECYCLE_BATCH: i64 = 256;
+
+async fn install_lifecycle(owner: &mut PgConnection) {
+    for statement in [
+        "CREATE TABLE rs_session (
+           sid bigint PRIMARY KEY CHECK(sid>0),
+           epoch bigint NOT NULL CHECK(epoch>0),
+           started_at bigint NOT NULL CHECK(started_at>=0),
+           last_seen bigint NOT NULL CHECK(last_seen>=started_at),
+           closed_at bigint CHECK(closed_at>=last_seen)
+         )",
+        "CREATE INDEX rs_session_idle ON rs_session(last_seen,sid)
+         WHERE closed_at IS NULL",
+        "CREATE INDEX rs_session_hard_end ON rs_session(started_at,sid)
+         WHERE closed_at IS NULL",
+        "CREATE INDEX rs_session_ttl ON rs_session(closed_at,sid)
+         WHERE closed_at IS NOT NULL",
+        "CREATE TABLE rs_daily (
+           close_day bigint PRIMARY KEY,
+           sessions bigint NOT NULL,
+           foreground_slots bigint NOT NULL,
+           engaged_slots bigint NOT NULL,
+           edition_count bigint NOT NULL,
+           segment_bits bigint NOT NULL
+         )",
+        "ALTER TABLE rs_time ADD FOREIGN KEY(sid)
+         REFERENCES rs_session(sid) ON DELETE CASCADE",
+        "ALTER TABLE rs_edition ADD FOREIGN KEY(sid)
+         REFERENCES rs_session(sid) ON DELETE CASCADE",
+        "GRANT SELECT,INSERT,UPDATE,DELETE ON rs_session TO tor_app",
+        "GRANT SELECT,INSERT,UPDATE ON rs_daily TO tor_app",
+    ] {
+        sqlx::query(sqlx::AssertSqlSafe(statement))
+            .execute(&mut *owner)
+            .await
+            .unwrap();
+    }
+}
+
+// Fixture clock is derived from one actual database timestamp and advanced
+// deterministically. Real admission must resolve the signed scope and use
+// a current database clock after locking the live row.
+async fn apply_live(
+    conn: &mut PgConnection,
+    claim: Claim,
+    epoch: i64,
+    now: i64,
+) -> Option<(u64, u64)> {
+    let mut tx = conn.begin().await.unwrap();
+    let allowed: Option<(i64, i64, i64, Option<i64>)> = sqlx::query_as(
+        "SELECT epoch,started_at,last_seen,closed_at
+         FROM rs_session WHERE sid=$1 FOR UPDATE",
+    )
+    .bind(claim.sid)
+    .fetch_optional(&mut *tx)
+    .await
+    .unwrap();
+    let Some((actual_epoch, started, seen, closed)) = allowed else {
+        tx.rollback().await.unwrap();
+        return None;
+    };
+    if actual_epoch != epoch
+        || closed.is_some()
+        || now < seen
+        || now - seen >= IDLE_SECONDS
+        || now - started >= 86400
+    {
+        tx.rollback().await.unwrap();
+        return None;
+    }
+    let changed = apply(&mut tx, &[claim]).await.unwrap();
+    // An exact repeat must not prolong the lifetime of an idle session.
+    if changed != (0, 0) {
+        sqlx::query("UPDATE rs_session SET last_seen=$2 WHERE sid=$1")
+            .bind(claim.sid)
+            .bind(now)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+    }
+    tx.commit().await.unwrap();
+    Some(changed)
+}
+
+// All claims and finalization must take the same session row lock first.
+// The daily cohort is the UTC day of finalization, NOT day of reading.
+// Closing and adding the final totals share one transaction.
+async fn close_batch(
+    tx: &mut Transaction<'_, Postgres>,
+    now: i64,
+    limit: i64,
+) -> Result<i64, sqlx::Error> {
+    assert!((1..=MAX_LIFECYCLE_BATCH).contains(&limit));
+    sqlx::query_scalar(
+        "WITH candidates AS (
+           SELECT sid FROM rs_session
+           WHERE closed_at IS NULL
+             AND (last_seen <= $1-1800 OR started_at <= $1-86400)
+           ORDER BY last_seen,sid LIMIT $2 FOR UPDATE SKIP LOCKED
+         ), closed AS (
+           UPDATE rs_session s SET closed_at=$1 FROM candidates c
+           WHERE s.sid=c.sid RETURNING s.sid,s.closed_at
+         ), rollup AS (
+           INSERT INTO rs_daily(close_day,sessions,foreground_slots,
+                                engaged_slots,edition_count,segment_bits)
+           SELECT closed_at/86400,count(*),
+             coalesce(sum(t.foreground),0)::bigint,
+             coalesce(sum(t.engaged),0)::bigint,
+             coalesce(sum(p.editions),0)::bigint,
+             coalesce(sum(p.segments),0)::bigint
+           FROM closed c
+           LEFT JOIN LATERAL (
+             SELECT sum(bit_count(foreground::bit(32))) AS foreground,
+                    sum(bit_count(engaged::bit(32))) AS engaged
+             FROM rs_time WHERE sid=c.sid
+           ) t ON true
+           LEFT JOIN LATERAL (
+             SELECT count(*) AS editions,
+                    sum(bit_count(segments::bit(32))) AS segments
+             FROM rs_edition WHERE sid=c.sid
+           ) p ON true
+           GROUP BY closed_at/86400
+           ON CONFLICT(close_day) DO UPDATE SET
+             sessions=rs_daily.sessions+EXCLUDED.sessions,
+             foreground_slots=rs_daily.foreground_slots+EXCLUDED.foreground_slots,
+             engaged_slots=rs_daily.engaged_slots+EXCLUDED.engaged_slots,
+             edition_count=rs_daily.edition_count+EXCLUDED.edition_count,
+             segment_bits=rs_daily.segment_bits+EXCLUDED.segment_bits
+           RETURNING close_day
+         ) SELECT count(*) FROM closed",
+    )
+    .bind(now)
+    .bind(limit)
+    .fetch_one(&mut **tx)
+    .await
+}
+
+async fn prune_batch(conn: &mut PgConnection, now: i64, limit: i64) -> u64 {
+    assert!((1..=MAX_LIFECYCLE_BATCH).contains(&limit));
+    sqlx::query(
+        "WITH candidates AS (
+           SELECT sid FROM rs_session
+           WHERE closed_at <= $1 ORDER BY closed_at,sid
+           LIMIT $2 FOR UPDATE SKIP LOCKED
+         ) DELETE FROM rs_session s USING candidates c WHERE s.sid=c.sid",
+    )
+    .bind(now - DETAIL_TTL)
+    .bind(limit)
+    .execute(conn)
+    .await
+    .unwrap()
+}
+
+async fn daily(conn: &mut PgConnection) -> (i64, i64, i64, i64, i64) {
+    sqlx::query_as(
+        "SELECT coalesce(sum(sessions),0)::bigint,
+                coalesce(sum(foreground_slots),0)::bigint,
+                coalesce(sum(engaged_slots),0)::bigint,
+                coalesce(sum(edition_count),0)::bigint,
+                coalesce(sum(segment_bits),0)::bigint
+         FROM rs_daily",
+    )
+    .fetch_one(conn)
+    .await
+    .unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires disposable PostgreSQL 18 tor_ci"]
+async fn reading_session_lifecycle_closes_once_and_prunes_bounded_details() {
+    let fixture = Fixture::new(1).await;
+    let schema = format!("fn_reading_lifecycle_{}", fixture.actor);
+    let mut owner = fixture.flow_next_owner().await;
+    install(&mut owner, &schema).await;
+    install_lifecycle(&mut owner).await;
+    let mut first = app(&schema).await;
+    let mut second = app(&schema).await;
+    let now: i64 =
+        sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint")
+            .fetch_one(&mut first)
+            .await
+            .unwrap();
+    sqlx::query(
+        "INSERT INTO rs_session(sid,epoch,started_at,last_seen)
+         VALUES (1,1,$1,$1),(2,1,$1,$1),(3,1,$1-86399,$1)",
+    )
+    .bind(now)
+    .execute(&mut first)
+    .await
+    .unwrap();
+
+    let a = claim(1, 1, FIRST, 7, 3, 5);
+    let b = claim(1, 2, FIRST, 6, 6, 8);
+    let c = claim(2, 1, FIRST, 1, 1, 1);
+    let d = claim(3, 1, FIRST, 1, 0, 1);
+    assert_eq!(apply_live(&mut first, a, 1, now).await, Some((1, 1)));
+    assert_eq!(apply_live(&mut first, b, 2, now).await, None);
+    assert_eq!(apply_live(&mut first, b, 1, now).await, Some((1, 1)));
+    assert_eq!(apply_live(&mut first, c, 1, now).await, Some((1, 1)));
+    assert_eq!(apply_live(&mut first, d, 1, now).await, Some((1, 1)));
+    assert_eq!(apply_live(&mut first, a, 1, now + 1799).await, Some((0, 0)));
+    let cutoff = now + IDLE_SECONDS;
+    assert_eq!(apply_live(&mut first, a, 1, cutoff).await, None);
+    assert_eq!(apply_live(&mut first, d, 1, now + 1).await, None);
+    let expected = Oracle::from_claims(&[a, b, c, d]);
+    assert_eq!(read(&mut first).await, expected);
+
+    // A worker that loses the transaction cannot publish final totals.
+    let mut tx = first.begin().await.unwrap();
+    assert_eq!(close_batch(&mut tx, cutoff, 1).await.unwrap(), 1);
+    tx.rollback().await.unwrap();
+    assert_eq!(daily(&mut first).await, (0, 0, 0, 0, 0));
+
+    let mut left = first.begin().await.unwrap();
+    let mut right = second.begin().await.unwrap();
+    let n = close_batch(&mut left, cutoff, 1).await.unwrap();
+    left.commit().await.unwrap();
+    let m = close_batch(&mut right, cutoff, 1).await.unwrap();
+    right.commit().await.unwrap();
+    assert_eq!((n, m), (1, 1));
+
+    let mut tx = first.begin().await.unwrap();
+    assert_eq!(close_batch(&mut tx, cutoff, 1).await.unwrap(), 1);
+    assert_eq!(close_batch(&mut tx, cutoff, 1).await.unwrap(), 0);
+    tx.commit().await.unwrap();
+    let totals = (
+        3,
+        i64::try_from(expected.foreground.len()).unwrap(),
+        i64::try_from(expected.engaged.len()).unwrap(),
+        4,
+        i64::try_from(expected.segments.len()).unwrap(),
+    );
+    assert_eq!(daily(&mut first).await, totals);
+    assert_eq!(apply_live(&mut first, a, 1, cutoff + 1).await, None);
+
+    let expiry = cutoff + DETAIL_TTL;
+    assert_eq!(prune_batch(&mut first, expiry - 1, 1).await, 0);
+    for _ in 0..3 {
+        assert_eq!(prune_batch(&mut first, expiry, 1).await, 1);
+    }
+    assert_eq!(prune_batch(&mut first, expiry, 1).await, 0);
+    assert_eq!(read(&mut first).await, Oracle::default());
+    assert_eq!(daily(&mut first).await, totals);
+    assert_eq!(apply_live(&mut first, a, 1, expiry + 1).await, None);
+
+    first.close().await.unwrap();
+    second.close().await.unwrap();
+    sqlx::query(sqlx::AssertSqlSafe(format!("DROP SCHEMA {schema} CASCADE")))
+        .execute(&mut owner)
+        .await
+        .unwrap();
+    owner.close().await.unwrap();
+    fixture.cleanup().await;
+    writeln!(
+        std::io::stdout().lock(),
+        "FLOW_READING_SESSION_LIFECYCLE_OK sessions=3 rollback=true ttl=true bounded=true"
     )
     .unwrap();
 }

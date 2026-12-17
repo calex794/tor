@@ -150,3 +150,23 @@ projection. All new tests and actual timing/WAL evidence remain pending CI.
 The real issuer, live authorized scope lookup, revocation/idle closure,
 receipt lookup, bounded retention and existing FLOW collector integration
 remain gates. No production identity, schema, switch or deployment.
+
+## B2b — lifecycle and bounded retention experiment
+
+Exact head d562a902: Repository rules, cargo-perf and HTTP load passed;
+specialist and integration stopped at Rustfmt. Apply the exact logged
+formatting fixes. No B1/B2a PostgreSQL success is claimed yet.
+
+A second disposable schema reuses the logged mask projection and adds a
+row-locked live-session gate (synthetic pre-authorized claims), epoch check,
+30-minute idle closure and 24-hour hard closure. Exact replay does not extend
+last_seen. Closing uses a bounded SKIP LOCKED batch and atomically increments
+one UTC finalization-day rollup; this is not a reading-day report. Failed
+transactions leave both raw state and aggregate unchanged. The retained
+closed rows block reopening until a bounded 72-hour post-closure cleanup;
+foreign-key cascades remove session masks and edition masks without deleting
+the anonymous final aggregate. Test parameters, not deployed retention
+policy. No real admission endpoint, durable expired-grant receipt lookup,
+consent or revocation issuer, global session capacity, or runtime worker
+integration yet. The fixture clock is deliberately advanced from actual
+PostgreSQL time without waiting days. New tests require real CI acceptance.
