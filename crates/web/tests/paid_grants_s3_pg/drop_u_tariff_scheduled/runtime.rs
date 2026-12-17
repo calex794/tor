@@ -2,6 +2,11 @@
 use super::*;
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 
+#[path = "runtime/crash.rs"]
+mod crash;
+#[path = "runtime/scale.rs"]
+mod scale;
+
 const PUBLIC_ORIGIN: &str = "https://drop-u-runtime.example.invalid";
 const PASSWORD: &str = "ci-only-drop-u-runtime-operator-password-0123456789";
 
@@ -310,4 +315,14 @@ pub(super) async fn verify(
     let claim = prepare_book(url, &fixture.catalog, book, session, 2).await;
     Box::pin(witness(&fixture, &claim, &first, &second)).await;
     println!("DROP_U_TARIFF_SCHEDULED_PROCESS_RESTART_OK");
+    Box::pin(crash::verify(url, (owner, session), (store, kek))).await;
+    if env::var("TOR_CI_DROP_U_READER_LOAD").as_deref() == Ok("1") {
+        Box::pin(scale::verify(
+            &fixture,
+            session,
+            (store, kek),
+            [&first, &second],
+        ))
+        .await;
+    }
 }

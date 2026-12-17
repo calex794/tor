@@ -34,7 +34,7 @@ impl PgAuthoring {
     pub async fn probe_paid_opening_worker(&self) -> Result<(), AuthorError> {
         sqlx::query(
             "SELECT s.book_id,s.revision,a.revision,p.id,c.remaining_openings,
-                    o.claim_epoch,o.policy_invalidated_at,r.chapter_id
+                    o.claim_epoch,o.policy_invalidated_at,o.dispatch_at,r.chapter_id
              FROM book_paid_opening_settings s
              LEFT JOIN author_paid_opening_defaults a ON a.user_id=s.owner_user_id
              LEFT JOIN book_paid_opening_authorizations p ON p.book_id=s.book_id
