@@ -312,9 +312,11 @@ async fn reading_session_grouped_storage_is_atomic_and_replay_safe() {
     blocker.rollback().await.unwrap();
     assert_eq!(read(&mut second).await, before);
 
+    let left_claims = [b, late];
+    let right_claims = [late, a, b];
     let (left, right) = tokio::join!(
-        commit(&mut first, &[b, late]),
-        commit(&mut second, &[late, a, b])
+        commit(&mut first, &left_claims),
+        commit(&mut second, &right_claims)
     );
     assert!(left.0 + right.0 >= 1);
     first.close().await.unwrap();
@@ -462,6 +464,7 @@ async fn signed_admission(conn: &mut PgConnection) {
 const IDLE_SECONDS: i64 = 1800;
 const DETAIL_TTL: i64 = 72 * 3600;
 const MAX_LIFECYCLE_BATCH: i64 = 256;
+const MAX_EDITIONS: i64 = 512;
 
 async fn install_lifecycle(owner: &mut PgConnection) {
     for statement in [
@@ -531,17 +534,47 @@ async fn apply_live(
         tx.rollback().await.unwrap();
         return None;
     }
-    let changed = apply(&mut tx, &[claim]).await.unwrap();
+    let changed = apply_locked(&mut tx, claim, now).await;
+    if changed.is_some() {
+        tx.commit().await.unwrap();
+    } else {
+        tx.rollback().await.unwrap();
+    }
+    changed
+}
+
+// The caller owns the session row lock. Existing editions can be enriched
+// even at capacity; an over-capacity new edition cannot mutate time either.
+async fn apply_locked(
+    tx: &mut Transaction<'_, Postgres>,
+    claim: Claim,
+    now: i64,
+) -> Option<(u64, u64)> {
+    if claim.segments != 0 {
+        let allowed: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM rs_edition WHERE sid=$1 AND edition=$2)
+             OR (SELECT count(*) FROM rs_edition WHERE sid=$1)<$3",
+        )
+        .bind(claim.sid)
+        .bind(claim.edition)
+        .bind(MAX_EDITIONS)
+        .fetch_one(&mut **tx)
+        .await
+        .unwrap();
+        if !allowed {
+            return None;
+        }
+    }
+    let changed = apply(tx, &[claim]).await.unwrap();
     // An exact repeat must not prolong the lifetime of an idle session.
     if changed != (0, 0) {
         sqlx::query("UPDATE rs_session SET last_seen=$2 WHERE sid=$1")
             .bind(claim.sid)
             .bind(now)
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await
             .unwrap();
     }
-    tx.commit().await.unwrap();
     Some(changed)
 }
 
@@ -623,6 +656,7 @@ async fn prune_batch(conn: &mut PgConnection, now: i64, limit: i64) -> u64 {
     .execute(conn)
     .await
     .unwrap()
+    .rows_affected()
 }
 
 async fn daily(conn: &mut PgConnection) -> (i64, i64, i64, i64, i64) {
@@ -742,6 +776,155 @@ async fn reading_session_lifecycle_closes_once_and_prunes_bounded_details() {
     writeln!(
         std::io::stdout().lock(),
         "FLOW_READING_SESSION_LIFECYCLE_OK sessions=3 rollback=true ttl=true bounded=true"
+    )
+    .unwrap();
+}
+
+/// Candidate adapter to the same locked projection. The supplied scope is
+/// resolved by the synthetic test issuer; the DB owns epoch, start and time.
+/// No client-provided session or chapter identifier is trusted.
+async fn apply_signed_live(
+    conn: &mut PgConnection,
+    ring: &tor_recommendations::domain::flow_engine::reading_session::grant::GrantKeyring,
+    grant: tor_recommendations::domain::flow_engine::reading_session::grant::Grant,
+    tag: &[u8],
+    scope: tor_recommendations::domain::flow_engine::reading_session::grant::Scope,
+    bytes: &[u8],
+) -> Option<(u64, u64)> {
+    let sid = i64::try_from(scope.session_id).ok()?;
+    let mut tx = conn.begin().await.unwrap();
+    let row: Option<(i64, i64, i64, Option<i64>)> = sqlx::query_as(
+        "SELECT epoch,started_at,last_seen,closed_at
+         FROM rs_session WHERE sid=$1 FOR UPDATE",
+    )
+    .bind(sid)
+    .fetch_optional(&mut *tx)
+    .await
+    .unwrap();
+    let (epoch, started, seen, closed) = row?;
+    let now: i64 =
+        sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint")
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+    if closed.is_some()
+        || now < seen
+        || now - seen >= IDLE_SECONDS
+        || now - started >= 86400
+        || u64::try_from(epoch).ok()? != scope.epoch
+        || u64::try_from(started).ok()? != scope.session_started_at
+    {
+        return None;
+    }
+    let frame = ring.admit(grant, tag, scope, u64::try_from(now).ok()?, bytes)?;
+    let (window, foreground, engaged, segments) = frame.parts();
+    let claim = Claim {
+        sid,
+        edition: i64::try_from(scope.edition_id).ok()?,
+        window: i64::try_from(window).ok()?,
+        foreground: i32::try_from(foreground).ok()?,
+        engaged: i32::try_from(engaged).ok()?,
+        segments: i32::from(segments),
+    };
+    let changed = apply_locked(&mut tx, claim, now).await?;
+    tx.commit().await.unwrap();
+    Some(changed)
+}
+
+#[tokio::test]
+#[ignore = "requires disposable PostgreSQL 18 tor_ci"]
+async fn reading_session_signed_live_admission_caps_edition_state() {
+    use tor_recommendations::domain::flow_engine::reading_session::grant::{
+        GrantKey, GrantKeyring, Scope,
+    };
+    let fixture = Fixture::new(1).await;
+    let schema = format!("fn_reading_signed_{}", fixture.actor);
+    let mut owner = fixture.flow_next_owner().await;
+    install(&mut owner, &schema).await;
+    install_lifecycle(&mut owner).await;
+    let mut conn = app(&schema).await;
+    let now: i64 =
+        sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint")
+            .fetch_one(&mut conn)
+            .await
+            .unwrap();
+    sqlx::query(
+        "INSERT INTO rs_session(sid,epoch,started_at,last_seen)
+         VALUES(1,1,$1-120,$1-120)",
+    )
+    .bind(now)
+    .execute(&mut conn)
+    .await
+    .unwrap();
+    let scope = Scope {
+        session_id: 1,
+        edition_id: 1,
+        epoch: 1,
+        binding: [9; 32],
+        session_started_at: u64::try_from(now - 120).unwrap(),
+    };
+    let ring = GrantKeyring::new(GrantKey::new(1, [7; 32]).unwrap(), None).unwrap();
+    let (tag, grant) = ring
+        .issue(scope, u64::try_from(now - 90).unwrap())
+        .unwrap();
+    let slot = u64::try_from(now).unwrap() / 30 - 1;
+    let window = slot / WINDOW_SLOTS * WINDOW_SLOTS;
+    let bit = 1 << (slot - window);
+    let frame = ReadingFrame::new(window, bit, bit, 1).unwrap();
+    let bytes = frame.encode();
+    assert_eq!(
+        apply_signed_live(&mut conn, &ring, grant, &tag, scope, &bytes).await,
+        Some((1, 1))
+    );
+    assert_eq!(
+        apply_signed_live(&mut conn, &ring, grant, &tag, scope, &bytes).await,
+        Some((0, 0))
+    );
+    // Fill the remaining edition budget using only disposable fixture data.
+    sqlx::query(
+        "INSERT INTO rs_edition(sid,edition,segments)
+         SELECT 1,edition,1 FROM generate_series(2::bigint,$1) edition",
+    )
+    .bind(MAX_EDITIONS)
+    .execute(&mut conn)
+    .await
+    .unwrap();
+    let outside = Scope {
+        edition_id: u64::try_from(MAX_EDITIONS + 1).unwrap(),
+        ..scope
+    };
+    let (other_tag, other_grant) = ring
+        .issue(outside, u64::try_from(now - 90).unwrap())
+        .unwrap();
+    let before = read(&mut conn).await;
+    assert_eq!(
+        apply_signed_live(&mut conn, &ring, other_grant, &other_tag, outside, &bytes).await,
+        None
+    );
+    assert_eq!(read(&mut conn).await, before);
+    let enrich = ReadingFrame::new(window, bit, bit, 3).unwrap().encode();
+    assert_eq!(
+        apply_signed_live(&mut conn, &ring, grant, &tag, scope, &enrich).await,
+        Some((0, 1))
+    );
+    sqlx::query("UPDATE rs_session SET epoch=2 WHERE sid=1")
+        .execute(&mut conn)
+        .await
+        .unwrap();
+    assert_eq!(
+        apply_signed_live(&mut conn, &ring, grant, &tag, scope, &bytes).await,
+        None
+    );
+    conn.close().await.unwrap();
+    sqlx::query(sqlx::AssertSqlSafe(format!("DROP SCHEMA {schema} CASCADE")))
+        .execute(&mut owner)
+        .await
+        .unwrap();
+    owner.close().await.unwrap();
+    fixture.cleanup().await;
+    writeln!(
+        std::io::stdout().lock(),
+        "FLOW_READING_SESSION_SIGNED_LIVE_OK epoch=true cap=512 replay=true"
     )
     .unwrap();
 }

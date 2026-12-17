@@ -178,3 +178,23 @@ The fixture holds one writer's row lock while a second connection closes
 another session, then closes the skipped row. The batch limit bounds session
 count, not total edition rows; a production per-session edition cap is still
 required. No production integration or retention policy is claimed.
+
+## B3a — compile repair and signed live admission
+
+Exact head 68344432 passed Rustfmt, repository rules, HTTP load, cargo-perf
+and the real Chromium marker. Three test compile errors (E0308, E0716 twice)
+blocked storage tests: return rows_affected from pruning and bind both
+concurrent claim arrays before join. No real PG performance result yet.
+
+The candidate adapter checks the signed grant, live session row and database
+clock after acquiring the session lock, then updates masks and last_seen in
+one transaction. It rejects retired epochs and admits no new edition past
+512 stored edition masks per session (experimental limit). Existing editions
+can still be enriched; a rejected new edition cannot add time. The fixture
+runs with a synthetic issuer in the same disposable schema. Existing FLOW
+compact.rs and PgFlowEngine already own same-origin ingestion, transaction
+limits, epoch_fence before/after writes, and the supervised worker. Production
+integration must reuse those owners rather than start another worker. This
+adapter is not yet a runtime route or an installed migration. Live consent,
+revocation binding, a global capacity limit, expired receipt replay and the
+wire dispatch remain unimplemented; no changes to #1925 or VPS.
