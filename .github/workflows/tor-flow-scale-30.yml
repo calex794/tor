@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       final_30:
-        description: Run the single final 30-minute fixture instead of only the paired smoke
+        description: Run two isolated 30-minute profiles (legacy-only and compact shadow)
         type: boolean
         default: false
 permissions:
@@ -20,7 +20,7 @@ concurrency:
 jobs:
   scale-isolated:
     runs-on: ubuntu-24.04
-    timeout-minutes: 105
+    timeout-minutes: 150
     services:
       postgres:
         image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'i/tor-flow-scale-30' && github.event.pull_request.head.repo.full_name == github.repository) && 'postgres:18' || '' }}
@@ -117,7 +117,7 @@ jobs:
           SQL
       - name: Build exact release candidate
         run: cargo build --release -p tor-web
-      - name: Paired diagnostic, smoke, or explicit 30-minute acceptance
+      - name: Paired diagnostic, smoke, or explicit paired 30-minute acceptance
         env:
           TOR_SCALE_ORIGIN: http://127.0.0.1:3089
           TOR_SCALE_DIAGNOSTIC: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'i/tor-flow-scale-30' && github.event.pull_request.head.repo.full_name == github.repository && '1' || '0' }}

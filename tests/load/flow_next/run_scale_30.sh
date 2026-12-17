@@ -15,7 +15,7 @@ stop_server() {
 trap stop_server EXIT
 psql_app() { local url="$1"; shift; psql -X -qAt -v ON_ERROR_STOP=1 "$url" "$@"; }
 snapshot() {
-  psql_app "$1" -c "SELECT json_build_object('at',clock_timestamp(),'wal',pg_current_wal_insert_lsn()::text,'live',sum(live_cards),'pending',sum(pending_receipts),'largest_shard',max(live_cards),'page_bytes',pg_total_relation_size('flow_engine_pages'),'receipt_bytes',pg_total_relation_size('flow_engine_receipts'),'cohort_bytes',pg_total_relation_size('flow_engine_shadow_hourly')) FROM flow_engine_capacity"
+  psql_app "$1" -c "SELECT json_build_object('at',clock_timestamp(),'wal',pg_current_wal_insert_lsn()::text,'live',sum(live_cards),'pending',sum(pending_receipts),'largest_shard',max(live_cards),'page_bytes',pg_total_relation_size('flow_engine_pages'),'receipt_bytes',pg_total_relation_size('flow_engine_receipts'),'cohort_bytes',pg_total_relation_size('flow_engine_shadow_hourly'),'database_bytes',pg_database_size(current_database())) FROM flow_engine_capacity"
 }
 start_server() {
   local url="$1" mode="$2" log="$3" enabled=0 key=''
@@ -38,7 +38,7 @@ run_stage() {
   [[ "$(psql_app "$url" -c 'SELECT current_database(),current_user')" == "$suffix|tor_app" ]] || return 2
   local trace=0 pool_timing=0
   if [[ "$stage" == *-diagnostic ]]; then pool_timing=1; fi
-  if [[ "$stage" == *-diagnostic || "$stage" == compact-30 || "$stage" == legacy-smoke ]]; then trace=1; fi
+  if [[ "$stage" == *-diagnostic || "$stage" == *-30 || "$stage" == legacy-smoke ]]; then trace=1; fi
   start_server "$url" "$mode" "$root/$stage/server.log" "$trace" "$pool_timing" || { stop_server; return 2; }
   local before
   before="$(psql_app "$url" -c 'SELECT pg_current_wal_insert_lsn()::text')" || { stop_server; return 2; }
@@ -62,7 +62,7 @@ run_stage() {
   kill "$sample" 2>/dev/null || true; wait "$sample" 2>/dev/null || true
   snapshot "$url" >"$root/$stage/after-load.json"
   psql_app "$url" -c "SELECT pg_wal_lsn_diff(pg_current_wal_insert_lsn(),'$before')::bigint" >"$root/$stage/wal-bytes.txt"
-  if [[ "$stage" == *-diagnostic || "$stage" == compact-30 ]]; then
+  if [[ "$stage" == *-diagnostic || "$stage" == *-30 ]]; then
     if [[ -n "$meter" ]]; then kill "$meter" 2>/dev/null || true; wait "$meter" 2>/dev/null || true; meter=''; fi
     psql_app "$url" -c "SELECT encode(digest,'hex') FROM flow_engine_pages" >>"$digests"
     LC_ALL=C sort -u "$digests" -o "$digests"
@@ -97,7 +97,7 @@ if (out.endsWith('/compact-30') &&
      [...seen].some(digest => !registered.has(digest)))) process.exitCode = 1;
 NODE
   fi
-  if [[ "$seconds" == 1800 ]]; then
+  if [[ "$seconds" == 1800 && "$mode" == compact ]]; then
     # No load during this wait. It separately observes accepted-receipt/page drainage and the TTL tail.
     (while kill -0 "$pid" 2>/dev/null; do snapshot "$url"; sleep 15; done) >>"$root/$stage/metrics.ndjson" & meter=$!
     for _ in {1..66}; do
@@ -153,13 +153,17 @@ if [[ "${TOR_SCALE_DIAGNOSTIC:-0}" == 1 && "${TOR_SCALE_FINAL:-0}" != 1 ]]; then
   if [[ -f "$root/transport-proof.log" ]]; then cat "$root/transport-proof.log"; fi
   exit "$deny"
 fi
-run_stage legacy-smoke tor_scale_legacy legacy 30 || deny=1
-run_stage compact-smoke tor_scale_probe compact 30 || deny=1
-# A new candidate starts with smoke only; the user-authorized final window is explicit.
+# Final acceptance uses two fresh clones of the same seeded catalogue, one
+# release binary, one runner, and identical traffic. Do not contaminate the
+# databases with smoke users, receipts or WAL before the measured profiles.
 if [[ "${TOR_SCALE_FINAL:-0}" == 1 ]]; then
-  # Fit issuance in one database UTC hour where possible, without increasing load.
+  run_stage legacy-30 tor_scale_legacy legacy 1800 || deny=1
+  # Fit compact issuance in one UTC hour to preserve the strict cohort oracle.
   phase=$(( $(date -u +%s) % 3600 ))
   if (( phase > 1740 )); then sleep "$((3600 - phase + 5))"; fi
   run_stage compact-30 tor_ci compact 1800 || deny=1
+else
+  run_stage legacy-smoke tor_scale_legacy legacy 30 || deny=1
+  run_stage compact-smoke tor_scale_probe compact 30 || deny=1
 fi
 exit "$deny"
