@@ -190,11 +190,12 @@ async fn phase(
             if released.is_some() && receipts > 0 && receipts < queue.expected {
                 observed_partial = true;
             }
-            if let Some(at) = released {
-                if receipts == queue.expected && drain_ms.is_none() {
-                    drain_ms = Some(at.elapsed().as_millis());
-                    reads_during_drain = completed.load(Ordering::SeqCst) - before_release;
-                }
+            if let Some(at) = released
+                && receipts == queue.expected
+                && drain_ms.is_none()
+            {
+                drain_ms = Some(at.elapsed().as_millis());
+                reads_during_drain = completed.load(Ordering::SeqCst) - before_release;
             }
         } else {
             assert_eq!(receipts, 0);
