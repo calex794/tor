@@ -7,6 +7,8 @@ publish.workspace = true
 license-file.workspace = true
 
 [features]
+# Disposable browser test for deferred FLOW; not a production feature.
+test-flow-deferred = []
 default = []
 # Explicitly selected only by isolated PG/MinIO/CDN HTTP tests; not a runtime flag.
 test-cdn-loopback = []

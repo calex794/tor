@@ -15,6 +15,17 @@
         ch => ch.charCodeAt(0));
     } catch (_) { return null; }
     if (tag.length !== 32) return null;
+    const rawDeferred = marker.dataset.deferredMarker;
+    let deferred = null;
+    if (rawDeferred !== undefined) {
+      if (marker.dataset.mode !== 'compact' || rawDeferred.length > 1663 ||
+          !/^[A-Za-z0-9_-]+$/.test(rawDeferred)) return null;
+      try {
+        deferred = Uint8Array.from(atob(rawDeferred.replace(/-/g, '+').replace(/_/g, '/')),
+          ch => ch.charCodeAt(0));
+      } catch (_) { return null; }
+      if (deferred.length < 104 || deferred.length > 1247) return null;
+    }
     const width = Math.ceil(count / 8);
     const eventKinds = ['rendered', 'view', 'click'];
     let bits = new Uint8Array(3 * width), views = new Map(), seq = 0, timer = null;
@@ -53,7 +64,13 @@
       }
       bits = new Uint8Array(3 * width);
       views = new Map();
-      void send(frame);
+      if (!deferred) { void send(frame); return; }
+      const packet = new Uint8Array(3 + deferred.length + frame.length);
+      packet[0] = 3;
+      new DataView(packet.buffer).setUint16(1, deferred.length);
+      packet.set(deferred, 3);
+      packet.set(frame, 3 + deferred.length);
+      void send(packet);
     }
 
     function offer(index, kind, details) {
@@ -66,7 +83,7 @@
     }
     window.addEventListener('pagehide', flush);
     function startHeartbeat() {
-      if (marker.dataset.heartbeat !== '1') return null;
+      if (deferred || marker.dataset.heartbeat !== '1') return null;
       const interval = 30000, maxSlot = 29, begin = performance.now();
       let since = document.visibilityState === 'visible' ? begin : null;
       let slot = 1, timer = null, stopped = false;
