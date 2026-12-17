@@ -98,7 +98,12 @@ async function lifecycle(browser,session,report){
     const page=await context.newPage(),probe=await attachPageProbe(page);
     await page.addInitScript(()=>{
       window.__clientPerfRestored=false;
-      window.addEventListener('pageshow',event=>{window.__clientPerfRestored=event.persisted;});
+      window.__clientPerfPageShown=false;
+      window.addEventListener('pagehide',()=>{window.__clientPerfPageShown=false;});
+      window.addEventListener('pageshow',event=>{
+        window.__clientPerfRestored=event.persisted;
+        window.__clientPerfPageShown=true;
+      });
     });
     const visited=new Set(),checkpoints=[];
     for(let n=1;n<=100;n++){
@@ -113,16 +118,24 @@ async function lifecycle(browser,session,report){
     // Browser history exercises real document restoration. Do not equate
     // history success with BFCache: record its actual pageshow witness.
     const history=[];
+    // Preserve completed reading evidence even when a later history check fails.
+    report.lifecycle={distinctChapters:visited.size,sourceCharsPerChapter:20000,checkpoints,history};
+    console.log('TOR_CLIENT_PERF_SESSION_READ '+JSON.stringify({distinctChapters:visited.size,checkpoints:checkpoints.length}));
     for(const [number,action] of [[99,'back'],[100,'forward']]){
       probe.resetNetwork();
-      if(action==='back')await page.goBack({waitUntil:'domcontentloaded',timeout:30000});
-      else await page.goForward({waitUntil:'domcontentloaded',timeout:30000});
+      // A BFCache restore need not dispatch DOMContentLoaded again. Wait for
+      // the actual history commit and an independently observed pageshow.
+      if(action==='back')await page.goBack({waitUntil:'commit',timeout:30000});
+      else await page.goForward({waitUntil:'commit',timeout:30000});
+      await page.waitForFunction(expected=>
+        location.pathname===expected&&window.__clientPerfPageShown===true,
+        '/reader/'+chapterId(number),{timeout:30000});
       await chapterWitness(page,number);
       await page.waitForTimeout(100);
       history.push({action,number,bfcacheRestored:await page.evaluate(()=>window.__clientPerfRestored===true),
         sample:await probe.snapshot('history-'+action,{gc:true})});
     }
-    report.lifecycle={distinctChapters:visited.size,sourceCharsPerChapter:20000,checkpoints,history};
+    assert.equal(history.length,2);
   }finally{await context.close();}
 }
 
