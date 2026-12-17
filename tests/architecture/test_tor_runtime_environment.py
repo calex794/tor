@@ -673,8 +673,39 @@ stat() {
         self.stop_reply.unlink()
         self.assertNotEqual(self.guard().returncode, 0)
 
+    def test_mail_single_managed_switch_and_legacy_compatibility(self):
+        self.install(MAIL_KEYS + MAIL_FLAGS[2] + "=1\n")
+        original = self.runtime.read_bytes()
+        self.assertEqual(self.guard(diagnostic=True).stdout, "TOR_RUNTIME_ENV_OK\n")
+        self.assertEqual(self.guard().returncode, 0)
+        self.assertEqual(self.runtime.read_bytes(), original)
+        # Both independent product choices retain their existing prerequisites.
+        self.install(MAIL_KEYS + MAIL_FLAGS[2] + "=1\n" +
+                     "".join(name + "=1\n" for name in PRODUCT_FLAGS))
+        self.assertEqual(self.guard().returncode, 0)
+        for row in MAIL_KEYS.splitlines():
+            self.install(MAIL_FLAGS[2] + "=1\n" + MAIL_KEYS.replace(row + "\n", ""))
+            self.assertNotEqual(self.guard().returncode, 0)
+        self.install(MAIL_KEYS + MAIL_FLAGS[2] + "=1\n")
+        self.stop_reply.write_text("90s\n")
+        self.assertIn("reason=invalid-effective-mail-stop-budget",
+                      self.guard(diagnostic=True).stderr)
+        self.stop_reply.write_text("150s\n")
+        for legacy in MAIL_FLAGS[:2]:
+            for bit in (0, 1):
+                self.install(MAIL_KEYS + MAIL_FLAGS[2] + "=1\n" +
+                             f"{legacy}={bit}\n")
+                self.assertNotEqual(self.guard().returncode, 0)
+        self.install(MAIL_KEYS + MAIL_ON)
+        self.assertEqual(self.guard().returncode, 0)
+        self.stop_reply.unlink()
+        self.install(MAIL_FLAGS[2] + "=0\n")
+        self.assertEqual(self.guard().returncode, 0)
+        self.install(MAIL_FLAGS[2] + "=invalid\n")
+        self.assertNotEqual(self.guard().returncode, 0)
+
     def test_mail_partial_enablement_and_missing_required_settings_refused(self):
-        for name in MAIL_FLAGS:
+        for name in MAIL_FLAGS[:2]:
             self.install(MAIL_KEYS + name + "=1\n")
             self.assertNotEqual(self.guard().returncode, 0)
         for row in MAIL_KEYS.splitlines():

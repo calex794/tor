@@ -314,10 +314,17 @@ def validate(values, locations):
     selected = [name for name in (*mail_flags, mail_registration, mail_support)
                 if values.get(name) == "1"]
     if selected:
-        # Production release accepts only the complete managed queue path,
-        # not legacy local MTA or a public reset queue with no sender runtime.
+        # The single worker selector implies both ingress selectors ONLY
+        # when neither legacy setting is present. A partial explicit legacy
+        # configuration is still refused. Never enable the historical MTA.
+        managed_shorthand = (
+            values.get("TOR_MAIL_DISPATCH_WORKER_ENABLED") == "1"
+            and "TOR_PASSWORD_RESET_ENABLED" not in values
+            and "TOR_PASSWORD_RESET_QUEUE_ENABLED" not in values
+        )
         for required in mail_flags:
-            setting(values.get(required) == "1", selected[0], "requires-" + required)
+            setting(managed_shorthand or values.get(required) == "1",
+                    selected[0], "requires-" + required)
         for required in (mail_key, mail_master, mail_version, mail_recipient):
             setting(required in values, selected[0], "missing-" + required)
         if not problems:

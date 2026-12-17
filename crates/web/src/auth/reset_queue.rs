@@ -1,5 +1,5 @@
 //! Staged reset request ingress and durable reference handoff; no email I/O.
-use std::{net::IpAddr, sync::Arc, time::Duration};
+use std::{ffi::OsStr, net::IpAddr, sync::Arc, time::Duration};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tor_accounts::{domain::email::delivery_address, repositories::PgAccounts};
 use tor_mail::{domain::quota::identity::QuotaKeySigner, repositories::PgMailQueue};
@@ -14,16 +14,38 @@ pub(crate) use dispatch::{deliver_registration_resend, exercise_support_worker};
 
 const DATABASE_BUDGET: Duration = Duration::from_secs(3);
 
+/// First result suppresses the legacy MTA; second admits durable ingress.
+/// The managed worker is the single production switch when BOTH old
+/// ingress selectors are absent. Explicit legacy values keep their old
+/// semantics, including queue-only isolated tests and the local test MTA.
+fn queue_selection(
+    reset: Option<&OsStr>,
+    queue: Option<&OsStr>,
+    worker: Option<&OsStr>,
+) -> (bool, bool) {
+    let one = Some(OsStr::new("1"));
+    if reset.is_none() && queue.is_none() {
+        return (worker.is_some_and(|value| value != "0"), worker == one);
+    }
+    (queue.is_some_and(|value| value != "0"), reset == one && queue == one)
+}
+
+fn queue_selection_from_env() -> (bool, bool) {
+    queue_selection(
+        std::env::var_os("TOR_PASSWORD_RESET_ENABLED").as_deref(),
+        std::env::var_os("TOR_PASSWORD_RESET_QUEUE_ENABLED").as_deref(),
+        std::env::var_os("TOR_MAIL_DISPATCH_WORKER_ENABLED").as_deref(),
+    )
+}
+
 /// Even malformed nonzero selections suppress the legacy path.
 pub(super) fn queue_selected() -> bool {
-    std::env::var_os("TOR_PASSWORD_RESET_QUEUE_ENABLED").is_some_and(|value| value != "0")
+    queue_selection_from_env().0
 }
 
 /// Shared exact ingress/worker configuration. Neither path logs the key.
 pub(crate) fn configured_signer() -> Option<Arc<QuotaKeySigner>> {
-    if std::env::var("TOR_PASSWORD_RESET_ENABLED").as_deref() != Ok("1")
-        || std::env::var("TOR_PASSWORD_RESET_QUEUE_ENABLED").as_deref() != Ok("1")
-    {
+    if !queue_selection_from_env().1 {
         return None;
     }
     let key = Zeroizing::new(std::env::var("TOR_MAIL_QUOTA_KEY").ok()?);
@@ -152,4 +174,47 @@ pub fn start_handoff(accounts: Option<PgAccounts>) -> Option<tokio::task::JoinHa
             }
         }
     }))
+}
+
+#[cfg(test)]
+mod selection_tests {
+    use super::*;
+
+    #[test]
+    fn managed_mail_single_switch_and_legacy_selection_are_exhaustive() {
+        let options = [None, Some("0"), Some("1"), Some("invalid")];
+        for reset in options {
+            for queue in options {
+                for worker in options {
+                    let actual = queue_selection(
+                        reset.map(OsStr::new),
+                        queue.map(OsStr::new),
+                        worker.map(OsStr::new),
+                    );
+                    let expected = if reset.is_none() && queue.is_none() {
+                        (
+                            matches!(worker, Some("1" | "invalid")),
+                            worker == Some("1"),
+                        )
+                    } else {
+                        (
+                            matches!(queue, Some("1" | "invalid")),
+                            reset == Some("1") && queue == Some("1"),
+                        )
+                    };
+                    assert_eq!(actual, expected, "{reset:?}/{queue:?}/{worker:?}");
+                }
+            }
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn invalid_non_utf8_worker_cannot_select_legacy_delivery() {
+        use std::os::unix::ffi::OsStrExt;
+        assert_eq!(
+            queue_selection(None, None, Some(OsStr::from_bytes(b"\xff"))),
+            (true, false)
+        );
+    }
 }
