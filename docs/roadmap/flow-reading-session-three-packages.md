@@ -170,3 +170,11 @@ policy. No real admission endpoint, durable expired-grant receipt lookup,
 consent or revocation issuer, global session capacity, or runtime worker
 integration yet. The fixture clock is deliberately advanced from actual
 PostgreSQL time without waiting days. New tests require real CI acceptance.
+
+B2b follow-up: select candidate session row locks in a separate statement
+before calculating final totals under READ COMMITTED. This avoids a stale
+mask snapshot when a writer commits just before the closing lock is acquired.
+The fixture holds one writer's row lock while a second connection closes
+another session, then closes the skipped row. The batch limit bounds session
+count, not total edition rows; a production per-session edition cap is still
+required. No production integration or retention policy is claimed.

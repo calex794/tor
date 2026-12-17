@@ -554,15 +554,26 @@ async fn close_batch(
     limit: i64,
 ) -> Result<i64, sqlx::Error> {
     assert!((1..=MAX_LIFECYCLE_BATCH).contains(&limit));
+    // Acquire the session locks in a separate statement. Under READ COMMITTED
+    // the following statement gets a fresh snapshot of all committed masks,
+    // including a writer that finished immediately before the lock was taken.
+    let ids: Vec<i64> = sqlx::query_scalar(
+        "SELECT sid FROM rs_session
+         WHERE closed_at IS NULL
+           AND (last_seen <= $1-1800 OR started_at <= $1-86400)
+         ORDER BY last_seen,sid LIMIT $2 FOR UPDATE SKIP LOCKED",
+    )
+    .bind(now)
+    .bind(limit)
+    .fetch_all(&mut **tx)
+    .await?;
+    if ids.is_empty() {
+        return Ok(0);
+    }
     sqlx::query_scalar(
-        "WITH candidates AS (
-           SELECT sid FROM rs_session
-           WHERE closed_at IS NULL
-             AND (last_seen <= $1-1800 OR started_at <= $1-86400)
-           ORDER BY last_seen,sid LIMIT $2 FOR UPDATE SKIP LOCKED
-         ), closed AS (
-           UPDATE rs_session s SET closed_at=$1 FROM candidates c
-           WHERE s.sid=c.sid RETURNING s.sid,s.closed_at
+        "WITH closed AS (
+           UPDATE rs_session SET closed_at=$1
+           WHERE sid=ANY($2::bigint[]) RETURNING sid,closed_at
          ), rollup AS (
            INSERT INTO rs_daily(close_day,sessions,foreground_slots,
                                 engaged_slots,edition_count,segment_bits)
@@ -593,7 +604,7 @@ async fn close_batch(
          ) SELECT count(*) FROM closed",
     )
     .bind(now)
-    .bind(limit)
+    .bind(&ids)
     .fetch_one(&mut **tx)
     .await
 }
@@ -674,13 +685,27 @@ async fn reading_session_lifecycle_closes_once_and_prunes_bounded_details() {
     tx.rollback().await.unwrap();
     assert_eq!(daily(&mut first).await, (0, 0, 0, 0, 0));
 
-    let mut left = first.begin().await.unwrap();
+    // Hold a writer's session lock. A closing worker skips that row,
+    // commits another candidate and can take the locked row later.
+    let mut writer = first.begin().await.unwrap();
+    sqlx::query("SELECT sid FROM rs_session WHERE sid=1 FOR UPDATE")
+        .execute(&mut *writer)
+        .await
+        .unwrap();
     let mut right = second.begin().await.unwrap();
-    let n = close_batch(&mut left, cutoff, 1).await.unwrap();
-    left.commit().await.unwrap();
-    let m = close_batch(&mut right, cutoff, 1).await.unwrap();
+    assert_eq!(close_batch(&mut right, cutoff, 1).await.unwrap(), 1);
     right.commit().await.unwrap();
-    assert_eq!((n, m), (1, 1));
+    let still_open: bool =
+        sqlx::query_scalar("SELECT closed_at IS NULL FROM rs_session WHERE sid=1")
+            .fetch_one(&mut *writer)
+            .await
+            .unwrap();
+    assert!(still_open);
+    writer.commit().await.unwrap();
+
+    let mut tx = first.begin().await.unwrap();
+    assert_eq!(close_batch(&mut tx, cutoff, 1).await.unwrap(), 1);
+    tx.commit().await.unwrap();
 
     let mut tx = first.begin().await.unwrap();
     assert_eq!(close_batch(&mut tx, cutoff, 1).await.unwrap(), 1);
