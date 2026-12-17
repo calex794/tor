@@ -115,6 +115,19 @@ pub(super) async fn signed_marker(state: &Runtime, roster: &Roster, html: &str) 
     {
         return None;
     }
+    #[cfg(feature = "test-flow-deferred")]
+    if super::compact::deferred_fixture_enabled(state)
+        && cards.iter().all(|card| card.editorial.is_none())
+    {
+        let marker = source.issue_deferred_marker(&cards, epoch)?;
+        let tag = marker.get(marker.len().checked_sub(32)?..)?;
+        return Some(format!(
+            "<meta name=\"tor-flow-page\" content=\"{}\" data-cards=\"{}\" data-mode=\"compact\" data-deferred-marker=\"{}\">",
+            URL_SAFE_NO_PAD.encode(tag),
+            cards.len(),
+            URL_SAFE_NO_PAD.encode(&marker),
+        ));
+    }
     // No browser marker before the page witness has committed. Opt out on
     // uncertainty, without affecting the legacy script or the page body.
     let probe = diagnostic_enabled().then(RegistrationProbe::default);
