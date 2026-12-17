@@ -34,33 +34,58 @@ fn resources(pid: u32) -> Resource {
     Resource { cpu_ticks, rss_kib }
 }
 
+async fn query_pg(url: &str, statement: String) -> String {
+    let url = url.to_owned();
+    tokio::task::spawn_blocking(move || pg(&url, &statement))
+        .await
+        .unwrap()
+}
+
 struct Queue<'a> {
-    catalog: &'a PgCatalog,
+    url: &'a str,
     books: Vec<i64>,
     expected: i64,
 }
 
 impl Queue<'_> {
+    fn book_ids(&self) -> String {
+        self.books
+            .iter()
+            .map(i64::to_string)
+            .collect::<Vec<_>>()
+            .join(",")
+    }
+
     async fn receipts(&self) -> i64 {
-        sqlx::query_scalar(
-            "SELECT count(*) FROM chapter_tariff_transition_receipts WHERE book_id=ANY($1)",
+        query_pg(
+            self.url,
+            format!(
+                "SELECT count(*) FROM chapter_tariff_transition_receipts WHERE book_id IN ({})",
+                self.book_ids()
+            ),
         )
-        .bind(self.books.as_slice())
-        .fetch_one(&self.catalog.pool())
         .await
+        .parse()
         .unwrap()
     }
 
     async fn release(&self) {
-        let changed = sqlx::query(
-            "UPDATE book_paid_free_opening_slots SET lease_expires_at=clock_timestamp()-interval '1 second'
-             WHERE book_id=ANY($1) AND closed_at IS NULL AND policy_invalidated_at IS NULL",
+        let changed: usize = query_pg(
+            self.url,
+            format!(
+                "WITH released AS (
+                   UPDATE book_paid_free_opening_slots
+                   SET lease_expires_at=clock_timestamp()-interval '1 second'
+                   WHERE book_id IN ({}) AND closed_at IS NULL AND policy_invalidated_at IS NULL
+                   RETURNING book_id
+                 ) SELECT count(*) FROM released",
+                self.book_ids()
+            ),
         )
-        .bind(self.books.as_slice())
-        .execute(&self.catalog.pool())
         .await
+        .parse()
         .unwrap();
-        assert_eq!(changed.rows_affected(), self.books.len() as u64);
+        assert_eq!(changed, self.books.len());
     }
 }
 
@@ -257,21 +282,28 @@ pub(super) async fn verify(
             CHAPTERS,
         )
         .await;
-        let held = sqlx::query(
-            "UPDATE book_paid_free_opening_slots SET lease_expires_at=clock_timestamp()+interval '10 minutes'
-             WHERE book_id=$1 AND closed_at IS NULL",
+        let held: i64 = query_pg(
+            stable.url,
+            format!(
+                "WITH held AS (
+                   UPDATE book_paid_free_opening_slots
+                   SET lease_expires_at=clock_timestamp()+interval '10 minutes'
+                   WHERE book_id={} AND closed_at IS NULL
+                   RETURNING book_id
+                 ) SELECT count(*) FROM held",
+                fixture.book
+            ),
         )
-        .bind(fixture.book)
-        .execute(&fixture.catalog.pool())
         .await
+        .parse()
         .unwrap();
-        assert_eq!(held.rows_affected(), 1);
+        assert_eq!(held, 1);
         assert_eq!(fixture.counters(), "8|0|f|0|0|8");
         books.push(fixture.book);
         fixtures.push((fixture, chapters));
     }
     let queue = Queue {
-        catalog: &stable.catalog,
+        url: stable.url,
         books,
         expected: i64::try_from(BOOKS).unwrap() * i64::from(CHAPTERS),
     };
