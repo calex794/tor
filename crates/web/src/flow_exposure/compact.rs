@@ -64,21 +64,35 @@ impl Collector {
     pub(super) async fn register(
         &self,
         cards: &[CardObservation],
-        legacy: &[Tag],
+        legacy: Option<&[Tag]>,
         epoch: i64,
         probe: Option<&RegistrationProbe>,
     ) -> Result<Tag, ExposureError> {
-        let result = self
-            .store
-            .register_linked_probed(
-                &self.keys,
-                cards,
-                epoch,
-                self.editorial_enabled,
-                legacy,
-                probe,
-            )
-            .await;
+        let result = match legacy {
+            Some(legacy) => {
+                self.store
+                    .register_linked_probed(
+                        &self.keys,
+                        cards,
+                        epoch,
+                        self.editorial_enabled,
+                        legacy,
+                        probe,
+                    )
+                    .await
+            }
+            None => {
+                self.store
+                    .register_unlinked_probed(
+                        &self.keys,
+                        cards,
+                        epoch,
+                        self.editorial_enabled,
+                        probe,
+                    )
+                    .await
+            }
+        };
         if result.is_ok() {
             self.wake.notify_one();
         }

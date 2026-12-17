@@ -7,6 +7,7 @@ pub struct ObservationCollector {
     pub(super) stop: oneshot::Sender<oneshot::Sender<bool>>,
     pub(super) probe: QueueProbe,
     pub(super) compact: Option<super::CompactWorker>,
+    pub(super) compact_required: bool,
 }
 impl ObservationCollector {
     /// Forced termination never retires an epoch or certifies its tail.
@@ -26,11 +27,13 @@ impl ObservationCollector {
     /// snapshot's persisted/failed/dropped counters and durable hourly health
     /// before claiming complete measurement. Drop/abort is not this witness.
     pub async fn shutdown_after_http_drained(mut self) -> bool {
-        // Keep the legacy epoch alive while the independent durable queue drains.
-        if let Some(compact) = self.compact.take()
-            && !compact.shutdown_after_http_drained().await
-        {
-            tracing::warn!("FLOW compact shadow stopped without projection acknowledgement");
+        // Keep the shared epoch alive while the independent durable queue drains.
+        let compact_clean = match self.compact.take() {
+            Some(compact) => compact.shutdown_after_http_drained().await,
+            None => !self.compact_required,
+        };
+        if !compact_clean {
+            tracing::warn!("FLOW compact stopped without projection acknowledgement");
         }
         let (ack, done) = oneshot::channel();
         if self.stop.send(ack).is_err() {
@@ -41,7 +44,7 @@ impl ObservationCollector {
             clean && (&mut self.join).await.is_ok()
         };
         match tokio::time::timeout(Duration::from_secs(4), wait).await {
-            Ok(true) => true,
+            Ok(true) => !self.compact_required || compact_clean,
             _ => {
                 self.join.abort();
                 false

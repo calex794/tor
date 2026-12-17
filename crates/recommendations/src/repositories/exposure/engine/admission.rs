@@ -36,6 +36,18 @@ impl PgFlowEngine {
             .await
     }
 
+    /// Register the standalone compact witness without legacy correlation rows.
+    pub async fn register_unlinked_probed(
+        &self,
+        keys: &Keyring,
+        cards: &[CardObservation],
+        epoch: i64,
+        mixed: bool,
+        probe: Option<&RegistrationProbe>,
+    ) -> Result<Tag, ExposureError> {
+        self.register(keys, cards, epoch, mixed, None, probe).await
+    }
+
     pub async fn register_linked_probed(
         &self,
         keys: &Keyring,

@@ -50,8 +50,8 @@ async function stop(c, signal = 'SIGTERM') {
 }
 async function start(log) {
   const server = child('./target/release/tor-web', [], {
-    TOR_FLOW_COMPACT_SHADOW_ENABLED: '1', TOR_FLOW_COMPACT_ACTIVE_KEY: key,
-    TOR_FLOW_HEARTBEAT_SHADOW_ENABLED: '1', TOR_FLOW_SCALE_DIAGNOSTIC_LOG: '1',
+    TOR_FLOW_MODE: 'compact', TOR_FLOW_COMPACT_SHADOW_ENABLED: '0',
+    TOR_FLOW_COMPACT_ACTIVE_KEY: key, TOR_FLOW_SCALE_DIAGNOSTIC_LOG: '1',
     TOR_AUTH_ENABLED: '1', TOR_PAID_CHECKOUT_ENABLED: '0',
     TOR_FLOW_VISITS_ENABLED: '1', TOR_RECOMMENDATIONS_ENABLED: '1',
     TOR_PUBLIC_ORIGIN: origin, TOR_LISTEN_ADDR: '127.0.0.1:3089', DATABASE_URL: database,
@@ -89,7 +89,10 @@ async function heartbeatProof() {
       const page = await browser.newPage({ viewport: { width: 1360, height: 960 } });
       await page.bringToFront();
       const slots = new Set();
-      let malformed = 0;
+      let malformed = 0, legacyRequests = 0;
+      page.on('request', request => {
+        if (request.url() === endpoint && request.headers()['content-type'] !== 'application/octet-stream') legacyRequests++;
+      });
       page.on('response', response => {
         if (response.url() !== endpoint) return;
         const request = response.request();
@@ -102,10 +105,12 @@ async function heartbeatProof() {
       assert.equal(response.status(), 200);
       const marker = page.locator('meta[name="tor-flow-page"]');
       const id = pageIdentity(await marker.getAttribute('content', { timeout: 3000 }));
+      assert.equal(await marker.getAttribute('data-mode'), 'compact');
       assert.equal(await marker.getAttribute('data-heartbeat'), '1');
+      assert.equal(await page.locator('[data-flow-proof]').count(), 0);
       assert.equal(await page.evaluate(() => document.visibilityState), 'visible');
       assert.equal(mask(id), '0');
-      return { page, id, slots, malformed: () => malformed };
+      return { page, id, slots, malformed: () => malformed, legacyRequests: () => legacyRequests };
     }));
     assert.equal(new Set(pages.map(p => p.id)).size, 4);
     await until(() => pages.every(p => p.slots.has(1) && p.slots.has(2)),
@@ -114,6 +119,7 @@ async function heartbeatProof() {
     for (const p of pages) {
       assert.deepEqual([...p.slots].sort((a, b) => a - b), [1, 2]);
       assert.equal(p.malformed(), 0);
+      assert.equal(p.legacyRequests(), 0);
       assert.equal(mask(p.id), '3', 'each page must have exactly two durable bits');
       assert.equal(await p.page.evaluate(() => document.visibilityState), 'visible');
     }
@@ -195,6 +201,11 @@ async function main() {
   let server = await start('heartbeat-server.log');
   let reads, release;
   try {
+    const legacy = await fetch(endpoint, {method: 'POST', signal: AbortSignal.timeout(3000),
+      headers: {'Content-Type': 'application/json', 'X-Tor-Observation': '1', Origin: origin},
+      body: JSON.stringify({proof: 'A'.repeat(43), kind: 'rendered'})});
+    assert.equal(legacy.status, 415, 'standalone mode must refuse old callbacks');
+    console.log('FLOW_STANDARD_LEGACY_CALLBACK_REFUSED');
     await heartbeatProof();
     const response = await fetch(origin + '/', { signal: AbortSignal.timeout(5000) });
     assert.equal(response.status, 200);
