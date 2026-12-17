@@ -169,6 +169,14 @@ pub(super) fn render(snapshot: &Snapshot) -> String {
                 90,
                 format!("Незавершённые события: {}", capped(snapshot.queues.guest)),
             ),
+            Worker::ScheduledTariff => (
+                "scheduled-tariff",
+                "Автоматическое открытие платных глав",
+                "Проверенное чтение, S3-only публикация, PostgreSQL, гостевые фрагменты и SEO",
+                180,
+                "Локальные циклы; число открытых глав и лимиты определяются PostgreSQL."
+                    .to_owned(),
+            ),
             Worker::ChapterSeo => (
                 "chapter-seo",
                 "Подготовка индексации глав",

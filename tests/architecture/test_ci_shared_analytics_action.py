@@ -23,7 +23,8 @@ class SharedAnalyticsActionTests(unittest.TestCase):
                 self.assertEqual(job.count(ACTION_CALL), 1)
                 self.assertIn("    runs-on: ubuntu-24.04\n", job)
                 self.assertIn("    timeout-minutes: 35\n", job)
-                self.assertIn("image: postgres:18", job)
+                self.assertIn(("image: public.ecr.aws/docker/library/postgres:18"
+                              if filename == "tor-integration.yml" else "image: postgres:18"), job)
                 self.assertLess(job.index("uses: actions/checkout@v4"), job.index(ACTION_CALL))
                 self.assertLess(job.index("uses: Swatinem/rust-cache@v2"), job.index(ACTION_CALL))
                 self.assertIn("shared-key: postgres-runtime-no-debug-v1", job)
