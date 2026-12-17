@@ -25,8 +25,8 @@ function digest(token) {
   assert.match(token, /^[A-Za-z0-9_-]{43}$/);
   return createHash('sha256').update(Buffer.from(token, 'base64url')).digest('hex');
 }
-async function until(predicate, message) {
-  const end = Date.now() + 10000;
+async function until(predicate, message, timeout = 10000) {
+  const end = Date.now() + timeout;
   while (Date.now() < end) {
     if (await predicate()) return;
     await new Promise(resolve => setTimeout(resolve, 50));
@@ -98,6 +98,59 @@ async function loseFirstViewReply(page) {
   });
   return evidence;
 }
+function heartbeatMask(hash) {
+  assert.match(hash, /^[a-f0-9]{64}$/);
+  return sql("SELECT heartbeat_mask FROM flow_engine_pages WHERE digest=decode('" + hash + "','hex')");
+}
+async function proveHeartbeat(browser, label, book, silent) {
+  const context = await browser.newContext({viewport:{width:1440,height:900}});
+  try {
+    const page = await context.newPage();
+    await page.bringToFront();
+    let frame, accepted = 0, target;
+    await page.route(base + '/api/v1/flow/observations', async route => {
+      const request = route.request(), bytes = request.postDataBuffer();
+      if (!bytes || bytes[0] !== 2 || bytes[1] !== 1 || !target ||
+          createHash('sha256').update(bytes.subarray(2)).digest('hex') !== target.compact ||
+          request.headers()['content-type'] !== 'application/octet-stream') return route.continue();
+      assert.equal(bytes.length, 34);
+      assert.equal(request.headers().cookie, undefined);
+      if (frame) assert.deepEqual(bytes, frame, 'heartbeat retries must preserve bytes');
+      const committed = await route.fetch();
+      assert.equal(committed.status(), 204);
+      accepted += 1;
+      if (!frame) {
+        frame = bytes;
+        return route.abort('failed');
+      }
+      return route.fulfill({response: committed});
+    });
+    target = await open(page, label, book);
+    assert.equal(await page.locator('meta[name="tor-flow-page"]').getAttribute('data-heartbeat'), '1');
+    assert.equal(await page.evaluate(() => document.visibilityState), 'visible');
+    assert.equal(heartbeatMask(target.compact), '0');
+    // A future slot cannot be admitted just because the page token is valid.
+    const premature = await page.evaluate(async () => {
+      const raw = document.querySelector('meta[name="tor-flow-page"]').content;
+      const tag = Uint8Array.from(atob(raw.replace(/-/g,'+').replace(/_/g,'/') + '='), ch => ch.charCodeAt(0));
+      const body = new Uint8Array(34);
+      body.set([2,29]); body.set(tag,2);
+      return (await fetch('/api/v1/flow/observations', {method:'POST',credentials:'omit',
+        headers:{'Content-Type':'application/octet-stream','X-Tor-Observation':'1'},body})).status;
+    });
+    assert.equal(premature, 425);
+    assert.equal(heartbeatMask(target.compact), '0');
+    // Real elapsed browser time and the real database clock, not a fake timer.
+    await until(() => accepted >= 2 && heartbeatMask(target.compact)==='1',
+      'foreground heartbeat did not commit and replay exactly one slot', 50000);
+    assert.equal(heartbeatMask(silent.compact), '0', 'no-JS page must not fabricate heartbeat');
+    assert.deepEqual(await context.cookies(), []);
+    assert.equal(await page.evaluate(() => localStorage.length+sessionStorage.length), 0);
+    console.log('FLOW_INTELLIGENCE_HEARTBEAT_OK: real 30-second browser slot, future slot rejected, lost acknowledgement replay preserves one bit, no-JS unknown');
+  } finally {
+    await context.close();
+  }
+}
 function confirmViewReceipt(hash, seq, ordinal) {
   const byte = ordinal >>> 3, bit = 1 << (ordinal & 7);
   return sql("SELECT count(*)||','||count(*) FILTER(WHERE applied AND (get_byte(viewed," + byte + ")&" + bit + ")<>0) " +
@@ -167,6 +220,8 @@ function cleanup(book) {
     assert.deepEqual(await js.cookies(), []);
     assert.equal(await page.evaluate(() => localStorage.length+sessionStorage.length), 0);
     console.log('FLOW_ENGINE_BROWSER_OK: managed startup, linked catalog page, no-JS unknown, Chromium binary DOM/view/click parity and one durable view after a lost response');
+    await js.close();
+    await proveHeartbeat(browser, label, book, silent);
   } finally {
     if (browser) await browser.close();
     if (book) cleanup(book);

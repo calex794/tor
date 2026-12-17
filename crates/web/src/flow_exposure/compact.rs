@@ -14,6 +14,7 @@ use tor_recommendations::{
     domain::{
         exposure::ExposureError,
         flow_engine::{
+            heartbeat,
             wire::MAX_FRAME_BYTES,
             witness::{Keyring, Tag},
         },
@@ -28,6 +29,7 @@ pub(super) struct Collector {
     store: PgFlowEngine,
     keys: Arc<Keyring>,
     editorial_enabled: bool,
+    heartbeat_enabled: bool,
 }
 
 impl Collector {
@@ -36,7 +38,16 @@ impl Collector {
             store: PgFlowEngine::new(accounts.pool().clone()),
             keys: Arc::new(keys),
             editorial_enabled,
+            heartbeat_enabled: false,
         }
+    }
+
+    pub(super) fn enable_heartbeat(&mut self) {
+        self.heartbeat_enabled = true;
+    }
+
+    pub(super) fn heartbeat_enabled(&self) -> bool {
+        self.heartbeat_enabled
     }
 
     pub(super) fn store(&self) -> PgFlowEngine {
@@ -73,6 +84,30 @@ pub(super) async fn event(state: &Runtime, headers: &HeaderMap, request: Request
     };
     if bytes.len() > MAX_FRAME_BYTES {
         return private_response(StatusCode::PAYLOAD_TOO_LARGE, &[]);
+    }
+    if bytes.first() == Some(&heartbeat::VERSION) {
+        if !collector.heartbeat_enabled {
+            return private_response(StatusCode::UNSUPPORTED_MEDIA_TYPE, &[]);
+        }
+        let Some(epoch) = state.gate.epoch() else {
+            return private_response(StatusCode::SERVICE_UNAVAILABLE, &[]);
+        };
+        let outcome = tokio::time::timeout(
+            Duration::from_millis(950),
+            collector
+                .store
+                .append_heartbeat(&collector.keys, &bytes, epoch),
+        )
+        .await;
+        let status = match outcome {
+            Ok(Ok(_)) => StatusCode::NO_CONTENT,
+            Ok(Err(ExposureError::Invalid)) => StatusCode::BAD_REQUEST,
+            Ok(Err(ExposureError::TooEarly | ExposureError::Missing)) => StatusCode::TOO_EARLY,
+            Ok(Err(ExposureError::Expired)) => StatusCode::GONE,
+            Ok(Err(ExposureError::Forbidden)) => StatusCode::FORBIDDEN,
+            _ => StatusCode::SERVICE_UNAVAILABLE,
+        };
+        return private_response(status, &[]);
     }
     let mut phase = "gate";
     let outcome = tokio::time::timeout(

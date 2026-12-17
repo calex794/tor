@@ -23,8 +23,11 @@ counts, 17 automatic count-table vacuums. Final 10403840 physical bytes and
 - [x] Durable matched-cohort expiry diagnostics, explicit missing/boundary
   classification, admin closed-hour panel without changing existing reports.
   Exact production coverage is not yet demonstrated.
-- [ ] Complete real Chromium-to-PG evidence on all public surfaces, crash,
-  backlog and capacity reconciliation tests; combined CI and acceptance.
+- [x] Complete real Chromium-to-PG evidence on the supported public surfaces,
+  transactional fault/rollback, bounded backlog and capacity reconciliation
+  tests (accepted on adb603a4). Exact-head CI must be repeated after sync.
+- [ ] Merge ENGINE after renewed exact-head acceptance. Hard process death
+  under sustained load is explicitly a SCALE acceptance gate, not waived.
 
 An authenticated witness is not authorization. The current legacy collector
 remains authoritative. No production route, DB migration or flag is switched
@@ -44,6 +47,12 @@ No business, billing or access authority inferred from browser reports.
 ## SCALE — common reproducible harness
 
 Legacy vs engine exact counts and failure injection; 100k and 1M books;
+mandatory hard server-process termination during sustained mixed traffic,
+including committed-but-unacknowledged receipt delivery, pending projection
+and capacity reclamation. Restart with the same durable database and key
+configuration; verify receipt replay is idempotent, accepted work drains,
+reservations reconcile, no accepted evidence is lost or double-counted, and
+latency/backlog recover. Record actual fault timing and recovery measurements;
 mixed 100/250/500/1000/2000 HTTP RPS with explicit page/frame/card rates;
 multi-TTL soak with CPU, memory, queue delay, disk, WAL and latency budgets.
 Prepare harness before ENGINE completes; execute final acceptance on exact
@@ -128,8 +137,9 @@ The closed-hour cohort query compares only explicit book IDs, reports the
 legacy opportunity denominator separately, and does not claim whole-site
 coverage, empty-window parity, or a zero missing-callback rate. A committed
 registration is not proof of delivery to the browser. Actual report rendering,
-real-browser matched scenarios, crash injection and exact-head CI still need
-acceptance before merge. The shadow remains disabled by default.
+real-browser matched scenarios and transactional fault injection were
+accepted on adb603a4; exact-head CI must be repeated after sync. Hard process
+death during sustained load remains a mandatory SCALE gate. The shadow remains disabled by default.
 
 The existing administrator exposure report includes an optional compact-shadow
 panel for one older completed UTC hour and the current page's book IDs when
@@ -154,5 +164,9 @@ real public home, book detail and free-reader placements through both
 collectors in the existing editorial browser suite, and private-reader
 exclusion. The bounded worker test forces a late capacity lock failure
 and verifies complete rollback, then drains a nine-receipt backlog in
-8+1 transactions. Exact-head acceptance of these additions is required.
-No production enablement, historical data deletion, or new workflow.
+8+1 transactions. Exact head adb603a4 passed 6/6 workflows and 25/25 integration jobs; the
+public-surface, browser and fixture-reconciliation acceptance markers were
+observed in two independent job logs. Revalidate on the synchronized head.
+Hard process termination under sustained load has not been demonstrated;
+SCALE must exercise it before RELEASE. No production enablement, historical
+data deletion, or new workflow.

@@ -126,8 +126,13 @@ pub(super) async fn signed_marker(state: &Runtime, roster: &Roster, html: &str) 
             return marker_omitted("registration_deadline", cards.len());
         }
     };
+    let heartbeat = if source.heartbeat_enabled() {
+        " data-heartbeat=\"1\""
+    } else {
+        ""
+    };
     Some(format!(
-        "<meta name=\"tor-flow-page\" content=\"{}\" data-cards=\"{}\">",
+        "<meta name=\"tor-flow-page\" content=\"{}\" data-cards=\"{}\"{heartbeat}>",
         URL_SAFE_NO_PAD.encode(tag),
         cards.len(),
     ))

@@ -19,7 +19,10 @@ mod cohort_read;
 pub use cohort_read::ShadowCohortSummary;
 mod comparison;
 pub use comparison::ShadowHourComparison;
+mod discovery;
+pub use discovery::{DiscoveryCohortCounts, DiscoveryCohortRow, DiscoveryHour};
 mod editorial;
+mod heartbeat;
 mod project;
 mod quiescent;
 mod retention;
@@ -73,9 +76,10 @@ struct Page {
     ordinal: i16,
     registered: bool,
     masks: Masks,
+    heartbeat_mask: i32,
 }
 
-const PAGE_COLUMNS: &str = "digest,key_id,nonce,issued_ms,expires_ms,manifest,cards,shard,pending_count,last_ordinal,opportunities_applied,rendered,viewed,clicked";
+const PAGE_COLUMNS: &str = "digest,key_id,nonce,issued_ms,expires_ms,manifest,cards,shard,pending_count,last_ordinal,opportunities_applied,rendered,viewed,clicked,heartbeat_mask";
 
 impl PgFlowEngine {
     pub fn new(pool: PgPool) -> Self {
@@ -141,6 +145,7 @@ impl Page {
             ordinal: row.try_get("last_ordinal")?,
             registered: row.try_get("opportunities_applied")?,
             masks: masks(row)?,
+            heartbeat_mask: row.try_get("heartbeat_mask")?,
         })
     }
 

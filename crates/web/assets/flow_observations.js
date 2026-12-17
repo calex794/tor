@@ -20,19 +20,19 @@
     let bits = new Uint8Array(3 * width), views = new Map(), seq = 0, timer = null;
     const retryMs = [150, 400, 1200];
 
-    async function send(frame, retry = 0) {
+    async function send(frame, retry = 0, credentials = 'same-origin') {
       try {
         const response = await fetch('/api/v1/flow/observations', {
-          method: 'POST', credentials: 'same-origin', cache: 'no-store',
+          method: 'POST', credentials, cache: 'no-store',
           referrerPolicy: 'no-referrer', keepalive: true,
           headers: {'Content-Type': 'application/octet-stream', 'X-Tor-Observation': '1'},
           body: frame
         });
         if ((response.status === 425 || response.status === 503) && retry < retryMs.length) {
-          setTimeout(() => send(frame, retry + 1), retryMs[retry]);
+          setTimeout(() => send(frame, retry + 1, credentials), retryMs[retry]);
         }
       } catch (_) {
-        if (retry < retryMs.length) setTimeout(() => send(frame, retry + 1), retryMs[retry]);
+        if (retry < retryMs.length) setTimeout(() => send(frame, retry + 1, credentials), retryMs[retry]);
       }
     }
 
@@ -65,7 +65,36 @@
       timer ??= setTimeout(flush, 150);
     }
     window.addEventListener('pagehide', flush);
-    return {count, offer, flush};
+    function startHeartbeat() {
+      if (marker.dataset.heartbeat !== '1') return null;
+      const interval = 30000, maxSlot = 29, begin = performance.now();
+      let since = document.visibilityState === 'visible' ? begin : null;
+      let slot = 1, timer = null, stopped = false;
+      function schedule() {
+        if (stopped || slot > maxSlot) return;
+        timer = setTimeout(tick, Math.max(0, begin + slot * interval - performance.now()));
+      }
+      function tick() {
+        if (stopped) return;
+        const now = performance.now(), end = begin + slot * interval;
+        if (now < end) { schedule(); return; }
+        // Never catch up suspended timers or count a partial foreground window.
+        if (now - end <= 2000 && document.visibilityState === 'visible' &&
+            since !== null && since <= end - interval) {
+          const frame = new Uint8Array(34);
+          frame.set([2, slot]); frame.set(tag, 2);
+          void send(frame, 0, 'omit');
+        }
+        slot = Math.floor((now - begin) / interval) + 1;
+        schedule();
+      }
+      schedule();
+      return {
+        visibility: () => { since = document.visibilityState === 'visible' ? performance.now() : null; },
+        stop: () => { stopped = true; clearTimeout(timer); }
+      };
+    }
+    return {count, offer, flush, startHeartbeat};
   }
   const nodes = Array.from(document.querySelectorAll('[data-flow-proof]'));
   const transport = compactTransport();
@@ -76,6 +105,7 @@
   const compact = transport && nodes.length === transport.count &&
     ordinals.every(index => index >= 0 && index < transport.count) &&
     new Set(ordinals).size === transport.count ? transport : null;
+  const heartbeat = compact?.startHeartbeat();
   const endpoint = '/api/v1/flow/observations';
   function emit(state, kind, details = {}) {
     if (state.sent.has(kind)) return;
@@ -135,9 +165,13 @@
     });
   }
   document.addEventListener('visibilitychange', () => {
+    heartbeat?.visibility();
     for (const state of states.values()) { reset(state); update(state); }
     // Mobile browsers may suspend timers while hidden without a pagehide event.
     if (document.visibilityState === 'hidden') compact?.flush();
   });
-  window.addEventListener('pagehide', () => { for (const state of states.values()) reset(state); });
+  window.addEventListener('pagehide', () => {
+    heartbeat?.stop();
+    for (const state of states.values()) reset(state);
+  });
 })();

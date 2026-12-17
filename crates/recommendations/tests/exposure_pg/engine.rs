@@ -198,12 +198,12 @@ async fn engine_expired_pending_receipt_survives_until_projected() {
     let keys = Keyring::new(Key::new(9, [9; 32]).unwrap(), None).unwrap();
     let cards = [f.card(0), f.card(0), f.card(1)];
     // Historical accepted fixture, not a production clock override.
-    let (_, row) = keys.issue(now - 182 * 86_400_000, &cards).unwrap();
+    let (tag, row) = keys.issue(now - 182 * 86_400_000, &cards).unwrap();
     let shard = i16::from(row.digest[0] % 16);
     let mut tx = f.pool.begin().await.unwrap();
     sqlx::query(
         "INSERT INTO public.flow_engine_pages(digest,shard,key_id,nonce,manifest,cards,
-         issued_ms,expires_ms,last_ordinal,pending_count) VALUES($1,$2,$3,$4,$5,3,$6,$7,1,1)",
+         issued_ms,expires_ms,last_ordinal,pending_count,heartbeat_mask) VALUES($1,$2,$3,$4,$5,3,$6,$7,1,1,5)",
     )
     .bind(row.digest.as_slice())
     .bind(shard)
@@ -217,13 +217,14 @@ async fn engine_expired_pending_receipt_survives_until_projected() {
     .unwrap();
     sqlx::query(
         "INSERT INTO public.flow_engine_receipts(page,sequence,ordinal,request_digest,
-         accepted_ms,rendered,viewed,clicked) VALUES($1,1,1,$2,$3,$4,$5,$4)",
+         accepted_ms,rendered,viewed,clicked) VALUES($1,1,1,$2,$3,$4,$5,$6)",
     )
     .bind(row.digest.as_slice())
     .bind([1_u8; 32].as_slice())
     .bind(row.issued_ms + 1000)
     .bind([0_u8; 16].as_slice())
     .bind(1_u128.to_le_bytes().as_slice())
+    .bind(3_u128.to_le_bytes().as_slice())
     .execute(&mut *tx)
     .await
     .unwrap();
@@ -238,6 +239,29 @@ async fn engine_expired_pending_receipt_survives_until_projected() {
     tx.commit().await.unwrap();
 
     let store = PgFlowEngine::new(f.pool.clone());
+    // An expired historical page may retain a committed bit, but cannot admit a new one.
+    let lease = health
+        .start_epoch(
+            &worker_registration_key().unwrap(),
+            None,
+            now,
+            HealthCounters::default(),
+        )
+        .await
+        .unwrap();
+    let mut heartbeat = [0_u8; 34];
+    heartbeat[..2].copy_from_slice(&[2, 1]);
+    heartbeat[2..].copy_from_slice(&tag);
+    let replay = store
+        .append_heartbeat(&keys, &heartbeat, lease.epoch)
+        .await
+        .unwrap();
+    assert!(!replay);
+    heartbeat[1] = 2;
+    assert!(matches!(
+        store.append_heartbeat(&keys, &heartbeat, lease.epoch).await,
+        Err(tor_recommendations::domain::exposure::ExposureError::Expired)
+    ));
     assert!(!store.reap_next(30_000).await.unwrap());
     assert!(!store.projection_is_clear().await.unwrap());
     let mut blocker = f.pool.begin().await.unwrap();
@@ -256,7 +280,16 @@ async fn engine_expired_pending_receipt_survives_until_projected() {
     assert_eq!(store.prune_hourly().await.unwrap(), 0);
     assert!(store.reap_next(30_000).await.unwrap());
     assert!(!store.reap_next(30_000).await.unwrap());
-    for (index, expected) in [(0, (2, 1, 1, 1)), (1, (1, 0, 0, 1))] {
+    let bucket = row.issued_ms / 3_600_000 * 3_600_000;
+    let observed: (i64, i64) = sqlx::query_as(
+        "SELECT observed_pages,observed_slots FROM flow_engine_heartbeat_hourly WHERE bucket_ms=$1",
+    )
+    .bind(bucket)
+    .fetch_one(&f.pool)
+    .await
+    .unwrap();
+    assert_eq!(observed, (1, 2));
+    for (index, expected) in [(0, (2, 2, 1, 1)), (1, (1, 0, 0, 1))] {
         let actual: (i64, i64, i64, i64) = sqlx::query_as(
             "SELECT opportunities,rendered,views,expired_unobserved
              FROM public.flow_engine_hourly WHERE book_id=$1",
@@ -267,6 +300,16 @@ async fn engine_expired_pending_receipt_survives_until_projected() {
         .unwrap();
         assert_eq!(actual, expected);
     }
+    let discovery: (i64, i64, i64, i64) = sqlx::query_as(
+        "SELECT finalized_occurrences,finalized_views,finalized_clicks,view_click_pairs
+         FROM flow_engine_hourly WHERE book_id=$1",
+    )
+    .bind(f.books[0])
+    .fetch_one(&f.pool)
+    .await
+    .unwrap();
+    // Two distinct occurrences of the same book: both clicked, only one viewed.
+    assert_eq!(discovery, (2, 1, 2, 1));
     let remaining: i64 = sqlx::query_scalar(
         "SELECT (SELECT count(*) FROM public.flow_engine_pages WHERE digest=$1)
            +(SELECT count(*) FROM public.flow_engine_receipts WHERE page=$1)",
@@ -295,6 +338,13 @@ async fn engine_expired_pending_receipt_survives_until_projected() {
     .await
     .unwrap();
     assert_eq!(store.prune_hourly().await.unwrap(), 2);
+    let expired: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM flow_engine_heartbeat_hourly WHERE bucket_ms=$1")
+            .bind(bucket)
+            .fetch_one(&f.pool)
+            .await
+            .unwrap();
+    assert_eq!(expired, 0);
     let surviving: Vec<i64> = sqlx::query_scalar(
         "SELECT bucket_ms FROM public.flow_engine_hourly WHERE book_id=ANY($1::bigint[])",
     )
@@ -349,6 +399,14 @@ async fn engine_closed_hour_diagnostic_distinguishes_keys_and_replay_metrics() {
     assert_eq!(compared.legacy_replayed, 18);
     assert_eq!(compared.compact_duplicate_bits, 3);
     assert!(compared.settled);
+    let unknown = store.discovery_closed_hour(bucket, &f.books).await.unwrap();
+    assert!(unknown.settled);
+    assert_eq!(unknown.rows.len(), 1);
+    assert_eq!(unknown.rows[0].finalized, None);
+    assert!(!unknown.rows[0].cohort_complete);
+    assert_eq!(unknown.rows[0].projected_rendered, 1);
+    assert_eq!(unknown.rows[0].duplicate_bits, 3);
+    assert!(!unknown.rows[0].coverage_sufficient);
     sqlx::query("UPDATE public.flow_engine_hourly SET views=0 WHERE book_id=$1")
         .bind(f.books[0])
         .execute(&f.pool)
@@ -362,10 +420,117 @@ async fn engine_closed_hour_diagnostic_distinguishes_keys_and_replay_metrics() {
         .await
         .is_err());
     assert!(store.compare_closed_hour(bucket, &[]).await.is_err());
+    sqlx::query(
+        "UPDATE public.flow_engine_hourly SET views=1,clicks=1,expired_unobserved=1,
+         finalized_occurrences=2,finalized_views=1,finalized_clicks=1,view_click_pairs=1
+         WHERE book_id=$1",
+    )
+    .bind(f.books[0])
+    .execute(&f.pool)
+    .await
+    .unwrap();
+    let known = store.discovery_closed_hour(bucket, &f.books).await.unwrap();
+    assert!(known.rows[0].cohort_complete);
+    let counts = known.rows[0].finalized.unwrap();
+    assert_eq!((counts.occurrences, counts.views, counts.clicks), (2, 1, 1));
+    assert_eq!(counts.view_click_pairs, 1);
     sqlx::query("DELETE FROM public.flow_engine_hourly WHERE book_id=ANY($1::bigint[])")
         .bind(&f.books)
         .execute(&f.pool)
         .await
         .unwrap();
+    f.cleanup().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires disposable PostgreSQL 18 tor_ci"]
+async fn engine_rejects_impossible_view_age_without_rewriting_receipts() {
+    let f = Fixture::new(1).await;
+    let health = PgExposureHealth::new(f.pool.clone());
+    let now = health.clock_ms().await.unwrap();
+    let lease = health
+        .start_epoch(
+            &worker_registration_key().unwrap(),
+            None,
+            now,
+            HealthCounters::default(),
+        )
+        .await
+        .unwrap();
+    let store = PgFlowEngine::new(f.pool.clone());
+    let keys = Keyring::new(Key::new(11, [11; 32]).unwrap(), None).unwrap();
+    let tag = store
+        .register_organic(&keys, &[f.card(0)], lease.epoch)
+        .await
+        .unwrap();
+    let digest: Tag = Sha256::digest(tag).into();
+    let mut frame = vec![0_u8; 43];
+    frame[..4].copy_from_slice(&[1, 1, 1, 0]);
+    frame[4..36].copy_from_slice(&tag);
+    frame[36..40].copy_from_slice(&[1, 1, 1, 188]);
+    frame[40..43].copy_from_slice(&900_000_u32.to_le_bytes()[..3]);
+    assert_eq!(
+        store
+            .append_organic(&keys, &frame, None, lease.epoch)
+            .await
+            .unwrap(),
+        EngineReceipt::Stored([1, 0, 1])
+    );
+    tokio::time::sleep(Duration::from_millis(1050)).await;
+    assert_eq!(
+        store
+            .append_organic(&keys, &frame, None, lease.epoch)
+            .await
+            .unwrap(),
+        EngineReceipt::Existing([1, 0, 1])
+    );
+    frame[40..43].copy_from_slice(&1000_u32.to_le_bytes()[..3]);
+    assert_eq!(
+        store
+            .append_organic(&keys, &frame, None, lease.epoch)
+            .await
+            .unwrap(),
+        EngineReceipt::Conflict
+    );
+    frame[2] = 2;
+    assert_eq!(
+        store
+            .append_organic(&keys, &frame, None, lease.epoch)
+            .await
+            .unwrap(),
+        EngineReceipt::Stored([1, 1, 1])
+    );
+    assert!(store.project_next().await.unwrap());
+    assert!(store.projection_is_clear().await.unwrap());
+    assert!(store.capacity_reconciled().await.unwrap());
+    let counts: (i64, i64, i64) =
+        sqlx::query_as("SELECT rendered,views,clicks FROM flow_engine_hourly WHERE book_id=$1")
+            .bind(f.books[0])
+            .fetch_one(&f.pool)
+            .await
+            .unwrap();
+    assert_eq!(counts, (1, 1, 1));
+    let mut tx = f.pool.begin().await.unwrap();
+    sqlx::query("DELETE FROM public.flow_engine_receipts WHERE page=$1")
+        .bind(digest.as_slice())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM public.flow_engine_pages WHERE digest=$1")
+        .bind(digest.as_slice())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE public.flow_engine_capacity SET live_cards=live_cards-1 WHERE shard=$1")
+        .bind(i16::from(digest[0] % 16))
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM public.flow_engine_hourly WHERE book_id=$1")
+        .bind(f.books[0])
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
     f.cleanup().await;
 }

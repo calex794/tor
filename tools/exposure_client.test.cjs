@@ -96,3 +96,33 @@ test('reordered DOM keeps server ordinals and rejects duplicate or absent ordina
     assert.equal(rejected.sent.length,2,'legacy observation must remain active');
   }
 });
+
+test('heartbeat is opt-in, page-local, foreground-only and stops on pagehide',async()=>{
+  const credentials=[];
+  const f=fixture((_,options)=>{
+    if(options.body?.[0]===2)credentials.push(options.credentials);
+    return Promise.resolve({status:204});
+  },{content:'A'.repeat(43),dataset:{cards:'1',heartbeat:'1'}});
+  const beats=()=>f.compact.filter(frame=>frame[0]===2);
+  await f.advance(29999);assert.equal(beats().length,0);
+  await f.advance(1);assert.equal(beats().length,1);assert.equal(beats()[0].length,34);assert.equal(beats()[0][1],1);
+  f.visible('hidden');await f.advance(10000);f.visible('visible');await f.advance(20000);
+  assert.equal(beats().length,1);
+  await f.advance(30000);assert.deepEqual(beats().map(frame=>frame[1]),[1,3]);
+  assert.deepEqual(credentials,['omit','omit']);
+  f.pagehide();await f.advance(900000);assert.equal(beats().length,2);
+  const off=fixture(undefined,{content:'A'.repeat(43),dataset:{cards:'1'}});
+  await off.advance(900000);assert.equal(off.compact.filter(frame=>frame[0]===2).length,0);
+});
+test('heartbeat retries the identical slot and caps uninterrupted pages at 29 claims',async()=>{
+  let first=true;
+  const f=fixture((_,options)=>{
+    if(options.body?.[0]===2 && first){first=false;return Promise.reject(new Error('lost response'));}
+    return Promise.resolve({status:204});
+  },{content:'A'.repeat(43),dataset:{cards:'1',heartbeat:'1'}});
+  await f.advance(900000);
+  const beats=f.compact.filter(frame=>frame[0]===2);
+  assert.equal(beats.length,30);
+  assert.deepEqual(beats[0],beats[1]);
+  assert.deepEqual(beats.slice(1).map(frame=>frame[1]),Array.from({length:29},(_,i)=>i+1));
+});

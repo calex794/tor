@@ -190,7 +190,11 @@ async function tabs(browser,session,report){
 
 async function main(){
   seed();
-  const browser=await chromium.launch({headless:!headed,ignoreDefaultArgs:['--disable-back-forward-cache']});
+  // Do not disable Chromium's background throttling in the headed profile.
+  const ignored=['--disable-back-forward-cache'];
+  if(headed)ignored.push('--disable-background-timer-throttling',
+    '--disable-backgrounding-occluded-windows','--disable-renderer-backgrounding');
+  const browser=await chromium.launch({headless:!headed,ignoreDefaultArgs:ignored});
   const report={schema:'tor.client-perf-session.v1',chromium:browser.version(),
     sha:execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim(),
     headed,idleMs,fixture:{publicBooks:1000,publicChapters:1099,longChapters:100},
