@@ -53,6 +53,11 @@ async fn owner(schema: &str) -> PgConnection {
         .execute(&mut conn)
         .await
         .unwrap();
+    let actual: String = sqlx::query_scalar("SELECT current_schema()::text")
+        .fetch_one(&mut conn)
+        .await
+        .unwrap();
+    assert_eq!(actual, schema);
     for statement in [
         "SET synchronous_commit=on",
         "SET lock_timeout='30s'",
@@ -82,8 +87,8 @@ fn linux_memory_kib() -> (u64, u64) {
     (field("VmRSS:"), field("VmHWM:"))
 }
 
-fn wire_alloc(rows: &Vec<Vec<u8>>) -> usize {
-    rows.capacity() * std::mem::size_of::<Vec<u8>>()
+fn wire_alloc(rows: &[Vec<u8>], capacity: usize) -> usize {
+    capacity * std::mem::size_of::<Vec<u8>>()
         + rows.iter().map(Vec::capacity).sum::<usize>()
 }
 
@@ -118,7 +123,7 @@ async fn apply(
         .map(|&key| sketch(key, offset, readers(key)).encode())
         .collect();
     let mut buffers = (keys.capacity() + counts.capacity()) * std::mem::size_of::<i64>()
-        + wire_alloc(&deltas);
+        + wire_alloc(&deltas, deltas.capacity());
 
     let exact = sqlx::query(
         "INSERT INTO scale_exact(scope_id,views)
@@ -174,7 +179,7 @@ async fn apply(
         }
     }
     buffers += changed_keys.capacity() * std::mem::size_of::<i64>()
-        + wire_alloc(&changed_bytes)
+        + wire_alloc(&changed_bytes, changed_bytes.capacity())
         + 4096; // Conservative allowance for two temporary p8 sketches.
     assert!(buffers <= BUFFER_BUDGET);
     if !changed_keys.is_empty() {
@@ -212,20 +217,25 @@ async fn run_worker(
     start_gate.wait().await;
     // Every independent worker targets the same initially absent 512 scopes.
     // Worker zero rolls back once before retrying. No scope is preallocated.
+    let mut peak = 0;
     if worker == 0 {
-        assert!(apply(&mut conn, receipt, 1, end, offset, false)
+        peak = apply(&mut conn, receipt, 1, end, offset, false)
             .await
-            .is_some());
+            .unwrap();
     }
-    let mut peak = apply(&mut conn, receipt, 1, end, offset, true).await.unwrap();
-    assert_eq!(
-        apply(&mut conn, receipt, 1, end, offset, true).await,
-        None
-    );
+    let committed = apply(&mut conn, receipt, 1, end, offset, true)
+        .await
+        .unwrap();
+    peak = peak.max(committed);
+    let replay = apply(&mut conn, receipt, 1, end, offset, true).await;
+    assert_eq!(replay, None);
     for (index, start) in (end..=scopes).step_by(BATCH as usize).enumerate() {
         if index % workers == worker {
             let end = (start + BATCH).min(scopes + 1);
-            peak = peak.max(apply(&mut conn, start, start, end, 0, true).await.unwrap());
+            let committed = apply(&mut conn, start, start, end, 0, true)
+                .await
+                .unwrap();
+            peak = peak.max(committed);
         }
     }
     conn.close().await.unwrap();
@@ -361,7 +371,11 @@ async fn p8_scale_bounded_batches_and_concurrent_scope_creation() {
     for (scopes, workers) in [(100_000, 1), (100_000, 2), (100_000, 4), (1_000_000, 8)] {
         run_scale(&mut conn, &schema, scopes, workers).await;
     }
-    sqlx::query(sqlx::AssertSqlSafe(format!("DROP SCHEMA {schema} CASCADE")))
+    sqlx::query("DROP TABLE scale_exact,scale_sketch,scale_receipt")
+        .execute(&mut conn)
+        .await
+        .unwrap();
+    sqlx::query(sqlx::AssertSqlSafe(format!("DROP SCHEMA {schema}")))
         .execute(&mut conn)
         .await
         .unwrap();
