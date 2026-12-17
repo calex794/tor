@@ -19,7 +19,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        rate: [100, 250, 500, 1000]
+        rate: [100]
+        pool: [3, 6]
     services:
       postgres:
         image: postgres:18
@@ -104,6 +105,7 @@ jobs:
           TOR_CI_PERF02_POOL_TIMING: '1'
           TOR_HOME_RANKED_ENABLED: '1'
           TOR_HOME_FLOW_RATE: ${{ matrix.rate }}
+          TOR_CI_HOME_POOL_SIZE: ${{ matrix.pool }}
           TOR_FLOW_MODE: compact
           TOR_FLOW_COMPACT_SHADOW_ENABLED: '0'
           TOR_FLOW_SCALE_DIAGNOSTIC_LOG: '1'
@@ -135,7 +137,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: tor-home-flow-compact-${{ matrix.rate }}
+          name: tor-home-flow-compact-${{ matrix.rate }}-pool-${{ matrix.pool }}
           path: |
             ${{ runner.temp }}/tor-home-http.log
             ${{ runner.temp }}/tor-home-server.log
