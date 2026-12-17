@@ -1,5 +1,7 @@
 //! Bounded periodic orchestration, started only by an explicit ready runtime.
-use super::{run_verified_scheduled_tariff_tick, ScheduledTariffTick, ScheduledTariffTickStop};
+use super::{
+    run_verified_scheduled_tariff_batch, ScheduledTariffBatch, ScheduledTariffTickStop,
+};
 use crate::worker_runtime::{self, Outcome, Worker};
 use std::{sync::Arc, time::Duration};
 use tor_books::{
@@ -30,10 +32,10 @@ pub enum ScheduledTariffPlanning {
     Deadline,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ScheduledTariffCycle {
     pub planning: ScheduledTariffPlanning,
-    pub execution: ScheduledTariffTick,
+    pub execution: ScheduledTariffBatch,
     pub next_after: i64,
 }
 
@@ -92,7 +94,7 @@ impl ScheduledTariffWorker {
     }
 
     /// Always drain already authorized due work even when planning failed.
-    /// No implicit re-claim or parallel execution within a cycle.
+    /// One shared bounded serial execution batch; no parallel provider work.
     pub async fn run_cycle<S: PrivateObjectStore>(
         &mut self,
         catalog: &PgCatalog,
@@ -100,7 +102,7 @@ impl ScheduledTariffWorker {
     ) -> ScheduledTariffCycle {
         let author = PgAuthoring::new(catalog.pool());
         let planning = self.plan_burst(&author).await;
-        let execution = run_verified_scheduled_tariff_tick(catalog, source).await;
+        let execution = run_verified_scheduled_tariff_batch(catalog, source).await;
         ScheduledTariffCycle {
             planning,
             execution,
@@ -133,17 +135,30 @@ pub fn start_scheduled_tariff_background<S: PrivateObjectStore + 'static>(
 
 fn cycle_outcome(report: &ScheduledTariffCycle) -> Outcome {
     if report.planning == ScheduledTariffPlanning::Deadline
-        || report.execution.stop == ScheduledTariffTickStop::Deadline
+        || report
+            .execution
+            .ticks
+            .iter()
+            .any(|tick| tick.stop == ScheduledTariffTickStop::Deadline)
     {
         return Outcome::Timeout;
     }
     if matches!(report.planning, ScheduledTariffPlanning::Failed(_))
         || matches!(report.planning, ScheduledTariffPlanning::Page { failed, .. } if failed != 0)
-        || matches!(report.execution.stop, ScheduledTariffTickStop::Failed(_))
+        || report
+            .execution
+            .ticks
+            .iter()
+            .any(|tick| matches!(tick.stop, ScheduledTariffTickStop::Failed(_)))
     {
         return Outcome::Failure;
     }
-    if report.execution.opened > 0 || report.execution.stop == ScheduledTariffTickStop::ClosedEmpty
+    if report.execution.opened() > 0
+        || report
+            .execution
+            .ticks
+            .iter()
+            .any(|tick| tick.stop == ScheduledTariffTickStop::ClosedEmpty)
     {
         Outcome::Progress
     } else {
@@ -158,10 +173,12 @@ fn log_cycle(report: &ScheduledTariffCycle) {
         _ => true,
     };
     if planning_error
-        || matches!(
-            report.execution.stop,
-            ScheduledTariffTickStop::Failed(_) | ScheduledTariffTickStop::Deadline
-        )
+        || report.execution.ticks.iter().any(|tick| {
+            matches!(
+                tick.stop,
+                ScheduledTariffTickStop::Failed(_) | ScheduledTariffTickStop::Deadline
+            )
+        })
     {
         tracing::warn!(
             ?report,
@@ -175,6 +192,7 @@ fn log_cycle(report: &ScheduledTariffCycle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::paid_author_publish::ScheduledTariffTick;
 
     #[test]
     fn cycle_health_distinguishes_progress_and_errors_from_replay() {
@@ -185,19 +203,28 @@ mod tests {
                 skipped: 0,
                 failed: 0,
             },
-            execution: ScheduledTariffTick {
-                book_id: None,
-                opened: 0,
-                stop: ScheduledTariffTickStop::NoClaim,
+            execution: ScheduledTariffBatch {
+                ticks: vec![ScheduledTariffTick {
+                    book_id: None,
+                    opened: 0,
+                    stop: ScheduledTariffTickStop::NoClaim,
+                }],
+                attempted: 0,
             },
             next_after: 0,
         };
         assert_eq!(cycle_outcome(&report), Outcome::Idle);
-        report.execution.opened = 1;
+        report.execution.ticks[0].opened = 1;
         assert_eq!(cycle_outcome(&report), Outcome::Progress);
+        report.execution.ticks.push(ScheduledTariffTick {
+            book_id: Some(2),
+            opened: 0,
+            stop: ScheduledTariffTickStop::Failed(AuthorError::Unavailable),
+        });
+        assert_eq!(cycle_outcome(&report), Outcome::Failure);
         report.planning = ScheduledTariffPlanning::Failed(AuthorError::Unavailable);
         assert_eq!(cycle_outcome(&report), Outcome::Failure);
-        report.execution.stop = ScheduledTariffTickStop::Deadline;
+        report.execution.ticks[1].stop = ScheduledTariffTickStop::Deadline;
         assert_eq!(cycle_outcome(&report), Outcome::Timeout);
     }
 }

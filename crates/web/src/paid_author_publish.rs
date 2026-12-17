@@ -14,7 +14,8 @@ pub use tariff_illustrated::{
 };
 pub use tariff_scheduled_step::{run_verified_scheduled_tariff_step, ScheduledTariffStep};
 pub use tariff_scheduled_tick::{
-    run_verified_scheduled_tariff_tick, ScheduledTariffTick, ScheduledTariffTickStop,
+    run_verified_scheduled_tariff_batch, run_verified_scheduled_tariff_tick, ScheduledTariffBatch,
+    ScheduledTariffTick, ScheduledTariffTickStop,
 };
 pub use tariff_scheduled_worker::{
     start_scheduled_tariff_background, ScheduledTariffCycle, ScheduledTariffPlanning,

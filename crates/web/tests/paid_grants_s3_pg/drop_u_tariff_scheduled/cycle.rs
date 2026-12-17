@@ -1,10 +1,11 @@
 //! A real planner and selected-source execution share one bounded cycle.
 use super::*;
 use tor_web::paid_author_publish::{
-    ScheduledTariffPlanning, ScheduledTariffTick, ScheduledTariffTickStop, ScheduledTariffWorker,
+    ScheduledTariffBatch, ScheduledTariffPlanning, ScheduledTariffTick, ScheduledTariffTickStop,
+    ScheduledTariffWorker,
 };
 
-async fn fixture<'a>(
+pub(super) async fn fixture<'a>(
     url: &'a str,
     owner: i64,
     (store, kek): (&S3PrivateStore, &Arc<ContentKek>),
@@ -91,10 +92,20 @@ pub(super) async fn verify(
     );
     assert_eq!(
         report.execution,
-        ScheduledTariffTick {
-            book_id: Some(due.book),
-            opened: 1,
-            stop: ScheduledTariffTickStop::WorkLimit,
+        ScheduledTariffBatch {
+            ticks: vec![
+                ScheduledTariffTick {
+                    book_id: Some(due.book),
+                    opened: 1,
+                    stop: ScheduledTariffTickStop::WorkLimit,
+                },
+                ScheduledTariffTick {
+                    book_id: None,
+                    opened: 0,
+                    stop: ScheduledTariffTickStop::NoClaim,
+                },
+            ],
+            attempted: 1,
         }
     );
     assert_eq!(report.next_after, 0);
@@ -113,8 +124,17 @@ pub(super) async fn verify(
             failed: 0,
         }
     );
-    assert_eq!(idle.execution.stop, ScheduledTariffTickStop::NoClaim);
-    assert_eq!(idle.execution.opened, 0);
+    assert_eq!(
+        idle.execution,
+        ScheduledTariffBatch {
+            ticks: vec![ScheduledTariffTick {
+                book_id: None,
+                opened: 0,
+                stop: ScheduledTariffTickStop::NoClaim,
+            }],
+            attempted: 0,
+        }
+    );
     assert_eq!(idle.next_after, 0);
     assert_eq!(due.reads.load(Ordering::SeqCst), 1);
     println!("DROP_U_TARIFF_SCHEDULED_CYCLE_OK");
@@ -215,10 +235,20 @@ async fn verify_burst(
     assert_eq!(first_cycle.next_after, expected_cursor);
     assert_eq!(
         first_cycle.execution,
-        ScheduledTariffTick {
-            book_id: Some(due.book),
-            opened: 1,
-            stop: ScheduledTariffTickStop::WorkLimit,
+        ScheduledTariffBatch {
+            ticks: vec![
+                ScheduledTariffTick {
+                    book_id: Some(due.book),
+                    opened: 1,
+                    stop: ScheduledTariffTickStop::WorkLimit,
+                },
+                ScheduledTariffTick {
+                    book_id: None,
+                    opened: 0,
+                    stop: ScheduledTariffTickStop::NoClaim,
+                },
+            ],
+            attempted: 1,
         }
     );
     due.assert_opened(&first).await;
@@ -244,8 +274,17 @@ async fn verify_burst(
         }
     );
     assert_eq!(tail.next_after, 0);
-    assert_eq!(tail.execution.stop, ScheduledTariffTickStop::NoClaim);
-    assert_eq!(tail.execution.opened, 0);
+    assert_eq!(
+        tail.execution,
+        ScheduledTariffBatch {
+            ticks: vec![ScheduledTariffTick {
+                book_id: None,
+                opened: 0,
+                stop: ScheduledTariffTickStop::NoClaim,
+            }],
+            attempted: 0,
+        }
+    );
     check_future(&future, &later, target, session).await;
     assert_eq!(due.reads.load(Ordering::SeqCst), 1);
     assert_eq!(

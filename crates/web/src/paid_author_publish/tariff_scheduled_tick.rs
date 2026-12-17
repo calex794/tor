@@ -1,4 +1,4 @@
-//! Bounded execution of one persisted occurrence. No timer or runtime wiring.
+//! Bounded execution of persisted occurrences, with shared batch budgets.
 use super::{run_verified_scheduled_tariff_step, ScheduledTariffStep};
 use std::time::Duration;
 use tokio::time::{timeout_at, Instant};
@@ -13,6 +13,8 @@ use tor_storage::{
 
 // Includes claim acquisition and all proof/commit work, not 90s per chapter.
 const TICK_BUDGET: Duration = Duration::from_secs(90);
+const MAX_BATCH_CLAIMS: usize = 4;
+const MAX_BATCH_STEPS: i32 = 20;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ScheduledTariffTickStop {
@@ -34,6 +36,20 @@ pub struct ScheduledTariffTick {
     pub stop: ScheduledTariffTickStop,
 }
 
+/// Bounded diagnostic report, not a financial or durable progress ledger.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ScheduledTariffBatch {
+    pub ticks: Vec<ScheduledTariffTick>,
+    /// Includes unsuccessful or cancelled step attempts.
+    pub attempted: i32,
+}
+
+impl ScheduledTariffBatch {
+    pub fn opened(&self) -> i32 {
+        self.ticks.iter().map(|tick| tick.opened).sum()
+    }
+}
+
 fn idle(stop: ScheduledTariffTickStop) -> ScheduledTariffTick {
     ScheduledTariffTick {
         book_id: None,
@@ -48,13 +64,59 @@ pub async fn run_verified_scheduled_tariff_tick<S: PrivateObjectStore>(
     catalog: &PgCatalog,
     source: &PgSelectedChapterSource<S>,
 ) -> ScheduledTariffTick {
+    run_tick(catalog, source, Instant::now() + TICK_BUDGET, MAX_BATCH_STEPS)
+        .await
+        .0
+}
+
+/// Claim and drain at most four occurrences serially, never resetting the
+/// 90-second deadline or 20-step budget. Business holds do not block other
+/// eligible occurrences; technical failures and timeouts stop the batch.
+pub async fn run_verified_scheduled_tariff_batch<S: PrivateObjectStore>(
+    catalog: &PgCatalog,
+    source: &PgSelectedChapterSource<S>,
+) -> ScheduledTariffBatch {
     let deadline = Instant::now() + TICK_BUDGET;
+    let mut batch = ScheduledTariffBatch {
+        ticks: Vec::with_capacity(MAX_BATCH_CLAIMS),
+        attempted: 0,
+    };
+    for _ in 0..MAX_BATCH_CLAIMS {
+        let remaining = MAX_BATCH_STEPS - batch.attempted;
+        if remaining == 0 {
+            break;
+        }
+        let (tick, attempted) = run_tick(catalog, source, deadline, remaining).await;
+        batch.attempted += attempted;
+        let terminal = matches!(
+            tick.stop,
+            ScheduledTariffTickStop::NoClaim
+                | ScheduledTariffTickStop::Deadline
+                | ScheduledTariffTickStop::Failed(_)
+        );
+        batch.ticks.push(tick);
+        if terminal {
+            break;
+        }
+    }
+    batch
+}
+
+async fn run_tick<S: PrivateObjectStore>(
+    catalog: &PgCatalog,
+    source: &PgSelectedChapterSource<S>,
+    deadline: Instant,
+    remaining: i32,
+) -> (ScheduledTariffTick, i32) {
+    if Instant::now() >= deadline {
+        return (idle(ScheduledTariffTickStop::Deadline), 0);
+    }
     let author = PgAuthoring::new(catalog.pool());
     let claim = match timeout_at(deadline, author.claim_bound_paid_opening_slot()).await {
         Ok(Ok(Some(claim))) => claim,
-        Ok(Ok(None)) => return idle(ScheduledTariffTickStop::NoClaim),
-        Ok(Err(error)) => return idle(ScheduledTariffTickStop::Failed(error)),
-        Err(_) => return idle(ScheduledTariffTickStop::Deadline),
+        Ok(Ok(None)) => return (idle(ScheduledTariffTickStop::NoClaim), 0),
+        Ok(Err(error)) => return (idle(ScheduledTariffTickStop::Failed(error)), 0),
+        Err(_) => return (idle(ScheduledTariffTickStop::Deadline), 0),
     };
     let books = PgPaidStorage::new(catalog.pool());
     let mut result = ScheduledTariffTick {
@@ -62,7 +124,13 @@ pub async fn run_verified_scheduled_tariff_tick<S: PrivateObjectStore>(
         opened: 0,
         stop: ScheduledTariffTickStop::WorkLimit,
     };
-    for _ in 0..claim.max_work {
+    let mut attempted = 0;
+    for _ in 0..claim.max_work.min(remaining) {
+        if Instant::now() >= deadline {
+            result.stop = ScheduledTariffTickStop::Deadline;
+            break;
+        }
+        attempted += 1;
         result.stop = match timeout_at(
             deadline,
             run_verified_scheduled_tariff_step(&books, source, &claim),
@@ -86,5 +154,5 @@ pub async fn run_verified_scheduled_tariff_tick<S: PrivateObjectStore>(
         };
         break;
     }
-    result
+    (result, attempted)
 }

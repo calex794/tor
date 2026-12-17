@@ -4,6 +4,8 @@ use super::*;
 
 #[path = "drop_u_tariff_scheduled/author_races.rs"]
 mod author_races;
+#[path = "drop_u_tariff_scheduled/batch.rs"]
+mod batch;
 #[path = "drop_u_tariff_scheduled/cycle.rs"]
 mod cycle;
 #[path = "drop_u_tariff_scheduled/edge_cases.rs"]
@@ -305,6 +307,7 @@ pub(super) async fn verify(
     println!("DROP_U_TARIFF_STRESS_SINGLE_OK");
     Box::pin(tick::verify(url, (owner, session), (store, kek))).await;
     Box::pin(cycle::verify(url, (owner, session), (store, kek))).await;
+    Box::pin(batch::verify(url, (owner, session), (store, kek))).await;
     Box::pin(runtime::verify(url, (owner, session), (store, kek))).await;
 }
 
