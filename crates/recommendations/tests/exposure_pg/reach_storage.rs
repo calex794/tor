@@ -255,7 +255,7 @@ pub(super) async fn compare_storage(f: &Fixture) {
         compare_precision(&mut conn, p).await;
     }
 
-    reach_updates::compare_updates(&mut conn).await;
+    reach_updates::compare_updates(f, &schema, &mut conn).await;
 
     for statement in ["DROP TABLE reach_candidate", "DROP TABLE reach_baseline"] {
         sqlx::query(sqlx::AssertSqlSafe(statement))

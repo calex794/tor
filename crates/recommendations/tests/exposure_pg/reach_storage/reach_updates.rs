@@ -1,9 +1,13 @@
 //! Synthetic transactional update experiment: split exact counters from HLL.
 use super::flow_next_storage::{wal_position, wal_since};
+use super::Fixture;
 use sqlx::{Connection, PgConnection};
 use std::io::Write;
 use std::time::Instant;
 use tor_recommendations::domain::reach_sketch::ReachSketch;
+
+#[path = "reach_concurrency.rs"]
+mod reach_concurrency;
 
 const BOOKS: i64 = 256;
 const DOMAIN: u64 = 42;
@@ -281,7 +285,7 @@ async fn compare_grouped(conn: &mut PgConnection, expected: &[(i64, i64, Vec<u8>
         .unwrap();
 }
 
-pub(super) async fn compare_updates(conn: &mut PgConnection) {
+pub(super) async fn compare_updates(f: &Fixture, schema: &str, conn: &mut PgConnection) {
     sqlx::query(
         "CREATE TABLE reach_update_exact(
             book_id bigint PRIMARY KEY,views bigint NOT NULL CHECK(views>=0)
@@ -308,6 +312,7 @@ pub(super) async fn compare_updates(conn: &mut PgConnection) {
     let optimized = compare_mode(conn, false).await;
     assert_eq!(forced, optimized);
     compare_grouped(conn, &optimized).await;
+    reach_concurrency::compare_concurrent(f, schema, conn, &optimized).await;
     for statement in [
         "DROP TABLE reach_update_receipt",
         "DROP TABLE reach_update_sketch",
