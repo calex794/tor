@@ -118,6 +118,7 @@ pub(super) async fn verify(
     assert_eq!(idle.next_after, 0);
     assert_eq!(due.reads.load(Ordering::SeqCst), 1);
     println!("DROP_U_TARIFF_SCHEDULED_CYCLE_OK");
+    Box::pin(verify_burst(url, (owner, session), storage)).await;
 }
 
 async fn check_future(
@@ -159,4 +160,102 @@ async fn check_future(
             fixture.book
         ),
     );
+}
+
+async fn verify_burst(
+    url: &str,
+    (owner, session): (i64, &str),
+    storage: (&S3PrivateStore, &Arc<ContentKek>),
+) {
+    let due = fixture(url, owner, storage, "burst-due").await;
+    // Bulk seed only inactive test settings between two actual publications.
+    // These rows must not create authorizations, caps, slots or provider I/O.
+    pg(
+        url,
+        &format!(
+            "WITH seeded AS (
+                 INSERT INTO books(source_identity,target_language,title,visibility,owner_user_id)
+                 SELECT 'ci:drop-u-burst-off:' || n,'ru','Inactive burst fixture','public',{owner}
+                 FROM generate_series(1,256) n RETURNING id
+             )
+             INSERT INTO book_paid_opening_settings
+                 (book_id,owner_user_id,ownership_revision,revision,mode)
+             SELECT id,{owner},1,1,'off' FROM seeded"
+        ),
+    );
+    let future = fixture(url, owner, storage, "burst-future").await;
+    let first = publish(&due, storage.0, storage.1, 1).await;
+    let later = publish(&future, storage.0, storage.1, 1).await;
+    let claim = prepare_book(url, &due.catalog, due.book, session, 1).await;
+    pg(
+        url,
+        &format!(
+            "UPDATE book_paid_free_opening_slots SET lease_expires_at=clock_timestamp()-INTERVAL '1 second'
+             WHERE book_id={} AND policy_revision={} AND target_at=to_timestamp({}::double precision)",
+            due.book, claim.policy_revision, claim.target_unix
+        ),
+    );
+    let target = configure_future(&future, session).await;
+    let expected_cursor = scalar(
+        url,
+        "SELECT id FROM books WHERE source_identity LIKE 'ci:drop-u-burst-off:%'
+         ORDER BY id OFFSET 254 LIMIT 1",
+    );
+    let mut worker = ScheduledTariffWorker::from_cursor(due.book - 1).unwrap();
+    let first_cycle = worker.run_cycle(&due.catalog, &due.source).await;
+    assert_eq!(
+        first_cycle.planning,
+        ScheduledTariffPlanning::Page {
+            scanned: 256,
+            prepared: 1,
+            skipped: 255,
+            failed: 0,
+        }
+    );
+    assert_eq!(first_cycle.next_after, expected_cursor);
+    assert_eq!(
+        first_cycle.execution,
+        ScheduledTariffTick {
+            book_id: Some(due.book),
+            opened: 1,
+            stop: ScheduledTariffTickStop::WorkLimit,
+        }
+    );
+    due.assert_opened(&first).await;
+    assert_eq!(due.counters(), "0|1|t|1|0|1");
+    assert_eq!(
+        scalar(
+            url,
+            &format!(
+                "SELECT count(*) FROM book_paid_free_opening_slots WHERE book_id={}",
+                future.book
+            ),
+        ),
+        0
+    );
+    let tail = worker.run_cycle(&due.catalog, &due.source).await;
+    assert_eq!(
+        tail.planning,
+        ScheduledTariffPlanning::Page {
+            scanned: 2,
+            prepared: 1,
+            skipped: 1,
+            failed: 0,
+        }
+    );
+    assert_eq!(tail.next_after, 0);
+    assert_eq!(tail.execution.stop, ScheduledTariffTickStop::NoClaim);
+    assert_eq!(tail.execution.opened, 0);
+    check_future(&future, &later, target, session).await;
+    assert_eq!(due.reads.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        scalar(
+            url,
+            "SELECT count(*) FROM book_paid_free_opening_slots s
+             JOIN books b ON b.id=s.book_id
+             WHERE b.source_identity LIKE 'ci:drop-u-burst-off:%'",
+        ),
+        0
+    );
+    println!("DROP_U_TARIFF_SCHEDULED_PLAN_BURST_OK");
 }

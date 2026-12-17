@@ -4,7 +4,7 @@ use crate::worker_runtime::{self, Outcome, Worker};
 use std::{sync::Arc, time::Duration};
 use tor_books::{
     repositories::{
-        postgres::{PaidOpeningPlanOutcome, PaidOpeningPlanPage, PgAuthoring},
+        postgres::{PaidOpeningPlanOutcome, PgAuthoring},
         PgCatalog,
     },
     services::authoring::AuthorError,
@@ -14,10 +14,12 @@ use tor_storage::{
 };
 
 const PLAN_BUDGET: Duration = Duration::from_secs(45);
+const PLAN_MAX_PAGES: usize = 8;
 const CYCLE_PAUSE: Duration = Duration::from_secs(15);
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ScheduledTariffPlanning {
+    /// Aggregate of completed pages in a bounded planning burst.
     Page {
         scanned: usize,
         prepared: usize,
@@ -51,20 +53,38 @@ impl ScheduledTariffWorker {
         Ok(Self { next_after: after })
     }
 
-    fn accept_page(&mut self, page: PaidOpeningPlanPage) -> ScheduledTariffPlanning {
-        self.next_after = page.next_after;
-        let mut prepared = 0;
-        let mut skipped = 0;
-        let mut failed = 0;
-        for entry in &page.entries {
-            match entry.outcome {
-                PaidOpeningPlanOutcome::Prepared(_) => prepared += 1,
-                PaidOpeningPlanOutcome::Skipped => skipped += 1,
-                PaidOpeningPlanOutcome::Failed(_) => failed += 1,
+    async fn plan_burst(&mut self, author: &PgAuthoring) -> ScheduledTariffPlanning {
+        // One total deadline, not another 45 seconds for each page. Advance
+        // only after a completed page; interrupted durable plans can replay.
+        let deadline = tokio::time::Instant::now() + PLAN_BUDGET;
+        let (mut scanned, mut prepared, mut skipped, mut failed) = (0, 0, 0, 0);
+        for _ in 0..PLAN_MAX_PAGES {
+            let page = match tokio::time::timeout_at(
+                deadline,
+                author.plan_paid_opening_page(self.next_after),
+            )
+            .await
+            {
+                Ok(Ok(page)) => page,
+                Ok(Err(error)) => return ScheduledTariffPlanning::Failed(error),
+                Err(_) => return ScheduledTariffPlanning::Deadline,
+            };
+            self.next_after = page.next_after;
+            scanned += page.entries.len();
+            for entry in page.entries {
+                match entry.outcome {
+                    PaidOpeningPlanOutcome::Prepared(_) => prepared += 1,
+                    PaidOpeningPlanOutcome::Skipped => skipped += 1,
+                    PaidOpeningPlanOutcome::Failed(_) => failed += 1,
+                }
+            }
+            // Never wrap and plan the same book twice within one burst.
+            if self.next_after == 0 {
+                break;
             }
         }
         ScheduledTariffPlanning::Page {
-            scanned: page.entries.len(),
+            scanned,
             prepared,
             skipped,
             failed,
@@ -79,14 +99,7 @@ impl ScheduledTariffWorker {
         source: &PgSelectedChapterSource<S>,
     ) -> ScheduledTariffCycle {
         let author = PgAuthoring::new(catalog.pool());
-        let planning =
-            match tokio::time::timeout(PLAN_BUDGET, author.plan_paid_opening_page(self.next_after))
-                .await
-            {
-                Ok(Ok(page)) => self.accept_page(page),
-                Ok(Err(error)) => ScheduledTariffPlanning::Failed(error),
-                Err(_) => ScheduledTariffPlanning::Deadline,
-            };
+        let planning = self.plan_burst(&author).await;
         let execution = run_verified_scheduled_tariff_tick(catalog, source).await;
         ScheduledTariffCycle {
             planning,
