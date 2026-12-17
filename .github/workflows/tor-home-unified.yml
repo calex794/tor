@@ -86,6 +86,7 @@ jobs:
           DATABASE_URL="$MIGRATOR_URL" ./target/release/tor-migrate
           psql -X -v ON_ERROR_STOP=1 -d tor_ci -c 'CREATE EXTENSION pg_stat_statements'
       - name: Mixed access catalogue, campaigns and reader profiles
+        id: seed
         run: |
           set -euo pipefail
           psql "$TEST_DATABASE_URL" -Xq -v ON_ERROR_STOP=1 -f tests/home_unified/seed.sql
@@ -133,12 +134,19 @@ jobs:
           done
           curl -fsS http://127.0.0.1:3089/readyz >/dev/null
           node tests/home_unified/compact_http.cjs "$server" 2>&1 | tee "$RUNNER_TEMP/tor-home-http.log"
+      - name: Compare original and keyed placement authority after load
+        if: ${{ always() && steps.seed.outcome == 'success' && matrix.pool == 3 }}
+        run: |
+          set -euo pipefail
+          node --check tests/home_unified/compact_authority.cjs
+          node tests/home_unified/compact_authority.cjs | tee "$RUNNER_TEMP/tor-home-flow-authority.log"
       - name: Retain numeric evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: tor-home-flow-compact-${{ matrix.rate }}-pool-${{ matrix.pool }}
           path: |
+            ${{ runner.temp }}/tor-home-flow-authority.log
             ${{ runner.temp }}/tor-home-http.log
             ${{ runner.temp }}/tor-home-server.log
             ${{ runner.temp }}/tor-home-flow-browser.json
