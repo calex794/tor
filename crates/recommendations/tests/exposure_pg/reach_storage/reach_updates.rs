@@ -160,15 +160,14 @@ async fn apply_group(
     };
     assert_eq!(written, keys.len() as u64);
 
-    let exact = sqlx::query(
-        "UPDATE reach_update_exact SET views=views+$1 WHERE book_id=ANY($2::bigint[])",
-    )
-    .bind(16 * admitted.len() as i64)
-    .bind(&all_keys)
-    .execute(&mut *tx)
-    .await
-    .unwrap()
-    .rows_affected();
+    let exact =
+        sqlx::query("UPDATE reach_update_exact SET views=views+$1 WHERE book_id=ANY($2::bigint[])")
+            .bind(16 * admitted.len() as i64)
+            .bind(&all_keys)
+            .execute(&mut *tx)
+            .await
+            .unwrap()
+            .rows_affected();
     assert_eq!(exact, BOOKS as u64);
     if commit {
         tx.commit().await.unwrap();
