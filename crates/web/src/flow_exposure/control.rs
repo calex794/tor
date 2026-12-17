@@ -34,6 +34,12 @@ impl ObservationCollector {
         };
         if !compact_clean {
             tracing::warn!("FLOW compact stopped without projection acknowledgement");
+            if self.compact_required {
+                // A failed durable drain is not a clean retirement witness.
+                self.probe.gate.disable();
+                self.join.abort();
+                return false;
+            }
         }
         let (ack, done) = oneshot::channel();
         if self.stop.send(ack).is_err() {

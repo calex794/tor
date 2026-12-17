@@ -103,6 +103,9 @@ pub(super) async fn append_script(
     let bytes = match to_bytes(body, 2 * 1024 * 1024).await {
         Ok(b) => b,
         Err(_) => {
+            if let Some(state) = state.as_ref().filter(|s| s.compact_only && roster.is_some()) {
+                state.compact_failure();
+            }
             parts.status = StatusCode::SERVICE_UNAVAILABLE;
             parts.headers.remove(header::CONTENT_LENGTH);
             no_store(&mut parts.headers);
@@ -133,6 +136,9 @@ pub(super) async fn append_script(
             html.insert_str(head, &marker);
             html = compact_render::standalone_markers(&html, true);
         } else {
+            if let Some(state) = state.as_ref() {
+                state.compact_failure();
+            }
             html = compact_render::standalone_markers(&html, false);
             parts.headers.remove(header::CONTENT_LENGTH);
             return Response::from_parts(parts, Body::from(html));

@@ -9,7 +9,11 @@ async fn compact_read_authority_isolated_from_legacy_rows_and_health() {
     let compact = f.store.clone().with_compact_reads(true);
     let mut filter = f.filter();
     filter.days = 1;
-    let before = compact.signal_summary_closed_with_health(1).await.unwrap().0;
+    let before = compact
+        .signal_summary_closed_with_health(1)
+        .await
+        .unwrap()
+        .0;
     let book = f.books[0];
     sqlx::query(
         "INSERT INTO flow_observation_hourly(bucket,book_id,surface,opportunities,rendered,views)
@@ -72,7 +76,10 @@ async fn compact_read_authority_isolated_from_legacy_rows_and_health() {
     let underexposed = compact.home_underexposed_snapshot().await.unwrap();
     assert!(!underexposed.healthy);
     assert!(underexposed.rows.is_empty());
-    let pacing = compact.home_observation_snapshot(&[(712, book)]).await.unwrap();
+    let pacing = compact
+        .home_observation_snapshot(&[(712, book)])
+        .await
+        .unwrap();
     assert!(!pacing.healthy);
     assert_eq!(pacing.rows[0].observed_views, None);
 

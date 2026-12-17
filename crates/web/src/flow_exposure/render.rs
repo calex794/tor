@@ -52,7 +52,7 @@ pub(super) fn page_with_shadow(
     );
     body.push_str(&crate::flow_navigation::links(q.days));
     match dataset {
-        Some("compact") => body.push_str(r#"<p data-testid="exposure-dataset">FLOW COMPACT. Пакеты и часовые агрегаты новой аналитики; полнота сбора пока не сертифицирована. <a href="/odmen/audience/exposure?dataset=legacy">Архив LEGACY</a>.</p>"#),
+        Some("compact") => body.push_str(r#"<p data-testid="exposure-dataset">FLOW COMPACT. Пакеты и часовые агрегаты новой аналитики; полнота сбора определяется по отдельным закрытым часам. <a href="/odmen/audience/exposure?dataset=legacy">Архив LEGACY</a>.</p>"#),
         Some("legacy") => body.push_str(r#"<p data-testid="exposure-dataset">LEGACY — отдельный исторический источник. <a href="/odmen/audience/exposure?dataset=compact">FLOW COMPACT</a>.</p>"#),
         _ => {}
     }

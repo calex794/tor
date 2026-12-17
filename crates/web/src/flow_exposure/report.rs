@@ -143,7 +143,10 @@ pub(super) async fn page(
     let Ok((filter, window)) = selection.filter() else {
         return secure(StatusCode::BAD_REQUEST);
     };
-    let store = state.store.clone().with_compact_reads(dataset == Some("compact"));
+    let store = state
+        .store
+        .clone()
+        .with_compact_reads(dataset == Some("compact"));
     // Once compact is the live source, the shared lease no longer certifies
     // old archived counts. Never claim a complete old window on that basis.
     let archived = state.compact_only && dataset == Some("legacy");
@@ -189,16 +192,12 @@ pub(super) async fn page(
                 .report_campaign_book(&filter, book)
                 .await
                 .map(|report| (report, None)),
-            (ReportWindow::Calendar, None) => store
-                .report(&filter)
-                .await
-                .map(|report| (report, None)),
+            (ReportWindow::Calendar, None) => {
+                store.report(&filter).await.map(|report| (report, None))
+            }
         }
     };
-    let report = timeout_at(deadline, query)
-        .await
-        .ok()
-        .and_then(Result::ok);
+    let report = timeout_at(deadline, query).await.ok().and_then(Result::ok);
     // F determines the closed boundary and the current page. C reads only
     // these book IDs under the same whole-request deadline; its failure cannot
     // turn a missing chapter-evidence source into a zero or a global category.

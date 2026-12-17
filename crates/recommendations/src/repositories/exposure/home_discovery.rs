@@ -62,7 +62,8 @@ impl PgExposure {
     ) -> Result<HomeDiscoverySnapshot, ExposureError> {
         let mut tx = self.pool.begin().await?;
         limits(&mut tx).await?;
-        let (checked_at_epoch, until_epoch, healthy) = observation_window(&mut tx, self.read_source).await?;
+        let (checked_at_epoch, until_epoch, healthy) =
+            observation_window(&mut tx, self.read_source).await?;
         let mut rows = Vec::with_capacity(book_ids.len());
         if healthy && !book_ids.is_empty() {
             let results = sqlx::query(self.read_source.sql(

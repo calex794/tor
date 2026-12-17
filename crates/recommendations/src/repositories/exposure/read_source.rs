@@ -55,14 +55,6 @@ impl ReadSource {
         if self == Self::Legacy {
             return PgExposureHealth::report_in(tx, days, until_epoch).await;
         }
-        // The shared lease currently fences writes but only certifies the old
-        // per-card queue. Do not borrow its historic coverage for compact.
-        // Positive descriptive counts remain available; policies requiring
-        // complete windows must remain unknown until compact health is proven.
-        Ok(ExposureHealth {
-            until_epoch,
-            current: Default::default(),
-            previous: Default::default(),
-        })
+        PgExposureHealth::report_source_in(tx, days, until_epoch, true).await
     }
 }

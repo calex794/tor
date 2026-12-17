@@ -18,6 +18,8 @@ use support::Fixture;
 mod home_discovery;
 #[path = "exposure_health_pg/home_pacing.rs"]
 mod home_pacing;
+#[path = "exposure_health_pg/compact_source.rs"]
+mod compact_source;
 
 async fn fixture() -> Fixture {
     Fixture::new(&[

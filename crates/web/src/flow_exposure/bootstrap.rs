@@ -54,6 +54,7 @@ async fn start_inner(
     if mode == Mode::Compact {
         runtime.disable_legacy();
         worker.legacy_enabled = false;
+        worker.health = worker.health.clone().with_compact_health();
         if !managed {
             return (runtime.attach_routes(app), None);
         }

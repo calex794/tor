@@ -137,6 +137,7 @@ impl Worker {
         let mut tick = tokio::time::interval(Duration::from_secs(5));
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         let mut next_prune = tokio::time::Instant::now();
+        let mut next_health_prune = tokio::time::Instant::now() + Duration::from_secs(60);
         loop {
             tokio::select! {
                 witness=async { match stop.as_mut() {
@@ -155,8 +156,13 @@ impl Worker {
                     if self.prepare().await.is_err() {
                         self.counters.failed.fetch_add(1,Ordering::Release);
                     }
-                    if self.health.prune().await.is_err() {
-                        self.counters.failed.fetch_add(1,Ordering::Release);
+                    // Health retention is not part of each five-second lease
+                    // renewal. Avoid unnecessary pool transactions in COMPACT.
+                    if self.legacy_enabled || tokio::time::Instant::now() >= next_health_prune {
+                        if self.health.prune().await.is_err() {
+                            self.counters.failed.fetch_add(1,Ordering::Release);
+                        }
+                        next_health_prune = tokio::time::Instant::now()+Duration::from_secs(60);
                     }
                 }
                 _=tokio::time::sleep_until(next_prune),if self.legacy_enabled && !receiver_closed=>{

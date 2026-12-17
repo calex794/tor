@@ -1,5 +1,9 @@
 //! Separately supervised trial projection: never retires the legacy collector.
-use std::{sync::Arc, time::Duration};
+use super::Counters;
+use std::{
+    sync::{Arc, atomic::Ordering},
+    time::Duration,
+};
 use tokio::sync::Notify;
 use tokio::{sync::oneshot, task::JoinHandle};
 use tor_recommendations::{domain::exposure::ExposureError, repositories::exposure::PgFlowEngine};
@@ -19,9 +23,13 @@ pub struct CompactWorker {
 }
 
 impl CompactWorker {
-    pub(super) fn spawn(store: PgFlowEngine, wake: Arc<Notify>) -> Self {
+    pub(super) fn spawn(
+        store: PgFlowEngine,
+        wake: Arc<Notify>,
+        health: Option<Arc<Counters>>,
+    ) -> Self {
         let (stop, signal) = oneshot::channel();
-        let task = tokio::spawn(run(store, signal, wake));
+        let task = tokio::spawn(run(store, signal, wake, health));
         Self { stop, task }
     }
 
@@ -46,7 +54,12 @@ impl CompactWorker {
     }
 }
 
-async fn run(store: PgFlowEngine, mut signal: oneshot::Receiver<()>, wake: Arc<Notify>) -> bool {
+async fn run(
+    store: PgFlowEngine,
+    mut signal: oneshot::Receiver<()>,
+    wake: Arc<Notify>,
+    health: Option<Arc<Counters>>,
+) -> bool {
     let mut pause = Duration::ZERO;
     let mut next_reap = tokio::time::Instant::now();
     // Avoid a retention sweep competing with the first HTTP requests.
@@ -71,6 +84,9 @@ async fn run(store: PgFlowEngine, mut signal: oneshot::Receiver<()>, wake: Arc<N
                 }
             }
             _ => {
+                if let Some(health) = health.as_ref() {
+                    health.failed.fetch_add(1, Ordering::Release);
+                }
                 pause = BACKOFF;
                 next_reap = tokio::time::Instant::now() + BACKOFF;
             }
@@ -80,7 +96,7 @@ async fn run(store: PgFlowEngine, mut signal: oneshot::Receiver<()>, wake: Arc<N
                 tokio::time::timeout(STEP_LIMIT, store.prune_hourly()).await,
                 Ok(Ok(_))
             ) {
-                tracing::warn!("FLOW compact shadow hourly cleanup incomplete");
+                tracing::warn!("FLOW compact hourly cleanup incomplete");
             }
             next_prune = tokio::time::Instant::now() + PRUNE_PERIOD;
         }

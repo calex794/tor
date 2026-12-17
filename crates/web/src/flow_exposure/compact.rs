@@ -116,6 +116,7 @@ pub(super) async fn event(state: &Runtime, headers: &HeaderMap, request: Request
             return private_response(StatusCode::UNSUPPORTED_MEDIA_TYPE, &[]);
         }
         let Some(epoch) = state.gate.epoch() else {
+            state.compact_failure();
             return private_response(StatusCode::SERVICE_UNAVAILABLE, &[]);
         };
         let outcome = tokio::time::timeout(
@@ -133,6 +134,9 @@ pub(super) async fn event(state: &Runtime, headers: &HeaderMap, request: Request
             Ok(Err(ExposureError::Forbidden)) => StatusCode::FORBIDDEN,
             _ => StatusCode::SERVICE_UNAVAILABLE,
         };
+        if status == StatusCode::SERVICE_UNAVAILABLE {
+            state.compact_failure();
+        }
         return private_response(status, &[]);
     }
     let mut phase = "gate";
@@ -166,7 +170,11 @@ pub(super) async fn event(state: &Runtime, headers: &HeaderMap, request: Request
         Ok(Err(ExposureError::Forbidden)) => StatusCode::FORBIDDEN,
         _ => StatusCode::SERVICE_UNAVAILABLE,
     };
-    // A compact rejection, timeout or DB failure must not disable the old gate.
+    // A transient admission failure is recorded as incomplete coverage, not
+    // a reason to disable a healthy lease. Shadow never changes legacy health.
+    if status == StatusCode::SERVICE_UNAVAILABLE {
+        state.compact_failure();
+    }
     private_response(status, &[])
 }
 

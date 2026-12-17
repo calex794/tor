@@ -9,10 +9,25 @@ mod read;
 #[derive(Clone)]
 pub struct PgExposureHealth {
     pub(super) pool: PgPool,
+    compact_mode: bool,
 }
 impl PgExposureHealth {
     pub fn new(pool: PgPool) -> Self {
-        Self { pool }
+        Self {
+            pool,
+            compact_mode: false,
+        }
+    }
+
+    /// The two collectors share a fencing lease, not completeness evidence.
+    #[must_use]
+    pub fn with_compact_health(mut self) -> Self {
+        self.compact_mode = true;
+        self
+    }
+
+    fn grace_ms(&self) -> i64 {
+        if self.compact_mode { 932_000 } else { 902_000 }
     }
 }
 async fn bounded<T>(

@@ -1167,13 +1167,18 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
                     "timeout_at(deadline, guard.campaign_book(campaign))",
                     "timeout_at(deadline, query)")
         owner_reads = (
-            r"\bstate\s*\.\s*store\s*\.\s*report_campaign_book\(&filter,\s*book\)",
-            r"\bstate\s*\.\s*store\s*\.\s*report\(&filter\)",
-            r"\bstate\s*\.\s*store\s*\.\s*report_campaign_book_closed_with_health\(&filter,\s*book\)",
-            r"\bstate\s*\.\s*store\s*\.\s*report_closed_with_health\(&filter\)",
+            r"\bstore\s*\.\s*report_campaign_book\(&filter,\s*book\)",
+            r"\bstore\s*\.\s*report\(&filter\)",
+            r"\bstore\s*\.\s*report_campaign_book_closed_with_health\(&filter,\s*book\)",
+            r"\bstore\s*\.\s*report_closed_with_health\(&filter\)",
+            r"\bstore\s*\.\s*report_campaign_book_closed\(&filter,\s*book\)",
+            r"\bstore\s*\.\s*report_closed\(&filter\)",
         )
         bounded_owner_reads = (
             all(re.search(pattern, body) for pattern in owner_reads)
+            and re.search(r'let store = state\s*\.\s*store\s*\.clone\(\)\s*\.with_compact_reads\(dataset == Some\("compact"\)\);', body)
+            and "selection.dataset(state.compact_only)" in body
+            and "state.compact_only && dataset == Some(\"legacy\")" in body
             and "match (window, campaign_book)" in body
             and "(ReportWindow::Closed, Some(book))" in body
             and "(ReportWindow::Closed, None)" in body

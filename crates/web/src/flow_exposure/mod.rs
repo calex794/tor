@@ -199,11 +199,21 @@ impl Runtime {
         self.issuer = Arc::new(DisabledIssuer);
     }
 
-    /// The caller owns lifecycle and drains HTTP before stopping this trial worker.
+    fn compact_failure(&self) {
+        if self.compact_only {
+            self.counters.failed.fetch_add(1, Ordering::Release);
+        }
+    }
+
+    /// The caller owns lifecycle and drains HTTP before stopping this worker.
     pub fn spawn_compact_worker(&self) -> Option<CompactWorker> {
-        self.compact
-            .as_ref()
-            .map(|collector| CompactWorker::spawn(collector.store(), collector.wake()))
+        self.compact.as_ref().map(|collector| {
+            CompactWorker::spawn(
+                collector.store(),
+                collector.wake(),
+                self.compact_only.then(|| Arc::clone(&self.counters)),
+            )
+        })
     }
 
     pub fn issuer(&self) -> Arc<dyn ObservationIssuer> {
