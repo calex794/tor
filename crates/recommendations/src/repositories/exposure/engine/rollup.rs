@@ -4,6 +4,15 @@ use std::collections::BTreeMap;
 
 type Key = (i64, &'static str, i64, &'static str);
 
+fn key(card: &CardObservation) -> Key {
+    (
+        card.book_id,
+        card.surface.as_str(),
+        card.editorial.map_or(0, |p| p.campaign_id),
+        card.editorial.map_or("", |p| p.slot.as_str()),
+    )
+}
+
 fn group(
     cards: &[CardObservation],
     deltas: &[Counts],
@@ -13,13 +22,7 @@ fn group(
     }
     let mut groups = BTreeMap::<Key, Counts>::new();
     for (card, delta) in cards.iter().zip(deltas) {
-        let key = (
-            card.book_id,
-            card.surface.as_str(),
-            card.editorial.map_or(0, |p| p.campaign_id),
-            card.editorial.map_or("", |p| p.slot.as_str()),
-        );
-        let row = groups.entry(key).or_default();
+        let row = groups.entry(key(card)).or_default();
         row.opportunities += delta.opportunities;
         row.rendered += delta.rendered;
         row.views += delta.views;
@@ -152,6 +155,77 @@ async fn advance(
     .fetch_one(&mut **tx)
     .await?;
     if updated != i64::try_from(rows.books.len()).map_err(|_| ExposureError::Unavailable)? {
+        return Err(ExposureError::Unavailable);
+    }
+    Ok(())
+}
+
+/// Reap a complete page once. The intersection is over the SAME ordinal,
+/// not two independent totals. One sorted lock pass also advances expiry.
+pub(super) async fn finalize(
+    tx: &mut Transaction<'_, Postgres>,
+    issued_ms: i64,
+    cards: &[CardObservation],
+    masks: Masks,
+) -> Result<(), ExposureError> {
+    let checked = projection::project(cards.len(), masks, false, &[])?;
+    let mut groups = BTreeMap::<Key, [i64; 4]>::new();
+    for (index, card) in cards.iter().enumerate() {
+        let bit = 1_u128 << index;
+        let viewed = checked.masks[1] & bit != 0;
+        let clicked = checked.masks[2] & bit != 0;
+        let row = groups.entry(key(card)).or_default();
+        row[0] += 1;
+        row[1] += i64::from(viewed);
+        row[2] += i64::from(clicked);
+        row[3] += i64::from(viewed && clicked);
+    }
+    let mut keys = Columns::default();
+    let mut occurrences = Vec::with_capacity(groups.len());
+    let mut viewed = Vec::with_capacity(groups.len());
+    let mut clicked = Vec::with_capacity(groups.len());
+    let mut both = Vec::with_capacity(groups.len());
+    for (key, row) in groups {
+        keys.push(key, Counts::default());
+        occurrences.push(row[0]);
+        viewed.push(row[1]);
+        clicked.push(row[2]);
+        both.push(row[3]);
+    }
+    let updated: i64 = sqlx::query_scalar(
+        "WITH incoming AS MATERIALIZED (
+           SELECT * FROM unnest($2::bigint[],$3::text[],$4::bigint[],$5::text[],
+             $6::bigint[],$7::bigint[],$8::bigint[],$9::bigint[])
+             x(book_id,surface,campaign_id,slot,n,v,c,b)
+         ), locked AS MATERIALIZED (
+           SELECT h.book_id,h.surface,h.campaign_id,h.slot
+           FROM public.flow_engine_hourly h JOIN incoming x
+             ON (h.book_id,h.surface,h.campaign_id,h.slot)=(x.book_id,x.surface,x.campaign_id,x.slot)
+           WHERE h.bucket_ms=$1 ORDER BY h.book_id,h.surface,h.campaign_id,h.slot FOR UPDATE OF h
+         ), updated AS (
+           UPDATE public.flow_engine_hourly h SET
+             expired_unobserved=h.expired_unobserved+(x.n-x.v),
+             finalized_occurrences=h.finalized_occurrences+x.n,
+             finalized_views=h.finalized_views+x.v,
+             finalized_clicks=h.finalized_clicks+x.c,
+             view_click_pairs=h.view_click_pairs+x.b
+           FROM incoming x JOIN locked l USING(book_id,surface,campaign_id,slot)
+           WHERE h.bucket_ms=$1 AND (h.book_id,h.surface,h.campaign_id,h.slot)=
+             (x.book_id,x.surface,x.campaign_id,x.slot) RETURNING 1
+         ) SELECT count(*) FROM updated",
+    )
+    .bind(issued_ms - issued_ms % 3_600_000)
+    .bind(&keys.books)
+    .bind(&keys.surfaces)
+    .bind(&keys.campaigns)
+    .bind(&keys.slots)
+    .bind(&occurrences)
+    .bind(&viewed)
+    .bind(&clicked)
+    .bind(&both)
+    .fetch_one(&mut **tx)
+    .await?;
+    if updated != i64::try_from(keys.books.len()).map_err(|_| ExposureError::Unavailable)? {
         return Err(ExposureError::Unavailable);
     }
     Ok(())

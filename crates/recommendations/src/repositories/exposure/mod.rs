@@ -6,7 +6,10 @@ use tor_contracts::exposure::{
     CardObservation, EditorialPlacement, ExposureSurface, PromotionSlot,
 };
 mod engine;
-pub use engine::{EngineReceipt, PgFlowEngine, ShadowCohortSummary, ShadowHourComparison};
+pub use engine::{
+    DiscoveryCohortCounts, DiscoveryCohortRow, DiscoveryHour, EngineReceipt, PgFlowEngine,
+    ShadowCohortSummary, ShadowHourComparison,
+};
 mod health;
 pub use health::PgExposureHealth;
 mod home_discovery;
