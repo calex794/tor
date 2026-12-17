@@ -1,5 +1,6 @@
 //! Experimental organic-only marker, independent of durable admission.
 use super::{HmacSha256, Key, Keyring, TTL_MS, Tag, manifest};
+use crate::domain::flow_engine::wire;
 use hmac::Mac;
 use rand::{RngCore, rngs::OsRng};
 use sha2::{Digest, Sha256};
@@ -17,6 +18,61 @@ pub struct VerifiedMarker {
     pub issued_ms: i64,
     pub expires_ms: i64,
     pub cards: Vec<CardObservation>,
+}
+
+pub const MAX_SUBMISSION_BYTES: usize = 2 + MAX_MARKER_BYTES + wire::MAX_FRAME_BYTES;
+
+pub struct AuthenticatedSubmission<'a> {
+    marker: VerifiedMarker,
+    frame: wire::Frame,
+    frame_bytes: &'a [u8],
+}
+
+impl<'a> AuthenticatedSubmission<'a> {
+    pub fn marker(&self) -> &VerifiedMarker {
+        &self.marker
+    }
+
+    pub fn frame(&self) -> &wire::Frame {
+        &self.frame
+    }
+
+    pub fn frame_bytes(&self) -> &'a [u8] {
+        self.frame_bytes
+    }
+
+    pub fn permits_new_admission_at(&self, now_ms: i64) -> bool {
+        (self.marker.issued_ms..self.marker.expires_ms).contains(&now_ms)
+    }
+}
+
+/// Parse and bind a canonical frame to a signed marker before opening PostgreSQL.
+/// Expiry is separate so the repository can read an existing exact receipt;
+/// this method never grants a late new admission or changes live book authority.
+pub fn authenticate_submission<'a>(
+    keys: &Keyring,
+    bytes: &'a [u8],
+    current_epoch: i64,
+) -> Option<AuthenticatedSubmission<'a>> {
+    if bytes.len() > MAX_SUBMISSION_BYTES {
+        return None;
+    }
+    let marker_len = usize::from(u16::from_be_bytes(bytes.get(..2)?.try_into().ok()?));
+    if marker_len > MAX_MARKER_BYTES {
+        return None;
+    }
+    let marker_bytes = bytes.get(2..2 + marker_len)?;
+    let frame_bytes = bytes.get(2 + marker_len..)?;
+    let marker = authenticate(keys, marker_bytes, current_epoch)?;
+    let frame = wire::decode(frame_bytes, u8::try_from(marker.cards.len()).ok()?)?;
+    if frame.tag.as_slice() != marker_bytes.get(marker_len.checked_sub(TAG_BYTES)?..)? {
+        return None;
+    }
+    Some(AuthenticatedSubmission {
+        marker,
+        frame,
+        frame_bytes,
+    })
 }
 
 fn signature(key: &Key, body: &[u8]) -> Option<HmacSha256> {
@@ -60,6 +116,13 @@ pub fn verify(
     current_epoch: i64,
     now_ms: i64,
 ) -> Option<VerifiedMarker> {
+    let marker = authenticate(keys, marker, current_epoch)?;
+    (marker.issued_ms..marker.expires_ms)
+        .contains(&now_ms)
+        .then_some(marker)
+}
+
+fn authenticate(keys: &Keyring, marker: &[u8], current_epoch: i64) -> Option<VerifiedMarker> {
     if !(HEADER + 2 + 9 + TAG_BYTES..=MAX_MARKER_BYTES).contains(&marker.len()) {
         return None;
     }
@@ -80,7 +143,6 @@ pub fn verify(
     if epoch != current_epoch
         || issued_ms < 0
         || issued_ms.checked_add(TTL_MS)? != expires_ms
-        || !(issued_ms..expires_ms).contains(&now_ms)
     {
         return None;
     }
@@ -156,5 +218,36 @@ mod tests {
             slot: PromotionSlot::HomeFeatured,
         });
         assert!(issue(&rotated, 3, 1000, &[paid_placement]).is_none());
+    }
+
+    fn submission(token: &[u8], tag_from: &[u8]) -> Vec<u8> {
+        let mut bytes = u16::try_from(token.len()).unwrap().to_be_bytes().to_vec();
+        bytes.extend_from_slice(token);
+        let mut frame = [0; 39];
+        frame[..4].copy_from_slice(&[1, 1, 1, 0]);
+        frame[4..36].copy_from_slice(&tag_from[tag_from.len() - TAG_BYTES..]);
+        frame[36] = 1;
+        bytes.extend_from_slice(&frame);
+        bytes
+    }
+
+    #[test]
+    fn frame_binding_and_freshness_are_independent() {
+        let keys = Keyring::new(key(1), None).unwrap();
+        let token = issue(&keys, 3, 1000, &[card(8)]).unwrap();
+        let other = issue(&keys, 3, 1000, &[card(9)]).unwrap();
+        let good = submission(&token, &token);
+        let authenticated = authenticate_submission(&keys, &good, 3).unwrap();
+        assert_eq!(authenticated.marker().cards, vec![card(8)]);
+        assert_eq!(authenticated.frame().masks, [1, 0, 0]);
+        assert_eq!(authenticated.frame_bytes().len(), 39);
+        assert!(authenticated.permits_new_admission_at(1000));
+        assert!(!authenticated.permits_new_admission_at(1000 + TTL_MS));
+        assert!(authenticate_submission(&keys, &submission(&other, &token), 3).is_none());
+        assert!(authenticate_submission(&keys, &good, 4).is_none());
+        assert!(authenticate_submission(&keys, &good[..good.len() - 1], 3).is_none());
+        let mut oversized = good;
+        oversized.resize(MAX_SUBMISSION_BYTES + 1, 0);
+        assert!(authenticate_submission(&keys, &oversized, 3).is_none());
     }
 }
