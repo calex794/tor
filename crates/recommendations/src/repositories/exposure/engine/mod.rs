@@ -93,7 +93,9 @@ impl PgFlowEngine {
         Ok(tx)
     }
 
-    async fn configure_transaction(tx: &mut Transaction<'_, Postgres>) -> Result<(), ExposureError> {
+    async fn configure_transaction(
+        tx: &mut Transaction<'_, Postgres>,
+    ) -> Result<(), ExposureError> {
         sqlx::query("SELECT set_config('statement_timeout','500ms',true),set_config('lock_timeout','50ms',true)")
             .execute(&mut **tx).await?;
         Ok(())

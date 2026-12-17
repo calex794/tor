@@ -121,8 +121,7 @@ pub(super) async fn signed_marker(state: &Runtime, roster: &Roster, html: &str) 
             return marker_omitted(reason, cards.len());
         }
         Err(_) => {
-            if let (Some(probe), Some((size_before, idle_before))) = (probe.as_ref(), pool_before)
-            {
+            if let (Some(probe), Some((size_before, idle_before))) = (probe.as_ref(), pool_before) {
                 let (size_after, idle_after) = source.store().pool_snapshot();
                 eprintln!(
                     "compact registration deadline phase={} pool_size_before={size_before} pool_idle_before={idle_before} pool_size_after={size_after} pool_idle_after={idle_after}",
