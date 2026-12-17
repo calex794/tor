@@ -23,7 +23,7 @@ start_server() {
     enabled=1
     key="1:$(node -e 'process.stdout.write(require("node:crypto").randomBytes(32).toString("base64url"))')"
   fi
-  TOR_CI_PERF02_POOL_TIMING="${5:-0}" TOR_FLOW_SCALE_DIAGNOSTIC_LOG="${4:-0}" TOR_FLOW_COMPACT_SHADOW_ENABLED="$enabled" TOR_FLOW_COMPACT_ACTIVE_KEY="$key" \
+  TOR_FLOW_HEARTBEAT_SHADOW_ENABLED="${6:-0}" TOR_CI_PERF02_POOL_TIMING="${5:-0}" TOR_FLOW_SCALE_DIAGNOSTIC_LOG="${4:-0}" TOR_FLOW_COMPACT_SHADOW_ENABLED="$enabled" TOR_FLOW_COMPACT_ACTIVE_KEY="$key" \
     TOR_AUTH_ENABLED=1 TOR_PAID_CHECKOUT_ENABLED=0 TOR_FLOW_VISITS_ENABLED=1 TOR_RECOMMENDATIONS_ENABLED=1 \
     TOR_PUBLIC_ORIGIN="$base" TOR_LISTEN_ADDR=127.0.0.1:3089 DATABASE_URL="$url" \
     ./target/release/tor-web >"$log" 2>&1 &
@@ -142,10 +142,11 @@ if [[ "${TOR_SCALE_DIAGNOSTIC:-0}" == 1 && "${TOR_SCALE_FINAL:-0}" != 1 ]]; then
     echo FLOW_SCALE_SIGNAL_CONTROL_UNVERIFIED
     deny=1
   fi
-  if start_server "$control_url" compact "$root/transport-server.log" 1; then
+  if start_server "$control_url" compact "$root/transport-server.log" 1 0 1; then
     TOR_TEST_PROOF_DB="$control_url" node tests/load/flow_next/flow_engine_lost_html_30.cjs >"$root/transport-proof.log" 2>&1 || deny=1
     TOR_TEST_PROOF_DB="$control_url" node tests/load/flow_next/flow_engine_lock_30.cjs >>"$root/transport-proof.log" 2>&1 || deny=1
     grep -Eq 'compact collector unavailable phase=journal reason=(contended|unavailable)' "$root/transport-server.log" || deny=1
+    TOR_TEST_PROOF_DB="$control_url" node tests/load/flow_next/flow_engine_heartbeat_30.cjs >>"$root/transport-proof.log" 2>&1 || deny=1
   else
     deny=1
   fi
