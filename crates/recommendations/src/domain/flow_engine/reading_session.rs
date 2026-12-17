@@ -1,5 +1,6 @@
 //! Isolated reading-session evidence model. No production identity or runtime wiring.
 pub mod grant;
+pub mod transport;
 
 pub const SLOT_SECONDS: u64 = 30;
 pub const WINDOW_SLOTS: u64 = 30;

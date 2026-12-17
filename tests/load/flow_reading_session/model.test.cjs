@@ -1,7 +1,7 @@
 'use strict';
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const {encode, decode, createTracker, createSchedule} = require('./model.js');
+const {encode, decode, encodeTransport, decodeTransport, createTracker, createSchedule} = require('./model.js');
 const DAY = 86400000;
 const a = {deep: assert.deepEqual, throws: assert.throws};
 test("Rust wire golden and strict validation", () => (function(a) {
@@ -87,3 +87,21 @@ test("adaptive schedule never delays active send or exceeds five minutes", () =>
     s.activity(at-100000);a.deep(s.next(),at-70000);
     s.advance(at-70000,true);a.deep(s.next(),at-40000);
   })(a));
+
+test("52-byte compact envelope matches Rust and refuses other protocol versions", () => {
+    const frame = {start:30,foreground:5,engaged:1,segments:0x8001};
+    const tag = new Uint8Array(32).fill(165);
+    const bytes = encodeTransport(tag, encode(frame));
+    assert.deepEqual([...bytes], [3, ...Array(32).fill(165),
+      1,30,0,0,0,0,0,0,0,5,0,0,0,1,0,0,0,1,128]);
+    assert.deepEqual(decodeTransport(bytes), {tag,frame});
+    for (const version of [0,1,2,4,255]) {
+      const bad=bytes.slice();bad[0]=version;
+      assert.throws(()=>decodeTransport(bad));
+    }
+    assert.throws(()=>decodeTransport(bytes.slice(0,51)));
+    assert.throws(()=>decodeTransport(Uint8Array.from([...bytes,0])));
+    assert.throws(()=>encodeTransport(tag.slice(0,31),encode(frame)));
+    const bad=bytes.slice();bad[33]=2;
+    assert.throws(()=>decodeTransport(bad));
+});

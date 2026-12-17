@@ -787,10 +787,11 @@ async fn apply_signed_live(
     conn: &mut PgConnection,
     ring: &tor_recommendations::domain::flow_engine::reading_session::grant::GrantKeyring,
     grant: tor_recommendations::domain::flow_engine::reading_session::grant::Grant,
-    tag: &[u8],
     scope: tor_recommendations::domain::flow_engine::reading_session::grant::Scope,
     bytes: &[u8],
 ) -> Option<(u64, u64)> {
+    use tor_recommendations::domain::flow_engine::reading_session::transport::SignedFrame;
+    let packet = SignedFrame::decode(bytes)?;
     let sid = i64::try_from(scope.session_id).ok()?;
     let mut tx = conn.begin().await.unwrap();
     let row: Option<(i64, i64, i64, Option<i64>)> = sqlx::query_as(
@@ -816,7 +817,13 @@ async fn apply_signed_live(
     {
         return None;
     }
-    let frame = ring.admit(grant, tag, scope, u64::try_from(now).ok()?, bytes)?;
+    let frame = ring.admit(
+        grant,
+        &packet.tag,
+        scope,
+        u64::try_from(now).ok()?,
+        &packet.frame.encode(),
+    )?;
     let (window, foreground, engaged, segments) = frame.parts();
     let claim = Claim {
         sid,
@@ -868,14 +875,26 @@ async fn reading_session_signed_live_admission_caps_edition_state() {
     let slot = u64::try_from(now).unwrap() / 30 - 1;
     let window = slot / WINDOW_SLOTS * WINDOW_SLOTS;
     let bit = 1 << (slot - window);
+    use tor_recommendations::domain::flow_engine::reading_session::transport::SignedFrame;
     let frame = ReadingFrame::new(window, bit, bit, 1).unwrap();
-    let bytes = frame.encode();
+    let bytes = SignedFrame { tag, frame }.encode();
     assert_eq!(
-        apply_signed_live(&mut conn, &ring, grant, &tag, scope, &bytes).await,
+        apply_signed_live(&mut conn, &ring, grant, scope, &bytes[..51]).await,
+        None
+    );
+    let mut forged = bytes;
+    forged[1] ^= 1;
+    assert_eq!(
+        apply_signed_live(&mut conn, &ring, grant, scope, &forged).await,
+        None
+    );
+    assert_eq!(read(&mut conn).await, Oracle::default());
+    assert_eq!(
+        apply_signed_live(&mut conn, &ring, grant, scope, &bytes).await,
         Some((1, 1))
     );
     assert_eq!(
-        apply_signed_live(&mut conn, &ring, grant, &tag, scope, &bytes).await,
+        apply_signed_live(&mut conn, &ring, grant, scope, &bytes).await,
         Some((0, 0))
     );
     // Fill the remaining edition budget using only disposable fixture data.
@@ -895,14 +914,23 @@ async fn reading_session_signed_live_admission_caps_edition_state() {
         .issue(outside, u64::try_from(now - 90).unwrap())
         .unwrap();
     let before = read(&mut conn).await;
+    let outside_bytes = SignedFrame {
+        tag: other_tag,
+        frame,
+    }
+    .encode();
     assert_eq!(
-        apply_signed_live(&mut conn, &ring, other_grant, &other_tag, outside, &bytes).await,
+        apply_signed_live(&mut conn, &ring, other_grant, outside, &outside_bytes).await,
         None
     );
     assert_eq!(read(&mut conn).await, before);
-    let enrich = ReadingFrame::new(window, bit, bit, 3).unwrap().encode();
+    let enrich = SignedFrame {
+        tag,
+        frame: ReadingFrame::new(window, bit, bit, 3).unwrap(),
+    }
+    .encode();
     assert_eq!(
-        apply_signed_live(&mut conn, &ring, grant, &tag, scope, &enrich).await,
+        apply_signed_live(&mut conn, &ring, grant, scope, &enrich).await,
         Some((0, 1))
     );
     sqlx::query("UPDATE rs_session SET epoch=2 WHERE sid=1")
@@ -910,7 +938,7 @@ async fn reading_session_signed_live_admission_caps_edition_state() {
         .await
         .unwrap();
     assert_eq!(
-        apply_signed_live(&mut conn, &ring, grant, &tag, scope, &bytes).await,
+        apply_signed_live(&mut conn, &ring, grant, scope, &bytes).await,
         None
     );
     conn.close().await.unwrap();

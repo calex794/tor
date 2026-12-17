@@ -198,3 +198,26 @@ integration must reuse those owners rather than start another worker. This
 adapter is not yet a runtime route or an installed migration. Live consent,
 revocation binding, a global capacity limit, expired receipt replay and the
 wire dispatch remain unimplemented; no changes to #1925 or VPS.
+
+## B3b — verified baseline and compact transport candidate
+
+Exact head 06259b89: all five workflows passed, Integration CI 25/25.
+REC acceptance job 154715665824 and pg-reading-analytics job 154715904080
+both independently confirmed signed admission, three real PG tests and
+browser geometry. For 2048 claims/256 sessions, batch 1 vs 256:
+2048 vs 8 commits; 2560 vs 1024 changed rows; 1894964 vs 17521 us
+(1070376 vs 11772 us in integration); 594200 vs 207744 cluster WAL bytes
+(594280 vs 207784 in integration); identical 180224 physical bytes.
+These are disposable projection microbenchmarks, not HTTP throughput.
+
+Reserve compact envelope version 3, exactly 52 bytes: one version byte,
+32-byte grant tag, canonical 19-byte evidence. Existing card v1 and page
+heartbeat v2 do not decode it. Rust and JS codecs share a golden vector;
+Chromium loopback uses a synthetic fixed tag and checks the independent
+binary layout and existing same-origin observation header name. The signed
+live PG fixture now parses the exact envelope before admission and verifies
+malformed and tampered requests leave the projection unchanged.
+No runtime routing, production issuance, cookie, identity linkage,
+worker, migration or deployment is enabled. The existing FLOW ingress
+still does not accept v3; candidate versions and tag storage/lookup need
+live integration and policy review. New-head acceptance is pending.

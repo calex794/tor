@@ -33,6 +33,23 @@ function decode(bytes) {
   return f;
 }
 
+function encodeTransport(tag, payload) {
+  if (!(tag instanceof Uint8Array) || tag.length !== 32) throw new Error('invalid grant tag');
+  decode(payload);
+  const bytes = new Uint8Array(52);
+  bytes[0] = 3;
+  bytes.set(tag, 1);
+  bytes.set(payload, 33);
+  return bytes;
+}
+
+function decodeTransport(bytes) {
+  if (!(bytes instanceof Uint8Array) || bytes.length !== 52 || bytes[0] !== 3) {
+    throw new Error('invalid reading transport');
+  }
+  return {tag: bytes.slice(1, 33), frame: decode(bytes.slice(33))};
+}
+
 function delay(idleSteps) {
   return [30000, 60000, 120000, 240000, 300000][Math.min(4, Math.max(0, idleSteps))];
 }
@@ -130,7 +147,9 @@ function createTracker(start, idleMs = 90000) {
     snapshot: () => [...windows.values()].map(f => ({...f}))};
 }
 
-function mountFixture({root, endpoint, idleMs = 90000}) {
+function mountFixture({root, endpoint, tag, idleMs = 90000}) {
+  if (!(tag instanceof Uint8Array) || tag.length !== 32) throw new Error('invalid fixture tag');
+  const grantTag = tag.slice();
   const elements = [...root.querySelectorAll('[data-reading-segment]')];
   if (elements.length !== 16 || elements.some((el, i) => el.dataset.readingSegment !== String(i))) {
     throw new Error('invalid fixture segment roster');
@@ -169,7 +188,8 @@ function mountFixture({root, endpoint, idleMs = 90000}) {
         try {
           const response = await fetch(endpoint, {method: 'POST', credentials: 'omit',
             cache: 'no-store', referrerPolicy: 'no-referrer', keepalive: true,
-            headers: {'Content-Type': 'application/octet-stream'}, body: bytes});
+            headers: {'Content-Type': 'application/octet-stream', 'x-tor-observation': '1'},
+            body: encodeTransport(grantTag, bytes)});
           if (response.status === 204) tracker.acknowledge(bytes);
         } catch (_) {
           // No acknowledgement: delivery is unknown, not zero or success.
@@ -226,6 +246,6 @@ function mountFixture({root, endpoint, idleMs = 90000}) {
   startTimer();
   return {flush, stop, progress: tracker.progress, snapshot: tracker.snapshot};
 }
-const api = {encode, decode, delay, createSchedule, createTracker, mountFixture};
+const api = {encode, decode, encodeTransport, decodeTransport, delay, createSchedule, createTracker, mountFixture};
 if (typeof module !== 'undefined') module.exports = api;
 else window.FlowReadingSessionFixture = api;
