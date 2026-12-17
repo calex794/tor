@@ -75,6 +75,11 @@ function deferred() {
     assert.equal(sql("SELECT count(*) FROM flow_engine_receipts WHERE page=decode('" + digest + "','hex')"),'1');
     assert.equal(Number(sql('SELECT COALESCE(sum(rendered),0) FROM flow_engine_hourly')),rendered);
     assert.equal(sql('SELECT count(*) FROM flow_observation_proofs'),'0');
+    const replayFile = process.env.TOR_DEFERRED_REPLAY_FILE;
+    if (replayFile) {
+      assert.equal(replayFile, process.env.RUNNER_TEMP + '/flow-deferred-replay.bin');
+      require('node:fs').writeFileSync(replayFile,first,{mode:0o600,flag:'wx'});
+    }
     console.log('FLOW_DEFERRED_BROWSER_ONCE_OK rendered='+rendered);
   } finally { await browser.close(); }
 })().catch(err => { console.error(err.name+': '+err.message); process.exitCode = 1; });

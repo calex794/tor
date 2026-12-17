@@ -1,0 +1,125 @@
+name: TOR FLOW deferred restart fixture
+on:
+  push:
+    branches:
+      - i/tor-flow-deferred-restart-probe
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  scale-isolated:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    services:
+      postgres:
+        image: ${{ !(github.event_name == 'push' && github.ref == 'refs/heads/i/tor-flow-deferred-restart-probe') && 'postgres:18' || '' }}
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: tor-load-ci-superuser
+          POSTGRES_DB: postgres
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      PGHOST: 127.0.0.1
+      PGUSER: postgres
+      PGDATABASE: postgres
+      PGPASSWORD: tor-load-ci-superuser
+      TEST_DATABASE_URL: postgresql://tor_app:tor-load-ci-app@127.0.0.1:5432/tor_ci
+      MIGRATOR_URL: postgresql://tor_migrator:tor-load-ci-migrate@127.0.0.1:5432/tor_ci
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: '1.100.1'
+      - uses: Swatinem/rust-cache@v2
+      - name: PostgreSQL client
+        run: sudo apt-get update -qq && sudo apt-get install -y postgresql-client
+      - name: Start official PostgreSQL 18 on the isolated diagnostic runner
+        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/i/tor-flow-deferred-restart-probe' }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends postgresql-common
+          printf '\ncreate_main_cluster = false\n' | sudo tee -a /etc/postgresql-common/createcluster.conf >/dev/null
+          sudo install -d -m 0755 /usr/share/postgresql-common/pgdg
+          sudo curl --proto '=https' -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc
+          printf '%s\n' 'deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt noble-pgdg main' | sudo tee /etc/apt/sources.list.d/tor-pg-diagnostic.list >/dev/null
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends postgresql-18
+          bin=/usr/lib/postgresql/18/bin
+          "$bin/postgres" --version
+          if "$bin/pg_isready" -h 127.0.0.1 -p 5432 >/dev/null; then exit 2; fi
+          mkdir -p "$RUNNER_TEMP/tor-flow-scale-30"
+          pw=$(mktemp)
+          trap 'rm -f -- "$pw"' EXIT
+          printf '%s\n' "$PGPASSWORD" > "$pw"
+          "$bin/initdb" -D "$RUNNER_TEMP/tor-scale-postgres" --username=postgres --auth-local=scram-sha-256 --auth-host=scram-sha-256 --pwfile="$pw" --encoding=UTF8 --locale=C.UTF-8
+          "$bin/pg_ctl" -D "$RUNNER_TEMP/tor-scale-postgres" -l "$RUNNER_TEMP/tor-flow-scale-30/postgres-native.log" -o "-h 127.0.0.1 -p 5432 -k '$RUNNER_TEMP'" -w start
+          "$bin/psql" -X -v ON_ERROR_STOP=1 -c 'SHOW server_version'
+      - name: Create disposable database and application role
+        run: |
+          psql -X -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE ROLE tor_migrator LOGIN PASSWORD 'tor-load-ci-migrate';
+          CREATE ROLE tor_app LOGIN PASSWORD 'tor-load-ci-app';
+          CREATE DATABASE tor_ci OWNER tor_migrator;
+          ALTER DATABASE tor_ci SET tor.flow_scale_ci = 'disposable';
+          SQL
+          psql -X -v ON_ERROR_STOP=1 -d tor_ci <<'SQL'
+          REVOKE ALL ON DATABASE tor_ci FROM PUBLIC;
+          GRANT CONNECT ON DATABASE tor_ci TO tor_app;
+          REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+          GRANT USAGE ON SCHEMA public TO tor_app;
+          ALTER DEFAULT PRIVILEGES FOR ROLE tor_migrator IN SCHEMA public
+            GRANT SELECT,INSERT,UPDATE,DELETE ON TABLES TO tor_app;
+          ALTER DEFAULT PRIVILEGES FOR ROLE tor_migrator IN SCHEMA public
+            GRANT USAGE,SELECT ON SEQUENCES TO tor_app;
+          SQL
+      - name: Migrate disposable PostgreSQL
+        run: DATABASE_URL="$MIGRATOR_URL" cargo run --locked -p tor-migrations --bin tor-migrate
+      - name: Build Chromium fixture application
+        run: cargo build --locked --release -p tor-web --features test-flow-deferred
+      - name: Install Chromium and seed disposable catalog
+        run: |
+          npm install --prefix "$RUNNER_TEMP/tor-deferred-node" --no-save playwright@1.56.1
+          "$RUNNER_TEMP/tor-deferred-node/node_modules/.bin/playwright" install --with-deps chromium
+          psql -X -v ON_ERROR_STOP=1 "$TEST_DATABASE_URL" -v catalog_size=100000 -f tests/load/flow_next/seed_scale_catalog.sql
+          psql -X -v ON_ERROR_STOP=1 "$MIGRATOR_URL" -c 'ANALYZE books'
+      - name: Verify replay through disabled and reenabled collector
+        run: |
+          set -euo pipefail
+          key="1:$(node -e 'process.stdout.write(require("node:crypto").randomBytes(32).toString("base64url"))')"
+          export TOR_SCALE_PLAYWRIGHT="$RUNNER_TEMP/tor-deferred-node/node_modules/playwright"
+          export TOR_DEFERRED_REPLAY_FILE="$RUNNER_TEMP/flow-deferred-replay.bin"
+          pid=''
+          stop_server() {
+            if [[ -n "$pid" ]]; then kill -TERM "$pid"; wait "$pid"; pid=''; fi
+          }
+          trap 'stop_server || true; rm -f "$TOR_DEFERRED_REPLAY_FILE"' EXIT
+          start_server() {
+            DATABASE_URL="$TEST_DATABASE_URL" TOR_FLOW_MODE=compact TOR_TEST_FLOW_DEFERRED=1 \
+              TOR_FLOW_OBSERVATIONS_ENABLED="$1" TOR_FLOW_COMPACT_SHADOW_ENABLED=0 \
+              TOR_FLOW_COMPACT_ACTIVE_KEY="$key" TOR_AUTH_ENABLED=1 TOR_FLOW_VISITS_ENABLED=1 \
+              TOR_RECOMMENDATIONS_ENABLED=1 TOR_PAID_CHECKOUT_ENABLED=0 \
+              TOR_PUBLIC_ORIGIN=http://127.0.0.1:3089 TOR_LISTEN_ADDR=127.0.0.1:3089 \
+              target/release/tor-web >"$RUNNER_TEMP/tor-deferred-$2.log" 2>&1 &
+            pid=$!
+            for _ in {1..45}; do curl -fsS http://127.0.0.1:3089/readyz >/dev/null 2>&1 && break; kill -0 "$pid"; sleep 1; done
+            curl -fsS http://127.0.0.1:3089/readyz >/dev/null
+          }
+          start_server 1 initial
+          node tests/load/flow_next/deferred_browser.cjs
+          stop_server
+          start_server 0 disabled
+          node tests/load/flow_next/deferred_restore.cjs disabled
+          stop_server
+          start_server 1 reenabled
+          node tests/load/flow_next/deferred_restore.cjs reenabled
+          stop_server
