@@ -36,9 +36,9 @@ const first=["(:'ids'::bigint[])[1]","(:'revs'::bigint[])[1]","(:'books'::bigint
 const arr=(xs,type)=>"ARRAY["+xs.join(',')+"]::"+type+"[]";
 const single=(id,rev,book,slot)=>[arr([id],'bigint'),arr([rev],'bigint'),arr([book],'bigint'),arr([slot],'text')].join(',');
 const cases=[
-  ['valid40',"ARRAY(SELECT generate_series(0,39))::bigint[],"+base+",:stamp",[]],
-  ['past40',"ARRAY(SELECT generate_series(0,39))::bigint[],"+base+",:past",Array.from({length:40},(_,i)=>i)],
-  ['future40',"ARRAY(SELECT generate_series(0,39))::bigint[],"+base+",:future",Array.from({length:40},(_,i)=>i)],
+  ['valid40',arr(Array.from({length:40},(_,i)=>i),'bigint')+","+base+",:stamp",[]],
+  ['past40',arr(Array.from({length:40},(_,i)=>i),'bigint')+","+base+",:past",Array.from({length:40},(_,i)=>i)],
+  ['future40',arr(Array.from({length:40},(_,i)=>i),'bigint')+","+base+",:future",Array.from({length:40},(_,i)=>i)],
   ['valid1',"ARRAY[0]::bigint[],"+single(...first)+",:stamp",[]],
   ['wrong_revision',"ARRAY[0]::bigint[],"+single(first[0],first[1]+"+1",first[2],first[3])+",:stamp",[0]],
   ['wrong_book',"ARRAY[0]::bigint[],"+single(first[0],first[1],first[2]+"+1",first[3])+",:stamp",[0]],
