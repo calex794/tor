@@ -30,15 +30,19 @@ impl SeoRuntimePolicy {
                 chapters == Some("1"),
                 worker.map_or(tariff, |value| value == "1"),
             ),
-            "prepare-chapters" | "public-books" | "public-chapters" => {
+            "prepare-chapters" | "public-books" | "public-books-prepare" | "public-chapters" => {
                 if books.is_some() || chapters.is_some() || worker.is_some() {
                     return Err("Explicit SEO scope cannot be mixed with legacy SEO flags");
                 }
                 (
                     true,
-                    matches!(mode, "public-books" | "public-chapters"),
+                    matches!(mode, "public-books" | "public-books-prepare" | "public-chapters"),
                     mode == "public-chapters",
-                    tariff || matches!(mode, "prepare-chapters" | "public-chapters"),
+                    tariff
+                        || matches!(
+                            mode,
+                            "prepare-chapters" | "public-books-prepare" | "public-chapters"
+                        ),
                 )
             }
             _ => return Err("Invalid TOR_SEO_MODE"),
@@ -107,6 +111,7 @@ mod tests {
         for (mode, books, chapters, preparation) in [
             ("prepare-chapters", false, false, true),
             ("public-books", true, false, false),
+            ("public-books-prepare", true, false, true),
             ("public-chapters", true, true, true),
         ] {
             for tariff in [false, true] {

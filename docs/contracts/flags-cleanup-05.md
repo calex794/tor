@@ -8,6 +8,7 @@ The existing TOR_SEO_MODE can now express one explicit operating scope:
 | public | legacy book approval | legacy chapter approval | legacy selection |
 | prepare-chapters | no | no | yes |
 | public-books | yes | no | no unless DROP-U requires it |
+| public-books-prepare | yes | no | yes |
 | public-chapters | yes | yes | yes |
 
 Named scopes refuse mixed legacy SEO flags, even explicit zero. This
