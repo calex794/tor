@@ -106,6 +106,12 @@ if [[ "$lane" == paid ]]; then
         exit 1
       fi
     done
+    for phase in baseline mixed; do
+      if ! grep -Eq "^DROP_U_TARIFF_READER_RESOURCES_OK phase=$phase " "$snapshot_log"; then
+        echo "Missing required DROP-U reader load proof: DROP_U_TARIFF_READER_RESOURCES_OK phase=$phase" >&2
+        exit 1
+      fi
+    done
   fi
   node tools/layer_reader_minio_chromium_e2e.cjs
   # Keep the 30s S3 URL checks next to their fixture, never after slow Cargo tests.

@@ -16,7 +16,7 @@ HTTP reads in a disposable PostgreSQL/MinIO environment.
   changed only tariff/revision. No skipped HTTP errors are allowed.
 - Record request count, elapsed time, p50/p95/p99/max latency, process CPU
   ticks and sampled peak RSS, plus queue drain time and observed overlap.
-  CPU ticks are not percentages; RSS excludes PostgreSQL and MinIO.
+  CPU ticks are not percentages; TOR RSS excludes PostgreSQL and MinIO.
   Readers use two hot chapters, not unique user sessions or a million
   chapter bodies. Results are not a production capacity claim.
 - Run only on a PR head containing `-drop-u-scale-reader-` or the explicit
@@ -25,6 +25,24 @@ HTTP reads in a disposable PostgreSQL/MinIO environment.
   markers are mandatory; missing evidence fails before the SHA receipt.
   Offline shell tests cover all missing-marker cases.
 
-Remaining: resource attribution for PostgreSQL and MinIO, cold/random
-reader access, mixed paid/free sessions, concurrency ramps, sustained
-load and saturation thresholds. Do not enable production from this test.
+## SCALE-03: infrastructure resource attribution
+
+For each baseline/mixed window also record PostgreSQL service cgroup-v2
+CPU usage delta (microseconds) and sampled peak memory.current (bytes,
+including cgroup page cache), plus the exact loopback MinIO process CPU
+ticks and sampled peak RSS (KiB). The PostgreSQL service container ID
+comes from GitHub Actions; the MinIO PID comes from the verified startup
+step. Fail the opt-in witness if those sources are unavailable. Do not
+substitute host-wide resource measurements or silently skip them.
+
+Capture database-wide pg_stat_database deltas for commits, rollbacks,
+blocks read/hit, temporary bytes, tuple updates and deadlocks, plus
+instance-wide WAL insert bytes. PostgreSQL statistics can lag and the
+window includes the observer, guest-prefix and SEO workers. These are
+observed service totals, not per-request attribution. Samples may miss
+instantaneous peaks. Require separate actual resource markers for both
+windows in addition to the three existing reader/drain markers.
+
+Remaining: cold/random reader access, mixed paid/free sessions, concurrency
+ramps, sustained load and saturation thresholds. Do not enable production
+from this test.

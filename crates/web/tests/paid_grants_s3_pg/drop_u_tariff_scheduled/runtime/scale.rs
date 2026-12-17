@@ -2,6 +2,9 @@
 use super::*;
 use std::time::Instant;
 
+#[path = "resource.rs"]
+mod resource;
+
 const BOOKS: usize = 8;
 const CHAPTERS: i32 = 8;
 const READERS: usize = 16;
@@ -71,6 +74,7 @@ struct Phase {
     peak_rss_kib: u64,
     drain_ms: Option<u128>,
     reads_during_drain: usize,
+    infrastructure: resource::Report,
 }
 
 async fn reads(
@@ -111,6 +115,7 @@ async fn phase(
     queue: &Queue<'_>,
     candidates: [&TariffCandidate; 2],
     active: bool,
+    probe: &resource::Probe,
 ) -> Phase {
     let http = reqwest::Client::builder()
         .no_proxy()
@@ -128,6 +133,7 @@ async fn phase(
     let pid = process.0.id();
     let initial = resources(pid);
     let mut peak_rss_kib = initial.rss_kib;
+    let mut infrastructure = resource::Window::start(probe, queue.catalog).await;
     let completed = Arc::new(AtomicUsize::new(0));
     let started = Instant::now();
     let deadline = started + WINDOW;
@@ -152,6 +158,7 @@ async fn phase(
     while Instant::now() < deadline {
         process.alive();
         peak_rss_kib = peak_rss_kib.max(resources(pid).rss_kib);
+        infrastructure.sample(probe);
         let receipts = queue.receipts().await;
         assert!(receipts >= previous_receipts && receipts <= queue.expected);
         previous_receipts = receipts;
@@ -176,13 +183,14 @@ async fn phase(
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
-    let final_resource = resources(pid);
-    peak_rss_kib = peak_rss_kib.max(final_resource.rss_kib);
     let mut samples = Vec::new();
     while let Some(joined) = readers.join_next().await {
         samples.extend(joined.unwrap());
     }
     let elapsed_ms = started.elapsed().as_millis();
+    let final_resource = resources(pid);
+    peak_rss_kib = peak_rss_kib.max(final_resource.rss_kib);
+    let infrastructure = infrastructure.finish(probe, queue.catalog).await;
     assert!(samples.len() >= READERS);
     assert_eq!(samples.len(), completed.load(Ordering::SeqCst));
     if active {
@@ -211,6 +219,7 @@ async fn phase(
         peak_rss_kib,
         drain_ms,
         reads_during_drain,
+        infrastructure,
     }
 }
 
@@ -275,8 +284,9 @@ pub(super) async fn verify(
         books,
         expected: i64::try_from(BOOKS).unwrap() * i64::from(CHAPTERS),
     };
-    let baseline = phase(stable.url, &queue, candidates, false).await;
-    let mixed = phase(stable.url, &queue, candidates, true).await;
+    let probe = resource::Probe::discover();
+    let baseline = phase(stable.url, &queue, candidates, false, &probe).await;
+    let mixed = phase(stable.url, &queue, candidates, true, &probe).await;
     for (fixture, chapters) in &fixtures {
         assert_eq!(fixture.counters(), "0|8|t|8|0|8");
         for chapter in chapters {
@@ -285,6 +295,8 @@ pub(super) async fn verify(
     }
     report("DROP_U_TARIFF_READER_BASELINE_OK", &baseline);
     report("DROP_U_TARIFF_READER_MIXED_OK", &mixed);
+    baseline.infrastructure.print("baseline");
+    mixed.infrastructure.print("mixed");
     println!(
         "DROP_U_TARIFF_READER_DRAIN_OK books={BOOKS} chapters={} drain_ms={} reader_responses_during_drain={}",
         queue.expected,
