@@ -101,11 +101,8 @@ impl SignalWorker {
             yandex.ok().and_then(Result::ok),
         ));
         let started = std::time::Instant::now();
-        let exposure = tokio::time::timeout(
-            OWNER_BUDGET,
-            self.exposure.signal_summary_for_policy(days),
-        )
-        .await;
+        let exposure =
+            tokio::time::timeout(OWNER_BUDGET, self.exposure.signal_summary_for_policy(days)).await;
         if std::env::var("GITHUB_ACTIONS").as_deref() == Ok("true")
             && std::env::var("TOR_CI_PERF02_POOL_TIMING").as_deref() == Ok("1")
         {

@@ -33,11 +33,10 @@ impl PgExposure {
         }
         let mut tx = self.pool.begin().await?;
         report::limits(&mut tx).await?;
-        let until: i64 = sqlx::query_scalar(
-            "SELECT floor((extract(epoch FROM now())-900)/3600)::bigint*3600",
-        )
-        .fetch_one(&mut *tx)
-        .await?;
+        let until: i64 =
+            sqlx::query_scalar("SELECT floor((extract(epoch FROM now())-900)/3600)::bigint*3600")
+                .fetch_one(&mut *tx)
+                .await?;
         let health = self.read_source.health(&mut tx, days, until).await?;
         if require_current && !health.current.complete(days) {
             tx.commit().await?;
