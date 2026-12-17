@@ -864,9 +864,7 @@ async fn reading_session_signed_live_admission_caps_edition_state() {
         session_started_at: u64::try_from(now - 120).unwrap(),
     };
     let ring = GrantKeyring::new(GrantKey::new(1, [7; 32]).unwrap(), None).unwrap();
-    let (tag, grant) = ring
-        .issue(scope, u64::try_from(now - 90).unwrap())
-        .unwrap();
+    let (tag, grant) = ring.issue(scope, u64::try_from(now - 90).unwrap()).unwrap();
     let slot = u64::try_from(now).unwrap() / 30 - 1;
     let window = slot / WINDOW_SLOTS * WINDOW_SLOTS;
     let bit = 1 << (slot - window);
