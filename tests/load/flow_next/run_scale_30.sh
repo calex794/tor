@@ -131,7 +131,10 @@ if [[ "${TOR_SCALE_RELEASE_ONLY:-0}" == 1 ]]; then
   rm -f "$root/heartbeat-page.digest"
   start_server "$control_url" compact "$root/transport-server.log" 1 0 1 || exit 2
   TOR_TEST_PROOF_DB="$control_url" node tests/load/flow_next/flow_engine_heartbeat_30.cjs
-  stop_server
+  TOR_TEST_PROOF_DB="$control_url" TOR_TEST_TOR_PID="$pid" node tests/load/flow_next/flow_engine_drain_30.cjs
+  wait "$pid"
+  pid=''
+  echo FLOW_SCALE_RELEASE_CLEAN_EXIT_OK
   start_server "$control_url" legacy "$root/rollback-server.log" || exit 2
   TOR_TEST_HEARTBEAT_MODE=off TOR_TEST_PROOF_DB="$control_url" node tests/load/flow_next/flow_engine_heartbeat_30.cjs
   stop_server
