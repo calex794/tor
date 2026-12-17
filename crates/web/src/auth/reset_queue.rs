@@ -27,7 +27,10 @@ fn queue_selection(
     if reset.is_none() && queue.is_none() {
         return (worker.is_some_and(|value| value != "0"), worker == one);
     }
-    (queue.is_some_and(|value| value != "0"), reset == one && queue == one)
+    (
+        queue.is_some_and(|value| value != "0"),
+        reset == one && queue == one,
+    )
 }
 
 fn queue_selection_from_env() -> (bool, bool) {
@@ -192,10 +195,7 @@ mod selection_tests {
                         worker.map(OsStr::new),
                     );
                     let expected = if reset.is_none() && queue.is_none() {
-                        (
-                            matches!(worker, Some("1" | "invalid")),
-                            worker == Some("1"),
-                        )
+                        (matches!(worker, Some("1" | "invalid")), worker == Some("1"))
                     } else {
                         (
                             matches!(queue, Some("1" | "invalid")),
