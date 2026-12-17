@@ -19,7 +19,13 @@ const frames = new Map(), acknowledged = new Set(), sequences = new Map();
 const observed = {legacyRequests: 0, compactRequests: 0, compactAcks: 0,
   heartbeatRequests: 0, malformed: 0, status: Object.create(null)};
 function frameInfo(bytes) {
-  assert.ok(bytes && bytes.length >= 36 && bytes[0] === 1);
+  assert.ok(bytes && bytes[0] === 3 && bytes.length >= 3);
+  const markerSize = bytes.readUInt16BE(1);
+  assert.ok(markerSize >= 104 && markerSize <= 1247);
+  const marker = bytes.subarray(3, 3 + markerSize);
+  bytes = bytes.subarray(3 + markerSize);
+  assert.ok(bytes.length >= 36 && bytes[0] === 1);
+  assert.ok(bytes.subarray(4,36).equals(marker.subarray(markerSize - 32)));
   const count = bytes[1], width = Math.ceil(count / 8);
   assert.ok(count >= 1 && count <= 128 && bytes.length >= 36 + 3 * width);
   const seq = bytes.readUInt16LE(2);
@@ -87,12 +93,13 @@ async function lane(browser, index, start) {
           stated: Number(markers[0]?.dataset.cards),
           mode: markers[0]?.dataset.mode, token: markers[0]?.content,
           heartbeat: markers[0]?.dataset.heartbeat,
+          deferred: Boolean(markers[0]?.dataset.deferredMarker),
           foreground: document.visibilityState === 'visible'};
       });
       const {count, cards, stated, token, foreground, ordinalsValid, oldProofs} = state;
       const markerState = count === 0 ? 'missing' : count !== 1 ? 'duplicate' :
         !/^[A-Za-z0-9_-]{43}$/.test(token || '') ? 'malformed' :
-        state.mode !== 'compact' || oldProofs !== 0 || state.heartbeat !== '1' ? 'wrong_mode' :
+        state.mode !== 'compact' || oldProofs !== 0 || (!state.deferred || state.heartbeat !== undefined) ? 'wrong_mode' :
         stated !== cards || cards < 1 || cards > 128 ? 'roster_mismatch' : !ordinalsValid ? 'ordinal_mismatch' : 'signed';
       const valid = markerState === 'signed';
       rows.push({second, startedAtMs, completedAtMs: Date.now(), status: 200,

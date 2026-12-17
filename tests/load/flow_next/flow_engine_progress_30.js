@@ -47,6 +47,8 @@ function failure(operation,response){
     lane:execution.vu.idInTest,iteration:execution.scenario.iterationInTest,
     durationMs:ms(timings?.duration),waitingMs:ms(timings?.waiting)}));
 }
+const skippedWrites = new Counter('flow_progress_skipped_write_after_read_failure');
+const pace = before => sleep(Math.max(0,1000-(Date.now()-before))/1000);
 let jar;
 export default function(data){
   const before=Date.now();
@@ -61,6 +63,8 @@ export default function(data){
   const get=http.get(endpoint+'?chapter_id=401',{jar,headers,tags:{name:'progress_current'}});
   if(!check(get,{'progress can be read':r=>r.status===200})){
     failure('read',get);
+    skippedWrites.add(1);
+    pace(before);
     return;
   }
   const previous=get.json(),next=Number(previous.revision)+1;
@@ -71,5 +75,5 @@ export default function(data){
   if(!check(put,{'new offset committed once':r=>r.status===200&&Number(r.json().revision)===next})){
     failure('write',put);
   }
-  sleep(Math.max(0,1000-(Date.now()-before))/1000);
+  pace(before);
 }

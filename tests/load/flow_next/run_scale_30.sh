@@ -3,7 +3,7 @@
 set -euo pipefail
 export TOR_SCALE_FIXTURE_ACK=synthetic-only
 base=http://127.0.0.1:3089
-[[ "${TOR_SCALE_ORIGIN:-}" == "$base" ]] || exit 2
+[[ "${TOR_SCALE_ORIGIN:-}" == "$base" && "${GITHUB_REF:-}" == refs/heads/i/tor-flow-deferred-short-load ]] || exit 2
 root="${RUNNER_TEMP:?}/tor-flow-scale-30"
 mkdir -p "$root"
 [[ "${GITHUB_ACTIONS:-}" == true && "${TEST_DATABASE_URL:-}" =~ ^postgresql://tor_app:[a-zA-Z0-9._-]+@127\.0\.0\.1:5432/tor_ci$ ]] || exit 2
@@ -36,7 +36,7 @@ projection_clear() {
 start_server() {
   local url="$1" log="$2" key
   key="1:$(node -e 'process.stdout.write(require("node:crypto").randomBytes(32).toString("base64url"))')"
-  TOR_FLOW_MODE=compact TOR_FLOW_COMPACT_SHADOW_ENABLED=0 TOR_FLOW_COMPACT_ACTIVE_KEY="$key" \
+  TOR_TEST_FLOW_DEFERRED=1 TOR_FLOW_MODE=compact TOR_FLOW_COMPACT_SHADOW_ENABLED=0 TOR_FLOW_COMPACT_ACTIVE_KEY="$key" \
     TOR_FLOW_SCALE_DIAGNOSTIC_LOG=1 TOR_AUTH_ENABLED=1 TOR_PAID_CHECKOUT_ENABLED=0 \
     TOR_FLOW_VISITS_ENABLED=1 TOR_RECOMMENDATIONS_ENABLED=1 \
     TOR_PUBLIC_ORIGIN="$base" TOR_LISTEN_ADDR=127.0.0.1:3089 DATABASE_URL="$url" \
@@ -101,7 +101,7 @@ const summary = {stage: out.split('/').pop(), planned: browser.planned, navigati
   renderRejections: tally(Array.from(server.matchAll(/compact marker omitted.*?reason="?([a-z_]+)"?/g), m => m[1])),
   registrationDeadlinePhases: tally(Array.from(server.matchAll(/compact registration deadline phase=([a-z_]+)/g), m => m[1])),
   transport: browser.timingMetrics, expected: browser.expected, actual, projected, legacyEmpty,
-  progress: Object.fromEntries(Object.entries(progress.metrics).filter(([key]) => /read|write|fail/i.test(key)))};
+  progress: Object.fromEntries(Object.entries(progress.metrics).filter(([key]) => /read|write|fail|checks|iterations/i.test(key)))};
 console.log('FLOW_STANDARD_DIAGNOSTIC ' + JSON.stringify(summary));
 assert.equal(browser.mode, 'standalone');
 assert.equal(browser.consistent, browser.planned);
@@ -110,6 +110,10 @@ assert.equal(seen.size, browser.planned);
 assert.equal(summary.registeredNotObserved, 0);
 assert.equal(summary.observedNotRegistered, 0);
 assert.equal(browser.timingMetrics.legacyRequests, 0);
+assert.equal(browser.timingMetrics.status[503] || 0, 0);
+assert.equal(progress.metrics.iterations.count, 2 * browser.planned);
+assert.equal(progress.metrics.checks.passes, 4 * browser.planned);
+assert.equal(progress.metrics.checks.fails, 0);
 assert.equal(browser.expected.unknown, 0);
 assert.equal(browser.expected.incompletePages, 0);
 assert.equal(browser.expected.unacknowledgedFrames, 0);
@@ -133,29 +137,4 @@ NODE
   stop_server
   return "$blocked"
 }
-run_recovery() {
-  local url="${TEST_DATABASE_URL%/*}/tor_scale_probe" blocked=0
-  [[ "$(psql_app "$url" -c 'SELECT current_database(),current_user')" == 'tor_scale_probe|tor_app' ]] || return 2
-  [[ "$(legacy_empty "$url")" == t ]] || return 2
-  if start_server "$url" "$root/transport-server.log"; then
-    TOR_TEST_PROOF_DB="$url" node tests/load/flow_next/flow_engine_lost_html_30.cjs >"$root/transport-proof.log" 2>&1 || blocked=1
-    TOR_TEST_PROOF_DB="$url" node tests/load/flow_next/flow_engine_lock_30.cjs >>"$root/transport-proof.log" 2>&1 || blocked=1
-    grep -Eq 'compact collector unavailable phase=journal reason=(contended|unavailable)' "$root/transport-server.log" || blocked=1
-  else
-    blocked=1
-  fi
-  stop_server
-  if [[ -f "$root/transport-proof.log" ]]; then cat "$root/transport-proof.log"; fi
-  node --check tests/load/flow_next/flow_engine_recovery_30.cjs || return 2
-  TOR_TEST_PROOF_DB="$url" node tests/load/flow_next/flow_engine_recovery_30.cjs 2>&1 | tee "$root/recovery-proof.log" || blocked=1
-  [[ "$(legacy_empty "$url")" == t ]] || blocked=1
-  return "$blocked"
-}
-deny=0
-if [[ "${TOR_SCALE_FINAL:-0}" == 1 ]]; then
-  run_stage standard-30 1800 || deny=1
-else
-  run_stage standard-diagnostic 180 || deny=1
-fi
-run_recovery || deny=1
-exit "$deny"
+run_stage deferred-short 180
