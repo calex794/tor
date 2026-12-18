@@ -123,9 +123,12 @@ impl PgFlowEngine {
         }
         if !released.is_empty() {
             let (shards, counts): (Vec<_>, Vec<_>) = released.into_iter().unzip();
+            // Only counters change: do not conflict with the KEY SHARE
+            // taken by an independent page's foreign-key check. Writers
+            // still serialize on the same ordered set of shard rows.
             let locked: Vec<i16> = sqlx::query_scalar(
                 "SELECT shard FROM public.flow_engine_capacity
-                 WHERE shard=ANY($1::smallint[]) ORDER BY shard FOR UPDATE",
+                 WHERE shard=ANY($1::smallint[]) ORDER BY shard FOR NO KEY UPDATE",
             )
             .bind(&shards)
             .fetch_all(&mut *tx)
