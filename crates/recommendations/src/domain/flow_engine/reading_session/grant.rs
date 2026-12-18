@@ -291,7 +291,9 @@ mod tests {
         .unwrap();
         let bytes = ReadingFrame::new(3000, 6, 2, 1).unwrap().encode();
         let restored = Grant::restore(record).unwrap();
-        assert!(rotated.admit(restored, &tag, scope, 90_100, &bytes).is_some());
+        assert!(rotated
+            .admit(restored, &tag, scope, 90_100, &bytes)
+            .is_some());
         assert!(Grant::restore(GrantRecord {
             key_id: 0,
             ..record
