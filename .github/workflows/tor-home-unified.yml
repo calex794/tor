@@ -97,14 +97,14 @@ jobs:
         run: |
           set -euo pipefail
           psql -X -v ON_ERROR_STOP=1 -d tor_ci <<'SQL'
-          DO $
+          DO $$
           BEGIN
             IF current_database()<>'tor_ci'
                 OR current_setting('tor.home_flow_ci',true) IS DISTINCT FROM 'disposable'
                 OR EXISTS(SELECT 1 FROM public.flow_engine_pages)
                 OR EXISTS(SELECT 1 FROM public.flow_engine_capacity WHERE live_cards<>0 OR pending_receipts<>0)
             THEN RAISE EXCEPTION 'expected fresh isolated witness journal'; END IF;
-          END $;
+          END $$;
           ALTER TABLE public.flow_engine_capacity
               DROP CONSTRAINT flow_engine_capacity_live_cards_check,
               ADD CONSTRAINT flow_engine_capacity_live_cards_check
