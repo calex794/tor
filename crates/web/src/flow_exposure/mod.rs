@@ -31,8 +31,11 @@ pub use compact_worker::CompactWorker;
 pub use control::ObservationCollector;
 use gate::Gate;
 pub use gate::QueueProbe;
+mod reading;
+pub(crate) use reading::ReadingPage;
 mod render;
 mod report;
+mod session_report;
 mod shadow_report;
 mod worker;
 pub use bootstrap::{start, start_managed};
@@ -212,6 +215,7 @@ impl Runtime {
                 collector.store(),
                 collector.wake(),
                 self.compact_only.then(|| Arc::clone(&self.counters)),
+                collector.cards_enabled,
             )
         })
     }

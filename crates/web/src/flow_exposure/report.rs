@@ -31,6 +31,7 @@ pub(super) struct Selection {
     label: Option<String>,
     window: Option<String>,
     dataset: Option<String>,
+    view: Option<String>,
 }
 impl Selection {
     fn dataset(&self, compact_default: bool) -> Result<Option<&'static str>, ExposureError> {
@@ -39,6 +40,30 @@ impl Selection {
             None => Ok(None),
             Some("compact") => Ok(Some("compact")),
             Some("legacy") => Ok(Some("legacy")),
+            _ => Err(ExposureError::Invalid),
+        }
+    }
+
+    fn session_days(&self) -> Result<Option<i32>, ExposureError> {
+        match self.view.as_deref() {
+            None => Ok(None),
+            Some("reading-sessions") => {
+                let days = self.days.unwrap_or(7);
+                if !matches!(days, 1 | 7 | 30 | 90)
+                    || self.surface.is_some()
+                    || self.source.is_some()
+                    || self.campaign.is_some()
+                    || self.after.is_some()
+                    || self.class.is_some()
+                    || self.group.is_some()
+                    || self.label.is_some()
+                    || self.window.is_some()
+                    || self.dataset.is_some()
+                {
+                    return Err(ExposureError::Invalid);
+                }
+                Ok(Some(days))
+            }
             _ => Err(ExposureError::Invalid),
         }
     }
@@ -99,7 +124,7 @@ impl Selection {
         Ok((filter, window))
     }
 }
-fn secure(value: impl IntoResponse) -> Response {
+pub(super) fn secure(value: impl IntoResponse) -> Response {
     let mut response = private_response(value, &[]);
     response.headers_mut().insert(
         "x-robots-tag",
@@ -137,6 +162,11 @@ pub(super) async fn page(
     let Ok(Query(selection)) = query else {
         return secure(StatusCode::BAD_REQUEST);
     };
+    match selection.session_days() {
+        Ok(Some(days)) => return super::session_report::page(&state, days, deadline).await,
+        Ok(None) => {}
+        Err(_) => return secure(StatusCode::BAD_REQUEST),
+    }
     let Ok(dataset) = selection.dataset(state.compact_only) else {
         return secure(StatusCode::BAD_REQUEST);
     };

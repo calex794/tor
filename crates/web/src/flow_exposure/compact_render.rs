@@ -61,7 +61,7 @@ fn public_surfaces(path: &str) -> Option<&'static [ExposureSurface]> {
 }
 
 pub(super) fn begin(state: &Runtime, request: &mut Request) -> Option<Arc<Roster>> {
-    if state.compact.is_none() || request.method() != Method::GET {
+    if !state.compact.as_ref()?.cards_enabled || request.method() != Method::GET {
         return None;
     }
     let surfaces = public_surfaces(request.uri().path())?;

@@ -137,6 +137,10 @@ jobs:
         run: |
           node --test tests/load/flow_next_wire/wire.test.cjs
           node tests/load/flow_next_wire/browser.cjs
+      - name: FLOW-SESSION isolated measurement oracle
+        run: |
+          node --test tests/load/flow_reading_session/model.test.cjs
+          node tests/load/flow_reading_session/browser.cjs
       - name: Native HTML quality on the fresh schema
         env:
           TOR_AUDIENCE_SHOTS: ${{ runner.temp }}/rec13-browser/shots
