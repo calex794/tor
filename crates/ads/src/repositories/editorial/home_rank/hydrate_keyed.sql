@@ -2,7 +2,12 @@
 -- live session, tier, exact bounded exclusions and no topic/owner exclusions.
 -- The catalogue view still independently certifies every requested book.
 WITH requested AS MATERIALIZED (
-    SELECT DISTINCT unnest($3::bigint[]) AS id
+    SELECT id,title,owner_user_id,genres,tags,fandoms
+    FROM rec_materializable_books
+    WHERE id=ANY($3::bigint[]) AND (access_level='basic'
+        OR (access_level='adult' AND $1::integer>=1)
+        OR (access_level='pro_adult' AND $1::integer=2))
+    AND NOT (id=ANY($2::bigint[]))
 ), live_campaigns AS MATERIALIZED (
     SELECT DISTINCT ON(c.book_id)
         c.book_id,c.id AS campaign_id,c.revision,c.priority,c.daily_view_target,
@@ -22,18 +27,5 @@ SELECT b.id AS book_id,b.title,b.owner_user_id,c.campaign_id,c.revision,c.priori
  COALESCE(b.genres,ARRAY[]::text[]) AS score_genres,
  COALESCE(b.tags,ARRAY[]::text[]) AS score_tags,
  COALESCE(b.fandoms,ARRAY[]::text[]) AS score_fandoms
-FROM requested
-CROSS JOIN LATERAL (
-    SELECT b.id,b.title,b.owner_user_id,b.genres,b.tags,b.fandoms
-    FROM rec_materializable_books b
-    WHERE b.id=requested.id AND (
-        b.access_level='basic'
-        OR (b.access_level='adult' AND $1::integer>=1)
-        OR (b.access_level='pro_adult' AND $1::integer=2)
-    )
-    OFFSET 0
-) b
+FROM requested b
 LEFT JOIN live_campaigns c ON c.book_id=b.id
-WHERE NOT EXISTS (
-    SELECT 1 FROM unnest($2::bigint[]) hidden(id) WHERE hidden.id=requested.id
-)
