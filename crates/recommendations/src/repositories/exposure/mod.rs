@@ -57,6 +57,20 @@ impl From<sqlx::Error> for ExposureError {
         Self::Unavailable
     }
 }
+// Only callers that have not written or committed a transaction may use
+// this classification. Never turn a connection/commit error into a retry.
+fn prewrite_lock_error(error: sqlx::Error) -> ExposureError {
+    if error
+        .as_database_error()
+        .and_then(|database| database.code())
+        .as_deref()
+        == Some("55P03")
+    {
+        ExposureError::Contended
+    } else {
+        ExposureError::Unavailable
+    }
+}
 fn card(row: &sqlx::postgres::PgRow) -> Result<CardObservation, ExposureError> {
     let surface = ExposureSurface::from_str(row.try_get("surface")?)
         .map_err(|_| ExposureError::Unavailable)?;

@@ -86,7 +86,19 @@ impl Worker {
         })
     }
     async fn advance(&mut self) -> Result<(), ExposureError> {
-        let result = self.advance_inner().await;
+        let mut result = self.advance_inner().await;
+        // A pre-write checkpoint lock timeout is a known rollback, not
+        // an uncertain renewal. Keep the existing monotonic lease only
+        // during two bounded attempts; all other errors close immediately.
+        if !self.legacy_enabled {
+            for delay in [10, 30] {
+                if result != Err(ExposureError::Contended) {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(delay)).await;
+                result = self.advance_inner().await;
+            }
+        }
         if let Err(error) = result {
             self.gate.disable();
             if error == ExposureError::Expired {

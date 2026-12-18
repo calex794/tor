@@ -51,6 +51,30 @@ async fn engine_durable_receipts_and_grouped_rollup() {
         .execute(&f.pool)
         .await
         .unwrap();
+    // Both lock failures happen before the first write. The caller may
+    // retry, but a commit error or an invalid request must never be retried.
+    let mut held = f.pool.begin().await.unwrap();
+    sqlx::query("SELECT epoch FROM flow_observation_epochs WHERE epoch=$1 FOR SHARE")
+        .bind(lease.epoch)
+        .fetch_one(&mut *held)
+        .await
+        .unwrap();
+    sqlx::query("SELECT digest FROM flow_engine_pages WHERE digest=$1 FOR UPDATE")
+        .bind(digest.as_slice())
+        .fetch_one(&mut *held)
+        .await
+        .unwrap();
+    assert!(matches!(
+        health.begin_checkpoint(lease.epoch).await,
+        Err(ExposureError::Contended)
+    ));
+    assert_eq!(
+        store.append_organic(&keys, &frame, None, lease.epoch).await,
+        Err(ExposureError::Contended)
+    );
+    held.rollback().await.unwrap();
+    assert!(store.capacity_reconciled().await.unwrap());
+
     let first = [1, 0, 1 << 7];
     assert_eq!(
         store
