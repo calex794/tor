@@ -1,0 +1,153 @@
+'use strict';
+// Wall-clock HTTP soak, independent packet encoder and PostgreSQL oracle.
+// Two real renders per login, simultaneous slots, per-edition progress,
+// mixed engagement, renewal, repeated HTTP and batched evidence.
+const fs = require('node:fs');
+const {performance} = require('node:perf_hooks');
+
+module.exports = async function soak({assert,base,endpoint,wait,sql,digest,seedReaders,editions,memory,pid}) {
+  const count=1024, tabs=2, rounds=60, period=30000, concurrency=12;
+  const readers = seedReaders(count);
+  const samples = {open:[],start:[],renew:[],write:[]};
+  const claims=[], grants=[], expected = new Map(), progress = new Map();
+  let duplicates=0, frames=0, retries=0, waits=0, maxLate=0, backlog=0;
+  const cpu = () => fs.readFileSync('/proc/'+pid+'/stat','utf8')
+    .split(' ').slice(13,15).map(Number).reduce((a,b)=>a+b);
+  const query = message => Number(sql(message));
+  const footprint = () => query(`SELECT sum(pg_total_relation_size(oid)) FROM pg_class
+    WHERE relnamespace='public'::regnamespace AND relkind='r' AND relname LIKE 'flow_reading_%'`);
+  const sizeBefore=footprint(), startLsn=sql('SELECT pg_current_wal_lsn()');
+  assert.match(startLsn,/^[0-9A-F]+\/[0-9A-F]+$/);
+  async function parallel(items, run) {
+    let next=0;
+    await Promise.all(Array.from({length:concurrency},async()=>{
+      while (next<items.length) { const i=next++; await run(items[i],i); }
+    }));
+  }
+  async function http(tab, kind, body) {
+    const started=performance.now();
+    const headers={Cookie:tab.cookie,Origin:base,'X-Tor-Observation':'1','X-CSRF-Token':tab.csrf};
+    if (body) headers['Content-Type']=kind==='write'?'application/octet-stream':'application/vnd.tor.reading+json';
+    const url=body?endpoint:base+'/reader/'+tab.chapter;
+    for (let attempt=0;attempt<=3;attempt++) {
+      const result=await fetch(url,{headers,method:body?'POST':'GET',body,redirect:'error',
+        signal:AbortSignal.timeout(8000)});
+      const text=await result.text();
+      if ([503,425].includes(result.status) && attempt<3) {
+        retries++; await wait(100*(2**attempt)); continue;
+      }
+      assert.equal(result.status,kind==='write'?204:200,kind+' HTTP '+result.status);
+      samples[kind].push(performance.now()-started);
+      return text;
+    }
+  }
+  async function grant(tab, command) {
+    const reply=JSON.parse(await http(tab,command.action,JSON.stringify(command)));
+    const tag=Buffer.from(reply.grant,'base64url');
+    assert.equal(tag.length,32);
+    const next={tag,issued:reply.issued_at,expires:reply.expires_at};
+    grants.push({reader:tab.reader,hash:digest(tag),edition:tab.edition});
+    return next;
+  }
+  for (let i=0;i<count;i++) {
+    const r=readers[i];
+    for (let j=0;j<tabs;j++) {
+      const [chapter,edition]=editions[(2*i+j)%editions.length];
+      claims.push({reader:i,tab:j,chapter,edition,csrf:r.csrf,
+        cookie:'tor-dev-session='+r.token+'; tor-dev-csrf='+r.csrf});
+    }
+  }
+  await parallel(claims,async tab=>{
+    const html=await http(tab,'open');
+    const offer=html.match(/<meta name="tor-reading-offer" content="([A-Za-z0-9_-]+)">/)?.[1];
+    assert.ok(offer,'no verified marker on authenticated reader');
+    tab.current=await grant(tab,{action:'start',offer});
+  });
+  const firstSlot=Math.ceil(Math.max(...claims.map(t=>t.current.issued))/30);
+  console.log('FLOW_V3_LIVE_OPEN_OK readers='+count+' tabs='+claims.length);
+  const start=Date.now(), cpuStart=cpu();
+  for (let round=0;round<rounds;round++) {
+    const boundary=start+round*period, slot=Math.floor(boundary/period)-1;
+    const valid=slot>=firstSlot;
+    await parallel(claims,async(tab,i)=>{
+      const due=boundary+Math.floor(i*period/claims.length);
+      await wait(Math.max(0,due-Date.now()));
+      maxLate=Math.max(maxLate,Date.now()-due);
+      if (Date.now()>due+1000) backlog++;
+      if (tab.current.expires*1000-Date.now()<105000) {
+        const old=tab.current;
+        tab.current=await grant(tab,{action:'renew',grant:old.tag.toString('base64url')});
+        assert.ok(tab.current.expires>old.expires);
+        tab.previous=old;
+      }
+      const claimSlot=valid?slot:Math.floor(Date.now()/period);
+      const key=valid && slot*30<tab.current.issued?tab.previous:tab.current;
+      const window=claimSlot-claimSlot%30;
+      const bit=valid?1<<(slot%30):0;
+      const active=valid && (tab.reader+round+tab.tab)%4===0 ? bit:0;
+      const mask=1<<((tab.tab*8+Math.floor(round/8))%16);
+      const body=Buffer.alloc(52);
+      body[0]=3; key.tag.copy(body,1); body[33]=1;
+      body.writeBigUInt64LE(BigInt(window),34);
+      body.writeUInt32LE(bit,42); body.writeUInt32LE(active,46); body.writeUInt16LE(mask,50);
+      const batch=(round+i)%8===0?Buffer.concat([body,body]):body;
+      await http(tab,'write',batch);
+      frames+=batch.length/52;
+      if ((round+i)%101===0) {
+        await http(tab,'write',batch);
+        frames+=batch.length/52; duplicates++;
+      }
+      if (valid) {
+        const k=tab.reader+':'+window;
+        const row=expected.get(k)||[new Set(),new Set()];
+        row[0].add(slot);
+        if (active) row[1].add(slot);
+        expected.set(k,row);
+      }
+      const k=tab.reader+':'+tab.edition;
+      progress.set(k,(progress.get(k)||0)|mask);
+    });
+    waits+=query("SELECT count(*) FROM pg_locks WHERE NOT granted");
+    if (round%5===4) console.log('FLOW_V3_ROUND',round+1,'acks',samples.write.length,'retries',retries);
+  }
+  await wait(Math.max(0,start+period*rounds-Date.now()));
+  const elapsed=Date.now()-start, cpuTicks=cpu()-cpuStart;
+  assert.ok(elapsed>=1800000);
+  assert.ok(samples.renew.length>=claims.length*2);
+  // Reconcile by grant digest, without looking up usernames or assuming
+  // a particular sid. Two tabs of one login must share exactly one parent.
+  const values=grants.map(g=>`(${g.reader},decode('${g.hash}','hex'),${g.edition}::bigint)`).join(',');
+  const lines=sql(`CREATE TEMP TABLE observed AS
+    SELECT o.reader,g.sid,g.edition FROM (VALUES ${values}) o(reader,hash,edition)
+      JOIN flow_reading_grants g ON g.digest=o.hash AND g.edition=o.edition;
+    SELECT 'audit',count(*),count(DISTINCT sid),count(DISTINCT (reader,sid)) FROM observed;
+    CREATE TEMP TABLE ids AS SELECT DISTINCT reader,sid FROM observed;
+    SELECT 't',reader,window_slot,foreground,engaged FROM ids JOIN flow_reading_time USING(sid);
+    SELECT 'p',reader,edition,segments FROM ids JOIN flow_reading_editions USING(sid);`).split('\n');
+  assert.equal(lines.shift(),'audit|'+grants.length+'|'+count+'|'+count);
+  let unionSlots=0,activeSlots=0;
+  const bitset = slots => [...slots].reduce((mask,slot)=>mask|(1<<(slot%30)),0);
+  for (const line of lines) {
+    const [kind,reader,window,fg,active]=line.split('|');
+    const key=reader+':'+window;
+    if (kind==='p') {
+      assert.equal(Number(fg),progress.get(key));progress.delete(key);
+    } else {
+      assert.equal(kind,'t');
+      const pair=expected.get(key); assert.ok(pair);
+      assert.equal(Number(fg),bitset(pair[0])); assert.equal(Number(active),bitset(pair[1]));
+      unionSlots+=pair[0].size;activeSlots+=pair[1].size; expected.delete(key);
+    }
+  }
+  assert.equal(expected.size,0); assert.equal(progress.size,0);
+  const latency={};
+  for (const [kind,list] of Object.entries(samples)) {
+    list.sort((a,b)=>a-b);
+    const percentile=q=>Number(list[Math.ceil(q*list.length)-1].toFixed(2));
+    latency[kind]={requests:list.length,p50:percentile(.5),p95:percentile(.95),p99:percentile(.99)};
+  }
+  const clusterWal=query(`SELECT pg_wal_lsn_diff(pg_current_wal_lsn(),'${startLsn}'::pg_lsn)`);
+  console.log('FLOW_V3_LIVE_LOAD_OK '+JSON.stringify({books:1000000,readers:count,tabs:claims.length,
+    elapsed,latency,frames,duplicates,retries,unionSlots,activeSlots,mismatches:0,
+    rssPeakKiB:memory(),cpuTicks,clusterWal,tableGrowth:footprint()-sizeBefore,waits,backlog,maxLate}));
+};
