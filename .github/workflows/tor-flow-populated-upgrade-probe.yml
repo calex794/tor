@@ -1,0 +1,89 @@
+name: TOR FLOW populated upgrade probe
+on:
+  push:
+    branches:
+      - i/tor-flow-standard-combined-proof
+permissions:
+  contents: read
+jobs:
+  installed-upgrade:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: public.ecr.aws/docker/library/postgres:18
+        env:
+          POSTGRES_PASSWORD: tor-flow-probe-postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: fb28e8dca665adae8671108e3985145fad149241
+          path: base
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: '1.100.1'
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            . -> target
+            base -> target
+      - name: Apply exact baseline and populate old FLOW epoch
+        env:
+          PGHOST: 127.0.0.1
+          PGDATABASE: postgres
+          PGUSER: postgres
+          PGPASSWORD: tor-flow-probe-postgres
+          DATABASE_URL: postgresql://tor_migrator:tor-flow-probe-migrator@127.0.0.1:5432/tor_ci
+        run: |
+          bash tools/ci_prepare_pg_client.sh
+          psql -X -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE ROLE tor_migrator LOGIN PASSWORD 'tor-flow-probe-migrator';
+          CREATE ROLE tor_app LOGIN;
+          CREATE DATABASE tor_ci OWNER tor_migrator;
+          SQL
+          cargo run --locked --manifest-path base/Cargo.toml -p tor-migrations --bin tor-migrate
+          psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 <<'SQL'
+          DO $$
+          BEGIN
+            IF NOT EXISTS (SELECT FROM _sqlx_migrations WHERE version=202999212220 AND success)
+              OR EXISTS (SELECT FROM _sqlx_migrations WHERE version=202999212204) THEN
+              RAISE EXCEPTION 'wrong installed migration baseline';
+            END IF;
+          END $$;
+          INSERT INTO public.flow_observation_epochs(registration_key, started_ms, confirmed_ms, lease_until_ms)
+            VALUES ('1234567890abcdef1234567890abcdef', 100, 200, 300);
+          SQL
+          psql "$DATABASE_URL" -X -Atv ON_ERROR_STOP=1 -c 'SELECT version, success, encode(checksum, '\''hex'\'') FROM _sqlx_migrations ORDER BY version' > "$RUNNER_TEMP/flow-baseline-history"
+      - name: Apply combined migrator twice and check installed data
+        env:
+          DATABASE_URL: postgresql://tor_migrator:tor-flow-probe-migrator@127.0.0.1:5432/tor_ci
+        run: |
+          for pass in 1 2; do
+            cargo run --locked -p tor-migrations --bin tor-migrate
+            psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 <<'SQL'
+          DO $$
+          BEGIN
+            IF (SELECT count(*) FROM _sqlx_migrations WHERE version IN (202999212204,202999212220) AND success) <> 2
+              OR to_regclass('public.flow_observation_epoch_source_window') IS NULL
+              OR (SELECT count(*) FROM public.flow_observation_epochs
+                  WHERE registration_key='1234567890abcdef1234567890abcdef'
+                  AND NOT compact_mode AND started_ms=100 AND confirmed_ms=200
+                  AND lease_until_ms=300) <> 1 THEN
+              RAISE EXCEPTION 'FLOW installed upgrade witness failed';
+            END IF;
+          END $$;
+          SQL
+            psql "$DATABASE_URL" -X -Atv ON_ERROR_STOP=1 -c 'SELECT version, success, encode(checksum, '\''hex'\'') FROM _sqlx_migrations WHERE version <> 202999212204 ORDER BY version' | diff -u "$RUNNER_TEMP/flow-baseline-history" -
+            echo "FLOW_INSTALLED_UPGRADE_OK pass=$pass"
+          done
