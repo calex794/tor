@@ -158,3 +158,20 @@ test('automatic reader, two renewals, idle flush and complete UTC slots',async()
   assert.equal(grants.length,3);
   assert.equal(slots.size,Math.floor((start+elapsed)/30000)-Math.ceil(start/30000));
 });
+
+test("private text geometry excludes forms and hidden pieces", () => {
+    const {textGeometry}=require('../../../crates/web/assets/flow_reading_core.js');
+    const boxes = scroll => Array.from({length:16}, (_,i) => {
+        const top=i*2100-scroll;
+        return {box:{left:0,right:800,width:800,top,bottom:top+100,height:100},visible:true};
+    });
+    assert.equal(textGeometry(boxes(0),800,100),1);
+    assert.equal(textGeometry(boxes(200),800,100),0);
+    assert.equal(textGeometry(boxes(2100),800,100),2);
+    assert.equal(textGeometry(boxes(2150),800,100),0);
+    const hidden=boxes(0);hidden[0].visible=false;
+    assert.equal(textGeometry(hidden,800,100),0);
+    const clipped=boxes(0);clipped[0].box.left=-500;clipped[0].box.right=300;
+    assert.equal(textGeometry(clipped,800,100),0);
+    assert.equal(textGeometry(Array(2049).fill(boxes(0)[0]),800,100),0);
+});

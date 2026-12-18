@@ -190,6 +190,8 @@ pub(crate) fn private_reader_with_transport(
             ""
         };
         format!("id=\"chapter-text\" data-free-s3-chapter=\"{chapter_id}\" data-free-s3-version=\"{}\" data-free-s3-csrf=\"{}\" data-free-private-revision=\"{expected_revision}\" data-free-private-completed=\"{completed}\"{pack_attr}{same_origin_attr}",chapter.version_id,escape_html(csrf))
+    } else if !requires_same_origin && !chapter.body_markdown.trim().is_empty() {
+        format!("data-flow-private-csrf=\"{}\"", escape_html(csrf))
     } else {
         String::new()
     };

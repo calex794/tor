@@ -9,10 +9,11 @@ module.exports = async function browserAcceptance({assert,base,endpoint,wait,sto
     {url:base,name:'tor-dev-csrf',value:reader.csrf,httpOnly:true}
   ];
   try {
-    const url = i => base+'/reader/'+editions[i][0];
+    const url = i => base+(i ? '/read/' : '/reader/')+editions[i][0];
     const guest = await browser.newPage();
     assert.equal((await guest.goto(url(0))).status(),200);
     assert.equal(await guest.locator('meta[name=tor-reading-offer]').count(),0);
+    assert.match((await guest.request.get(url(1),{maxRedirects:0})).headers().location, /\/login\?next=/);
     await guest.close();
     const disabled = await browser.newContext({javaScriptEnabled:false});
     await disabled.addCookies(cookies);
@@ -21,7 +22,11 @@ module.exports = async function browserAcceptance({assert,base,endpoint,wait,sto
     plain.on('request',req=>{ if (req.url()===endpoint) unexpected++; });
     assert.equal((await plain.goto(url(0))).status(),200);
     assert.equal(await plain.locator('meta[name=tor-reading-offer]').count(),1);
+    assert.equal((await plain.goto(url(1))).status(),200);
+    assert.equal(await plain.locator('meta[name=tor-reading-offer]').count(),1);
+    assert.equal(await plain.locator('article[data-flow-private-csrf] .reader-piece__text span[data-md-start]').count()>0,true);
     assert.equal(unexpected,0);
+    assert.equal((await disabled.request.head(url(1))).status(),200);
     await disabled.close();
 
     const context = await browser.newContext({viewport:{width:950,height:780}});
@@ -51,6 +56,8 @@ module.exports = async function browserAcceptance({assert,base,endpoint,wait,sto
       await page.route(endpoint, async route=>{
         try {
           const req = route.request(), body = req.postDataBuffer();
+          if (i && (req.headers()['content-type']==='application/vnd.tor.reading+json' || body?.[0]===3))
+            assert.equal(req.headers().referer, undefined);
           if (req.headers()['content-type']==='application/vnd.tor.reading+json') {
             assert.deepEqual(Object.keys(req.postDataJSON()).sort(),['action','offer']);
             assert.equal(req.postDataJSON().action,'start');
@@ -76,8 +83,9 @@ module.exports = async function browserAcceptance({assert,base,endpoint,wait,sto
         }
       });
       assert.equal((await page.goto(url(i))).status(),200);
-      await page.locator('[data-free-progress-chapter] span[data-md-start]').first()
-        .evaluate(el=>el.scrollIntoView({block:'center'}));
+      const selector = i ? 'article[data-flow-private-csrf] .reader-piece__text span[data-md-start]' :
+        '[data-free-progress-chapter] span[data-md-start]';
+      await page.locator(selector).first().evaluate(el=>el.scrollIntoView({block:'center'}));
     }));
     const end = Date.now()+110000;
     const overlap = ()=>[...slots[0]].filter(slot=>slots[1].has(slot)).length;
@@ -97,7 +105,7 @@ module.exports = async function browserAcceptance({assert,base,endpoint,wait,sto
     }
     assert.deepEqual(times(rows[0][0]),[...windows.values()].sort((a,b)=>a[0]-b[0]));
     console.log('FLOW_V3_LIVE_BROWSER_OK',JSON.stringify({tabs:2,editions:2,sessions:1,
-      overlap:overlap(),uniqueSlots:new Set([...slots[0],...slots[1]]).size,
+      privatePlaintext:true,overlap:overlap(),uniqueSlots:new Set([...slots[0],...slots[1]]).size,
       retry:repeated,delivered,auto:true,guest:false,noJS:false}));
   } finally { await browser.close(); }
 };

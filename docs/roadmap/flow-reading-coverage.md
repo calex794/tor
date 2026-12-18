@@ -107,6 +107,14 @@ A GCM tag fault retains a matching ciphertext SHA-256. JavaScript-disabled
 contexts must never fetch a body. The test deliberately supplies no V3
 offer. It proves neither production permission nor successful collection.
 
+The first incremental implementation also admits the account-only /read/{id}
+plaintext render after its exact open succeeds. The existing V3 issuer still
+enforces the same public unrestricted BASIC/FREE edition policy; no additional
+publication authority is granted. Private geometry excludes interleaved save
+forms and measures only text rectangles, with a 2,048-piece sampling bound.
+The live two-tab test now combines public and private routes, including
+disabled JavaScript and absence of a private telemetry referrer.
+
 Integrated acceptance still requires disposable PostgreSQL and Chromium
 with real publication, login, owner, saved revision, refund, Layer expiry,
 guest, disabled-JS, visibility, refresh, multitab and dropped-ACK cases.

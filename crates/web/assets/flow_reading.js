@@ -1,18 +1,24 @@
 // The server includes this asset only for verified plaintext FREE renders.
 // No text, chapter identifiers, account data or tokens enter browser storage.
 const marker = document.head.querySelector('meta[name="tor-reading-offer"]');
-const article = document.querySelector('[data-free-reader] [data-free-progress-chapter]');
-const csrf = article?.dataset.freeProgressCsrf;
+const article = document.querySelector('[data-free-reader] [data-free-progress-chapter], ' +
+  '[data-free-reader] article[data-flow-private-csrf]');
+const privateReader = article?.hasAttribute('data-flow-private-csrf');
+const csrf = privateReader ? article.dataset.flowPrivateCsrf : article?.dataset.freeProgressCsrf;
 if (!article || article.dataset.freeProgressArchive === '1' ||
     !/^[A-Za-z0-9_-]{75}$/.test(marker?.content || '') ||
     !/^[A-Za-z0-9_-]{43}$/.test(csrf || '')) return;
-const runs = article.querySelectorAll('span[data-md-start]');
-if (!runs.length) return;
+const runs = privateReader ? [] : article.querySelectorAll('span[data-md-start]');
+const pieces = privateReader ? [...article.querySelectorAll(':scope > .reader-piece > .reader-piece__text')]
+  .filter(piece => piece.querySelector('span[data-md-start]') && piece.textContent.trim()) : [];
+// Bound synchronous layout work. An oversized private page is readable, but
+// has unknown telemetry rather than a guessed segment mask.
+if (privateReader ? !pieces.length || pieces.length > 2048 : !runs.length) return;
 const api = '/api/v1/flow/observations';
-const {createTracker, createSchedule, encodeTransport} = FlowReadingCore;
+const {createTracker, createSchedule, encodeTransport, textGeometry} = FlowReadingCore;
 const headers = {'X-Tor-Observation': '1'};
 const options = {method: 'POST', credentials: 'same-origin', mode: 'same-origin',
-  cache: 'no-store', redirect: 'error', referrerPolicy: 'same-origin'};
+  cache: 'no-store', redirect: 'error', referrerPolicy: privateReader ? 'no-referrer' : 'same-origin'};
 let current, successor, tracker, schedule, interval, anchor;
 let stopped = false, hidden = false, controlPending = false, sending = false;
 let retryAt = 0, retryCount = 0, rotation = 0, frozen = null;
@@ -23,6 +29,14 @@ function geometry() {
   if (!article.isConnected || !visible() || getComputedStyle(article).visibility !== 'visible') return 0;
   const box = article.getBoundingClientRect();
   if (box.height <= 0 || box.width <= 0 || box.bottom <= 0 || box.top >= innerHeight) return 0;
+  if (privateReader) {
+    // Each piece contains only rendered Markdown. The intervening save forms
+    // and spacing are not part of the virtual, contiguous chapter.
+    return textGeometry(pieces.map(piece => ({
+      box: piece.getBoundingClientRect(),
+      visible: piece.isConnected && getComputedStyle(piece).visibility === 'visible'
+    })), innerWidth, innerHeight);
+  }
   const width = Math.max(0, Math.min(box.right, innerWidth) - Math.max(box.left, 0));
   const top = runs[0].getBoundingClientRect().top;
   const size = (runs[runs.length - 1].getBoundingClientRect().bottom - top) / 16;
@@ -62,6 +76,7 @@ function permission(value) {
 
 async function authorize() {
   if (!visible() || stopped || controlPending || performance.now() < retryAt) return;
+  if (privateReader && !current && !geometry()) return;
   controlPending = true;
   try {
     const request = current ? {action:'renew', grant:current.grant} :

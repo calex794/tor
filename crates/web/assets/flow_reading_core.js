@@ -155,6 +155,40 @@ function createTracker(start, idleMs = 90000) {
     snapshot: () => [...windows.values()].map(f => ({...f}))};
 }
 
-return {encode, decode, encodeTransport, decodeTransport, delay, createSchedule, createTracker};
+// A private reader interleaves chapter text with independent save forms.
+// Project only text rectangles onto a virtual vertical text axis. The threshold
+// matches the existing 60% of the smaller of one segment and the viewport.
+function textGeometry(pieces, width, height) {
+  if (!(width > 0 && height > 0) || !pieces.length || pieces.length > 2048) return 0;
+  let total = 0;
+  for (const {box} of pieces) {
+    if (!Number.isFinite(box.height) || !Number.isFinite(box.width) ||
+        box.height < 0 || box.width < 0) return 0;
+    total += box.height;
+  }
+  const segment = total / 16;
+  if (!(segment > 0 && Number.isFinite(segment))) return 0;
+  const seen = new Float64Array(16);
+  let at = 0;
+  for (const {box, visible} of pieces) {
+    const start = at;
+    at += box.height;
+    if (!visible || !(box.width > 0 && box.height > 0)) continue;
+    const left = Math.max(0, box.left), right = Math.min(width, box.right);
+    const top = Math.max(0, box.top), bottom = Math.min(height, box.bottom);
+    if (!(right > left && bottom > top)) continue;
+    const fraction = Math.min(1, (right - left) / Math.min(width, box.width));
+    const from = start + top - box.top, to = start + bottom - box.top;
+    for (let i = 0; i < 16; ++i) {
+      seen[i] += fraction * Math.max(0, Math.min(to, (i + 1) * segment) - Math.max(from, i * segment));
+    }
+  }
+  const threshold = Math.min(segment, height) * 0.6;
+  let mask = 0;
+  for (let i = 0; i < 16; ++i) if (seen[i] >= threshold) mask |= 1 << i;
+  return mask;
+}
+
+return {encode, decode, encodeTransport, decodeTransport, delay, createSchedule, createTracker, textGeometry};
 })();
 if (typeof module !== 'undefined') module.exports = FlowReadingCore;
