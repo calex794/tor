@@ -113,7 +113,7 @@ test('automatic reader, two renewals, idle flush and complete UTC slots',async()
   const start=1797670001234, slots=new Set(), grants=[], errors=[], handlers={};
   let elapsed=0, tick;
   const span={getBoundingClientRect:()=>({top:0,bottom:400})};
-  const article={isConnected:true,querySelectorAll:()=>[span],dataset:{freeProgressCsrf:'a'.repeat(43)},
+  const article={isConnected:true,hasAttribute:()=>false,querySelectorAll:()=>[span],dataset:{freeProgressCsrf:'a'.repeat(43)},
     getBoundingClientRect:()=>({top:0,bottom:400,width:100,left:0,right:100,height:400})};
   const document={visibilityState:'visible',head:{querySelector:()=>({content:'c'.repeat(75)})},
     querySelector:()=>article,addEventListener(){},removeEventListener(){}};
