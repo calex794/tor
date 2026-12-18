@@ -434,6 +434,45 @@ async fn administrator_report_uses_fresh_roles_and_ssr_proofs_are_from_trusted_r
             .await,
         StatusCode::BAD_REQUEST,
     );
+    let sessions = format!("{REPORT}?view=reading-sessions&days=7");
+    private(
+        &f.send("GET", &sessions, "", ORIGIN, "").await,
+        StatusCode::UNAUTHORIZED,
+    );
+    let response = f.send("GET", &sessions, &f.cookie, ORIGIN, "").await;
+    private(&response, StatusCode::OK);
+    assert_eq!(response.headers()["x-robots-tag"], "noindex, nofollow");
+    let html = text(response).await;
+    assert!(html.contains("Читательские сессии FLOW"));
+    assert!(!html.contains("data-flow-proof"));
+    assert!(html.contains("Охват неизвестен") || html.contains("flow-reading-daily"));
+    for suffix in [
+        "&surface=catalog",
+        "&reader=1",
+        "&days=30",
+        "&dataset=legacy",
+    ] {
+        private(
+            &f.send("GET", &format!("{sessions}{suffix}"), &f.cookie, ORIGIN, "")
+                .await,
+            StatusCode::BAD_REQUEST,
+        );
+    }
+    sql(
+        &f.url,
+        &format!("DELETE FROM account_roles WHERE user_id={}", f.actor),
+    );
+    private(
+        &f.send("GET", &sessions, &f.cookie, ORIGIN, "").await,
+        StatusCode::FORBIDDEN,
+    );
+    sql(
+        &f.url,
+        &format!(
+            "INSERT INTO account_roles(user_id,role) VALUES({},'administrator')",
+            f.actor
+        ),
+    );
     let home = text(f.send("GET", "/", "", ORIGIN, "").await).await;
     assert!(home.contains("data-flow-proof=\""));
     assert!(home.contains("/assets/flow-observations.js"));
@@ -720,3 +759,6 @@ mod health;
 
 #[path = "exposure_http_pg/editorial_manifest.rs"]
 mod editorial_manifest;
+
+#[path = "exposure_http_pg/reading.rs"]
+mod reading;

@@ -1,3 +1,4 @@
+use super::compact_config::Mode;
 use super::{ObservationCollector, Runtime};
 use axum::{http::Uri, Router};
 use tokio::task::JoinHandle;
@@ -42,36 +43,72 @@ async fn start_inner(
     let secure = origin.starts_with("https://");
     let guard = crate::editorial_http::observation_guard(&accounts);
     let (mut runtime, mut worker) = Runtime::new(accounts, origin, secure, Some(guard));
+    let mode = match super::compact_config::mode_from_env() {
+        Ok(mode) => mode,
+        Err(()) => {
+            runtime.disable_legacy();
+            tracing::warn!("FLOW mode invalid; observations disabled");
+            return (runtime.attach_routes(app), None);
+        }
+    };
+    if mode == Mode::Compact {
+        runtime.disable_legacy();
+        worker.legacy_enabled = false;
+        worker.health = worker.health.clone().with_compact_health();
+        if !managed {
+            return (runtime.attach_routes(app), None);
+        }
+    }
     let enabled = !std::env::var("TOR_FLOW_OBSERVATIONS_ENABLED")
         .is_ok_and(|v| matches!(v.as_str(), "0" | "false" | "off"));
-    if !enabled || !worker.store.available().await || !worker.health.available().await {
-        return (runtime.attach_routes(app), None);
-    }
-    if worker.prepare().await.is_err() {
+    if !enabled
+        || !worker.health.available().await
+        || (worker.legacy_enabled && !worker.store.available().await)
+    {
         return (runtime.attach_routes(app), None);
     }
     if managed {
-        match super::compact_config::from_env() {
+        match super::compact_config::from_env(mode) {
             Ok(Some(keys)) => {
                 let store = tor_recommendations::repositories::exposure::PgFlowEngine::new(
                     runtime.accounts.pool().clone(),
                 );
                 if store.available().await {
                     runtime = runtime.with_compact_policy(keys, crate::editorial_http::enabled());
-                    if std::env::var("TOR_FLOW_HEARTBEAT_SHADOW_ENABLED").as_deref() == Ok("1")
+                    if (mode == Mode::Compact
+                        || std::env::var("TOR_FLOW_HEARTBEAT_SHADOW_ENABLED").as_deref() == Ok("1"))
                         && let Some(collector) = runtime.compact.as_mut()
                     {
                         collector.enable_heartbeat();
                     }
                 } else {
-                    tracing::warn!("FLOW compact shadow schema unavailable; legacy remains active");
+                    tracing::warn!("FLOW compact schema unavailable");
                 }
             }
-            Ok(None) => {}
+            Ok(None) => {
+                let store = tor_recommendations::repositories::exposure::PgFlowEngine::new(
+                    runtime.accounts.pool().clone(),
+                );
+                if store.reading_available().await
+                    && let Some(keys) = super::compact_config::reading_keys()
+                {
+                    let mut collector =
+                        super::compact::Collector::new(&runtime.accounts, keys, false);
+                    collector.cards_enabled = false;
+                    runtime.compact = Some(collector);
+                }
+            }
             Err(()) => {
-                tracing::warn!("FLOW compact shadow configuration invalid; legacy remains active");
+                tracing::warn!("FLOW compact configuration invalid");
             }
         }
+    }
+    if mode == Mode::Compact && runtime.compact.is_none() {
+        // Never silently fall back to per-card writes when standalone is selected.
+        return (runtime.attach_routes(app), None);
+    }
+    if worker.prepare().await.is_err() {
+        return (runtime.attach_routes(app), None);
     }
     let compact = runtime.spawn_compact_worker();
     let mut collector = worker.spawn_managed();
