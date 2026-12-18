@@ -15,7 +15,7 @@ use tor_recommendations::{
         exposure::ExposureError,
         flow_engine::{
             heartbeat,
-            reading_session::transport as reading_transport,
+            reading_session::{grant::GrantKeyring, transport as reading_transport},
             wire::MAX_FRAME_BYTES,
             witness::{Keyring, Tag},
         },
@@ -49,6 +49,10 @@ impl Collector {
 
     pub(super) fn heartbeat_enabled(&self) -> bool {
         self.heartbeat_enabled
+    }
+
+    pub(super) fn reading_keys(&self) -> Option<GrantKeyring> {
+        self.keys.reading_grants()
     }
 
     pub(super) fn store(&self) -> PgFlowEngine {

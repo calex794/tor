@@ -1,0 +1,222 @@
+//! Exercise the real reader, issuer, and collector as the application role.
+use super::*;
+use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
+
+async fn control(app: &Router, cookies: &str, csrf: &str, body: &Value) -> Response {
+    app.clone()
+        .oneshot(
+            Request::post(API)
+                .header(header::ORIGIN, ORIGIN)
+                .header(header::COOKIE, cookies)
+                .header(header::CONTENT_TYPE, "application/vnd.tor.reading+json")
+                .header("x-tor-observation", "1")
+                .header("x-csrf-token", csrf)
+                .body(Body::from(body.to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap()
+}
+
+async fn reply(response: Response) -> Value {
+    private(&response, StatusCode::OK);
+    serde_json::from_str(&text(response).await).unwrap()
+}
+
+fn tag(value: &Value) -> [u8; 32] {
+    URL_SAFE_NO_PAD
+        .decode(value["grant"].as_str().unwrap())
+        .unwrap()
+        .try_into()
+        .unwrap()
+}
+
+async fn page(app: &Router, chapter: i64, cookies: &str) -> String {
+    let path = format!("/reader/{chapter}");
+    let page = super::super::send(app, "GET", &path, cookies, ORIGIN, "").await;
+    assert_eq!(page.status(), StatusCode::OK);
+    assert_eq!(page.headers()[header::CACHE_CONTROL], "no-store");
+    text(page).await
+}
+
+fn seed(f: &Fixture) -> (i64, i64) {
+    let chapter = sql(
+        &f.url,
+        &format!(
+            "INSERT INTO chapters(book_id,chapter_no,title,visibility,access_level,price_amount)
+             VALUES({},1,'Reading test','public','free',0) RETURNING id",
+            f.book
+        ),
+    )
+    .parse()
+    .unwrap();
+    let version = sql(
+        &f.url,
+        &format!(
+            "INSERT INTO chapter_versions(chapter_id,version_no,body_markdown)
+             VALUES({chapter},1,'Full reading test') RETURNING id"
+        ),
+    )
+    .parse()
+    .unwrap();
+    sql(
+        &f.url,
+        &format!(
+            "INSERT INTO chapter_publications(chapter_id,version_id) VALUES({chapter},{version})"
+        ),
+    );
+    (chapter, version)
+}
+
+// Move the already issued test grant to the renewal boundary without
+// sleeping thirteen minutes or adding a production clock override.
+fn near_expiry(f: &Fixture, sid: i64, edition: i64, issued: u64) -> Value {
+    let owner = std::env::var("MIGRATOR_URL").unwrap();
+    assert!(owner.starts_with("postgresql://tor_migrator:"));
+    assert!(owner.ends_with(&format!(
+        "@127.0.0.1:{}/tor_ci",
+        std::env::var("FLOW_TEST_PG_PORT").unwrap_or_else(|_| "5432".into())
+    )));
+    let started = issued - 800;
+    let scope = Scope {
+        session_id: u64::try_from(sid).unwrap(),
+        edition_id: u64::try_from(edition).unwrap(),
+        epoch: sql(
+            &f.url,
+            &format!("SELECT epoch FROM flow_reading_sessions WHERE sid={sid}"),
+        )
+        .parse()
+        .unwrap(),
+        binding: session_token_digest(f.cookie.strip_prefix("tor-dev-session=").unwrap()),
+        session_started_at: started,
+    };
+    let (tag, grant) = Keyring::new(Key::new(1, [5; 32]).unwrap(), None)
+        .unwrap()
+        .reading_grants()
+        .unwrap()
+        .issue(scope, started)
+        .unwrap();
+    let digest = hex::encode(Sha256::digest(tag));
+    let end = grant.expires_at();
+    sql(
+        &owner,
+        &format!(
+            "BEGIN; UPDATE flow_reading_sessions SET started_at={started} WHERE sid={sid};
+             UPDATE flow_reading_grants SET digest=decode('{digest}','hex'),
+             issued_at={started},expires_at={end} WHERE sid={sid}; COMMIT"
+        ),
+    );
+    json!({"action":"renew","grant":URL_SAFE_NO_PAD.encode(tag)})
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires disposable PostgreSQL 18 tor_ci"]
+async fn verified_render_opt_in_renewal_and_erasure() {
+    let f = Fixture::new().await;
+    let (chapter, version) = seed(&f);
+    let catalog = PgCatalog::connect(&f.url).await.unwrap();
+    let router = tor_web::router_with_postgres_reading_auth(
+        catalog.clone(),
+        PgReader::new(catalog.pool()),
+        PgAccounts::from_pool(catalog.pool()),
+        false,
+        ORIGIN.into(),
+    );
+    let keys = Keyring::new(Key::new(1, [5; 32]).unwrap(), None).unwrap();
+    let app = f.runtime.clone().with_compact_engine(keys).attach(router);
+    let csrf = generate_session_token();
+    let cookies = format!("{}; tor-dev-csrf={csrf}", f.cookie);
+    let marker = "<meta name=\"tor-reading-offer\" content=\"";
+    assert!(!page(&app, chapter, "").await.contains(marker));
+    let html = page(&app, chapter, &cookies).await;
+    let offer = html.split_once(marker).unwrap().1.split('"').next().unwrap();
+    let raw = URL_SAFE_NO_PAD.decode(offer).unwrap();
+    let sid = i64::from_be_bytes(raw[..8].try_into().unwrap());
+    let count = format!("SELECT count(*) FROM flow_reading_grants WHERE sid={sid}");
+    let start = json!({"action":"start","offer":offer,"consent":true});
+    let refused = json!({"action":"start","offer":offer,"consent":false});
+    private(
+        &control(&app, &cookies, &csrf, &refused).await,
+        StatusCode::FORBIDDEN,
+    );
+    private(
+        &control(&app, &cookies, "invalid", &start).await,
+        StatusCode::FORBIDDEN,
+    );
+    let mut forged = start.clone();
+    forged["edition"] = json!(version);
+    private(
+        &control(&app, &cookies, &csrf, &forged).await,
+        StatusCode::BAD_REQUEST,
+    );
+    assert_eq!(sql(&f.url, &count), "0");
+    let (one, two) = tokio::join!(
+        control(&app, &cookies, &csrf, &start),
+        control(&app, &cookies, &csrf, &start)
+    );
+    let first = reply(one).await;
+    assert_eq!(first, reply(two).await);
+    let issued = first["issued_at"].as_u64().unwrap();
+    assert_eq!(first["expires_at"], issued + 900);
+    let early = json!({"action":"renew","grant":first["grant"]});
+    assert_eq!(
+        first,
+        reply(control(&app, &cookies, &csrf, &early).await).await
+    );
+    assert_eq!(sql(&f.url, &count), "1");
+
+    let renew = near_expiry(&f, sid, version, issued);
+    let second = reply(control(&app, &cookies, &csrf, &renew).await).await;
+    assert_ne!(renew["grant"], second["grant"]);
+    assert_eq!(
+        second,
+        reply(control(&app, &cookies, &csrf, &renew).await).await
+    );
+    assert_eq!(sql(&f.url, &count), "2");
+    let window = second["issued_at"].as_u64().unwrap() / 900 * 30;
+    let packet = SignedFrame {
+        tag: tag(&second),
+        frame: ReadingFrame::new(window, 0, 0, 1).unwrap(),
+    };
+    private(&send(&app, &cookies, packet).await, StatusCode::NO_CONTENT);
+    let state = format!(
+        "SELECT count(*) FROM flow_reading_editions WHERE sid={sid} AND edition={version}"
+    );
+    assert_eq!(sql(&f.url, &state), "1");
+    sql(
+        &f.url,
+        &format!(
+            "WITH next AS (INSERT INTO chapter_versions(chapter_id,version_no,body_markdown)
+               VALUES({chapter},2,'Replaced') RETURNING id)
+             UPDATE chapter_publications SET version_id=next.id FROM next WHERE chapter_id={chapter}"
+        ),
+    );
+    private(
+        &control(&app, &cookies, &csrf, &renew).await,
+        StatusCode::FORBIDDEN,
+    );
+    let forget = json!({"action":"forget","grant":second["grant"]});
+    private(
+        &control(&app, &cookies, &csrf, &forget).await,
+        StatusCode::NO_CONTENT,
+    );
+    assert_eq!(sql(&f.url, &state), "0");
+    assert_eq!(sql(&f.url, &count), "0");
+    private(&send(&app, &cookies, packet).await, StatusCode::FORBIDDEN);
+    private(
+        &control(&app, &cookies, &csrf, &start).await,
+        StatusCode::FORBIDDEN,
+    );
+    sql(
+        &f.url,
+        &format!(
+            "BEGIN; DELETE FROM flow_reading_sessions WHERE sid={sid};
+             DELETE FROM reader_free_opened_editions WHERE chapter_id={chapter};
+             DELETE FROM chapter_publications WHERE chapter_id={chapter};
+             DELETE FROM chapter_versions WHERE chapter_id={chapter};
+             DELETE FROM chapters WHERE id={chapter}; COMMIT"
+        ),
+    );
+    f.cleanup().await;
+    println!("FLOW_READING_ISSUER_OK opt_in=true renewal=true replaced_denied=true erased=true");
+}

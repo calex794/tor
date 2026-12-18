@@ -168,3 +168,6 @@ async fn reading_v3_only_acknowledges_authorized_commits() {
     f.cleanup().await;
     println!("FLOW_READING_HTTP_OK login=true durable_ack=true replay=true revoked=true batch_atomic=true");
 }
+
+#[path = "issuer.rs"]
+mod issuer;

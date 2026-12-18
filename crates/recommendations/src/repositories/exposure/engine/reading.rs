@@ -10,6 +10,7 @@ use sha2::{Digest, Sha256};
 use sqlx::Row;
 use std::collections::BTreeMap;
 
+mod issuer;
 mod lifecycle;
 mod project;
 mod report;
@@ -39,6 +40,28 @@ fn unsigned(value: i64) -> Result<u64, ExposureError> {
     u64::try_from(value).map_err(|_| ExposureError::Unavailable)
 }
 
+fn restore_grant(row: &PgRow, epoch: i64, binding: Tag) -> Result<Grant, ExposureError> {
+    let sid = row.try_get("sid")?;
+    let edition = row.try_get("edition")?;
+    // Never store the binding. A different live login reconstructs
+    // different HMAC input and cannot authenticate even an exact replay.
+    let scope = Scope {
+        session_id: unsigned(sid)?,
+        edition_id: unsigned(edition)?,
+        epoch: unsigned(epoch)?,
+        binding,
+        session_started_at: unsigned(row.try_get("started_at")?)?,
+    };
+    Grant::restore(GrantRecord {
+        scope,
+        key_id: u32::try_from(row.try_get::<i64, _>("key_id")?)
+            .map_err(|_| ExposureError::Unavailable)?,
+        issued_at: unsigned(row.try_get("issued_at")?)?,
+        expires_at: unsigned(row.try_get("expires_at")?)?,
+    })
+    .ok_or(ExposureError::Forbidden)
+}
+
 impl Admission {
     fn restore(row: &PgRow, epoch: i64, binding: Tag, now: i64) -> Result<Self, ExposureError> {
         if row.try_get::<i64, _>("epoch")? != epoch {
@@ -54,23 +77,7 @@ impl Admission {
         }
         let sid = row.try_get("sid")?;
         let edition = row.try_get("edition")?;
-        // Never store the binding. A different live login reconstructs
-        // different HMAC input and cannot authenticate even an exact replay.
-        let scope = Scope {
-            session_id: unsigned(sid)?,
-            edition_id: unsigned(edition)?,
-            epoch: unsigned(epoch)?,
-            binding,
-            session_started_at: unsigned(row.try_get("started_at")?)?,
-        };
-        let grant = Grant::restore(GrantRecord {
-            scope,
-            key_id: u32::try_from(row.try_get::<i64, _>("key_id")?)
-                .map_err(|_| ExposureError::Unavailable)?,
-            issued_at: unsigned(row.try_get("issued_at")?)?,
-            expires_at: unsigned(row.try_get("expires_at")?)?,
-        })
-        .ok_or(ExposureError::Forbidden)?;
+        let grant = restore_grant(row, epoch, binding)?;
         Ok(Self {
             sid,
             edition,

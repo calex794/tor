@@ -31,6 +31,8 @@ pub use compact_worker::CompactWorker;
 pub use control::ObservationCollector;
 use gate::Gate;
 pub use gate::QueueProbe;
+mod reading;
+pub(crate) use reading::ReadingPage;
 mod render;
 mod report;
 mod session_report;

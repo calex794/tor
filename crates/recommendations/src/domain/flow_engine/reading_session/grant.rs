@@ -4,10 +4,26 @@ use super::{ReadingFrame, SESSION_SLOTS, SLOT_SECONDS, WINDOW_SLOTS};
 use hmac::{Hmac, Mac};
 use sha2::Sha256;
 
+mod offer;
+
 type HmacSha256 = Hmac<Sha256>;
 pub type Tag = [u8; 32];
 pub const GRANT_SECONDS: u64 = 900;
 const DOMAIN: &[u8] = b"tor.flow.reading-grant.v1\0";
+
+/// Only the opt-in endpoint constructs these commands. A frame cannot
+/// mint its own scope or select a chapter.
+pub enum GrantRequest {
+    Start([u8; 56]),
+    Renew(Tag),
+    Forget(Tag),
+}
+
+pub struct GrantReply {
+    pub tag: Tag,
+    pub issued_at: u64,
+    pub expires_at: u64,
+}
 
 /// Construct only from current server authorization, never from frame data.
 /// The binding is an opaque server-issued value, not an IP or fingerprint.
@@ -144,16 +160,24 @@ impl GrantKeyring {
         Some((tag, grant))
     }
 
+    /// Recreate an already authorized response after a lost HTTP ACK.
+    pub(crate) fn reproduce(&self, grant: Grant) -> Option<Tag> {
+        let key = self.key(grant.key_id)?;
+        Some(mac(key, grant)?.finalize().into_bytes().into())
+    }
+
+    fn key(&self, id: u32) -> Option<&GrantKey> {
+        if id == self.active.id {
+            Some(&self.active)
+        } else {
+            self.previous.as_ref().filter(|key| key.id == id)
+        }
+    }
+
     /// Verifies only the immutable record, including the independent binding.
     /// An expired grant permits lookup of an exact prior receipt only.
     pub(crate) fn authenticate(&self, grant: Grant, tag: &[u8]) -> Option<()> {
-        let key = if grant.key_id == self.active.id {
-            &self.active
-        } else {
-            self.previous
-                .as_ref()
-                .filter(|key| key.id == grant.key_id)?
-        };
+        let key = self.key(grant.key_id)?;
         mac(key, grant)?.verify_slice(tag).ok()?;
         Some(())
     }

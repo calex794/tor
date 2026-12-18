@@ -111,6 +111,26 @@ pub(super) async fn append_script(
     let Ok(original) = std::str::from_utf8(&bytes) else {
         return Response::from_parts(parts, Body::from(bytes));
     };
+    // Only the verified reader handler can supply this extension. No
+    // grant or session on GET, including pages without any card proofs.
+    let mut rendered;
+    let original = if let (Some(state), Some(page), Some(head)) = (
+        state.as_ref(),
+        parts.extensions.remove::<super::ReadingPage>(),
+        original.find("</head>"),
+    ) && let Some(marker) = super::reading::marker(state, page)
+    {
+        rendered = original.to_owned();
+        rendered.insert_str(head, &marker);
+        no_store(&mut parts.headers);
+        parts.headers.remove(header::CONTENT_LENGTH);
+        if !rendered.contains("data-flow-proof=") {
+            return Response::from_parts(parts, Body::from(rendered));
+        }
+        rendered.as_str()
+    } else {
+        original
+    };
     if !original.contains("data-flow-proof=") {
         return Response::from_parts(parts, Body::from(bytes));
     }
