@@ -10,7 +10,7 @@ pub(super) async fn verify_flow(app: &Router, chapter: i64, version: i64, sessio
     verify_inner(app, chapter, version, session, false, true, false).await;
 }
 
-pub(super) async fn verify_flow_restricted(app: &Router, chapter: i64, version: i64, session: &str) {
+pub(super) async fn verify_restricted(app: &Router, chapter: i64, version: i64, session: &str) {
     verify_inner(app, chapter, version, session, false, true, true).await;
 }
 

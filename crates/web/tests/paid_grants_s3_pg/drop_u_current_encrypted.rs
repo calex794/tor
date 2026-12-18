@@ -204,7 +204,7 @@ pub(super) async fn verify(
         ),
     );
     assert_eq!(pg(url, &flow_authority), "t");
-    live_chromium::verify_flow_restricted(&flow_app, chapter, version, &source_token).await;
+    live_chromium::verify_restricted(&flow_app, chapter, version, &source_token).await;
     assert_eq!(
         pg(
             url,
