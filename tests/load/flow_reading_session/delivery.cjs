@@ -1,0 +1,242 @@
+'use strict';
+// F-12 / S046, #1959. Exercise the shipping text renderers in Chromium.
+// HTTP responses are synthetic. This test neither authorizes a real edition
+// nor proves the PostgreSQL ACL or the integrated FLOW collector.
+const assert = require('node:assert/strict');
+const {randomBytes, randomUUID, createHash, createCipheriv} = require('node:crypto');
+const {readFileSync} = require('node:fs');
+const {join} = require('node:path');
+const {gzipSync} = require('node:zlib');
+const {chromium} = require('playwright');
+
+const origin = 'http://127.0.0.1:48921';
+const csrf = randomBytes(32).toString('base64url');
+const text = 'Первая строка главы\n\nПоследний абзац 🔎';
+const body = Buffer.from(text);
+const sha = bytes => createHash('sha256').update(bytes).digest('hex');
+const digest = sha(body);
+const src = file => readFileSync(join(__dirname, '../../../crates/web/assets', file), 'utf8');
+const scripts = new Map([
+  ['newboo-free-s3-reader.js', src('newboo-free-s3-reader.js')],
+  ['newboo-paid-reader.mjs', src('newboo-paid-reader.mjs') + '\n' + src('newboo-paid-source.mjs')],
+  ['newboo-paid-comments.mjs', src('newboo-paid-comments.mjs')],
+  ['newboo-layer-reader.mjs', src('newboo-layer-reader.mjs')],
+  ['newboo-layer-free-reader.mjs', src('newboo-layer-free-reader.mjs')],
+  // Progress scripts are independent of text rendering.
+  ['newboo-free-progress-s3.js', ''],
+  ['newboo-archive-progress.js', '']
+]);
+
+function encrypted(free, fault) {
+  const id = randomUUID(), key = randomBytes(32), iv = randomBytes(12);
+  const aad = Buffer.from(['tor.encrypted.chapter.v1', '7', '23', id, digest, ''].join('\n'));
+  const aes = createCipheriv('aes-256-gcm', key, iv);
+  aes.setAAD(aad);
+  const bytes = Buffer.concat([aes.update(gzipSync(body)), aes.final(), aes.getAuthTag()]);
+  // Recalculate the transport checksum after tampering to exercise GCM.
+  if (fault === 'auth') bytes[bytes.length - 1] ^= 1;
+  const path = '/private/chapter-versions/' + id + '.enc';
+  const grant = {
+    schema: free ? 'tor.free-encrypted-single-grant.v1' : 'tor.paid_delivery.v1',
+    chapter_id: '7', version_id: '23', expires_at: new Date(Date.now() + 90000).toISOString(),
+    ...(free ? {plaintext_sha256: digest} : {protected_mode: 'pua_v1', assets: []}),
+    content: {
+      cipher: 'AES-256-GCM', codec: 'gzip', object_sha256: sha(bytes),
+      ciphertext_url: origin + path + '?X-Amz-Signature=' + randomBytes(32).toString('hex'),
+      nonce_b64u: iv.toString('base64url'), aad_b64u: aad.toString('base64url'),
+      dek_b64u: key.toString('base64url')
+    }
+  };
+  return {grant, bytes, path};
+}
+
+function shell(kind) {
+  const root = 'data-chapter-id="7" data-csrf-token="' + csrf + '" data-s3-origin="' + origin + '"';
+  const selected = kind.endsWith('-source') ? ' data-paid-verified-source="1" data-expected-version="23"' : '';
+  if (kind.startsWith('paid-')) {
+    return '<main data-paid-chapter-reader data-purchase-id="61" ' + root + selected + '>' +
+      '<div data-paid-status></div><article data-paid-content></article>' +
+      '<div data-paid-resume></div><div data-paid-completion></div></main>' +
+      '<script type="module" src="/assets/newboo-paid-reader.mjs"></script>';
+  }
+  if (kind.startsWith('layer-')) {
+    const archive = kind === 'layer-archive' || kind === 'layer-pack';
+    const name = archive ? 'layer-free' : 'layer';
+    return '<main data-' + (archive ? 'layer-free' : 'layer-chapter') + '-reader ' + root + selected + '>' +
+      '<div data-' + name + '-status></div><article data-' + name + '-content></article></main>' +
+      '<script type="module" src="/assets/newboo-' + name + '-reader.mjs"></script>';
+  }
+  return '<main data-free-reader><article id="chapter-text" data-free-s3-chapter="7" data-free-s3-version="23"' +
+    (kind === 'guest' ? '' : ' data-free-s3-csrf="' + csrf + '"') +
+    (kind === 'saved' ? ' data-free-s3-saved="1" data-free-s3-archive="1"' : '') +
+    (kind === 'pack' ? ' data-free-pack-reader="1"' : '') +
+    (kind === 'restricted' ? ' data-free-same-origin="1"' : '') +
+    (['cipher', 'guest', 'saved'].includes(kind) ? ' data-free-cipher-origin="' + origin + '"' : '') +
+    '></article></main><script defer src="/assets/newboo-free-s3-reader.js"></script>';
+}
+
+async function check(browser, kind, fault = '') {
+  const label = kind + '/' + (fault || 'ok');
+  const js = fault !== 'no-js';
+  const page = await browser.newPage({javaScriptEnabled: js});
+  const free = !kind.startsWith('paid-') && !kind.startsWith('layer-');
+  const paid = kind.startsWith('paid-');
+  const packageData = encrypted(free, fault);
+  const errors = [], unexpected = [];
+  const prefix = free || kind === 'layer-archive' || kind === 'layer-pack' ? 'x-tor-free-' : 'x-tor-paid-';
+  let release, blocked, delivered = 0, opened = 0, downloads = 0;
+  const gate = new Promise(resolve => { release = resolve; });
+  const requested = new Promise(resolve => { blocked = resolve; });
+  const result = () => ({
+    contentType: 'text/plain', body,
+    headers: {
+      [prefix + 'version-id']:
+        fault === 'version' ? '24' : '23',
+      [prefix + 'sha256']:
+        fault === 'hash' ? '0'.repeat(64) : digest,
+      [prefix + 'size']: String(body.length),
+      ...(prefix === 'x-tor-paid-' ? {'x-tor-paid-chapter-id': '7'} : {})
+    }
+  });
+  page.on('pageerror', () => errors.push('script'));
+  await page.route('**/*', async route => {
+    const req = route.request(), url = new URL(req.url()), path = url.pathname;
+    const respond = reply => route.fulfill(reply);
+    const json = value => respond({json: value});
+    try {
+      assert.equal(url.origin, origin);
+      if (path === '/') return respond({contentType:'text/html', body:'<!doctype html><meta charset="utf-8">' + shell(kind)});
+      if (path.startsWith('/assets/') && scripts.has(path.slice(8))) {
+        return respond({contentType:'application/javascript', body:scripts.get(path.slice(8))});
+      }
+      if (path === packageData.path || path === '/private/free-chapters/7/23.md') {
+        downloads++;
+        assert.equal(req.headers().referer, undefined);
+        assert.equal(req.headers()['x-csrf-token'], undefined);
+        return respond({contentType:'application/octet-stream', body:path === packageData.path ? packageData.bytes : body});
+      }
+      if (path === '/api/v1/chapters/7/free-open') {
+        opened++;
+        assert.equal(req.method(), 'POST');
+        assert.equal(req.headers()['x-csrf-token'], csrf);
+        assert.deepEqual(req.postDataJSON(), {version_id:'23', sha256:digest});
+        assert.ok(await page.locator('article').getByText('Последний абзац').isVisible());
+        return respond({status:fault === 'lost-open' ? 403 : 204});
+      }
+      if (path === '/api/v1/me/progress/purchased' || path === '/api/v1/me/progress/purchased/complete') {
+        assert.equal(req.method(), 'GET');
+        assert.equal(url.searchParams.get('version_id'), '23');
+        assert.equal(url.searchParams.get('purchase_id'), '61');
+        if (fault === 'late-denial' && path.endsWith('/complete')) {
+          assert.ok(await page.locator('article').getByText('Последний абзац').isVisible());
+          return respond({status:403});
+        }
+        return json({revision:0, available:false});
+      }
+      if (path === '/api/v1/reader/chapters/7/paid-comments' && req.method() === 'GET') {
+        return json({items:[], next_cursor:null});
+      }
+      if (path === '/api/v1/chapters/7/free-source-plan' && kind === 'pack') {
+        return json({schema:'tor.free-source-plan.v1', chapter_id:'7', version_id:'23',
+          transport:'gateway', size_bytes:body.length, sha256:digest});
+      }
+      if (kind === 'layer-pack' && path === '/api/v1/reader/layer/free/7/grant') return respond({status:404});
+      if (free) {
+        const method = kind === 'pack' ? 'free-pack-source' :
+          ['single', 'restricted'].includes(kind) ? 'free-grant' : 'free-cipher-grant';
+        assert.equal(path, '/api/v1/chapters/7/' + method);
+        assert.equal(req.method(), 'GET');
+        assert.equal(url.searchParams.get('mode'), kind === 'saved' ? 'saved' : null);
+        if (method === 'free-cipher-grant') assert.equal(url.searchParams.get('version_id'), '23');
+        if (kind === 'restricted') assert.equal(url.searchParams.get('format'), 'source');
+      } else {
+        assert.equal(req.method(), 'POST');
+        assert.equal(req.headers()['x-csrf-token'], csrf);
+        if (kind === 'layer-archive' || kind === 'layer-pack') {
+          assert.equal(path, '/api/v1/reader/layer/free/7/' + (kind === 'layer-pack' ? 'pack' : 'grant'));
+        } else {
+          assert.equal(path, '/api/v1/reader/chapters/7/delivery-grants');
+          assert.deepEqual(req.postDataJSON(), paid ? {purchase_id:'61'} : {source:'layer'});
+        }
+      }
+      delivered++;
+      blocked();
+      await gate;
+      if (fault === 'denied') return respond({status:403});
+      if (kind === 'single') return json({
+        schema:'tor.free-s3-grant.v1', chapter_id:'7', version_id:'23', size_bytes:body.length,
+        sha256:fault === 'hash' ? '0'.repeat(64) : digest,
+        url:origin + '/private/free-chapters/7/23.md?X-Amz-Expires=90&X-Amz-Signature=' + randomBytes(32).toString('hex')
+      });
+      if (['guest', 'saved', 'cipher', 'paid-cipher', 'layer-cipher'].includes(kind)) {
+        if (fault === 'version') packageData.grant.version_id = '24';
+        return json(packageData.grant);
+      }
+      return respond(result());
+    } catch (e) {
+      unexpected.push(e.name + '/' + req.resourceType());
+      blocked();
+      return route.abort();
+    }
+  });
+  try {
+    page.setDefaultTimeout(5000);
+    await page.goto(origin, {waitUntil:'domcontentloaded'});
+    if (js) {
+      let timer;
+      try {
+        await Promise.race([requested, new Promise((_, reject) => {
+          timer = setTimeout(() => reject(new Error(label + ': missing delivery request')), 5000);
+        })]);
+      } finally { clearTimeout(timer); }
+    }
+    const article = page.locator('article');
+    assert.equal(await article.innerText(), '', label + ' shell already contained text');
+    assert.equal(opened, 0, label);
+    release();
+    if (js) {
+      if (free) {
+        if (fault && fault !== 'lost-open') await article.locator('[role=alert]').waitFor();
+        else if (['guest', 'saved'].includes(kind)) await article.getByText('Последний абзац').waitFor();
+        else await page.locator('[data-free-open-confirmed="' + (fault ? '0' : '1') + '"]').waitFor();
+      } else {
+        const marker = page.locator('[data-paid-status],[data-layer-status],[data-layer-free-status]');
+        await marker.filter({hasText:fault ? /недоступ|не удалось/i : /завершена|защищённое чтение/i}).waitFor();
+      }
+    }
+    const rendered = !fault || fault === 'lost-open';
+    const content = await article.innerText();
+    assert.equal(content.includes('Первая строка главы'), rendered, label);
+    assert.equal(content.includes('Последний абзац 🔎'), rendered, label);
+    assert.equal(delivered, js ? 1 : 0, label);
+    assert.equal(opened, Number(rendered && free && !['guest', 'saved'].includes(kind)), label);
+    if (fault === 'auth') assert.equal(downloads, 1, label + ' did not reach ciphertext');
+    if (fault === 'version' || fault === 'denied') assert.equal(downloads, 0, label);
+    assert.deepEqual(errors, [], label);
+    assert.deepEqual(unexpected, [], label);
+    assert.deepEqual(await page.evaluate(() => [localStorage.length, sessionStorage.length, document.cookie]), [0,0,''], label);
+    if (paid && rendered) {
+      await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide', {persisted:true})));
+      assert.equal(await article.innerText(), '', label + ' paid text survived pagehide');
+    }
+  } catch (e) {
+    throw new Error(label + ' failed, page errors=' + errors.length + ', unexpected requests=' + unexpected.join(','), {cause:e});
+  } finally { release(); await page.close(); }
+}
+
+async function run() {
+  const browser = await chromium.launch({headless:true});
+  try {
+    const paths = ['single', 'restricted', 'pack', 'cipher', 'guest', 'saved', 'paid-cipher',
+      'paid-source', 'layer-cipher', 'layer-source', 'layer-archive', 'layer-pack'];
+    const cases = paths.flatMap(kind => [[kind], [kind, 'denied'], [kind, 'no-js'],
+      [kind, ['cipher', 'guest', 'saved', 'paid-cipher', 'layer-cipher'].includes(kind) ? 'auth' : 'hash']]);
+    cases.push(['cipher', 'version'], ['saved', 'version'], ['restricted', 'version'],
+      ['paid-source', 'version'], ['paid-cipher', 'late-denial'], ['cipher', 'lost-open']);
+    for (const test of cases) await check(browser, ...test);
+    console.log('FLOW_READER_DELIVERY_OK paths=' + paths.length + ' cases=' + cases.length +
+      ' chromium=true mock_http=true postgres=false');
+  } finally { await browser.close(); }
+}
+
+run().catch(e => { console.error(e); process.exitCode = 1; });
