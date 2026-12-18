@@ -79,13 +79,23 @@ pub(super) async fn event(state: &Runtime, headers: &HeaderMap, request: Request
         return private_response(StatusCode::PAYLOAD_TOO_LARGE, &[]);
     }
     // V3 has a distinct grant scope and must never reach card admission.
-    // Until the live issuer and session store are wired, do not acknowledge
-    // even a structurally valid frame or fall back to another protocol.
     if bytes.first() == Some(&reading_transport::VERSION) {
-        let status = if reading_transport::SignedFrame::decode(&bytes).is_some() {
-            StatusCode::UNSUPPORTED_MEDIA_TYPE
-        } else {
-            StatusCode::BAD_REQUEST
+        let Some(packet) = reading_transport::SignedFrame::decode(&bytes) else {
+            return private_response(StatusCode::BAD_REQUEST, &[]);
+        };
+        let outcome = tokio::time::timeout(
+            Duration::from_millis(950),
+            append_reading(state, collector, headers, packet),
+        )
+        .await;
+        let status = match outcome {
+            Ok(Ok(_)) => StatusCode::NO_CONTENT,
+            Ok(Err(ExposureError::Invalid)) => StatusCode::BAD_REQUEST,
+            Ok(Err(ExposureError::Forbidden | ExposureError::Missing)) => StatusCode::FORBIDDEN,
+            Ok(Err(ExposureError::TooEarly)) => StatusCode::TOO_EARLY,
+            Ok(Err(ExposureError::Expired)) => StatusCode::GONE,
+            Ok(Err(ExposureError::Capacity)) => StatusCode::TOO_MANY_REQUESTS,
+            _ => StatusCode::SERVICE_UNAVAILABLE,
         };
         return private_response(status, &[]);
     }
@@ -158,5 +168,35 @@ async fn append(
             epoch,
             collector.editorial_enabled,
         )
+        .await
+}
+
+// Login is only the transient, independent binding. This path cannot
+// mint a grant or start a session. No account ID enters the FLOW store.
+async fn append_reading(
+    state: &Runtime,
+    collector: &Collector,
+    headers: &HeaderMap,
+    packet: reading_transport::SignedFrame,
+) -> Result<(u64, u64), ExposureError> {
+    let token = state
+        .cookies
+        .session_token(headers)
+        .ok_or(ExposureError::Forbidden)?;
+    let epoch = state.gate.epoch().ok_or(ExposureError::Unavailable)?;
+    let binding = session_token_digest(&token);
+    state
+        .accounts
+        .active_session_user(&binding)
+        .await
+        .map_err(|_| ExposureError::Unavailable)?
+        .ok_or(ExposureError::Forbidden)?;
+    let keys = collector
+        .keys
+        .reading_grants()
+        .ok_or(ExposureError::Unavailable)?;
+    collector
+        .store
+        .append_reading_batch(&keys, binding, epoch, &[packet])
         .await
 }

@@ -1,6 +1,8 @@
 //! Durable issuer lookup and signed admission acceptance.
 use super::*;
 
+type IssuerRow = (i64, i64, Vec<u8>, i64, i64, i64, i64);
+
 /// A disposable trusted issuer table. The ingestion role can look up an
 /// opaque grant but cannot create or change its metadata.
 async fn install_grants(owner: &mut PgConnection) {
@@ -81,7 +83,7 @@ async fn apply_signed_live(
     .unwrap();
     let (epoch, started, seen, closed) = row?;
     // Re-resolve the immutable issuer record under the live session lock.
-    let row: Option<(i64, i64, Vec<u8>, i64, i64, i64, i64)> = sqlx::query_as(
+    let row: Option<IssuerRow> = sqlx::query_as(
         "SELECT edition,epoch,binding,started_at,key_id,issued_at,expires_at
          FROM rs_grant WHERE tag=$1 AND sid=$2",
     )

@@ -24,6 +24,7 @@ mod editorial;
 mod heartbeat;
 mod project;
 mod quiescent;
+mod reading;
 mod retention;
 mod rollup;
 

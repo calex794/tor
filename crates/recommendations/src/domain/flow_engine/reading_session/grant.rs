@@ -144,6 +144,20 @@ impl GrantKeyring {
         Some((tag, grant))
     }
 
+    /// Verifies only the immutable record, including the independent binding.
+    /// An expired grant permits lookup of an exact prior receipt only.
+    pub(crate) fn authenticate(&self, grant: Grant, tag: &[u8]) -> Option<()> {
+        let key = if grant.key_id == self.active.id {
+            &self.active
+        } else {
+            self.previous
+                .as_ref()
+                .filter(|key| key.id == grant.key_id)?
+        };
+        mac(key, grant)?.verify_slice(tag).ok()?;
+        Some(())
+    }
+
     /// Reject new writes at expiry, including late delivery. A previously
     /// committed receipt may be resolved separately by the existing collector.
     /// The clock and live scope must be read within the admission transaction.
@@ -161,14 +175,7 @@ impl GrantKeyring {
         {
             return None;
         }
-        let key = if grant.key_id == self.active.id {
-            &self.active
-        } else {
-            self.previous
-                .as_ref()
-                .filter(|key| key.id == grant.key_id)?
-        };
-        mac(key, grant)?.verify_slice(tag).ok()?;
+        self.authenticate(grant, tag)?;
         let frame = ReadingFrame::decode(bytes)?;
         let (window, foreground, _, _) = frame.parts();
         // Progress-only frames also need a window intersecting the grant.

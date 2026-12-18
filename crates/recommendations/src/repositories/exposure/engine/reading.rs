@@ -1,0 +1,220 @@
+//! Authenticated FLOW V3 admission. The issuer alone creates sessions and
+//! grants. Neither a client tag nor a login alone can create a reading scope.
+use super::{clock, epoch_fence, fixed, ExposureError, PgFlowEngine, PgRow, Postgres, Transaction};
+use crate::domain::flow_engine::reading_session::{
+    grant::{Grant, GrantKeyring, GrantRecord, Scope, Tag},
+    transport::SignedFrame,
+    FRAME_BYTES,
+};
+use sha2::{Digest, Sha256};
+use sqlx::Row;
+use std::collections::BTreeMap;
+
+mod lifecycle;
+mod project;
+
+const MAX_BATCH: usize = 256;
+const MAX_RECEIPTS: usize = 64;
+
+struct Admission {
+    sid: i64,
+    edition: i64,
+    grant: Grant,
+    receipts: Vec<u8>,
+    dirty: bool,
+}
+
+struct Claim {
+    sid: i64,
+    edition: i64,
+    window: i64,
+    foreground: i32,
+    engaged: i32,
+    segments: i32,
+}
+
+fn unsigned(value: i64) -> Result<u64, ExposureError> {
+    u64::try_from(value).map_err(|_| ExposureError::Unavailable)
+}
+
+impl Admission {
+    fn restore(row: &PgRow, epoch: i64, binding: Tag, now: i64) -> Result<Self, ExposureError> {
+        if row.try_get::<i64, _>("epoch")? != epoch {
+            return Err(ExposureError::Forbidden);
+        }
+        if row.try_get::<Option<i64>, _>("closed_at")?.is_some()
+            || now >= row.try_get::<i64, _>("due_at")?
+        {
+            return Err(ExposureError::Expired);
+        }
+        if now < row.try_get::<i64, _>("last_seen")? {
+            return Err(ExposureError::TooEarly);
+        }
+        let sid = row.try_get("sid")?;
+        let edition = row.try_get("edition")?;
+        // Never store the binding. A different live login reconstructs
+        // different HMAC input and cannot authenticate even an exact replay.
+        let scope = Scope {
+            session_id: unsigned(sid)?,
+            edition_id: unsigned(edition)?,
+            epoch: unsigned(epoch)?,
+            binding,
+            session_started_at: unsigned(row.try_get("started_at")?)?,
+        };
+        let grant = Grant::restore(GrantRecord {
+            scope,
+            key_id: u32::try_from(row.try_get::<i64, _>("key_id")?)
+                .map_err(|_| ExposureError::Unavailable)?,
+            issued_at: unsigned(row.try_get("issued_at")?)?,
+            expires_at: unsigned(row.try_get("expires_at")?)?,
+        })
+        .ok_or(ExposureError::Forbidden)?;
+        Ok(Self {
+            sid,
+            edition,
+            grant,
+            receipts: row
+                .try_get::<Option<Vec<u8>>, _>("frames")?
+                .unwrap_or_default(),
+            dirty: false,
+        })
+    }
+
+    fn accept(
+        &mut self,
+        keys: &GrantKeyring,
+        packet: &SignedFrame,
+        now: u64,
+    ) -> Result<Option<Claim>, ExposureError> {
+        let bytes = packet.frame.encode();
+        if self
+            .receipts
+            .chunks_exact(FRAME_BYTES)
+            .any(|saved| saved == bytes)
+        {
+            keys.authenticate(self.grant, &packet.tag)
+                .ok_or(ExposureError::Forbidden)?;
+            return Ok(None);
+        }
+        if now >= self.grant.expires_at() {
+            return Err(ExposureError::Expired);
+        }
+        let frame = keys
+            .admit(
+                self.grant,
+                &packet.tag,
+                self.grant.record().scope,
+                now,
+                &bytes,
+            )
+            .ok_or(ExposureError::Forbidden)?;
+        if self.receipts.len() >= MAX_RECEIPTS * FRAME_BYTES {
+            return Err(ExposureError::Capacity);
+        }
+        self.receipts.extend_from_slice(&bytes);
+        self.dirty = true;
+        let (window, foreground, engaged, segments) = frame.parts();
+        Ok(Some(Claim {
+            sid: self.sid,
+            edition: self.edition,
+            window: i64::try_from(window).map_err(|_| ExposureError::Invalid)?,
+            foreground: i32::try_from(foreground).map_err(|_| ExposureError::Invalid)?,
+            engaged: i32::try_from(engaged).map_err(|_| ExposureError::Invalid)?,
+            segments: i32::from(segments),
+        }))
+    }
+}
+
+impl PgFlowEngine {
+    /// All-or-nothing for already authenticated callers sharing one live
+    /// binding. Returns changed time and edition rows, not a count of reads.
+    pub async fn append_reading_batch(
+        &self,
+        keys: &GrantKeyring,
+        binding: Tag,
+        epoch: i64,
+        packets: &[SignedFrame],
+    ) -> Result<(u64, u64), ExposureError> {
+        if packets.is_empty() || packets.len() > MAX_BATCH {
+            return Err(ExposureError::Invalid);
+        }
+        let digests: Vec<Vec<u8>> = packets
+            .iter()
+            .map(|p| Sha256::digest(p.tag).to_vec())
+            .collect();
+        let mut tx = self.transaction().await?;
+        epoch_fence(&mut tx, Some(epoch), false).await?;
+        // Issuance, revocation, writers and the closer serialize on these
+        // rows. Read immutable grants again with a fresh READ COMMITTED
+        // snapshot after the locks, limited to exactly the locked parents.
+        let ids: Vec<i64> = sqlx::query_scalar(
+            "SELECT sid FROM public.flow_reading_sessions WHERE sid IN
+              (SELECT sid FROM public.flow_reading_grants WHERE digest=ANY($1::bytea[]))
+             ORDER BY sid FOR UPDATE",
+        )
+        .bind(&digests)
+        .fetch_all(&mut *tx)
+        .await?;
+        if ids.is_empty() {
+            return Err(ExposureError::Forbidden);
+        }
+        let rows = sqlx::query(
+            "SELECT g.digest,g.sid,g.edition,g.key_id,g.issued_at,g.expires_at,
+                    s.epoch,s.started_at,s.last_seen,s.due_at,s.closed_at,r.frames
+             FROM public.flow_reading_grants g
+             JOIN public.flow_reading_sessions s ON s.sid=g.sid
+             LEFT JOIN public.flow_reading_receipts r ON r.digest=g.digest
+             WHERE g.digest=ANY($1::bytea[]) AND g.sid=ANY($2::bigint[])",
+        )
+        .bind(&digests)
+        .bind(&ids)
+        .fetch_all(&mut *tx)
+        .await?;
+        let now = clock(&mut tx).await? / 1000;
+        let mut grants = BTreeMap::<Tag, Admission>::new();
+        for row in rows {
+            grants.insert(
+                fixed(&row, "digest")?,
+                Admission::restore(&row, epoch, binding, now)?,
+            );
+        }
+        let mut claims = Vec::with_capacity(packets.len());
+        for (packet, digest) in packets.iter().zip(&digests) {
+            let grant = grants
+                .get_mut(digest.as_slice())
+                .ok_or(ExposureError::Forbidden)?;
+            if let Some(claim) = grant.accept(keys, packet, unsigned(now)?)? {
+                claims.push(claim);
+            }
+        }
+        let mut changed = (0, 0);
+        if !claims.is_empty() {
+            changed = project::apply(&mut tx, &claims, now).await?;
+            save_receipts(&mut tx, grants).await?;
+        }
+        epoch_fence(&mut tx, Some(epoch), true).await?;
+        tx.commit().await?;
+        Ok(changed)
+    }
+}
+
+async fn save_receipts(
+    tx: &mut Transaction<'_, Postgres>,
+    grants: BTreeMap<Tag, Admission>,
+) -> Result<(), ExposureError> {
+    let (keys, frames): (Vec<_>, Vec<_>) = grants
+        .into_iter()
+        .filter(|(_, g)| g.dirty)
+        .map(|(key, g)| (key.to_vec(), g.receipts))
+        .unzip();
+    sqlx::query(
+        "INSERT INTO public.flow_reading_receipts(digest,frames)
+         SELECT * FROM unnest($1::bytea[], $2::bytea[])
+         ON CONFLICT(digest) DO UPDATE SET frames=EXCLUDED.frames",
+    )
+    .bind(keys)
+    .bind(frames)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}

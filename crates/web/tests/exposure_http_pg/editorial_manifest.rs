@@ -449,7 +449,7 @@ async fn check_reading_protocol_isolation(compact: &Router, tag: Tag) {
     let bytes = SignedFrame { tag, frame }.encode();
     private(
         &send_compact(compact, ORIGIN, &bytes).await,
-        StatusCode::UNSUPPORTED_MEDIA_TYPE,
+        StatusCode::FORBIDDEN,
     );
     private(
         &send_compact(compact, ORIGIN, &bytes[..51]).await,

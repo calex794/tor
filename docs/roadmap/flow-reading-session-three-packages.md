@@ -1,9 +1,9 @@
 # FLOW reading sessions: accelerated three-package delivery
 
-Status: A1 isolated candidate only; no installed schema, endpoint, production
-identity collection, session cookies, feature switch or deployment. Work from
-main 7bb780f5. Do not modify the exact candidate under SCALE (#1925), or revive
-the retired subject collector. Current FLOW page proof is actor-free.
+Status: B4 in draft. V3 accepts pre-authorized scopes on the compact
+collector in the candidate branch. The installed-schema tests supply a
+synthetic issuer. There is no live grant issuance, reader instrumentation,
+identity collection switch or deployment. Earlier sections are historical.
 
 ## Reuse and boundaries
 
@@ -243,3 +243,40 @@ This is a fail-closed dispatch boundary, not enabled reading collection.
 No additional service, runtime flag, schema migration or deployment.
 The trusted live issuer, bounded durable retention and runtime write path
 remain gates. Exact-head tests pending.
+
+## B4 — installed PostgreSQL projection and authenticated HTTP admission
+
+At 83657780, pg-reading-analytics job 154783792518 confirmed signed grant
+lookup, replay, revocation, session lifecycle and HTTP isolation. Integration
+Clippy failed on the test-only issuer tuple. Give it a name without suppressing
+the lint. The earlier batch ratios concern synthetic projection only.
+
+Migration 202999212255 is additive. PgFlowEngine now locks authorized session
+rows in order, rereads grant records, samples PostgreSQL time after locking,
+and uses the existing epoch fences on both sides of the transaction. Group
+1–256 signed frames with one verified binding. New time bits are unioned per
+session and UTC window, segments per immutable edition. Only changes advance
+last_seen. Up to 512 editions, 1024 grant slots per session and 64 distinct
+canonical frames per grant. Exact retries need the original authenticated
+scope, an active session and the same epoch. They can survive grant expiry
+until revocation or closure. New frames after grant expiry cannot write.
+No login digest, account id or bearer tag is stored. The existing active
+login digest is ephemeral HMAC input. The compact key rotation is reused
+with domain separation. The application cannot mint grants via table DML.
+
+POST /api/v1/flow/observations still requires the existing same-origin header
+and media type. Each V3 request submits one frame. 204 follows commit only,
+400 malformed, 403 missing or invalid authority, 410 expired, 425 early,
+429 capacity, 503 unavailable. V1/V2 remain independent. No automatic
+cross-request batching or production throughput claim. The existing compact
+worker closes due sessions in batches of 32 using SKIP LOCKED, records UTC
+finalization-day totals once, then cascades detail erasure after 72h. These
+are candidate limits for validation, not a production retention approval.
+
+Tests: exposure_pg::reading_installed and exposure_http_pg::reading on the
+existing disposable PG18 acceptance path. Exercise late-write rollback,
+rotation, exact receipts, denied scope, expiry, revocation, closure,
+erasure and the real HTTP route. Before reader activation: define reviewed
+consent and erasure, globally bounded trusted issuance/renewal after an
+authorized immutable rendering, then integrate the browser, reports and
+end-to-end load acceptance. No VPS, main or production database changes.

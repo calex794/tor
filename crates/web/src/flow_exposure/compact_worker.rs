@@ -47,6 +47,7 @@ impl CompactWorker {
 async fn run(store: PgFlowEngine, mut signal: oneshot::Receiver<()>) -> bool {
     let mut pause = Duration::ZERO;
     let mut next_prune = tokio::time::Instant::now();
+    let mut next_reading = next_prune;
     loop {
         tokio::select! {
             biased;
@@ -58,6 +59,18 @@ async fn run(store: PgFlowEngine, mut signal: oneshot::Receiver<()>) -> bool {
             Ok(Ok(false)) => IDLE,
             _ => BACKOFF,
         };
+        if tokio::time::Instant::now() >= next_reading {
+            let delay =
+                match tokio::time::timeout(STEP_LIMIT, store.maintain_reading_sessions()).await {
+                    Ok(Ok((0, 0))) => PRUNE_PERIOD,
+                    Ok(Ok(_)) => IDLE,
+                    _ => {
+                        tracing::warn!("FLOW reading session cleanup incomplete");
+                        PRUNE_PERIOD
+                    }
+                };
+            next_reading = tokio::time::Instant::now() + delay;
+        }
         if tokio::time::Instant::now() >= next_prune {
             if !matches!(
                 tokio::time::timeout(STEP_LIMIT, store.prune_hourly()).await,

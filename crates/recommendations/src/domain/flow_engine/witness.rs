@@ -1,5 +1,8 @@
 //! Authenticate immutable page metadata, not human attention or book access.
-use super::manifest;
+use super::{
+    manifest,
+    reading_session::grant::{GrantKey, GrantKeyring},
+};
 use crate::domain::exposure::PROOF_TTL_SECONDS;
 use hmac::{Hmac, Mac};
 use rand::{rngs::OsRng, RngCore};
@@ -64,6 +67,17 @@ impl Keyring {
             return None;
         }
         Some(Self { active, previous })
+    }
+
+    /// Reuse FLOW rotation without exposing secret bytes to the HTTP adapter.
+    /// The reading HMAC has a separate, fixed protocol domain.
+    pub fn reading_grants(&self) -> Option<GrantKeyring> {
+        let active = GrantKey::new(self.active.id, self.active.bytes)?;
+        let previous = match self.previous.as_ref() {
+            Some(key) => Some(GrantKey::new(key.id, key.bytes)?),
+            None => None,
+        };
+        GrantKeyring::new(active, previous)
     }
 
     /// The repository supplies its transaction's database clock, then commits

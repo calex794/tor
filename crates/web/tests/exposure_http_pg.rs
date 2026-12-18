@@ -720,3 +720,6 @@ mod health;
 
 #[path = "exposure_http_pg/editorial_manifest.rs"]
 mod editorial_manifest;
+
+#[path = "exposure_http_pg/reading.rs"]
+mod reading;
