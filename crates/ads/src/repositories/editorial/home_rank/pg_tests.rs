@@ -4,6 +4,7 @@ use super::*;
 use crate::{domain::home_policy::HomePolicy, services::home::HomeShelfStore};
 
 mod fixture;
+mod guest_authority;
 mod journal;
 mod publication;
 mod retention;

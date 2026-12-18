@@ -32,7 +32,8 @@ class SharedPgRuntimeAcceptanceTests(unittest.TestCase):
                 self.assertEqual(job.count(PG_RUNTIME_CALL), 1)
                 self.assertIn("shard: [foundation, reading, commerce]", job)
                 self.assertIn("CI_PG_SHARD: ${{ matrix.shard }}", job)
-                self.assertIn("image: postgres:18", job)
+                self.assertIn(("image: public.ecr.aws/docker/library/postgres:18"
+                              if filename == "tor-integration.yml" else "image: postgres:18"), job)
                 self.assertIn("fail-fast: false", job)
                 self.assertLess(job.index("Advance explicit-ID fixture sequences as schema owner"),
                                 job.index(PG_RUNTIME_CALL))
@@ -64,6 +65,62 @@ class SharedPgRuntimeAcceptanceTests(unittest.TestCase):
             )
             rows = [line.split("\t") for line in trace.read_text().splitlines()] if trace.exists() else []
             return result, rows
+
+    def test_scale_is_required_after_shared_foundation_runtime(self):
+        scale = "paid_opening_settings::scale::enot_opening_scale_sweep_sparse_catalog_and_busy_frontier"
+        for filename in ("tor-integration.yml", "tor-pg-runtime.yml"):
+            with self.subTest(filename=filename):
+                text = (WORKFLOWS / filename).read_text()
+                job = re.split(r"\n  [a-z][a-z0-9-]+:\n",
+                               text.split("\n  postgres-runtime:\n", 1)[1],
+                               maxsplit=1)[0]
+                step = "      - name: Final DROP-U planner scale comparison (disposable foundation only)\n"
+                self.assertEqual(job.count(step), 1)
+                self.assertLess(job.index("Line A credential and login audit PostgreSQL checks"),
+                                job.index(step))
+                self.assertLess(job.index(step),
+                                job.index("Collect coverage after successful runtime acceptance"))
+                body = job.split(step, 1)[1].split("      - name:", 1)[0]
+                self.assertIn("if: ${{ matrix.shard == 'foundation' }}", body)
+                self.assertIn("TOR_CI_DROP_U_SCALE_FINAL: '1'", body)
+                self.assertIn("set -o pipefail", body)
+                self.assertIn(scale + " -- --ignored --exact --test-threads=1 --nocapture", body)
+                self.assertIn("grep -Eq '(^|[[:space:]])DROP_U_TARIFF_PLANNER_AB_OK catalog=100000 settings=1024 baseline_pages=33 ready_pages=5 baseline_us='", body)
+                self.assertIn("grep -Eq '(^|[[:space:]])DROP_U_TARIFF_PLANNER_SCALE_OK catalog=100000 settings=1024 pages=33 sweep_ms='", body)
+                self.assertNotIn("continue-on-error:", body)
+        result, rows = self.invoke("foundation")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        scheduled = [row[0] for row in rows if "--test scheduled_release_pg " in row[0]]
+        self.assertEqual(scheduled, [
+            "test -p tor-books --test scheduled_release_pg -- --ignored --test-threads=1"
+            " --skip enot_opening_scale_sweep_sparse_catalog_and_busy_frontier"
+            " --skip enot_opening_scale_million_catalog_and_dense_ready_frontier"
+        ])
+
+    def test_million_scale_is_opt_in_and_after_sparse_witness(self):
+        scale = "paid_opening_settings::million::enot_opening_scale_million_catalog_and_dense_ready_frontier"
+        for filename in ("tor-integration.yml", "tor-pg-runtime.yml"):
+            with self.subTest(filename=filename):
+                text = (WORKFLOWS / filename).read_text()
+                job = re.split(r"\n  [a-z][a-z0-9-]+:\n",
+                               text.split("\n  postgres-runtime:\n", 1)[1],
+                               maxsplit=1)[0]
+                step = "      - name: Opt-in DROP-U million-book planner acceptance (disposable foundation only)\n"
+                self.assertEqual(job.count(step), 1)
+                self.assertLess(job.index("Final DROP-U planner scale comparison"), job.index(step))
+                self.assertLess(job.index(step),
+                                job.index("Collect coverage after successful runtime acceptance"))
+                body = job.split(step, 1)[1].split("      - name:", 1)[0]
+                self.assertIn("matrix.shard == 'foundation'", body)
+                self.assertIn("-drop-u-scale-million-", body)
+                self.assertIn("inputs.drop_u_scale_million", body)
+                self.assertIn("TOR_CI_DROP_U_SCALE_MILLION: '1'", body)
+                self.assertIn("set -o pipefail", body)
+                self.assertIn(scale + " -- --ignored --exact --test-threads=1 --nocapture", body)
+                self.assertIn("DROP_U_TARIFF_MILLION_FRONTIER_OK catalog=1000000 settings=10240 active=256", body)
+                self.assertIn("DROP_U_TARIFF_MILLION_AB_OK baseline_pages=321 ready_pages=41", body)
+                self.assertIn("DROP_U_TARIFF_MILLION_RESOURCE_OK seed_ms=", body)
+                self.assertNotIn("continue-on-error:", body)
 
     def test_all_three_shards_keep_counts_order_timing_and_feature_flags(self):
         cases = (
