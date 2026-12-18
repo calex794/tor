@@ -7,6 +7,10 @@ use tor_recommendations::domain::flow_engine::{
 };
 
 async fn send(app: &Router, cookie: &str, packet: SignedFrame) -> Response {
+    send_bytes(app, cookie, &packet.encode()).await
+}
+
+async fn send_bytes(app: &Router, cookie: &str, bytes: &[u8]) -> Response {
     app.clone()
         .oneshot(
             Request::post(API)
@@ -14,7 +18,7 @@ async fn send(app: &Router, cookie: &str, packet: SignedFrame) -> Response {
                 .header(header::COOKIE, cookie)
                 .header(header::CONTENT_TYPE, "application/octet-stream")
                 .header("x-tor-observation", "1")
-                .body(Body::from(packet.encode().to_vec()))
+                .body(Body::from(bytes.to_vec()))
                 .unwrap(),
         )
         .await
@@ -111,6 +115,41 @@ async fn reading_v3_only_acknowledges_authorized_commits() {
         private(&send(&app, &f.cookie, packet).await, StatusCode::NO_CONTENT);
         assert_eq!(sql(&f.url, &state), "1|3|19");
     }
+    // A bad second envelope must not commit an otherwise valid first one.
+    let next = SignedFrame {
+        frame: ReadingFrame::new(window, bit, bit, 7).unwrap(),
+        ..packet
+    };
+    let last = SignedFrame {
+        frame: ReadingFrame::new(window, bit, bit, 15).unwrap(),
+        ..packet
+    };
+    let forged = SignedFrame {
+        tag: [0; 32],
+        ..last
+    };
+    let mut batch = next.encode().to_vec();
+    batch.extend_from_slice(&forged.encode());
+    private(
+        &send_bytes(&app, &f.cookie, &batch).await,
+        StatusCode::FORBIDDEN,
+    );
+    assert_eq!(sql(&f.url, &state), "1|3|19");
+    batch[52] = 2;
+    private(
+        &send_bytes(&app, &f.cookie, &batch).await,
+        StatusCode::BAD_REQUEST,
+    );
+    assert_eq!(sql(&f.url, &state), "1|3|19");
+    let mut batch = next.encode().to_vec();
+    batch.extend_from_slice(&last.encode());
+    for _ in 0..2 {
+        private(
+            &send_bytes(&app, &f.cookie, &batch).await,
+            StatusCode::NO_CONTENT,
+        );
+        assert_eq!(sql(&f.url, &state), "1|15|57");
+    }
     sql(
         &owner,
         &format!(
@@ -121,11 +160,11 @@ async fn reading_v3_only_acknowledges_authorized_commits() {
         ),
     );
     private(&send(&app, &f.cookie, packet).await, StatusCode::FORBIDDEN);
-    assert_eq!(sql(&f.url, &state), "1|3|0");
+    assert_eq!(sql(&f.url, &state), "1|15|0");
     sql(
         &owner,
         &format!("DELETE FROM flow_reading_sessions WHERE sid={sid}"),
     );
     f.cleanup().await;
-    println!("FLOW_READING_HTTP_OK login=true durable_ack=true replay=true revoked=true");
+    println!("FLOW_READING_HTTP_OK login=true durable_ack=true replay=true revoked=true batch_atomic=true");
 }

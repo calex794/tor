@@ -80,12 +80,12 @@ pub(super) async fn event(state: &Runtime, headers: &HeaderMap, request: Request
     }
     // V3 has a distinct grant scope and must never reach card admission.
     if bytes.first() == Some(&reading_transport::VERSION) {
-        let Some(packet) = reading_transport::SignedFrame::decode(&bytes) else {
+        let Some(packets) = reading_transport::decode_batch(&bytes) else {
             return private_response(StatusCode::BAD_REQUEST, &[]);
         };
         let outcome = tokio::time::timeout(
             Duration::from_millis(950),
-            append_reading(state, collector, headers, packet),
+            append_reading(state, collector, headers, &packets),
         )
         .await;
         let status = match outcome {
@@ -177,7 +177,7 @@ async fn append_reading(
     state: &Runtime,
     collector: &Collector,
     headers: &HeaderMap,
-    packet: reading_transport::SignedFrame,
+    packets: &[reading_transport::SignedFrame],
 ) -> Result<(u64, u64), ExposureError> {
     let token = state
         .cookies
@@ -197,6 +197,6 @@ async fn append_reading(
         .ok_or(ExposureError::Unavailable)?;
     collector
         .store
-        .append_reading_batch(&keys, binding, epoch, &[packet])
+        .append_reading_batch(&keys, binding, epoch, packets)
         .await
 }

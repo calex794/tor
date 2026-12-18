@@ -4,6 +4,8 @@ use super::{grant::Tag, ReadingFrame, FRAME_BYTES};
 
 pub const VERSION: u8 = 3;
 pub const ENVELOPE_BYTES: usize = 1 + 32 + FRAME_BYTES;
+// 11 * 52 = 572, below the existing 596-byte compact ingress limit.
+pub const MAX_HTTP_BATCH: usize = 11;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SignedFrame {
@@ -31,9 +33,42 @@ impl SignedFrame {
     }
 }
 
+/// Decode a bounded concatenation of canonical envelopes. Reject the entire
+/// body if any envelope is malformed, truncated or from a different version.
+pub fn decode_batch(bytes: &[u8]) -> Option<Vec<SignedFrame>> {
+    if bytes.is_empty()
+        || bytes.len() > MAX_HTTP_BATCH * ENVELOPE_BYTES
+        || !bytes.len().is_multiple_of(ENVELOPE_BYTES)
+    {
+        return None;
+    }
+    bytes
+        .chunks_exact(ENVELOPE_BYTES)
+        .map(SignedFrame::decode)
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bounded_batch_is_atomic_at_decode() {
+        let packet = SignedFrame {
+            tag: [165; 32],
+            frame: ReadingFrame::new(30, 5, 1, 0x8001).unwrap(),
+        };
+        let single = packet.encode();
+        let full = single.repeat(MAX_HTTP_BATCH);
+        assert_eq!(decode_batch(&single), Some(vec![packet]));
+        assert_eq!(decode_batch(&full), Some(vec![packet; MAX_HTTP_BATCH]));
+        assert!(decode_batch(&[]).is_none());
+        assert!(decode_batch(&full[..full.len() - 1]).is_none());
+        assert!(decode_batch(&single.repeat(MAX_HTTP_BATCH + 1)).is_none());
+        let mut mixed = full;
+        mixed[ENVELOPE_BYTES] = 2;
+        assert!(decode_batch(&mixed).is_none());
+    }
 
     #[test]
     fn exact_envelope_and_version_isolation() {

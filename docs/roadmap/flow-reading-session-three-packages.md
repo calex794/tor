@@ -296,3 +296,16 @@ tests reconcile totals before/after closure and TTL. HTTP tests verify
 fresh admin role, no-store, noindex, and strict filters. New-head CI pending.
 The trusted consent-aware issuer, actual browser hookup, batching/load
 acceptance, and production activation remain separate gates.
+
+## B5 — HTTP batch transport
+
+A V3 HTTP body may now contain 1–11 consecutive 52-byte canonical signed
+envelopes (52–572 bytes) under the unchanged compact request limit.
+Existing single-frame clients remain compatible. All envelopes must
+decode before admission and all share the current login binding and
+epoch. One transaction acknowledges the entire batch after commit;
+malformed or unauthorized members reject the whole batch. No per-frame
+HTTP acknowledgements, unbounded payloads, or changes to V1/V2.
+The real HTTP/PG acceptance now verifies two valid members and replay,
+plus atomic rejection of malformed and unauthorized second members.
+Browser coalescing and measured throughput still require acceptance.

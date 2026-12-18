@@ -49,10 +49,15 @@ fn render(days: i32, report: Option<&ReadingSessionReport>) -> axum::response::H
         } else {
             body.push_str(r#"<table data-testid="flow-reading-daily"><thead><tr><th>Дата закрытия UTC</th><th>Сессии</th><th>Видимая вкладка, сек.</th><th>Оценка активности, сек.</th><th>Редакции в сессиях</th><th>Сегменты в сессиях</th></tr></thead><tbody>"#);
             for row in &report.rows {
+                let day = row
+                    .close_day
+                    .checked_mul(86400)
+                    .and_then(|seconds| time::OffsetDateTime::from_unix_timestamp(seconds).ok())
+                    .map(|date| date.date().to_string())
+                    .unwrap_or_else(|| row.close_day.to_string());
                 write!(
                     body,
-                    "<tr><td>UTC day {}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>",
-                    row.close_day,
+                    "<tr><td>{day}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>",
                     row.sessions,
                     u128::from(row.foreground_slots) * 30,
                     u128::from(row.engaged_slots) * 30,
