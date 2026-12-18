@@ -42,7 +42,27 @@ fn pinned_directive(directive: &str) -> bool {
     dialog_only_directive(directive) || script_free_directive(directive)
 }
 
-pub(super) async fn script() -> Response {
+pub(super) async fn script(query: axum::extract::RawQuery) -> Response {
+    if query.0.as_deref() == Some("reading=3") {
+        return (
+            [
+                (header::CONTENT_TYPE, "application/javascript"),
+                (header::CACHE_CONTROL, "public, max-age=300"),
+                (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+            ],
+            concat!(
+                "(() => {\n",
+                include_str!("../../assets/flow_reading_core.js"),
+                include_str!("../../assets/flow_reading.js"),
+                "})();"
+            ),
+        )
+            .into_response();
+    }
+    card_script().await
+}
+
+async fn card_script() -> Response {
     (
         [
             (
@@ -85,7 +105,11 @@ pub(super) async fn append_script(
         .is_some_and(|h| h.starts_with("text/html"));
     // Cache isolation does not depend on successfully buffering or transforming
     // HTML. A renderer may have already issued opaque per-response proofs.
-    if (has_issuer || roster.is_some()) && html_response {
+    if (has_issuer
+        || roster.is_some()
+        || response.extensions().get::<super::ReadingPage>().is_some())
+        && html_response
+    {
         no_store(response.headers_mut());
     }
     if !is_get
@@ -118,11 +142,28 @@ pub(super) async fn append_script(
     let Ok(original) = std::str::from_utf8(&bytes) else {
         return Response::from_parts(parts, Body::from(bytes));
     };
-    if !original.contains("data-flow-proof=") {
+    let reading_marker = if let (Some(state), Some(page), Some(head)) = (
+        state.as_ref(),
+        parts.extensions.remove::<super::ReadingPage>(),
+        original.find("</head>"),
+    ) {
+        super::reading::marker(state, page).map(|marker| (head, marker))
+    } else {
+        None
+    };
+    let has_cards = original.contains("data-flow-proof=");
+    if !has_cards && reading_marker.is_none() {
         return Response::from_parts(parts, Body::from(bytes));
     }
     no_store(&mut parts.headers);
     let mut html = original.to_owned();
+    if let Some((head, marker)) = reading_marker {
+        html.insert_str(head, &marker);
+    }
+    if !has_cards {
+        parts.headers.remove(header::CONTENT_LENGTH);
+        return Response::from_parts(parts, Body::from(html));
+    }
     if compact_only {
         let marker = if let (Some(state), Some(roster), Some(_), Some(_)) = (
             state.as_ref(),

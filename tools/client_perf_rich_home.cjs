@@ -162,12 +162,87 @@ async function cover(owner,reviewer,book,hashes){
   assert.equal(bytes.subarray(8,12).toString(),'WEBP');
   const digest=createHash('sha256').update(bytes).digest('hex');
   assert(!hashes.has(digest),'cover fixture reused identical raster bytes');
-  hashes.add(digest);
+  hashes.set(digest,book);
   await response.dispose();
 }
+
+// Separate from the viewport measurements. Dispatch one wave without
+// retries, redirects or a browser cache. Verify identity as well as status.
+async function cardBurst(hashes){
+  const books=[...hashes.values()].slice(0,24);
+  assert.equal(books.length,24);
+  const replies=await Promise.all(books.map(async book=>{
+    const response=await fetch(base+'/covers/'+book+'/card.webp',{redirect:'error'});
+    const bytes=Buffer.from(await response.arrayBuffer());
+    const digest=createHash('sha256').update(bytes).digest('hex');
+    return {status:response.status,verified:hashes.get(digest)===book};
+  }));
+  const valid=replies.filter(r=>r.status===200&&r.verified).length;
+  console.log('TOR_COVER_CARD_BURST '+JSON.stringify({requests:books.length,valid,
+    unavailable:replies.filter(r=>r.status===503).length}));
+  assert.equal(valid,books.length,'concurrent card delivery lost a verified WebP');
+}
+// Observe the initial navigation as well as native scroll and controlled
+// decode. A complete image with naturalWidth=0 can be a failed initial
+// request; listening only after goto loses the decisive HTTP response.
+function observeCoverRequests(page){
+  const coverPath=/^\/covers\/([1-9]\d*)\/card\.webp$/;
+  const bookOf=url=>{
+    const value=new URL(url);
+    return value.origin===base?Number(value.pathname.match(coverPath)?.[1]):NaN;
+  };
+  const tracked=new Map(),responses=[],failed=[];
+  const request=r=>{const book=bookOf(r.url());if(Number.isSafeInteger(book))tracked.set(r,book);};
+  const response=r=>{const book=tracked.get(r.request());if(book)responses.push({book,status:r.status()});};
+  const failure=r=>{const book=tracked.get(r);if(book)failed.push({book,error:r.failure()?.errorText});};
+  page.on('request',request);page.on('response',response);page.on('requestfailed',failure);
+  return {
+    reset(){tracked.clear();responses.length=0;failed.length=0;},
+    forBooks(ids){return {responses:responses.filter(r=>ids.includes(r.book)),
+      failed:failed.filter(r=>ids.includes(r.book))};},
+    close(){page.off('request',request);page.off('response',response);page.off('requestfailed',failure);}
+  };
+}
+
+// Preparation is a separate phase from the performance/decode measurement.
+// HOME shelves may change after the earlier two-actor inventory selection.
+// Replenish the actual current set of ordinary links, never retry a failed
+// measured image or replace a missing/broken cover with another one.
+async function prepareMeasuredHome(actor,owner,reviewer,inventory,approved,hashes,probe,network,device,scheme){
+  for(let round=0;round<3;round++){
+    network.reset();probe.resetNetwork();
+    const entry=await home(actor);
+    const eligible=entry.ordinary.filter(n=>inventory.has(n));
+    const covered=eligible.filter(n=>approved.has(n));
+    console.log('TOR_CLIENT_PERF_RICH_HOME_MEASURE_TARGETS '+JSON.stringify({
+      device,scheme,round,ordinary:entry.ordinary.length,eligible:eligible.length,
+      approved:approved.size,covered:covered.length,recommendations:entry.rec.length}));
+    // Do not select on image success, HTTP status or latency. Once the
+    // approved book identities suffice, measure this exact document.
+    if(covered.length>=16)return entry;
+    assert(eligible.length>=24,'not enough real ordinary HOME card identities');
+    assert(round<2,'measured HOME fixture coverage did not stabilize');
+    const targets=eligible.filter(n=>!approved.has(n)).slice(0,24-covered.length);
+    assert(targets.length>0&&approved.size+targets.length<=64,'bounded rich HOME upload budget exhausted');
+    owner.page=await owner.context.newPage();
+    reviewer.page=await reviewer.context.newPage();
+    try{
+      for(const book of targets){
+        await cover(owner,reviewer,book,hashes);
+        approved.add(book);
+        if(approved.size%8===0)console.log('TOR_CLIENT_PERF_RICH_HOME_COVERS '+approved.size);
+      }
+    }finally{
+      await owner.page.close();await reviewer.page.close();
+    }
+    assert.equal(hashes.size,approved.size);
+  }
+  throw Error('unreachable measured HOME preparation');
+}
+
 // Separate the natural browser workload from an explicit decoded-raster stress
 // stage. Never replace a URL, intercept a response, or simulate a decoded image.
-async function loadVisible(actor,approved,ordinary){
+async function loadVisible(actor,approved,ordinary,network,device,scheme){
   const page=actor.page;
   const selector='img[src^="/covers/"][src$="/card.webp"]';
   const inspect=()=>page.locator(selector).evaluateAll(images=>images.map(img=>{
@@ -178,63 +253,63 @@ async function loadVisible(actor,approved,ordinary){
   }));
   const initial=await inspect();
   const ids=[...new Set(initial.filter(x=>x.rendered&&approved.has(x.book)&&ordinary.includes(x.book)).map(x=>x.book))];
+  const expected=ordinary.filter(n=>approved.has(n));
+  if(ids.length<16){
+    const missing=expected.filter(n=>!ids.includes(n));
+    console.log('TOR_CLIENT_PERF_RICH_HOME_TAG_FAILURE '+JSON.stringify({
+      device,scheme,approvedOrdinary:expected.length,renderedApproved:ids.length,
+      missing,states:initial.filter(x=>expected.includes(x.book)),...network.forBooks(expected)}));
+  }
   assert(ids.length>=16,'fewer than sixteen approved real cover tags on measured HOME');
-  const coverPath=/^\/covers\/([1-9]\d*)\/card\.webp$/;
-  const responses=[],failed=[];
-  const bookOf=url=>Number(new URL(url).pathname.match(coverPath)?.[1]);
-  const onResponse=r=>{const book=bookOf(r.url());if(ids.includes(book))responses.push({book,status:r.status()});};
-  const onFailed=r=>{const book=bookOf(r.url());if(ids.includes(book))failed.push({book,error:r.failure()?.errorText});};
-  page.on('response',onResponse);page.on('requestfailed',onFailed);
+  // Natural horizontal and vertical scrolling, including clipped shelf cards.
+  for(const book of ids){
+    const image=page.locator('img[src="/covers/'+book+'/card.webp"]').first();
+    await image.evaluate(img=>img.scrollIntoView({block:'center',inline:'center',behavior:'instant'}));
+    // Allow native lazy-loading intersection processing, without turning a
+    // missing natural load into a false assertion that the asset is broken.
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+    await page.waitForFunction(book=>{
+      const img=document.querySelector('img[src="/covers/'+book+'/card.webp"]');
+      return img&&img.complete&&img.naturalWidth>0&&img.naturalHeight>0;
+    },book,{timeout:1500}).catch(error=>{if(error.name!=='TimeoutError')throw error;});
+  }
+  const natural=await inspect();
+  const naturallyDecoded=ids.filter(id=>natural.some(x=>x.book===id&&x.complete&&x.width>0&&x.height>0));
+  const remaining=ids.filter(id=>!naturallyDecoded.includes(id));
+  // Distinct controlled stress stage: materialize every actual approved
+  // image on the current document. Only change loading hints in this test
+  // page AFTER ordinary navigation/scroll evidence. No product mutation.
+  if(remaining.length)await page.locator(selector).evaluateAll((images,books)=>{
+    for(const img of images)if(books.includes(Number(img.getAttribute('src').split('/')[2])))img.loading='eager';
+  },remaining);
   try{
-    // Natural horizontal and vertical scrolling, including clipped shelf cards.
-    for(const book of ids){
-      const image=page.locator('img[src="/covers/'+book+'/card.webp"]').first();
-      await image.evaluate(img=>img.scrollIntoView({block:'center',inline:'center',behavior:'instant'}));
-      // Allow native lazy-loading intersection processing, without turning a
-      // missing natural load into a false assertion that the asset is broken.
-      await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
-      await page.waitForFunction(book=>{
-        const img=document.querySelector('img[src="/covers/'+book+'/card.webp"]');
-        return img&&img.complete&&img.naturalWidth>0&&img.naturalHeight>0;
-      },book,{timeout:1500}).catch(error=>{if(error.name!=='TimeoutError')throw error;});
-    }
-    const natural=await inspect();
-    const naturallyDecoded=ids.filter(id=>natural.some(x=>x.book===id&&x.complete&&x.width>0&&x.height>0));
-    const remaining=ids.filter(id=>!naturallyDecoded.includes(id));
-    // Distinct controlled stress stage: materialize every actual approved
-    // image on the current document. Only change loading hints in this test
-    // page AFTER ordinary navigation/scroll evidence. No product mutation.
-    if(remaining.length)await page.locator(selector).evaluateAll((images,books)=>{
-      for(const img of images)if(books.includes(Number(img.getAttribute('src').split('/')[2])))img.loading='eager';
-    },remaining);
-    try{
-      await page.waitForFunction(books=>books.every(book=>
-        [...document.querySelectorAll('img[src="/covers/'+book+'/card.webp"]')]
-          .some(img=>img.complete&&img.naturalWidth>0&&img.naturalHeight>0)),
-        ids,{timeout:20000});
-      // Decode the actual document images, not off-screen synthetic copies.
-      await page.locator(selector).evaluateAll(async(images,books)=>{
-        for(const book of books){
-          const img=images.find(i=>Number(i.getAttribute('src').split('/')[2])===book&&i.complete&&i.naturalWidth>0);
-          if(!img)throw Error('missing real decoded image '+book);
-          await img.decode();
-        }
-      },ids);
-    }catch(error){
-      const states=await inspect();
-      console.log('TOR_CLIENT_PERF_RICH_HOME_IMAGE_FAILURE '+JSON.stringify({
-        targets:ids.length,naturallyDecoded:naturallyDecoded.length,remaining:remaining.length,
-        states:states.filter(x=>ids.includes(x.book)),responses,failed}));
-      throw error;
-    }
-    const final=await inspect();
-    const loaded=ids.filter(id=>final.some(x=>x.book===id&&x.complete&&x.width>0&&x.height>0));
-    assert.equal(loaded.length,ids.length,'approved document cover decode incomplete');
-    const bad=responses.filter(r=>r.status>=400);
-    assert.deepEqual(bad,[],'real cover HTTP errors during measurement');
-    assert.deepEqual(failed,[],'real cover transport failures during measurement');
-    return {loaded,naturallyDecoded:naturallyDecoded.length,eagerRequested:remaining.length};
-  }finally{page.off('response',onResponse);page.off('requestfailed',onFailed);}
+    await page.waitForFunction(books=>books.every(book=>
+      [...document.querySelectorAll('img[src="/covers/'+book+'/card.webp"]')]
+        .some(img=>img.complete&&img.naturalWidth>0&&img.naturalHeight>0)),
+      ids,{timeout:20000});
+    // Decode the actual document images, not off-screen synthetic copies.
+    await page.locator(selector).evaluateAll(async(images,books)=>{
+      for(const book of books){
+        const img=images.find(i=>Number(i.getAttribute('src').split('/')[2])===book&&i.complete&&i.naturalWidth>0);
+        if(!img)throw Error('missing real decoded image '+book);
+        await img.decode();
+      }
+    },ids);
+  }catch(error){
+    const states=await inspect();
+    console.log('TOR_CLIENT_PERF_RICH_HOME_IMAGE_FAILURE '+JSON.stringify({
+      targets:ids.length,naturallyDecoded:naturallyDecoded.length,remaining:remaining.length,
+      device,scheme,states:states.filter(x=>ids.includes(x.book)),...network.forBooks(ids)}));
+    throw error;
+  }
+  const final=await inspect();
+  const loaded=ids.filter(id=>final.some(x=>x.book===id&&x.complete&&x.width>0&&x.height>0));
+  assert.equal(loaded.length,ids.length,'approved document cover decode incomplete');
+  const {responses,failed}=network.forBooks(ids);
+  const bad=responses.filter(r=>r.status>=400);
+  assert.deepEqual(bad,[],'real cover HTTP errors during measurement');
+  assert.deepEqual(failed,[],'real cover transport failures during measurement');
+  return {loaded,naturallyDecoded:naturallyDecoded.length,eagerRequested:remaining.length};
 }
 (async()=>{
   const browser=await chromium.launch({headless:true});
@@ -250,7 +325,7 @@ async function loadVisible(actor,approved,ordinary){
     // Native HOME recommendation panels currently render text-only cards.
     // Stress actual ordinary cover-bearing shelves alongside native recommendations,
     // not hypothetical cover images inside the recommendation panel.
-    const approved=new Set(),hashes=new Set();
+    const approved=new Set(),hashes=new Map();
     for(let round=0;round<3;round++){
       const entries=await Promise.all(actors.map(home));
       const targets=new Set();
@@ -273,21 +348,27 @@ async function loadVisible(actor,approved,ordinary){
       }
     }
     assert.equal(hashes.size,approved.size);
-    await owner.context.close();await reviewer.context.close();
+    // Keep authenticated fixture contexts, but no owner/reviewer page
+    // resident during measured browser snapshots. Reopen only for a
+    // bounded preparation top-up, never during an image measurement.
+    await owner.page.close();await reviewer.page.close();
     const results=[];
     for(const [index,actor] of actors.entries()){
-      // New browser pages avoid retaining previous navigation in the sampled page.
       await actor.page.close();
-      actor.page=await actor.context.newPage();
-      const probe=await attachPageProbe(actor.page);
       const device=index===0?'desktop':'mobile';
       for(const scheme of ['light','dark']){
+        // Each case gets a new document and an observer installed before
+        // navigation. The same authenticated context preserves its cache.
+        actor.page=await actor.context.newPage();
+        const probe=await attachPageProbe(actor.page);
+        const network=observeCoverRequests(actor.page);
         await actor.page.emulateMedia({colorScheme:scheme});
-        probe.resetNetwork();
-        const entry=await home(actor);
+        const entry=await prepareMeasuredHome(actor,owner,reviewer,inventory,approved,hashes,
+          probe,network,device,scheme);
         const initialSample=await captureHome(actor.page,probe,'rich-home-initial');
         results.push({device,scheme,phase:'initial',sample:initialSample});
-        const {loaded,naturallyDecoded,eagerRequested}=await loadVisible(actor,approved,entry.ordinary);
+        const {loaded,naturallyDecoded,eagerRequested}=await loadVisible(actor,approved,entry.ordinary,
+          network,device,scheme);
         const loadedOrdinary=loaded.filter(n=>entry.ordinary.includes(n));
         const visibleApproved=entry.ordinary.filter(n=>approved.has(n));
         console.log('TOR_CLIENT_PERF_RICH_HOME_DECODE '+JSON.stringify({
@@ -304,10 +385,14 @@ async function loadVisible(actor,approved,ordinary){
           approvedDistinctRasters:approved.size,naturallyDecoded,eagerRequested};
         results.push({device,scheme,phase:'controlled-decode',witness,sample});
         console.log('TOR_CLIENT_PERF_RICH_HOME '+JSON.stringify({device,scheme,...witness}));
+        network.close();
+        await actor.page.close();
       }
       await actor.context.close();
     }
+    await owner.context.close();await reviewer.context.close();
     assert.equal(results.length,8);
+    await cardBurst(hashes);
     reportHome(browser,output,'client-perf-home-rich.json','real-pg-minio-rich-personalized-home',results);
   }finally{await browser.close();}
 })().catch(error=>{console.error(error.stack||error);process.exitCode=1;});

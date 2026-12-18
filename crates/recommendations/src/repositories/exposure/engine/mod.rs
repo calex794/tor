@@ -25,6 +25,8 @@ mod editorial;
 mod heartbeat;
 mod project;
 mod quiescent;
+mod reading;
+pub use reading::{ReadingSessionDay, ReadingSessionReport};
 mod retention;
 mod rollup;
 

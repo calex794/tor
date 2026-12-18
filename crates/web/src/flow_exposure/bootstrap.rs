@@ -85,7 +85,19 @@ async fn start_inner(
                     tracing::warn!("FLOW compact schema unavailable");
                 }
             }
-            Ok(None) => {}
+            Ok(None) => {
+                let store = tor_recommendations::repositories::exposure::PgFlowEngine::new(
+                    runtime.accounts.pool().clone(),
+                );
+                if store.reading_available().await
+                    && let Some(keys) = super::compact_config::reading_keys()
+                {
+                    let mut collector =
+                        super::compact::Collector::new(&runtime.accounts, keys, false);
+                    collector.cards_enabled = false;
+                    runtime.compact = Some(collector);
+                }
+            }
             Err(()) => {
                 tracing::warn!("FLOW compact configuration invalid");
             }

@@ -106,16 +106,27 @@ pub fn start_import(
     }
 }
 
+// Explicit planning or activation already requires the candidate worker.
+// Infer only that prerequisite, never planning, activation or the reader.
+fn worker_selection(setting: Option<&str>, planner: bool, cutover: bool) -> Option<&str> {
+    setting.or((planner || cutover).then_some("1"))
+}
+
 pub fn enabled(demo: bool) -> Result<bool, &'static str> {
     let setting = match env::var("TOR_DROP_PACK_WORKER_ENABLED") {
         Ok(value) => Some(value),
         Err(env::VarError::NotPresent) => None,
         Err(_) => return Err("Invalid DROP worker setting"),
     };
+    let setting = worker_selection(
+        setting.as_deref(),
+        env::var("TOR_DROP_PACK_PLANNER_ENABLED").as_deref() == Ok("1"),
+        env::var("TOR_DROP_PACK_CUTOVER_ENABLED").as_deref() == Ok("1"),
+    );
     #[cfg(feature = "s3-free")]
     {
         tor_web::free_pack_worker::runner::worker_opt_in(
-            setting.as_deref(),
+            setting,
             demo,
             env::var_os("DATABASE_URL").is_some(),
             env::var("TOR_AUTH_ENABLED").as_deref() == Ok("1"),
@@ -125,7 +136,7 @@ pub fn enabled(demo: bool) -> Result<bool, &'static str> {
     #[cfg(not(feature = "s3-free"))]
     {
         let _ = demo;
-        match setting.as_deref() {
+        match setting {
             None | Some("0") => Ok(false),
             Some("1") => Err("DROP worker requires --features s3-free"),
             Some(_) => Err("TOR_DROP_PACK_WORKER_ENABLED must be 0 or 1"),
@@ -347,5 +358,64 @@ pub fn start_services(services: PreparedDropServices) -> ActiveDropServices {
         _cutover: services
             .cutover
             .map(tor_web::free_pack_worker::activation::start_background),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::worker_selection;
+
+    #[test]
+    fn pack_worker_inference_never_overrides_an_explicit_value() {
+        for setting in [None, Some("0"), Some("1"), Some("invalid")] {
+            for planner in [false, true] {
+                for cutover in [false, true] {
+                    let expected = match setting {
+                        None if planner || cutover => Some("1"),
+                        value => value,
+                    };
+                    assert_eq!(worker_selection(setting, planner, cutover), expected);
+                }
+            }
+        }
+    }
+
+    #[cfg(feature = "s3-free")]
+    #[test]
+    fn inferred_worker_keeps_readiness_and_activation_fences() {
+        use tor_web::free_pack_worker::{activation::cutover_opt_in, runner::worker_opt_in};
+        for demo in [false, true] {
+            for postgres in [false, true] {
+                for auth in [false, true] {
+                    for storage in [false, true] {
+                        for reader in [false, true] {
+                            let ready = !demo && postgres && auth && storage;
+                            let worker = worker_opt_in(
+                                worker_selection(None, false, true),
+                                demo,
+                                postgres,
+                                auth,
+                                storage,
+                            );
+                            assert_eq!(worker.is_ok(), ready);
+                            let active = cutover_opt_in(
+                                Some("1"),
+                                demo,
+                                postgres,
+                                auth,
+                                storage,
+                                reader,
+                                worker.unwrap_or(false),
+                            );
+                            assert_eq!(active.is_ok(), ready && reader);
+                            assert_eq!(
+                                cutover_opt_in(None, demo, postgres, auth, storage, reader, true),
+                                Ok(false),
+                            );
+                        }
+                    }
+                }
+            }
+        }
     }
 }
