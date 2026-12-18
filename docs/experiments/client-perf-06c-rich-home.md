@@ -33,3 +33,29 @@ Run 50054951458 (23/25) uploaded and approved at least 24 distinct real WebP cov
 ## Third attempt: separate normal loading and decoded stress
 
 Run 50070288242 confirmed 27 distinct approved WebP covers, 60 ordinary cards and ten recommendations per actor, and 24 covered ordinary identities per actor before final navigation. It stopped at the per-image native lazy-load wait (15 seconds); the available evidence does not establish whether horizontal clipping, lazy scheduling or another cause prevented the image from loading. The ordinary initial measurements remain untouched. Scroll the actual document naturally and record how many selected approved images decode, then explicitly switch only remaining approved document images to eager for a separately labelled controlled-decode stress measurement. Require all selected document images to decode, at least sixteen distinct ordinary covers and five native recommendation links in each viewport/theme case. No substitute image URLs, mock responses, hidden HTTP errors or production loading changes. Capture image states and actual response/failure diagnostics on timeout. Report natural and eager-requested counts so controlled stress is never mistaken for natural lazy-load behavior.
+
+## Repeat acceptance on FLOW-SESSION #1955
+
+On exact head 4790ddfd, author-cover job 155277257328 prepared 24 approved
+ordinary covers but recorded 21 natural decodes and three complete images
+with zero natural dimensions. Its listeners were attached after navigation,
+so the initial HTTP status/failure evidence was missing. Retry job
+155303945499 decoded all 24 on both desktop themes, then failed the
+mobile preparation coverage assertion before measuring decode; the prior
+two-actor selection had reported 24 approved identities per actor.
+Do not infer a storage or FLOW regression solely from these two failures.
+
+Keep the actual 1,000-book personalized HOME, real owner upload/worker/
+moderation, global 64-distinct-cover cap, all four viewport/theme cases,
+at least 16 approved ordinary document covers and five native REC links,
+and exact decode/HTTP/transport assertions. Before each measured case,
+verify the approved ordinary book identities in the actual new document.
+If fewer than 16 are prepared, top up to 24 via the real pipeline, with
+at most two additional preparation rounds per case within the existing
+global cap. Never retry a measured image failure or choose a measurement
+based on image results or timing. Owner/reviewer pages remain closed
+during snapshots. Use a fresh page per case in the same authenticated
+context, with network listeners installed before navigation; log the
+approved-identity versus rendered-tag distinction and initial request
+failures. No production cover or FLOW code change, no altered decode
+timeout or acceptance threshold. Re-run all mandatory gates.
