@@ -221,3 +221,25 @@ No runtime routing, production issuance, cookie, identity linkage,
 worker, migration or deployment is enabled. The existing FLOW ingress
 still does not accept v3; candidate versions and tag storage/lookup need
 live integration and policy review. New-head acceptance is pending.
+
+## B3c — durable issuer lookup and HTTP version isolation
+
+The authenticated candidate persists grant metadata in the disposable
+PostgreSQL issuer table. The ingestion role has SELECT only; a server
+binding and epoch are checked independently under the live session lock.
+The exact signed grant is reconstructed and reauthenticated after
+reconnection and key rotation. Revocation of an actually accepted grant,
+wrong binding, expired/retired scope and edition-cap rejection must not
+change projections. The previous head failed preflight on file length and
+Rustfmt; split the acceptance module and apply the exact formatting fixes
+without relaxing repository rules.
+
+The existing HTTP ingress now explicitly isolates v3 before the v1/v2
+admission paths. Malformed v3 gets 400; valid v3 gets 415 until a real
+authorized issuer and installed session storage exist. The existing real
+HTTP/PG acceptance sends a v3 frame carrying a real card tag, rejects it,
+checks origin and truncation, then proves normal card ingestion still works.
+This is a fail-closed dispatch boundary, not enabled reading collection.
+No additional service, runtime flag, schema migration or deployment.
+The trusted live issuer, bounded durable retention and runtime write path
+remain gates. Exact-head tests pending.

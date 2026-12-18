@@ -306,6 +306,7 @@ async fn check_engine(
     frame.extend_from_slice(&tag);
     frame.extend_from_slice(&[0, 0, 7]); // Click all three, no synthesized views.
     check_compact_rejections(&f.app, &compact, &frame).await;
+    check_reading_protocol_isolation(&compact, tag).await;
     private(
         &send_compact(&compact, ORIGIN, &frame).await,
         StatusCode::NO_CONTENT,
@@ -435,6 +436,28 @@ async fn check_compact_rejections(legacy: &Router, compact: &Router, frame: &[u8
     private(
         &send_compact(compact, ORIGIN, &[]).await,
         StatusCode::BAD_REQUEST,
+    );
+}
+
+// A real page tag is not a reading grant. The disabled v3 path must not
+// enter the v1 database admission path or emit a success acknowledgement.
+async fn check_reading_protocol_isolation(compact: &Router, tag: Tag) {
+    use tor_recommendations::domain::flow_engine::reading_session::{
+        transport::SignedFrame, ReadingFrame,
+    };
+    let frame = ReadingFrame::new(30, 5, 1, 0x8001).unwrap();
+    let bytes = SignedFrame { tag, frame }.encode();
+    private(
+        &send_compact(compact, ORIGIN, &bytes).await,
+        StatusCode::UNSUPPORTED_MEDIA_TYPE,
+    );
+    private(
+        &send_compact(compact, ORIGIN, &bytes[..51]).await,
+        StatusCode::BAD_REQUEST,
+    );
+    private(
+        &send_compact(compact, "http://127.0.0.1:3110", &bytes).await,
+        StatusCode::FORBIDDEN,
     );
 }
 

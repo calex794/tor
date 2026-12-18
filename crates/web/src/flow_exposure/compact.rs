@@ -15,6 +15,7 @@ use tor_recommendations::{
         exposure::ExposureError,
         flow_engine::{
             heartbeat,
+            reading_session::transport as reading_transport,
             wire::MAX_FRAME_BYTES,
             witness::{Keyring, Tag},
         },
@@ -76,6 +77,17 @@ pub(super) async fn event(state: &Runtime, headers: &HeaderMap, request: Request
     };
     if bytes.len() > MAX_FRAME_BYTES {
         return private_response(StatusCode::PAYLOAD_TOO_LARGE, &[]);
+    }
+    // V3 has a distinct grant scope and must never reach card admission.
+    // Until the live issuer and session store are wired, do not acknowledge
+    // even a structurally valid frame or fall back to another protocol.
+    if bytes.first() == Some(&reading_transport::VERSION) {
+        let status = if reading_transport::SignedFrame::decode(&bytes).is_some() {
+            StatusCode::UNSUPPORTED_MEDIA_TYPE
+        } else {
+            StatusCode::BAD_REQUEST
+        };
+        return private_response(status, &[]);
     }
     if bytes.first() == Some(&heartbeat::VERSION) {
         if !collector.heartbeat_enabled {
