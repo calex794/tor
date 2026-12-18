@@ -66,12 +66,12 @@ END $$;
 REVOKE ALL ON FUNCTION public.flow_reading_current_free(bigint,bytea) FROM PUBLIC;
 -- Match the existing issuer migrations: donor/fresh schema verification
 -- can run without application roles. Never grant this function to PUBLIC.
-DO $
+DO $$
 BEGIN
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname='tor_app') THEN
         GRANT EXECUTE ON FUNCTION public.flow_reading_current_free(bigint,bytea) TO tor_app;
     END IF;
-END $;
+END $$;
 
 CREATE OR REPLACE FUNCTION public.flow_reading_issue(
     p_sid bigint, p_epoch bigint, p_edition bigint, p_login bytea,

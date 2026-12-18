@@ -31,13 +31,15 @@ async function open(browser, viewport, session, saved) {
     let grants = 0, downloads = 0, confirmations = 0, legacy = 0;
     let flowStarts = 0, flowAcks = 0, flowProgress = 0, badFlow = 0, earlyFlow = 0;
     let confirmedOffer = false;
-    const expectFlow = flow && !!session && !saved;
+    const expectFlow = flow;
     page.on("request", request => {
       if (new URL(request.url()).pathname !== flowPath || request.method() !== "POST") return;
       const content = request.headers()["content-type"];
       if (content === "application/vnd.tor.reading+json") {
         flowStarts++;
         if (!confirmedOffer) earlyFlow++;
+        const guestToken = request.headers()["x-tor-reading-guest"];
+        if (session ? guestToken !== undefined : !/^[A-Za-z0-9_-]{43}$/.test(guestToken || "")) badFlow++;
         if (!expectFlow || request.postDataJSON()?.action !== "start" || request.headers().referer) badFlow++;
       }
     });
@@ -45,7 +47,12 @@ async function open(browser, viewport, session, saved) {
       const url = new URL(response.url());
       const status = response.status();
       const method = response.request().method();
-      if (url.origin === SITE && url.pathname === grant && method === "GET" && status === 200) grants++;
+      if (url.origin === SITE && url.pathname === grant && method === "GET" && status === 200) {
+        grants++;
+        if (saved || !session) {
+          confirmedOffer = /^[A-Za-z0-9_-]{75}$/.test(response.headers()["x-tor-reading-offer"] || "");
+        }
+      }
       if (url.origin === SITE && url.pathname === ack && method === "POST") {
         confirmations++;
         confirmedOffer = status === 204 &&

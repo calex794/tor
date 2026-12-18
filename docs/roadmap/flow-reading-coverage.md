@@ -243,3 +243,11 @@ The independent FLOW-SCALE short run 155501617464 persisted all 180
 registrations but delivered only 179 signed markers (one commit-phase
 deadline), with one retried transport 503. It is still a failed gate;
 no changes to its limits, pool or workload.
+
+## COVERAGE unified delivery
+
+All supported full-reader routes now use one V3 collector: current FREE plaintext and verified encrypted SINGLE/PACK; login-preview full text after sign-in; saved/pinned FREE (including historical plaintext and encrypted); direct purchased editions; Layer paid and Layer archived FREE; and anonymous full-text renders. Admin/private preview and guest excerpts are not reading evidence. JavaScript-disabled browsers do not submit evidence.
+
+The signed offer and each grant bind the exact edition and source. Authenticated sources share the existing ephemeral session link and time union; anonymous pages get a separate in-memory render token with no persistent cookie, fingerprint or cross-page linkage. Guest results are reported separately, and do not count as unique people. Exact current entitlement is rechecked for new masks and renewal, including pins, purchase revocation, Layer expiry and edition replacement. Failed delivery cannot start a reading session. The underlying content authorization, encryption, collector format and retention stay unchanged.
+
+This change also repairs the unmerged 212258 migration's malformed dollar delimiters. Delivery-oracle cases cover all 13 paths, with real PostgreSQL/Chromium checks for anonymous, restricted and saved paths. Full CI and production activation remain pending; no previous failed gate is waived.

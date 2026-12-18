@@ -2,7 +2,7 @@
 //! grants. Neither a client tag nor a login alone can create a reading scope.
 use super::{clock, epoch_fence, fixed, ExposureError, PgFlowEngine, PgRow, Postgres, Transaction};
 use crate::domain::flow_engine::reading_session::{
-    grant::{Grant, GrantKeyring, GrantRecord, Scope, Tag},
+    grant::{Grant, GrantKeyring, GrantRecord, ReadingSource, Scope, Tag},
     transport::SignedFrame,
     FRAME_BYTES,
 };
@@ -23,6 +23,7 @@ struct Admission {
     sid: i64,
     edition: i64,
     grant: Grant,
+    source: ReadingSource,
     installed: bool,
     receipts: Vec<u8>,
     dirty: bool,
@@ -56,6 +57,10 @@ fn unsigned(value: i64) -> Result<u64, ExposureError> {
     u64::try_from(value).map_err(|_| ExposureError::Unavailable)
 }
 
+fn row_source(row: &PgRow) -> Result<ReadingSource, ExposureError> {
+    ReadingSource::from_code(row.try_get("source")?).ok_or(ExposureError::Forbidden)
+}
+
 fn restore_grant(row: &PgRow, epoch: i64, binding: Tag) -> Result<Grant, ExposureError> {
     let sid = row.try_get("sid")?;
     let edition = row.try_get("edition")?;
@@ -65,7 +70,7 @@ fn restore_grant(row: &PgRow, epoch: i64, binding: Tag) -> Result<Grant, Exposur
         session_id: unsigned(sid)?,
         edition_id: unsigned(edition)?,
         epoch: unsigned(epoch)?,
-        binding,
+        binding: row_source(row)?.binding(binding),
         session_started_at: unsigned(row.try_get("started_at")?)?,
     };
     Grant::restore(GrantRecord {
@@ -79,7 +84,17 @@ fn restore_grant(row: &PgRow, epoch: i64, binding: Tag) -> Result<Grant, Exposur
 }
 
 impl Admission {
-    fn restore(row: &PgRow, epoch: i64, binding: Tag, now: i64) -> Result<Self, ExposureError> {
+    fn restore(
+        row: &PgRow,
+        epoch: i64,
+        binding: Tag,
+        now: i64,
+        guest: bool,
+    ) -> Result<Self, ExposureError> {
+        let source = row_source(row)?;
+        if source.guest() != guest || row.try_get::<bool, _>("guest")? != guest {
+            return Err(ExposureError::Forbidden);
+        }
         if row.try_get::<i64, _>("epoch")? != epoch {
             return Err(ExposureError::Forbidden);
         }
@@ -98,6 +113,7 @@ impl Admission {
             sid,
             edition,
             grant,
+            source,
             installed: row.try_get("installed")?,
             receipts: row
                 .try_get::<Option<Vec<u8>>, _>("frames")?
@@ -161,6 +177,18 @@ impl PgFlowEngine {
         epoch: i64,
         packets: &[SignedFrame],
     ) -> Result<(u64, u64), ExposureError> {
+        self.append_scoped_reading_batch(keys, binding, epoch, packets, false)
+            .await
+    }
+
+    pub async fn append_scoped_reading_batch(
+        &self,
+        keys: &GrantKeyring,
+        binding: Tag,
+        epoch: i64,
+        packets: &[SignedFrame],
+        guest: bool,
+    ) -> Result<(u64, u64), ExposureError> {
         if packets.is_empty() || packets.len() > MAX_BATCH {
             return Err(ExposureError::Invalid);
         }
@@ -187,7 +215,7 @@ impl PgFlowEngine {
         }
         let rows = sqlx::query(
             "SELECT g.digest,g.sid,g.edition,g.key_id,g.issued_at,g.expires_at,
-                    s.epoch,s.started_at,s.last_seen,s.due_at,s.closed_at,r.frames,
+                    s.epoch,s.started_at,s.last_seen,s.due_at,s.closed_at,r.frames,g.source,s.guest,
                     s.issuance_slot IS NOT NULL AS installed
              FROM public.flow_reading_grants g
              JOIN public.flow_reading_sessions s ON s.sid=g.sid
@@ -203,18 +231,18 @@ impl PgFlowEngine {
         for row in rows {
             grants.insert(
                 fixed(&row, "digest")?,
-                Admission::restore(&row, epoch, binding, now)?,
+                Admission::restore(&row, epoch, binding, now, guest)?,
             );
         }
         let mut claims = Vec::with_capacity(packets.len());
-        let mut current_editions = BTreeSet::new();
+        let mut scopes = BTreeSet::new();
         for (packet, digest) in packets.iter().zip(&digests) {
             let grant = grants
                 .get_mut(digest.as_slice())
                 .ok_or(ExposureError::Forbidden)?;
             if let Some(claim) = grant.accept(keys, packet, unsigned(now)?)? {
                 if grant.installed {
-                    current_editions.insert(claim.edition);
+                    scopes.insert((claim.edition, grant.source.code()));
                 }
                 claims.push(claim);
             }
@@ -224,12 +252,14 @@ impl PgFlowEngine {
         // Exact committed replays need no new publication authority. The
         // non-issued rows exist only in the privileged storage fixtures;
         // the application role cannot create such a session or grant.
-        if !current_editions.is_empty() {
+        if !scopes.is_empty() {
+            let (editions, sources): (Vec<i64>, Vec<i16>) = scopes.into_iter().unzip();
             let allowed: bool = sqlx::query_scalar(
-                "SELECT coalesce(bool_and(public.flow_reading_current_free(edition,$2)),false)
-                 FROM unnest($1::bigint[]) AS e(edition)",
+                "SELECT coalesce(bool_and(public.flow_reading_scope(edition,$3,source)),false)
+                 FROM unnest($1::bigint[],$2::smallint[]) AS e(edition,source)",
             )
-            .bind(current_editions.into_iter().collect::<Vec<_>>())
+            .bind(editions)
+            .bind(sources)
             .bind(binding.as_slice())
             .fetch_one(&mut *tx)
             .await?;

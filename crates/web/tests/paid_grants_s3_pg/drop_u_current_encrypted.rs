@@ -190,7 +190,7 @@ pub(super) async fn verify(
                  WHERE g.edition={version} AND e.segments<>0"
             )
         ),
-        "1"
+        "2"
     );
     // Exercise the same immutable encrypted edition under login-preview.
     // Reuse the one-book test fence; production rollout remains closed.
@@ -214,7 +214,7 @@ pub(super) async fn verify(
                  WHERE g.edition={version} AND e.segments<>0"
             )
         ),
-        "2"
+        "3"
     );
     pg(
         url,
@@ -224,8 +224,6 @@ pub(super) async fn verify(
         ),
     );
     server_source::fixture_policy_fence(None);
-    // All fixture browser contexts and the loopback HTTP listener are gone.
-    assert!(collector.shutdown_after_http_drained().await);
     assert_eq!(
         issue_saved_encrypted_free_grant(&authority, signer.as_ref(), pinned, &browser_digest)
             .await
@@ -383,7 +381,20 @@ pub(super) async fn verify(
         private_get(&app, &current_path, None).await.status(),
         StatusCode::NOT_FOUND
     );
-    live_chromium::verify(&app, chapter, version, &browser_token, true).await;
+    live_chromium::verify(&flow_app, chapter, version, &browser_token, true).await;
+    assert_eq!(
+        pg(
+            url,
+            &format!(
+                "SELECT count(DISTINCT g.sid) FROM flow_reading_grants g
+                 JOIN flow_reading_editions e ON e.sid=g.sid AND e.edition=g.edition
+                 WHERE g.edition={version} AND e.segments<>0 AND g.source=1"
+            )
+        ),
+        "1"
+    );
+    // All fixture browser contexts and the loopback HTTP listener are gone.
+    assert!(collector.shutdown_after_http_drained().await);
     let archived = private_get(&app, &archive_path, Some(&reader_token)).await;
     assert_cipher_page(archived, version, true).await;
     assert_eq!(

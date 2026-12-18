@@ -2,7 +2,7 @@
 //! This is not a login token, chapter access grant, or proof of human attention.
 use super::{ReadingFrame, SESSION_SLOTS, SLOT_SECONDS, WINDOW_SLOTS};
 use hmac::{Hmac, Mac};
-use sha2::Sha256;
+use sha2::{Digest, Sha256};
 
 mod offer;
 
@@ -24,6 +24,54 @@ pub struct GrantReply {
     pub tag: Tag,
     pub issued_at: u64,
     pub expires_at: u64,
+}
+
+/// Provenance is independently authorized for the exact edition, not
+/// inferred from its current price. Guest scope is per-render, not a person.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
+#[repr(i16)]
+pub enum ReadingSource {
+    Current = 0,
+    Saved = 1,
+    Purchased = 2,
+    Layer = 3,
+    Archive = 4,
+    Guest = 5,
+}
+
+impl ReadingSource {
+    pub fn from_code(code: i16) -> Option<Self> {
+        Some(match code {
+            0 => Self::Current,
+            1 => Self::Saved,
+            2 => Self::Purchased,
+            3 => Self::Layer,
+            4 => Self::Archive,
+            5 => Self::Guest,
+            _ => return None,
+        })
+    }
+
+    pub fn code(self) -> i16 {
+        self as i16
+    }
+
+    pub fn guest(self) -> bool {
+        self == Self::Guest
+    }
+
+    // Preserve the deployed current-FREE HMAC. Other source types have a
+    // disjoint derived binding while the parent link uses the raw login.
+    pub(crate) fn binding(self, raw: Tag) -> Tag {
+        if self == Self::Current {
+            return raw;
+        }
+        let mut hash = Sha256::new();
+        hash.update(b"tor.flow.reading-source.v1\0");
+        hash.update(self.code().to_be_bytes());
+        hash.update(raw);
+        hash.finalize().into()
+    }
 }
 
 /// Construct only from current server authorization, never from frame data.

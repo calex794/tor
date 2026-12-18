@@ -89,7 +89,11 @@ async function check(browser, kind, fault = '') {
   const prefix = free || kind === 'layer-archive' || kind === 'layer-pack' ? 'x-tor-free-' : 'x-tor-paid-';
   let release, blocked, observed, delivered = 0, opened = 0, downloads = 0, started = 0;
   const offer = randomBytes(56).toString('base64url');
-  const expectStart = ['cipher', 'selected', 'restricted'].includes(kind) && !fault;
+  const guestToken = randomBytes(32).toString('base64url');
+  const current = free && !['guest','saved'].includes(kind);
+  const deliveryHeaders = current ? {} : {'x-tor-reading-offer':offer,
+    ...(kind==='guest' ? {'x-tor-reading-guest':guestToken} : {})};
+  const expectStart = !fault;
   const startRequest = new Promise(resolve => { observed = resolve; });
   const gate = new Promise(resolve => { release = resolve; });
   const requested = new Promise(resolve => { blocked = resolve; });
@@ -101,7 +105,8 @@ async function check(browser, kind, fault = '') {
       [prefix + 'sha256']:
         fault === 'hash' ? '0'.repeat(64) : digest,
       [prefix + 'size']: String(body.length),
-      ...(prefix === 'x-tor-paid-' ? {'x-tor-paid-chapter-id': '7'} : {})
+      ...(prefix === 'x-tor-paid-' ? {'x-tor-paid-chapter-id': '7'} : {}),
+      ...deliveryHeaders
     }
   });
   page.on('pageerror', () => errors.push('script'));
@@ -123,11 +128,13 @@ async function check(browser, kind, fault = '') {
       }
       if (path === '/api/v1/flow/observations') {
         assert.equal(expectStart, true, label + ' unexpected FLOW start');
-        assert.equal(opened, 1, label + ' FLOW started before confirmation');
+        assert.equal(opened, Number(current), label + ' incorrect confirmation boundary');
+        assert.equal(delivered, 1, label + ' FLOW started before delivery');
         assert.equal(req.method(), 'POST');
         assert.equal(req.headers().referer, undefined);
         assert.equal(req.headers()['x-tor-observation'], '1');
-        assert.equal(req.headers()['x-csrf-token'], csrf);
+        assert.equal(req.headers()['x-csrf-token'], kind==='guest' ? undefined : csrf);
+        assert.equal(req.headers()['x-tor-reading-guest'], kind==='guest' ? guestToken : undefined);
         assert.deepEqual(req.postDataJSON(), {action:'start', offer});
         assert.ok(await page.locator('article').getByText('Последний абзац').isVisible());
         started++;
@@ -191,7 +198,7 @@ async function check(browser, kind, fault = '') {
       });
       if (['guest', 'saved', 'cipher', 'paid-cipher', 'layer-cipher'].includes(kind)) {
         if (fault === 'version') packageData.grant.version_id = '24';
-        return json(packageData.grant);
+        return respond({json:packageData.grant,headers:deliveryHeaders});
       }
       return respond(result());
     } catch (e) {
@@ -228,6 +235,7 @@ async function check(browser, kind, fault = '') {
       }
     }
     if (expectStart) {
+      await article.getByText('Последний абзац').scrollIntoViewIfNeeded();
       let timer;
       try {
         await Promise.race([startRequest, new Promise((_, reject) => {
@@ -270,7 +278,7 @@ async function run() {
       ['selected', 'lost-open'], ['selected', 'version'], ['restricted', 'lost-open']);
     for (const test of cases) await check(browser, ...test);
     console.log('FLOW_READER_DELIVERY_OK paths=' + paths.length + ' cases=' + cases.length +
-      ' chromium=true mock_http=true postgres=false flow_after_ack=true');
+      ' chromium=true mock_http=true postgres=false flow_after_verified_render=true');
   } finally { await browser.close(); }
 }
 

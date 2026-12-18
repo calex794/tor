@@ -3,7 +3,7 @@
 use super::*;
 
 pub(super) async fn verify(app: &Router, chapter: i64, version: i64, session: &str, saved: bool) {
-    verify_inner(app, chapter, version, session, saved, false, false).await;
+    verify_inner(app, chapter, version, session, saved, true, false).await;
 }
 
 pub(super) async fn verify_flow(app: &Router, chapter: i64, version: i64, session: &str) {

@@ -99,19 +99,21 @@ pub(super) async fn append_script(
         .as_ref()
         .and_then(|state| compact_render::begin(state, &mut request));
     let mut response = next.run(request).await;
-    // The existing successful FREE open acknowledgement can convey an
-    // opaque offer. No shell is instrumented and no response body changes.
-    // Redemption still rechecks the exact current edition and live login.
-    if is_post
-        && response.status() == StatusCode::NO_CONTENT
-        && let (Some(state), Some(delivery)) = (
-            state.as_ref(),
-            response.extensions_mut().remove::<super::ReadingDelivery>(),
-        )
-        && let Some(offer) = super::reading::offer(state, delivery.0)
-        && let Ok(value) = HeaderValue::from_str(&offer)
+    // A verified FREE acknowledgement or exact authorized source may
+    // carry an opaque offer. The browser starts only after verified render.
+    let scoped_delivery = response
+        .extensions_mut()
+        .remove::<super::ScopedReadingDelivery>()
+        .filter(|_| (is_get || is_post) && response.status() == StatusCode::OK)
+        .map(|delivery| delivery.0);
+    let confirmed = response
+        .extensions_mut()
+        .remove::<super::ReadingDelivery>()
+        .filter(|_| is_post && response.status() == StatusCode::NO_CONTENT)
+        .map(|delivery| delivery.0.into());
+    if let (Some(state), Some(delivery)) = (state.as_ref(), confirmed.or(scoped_delivery))
+        && super::reading::delivery_headers(state, delivery, response.headers_mut())
     {
-        response.headers_mut().insert("x-tor-reading-offer", value);
         no_store(response.headers_mut());
     }
     let html_response = response
@@ -123,7 +125,8 @@ pub(super) async fn append_script(
     // HTML. A renderer may have already issued opaque per-response proofs.
     if (has_issuer
         || roster.is_some()
-        || response.extensions().get::<super::ReadingPage>().is_some())
+        || response.extensions().get::<super::ReadingPage>().is_some()
+        || response.extensions().get::<super::ScopedReading>().is_some())
         && html_response
     {
         no_store(response.headers_mut());
@@ -158,9 +161,13 @@ pub(super) async fn append_script(
     let Ok(original) = std::str::from_utf8(&bytes) else {
         return Response::from_parts(parts, Body::from(bytes));
     };
+    let reading_page = parts
+        .extensions
+        .remove::<super::ScopedReading>()
+        .or_else(|| parts.extensions.remove::<super::ReadingPage>().map(Into::into));
     let reading_marker = if let (Some(state), Some(page), Some(head)) = (
         state.as_ref(),
-        parts.extensions.remove::<super::ReadingPage>(),
+        reading_page,
         original.find("</head>"),
     ) {
         super::reading::marker(state, page).map(|marker| (head, marker))

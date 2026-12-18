@@ -1,22 +1,28 @@
-// A server-rendered FREE page or confirmed encrypted FREE render supplies the offer.
+// Only a signed successful render or verified delivery supplies the offer.
 // No text, chapter identifiers, account data or tokens enter browser storage.
 const marker = document.head.querySelector('meta[name="tor-reading-offer"]');
-const article = document.querySelector('[data-free-reader] [data-free-progress-chapter], ' +
-  '[data-free-reader] article[data-flow-private-csrf]');
+const guest = marker?.dataset?.flowGuest || '';
+const article = document.querySelector('[data-flow-rendered], ' +
+  '[data-free-reader] [data-free-progress-chapter], ' +
+  '[data-free-reader] article[data-flow-private-csrf], ' +
+  '[data-free-reader] article[data-flow-reading-csrf], ' +
+  (guest ? '[data-free-reader] #chapter-text' : '[data-flow-rendered]'));
 const privateReader = article?.hasAttribute('data-flow-private-csrf');
-const csrf = privateReader ? article.dataset.flowPrivateCsrf : article?.dataset.freeProgressCsrf;
-if (!article || article.dataset.freeProgressArchive === '1' ||
-    !/^[A-Za-z0-9_-]{75}$/.test(marker?.content || '') ||
-    !/^[A-Za-z0-9_-]{43}$/.test(csrf || '')) return;
-const runs = privateReader ? [] : article.querySelectorAll('span[data-md-start]');
-const pieces = privateReader ? [...article.querySelectorAll(':scope > .reader-piece > .reader-piece__text')]
-  .filter(piece => piece.querySelector('span[data-md-start]') && piece.textContent.trim()) : [];
-// Bound synchronous layout work. An oversized private page is readable, but
-// has unknown telemetry rather than a guessed segment mask.
-if (privateReader ? !pieces.length || pieces.length > 2048 : !runs.length) return;
+const fragmented = privateReader || article?.hasAttribute('data-flow-fragmented');
+const csrf = article?.dataset.flowReadingCsrf ||
+  (privateReader ? article.dataset.flowPrivateCsrf : article?.dataset.freeProgressCsrf);
+if (!article || !/^[A-Za-z0-9_-]{75}$/.test(marker?.content || '') ||
+    (guest ? !/^[A-Za-z0-9_-]{43}$/.test(guest) : !/^[A-Za-z0-9_-]{43}$/.test(csrf || ''))) return;
+const runs = fragmented ? [] : article.querySelectorAll('span[data-md-start]');
+const pieces = fragmented ? [...article.querySelectorAll(privateReader ?
+  ':scope > .reader-piece > .reader-piece__text' : '.reader-piece__text')]
+  .filter(piece => piece.textContent.trim() && (!privateReader || piece.querySelector('span[data-md-start]'))) : [];
+// Bound synchronous layout work. An oversized reader is still readable;
+// its telemetry is unknown rather than a guessed segment mask.
+if (fragmented ? !pieces.length || pieces.length > 2048 : !runs.length) return;
 const api = '/api/v1/flow/observations';
 const {createTracker, createSchedule, encodeTransport, textEvidence} = FlowReadingCore;
-const headers = {'X-Tor-Observation': '1'};
+const headers = {'X-Tor-Observation': '1', ...(guest ? {'X-Tor-Reading-Guest':guest} : {})};
 const options = {method: 'POST', credentials: 'same-origin', mode: 'same-origin',
   cache: 'no-store', redirect: 'error', referrerPolicy: 'no-referrer'};
 let current, successor, tracker, schedule, interval, anchor;
@@ -30,7 +36,7 @@ function geometry() {
   if (!article.isConnected || !visible() || getComputedStyle(article).visibility !== 'visible') return emptyGeometry;
   const box = article.getBoundingClientRect();
   if (box.height <= 0 || box.width <= 0 || box.bottom <= 0 || box.top >= innerHeight) return emptyGeometry;
-  if (privateReader) {
+  if (fragmented) {
     // Each piece contains only rendered Markdown. The intervening save forms
     // and spacing are not part of the virtual, contiguous chapter.
     return textEvidence(pieces.map(piece => ({
@@ -81,13 +87,14 @@ function permission(value) {
 
 async function authorize() {
   if (!visible() || stopped || controlPending || performance.now() < retryAt) return;
-  if (privateReader && !current && !geometry().foreground) return;
+  if (fragmented && !current && !geometry().foreground) return;
   controlPending = true;
   try {
     const request = current ? {action:'renew', grant:current.grant} :
       {action:'start', offer:marker.content};
     const response = await fetch(api, {...options, signal:AbortSignal.timeout(6000),
-      headers:{...headers, 'Content-Type':'application/vnd.tor.reading+json', 'X-CSRF-Token':csrf},
+      headers:{...headers, 'Content-Type':'application/vnd.tor.reading+json',
+        ...(guest ? {} : {'X-CSRF-Token':csrf})},
       body:JSON.stringify(request)});
     if (stopped) return;
     if ([400, 403, 410, 415].includes(response.status)) return stop();
@@ -151,7 +158,7 @@ async function flush() {
 
 function tick() {
   if (stopped) return;
-  const text = privateReader ? pieces : runs;
+  const text = fragmented ? pieces : runs;
   if (!article.isConnected || !article.contains(text[0]) ||
       !article.contains(text[text.length - 1])) return stop();
   if (!visible()) return;

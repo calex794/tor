@@ -221,13 +221,20 @@ pub(super) async fn read(
         pages::saved_free_reader(&saved, &csrf)
     };
     let mut response = private_response(html, &cookies);
-    // Only the finalized archive opts into the self-hosted cursor script.
-    // Earlier saved-free views remain script-free.
-    let csp = if saved.ordinary_deleted {
+    // Earlier saved-free views still have no cursor script. FLOW may
+    // attach its self-hosted observer to an actual pinned plaintext render.
+    let csp = if saved.ordinary_deleted || !saved.body_markdown.trim().is_empty() {
         "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; frame-ancestors 'none'"
     } else {
         "default-src 'none'; script-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; frame-ancestors 'none'"
     };
+    if !saved.body_markdown.trim().is_empty() {
+        response.extensions_mut().insert(crate::flow_exposure::ScopedReading {
+            edition: saved.version_id,
+            binding: Some(session_digest),
+            source: crate::flow_exposure::ReadingSource::Saved,
+        });
+    }
     response
         .headers_mut()
         .insert("content-security-policy", csp.parse().expect("static CSP"));

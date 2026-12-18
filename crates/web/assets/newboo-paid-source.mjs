@@ -46,7 +46,7 @@ async function readSelectedPaidText(root, provenance) {
   if (reply.headers.get("x-tor-paid-assets") === "same-origin-v1") {
     root.dataset.paidVerifiedAssets = "same-origin-v1";
   }
-  return { versionId, text, plaintextSha256: sha };
+  return { versionId, text, plaintextSha256: sha, readingOffer: reply.headers.get("x-tor-reading-offer") || "" };
 }
 
 // Only negotiated shells use this path. No provider URL or key, no fallback.

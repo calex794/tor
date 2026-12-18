@@ -453,6 +453,20 @@ pub(super) async fn reader_page(
             Ok(false) => {}
         }
     }
+    // Full anonymous HTML is an independent per-render scope. Excerpts,
+    // denied pages and bodyless shells never receive this marker.
+    if method == Method::GET
+        && digest.is_none()
+        && !requires_same_origin
+        && !chapter.body_markdown.trim().is_empty()
+        && let Ok(edition) = i64::try_from(chapter.version_id)
+    {
+        response.extensions_mut().insert(crate::flow_exposure::ScopedReading {
+            edition,
+            binding: None,
+            source: crate::flow_exposure::ReadingSource::Guest,
+        });
+    }
     crate::recommendation_http::visits::book_response(response, chapter.book_id, 1)
 }
 

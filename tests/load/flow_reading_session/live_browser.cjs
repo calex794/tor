@@ -10,11 +10,52 @@ module.exports = async function browserAcceptance({assert,base,endpoint,wait,sto
   ];
   try {
     const url = i => base+(i ? '/read/' : '/reader/')+editions[i][0];
-    const guest = await browser.newPage();
-    assert.equal((await guest.goto(url(0))).status(),200);
-    assert.equal(await guest.locator('meta[name=tor-reading-offer]').count(),0);
-    assert.match((await guest.request.get(url(1),{maxRedirects:0})).headers().location, /\/login\?next=/);
-    await guest.close();
+    // Two anonymous renders deliberately do not share a durable identity.
+    const anonymous = await browser.newContext({viewport:{width:950,height:780}});
+    const guests = await Promise.all([anonymous.newPage(),anonymous.newPage()]);
+    const guestTags = [], guestTokens = [], guestProgress = [0,0], guestErrors = [];
+    await Promise.all(guests.map(async (guest,i)=>{
+      await guest.route(endpoint, async route=>{
+        try {
+          const req = route.request(), body = req.postDataBuffer();
+          if (req.headers()['content-type']==='application/vnd.tor.reading+json') {
+            assert.match(req.headers()['x-tor-reading-guest'], /^[A-Za-z0-9_-]{43}$/);
+            assert.equal(req.headers()['x-csrf-token'],undefined);
+            assert.equal(req.headers().referer,undefined);
+            guestTokens[i] = req.headers()['x-tor-reading-guest'];
+            const res = await route.fetch();
+            assert.equal(res.status(),200);
+            guestTags[i] = Buffer.from((await res.json()).grant,'base64url');
+            return route.fulfill({response:res});
+          }
+          if (body?.[0]!==3) return route.continue();
+          assert.equal(req.headers()['x-tor-reading-guest'],guestTokens[i]);
+          const res = await route.fetch();
+          assert.equal(res.status(),204);
+          for (let j=0;j<body.length;j+=52) guestProgress[i] |= body.readUInt16LE(j+50);
+          return route.fulfill({response:res});
+        } catch (error) {
+          guestErrors.push(error.name);
+          await route.abort().catch(()=>{});
+        }
+      });
+      assert.equal((await guest.goto(url(0))).status(),200);
+      assert.equal(await guest.locator('meta[name=tor-reading-offer][data-flow-guest]').count(),1);
+      await guest.locator('#chapter-text span[data-md-start]').first()
+        .evaluate(el=>el.scrollIntoView({block:'center'}));
+    }));
+    const guestEnd=Date.now()+95000;
+    while (!guestErrors.length && !(guestTags[0]&&guestTags[1]&&guestProgress.every(Boolean)) && Date.now()<guestEnd) {
+      await wait(250);
+    }
+    assert.deepEqual(guestErrors,[]);
+    assert.ok(guestTags[0]&&guestTags[1]&&guestProgress.every(Boolean));
+    assert.notEqual(guestTokens[0],guestTokens[1]);
+    const guestRows=stored(guestTags);
+    assert.equal(guestRows.length,2);
+    assert.notEqual(guestRows[0][0],guestRows[1][0],'anonymous pages must not share a session');
+    assert.match((await guests[0].request.get(url(1),{maxRedirects:0})).headers().location, /\/login\?next=/);
+    await anonymous.close();
     const disabled = await browser.newContext({javaScriptEnabled:false});
     await disabled.addCookies(cookies);
     const plain = await disabled.newPage();
@@ -124,6 +165,6 @@ module.exports = async function browserAcceptance({assert,base,endpoint,wait,sto
     assert.deepEqual(times(rows[0][0]),[...windows.values()].sort((a,b)=>a[0]-b[0]));
     console.log('FLOW_V3_LIVE_BROWSER_OK',JSON.stringify({tabs:2,editions:2,sessions:1,
       privatePlaintext:true,overlap:overlap(),uniqueSlots:new Set([...slots[0],...slots[1]]).size,
-      retry:repeated,delivered,auto:true,guest:false,noJS:false}));
+      retry:repeated,delivered,auto:true,guest:true,guestSeparate:true,noJS:false}));
   } finally { await browser.close(); }
 };

@@ -167,7 +167,62 @@ async fn verified_render_automatic_start_renewal_and_erasure() {
     let csrf = generate_session_token();
     let cookies = format!("{}; tor-dev-csrf={csrf}", f.cookie);
     let marker = "<meta name=\"tor-reading-offer\" content=\"";
-    assert!(!page(&app, chapter, "").await.contains(marker));
+    let guest_html = page(&app, chapter, "").await;
+    assert!(guest_html.contains(marker));
+    let guest_offer = guest_html.split_once(marker).unwrap().1.split('"').next().unwrap();
+    let guest_token = guest_html
+        .split_once("data-flow-guest=\"")
+        .unwrap()
+        .1
+        .split('"')
+        .next()
+        .unwrap();
+    let guest_start = json!({"action":"start","offer":guest_offer});
+    let guest_request = |token: &str, cookie: &str| {
+        Request::post(API)
+            .header(header::ORIGIN, ORIGIN)
+            .header(header::COOKIE, cookie)
+            .header(header::CONTENT_TYPE, "application/vnd.tor.reading+json")
+            .header("x-tor-observation", "1")
+            .header("x-tor-reading-guest", token)
+            .body(Body::from(guest_start.to_string()))
+            .unwrap()
+    };
+    private(
+        &app.clone().oneshot(guest_request(&generate_session_token(), "")).await.unwrap(),
+        StatusCode::FORBIDDEN,
+    );
+    private(
+        &app.clone().oneshot(guest_request(guest_token, &cookies)).await.unwrap(),
+        StatusCode::FORBIDDEN,
+    );
+    let anonymous = reply(app.clone().oneshot(guest_request(guest_token, "")).await.unwrap()).await;
+    let guest_sid = i64::from_be_bytes(URL_SAFE_NO_PAD.decode(guest_offer).unwrap()[..8].try_into().unwrap());
+    assert_eq!(
+        sql(&f.url, &format!("SELECT count(*) FROM flow_reading_grants g JOIN flow_reading_sessions s USING(sid) WHERE sid={guest_sid} AND s.guest AND g.source=5")),
+        "1"
+    );
+    let guest_frame = SignedFrame {
+        tag: tag(&anonymous),
+        frame: ReadingFrame::new(anonymous["issued_at"].as_u64().unwrap() / 900 * 30, 0, 0, 1).unwrap(),
+    };
+    let bytes = guest_frame.encode();
+    private(
+        &app.clone().oneshot(
+            Request::post(API)
+                .header(header::ORIGIN, ORIGIN)
+                .header(header::CONTENT_TYPE, "application/octet-stream")
+                .header("x-tor-observation", "1")
+                .header("x-tor-reading-guest", guest_token)
+                .body(Body::from(bytes.to_vec()))
+                .unwrap()
+        ).await.unwrap(),
+        StatusCode::NO_CONTENT,
+    );
+    assert_eq!(
+        sql(&f.url, &format!("SELECT count(*) FROM flow_reading_editions WHERE sid={guest_sid} AND edition={version} AND segments=1")),
+        "1"
+    );
     let html = page(&app, chapter, &cookies).await;
     let offer = html
         .split_once(marker)
@@ -275,7 +330,7 @@ async fn verified_render_automatic_start_renewal_and_erasure() {
     sql(
         &f.url,
         &format!(
-            "BEGIN; DELETE FROM flow_reading_sessions WHERE sid={sid};
+            "BEGIN; DELETE FROM flow_reading_sessions WHERE sid IN ({sid},{guest_sid});
              DELETE FROM reader_free_opened_editions WHERE chapter_id={chapter};
              DELETE FROM chapter_publications WHERE chapter_id={chapter};
              DELETE FROM chapter_versions WHERE chapter_id={chapter};
