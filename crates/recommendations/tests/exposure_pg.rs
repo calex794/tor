@@ -19,8 +19,14 @@ mod fixtures;
 mod flow_next_journal;
 #[path = "exposure_pg/flow_next_storage.rs"]
 mod flow_next_storage;
+#[path = "exposure_pg/reading_installed.rs"]
+mod reading_installed;
+#[path = "exposure_pg/reading_session_storage.rs"]
+mod reading_session_storage;
 #[path = "exposure_pg/report.rs"]
 mod report;
+#[path = "exposure_pg/standard_read.rs"]
+mod standard_read;
 #[path = "flow_next_wire.rs"]
 mod wire_model;
 #[path = "flow_next_witness.rs"]
