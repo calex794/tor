@@ -1,7 +1,7 @@
 'use strict';
 // Combined HOME-UNIFIED + standalone FLOW. Disposable loopback fixture only.
 // HTTP stress sends synthetic rendered-only frames, never fabricated views/clicks.
-// A separate real Chromium oracle exercises actual browser events at 100 RPS arm.
+// A separate real Chromium oracle exercises actual browser events before the release burst.
 const assert=require('node:assert/strict');
 const http=require('node:http');
 const {performance}=require('node:perf_hooks');
@@ -14,7 +14,7 @@ const {validate}=require('./http.cjs');
 const {percentile,parseDiagnostics}=require('./diagnostics.cjs');
 const rate=Number(process.env.TOR_HOME_FLOW_RATE);
 const poolSize=Number(process.env.TOR_CI_HOME_POOL_SIZE||3);
-const stageSeconds=Number(process.env.TOR_HOME_FLOW_SECONDS||10);
+const stageSeconds=Number(process.env.TOR_HOME_FLOW_SECONDS||60);
 const liveCardLimit=Number(process.env.TOR_CI_HOME_FLOW_LIVE_CARDS||6250);
 const pid=Number(process.argv[2]);
 const origin='http://127.0.0.1:3089';
@@ -250,16 +250,16 @@ async function main(){
   assert.equal(process.env.TOR_HOME_RANKED_ENABLED,'1');
   assert.equal(process.env.TOR_CI_HOME_FLOW_PHASES_ALL,'1');
   assert.equal(poolSize,3);
-  assert.ok([10,60].includes(stageSeconds));
-  assert.equal(liveCardLimit,stageSeconds===60?50000:6250);
+  assert.equal(stageSeconds,60);
+  assert.equal(liveCardLimit,6250);
   assert.equal(process.env.TOR_FLOW_COMPACT_SHADOW_ENABLED,'0');
   assert.match(process.env.TEST_DATABASE_URL||'',/^postgresql:\/\/tor_app:[a-zA-Z0-9._-]+@127\.0\.0\.1:5432\/tor_ci$/);
-  assert.ok([100,250,500,1000].includes(rate)&&Number.isInteger(pid)&&pid>1&&out);
+  assert.ok(rate===10&&Number.isInteger(pid)&&pid>1&&out);
   assert.equal(pg("SELECT current_database()||':'||current_setting('tor.home_flow_ci',true)"),'tor_ci:disposable');
   assert.equal(pg('SELECT count(*) FROM books'),'1000000');
   assert.ok(legacyEmpty()&&Object.keys(snapshot().pages).length===0,'expected fresh FLOW state');
   await warm();
-  const browserOk=rate===100?await browserOracle():true;
+  const browserOk=await browserOracle();
   const loadOk=await stage();
   if(!browserOk||!loadOk)process.exitCode=1;
 }

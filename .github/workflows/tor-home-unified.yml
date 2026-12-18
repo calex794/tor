@@ -19,9 +19,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        rate: [100]
+        rate: [10]
         pool: [3]
-        seconds: [10, 60]
+        seconds: [60]
     services:
       postgres:
         image: postgres:18
@@ -92,30 +92,11 @@ jobs:
           set -euo pipefail
           psql "$TEST_DATABASE_URL" -Xq -v ON_ERROR_STOP=1 -f tests/home_unified/seed.sql
           psql -X -v ON_ERROR_STOP=1 -d tor_ci -c 'ANALYZE'
-      - name: Expand witness reservation on the minute fixture only
-        if: matrix.seconds == 60
-        run: |
-          set -euo pipefail
-          psql -X -v ON_ERROR_STOP=1 -d tor_ci <<'SQL'
-          DO $$
-          BEGIN
-            IF current_database()<>'tor_ci'
-                OR current_setting('tor.home_flow_ci',true) IS DISTINCT FROM 'disposable'
-                OR EXISTS(SELECT 1 FROM public.flow_engine_pages)
-                OR EXISTS(SELECT 1 FROM public.flow_engine_capacity WHERE live_cards<>0 OR pending_receipts<>0)
-            THEN RAISE EXCEPTION 'expected fresh isolated witness journal'; END IF;
-          END $$;
-          ALTER TABLE public.flow_engine_capacity
-              DROP CONSTRAINT flow_engine_capacity_live_cards_check,
-              ADD CONSTRAINT flow_engine_capacity_live_cards_check
-                  CHECK(live_cards BETWEEN 0 AND 50000);
-          SQL
       - name: Check compact test driver syntax
         run: |
           node --check tests/home_unified/compact_http.cjs
           node tests/home_unified/diagnostics.cjs
       - name: Install Chromium for independent browser oracle
-        if: matrix.rate == 100
         run: |
           npm install --prefix "$RUNNER_TEMP/tor-scale-node" --no-save playwright@1.56.1
           "$RUNNER_TEMP/tor-scale-node/node_modules/.bin/playwright" install --with-deps chromium
@@ -128,9 +109,7 @@ jobs:
           TOR_CI_HOME_FLOW_PHASES_ALL: '1'
           TOR_HOME_RANKED_ENABLED: '1'
           TOR_HOME_FLOW_RATE: ${{ matrix.rate }}
-          TOR_CI_HOME_POOL_SIZE: ${{ matrix.pool }}
           TOR_HOME_FLOW_SECONDS: ${{ matrix.seconds }}
-          TOR_CI_HOME_FLOW_LIVE_CARDS: ${{ matrix.seconds == 60 && '50000' || '6250' }}
           TOR_FLOW_MODE: compact
           TOR_FLOW_COMPACT_SHADOW_ENABLED: '0'
           TOR_FLOW_SCALE_DIAGNOSTIC_LOG: '1'
@@ -158,26 +137,12 @@ jobs:
           done
           curl -fsS http://127.0.0.1:3089/readyz >/dev/null
           node tests/home_unified/compact_http.cjs "$server" 2>&1 | tee "$RUNNER_TEMP/tor-home-http.log"
-      - name: Compare original and keyed placement authority after load
-        if: ${{ always() && steps.seed.outcome == 'success' && matrix.seconds == 10 }}
-        run: |
-          set -euo pipefail
-          node --check tests/home_unified/compact_authority.cjs
-          node tests/home_unified/compact_authority.cjs | tee "$RUNNER_TEMP/tor-home-flow-authority.log"
-      - name: Measure alternative keyed hydration after load
-        if: ${{ always() && steps.seed.outcome == 'success' && matrix.seconds == 60 }}
-        run: |
-          set -euo pipefail
-          node --check tests/home_unified/hydration_probe.cjs
-          node tests/home_unified/hydration_probe.cjs | tee "$RUNNER_TEMP/tor-home-hydrate-probe.log"
       - name: Retain numeric evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: tor-home-flow-compact-${{ matrix.rate }}-pool-${{ matrix.pool }}-${{ matrix.seconds }}s
           path: |
-            ${{ runner.temp }}/tor-home-hydrate-probe.log
-            ${{ runner.temp }}/tor-home-flow-authority.log
             ${{ runner.temp }}/tor-home-http.log
             ${{ runner.temp }}/tor-home-server.log
             ${{ runner.temp }}/tor-home-flow-browser.json

@@ -125,11 +125,10 @@ impl PgFlowEngine {
         RegistrationProbe::mark(probe, 7);
         let reserved = sqlx::query(
             "UPDATE public.flow_engine_capacity SET live_cards=live_cards+$2
-             WHERE shard=$1 AND live_cards+$2<=$3",
+             WHERE shard=$1 AND live_cards+$2<=6250",
         )
         .bind(shard)
         .bind(i64::from(count))
-        .bind(self.live_card_limit)
         .execute(&mut *tx)
         .await?;
         if reserved.rows_affected() != 1 {

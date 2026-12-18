@@ -58,10 +58,11 @@ contract names must not be conflated.
    and verified config migration; audit fail-closed settings and rollback.
 
 Do not ship new permanent per-algorithm flags. SCHEDULE-JITTER-01 (#1947)
-is separate and not merged here: use a temporary opt-in only until
-functional/combined-load acceptance, then make jitter ordinary schedule
-behavior and remove its switch. Its VPS allowlist wiring and safe
-deployment are not approved by this cleanup PR.
+used a temporary opt-in for functional/combined-load acceptance.
+The consolidated release #1952 obtained the joint proof on e6845f41 and
+makes jitter ordinary managed schedule behavior without adding a VPS
+allowlist entry. Final exact-head CI and deployment evidence remain
+separate requirements; existing worker emergency-stop gates remain.
 
 No invented final flag count or declaration that every candidate is
 unused. Each proposed retirement has a testable precondition in the

@@ -62,7 +62,6 @@ impl RegistrationProbe {
 #[derive(Clone)]
 pub struct PgFlowEngine {
     pool: PgPool,
-    live_card_limit: i64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -87,27 +86,7 @@ const PAGE_COLUMNS: &str = "digest,key_id,nonce,issued_ms,expires_ms,manifest,ca
 
 impl PgFlowEngine {
     pub fn new(pool: PgPool) -> Self {
-        // Evidence branch only. Production and every other CI fixture retain
-        // the original cap. The longer load arm also needs an explicit
-        // constraint change on its own disposable database.
-        let options = pool.connect_options();
-        let live_card_limit = if std::env::var("GITHUB_ACTIONS").as_deref() == Ok("true")
-            && std::env::var("GITHUB_REPOSITORY").as_deref() == Ok("calex794/tor")
-            && std::env::var("GITHUB_HEAD_REF").as_deref() == Ok("i/tor-home-flow-standard-01")
-            && std::env::var("TOR_CI_HOME_FLOW_LIVE_CARDS").as_deref() == Ok("50000")
-            && options.get_database() == Some("tor_ci")
-            && options.get_host() == "127.0.0.1"
-            && options.get_port() == 5432
-            && options.get_username() == "tor_app"
-        {
-            50_000
-        } else {
-            6_250
-        };
-        Self {
-            pool,
-            live_card_limit,
-        }
+        Self { pool }
     }
 
     async fn transaction(&self) -> Result<Transaction<'_, Postgres>, ExposureError> {
