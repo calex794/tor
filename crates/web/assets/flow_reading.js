@@ -15,7 +15,7 @@ const pieces = privateReader ? [...article.querySelectorAll(':scope > .reader-pi
 // has unknown telemetry rather than a guessed segment mask.
 if (privateReader ? !pieces.length || pieces.length > 2048 : !runs.length) return;
 const api = '/api/v1/flow/observations';
-const {createTracker, createSchedule, encodeTransport, textGeometry} = FlowReadingCore;
+const {createTracker, createSchedule, encodeTransport, textEvidence} = FlowReadingCore;
 const headers = {'X-Tor-Observation': '1'};
 const options = {method: 'POST', credentials: 'same-origin', mode: 'same-origin',
   cache: 'no-store', redirect: 'error', referrerPolicy: 'no-referrer'};
@@ -25,14 +25,15 @@ let retryAt = 0, retryCount = 0, rotation = 0, frozen = null;
 const now = () => Math.floor(anchor + performance.now());
 const visible = () => !hidden && document.visibilityState === 'visible' && !document.prerendering;
 
+const emptyGeometry = {segments:0, foreground:false};
 function geometry() {
-  if (!article.isConnected || !visible() || getComputedStyle(article).visibility !== 'visible') return 0;
+  if (!article.isConnected || !visible() || getComputedStyle(article).visibility !== 'visible') return emptyGeometry;
   const box = article.getBoundingClientRect();
-  if (box.height <= 0 || box.width <= 0 || box.bottom <= 0 || box.top >= innerHeight) return 0;
+  if (box.height <= 0 || box.width <= 0 || box.bottom <= 0 || box.top >= innerHeight) return emptyGeometry;
   if (privateReader) {
     // Each piece contains only rendered Markdown. The intervening save forms
     // and spacing are not part of the virtual, contiguous chapter.
-    return textGeometry(pieces.map(piece => ({
+    return textEvidence(pieces.map(piece => ({
       box: piece.getBoundingClientRect(),
       visible: piece.isConnected && getComputedStyle(piece).visibility === 'visible'
     })), innerWidth, innerHeight);
@@ -41,14 +42,18 @@ function geometry() {
   const top = runs[0].getBoundingClientRect().top;
   const size = (runs[runs.length - 1].getBoundingClientRect().bottom - top) / 16;
   const area = Math.min(size, innerHeight) * Math.min(box.width, innerWidth);
-  if (!(area > 0)) return 0;
+  if (!(area > 0)) return emptyGeometry;
   let mask = 0;
   for (let i = 0; i < 16; ++i) {
     const y = top + i * size;
     const height = Math.max(0, Math.min(y + size, innerHeight) - Math.max(y, 0));
     if (width * height >= area * 0.6) mask |= 1 << i;
   }
-  return mask;
+  return {segments:mask, foreground:mask !== 0};
+}
+function measure(time) {
+  const evidence = geometry();
+  tracker.sample(time, visible(), evidence.segments, evidence.foreground);
 }
 
 function stop() {
@@ -76,7 +81,7 @@ function permission(value) {
 
 async function authorize() {
   if (!visible() || stopped || controlPending || performance.now() < retryAt) return;
-  if (privateReader && !current && !geometry()) return;
+  if (privateReader && !current && !geometry().foreground) return;
   controlPending = true;
   try {
     const request = current ? {action:'renew', grant:current.grant} :
@@ -102,7 +107,7 @@ async function authorize() {
       current = next;
       tracker = createTracker(now());
       schedule = createSchedule(now());
-      tracker.sample(now(), visible(), geometry());
+      measure(now());
     }
   } catch (_) {
     if (++retryCount >= 5) return stop();
@@ -154,7 +159,7 @@ function tick() {
   const time = now();
   if (time >= current.expires && !successor) return stop();
   if (!successor && time >= current.expires - 110000) void authorize();
-  tracker.sample(time, true, geometry());
+  measure(time);
   if (successor && time >= rotation) {
     // Flush the last completed slot with the old tag. A fresh grant
     // must never claim a whole interval from before its issuance.

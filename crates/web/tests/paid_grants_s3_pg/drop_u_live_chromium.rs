@@ -3,6 +3,21 @@
 use super::*;
 
 pub(super) async fn verify(app: &Router, chapter: i64, version: i64, session: &str, saved: bool) {
+    verify_inner(app, chapter, version, session, saved, false).await;
+}
+
+pub(super) async fn verify_flow(app: &Router, chapter: i64, version: i64, session: &str) {
+    verify_inner(app, chapter, version, session, false, true).await;
+}
+
+async fn verify_inner(
+    app: &Router,
+    chapter: i64,
+    version: i64,
+    session: &str,
+    saved: bool,
+    flow: bool,
+) {
     assert_eq!(ORIGIN, "http://127.0.0.1:3098");
     let listener = tokio::net::TcpListener::bind("127.0.0.1:3098")
         .await
@@ -21,6 +36,7 @@ pub(super) async fn verify(app: &Router, chapter: i64, version: i64, session: &s
         "version": version.to_string(),
         "session": session,
         "saved": saved,
+        "flow": flow,
         "text": TEXT_V2,
     });
     let script =
@@ -58,5 +74,11 @@ pub(super) async fn verify(app: &Router, chapter: i64, version: i64, session: &s
         "DROP_U_CHROMIUM_CURRENT_GUEST_AND_CONFIRMED_PIN_OK"
     };
     assert!(stdout.lines().any(|line| line == marker));
+    if flow {
+        assert!(stdout
+            .lines()
+            .any(|line| line == "FLOW_V3_ENCRYPTED_LIVE_BROWSER_OK"));
+        println!("FLOW_V3_ENCRYPTED_LIVE_BROWSER_OK");
+    }
     println!("{marker}");
 }

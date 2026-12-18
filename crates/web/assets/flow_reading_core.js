@@ -96,12 +96,15 @@ function createTracker(start, idleMs = 90000) {
     windows.set(key, next);
     dirty.add(key);
   }
-  function sample(now, visible, segmentMask) {
+  // A fragmented reader can show actual text without showing 60% of a
+  // chapter segment at once. Preserve that distinction: foreground time
+  // is not evidence that a particular segment has been covered.
+  function sample(now, visible, segmentMask, hasText = segmentMask !== 0) {
     if (!inRange(now) || !Number.isInteger(segmentMask) || segmentMask < 0 ||
         segmentMask > 65535 || (last !== null && now < last)) {
       reset(); return;
     }
-    const shown = visible === true && segmentMask !== 0;
+    const shown = visible === true && hasText === true;
     if (!shown) { reset(); return; }
     // Timer throttling or suspension cannot be backfilled. Short gaps are
     // sampled evidence only; we never claim human attention.
@@ -158,18 +161,19 @@ function createTracker(start, idleMs = 90000) {
 // A private reader interleaves chapter text with independent save forms.
 // Project only text rectangles onto a virtual vertical text axis. The threshold
 // matches the existing 60% of the smaller of one segment and the viewport.
-function textGeometry(pieces, width, height) {
-  if (!(width > 0 && height > 0) || !pieces.length || pieces.length > 2048) return 0;
+function textEvidence(pieces, width, height) {
+  const empty = {segments:0, foreground:false};
+  if (!(width > 0 && height > 0) || !pieces.length || pieces.length > 2048) return empty;
   let total = 0;
   for (const {box} of pieces) {
     if (!Number.isFinite(box.height) || !Number.isFinite(box.width) ||
-        box.height < 0 || box.width < 0) return 0;
+        box.height < 0 || box.width < 0) return empty;
     total += box.height;
   }
   const segment = total / 16;
-  if (!(segment > 0 && Number.isFinite(segment))) return 0;
+  if (!(segment > 0 && Number.isFinite(segment))) return empty;
   const seen = new Float64Array(16);
-  let at = 0;
+  let at = 0, foreground = false;
   for (const {box, visible} of pieces) {
     const start = at;
     at += box.height;
@@ -179,6 +183,9 @@ function textGeometry(pieces, width, height) {
     if (!(right > left && bottom > top)) continue;
     const fraction = Math.min(1, (right - left) / Math.min(width, box.width));
     const from = start + top - box.top, to = start + bottom - box.top;
+    // At least 60% of a real text piece (or of a viewport-sized portion
+    // of a long piece) is visible. Forms and empty gaps do not count.
+    if (fraction * (to - from) >= Math.min(box.height, height) * 0.6) foreground = true;
     for (let i = 0; i < 16; ++i) {
       seen[i] += fraction * Math.max(0, Math.min(to, (i + 1) * segment) - Math.max(from, i * segment));
     }
@@ -186,9 +193,10 @@ function textGeometry(pieces, width, height) {
   const threshold = Math.min(segment, height) * 0.6;
   let mask = 0;
   for (let i = 0; i < 16; ++i) if (seen[i] >= threshold) mask |= 1 << i;
-  return mask;
+  return {segments:mask, foreground:foreground || mask !== 0};
 }
+function textGeometry(pieces, width, height) { return textEvidence(pieces, width, height).segments; }
 
-return {encode, decode, encodeTransport, decodeTransport, delay, createSchedule, createTracker, textGeometry};
+return {encode, decode, encodeTransport, decodeTransport, delay, createSchedule, createTracker, textGeometry, textEvidence};
 })();
 if (typeof module !== 'undefined') module.exports = FlowReadingCore;

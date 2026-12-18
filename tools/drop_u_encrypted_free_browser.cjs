@@ -12,6 +12,8 @@ assert.match(fixture.chapter, /^[1-9]\d*$/);
 assert.match(fixture.version, /^[1-9]\d*$/);
 assert.match(fixture.session, /^[A-Za-z0-9_-]{43}$/);
 assert.equal(typeof fixture.saved, "boolean");
+const flow = fixture.flow === true;
+const flowPath = "/api/v1/flow/observations";
 const current = "/reader/" + fixture.chapter;
 const archive = "/me/library/saved/" + fixture.chapter;
 const grant = "/api/v1/chapters/" + fixture.chapter + "/free-cipher-grant";
@@ -26,12 +28,45 @@ async function open(browser, viewport, session, saved) {
     }
     const page = await context.newPage();
     let grants = 0, downloads = 0, confirmations = 0, legacy = 0;
+    let flowStarts = 0, flowAcks = 0, flowProgress = 0, badFlow = 0, earlyFlow = 0;
+    let confirmedOffer = false;
+    const expectFlow = flow && !!session && !saved;
+    page.on("request", request => {
+      if (new URL(request.url()).pathname !== flowPath || request.method() !== "POST") return;
+      const content = request.headers()["content-type"];
+      if (content === "application/vnd.tor.reading+json") {
+        flowStarts++;
+        if (!confirmedOffer) earlyFlow++;
+        if (!expectFlow || request.postDataJSON()?.action !== "start" || request.headers().referer) badFlow++;
+      }
+    });
     page.on("response", response => {
       const url = new URL(response.url());
       const status = response.status();
       const method = response.request().method();
       if (url.origin === SITE && url.pathname === grant && method === "GET" && status === 200) grants++;
-      if (url.origin === SITE && url.pathname === ack && method === "POST") confirmations++;
+      if (url.origin === SITE && url.pathname === ack && method === "POST") {
+        confirmations++;
+        confirmedOffer = status === 204 &&
+          /^[A-Za-z0-9_-]{75}$/.test(response.headers()["x-tor-reading-offer"] || "");
+      }
+      if (url.origin === SITE && url.pathname === flowPath && method === "POST") {
+        const request = response.request();
+        const content = request.headers()["content-type"];
+        if (content === "application/vnd.tor.reading+json") {
+          if (status !== 200 || !expectFlow) badFlow++;
+        } else if (content === "application/octet-stream") {
+          const bytes = request.postDataBuffer();
+          if (bytes?.[0] === 3) {
+            if (!expectFlow || status !== 204 || !confirmedOffer || bytes.length%52!==0 ||
+                bytes.length>572 || request.headers().referer) badFlow++;
+            else {
+              flowAcks++;
+              for (let at=0; at<bytes.length; at+=52) flowProgress |= bytes.readUInt16LE(at+50);
+            }
+          }
+        }
+      }
       if (url.origin === S3 && method === "GET" && status === 200 &&
           url.pathname.endsWith(".enc")) downloads++;
       if (url.origin === SITE && /\/free-(?:grant|source-plan|pack-source)$/.test(url.pathname)) legacy++;
@@ -41,7 +76,9 @@ async function open(browser, viewport, session, saved) {
     assert.equal(response.status(), 200);
     assert.equal(new URL(page.url()).pathname, path);
     assert.equal(response.headers()["cache-control"], "no-store");
-    assert(!(await response.text()).includes(fixture.text));
+    const shell = await response.text();
+    assert(!shell.includes(fixture.text));
+    assert(!shell.includes('name="tor-reading-offer"'));
     const article = page.locator("#chapter-text[data-free-cipher-origin]");
     assert.equal(await article.count(), 1);
     assert.equal(await article.getAttribute("data-free-cipher-origin"), S3);
@@ -57,6 +94,24 @@ async function open(browser, viewport, session, saved) {
         document.querySelector("#chapter-text")?.dataset.freeOpenConfirmed === "1",
       null, { timeout: 15000 });
     }
+    if (expectFlow) {
+      assert.equal(confirmedOffer, true);
+      await article.locator("span[data-md-start]").first().evaluate(el=>el.scrollIntoView({block:"center"}));
+      // Wait for the real adaptive flush, not a fabricated client frame.
+      // No clock acceleration, injected observer or mocked FLOW response.
+      const end = Date.now()+45000;
+      while (!badFlow && !(flowAcks>0 && flowProgress>0) && Date.now()<end) {
+        await new Promise(resolve=>setTimeout(resolve,200));
+      }
+      assert.equal(flowStarts,1);
+      assert.ok(flowAcks>0 && flowProgress>0);
+      console.log("FLOW_V3_ENCRYPTED_LIVE_BROWSER_OK");
+    } else {
+      assert.equal(flowStarts,0);
+      assert.equal(flowAcks,0);
+    }
+    assert.equal(earlyFlow,0);
+    assert.equal(badFlow,0);
     assert.equal(grants, 1);
     assert.equal(downloads, 1);
     assert.equal(confirmations, session && !saved ? 1 : 0);

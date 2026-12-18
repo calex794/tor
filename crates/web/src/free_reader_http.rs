@@ -446,12 +446,14 @@ async fn confirm_open(
     {
         Ok(true) => {
             let mut response = private_response(StatusCode::NO_CONTENT, &[]);
-            response.extensions_mut().insert(
-                crate::flow_exposure::ReadingDelivery(crate::flow_exposure::ReadingPage {
-                    edition: version,
-                    binding: digest,
-                }),
-            );
+            response
+                .extensions_mut()
+                .insert(crate::flow_exposure::ReadingDelivery(
+                    crate::flow_exposure::ReadingPage {
+                        edition: version,
+                        binding: digest,
+                    },
+                ));
             response
         }
         Ok(false) => private_response(StatusCode::CONFLICT, &[]),

@@ -172,3 +172,35 @@ soak still need acceptance. No production activation.
 
 The concurrent 86327655 private plaintext geometry/reader implementation is
 preserved. This increment applies after synchronization with main d61abc73.
+
+## COVERAGE A2 — separate visible text from segment coverage
+
+A1 head e1efd444 completed the 1M-book, 1,024-reader/2,048-tab,
+30-minute load (job 155461920302): 124,081 acknowledgements, zero
+retries/mismatches, P95 write 7.04 ms, peak process RSS 61,536 KiB.
+The additional distinct-edition authority query averaged 0.20 ms.
+The load still uses plaintext fixtures, not a full encrypted-route soak.
+Integration and REC preflight reported one Rustfmt difference.
+The browser job 155461919975 failed the common UTC slot assertion after
+introducing the private reader. It did not record per-route grant or
+geometry evidence. FLOW-SCALE short job 155461745053 also failed its
+unchanged 180-page gate: 178 signed, two registration deadlines at
+commit, five HTTP 503; all 180 persisted. Do not waive these gates.
+
+A private reader can display complete short paragraphs while its save
+forms and spacing prevent 60% of a virtual chapter segment from being
+visible together. This is a measurement blind spot, regardless of
+whether it fully explains the failed browser job. Keep the 60% segment
+threshold and dwell, but separate foreground evidence from the segment
+mask for fragmented private text. At least 60% of one actual visible
+text piece (or viewport-sized part of a long piece), including horizontal
+clipping, is required; hidden pieces, form-only viewport and timer gaps
+do not qualify. A full valid 30-second slot can carry zero segments.
+Do not infer coverage or completion from foreground time. The ordinary
+reader retains its existing geometry rule. Bound the calculation as before.
+Add deterministic dense-form/hidden tests, fix the VM DOM stub for the
+existing contains guard, use a real interior text position in the
+two-route browser oracle and log numeric per-route grant/mask/geometry
+evidence. Retain the common full UTC slot, nonzero progress on both real
+routes, shared session and lost-ACK assertions. No timeout or load gate
+relaxation. Exact-head tests pending.

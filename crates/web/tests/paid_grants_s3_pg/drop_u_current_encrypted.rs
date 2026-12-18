@@ -169,7 +169,31 @@ pub(super) async fn verify(
             .unwrap_err(),
         DeliveryError::Hidden
     );
-    live_chromium::verify(&app, chapter, version, &browser_token, false).await;
+    // Use the actual encrypted reader, not a synthetic delivery response.
+    // The existing FLOW worker supplies a live epoch and the browser must
+    // receive its signed offer from the real post-render confirmation.
+    use tor_recommendations::domain::flow_engine::witness::{Key, Keyring};
+    let (runtime, mut worker) =
+        tor_web::flow_exposure::Runtime::new(accounts.clone(), ORIGIN.to_owned(), false, None);
+    worker.prepare().await.unwrap();
+    let runtime =
+        runtime.with_compact_engine(Keyring::new(Key::new(1, [23; 32]).unwrap(), None).unwrap());
+    let flow_app = runtime.attach(app.clone());
+    let collector = worker.spawn_managed();
+    live_chromium::verify_flow(&flow_app, chapter, version, &browser_token).await;
+    assert_eq!(
+        pg(
+            url,
+            &format!(
+                "SELECT count(DISTINCT g.sid) FROM flow_reading_grants g
+                 JOIN flow_reading_editions e ON e.sid=g.sid AND e.edition=g.edition
+                 WHERE g.edition={version} AND e.segments<>0"
+            )
+        ),
+        "1"
+    );
+    // All fixture browser contexts and the loopback HTTP listener are gone.
+    assert!(collector.shutdown_after_http_drained().await);
     assert_eq!(
         issue_saved_encrypted_free_grant(&authority, signer.as_ref(), pinned, &browser_digest)
             .await

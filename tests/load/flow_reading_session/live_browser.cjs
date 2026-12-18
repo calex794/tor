@@ -85,14 +85,32 @@ module.exports = async function browserAcceptance({assert,base,endpoint,wait,sto
       assert.equal((await page.goto(url(i))).status(),200);
       const selector = i ? 'article[data-flow-private-csrf] .reader-piece__text span[data-md-start]' :
         '[data-free-progress-chapter] span[data-md-start]';
-      await page.locator(selector).first().evaluate(el=>el.scrollIntoView({block:'center'}));
+      // Center the first virtual 1/16 of the private text, rather than
+      // its first short paragraph (half the viewport would precede text).
+      // Real CSS/forms stay intact; no visibility or timing overrides.
+      const target = i ? page.locator('article[data-flow-private-csrf] .reader-piece__text').nth(3) :
+        page.locator(selector).first();
+      await target.evaluate(el=>el.scrollIntoView({block:'center'}));
     }));
     const end = Date.now()+110000;
     const overlap = ()=>[...slots[0]].filter(slot=>slots[1].has(slot)).length;
     while (!errors.length && !(overlap() && repeated && progress.every(Boolean)) && Date.now()<end) {
       await wait(250);
     }
+    // Failure evidence must identify missing grants, missing coverage or
+    // non-overlapping intervals independently, without dumping page text.
+    const geometry = await Promise.all(pages.map(async (page,i)=>page.evaluate(privateReader=>{
+      const article=document.querySelector(privateReader?'article[data-flow-private-csrf]':'[data-free-progress-chapter]');
+      const text=[...article.querySelectorAll(privateReader?'.reader-piece__text':'span[data-md-start]')];
+      const rects=text.map(node=>node.getBoundingClientRect());
+      return {visible:document.visibilityState, pieces:rects.length, height:innerHeight,
+        textHeight:Math.round(rects.reduce((sum,r)=>sum+r.height,0)),
+        visibleTextHeight:Math.round(rects.reduce((sum,r)=>sum+Math.max(0,Math.min(innerHeight,r.bottom)-Math.max(0,r.top)),0))};
+    },!!i)));
+    console.log('FLOW_V3_LIVE_BROWSER_EVIDENCE',JSON.stringify({started:[0,1].map(i=>!!tags[i]),
+      slots:slots.map(x=>x.size),progress,repeated,overlap:overlap(),geometry,errors:errors.length}));
     assert.deepEqual(errors,[]);
+    assert.ok(tags[0]&&tags[1],'both actual reader routes must obtain a grant');
     assert.ok(repeated,'missing exact retry after lost HTTP ACK');
     assert.ok(overlap()>0,'two tabs must complete the same UTC slot');
     assert.ok(progress.every(Boolean),'both visible editions must report progress');

@@ -113,7 +113,7 @@ test('automatic reader, two renewals, idle flush and complete UTC slots',async()
   const start=1797670001234, slots=new Set(), grants=[], errors=[], handlers={};
   let elapsed=0, tick;
   const span={getBoundingClientRect:()=>({top:0,bottom:400})};
-  const article={isConnected:true,hasAttribute:()=>false,querySelectorAll:()=>[span],dataset:{freeProgressCsrf:'a'.repeat(43)},
+  const article={isConnected:true,contains:node=>node===span,hasAttribute:()=>false,querySelectorAll:()=>[span],dataset:{freeProgressCsrf:'a'.repeat(43)},
     getBoundingClientRect:()=>({top:0,bottom:400,width:100,left:0,right:100,height:400})};
   const document={visibilityState:'visible',head:{querySelector:()=>({content:'c'.repeat(75)})},
     querySelector:()=>article,addEventListener(){},removeEventListener(){}};
@@ -174,4 +174,25 @@ test("private text geometry excludes forms and hidden pieces", () => {
     const clipped=boxes(0);clipped[0].box.left=-500;clipped[0].box.right=300;
     assert.equal(textGeometry(clipped,800,100),0);
     assert.equal(textGeometry(Array(2049).fill(boxes(0)[0]),800,100),0);
+});
+
+test('fragmented visible text can measure time without inventing segment coverage', () => {
+    const {textEvidence}=require('../../../crates/web/assets/flow_reading_core.js');
+    const boxes = Array.from({length:160}, (_,i) => {
+        const top=i*200;
+        return {box:{left:0,right:800,width:800,top,bottom:top+30,height:30},visible:true};
+    });
+    // One short paragraph is fully visible; the rest of the viewport
+    // is form/spacing. One paragraph is not a complete chapter segment.
+    const shown=textEvidence(boxes,800,100);
+    assert.deepEqual(shown,{segments:0,foreground:true});
+    const hidden=boxes.map(x=>({...x,visible:false}));
+    assert.deepEqual(textEvidence(hidden,800,100),{segments:0,foreground:false});
+    const t=createTracker(0);
+    for(let n=0;n<=30000;n+=1000)t.sample(n,true,shown.segments,shown.foreground);
+    assert.deepEqual(t.snapshot(),[{start:0,foreground:1,engaged:1,segments:0}]);
+    for(let n=31000;n<=60000;n+=1000)t.sample(n,true,0,false);
+    assert.deepEqual(t.snapshot(),[{start:0,foreground:1,engaged:1,segments:0}]);
+    for(let n=61000;n<=90000;n+=1000)t.sample(n,false,0,true);
+    assert.deepEqual(t.snapshot(),[{start:0,foreground:1,engaged:1,segments:0}]);
 });
