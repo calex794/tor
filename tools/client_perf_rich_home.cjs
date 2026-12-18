@@ -162,8 +162,25 @@ async function cover(owner,reviewer,book,hashes){
   assert.equal(bytes.subarray(8,12).toString(),'WEBP');
   const digest=createHash('sha256').update(bytes).digest('hex');
   assert(!hashes.has(digest),'cover fixture reused identical raster bytes');
-  hashes.add(digest);
+  hashes.set(digest,book);
   await response.dispose();
+}
+
+// Separate from the viewport measurements. Dispatch one wave without
+// retries, redirects or a browser cache. Verify identity as well as status.
+async function cardBurst(hashes){
+  const books=[...hashes.values()].slice(0,24);
+  assert.equal(books.length,24);
+  const replies=await Promise.all(books.map(async book=>{
+    const response=await fetch(base+'/covers/'+book+'/card.webp',{redirect:'error'});
+    const bytes=Buffer.from(await response.arrayBuffer());
+    const digest=createHash('sha256').update(bytes).digest('hex');
+    return {status:response.status,verified:hashes.get(digest)===book};
+  }));
+  const valid=replies.filter(r=>r.status===200&&r.verified).length;
+  console.log('TOR_COVER_CARD_BURST '+JSON.stringify({requests:books.length,valid,
+    unavailable:replies.filter(r=>r.status===503).length}));
+  assert.equal(valid,books.length,'concurrent card delivery lost a verified WebP');
 }
 // Observe the initial navigation as well as native scroll and controlled
 // decode. A complete image with naturalWidth=0 can be a failed initial
@@ -308,7 +325,7 @@ async function loadVisible(actor,approved,ordinary,network,device,scheme){
     // Native HOME recommendation panels currently render text-only cards.
     // Stress actual ordinary cover-bearing shelves alongside native recommendations,
     // not hypothetical cover images inside the recommendation panel.
-    const approved=new Set(),hashes=new Set();
+    const approved=new Set(),hashes=new Map();
     for(let round=0;round<3;round++){
       const entries=await Promise.all(actors.map(home));
       const targets=new Set();
@@ -375,6 +392,7 @@ async function loadVisible(actor,approved,ordinary,network,device,scheme){
     }
     await owner.context.close();await reviewer.context.close();
     assert.equal(results.length,8);
+    await cardBurst(hashes);
     reportHome(browser,output,'client-perf-home-rich.json','real-pg-minio-rich-personalized-home',results);
   }finally{await browser.close();}
 })().catch(error=>{console.error(error.stack||error);process.exitCode=1;});

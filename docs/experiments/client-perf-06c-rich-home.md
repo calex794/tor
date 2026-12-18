@@ -59,3 +59,22 @@ context, with network listeners installed before navigation; log the
 approved-identity versus rendered-tag distinction and initial request
 failures. No production cover or FLOW code change, no altered decode
 timeout or acceptance threshold. Re-run all mandatory gates.
+
+## S025 / H-02 — bounded card admission
+
+On 6b0dd79b, job 155372940736 selected 24 approved ordinary cards.
+The desktop light page received 19 HTTP 200 and five HTTP 503 responses.
+All five failures were actual responses with zero decoded dimensions.
+The response code alone cannot distinguish the admission, database,
+integrity or storage error paths. A seventh overlapping request at the
+existing six-permit gate is independently sufficient to produce a 503.
+
+Keep six active reads, the object size limit, the storage deadline,
+checksum validation and the second publication check. Up to 24 card
+requests may wait for a permit for 250 ms before any database or object
+read. Main images still fail fast when all permits are occupied. Test
+waiting capacity, overload, cancellation, recovery and stalled reads.
+After the four unchanged viewport/theme measurements, fetch a separate
+wave of 24 distinct approved public card URLs concurrently. Verify every
+response against the digest stored for that exact book at approval.
+No response retry, substitution or relaxation of the measured page checks.
