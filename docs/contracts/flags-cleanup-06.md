@@ -46,3 +46,9 @@ profile, all legal legacy SEO scopes, split files, unchanged bytes,
 empty optional file warning, explicit zero, legacy writer blocker, and
 invalid profiles. No actual VPS inspection, file edits or physical
 runtime alias removal in this PR. No new environment switch.
+
+The proposed in-memory configuration is revalidated by the same guard
+before any edit advice is printed. The exhaustive synthetic matrix checks
+accepted legacy/named SEO, mail, paid, PACK and pilot dependency profiles
+against independent effective-behavior signatures and verifies idempotence.
+A failed second validation produces a static blocker, not edit advice.

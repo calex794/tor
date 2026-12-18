@@ -486,6 +486,15 @@ def canonical_plan(values, locations):
             or values.get("TOR_DROP_PACK_CUTOVER_ENABLED") == "1"):
         remove("TOR_DROP_PACK_WORKER_ENABLED")
 
+    # Prove the proposed in-memory configuration still passes the actual
+    # guard before printing any actionable changes. Never write either file.
+    candidate = {name: value for name, value in values.items() if name not in removals}
+    candidate.update(replacements)
+    validate(candidate, {name: locations[name] for name in candidate})
+    if problems:
+        print("TOR_RUNTIME_CANONICAL_BLOCK reason=candidate-validation-failed")
+        return False
+
     for name in sorted(removals):
         file, line = locations[name]
         print(f"TOR_RUNTIME_CANONICAL_REMOVE file={file} line={line} parameter={name}")
