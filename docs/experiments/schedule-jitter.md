@@ -16,11 +16,13 @@ per-chapter sleep. Existing worker batch and lease limits stay intact.
   selection. DROP-U retains lease priority via COALESCE(lease,dispatch).
   S058 keeps its nominal cursor and occurrence/token fence. An already
   claimed job is never re-randomized; expired claims remain recoverable.
-- Opt in at process startup with TOR_SCHEDULE_JITTER_ENABLED=1. Unset or
-  any other value leaves existing exact-mode behavior; the separate
-  DROP-U and S058 runtime readiness gates still apply. Use the same
-  setting on every replica. Rollback by disabling and restarting; no
-  published chapter or nominal schedule is undone.
+- After the successful joint opt-in runtime proof on e6845f41, make
+  jitter the ordinary managed-worker behavior for both queues. No
+  separate runtime setting is required or admitted by the VPS guard.
+  The existing DROP-U and S058 readiness and emergency-stop gates remain.
+  Direct exact-mode repository witnesses remain available to test the
+  nominal occurrence and recovery contracts. Roll back via the normal
+  versioned binary rollback, without undoing completed chapters.
 - Admission is not a five-minute completion SLA. Poll cadence, service
   time, worker failures and accumulated backlog can add delay. Do not
   compensate by opening early or violating chapter order or caps.
@@ -37,8 +39,18 @@ DROP-U admission and expiry with two competing claimers; S058 no early
 publication, two ordered chapters, next nominal cursor and stable offset.
 Existing exact-mode tests still run. Test markers are
 SCHEDULE_JITTER_DISTRIBUTION_OK, SCHEDULE_JITTER_DROP_U_OK and
-SCHEDULE_JITTER_S058_OK. No timings claimed until real CI completes.
+SCHEDULE_JITTER_S058_OK. The earlier opt-in joint runtime proof (Integration CI run 50129116878)
+reported 60,556 successful requests, offsets 186/228 seconds, 75/112
+early-admission checks, and 64 chapters drained in 17,663 ms in the
+separate scale witness. Re-run all gates on the synchronized release
+candidate with automatic jitter; prior results are not exact-head proof.
 
-Next: opt-in real managed-process joint S058/DROP-U reader load with
-arrival histogram, queue age, completion lag and separate resources,
-then decide if any concurrency/rate adjustment is needed.
+The consolidated release branch also opts in to the managed-process
+reader-load lane. The joint runtime witness starts both workers without
+a jitter selector, prepares an unclaimed DROP-U slot and a pending S058
+chapter with future dispatch times, and runs concurrent HTTP readers.
+It checks both early-admission fences, exact completion receipts,
+unchanged paid edition, the next nominal S058 cursor, and reader
+progress. The distinct required marker is DROP_U_SCHEDULE_JITTER_RUNTIME_OK.
+Existing resource and queue-drain witnesses remain required.
+This is a bounded joint functional load witness, not a saturation SLA.

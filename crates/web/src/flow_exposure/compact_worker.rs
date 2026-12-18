@@ -27,9 +27,10 @@ impl CompactWorker {
         store: PgFlowEngine,
         wake: Arc<Notify>,
         health: Option<Arc<Counters>>,
+        cards_enabled: bool,
     ) -> Self {
         let (stop, signal) = oneshot::channel();
-        let task = tokio::spawn(run(store, signal, wake, health));
+        let task = tokio::spawn(run(store, signal, wake, health, cards_enabled));
         Self { stop, task }
     }
 
@@ -91,11 +92,16 @@ async fn run(
     mut signal: oneshot::Receiver<()>,
     wake: Arc<Notify>,
     health: Option<Arc<Counters>>,
+    cards_enabled: bool,
 ) -> bool {
+    if !cards_enabled {
+        return run_reading_only(store, signal).await;
+    }
     let mut state = WaitState::Initial;
     let mut next_reap = tokio::time::Instant::now();
     // Avoid a retention sweep competing with the first HTTP requests.
     let mut next_prune = tokio::time::Instant::now() + PRUNE_PERIOD;
+    let mut next_reading = next_prune;
     loop {
         if let Some(requested) = wait_for_step(state, &mut signal, &wake).await {
             return requested && drain(&store).await;
@@ -120,6 +126,9 @@ async fn run(
                 next_reap = tokio::time::Instant::now() + BACKOFF;
             }
         }
+        if tokio::time::Instant::now() >= next_reading {
+            next_reading = tokio::time::Instant::now() + maintain_reading(&store).await;
+        }
         if tokio::time::Instant::now() >= next_prune {
             if !matches!(
                 tokio::time::timeout(STEP_LIMIT, store.prune_hourly()).await,
@@ -128,6 +137,31 @@ async fn run(
                 tracing::warn!("FLOW compact hourly cleanup incomplete");
             }
             next_prune = tokio::time::Instant::now() + PRUNE_PERIOD;
+        }
+    }
+}
+
+// V3 admission commits before acknowledgement, so no separate reading
+// queue needs to be drained. Reuse this worker in reading-only legacy mode.
+async fn run_reading_only(store: PgFlowEngine, mut signal: oneshot::Receiver<()>) -> bool {
+    let mut pause = Duration::ZERO;
+    loop {
+        tokio::select! {
+            biased;
+            request = &mut signal => return request.is_ok(),
+            () = tokio::time::sleep(pause) => {}
+        }
+        pause = maintain_reading(&store).await;
+    }
+}
+
+async fn maintain_reading(store: &PgFlowEngine) -> Duration {
+    match tokio::time::timeout(STEP_LIMIT, store.maintain_reading_sessions()).await {
+        Ok(Ok((0, 0))) => PRUNE_PERIOD,
+        Ok(Ok(_)) => IDLE,
+        _ => {
+            tracing::warn!("FLOW reading session cleanup incomplete");
+            BACKOFF
         }
     }
 }
