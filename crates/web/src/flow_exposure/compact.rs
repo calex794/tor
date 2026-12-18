@@ -1,5 +1,5 @@
 //! Compact trial transport. Legacy JSON remains authoritative and independent.
-use super::Runtime;
+use super::{reading::retry_contention, Runtime};
 use crate::auth_cookies::private_response;
 use axum::{
     body::Bytes,
@@ -91,7 +91,7 @@ pub(super) async fn event(state: &Runtime, headers: &HeaderMap, request: Request
         };
         let outcome = tokio::time::timeout(
             Duration::from_millis(950),
-            append_reading(state, collector, headers, &packets),
+            retry_contention(|| append_reading(state, collector, headers, &packets)),
         )
         .await;
         let status = match outcome {

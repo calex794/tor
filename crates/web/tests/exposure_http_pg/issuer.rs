@@ -109,6 +109,46 @@ fn near_expiry(f: &Fixture, sid: i64, edition: i64, issued: u64) -> Value {
     json!({"action":"renew","grant":URL_SAFE_NO_PAD.encode(tag)})
 }
 
+// Synchronize with a separate real writer. Keep the parent locked past
+// the first 50ms budget, then release it while the same HTTP call retries.
+async fn contend(app: &Router, f: &Fixture, cookies: &str, packet: SignedFrame, sid: i64) {
+    use std::io::{BufRead, BufReader, Write};
+    use std::process::Stdio;
+    let mut child = Command::new("psql")
+        .args(["-XAtq", "-v", "ON_ERROR_STOP=1", "--dbname", &f.url])
+        .env(
+            "PGOPTIONS",
+            "-c statement_timeout=5000 -c idle_in_transaction_session_timeout=10000",
+        )
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut input = child.stdin.take().unwrap();
+    writeln!(
+        input,
+        "BEGIN; SELECT sid FROM flow_reading_sessions WHERE sid={sid} FOR UPDATE;"
+    )
+    .unwrap();
+    input.flush().unwrap();
+    let mut output = BufReader::new(child.stdout.take().unwrap());
+    let mut line = String::new();
+    output.read_line(&mut line).unwrap();
+    assert_eq!(line.trim(), sid.to_string());
+    private(
+        &send(app, cookies, packet).await,
+        StatusCode::SERVICE_UNAVAILABLE,
+    );
+    let release = async {
+        tokio::time::sleep(Duration::from_millis(85)).await;
+        writeln!(input, "ROLLBACK;").unwrap();
+        drop(input);
+        assert!(child.wait().unwrap().success());
+    };
+    let (result, ()) = tokio::join!(send(app, cookies, packet), release);
+    private(&result, StatusCode::NO_CONTENT);
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires disposable PostgreSQL 18 tor_ci"]
 async fn verified_render_automatic_start_renewal_and_erasure() {
@@ -192,7 +232,7 @@ async fn verified_render_automatic_start_renewal_and_erasure() {
         tag: tag(&second),
         frame: ReadingFrame::new(window, 0, 0, 1).unwrap(),
     };
-    private(&send(&app, &cookies, packet).await, StatusCode::NO_CONTENT);
+    contend(&app, &f, &cookies, packet, sid).await;
     let state =
         format!("SELECT count(*) FROM flow_reading_editions WHERE sid={sid} AND edition={version}");
     assert_eq!(sql(&f.url, &state), "1");

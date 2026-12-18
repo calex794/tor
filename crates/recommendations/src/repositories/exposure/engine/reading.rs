@@ -36,6 +36,21 @@ struct Claim {
     segments: i32,
 }
 
+// Only a lock timeout before the first write is automatically retryable.
+// Never infer rollback from a failed commit or a transport timeout.
+fn session_lock_error(error: sqlx::Error) -> ExposureError {
+    if error
+        .as_database_error()
+        .and_then(|database| database.code())
+        .as_deref()
+        == Some("55P03")
+    {
+        ExposureError::Contended
+    } else {
+        ExposureError::Unavailable
+    }
+}
+
 fn unsigned(value: i64) -> Result<u64, ExposureError> {
     u64::try_from(value).map_err(|_| ExposureError::Unavailable)
 }
@@ -163,7 +178,8 @@ impl PgFlowEngine {
         )
         .bind(&digests)
         .fetch_all(&mut *tx)
-        .await?;
+        .await
+        .map_err(session_lock_error)?;
         if ids.is_empty() {
             return Err(ExposureError::Forbidden);
         }

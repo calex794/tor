@@ -41,7 +41,7 @@ pub(super) fn marker(state: &Runtime, page: ReadingPage) -> Option<String> {
     ))
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(tag = "action", rename_all = "lowercase", deny_unknown_fields)]
 enum Command {
     Start { offer: String },
@@ -91,6 +91,22 @@ async fn execute(
         .await
 }
 
+/// Retry only a rolled-back session lock attempt. The caller retains
+/// the single 950ms budget across authentication, backoff and all attempts.
+pub(super) async fn retry_contention<T, F, Fut>(mut work: F) -> Result<T, ExposureError>
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = Result<T, ExposureError>>,
+{
+    for delay in [10, 30] {
+        match work().await {
+            Err(ExposureError::Contended) => tokio::time::sleep(Duration::from_millis(delay)).await,
+            result => return result,
+        }
+    }
+    work().await
+}
+
 pub(super) async fn event(state: &Runtime, headers: &HeaderMap, request: Request) -> Response {
     if state.compact.is_none() {
         return private_response(StatusCode::UNSUPPORTED_MEDIA_TYPE, &[]);
@@ -106,7 +122,7 @@ pub(super) async fn event(state: &Runtime, headers: &HeaderMap, request: Request
     let Ok(Json(command)) = Json::<Command>::from_request(request, state).await else {
         return private_response(StatusCode::BAD_REQUEST, &[]);
     };
-    let work = execute(state, headers, command);
+    let work = retry_contention(|| execute(state, headers, command.clone()));
     let status = match tokio::time::timeout(Duration::from_millis(950), work).await {
         Ok(Ok(Some(reply))) => {
             let body = serde_json::json!({

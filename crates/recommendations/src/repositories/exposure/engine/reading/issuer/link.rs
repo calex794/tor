@@ -21,7 +21,8 @@ pub(super) async fn open(
     sqlx::query("SELECT pg_advisory_xact_lock($1::bigint)")
         .bind(lock)
         .execute(&mut **tx)
-        .await?;
+        .await
+        .map_err(super::super::session_lock_error)?;
     let row = sqlx::query(
         "SELECT s.sid,s.closed_at,s.due_at,l.reject_through
          FROM public.flow_reading_live l JOIN public.flow_reading_sessions s USING(sid)
@@ -29,7 +30,8 @@ pub(super) async fn open(
     )
     .bind(key.as_slice())
     .fetch_optional(&mut **tx)
-    .await?;
+    .await
+    .map_err(super::super::session_lock_error)?;
     let now = clock(tx).await? / 1000;
     let mut reject_through = -1;
     if let Some(row) = row {

@@ -43,7 +43,8 @@ async fn lock_grant(
     )
     .bind(&digest)
     .fetch_optional(&mut **tx)
-    .await?
+    .await
+    .map_err(super::session_lock_error)?
     .ok_or(ExposureError::Forbidden)?;
     let row = sqlx::query(
         "SELECT g.sid,g.edition,g.key_id,g.issued_at,g.expires_at,s.epoch,s.started_at
