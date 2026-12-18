@@ -28,6 +28,9 @@ module.exports = async function soak({assert,base,endpoint,wait,sql,digest,reade
     // Numeric pressure and fixed stage labels only. No raw statements,
     // cookies, parameters, query plans or reader identities in CI output.
     const activity=sql(`SELECT coalesce(query_id::text,'unknown'),backend_type,CASE
+        WHEN query ILIKE '%rec_public_chapter_links%' OR
+          (query ILIKE '%rec_public_books%' AND query ILIKE '%chapter_publications%') THEN 'chapter-seed'
+        WHEN query ILIKE '%editorial_campaigns%' AND query ILIKE '%rec_materializable_books%' THEN 'editorial-candidates'
         WHEN query ILIKE '%rec_materializable_books%' THEN 'catalogue-summary'
         WHEN query ILIKE '%rec_%' THEN 'recommendations'
         WHEN query ILIKE '%reader_chapter_%' THEN 'reader-progress'

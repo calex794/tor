@@ -458,3 +458,29 @@ backend types in existing failure snapshots. No query text or parameter
 values in the profile. No change to production database settings, pool,
 deadlines, workload or acceptance criteria. The profiler may add small
 measurement overhead; separate from final performance certification.
+
+## B10 — profile-backed candidate-first lookups
+
+B9 load job 155215659899: query 1252974029752876426
+(rec_public_chapter_links) took 9,652.38ms over 15 calls, 643.49ms mean,
+464,734 shared blocks read. At failure all three client connections
+were executing this query. The editorial candidate hint took 4,637.28ms
+over 7 calls (662.47ms mean). The actual chapter query averaged 0.46ms;
+exact open capture averaged 0.72ms. Moderation scan took 1,319.71ms once.
+These are aggregate SQL execution times, not request-wall-clock sums.
+
+Resolve the exact chapter PK and publication before a parameterized
+rec_public_books probe; keep the original public view, release and
+visibility semantics, a read-only snapshot and a bounded server/client
+deadline. The editorial negative hint materializes only currently
+eligible campaign IDs before probing the existing Book visibility view.
+The positive hint still cannot authorize a campaign; final ACL and
+selection remain unchanged. No migration or enlarged pool. Add old-view
+parity for published/unpublished and held chapter/Book states.
+
+Foundation job 155215905071 also exposed an incorrect new test
+expectation: account suspension revokes the old session, even after
+reactivation. Use a new login and separate expired/revoked sessions;
+do not change the production revocation semantics. Existing AUTH07
+100k-session benchmark passed without failures. Keep the 1M-book
+profile, full traffic and all acceptance thresholds for the next run.

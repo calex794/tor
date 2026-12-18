@@ -272,6 +272,60 @@ async fn home_feed_excludes_reserved_books_before_limit_and_preserves_hide() {
     f.cleanup().await;
 }
 
+#[tokio::test]
+#[ignore = "requires disposable tor_ci PostgreSQL"]
+async fn exact_chapter_seed_preserves_public_metadata_view() {
+    let f = fixture("chapter-seed").await;
+    let book = f.books[0];
+    let chapter: i64 = sqlx::query_scalar(
+        "INSERT INTO chapters(book_id,chapter_no,title,visibility,access_level,price_amount)
+         VALUES($1,1,'Seed chapter','public','free',0) RETURNING id",
+    )
+    .bind(book)
+    .fetch_one(&f.pool)
+    .await
+    .unwrap();
+    let version: i64 = sqlx::query_scalar(
+        "INSERT INTO chapter_versions(chapter_id,version_no,body_markdown)
+         VALUES($1,1,'Seed chapter body') RETURNING id",
+    )
+    .bind(chapter)
+    .fetch_one(&f.pool)
+    .await
+    .unwrap();
+    assert_eq!(f.store.seed_for_chapter(chapter).await.unwrap(), None);
+    sqlx::query("INSERT INTO chapter_publications(chapter_id,version_id) VALUES($1,$2)")
+        .bind(chapter)
+        .bind(version)
+        .execute(&f.pool)
+        .await
+        .unwrap();
+    for (book_hold, chapter_hold) in [(false, false), (true, false), (false, true), (false, false)] {
+        sqlx::query("UPDATE books SET admin_hold=$2 WHERE id=$1")
+            .bind(book)
+            .bind(book_hold)
+            .execute(&f.pool)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE chapters SET admin_hold=$2 WHERE id=$1")
+            .bind(chapter)
+            .bind(chapter_hold)
+            .execute(&f.pool)
+            .await
+            .unwrap();
+        let oracle: Option<i64> =
+            sqlx::query_scalar("SELECT book_id FROM rec_public_chapter_links WHERE chapter_id=$1")
+                .bind(chapter)
+                .fetch_optional(&f.pool)
+                .await
+                .unwrap();
+        assert_eq!(oracle, (!book_hold && !chapter_hold).then_some(book));
+        assert_eq!(f.store.seed_for_chapter(chapter).await.unwrap(), oracle);
+    }
+    assert_eq!(f.store.seed_for_chapter(i64::MAX).await.unwrap(), None);
+    f.cleanup().await;
+}
+
 #[path = "catalog_feed_pg/contextual_scale.rs"]
 mod contextual_scale;
 
