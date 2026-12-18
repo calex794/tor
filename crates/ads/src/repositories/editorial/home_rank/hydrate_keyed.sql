@@ -24,8 +24,8 @@ SELECT b.id AS book_id,b.title,b.owner_user_id,c.campaign_id,c.revision,c.priori
  COALESCE(b.fandoms,ARRAY[]::text[]) AS score_fandoms
 FROM requested
 CROSS JOIN LATERAL (
-    SELECT b.id,b.title,source_book.owner_user_id,source_book.genres,source_book.tags,source_book.fandoms
-    FROM rec_materializable_books b JOIN books source_book ON source_book.id=b.id
+    SELECT b.id,b.title,b.owner_user_id,b.genres,b.tags,b.fandoms
+    FROM rec_materializable_books b
     WHERE b.id=requested.id AND (
         b.access_level='basic'
         OR (b.access_level='adult' AND $1::integer>=1)
