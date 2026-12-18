@@ -274,7 +274,16 @@ async fn engine_batch_projects_eight_pages_and_rolls_back_as_one() {
     assert_eq!(untouched, (10, 20, 0));
     assert!(store.capacity_reconciled().await.unwrap());
 
+    // A foreign-key lookup of a different page takes KEY SHARE on the
+    // shard. Counter projection must coexist with it, but not with the
+    // exclusive writer lock exercised above.
+    let mut fk_reader = f.pool.begin().await.unwrap();
+    sqlx::query("SELECT shard FROM flow_engine_capacity ORDER BY shard FOR KEY SHARE")
+        .fetch_all(&mut *fk_reader)
+        .await
+        .unwrap();
     assert!(store.project_batch().await.unwrap());
+    fk_reader.rollback().await.unwrap();
     let remaining: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM flow_engine_pages WHERE NOT opportunities_applied",
     )
