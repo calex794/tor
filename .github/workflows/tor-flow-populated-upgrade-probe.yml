@@ -78,6 +78,49 @@ jobs:
           REVOKE INSERT,UPDATE,DELETE ON TABLE public._sqlx_migrations FROM tor_app;
           SQL
           psql "$DATABASE_URL" -X -Atv ON_ERROR_STOP=1 -c 'SELECT version, success, encode(checksum, '\''hex'\'') FROM _sqlx_migrations ORDER BY version' > "$RUNNER_TEMP/flow-baseline-history"
+      - name: Prove bounded wait under a held lock on the disposable database
+        env:
+          PGHOST: 127.0.0.1
+          PGDATABASE: tor_ci
+          PGUSER: postgres
+          PGPASSWORD: tor-flow-probe-postgres
+          DATABASE_URL: postgresql://tor_migrator:tor-flow-probe-migrator@127.0.0.1:5432/tor_ci
+        run: |
+          set -euo pipefail
+          cargo build --locked -p tor-migrations --bin tor-migrate
+          psql -X -v ON_ERROR_STOP=1 -c "ALTER ROLE tor_migrator IN DATABASE tor_ci SET lock_timeout = '750ms'"
+          PGAPPNAME=flow_probe_hold psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 > "$RUNNER_TEMP/flow-holder.log" 2>&1 <<'SQL' &
+          BEGIN;
+          LOCK TABLE public.flow_observation_epochs IN ACCESS SHARE MODE;
+          SELECT pg_sleep(30);
+          ROLLBACK;
+          SQL
+          holder=$!
+          release_lock() {
+            psql -X -Atv ON_ERROR_STOP=1 -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name='flow_probe_hold'" >/dev/null
+            wait "$holder" || true
+            psql -X -v ON_ERROR_STOP=1 -c "ALTER ROLE tor_migrator IN DATABASE tor_ci RESET lock_timeout"
+          }
+          trap release_lock EXIT
+          held=0
+          for _ in $(seq 1 40); do
+            held=$(psql -X -Atv ON_ERROR_STOP=1 -c "SELECT count(*) FROM pg_locks l JOIN pg_stat_activity a USING(pid) WHERE a.application_name='flow_probe_hold' AND l.relation='public.flow_observation_epochs'::regclass AND l.mode='AccessShareLock' AND l.granted")
+            if test "$held" = 1; then break; fi
+            sleep 0.1
+          done
+          test "$held" = 1
+          test "$(psql "$DATABASE_URL" -X -Atv ON_ERROR_STOP=1 -c 'SHOW lock_timeout')" = 750ms
+          set +e
+          timeout 8s target/debug/tor-migrate > "$RUNNER_TEMP/flow-lock-attempt.log" 2>&1
+          result=$?
+          set -e
+          test "$result" = 1
+          grep -F 'canceling statement due to lock timeout' "$RUNNER_TEMP/flow-lock-attempt.log"
+          test "$(psql "$DATABASE_URL" -X -Atv ON_ERROR_STOP=1 -c 'SELECT count(*) FROM _sqlx_migrations WHERE version=202999212204')" = 0
+          test "$(psql "$DATABASE_URL" -X -Atv ON_ERROR_STOP=1 -c "SELECT count(*) FROM pg_attribute WHERE attrelid='public.flow_observation_epochs'::regclass AND attname='compact_mode' AND NOT attisdropped")" = 0
+          release_lock
+          trap - EXIT
+          echo FLOW_INSTALLED_LOCK_BOUND_OK
       - name: Apply combined migrator twice and check installed data
         env:
           DATABASE_URL: postgresql://tor_migrator:tor-flow-probe-migrator@127.0.0.1:5432/tor_ci
