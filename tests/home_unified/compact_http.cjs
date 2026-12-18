@@ -228,14 +228,18 @@ async function stage(){
   const markers={};for(const m of stageLog.matchAll(/compact marker omitted reason=([a-z_]+)/g))tally(markers,m[1]);
   const deadlinePhases={};for(const m of stageLog.matchAll(/compact registration deadline phase=([a-z_]+)/g))tally(deadlinePhases,m[1]);
   const wal=Number(pg("SELECT pg_wal_lsn_diff('"+after.wal+"','"+before.wal+"')::bigint"));
-  const summary={rate,poolSize,liveCardLimit,storageBefore,storageAtEnd,storageAfter,settleMs,connectionsBefore,connectionsAfter:liveConnections(),queryGroups:groupDelta(groupsBefore,groups()),seconds,total,complete,full,p95_ms:percentile(nav,.95),p99_ms:percentile(nav,.99),service_p95_ms:percentile(service,.95),
+  const phases=diagnostics?.phase_samples;
+  const personalization=phases?.personalization;
+  const personalizationExact=phases?.reports===total&&phases.overflow===0&&phases.empty===0&&
+    personalization?.member===samples.member.offered&&personalization.guest===samples.guest.offered&&personalization.failed===0;
+  const summary={rate,poolSize,liveCardLimit,personalizationExact,personalization,storageBefore,storageAtEnd,storageAfter,settleMs,connectionsBefore,connectionsAfter:liveConnections(),queryGroups:groupDelta(groupsBefore,groups()),seconds,total,complete,full,p95_ms:percentile(nav,.95),p99_ms:percentile(nav,.99),service_p95_ms:percentile(service,.95),
     complete_per_second:+(complete/wall).toFixed(1),full_per_second:+(full/wall).toFixed(1),byCohort,drops,editMs,editError,epochAdvanced:epochAfter>epochBefore,
     indexed:sql.indexed_hydrates,reference:sql.reference_queries,weighted:sql.weighted_reads,sql,diagnostics,diagnosticError,
     rss_peak_mib:Math.ceil(peak),lifetime_hwm_mib:Math.ceil(hwm()),cpu_pct:Math.round(100*(cpuAfter-cpuBefore)/wall),wal_bytes:wal,
     capacity_before:before.capacity,capacity_after:after.capacity,marker_rejections_stage:markers,deadline_phases_stage:deadlinePhases,
     expected,actual,registered:Object.keys(pages).length,observed:Object.keys(seen).length,acked,duplicateWitness,wrongCards,wrongMask,projected,exact,legacyEmpty:after.legacyEmpty};
   summary.accepted=complete===total&&full===total&&summary.p95_ms<500&&summary.service_p95_ms<1000&&
-    sql.indexed_hydrates>=total&&sql.weighted_reads>0&&summary.epochAdvanced&&editMs!==null&&
+    sql.indexed_hydrates>=total&&personalizationExact&&sql.weighted_reads>0&&summary.epochAdvanced&&editMs!==null&&
     diagnostics!==null&&diagnostics.refresh.delta>0&&exact&&projected&&after.legacyEmpty;
   console.log('HOME_FLOW_COMBINED '+JSON.stringify(summary));
   return summary.accepted;
@@ -244,6 +248,7 @@ async function main(){
   assert.equal(process.env.GITHUB_ACTIONS,'true');
   assert.equal(process.env.TOR_FLOW_MODE,'compact');
   assert.equal(process.env.TOR_HOME_RANKED_ENABLED,'1');
+  assert.equal(process.env.TOR_CI_HOME_FLOW_PHASES_ALL,'1');
   assert.equal(poolSize,3);
   assert.ok([10,60].includes(stageSeconds));
   assert.equal(liveCardLimit,stageSeconds===60?50000:6250);

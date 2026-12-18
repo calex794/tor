@@ -111,7 +111,9 @@ jobs:
                   CHECK(live_cards BETWEEN 0 AND 50000);
           SQL
       - name: Check compact test driver syntax
-        run: node --check tests/home_unified/compact_http.cjs
+        run: |
+          node --check tests/home_unified/compact_http.cjs
+          node tests/home_unified/diagnostics.cjs
       - name: Install Chromium for independent browser oracle
         if: matrix.rate == 100
         run: |
@@ -123,6 +125,7 @@ jobs:
           TOR_LISTEN_ADDR: 127.0.0.1:3089
           TOR_PUBLIC_ORIGIN: http://127.0.0.1:3089
           TOR_CI_PERF02_POOL_TIMING: '1'
+          TOR_CI_HOME_FLOW_PHASES_ALL: '1'
           TOR_HOME_RANKED_ENABLED: '1'
           TOR_HOME_FLOW_RATE: ${{ matrix.rate }}
           TOR_CI_HOME_POOL_SIZE: ${{ matrix.pool }}

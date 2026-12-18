@@ -11,6 +11,7 @@ function parseDiagnostics(log, begin, end) {
     const pool = [];
     const phases = {};
     let reports = 0, overflow = 0, empty = 0;
+    const personalization = {guest:0,member:0,failed:0};
     const stages = new Set(['policy','live_hint','viewer','interests','cards',
         'priority','featured','completion','render']);
     const outcomes = new Set(['ok','empty','unavailable','timeout','cancelled','skipped']);
@@ -25,20 +26,27 @@ function parseDiagnostics(log, begin, end) {
         } else if (line.startsWith('TOR_HOME_PHASE_SAMPLE ')) {
             const m = line.match(/^TOR_HOME_PHASE_SAMPLE epoch_ms=(\d+) status=(\d+) overflow=(\d+) phases=(.*)$/);
             if (!m) throw Error('malformed HOME phase sample');
-            const [epoch,,lost] = m.slice(1,4).map(Number);
+            const [epoch,status,lost] = m.slice(1,4).map(Number);
             if (epoch < begin || epoch > end) continue;
             reports++;
             overflow += lost;
-            if (!m[4]) { empty++; continue; }
+            if (!m[4]) { empty++; personalization.failed++; continue; }
             const events = m[4].split(',');
             if (events.length > 24) throw Error('oversized HOME phase sample');
+            const reportStages = {};
             for (const event of events) {
                 const [stage,outcome,duration,...extra] = event.split(':');
                 if (extra.length || !stages.has(stage) || !outcomes.has(outcome) ||
                     !/^\d+$/.test(duration || '')) throw Error('invalid HOME phase');
                 const bucket = phases[stage] ||= {};
                 (bucket[outcome] ||= []).push(Number(duration));
+                (reportStages[stage] ||= []).push(outcome);
             }
+            const once = (stage,outcome)=>reportStages[stage]?.length===1 && reportStages[stage][0]===outcome;
+            const complete = status===200 && lost===0 && once('cards','ok') && once('priority','ok');
+            if(complete && once('viewer','ok') && once('interests','ok')) personalization.member++;
+            else if(complete && once('viewer','skipped') && once('interests','skipped')) personalization.guest++;
+            else personalization.failed++;
         }
     }
     const positive = pool.filter(p=>p.acquires>0);
@@ -56,7 +64,7 @@ function parseDiagnostics(log, begin, end) {
             outcome,{count:times.length,p95_us:percentile(times,.95)}
         ]))
     ]));
-    return {checkout,phase_samples:{reports,overflow,empty,by_stage},refresh:parseRefresh(log,begin,end),routes:parseRoutes(log,begin,end),flow_signals:parseSignals(log,begin,end)};
+    return {checkout,phase_samples:{reports,overflow,empty,by_stage,personalization},refresh:parseRefresh(log,begin,end),routes:parseRoutes(log,begin,end),flow_signals:parseSignals(log,begin,end)};
 }
 
 function newCohort() {
@@ -176,6 +184,14 @@ function selfTest() {
     check(r.checkout.per_request_p95_us===500 && r.checkout.queries_p95===4);
     check(r.phase_samples.reports===3 && r.phase_samples.empty===1);
     check(r.phase_samples.by_stage.cards.cancelled.count===1);
+    const completePhases=(viewer,interests)=>'viewer:'+viewer+':10,interests:'+interests+':10,cards:ok:50,priority:ok:80';
+    const full=parseDiagnostics([
+        'TOR_HOME_PHASE_SAMPLE epoch_ms=100 status=200 overflow=0 phases='+completePhases('ok','ok'),
+        'TOR_HOME_PHASE_SAMPLE epoch_ms=101 status=200 overflow=0 phases='+completePhases('skipped','skipped'),
+        'TOR_HOME_PHASE_SAMPLE epoch_ms=102 status=200 overflow=0 phases='+completePhases('ok','timeout'),
+        'TOR_HOME_PHASE_SAMPLE epoch_ms=102 status=200 overflow=0 phases='+completePhases('ok','ok')+',interests:ok:20'
+    ].join('\n'),100,102);
+    check(full.phase_samples.personalization.member===1 && full.phase_samples.personalization.guest===1 && full.phase_samples.personalization.failed===2);
     check(r.phase_samples.by_stage.priority.timeout.p95_us===250);
     check(parseDiagnostics('',100,102).checkout.per_request_p95_us===null);
     let rejected=false;

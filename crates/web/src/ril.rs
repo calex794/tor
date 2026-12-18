@@ -37,6 +37,7 @@ static TRAFFIC: OnceLock<TrafficRecorder> = OnceLock::new();
 static RIL_PUMP_MONITOR: OnceLock<PgPumpMonitor> = OnceLock::new();
 // PERF-02g: no user-derived or request-derived identifiers are stored.
 static CI_POOL_TIMING_ON: OnceLock<bool> = OnceLock::new();
+static CI_HOME_FULL_PHASES_ON: OnceLock<bool> = OnceLock::new();
 static CI_POOL_SAMPLE_COUNTER: AtomicU64 = AtomicU64::new(0);
 static CI_HOME_SAMPLE_COUNTER: AtomicU64 = AtomicU64::new(0);
 
@@ -148,9 +149,17 @@ async fn observe(
     let sample_home = sample_enabled
         && measured_home_get
         && sample_perf02_book_get(CI_HOME_SAMPLE_COUNTER.fetch_add(1, Ordering::Relaxed));
+    // The isolated combined-load oracle checks every HOME phase. Retain
+    // sampled pool logs, and never enable exhaustive phase logs in production.
+    let all_home_phases = sample_enabled
+        && measured_home_get
+        && *CI_HOME_FULL_PHASES_ON.get_or_init(|| {
+            std::env::var("GITHUB_HEAD_REF").as_deref() == Ok("i/tor-home-flow-standard-01")
+                && std::env::var("TOR_CI_HOME_FLOW_PHASES_ALL").as_deref() == Ok("1")
+        });
     let ((mut response, sql_measurement), home_phases) = home_perf::observe(
         sqlx_observer::observe(next.run(request), started),
-        sample_home,
+        sample_home || all_home_phases,
     )
     .await;
     let elapsed = started.elapsed();
@@ -165,7 +174,11 @@ async fn observe(
             epoch_ms,
             status,
             elapsed.as_micros(),
-            sql_measurement.as_ref(),
+            if sample_home {
+                sql_measurement.as_ref()
+            } else {
+                None
+            },
         );
     }
     if sample_enabled
