@@ -32,7 +32,11 @@ module.exports = async function soak({assert,base,endpoint,wait,sql,digest,seedR
         WHEN query ILIKE '%flow_reading_live%' THEN 'link'
         WHEN query ILIKE '%flow_observation_epochs%' THEN 'epoch'
         WHEN query ILIKE '%chapter_publications%' THEN 'publication'
-        WHEN query ILIKE '%reader_free_opened%' THEN 'reader'
+        WHEN query ILIKE '%reader_free_opened%' THEN 'reader-pin'
+        WHEN query ILIKE '%book_chapter_open_daily%' OR query ILIKE '%book_open_readers%' THEN 'reader-count'
+        WHEN query ILIKE '%discussion_comments%' THEN 'reader-comments'
+        WHEN query ILIKE '%auth_read_free_decision%' THEN 'reader-acl'
+        WHEN query ILIKE '%flow_reading_%' THEN 'reading-storage'
         WHEN query ILIKE '%books%' THEN 'catalogue'
         WHEN query ILIKE '%sessions%' THEN 'login'
         ELSE 'other' END,coalesce(wait_event_type,'cpu'),
@@ -83,6 +87,19 @@ module.exports = async function soak({assert,base,endpoint,wait,sql,digest,seedR
   await parallel(claims,async tab=>{
     const html=await http(tab,'open');
     const offer=html.match(/<meta name="tor-reading-offer" content="([A-Za-z0-9_-]+)">/)?.[1];
+    if (!offer) {
+      // Identify whether the trusted open was recorded and whether full
+      // reader controls exist. Do not print the response, token or IDs.
+      const hash=digest(tab.cookie.split(';')[0].split('=')[1]);
+      const pinned=sql(`SELECT EXISTS(SELECT 1 FROM reader_free_opened_editions o
+        JOIN sessions s ON s.user_id=o.user_id
+        WHERE s.token_hash=decode('${hash}','hex') AND o.chapter_id=${tab.chapter}
+          AND o.version_id=${tab.edition})`);
+      console.log('FLOW_V3_MISSING_MARKER',JSON.stringify({
+        pinned:pinned==='t',fullReader:html.includes('data-free-progress-chapter'),
+        readingScript:html.includes('reading=3'),bytes:Buffer.byteLength(html)}));
+      diagnose('open-marker',200,0);
+    }
     assert.ok(offer,'no verified marker on authenticated reader');
     tab.current=await grant(tab,{action:'start',offer});
   });

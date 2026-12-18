@@ -393,3 +393,24 @@ starts and binary ACK. It moves only fixture timestamps and the matching
 signature for renewal, then verifies duplicate renewal, republication
 denial and erasure. Production policy, browser integration and representative
 load acceptance remain separate gates.
+
+## B7 soak follow-up — bounded reader lookup
+
+Exact head 538720ae: real browser job 155135215680 passed automatic
+start, two editions / two tabs / one parent, overlapping slot union and
+lost ACK replay. The 1M-book job 155135215210 seeded 1,000,000 books in
+75,775 ms, then hit two issuer 503 responses around the 950 ms deadline
+and a successful reader response without an offer marker. It aborted
+before the measured 30-minute traffic phase; no throughput claim.
+
+The load database logged frequent WAL checkpoints during bulk seeding,
+including one still in progress at reader startup. Finish the setup
+checkpoint before measuring traffic; do not warm reader endpoints or
+disable checkpoints during load. Add an independent book PK constraint
+to exact chapter reader, open-counter and public comment queries, keeping
+all existing authorization, visibility, publication and lock predicates.
+These are planner safeguards, not measured speedups. Keep 1M books,
+1024 logins, 2048 tabs, 12 concurrent requests, 60 x 30s rounds, exact
+oracle and all existing timeouts. On missing marker, record only numeric
+pressure, fixed stage labels and booleans for exact pin/full reader/script;
+never log HTML, tokens, identities or SQL parameters. New CI required.

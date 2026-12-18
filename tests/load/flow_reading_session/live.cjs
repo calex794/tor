@@ -89,6 +89,16 @@ async function run() {
   const owner = process.env.MIGRATOR_URL;
   assert.match(owner, /^postgresql:\/\/tor_migrator:[^@]+@127\.0\.0\.1:5432\/tor_ci$/);
   sql('ANALYZE books; ANALYZE chapters; ANALYZE chapter_versions; ANALYZE chapter_publications;',owner);
+  // Catalogue generation is setup, not measured traffic. Complete its
+  // outstanding checkpoint before timing real reader requests. Do not warm
+  // any reader routes or disable normal checkpointing during the soak.
+  if (mode === 'load') {
+    assert.equal(process.env.PGUSER, 'postgres');
+    assert.equal(process.env.PGHOST, '127.0.0.1');
+    const before = Date.now();
+    sql('CHECKPOINT;', 'postgres');
+    console.log('FLOW_V3_SETUP_CHECKPOINT_OK elapsed_ms='+(Date.now()-before));
+  }
   const server = spawn('./target/debug/tor-web',[],{
     stdio:['ignore','ignore','pipe'],
     env:{...process.env,DATABASE_URL:db,TOR_AUTH_ENABLED:'1',TOR_PUBLIC_ORIGIN:base,
