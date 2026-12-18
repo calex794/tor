@@ -12,6 +12,8 @@ use std::collections::BTreeMap;
 
 mod lifecycle;
 mod project;
+mod report;
+pub use report::{ReadingSessionDay, ReadingSessionReport};
 
 const MAX_BATCH: usize = 256;
 const MAX_RECEIPTS: usize = 64;

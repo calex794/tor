@@ -280,3 +280,19 @@ erasure and the real HTTP route. Before reader activation: define reviewed
 consent and erasure, globally bounded trusted issuance/renewal after an
 authorized immutable rendering, then integrate the browser, reports and
 end-to-end load acceptance. No VPS, main or production database changes.
+
+## C1a — bounded administrative session report
+
+Exact B4 head 66b5fcdf: 6/6 workflows and 25/25 Integration CI passed,
+including installed PG admission/retention. The new report uses only the
+daily anonymous aggregate table, under a read-only repeatable-read
+transaction and the existing admin HTTP authorization/deadline. Periods
+1/7/30/90 UTC days include the incomplete current day; dates are closure
+dates, not reading dates. No missing day is synthesized as zero, no raw
+session scan, no user-level or book attribution. The existing exposure
+route gains a separate view, not a new endpoint or runtime flag. Mixed
+exposure filters are rejected rather than silently ignored. PostgreSQL
+tests reconcile totals before/after closure and TTL. HTTP tests verify
+fresh admin role, no-store, noindex, and strict filters. New-head CI pending.
+The trusted consent-aware issuer, actual browser hookup, batching/load
+acceptance, and production activation remain separate gates.

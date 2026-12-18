@@ -293,6 +293,11 @@ async fn reading_installed_atomic_admission_and_retention() {
     // Age just this fixture. A concurrent writer makes it ineligible for
     // this sweep, then exactly one finalization survives detail erasure.
     let before = totals(&f.pool).await;
+    assert!(matches!(
+        store.reading_session_report(91).await,
+        Err(ExposureError::Invalid)
+    ));
+    let before_report = store.reading_session_report(7).await.unwrap();
     sqlx::query("UPDATE flow_reading_sessions SET started_at=$2,last_seen=$2 WHERE sid=$1")
         .bind(sid)
         .bind(ms / 1000 - 1900)
@@ -317,6 +322,34 @@ async fn reading_installed_atomic_admission_and_retention() {
         before.4 + 2,
     );
     assert_eq!(totals(&f.pool).await, after);
+    let after_report = store.reading_session_report(7).await.unwrap();
+    let closed_day = after_report.until_day - 1;
+    let baseline = before_report
+        .rows
+        .iter()
+        .find(|row| row.close_day == closed_day);
+    let row = after_report
+        .rows
+        .iter()
+        .find(|row| row.close_day == closed_day)
+        .unwrap();
+    assert_eq!(row.sessions, baseline.map_or(0, |row| row.sessions) + 1);
+    assert_eq!(
+        row.foreground_slots,
+        baseline.map_or(0, |row| row.foreground_slots) + 1
+    );
+    assert_eq!(
+        row.engaged_slots,
+        baseline.map_or(0, |row| row.engaged_slots) + 1
+    );
+    assert_eq!(
+        row.edition_count,
+        baseline.map_or(0, |row| row.edition_count) + 2
+    );
+    assert_eq!(
+        row.segment_bits,
+        baseline.map_or(0, |row| row.segment_bits) + 2
+    );
     assert_eq!(
         store
             .append_reading_batch(&keys, binding, epoch, &[second])
@@ -341,6 +374,10 @@ async fn reading_installed_atomic_admission_and_retention() {
     .unwrap();
     assert!(erased);
     assert_eq!(totals(&f.pool).await, after);
+    assert_eq!(
+        store.reading_session_report(7).await.unwrap().rows,
+        after_report.rows
+    );
     owner.close().await.unwrap();
     f.cleanup().await;
     println!("FLOW_READING_INSTALLED_OK atomic=true batch_caps=true rotation=true exact_replay=true revocation=true ttl=true");

@@ -30,8 +30,32 @@ pub(super) struct Selection {
     group: Option<String>,
     label: Option<String>,
     window: Option<String>,
+    view: Option<String>,
 }
 impl Selection {
+    fn session_days(&self) -> Result<Option<i32>, ExposureError> {
+        match self.view.as_deref() {
+            None => Ok(None),
+            Some("reading-sessions") => {
+                let days = self.days.unwrap_or(7);
+                if !matches!(days, 1 | 7 | 30 | 90)
+                    || self.surface.is_some()
+                    || self.source.is_some()
+                    || self.campaign.is_some()
+                    || self.after.is_some()
+                    || self.class.is_some()
+                    || self.group.is_some()
+                    || self.label.is_some()
+                    || self.window.is_some()
+                {
+                    return Err(ExposureError::Invalid);
+                }
+                Ok(Some(days))
+            }
+            _ => Err(ExposureError::Invalid),
+        }
+    }
+
     fn filter(self) -> Result<(ExposureFilter, ReportWindow), ExposureError> {
         let window = match self.window.as_deref().unwrap_or("") {
             "" | "calendar" => ReportWindow::Calendar,
@@ -87,7 +111,7 @@ impl Selection {
         Ok((filter, window))
     }
 }
-fn secure(value: impl IntoResponse) -> Response {
+pub(super) fn secure(value: impl IntoResponse) -> Response {
     let mut response = private_response(value, &[]);
     response.headers_mut().insert(
         "x-robots-tag",
@@ -122,10 +146,15 @@ pub(super) async fn page(
         Ok(Err(status)) => return secure(status),
         Err(_) => return secure(StatusCode::SERVICE_UNAVAILABLE),
     }
-    let Ok((filter, window)) = query
-        .map_err(|_| ExposureError::Invalid)
-        .and_then(|Query(q)| q.filter())
-    else {
+    let Ok(Query(selection)) = query else {
+        return secure(StatusCode::BAD_REQUEST);
+    };
+    match selection.session_days() {
+        Ok(Some(days)) => return super::session_report::page(&state, days, deadline).await,
+        Ok(None) => {}
+        Err(_) => return secure(StatusCode::BAD_REQUEST),
+    }
+    let Ok((filter, window)) = selection.filter() else {
         return secure(StatusCode::BAD_REQUEST);
     };
     let campaign_book = if let Some(campaign) = filter.campaign {
