@@ -128,7 +128,9 @@ impl PgFlowEngine {
             keys.issue(scope, unsigned(now)?)
                 .ok_or(ExposureError::Forbidden)?
         } else {
-            let row = latest(&mut tx, sid).await?.ok_or(ExposureError::Forbidden)?;
+            let row = latest(&mut tx, sid)
+                .await?
+                .ok_or(ExposureError::Forbidden)?;
             if row.try_get::<i64, _>("epoch")? != epoch
                 || row.try_get::<i64, _>("edition")? != edition
             {
@@ -156,20 +158,19 @@ impl PgFlowEngine {
             }
         };
         let record = grant.record();
-        let status: i32 = sqlx::query_scalar(
-            "SELECT public.flow_reading_issue($1,$2,$3,$4,$5,$6,$7,$8,$9)",
-        )
-        .bind(sid)
-        .bind(epoch)
-        .bind(edition)
-        .bind(binding.as_slice())
-        .bind(prior)
-        .bind(Sha256::digest(tag).to_vec())
-        .bind(i64::from(record.key_id))
-        .bind(i64::try_from(record.issued_at).map_err(|_| ExposureError::Unavailable)?)
-        .bind(i64::try_from(record.expires_at).map_err(|_| ExposureError::Unavailable)?)
-        .fetch_one(&mut *tx)
-        .await?;
+        let status: i32 =
+            sqlx::query_scalar("SELECT public.flow_reading_issue($1,$2,$3,$4,$5,$6,$7,$8,$9)")
+                .bind(sid)
+                .bind(epoch)
+                .bind(edition)
+                .bind(binding.as_slice())
+                .bind(prior)
+                .bind(Sha256::digest(tag).to_vec())
+                .bind(i64::from(record.key_id))
+                .bind(i64::try_from(record.issued_at).map_err(|_| ExposureError::Unavailable)?)
+                .bind(i64::try_from(record.expires_at).map_err(|_| ExposureError::Unavailable)?)
+                .fetch_one(&mut *tx)
+                .await?;
         match status {
             1 => {}
             -1 => return Err(ExposureError::Capacity),

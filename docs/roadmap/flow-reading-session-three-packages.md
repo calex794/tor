@@ -1,9 +1,9 @@
 # FLOW reading sessions: accelerated three-package delivery
 
-Status: B4 in draft. V3 accepts pre-authorized scopes on the compact
-collector in the candidate branch. The installed-schema tests supply a
-synthetic issuer. There is no live grant issuance, reader instrumentation,
-identity collection switch or deployment. Earlier sections are historical.
+B6 is a draft for F/I review. The compact collector handles V3 grants,
+batches and an administrative closure-day report. Only an explicit control
+request can create a session. The reader does not automatically start
+measurement. Earlier sections record the development sequence.
 
 ## Reuse and boundaries
 
@@ -309,3 +309,48 @@ HTTP acknowledgements, unbounded payloads, or changes to V1/V2.
 The real HTTP/PG acceptance now verifies two valid members and replay,
 plus atomic rejection of malformed and unauthorized second members.
 Browser coalescing and measured throughput still require acceptance.
+
+## B6 — consent per rendered FREE edition
+
+The verified authenticated plaintext reader may include a signed
+`tor-reading-offer` head marker. A successful GET alone creates no FLOW
+reading session. The marker contains a random positive session number,
+the server-selected version, render time and a domain-separated MAC bound
+to the existing login and epoch. Offers expire after 120 seconds. No new
+cookie, account identifier, IP, service, worker or configuration switch.
+The grant covers a single render. Independent tabs and different pages
+can still overlap, so totals cannot be interpreted as unique reader time.
+
+Use the existing POST /api/v1/flow/observations with the current Origin,
+X-Tor-Observation 1, the existing matching CSRF cookie and X-CSRF-Token,
+and Content-Type application/vnd.tor.reading+json. The request forms are
+
+- `{"action":"start","consent":true,"offer":"..."}`
+- `{"action":"renew","grant":"..."}`
+- `{"action":"forget","grant":"..."}`
+
+Start and renew return an opaque base64url grant with inclusive issued_at
+and exclusive expires_at in UTC seconds. Use the decoded 32 bytes for
+binary V3 evidence. Issue only for an active login and current, published
+BASIC / FREE unrestricted plaintext. Recheck under row locks even for
+retries. No guest, shell, excerpt or paid scope. Refresh during the last
+120 seconds without extending last_seen or the 24-hour hard limit. Earlier
+calls recover the existing grant. A previously authorized short-lived
+grant still covers observations of its original render until expiration,
+revocation, login loss or closure. Replacement blocks further issuance.
+
+Migration 202999212256 retains the restrictions on direct DML. New
+sessions occupy one of 262144 unique slots, including retained closed
+rows. Probe at most 32 positions and return 429 on local saturation.
+Forget authenticates a retained grant under the original active login
+and a retained signing key, even past expiry or epoch retirement. It
+removes grants, receipts, time and progress before returning 204. A
+closed parent prevents offer replay until the existing TTL sweep.
+Already anonymous daily totals survive. No cross-page consent, persistent
+preference, account-wide erasure or browser measurement UI is implied.
+
+The PG18 exposure_http_pg issuer test uses the real reader, two concurrent
+starts and binary ACK. It moves only fixture timestamps and the matching
+signature for renewal, then verifies duplicate renewal, republication
+denial and erasure. Production policy, browser integration and representative
+load acceptance remain separate gates.

@@ -129,7 +129,13 @@ async fn verified_render_opt_in_renewal_and_erasure() {
     let marker = "<meta name=\"tor-reading-offer\" content=\"";
     assert!(!page(&app, chapter, "").await.contains(marker));
     let html = page(&app, chapter, &cookies).await;
-    let offer = html.split_once(marker).unwrap().1.split('"').next().unwrap();
+    let offer = html
+        .split_once(marker)
+        .unwrap()
+        .1
+        .split('"')
+        .next()
+        .unwrap();
     let raw = URL_SAFE_NO_PAD.decode(offer).unwrap();
     let sid = i64::from_be_bytes(raw[..8].try_into().unwrap());
     let count = format!("SELECT count(*) FROM flow_reading_grants WHERE sid={sid}");
@@ -179,9 +185,8 @@ async fn verified_render_opt_in_renewal_and_erasure() {
         frame: ReadingFrame::new(window, 0, 0, 1).unwrap(),
     };
     private(&send(&app, &cookies, packet).await, StatusCode::NO_CONTENT);
-    let state = format!(
-        "SELECT count(*) FROM flow_reading_editions WHERE sid={sid} AND edition={version}"
-    );
+    let state =
+        format!("SELECT count(*) FROM flow_reading_editions WHERE sid={sid} AND edition={version}");
     assert_eq!(sql(&f.url, &state), "1");
     sql(
         &f.url,

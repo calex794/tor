@@ -36,16 +36,11 @@ impl SignedFrame {
 /// Decode a bounded concatenation of canonical envelopes. Reject the entire
 /// body if any envelope is malformed, truncated or from a different version.
 pub fn decode_batch(bytes: &[u8]) -> Option<Vec<SignedFrame>> {
-    if bytes.is_empty()
-        || bytes.len() > MAX_HTTP_BATCH * ENVELOPE_BYTES
-        || !bytes.len().is_multiple_of(ENVELOPE_BYTES)
-    {
+    let (frames, tail) = bytes.as_chunks::<ENVELOPE_BYTES>();
+    if frames.is_empty() || frames.len() > MAX_HTTP_BATCH || !tail.is_empty() {
         return None;
     }
-    bytes
-        .chunks_exact(ENVELOPE_BYTES)
-        .map(SignedFrame::decode)
-        .collect()
+    frames.iter().map(|b| SignedFrame::decode(b)).collect()
 }
 
 #[cfg(test)]
