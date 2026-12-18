@@ -105,3 +105,56 @@ test("52-byte compact envelope matches Rust and refuses other protocol versions"
     const bad=bytes.slice();bad[33]=2;
     assert.throws(()=>decodeTransport(bad));
 });
+
+test('automatic reader, two renewals, idle flush and complete UTC slots',async()=>{
+  const vm=require('node:vm'), fs=require('node:fs'), path=require('node:path');
+  const source=['flow_reading_core','flow_reading'].map(file=>
+    fs.readFileSync(path.join(__dirname,'../../../crates/web/assets/'+file+'.js'),'utf8')).join('\n');
+  const start=1797670001234, slots=new Set(), grants=[], errors=[], handlers={};
+  let elapsed=0, tick;
+  const span={getBoundingClientRect:()=>({top:0,bottom:400})};
+  const article={isConnected:true,querySelectorAll:()=>[span],dataset:{freeProgressCsrf:'a'.repeat(43)},
+    getBoundingClientRect:()=>({top:0,bottom:400,width:100,left:0,right:100,height:400})};
+  const document={visibilityState:'visible',head:{querySelector:()=>({content:'c'.repeat(75)})},
+    querySelector:()=>article,addEventListener(){},removeEventListener(){}};
+  const context={document,performance:{now:()=>elapsed},innerWidth:100,innerHeight:500,
+    getComputedStyle:()=>({visibility:'visible'}),
+    window:{addEventListener(name,fn){handlers[name]=fn;},removeEventListener(){}},
+    setInterval(fn){tick=fn;return 1;},clearInterval(){},setTimeout(){},
+    AbortSignal:{timeout:()=>undefined},atob,fetch:async(url,params)=>{
+      try {
+        assert.equal(url,'/api/v1/flow/observations');
+        assert.equal(params.credentials,'same-origin');
+        const ts=start+elapsed;
+        if(typeof params.body==='string'){
+          const data=JSON.parse(params.body);
+          assert.deepEqual(Object.keys(data).sort(),grants.length?['action','grant']:['action','offer']);
+          assert.equal(data.action,grants.length?'renew':'start');
+          const g={issued_at:Math.floor(ts/1000),expires_at:Math.floor(ts/1000)+900,
+            server_time_ms:ts,grant:Buffer.alloc(32,grants.length+1).toString('base64url')};
+          grants.push(g);
+          return {status:200,json:async()=>g};
+        }
+        const b=Buffer.from(params.body);
+        for(let i=0;i<b.length;i+=52) {
+          const w=Number(b.readBigUInt64LE(i+34)), mask=b.readUInt32LE(i+42);
+          const g=grants[b[i+1]-1];
+          assert.ok(Math.floor(ts/1000)<g.expires_at);
+          for(let k=0;k<30;k++) if ((mask>>k)&1){
+            assert.ok(w+k>=Math.ceil(g.issued_at/30) && w+k<Math.floor(ts/30000));
+            slots.add(w+k);
+          }
+        }
+        return {status:204};
+      } catch(error) {errors.push(error.message);return {status:400};}
+    }};
+  vm.runInNewContext('(() => {\n'+source+'\n})();',context);
+  const settle=()=>new Promise(resolve=>setImmediate(resolve));
+  for(let i=0;i<1900;i++) {await settle();elapsed+=1000;tick();}
+  await settle();
+  handlers.pagehide();
+  await settle();
+  assert.deepEqual(errors,[]);
+  assert.equal(grants.length,3);
+  assert.equal(slots.size,Math.floor((start+elapsed)/30000)-Math.ceil(start/30000));
+});

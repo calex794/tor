@@ -24,6 +24,26 @@ module.exports = async function soak({assert,base,endpoint,wait,sql,digest,seedR
       while (next<items.length) { const i=next++; await run(items[i],i); }
     }));
   }
+  function diagnose(kind, status, elapsed) {
+    // Numeric pressure and fixed stage labels only. No raw statements,
+    // cookies, parameters, query plans or reader identities in CI output.
+    const activity=sql(`SELECT CASE
+        WHEN query ILIKE '%flow_reading_issue%' THEN 'issuer'
+        WHEN query ILIKE '%flow_reading_live%' THEN 'link'
+        WHEN query ILIKE '%flow_observation_epochs%' THEN 'epoch'
+        WHEN query ILIKE '%chapter_publications%' THEN 'publication'
+        WHEN query ILIKE '%reader_free_opened%' THEN 'reader'
+        WHEN query ILIKE '%books%' THEN 'catalogue'
+        WHEN query ILIKE '%sessions%' THEN 'login'
+        ELSE 'other' END,coalesce(wait_event_type,'cpu'),
+        floor(extract(epoch FROM (clock_timestamp()-query_start))*1000)::bigint
+      FROM pg_stat_activity WHERE usename='tor_app' AND state='active' AND pid<>pg_backend_pid()`);
+    const counts=sql(`SELECT count(*),count(*) FILTER(WHERE NOT retired AND
+      lease_until_ms>extract(epoch FROM clock_timestamp())*1000)
+      FROM flow_observation_epochs`);
+    console.log('FLOW_V3_PRESSURE', JSON.stringify({kind,status,elapsed,activity,counts,
+      starts:samples.start.length,opens:samples.open.length,writes:samples.write.length,retries}));
+  }
   async function http(tab, kind, body) {
     const started=performance.now();
     const headers={Cookie:tab.cookie,Origin:base,'X-Tor-Observation':'1','X-CSRF-Token':tab.csrf};
@@ -33,6 +53,9 @@ module.exports = async function soak({assert,base,endpoint,wait,sql,digest,seedR
       const result=await fetch(url,{headers,method:body?'POST':'GET',body,redirect:'error',
         signal:AbortSignal.timeout(8000)});
       const text=await result.text();
+      if (result.status>=400 && (attempt===3 || retries<2)) {
+        diagnose(kind,result.status,Math.round(performance.now()-started));
+      }
       if ([503,425].includes(result.status) && attempt<3) {
         retries++; await wait(100*(2**attempt)); continue;
       }

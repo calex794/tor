@@ -41,14 +41,19 @@ BEGIN
         RETURN 0;
     END IF;
     -- Deliberately narrow: public, unrestricted BASIC / FREE plaintext.
-    -- A valid old render alone cannot renew access after republication.
+    -- Pin the PK lookup independently of catalogue statistics. PostgreSQL
+    -- must never evaluate the guest policy across a million unrelated books.
+    -- The joins below still recheck the full locked publication chain.
     PERFORM 1 FROM public.sessions s
       JOIN public.users u ON u.id=s.user_id
       JOIN public.chapter_versions v ON v.id=p_edition
       JOIN public.chapters c ON c.id=v.chapter_id
       JOIN public.chapter_publications p ON p.chapter_id=c.id AND p.version_id=v.id
       JOIN public.books b ON b.id=c.book_id
-     WHERE s.token_hash=p_login AND s.revoked_at IS NULL AND s.expires_at>clock_timestamp()
+     WHERE b.id=(SELECT target.book_id FROM public.chapter_versions ver
+                   JOIN public.chapters target ON target.id=ver.chapter_id
+                   WHERE ver.id=p_edition)
+       AND s.token_hash=p_login AND s.revoked_at IS NULL AND s.expires_at>clock_timestamp()
        AND u.account_state='active' AND b.access_level='basic'
        AND b.visibility='public' AND b.visibility_status='active'
        AND b.lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')

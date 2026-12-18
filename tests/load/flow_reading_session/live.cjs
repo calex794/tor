@@ -18,8 +18,8 @@ const root = 'ci:session:' + randomBytes(8).toString('hex');
 const digest = value => createHash('sha256').update(value).digest('hex');
 const random = () => randomBytes(32).toString('base64url');
 
-function sql(query) {
-  return execFileSync('psql', ['-XAtq', '-v', 'ON_ERROR_STOP=1', '--dbname', db], {
+function sql(query, role=db) {
+  return execFileSync('psql', ['-XAtq', '-v', 'ON_ERROR_STOP=1', '--dbname', role], {
     input:query, encoding:'utf8', maxBuffer:16*1024*1024,
     env:{...process.env, PGOPTIONS:'-c statement_timeout=120000 -c lock_timeout=5000'},
     stdio:['pipe','pipe','pipe']
@@ -84,6 +84,11 @@ async function run() {
   const total = mode==='browser' ? 2 : 1000000;
   seedBooks(total);
   const editions = seedEditions(total,mode==='browser'?2:256);
+  // Bulk generation can finish before the first automatic statistics
+  // pass. Use the same planner statistics as a populated catalogue.
+  const owner = process.env.MIGRATOR_URL;
+  assert.match(owner, /^postgresql:\/\/tor_migrator:[^@]+@127\.0\.0\.1:5432\/tor_ci$/);
+  sql('ANALYZE books; ANALYZE chapters; ANALYZE chapter_versions; ANALYZE chapter_publications;',owner);
   const server = spawn('./target/debug/tor-web',[],{
     stdio:['ignore','ignore','pipe'],
     env:{...process.env,DATABASE_URL:db,TOR_AUTH_ENABLED:'1',TOR_PUBLIC_ORIGIN:base,

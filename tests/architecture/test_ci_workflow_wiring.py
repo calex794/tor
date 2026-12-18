@@ -1290,13 +1290,40 @@ class WorkflowWiringTests(unittest.TestCase):
         self.assertNotIn("flow-next-real-ttl.yml",
                          (WORKFLOWS / CI_WORKFLOW).read_text())
 
+    def test_flow_session_real_browser_and_soak_are_isolated(self):
+        text = (WORKFLOWS / "flow-reading-session.yml").read_text()
+        self.assertEqual(set(job_sections(text)), {"session-pg18"})
+        for required in (
+            "  workflow_dispatch:", "  pull_request:", "contents: read",
+            "github.event.pull_request.head.repo.full_name == github.repository",
+            "persist-credentials: false", "image: postgres:18",
+            "PGHOST: 127.0.0.1", "tools/ci_prepare_isolated_pg.sh",
+            "cargo run --locked -p tor-migrations --bin tor-migrate",
+            "cargo build --locked -p tor-web --bin tor-web",
+            "tools/ci_prepare_chromium.sh install-and-probe",
+            "node tests/load/flow_reading_session/live.cjs browser",
+            "node tests/load/flow_reading_session/live.cjs load",
+        ):
+            self.assertIn(required, text)
+        for forbidden in (
+            "contents: write", "pull_request_target:", "secrets.",
+            "secrets:", "  push:", "continue-on-error:", "environment:",
+            "--privileged", "ssh ",
+        ):
+            self.assertNotIn(forbidden, text)
+        fixture = ROOT / "tests/load/flow_reading_session"
+        for name in ("live.cjs", "live_browser.cjs", "live_load.cjs"):
+            self.assertTrue((fixture / name).is_file())
+        self.assertNotIn("flow-reading-session.yml", (WORKFLOWS / CI_WORKFLOW).read_text())
+
     def test_no_unknown_workflows_or_missing_harness(self):
         known = ({filename for filename, _ in SUITES.values()}
                  | {CI_WORKFLOW, "rules.yml", "ci-selection.yml", "tor-nightly.yml",
                     "reuse-audit.yml", "rustsec.yml", "perf-static-pilot.yml",
                     "perf-static-pack-cpu.yml", "rust-modernization-audit.yml",
                     "tor-rust-fuzz.yml", "tor-global-coverage.yml", "tor-fuzz-mutation.yml",
-                    "flow-reading-mutations.yml", "flow-next-real-ttl.yml"}
+                    "flow-reading-mutations.yml", "flow-next-real-ttl.yml",
+                    "flow-reading-session.yml"}
                  | MANUAL_WORKFLOWS | BUILD_ONLY_WORKFLOWS | PERFORMANCE_WORKFLOWS | ISOLATED_GATEWAY_WORKFLOWS | ACCEPTANCE_WORKFLOWS)
         self.assertEqual({p.name for p in WORKFLOWS.glob("*.yml")}, known)
         self.assertEqual(set(SUITES), set(SUITE_JOB_IDS))

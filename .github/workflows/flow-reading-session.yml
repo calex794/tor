@@ -14,6 +14,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   session-pg18:
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 65
     services:
@@ -48,8 +49,8 @@ jobs:
       - name: Install current schema and build real server
         run: |
           bash tools/ci_prepare_isolated_pg.sh
-          DATABASE_URL="$MIGRATOR_URL" cargo run -p tor-migrations --bin tor-migrate
-          cargo build -p tor-web --bin tor-web
+          DATABASE_URL="$MIGRATOR_URL" cargo run --locked -p tor-migrations --bin tor-migrate
+          cargo build --locked -p tor-web --bin tor-web
           bash tools/ci_prepare_chromium.sh install-and-probe
       - name: Chromium tabs and lost ACK on actual PostgreSQL
         run: node tests/load/flow_reading_session/live.cjs browser

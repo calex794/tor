@@ -72,12 +72,17 @@ async fn execute(
         .session_token(headers)
         .ok_or(ExposureError::Forbidden)?;
     let binding = session_token_digest(&token);
-    state
-        .accounts
-        .active_session_user(&binding)
-        .await
-        .map_err(|_| ExposureError::Unavailable)?
-        .ok_or(ExposureError::Forbidden)?;
+    // Start and renew lock and authorize the live login inside the
+    // publication transaction. Avoid a second pool checkout for roles.
+    // Forget bypasses publication checks and needs its own live login.
+    if matches!(request, GrantRequest::Forget(_)) {
+        state
+            .accounts
+            .active_session_user(&binding)
+            .await
+            .map_err(|_| ExposureError::Unavailable)?
+            .ok_or(ExposureError::Forbidden)?;
+    }
     let collector = state.compact.as_ref().ok_or(ExposureError::Unavailable)?;
     let keys = collector.reading_keys().ok_or(ExposureError::Unavailable)?;
     collector

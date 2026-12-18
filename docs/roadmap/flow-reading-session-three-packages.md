@@ -1,9 +1,58 @@
 # FLOW reading sessions: accelerated three-package delivery
 
-B6 is a draft for F/I review. The compact collector handles V3 grants,
-batches and an administrative closure-day report. Only an explicit control
-request can create a session. The reader does not automatically start
-measurement. Earlier sections record the development sequence.
+B7 is a draft for F/I review. FLOW measures eligible reader pages by
+default. B7 supersedes the earlier per-render opt-in and linkage proposals.
+No deployment or change to recommendation, sales or entitlement signals.
+
+## B7 — default collection on verified reader pages
+
+A visible, authenticated, fully rendered public BASIC / FREE plaintext
+reader starts V3 automatically through the existing observation endpoint.
+No separate user confirmation or new configuration switch. The global
+FLOW disable, Origin, CSRF, live login, publication, epoch and expiry checks
+remain in force. No JS, guest, preview, speculative navigation, private,
+paid or unverified S3 body means no V3 evidence. Missing evidence is unknown.
+V1 and V2 retain their existing configuration. With the compact shadow
+disabled the managed collector uses the configured reading key or, when
+absent, a random process key scoped to its worker epoch. A restart fences
+old offers and grants. No client identifier, cookie or local storage added.
+
+POST /api/v1/flow/observations uses the current Origin, X-Tor-Observation 1,
+the existing CSRF pair and Content-Type application/vnd.tor.reading+json.
+Commands are limited to the following forms.
+
+- `{"action":"start","offer":"..."}`
+- `{"action":"renew","grant":"..."}`
+- `{"action":"forget","grant":"..."}`
+
+The server returns the base64url grant, inclusive issued_at and exclusive
+expires_at in UTC seconds, plus server_time_ms for the sampling clock.
+The signed 120-second offer proves a server render. Current access is
+rechecked at issuance and renewal. The browser sends binary V3 packets
+with same-origin credentials, immutable retry bytes and bounded batches.
+After renewal it finishes the old slot before rotating. Visibility changes
+reset continuity. A missing ACK never clears newer cumulative evidence.
+
+Migration 202999212257 adds an ephemeral HMAC lookup per login and epoch.
+Independent renders serialize on first admission and share a session
+until idle or hard expiry. OR merges time by UTC slot across pages, while
+progress stays keyed by immutable edition. Distinct logins and epochs are
+independent. The same person with two logins can still be counted twice.
+The HMAC lookup becomes ineligible at closure. It rejects earlier render
+offers through the 120-second replay horizon, then a bounded worker sweep
+unlinks it. Forget erases evidence for the entire live session, including
+the other tabs. It does not change future collection on a fresh page.
+The existing 72-hour raw detail TTL and anonymous close-day totals remain.
+
+The FLOW-SESSION acceptance workflow uses the managed TOR binary with
+shadow disabled, disposable PG18 and real Chromium. It checks two tabs on
+different editions, guest and JS-disabled renders, one lost response after
+commit, byte-exact retry and independent time/progress reconciliation.
+The separate 30-minute test creates one million books, 256 editions,
+1024 synthetic logins and 2048 simulated tabs. It measures sustained V3
+HTTP writes, renewals, duplicates, latency, table growth, cluster WAL,
+process high-water RSS, backlog and exact stored masks. This is measured
+traffic at the specified cadence, not a maximum throughput estimate.
 
 ## Reuse and boundaries
 
@@ -13,10 +62,8 @@ measurement. Earlier sections record the development sequence.
 - Existing FLOW signing, bounded receipt admission, epoch fencing, projection,
   and source-aware coverage semantics are reused. Existing page-local v2
   heartbeat (34 bytes, 29 slots, 900s witness) stays unchanged until acceptance.
-- A separate explicit reviewed subject/consent/erasure contract is required for
-  cross-page linkage. A short-lived session identifier is not an account or a
-  unique person. No fingerprinting, IP-derived identity or reuse of retired
-  tables. Same-book D7/D30 uses existing permitted reading facts where possible.
+- Cross-page linkage is limited to the active login and epoch above.
+  No fingerprinting, IP-derived identity or reuse of retired tables.
 - A chapter edition must be verified by the server before segment masks can
   be combined. Client telemetry is a claim, not proof of reading, access,
   advertising billing, payment, completion or a causal conversion.
@@ -310,7 +357,7 @@ The real HTTP/PG acceptance now verifies two valid members and replay,
 plus atomic rejection of malformed and unauthorized second members.
 Browser coalescing and measured throughput still require acceptance.
 
-## B6 — consent per rendered FREE edition
+## B6 — original single-render grant boundary (superseded by B7)
 
 The verified authenticated plaintext reader may include a signed
 `tor-reading-offer` head marker. A successful GET alone creates no FLOW
@@ -320,14 +367,6 @@ to the existing login and epoch. Offers expire after 120 seconds. No new
 cookie, account identifier, IP, service, worker or configuration switch.
 The grant covers a single render. Independent tabs and different pages
 can still overlap, so totals cannot be interpreted as unique reader time.
-
-Use the existing POST /api/v1/flow/observations with the current Origin,
-X-Tor-Observation 1, the existing matching CSRF cookie and X-CSRF-Token,
-and Content-Type application/vnd.tor.reading+json. The request forms are
-
-- `{"action":"start","consent":true,"offer":"..."}`
-- `{"action":"renew","grant":"..."}`
-- `{"action":"forget","grant":"..."}`
 
 Start and renew return an opaque base64url grant with inclusive issued_at
 and exclusive expires_at in UTC seconds. Use the decoded 32 bytes for
