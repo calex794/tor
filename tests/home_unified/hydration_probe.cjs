@@ -1,6 +1,6 @@
 'use strict';
 // Exact same-snapshot comparison on the installed million-book fixture.
-// Compare the previous double-read query with the serving single-view query.
+// Compare previous double-read, current single-view, and a bounded set probe.
 const assert=require('node:assert/strict');
 const {execFileSync}=require('node:child_process');
 const {readFileSync}=require('node:fs');
@@ -9,6 +9,26 @@ assert.match(process.env.TEST_DATABASE_URL||'',/^postgresql:\/\/tor_app:[a-zA-Z0
 const baseline=readFileSync('tests/home_unified/hydration_keyed_reference.sql','utf8').trim();
 const batch=readFileSync('crates/ads/src/repositories/editorial/home_rank/hydrate_keyed.sql','utf8').trim();
 assert.notEqual(batch,baseline,'expected distinct hydration queries');
+// The rejected experiment joined two separately bounded book scans.
+// This candidate materializes ONE gated view scan and joins only campaign
+// metadata afterwards; no correlated subquery or second read of books.
+const requestedStart=batch.indexOf('WITH requested AS MATERIALIZED (');
+const requestedEnd=batch.indexOf('), live_campaigns AS MATERIALIZED (',requestedStart);
+const fromStart=batch.indexOf('FROM requested\nCROSS JOIN LATERAL (');
+const fromEnd=batch.indexOf('LEFT JOIN live_campaigns c',fromStart);
+assert.ok(requestedStart>=0&&requestedEnd>requestedStart&&fromStart>requestedEnd&&fromEnd>fromStart);
+const arrayProbe=batch.slice(0,requestedStart)+
+  "WITH requested AS MATERIALIZED (\n"+
+  "    SELECT id,title,owner_user_id,genres,tags,fandoms\n"+
+  "    FROM rec_materializable_books\n"+
+  "    WHERE id=ANY($3::bigint[]) AND (access_level='basic'\n"+
+  "        OR (access_level='adult' AND $1::integer>=1)\n"+
+  "        OR (access_level='pro_adult' AND $1::integer=2))\n"+
+  "    AND NOT (id=ANY($2::bigint[]))\n"+
+  batch.slice(requestedEnd,fromStart)+
+  "FROM requested b\n"+
+  batch.slice(fromEnd,batch.indexOf("WHERE NOT EXISTS (",fromEnd)).trimEnd();
+const arms=[['baseline',baseline],['single',batch],['array_probe',arrayProbe]];
 const arr=(xs,type)=>'ARRAY['+xs.join(',')+']::'+type+'[]';
 const recent=Array.from({length:512},(_,i)=>1000000-i);
 const spread=Array.from({length:512},(_,i)=>1+((i*1949+4000)%1000000));
@@ -30,16 +50,16 @@ let script=[
 const modes=['force_generic_plan','force_custom_plan','auto'];
 for(const mode of modes){
   script+="SET LOCAL plan_cache_mode='"+mode+"';\n";
-  for(const [name,sql] of [['baseline',baseline],['single',batch]]){
+  for(const [name,sql] of arms){
     script+='PREPARE '+name+'(integer,bigint[],bigint[],text[],text[],text[]) AS SELECT row_to_json(t) FROM ('+sql+') t ORDER BY book_id;\n';
   }
   for(const {name,tier,ids,hidden} of cases){
     const args=[tier,arr(hidden,'bigint'),arr(ids,'bigint'),"ARRAY['g1','g2']::text[]","ARRAY['common','t5']::text[]","ARRAY['f3']::text[]"].join(',');
-    for(const arm of ['baseline','single']){
+    for(const [arm] of arms){
       script+='\\echo CASE '+mode+' '+name+' '+arm+'\nEXECUTE '+arm+'('+args+');\n\\echo END\n';
     }
     for(let rep=0;rep<3;rep++){
-      for(const arm of rep%2?['single','baseline']:['baseline','single']){
+      for(const [arm] of [...arms.slice(rep),...arms.slice(0,rep)]){
         script+='\\echo PLAN '+mode+' '+name+' '+arm+'\nEXPLAIN (ANALYZE,BUFFERS,FORMAT JSON) EXECUTE '+arm+'('+args+');\n\\echo END\n';
       }
     }
@@ -74,11 +94,14 @@ for(const mode of modes){
     assert.deepEqual(b,a,key);
     assert.ok(a.every(r=>!hidden.includes(r.book_id)),key+' hidden leak');
     parity++;
-    const p=plans[key+' baseline'],q=plans[key+' single'];
-    assert.equal(p?.length,3);assert.equal(q?.length,3);
+    const candidate=rows[key+' array_probe'];
+    assert.deepEqual(candidate,a,key+' array probe');
+    parity++;
+    const p=plans[key+' baseline'],q=plans[key+' single'],r=plans[key+' array_probe'];
+    assert.equal(p?.length,3);assert.equal(q?.length,3);assert.equal(r?.length,3);
     const summary=xs=>({median_ms:median(xs.map(x=>x.ms)),median_hits:median(xs.map(x=>x.hits)),median_reads:median(xs.map(x=>x.reads)),nodes:xs[1].nodes});
-    metrics[key]={rows:a.length,baseline:summary(p),single:summary(q)};
+    metrics[key]={rows:a.length,baseline:summary(p),single:summary(q),array_probe:summary(r)};
   }
 }
-assert.equal(parity,12);
+assert.equal(parity,24);
 console.log('HOME_FLOW_HYDRATE_PROBE '+JSON.stringify({parity,metrics}));
