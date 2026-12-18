@@ -89,7 +89,7 @@ async function check(browser, kind, fault = '') {
   const prefix = free || kind === 'layer-archive' || kind === 'layer-pack' ? 'x-tor-free-' : 'x-tor-paid-';
   let release, blocked, observed, delivered = 0, opened = 0, downloads = 0, started = 0;
   const offer = randomBytes(56).toString('base64url');
-  const expectStart = ['cipher', 'selected'].includes(kind) && !fault;
+  const expectStart = ['cipher', 'selected', 'restricted'].includes(kind) && !fault;
   const startRequest = new Promise(resolve => { observed = resolve; });
   const gate = new Promise(resolve => { release = resolve; });
   const requested = new Promise(resolve => { blocked = resolve; });
@@ -267,7 +267,7 @@ async function run() {
       [kind, ['cipher', 'guest', 'saved', 'paid-cipher', 'layer-cipher'].includes(kind) ? 'auth' : 'hash']]);
     cases.push(['cipher', 'version'], ['saved', 'version'], ['restricted', 'version'],
       ['paid-source', 'version'], ['paid-cipher', 'late-denial'], ['cipher', 'lost-open'],
-      ['selected', 'lost-open'], ['selected', 'version']);
+      ['selected', 'lost-open'], ['selected', 'version'], ['restricted', 'lost-open']);
     for (const test of cases) await check(browser, ...test);
     console.log('FLOW_READER_DELIVERY_OK paths=' + paths.length + ' cases=' + cases.length +
       ' chromium=true mock_http=true postgres=false flow_after_ack=true');

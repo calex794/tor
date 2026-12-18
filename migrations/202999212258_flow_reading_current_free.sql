@@ -1,4 +1,4 @@
--- F-12 / S046: current unrestricted BASIC/FREE encrypted delivery.
+-- F-12 / S046: authenticated current BASIC/FREE delivery, including login-preview policy.
 -- One authority predicate for issue, renewal and new evidence. It does not
 -- authorize delivery or a historical edition. The application must first
 -- obtain its signed render/confirmed-delivery offer.
@@ -31,8 +31,12 @@ BEGIN
        AND c.visibility='public' AND c.access_level='free' AND c.price_amount=0
        AND NOT c.admin_hold AND NOT c.is_deleted
        AND (c.reader_released_at IS NULL OR c.reader_released_at<=clock_timestamp())
-       AND public.auth_read_guest_extent(b.guest_read_mode,b.guest_open_through_chapter_no,
-           b.guest_preview_percent,b.guest_policy_revision,c.chapter_no)='full'
+       -- The current C authority distinguishes full text after login
+       -- from an anonymous excerpt. The exact live BASIC session is
+       -- already required above; no new age-tier authority is introduced.
+       AND public.auth_read_free_decision(b.guest_read_mode,b.guest_open_through_chapter_no,
+           b.guest_preview_percent,b.guest_policy_revision,c.chapter_no,b.access_level,
+           p_login) IN ('full_open','full_restricted')
      FOR SHARE OF s,u,b,c,p,v;
     IF NOT FOUND THEN RETURN false; END IF;
     IF plaintext THEN RETURN true; END IF;
@@ -60,7 +64,14 @@ BEGIN
     RETURN FOUND;
 END $$;
 REVOKE ALL ON FUNCTION public.flow_reading_current_free(bigint,bytea) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION public.flow_reading_current_free(bigint,bytea) TO tor_app;
+-- Match the existing issuer migrations: donor/fresh schema verification
+-- can run without application roles. Never grant this function to PUBLIC.
+DO $
+BEGIN
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname='tor_app') THEN
+        GRANT EXECUTE ON FUNCTION public.flow_reading_current_free(bigint,bytea) TO tor_app;
+    END IF;
+END $;
 
 CREATE OR REPLACE FUNCTION public.flow_reading_issue(
     p_sid bigint, p_epoch bigint, p_edition bigint, p_login bytea,

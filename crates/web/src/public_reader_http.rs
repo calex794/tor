@@ -440,7 +440,7 @@ pub(super) async fn reader_page(
             .record_for_session(actor, chapter_id, version_id, digest.as_ref())
             .await
         {
-            Ok(true) if !requires_same_origin => {
+            Ok(true) => {
                 if let Some(binding) = digest {
                     let page = crate::flow_exposure::ReadingPage {
                         edition: version_id,
@@ -450,7 +450,7 @@ pub(super) async fn reader_page(
                 }
             }
             Err(error) => tracing::warn!(?error, "exact FREE open not recorded"),
-            Ok(_) => {}
+            Ok(false) => {}
         }
     }
     crate::recommendation_http::visits::book_response(response, chapter.book_id, 1)

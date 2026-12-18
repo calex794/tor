@@ -204,3 +204,42 @@ two-route browser oracle and log numeric per-route grant/mask/geometry
 evidence. Retain the common full UTC slot, nonzero progress on both real
 routes, shared session and lost-ACK assertions. No timeout or load gate
 relaxation. Exact-head tests pending.
+
+## COVERAGE A3 — authenticated BASIC login-preview
+
+A2 b60aa2b4 passed the real public/private two-tab shared-session and
+lost-ACK test (155501626788), and the unchanged plaintext representative
+30-minute load (155501626376): 124,081 acknowledgements, P95 8.27 ms,
+61,032 KiB peak RSS, zero mismatches/retries. The real PostgreSQL/MinIO/
+Chromium direct encrypted reader emitted FLOW_V3_ENCRYPTED_LIVE_BROWSER_OK
+in paid E2E job 155505403469 and its stored coverage assertion passed.
+The raw fresh-schema test failed solely because tor_app had not yet
+been created. Use the same conditional role grant as the earlier
+issuer migration; PUBLIC execution remains revoked. Migration 212258
+is still on this unmerged feature branch and has not been applied to
+production. Do not modify the already accepted migrations.
+
+The new scope is current authenticated BASIC full text, including
+login-preview. Retain the exact version, book lifecycle, release,
+session/account locks and encrypted storage checks. Use the existing
+C auth_read_free_decision to distinguish full text from guest excerpts.
+Permit the signed post-render offer after a verified same-origin
+delivery. The renderer never switches a restricted source to an
+S3 capability. The private and public full plaintext paths may also
+offer V3 after verified open; issuer rejects unsupported age tiers,
+and there is no guest, saved, paid or Layer authority expansion here.
+Legacy plaintext storage placement remains outside the new bodyless
+authority. No rollout-constraint or content-access change.
+
+Extend the synthetic delivery oracle to restricted success and denied
+confirmation, and exercise the real restricted encrypted source on
+the existing one-book disposable policy fence with an independent login.
+Assert no anonymous full reader/offer, strict same-origin CSP, zero
+direct ciphertext requests, successful V3 acknowledgement and two
+distinct persisted session identities for the two actual authorized
+logins. Restore the fixture policy fence. New tests are pending.
+
+The independent FLOW-SCALE short run 155501617464 persisted all 180
+registrations but delivered only 179 signed markers (one commit-phase
+deadline), with one retried transport 503. It is still a failed gate;
+no changes to its limits, pool or workload.

@@ -141,7 +141,7 @@ pub(super) async fn page(
             .record_for_session(actor, chapter_id, version_id, Some(&digest))
             .await
         {
-            Ok(true) if !requires_same_origin && !chapter.body_markdown.trim().is_empty() => {
+            Ok(true) if !chapter.body_markdown.trim().is_empty() => {
                 response
                     .extensions_mut()
                     .insert(crate::flow_exposure::ReadingPage {

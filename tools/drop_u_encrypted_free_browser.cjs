@@ -13,6 +13,7 @@ assert.match(fixture.version, /^[1-9]\d*$/);
 assert.match(fixture.session, /^[A-Za-z0-9_-]{43}$/);
 assert.equal(typeof fixture.saved, "boolean");
 const flow = fixture.flow === true;
+const restricted = fixture.restricted === true;
 const flowPath = "/api/v1/flow/observations";
 const current = "/reader/" + fixture.chapter;
 const archive = "/me/library/saved/" + fixture.chapter;
@@ -79,13 +80,18 @@ async function open(browser, viewport, session, saved) {
     const shell = await response.text();
     assert(!shell.includes(fixture.text));
     assert(!shell.includes('name="tor-reading-offer"'));
-    const article = page.locator("#chapter-text[data-free-cipher-origin]");
+    const article = page.locator(restricted ? "#chapter-text[data-free-same-origin]" :
+      "#chapter-text[data-free-cipher-origin]");
     assert.equal(await article.count(), 1);
-    assert.equal(await article.getAttribute("data-free-cipher-origin"), S3);
+    assert.equal(await article.getAttribute("data-free-cipher-origin"), restricted ? null : S3);
+    if (restricted) {
+      assert.match(response.headers()["content-security-policy"], /connect-src 'self';/);
+      assert(!response.headers()["content-security-policy"].includes(S3));
+    }
     assert.equal(await article.getAttribute("data-free-s3-version"), fixture.version);
     assert.equal(await article.getAttribute("data-free-s3-saved"), saved ? "1" : null);
     await page.waitForFunction(text => {
-      const article = document.querySelector("#chapter-text[data-free-cipher-origin]");
+      const article = document.querySelector("#chapter-text");
       return article && text.split("\n\n").every(paragraph =>
         [...article.querySelectorAll("p")].some(node => node.textContent === paragraph));
     }, fixture.text, { timeout: 30000 });
@@ -105,17 +111,17 @@ async function open(browser, viewport, session, saved) {
       }
       assert.equal(flowStarts,1);
       assert.ok(flowAcks>0 && flowProgress>0);
-      console.log("FLOW_V3_ENCRYPTED_LIVE_BROWSER_OK");
+      if (!restricted) console.log("FLOW_V3_ENCRYPTED_LIVE_BROWSER_OK");
     } else {
       assert.equal(flowStarts,0);
       assert.equal(flowAcks,0);
     }
     assert.equal(earlyFlow,0);
     assert.equal(badFlow,0);
-    assert.equal(grants, 1);
-    assert.equal(downloads, 1);
+    assert.equal(grants, restricted ? 0 : 1);
+    assert.equal(downloads, restricted ? 0 : 1);
     assert.equal(confirmations, session && !saved ? 1 : 0);
-    assert.equal(legacy, 0);
+    assert.equal(legacy, restricted ? 1 : 0);
   } finally { await context.close(); }
 }
 
@@ -124,7 +130,27 @@ async function run() {
   try {
     const desktop = { width: 1440, height: 900 };
     const mobile = { width: 390, height: 844 };
-    if (fixture.saved) {
+    if (restricted) {
+      // Anonymous login-preview page must neither expose the full text
+      // nor request a V3 grant. A missing prepared prefix is not a full read.
+      const guest = await browser.newContext({viewport:desktop});
+      try {
+        const page = await guest.newPage();
+        let starts = 0;
+        page.on("request", req => {
+          if (new URL(req.url()).pathname === flowPath &&
+              req.headers()["content-type"] === "application/vnd.tor.reading+json") starts++;
+        });
+        const response = await page.goto(SITE + current);
+        assert.equal(response.status(), 200);
+        assert(!(await response.text()).includes(fixture.text));
+        assert.equal(await page.locator('meta[name="tor-reading-offer"]').count(), 0);
+        assert.equal(await page.locator('#chapter-text[data-free-s3-chapter]').count(), 0);
+        assert.equal(starts, 0);
+      } finally { await guest.close(); }
+      await open(browser, mobile, fixture.session, false);
+      console.log("FLOW_V3_RESTRICTED_LIVE_BROWSER_OK");
+    } else if (fixture.saved) {
       await open(browser, desktop, fixture.session, true);
       await open(browser, mobile, fixture.session, true);
       console.log("DROP_U_CHROMIUM_SAVED_AFTER_PAID_OK");

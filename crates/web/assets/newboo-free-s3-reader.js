@@ -534,12 +534,13 @@
             body: JSON.stringify({ version_id: version, sha256: actual })
           });
           article.dataset.freeOpenConfirmed = recorded.status === 204 ? "1" : "0";
-          // Start only on a successfully rendered current, unrestricted
-          // encrypted FREE edition and a confirmed open acknowledgement.
+          // Start only on a successfully rendered current FREE edition
+          // through the encrypted or same-origin path and confirmed open.
+          // A guest excerpt never reaches this authenticated acknowledgement.
           // An offer is not an entitlement; the collector checks it again.
           const offer = recorded.headers.get("x-tor-reading-offer") || "";
-          if (recorded.status === 204 && !requiresSameOrigin &&
-              (cipherOrigin !== undefined || assetSource) &&
+          if (recorded.status === 204 &&
+              (cipherOrigin !== undefined || assetSource || requiresSameOrigin) &&
               article.isConnected && article.closest("[data-free-reader]") &&
               article.querySelector("span[data-md-start]") &&
               /^[A-Za-z0-9_-]{75}$/.test(offer) &&

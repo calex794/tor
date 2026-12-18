@@ -192,6 +192,38 @@ pub(super) async fn verify(
         ),
         "1"
     );
+    // Exercise the same immutable encrypted edition under login-preview.
+    // Reuse the one-book test fence; production rollout remains closed.
+    server_source::fixture_policy_fence(Some(book));
+    pg(
+        url,
+        &format!(
+            "UPDATE books SET guest_read_mode='login_preview',
+             guest_open_through_chapter_no=0,guest_policy_revision=guest_policy_revision+1
+             WHERE id={book}"
+        ),
+    );
+    assert_eq!(pg(url, &flow_authority), "t");
+    live_chromium::verify_flow_restricted(&flow_app, chapter, version, &source_token).await;
+    assert_eq!(
+        pg(
+            url,
+            &format!(
+                "SELECT count(DISTINCT g.sid) FROM flow_reading_grants g
+                 JOIN flow_reading_editions e ON e.sid=g.sid AND e.edition=g.edition
+                 WHERE g.edition={version} AND e.segments<>0"
+            )
+        ),
+        "2"
+    );
+    pg(
+        url,
+        &format!(
+            "UPDATE books SET guest_read_mode='open',
+             guest_policy_revision=guest_policy_revision+1 WHERE id={book}"
+        ),
+    );
+    server_source::fixture_policy_fence(None);
     // All fixture browser contexts and the loopback HTTP listener are gone.
     assert!(collector.shutdown_after_http_drained().await);
     assert_eq!(
