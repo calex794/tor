@@ -161,12 +161,19 @@ jobs:
           set -euo pipefail
           node --check tests/home_unified/compact_authority.cjs
           node tests/home_unified/compact_authority.cjs | tee "$RUNNER_TEMP/tor-home-flow-authority.log"
+      - name: Measure alternative keyed hydration after load
+        if: ${{ always() && steps.seed.outcome == 'success' && matrix.seconds == 60 }}
+        run: |
+          set -euo pipefail
+          node --check tests/home_unified/hydration_probe.cjs
+          node tests/home_unified/hydration_probe.cjs | tee "$RUNNER_TEMP/tor-home-hydrate-probe.log"
       - name: Retain numeric evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: tor-home-flow-compact-${{ matrix.rate }}-pool-${{ matrix.pool }}-${{ matrix.seconds }}s
           path: |
+            ${{ runner.temp }}/tor-home-hydrate-probe.log
             ${{ runner.temp }}/tor-home-flow-authority.log
             ${{ runner.temp }}/tor-home-http.log
             ${{ runner.temp }}/tor-home-server.log
