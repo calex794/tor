@@ -158,6 +158,25 @@ class CanonicalProfileMatrixTests(unittest.TestCase):
         self.assertGreater(self.checked, 50)
         print(f"TOR_CANONICAL_DEPENDENCY_MATRIX_OK accepted={self.checked}")
 
+    def test_seo_standalone_prewarm_intent_survives_later_tariff_stop(self):
+        for book, worker in product(("0", "1"), (None, "1")):
+            values = profile(SEO, ("public", book, "0", worker),
+                             {TARIFF: "1", PAID[0]: "1", PAID[2]: "1",
+                              "TOR_DROP_U_SELECTED_READER_ENABLED": "1", PACK[3]: "1"})
+            self.assertTrue(self.valid(values))
+            _, lines = self.plan(values)
+            candidate = dict(values)
+            for line in lines:
+                fields = dict(part.split("=", 1) for part in line.split()[1:] if "=" in part)
+                if line.startswith("TOR_RUNTIME_CANONICAL_REMOVE "):
+                    del candidate[fields["parameter"]]
+                elif line.startswith("TOR_RUNTIME_CANONICAL_REPLACE "):
+                    candidate[fields["parameter"]] = fields["value"]
+            for settings in (values, candidate):
+                settings[TARIFF] = "0"
+                self.assertTrue(self.valid(settings))
+            self.assertEqual(signature(values), signature(candidate))
+
     def test_candidate_revalidation_failure_suppresses_all_edit_advice(self):
         values = profile(MAIL, ("1", "1", "1"))
         self.assertTrue(self.valid(values))

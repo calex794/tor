@@ -462,14 +462,16 @@ def canonical_plan(values, locations):
     if mode == "public":
         book = values.get(seo_ready) == "1"
         chapter = values.get(chapter_seo_ready) == "1"
-        prepare = values.get(chapter_seo_worker, "1" if tariff else "0") == "1"
+        # Preserve standalone prewarm intent even after a later tariff stop.
+        # An omitted worker is only inferred while tariff is enabled.
+        standalone_prepare = values.get(chapter_seo_worker) == "1"
         if chapter:
             target = "public-chapters"
-        elif book and prepare and not tariff:
+        elif book and standalone_prepare:
             target = "public-books-prepare"
         elif book:
             target = "public-books"
-        elif prepare:
+        elif standalone_prepare:
             target = "prepare-chapters"
         else:
             target = "public"

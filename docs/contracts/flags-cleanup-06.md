@@ -52,3 +52,8 @@ before any edit advice is printed. The exhaustive synthetic matrix checks
 accepted legacy/named SEO, mail, paid, PACK and pilot dependency profiles
 against independent effective-behavior signatures and verifies idempotence.
 A failed second validation produces a static blocker, not edit advice.
+
+Explicit standalone SEO prewarm is preserved even if DROP-U is later
+stopped; inferred preparation remains dependent. Removed redundant PACK
+and guest-prefix selectors need to be set explicitly if a future operator
+wants standalone strict execution after disabling their parent capability.
