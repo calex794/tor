@@ -275,11 +275,12 @@ async fn engine_batch_projects_eight_pages_and_rolls_back_as_one() {
     assert!(store.capacity_reconciled().await.unwrap());
 
     assert!(store.project_batch().await.unwrap());
-    let remaining: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM flow_engine_pages WHERE NOT opportunities_applied")
-            .fetch_one(&f.pool)
-            .await
-            .unwrap();
+    let remaining: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM flow_engine_pages WHERE NOT opportunities_applied",
+    )
+    .fetch_one(&f.pool)
+    .await
+    .unwrap();
     assert_eq!(remaining, 2);
     assert!(!store.projection_is_clear().await.unwrap());
     assert!(store.project_batch().await.unwrap());
