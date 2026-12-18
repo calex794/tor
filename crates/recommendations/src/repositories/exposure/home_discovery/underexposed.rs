@@ -50,20 +50,22 @@ impl PgExposure {
     ) -> Result<HomeDiscoverySnapshot, ExposureError> {
         let mut tx = self.pool.begin().await?;
         limits(&mut tx).await?;
-        let (checked_at_epoch, until_epoch, healthy) = observation_window(&mut tx).await?;
+        let (checked_at_epoch, until_epoch, healthy) =
+            observation_window(&mut tx, self.read_source).await?;
         let mut rows = Vec::new();
         if healthy {
-            let counts: Vec<(i64, i64, i64, i64)> = sqlx::query_as(LOW_EXPOSURE_SQL)
-                .bind(until_epoch)
-                .bind(MIN_OBSERVED_SAMPLE)
-                .bind(MIN_OBSERVER_COVERAGE_PERCENT)
-                .bind(LOW_CONFIRMED_VIEWS)
-                .bind(
-                    i64::try_from(MAX_HOME_DISCOVERY_BOOKS)
-                        .map_err(|_| ExposureError::Unavailable)?,
-                )
-                .fetch_all(&mut *tx)
-                .await?;
+            let counts: Vec<(i64, i64, i64, i64)> =
+                sqlx::query_as(self.read_source.sql(LOW_EXPOSURE_SQL))
+                    .bind(until_epoch)
+                    .bind(MIN_OBSERVED_SAMPLE)
+                    .bind(MIN_OBSERVER_COVERAGE_PERCENT)
+                    .bind(LOW_CONFIRMED_VIEWS)
+                    .bind(
+                        i64::try_from(MAX_HOME_DISCOVERY_BOOKS)
+                            .map_err(|_| ExposureError::Unavailable)?,
+                    )
+                    .fetch_all(&mut *tx)
+                    .await?;
             for (book_id, opportunities, rendered, views) in counts {
                 let row = HomeDiscoveryObservation {
                     book_id,

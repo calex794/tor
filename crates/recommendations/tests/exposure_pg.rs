@@ -21,6 +21,8 @@ mod flow_next_journal;
 mod flow_next_storage;
 #[path = "exposure_pg/report.rs"]
 mod report;
+#[path = "exposure_pg/standard_read.rs"]
+mod standard_read;
 #[path = "flow_next_wire.rs"]
 mod wire_model;
 #[path = "flow_next_witness.rs"]
