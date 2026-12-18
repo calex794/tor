@@ -33,11 +33,10 @@ impl PgFlowEngine {
         }
         let mut tx = self.pool.begin().await?;
         limits(&mut tx).await?;
-        let checked_at_epoch: i64 = sqlx::query_scalar(
-            "SELECT floor(extract(epoch FROM transaction_timestamp()))::bigint",
-        )
-        .fetch_one(&mut *tx)
-        .await?;
+        let checked_at_epoch: i64 =
+            sqlx::query_scalar("SELECT floor(extract(epoch FROM transaction_timestamp()))::bigint")
+                .fetch_one(&mut *tx)
+                .await?;
         let until_day = checked_at_epoch.div_euclid(86400) + 1;
         let first_day = until_day - i64::from(days);
         let rows = sqlx::query(
