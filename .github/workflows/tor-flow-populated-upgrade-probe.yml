@@ -49,8 +49,18 @@ jobs:
           bash tools/ci_prepare_pg_client.sh
           psql -X -v ON_ERROR_STOP=1 <<'SQL'
           CREATE ROLE tor_migrator LOGIN PASSWORD 'tor-flow-probe-migrator';
-          CREATE ROLE tor_app LOGIN;
+          CREATE ROLE tor_app LOGIN PASSWORD 'tor-flow-probe-app';
           CREATE DATABASE tor_ci OWNER tor_migrator;
+          SQL
+          psql -X -v ON_ERROR_STOP=1 -d tor_ci <<'SQL'
+          REVOKE ALL ON DATABASE tor_ci FROM PUBLIC;
+          GRANT CONNECT ON DATABASE tor_ci TO tor_app;
+          REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+          GRANT USAGE ON SCHEMA public TO tor_app;
+          ALTER DEFAULT PRIVILEGES FOR ROLE tor_migrator IN SCHEMA public
+            GRANT SELECT,INSERT,UPDATE,DELETE ON TABLES TO tor_app;
+          ALTER DEFAULT PRIVILEGES FOR ROLE tor_migrator IN SCHEMA public
+            GRANT USAGE,SELECT ON SEQUENCES TO tor_app;
           SQL
           cargo run --locked --manifest-path base/Cargo.toml -p tor-migrations --bin tor-migrate
           psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 <<'SQL'
@@ -63,6 +73,9 @@ jobs:
           END $$;
           INSERT INTO public.flow_observation_epochs(registration_key, started_ms, confirmed_ms, lease_until_ms)
             VALUES ('1234567890abcdef1234567890abcdef', 100, 200, 300);
+          INSERT INTO public.books(source_identity,target_language,title,visibility,access_level)
+            VALUES ('ci:flow-populated-upgrade', 'ru', 'FLOW Rollback Catalog Witness', 'public', 'basic');
+          REVOKE INSERT,UPDATE,DELETE ON TABLE public._sqlx_migrations FROM tor_app;
           SQL
           psql "$DATABASE_URL" -X -Atv ON_ERROR_STOP=1 -c 'SELECT version, success, encode(checksum, '\''hex'\'') FROM _sqlx_migrations ORDER BY version' > "$RUNNER_TEMP/flow-baseline-history"
       - name: Apply combined migrator twice and check installed data
@@ -87,3 +100,34 @@ jobs:
             psql "$DATABASE_URL" -X -Atv ON_ERROR_STOP=1 -c 'SELECT version, success, encode(checksum, '\''hex'\'') FROM _sqlx_migrations WHERE version <> 202999212204 ORDER BY version' | diff -u "$RUNNER_TEMP/flow-baseline-history" -
             echo "FLOW_INSTALLED_UPGRADE_OK pass=$pass"
           done
+      - name: Smoke previous web against migrated catalog without its migrator
+        env:
+          DATABASE_URL: postgresql://tor_app:tor-flow-probe-app@127.0.0.1:5432/tor_ci
+          TOR_DEMO_MODE: '0'
+          TOR_AUTH_ENABLED: '1'
+          TOR_COVER_WORKER_ENABLED: '0'
+          TOR_FLOW_OBSERVATIONS_ENABLED: '0'
+          TOR_LISTEN_ADDR: 127.0.0.1:3098
+          TOR_PUBLIC_ORIGIN: http://127.0.0.1:3098
+        run: |
+          set -euo pipefail
+          cargo build --locked --manifest-path base/Cargo.toml -p tor-web --bin tor-web
+          book_id=$(psql "$DATABASE_URL" -X -Atv ON_ERROR_STOP=1 -c "SELECT id FROM books WHERE source_identity='ci:flow-populated-upgrade'")
+          test -n "$book_id"
+          base/target/debug/tor-web > "$RUNNER_TEMP/previous-tor-web.log" 2>&1 &
+          web=$!
+          trap 'kill "$web" 2>/dev/null || true' EXIT
+          for _ in $(seq 1 60); do
+            if curl -fsS --max-time 2 http://127.0.0.1:3098/readyz 2>/dev/null | grep -qx ok; then
+              break
+            fi
+            if ! kill -0 "$web" 2>/dev/null; then break; fi
+            sleep 1
+          done
+          if ! curl -fsS --max-time 3 http://127.0.0.1:3098/readyz | grep -qx ok; then
+            tail -n 40 "$RUNNER_TEMP/previous-tor-web.log"
+            exit 1
+          fi
+          curl -fsS --max-time 5 "http://127.0.0.1:3098/books/$book_id" > "$RUNNER_TEMP/flow-rollback-book.html"
+          grep -Fq 'FLOW Rollback Catalog Witness' "$RUNNER_TEMP/flow-rollback-book.html"
+          echo FLOW_PREVIOUS_WEB_READY_AND_BOOK_OK
