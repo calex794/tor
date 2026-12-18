@@ -3,6 +3,8 @@ use super::*;
 
 #[path = "engine_cohort.rs"]
 mod matched_cohort;
+#[path = "engine_reach.rs"]
+mod reach;
 use sha2::{Digest, Sha256};
 use tor_recommendations::{
     domain::{
@@ -112,6 +114,7 @@ async fn engine_durable_receipts_and_grouped_rollup() {
     .await
     .unwrap();
     assert_eq!(pending_before, (2, 2, 0));
+    reach::check_admitted_receipts(&f.pool, digest, &cards).await;
     assert!(reopened.capacity_reconciled().await.unwrap());
     assert!(reopened.project_next().await.unwrap());
     assert!(!reopened.project_next().await.unwrap());
