@@ -1,5 +1,9 @@
 //! Bounded periodic orchestration, started only by an explicit ready runtime.
-use super::{run_verified_scheduled_tariff_tick, ScheduledTariffTick, ScheduledTariffTickStop};
+use super::{
+    run_verified_scheduled_tariff_tick,
+    tariff_scheduled_tick::run_verified_scheduled_tariff_tick_with_jitter, ScheduledTariffTick,
+    ScheduledTariffTickStop,
+};
 use crate::worker_runtime::{self, Outcome, Worker};
 use std::{sync::Arc, time::Duration};
 use tor_books::{
@@ -86,14 +90,24 @@ impl ScheduledTariffWorker {
         catalog: &PgCatalog,
         source: &PgSelectedChapterSource<S>,
     ) -> ScheduledTariffBatch {
+        self.run_ready_batch_with_jitter(catalog, source, false)
+            .await
+    }
+
+    async fn run_ready_batch_with_jitter<S: PrivateObjectStore>(
+        &mut self,
+        catalog: &PgCatalog,
+        source: &PgSelectedChapterSource<S>,
+        jitter: bool,
+    ) -> ScheduledTariffBatch {
         let author = PgAuthoring::new(catalog.pool());
         let (planning, first, second) = tokio::join!(
             tokio::time::timeout(
                 PLAN_BUDGET,
                 author.plan_ready_paid_opening_page(self.next_after),
             ),
-            run_verified_scheduled_tariff_tick(catalog, source),
-            run_verified_scheduled_tariff_tick(catalog, source),
+            run_verified_scheduled_tariff_tick_with_jitter(catalog, source, jitter),
+            run_verified_scheduled_tariff_tick_with_jitter(catalog, source, jitter),
         );
         let planning = match planning {
             Ok(Ok(page)) => self.accept_page(page),
@@ -141,13 +155,16 @@ pub fn start_scheduled_tariff_background<S: PrivateObjectStore + 'static>(
 ) -> tokio::task::JoinHandle<()> {
     let source = source.into();
     worker_runtime::started(Worker::ScheduledTariff);
+    tracing::info!(jitter = true, "DROP-U schedule jitter");
     tokio::spawn(async move {
         let mut worker = ScheduledTariffWorker::default();
         let mut pause = CYCLE_PAUSE;
         loop {
             tokio::time::sleep(pause).await;
             let cycle = worker_runtime::cycle(Worker::ScheduledTariff);
-            let report = worker.run_ready_batch(&catalog, source.as_ref()).await;
+            let report = worker
+                .run_ready_batch_with_jitter(&catalog, source.as_ref(), true)
+                .await;
             let outcome = batch_outcome(&report);
             cycle.finish(outcome);
             pause = batch_pause(&report, outcome);

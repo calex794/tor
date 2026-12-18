@@ -5,6 +5,7 @@ const assert=require('node:assert/strict');
 const path=require('node:path');
 const {execFileSync}=require('node:child_process');
 const {setTimeout:delay}=require('node:timers/promises');
+const {performance}=require('node:perf_hooks');
 const {chromium}=require('playwright');
 const {attachPageProbe,processSnapshot,writeReport}=require('./client_perf_metrics.cjs');
 const SITE='http://127.0.0.1:3098';
@@ -232,12 +233,15 @@ async function tabs(browser,session,report){
     // an inferred per-tab or physical power draw.
     await activateTab(session,pages.at(-1));
     report.tabs.visibilityBeforeIdle=await visibility(pages);
-    const start=Date.now();
-    let previous=await cpuPoints(session),lastTime=start;
-    while(Date.now()-start<idleMs){
-      await delay(Math.min(60000,Math.max(1,idleMs-(Date.now()-start))));
-      const current=await cpuPoints(session),now=Date.now();
-      report.tabs.idle.push({elapsedMs:now-start,intervalMs:now-lastTime,
+    let previous=await cpuPoints(session);
+    const start=performance.now();
+    let lastTime=start;
+    // Process sampling can cross the deadline after the last recorded CPU
+    // snapshot. Require a recorded endpoint at/after the requested duration.
+    while(Math.floor(lastTime-start)<idleMs){
+      await delay(Math.min(60000,Math.max(1,Math.ceil(idleMs-(performance.now()-start)))));
+      const current=await cpuPoints(session),now=performance.now();
+      report.tabs.idle.push({elapsedMs:Math.floor(now-start),intervalMs:Math.max(1,Math.floor(now-lastTime)),
         cpu:cpuDelta(previous,current),processes:await processSnapshot(session)});
       previous=current;lastTime=now;
     }

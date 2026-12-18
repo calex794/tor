@@ -1,6 +1,6 @@
 //! HOME-05D1: qualified organic home exposure for bounded internal book scopes.
 //! Not a popularity ranking, visibility grant, or user-level impression history.
-use super::{home_pacing::qualify, report::limits, PgExposure, PgExposureHealth};
+use super::{home_pacing::qualify, read_source::ReadSource, report::limits, PgExposure};
 use crate::domain::exposure::{ExposureError, LOW_CONFIRMED_VIEWS};
 use sqlx::{Postgres, Row, Transaction};
 use std::{collections::BTreeSet, time::Duration};
@@ -62,10 +62,11 @@ impl PgExposure {
     ) -> Result<HomeDiscoverySnapshot, ExposureError> {
         let mut tx = self.pool.begin().await?;
         limits(&mut tx).await?;
-        let (checked_at_epoch, until_epoch, healthy) = observation_window(&mut tx).await?;
+        let (checked_at_epoch, until_epoch, healthy) =
+            observation_window(&mut tx, self.read_source).await?;
         let mut rows = Vec::with_capacity(book_ids.len());
         if healthy && !book_ids.is_empty() {
-            let results = sqlx::query(
+            let results = sqlx::query(self.read_source.sql(
                 "SELECT scope.book_id,counts.opportunities,counts.rendered,counts.views
                  FROM unnest($1::bigint[]) AS scope(book_id)
                  LEFT JOIN rec_materializable_books b ON b.id=scope.book_id
@@ -80,7 +81,7 @@ impl PgExposure {
                      AND h.bucket<to_timestamp($2::bigint::double precision)
                  ) counts ON true
                  ORDER BY scope.book_id",
-            )
+            ))
             .bind(book_ids)
             .bind(until_epoch)
             .fetch_all(&mut *tx)
@@ -114,6 +115,7 @@ impl PgExposure {
 
 async fn observation_window(
     tx: &mut Transaction<'_, Postgres>,
+    source: ReadSource,
 ) -> Result<(i64, i64, bool), ExposureError> {
     let (checked_at_epoch, until_epoch): (i64, i64) = sqlx::query_as(
         "SELECT floor(extract(epoch FROM now()))::bigint,
@@ -121,7 +123,7 @@ async fn observation_window(
     )
     .fetch_one(&mut **tx)
     .await?;
-    let health = PgExposureHealth::report_in(tx, 1, until_epoch).await?;
+    let health = source.health(tx, 1, until_epoch).await?;
     Ok((checked_at_epoch, until_epoch, health.current.complete(1)))
 }
 

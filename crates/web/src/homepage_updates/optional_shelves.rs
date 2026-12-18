@@ -28,7 +28,11 @@ pub(crate) fn configured(catalog: Option<&PgCatalog>) -> OptionalHomeShelves {
         .map(|catalog| DayPopularityCache::new(catalog.pool()));
     let discovery = catalog
         .filter(|_| std::env::var("TOR_HOME_DISCOVERY_ENABLED").as_deref() == Ok("1"))
-        .map(|catalog| HomeDiscoveryCache::new(PgExposure::new(catalog.pool())));
+        .map(|catalog| {
+            HomeDiscoveryCache::new(crate::flow_exposure::configured_read_store(
+                PgExposure::new(catalog.pool()),
+            ))
+        });
     OptionalHomeShelves { day, discovery }
 }
 

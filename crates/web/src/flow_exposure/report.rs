@@ -30,9 +30,46 @@ pub(super) struct Selection {
     group: Option<String>,
     label: Option<String>,
     window: Option<String>,
+    dataset: Option<String>,
+    view: Option<String>,
 }
 impl Selection {
+    fn dataset(&self, compact_default: bool) -> Result<Option<&'static str>, ExposureError> {
+        match self.dataset.as_deref() {
+            None if compact_default => Ok(Some("compact")),
+            None => Ok(None),
+            Some("compact") => Ok(Some("compact")),
+            Some("legacy") => Ok(Some("legacy")),
+            _ => Err(ExposureError::Invalid),
+        }
+    }
+
+    fn session_days(&self) -> Result<Option<i32>, ExposureError> {
+        match self.view.as_deref() {
+            None => Ok(None),
+            Some("reading-sessions") => {
+                let days = self.days.unwrap_or(7);
+                if !matches!(days, 1 | 7 | 30 | 90)
+                    || self.surface.is_some()
+                    || self.source.is_some()
+                    || self.campaign.is_some()
+                    || self.after.is_some()
+                    || self.class.is_some()
+                    || self.group.is_some()
+                    || self.label.is_some()
+                    || self.window.is_some()
+                    || self.dataset.is_some()
+                {
+                    return Err(ExposureError::Invalid);
+                }
+                Ok(Some(days))
+            }
+            _ => Err(ExposureError::Invalid),
+        }
+    }
+
     fn filter(self) -> Result<(ExposureFilter, ReportWindow), ExposureError> {
+        let _ = self.dataset(false)?;
         let window = match self.window.as_deref().unwrap_or("") {
             "" | "calendar" => ReportWindow::Calendar,
             "closed" => ReportWindow::Closed,
@@ -87,7 +124,7 @@ impl Selection {
         Ok((filter, window))
     }
 }
-fn secure(value: impl IntoResponse) -> Response {
+pub(super) fn secure(value: impl IntoResponse) -> Response {
     let mut response = private_response(value, &[]);
     response.headers_mut().insert(
         "x-robots-tag",
@@ -122,12 +159,27 @@ pub(super) async fn page(
         Ok(Err(status)) => return secure(status),
         Err(_) => return secure(StatusCode::SERVICE_UNAVAILABLE),
     }
-    let Ok((filter, window)) = query
-        .map_err(|_| ExposureError::Invalid)
-        .and_then(|Query(q)| q.filter())
-    else {
+    let Ok(Query(selection)) = query else {
         return secure(StatusCode::BAD_REQUEST);
     };
+    match selection.session_days() {
+        Ok(Some(days)) => return super::session_report::page(&state, days, deadline).await,
+        Ok(None) => {}
+        Err(_) => return secure(StatusCode::BAD_REQUEST),
+    }
+    let Ok(dataset) = selection.dataset(state.compact_only) else {
+        return secure(StatusCode::BAD_REQUEST);
+    };
+    let Ok((filter, window)) = selection.filter() else {
+        return secure(StatusCode::BAD_REQUEST);
+    };
+    let store = state
+        .store
+        .clone()
+        .with_compact_reads(dataset == Some("compact"));
+    // Once compact is the live source, the shared lease no longer certifies
+    // old archived counts. Never claim a complete old window on that basis.
+    let archived = state.compact_only && dataset == Some("legacy");
     let campaign_book = if let Some(campaign) = filter.campaign {
         let Some(guard) = state.guard.as_ref() else {
             return secure((
@@ -150,26 +202,29 @@ pub(super) async fn page(
     };
     let query = async {
         match (window, campaign_book) {
-            (ReportWindow::Closed, Some(book)) => state
-                .store
+            (ReportWindow::Closed, Some(book)) if archived => store
+                .report_campaign_book_closed(&filter, book)
+                .await
+                .map(|report| (report, None)),
+            (ReportWindow::Closed, None) if archived => store
+                .report_closed(&filter)
+                .await
+                .map(|report| (report, None)),
+            (ReportWindow::Closed, Some(book)) => store
                 .report_campaign_book_closed_with_health(&filter, book)
                 .await
                 .map(|(report, health)| (report, Some(health))),
-            (ReportWindow::Closed, None) => state
-                .store
+            (ReportWindow::Closed, None) => store
                 .report_closed_with_health(&filter)
                 .await
                 .map(|(report, health)| (report, Some(health))),
-            (ReportWindow::Calendar, Some(book)) => state
-                .store
+            (ReportWindow::Calendar, Some(book)) => store
                 .report_campaign_book(&filter, book)
                 .await
                 .map(|report| (report, None)),
-            (ReportWindow::Calendar, None) => state
-                .store
-                .report(&filter)
-                .await
-                .map(|report| (report, None)),
+            (ReportWindow::Calendar, None) => {
+                store.report(&filter).await.map(|report| (report, None))
+            }
         }
     };
     let report = timeout_at(deadline, query).await.ok().and_then(Result::ok);
@@ -193,7 +248,7 @@ pub(super) async fn page(
         None
     };
     let shadow = match report.as_ref() {
-        Some((report, _)) if window == ReportWindow::Closed => {
+        Some((report, _)) if dataset.is_none() && window == ReportWindow::Closed => {
             super::shadow_report::load(&state, &filter, report, deadline).await
         }
         _ => None,
@@ -211,7 +266,10 @@ pub(super) async fn page(
             report.as_ref().and_then(|r| r.1.as_ref()),
             reading.as_ref(),
             state.queue_snapshot(),
-            shadow.as_ref(),
+            super::render::ReportExtras {
+                dataset,
+                shadow: shadow.as_ref(),
+            },
         ),
     ))
 }
@@ -233,6 +291,8 @@ mod tests {
             "days=7&days=1",
             "source=organic&campaign=1",
             "window=arbitrary",
+            "dataset=union",
+            "dataset=compact&dataset=legacy",
             "window=closed&window=calendar",
         ] {
             let uri = format!("/odmen/audience/exposure?{raw}").parse().unwrap();
@@ -245,6 +305,18 @@ mod tests {
             );
         }
     }
+    #[test]
+    fn dataset_is_explicit_and_never_blends_sources() {
+        let default = Selection::default();
+        assert_eq!(default.dataset(false), Ok(None));
+        assert_eq!(default.dataset(true), Ok(Some("compact")));
+        let archive = Selection {
+            dataset: Some("legacy".into()),
+            ..Default::default()
+        };
+        assert_eq!(archive.dataset(true), Ok(Some("legacy")));
+    }
+
     #[test]
     fn calendar_default_and_explicit_closed_preserve_filters() {
         for (raw, expected) in [

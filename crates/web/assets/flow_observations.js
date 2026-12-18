@@ -96,7 +96,8 @@
     }
     return {count, offer, flush, startHeartbeat};
   }
-  const nodes = Array.from(document.querySelectorAll('[data-flow-proof]'));
+  const compactOnly = document.querySelector('meta[name="tor-flow-page"]')?.dataset.mode === 'compact';
+  const nodes = Array.from(document.querySelectorAll(compactOnly ? '[data-flow-index]' : '[data-flow-proof]'));
   const transport = compactTransport();
   const ordinals = transport ? nodes.map(node => {
     const raw = node.getAttribute('data-flow-index');
@@ -105,12 +106,14 @@
   const compact = transport && nodes.length === transport.count &&
     ordinals.every(index => index >= 0 && index < transport.count) &&
     new Set(ordinals).size === transport.count ? transport : null;
+  if (compactOnly && !compact) return;
   const heartbeat = compact?.startHeartbeat();
   const endpoint = '/api/v1/flow/observations';
   function emit(state, kind, details = {}) {
     if (state.sent.has(kind)) return;
     state.sent.add(kind);
     compact?.offer(state.index, kind, details);
+    if (compactOnly) return;
     const body = JSON.stringify({proof: state.proof, kind, ...details});
     async function attempt(retry) {
       try {
@@ -151,13 +154,17 @@
   }, {threshold: [0, 0.6, 1]});
   for (const [index, element] of nodes.slice(0, 128).entries()) {
     const proof = element.getAttribute('data-flow-proof');
-    if (!/^[A-Za-z0-9_-]{43}$/.test(proof || '')) continue;
+    if (!compactOnly && !/^[A-Za-z0-9_-]{43}$/.test(proof || '')) continue;
     const state = {element, proof, index: compact ? ordinals[index] : index,
       ratio: 0, timer: null, since: null, sent: new Set()};
     states.set(element, state); emit(state, 'rendered'); observer.observe(element);
     element.addEventListener('click', event => {
       const link = event.target instanceof Element ? event.target.closest('a[data-flow-link]') : null;
-      if (link && element.contains(link)) emit(state, 'click');
+      if (link && element.contains(link)) {
+        emit(state, 'click');
+        // Submit while the document is active; never wait before navigating.
+        compact?.flush();
+      }
     });
   }
   document.addEventListener('visibilitychange', () => {

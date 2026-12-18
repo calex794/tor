@@ -28,9 +28,8 @@ pub(super) async fn check_admitted_receipts(pool: &PgPool, page: Tag, cards: &[C
         .into_iter()
         .enumerate()
         .map(|(index, (rendered, viewed, clicked))| {
-            let masks = [rendered, viewed, clicked].map(|v| {
-                u128::from_le_bytes(v.try_into().unwrap())
-            });
+            let masks = [rendered, viewed, clicked]
+                .map(|v| u128::from_le_bytes(v.try_into().unwrap()));
             let actor = if index == 0 { 18 } else { 17 };
             (masks, key.admit(page, &binding, Some(actor)))
         })

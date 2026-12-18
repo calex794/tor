@@ -2,6 +2,13 @@
 use super::*;
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 
+#[path = "runtime/crash.rs"]
+mod crash;
+#[path = "runtime/jitter.rs"]
+mod jitter;
+#[path = "runtime/scale.rs"]
+mod scale;
+
 const PUBLIC_ORIGIN: &str = "https://drop-u-runtime.example.invalid";
 const PASSWORD: &str = "ci-only-drop-u-runtime-operator-password-0123456789";
 
@@ -81,7 +88,11 @@ fn command(url: &str, enabled: bool) -> (Command, String) {
         )
         .stdout(std::process::Stdio::null());
     if enabled {
-        cmd.env("TOR_DROP_U_SCHEDULED_TARIFF_ENABLED", "1");
+        // Exercise the real reduced profile, not a manually wired router.
+        cmd.env("TOR_DROP_U_SCHEDULED_TARIFF_ENABLED", "1")
+            .env_remove("TOR_PAID_AUTHOR_PUBLISH_ENABLED")
+            .env_remove("TOR_GUEST_PREFIX_WORKER_ENABLED")
+            .env_remove("TOR_CHAPTER_SEO_WORKER_ENABLED");
     }
     (cmd, format!("http://{local}"))
 }
@@ -108,28 +119,34 @@ async fn start(mut cmd: Command, origin: &str, http: &reqwest::Client) -> Proces
 }
 
 async fn rejected(url: &str) {
-    let (mut cmd, _) = command(url, true);
-    let mut process = Process(
-        cmd.env("TOR_CHAPTER_SEO_WORKER_ENABLED", "0")
-            .stderr(std::process::Stdio::piped())
-            .spawn()
-            .unwrap(),
-    );
-    let status = tokio::time::timeout(Duration::from_secs(30), async {
-        loop {
-            if let Some(status) = process.0.try_wait().unwrap() {
-                break status;
+    for worker in [
+        "TOR_CHAPTER_SEO_WORKER_ENABLED",
+        "TOR_GUEST_PREFIX_WORKER_ENABLED",
+    ] {
+        let (mut cmd, _) = command(url, true);
+        let mut process = Process(
+            cmd.env(worker, "0")
+                .stderr(std::process::Stdio::piped())
+                .spawn()
+                .unwrap(),
+        );
+        let status = tokio::time::timeout(Duration::from_secs(30), async {
+            loop {
+                if let Some(status) = process.0.try_wait().unwrap() {
+                    break status;
+                }
+                tokio::time::sleep(Duration::from_millis(100)).await;
             }
-            tokio::time::sleep(Duration::from_millis(100)).await;
-        }
-    })
-    .await
-    .expect("incomplete tariff runtime must reject startup");
-    let mut reason = String::new();
-    std::io::Read::read_to_string(&mut process.0.stderr.take().unwrap(), &mut reason).unwrap();
-    assert!(!status.success());
-    assert!(reason
-        .contains("DROP-U tariff worker requires prepared guest-prefix and chapter SEO workers"));
+        })
+        .await
+        .expect("incomplete tariff runtime must reject startup");
+        let mut reason = String::new();
+        std::io::Read::read_to_string(&mut process.0.stderr.take().unwrap(), &mut reason).unwrap();
+        assert!(!status.success());
+        assert!(reason.contains(
+            "DROP-U tariff worker requires prepared guest-prefix and chapter SEO workers"
+        ));
+    }
 }
 
 async fn operator_row(http: &reqwest::Client, origin: &str) -> String {
@@ -310,4 +327,21 @@ pub(super) async fn verify(
     let claim = prepare_book(url, &fixture.catalog, book, session, 2).await;
     Box::pin(witness(&fixture, &claim, &first, &second)).await;
     println!("DROP_U_TARIFF_SCHEDULED_PROCESS_RESTART_OK");
+    Box::pin(crash::verify(url, (owner, session), (store, kek))).await;
+    if env::var("TOR_CI_DROP_U_READER_LOAD").as_deref() == Ok("1") {
+        Box::pin(jitter::verify(
+            &fixture,
+            session,
+            (store, kek),
+            [&first, &second],
+        ))
+        .await;
+        Box::pin(scale::verify(
+            &fixture,
+            session,
+            (store, kek),
+            [&first, &second],
+        ))
+        .await;
+    }
 }

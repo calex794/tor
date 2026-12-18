@@ -44,9 +44,9 @@ async fn main() -> Result<(), Box<dyn Error>> {
     #[cfg(feature = "s3-paid")]
     let mut pending_tariff = None;
     let g09_operator_enabled = g09_bootstrap::enabled(demo)?;
-    let guest_prefix_mode = guest_prefix_bootstrap::requested(demo)?;
+    let guest_prefix_mode = guest_prefix_bootstrap::requested(demo, paid_flags.scheduled_tariff)?;
     let mut pending_guest_prefix = None;
-    let seo_worker_config = chapter_seo_bootstrap::requested(demo)?;
+    let seo_worker_config = chapter_seo_bootstrap::requested(demo, paid_flags.scheduled_tariff)?;
     let seo_worker_requested = seo_worker_config.is_some();
     let mut pending_seo_worker = None;
     let guest_pilot_id = tor_web::guest_reading_pilot::requested()?;

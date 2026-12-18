@@ -97,6 +97,7 @@ if name == "cargo" and "paid_grants_s3_pg" in args:
                    "DROP_U_TARIFF_SCHEDULED_CYCLE_OK",
                    "DROP_U_TARIFF_SCHEDULED_PROCESS_RESTART_OK",
                    "DROP_U_TARIFF_READY_BATCH_OK",
+                   "DROP_U_TARIFF_NATURAL_CRASH_RECOVERY_PROOF_OK",
                    "DROP_U_RUNTIME_VERIFIED_READER_OK",
                    "DROP_U_PAID_ASSET_VERIFIED_HTTP_OK",
                    "DROP_U_PAID_ASSET_VERIFIED_CHROMIUM_OK",
@@ -104,6 +105,15 @@ if name == "cargo" and "paid_grants_s3_pg" in args:
                    "DROP_U_PAID_SELECTED_SOURCE_CHROMIUM_OK"):
         if os.environ.get("OMIT_EVIDENCE") != marker:
             print(marker)
+if name == "cargo" and "paid_grants_s3_pg" in args and os.environ.get("TOR_CI_DROP_U_READER_LOAD") == "1":
+    for marker in ("DROP_U_TARIFF_READER_BASELINE_OK",
+                   "DROP_U_TARIFF_READER_MIXED_OK",
+                   "DROP_U_TARIFF_READER_DRAIN_OK",
+                   "DROP_U_SCHEDULE_JITTER_RUNTIME_OK",
+                   "DROP_U_TARIFF_READER_RESOURCES_OK phase=baseline",
+                   "DROP_U_TARIFF_READER_RESOURCES_OK phase=mixed"):
+        if os.environ.get("OMIT_EVIDENCE") != marker:
+            print(marker + " mock_only=1")
 if name == "node" and args[0] in (
     "tools/layer_reader_minio_chromium_e2e.cjs",
     "tools/paid_grant_webcrypto_e2e.mjs",
@@ -201,7 +211,16 @@ class SharedPaidE2EAcceptanceTests(unittest.TestCase):
                     "(github.event_name == 'pull_request' && "
                     "contains(format('-{0}-', github.head_ref), '-test-coverage-')))"
                 )
-                timeout = "    timeout-minutes: ${{ " + coverage_gate + " && 75 || 35 }}"
+                scale_gate = (
+                    "(matrix.lane == 'paid' && ((github.event_name == 'pull_request' && "
+                    "(contains(format('-{0}-', github.head_ref), '-drop-u-scale-reader-') || "
+                    "startsWith(github.head_ref, 'test/drop-u-release-consolidated-'))) || "
+                    "(github.event_name == 'workflow_dispatch' && inputs.drop_u_reader_load)))"
+                )
+                timeout = ("    timeout-minutes: ${{ (" + coverage_gate + " || "
+                           + scale_gate + ") && 75 || 35 }}")
+                self.assertIn("TOR_CI_DROP_U_READER_LOAD:", job)
+                self.assertIn("TOR_CI_PG_CONTAINER_ID: ${{ job.services.postgres.id }}", job)
                 self.assertEqual(
                     re.findall(r"^    timeout-minutes:.*$", job, re.MULTILINE),
                     [timeout],
@@ -280,6 +299,45 @@ class SharedPaidE2EAcceptanceTests(unittest.TestCase):
             ["node", ["tools/paid_reader_minio_chromium_e2e.cjs"]],
             ["node", ["tools/paid_reader_private_media_browser.cjs"]],
         ])
+
+    def test_opt_in_reader_load_requires_each_real_marker(self):
+        for marker in ("DROP_U_TARIFF_READER_BASELINE_OK",
+                       "DROP_U_TARIFF_READER_MIXED_OK",
+                       "DROP_U_TARIFF_READER_DRAIN_OK",
+                       "DROP_U_SCHEDULE_JITTER_RUNTIME_OK",
+                       "DROP_U_TARIFF_READER_RESOURCES_OK phase=baseline",
+                       "DROP_U_TARIFF_READER_RESOURCES_OK phase=mixed"):
+            with self.subTest(marker=marker):
+                result, calls, receipt, leftovers = self.invoke(
+                    PAID_E2E_SCRIPTS[2], override={
+                        "GITHUB_HEAD_REF": "feat/tor-drop-u-scale-reader-ci",
+                        "OMIT_EVIDENCE": marker,
+                    })
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertIn(marker, result.stderr)
+                self.assertIsNone(receipt)
+                self.assertEqual(leftovers, [])
+        result, calls, receipt, leftovers = self.invoke(
+            PAID_E2E_SCRIPTS[2], override={
+                "GITHUB_HEAD_REF": "test/drop-u-release-consolidated-ci",
+                "OMIT_EVIDENCE": "DROP_U_SCHEDULE_JITTER_RUNTIME_OK",
+            })
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("DROP_U_SCHEDULE_JITTER_RUNTIME_OK", result.stderr)
+        self.assertIsNone(receipt)
+        self.assertEqual(leftovers, [])
+        result, calls, receipt, leftovers = self.invoke(
+            PAID_E2E_SCRIPTS[2], override={
+                "GITHUB_HEAD_REF": "test/drop-u-release-consolidated-20261217",
+            })
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(receipt, "MOCK_LANE_paid\n")
+        self.assertEqual(leftovers, [])
+        result, calls, receipt, leftovers = self.invoke(
+            PAID_E2E_SCRIPTS[2], override={"TOR_CI_DROP_U_READER_LOAD": "1"})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(receipt, "MOCK_LANE_paid\n")
+        self.assertEqual(leftovers, [])
 
     def test_expiry_wait_overlaps_author_tests_but_must_finish_before_receipt(self):
         result, calls, receipt, leftovers = self.invoke(
@@ -428,6 +486,7 @@ class SharedPaidE2EAcceptanceTests(unittest.TestCase):
             "DROP_U_TARIFF_SCHEDULED_CYCLE_OK",
             "DROP_U_TARIFF_SCHEDULED_PROCESS_RESTART_OK",
             "DROP_U_TARIFF_READY_BATCH_OK",
+            "DROP_U_TARIFF_NATURAL_CRASH_RECOVERY_PROOF_OK",
             "DROP_U_RUNTIME_VERIFIED_READER_OK",
             "DROP_U_PAID_ASSET_VERIFIED_HTTP_OK",
             "DROP_U_PAID_ASSET_VERIFIED_CHROMIUM_OK",

@@ -91,8 +91,7 @@ fn repeated_book_occurrences_keep_exact_coverage_but_one_sketch() {
     let mut one = ReachSketch::new(DEFAULT_REACH_PRECISION, book.sketch.domain()).unwrap();
     one.insert_hash(eligible.unwrap().hash);
     assert_eq!(book.sketch, one);
-    let wrong_page =
-        project_account_reach([2; 32], 0, &cards, [0; 3], true, &receipts).unwrap();
+    let wrong_page = project_account_reach([2; 32], 0, &cards, [0; 3], true, &receipts).unwrap();
     assert!(wrong_page.scopes.is_empty());
     assert_eq!(wrong_page.exact.masks, [3, 3, 0]);
 }
