@@ -136,6 +136,8 @@ impl Worker {
         let mut receiver_closed = false;
         let mut tick = tokio::time::interval(Duration::from_secs(5));
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        let mut next_retry = None;
+        let mut retry_delay = Duration::from_millis(250);
         let mut next_prune = tokio::time::Instant::now();
         let mut next_health_prune = tokio::time::Instant::now() + Duration::from_secs(60);
         loop {
@@ -152,9 +154,25 @@ impl Worker {
                     stop=None; // A dropped sender is not a shutdown witness.
                     if receiver_closed { break; }
                 }
-                _=tick.tick(),if !receiver_closed=>{
+                _=async {
+                    if let Some(at) = next_retry {
+                        tokio::time::sleep_until(at).await;
+                    } else {
+                        tick.tick().await;
+                    }
+                },if !receiver_closed=>{
+                    // A failed checkpoint still closes the gate immediately.
+                    // Retry compact health without leaving a live collector
+                    // unavailable for the entire next five-second interval.
                     if self.prepare().await.is_err() {
                         self.counters.failed.fetch_add(1,Ordering::Release);
+                        if !self.legacy_enabled {
+                            next_retry = Some(tokio::time::Instant::now() + retry_delay);
+                            retry_delay = (retry_delay * 2).min(Duration::from_secs(1));
+                        }
+                    } else if next_retry.take().is_some() {
+                        retry_delay = Duration::from_millis(250);
+                        tick.reset();
                     }
                     // Health retention is not part of each five-second lease
                     // renewal. Avoid unnecessary pool transactions in COMPACT.
