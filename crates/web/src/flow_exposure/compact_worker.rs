@@ -55,7 +55,8 @@ async fn run(store: PgFlowEngine, mut signal: oneshot::Receiver<()>, shadow: boo
             () = tokio::time::sleep(pause) => {}
         }
         if !shadow {
-            pause = match tokio::time::timeout(STEP_LIMIT, store.maintain_reading_sessions()).await {
+            pause = match tokio::time::timeout(STEP_LIMIT, store.maintain_reading_sessions()).await
+            {
                 Ok(Ok((0, 0))) => PRUNE_PERIOD,
                 Ok(Ok(_)) => IDLE,
                 _ => BACKOFF,

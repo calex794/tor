@@ -74,7 +74,8 @@ async fn start_inner(
                 if store.reading_available().await
                     && let Some(keys) = super::compact_config::reading_keys()
                 {
-                    let mut collector = super::compact::Collector::new(&runtime.accounts, keys, false);
+                    let mut collector =
+                        super::compact::Collector::new(&runtime.accounts, keys, false);
                     collector.shadow = false;
                     runtime.compact = Some(collector);
                 }

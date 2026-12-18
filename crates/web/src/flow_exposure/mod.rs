@@ -208,7 +208,7 @@ impl Runtime {
                     "/api/v1/flow/observations",
                     post(ingest::event).layer(DefaultBodyLimit::max(4096)),
                 )
-                .route("/assets/flow-observations.js", get(client::asset))
+                .route("/assets/flow-observations.js", get(client::script))
                 .route("/odmen/audience/exposure", get(report::page))
                 .with_state(self),
         ))

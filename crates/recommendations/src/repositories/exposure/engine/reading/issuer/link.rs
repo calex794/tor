@@ -13,7 +13,11 @@ pub(super) async fn open(
     nonce: i64,
     rendered: i64,
 ) -> Result<(i64, Option<Link>), ExposureError> {
-    let lock = i64::from_be_bytes(key[..8].try_into().map_err(|_| ExposureError::Unavailable)?);
+    let lock = i64::from_be_bytes(
+        key[..8]
+            .try_into()
+            .map_err(|_| ExposureError::Unavailable)?,
+    );
     sqlx::query("SELECT pg_advisory_xact_lock($1::bigint)")
         .bind(lock)
         .execute(&mut **tx)

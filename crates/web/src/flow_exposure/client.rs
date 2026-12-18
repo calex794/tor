@@ -42,7 +42,7 @@ fn pinned_directive(directive: &str) -> bool {
     dialog_only_directive(directive) || script_free_directive(directive)
 }
 
-pub(super) async fn asset(query: axum::extract::RawQuery) -> Response {
+pub(super) async fn script(query: axum::extract::RawQuery) -> Response {
     if query.0.as_deref() == Some("reading=3") {
         return (
             [
@@ -59,10 +59,10 @@ pub(super) async fn asset(query: axum::extract::RawQuery) -> Response {
         )
             .into_response();
     }
-    script().await
+    card_script().await
 }
 
-pub(super) async fn script() -> Response {
+async fn card_script() -> Response {
     (
         [
             (
