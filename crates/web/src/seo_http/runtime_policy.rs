@@ -36,7 +36,10 @@ impl SeoRuntimePolicy {
                 }
                 (
                     true,
-                    matches!(mode, "public-books" | "public-books-prepare" | "public-chapters"),
+                    matches!(
+                        mode,
+                        "public-books" | "public-books-prepare" | "public-chapters"
+                    ),
                     mode == "public-chapters",
                     tariff
                         || matches!(
