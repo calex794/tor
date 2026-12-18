@@ -190,7 +190,9 @@ pub(super) async fn grant(
             .await
         {
             Ok(Some(response)) => {
-                let edition = response.headers().get("x-tor-free-version-id")
+                let edition = response
+                    .headers()
+                    .get("x-tor-free-version-id")
                     .and_then(|value| value.to_str().ok())
                     .and_then(|value| value.parse::<i64>().ok());
                 return match edition {
@@ -242,7 +244,10 @@ fn archive_delivery(
     crate::flow_exposure::delivered(
         response,
         edition,
-        state.cookies.session_token(headers).map(|token| session_token_digest(&token)),
+        state
+            .cookies
+            .session_token(headers)
+            .map(|token| session_token_digest(&token)),
         crate::flow_exposure::ReadingSource::Archive,
     )
 }

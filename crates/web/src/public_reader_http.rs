@@ -461,11 +461,13 @@ pub(super) async fn reader_page(
         && !chapter.body_markdown.trim().is_empty()
         && let Ok(edition) = i64::try_from(chapter.version_id)
     {
-        response.extensions_mut().insert(crate::flow_exposure::ScopedReading {
-            edition,
-            binding: None,
-            source: crate::flow_exposure::ReadingSource::Guest,
-        });
+        response
+            .extensions_mut()
+            .insert(crate::flow_exposure::ScopedReading {
+                edition,
+                binding: None,
+                source: crate::flow_exposure::ReadingSource::Guest,
+            });
     }
     crate::recommendation_http::visits::book_response(response, chapter.book_id, 1)
 }

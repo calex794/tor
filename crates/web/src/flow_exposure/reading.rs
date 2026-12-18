@@ -63,11 +63,13 @@ pub(crate) fn delivered(
     source: ReadingSource,
 ) -> Response {
     if response.status() == StatusCode::OK && edition > 0 && source.guest() == binding.is_none() {
-        response.extensions_mut().insert(ScopedReadingDelivery(ScopedReading {
-            edition,
-            binding,
-            source,
-        }));
+        response
+            .extensions_mut()
+            .insert(ScopedReadingDelivery(ScopedReading {
+                edition,
+                binding,
+                source,
+            }));
     }
     response
 }
@@ -150,13 +152,19 @@ pub(super) fn binding(
         }
         let token = raw.to_str().map_err(|_| ExposureError::Forbidden)?;
         if !crate::auth_cookies::valid_token(token)
-            || URL_SAFE_NO_PAD.decode(token).ok().is_none_or(|bytes| bytes.len() != 32)
+            || URL_SAFE_NO_PAD
+                .decode(token)
+                .ok()
+                .is_none_or(|bytes| bytes.len() != 32)
         {
             return Err(ExposureError::Forbidden);
         }
         return Ok((guest_binding(token), true));
     }
-    let token = state.cookies.session_token(headers).ok_or(ExposureError::Forbidden)?;
+    let token = state
+        .cookies
+        .session_token(headers)
+        .ok_or(ExposureError::Forbidden)?;
     Ok((session_token_digest(&token), false))
 }
 

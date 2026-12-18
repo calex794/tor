@@ -126,7 +126,10 @@ pub(super) async fn append_script(
     if (has_issuer
         || roster.is_some()
         || response.extensions().get::<super::ReadingPage>().is_some()
-        || response.extensions().get::<super::ScopedReading>().is_some())
+        || response
+            .extensions()
+            .get::<super::ScopedReading>()
+            .is_some())
         && html_response
     {
         no_store(response.headers_mut());
@@ -164,12 +167,15 @@ pub(super) async fn append_script(
     let reading_page = parts
         .extensions
         .remove::<super::ScopedReading>()
-        .or_else(|| parts.extensions.remove::<super::ReadingPage>().map(Into::into));
-    let reading_marker = if let (Some(state), Some(page), Some(head)) = (
-        state.as_ref(),
-        reading_page,
-        original.find("</head>"),
-    ) {
+        .or_else(|| {
+            parts
+                .extensions
+                .remove::<super::ReadingPage>()
+                .map(Into::into)
+        });
+    let reading_marker = if let (Some(state), Some(page), Some(head)) =
+        (state.as_ref(), reading_page, original.find("</head>"))
+    {
         super::reading::marker(state, page).map(|marker| (head, marker))
     } else {
         None

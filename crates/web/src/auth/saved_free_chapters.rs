@@ -229,11 +229,13 @@ pub(super) async fn read(
         "default-src 'none'; script-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; frame-ancestors 'none'"
     };
     if !saved.body_markdown.trim().is_empty() {
-        response.extensions_mut().insert(crate::flow_exposure::ScopedReading {
-            edition: saved.version_id,
-            binding: Some(session_digest),
-            source: crate::flow_exposure::ReadingSource::Saved,
-        });
+        response
+            .extensions_mut()
+            .insert(crate::flow_exposure::ScopedReading {
+                edition: saved.version_id,
+                binding: Some(session_digest),
+                source: crate::flow_exposure::ReadingSource::Saved,
+            });
     }
     response
         .headers_mut()
