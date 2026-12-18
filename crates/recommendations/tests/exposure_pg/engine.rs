@@ -92,6 +92,7 @@ async fn engine_durable_receipts_and_grouped_rollup() {
             .unwrap(),
         EngineReceipt::Stored([1 | high, high, 1 << 7])
     );
+    let trial = reach::Trial::create(&f).await;
     // The capacity release occurs after aggregate and receipt updates.
     // Force that last write to time out: every earlier write must roll back.
     let mut held = f.pool.begin().await.unwrap();
@@ -100,8 +101,9 @@ async fn engine_durable_receipts_and_grouped_rollup() {
         .fetch_one(&mut *held)
         .await
         .unwrap();
-    assert!(reopened.project_next().await.is_err());
+    assert!(trial.advance(&f.pool, digest, &cards).await.is_err());
     held.rollback().await.unwrap();
+    assert!(trial.snapshot(&f.pool).await.is_empty());
     let pending_before: (i16, i64, i64) = sqlx::query_as(
         "SELECT pending_count,
          (SELECT count(*) FROM flow_engine_receipts WHERE page=$1 AND NOT applied),
@@ -116,7 +118,14 @@ async fn engine_durable_receipts_and_grouped_rollup() {
     assert_eq!(pending_before, (2, 2, 0));
     reach::check_admitted_receipts(&f.pool, digest, &cards).await;
     assert!(reopened.capacity_reconciled().await.unwrap());
-    assert!(reopened.project_next().await.unwrap());
+    assert!(trial.advance(&f.pool, digest, &cards).await.unwrap());
+    let committed_reach = trial.snapshot(&f.pool).await;
+    assert_eq!(committed_reach.len(), 2);
+    assert_eq!(committed_reach[0].0, 0);
+    assert_eq!(committed_reach[1].0, cards[64].book_id);
+    assert_eq!(committed_reach[0].1, 1);
+    assert_eq!(committed_reach[1].1, 1);
+    assert_eq!(committed_reach[0].2, committed_reach[1].2);
     assert!(!reopened.project_next().await.unwrap());
     for (index, expected) in [(0, (64, 2, 0, 1, 2)), (1, (1, 1, 1, 0, 0))] {
         let actual: (i64, i64, i64, i64, i64) = sqlx::query_as(
@@ -137,7 +146,7 @@ async fn engine_durable_receipts_and_grouped_rollup() {
             EngineReceipt::Stored([1 | high, high, 1 << 7])
         );
     }
-    assert!(reopened.project_next().await.unwrap());
+    assert!(trial.advance(&f.pool, digest, &cards).await.unwrap());
     let tail: i16 =
         sqlx::query_scalar("SELECT pending_count FROM flow_engine_pages WHERE digest=$1")
             .bind(digest.as_slice())
@@ -146,8 +155,10 @@ async fn engine_durable_receipts_and_grouped_rollup() {
             .unwrap();
     assert_eq!(tail, 1);
     assert!(!reopened.projection_is_clear().await.unwrap());
-    assert!(reopened.project_next().await.unwrap());
+    assert!(trial.advance(&f.pool, digest, &cards).await.unwrap());
     assert!(reopened.projection_is_clear().await.unwrap());
+    assert_eq!(trial.snapshot(&f.pool).await, committed_reach);
+    println!("FLOW_HLL_ENGINE_ATOMIC_OK scopes=2 rollback=true replay=true batches=3");
     assert!(reopened.capacity_reconciled().await.unwrap());
     let unique: (i64, i64, i64, i64) = sqlx::query_as(
         "SELECT sum(opportunities)::bigint,sum(rendered)::bigint,
@@ -189,6 +200,7 @@ async fn engine_durable_receipts_and_grouped_rollup() {
         .await
         .unwrap();
     tx.commit().await.unwrap();
+    trial.remove(&f).await;
     f.cleanup().await;
 }
 

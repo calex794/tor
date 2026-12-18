@@ -50,7 +50,10 @@ fn reach_preserves_first_view_coverage_and_exact_projection() {
         project_account_reach(page, DAY_MS + 1, &cards, [0; 3], true, &receipts).unwrap();
     assert_eq!(projected.day_ms, DAY_MS);
     assert_eq!(projected.exact.masks, [15, 7, 8]);
-    assert_eq!(projected.exact.deltas.iter().map(|d| d.views).sum::<i64>(), 3);
+    assert_eq!(
+        projected.exact.deltas.iter().map(|d| d.views).sum::<i64>(),
+        3
+    );
     assert_eq!(projected.scopes.len(), 3);
     assert_eq!(projected.scopes[&ReachScope::Site].covered_views, 2);
     assert_eq!(projected.scopes[&ReachScope::Book(1)].covered_views, 1);

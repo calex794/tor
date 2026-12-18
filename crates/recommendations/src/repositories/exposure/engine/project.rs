@@ -5,15 +5,36 @@ impl PgFlowEngine {
     /// Accepted receipts survive epoch loss and are not reauthorized during projection.
     pub async fn project_next(&self) -> Result<bool, ExposureError> {
         let mut tx = self.transaction().await?;
+        let projected = Self::project_locked(&mut tx).await?;
+        if projected.is_some() {
+            tx.commit().await?;
+        }
+        Ok(projected.is_some())
+    }
+
+    /// Compose the existing exact projection with a caller-owned transaction.
+    /// The caller must roll back on every error and commit only after all
+    /// companion writes succeed. No identity admission or runtime switch.
+    #[doc(hidden)]
+    pub async fn project_next_in_transaction(
+        tx: &mut Transaction<'_, Postgres>,
+    ) -> Result<Option<Tag>, ExposureError> {
+        Self::configure_transaction(tx).await?;
+        Self::project_locked(tx).await
+    }
+
+    async fn project_locked(
+        tx: &mut Transaction<'_, Postgres>,
+    ) -> Result<Option<Tag>, ExposureError> {
         let row = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {PAGE_COLUMNS} FROM public.flow_engine_pages
              WHERE NOT opportunities_applied OR pending_count>0
              ORDER BY issued_ms,digest LIMIT 1 FOR UPDATE SKIP LOCKED"
         )))
-        .fetch_optional(&mut *tx)
+        .fetch_optional(&mut **tx)
         .await?;
         let Some(row) = row else {
-            return Ok(false);
+            return Ok(None);
         };
         let page = Page::read(&row)?;
         let cards = page.manifest()?;
@@ -23,7 +44,7 @@ impl PgFlowEngine {
              WHERE page=$1 AND NOT applied ORDER BY ordinal LIMIT 8 FOR UPDATE",
         )
         .bind(digest.as_slice())
-        .fetch_all(&mut *tx)
+        .fetch_all(&mut **tx)
         .await?;
         let receipts = rows.iter().map(masks).collect::<Result<Vec<_>, _>>()?;
         let sequences = rows
@@ -35,14 +56,14 @@ impl PgFlowEngine {
             return Err(ExposureError::Unavailable);
         }
         let result = projection::project(page.cards, page.masks, !page.registered, &receipts)?;
-        rollup::apply(&mut tx, page.witness.issued_ms, &cards, &result.deltas).await?;
+        rollup::apply(tx, page.witness.issued_ms, &cards, &result.deltas).await?;
         let updated = sqlx::query(
             "UPDATE public.flow_engine_receipts SET applied=true WHERE page=$1
              AND sequence=ANY($2::smallint[]) AND NOT applied",
         )
         .bind(digest.as_slice())
         .bind(&sequences)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await?;
         if updated.rows_affected()
             != u64::try_from(applied).map_err(|_| ExposureError::Unavailable)?
@@ -55,18 +76,17 @@ impl PgFlowEngine {
         )
         .bind(digest.as_slice()).bind(applied)
         .bind(result.masks[0].to_le_bytes().as_slice()).bind(result.masks[1].to_le_bytes().as_slice())
-        .bind(result.masks[2].to_le_bytes().as_slice()).execute(&mut *tx).await?;
+        .bind(result.masks[2].to_le_bytes().as_slice()).execute(&mut **tx).await?;
         if applied > 0 {
             let released = sqlx::query(
                 "UPDATE public.flow_engine_capacity SET pending_receipts=pending_receipts-$2 WHERE shard=$1",
             )
-            .bind(page.shard).bind(i64::from(applied)).execute(&mut *tx).await?;
+            .bind(page.shard).bind(i64::from(applied)).execute(&mut **tx).await?;
             if released.rows_affected() != 1 {
                 return Err(ExposureError::Unavailable);
             }
         }
-        tx.commit().await?;
-        Ok(true)
+        Ok(Some(digest))
     }
 
     /// Receipt grace is explicit, not an implicit runtime default. The page

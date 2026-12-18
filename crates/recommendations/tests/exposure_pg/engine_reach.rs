@@ -1,5 +1,8 @@
 //! Synthetic account disposition on actual accepted PostgreSQL FLOW receipts.
 //! This is an adapter witness, not runtime identity persistence or collection.
+#[path = "engine_reach/transaction.rs"]
+mod transaction;
+pub(super) use transaction::Trial;
 use sqlx::PgPool;
 use tor_contracts::exposure::CardObservation;
 use tor_recommendations::domain::flow_engine::{
@@ -28,29 +31,25 @@ pub(super) async fn check_admitted_receipts(pool: &PgPool, page: Tag, cards: &[C
         .into_iter()
         .enumerate()
         .map(|(index, (rendered, viewed, clicked))| {
-            let masks = [rendered, viewed, clicked]
-                .map(|v| u128::from_le_bytes(v.try_into().unwrap()));
+            let masks =
+                [rendered, viewed, clicked].map(|v| u128::from_le_bytes(v.try_into().unwrap()));
             let actor = if index == 0 { 18 } else { 17 };
             (masks, key.admit(page, &binding, Some(actor)))
         })
         .collect();
     let result = project_account_reach(page, issued, cards, [0; 3], true, &receipts).unwrap();
-    assert_eq!(result.exact.masks, [1 | (1 << 7) | (1 << 64), 1 << 64, 1 << 7]);
+    assert_eq!(
+        result.exact.masks,
+        [1 | (1 << 7) | (1 << 64), 1 << 64, 1 << 7]
+    );
     assert_eq!(result.scopes.len(), 2);
     assert_eq!(result.scopes[&ReachScope::Site].covered_views, 1);
     assert_eq!(
         result.scopes[&ReachScope::Book(cards[64].book_id)].covered_views,
         1
     );
-    let replay = project_account_reach(
-        page,
-        issued,
-        cards,
-        result.exact.masks,
-        false,
-        &receipts,
-    )
-    .unwrap();
+    let replay =
+        project_account_reach(page, issued, cards, result.exact.masks, false, &receipts).unwrap();
     assert!(replay.scopes.is_empty());
     println!("FLOW_HLL_BINDING_PROJECTION_OK accepted_receipts=2 synthetic=true replay=true");
 }
