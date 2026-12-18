@@ -48,8 +48,60 @@ async fn a_05_authority_pool_acquisition_is_bounded_and_recovers() {
     let result = accounts.session_actor(&[0; 32]).await;
     assert!(matches!(result, Err(sqlx::Error::PoolTimedOut)));
     assert!(started.elapsed() < Duration::from_millis(600));
+    let started = Instant::now();
+    let result = accounts.active_session_user(&[0; 32]).await;
+    assert!(matches!(result, Err(sqlx::Error::PoolTimedOut)));
+    assert!(started.elapsed() < Duration::from_millis(600));
     drop(held);
     assert!(accounts.session_actor(&[0; 32]).await.unwrap().is_none());
+    assert!(accounts.active_session_user(&[0; 32]).await.unwrap().is_none());
+}
+
+#[tokio::test]
+#[ignore = "requires disposable tor_ci PostgreSQL"]
+async fn a_05_identity_only_matches_fresh_authority_without_roles() {
+    let (accounts, user, digest) = fixture("identity-only").await;
+    let check = |expected| {
+        let accounts = &accounts;
+        async move {
+            let actor = accounts.session_actor(&digest).await.unwrap();
+            assert_eq!(actor.map(|actor| actor.actor.user_id.get()), expected);
+            assert_eq!(accounts.active_session_user(&digest).await.unwrap(), expected);
+        }
+    };
+    check(Some(user)).await;
+    sqlx::query("INSERT INTO account_roles(user_id,role) VALUES($1,'author')")
+        .bind(user)
+        .execute(accounts.pool())
+        .await
+        .unwrap();
+    check(Some(user)).await;
+    sqlx::query("UPDATE users SET account_state='suspended' WHERE id=$1")
+        .bind(user)
+        .execute(accounts.pool())
+        .await
+        .unwrap();
+    check(None).await;
+    sqlx::query("UPDATE users SET account_state='active' WHERE id=$1")
+        .bind(user)
+        .execute(accounts.pool())
+        .await
+        .unwrap();
+    check(Some(user)).await;
+    sqlx::query("UPDATE sessions SET expires_at=now()-interval '1 second' WHERE token_hash=$1")
+        .bind(digest.as_slice())
+        .execute(accounts.pool())
+        .await
+        .unwrap();
+    check(None).await;
+    sqlx::query("UPDATE sessions SET expires_at=now()+interval '1 hour' WHERE token_hash=$1")
+        .bind(digest.as_slice())
+        .execute(accounts.pool())
+        .await
+        .unwrap();
+    check(Some(user)).await;
+    accounts.revoke_session(&digest).await.unwrap();
+    check(None).await;
 }
 
 #[tokio::test]

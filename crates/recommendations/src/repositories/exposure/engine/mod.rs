@@ -60,10 +60,16 @@ impl PgFlowEngine {
     }
 
     async fn transaction(&self) -> Result<Transaction<'_, Postgres>, ExposureError> {
-        let mut tx = self.pool.begin().await?;
-        sqlx::query("SELECT set_config('statement_timeout','500ms',true),set_config('lock_timeout','50ms',true)")
-            .execute(&mut *tx).await?;
-        Ok(tx)
+        // Match the bounded authority transaction setup: one round trip,
+        // with both existing PostgreSQL limits installed before any work.
+        Ok(self
+            .pool
+            .begin_with(
+                "BEGIN;
+                 SET LOCAL statement_timeout='500ms';
+                 SET LOCAL lock_timeout='50ms'",
+            )
+            .await?)
     }
 }
 

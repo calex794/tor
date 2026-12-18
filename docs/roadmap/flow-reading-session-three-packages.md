@@ -414,3 +414,26 @@ These are planner safeguards, not measured speedups. Keep 1M books,
 oracle and all existing timeouts. On missing marker, record only numeric
 pressure, fixed stage labels and booleans for exact pin/full reader/script;
 never log HTML, tokens, identities or SQL parameters. New CI required.
+
+## B8 — shared-pool and identity-only admission
+
+Exact head 99237706: 6/8 workflows, Integration CI 23/25; browser and
+reading PostgreSQL passed. The million-book setup and explicit checkpoint
+completed, but issuer 503 recurred. The failed reader responses had
+pinned=false, fullReader=false, readingScript=false. The public reader
+has a deliberate degraded 200 path when identity verification is
+unavailable. The evidence narrows the failure to the shared reader path;
+it does not yet distinguish pool starvation from SQL execution.
+
+The shared runtime pool remains three connections. The identity-only
+account port now checks the live token, account state and expiry directly
+instead of computing three administrative roles. Role-based authority
+continues to use its original query. The 300/200/25ms deadlines remain
+unchanged. Tests compare fresh results across role changes, suspension,
+expiry and revocation and check pool exhaustion on both ports.
+The FLOW transaction setup installs the same 500/50ms SQL limits in
+the initial round trip. Load fixtures now seed and analyze the 1024
+logins before the server starts, as part of catalogue setup. Failure
+diagnostics use only fixed SQL-stage labels and aggregate connection
+state under the isolated CI superuser. No role, timeout, pool-size,
+reader fallback or acceptance-threshold relaxation. New CI required.

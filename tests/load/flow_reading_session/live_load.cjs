@@ -5,9 +5,9 @@
 const fs = require('node:fs');
 const {performance} = require('node:perf_hooks');
 
-module.exports = async function soak({assert,base,endpoint,wait,sql,digest,seedReaders,editions,memory,pid}) {
+module.exports = async function soak({assert,base,endpoint,wait,sql,digest,readers,editions,memory,pid}) {
   const count=1024, tabs=2, rounds=60, period=30000, concurrency=12;
-  const readers = seedReaders(count);
+  assert.equal(readers.length,count);
   const samples = {open:[],start:[],renew:[],write:[]};
   const claims=[], grants=[], expected = new Map(), progress = new Map();
   let duplicates=0, frames=0, retries=0, waits=0, maxLate=0, backlog=0;
@@ -28,6 +28,9 @@ module.exports = async function soak({assert,base,endpoint,wait,sql,digest,seedR
     // Numeric pressure and fixed stage labels only. No raw statements,
     // cookies, parameters, query plans or reader identities in CI output.
     const activity=sql(`SELECT CASE
+        WHEN query ILIKE '%rec_materializable_books%' THEN 'catalogue-summary'
+        WHEN query ILIKE '%account_roles%' THEN 'role-authority'
+        WHEN query ILIKE '%token_hash%' AND query ILIKE '%sessions%' THEN 'login-authority'
         WHEN query ILIKE '%flow_reading_issue%' THEN 'issuer'
         WHEN query ILIKE '%flow_reading_live%' THEN 'link'
         WHEN query ILIKE '%flow_observation_epochs%' THEN 'epoch'
@@ -41,11 +44,14 @@ module.exports = async function soak({assert,base,endpoint,wait,sql,digest,seedR
         WHEN query ILIKE '%sessions%' THEN 'login'
         ELSE 'other' END,coalesce(wait_event_type,'cpu'),
         floor(extract(epoch FROM (clock_timestamp()-query_start))*1000)::bigint
-      FROM pg_stat_activity WHERE usename='tor_app' AND state='active' AND pid<>pg_backend_pid()`);
+      FROM pg_stat_activity WHERE usename='tor_app' AND state='active' AND pid<>pg_backend_pid()`,'postgres');
+    const pressure=sql(`SELECT backend_type,coalesce(state,'none'),coalesce(wait_event_type,'cpu'),count(*)
+      FROM pg_stat_activity WHERE usename='tor_app'
+      GROUP BY 1,2,3 ORDER BY 1,2,3`,'postgres');
     const counts=sql(`SELECT count(*),count(*) FILTER(WHERE NOT retired AND
       lease_until_ms>extract(epoch FROM clock_timestamp())*1000)
       FROM flow_observation_epochs`);
-    console.log('FLOW_V3_PRESSURE', JSON.stringify({kind,status,elapsed,activity,counts,
+    console.log('FLOW_V3_PRESSURE', JSON.stringify({kind,status,elapsed,activity,pressure,counts,
       starts:samples.start.length,opens:samples.open.length,writes:samples.write.length,retries}));
   }
   async function http(tab, kind, body) {

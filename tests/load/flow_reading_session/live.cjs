@@ -84,11 +84,13 @@ async function run() {
   const total = mode==='browser' ? 2 : 1000000;
   seedBooks(total);
   const editions = seedEditions(total,mode==='browser'?2:256);
+  const readers = mode==='load' ? seedReaders(1024) : null;
   // Bulk generation can finish before the first automatic statistics
   // pass. Use the same planner statistics as a populated catalogue.
   const owner = process.env.MIGRATOR_URL;
   assert.match(owner, /^postgresql:\/\/tor_migrator:[^@]+@127\.0\.0\.1:5432\/tor_ci$/);
   sql('ANALYZE books; ANALYZE chapters; ANALYZE chapter_versions; ANALYZE chapter_publications;',owner);
+  if (readers) sql('ANALYZE users; ANALYZE sessions; ANALYZE account_roles;',owner);
   // Catalogue generation is setup, not measured traffic. Complete its
   // outstanding checkpoint before timing real reader requests. Do not warm
   // any reader routes or disable normal checkpointing during the soak.
@@ -116,7 +118,7 @@ async function run() {
     assert.ok(ready,'TOR failed to become ready');
     const memory = () => Number(fs.readFileSync('/proc/'+server.pid+'/status','utf8')
       .match(/^VmHWM:\s+(\d+)/m)?.[1]);
-    const fixture = {...context,editions,memory,pid:server.pid};
+    const fixture = {...context,editions,readers,memory,pid:server.pid};
     if (mode === 'browser') await require('./live_browser.cjs')(fixture);
     else await require('./live_load.cjs')(fixture);
   } finally {
