@@ -37,6 +37,9 @@ pub(super) async fn event(
     {
         return super::reading::event(&state, &headers, request).await;
     }
+    if state.compact_only {
+        return private_response(StatusCode::UNSUPPORTED_MEDIA_TYPE, &[]);
+    }
     let event = match Json::<ObservationEvent>::from_request(request, &state).await {
         Ok(Json(event)) => event,
         Err(error) => return private_response(error.status(), &[]),

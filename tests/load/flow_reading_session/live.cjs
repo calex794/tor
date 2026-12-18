@@ -103,10 +103,16 @@ async function run() {
     // Exclude seed/migration SQL and keep only real runtime statements.
     sql('SELECT public.pg_stat_statements_reset();','tor_ci');
   }
+  // Acceptance targets the adopted compact read/write authority, not the
+  // historical dual-recording experiment. Preserve the existing key format.
+  const legacyRows = () => sql("SELECT (SELECT count(*) FROM flow_observation_proofs),(SELECT count(*) FROM flow_observation_hourly)");
+  const legacyBefore = legacyRows();
+  console.log('FLOW_V3_MODE compact');
   const server = spawn('./target/debug/tor-web',[],{
     stdio:['ignore','ignore','pipe'],
     env:{...process.env,DATABASE_URL:db,TOR_AUTH_ENABLED:'1',TOR_PUBLIC_ORIGIN:base,
-      TOR_LISTEN_ADDR:'127.0.0.1:3177',TOR_FLOW_COMPACT_SHADOW_ENABLED:'0'}
+      TOR_LISTEN_ADDR:'127.0.0.1:3177',TOR_FLOW_MODE:'compact',
+      TOR_FLOW_COMPACT_ACTIVE_KEY:'7:'+random(),TOR_FLOW_COMPACT_SHADOW_ENABLED:'0'}
   });
   // Drain server output without ever printing headers, tokens or raw text.
   server.stderr.resume();
@@ -123,6 +129,8 @@ async function run() {
     const fixture = {...context,editions,readers,memory,pid:server.pid};
     if (mode === 'browser') await require('./live_browser.cjs')(fixture);
     else await require('./live_load.cjs')(fixture);
+    assert.equal(legacyRows(),legacyBefore,'compact session acceptance wrote legacy observations');
+    console.log('FLOW_V3_STANDARD_SOURCE_OK legacy_rows_unchanged=true');
   } finally {
     if (mode === 'load') {
       // Capture evidence even when open/issue/soak assertions abort early.

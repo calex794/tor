@@ -2,14 +2,14 @@
   {
     "id": "H01",
     "description": "Accept proof one millisecond short",
-    "before": "coalesce(c.covered @> int8range(h,h+4502000,'[)'),false)\n   AND NOT coalesce(f.uncertain,false)\n   AND NOT EXISTS(\n     SELECT 1 FROM epochs e\n     WHERE e.started_ms<h+4502000 AND (NOT e.retired OR e.ended_ms>h)\n       AND e.confirmed_ms < CASE WHEN e.retired THEN least(h+4502000,e.ended_ms)\n                               ELSE h+4502000 END\n   ) AS confirmed",
-    "after": "coalesce(c.covered @> int8range(h,h+4501999,'[)'),false)\n   AND NOT coalesce(f.uncertain,false)\n   AND NOT EXISTS(\n     SELECT 1 FROM epochs e\n     WHERE e.started_ms<h+4501999 AND (NOT e.retired OR e.ended_ms>h)\n       AND e.confirmed_ms < CASE WHEN e.retired THEN least(h+4501999,e.ended_ms)\n                               ELSE h+4501999 END\n   ) AS confirmed"
+    "before": "coalesce(c.covered @> int8range(h,h+3600000+$5,'[)'),false)\n   AND NOT coalesce(f.uncertain,false)\n   AND u.bucket_ms IS NULL\n   AND NOT EXISTS(\n     SELECT 1 FROM epochs e\n     WHERE e.started_ms<h+3600000+$5 AND (NOT e.retired OR e.ended_ms>h)\n       AND e.confirmed_ms < CASE WHEN e.retired THEN least(h+3600000+$5,e.ended_ms)\n                               ELSE h+3600000+$5 END\n   ) AS confirmed",
+    "after": "coalesce(c.covered @> int8range(h,h+3600000+$5-1,'[)'),false)\n   AND NOT coalesce(f.uncertain,false)\n   AND u.bucket_ms IS NULL\n   AND NOT EXISTS(\n     SELECT 1 FROM epochs e\n     WHERE e.started_ms<h+3600000+$5-1 AND (NOT e.retired OR e.ended_ms>h)\n       AND e.confirmed_ms < CASE WHEN e.retired THEN least(h+3600000+$5-1,e.ended_ms)\n                               ELSE h+3600000+$5-1 END\n   ) AS confirmed"
   },
   {
     "id": "H02",
     "description": "Ignore unresolved overlapping epochs",
-    "before": "coalesce(c.covered @> int8range(h,h+4502000,'[)'),false)\n   AND NOT coalesce(f.uncertain,false)\n   AND NOT EXISTS(\n     SELECT 1 FROM epochs e\n     WHERE e.started_ms<h+4502000 AND (NOT e.retired OR e.ended_ms>h)\n       AND e.confirmed_ms < CASE WHEN e.retired THEN least(h+4502000,e.ended_ms)\n                               ELSE h+4502000 END\n   ) AS confirmed",
-    "after": "coalesce(c.covered @> int8range(h,h+4502000,'[)'),false)\n   AND NOT coalesce(f.uncertain,false) AS confirmed"
+    "before": "coalesce(c.covered @> int8range(h,h+3600000+$5,'[)'),false)\n   AND NOT coalesce(f.uncertain,false)\n   AND u.bucket_ms IS NULL\n   AND NOT EXISTS(\n     SELECT 1 FROM epochs e\n     WHERE e.started_ms<h+3600000+$5 AND (NOT e.retired OR e.ended_ms>h)\n       AND e.confirmed_ms < CASE WHEN e.retired THEN least(h+3600000+$5,e.ended_ms)\n                               ELSE h+3600000+$5 END\n   ) AS confirmed",
+    "after": "coalesce(c.covered @> int8range(h,h+3600000+$5,'[)'),false)\n   AND NOT coalesce(f.uncertain,false)\n   AND u.bucket_ms IS NULL AS confirmed"
   },
   {
     "id": "H03",
@@ -32,7 +32,7 @@
   {
     "id": "H06",
     "description": "Require retired workers to confirm beyond witnessed end",
-    "before": "CASE WHEN e.retired THEN least(h+4502000,e.ended_ms)\n                               ELSE h+4502000 END",
-    "after": "h+4502000"
+    "before": "CASE WHEN e.retired THEN least(h+3600000+$5,e.ended_ms)\n                               ELSE h+3600000+$5 END",
+    "after": "h+3600000+$5"
   }
 ]

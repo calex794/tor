@@ -484,3 +484,40 @@ reactivation. Use a new login and separate expired/revoked sessions;
 do not change the production revocation semantics. Existing AUTH07
 100k-session benchmark passed without failures. Keep the 1M-book
 profile, full traffic and all acceptance thresholds for the next run.
+
+## B11 — consolidate accepted FLOW-STANDARD before further tuning
+
+The exact B10 load job 155237420243 opened all 2,048 tabs for 1,024
+readers and reached 5,892 successful writes before HTTP 503; no completed
+30-minute acceptance. The hot SQL profile now shows 29.61ms mean shelf
+selection, 1,107.59ms mean moderation overdue scan and 592.74ms mean
+legacy catalogue signal summary. V3 grant resolution and mask writes
+averaged 0.32ms and 0.23ms respectively. Preflight job 155237420113 had
+one formatting hunk, applied verbatim.
+
+Cross-PR audit: main evidence register
+docs/contracts/home-unified-evidence.md; A4 #1798/#1799; M2 #1855/#1856;
+split pool #1858 rejected; D2 #1863; keyed FLOW #1864/#1868; compact
+HOME #1890; standalone FLOW #1925; diagnostic HOME #1953 still failed
+its combined HTTP gate. Do not retry global force_custom_plan, the same
+2+1 pool split, whole catalogue SQL or diagnostic branch merges as fixes.
+The accepted editorial hint e69f5b36 from #1925 already uses keyed
+eligibility; keep that exact main file instead of the duplicate B10
+variant. The B10 exact chapter-seed fix remains necessary.
+
+Reconcile the actual main b600ba0d, common ancestor fb28e8dc, previous
+head e91c21da: 64 main changes, 61 feature changes, 14 overlapping files.
+Retain the adopted source selection, coverage-first signal summaries,
+health, notification/backoff and registration probes. V3 dispatch
+precedes the standalone legacy-JSON rejection; reading-only mode
+does not register or admit card frames. Retain the single supervised
+compact worker, integrate bounded session maintenance, and preserve
+the independent admin session report with strict dataset/filter
+separation. Do not change production flags. Dedicated acceptance
+explicitly selects compact mode, generates a disposable signing key,
+and verifies legacy rows do not change. Same million-book fixture,
+1,024 readers, 2,048 tabs, 60 x 30-second rounds and exact V3 oracle.
+No load threshold, deadline or pool expansion. New merged-head CI
+and profiling required; no production readiness claim. Background
+moderation and any remaining full-catalogue query are next measured
+targets, not assumed fixed.

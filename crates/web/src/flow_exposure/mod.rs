@@ -41,6 +41,16 @@ mod worker;
 pub use bootstrap::{start, start_managed};
 pub use worker::Worker;
 
+/// Every live consumer selects the same explicit observation authority.
+/// Invalid configuration must not silently activate legacy policy inputs.
+pub(crate) fn configured_read_store(store: PgExposure) -> PgExposure {
+    use compact_config::Mode;
+    store.with_compact_reads(!matches!(
+        compact_config::mode_from_env(),
+        Ok(Mode::Legacy | Mode::Shadow)
+    ))
+}
+
 #[derive(Default)]
 struct Counters {
     queued: AtomicU64,
@@ -98,12 +108,21 @@ impl ObservationIssuer for Issuer {
         }
     }
 }
+struct DisabledIssuer;
+
+impl ObservationIssuer for DisabledIssuer {
+    fn issue(&self, _card: CardObservation) -> Option<String> {
+        None
+    }
+}
+
 #[derive(Clone)]
 pub struct Runtime {
     accounts: PgAccounts,
     cookies: CookiePolicy,
     store: PgExposure,
     compact: Option<compact::Collector>,
+    compact_only: bool,
     issuer: Arc<dyn ObservationIssuer>,
     counters: Arc<Counters>,
     guard: Option<Arc<dyn EditorialObservationGuard>>,
@@ -133,6 +152,7 @@ impl Runtime {
                 cookies: CookiePolicy { origin, secure },
                 store: store.clone(),
                 compact: None,
+                compact_only: false,
                 issuer,
                 counters: counters.clone(),
                 guard,
@@ -145,6 +165,7 @@ impl Runtime {
                 gate,
                 health,
                 constructed: Instant::now(),
+                legacy_enabled: true,
                 epoch: None,
                 registration: None,
                 replace: true,
@@ -174,11 +195,29 @@ impl Runtime {
         self
     }
 
-    /// The caller owns lifecycle and drains HTTP before stopping this trial worker.
+    // Standalone mode never exposes a legacy issuer, even before readiness.
+    fn disable_legacy(&mut self) {
+        self.compact_only = true;
+        self.store = self.store.clone().with_compact_reads(true);
+        self.issuer = Arc::new(DisabledIssuer);
+    }
+
+    fn compact_failure(&self) {
+        if self.compact_only {
+            self.counters.failed.fetch_add(1, Ordering::Release);
+        }
+    }
+
+    /// The caller owns lifecycle and drains HTTP before stopping this worker.
     pub fn spawn_compact_worker(&self) -> Option<CompactWorker> {
-        self.compact
-            .as_ref()
-            .map(|collector| CompactWorker::spawn(collector.store(), collector.shadow))
+        self.compact.as_ref().map(|collector| {
+            CompactWorker::spawn(
+                collector.store(),
+                collector.wake(),
+                self.compact_only.then(|| Arc::clone(&self.counters)),
+                collector.cards_enabled,
+            )
+        })
     }
 
     pub fn issuer(&self) -> Arc<dyn ObservationIssuer> {
@@ -195,10 +234,16 @@ impl Runtime {
     }
     pub fn attach(self, app: Router) -> Router {
         let issuer = self.issuer();
+        let compact_only = self.compact_only;
         let state = Some(self.clone());
-        self.attach_routes(app)
-            .layer(middleware::from_fn_with_state(state, client::append_script))
-            .layer(Extension(issuer))
+        let app = self
+            .attach_routes(app)
+            .layer(middleware::from_fn_with_state(state, client::append_script));
+        if compact_only {
+            app
+        } else {
+            app.layer(Extension(issuer))
+        }
     }
     /// Historical reports survive an intentionally disabled or unavailable collector.
     pub fn attach_routes(self, app: Router) -> Router {

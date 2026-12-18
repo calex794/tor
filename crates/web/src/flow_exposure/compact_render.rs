@@ -5,23 +5,32 @@ use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use std::{
     collections::HashMap,
     fmt::Write as _,
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, OnceLock},
     time::Duration,
 };
 use tor_contracts::exposure::{CardObservation, ExposureSurface, ObservationIssuer};
-use tor_recommendations::domain::flow_engine::manifest::MAX_CARDS;
+use tor_recommendations::{
+    domain::flow_engine::manifest::MAX_CARDS, repositories::exposure::RegistrationProbe,
+};
 
 const PROOF_PREFIX: &str = " data-flow-proof=\"";
+// Bounded extra time for the opt-in shadow path to publish its committed witness.
+const REGISTRATION_DEADLINE: Duration = Duration::from_millis(180);
 
 pub(super) struct Roster {
-    legacy: Arc<dyn ObservationIssuer>,
+    legacy: Option<Arc<dyn ObservationIssuer>>,
     surfaces: &'static [ExposureSurface],
     cards: Mutex<Vec<(String, CardObservation)>>,
 }
 
 impl ObservationIssuer for Roster {
     fn issue(&self, card: CardObservation) -> Option<String> {
-        let proof = self.legacy.issue(card)?;
+        // In standalone mode the proof is a request-local renderer marker,
+        // never a persisted legacy ticket or browser credential.
+        let proof = match &self.legacy {
+            Some(legacy) => legacy.issue(card)?,
+            None => tor_recommendations::services::exposure::issue(card).ok()?.0,
+        };
         let room = self
             .cards
             .lock()
@@ -52,14 +61,20 @@ fn public_surfaces(path: &str) -> Option<&'static [ExposureSurface]> {
 }
 
 pub(super) fn begin(state: &Runtime, request: &mut Request) -> Option<Arc<Roster>> {
-    if !state.compact.as_ref()?.shadow || request.method() != Method::GET {
+    if !state.compact.as_ref()?.cards_enabled || request.method() != Method::GET {
         return None;
     }
     let surfaces = public_surfaces(request.uri().path())?;
-    let legacy = request
-        .extensions()
-        .get::<Arc<dyn ObservationIssuer>>()
-        .cloned()?;
+    let legacy = if state.compact_only {
+        None
+    } else {
+        Some(
+            request
+                .extensions()
+                .get::<Arc<dyn ObservationIssuer>>()
+                .cloned()?,
+        )
+    };
     let roster = Arc::new(Roster {
         legacy,
         surfaces,
@@ -72,16 +87,26 @@ pub(super) fn begin(state: &Runtime, request: &mut Request) -> Option<Arc<Roster
 
 pub(super) async fn signed_marker(state: &Runtime, roster: &Roster, html: &str) -> Option<String> {
     let source = state.compact.as_ref()?;
-    let epoch = state.gate.epoch()?;
+    let Some(epoch) = state.gate.epoch() else {
+        return marker_omitted("epoch_gate", 0);
+    };
     let (cards, legacy) = {
         let candidates = roster.cards.lock().ok()?;
-        let order = matching_order(&candidates, html)?;
+        let Some(order) = matching_order(&candidates, html) else {
+            return marker_omitted("roster", candidates.len());
+        };
         let cards: Vec<_> = order.iter().map(|&i| candidates[i].1).collect();
-        let legacy = order
-            .iter()
-            .map(|&i| tor_recommendations::services::exposure::digest(&candidates[i].0))
-            .collect::<Result<Vec<_>, _>>()
-            .ok()?;
+        let legacy = if state.compact_only {
+            None
+        } else {
+            Some(
+                order
+                    .iter()
+                    .map(|&i| tor_recommendations::services::exposure::digest(&candidates[i].0))
+                    .collect::<Result<Vec<_>, _>>()
+                    .ok()?,
+            )
+        };
         (cards, legacy)
     };
     if cards
@@ -92,23 +117,69 @@ pub(super) async fn signed_marker(state: &Runtime, roster: &Roster, html: &str) 
     }
     // No browser marker before the page witness has committed. Opt out on
     // uncertainty, without affecting the legacy script or the page body.
-    let tag = tokio::time::timeout(
-        Duration::from_millis(90),
-        source.register(&cards, &legacy, epoch),
+    let probe = diagnostic_enabled().then(RegistrationProbe::default);
+    let pool_before = probe.as_ref().map(|_| source.store().pool_snapshot());
+    let tag = match tokio::time::timeout(
+        REGISTRATION_DEADLINE,
+        source.register(&cards, legacy.as_deref(), epoch, probe.as_ref()),
     )
     .await
-    .ok()?
-    .ok()?;
+    {
+        Ok(Ok(tag)) => tag,
+        Ok(Err(error)) => {
+            use tor_recommendations::domain::exposure::ExposureError;
+            let reason = match error {
+                ExposureError::Forbidden => "policy",
+                ExposureError::Capacity => "capacity",
+                ExposureError::Contended => "contended",
+                ExposureError::Unavailable => "unavailable",
+                _ => "invalid",
+            };
+            return marker_omitted(reason, cards.len());
+        }
+        Err(_) => {
+            if let (Some(probe), Some((size_before, idle_before))) = (probe.as_ref(), pool_before) {
+                let (size_after, idle_after) = source.store().pool_snapshot();
+                eprintln!(
+                    "compact registration deadline phase={} pool_size_before={size_before} pool_idle_before={idle_before} pool_size_after={size_after} pool_idle_after={idle_after}",
+                    probe.phase()
+                );
+            }
+            return marker_omitted("registration_deadline", cards.len());
+        }
+    };
     let heartbeat = if source.heartbeat_enabled() {
         " data-heartbeat=\"1\""
     } else {
         ""
     };
+    let mode = if state.compact_only {
+        " data-mode=\"compact\""
+    } else {
+        ""
+    };
     Some(format!(
-        "<meta name=\"tor-flow-page\" content=\"{}\" data-cards=\"{}\"{heartbeat}>",
+        "<meta name=\"tor-flow-page\" content=\"{}\" data-cards=\"{}\"{heartbeat}{mode}>",
         URL_SAFE_NO_PAD.encode(tag),
         cards.len(),
     ))
+}
+
+pub(super) fn diagnostic_enabled() -> bool {
+    // The normal RIL subscriber deliberately accepts numeric SQLx events only.
+    // The disposable CI probe logs fixed labels and counts, never proof bytes.
+    static DIAGNOSTIC: OnceLock<bool> = OnceLock::new();
+    *DIAGNOSTIC.get_or_init(|| {
+        std::env::var("GITHUB_ACTIONS").as_deref() == Ok("true")
+            && std::env::var("TOR_FLOW_SCALE_DIAGNOSTIC_LOG").as_deref() == Ok("1")
+    })
+}
+
+fn marker_omitted(reason: &'static str, candidates: usize) -> Option<String> {
+    if diagnostic_enabled() {
+        eprintln!("compact marker omitted reason={reason} candidates={candidates}");
+    }
+    None
 }
 
 // Match every unique trusted issuance to the final HTML, not the order
@@ -145,6 +216,29 @@ pub(super) fn index_markers(html: &str) -> String {
     indexed
 }
 
+/// Remove request-local proofs from standalone responses. Ordinals are
+/// exposed only if the corresponding full roster committed successfully.
+pub(super) fn standalone_markers(html: &str, committed: bool) -> String {
+    let mut parts = html.split(PROOF_PREFIX);
+    let mut output = String::with_capacity(html.len());
+    output.push_str(parts.next().unwrap_or_default());
+    for (index, tail) in parts.enumerate() {
+        if let Some((proof, rest)) = tail.split_once('"')
+            && crate::auth_cookies::valid_token(proof)
+        {
+            if committed {
+                write!(output, " data-flow-index=\"{index}\"").expect("String");
+            }
+            output.push_str(rest);
+        } else {
+            // Preserve unrelated or malformed HTML; never truncate content.
+            output.push_str(PROOF_PREFIX);
+            output.push_str(tail);
+        }
+    }
+    output
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -166,6 +260,24 @@ mod tests {
             .iter()
             .map(|token| format!("<article data-flow-proof=\"{token}\"></article>"))
             .collect()
+    }
+
+    #[test]
+    fn standalone_does_not_expose_legacy_proofs_or_failed_ordinals() {
+        let first = proof('A');
+        let second = proof('B');
+        let original = html(&[&first, &second]);
+        let committed = standalone_markers(&original, true);
+        assert_eq!(
+            committed,
+            "<article data-flow-index=\"0\"></article><article data-flow-index=\"1\"></article>"
+        );
+        assert_eq!(
+            standalone_markers(&original, false),
+            "<article></article><article></article>"
+        );
+        let malformed = "<article data-flow-proof=\"invalid\">text</article>";
+        assert_eq!(standalone_markers(malformed, false), malformed);
     }
 
     #[test]

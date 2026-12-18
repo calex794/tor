@@ -10,6 +10,7 @@ use crate::domain::{
     },
 };
 use sqlx::{postgres::PgRow, PgPool, Postgres, Row, Transaction};
+use std::sync::atomic::{AtomicU8, Ordering};
 use tor_contracts::exposure::CardObservation;
 
 mod admission;
@@ -28,6 +29,35 @@ mod reading;
 pub use reading::{ReadingSessionDay, ReadingSessionReport};
 mod retention;
 mod rollup;
+
+/// Numeric, request-local progress of optional disposable CI diagnostics.
+#[derive(Default)]
+pub struct RegistrationProbe(AtomicU8);
+
+impl RegistrationProbe {
+    fn mark(probe: Option<&Self>, phase: u8) {
+        if let Some(probe) = probe {
+            probe.0.store(phase, Ordering::Relaxed);
+        }
+    }
+
+    pub fn phase(&self) -> &'static str {
+        match self.0.load(Ordering::Relaxed) {
+            1 => "pool_acquire",
+            11 => "transaction_begin",
+            2 => "transaction_setup",
+            3 => "epoch_start",
+            4 => "eligibility",
+            5 => "placement",
+            6 => "page_insert",
+            7 => "capacity",
+            8 => "legacy_links",
+            9 => "epoch_close",
+            10 => "commit",
+            _ => "validation",
+        }
+    }
+}
 
 #[derive(Clone)]
 pub struct PgFlowEngine {
@@ -60,16 +90,22 @@ impl PgFlowEngine {
     }
 
     async fn transaction(&self) -> Result<Transaction<'_, Postgres>, ExposureError> {
-        // Match the bounded authority transaction setup: one round trip,
-        // with both existing PostgreSQL limits installed before any work.
-        Ok(self
-            .pool
-            .begin_with(
-                "BEGIN;
-                 SET LOCAL statement_timeout='500ms';
-                 SET LOCAL lock_timeout='50ms'",
-            )
-            .await?)
+        let mut tx = self.pool.begin().await?;
+        Self::configure_transaction(&mut tx).await?;
+        Ok(tx)
+    }
+
+    async fn configure_transaction(
+        tx: &mut Transaction<'_, Postgres>,
+    ) -> Result<(), ExposureError> {
+        sqlx::query("SELECT set_config('statement_timeout','500ms',true),set_config('lock_timeout','50ms',true)")
+            .execute(&mut **tx).await?;
+        Ok(())
+    }
+
+    /// Instantaneous, numeric pool diagnostics; not a reservation or identity.
+    pub fn pool_snapshot(&self) -> (u32, usize) {
+        (self.pool.size(), self.pool.num_idle())
     }
 }
 

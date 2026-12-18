@@ -609,6 +609,9 @@ async fn database_rejects_stale_or_forged_administrator_and_bounds_locked_work()
     f.clean().await;
 }
 
+#[path = "editorial_pg/live_candidate_hint.rs"]
+mod live_candidate_hint;
+
 #[tokio::test]
 #[ignore = "requires disposable PostgreSQL 18 tor_ci"]
 async fn campaign_listing_is_bounded_keyset_and_duplicates_never_fill_a_slot() {

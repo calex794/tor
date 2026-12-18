@@ -300,7 +300,8 @@ async fn exact_chapter_seed_preserves_public_metadata_view() {
         .execute(&f.pool)
         .await
         .unwrap();
-    for (book_hold, chapter_hold) in [(false, false), (true, false), (false, true), (false, false)] {
+    for (book_hold, chapter_hold) in [(false, false), (true, false), (false, true), (false, false)]
+    {
         sqlx::query("UPDATE books SET admin_hold=$2 WHERE id=$1")
             .bind(book)
             .bind(book_hold)

@@ -20,7 +20,21 @@ pub(super) fn page(
     reading: Option<&ClosedBookEvidenceReport>,
     queue: QueueSnapshot,
 ) -> Html<String> {
-    page_with_shadow(q, window, report, health, reading, queue, None)
+    page_with_shadow(
+        q,
+        window,
+        report,
+        health,
+        reading,
+        queue,
+        ReportExtras::default(),
+    )
+}
+
+#[derive(Default)]
+pub(super) struct ReportExtras<'a> {
+    pub dataset: Option<&'static str>,
+    pub shadow: Option<&'a super::shadow_report::Panel>,
 }
 
 pub(super) fn page_with_shadow(
@@ -30,10 +44,11 @@ pub(super) fn page_with_shadow(
     health: Option<&ExposureHealth>,
     reading: Option<&ClosedBookEvidenceReport>,
     queue: QueueSnapshot,
-    shadow: Option<&super::shadow_report::Panel>,
+    extras: ReportExtras<'_>,
 ) -> Html<String> {
+    let dataset = extras.dataset;
     let mut body = String::from(
-        r#"<section class="section"><div class="container audience-books-width"><p class="eyebrow">Администратору сайта</p><h1>Наблюдаемые показы книг</h1><p><a href="/odmen/audience">Аудитория</a></p><p>Показ: не менее 60% карточки непрерывно видимо одну секунду при открытой активной вкладке. Браузер сообщает это по одноразовому подтверждению карточки. Это не уникальные люди и не оплачиваемые рекламные показы.</p>"#,
+        r#"<section class="section"><div class="container audience-books-width"><p class="eyebrow">Администратору сайта</p><h1>Наблюдаемые показы книг</h1><p><a href="/odmen/audience">Аудитория</a></p><p>Показ: не менее 60% карточки непрерывно видимо одну секунду при открытой активной вкладке. Браузер сообщает это по подтверждённому сервером протоколу наблюдений. Это не уникальные люди и не оплачиваемые рекламные показы.</p>"#,
     );
     body.push_str(&crate::flow_navigation::links(q.days));
     write!(
@@ -42,7 +57,12 @@ pub(super) fn page_with_shadow(
         q.days
     )
     .expect("String");
-    filters(&mut body, q, window);
+    match dataset {
+        Some("compact") => body.push_str(r#"<p data-testid="exposure-dataset">FLOW COMPACT. Пакеты и часовые агрегаты новой аналитики; полнота сбора определяется по отдельным закрытым часам. <a href="/odmen/audience/exposure?dataset=legacy">Архив LEGACY</a>.</p>"#),
+        Some("legacy") => body.push_str(r#"<p data-testid="exposure-dataset">LEGACY — отдельный исторический источник. <a href="/odmen/audience/exposure?dataset=compact">FLOW COMPACT</a>.</p>"#),
+        _ => {}
+    }
+    filters(&mut body, q, window, dataset);
     match report {
         None=>body.push_str(r#"<p role="alert" data-testid="exposure-unavailable">Данные временно недоступны. Нули не подставляются.</p>"#),
         Some(report)=>{
@@ -53,9 +73,9 @@ pub(super) fn page_with_shadow(
                 ReportWindow::Closed => write!(body,"<p data-testid=\"exposure-closed-window\">Два соседних окна по {} полных UTC-часов. Последний учитываемый час завершился не менее 15 минут назад. Это даёт время получить подтверждение браузера; текущий неполный час исключён. Правая граница Unix UTC: {}.</p>",q.days * 24, report.until_epoch).expect("String"),
             }
             body.push_str("</section>");
-            attention::placements(&mut body, q, window, report, health);
+            attention::placements(&mut body, q, window, report, health, dataset);
             if window == ReportWindow::Closed { collector_health(&mut body, q.days, health); }
-            genres(&mut body, q, window, report);
+            genres(&mut body, q, window, report, dataset);
             if window == ReportWindow::Closed { reading::intro(&mut body, q.days, report.until_epoch, reading); }
             if report.rows.is_empty(){body.push_str(r#"<p data-testid="exposure-empty">Нет книг для этой страницы и фильтров.</p>"#)}
             for book in &report.rows {
@@ -65,17 +85,17 @@ pub(super) fn page_with_shadow(
                 write!(body,"<p>Предыдущий период: подтверждённых показов — {}. Сравнение описательное; причинный эффект продвижения не установлен.</p></article>",known(book.previous.known_views())).expect("String");
             }
             body.push_str(r#"<nav class="audience-books-pagination" aria-label="Страницы книг">"#);
-            if q.after>0 {write!(body,r#"<a class="button button--quiet" href="{}">В начало</a>"#,e(&url(q,window,0))).expect("String");}
-            if let Some(after)=report.next {write!(body,r#"<a class="button" data-testid="exposure-next" href="{}">Следующие 50</a>"#,e(&url(q,window,after))).expect("String");}
+            if q.after>0 {write!(body,r#"<a class="button button--quiet" href="{}">В начало</a>"#,e(&url(q,window,0,dataset))).expect("String");}
+            if let Some(after)=report.next {write!(body,r#"<a class="button" data-testid="exposure-next" href="{}">Следующие 50</a>"#,e(&url(q,window,after,dataset))).expect("String");}
             body.push_str("</nav><section class=\"book-section-card\"><h2>Жанры и теги</h2><p>До 100 групп в алфавитном порядке; любую точную метку можно выбрать в форме. Каждая книга учитывается один раз внутри группы. Группы пересекаются: складывать их итоги нельзя.</p>");
             for group in &report.groups {
                 let mut selected=q.clone();selected.group=Some((group.kind.clone(),group.label.clone()));selected.after=0;
-                write!(body,r#"<p><a href="{}">{}: {}</a> — книг {}, зарегистрированных карточек {}, подтверждённых показов {}.</p>"#,e(&url(&selected,window,0)),if group.kind=="genre"{"Жанр"}else{"Тег"},e(if group.label.is_empty(){"Без метки"}else{&group.label}),group.books,group.counts.opportunities,known(group.counts.known_views())).expect("String");
+                write!(body,r#"<p><a href="{}">{}: {}</a> — книг {}, зарегистрированных карточек {}, подтверждённых показов {}.</p>"#,e(&url(&selected,window,0,dataset)),if group.kind=="genre"{"Жанр"}else{"Тег"},e(if group.label.is_empty(){"Без метки"}else{&group.label}),group.books,group.counts.opportunities,known(group.counts.known_views())).expect("String");
             }
             body.push_str("</section>");
         }
     }
-    if let Some(shadow) = shadow {
+    if let Some(shadow) = extras.shadow {
         shadow.render(&mut body);
     }
     body.push_str("<section class=\"book-section-card\"><h2>Границы наблюдения</h2><p>Зарегистрированные карточки — подтверждения, сохранённые сервером. Это не все отданные HTML-карточки. «Браузер увидел карточку в DOM» означает работоспособность измерения, не видимость в окне. Без JavaScript, при блокировке сети и потере очереди видимость неизвестна. Ноль подтверждённых показов не доказывает, что книгу никто не видел.</p><p>Класс «мало подтверждённых показов» доступен только при 20 и более подтверждениях DOM и их доле не менее 80% зарегистрированных карточек; затем порог — менее пяти показов. Это операционный порог для проверки размещения, не оценка спроса или качества книги. Клиентский сигнал может быть подделан и непригоден для расчётов с рекламодателем.</p><p>Сейчас доступные публичные книги с текущими жанрами и тегами. После скрытия книги её строки и суммы исключаются. Имена читателей, аккаунты, IP, сессии, поисковые запросы, переходы между страницами и история чтения не сохраняются. Подтверждение живёт 15 минут; повтор каждого вида события учитывается один раз. Клик не заменяет показ. Чтения из независимых отчётов не образуют здесь конверсию.</p>");
@@ -86,7 +106,13 @@ pub(super) fn page_with_shadow(
         &body,
     )
 }
-fn genres(out: &mut String, q: &ExposureFilter, window: ReportWindow, report: &ExposureReport) {
+fn genres(
+    out: &mut String,
+    q: &ExposureFilter,
+    window: ReportWindow,
+    report: &ExposureReport,
+    dataset: Option<&str>,
+) {
     let genres = &report.genres;
     write!(out,r#"<section class="book-section-card" data-testid="exposure-genres"><h2>Полная сводка жанров</h2><p>Жанров в выбранной области: <span data-metric="genres">{}</span>. Мало подтверждённых показов: <span data-metric="low-genres">{}</span>. Недостаточно наблюдений: <span data-metric="unknown-genres">{}</span>.</p><p>Учтены все непустые жанры до ограничения списка групп и страниц книг. Классификация основана на суммах внутри жанра. Жанры пересекаются; их суммы нельзя складывать. При неизвестных жанрах ноль известных проблем не означает, что вся область проверена.</p>"#,genres.genres,genres.low_observed,genres.unknown).expect("String");
     if !genres.low_labels.is_empty() {
@@ -98,7 +124,7 @@ fn genres(out: &mut String, q: &ExposureFilter, window: ReportWindow, report: &E
             write!(
                 out,
                 r#"<li><a href="{}">{}</a></li>"#,
-                e(&url(&selected, window, 0)),
+                e(&url(&selected, window, 0, dataset)),
                 e(label)
             )
             .expect("String");
@@ -191,8 +217,17 @@ fn select(out: &mut String, key: &str, label: &str, chosen: &str, values: &[(&st
     }
     out.push_str("</select></div>");
 }
-fn filters(out: &mut String, q: &ExposureFilter, window: ReportWindow) {
+fn filters(out: &mut String, q: &ExposureFilter, window: ReportWindow, dataset: Option<&str>) {
     out.push_str(r#"<form class="author-form audience-books-filters" method="get" action="/odmen/audience/exposure">"#);
+    if let Some(dataset) = dataset {
+        select(
+            out,
+            "dataset",
+            "Набор данных",
+            dataset,
+            &[("compact", "FLOW COMPACT"), ("legacy", "Архив LEGACY")],
+        );
+    }
     select(
         out,
         "window",
@@ -272,8 +307,11 @@ fn encode(value: &str) -> String {
     }
     out
 }
-fn url(q: &ExposureFilter, window: ReportWindow, after: i64) -> String {
+fn url(q: &ExposureFilter, window: ReportWindow, after: i64, dataset: Option<&str>) -> String {
     let mut url = format!("/odmen/audience/exposure?days={}", q.days);
+    if let Some(dataset) = dataset {
+        write!(url, "&dataset={}", encode(dataset)).expect("String");
+    }
     if window == ReportWindow::Closed {
         url.push_str("&window=closed");
     }

@@ -126,21 +126,16 @@ impl PgEditorial {
     ) -> Result<bool, EditorialError> {
         // Keep the same server-side bounds even if the caller cancels. Set up
         // the read-only transaction in one round trip, before touching storage.
+        // Probe eligibility only for matching live campaigns: a negative hint
+        // must not require a catalogue-wide join, especially on an empty slot.
         let mut tx = begin_read(&self.pool).await?;
         let present = sqlx::query_scalar(
-            "WITH candidates AS MATERIALIZED (
-               SELECT c.book_id FROM editorial_campaigns c
-               WHERE c.slot=$1 AND c.status='active'
-                 AND c.starts_at<=now() AND c.ends_at>now()
-                 AND ($2::bigint IS NULL OR c.book_id<>$2)
-             )
-             SELECT EXISTS(
-               SELECT 1 FROM candidates c
-               JOIN LATERAL (
-                 SELECT b.id FROM rec_materializable_books b
-                 WHERE b.id=c.book_id OFFSET 0
-               ) visible ON true
-             )",
+            "SELECT EXISTS(SELECT 1 FROM editorial_campaigns c
+             WHERE c.slot=$1 AND c.status='active'
+               AND c.starts_at<=now() AND c.ends_at>now()
+               AND ($2::bigint IS NULL OR c.book_id<>$2)
+               AND (SELECT true FROM rec_materializable_books b
+                    WHERE b.id=c.book_id LIMIT 1) IS TRUE)",
         )
         .bind(slot.as_str())
         .bind(host)

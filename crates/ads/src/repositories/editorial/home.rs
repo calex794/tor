@@ -13,7 +13,7 @@ use tor_contracts::recommendation::ReaderInterests;
 
 pub(super) const EDITORIAL_POOL_LIMIT: i64 = 256;
 // The minimum exploration budget is 256 - 64 = 192 candidates.
-const WALK_STRIDE: i64 = 192;
+pub(super) const WALK_STRIDE: i64 = 192;
 
 #[async_trait]
 impl HomeShelfStore for PgEditorial {
@@ -97,7 +97,19 @@ impl PgEditorial {
         excluded: &[i64],
     ) -> Result<Vec<PgRow>, EditorialError> {
         let mut tx = begin_read(&self.pool).await?;
-        let rows = Self::sql_home_rows_in(&mut tx, viewer, interests, excluded).await?;
+        // The HTTP optional shelf has a 250 ms budget. Stop database work
+        // before that deadline rather than continuing after caller cancellation.
+        sqlx::query("SET LOCAL statement_timeout='180ms'")
+            .execute(&mut *tx)
+            .await?;
+        let rows = if viewer.is_none() {
+            match Self::guest_home_rows_in(&mut tx, excluded).await? {
+                Some(rows) => rows,
+                None => Self::sql_home_rows_in(&mut tx, viewer, interests, excluded).await?,
+            }
+        } else {
+            Self::sql_home_rows_in(&mut tx, viewer, interests, excluded).await?
+        };
         tx.commit().await?;
         Ok(rows)
     }
