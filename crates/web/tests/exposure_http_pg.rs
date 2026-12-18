@@ -446,7 +446,12 @@ async fn administrator_report_uses_fresh_roles_and_ssr_proofs_are_from_trusted_r
     assert!(html.contains("Читательские сессии FLOW"));
     assert!(!html.contains("data-flow-proof"));
     assert!(html.contains("Охват неизвестен") || html.contains("flow-reading-daily"));
-    for suffix in ["&surface=catalog", "&reader=1", "&days=30", "&dataset=legacy"] {
+    for suffix in [
+        "&surface=catalog",
+        "&reader=1",
+        "&days=30",
+        "&dataset=legacy",
+    ] {
         private(
             &f.send("GET", &format!("{sessions}{suffix}"), &f.cookie, ORIGIN, "")
                 .await,
