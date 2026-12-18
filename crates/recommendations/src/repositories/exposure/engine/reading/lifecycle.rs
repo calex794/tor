@@ -9,8 +9,9 @@ impl PgFlowEngine {
     pub async fn reading_available(&self) -> bool {
         let probe = sqlx::query_scalar::<_, bool>(
             "SELECT to_regclass('public.flow_reading_live') IS NOT NULL
-             AND (SELECT count(*)=3 FROM public._sqlx_migrations
-                  WHERE version BETWEEN 202999212255 AND 202999212257 AND success)",
+             AND to_regprocedure('public.flow_reading_current_free(bigint,bytea)') IS NOT NULL
+             AND (SELECT count(*)=4 FROM public._sqlx_migrations
+                  WHERE version BETWEEN 202999212255 AND 202999212258 AND success)",
         )
         .fetch_one(&self.pool);
         matches!(

@@ -127,6 +127,23 @@ pub(super) async fn verify(
     assert_eq!(authorized.pinned, pinned);
     assert_eq!(authorized.encrypted, before);
     assert_eq!(authorized.access, CurrentFreeAccess::Open);
+    let flow_authority = format!(
+        "SELECT public.flow_reading_current_free({version},decode('{}','hex'))",
+        hex::encode(reader_digest)
+    );
+    // Real C-owned publication, encrypted manifest and authenticated login.
+    // No issue from the same edition without an actual current live scope.
+    assert_eq!(pg(url, &flow_authority), "t");
+    assert_eq!(
+        pg(
+            url,
+            &format!(
+                "SELECT public.flow_reading_current_free({version},decode('{}','hex'))",
+                "00".repeat(32)
+            )
+        ),
+        "f"
+    );
     server_source::verify(
         url,
         book,
@@ -283,6 +300,7 @@ pub(super) async fn verify(
         &format!("UPDATE books SET admin_hold=true WHERE id={book}"),
     );
     assert_eq!(grant().await.unwrap_err(), DeliveryError::Hidden);
+    assert_eq!(pg(url, &flow_authority), "f");
     assert_eq!(saved().await.unwrap_err(), DeliveryError::Hidden);
     assert_eq!(
         private_get(&app, &saved_path, Some(&reader_token))
@@ -299,6 +317,7 @@ pub(super) async fn verify(
         ),
     );
     assert_eq!(grant().await.unwrap_err(), DeliveryError::Hidden);
+    assert_eq!(pg(url, &flow_authority), "f");
     // The historical pin remains readable even when the chapter is PAID.
     let retained = saved().await.unwrap();
     assert_eq!(retained.pinned, pinned);

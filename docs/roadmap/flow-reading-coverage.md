@@ -104,8 +104,10 @@ JavaScript, a new context per case and fresh, disposable WebCrypto data.
 The test holds the delivery response to examine the empty shell, then
 checks text, open confirmation, route provenance and failure cleanup.
 A GCM tag fault retains a matching ciphertext SHA-256. JavaScript-disabled
-contexts must never fetch a body. The test deliberately supplies no V3
-offer. It proves neither production permission nor successful collection.
+contexts must never fetch a body. The current FREE encrypted delivery cases supply a synthetic offer only on
+successful open confirmation and check the real V3 browser start request.
+They deliberately refuse that start; they prove delivery ordering, not
+production permission or successful collection.
 
 The first incremental implementation also admits the account-only /read/{id}
 plaintext render after its exact open succeeds. The existing V3 issuer still
@@ -122,3 +124,51 @@ Check exact server masks and no mutation on refusal. Repeat the 1M-book,
 1,024-reader, 2,048-tab, 30-minute measurement with representative paths
 and resource counters. Preserve the existing deadlines, pool and thresholds.
 Record the actual tested commit, failures and measured coverage separately.
+
+## COVERAGE A1 — current authenticated unrestricted encrypted FREE
+
+Accepted foundation: #1955 merged at 38c93658, 10/10 workflows, 25/25
+integration jobs, full representative soak job 155391657498. The
+preparatory browser delivery test passed on c1e8b6f2; integration job
+155440283243 failed three existing editorial HOME tests, not the delivery
+oracle. New exact-head CI is required.
+
+This increment reuses the successful C FREE open confirmation POST.
+Only its successful 204 response carries a server response extension;
+the existing FLOW middleware signs the exact immutable edition and
+current login if its gate and key are active. A renderer consumes that
+opaque header only after verified, nonempty current encrypted FREE text
+and successful acknowledgement, excluding restricted/saved/archive/guest
+paths. Selected verified same-origin delivery and browser-decrypted
+SINGLE use the same path. No offer on the empty HTML shell, no new
+request to acquire a capability for text, no consent prompt or new
+persistent client identity. A successful acknowledgement is client
+render evidence, not proof of actual human attention.
+
+New additive migration 202999212258 extracts the existing locked exact
+current BASIC/FREE publication and login predicate. Plaintext retains
+its original eligibility; encrypted bodyless editions additionally need
+the attached, verified storage object, matching release and manifest,
+and no ambiguous legacy storage representation. The old applied
+migration is unchanged. The predicate is used in issue/renew and before
+new packet projection (one bounded check per distinct claimed edition).
+An exact committed retry under the same live authenticated scope remains
+idempotent. Scope is still current unrestricted FREE; it never includes
+saved, paid, Layer, restricted or guest permissions. New evidence after
+hide/retirement/edition replacement is refused, even inside a previously
+issued grant. Test-only owner-seeded storage fixtures with no issuance
+slot remain independent of live issuance; tor_app cannot create them.
+The 52-byte transport and existing session bounds are unchanged.
+
+Extend the synthetic Chromium oracle to direct cipher and selected
+same-origin delivery, including denial, bad hash/tag, no JS, wrong
+version and denied open acknowledgement. Test the new predicate on
+real PG/MinIO current and held/paid encrypted editions and reject
+new masks after actual publication replacement in the existing issuer
+test. These tests are submitted, not yet proven on the new head.
+Integrated authenticated encrypted HTTP + live browser V3 collection,
+remaining source-specific authorities, guest scope and representative
+soak still need acceptance. No production activation.
+
+The concurrent 86327655 private plaintext geometry/reader implementation is
+preserved. This increment applies after synchronization with main d61abc73.

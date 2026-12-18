@@ -1,4 +1,4 @@
-// The server includes this asset only for verified plaintext FREE renders.
+// A server-rendered FREE page or confirmed encrypted FREE render supplies the offer.
 // No text, chapter identifiers, account data or tokens enter browser storage.
 const marker = document.head.querySelector('meta[name="tor-reading-offer"]');
 const article = document.querySelector('[data-free-reader] [data-free-progress-chapter], ' +
@@ -18,7 +18,7 @@ const api = '/api/v1/flow/observations';
 const {createTracker, createSchedule, encodeTransport, textGeometry} = FlowReadingCore;
 const headers = {'X-Tor-Observation': '1'};
 const options = {method: 'POST', credentials: 'same-origin', mode: 'same-origin',
-  cache: 'no-store', redirect: 'error', referrerPolicy: privateReader ? 'no-referrer' : 'same-origin'};
+  cache: 'no-store', redirect: 'error', referrerPolicy: 'no-referrer'};
 let current, successor, tracker, schedule, interval, anchor;
 let stopped = false, hidden = false, controlPending = false, sending = false;
 let retryAt = 0, retryCount = 0, rotation = 0, frozen = null;
@@ -145,7 +145,11 @@ async function flush() {
 }
 
 function tick() {
-  if (stopped || !visible()) return;
+  if (stopped) return;
+  const text = privateReader ? pieces : runs;
+  if (!article.isConnected || !article.contains(text[0]) ||
+      !article.contains(text[text.length - 1])) return stop();
+  if (!visible()) return;
   if (!current) { void authorize(); return; }
   const time = now();
   if (time >= current.expires && !successor) return stop();
@@ -190,7 +194,7 @@ function show() {
   hidden = false;
   clearInterval(interval);
   tick();
-  interval = setInterval(tick, 1000);
+  if (!stopped) interval = setInterval(tick, 1000);
 }
 const activities = ['scroll', 'keydown', 'pointerdown', 'touchstart'];
 for (const name of activities) window.addEventListener(name, activity, {capture:true, passive:true});

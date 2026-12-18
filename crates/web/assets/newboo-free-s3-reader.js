@@ -528,12 +528,29 @@
         try {
           const recorded = await fetch("/api/v1/chapters/" + encodeURIComponent(chapter) + "/free-open", {
             method: "POST", credentials: "same-origin", cache: "no-store",
-            redirect: "error", keepalive: true,
+            redirect: "error", keepalive: true, referrerPolicy: "no-referrer",
             headers: { "Content-Type": "application/json",
               "X-CSRF-Token": csrf },
             body: JSON.stringify({ version_id: version, sha256: actual })
           });
           article.dataset.freeOpenConfirmed = recorded.status === 204 ? "1" : "0";
+          // Start only on a successfully rendered current, unrestricted
+          // encrypted FREE edition and a confirmed open acknowledgement.
+          // An offer is not an entitlement; the collector checks it again.
+          const offer = recorded.headers.get("x-tor-reading-offer") || "";
+          if (recorded.status === 204 && !requiresSameOrigin &&
+              (cipherOrigin !== undefined || assetSource) &&
+              article.isConnected && article.closest("[data-free-reader]") &&
+              article.querySelector("span[data-md-start]") &&
+              /^[A-Za-z0-9_-]{75}$/.test(offer) &&
+              !document.head.querySelector('meta[name="tor-reading-offer"]')) {
+            const marker = document.createElement("meta");
+            marker.name = "tor-reading-offer";
+            marker.content = offer;
+            const script = document.createElement("script");
+            script.src = "/assets/flow-observations.js?reading=3";
+            document.head.append(marker, script);
+          }
         } catch {
           // A failed acknowledgement is not a proven saved edition. Text is
           // already visible; a later successful read may confirm the open.

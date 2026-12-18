@@ -87,6 +87,7 @@ pub(super) async fn append_script(
         .get::<std::sync::Arc<dyn tor_contracts::exposure::ObservationIssuer>>()
         .is_some();
     let is_get = request.method() == Method::GET;
+    let is_post = request.method() == Method::POST;
     // Axum executes GET handlers for HEAD and then discards HTML. Such requests
     // must not register opportunities for cards that were never delivered.
     if !is_get {
@@ -98,6 +99,21 @@ pub(super) async fn append_script(
         .as_ref()
         .and_then(|state| compact_render::begin(state, &mut request));
     let mut response = next.run(request).await;
+    // The existing successful FREE open acknowledgement can convey an
+    // opaque offer. No shell is instrumented and no response body changes.
+    // Redemption still rechecks the exact current edition and live login.
+    if is_post
+        && response.status() == StatusCode::NO_CONTENT
+        && let (Some(state), Some(delivery)) = (
+            state.as_ref(),
+            response.extensions_mut().remove::<super::ReadingDelivery>(),
+        )
+        && let Some(offer) = super::reading::offer(state, delivery.0)
+        && let Ok(value) = HeaderValue::from_str(&offer)
+    {
+        response.headers_mut().insert("x-tor-reading-offer", value);
+        no_store(response.headers_mut());
+    }
     let html_response = response
         .headers()
         .get(header::CONTENT_TYPE)

@@ -248,6 +248,14 @@ async fn verified_render_automatic_start_renewal_and_erasure() {
         &control(&app, &cookies, &csrf, &renew).await,
         StatusCode::FORBIDDEN,
     );
+    // A committed retry remains idempotent, but a new mask must not be
+    // admitted after the edition is replaced, even under the same grant.
+    private(&send(&app, &cookies, packet).await, StatusCode::NO_CONTENT);
+    let changed = SignedFrame {
+        tag: tag(&second),
+        frame: ReadingFrame::new(window, 0, 0, 3).unwrap(),
+    };
+    private(&send(&app, &cookies, changed).await, StatusCode::FORBIDDEN);
     let forget = json!({"action":"forget","grant":second["grant"]});
     private(
         &control(&app, &cookies, &csrf, &forget).await,

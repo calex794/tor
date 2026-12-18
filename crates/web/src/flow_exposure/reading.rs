@@ -24,7 +24,12 @@ pub(crate) struct ReadingPage {
     pub(crate) binding: [u8; 32],
 }
 
-pub(super) fn marker(state: &Runtime, page: ReadingPage) -> Option<String> {
+// Only the existing FREE open confirmation endpoint produces this
+// extension. A bodyless reader shell must not create one.
+#[derive(Clone)]
+pub(crate) struct ReadingDelivery(pub(crate) ReadingPage);
+
+pub(super) fn offer(state: &Runtime, page: ReadingPage) -> Option<String> {
     let keys = state.compact.as_ref()?.reading_keys()?;
     let offer = keys.reading_offer(
         page.edition,
@@ -32,12 +37,16 @@ pub(super) fn marker(state: &Runtime, page: ReadingPage) -> Option<String> {
         page.binding,
         time::OffsetDateTime::now_utc().unix_timestamp(),
     )?;
+    Some(URL_SAFE_NO_PAD.encode(offer))
+}
+
+pub(super) fn marker(state: &Runtime, page: ReadingPage) -> Option<String> {
     Some(format!(
         concat!(
             "<meta name=\"tor-reading-offer\" content=\"{}\">",
             "<script defer src=\"/assets/flow-observations.js?reading=3\"></script>"
         ),
-        URL_SAFE_NO_PAD.encode(offer)
+        offer(state, page)?
     ))
 }
 

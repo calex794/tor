@@ -32,7 +32,7 @@ pub use control::ObservationCollector;
 use gate::Gate;
 pub use gate::QueueProbe;
 mod reading;
-pub(crate) use reading::ReadingPage;
+pub(crate) use reading::{ReadingDelivery, ReadingPage};
 mod render;
 mod report;
 mod session_report;

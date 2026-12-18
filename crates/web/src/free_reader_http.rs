@@ -444,7 +444,16 @@ async fn confirm_open(
         .record_confirmed_for_session(actor, chapter, version, &confirm.sha256, Some(&digest))
         .await
     {
-        Ok(true) => private_response(StatusCode::NO_CONTENT, &[]),
+        Ok(true) => {
+            let mut response = private_response(StatusCode::NO_CONTENT, &[]);
+            response.extensions_mut().insert(
+                crate::flow_exposure::ReadingDelivery(crate::flow_exposure::ReadingPage {
+                    edition: version,
+                    binding: digest,
+                }),
+            );
+            response
+        }
         Ok(false) => private_response(StatusCode::CONFLICT, &[]),
         Err(_) => private_response(StatusCode::SERVICE_UNAVAILABLE, &[]),
     }

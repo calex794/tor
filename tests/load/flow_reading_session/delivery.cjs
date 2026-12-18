@@ -24,7 +24,9 @@ const scripts = new Map([
   ['newboo-layer-free-reader.mjs', src('newboo-layer-free-reader.mjs')],
   // Progress scripts are independent of text rendering.
   ['newboo-free-progress-s3.js', ''],
-  ['newboo-archive-progress.js', '']
+  ['newboo-archive-progress.js', ''],
+  ['flow-observations.js', '(() => {\n' + src('flow_reading_core.js') + '\n' +
+    src('flow_reading.js') + '\n})();']
 ]);
 
 function encrypted(free, fault) {
@@ -71,6 +73,7 @@ function shell(kind) {
     (kind === 'saved' ? ' data-free-s3-saved="1" data-free-s3-archive="1"' : '') +
     (kind === 'pack' ? ' data-free-pack-reader="1"' : '') +
     (kind === 'restricted' ? ' data-free-same-origin="1"' : '') +
+    (kind === 'selected' ? ' data-free-asset-source="1"' : '') +
     (['cipher', 'guest', 'saved'].includes(kind) ? ' data-free-cipher-origin="' + origin + '"' : '') +
     '></article></main><script defer src="/assets/newboo-free-s3-reader.js"></script>';
 }
@@ -84,7 +87,10 @@ async function check(browser, kind, fault = '') {
   const packageData = encrypted(free, fault);
   const errors = [], unexpected = [];
   const prefix = free || kind === 'layer-archive' || kind === 'layer-pack' ? 'x-tor-free-' : 'x-tor-paid-';
-  let release, blocked, delivered = 0, opened = 0, downloads = 0;
+  let release, blocked, observed, delivered = 0, opened = 0, downloads = 0, started = 0;
+  const offer = randomBytes(56).toString('base64url');
+  const expectStart = ['cipher', 'selected'].includes(kind) && !fault;
+  const startRequest = new Promise(resolve => { observed = resolve; });
   const gate = new Promise(resolve => { release = resolve; });
   const requested = new Promise(resolve => { blocked = resolve; });
   const result = () => ({
@@ -115,13 +121,28 @@ async function check(browser, kind, fault = '') {
         assert.equal(req.headers()['x-csrf-token'], undefined);
         return respond({contentType:'application/octet-stream', body:path === packageData.path ? packageData.bytes : body});
       }
+      if (path === '/api/v1/flow/observations') {
+        assert.equal(expectStart, true, label + ' unexpected FLOW start');
+        assert.equal(opened, 1, label + ' FLOW started before confirmation');
+        assert.equal(req.method(), 'POST');
+        assert.equal(req.headers().referer, undefined);
+        assert.equal(req.headers()['x-tor-observation'], '1');
+        assert.equal(req.headers()['x-csrf-token'], csrf);
+        assert.deepEqual(req.postDataJSON(), {action:'start', offer});
+        assert.ok(await page.locator('article').getByText('Последний абзац').isVisible());
+        started++;
+        observed();
+        // This is a delivery-order oracle, not a fake successful grant.
+        return respond({status:403});
+      }
       if (path === '/api/v1/chapters/7/free-open') {
         opened++;
         assert.equal(req.method(), 'POST');
         assert.equal(req.headers()['x-csrf-token'], csrf);
         assert.deepEqual(req.postDataJSON(), {version_id:'23', sha256:digest});
         assert.ok(await page.locator('article').getByText('Последний абзац').isVisible());
-        return respond({status:fault === 'lost-open' ? 403 : 204});
+        return respond({status:fault === 'lost-open' ? 403 : 204,
+          headers:{'x-tor-reading-offer':offer}});
       }
       if (path === '/api/v1/me/progress/purchased' || path === '/api/v1/me/progress/purchased/complete') {
         assert.equal(req.method(), 'GET');
@@ -143,12 +164,12 @@ async function check(browser, kind, fault = '') {
       if (kind === 'layer-pack' && path === '/api/v1/reader/layer/free/7/grant') return respond({status:404});
       if (free) {
         const method = kind === 'pack' ? 'free-pack-source' :
-          ['single', 'restricted'].includes(kind) ? 'free-grant' : 'free-cipher-grant';
+          ['single', 'restricted', 'selected'].includes(kind) ? 'free-grant' : 'free-cipher-grant';
         assert.equal(path, '/api/v1/chapters/7/' + method);
         assert.equal(req.method(), 'GET');
         assert.equal(url.searchParams.get('mode'), kind === 'saved' ? 'saved' : null);
         if (method === 'free-cipher-grant') assert.equal(url.searchParams.get('version_id'), '23');
-        if (kind === 'restricted') assert.equal(url.searchParams.get('format'), 'source');
+        if (['restricted', 'selected'].includes(kind)) assert.equal(url.searchParams.get('format'), 'source');
       } else {
         assert.equal(req.method(), 'POST');
         assert.equal(req.headers()['x-csrf-token'], csrf);
@@ -193,6 +214,8 @@ async function check(browser, kind, fault = '') {
     const article = page.locator('article');
     assert.equal(await article.innerText(), '', label + ' shell already contained text');
     assert.equal(opened, 0, label);
+    assert.equal(started, 0, label);
+    assert.equal(await page.locator('meta[name="tor-reading-offer"]').count(), 0, label);
     release();
     if (js) {
       if (free) {
@@ -204,6 +227,17 @@ async function check(browser, kind, fault = '') {
         await marker.filter({hasText:fault ? /недоступ|не удалось/i : /завершена|защищённое чтение/i}).waitFor();
       }
     }
+    if (expectStart) {
+      let timer;
+      try {
+        await Promise.race([startRequest, new Promise((_, reject) => {
+          timer = setTimeout(() => reject(new Error(label + ': missing FLOW start')), 5000);
+        })]);
+      } finally { clearTimeout(timer); }
+    }
+    assert.equal(started, Number(expectStart), label);
+    assert.equal(await page.locator('meta[name="tor-reading-offer"]').count(),
+      Number(expectStart), label + ' unexpected render offer');
     const rendered = !fault || fault === 'lost-open';
     const content = await article.innerText();
     assert.equal(content.includes('Первая строка главы'), rendered, label);
@@ -227,15 +261,16 @@ async function check(browser, kind, fault = '') {
 async function run() {
   const browser = await chromium.launch({headless:true});
   try {
-    const paths = ['single', 'restricted', 'pack', 'cipher', 'guest', 'saved', 'paid-cipher',
+    const paths = ['single', 'restricted', 'pack', 'cipher', 'selected', 'guest', 'saved', 'paid-cipher',
       'paid-source', 'layer-cipher', 'layer-source', 'layer-archive', 'layer-pack'];
     const cases = paths.flatMap(kind => [[kind], [kind, 'denied'], [kind, 'no-js'],
       [kind, ['cipher', 'guest', 'saved', 'paid-cipher', 'layer-cipher'].includes(kind) ? 'auth' : 'hash']]);
     cases.push(['cipher', 'version'], ['saved', 'version'], ['restricted', 'version'],
-      ['paid-source', 'version'], ['paid-cipher', 'late-denial'], ['cipher', 'lost-open']);
+      ['paid-source', 'version'], ['paid-cipher', 'late-denial'], ['cipher', 'lost-open'],
+      ['selected', 'lost-open'], ['selected', 'version']);
     for (const test of cases) await check(browser, ...test);
     console.log('FLOW_READER_DELIVERY_OK paths=' + paths.length + ' cases=' + cases.length +
-      ' chromium=true mock_http=true postgres=false');
+      ' chromium=true mock_http=true postgres=false flow_after_ack=true');
   } finally { await browser.close(); }
 }
 

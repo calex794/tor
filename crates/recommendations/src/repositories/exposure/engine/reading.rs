@@ -8,7 +8,7 @@ use crate::domain::flow_engine::reading_session::{
 };
 use sha2::{Digest, Sha256};
 use sqlx::Row;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 mod issuer;
 mod lifecycle;
@@ -23,6 +23,7 @@ struct Admission {
     sid: i64,
     edition: i64,
     grant: Grant,
+    installed: bool,
     receipts: Vec<u8>,
     dirty: bool,
 }
@@ -97,6 +98,7 @@ impl Admission {
             sid,
             edition,
             grant,
+            installed: row.try_get("installed")?,
             receipts: row
                 .try_get::<Option<Vec<u8>>, _>("frames")?
                 .unwrap_or_default(),
@@ -185,7 +187,8 @@ impl PgFlowEngine {
         }
         let rows = sqlx::query(
             "SELECT g.digest,g.sid,g.edition,g.key_id,g.issued_at,g.expires_at,
-                    s.epoch,s.started_at,s.last_seen,s.due_at,s.closed_at,r.frames
+                    s.epoch,s.started_at,s.last_seen,s.due_at,s.closed_at,r.frames,
+                    s.issuance_slot IS NOT NULL AS installed
              FROM public.flow_reading_grants g
              JOIN public.flow_reading_sessions s ON s.sid=g.sid
              LEFT JOIN public.flow_reading_receipts r ON r.digest=g.digest
@@ -204,12 +207,34 @@ impl PgFlowEngine {
             );
         }
         let mut claims = Vec::with_capacity(packets.len());
+        let mut current_editions = BTreeSet::new();
         for (packet, digest) in packets.iter().zip(&digests) {
             let grant = grants
                 .get_mut(digest.as_slice())
                 .ok_or(ExposureError::Forbidden)?;
             if let Some(claim) = grant.accept(keys, packet, unsigned(now)?)? {
+                if grant.installed {
+                    current_editions.insert(claim.edition);
+                }
                 claims.push(claim);
+            }
+        }
+        // Reauthorize every distinct newly claimed current edition before
+        // changing masks or receipts, even during a still-valid grant.
+        // Exact committed replays need no new publication authority. The
+        // non-issued rows exist only in the privileged storage fixtures;
+        // the application role cannot create such a session or grant.
+        if !current_editions.is_empty() {
+            let allowed: bool = sqlx::query_scalar(
+                "SELECT coalesce(bool_and(public.flow_reading_current_free(edition,$2)),false)
+                 FROM unnest($1::bigint[]) AS e(edition)",
+            )
+            .bind(current_editions.into_iter().collect::<Vec<_>>())
+            .bind(binding.as_slice())
+            .fetch_one(&mut *tx)
+            .await?;
+            if !allowed {
+                return Err(ExposureError::Forbidden);
             }
         }
         let mut changed = (0, 0);
