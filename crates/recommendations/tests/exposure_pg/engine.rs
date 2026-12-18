@@ -191,6 +191,134 @@ async fn engine_durable_receipts_and_grouped_rollup() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires disposable PostgreSQL 18 tor_ci"]
+async fn engine_batch_projects_eight_pages_and_rolls_back_as_one() {
+    let f = Fixture::new(2).await;
+    let store = PgFlowEngine::new(f.pool.clone());
+    let now = PgExposureHealth::new(f.pool.clone())
+        .clock_ms()
+        .await
+        .unwrap();
+    let bucket = now - now % 3_600_000 - 7_200_000;
+    let keys = Keyring::new(Key::new(19, [19; 32]).unwrap(), None).unwrap();
+    let cards = [f.card(0), f.card(0), f.card(1)];
+    // Ten historical journal fixtures across two distinct hours. Each page
+    // has two admitted frames carrying overlapping occurrence masks.
+    let mut tx = f.pool.begin().await.unwrap();
+    for index in 0..10_i64 {
+        let issued = bucket + (index / 5) * 3_600_000;
+        let (_, row) = keys.issue(issued, &cards).unwrap();
+        let shard = i16::from(row.digest[0] % 16);
+        sqlx::query(
+            "INSERT INTO public.flow_engine_pages(digest,shard,key_id,nonce,manifest,cards,
+             issued_ms,expires_ms,last_ordinal,pending_count)
+             VALUES($1,$2,$3,$4,$5,3,$6,$7,2,2)",
+        )
+        .bind(row.digest.as_slice())
+        .bind(shard)
+        .bind(i64::from(row.key_id))
+        .bind(row.nonce.as_slice())
+        .bind(&row.manifest)
+        .bind(row.issued_ms)
+        .bind(row.expires_ms)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        for sequence in 1..=2_i16 {
+            sqlx::query(
+                "INSERT INTO public.flow_engine_receipts(page,sequence,ordinal,request_digest,
+                 accepted_ms,rendered,viewed,clicked) VALUES($1,$2,$2,$3,$4,$5,$6,$7)",
+            )
+            .bind(row.digest.as_slice())
+            .bind(sequence)
+            .bind([sequence as u8; 32].as_slice())
+            .bind(issued + 1000)
+            .bind(1_u128.to_le_bytes().as_slice())
+            .bind(2_u128.to_le_bytes().as_slice())
+            .bind(4_u128.to_le_bytes().as_slice())
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        }
+        sqlx::query(
+            "UPDATE public.flow_engine_capacity SET live_cards=live_cards+3,
+             pending_receipts=pending_receipts+2 WHERE shard=$1",
+        )
+        .bind(shard)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    }
+    tx.commit().await.unwrap();
+
+    let mut held = f.pool.begin().await.unwrap();
+    sqlx::query(
+        "SELECT shard FROM flow_engine_capacity WHERE shard=(
+           SELECT shard FROM flow_engine_pages
+           WHERE NOT opportunities_applied ORDER BY issued_ms,digest LIMIT 1
+         ) FOR UPDATE",
+    )
+    .fetch_one(&mut *held)
+    .await
+    .unwrap();
+    assert!(store.project_batch().await.is_err());
+    held.rollback().await.unwrap();
+    let untouched: (i64, i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM flow_engine_pages WHERE NOT opportunities_applied),
+         (SELECT count(*) FROM flow_engine_receipts WHERE NOT applied),
+         (SELECT count(*) FROM flow_engine_hourly WHERE book_id=ANY($1::bigint[]))",
+    )
+    .bind(&f.books)
+    .fetch_one(&f.pool)
+    .await
+    .unwrap();
+    assert_eq!(untouched, (10, 20, 0));
+    assert!(store.capacity_reconciled().await.unwrap());
+
+    assert!(store.project_batch().await.unwrap());
+    let remaining: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM flow_engine_pages WHERE NOT opportunities_applied")
+            .fetch_one(&f.pool)
+            .await
+            .unwrap();
+    assert_eq!(remaining, 2);
+    assert!(!store.projection_is_clear().await.unwrap());
+    assert!(store.project_batch().await.unwrap());
+    assert!(!store.project_batch().await.unwrap());
+    assert!(store.projection_is_clear().await.unwrap());
+    assert!(store.capacity_reconciled().await.unwrap());
+
+    let actual: Vec<(i64, i64, i64, i64, i64, i64, i64)> = sqlx::query_as(
+        "SELECT bucket_ms,book_id,opportunities,rendered,views,clicks,duplicate_bits
+         FROM flow_engine_hourly WHERE book_id=ANY($1::bigint[])
+         ORDER BY bucket_ms,book_id",
+    )
+    .bind(&f.books)
+    .fetch_all(&f.pool)
+    .await
+    .unwrap();
+    let mut expected = Vec::new();
+    for hour in [bucket, bucket + 3_600_000] {
+        expected.push((hour, f.books[0], 10, 10, 5, 0, 10));
+        expected.push((hour, f.books[1], 5, 5, 0, 5, 5));
+    }
+    expected.sort_unstable();
+    assert_eq!(actual, expected);
+    for _ in 0..10 {
+        assert!(store.reap_next(30_000).await.unwrap());
+    }
+    assert!(!store.reap_next(30_000).await.unwrap());
+    assert!(store.capacity_reconciled().await.unwrap());
+    sqlx::query("DELETE FROM flow_engine_hourly WHERE book_id=ANY($1::bigint[])")
+        .bind(&f.books)
+        .execute(&f.pool)
+        .await
+        .unwrap();
+    f.cleanup().await;
+    println!("FLOW_BATCH_EIGHT_PAGE_ATOMIC_ROLLUP_OK");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires disposable PostgreSQL 18 tor_ci"]
 async fn engine_expired_pending_receipt_survives_until_projected() {
     let f = Fixture::new(2).await;
     let health = PgExposureHealth::new(f.pool.clone());
