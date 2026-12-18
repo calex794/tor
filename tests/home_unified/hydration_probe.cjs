@@ -7,28 +7,11 @@ const {readFileSync}=require('node:fs');
 assert.equal(process.env.GITHUB_ACTIONS,'true');
 assert.match(process.env.TEST_DATABASE_URL||'',/^postgresql:\/\/tor_app:[a-zA-Z0-9._-]+@127\.0\.0\.1:5432\/tor_ci$/);
 const baseline=readFileSync('tests/home_unified/hydration_keyed_reference.sql','utf8').trim();
-const batch=readFileSync('crates/ads/src/repositories/editorial/home_rank/hydrate_keyed.sql','utf8').trim();
-assert.notEqual(batch,baseline,'expected distinct hydration queries');
-// The rejected experiment joined two separately bounded book scans.
-// This candidate materializes ONE gated view scan and joins only campaign
-// metadata afterwards; no correlated subquery or second read of books.
-const requestedStart=batch.indexOf('WITH requested AS MATERIALIZED (');
-const requestedEnd=batch.indexOf('), live_campaigns AS MATERIALIZED (',requestedStart);
-const fromStart=batch.indexOf('FROM requested\nCROSS JOIN LATERAL (');
-const fromEnd=batch.indexOf('LEFT JOIN live_campaigns c',fromStart);
-assert.ok(requestedStart>=0&&requestedEnd>requestedStart&&fromStart>requestedEnd&&fromEnd>fromStart);
-const arrayProbe=batch.slice(0,requestedStart)+
-  "WITH requested AS MATERIALIZED (\n"+
-  "    SELECT id,title,owner_user_id,genres,tags,fandoms\n"+
-  "    FROM rec_materializable_books\n"+
-  "    WHERE id=ANY($3::bigint[]) AND (access_level='basic'\n"+
-  "        OR (access_level='adult' AND $1::integer>=1)\n"+
-  "        OR (access_level='pro_adult' AND $1::integer=2))\n"+
-  "    AND NOT (id=ANY($2::bigint[]))\n"+
-  batch.slice(requestedEnd,fromStart)+
-  "FROM requested b\n"+
-  batch.slice(fromEnd,batch.indexOf("WHERE NOT EXISTS (",fromEnd)).trimEnd();
-const arms=[['baseline',baseline],['single',batch],['array_probe',arrayProbe]];
+const single=readFileSync('tests/home_unified/hydration_single_reference.sql','utf8').trim();
+const arrayProbe=readFileSync('crates/ads/src/repositories/editorial/home_rank/hydrate_keyed.sql','utf8').trim();
+assert.notEqual(arrayProbe,single,'expected distinct hydration queries');
+assert.notEqual(single,baseline,'expected distinct reference queries');
+const arms=[['baseline',baseline],['single',single],['array_probe',arrayProbe]];
 const arr=(xs,type)=>'ARRAY['+xs.join(',')+']::'+type+'[]';
 const recent=Array.from({length:512},(_,i)=>1000000-i);
 const spread=Array.from({length:512},(_,i)=>1+((i*1949+4000)%1000000));
