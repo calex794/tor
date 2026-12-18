@@ -1,67 +1,149 @@
 use super::*;
+use std::collections::BTreeMap;
 
 impl PgFlowEngine {
-    /// One bounded page per transaction; multiple workers may safely compete.
-    /// Accepted receipts survive epoch loss and are not reauthorized during projection.
+    /// Preserve the one-page interface for explicit callers and diagnostics.
     pub async fn project_next(&self) -> Result<bool, ExposureError> {
+        self.project_bounded(1).await
+    }
+
+    /// One bounded transaction for up to eight pages and 64 receipts.
+    /// Accepted receipts survive epoch loss and are not reauthorized.
+    pub async fn project_batch(&self) -> Result<bool, ExposureError> {
+        self.project_bounded(8).await
+    }
+
+    async fn project_bounded(&self, limit: i64) -> Result<bool, ExposureError> {
         let mut tx = self.transaction().await?;
-        let row = sqlx::query(sqlx::AssertSqlSafe(format!(
+        let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {PAGE_COLUMNS} FROM public.flow_engine_pages
              WHERE NOT opportunities_applied OR pending_count>0
-             ORDER BY issued_ms,digest LIMIT 1 FOR UPDATE SKIP LOCKED"
+             ORDER BY issued_ms,digest LIMIT $1 FOR UPDATE SKIP LOCKED"
         )))
-        .fetch_optional(&mut *tx)
-        .await?;
-        let Some(row) = row else {
-            return Ok(false);
-        };
-        let page = Page::read(&row)?;
-        let cards = page.manifest()?;
-        let digest = page.witness.digest;
-        let rows = sqlx::query(
-            "SELECT sequence,rendered,viewed,clicked FROM public.flow_engine_receipts
-             WHERE page=$1 AND NOT applied ORDER BY ordinal LIMIT 8 FOR UPDATE",
-        )
-        .bind(digest.as_slice())
+        .bind(limit)
         .fetch_all(&mut *tx)
         .await?;
-        let receipts = rows.iter().map(masks).collect::<Result<Vec<_>, _>>()?;
-        let sequences = rows
+        if rows.is_empty() {
+            return Ok(false);
+        }
+        let pages = rows.iter().map(Page::read).collect::<Result<Vec<_>, _>>()?;
+        let digests: Vec<Vec<u8>> = pages
             .iter()
-            .map(|r| r.try_get::<i16, _>("sequence"))
-            .collect::<Result<Vec<_>, _>>()?;
-        let applied = i16::try_from(sequences.len()).map_err(|_| ExposureError::Unavailable)?;
-        if applied != page.pending.min(8) {
+            .map(|page| page.witness.digest.to_vec())
+            .collect();
+        // Page locks already fence admission. Keep the original eight-receipt
+        // per-page bound, and retain admission order inside each page.
+        let rows = sqlx::query(
+            "SELECT d.digest,r.sequence,r.rendered,r.viewed,r.clicked
+             FROM unnest($1::bytea[]) AS d(digest)
+             CROSS JOIN LATERAL (
+                 SELECT sequence,rendered,viewed,clicked,ordinal
+                 FROM public.flow_engine_receipts
+                 WHERE page=d.digest AND NOT applied ORDER BY ordinal LIMIT 8 FOR UPDATE
+             ) r ORDER BY d.digest,r.ordinal",
+        )
+        .bind(&digests)
+        .fetch_all(&mut *tx)
+        .await?;
+        let mut by_page: BTreeMap<Tag, Vec<PgRow>> = BTreeMap::new();
+        for row in rows {
+            by_page.entry(fixed(&row, "digest")?).or_default().push(row);
+        }
+        let mut rollups: BTreeMap<i64, (Vec<CardObservation>, Vec<Counts>)> = BTreeMap::new();
+        let mut receipt_pages = Vec::new();
+        let mut sequences = Vec::new();
+        let mut applied_counts = Vec::new();
+        let mut rendered = Vec::new();
+        let mut viewed = Vec::new();
+        let mut clicked = Vec::new();
+        let mut released: BTreeMap<i16, i64> = BTreeMap::new();
+        for page in pages {
+            let cards = page.manifest()?;
+            let digest = page.witness.digest;
+            let rows = by_page.remove(&digest).unwrap_or_default();
+            let receipts = rows.iter().map(masks).collect::<Result<Vec<_>, _>>()?;
+            let applied = i16::try_from(rows.len()).map_err(|_| ExposureError::Unavailable)?;
+            if applied != page.pending.min(8) {
+                return Err(ExposureError::Unavailable);
+            }
+            let result = projection::project(page.cards, page.masks, !page.registered, &receipts)?;
+            let bucket = page.witness.issued_ms - page.witness.issued_ms % 3_600_000;
+            let (batch_cards, batch_deltas) = rollups.entry(bucket).or_default();
+            batch_cards.extend(cards);
+            batch_deltas.extend(result.deltas);
+            for row in &rows {
+                receipt_pages.push(digest.to_vec());
+                sequences.push(row.try_get::<i16, _>("sequence")?);
+            }
+            applied_counts.push(applied);
+            rendered.push(result.masks[0].to_le_bytes().to_vec());
+            viewed.push(result.masks[1].to_le_bytes().to_vec());
+            clicked.push(result.masks[2].to_le_bytes().to_vec());
+            if applied > 0 {
+                *released.entry(page.shard).or_default() += i64::from(applied);
+            }
+        }
+        if !by_page.is_empty() {
             return Err(ExposureError::Unavailable);
         }
-        let result = projection::project(page.cards, page.masks, !page.registered, &receipts)?;
-        rollup::apply(&mut tx, page.witness.issued_ms, &cards, &result.deltas).await?;
+        // Group the same hourly keys across pages, rather than rewriting the
+        // same aggregate once per page. Buckets and keys stay ordered.
+        for (bucket, (cards, deltas)) in rollups {
+            rollup::apply(&mut tx, bucket, &cards, &deltas).await?;
+        }
+        if !sequences.is_empty() {
+            let updated = sqlx::query(
+                "UPDATE public.flow_engine_receipts r SET applied=true
+                 FROM unnest($1::bytea[],$2::smallint[]) x(page,sequence)
+                 WHERE (r.page,r.sequence)=(x.page,x.sequence) AND NOT r.applied",
+            )
+            .bind(&receipt_pages)
+            .bind(&sequences)
+            .execute(&mut *tx)
+            .await?;
+            if updated.rows_affected() != sequences.len() as u64 {
+                return Err(ExposureError::Unavailable);
+            }
+        }
         let updated = sqlx::query(
-            "UPDATE public.flow_engine_receipts SET applied=true WHERE page=$1
-             AND sequence=ANY($2::smallint[]) AND NOT applied",
+            "UPDATE public.flow_engine_pages p SET opportunities_applied=true,
+             pending_count=p.pending_count-x.applied,rendered=x.r,viewed=x.v,clicked=x.c
+             FROM unnest($1::bytea[],$2::smallint[],$3::bytea[],$4::bytea[],$5::bytea[])
+               x(digest,applied,r,v,c) WHERE p.digest=x.digest",
         )
-        .bind(digest.as_slice())
-        .bind(&sequences)
+        .bind(&digests)
+        .bind(&applied_counts)
+        .bind(&rendered)
+        .bind(&viewed)
+        .bind(&clicked)
         .execute(&mut *tx)
         .await?;
-        if updated.rows_affected()
-            != u64::try_from(applied).map_err(|_| ExposureError::Unavailable)?
-        {
+        if updated.rows_affected() != digests.len() as u64 {
             return Err(ExposureError::Unavailable);
         }
-        sqlx::query(
-            "UPDATE public.flow_engine_pages SET opportunities_applied=true,pending_count=pending_count-$2,
-             rendered=$3,viewed=$4,clicked=$5 WHERE digest=$1",
-        )
-        .bind(digest.as_slice()).bind(applied)
-        .bind(result.masks[0].to_le_bytes().as_slice()).bind(result.masks[1].to_le_bytes().as_slice())
-        .bind(result.masks[2].to_le_bytes().as_slice()).execute(&mut *tx).await?;
-        if applied > 0 {
-            let released = sqlx::query(
-                "UPDATE public.flow_engine_capacity SET pending_receipts=pending_receipts-$2 WHERE shard=$1",
+        if !released.is_empty() {
+            let (shards, counts): (Vec<_>, Vec<_>) = released.into_iter().unzip();
+            let locked: Vec<i16> = sqlx::query_scalar(
+                "SELECT shard FROM public.flow_engine_capacity
+                 WHERE shard=ANY($1::smallint[]) ORDER BY shard FOR UPDATE",
             )
-            .bind(page.shard).bind(i64::from(applied)).execute(&mut *tx).await?;
-            if released.rows_affected() != 1 {
+            .bind(&shards)
+            .fetch_all(&mut *tx)
+            .await?;
+            if locked != shards {
+                return Err(ExposureError::Unavailable);
+            }
+            let updated = sqlx::query(
+                "UPDATE public.flow_engine_capacity c
+                 SET pending_receipts=c.pending_receipts-x.n
+                 FROM unnest($1::smallint[],$2::bigint[]) x(shard,n)
+                 WHERE c.shard=x.shard AND c.pending_receipts>=x.n",
+            )
+            .bind(&shards)
+            .bind(&counts)
+            .execute(&mut *tx)
+            .await?;
+            if updated.rows_affected() != shards.len() as u64 {
                 return Err(ExposureError::Unavailable);
             }
         }
