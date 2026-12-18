@@ -23,8 +23,38 @@ fn settings(active: &str, previous: Option<&str>) -> Option<Keyring> {
     Keyring::new(key(active)?, previous)
 }
 
-pub(super) fn from_env() -> Result<Option<Keyring>, ()> {
-    if std::env::var("TOR_FLOW_COMPACT_SHADOW_ENABLED").as_deref() != Ok("1") {
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum Mode {
+    Legacy,
+    Shadow,
+    Compact,
+}
+
+fn select_mode(value: Option<&str>, old_shadow: bool) -> Result<Mode, ()> {
+    match value {
+        Some("legacy") => Ok(Mode::Legacy),
+        Some("shadow") => Ok(Mode::Shadow),
+        Some("compact") => Ok(Mode::Compact),
+        None if old_shadow => Ok(Mode::Shadow),
+        None => Ok(Mode::Legacy),
+        _ => Err(()),
+    }
+}
+
+pub(super) fn mode_from_env() -> Result<Mode, ()> {
+    let value = match std::env::var("TOR_FLOW_MODE") {
+        Ok(value) => Some(value),
+        Err(VarError::NotPresent) => None,
+        Err(_) => return Err(()),
+    };
+    select_mode(
+        value.as_deref(),
+        std::env::var("TOR_FLOW_COMPACT_SHADOW_ENABLED").as_deref() == Ok("1"),
+    )
+}
+
+pub(super) fn from_env(mode: Mode) -> Result<Option<Keyring>, ()> {
+    if mode == Mode::Legacy {
         return Ok(None);
     }
     let active = std::env::var("TOR_FLOW_COMPACT_ACTIVE_KEY").map_err(|_| ())?;
@@ -39,6 +69,16 @@ pub(super) fn from_env() -> Result<Option<Keyring>, ()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn explicit_mode_overrides_old_shadow_switch_and_rejects_unknown() {
+        assert_eq!(select_mode(None, false), Ok(Mode::Legacy));
+        assert_eq!(select_mode(None, true), Ok(Mode::Shadow));
+        assert_eq!(select_mode(Some("legacy"), true), Ok(Mode::Legacy));
+        assert_eq!(select_mode(Some("compact"), false), Ok(Mode::Compact));
+        assert_eq!(select_mode(Some("shadow"), false), Ok(Mode::Shadow));
+        assert_eq!(select_mode(Some("typo"), true), Err(()));
+    }
 
     #[test]
     fn rejects_missing_bad_zero_and_duplicate_keys() {

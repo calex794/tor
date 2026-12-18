@@ -61,6 +61,7 @@ pub(super) async fn append_script(
     mut request: Request,
     next: Next,
 ) -> Response {
+    let compact_only = state.as_ref().is_some_and(|state| state.compact_only);
     let has_issuer = request
         .extensions()
         .get::<std::sync::Arc<dyn tor_contracts::exposure::ObservationIssuer>>()
@@ -84,7 +85,7 @@ pub(super) async fn append_script(
         .is_some_and(|h| h.starts_with("text/html"));
     // Cache isolation does not depend on successfully buffering or transforming
     // HTML. A renderer may have already issued opaque per-response proofs.
-    if has_issuer && html_response {
+    if (has_issuer || roster.is_some()) && html_response {
         no_store(response.headers_mut());
     }
     if !is_get
@@ -102,6 +103,12 @@ pub(super) async fn append_script(
     let bytes = match to_bytes(body, 2 * 1024 * 1024).await {
         Ok(b) => b,
         Err(_) => {
+            if let Some(state) = state
+                .as_ref()
+                .filter(|s| s.compact_only && roster.is_some())
+            {
+                state.compact_failure();
+            }
             parts.status = StatusCode::SERVICE_UNAVAILABLE;
             parts.headers.remove(header::CONTENT_LENGTH);
             no_store(&mut parts.headers);
@@ -115,10 +122,34 @@ pub(super) async fn append_script(
         return Response::from_parts(parts, Body::from(bytes));
     }
     no_store(&mut parts.headers);
-    let Some(at) = original.rfind("</body>") else {
+    let mut html = original.to_owned();
+    if compact_only {
+        let marker = if let (Some(state), Some(roster), Some(_), Some(_)) = (
+            state.as_ref(),
+            roster.as_ref(),
+            original.find("</head>"),
+            original.rfind("</body>"),
+        ) {
+            compact_render::signed_marker(state, roster, original).await
+        } else {
+            None
+        };
+        if let Some(marker) = marker {
+            let head = html.find("</head>").expect("checked above");
+            html.insert_str(head, &marker);
+            html = compact_render::standalone_markers(&html, true);
+        } else {
+            if let Some(state) = state.as_ref() {
+                state.compact_failure();
+            }
+            html = compact_render::standalone_markers(&html, false);
+            parts.headers.remove(header::CONTENT_LENGTH);
+            return Response::from_parts(parts, Body::from(html));
+        }
+    }
+    let Some(at) = html.rfind("</body>") else {
         return Response::from_parts(parts, Body::from(bytes));
     };
-    let mut html = original.to_owned();
     let pinned = parts
         .headers
         .get("content-security-policy")
@@ -129,6 +160,13 @@ pub(super) async fn append_script(
         html.insert_str(
             at,
             &format!("<script defer src=\"/assets/flow-observations.js?v={integrity}\" integrity=\"{integrity}\"></script>"),
+        );
+    } else if compact_only {
+        // Old cached JS does not understand standalone ordinals.
+        let integrity = observation_integrity();
+        html.insert_str(
+            at,
+            &format!("<script defer src=\"/assets/flow-observations.js?v={integrity}\"></script>"),
         );
     } else {
         html.insert_str(
@@ -146,7 +184,9 @@ pub(super) async fn append_script(
             parts.headers.insert("content-security-policy", value);
         }
     }
-    if let (Some(state), Some(roster), Some(head)) = (state, roster, original.find("</head>")) {
+    if !compact_only
+        && let (Some(state), Some(roster), Some(head)) = (state, roster, original.find("</head>"))
+    {
         let marker = compact_render::signed_marker(&state, &roster, original).await;
         if let Some(marker) = marker {
             html.insert_str(head, &marker);
