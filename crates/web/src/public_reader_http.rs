@@ -435,11 +435,23 @@ pub(super) async fn reader_page(
             i64::try_from(id),
             i64::try_from(chapter.version_id),
         )
-        && let Err(error) = PgFreeOpenCapture::new(catalog.pool().clone())
+    {
+        match PgFreeOpenCapture::new(catalog.pool().clone())
             .record_for_session(actor, chapter_id, version_id, digest.as_ref())
             .await
-    {
-        tracing::warn!(?error, "exact FREE open not recorded");
+        {
+            Ok(true) if !requires_same_origin => {
+                if let Some(binding) = digest {
+                    let page = crate::flow_exposure::ReadingPage {
+                        edition: version_id,
+                        binding,
+                    };
+                    response.extensions_mut().insert(page);
+                }
+            }
+            Err(error) => tracing::warn!(?error, "exact FREE open not recorded"),
+            Ok(_) => {}
+        }
     }
     crate::recommendation_http::visits::book_response(response, chapter.book_id, 1)
 }

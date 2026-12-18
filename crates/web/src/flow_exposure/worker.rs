@@ -13,6 +13,7 @@ pub struct Worker {
     pub(super) gate: Arc<Gate>,
     pub(super) health: PgExposureHealth,
     pub(super) constructed: Instant,
+    pub(super) legacy_enabled: bool,
     pub(super) epoch: Option<i64>,
     pub(super) registration: Option<String>,
     pub(super) replace: bool,
@@ -25,9 +26,16 @@ impl Worker {
             counters: self.counters.clone(),
             gate: self.gate.clone(),
         };
+        let compact_required = !self.legacy_enabled;
         let (stop, receiver) = oneshot::channel();
         let join = tokio::spawn(self.run_managed(receiver));
-        ObservationCollector { join, stop, probe }
+        ObservationCollector {
+            join,
+            stop,
+            probe,
+            compact: None,
+            compact_required,
+        }
     }
     /// Called before exposing an issuer. Repeated attempts reuse the registration
     /// key, including when the previous SQL commit succeeded but timed out.
@@ -128,6 +136,8 @@ impl Worker {
         let mut receiver_closed = false;
         let mut tick = tokio::time::interval(Duration::from_secs(5));
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        let mut next_prune = tokio::time::Instant::now();
+        let mut next_health_prune = tokio::time::Instant::now() + Duration::from_secs(60);
         loop {
             tokio::select! {
                 witness=async { match stop.as_mut() {
@@ -146,14 +156,28 @@ impl Worker {
                     if self.prepare().await.is_err() {
                         self.counters.failed.fetch_add(1,Ordering::Release);
                     }
-                    if !matches!(tokio::time::timeout(Duration::from_millis(950),self.store.prune()).await,Ok(Ok(_))) {
-                        self.counters.failed.fetch_add(1,Ordering::Release);
-                    }
-                    if self.health.prune().await.is_err() {
-                        self.counters.failed.fetch_add(1,Ordering::Release);
+                    // Health retention is not part of each five-second lease
+                    // renewal. Avoid unnecessary pool transactions in COMPACT.
+                    if self.legacy_enabled || tokio::time::Instant::now() >= next_health_prune {
+                        if self.health.prune().await.is_err() {
+                            self.counters.failed.fetch_add(1,Ordering::Release);
+                        }
+                        next_health_prune = tokio::time::Instant::now()+Duration::from_secs(60);
                     }
                 }
-                first=self.receiver.recv(),if !receiver_closed && self.gate.epoch().is_some()=>{
+                _=tokio::time::sleep_until(next_prune),if self.legacy_enabled && !receiver_closed=>{
+                    // Only one bounded transaction per select turn. Give
+                    // registration, checkpoint and stop a scheduling opportunity
+                    // before another batch; never hold the pool during delay.
+                    let removed = tokio::time::timeout(
+                        Duration::from_millis(950),self.store.prune()
+                    ).await.ok().and_then(Result::ok);
+                    if removed.is_none() {
+                        self.counters.failed.fetch_add(1,Ordering::Release);
+                    }
+                    next_prune = tokio::time::Instant::now()+prune_delay(removed);
+                }
+                first=self.receiver.recv(),if self.legacy_enabled && !receiver_closed && self.gate.epoch().is_some()=>{
                     let Some(first)=first else {
                         // Axum may drop the last Router/issuer before HTTP's
                         // owner sends its terminal witness. EOF is not that witness.
@@ -234,6 +258,16 @@ impl Worker {
         completed
     }
 }
+// A full bounded deletion suggests there may be more expired proofs. Use
+// completion-relative scheduling, not catch-up ticks or an unbounded drain.
+fn prune_delay(removed: Option<u64>) -> Duration {
+    if removed == Some(1000) {
+        Duration::from_millis(100)
+    } else {
+        Duration::from_secs(5)
+    }
+}
+
 fn persisted_count(result: Option<i64>, submitted: u64) -> u64 {
     // An impossible acknowledgement must not certify unobserved persistence.
     result
@@ -264,6 +298,14 @@ fn startup_gap(clock_ms: i64, age: Duration) -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn expiry_backlog_accelerates_only_after_a_full_successful_batch() {
+        assert_eq!(prune_delay(Some(1000)), Duration::from_millis(100));
+        for removed in [None, Some(0), Some(1), Some(999), Some(1001)] {
+            assert_eq!(prune_delay(removed), Duration::from_secs(5));
+        }
+    }
 
     #[test]
     fn persisted_count_rejects_impossible_acknowledgements() {

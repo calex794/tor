@@ -11,10 +11,26 @@ use tor_recommendations::{
 };
 #[path = "support/current_analytics.rs"]
 mod current_analytics;
+#[path = "exposure_pg/engine.rs"]
+mod engine;
 #[path = "exposure_pg/fixtures.rs"]
 mod fixtures;
+#[path = "exposure_pg/flow_next_journal.rs"]
+mod flow_next_journal;
+#[path = "exposure_pg/flow_next_storage.rs"]
+mod flow_next_storage;
+#[path = "exposure_pg/reading_installed.rs"]
+mod reading_installed;
+#[path = "exposure_pg/reading_session_storage.rs"]
+mod reading_session_storage;
 #[path = "exposure_pg/report.rs"]
 mod report;
+#[path = "exposure_pg/standard_read.rs"]
+mod standard_read;
+#[path = "flow_next_wire.rs"]
+mod wire_model;
+#[path = "flow_next_witness.rs"]
+mod witness_model;
 use fixtures::*;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -123,6 +139,8 @@ async fn events_are_atomic_restart_safe_and_never_create_reader_identity() {
     assert_eq!(subject, 0);
     let forbidden:i64=sqlx::query_scalar("SELECT count(*) FROM information_schema.columns WHERE table_name IN ('flow_observation_proofs','flow_observation_hourly') AND column_name ~ '(user|actor|subject|session|cookie|ip_address|referrer|url)'").fetch_one(&f.pool).await.unwrap();
     assert_eq!(forbidden, 0);
+    flow_next_storage::compare_storage(&f).await;
+    flow_next_journal::compare_journal(&f).await;
     f.cleanup().await;
 }
 
@@ -295,5 +313,82 @@ async fn short_lived_state_has_hard_capacity_and_cleanup_is_bounded() {
     let counts = f.store.report(&f.filter()).await.unwrap();
     assert_eq!(counts.current.known_views(), None);
     assert_eq!(counts.low_observed_books, 0);
+    f.cleanup().await;
+}
+
+#[tokio::test]
+#[ignore = "requires disposable PostgreSQL 18 tor_ci"]
+async fn batch_registration_preserves_live_eligibility_and_exact_deduplication() {
+    let f = Fixture::new(6).await;
+    for (index, tier) in [(2, "adult"), (4, "pro_adult")] {
+        sqlx::query("UPDATE books SET access_level=$2 WHERE id=$1")
+            .bind(f.books[index])
+            .bind(tier)
+            .execute(&f.pool)
+            .await
+            .unwrap();
+    }
+    sqlx::query("UPDATE books SET admin_hold=true WHERE id=$1")
+        .bind(f.books[1])
+        .execute(&f.pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO book_recommendation_audiences(book_id,audience) VALUES($1,'adult')")
+        .bind(f.books[3])
+        .execute(&f.pool)
+        .await
+        .unwrap();
+    // A nonpublic Book cannot enter the opportunity ledger.
+    sqlx::query("UPDATE books SET visibility='draft' WHERE id=$1")
+        .bind(f.books[5])
+        .execute(&f.pool)
+        .await
+        .unwrap();
+
+    let cards = [
+        f.card(0),
+        f.card(1),
+        f.card(2),
+        f.card(3),
+        f.card(4),
+        f.card(5),
+        f.card(0),
+    ];
+    let items = cards
+        .into_iter()
+        .map(|card| issue(card).unwrap())
+        .collect::<Vec<_>>();
+    let mut batch = items
+        .iter()
+        .map(|(_, item)| item.clone())
+        .collect::<Vec<_>>();
+    batch.push(items[0].1.clone());
+    // Distinct proofs for the same eligible Book count separately; duplicate
+    // digests and ineligible Books do not produce extra opportunities.
+    assert_eq!(f.store.register(&batch).await.unwrap(), 4);
+    assert_eq!(f.store.register(&batch).await.unwrap(), 0);
+    for (index, (proof, item)) in items.iter().enumerate() {
+        let eligible = matches!(index, 0 | 2 | 4 | 6);
+        if eligible {
+            assert_eq!(f.store.describe(proof).await.unwrap().card, item.card);
+        } else {
+            assert!(matches!(
+                f.store.describe(proof).await,
+                Err(ExposureError::Missing)
+            ));
+        }
+    }
+    let counts: Vec<(i64, i64)> = sqlx::query_as(
+        "SELECT book_id,sum(opportunities)::bigint FROM flow_observation_hourly
+         WHERE book_id=ANY($1::bigint[]) GROUP BY book_id ORDER BY book_id",
+    )
+    .bind(&f.books)
+    .fetch_all(&f.pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        counts,
+        vec![(f.books[0], 2), (f.books[2], 1), (f.books[4], 1)]
+    );
     f.cleanup().await;
 }

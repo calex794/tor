@@ -32,7 +32,8 @@ class SharedPgRuntimeAcceptanceTests(unittest.TestCase):
                 self.assertEqual(job.count(PG_RUNTIME_CALL), 1)
                 self.assertIn("shard: [foundation, reading, commerce]", job)
                 self.assertIn("CI_PG_SHARD: ${{ matrix.shard }}", job)
-                self.assertIn("image: postgres:18", job)
+                self.assertIn(("image: public.ecr.aws/docker/library/postgres:18"
+                              if filename == "tor-integration.yml" else "image: postgres:18"), job)
                 self.assertIn("fail-fast: false", job)
                 self.assertLess(job.index("Advance explicit-ID fixture sequences as schema owner"),
                                 job.index(PG_RUNTIME_CALL))
@@ -65,13 +66,69 @@ class SharedPgRuntimeAcceptanceTests(unittest.TestCase):
             rows = [line.split("\t") for line in trace.read_text().splitlines()] if trace.exists() else []
             return result, rows
 
+    def test_scale_is_required_after_shared_foundation_runtime(self):
+        scale = "paid_opening_settings::scale::enot_opening_scale_sweep_sparse_catalog_and_busy_frontier"
+        for filename in ("tor-integration.yml", "tor-pg-runtime.yml"):
+            with self.subTest(filename=filename):
+                text = (WORKFLOWS / filename).read_text()
+                job = re.split(r"\n  [a-z][a-z0-9-]+:\n",
+                               text.split("\n  postgres-runtime:\n", 1)[1],
+                               maxsplit=1)[0]
+                step = "      - name: Final DROP-U planner scale comparison (disposable foundation only)\n"
+                self.assertEqual(job.count(step), 1)
+                self.assertLess(job.index("Line A credential and login audit PostgreSQL checks"),
+                                job.index(step))
+                self.assertLess(job.index(step),
+                                job.index("Collect coverage after successful runtime acceptance"))
+                body = job.split(step, 1)[1].split("      - name:", 1)[0]
+                self.assertIn("if: ${{ matrix.shard == 'foundation' }}", body)
+                self.assertIn("TOR_CI_DROP_U_SCALE_FINAL: '1'", body)
+                self.assertIn("set -o pipefail", body)
+                self.assertIn(scale + " -- --ignored --exact --test-threads=1 --nocapture", body)
+                self.assertIn("grep -Eq '(^|[[:space:]])DROP_U_TARIFF_PLANNER_AB_OK catalog=100000 settings=1024 baseline_pages=33 ready_pages=5 baseline_us='", body)
+                self.assertIn("grep -Eq '(^|[[:space:]])DROP_U_TARIFF_PLANNER_SCALE_OK catalog=100000 settings=1024 pages=33 sweep_ms='", body)
+                self.assertNotIn("continue-on-error:", body)
+        result, rows = self.invoke("foundation")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        scheduled = [row[0] for row in rows if "--test scheduled_release_pg " in row[0]]
+        self.assertEqual(scheduled, [
+            "test -p tor-books --test scheduled_release_pg -- --ignored --test-threads=1"
+            " --skip enot_opening_scale_sweep_sparse_catalog_and_busy_frontier"
+            " --skip enot_opening_scale_million_catalog_and_dense_ready_frontier"
+        ])
+
+    def test_million_scale_is_opt_in_and_after_sparse_witness(self):
+        scale = "paid_opening_settings::million::enot_opening_scale_million_catalog_and_dense_ready_frontier"
+        for filename in ("tor-integration.yml", "tor-pg-runtime.yml"):
+            with self.subTest(filename=filename):
+                text = (WORKFLOWS / filename).read_text()
+                job = re.split(r"\n  [a-z][a-z0-9-]+:\n",
+                               text.split("\n  postgres-runtime:\n", 1)[1],
+                               maxsplit=1)[0]
+                step = "      - name: Opt-in DROP-U million-book planner acceptance (disposable foundation only)\n"
+                self.assertEqual(job.count(step), 1)
+                self.assertLess(job.index("Final DROP-U planner scale comparison"), job.index(step))
+                self.assertLess(job.index(step),
+                                job.index("Collect coverage after successful runtime acceptance"))
+                body = job.split(step, 1)[1].split("      - name:", 1)[0]
+                self.assertIn("matrix.shard == 'foundation'", body)
+                self.assertIn("-drop-u-scale-million-", body)
+                self.assertIn("inputs.drop_u_scale_million", body)
+                self.assertIn("TOR_CI_DROP_U_SCALE_MILLION: '1'", body)
+                self.assertIn("set -o pipefail", body)
+                self.assertIn(scale + " -- --ignored --exact --test-threads=1 --nocapture", body)
+                self.assertIn("DROP_U_TARIFF_MILLION_FRONTIER_OK catalog=1000000 settings=10240 active=256", body)
+                self.assertIn("DROP_U_TARIFF_MILLION_AB_OK baseline_pages=321 ready_pages=41", body)
+                self.assertIn("DROP_U_TARIFF_MILLION_RESOURCE_OK seed_ms=", body)
+                self.assertNotIn("continue-on-error:", body)
+
     def test_all_three_shards_keep_counts_order_timing_and_feature_flags(self):
         cases = (
-            ("foundation", 60, 60, "ril_rollups_pg", "paid_assets_pg",
+            ("foundation", 61, 61, "ril_rollups_pg", "paid_assets_pg",
              ("traffic_storage_catalog", "books_import_authoring")),
             ("reading", 57, 57, "postgres_reading", "book_comments_http_pg",
              ("reading_library", "referrals_recommendations_social")),
-            ("commerce", 58, 53, "slices_pg d_02_", "ril_behavior_consent_pg",
+            ("commerce", 59, 54, "slices_pg d_02_", "ril_behavior_consent_pg",
              ("commerce_support", "http_security")),
         )
         for shard, count, timed, first, last, phases in cases:
@@ -93,7 +150,18 @@ class SharedPgRuntimeAcceptanceTests(unittest.TestCase):
                 self.assertEqual(tuple(re.findall(r"CI_PG_PHASE_SECONDS phase=(\w+)", result.stdout)), phases)
                 timing = re.findall(r"CI_PG_CARGO_MS seq=(\d+) .* status=(\d+)", result.stdout)
                 self.assertEqual(timing, [(str(n), "0") for n in range(1, timed + 1)])
+                rank = "test -p tor-ads --lib home_rank_pg_ -- --ignored --test-threads=1"
+                self.assertEqual(sum(row[0] == rank for row in rows), int(shard == "commerce"))
+                if shard == "commerce":
+                    position = next(i for i, row in enumerate(rows) if row[0] == rank)
+                    self.assertIn("--test batch_checkout_pg d_s035_", rows[position - 1][0])
+                    self.assertIn("--test s020_age_checkout_http_pg ", rows[position + 1][0])
+                release = "test -p tor-web --test homepage_release_r3_pg -- --ignored --test-threads=1"
+                self.assertEqual(sum(row[0] == release for row in rows), int(shard == "foundation"))
                 if shard == "foundation":
+                    position = next(i for i, row in enumerate(rows) if row[0] == release)
+                    self.assertIn("--test search_pg -- --ignored", rows[position - 1][0])
+                    self.assertIn("--test f04_rising_pg", rows[position + 1][0])
                     self.assertEqual(
                         sum("--test admin_s3_step_up_pg " in row[0] for row in rows), 1
                     )
@@ -150,7 +218,7 @@ class SharedPgRuntimeAcceptanceTests(unittest.TestCase):
                     self.assertEqual(tuple(actual[-len(commands):]), commands)
                     self.assertIn("test -p tor-discussions --test text_issues_pg", actual[-len(commands) - 1])
         self.assertEqual(sum(len(self.invoke(shard)[1])
-                             for shard in ("foundation", "reading", "commerce")), 175)
+                             for shard in ("foundation", "reading", "commerce")), 177)
 
     def test_failed_command_stops_each_path_and_invalid_shard_runs_nothing(self):
         for shard, match in (("foundation", "ril_rollups_pg"),
@@ -186,6 +254,14 @@ class SharedPgRuntimeAcceptanceTests(unittest.TestCase):
             self.assertEqual(result.returncode, 2)
             self.assertEqual(rows, [])
             self.assertIn("Unsupported PostgreSQL CI shard", result.stderr)
+
+    def test_home_rank_failure_stops_commerce_before_checkout(self):
+        result, rows = self.invoke("commerce", "home_rank_pg_")
+        self.assertEqual(result.returncode, 17)
+        self.assertEqual(len(rows), 3)
+        self.assertEqual(rows[-1][0], "test -p tor-ads --lib home_rank_pg_ -- --ignored --test-threads=1")
+        self.assertIn("status=17", result.stdout)
+        self.assertNotIn("CI_PG_PHASE_SECONDS phase=commerce_support", result.stdout)
 
     def test_expansion_rejects_invalid_guard_and_ambiguous_call(self):
         script = PG_RUNTIME_PATH.read_text()

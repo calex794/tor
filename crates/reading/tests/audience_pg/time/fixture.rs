@@ -81,6 +81,18 @@ pub fn counts(starts: i64, chapter_completions: i64) -> Option<ReadingTimeCounts
 }
 
 pub async fn event(f: &Fixture, chapter: i64, time: &str, finish: bool, mode: &str) {
+    event_for(f, (1, 1), chapter, time, finish, mode).await;
+}
+
+pub async fn event_for(
+    f: &Fixture,
+    pair: (i64, i64),
+    chapter: i64,
+    time: &str,
+    finish: bool,
+    mode: &str,
+) {
+    let (user, book) = pair;
     assert!(["free", "paid", "invalid", "mismatch", "missing"].contains(&mode));
     let (table, column, kind, free, paid) = if finish {
         (
@@ -119,7 +131,7 @@ pub async fn event(f: &Fixture, chapter: i64, time: &str, finish: bool, mode: &s
     f.sql(&format!(
         "WITH facts AS (
           INSERT INTO {table}(user_id,book_id,chapter_id,first_version_id,{column},source_event_id,purchase_id)
-          VALUES(1,1,{chapter},{chapter},{time},gen_random_uuid(),{purchase})
+          VALUES({user},{book},{chapter},{chapter},{time},gen_random_uuid(),{purchase})
           ON CONFLICT(user_id,book_id,chapter_id) DO NOTHING RETURNING *)
          INSERT INTO outbox_events(id,event_type,schema_version,aggregate_kind,aggregate_id,dedupe_key,payload,required_consumers)
          SELECT source_event_id,'{kind}',1,'chapter',chapter_id,source_event_id::text,

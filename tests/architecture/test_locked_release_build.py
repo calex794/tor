@@ -99,7 +99,11 @@ class LockedReleaseBuildTests(unittest.TestCase):
                 'esac\n'
                 'mkdir -p target/release\n'
                 'printf "%s\\n" "#!/bin/bash" '
-                '"echo TOR_RELEASE_CAPABILITIES s3-covers=true s3-free=true s3-paid=true s3-chapter-import=true" '
+                "'if [[ \"${1:-}\" == --release-sha ]]; then' "
+                '"  echo ${TOR_BUILD_SHA:-unknown}" '
+                "'else' "
+                '"  echo TOR_RELEASE_CAPABILITIES s3-covers=true s3-free=true s3-paid=true s3-chapter-import=true" '
+                "'fi' "
                 '> "target/release/$name"\n'
                 'chmod +x "target/release/$name"\n'
                 'if [[ "$LOCK_MODE" == tamper ]]; then printf "# tampered\\n" >> Cargo.lock; fi\n'

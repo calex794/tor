@@ -182,32 +182,117 @@
     });
     article.append(form);
   };
-  // Admit two visible images at a time: one reader must not exhaust
-  // the server's four source slots with an illustrated chapter.
+  // Keep the existing same-origin image URL and two-request admission.
+  // Limit settled live raster references, not Chromium's decoded cache or
+  // transient allocations while the two in-flight images are being decoded.
   const loadImages = () => {
     const images = [...article.querySelectorAll("img[data-free-asset-id]")];
-    const queued = [];
-    let active = 0;
+    if (!images.length) return;
+    const MAX_COUNT = 12, MAX_PIXELS = 32 * 1024 * 1024;
+    const queued = new Set(), running = new Set(), near = new Set();
+    const waiting = new Set(), live = new Map();
+    let pixels = 0, generation = 0, paused = false, observer = null;
+
+    const release = image => {
+      const item = live.get(image);
+      if (item) {
+        live.delete(image);
+        pixels -= item.width * item.height;
+        // Intrinsic size attributes preserve the responsive aspect ratio
+        // while the source is absent; the original alt text stays in place.
+        image.setAttribute("width", String(item.width));
+        image.setAttribute("height", String(item.height));
+      }
+      image.removeAttribute("src");
+    };
+
+    const admit = image => {
+      const width = image.naturalWidth, height = image.naturalHeight;
+      if (!width || !height) throw Error("image decode unavailable");
+      const size = width * height;
+      // Preserve the no-observer fallback's existing ability to read every
+      // image. Current server-validated sources fit the single-image budget.
+      while (observer && live.size && (live.size >= MAX_COUNT ||
+          pixels + size > MAX_PIXELS)) {
+        const previous = [...live.keys()].find(candidate => {
+          const box = candidate.getBoundingClientRect();
+          return box.bottom <= 0 || box.top >= window.innerHeight;
+        }) || live.keys().next().value;
+        release(previous);
+        // No reload loop if the evicted image is still near the viewport.
+        if (near.has(previous)) waiting.add(previous);
+      }
+      image.removeAttribute("width");
+      image.removeAttribute("height");
+      live.set(image, { width, height });
+      pixels += size;
+    };
+
+    const schedule = image => {
+      if (!paused && !running.has(image) && !live.has(image) &&
+          !waiting.has(image) && image.isConnected) queued.add(image);
+    };
     const drain = () => {
-      while (active < 2 && queued.length) {
-        const image = queued.shift();
-        active++;
+      while (!paused && running.size < 2 && queued.size) {
+        const image = queued.values().next().value;
+        queued.delete(image);
+        if (!image.isConnected || live.has(image) || waiting.has(image) ||
+            (observer && !near.has(image))) continue;
+        const ticket = generation;
+        running.add(image);
         image.src = "/api/v1/chapters/" + chapter + "/free-assets/" +
           image.dataset.freeAssetId + "?version_id=" + version +
           (article.dataset.freeS3Saved === "1" ? "&mode=saved" : "");
-        image.decode().catch(() => {}).finally(() => { active--; drain(); });
+        image.decode().then(() => {
+          if (!paused && generation === ticket && image.isConnected) admit(image);
+        }).catch(() => {
+          if (!paused && generation === ticket) {
+            release(image);
+            if (near.has(image)) waiting.add(image);
+          }
+        }).finally(() => {
+          running.delete(image);
+          if (!paused && generation !== ticket && (!observer || near.has(image))) {
+            schedule(image);
+          }
+          drain();
+        });
       }
     };
-    if (!("IntersectionObserver" in window)) {
-      queued.push(...images); drain(); return;
+    if ("IntersectionObserver" in window) {
+      observer = new IntersectionObserver(entries => {
+        if (paused) return;
+        for (const entry of entries) {
+          const image = entry.target;
+          if (entry.isIntersecting) {
+            near.add(image);
+            schedule(image);
+          } else {
+            near.delete(image);
+            waiting.delete(image);
+            queued.delete(image);
+          }
+        }
+        drain();
+      }, { rootMargin: "400px" });
     }
-    const observer = new IntersectionObserver(entries => {
-      for (const entry of entries) if (entry.isIntersecting) {
-        observer.unobserve(entry.target); queued.push(entry.target);
-      }
-      drain();
-    }, { rootMargin: "400px" });
-    images.forEach(image => observer.observe(image));
+    const resume = () => {
+      paused = false;
+      if (observer) images.forEach(image => observer.observe(image));
+      else { images.forEach(schedule); drain(); }
+    };
+    window.addEventListener("pagehide", () => {
+      paused = true;
+      generation++;
+      observer?.disconnect();
+      queued.clear(); near.clear(); waiting.clear();
+      for (const image of live.keys()) release(image);
+      for (const image of running) release(image);
+    });
+    window.addEventListener("pageshow", event => {
+      if (event.persisted && paused) resume();
+    });
+    resume();
   };
   const render = (text) => {
     const fragment = document.createDocumentFragment();

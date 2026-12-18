@@ -5,21 +5,51 @@ use std::str::FromStr;
 use tor_contracts::exposure::{
     CardObservation, EditorialPlacement, ExposureSurface, PromotionSlot,
 };
+mod engine;
+pub use engine::{
+    DiscoveryCohortCounts, DiscoveryCohortRow, DiscoveryHour, EngineReceipt, PgFlowEngine,
+    ReadingSessionDay, ReadingSessionReport, RegistrationProbe, ShadowCohortSummary,
+    ShadowHourComparison,
+};
 mod health;
 pub use health::PgExposureHealth;
+mod home_discovery;
+pub(super) use home_discovery::MAX_HOME_DISCOVERY_BOOKS;
+pub use home_discovery::{HomeDiscoveryCache, HomeDiscoveryObservation, HomeDiscoverySnapshot};
 mod home_pacing;
 pub use home_pacing::{HomeObservation, HomeObservationSnapshot};
+mod read_source;
 mod readiness;
 mod report;
+mod signal_summary;
 mod write;
 
 #[derive(Clone)]
 pub struct PgExposure {
     pool: PgPool,
+    read_source: read_source::ReadSource,
 }
 impl PgExposure {
     pub fn new(pool: PgPool) -> Self {
-        Self { pool }
+        Self {
+            pool,
+            read_source: read_source::ReadSource::Legacy,
+        }
+    }
+
+    /// Explicit read selection. Never unions overlapping shadow history.
+    #[must_use]
+    pub fn with_compact_reads(mut self, enabled: bool) -> Self {
+        self.read_source = if enabled {
+            read_source::ReadSource::Compact
+        } else {
+            read_source::ReadSource::Legacy
+        };
+        self
+    }
+
+    pub fn compact_reads(&self) -> bool {
+        self.read_source == read_source::ReadSource::Compact
     }
 }
 impl From<sqlx::Error> for ExposureError {

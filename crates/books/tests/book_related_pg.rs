@@ -5,6 +5,9 @@ use tor_books::repositories::{book_members::PgBookMembers, postgres::PgAuthoring
 use tor_books::services::authoring::AuthorError;
 use tor_contracts::access::BookRole;
 
+#[path = "book_related_pg/recommendation_lock.rs"]
+mod recommendation_lock;
+
 #[tokio::test]
 #[ignore = "requires local isolated /tor_ci PostgreSQL"]
 async fn s020_related_books_are_bilateral_and_never_expose_private_targets() {

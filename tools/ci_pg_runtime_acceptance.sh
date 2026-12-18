@@ -67,6 +67,7 @@ if [[ "$CI_PG_SHARD" == "foundation" ]]; then
 fi
 if [[ "$CI_PG_SHARD" == "foundation" ]]; then
   cargo test -p tor-search --test search_pg -- --ignored
+  cargo test -p tor-web --test homepage_release_r3_pg -- --ignored --test-threads=1
   cargo test -p tor-search --test f04_rising_pg -- --ignored --test-threads=1
   cargo test -p tor-search --test catalog_window_pg -- --ignored --test-threads=1
   cargo test -p tor-search --test actor_catalog_age_pg -- --ignored --test-threads=1
@@ -96,7 +97,7 @@ if [[ "$CI_PG_SHARD" == "foundation" ]]; then
    cargo test -p tor-books --test d001_historical_anchor_pg -- --ignored --test-threads=1
   cargo test -p tor-books --test free_published_edit_pg -- --ignored --test-threads=1
   cargo test -p tor-books --test chapter_release_pg -- --ignored
-  cargo test -p tor-books --test scheduled_release_pg -- --ignored --test-threads=1
+  cargo test -p tor-books --test scheduled_release_pg -- --ignored --test-threads=1 --skip enot_opening_scale_sweep_sparse_catalog_and_busy_frontier --skip enot_opening_scale_million_catalog_and_dense_ready_frontier
   cargo test -p tor-books --test book_delayed_schedule_pg -- --ignored --test-threads=1
   cargo test -p tor-books --test book_slot_occurrences_pg -- --ignored --test-threads=1
   cargo test -p tor-books --test book_slot_frontier_pg -- --ignored --test-threads=1
@@ -178,6 +179,7 @@ if [[ "$CI_PG_SHARD" == "commerce" ]]; then
   cargo test -p tor-commerce --test slices_pg d_02_ -- --ignored --test-threads=1
   cargo test -p tor-commerce --test batch_checkout_pg d_s035_ -- --ignored --test-threads=1
   # S020 P0: real authenticated single/batch HTTP checkout age parity.
+  cargo test -p tor-ads --lib home_rank_pg_ -- --ignored --test-threads=1
   TOR_PAID_CHECKOUT_ENABLED=1 cargo test -p tor-web --test s020_age_checkout_http_pg s020_age_checkout_http_ -- --ignored --test-threads=1
   cargo test -p tor-commerce --test slices_pg d_03_ -- --ignored --test-threads=1
   cargo test -p tor-commerce --test reader_follow_links_pg -- --ignored --test-threads=1

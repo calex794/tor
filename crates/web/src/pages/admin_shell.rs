@@ -9,6 +9,7 @@ const NAV: &str = r#"<nav id="admin-workspace-nav" class="admin-shell__nav" aria
   <p class="admin-shell__nav-title">Аудитория и продвижение</p>
   <a href="/odmen/audience">Аудитория</a>
   <a href="/odmen/promotion/editorial">Редакционное продвижение</a>
+  <a href="/odmen/promotion/home">Настройки книжной витрины</a>
   <a href="/odmen/recommendations">Рекомендации</a>
   <a href="/odmen/surprises">Сюрпризы</a>
 </div>
@@ -46,6 +47,7 @@ const DASHBOARD_NAV: &str = r#"<nav class="admin-shell__nav admin-dashboard-nav"
   <h2 class="admin-shell__nav-title">Продвижение и аналитика</h2>
   <a href="/odmen/recommendations">Рекомендации</a><p>Настройка долей и модели выдачи.</p>
   <a href="/odmen/promotion/editorial">Редакционное продвижение</a><p>Назначения, расписание и предпросмотр.</p>
+  <a href="/odmen/promotion/home">Настройки книжной витрины</a><p>Версии параметров выдачи и восстановление.</p>
   <a href="/odmen/surprises">Сюрпризы</a><p>Настройки случайных открытий.</p>
   <a href="/odmen/audience">Аудитория</a><p>Отчёты и качество данных.</p>
 </div>
@@ -88,15 +90,29 @@ fn navigation(active: &str) -> String {
     )
 }
 
+fn version_markup(sha: Option<&str>) -> String {
+    let version = crate::release_version::PACKAGE_VERSION;
+    match sha {
+        Some(sha) => format!(
+            r#"<p class="ui-page-header__text" data-testid="admin-release-version">Версия проекта: {version} · сборка <code title="{sha}" data-build-sha="{sha}">{}</code></p>"#,
+            &sha[..8]
+        ),
+        None => format!(
+            r#"<p class="ui-page-header__text" data-testid="admin-release-version">Версия проекта: {version} · сборка не определена</p>"#
+        ),
+    }
+}
+
 pub(crate) fn landing(pending_covers: Option<i64>) -> String {
     let nav = navigation("/odmen");
+    let version = version_markup(crate::release_version::git_sha());
     let covers = pending_covers.map_or_else(|| "Нет данных".to_owned(), |count| count.to_string());
     format!(
         r#"<section class="admin-shell admin-shell--landing"><div class="container">
         <header class="ui-page-header"><div class="ui-page-header__content">
         <h1 class="ui-page-header__title">Администрирование TOR</h1>
         <p class="ui-page-header__text">Управление площадкой. Доступ разрешён только действующему администратору.</p>
-        </div></header><section class="admin-dashboard-attention" aria-label="Требует внимания">
+        {version}</div></header><section class="admin-dashboard-attention" aria-label="Требует внимания">
         <h2>Требует внимания</h2>
         <div class="admin-dashboard-attention__grid">
         <article class="book-section-card" data-testid="admin-attention-covers">
@@ -119,6 +135,7 @@ pub(crate) fn render(active: &str, content: &str) -> String {
         "/me" => "Личный кабинет",
         "/odmen/audience" => "Аудитория",
         "/odmen/promotion/editorial" => "Редакционное продвижение",
+        "/odmen/promotion/home" => "Настройки книжной витрины",
         "/odmen/recommendations" => "Рекомендации",
         "/odmen/surprises" => "Сюрпризы",
         "/odmen/mail" => "Личные сообщения",
@@ -153,6 +170,22 @@ pub(crate) fn audience_layout(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn release_version_shows_short_and_full_sha_or_explicit_unknown() {
+        let sha = "0123456789abcdef0123456789abcdef01234567";
+        let known = version_markup(Some(sha));
+        assert!(known.contains(&format!(
+            "Версия проекта: {}",
+            crate::release_version::PACKAGE_VERSION
+        )));
+        assert!(known.contains(&format!("data-build-sha=\"{sha}\"")));
+        assert!(known.contains(">01234567</code>"));
+        let unknown = version_markup(None);
+        assert!(unknown.contains("сборка не определена"));
+        assert!(!unknown.contains("data-build-sha"));
+        assert!(landing(None).contains("data-testid=\"admin-release-version\""));
+    }
 
     #[test]
     fn landing_distinguishes_known_zero_from_unavailable() {

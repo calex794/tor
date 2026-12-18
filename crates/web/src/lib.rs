@@ -88,6 +88,7 @@ mod pages;
 pub mod paid_author_assets;
 #[cfg(feature = "s3-paid")]
 pub mod paid_author_publish;
+pub mod release_version;
 #[cfg(feature = "s3-free")]
 pub use free_s3_router::router_with_postgres_reading_auth_free_s3;
 mod paid_grants_http;
@@ -134,6 +135,7 @@ struct AppState {
     follow_control: Option<book_follow_page::FollowBookControl>,
     covers: Option<cover_delivery::CoverDelivery>,
     editorial: Option<editorial_http::display::DisplayRuntime>,
+    optional_home_shelves: homepage_updates::optional_shelves::OptionalHomeShelves,
 }
 /// Wiring mode is explicit; availability of a private admin shell does not
 /// enable wallet checkout, encrypted S3 grants or Layer reading.
@@ -560,6 +562,7 @@ fn make_router_with_paid_checkout(
         recommendation_http::Runtime::new(accounts.clone(), cookies.clone())
     });
     let editorial = editorial_http::display::configured(postgres.as_ref(), follow_control.as_ref());
+    let optional_home_shelves = homepage_updates::optional_shelves::configured(postgres.as_ref());
     let app = app
         .with_state(AppState {
             books: repo,
@@ -578,6 +581,7 @@ fn make_router_with_paid_checkout(
                 && std::env::var("TOR_PAID_CHECKOUT_ENABLED").as_deref() == Ok("1"),
             covers,
             editorial,
+            optional_home_shelves,
             follow_control,
         })
         .merge(api)

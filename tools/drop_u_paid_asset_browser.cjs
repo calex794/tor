@@ -23,6 +23,10 @@ async function open(browser, viewport) {
       url: SITE, name: "tor-dev-session", value: f.token, httpOnly: true, sameSite: "Strict"
     }]);
     const page = await context.newPage();
+    if (f.scale_assets) {
+      await require("./client_perf_real_paid_media.cjs").verifyScale(page, f, viewport);
+      return;
+    }
     let external = 0, textPosts = 0, imagePosts = 0, bad = false, verified = 0, denied = 0;
     page.on("request", r => {
       const u = new URL(r.url()), h = r.headers();
@@ -95,7 +99,8 @@ async function run() {
   try {
     await open(browser, { width: 1440, height: 900 });
     if (!f.failure) await open(browser, { width: 390, height: 844 });
-    console.log(f.failure ? "DROP_U_PAID_RASTER_BROWSER_DENIED" : "DROP_U_PAID_RASTER_BROWSER_FULL");
+    console.log(f.scale_assets ? "CLIENT_PERF_REAL_PAID_MEDIA_OK" :
+      f.failure ? "DROP_U_PAID_RASTER_BROWSER_DENIED" : "DROP_U_PAID_RASTER_BROWSER_FULL");
   } finally { await browser.close(); }
 }
 run().catch(() => { console.error("DROP-U paid raster browser failed"); process.exitCode = 1; });

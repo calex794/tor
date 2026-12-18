@@ -9,6 +9,9 @@ const db=process.env.APP_URL||'';
 const base=process.env.TOR_EDITORIAL_BASE||'http://127.0.0.1:3108';
 const shots=process.env.TOR_EDITORIAL_SHOTS||'/tmp/editorial-shots';
 const expectObservations=process.env.TOR_EDITORIAL_EXPECT_OBSERVATIONS==='1';
+const expectCompact=process.env.TOR_EDITORIAL_EXPECT_COMPACT==='1';
+const {createHash}=require('node:crypto');
+const compactSlots=new Set();
 const parsed=new URL(db);
 assert.equal(parsed.protocol,'postgresql:');assert.equal(parsed.hostname,'127.0.0.1');
 assert.equal(parsed.port,'5432');assert.equal(parsed.pathname,'/tor_ci');
@@ -22,6 +25,66 @@ const PAGE='/odmen/promotion/editorial';
 async function privateResponse(response,status=200){assert.equal(response.status(),status);assert.equal((await response.allHeaders())['cache-control'],'no-store');assert.match((await response.allHeaders())['x-robots-tag'],/noindex/);}
 async function submit(page,form){const [response]=await Promise.all([page.waitForResponse(r=>r.url()===base+PAGE&&r.request().method()==='POST'),form.getByRole('button').click()]);await privateResponse(response,303);await page.waitForURL(url=>url.pathname===PAGE&&url.searchParams.has('changed'));}
 async function action(page,campaign,value){await page.goto(base+PAGE);const form=page.locator(`[data-editorial-state="${campaign}"]`);await form.locator('select[name="action"]').selectOption(value);await submit(page,form);}
+
+const HOME_POLICY_PAGE='/odmen/promotion/home';
+async function homePolicyVisual(browser,storageState) {
+ const revisionBefore=sql('SELECT max(revision) FROM home_policy_revisions');
+ assert.match(revisionBefore,/^[1-9]\d*$/);
+ for(const width of [390,1440]){
+  for(const colorScheme of ['light','dark']){
+   const context=await browser.newContext({javaScriptEnabled:false,viewport:{width,height:900},colorScheme,storageState});
+   try{
+    const page=await context.newPage();
+    await privateResponse(await page.goto(base+PAGE));
+    const link=page.locator('.admin-shell__nav a[href="'+HOME_POLICY_PAGE+'"]');
+    const toggle=page.locator('#admin-workspace-nav-toggle');
+    if(width<=800){
+     assert.equal(await toggle.isChecked(),false,'mobile admin menu must start closed');
+     assert.equal(await link.isVisible(),false,'mobile navigation must start collapsed');
+     await page.locator('label[for="admin-workspace-nav-toggle"]').click();
+     assert.equal(await toggle.isChecked(),true,'native disclosure did not open');
+    }
+    assert.ok(await link.isVisible(),'policy navigation link must be visible');
+    const [response]=await Promise.all([
+     page.waitForResponse(r=>r.url()===base+HOME_POLICY_PAGE&&r.request().isNavigationRequest()),
+     link.click()
+    ]);
+    await privateResponse(response);
+    await page.waitForURL(base+HOME_POLICY_PAGE);
+    assert.equal(await page.locator('.admin-shell__nav [aria-current]').getAttribute('href'),HOME_POLICY_PAGE);
+    assert.equal(await page.getByRole('heading',{name:'Настройки книжной витрины',exact:true}).count(),1);
+    assert.equal(await page.locator('[data-home-policy-current]').getAttribute('data-home-policy-current'),revisionBefore);
+    const form=page.locator('[data-home-policy-edit]');
+    assert.equal(await form.count(),1);
+    assert.equal(await form.getAttribute('method'),'post');
+    assert.equal(await form.getAttribute('action'),HOME_POLICY_PAGE);
+    assert.equal(await form.locator('[name="expected_revision"]').getAttribute('value'),revisionBefore);
+    const bounds=[
+     ['slots',10,40,1],['editorial_limit',0,10,1],['personalization_percent',0,100,5],
+     ['owner_percent',10,100,5],['minimum_organic_slots',0,40,1]
+    ];
+    for(const [name,min,max,step] of bounds){
+     const input=form.locator('input[name="'+name+'"]');
+     assert.ok(await input.isVisible(),name+' must be visible');
+     const state=await input.evaluate(el=>({type:el.type,min:Number(el.min),max:Number(el.max),
+      step:Number(el.step),required:el.required,value:Number(el.value),label:el.labels[0]?.textContent.trim()}));
+     assert.equal(state.type,'number');assert.equal(state.min,min);assert.equal(state.max,max);
+     assert.equal(state.step,step);assert.equal(state.required,true);assert.ok(state.label);
+     assert.ok(state.value>=min&&state.value<=max);
+     const rect=await input.boundingBox();
+     assert.ok(rect&&rect.x>=-1&&rect.x+rect.width<=width+1,name+' extends beyond viewport');
+    }
+    assert.ok(await form.getByRole('button',{name:'Сохранить новую ревизию'}).isVisible());
+    assert.ok(await page.getByRole('heading',{name:'История ревизий',exact:true}).isVisible());
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+    await page.screenshot({path:path.join(shots,'home-policy-admin-'+width+'-'+colorScheme+'.png'),fullPage:true,animations:'disabled'});
+   }finally{await context.close();}
+  }
+ }
+ assert.equal(sql('SELECT max(revision) FROM home_policy_revisions'),revisionBefore,'read-only browser checks changed policy');
+ console.log('PASS HOME-08 policy admin: real navigation, no JS, 390/1440, light/dark, native bounds, revision unchanged');
+}
+
 async function watchSecurity(context){
  await context.addInitScript(()=>{
   window.editorialCspViolations=[];
@@ -32,10 +95,39 @@ function observationResponses(page){
  const events=[];
  page.on('response',response=>{
   if(response.url()!==base+'/api/v1/flow/observations')return;
+  if(response.request().headers()['content-type']==='application/octet-stream')return;
   const body=response.request().postDataJSON();
   events.push({proof:body.proof,kind:body.kind,status:response.status()});
  });
  return events;
+}
+async function compactCard(page,card,campaign,proof){
+ const route=new URL(page.url()).pathname;
+ if(route.startsWith('/read/')){
+  assert.equal(await page.locator('meta[name="tor-flow-page"]').count(),0,'private reader is not a compact surface');
+  return;
+ }
+ const surface=route==='/'?'home':route.startsWith('/books/')?'book_detail':'reader_end';
+ const marker=page.locator('meta[name="tor-flow-page"]');
+ assert.equal(await marker.count(),1,'missing signed compact marker on '+route);
+ const nodes=page.locator('[data-flow-proof]');
+ const count=await nodes.count();
+ assert.equal(await marker.getAttribute('data-cards'),String(count));
+ const raw=await card.getAttribute('data-flow-index');
+ assert.match(raw,/^(0|[1-9][0-9]{0,2})$/);
+ const ordinal=Number(raw);
+ assert.ok(ordinal<count);
+ const hash=token=>{
+  assert.match(token,/^[A-Za-z0-9_-]{43}$/);
+  return createHash('sha256').update(Buffer.from(token,'base64url')).digest('hex');
+ };
+ const compact=hash(await marker.getAttribute('content')), legacy=hash(proof);
+ const byte=ordinal>>>3,bit=1<<(ordinal&7);
+ const linkage="FROM flow_engine_shadow_links l JOIN flow_engine_pages p ON p.digest=l.page WHERE l.page=decode('"+compact+"','hex') AND l.legacy_digest=decode('"+legacy+"','hex') AND l.ordinal="+ordinal+" AND l.campaign_id="+campaign+" AND l.surface='"+surface+"'";
+ const slot=sql("SELECT l.slot "+linkage);
+ assert.ok(['home_featured','home_promo_strip','book_detail_related','chapter_end_free'].includes(slot));
+ await poll(()=>assert.equal(sql("SELECT ((get_byte(p.rendered,"+byte+")&"+bit+")<>0 AND (get_byte(p.viewed,"+byte+")&"+bit+")<>0)::int "+linkage+" AND p.opportunities_applied AND p.pending_count=0"),'1','matched compact card was not projected'));
+ compactSlots.add(slot);
 }
 async function observedCard(page,card,campaign,before,response,events){
  // F proofs are minted by the server only while its collector lease
@@ -69,6 +161,7 @@ async function observedCard(page,card,campaign,before,response,events){
    assert.ok(sums(campaign)[2]>before,'This navigation did not increase its campaign view aggregate');
   });
   assert.deepEqual(await violations(),[],`CSP violations on ${page.url()}`);
+  if(expectCompact)await compactCard(page,card,campaign,proof);
  }catch(error){
   const callbacks=events.filter(event=>event.proof===proof).map(({kind,status})=>({kind,status}));
   const csp=(await currentResponse.allHeaders())['content-security-policy'];
@@ -76,7 +169,7 @@ async function observedCard(page,card,campaign,before,response,events){
  }
 }
 (async()=>{
- let browser,actor,host,promoted,chapter,stripExtra,organicExtra;const campaigns=[];
+ let browser,actor,host,promoted,chapter,stripExtra,organicExtra,organicSeparator;const campaigns=[];
  const stamp=Date.now();
  try {
   browser=await chromium.launch({headless:true});
@@ -89,6 +182,7 @@ async function observedCard(page,card,campaign,before,response,events){
   await privateResponse(await page.goto(base+PAGE),403);
   sql(`INSERT INTO account_roles(user_id,role) VALUES(${actor},'administrator')`);
   await page.goto(base+'/me');await page.getByRole('link',{name:'Редакционное продвижение',exact:true}).click();await privateResponse(await page.goto(base+PAGE));
+  await homePolicyVisual(browser,await admin.storageState());
   promoted=id(`INSERT INTO books(source_identity,target_language,title,visibility,access_level) VALUES('ci:editorial-browser:${stamp}:p','ru','Editorial <script>safe</script>','public','basic') RETURNING id`);
   host=id(`INSERT INTO books(source_identity,target_language,title,visibility,access_level) VALUES('ci:editorial-browser:${stamp}:h','ru','Editorial host','public','basic') RETURNING id`);
   chapter=id(`INSERT INTO chapters(book_id,chapter_no,title,visibility,access_level,price_amount) VALUES(${host},1,'Editorial free chapter','public','free',0) RETURNING id`);
@@ -208,9 +302,26 @@ async function observedCard(page,card,campaign,before,response,events){
   await orderPicker.locator('summary').click();
   await orderPicker.locator('[data-tor-home-reset]').click();
   assert((await homeOrder()).indexOf('editorial')>(await homeOrder()).indexOf('latest'));
-  await publicPage.goto(base+'/');await publicPage.locator(`[data-editorial-campaign="${campaigns[0]}"] a`).click();await publicPage.waitForURL(base+`/books/${promoted}`);
+  const beforeClick=expectObservations?sums(campaigns[0]):[0,0,0,0];
+  const clickPage=await publicPage.goto(base+'/');
+  const clickCard=publicPage.locator(`[data-editorial-campaign="${campaigns[0]}"]`);
+  if(expectObservations){
+   await publicPage.bringToFront();
+   await clickCard.scrollIntoViewIfNeeded();
+   await observedCard(publicPage,clickCard,campaigns[0],beforeClick[2],clickPage,publicEvents);
+  }
+  const clickProof=await clickCard.getAttribute('data-flow-proof');
+  await clickCard.locator('a').click();await publicPage.waitForURL(base+`/books/${promoted}`);
   assert.equal(await publicPage.locator('.editorial-promotion').count(),0);
-  if(expectObservations){await poll(()=>{const [opportunities,rendered,views,clicks]=sums(campaigns[0]);assert.ok(opportunities>=1&&rendered>=1&&views>=1&&clicks>=1);});await privateResponse(await page.goto(base+`/odmen/audience/exposure?source=editorial&campaign=${campaigns[0]}&days=7`));}
+  if(expectObservations){
+   try{
+    await poll(()=>{const [opportunities,rendered,views,clicks]=sums(campaigns[0]);assert.ok(opportunities>=1&&rendered>=1&&views>beforeClick[2]&&clicks>beforeClick[3]);});
+   }catch(error){
+    const callbacks=publicEvents.filter(event=>event.proof===clickProof).map(({kind,status})=>({kind,status}));
+    throw new Error(`Editorial click diagnostics: ${JSON.stringify({before:beforeClick,after:sums(campaigns[0]),callbacks})}`,{cause:error});
+   }
+   await privateResponse(await page.goto(base+`/odmen/audience/exposure?source=editorial&campaign=${campaigns[0]}&days=7`));
+  }
   await publicPage.goto(base+'/catalog');assert.equal(await publicPage.locator('.editorial-promotion').count(),0);
   await action(page,campaigns[0],'pause');await publicPage.goto(base+'/');assert.equal(await publicPage.locator(`[data-editorial-campaign="${campaigns[0]}"]`).count(),0);
   await page.goto(base+PAGE);const editable=page.locator(`[data-editorial-management="${campaigns[0]}"]`);await editable.getByText('Изменить расписание и приоритет',{exact:true}).click();
@@ -238,6 +349,8 @@ async function observedCard(page,card,campaign,before,response,events){
   await action(page,stripCampaign,'activate');
   stripExtra=id(`INSERT INTO books(source_identity,target_language,title,visibility,access_level) VALUES('ci:editorial-browser:${stamp}:strip-extra','ru','Third editorial book','public','basic') RETURNING id`);
   organicExtra=id(`INSERT INTO books(source_identity,target_language,title,visibility,access_level) VALUES('ci:editorial-browser:${stamp}:organic-extra','ru','Organic shelf book','public','basic') RETURNING id`);
+  // Three promotions require two real organic separators under HOME-05E1.
+  organicSeparator=id(`INSERT INTO books(source_identity,target_language,title,visibility,access_level) VALUES('ci:editorial-browser:${stamp}:organic-separator','ru','Second organic separator','public','basic') RETURNING id`);
   const otherStripCampaigns=[];
   for(const book of [host,stripExtra]){
     await page.goto(base+PAGE);
@@ -272,11 +385,25 @@ async function observedCard(page,card,campaign,before,response,events){
     const stripCards=track.locator('[data-editorial-campaign]');
     assert.equal(await stripCards.count(),3);
     const organic=track.locator('[data-home-organic-book]');
-    assert.ok(await organic.count()>=1,'vacant places must have real catalog books');
+    assert.ok(await organic.count()>=2,'three promotions require two organic separators');
+    const sources=await track.locator('article').evaluateAll(nodes=>nodes.map(node=>node.hasAttribute('data-editorial-campaign')));
+    assert.ok(sources.every((promo,i)=>!promo||i===0||!sources[i-1]),'adjacent promotional cards');
     assert.ok(await track.locator('article').count()<=40,'combined shelf exceeds limit');
     assert.equal(await track.locator(`[data-home-organic-book="${organicExtra}"]`).count(),1);
+    assert.equal(await track.locator(`[data-home-organic-book="${organicSeparator}"]`).count(),1);
     const uniqueIds=await track.locator('article').evaluateAll(nodes=>nodes.map(node=>node.getAttribute('data-editorial-book')||node.getAttribute('data-home-organic-book')));
     assert.equal(new Set(uniqueIds).size,uniqueIds.length);
+    const pageCards=await publicPage.locator('a[data-flow-link][href^="/books/"]').evaluateAll(
+      nodes=>nodes.map(node=>({
+        href:node.getAttribute('href'),
+        shelf:node.closest('[data-tor-home-block]')?.getAttribute('data-tor-home-block')||
+          (node.closest('[data-promo-strip]')?'mixed-strip':'other'),
+        card:node.closest('article')?.className||null
+      })));
+    const pageIds=pageCards.map(card=>card.href);
+    const repeated=pageCards.filter(card=>pageIds.filter(href=>href===card.href).length>1);
+    assert.equal(new Set(pageIds).size,pageIds.length,
+      'cross-shelf repeated book: '+JSON.stringify(repeated));
     assert.equal(await organic.locator('[data-editorial-campaign]').count(),0);
     const first=strip.locator(`[data-editorial-campaign="${stripCampaign}"]`);
     assert.equal(await first.locator('.book-mini-card__cover').count(),1);
@@ -293,6 +420,11 @@ async function observedCard(page,card,campaign,before,response,events){
       await observedCard(publicPage,first,stripCampaign,beforeView,response,publicEvents);
     }
     await strip.screenshot({path:path.join(shots,`editorial-home-strip-${width}.png`)});
+    for(const colorScheme of ['light','dark']){
+      await publicPage.emulateMedia({colorScheme});
+      await publicPage.screenshot({path:path.join(shots,`home-unified-${width}-${colorScheme}.png`),fullPage:true,animations:'disabled'});
+    }
+    await publicPage.emulateMedia({colorScheme:'light'});
   }
   await publicPage.locator(`[data-promo-strip] [data-editorial-campaign="${stripCampaign}"] a[data-flow-link]`).click();
   await publicPage.waitForURL(base+`/books/${promoted}`);
@@ -300,7 +432,13 @@ async function observedCard(page,card,campaign,before,response,events){
   await action(page,stripCampaign,'pause');
   for(const campaign of otherStripCampaigns)await action(page,campaign,'pause');
   await publicPage.goto(base+'/');
-  assert.equal(await publicPage.locator('[data-promo-strip]').count(),1,'Organic shelf must remain after pause');
+  // Sparse inventory can exhaust the organic-only strip, not the catalogue.
+  const afterPause=await publicPage.locator('a[data-flow-link][href^="/books/"]').evaluateAll(
+    nodes=>nodes.map(node=>node.getAttribute('href')));
+  assert.equal(new Set(afterPause).size,afterPause.length,'duplicate homepage book after pause');
+  for(const book of [promoted,host,stripExtra,organicExtra,organicSeparator]){
+    assert.equal(afterPause.filter(href=>href==='/books/'+book).length,1,'fixture book lost after pause');
+  }
   assert.equal(await publicPage.locator('[data-promo-strip] [data-editorial-campaign]').count(),0,'Paused assignments must not count as promoted');
   assert.equal(await publicPage.locator(`[data-editorial-campaign="${campaigns[0]}"]`).count(),1,'The original home shelf should return');
   await action(page,campaigns[0],'end');
@@ -309,10 +447,14 @@ async function observedCard(page,card,campaign,before,response,events){
   sql(`UPDATE account_roles SET is_active=false WHERE user_id=${actor} AND role='administrator'`);await privateResponse(await page.goto(base+PAGE),403);
   assert.equal(sql('SELECT (SELECT count(*) FROM reader_wallet_entries)||\'|\'||(SELECT count(*) FROM reader_chapter_completions)||\'|\'||(SELECT count(*) FROM rec_subjects)'),baseline);
   assert.ok((await guest.cookies()).length===0);assert.ok((await admin.cookies()).every(c=>['tor-dev-session','tor-dev-csrf'].includes(c.name)));
+  if(expectCompact){
+   assert.deepEqual([...compactSlots].sort(),['book_detail_related','chapter_end_free','home_featured','home_promo_strip']);
+   console.log('FLOW_ENGINE_PUBLIC_SURFACES_OK: real home, book detail, free reader, all four editorial slots; private reader excluded');
+  }
   await guest.close();await admin.close();
   console.log(`PASS editorial native no-JS create/activate/pause/update/end; four real slots;390/1440;live safety;shared observations=${expectObservations}`);
  } finally {
-  const fixtureBooks=[promoted,host,stripExtra,organicExtra].filter(Boolean);
+  const fixtureBooks=[promoted,host,stripExtra,organicExtra,organicSeparator].filter(Boolean);
   if(fixtureBooks.length)sql(`UPDATE books SET admin_hold=true WHERE id IN (${fixtureBooks.join(',')})`);
   if(browser)await browser.close();
   if(chapter)sql(`DELETE FROM chapter_publications WHERE chapter_id=${chapter}`);

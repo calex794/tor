@@ -11,6 +11,8 @@ use tor_recommendations::{
 mod current_analytics;
 #[path = "recommendation_preferences_pg/fixtures.rs"]
 mod fixtures;
+#[path = "recommendation_preferences_pg/home_discovery.rs"]
+mod home_discovery;
 use fixtures::*;
 
 async fn fixture(name: &str) -> (PgPool, PgRecommendations, i64, i64) {
@@ -457,3 +459,6 @@ mod concurrency;
 
 #[path = "recommendation_preferences_pg/compatibility.rs"]
 mod compatibility;
+
+#[path = "recommendation_preferences_pg/interests.rs"]
+mod interests;

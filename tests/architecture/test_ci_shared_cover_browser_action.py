@@ -24,7 +24,8 @@ class SharedCoverBrowserActionTests(unittest.TestCase):
                 self.assertEqual(job.count(COVER_ACTION_CALL), 1)
                 for required in (
                     "    runs-on: ubuntu-24.04", "    timeout-minutes: 40",
-                    "image: postgres:18", "persist-credentials: false",
+                    ("image: public.ecr.aws/docker/library/postgres:18"
+                              if filename == "tor-integration.yml" else "image: postgres:18"), "persist-credentials: false",
                     "node-version: '22'", "PGHOST: 127.0.0.1",
                     "TOR_TEST_S3_ENDPOINT: http://127.0.0.1:9000",
                 ):

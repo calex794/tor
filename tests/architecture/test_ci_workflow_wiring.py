@@ -76,13 +76,17 @@ class WorkflowWiringTests(unittest.TestCase):
                 )
                 self.assertIn("    needs: [select, preflight]\n    if: " + gate + "\n",
                               sections[job_id])
-                # The specialized job body must remain byte-identical to its
-                # manual counterpart, apart from its preflight dependency.
+                # Keep exact job parity except preflight and the explicitly
+                # reviewed official-registry location used by required CI.
                 manual = job_sections(old)[job_id]
                 expected = manual.replace(
                     "    needs: select\n    if: " + workflow_gate(suite) + "\n",
                     "    needs: [select, preflight]\n    if: " + gate + "\n",
                     1,
+                )
+                expected = expected.replace(
+                    "        image: postgres:18\n",
+                    "        image: public.ecr.aws/docker/library/postgres:18\n",
                 )
                 self.assertNotEqual(manual, expected)
                 self.assertEqual(sections[job_id], expected)
@@ -128,7 +132,8 @@ class WorkflowWiringTests(unittest.TestCase):
                 body = job_sections((WORKFLOWS / workflow).read_text())["pg-rec-browser"]
                 self.assertIn("lane: [current, historical]", body)
                 self.assertIn("fail-fast: false", body)
-                self.assertIn("image: postgres:18", body)
+                self.assertIn(("image: public.ecr.aws/docker/library/postgres:18"
+                              if workflow == "tor-integration.yml" else "image: postgres:18"), body)
                 self.assertIn("TOR_REC13_LANE: ${{ matrix.lane }}", body)
                 self.assertIn("run: bash tools/rec13_browser_acceptance.sh", body)
                 self.assertIn(
@@ -188,8 +193,9 @@ class WorkflowWiringTests(unittest.TestCase):
         self.assertEqual(len(READING_ANALYTICS_TEST_FILES), 36)
         required = job_sections((WORKFLOWS / CI_WORKFLOW).read_text())
         manual = job_sections((WORKFLOWS / "tor-pg-reading-analytics.yml").read_text())
-        for body in (required["pg-reading-analytics"], manual["pg-reading-analytics"]):
-            self.assertIn("image: postgres:18", body)
+        for body, image in ((required["pg-reading-analytics"], "public.ecr.aws/docker/library/postgres:18"),
+                            (manual["pg-reading-analytics"], "postgres:18")):
+            self.assertIn("image: " + image, body)
             self.assertIn("LEGACY_ANALYTICS_DATABASE_URL:", body)
             self.assertIn("LEGACY_ANALYTICS_MIGRATOR_URL:", body)
             self.assertIn("COLLECTION_RETIREMENT_UPGRADE_DATABASE_URL:", body)
@@ -398,7 +404,8 @@ class WorkflowWiringTests(unittest.TestCase):
             self.assertNotIn("bash tools/rec13_browser_acceptance.sh", core)
         for filename in (CI_WORKFLOW, "tor-pg-rec-browser.yml"):
             browser = job_sections((WORKFLOWS / filename).read_text())["pg-rec-browser"]
-            self.assertIn("image: postgres:18", browser)
+            self.assertIn(("image: public.ecr.aws/docker/library/postgres:18"
+                              if filename == "tor-integration.yml" else "image: postgres:18"), browser)
             self.assertIn("TEST_DATABASE_URL: postgresql://tor_app:", browser)
             self.assertIn("LEGACY_ANALYTICS_DATABASE_URL:", browser)
             self.assertIn("COLLECTION_RETIREMENT_APP_DATABASE_URL:", browser)
@@ -835,6 +842,18 @@ class WorkflowWiringTests(unittest.TestCase):
                 self.assertIn("cargo test -p tor-web --test password_change_http_pg a_07_", line_a)
                 self.assertIn("cargo test -p tor-web --test account_sessions_http_pg a_03_", line_a)
 
+    def test_required_ci_uses_official_public_registry_for_postgres(self):
+        sections = job_sections((WORKFLOWS / CI_WORKFLOW).read_text())
+        images = re.findall(r"(?m)^\s+image:\s+(\S*postgres:18)\s*$",
+                            (WORKFLOWS / CI_WORKFLOW).read_text())
+        self.assertEqual(images, ["public.ecr.aws/docker/library/postgres:18"] * 11)
+        self.assertIn("image: public.ecr.aws/docker/library/postgres:18", sections["postgres-runtime"])
+        scan = (WORKFLOWS / "perf-static-pilot.yml").read_text()
+        self.assertIn("docker pull public.ecr.aws/docker/library/ubuntu:24.04", scan)
+        self.assertIn("--entrypoint /tools/cargo-perf public.ecr.aws/docker/library/ubuntu:24.04", scan)
+        self.assertIn("--entrypoint /tools/ast-grep public.ecr.aws/docker/library/ubuntu:24.04", scan)
+        self.assertNotIn("docker pull ubuntu:24.04", scan)
+
     def test_preflight_is_fast_and_all_expensive_jobs_depend_on_it(self):
         sections = job_sections((WORKFLOWS / CI_WORKFLOW).read_text())
         preflight = sections["preflight"]
@@ -1223,12 +1242,88 @@ class WorkflowWiringTests(unittest.TestCase):
                       "environment:", "contents: write"):
             self.assertNotIn(value, text)
 
+    def test_flow_reading_mutation_is_isolated_and_assertion_specific(self):
+        text = (WORKFLOWS / "flow-reading-mutations.yml").read_text()
+        self.assertEqual(set(job_sections(text)), {"reading-mutations"})
+        for required in (
+            "  workflow_dispatch:", "  pull_request:", "contents: read",
+            "github.event.pull_request.head.repo.full_name == github.repository",
+            "persist-credentials: false", "image: postgres:18",
+            "PGHOST: 127.0.0.1", "tools/ci_prepare_isolated_pg.sh",
+            "FLOW_MUTATION_DISPOSABLE: '1'",
+            "scripts/ci/flow-reading-mutations.py --check",
+            "campaign: [reading, exposure-counters, exposure-health, html-materialization, html-counters, html-health]",
+            "fail-fast: false", "git diff --exit-code HEAD",
+        ):
+            self.assertIn(required, text)
+        self.assertEqual(text.count("cargo run --locked -p tor-migrations --bin tor-migrate"), 2)
+        for forbidden in (
+            "contents: write", "pull_request_target:", "secrets.",
+            "secrets:", "  push:", "continue-on-error:", "environment:",
+            "--privileged", "ssh ",
+        ):
+            self.assertNotIn(forbidden, text)
+        self.assertNotIn("flow-reading-mutations.yml",
+                         (WORKFLOWS / CI_WORKFLOW).read_text())
+
+    def test_flow_next_real_ttl_is_isolated_and_opt_in(self):
+        text = (WORKFLOWS / "flow-next-real-ttl.yml").read_text()
+        self.assertEqual(set(job_sections(text)), {"real-ttl"})
+        for required in (
+            "  workflow_dispatch:", "  pull_request:", "contents: read",
+            "github.event.pull_request.head.repo.full_name == github.repository",
+            "persist-credentials: false", "image: postgres:18",
+            "PGHOST: 127.0.0.1", "tools/ci_prepare_isolated_pg.sh",
+            "TOR_CI_FLOW_NEXT_TTL_SOAK: '1'", "cargo fmt --all -- --check",
+            "cargo test --locked -p tor-recommendations",
+            "FLOW_NEXT_REAL_TTL_COUNTS_OK", "set -o pipefail",
+            "timeout-minutes: 65", "actions/upload-artifact@v4",
+        ):
+            self.assertIn(required, text)
+        self.assertEqual(text.count("cargo run --locked -p tor-migrations --bin tor-migrate"), 2)
+        for forbidden in (
+            "contents: write", "pull_request_target:", "secrets.",
+            "secrets:", "  push:", "continue-on-error:", "environment:",
+            "--privileged", "ssh ",
+        ):
+            self.assertNotIn(forbidden, text)
+        self.assertNotIn("flow-next-real-ttl.yml",
+                         (WORKFLOWS / CI_WORKFLOW).read_text())
+
+    def test_flow_session_real_browser_and_soak_are_isolated(self):
+        text = (WORKFLOWS / "flow-reading-session.yml").read_text()
+        self.assertEqual(set(job_sections(text)), {"session-pg18"})
+        for required in (
+            "  workflow_dispatch:", "  pull_request:", "contents: read",
+            "github.event.pull_request.head.repo.full_name == github.repository",
+            "persist-credentials: false", "image: postgres:18",
+            "PGHOST: 127.0.0.1", "tools/ci_prepare_isolated_pg.sh",
+            "cargo run --locked -p tor-migrations --bin tor-migrate",
+            "cargo build --locked -p tor-web --bin tor-web",
+            "tools/ci_prepare_chromium.sh install-and-probe",
+            "node tests/load/flow_reading_session/live.cjs browser",
+            "node tests/load/flow_reading_session/live.cjs load",
+        ):
+            self.assertIn(required, text)
+        for forbidden in (
+            "contents: write", "pull_request_target:", "secrets.",
+            "secrets:", "  push:", "continue-on-error:", "environment:",
+            "--privileged", "ssh ",
+        ):
+            self.assertNotIn(forbidden, text)
+        fixture = ROOT / "tests/load/flow_reading_session"
+        for name in ("live.cjs", "live_browser.cjs", "live_load.cjs"):
+            self.assertTrue((fixture / name).is_file())
+        self.assertNotIn("flow-reading-session.yml", (WORKFLOWS / CI_WORKFLOW).read_text())
+
     def test_no_unknown_workflows_or_missing_harness(self):
         known = ({filename for filename, _ in SUITES.values()}
                  | {CI_WORKFLOW, "rules.yml", "ci-selection.yml", "tor-nightly.yml",
                     "reuse-audit.yml", "rustsec.yml", "perf-static-pilot.yml",
                     "perf-static-pack-cpu.yml", "rust-modernization-audit.yml",
-                    "tor-rust-fuzz.yml", "tor-global-coverage.yml", "tor-fuzz-mutation.yml"}
+                    "tor-rust-fuzz.yml", "tor-global-coverage.yml", "tor-fuzz-mutation.yml",
+                    "flow-reading-mutations.yml", "flow-next-real-ttl.yml",
+                    "flow-reading-session.yml"}
                  | MANUAL_WORKFLOWS | BUILD_ONLY_WORKFLOWS | PERFORMANCE_WORKFLOWS | ISOLATED_GATEWAY_WORKFLOWS | ACCEPTANCE_WORKFLOWS)
         self.assertEqual({p.name for p in WORKFLOWS.glob("*.yml")}, known)
         self.assertEqual(set(SUITES), set(SUITE_JOB_IDS))

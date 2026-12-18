@@ -163,7 +163,9 @@ def check_repository(root: Path = ROOT) -> list[str]:
                          and key in AUDITED_G09_ADMIN)
             allow_editorial = (row["source"] == "crates/web/src/editorial_http/mod.rs"
                                and key in {("GET", "/odmen/promotion/editorial", "admin::page", "admin_editorial"),
-                                           ("POST", "/odmen/promotion/editorial", "admin::submit", "admin_editorial")})
+                                           ("POST", "/odmen/promotion/editorial", "admin::submit", "admin_editorial"),
+                                           ("GET", "/odmen/promotion/home", "home_admin::page", "admin_editorial"),
+                                           ("POST", "/odmen/promotion/home", "home_admin::submit", "admin_editorial")})
             # Only these two handler names have the independently reviewed
             # live administrator and session-bound CSRF/CAS proof in RIL-08.
             allow_ratio_admin = (

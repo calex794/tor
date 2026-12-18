@@ -6,8 +6,18 @@ on:
   workflow_call:
   workflow_dispatch:
     inputs:
+      drop_u_reader_load:
+        description: 'Opt in to the disposable DROP-U reader and scheduled opening load witness'
+        required: false
+        type: boolean
+        default: false
       collect_coverage:
         description: 'Measure coverage of existing disposable PostgreSQL and S3 acceptance'
+        required: false
+        type: boolean
+        default: false
+      drop_u_scale_million:
+        description: 'Opt in to the final disposable million-book DROP-U planner witness'
         required: false
         type: boolean
         default: false
@@ -139,10 +149,10 @@ jobs:
       fail-fast: false
       matrix:
         shard: [foundation, reading, commerce]
-    timeout-minutes: ${{ (((github.event_name == 'workflow_dispatch' && inputs.collect_coverage) || (github.event_name == 'pull_request' && contains(format('-{0}-', github.head_ref), '-test-coverage-'))) || (github.event_name == 'workflow_dispatch' && inputs.s061_previous_sha != '')) && 75 || 30 }}
+    timeout-minutes: ${{ (((github.event_name == 'workflow_dispatch' && inputs.collect_coverage) || (github.event_name == 'pull_request' && contains(format('-{0}-', github.head_ref), '-test-coverage-'))) || (github.event_name == 'workflow_dispatch' && inputs.s061_previous_sha != '') || (matrix.shard == 'foundation' && ((github.event_name == 'pull_request' && contains(format('-{0}-', github.head_ref), '-drop-u-scale-million-')) || (github.event_name == 'workflow_dispatch' && inputs.drop_u_scale_million)))) && 75 || 30 }}
     services:
       postgres:
-        image: postgres:18
+        image: public.ecr.aws/docker/library/postgres:18
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: tor-ci-postgres
@@ -459,6 +469,25 @@ jobs:
           cargo test -p tor-reading --test notification_preferences_pg -- --ignored --test-threads=1
           cargo test -p tor-web --test account_access_audit_pg -- --ignored --test-threads=1
           cargo test -p tor-web --test account_sessions_http_pg a_03_ -- --ignored --test-threads=1
+      - name: Final DROP-U planner scale comparison (disposable foundation only)
+        if: ${{ matrix.shard == 'foundation' }}
+        env:
+          TOR_CI_DROP_U_SCALE_FINAL: '1'
+        run: |
+          set -o pipefail
+          cargo test -p tor-books --test scheduled_release_pg paid_opening_settings::scale::enot_opening_scale_sweep_sparse_catalog_and_busy_frontier -- --ignored --exact --test-threads=1 --nocapture | tee "$RUNNER_TEMP/drop-u-planner-scale.log"
+          grep -Eq '(^|[[:space:]])DROP_U_TARIFF_PLANNER_AB_OK catalog=100000 settings=1024 baseline_pages=33 ready_pages=5 baseline_us=' "$RUNNER_TEMP/drop-u-planner-scale.log"
+          grep -Eq '(^|[[:space:]])DROP_U_TARIFF_PLANNER_SCALE_OK catalog=100000 settings=1024 pages=33 sweep_ms=' "$RUNNER_TEMP/drop-u-planner-scale.log"
+      - name: Opt-in DROP-U million-book planner acceptance (disposable foundation only)
+        if: ${{ matrix.shard == 'foundation' && ((github.event_name == 'pull_request' && contains(format('-{0}-', github.head_ref), '-drop-u-scale-million-')) || (github.event_name == 'workflow_dispatch' && inputs.drop_u_scale_million)) }}
+        env:
+          TOR_CI_DROP_U_SCALE_MILLION: '1'
+        run: |
+          set -o pipefail
+          cargo test -p tor-books --test scheduled_release_pg paid_opening_settings::million::enot_opening_scale_million_catalog_and_dense_ready_frontier -- --ignored --exact --test-threads=1 --nocapture | tee "$RUNNER_TEMP/drop-u-million.log"
+          grep -Eq '(^|[[:space:]])DROP_U_TARIFF_MILLION_FRONTIER_OK catalog=1000000 settings=10240 active=256 cold_pages=' "$RUNNER_TEMP/drop-u-million.log"
+          grep -Eq '(^|[[:space:]])DROP_U_TARIFF_MILLION_AB_OK baseline_pages=321 ready_pages=41 baseline_us=' "$RUNNER_TEMP/drop-u-million.log"
+          grep -Eq '(^|[[:space:]])DROP_U_TARIFF_MILLION_RESOURCE_OK seed_ms=' "$RUNNER_TEMP/drop-u-million.log"
       - name: Collect coverage after successful runtime acceptance
         if: ${{ success() && ((github.event_name == 'workflow_dispatch' && inputs.collect_coverage) || (github.event_name == 'pull_request' && contains(format('-{0}-', github.head_ref), '-test-coverage-'))) }}
         run: |
@@ -504,7 +533,7 @@ jobs:
         lane: [current, historical]
     services:
       postgres:
-        image: postgres:18
+        image: public.ecr.aws/docker/library/postgres:18
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: isolated-ci-only
@@ -558,6 +587,7 @@ jobs:
           path: |
             ${{ runner.temp }}/rec13-browser/*.log
             ${{ runner.temp }}/rec13-browser/shots/*.png
+            ${{ runner.temp }}/rec13-browser/shots/client-perf-home-*.json
           retention-days: 3
   pg-reading-analytics:
     needs: [select, preflight]
@@ -566,7 +596,7 @@ jobs:
     timeout-minutes: 35
     services:
       postgres:
-        image: postgres:18
+        image: public.ecr.aws/docker/library/postgres:18
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: isolated-ci-only
@@ -615,7 +645,7 @@ jobs:
     timeout-minutes: 12
     services:
       postgres:
-        image: postgres:18
+        image: public.ecr.aws/docker/library/postgres:18
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: tor-disposable-ci-only
@@ -652,10 +682,10 @@ jobs:
     needs: [select, preflight]
     if: ${{ !cancelled() && needs.preflight.result == 'success' && (needs.select.result != 'success' || fromJSON(needs.select.outputs.suites || '{"reader_browser":true}').reader_browser) }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: ${{ (inputs.client_perf_profile || 'ci') == 'ci' && 30 || 100 }}
     services:
       postgres:
-        image: postgres:18
+        image: public.ecr.aws/docker/library/postgres:18
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: tor-reader-ci-superuser
@@ -748,6 +778,8 @@ jobs:
           chromium_probe
           echo "CI_BROWSER_CHROMIUM_SETUP_SECONDS seconds=$((SECONDS-ci_chromium_setup_started))"
       - name: Browse chapter, TOC, mobile layout and locked URLs
+        env:
+          CLIENT_PERF_PROFILE: ${{ inputs.client_perf_profile || 'ci' }}
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/reader-shots"
@@ -770,6 +802,20 @@ jobs:
             echo "CI_BROWSER_SCENARIO_SECONDS scenario=$scenario seconds=$((SECONDS-started)) exit=$result"
             return "$result"
           }
+          node --test tools/client_perf_metrics.test.cjs
+          TOR_CLIENT_PERF_DIR="$RUNNER_TEMP/client-perf" node tools/client_perf_browser.cjs
+          node --test tools/client_perf_assets_ab.test.cjs
+          TOR_CLIENT_PERF_DIR="$RUNNER_TEMP/client-perf" node tools/client_perf_assets_ab.cjs
+          node --test tools/reuse_toc_dialog.test.cjs
+          export TOR_CLIENT_PERF_EXPECT_PRIVATE_COUNT=1000
+          if [[ "$CLIENT_PERF_PROFILE" != ci ]]; then
+            export TOR_CLIENT_PERF_EXPECT_PRIVATE_COUNT=10000
+            TOR_CLIENT_PERF_PROFILE=extended TOR_CLIENT_PERF_DIR="$RUNNER_TEMP/client-perf" node tools/client_perf_private_toc.cjs
+          else
+          TOR_CLIENT_PERF_DIR="$RUNNER_TEMP/client-perf" node tools/client_perf_private_toc.cjs
+          fi
+          TOR_CLIENT_PERF_DIR="$RUNNER_TEMP/client-perf" node tools/client_perf_media.cjs
+          TOR_CLIENT_PERF_DIR="$RUNNER_TEMP/client-perf" node tools/client_perf_free_media.cjs
           TOR_READER_SHOTS="$RUNNER_TEMP/reader-shots" ci_timed_browser tools/reader_visual_smoke.cjs
           node --check tools/br060_archive_browser_pg.cjs
           TOR_READER_SHOTS="$RUNNER_TEMP/reader-shots" ci_timed_browser tools/br060_archive_browser_pg.cjs
@@ -780,7 +826,7 @@ jobs:
           TOR_READER_SHOTS="$RUNNER_TEMP/reader-shots" ci_timed_browser tools/auth_dialog_browser.cjs
           TOR_SEARCH_SHOTS="$RUNNER_TEMP/reader-shots" ci_timed_browser tools/search_visual_smoke.cjs
           TOR_RANKING_SHOTS="$RUNNER_TEMP/reader-shots" ci_timed_browser tools/ranking_visual_smoke.cjs
-          TOR_PAID_READER_SHOTS="$RUNNER_TEMP/reader-shots" ci_timed_browser tools/paid_reader_browser_smoke.cjs
+          TOR_CLIENT_PERF_DIR="$RUNNER_TEMP/client-perf" TOR_PAID_READER_SHOTS="$RUNNER_TEMP/reader-shots" ci_timed_browser tools/paid_reader_browser_smoke.cjs
           node --check tools/mail_browser_pg.cjs
           node --check tools/support_browser_pg.cjs
           node --check tools/batch_checkout_chromium_pg.cjs
@@ -791,6 +837,25 @@ jobs:
           TOR_EDITORIAL_BASE=http://127.0.0.1:3098 TOR_EDITORIAL_SHOTS="$RUNNER_TEMP/reader-shots" ci_timed_browser tools/editorial_pg_browser.cjs
           node --check tools/s039_payout_post_browser.cjs
           TOR_READER_SHOTS="$RUNNER_TEMP/reader-shots" ci_timed_browser tools/s039_payout_post_browser.cjs
+          # Scale fixtures run last, after the small-catalog functional tests.
+          TOR_CLIENT_PERF_DIR="$RUNNER_TEMP/client-perf" node tools/client_perf_scale.cjs
+          export TOR_CLIENT_PERF_DIR="$RUNNER_TEMP/client-perf"
+          case "$CLIENT_PERF_PROFILE" in
+            ci) export TOR_CLIENT_PERF_HEADED=0 TOR_CLIENT_PERF_IDLE_MS=5000 ;;
+            headed-smoke) export TOR_CLIENT_PERF_HEADED=1 TOR_CLIENT_PERF_IDLE_MS=5000 ;;
+            headed-30m) export TOR_CLIENT_PERF_HEADED=1 TOR_CLIENT_PERF_IDLE_MS=1800000 ;;
+            headed-60m) export TOR_CLIENT_PERF_HEADED=1 TOR_CLIENT_PERF_IDLE_MS=3600000 ;;
+            *) echo "Invalid client perf profile" >&2; exit 2 ;;
+          esac
+          if [[ "$TOR_CLIENT_PERF_HEADED" == 1 ]]; then
+            npx playwright install --with-deps chromium
+            command -v xvfb-run
+            xvfb-run -a node tools/client_perf_session.cjs
+          else
+          TOR_CLIENT_PERF_DIR="$RUNNER_TEMP/client-perf" node tools/client_perf_session.cjs
+          fi
+          node --test tools/client_perf_acceptance.test.cjs
+          node tools/client_perf_acceptance.cjs
       - name: S059 real SQL delay, operator diagnostics and writer recovery
         run: python3 tools/operator_trace_pg_smoke.py
       - name: Preserve S059 measured acceptance
@@ -801,6 +866,14 @@ jobs:
           path: |
             ${{ runner.temp }}/s059-pg/report.json
             ${{ runner.temp }}/s059-pg/*.png
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Preserve client performance evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tor-client-perf
+          path: ${{ runner.temp }}/client-perf/*.json
           if-no-files-found: warn
           retention-days: 14
       - name: Preserve screenshots for visual review
@@ -874,7 +947,7 @@ jobs:
     timeout-minutes: 40
     services:
       postgres:
-        image: postgres:18
+        image: public.ecr.aws/docker/library/postgres:18
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: tor-cover-browser-ci-superuser
@@ -921,6 +994,14 @@ jobs:
         with:
           name: tor-owner-cover-real-pg-s3-390-1440
           path: ${{ runner.temp }}/cover-browser-shots/*.png
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Save HOME resource measurements
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tor-client-perf-home-cover
+          path: ${{ runner.temp }}/cover-browser-shots/client-perf-home-*.json
           if-no-files-found: warn
           retention-days: 14
   image:
@@ -1067,7 +1148,7 @@ jobs:
     timeout-minutes: 55
     services:
       postgres:
-        image: postgres:18
+        image: public.ecr.aws/docker/library/postgres:18
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: tor-obs09-pg
@@ -1145,7 +1226,7 @@ jobs:
     timeout-minutes: 25
     services:
       postgres:
-        image: postgres:18
+        image: public.ecr.aws/docker/library/postgres:18
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: tor-f02-ci-superuser
@@ -1227,7 +1308,7 @@ jobs:
     needs: [select, preflight]
     if: ${{ !cancelled() && needs.preflight.result == 'success' && (needs.select.result != 'success' || fromJSON(needs.select.outputs.suites || '{"paid_e2e":true}').paid_e2e) }}
     runs-on: ubuntu-24.04
-    timeout-minutes: ${{ ((github.event_name == 'workflow_dispatch' && inputs.collect_coverage) || (github.event_name == 'pull_request' && contains(format('-{0}-', github.head_ref), '-test-coverage-'))) && 75 || 35 }}
+    timeout-minutes: ${{ (((github.event_name == 'workflow_dispatch' && inputs.collect_coverage) || (github.event_name == 'pull_request' && contains(format('-{0}-', github.head_ref), '-test-coverage-'))) || (matrix.lane == 'paid' && ((github.event_name == 'pull_request' && (contains(format('-{0}-', github.head_ref), '-drop-u-scale-reader-') || startsWith(github.head_ref, 'test/drop-u-release-consolidated-'))) || (github.event_name == 'workflow_dispatch' && inputs.drop_u_reader_load)))) && 75 || 35 }}
     strategy:
       fail-fast: false
       matrix:
@@ -1239,7 +1320,7 @@ jobs:
       import_evidence: ${{ steps.foundation.outputs.import_evidence }}
     services:
       postgres:
-        image: postgres:18
+        image: public.ecr.aws/docker/library/postgres:18
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: tor-ci-postgres
@@ -1309,6 +1390,8 @@ jobs:
           TOR_TEST_S3_ACCESS_KEY: tor-chapter-ci-user
           TOR_TEST_S3_SECRET_KEY: tor-chapter-ci-secret-only
           TOR_PAID_E2E_LANE: ${{ matrix.lane }}
+          TOR_CI_PG_CONTAINER_ID: ${{ job.services.postgres.id }}
+          TOR_CI_DROP_U_READER_LOAD: ${{ (matrix.lane == 'paid' && github.event_name == 'workflow_dispatch' && inputs.drop_u_reader_load) && '1' || '0' }}
           TOR_PAID_READER_SHOTS: ${{ runner.temp }}/tor-paid-reader-visual
         run: bash tools/ci_paid_e2e_acceptance.sh
       - name: Collect coverage after successful runtime acceptance
@@ -1346,7 +1429,7 @@ jobs:
       foundation_evidence: ${{ steps.foundation.outputs.foundation_evidence }}
     services:
       postgres:
-        image: postgres:18
+        image: public.ecr.aws/docker/library/postgres:18
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: tor-ci-postgres
@@ -1455,7 +1538,7 @@ jobs:
       foundation_evidence: ${{ steps.foundation.outputs.foundation_evidence }}
     services:
       postgres:
-        image: postgres:18
+        image: public.ecr.aws/docker/library/postgres:18
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: tor-ci-postgres

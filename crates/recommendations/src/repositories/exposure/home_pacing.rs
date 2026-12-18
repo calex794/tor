@@ -1,6 +1,6 @@
 //! Bounded owner-side read of nonfinancial observations for trusted campaign
 //! scopes. The homepage must not run a full report for every candidate.
-use super::{report::limits, PgExposure, PgExposureHealth};
+use super::{report::limits, PgExposure};
 use crate::domain::exposure::{ExposureError, MIN_OBSERVED_SAMPLE, MIN_OBSERVER_COVERAGE_PERCENT};
 use sqlx::Row;
 use std::{collections::BTreeSet, time::Duration};
@@ -65,13 +65,13 @@ impl PgExposure {
         )
         .fetch_one(&mut *tx)
         .await?;
-        let health = PgExposureHealth::report_in(&mut tx, 1, until_epoch).await?;
+        let health = self.read_source.health(&mut tx, 1, until_epoch).await?;
         let healthy = health.current.complete(1);
         let mut rows = Vec::with_capacity(campaigns.len());
         if healthy && !campaigns.is_empty() {
             let campaign_ids = campaigns.iter().map(|&(id, _)| id).collect::<Vec<_>>();
             let book_ids = campaigns.iter().map(|&(_, id)| id).collect::<Vec<_>>();
-            let results = sqlx::query(
+            let results = sqlx::query(self.read_source.sql(
                 "SELECT scope.campaign_id,scope.book_id,
                         sum(h.opportunities)::bigint AS opportunities,
                         sum(h.rendered)::bigint AS rendered,
@@ -85,7 +85,7 @@ impl PgExposure {
                    AND h.bucket<to_timestamp($3::bigint::double precision)
                  GROUP BY scope.campaign_id,scope.book_id
                  ORDER BY scope.campaign_id",
-            )
+            ))
             .bind(campaign_ids)
             .bind(book_ids)
             .bind(until_epoch)
@@ -123,7 +123,11 @@ impl PgExposure {
     }
 }
 
-fn qualify(opportunities: Option<i64>, rendered: Option<i64>, views: Option<i64>) -> Option<u64> {
+pub(super) fn qualify(
+    opportunities: Option<i64>,
+    rendered: Option<i64>,
+    views: Option<i64>,
+) -> Option<u64> {
     let (opportunities, rendered, views) = (opportunities?, rendered?, views?);
     if opportunities <= 0
         || rendered < MIN_OBSERVED_SAMPLE
