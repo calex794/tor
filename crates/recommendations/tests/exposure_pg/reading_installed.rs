@@ -148,6 +148,51 @@ async fn reading_installed_atomic_admission_and_retention() {
             .await,
         Err(ExposureError::Forbidden)
     );
+    // One free edition slot, two distinct new editions. Checking each
+    // claim against the pre-batch count in isolation would accept both.
+    sqlx::query(
+        "INSERT INTO flow_reading_editions(sid,edition,segments)
+         SELECT $1,edition,1 FROM generate_series(3,513) edition",
+    )
+    .bind(sid)
+    .execute(&mut owner)
+    .await
+    .unwrap();
+    assert_eq!(
+        store
+            .append_reading_batch(&keys, binding, epoch, &[first, second, first])
+            .await,
+        Err(ExposureError::Capacity)
+    );
+    let removed = sqlx::query("DELETE FROM flow_reading_editions WHERE sid=$1 AND edition>=3")
+        .bind(sid)
+        .execute(&mut owner)
+        .await
+        .unwrap();
+    assert_eq!(removed.rows_affected(), 511);
+    let excess: Vec<_> = (1..=65)
+        .map(|bits| SignedFrame {
+            tag,
+            frame: ReadingFrame::new(window, bit, 0, bits).unwrap(),
+        })
+        .collect();
+    assert_eq!(
+        store
+            .append_reading_batch(&keys, binding, epoch, &excess)
+            .await,
+        Err(ExposureError::Capacity)
+    );
+    // Neither rejection may leave receipts or extend the session.
+    let unacknowledged: bool = sqlx::query_scalar(
+        "SELECT last_seen=started_at AND NOT EXISTS (
+           SELECT 1 FROM flow_reading_receipts JOIN flow_reading_grants USING(digest)
+           WHERE sid=$1) FROM flow_reading_sessions WHERE sid=$1",
+    )
+    .bind(sid)
+    .fetch_one(&f.pool)
+    .await
+    .unwrap();
+    assert!(unacknowledged);
     // Block the last write. Projection and last_seen must roll back together.
     let mut held = owner.begin().await.unwrap();
     sqlx::query("LOCK TABLE public.flow_reading_receipts IN SHARE MODE")
@@ -298,5 +343,5 @@ async fn reading_installed_atomic_admission_and_retention() {
     assert_eq!(totals(&f.pool).await, after);
     owner.close().await.unwrap();
     f.cleanup().await;
-    println!("FLOW_READING_INSTALLED_OK atomic=true rotation=true exact_replay=true revocation=true ttl=true");
+    println!("FLOW_READING_INSTALLED_OK atomic=true batch_caps=true rotation=true exact_replay=true revocation=true ttl=true");
 }

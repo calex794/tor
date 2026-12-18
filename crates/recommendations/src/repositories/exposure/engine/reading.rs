@@ -87,11 +87,11 @@ impl Admission {
         now: u64,
     ) -> Result<Option<Claim>, ExposureError> {
         let bytes = packet.frame.encode();
-        if self
-            .receipts
-            .chunks_exact(FRAME_BYTES)
-            .any(|saved| saved == bytes)
-        {
+        let (saved, remainder) = self.receipts.as_chunks::<FRAME_BYTES>();
+        if !remainder.is_empty() {
+            return Err(ExposureError::Unavailable);
+        }
+        if saved.contains(&bytes) {
             keys.authenticate(self.grant, &packet.tag)
                 .ok_or(ExposureError::Forbidden)?;
             return Ok(None);
