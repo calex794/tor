@@ -178,7 +178,7 @@ impl Runtime {
     pub fn spawn_compact_worker(&self) -> Option<CompactWorker> {
         self.compact
             .as_ref()
-            .map(|collector| CompactWorker::spawn(collector.store()))
+            .map(|collector| CompactWorker::spawn(collector.store(), collector.shadow))
     }
 
     pub fn issuer(&self) -> Arc<dyn ObservationIssuer> {
@@ -208,7 +208,7 @@ impl Runtime {
                     "/api/v1/flow/observations",
                     post(ingest::event).layer(DefaultBodyLimit::max(4096)),
                 )
-                .route("/assets/flow-observations.js", get(client::script))
+                .route("/assets/flow-observations.js", get(client::asset))
                 .route("/odmen/audience/exposure", get(report::page))
                 .with_state(self),
         ))

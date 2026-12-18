@@ -1,4 +1,4 @@
-//! One opt-in per render. An offer is not an entitlement. The database
+//! One active session per login and epoch. An offer is not an entitlement. The database
 //! checks the live publication and login even on idempotent retries.
 use super::{
     clock, epoch_fence, fixed, restore_grant, unsigned, ExposureError, GrantKeyring, PgFlowEngine,
@@ -7,20 +7,24 @@ use super::{
 use crate::domain::flow_engine::reading_session::grant::{GrantReply, GrantRequest};
 use sha2::Digest;
 
+mod link;
+
 const RENEW_BEFORE: u64 = 120;
 
 async fn latest(
     tx: &mut Transaction<'_, Postgres>,
     sid: i64,
+    edition: i64,
 ) -> Result<Option<PgRow>, ExposureError> {
     Ok(sqlx::query(
         "SELECT g.sid,g.edition,g.digest,g.key_id,g.issued_at,g.expires_at,
                 s.epoch,s.started_at,s.last_seen,s.closed_at,s.due_at
          FROM public.flow_reading_sessions s
          JOIN public.flow_reading_grants g ON g.sid=s.sid
-         WHERE s.sid=$1 ORDER BY g.ordinal DESC LIMIT 1",
+         WHERE s.sid=$1 ORDER BY (g.edition=$2) DESC,g.ordinal DESC LIMIT 1",
     )
     .bind(sid)
+    .bind(edition)
     .fetch_optional(&mut **tx)
     .await?)
 }
@@ -82,25 +86,17 @@ impl PgFlowEngine {
         }
         let epoch = epoch.ok_or(ExposureError::Unavailable)?;
         epoch_fence(&mut tx, Some(epoch), false).await?;
-        let (sid, edition, initial) = match request {
+        let (sid, edition, new_link) = match request {
             GrantRequest::Start(offer) => {
                 let now = clock(&mut tx).await? / 1000;
-                let (sid, edition) = keys
+                let (nonce, edition, rendered) = keys
                     .verify_offer(&offer, epoch, binding, now)
                     .ok_or(ExposureError::Forbidden)?;
-                // Serialize duplicate starts even before the parent exists.
-                sqlx::query("SELECT pg_advisory_xact_lock($1::bigint)")
-                    .bind(-sid)
-                    .execute(&mut *tx)
-                    .await?;
-                let initial = sqlx::query_scalar::<_, i64>(
-                    "SELECT sid FROM public.flow_reading_sessions WHERE sid=$1 FOR UPDATE",
-                )
-                .bind(sid)
-                .fetch_optional(&mut *tx)
-                .await?
-                .is_none();
-                (sid, edition, initial)
+                let key = keys
+                    .reading_link(binding, epoch)
+                    .ok_or(ExposureError::Unavailable)?;
+                let (sid, link) = link::open(&mut tx, key, nonce, rendered).await?;
+                (sid, edition, link)
             }
             GrantRequest::Renew(tag) => {
                 let row = lock_grant(&mut tx, keys, binding, tag).await?;
@@ -111,13 +107,14 @@ impl PgFlowEngine {
                 if now >= row.try_get::<i64, _>("expires_at")? {
                     return Err(ExposureError::Expired);
                 }
-                (row.try_get("sid")?, row.try_get("edition")?, false)
+                (row.try_get("sid")?, row.try_get("edition")?, None)
             }
             GrantRequest::Forget(_) => return Err(ExposureError::Invalid),
         };
-        let now = clock(&mut tx).await? / 1000;
+        let server_time_ms = clock(&mut tx).await?;
+        let now = server_time_ms / 1000;
         let mut prior = None;
-        let (tag, grant) = if initial {
+        let (tag, grant) = if new_link.is_some() {
             let scope = Scope {
                 session_id: unsigned(sid)?,
                 edition_id: unsigned(edition)?,
@@ -128,12 +125,10 @@ impl PgFlowEngine {
             keys.issue(scope, unsigned(now)?)
                 .ok_or(ExposureError::Forbidden)?
         } else {
-            let row = latest(&mut tx, sid)
+            let row = latest(&mut tx, sid, edition)
                 .await?
                 .ok_or(ExposureError::Forbidden)?;
-            if row.try_get::<i64, _>("epoch")? != epoch
-                || row.try_get::<i64, _>("edition")? != edition
-            {
+            if row.try_get::<i64, _>("epoch")? != epoch {
                 return Err(ExposureError::Forbidden);
             }
             let old = restore_grant(&row, epoch, binding)?;
@@ -145,16 +140,22 @@ impl PgFlowEngine {
             prior = Some(digest.to_vec());
             let record = old.record();
             let now = unsigned(now)?;
-            if !(record.issued_at..record.expires_at).contains(&now) {
-                return Err(ExposureError::Expired);
+            let target = unsigned(edition)?;
+            if now < record.issued_at {
+                return Err(ExposureError::TooEarly);
             }
-            if record.expires_at - now > RENEW_BEFORE
-                || record.expires_at == record.scope.session_started_at + 86400
+            if record.scope.edition_id == target
+                && now < record.expires_at
+                && (record.expires_at - now > RENEW_BEFORE
+                    || record.expires_at == record.scope.session_started_at + 86400)
             {
                 (previous_tag, old)
             } else {
-                keys.issue(record.scope, now)
-                    .ok_or(ExposureError::Forbidden)?
+                let scope = Scope {
+                    edition_id: target,
+                    ..record.scope
+                };
+                keys.issue(scope, now).ok_or(ExposureError::Expired)?
             }
         };
         let record = grant.record();
@@ -177,9 +178,13 @@ impl PgFlowEngine {
             -2 => return Err(ExposureError::Expired),
             _ => return Err(ExposureError::Forbidden),
         }
+        if let Some(link) = new_link {
+            link.save(&mut tx, sid).await?;
+        }
         epoch_fence(&mut tx, Some(epoch), true).await?;
         tx.commit().await?;
         Ok(Some(GrantReply {
+            server_time_ms: unsigned(server_time_ms)?,
             tag,
             issued_at: record.issued_at,
             expires_at: record.expires_at,

@@ -11,7 +11,7 @@ pub type Tag = [u8; 32];
 pub const GRANT_SECONDS: u64 = 900;
 const DOMAIN: &[u8] = b"tor.flow.reading-grant.v1\0";
 
-/// Only the opt-in endpoint constructs these commands. A frame cannot
+/// Only the verified reader control path constructs these commands. A frame cannot
 /// mint its own scope or select a chapter.
 pub enum GrantRequest {
     Start([u8; 56]),
@@ -20,6 +20,7 @@ pub enum GrantRequest {
 }
 
 pub struct GrantReply {
+    pub server_time_ms: u64,
     pub tag: Tag,
     pub issued_at: u64,
     pub expires_at: u64,

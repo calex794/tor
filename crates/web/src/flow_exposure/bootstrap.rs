@@ -67,7 +67,18 @@ async fn start_inner(
                     tracing::warn!("FLOW compact shadow schema unavailable; legacy remains active");
                 }
             }
-            Ok(None) => {}
+            Ok(None) => {
+                let store = tor_recommendations::repositories::exposure::PgFlowEngine::new(
+                    runtime.accounts.pool().clone(),
+                );
+                if store.reading_available().await
+                    && let Some(keys) = super::compact_config::reading_keys()
+                {
+                    let mut collector = super::compact::Collector::new(&runtime.accounts, keys, false);
+                    collector.shadow = false;
+                    runtime.compact = Some(collector);
+                }
+            }
             Err(()) => {
                 tracing::warn!("FLOW compact shadow configuration invalid; legacy remains active");
             }

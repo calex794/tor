@@ -1,5 +1,5 @@
 //! A short-lived, stateless proof of one server render. Opening a page
-//! allocates no database state. Only a separate opt-in can redeem the proof.
+//! allocates no database state. Redemption requires the same live login.
 use super::{GrantKey, GrantKeyring, HmacSha256, Mac, Tag};
 use rand::{rngs::OsRng, RngCore};
 
@@ -20,6 +20,16 @@ fn sign(key: &GrantKey, epoch: i64, binding: Tag, header: &[u8]) -> Option<HmacS
 }
 
 impl GrantKeyring {
+    /// Short-lived lookup for one active login and FLOW epoch. No stable
+    /// account identifier is needed to union concurrent page evidence.
+    pub(crate) fn reading_link(&self, binding: Tag, epoch: i64) -> Option<Tag> {
+        let mut mac = HmacSha256::new_from_slice(&self.active.bytes).ok()?;
+        mac.update(b"tor.flow.reading-link.v1\0");
+        mac.update(&epoch.to_be_bytes());
+        mac.update(&binding);
+        Some(mac.finalize().into_bytes().into())
+    }
+
     pub fn reading_offer(
         &self,
         edition: i64,
@@ -46,7 +56,7 @@ impl GrantKeyring {
         epoch: i64,
         binding: Tag,
         now: i64,
-    ) -> Option<(i64, i64)> {
+    ) -> Option<(i64, i64, i64)> {
         let valid = std::iter::once(&self.active)
             .chain(&self.previous)
             .any(|key| {
@@ -57,7 +67,7 @@ impl GrantKeyring {
         let edition = i64::from_be_bytes(bytes[8..16].try_into().ok()?);
         let rendered = i64::from_be_bytes(bytes[16..24].try_into().ok()?);
         (valid && sid > 0 && edition > 0 && (0..TTL).contains(&now.checked_sub(rendered)?))
-            .then_some((sid, edition))
+            .then_some((sid, edition, rendered))
     }
 }
 

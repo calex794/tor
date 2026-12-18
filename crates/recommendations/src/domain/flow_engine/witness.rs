@@ -62,6 +62,15 @@ fn mac(key: &Key, row: &Witness) -> Option<HmacSha256> {
 }
 
 impl Keyring {
+    /// Reading-only installations have no shadow signing configuration.
+    /// This process key lives exactly as long as its managed FLOW worker.
+    /// Another worker cannot admit these grants across an epoch boundary.
+    pub fn for_reading_epoch() -> Option<Self> {
+        let mut bytes = [0; 32];
+        OsRng.try_fill_bytes(&mut bytes).ok()?;
+        Self::new(Key::new(1, bytes)?, None)
+    }
+
     pub fn new(active: Key, previous: Option<Key>) -> Option<Self> {
         if previous.as_ref().is_some_and(|key| key.id == active.id) {
             return None;

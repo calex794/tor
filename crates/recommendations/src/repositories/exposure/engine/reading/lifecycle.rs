@@ -6,6 +6,19 @@ const BATCH: i64 = 32;
 const DETAIL_SECONDS: i64 = 72 * 3600;
 
 impl PgFlowEngine {
+    pub async fn reading_available(&self) -> bool {
+        let probe = sqlx::query_scalar::<_, bool>(
+            "SELECT to_regclass('public.flow_reading_live') IS NOT NULL
+             AND (SELECT count(*)=3 FROM public._sqlx_migrations
+                  WHERE version BETWEEN 202999212255 AND 202999212257 AND success)",
+        )
+        .fetch_one(&self.pool);
+        matches!(
+            tokio::time::timeout(std::time::Duration::from_millis(300), probe).await,
+            Ok(Ok(true))
+        )
+    }
+
     /// Returns counts of closed sessions and erased detail trees. A locked
     /// row is skipped until a later sweep. Empty work is not a drain proof.
     pub async fn maintain_reading_sessions(&self) -> Result<(u64, u64), ExposureError> {
@@ -58,6 +71,17 @@ impl PgFlowEngine {
             .fetch_one(&mut *tx)
             .await?;
         }
+        // A closed link rejects outstanding render offers for their 120s
+        // lifetime. Erase it separately from the retained anonymous detail.
+        sqlx::query(
+            "DELETE FROM public.flow_reading_live WHERE sid IN
+               (SELECT sid FROM public.flow_reading_live WHERE unlink_at <= $1
+                ORDER BY unlink_at,sid LIMIT $2 FOR UPDATE SKIP LOCKED)",
+        )
+        .bind(now)
+        .bind(BATCH)
+        .execute(&mut *tx)
+        .await?;
         let removed = sqlx::query(
             "WITH candidates AS (
                SELECT sid FROM public.flow_reading_sessions

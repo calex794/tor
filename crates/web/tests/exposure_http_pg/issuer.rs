@@ -111,7 +111,7 @@ fn near_expiry(f: &Fixture, sid: i64, edition: i64, issued: u64) -> Value {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires disposable PostgreSQL 18 tor_ci"]
-async fn verified_render_opt_in_renewal_and_erasure() {
+async fn verified_render_automatic_start_renewal_and_erasure() {
     let f = Fixture::new().await;
     let (chapter, version) = seed(&f);
     let catalog = PgCatalog::connect(&f.url).await.unwrap();
@@ -139,11 +139,11 @@ async fn verified_render_opt_in_renewal_and_erasure() {
     let raw = URL_SAFE_NO_PAD.decode(offer).unwrap();
     let sid = i64::from_be_bytes(raw[..8].try_into().unwrap());
     let count = format!("SELECT count(*) FROM flow_reading_grants WHERE sid={sid}");
-    let start = json!({"action":"start","offer":offer,"consent":true});
-    let refused = json!({"action":"start","offer":offer,"consent":false});
+    let start = json!({"action":"start","offer":offer});
+    let refused = json!({"action":"start","offer":offer,"chapter":chapter});
     private(
         &control(&app, &cookies, &csrf, &refused).await,
-        StatusCode::FORBIDDEN,
+        StatusCode::BAD_REQUEST,
     );
     private(
         &control(&app, &cookies, "invalid", &start).await,
@@ -161,22 +161,30 @@ async fn verified_render_opt_in_renewal_and_erasure() {
         control(&app, &cookies, &csrf, &start)
     );
     let first = reply(one).await;
-    assert_eq!(first, reply(two).await);
+    assert_eq!(tag(&first), tag(&reply(two).await));
     let issued = first["issued_at"].as_u64().unwrap();
     assert_eq!(first["expires_at"], issued + 900);
     let early = json!({"action":"renew","grant":first["grant"]});
     assert_eq!(
-        first,
-        reply(control(&app, &cookies, &csrf, &early).await).await
+        tag(&first),
+        tag(&reply(control(&app, &cookies, &csrf, &early).await).await)
     );
+    assert_eq!(sql(&f.url, &count), "1");
+
+    let tab = page(&app, chapter, &cookies).await;
+    let other = tab.split_once(marker).unwrap().1.split('"').next().unwrap();
+    assert_ne!(other, offer);
+    let another = json!({"action":"start","offer":other});
+    let shared = reply(control(&app, &cookies, &csrf, &another).await).await;
+    assert_eq!(tag(&shared), tag(&first));
     assert_eq!(sql(&f.url, &count), "1");
 
     let renew = near_expiry(&f, sid, version, issued);
     let second = reply(control(&app, &cookies, &csrf, &renew).await).await;
     assert_ne!(renew["grant"], second["grant"]);
     assert_eq!(
-        second,
-        reply(control(&app, &cookies, &csrf, &renew).await).await
+        tag(&second),
+        tag(&reply(control(&app, &cookies, &csrf, &renew).await).await)
     );
     assert_eq!(sql(&f.url, &count), "2");
     let window = second["issued_at"].as_u64().unwrap() / 900 * 30;
@@ -212,6 +220,10 @@ async fn verified_render_opt_in_renewal_and_erasure() {
         &control(&app, &cookies, &csrf, &start).await,
         StatusCode::FORBIDDEN,
     );
+    private(
+        &control(&app, &cookies, &csrf, &another).await,
+        StatusCode::FORBIDDEN,
+    );
     sql(
         &f.url,
         &format!(
@@ -223,5 +235,5 @@ async fn verified_render_opt_in_renewal_and_erasure() {
         ),
     );
     f.cleanup().await;
-    println!("FLOW_READING_ISSUER_OK opt_in=true renewal=true replaced_denied=true erased=true");
+    println!("FLOW_READING_ISSUER_OK automatic=true renewal=true replaced_denied=true erased=true");
 }

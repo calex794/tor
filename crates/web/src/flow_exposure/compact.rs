@@ -31,6 +31,7 @@ pub(super) struct Collector {
     keys: Arc<Keyring>,
     editorial_enabled: bool,
     heartbeat_enabled: bool,
+    pub(super) shadow: bool,
 }
 
 impl Collector {
@@ -40,6 +41,7 @@ impl Collector {
             keys: Arc::new(keys),
             editorial_enabled,
             heartbeat_enabled: false,
+            shadow: true,
         }
     }
 
@@ -102,6 +104,9 @@ pub(super) async fn event(state: &Runtime, headers: &HeaderMap, request: Request
             _ => StatusCode::SERVICE_UNAVAILABLE,
         };
         return private_response(status, &[]);
+    }
+    if !collector.shadow {
+        return private_response(StatusCode::UNSUPPORTED_MEDIA_TYPE, &[]);
     }
     if bytes.first() == Some(&heartbeat::VERSION) {
         if !collector.heartbeat_enabled {

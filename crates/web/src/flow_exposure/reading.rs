@@ -1,5 +1,4 @@
-//! Control messages are opt-in only, separate from binary evidence and
-//! normal JSON card events. No telemetry script is activated by a marker.
+//! Reading commands are distinct from binary evidence and JSON card events.
 use super::Runtime;
 use crate::auth_cookies::private_response;
 use axum::{
@@ -34,7 +33,10 @@ pub(super) fn marker(state: &Runtime, page: ReadingPage) -> Option<String> {
         time::OffsetDateTime::now_utc().unix_timestamp(),
     )?;
     Some(format!(
-        "<meta name=\"tor-reading-offer\" content=\"{}\">",
+        concat!(
+            "<meta name=\"tor-reading-offer\" content=\"{}\">",
+            "<script defer src=\"/assets/flow-observations.js?reading=3\"></script>"
+        ),
         URL_SAFE_NO_PAD.encode(offer)
     ))
 }
@@ -42,7 +44,7 @@ pub(super) fn marker(state: &Runtime, page: ReadingPage) -> Option<String> {
 #[derive(Deserialize)]
 #[serde(tag = "action", rename_all = "lowercase", deny_unknown_fields)]
 enum Command {
-    Start { consent: bool, offer: String },
+    Start { offer: String },
     Renew { grant: String },
     Forget { grant: String },
 }
@@ -61,11 +63,7 @@ async fn execute(
     command: Command,
 ) -> Result<Option<GrantReply>, ExposureError> {
     let request = match command {
-        Command::Start {
-            consent: true,
-            offer,
-        } => GrantRequest::Start(decode(offer)?),
-        Command::Start { consent: false, .. } => return Err(ExposureError::Forbidden),
+        Command::Start { offer } => GrantRequest::Start(decode(offer)?),
         Command::Renew { grant } => GrantRequest::Renew(decode(grant)?),
         Command::Forget { grant } => GrantRequest::Forget(decode(grant)?),
     };
@@ -109,6 +107,7 @@ pub(super) async fn event(state: &Runtime, headers: &HeaderMap, request: Request
             let body = serde_json::json!({
                 "grant": URL_SAFE_NO_PAD.encode(reply.tag),
                 "issued_at": reply.issued_at,
+                "server_time_ms": reply.server_time_ms,
                 "expires_at": reply.expires_at,
             });
             return private_response(Json(body), &[]);

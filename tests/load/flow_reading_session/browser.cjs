@@ -5,7 +5,8 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const {chromium} = require('playwright');
-const source = fs.readFileSync(path.join(__dirname, 'model.js'));
+const source = fs.readFileSync(path.join(__dirname, '../../../crates/web/assets/flow_reading_core.js'), 'utf8') +
+  fs.readFileSync(path.join(__dirname, 'model.js'), 'utf8');
 const records = [];
 let loseAck = true;
 const html = '<!doctype html><meta charset="utf-8"><style>body{margin:0}.segment{height:240px;width:100%;}</style>' +

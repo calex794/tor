@@ -42,6 +42,26 @@ fn pinned_directive(directive: &str) -> bool {
     dialog_only_directive(directive) || script_free_directive(directive)
 }
 
+pub(super) async fn asset(query: axum::extract::RawQuery) -> Response {
+    if query.0.as_deref() == Some("reading=3") {
+        return (
+            [
+                (header::CONTENT_TYPE, "application/javascript"),
+                (header::CACHE_CONTROL, "public, max-age=300"),
+                (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+            ],
+            concat!(
+                "(() => {\n",
+                include_str!("../../assets/flow_reading_core.js"),
+                include_str!("../../assets/flow_reading.js"),
+                "})();"
+            ),
+        )
+            .into_response();
+    }
+    script().await
+}
+
 pub(super) async fn script() -> Response {
     (
         [

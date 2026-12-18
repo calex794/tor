@@ -17,9 +17,9 @@ pub struct CompactWorker {
 }
 
 impl CompactWorker {
-    pub(super) fn spawn(store: PgFlowEngine) -> Self {
+    pub(super) fn spawn(store: PgFlowEngine, shadow: bool) -> Self {
         let (stop, signal) = oneshot::channel();
-        let task = tokio::spawn(run(store, signal));
+        let task = tokio::spawn(run(store, signal, shadow));
         Self { stop, task }
     }
 
@@ -44,15 +44,23 @@ impl CompactWorker {
     }
 }
 
-async fn run(store: PgFlowEngine, mut signal: oneshot::Receiver<()>) -> bool {
+async fn run(store: PgFlowEngine, mut signal: oneshot::Receiver<()>, shadow: bool) -> bool {
     let mut pause = Duration::ZERO;
     let mut next_prune = tokio::time::Instant::now();
     let mut next_reading = next_prune;
     loop {
         tokio::select! {
             biased;
-            request = &mut signal => return request.is_ok() && drain(&store).await,
+            request = &mut signal => return request.is_ok() && (!shadow || drain(&store).await),
             () = tokio::time::sleep(pause) => {}
+        }
+        if !shadow {
+            pause = match tokio::time::timeout(STEP_LIMIT, store.maintain_reading_sessions()).await {
+                Ok(Ok((0, 0))) => PRUNE_PERIOD,
+                Ok(Ok(_)) => IDLE,
+                _ => BACKOFF,
+            };
+            continue;
         }
         pause = match tokio::time::timeout(STEP_LIMIT, step(&store)).await {
             Ok(Ok(true)) => BUSY,
