@@ -17,6 +17,9 @@ pub struct ReadingEpisodeCounts {
     pub continued_facts: i64,
     /// First observed fact too close to the earliest scanned boundary.
     pub boundary_unknown: i64,
+    /// Strictly ordered completion/start pairs with a public successor.
+    pub comparable_pairs: i64,
+    pub next_chapter_starts: i64,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -76,6 +79,8 @@ fn period(row: &PgRow, ordinal: i32) -> Result<ReadingEpisodePeriod, AudienceErr
         observed_starts: row.try_get("observed_starts").map_err(unavailable)?,
         continued_facts: row.try_get("continued_facts").map_err(unavailable)?,
         boundary_unknown: row.try_get("boundary_unknown").map_err(unavailable)?,
+        comparable_pairs: row.try_get("comparable_pairs").map_err(unavailable)?,
+        next_chapter_starts: row.try_get("next_chapter_starts").map_err(unavailable)?,
     };
     if row.try_get::<i32, _>("ordinal").map_err(unavailable)? != ordinal
         || [
@@ -83,9 +88,13 @@ fn period(row: &PgRow, ordinal: i32) -> Result<ReadingEpisodePeriod, AudienceErr
             counts.observed_starts,
             counts.continued_facts,
             counts.boundary_unknown,
+            counts.comparable_pairs,
+            counts.next_chapter_starts,
         ]
         .iter()
         .any(|&count| count < 0)
+        || counts.next_chapter_starts > counts.comparable_pairs
+        || counts.comparable_pairs > counts.continued_facts
         || counts
             .observed_starts
             .checked_add(counts.continued_facts)
