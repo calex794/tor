@@ -1,0 +1,103 @@
+'use strict';
+const {chromium} = require('playwright');
+
+module.exports = async function browserAcceptance({assert,base,endpoint,wait,stored,times,seedReaders,editions}) {
+  const browser = await chromium.launch({headless:true});
+  const [reader] = seedReaders(1);
+  const cookies = [
+    {url:base,name:'tor-dev-session',value:reader.token,httpOnly:true},
+    {url:base,name:'tor-dev-csrf',value:reader.csrf,httpOnly:true}
+  ];
+  try {
+    const url = i => base+'/reader/'+editions[i][0];
+    const guest = await browser.newPage();
+    assert.equal((await guest.goto(url(0))).status(),200);
+    assert.equal(await guest.locator('meta[name=tor-reading-offer]').count(),0);
+    await guest.close();
+    const disabled = await browser.newContext({javaScriptEnabled:false});
+    await disabled.addCookies(cookies);
+    const plain = await disabled.newPage();
+    let unexpected = 0;
+    plain.on('request',req=>{ if (req.url()===endpoint) unexpected++; });
+    assert.equal((await plain.goto(url(0))).status(),200);
+    assert.equal(await plain.locator('meta[name=tor-reading-offer]').count(),1);
+    assert.equal(unexpected,0);
+    await disabled.close();
+
+    const context = await browser.newContext({viewport:{width:950,height:780}});
+    await context.addCookies(cookies);
+    const pages = await Promise.all([context.newPage(),context.newPage()]);
+    const tags = [], windows = new Map(), progress = [0,0], errors = [];
+    const slots = [new Set(),new Set()];
+    let lost, repeated = false, delivered = 0;
+    function observe(i,body) {
+      assert.ok(body.length>=52 && body.length<=572 && body.length%52===0);
+      for (let j=0;j<body.length;j+=52) {
+        assert.equal(body[j],3);
+        assert.equal(body[j+33],1);
+        assert.ok(body.subarray(j+1,j+33).equals(tags[i]));
+        const window = Number(body.readBigUInt64LE(j+34));
+        const fg = body.readUInt32LE(j+42), active = body.readUInt32LE(j+46);
+        assert.equal(active & ~fg,0);
+        const row = windows.get(window) || [window,0,0];
+        row[1] |= fg; row[2] |= active;
+        if (fg) windows.set(window,row);
+        for (let b=0;b<30;b++) if ((fg>>>b)&1) slots[i].add(window+b);
+        progress[i] |= body.readUInt16LE(j+50);
+      }
+    }
+    await Promise.all(pages.map(async (page,i)=>{
+      page.on('pageerror',()=>errors.push('pageerror'));
+      await page.route(endpoint, async route=>{
+        try {
+          const req = route.request(), body = req.postDataBuffer();
+          if (req.headers()['content-type']==='application/vnd.tor.reading+json') {
+            assert.deepEqual(Object.keys(req.postDataJSON()).sort(),['action','offer']);
+            assert.equal(req.postDataJSON().action,'start');
+            const res = await route.fetch();
+            assert.equal(res.status(),200,'verified render did not start automatically');
+            tags[i] = Buffer.from((await res.json()).grant,'base64url');
+            return route.fulfill({response:res});
+          }
+          if (body?.[0]!==3) return route.continue();
+          const response = await route.fetch();
+          assert.equal(response.status(),204);
+          observe(i,body);
+          if (!i && !lost) {
+            lost = Buffer.from(body);
+            return route.abort('failed');
+          }
+          if (!i && lost && lost.equals(body)) repeated=true;
+          delivered++;
+          return route.fulfill({response});
+        } catch (error) {
+          errors.push(error.message.slice(0,180));
+          await route.abort().catch(()=>{});
+        }
+      });
+      assert.equal((await page.goto(url(i))).status(),200);
+      await page.locator('[data-free-progress-chapter] span[data-md-start]').first()
+        .evaluate(el=>el.scrollIntoView({block:'center'}));
+    }));
+    const end = Date.now()+110000;
+    const overlap = ()=>[...slots[0]].filter(slot=>slots[1].has(slot)).length;
+    while (!errors.length && !(overlap() && repeated && progress.every(Boolean)) && Date.now()<end) {
+      await wait(250);
+    }
+    assert.deepEqual(errors,[]);
+    assert.ok(repeated,'missing exact retry after lost HTTP ACK');
+    assert.ok(overlap()>0,'two tabs must complete the same UTC slot');
+    assert.ok(progress.every(Boolean),'both visible editions must report progress');
+    const rows = stored(tags);
+    assert.equal(rows.length,2);
+    assert.equal(rows[0][0],rows[1][0],'tabs created different sessions');
+    for (let i=0;i<2;i++) {
+      const row = rows.find(row=>Number(row[1])===editions[i][1]);
+      assert.equal(Number(row[2]),progress[i]);
+    }
+    assert.deepEqual(times(rows[0][0]),[...windows.values()].sort((a,b)=>a[0]-b[0]));
+    console.log('FLOW_V3_LIVE_BROWSER_OK',JSON.stringify({tabs:2,editions:2,sessions:1,
+      overlap:overlap(),uniqueSlots:new Set([...slots[0],...slots[1]]).size,
+      retry:repeated,delivered,auto:true,guest:false,noJS:false}));
+  } finally { await browser.close(); }
+};

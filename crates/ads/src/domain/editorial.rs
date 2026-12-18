@@ -176,7 +176,7 @@ pub struct CampaignPage {
     pub items: Vec<Campaign>,
     pub next_cursor: Option<i64>,
 }
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EditorialCard {
     pub campaign_id: i64,
     pub revision: i64,
@@ -185,7 +185,7 @@ pub struct EditorialCard {
     pub slot: PromotionSlot,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum HomeCard {
     Editorial(EditorialCard),
     Organic { book_id: i64, title: String },

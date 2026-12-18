@@ -87,6 +87,7 @@ async fn enot_opening_planner_pages_live_settings_without_spending_or_refilling(
     assert_eq!(std::env::var("GITHUB_ACTIONS").as_deref(), Ok("true"));
     let pool = PgPool::connect(&url).await.unwrap();
     let service = PgAuthoring::new(pool.clone());
+    service.probe_paid_opening_worker().await.unwrap();
     let (owner, digest) = actor(&pool).await;
     // Explicit IDs in shared CI fixtures need not advance the Book sequence.
     // Use a real sequence-generated boundary before the unconfigured book.
@@ -235,4 +236,155 @@ async fn revise(
     .execute(pool)
     .await
     .unwrap();
+}
+
+#[tokio::test]
+#[ignore = "requires disposable tor_ci PostgreSQL"]
+async fn enot_opening_ready_planner_prefilters_replay_and_rechecks_inheritance() {
+    let url = std::env::var("TEST_DATABASE_URL").unwrap();
+    assert!(url.starts_with("postgresql://tor_app:") && url.ends_with("@127.0.0.1:5432/tor_ci"));
+    assert_eq!(std::env::var("GITHUB_ACTIONS").as_deref(), Ok("true"));
+    let pool = PgPool::connect(&url).await.unwrap();
+    let service = PgAuthoring::new(pool.clone());
+    let (owner, digest) = actor(&pool).await;
+    let start = book(&pool, owner).await;
+    let cadence = PaidOpeningCadence {
+        enabled: true,
+        chapters_per_slot: 2,
+        interval_days: 1,
+        moscow_minute: 10,
+        configured_cap: 3,
+    };
+    assert_eq!(
+        service
+            .save_paid_opening_account_default(&digest, 0, cadence)
+            .await,
+        Ok(1)
+    );
+    let ids = fixtures(&pool, &service, owner, &digest, cadence).await;
+    let first = service.plan_ready_paid_opening_page(start).await.unwrap();
+    assert_eq!(first.entries.len(), 34);
+    assert_eq!(first.next_after, 0);
+    let inherited = prepared(&first, ids[0]);
+    for id in [ids[1], ids[2], ids[33]] {
+        assert_eq!(prepared(&first, id).planned_chapters, 2);
+    }
+    for &id in &ids[3..33] {
+        assert_eq!(outcome(&first, id), PaidOpeningPlanOutcome::Skipped);
+        assert_eq!(effects(&pool, id).await, (0, 0, 0, 0));
+    }
+    let replay = service.plan_ready_paid_opening_page(start).await.unwrap();
+    assert!(replay
+        .entries
+        .iter()
+        .all(|entry| entry.outcome == PaidOpeningPlanOutcome::Skipped));
+    assert_eq!(
+        service
+            .save_paid_opening_account_default(
+                &digest,
+                1,
+                PaidOpeningCadence {
+                    configured_cap: 1,
+                    ..cadence
+                },
+            )
+            .await,
+        Ok(2)
+    );
+    let revised = service.plan_ready_paid_opening_page(start).await.unwrap();
+    let next = prepared(&revised, ids[0]);
+    assert_ne!(next.policy_revision, inherited.policy_revision);
+    assert_eq!(next.planned_chapters, 1);
+    for id in [ids[1], ids[2], ids[33]] {
+        assert_eq!(outcome(&revised, id), PaidOpeningPlanOutcome::Skipped);
+        assert_eq!(effects(&pool, id).await, (1, 1, 1, 0));
+    }
+    retire_ready(&pool, &service, &digest, &[ids[0], ids[1], ids[2], ids[33]]).await;
+}
+
+async fn retire_ready(pool: &PgPool, service: &PgAuthoring, digest: &[u8; 32], ids: &[i64]) {
+    for &id in ids {
+        assert_eq!(
+            service
+                .save_paid_opening_book_settings(digest, id, (1, 1), PaidOpeningWrite::Off)
+                .await,
+            Ok(2)
+        );
+    }
+    sqlx::query(
+        "UPDATE book_paid_free_opening_slots SET policy_invalidated_at=clock_timestamp()
+         WHERE book_id=ANY($1) AND closed_at IS NULL AND policy_invalidated_at IS NULL",
+    )
+    .bind(ids)
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+#[ignore = "requires disposable tor_ci PostgreSQL"]
+async fn enot_opening_ready_planner_keeps_tail_after_transaction_limit() {
+    let url = std::env::var("TEST_DATABASE_URL").unwrap();
+    assert!(url.starts_with("postgresql://tor_app:") && url.ends_with("@127.0.0.1:5432/tor_ci"));
+    assert_eq!(std::env::var("GITHUB_ACTIONS").as_deref(), Ok("true"));
+    let pool = PgPool::connect(&url).await.unwrap();
+    let service = PgAuthoring::new(pool.clone());
+    let (owner, digest) = actor(&pool).await;
+    let start = book(&pool, owner).await;
+    let cadence = PaidOpeningCadence {
+        enabled: true,
+        chapters_per_slot: 1,
+        interval_days: 1,
+        moscow_minute: 10,
+        configured_cap: 1,
+    };
+    let mut ids = Vec::new();
+    for _ in 0..35 {
+        let id = book(&pool, owner).await;
+        sqlx::query("UPDATE books SET visibility='public' WHERE id=$1")
+            .bind(id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert_eq!(
+            service
+                .save_paid_opening_book_settings(
+                    &digest,
+                    id,
+                    (1, 0),
+                    PaidOpeningWrite::Override(cadence),
+                )
+                .await,
+            Ok(1)
+        );
+        ids.push(id);
+    }
+    let first = service.plan_ready_paid_opening_page(start).await.unwrap();
+    assert_eq!(first.entries.len(), 32);
+    assert_eq!(first.next_after, ids[31]);
+    for &id in &ids[..32] {
+        assert_eq!(prepared(&first, id).planned_chapters, 1);
+    }
+    for &id in &ids[32..] {
+        assert_eq!(effects(&pool, id).await, (0, 0, 0, 0));
+    }
+    let tail = service
+        .plan_ready_paid_opening_page(first.next_after)
+        .await
+        .unwrap();
+    assert_eq!(tail.entries.len(), 3);
+    assert_eq!(tail.next_after, 0);
+    for &id in &ids[32..] {
+        assert_eq!(prepared(&tail, id).planned_chapters, 1);
+    }
+    let replay = service.plan_ready_paid_opening_page(start).await.unwrap();
+    assert_eq!(replay.entries.len(), 35);
+    assert!(replay
+        .entries
+        .iter()
+        .all(|entry| entry.outcome == PaidOpeningPlanOutcome::Skipped));
+    for &id in &ids {
+        assert_eq!(effects(&pool, id).await, (1, 1, 1, 0));
+    }
+    retire_ready(&pool, &service, &digest, &ids).await;
 }

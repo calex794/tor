@@ -1,4 +1,4 @@
-use super::{limits, PgEditorial};
+use super::{begin_read, limits, PgEditorial};
 use crate::domain::editorial::*;
 use crate::domain::home_allocation::MAX_CANDIDATES;
 use crate::domain::home_mix::{allocate, Candidate, Policy, Source};
@@ -36,12 +36,21 @@ macro_rules! live_choices_sql {
               OR (b.access_level='adult' AND EXISTS(SELECT 1 FROM users u WHERE u.id=$1 AND u.account_state='active' AND (u.adult_enabled OR EXISTS(SELECT 1 FROM user_level_grants g WHERE g.user_id=u.id AND g.level='pro_adult' AND g.is_active))))
               OR (b.access_level='pro_adult' AND EXISTS(SELECT 1 FROM users u JOIN user_level_grants g ON g.user_id=u.id WHERE u.id=$1 AND u.account_state='active' AND g.level='pro_adult' AND g.is_active)))
             AND NOT EXISTS(SELECT 1 FROM rec_book_preferences p WHERE p.user_id=$1 AND p.book_id=b.id AND p.hidden AND p.expires_at>now())
+            AND NOT EXISTS(SELECT 1 FROM rec_topic_preferences p JOIN books source_book ON source_book.id=b.id
+              WHERE p.user_id=$1 AND (source_book.genres && p.excluded_genres
+                OR source_book.tags && p.excluded_tags OR source_book.fandoms && p.excluded_fandoms
+                OR source_book.owner_user_id=ANY(p.excluded_owner_ids)))
         ), choices AS (
           SELECT c.id,c.revision,c.book_id,c.title,c.priority,
             1::bigint AS duplicate_rank
           FROM visible c
           WHERE NOT c.is_host
             AND ($3::bigint IS NULL OR EXISTS(SELECT 1 FROM visible WHERE is_host))
+            AND (c.slot NOT IN ('home_featured','home_promo_strip') OR (
+              NOT EXISTS(SELECT 1 FROM reader_book_positions p WHERE p.user_id=$1 AND p.book_id=c.book_id)
+              AND NOT EXISTS(SELECT 1 FROM reader_chapter_starts p WHERE p.user_id=$1 AND p.book_id=c.book_id)
+              AND NOT EXISTS(SELECT 1 FROM reader_chapter_completions p WHERE p.user_id=$1 AND p.book_id=c.book_id)
+            ))
             -- Only the free-chapter shelf has an editorial genre guard.
             -- With complete, explicitly disjoint genres and no shared tags,
             -- an administrator's priority cannot displace relevant organic books.
@@ -115,17 +124,25 @@ impl PgEditorial {
         slot: PromotionSlot,
         host: Option<i64>,
     ) -> Result<bool, EditorialError> {
-        Ok(sqlx::query_scalar(
+        // Keep the same server-side bounds even if the caller cancels. Set up
+        // the read-only transaction in one round trip, before touching storage.
+        // Probe eligibility only for matching live campaigns: a negative hint
+        // must not require a catalogue-wide join, especially on an empty slot.
+        let mut tx = begin_read(&self.pool).await?;
+        let present = sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM editorial_campaigns c
-             JOIN rec_materializable_books b ON b.id=c.book_id
              WHERE c.slot=$1 AND c.status='active'
                AND c.starts_at<=now() AND c.ends_at>now()
-               AND ($2::bigint IS NULL OR c.book_id<>$2))",
+               AND ($2::bigint IS NULL OR c.book_id<>$2)
+               AND (SELECT true FROM rec_materializable_books b
+                    WHERE b.id=c.book_id LIMIT 1) IS TRUE)",
         )
         .bind(slot.as_str())
         .bind(host)
-        .fetch_one(&self.pool)
-        .await?)
+        .fetch_one(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(present)
     }
 
     pub(super) async fn live_cards(
@@ -140,8 +157,7 @@ impl PgEditorial {
         {
             return Err(EditorialError::Invalid);
         }
-        let mut tx = self.pool.begin().await?;
-        limits(&mut tx, true).await?;
+        let mut tx = begin_read(&self.pool).await?;
         let weighted_home = slot == PromotionSlot::HomePromoStrip;
         let query = sqlx::query(if weighted_home {
             WEIGHTED_HOME_SQL

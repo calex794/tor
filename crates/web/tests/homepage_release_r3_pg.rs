@@ -167,6 +167,52 @@ async fn release_projection_preserves_order_caps_and_live_authority() {
     let latest_id = u64::try_from(books[1]).unwrap();
     assert_eq!(check(&pg, &url, 1).await[0], latest_id);
     check(&pg, &url, 12).await;
+    // Exclusions must precede both R5 limits. A skipped newest book must
+    // backfill from the next eligible release, including a multi-chapter book.
+    let digest = stamp.to_be_bytes().repeat(2);
+    let digest_hex = format!("{stamp:032x}{stamp:032x}");
+    pg_sql(
+        &url,
+        &format!(
+            "INSERT INTO sessions(user_id,token_hash,expires_at)
+           VALUES({owner},decode('{digest_hex}','hex'),now()+interval '1 hour');
+         UPDATE books SET tags=ARRAY['release-omitted'] WHERE id={latest_id};
+         INSERT INTO rec_topic_preferences(user_id,revision,excluded_tags)
+           VALUES({owner},1,ARRAY['release-omitted'])"
+        ),
+    );
+    let reader =
+        PgShowcases::new(pool.clone()).with_session_digest(Some(digest.try_into().unwrap()));
+    let releases = ReleaseShowcases::new(&reader)
+        .recent_free_releases(1)
+        .await
+        .unwrap();
+    assert_eq!(releases[0].id, u64::try_from(books[0]).unwrap());
+    pg_sql(
+        &url,
+        &format!(
+            "UPDATE books SET tags=ARRAY['release-omitted'] WHERE id={};
+         UPDATE books SET tags=ARRAY[]::text[] WHERE id={latest_id}",
+            books[0]
+        ),
+    );
+    let releases = ReleaseShowcases::new(&reader)
+        .recent_free_releases(24)
+        .await
+        .unwrap();
+    assert_eq!(releases[0].id, latest_id);
+    assert!(!releases
+        .iter()
+        .any(|b| b.id == u64::try_from(books[0]).unwrap()));
+    pg_sql(
+        &url,
+        &format!(
+            "DELETE FROM rec_topic_preferences WHERE user_id={owner};
+         DELETE FROM sessions WHERE token_hash=decode('{digest_hex}','hex');
+         UPDATE books SET tags=ARRAY[]::text[] WHERE id={}",
+            books[0]
+        ),
+    );
     let all = check(&pg, &url, 24).await;
     for id in &books {
         let id = u64::try_from(*id).unwrap();

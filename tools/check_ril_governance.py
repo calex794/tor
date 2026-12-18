@@ -1167,13 +1167,18 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
                     "timeout_at(deadline, guard.campaign_book(campaign))",
                     "timeout_at(deadline, query)")
         owner_reads = (
-            r"\bstate\s*\.\s*store\s*\.\s*report_campaign_book\(&filter,\s*book\)",
-            r"\bstate\s*\.\s*store\s*\.\s*report\(&filter\)",
-            r"\bstate\s*\.\s*store\s*\.\s*report_campaign_book_closed_with_health\(&filter,\s*book\)",
-            r"\bstate\s*\.\s*store\s*\.\s*report_closed_with_health\(&filter\)",
+            r"\bstore\s*\.\s*report_campaign_book\(&filter,\s*book\)",
+            r"\bstore\s*\.\s*report\(&filter\)",
+            r"\bstore\s*\.\s*report_campaign_book_closed_with_health\(&filter,\s*book\)",
+            r"\bstore\s*\.\s*report_closed_with_health\(&filter\)",
+            r"\bstore\s*\.\s*report_campaign_book_closed\(&filter,\s*book\)",
+            r"\bstore\s*\.\s*report_closed\(&filter\)",
         )
         bounded_owner_reads = (
             all(re.search(pattern, body) for pattern in owner_reads)
+            and re.search(r'let store = state\s*\.\s*store\s*\.clone\(\)\s*\.with_compact_reads\(dataset == Some\("compact"\)\);', body)
+            and "selection.dataset(state.compact_only)" in body
+            and "state.compact_only && dataset == Some(\"legacy\")" in body
             and "match (window, campaign_book)" in body
             and "(ReportWindow::Closed, Some(book))" in body
             and "(ReportWindow::Closed, None)" in body
@@ -1183,12 +1188,32 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
             errors.append(f"{label}: exposure report must remain a bounded live administrator read")
     editorial_route = (entry["source"] == "crates/web/src/editorial_http/mod.rs"
                        and admin_key in {("GET", "/odmen/promotion/editorial", "admin::page"),
-                                         ("POST", "/odmen/promotion/editorial", "admin::submit")})
+                                         ("POST", "/odmen/promotion/editorial", "admin::submit"),
+                                         ("GET", "/odmen/promotion/home", "home_admin::page"),
+                                         ("POST", "/odmen/promotion/home", "home_admin::submit")})
     audited_editorial = editorial_route and policy == "admin_editorial"
     if editorial_route or policy == "admin_editorial":
         required = ("administrator(&state, &headers)", "Duration::from_millis(950)",
                     "tokio::time::timeout(", "secure(StatusCode::SERVICE_UNAVAILABLE, &[])")
-        operation = ".campaigns(after)" if entry["method"] == "GET" else ".execute(&actor, &form.command_key, &command)"
+        home_policy = entry["template"] == "/odmen/promotion/home"
+        if home_policy:
+            operation = ".page(query.before)" if entry["method"] == "GET" else ".execute(&actor, &form.command_key, command)"
+            if entry["method"] == "GET":
+                if body.count("administrator(&state, &headers).await?") != 2 or not (
+                    body.index("administrator(&state, &headers).await?") < body.find(operation)
+                    < body.rindex("administrator(&state, &headers).await?")
+                ):
+                    errors.append(f"{label}: policy history requires live administrator before and after read")
+            else:
+                origin = "state.cookies.same_origin(&headers)"
+                csrf = "state.cookies.valid_csrf(&headers, &form.csrf_token)"
+                actor = "administrator(&state, &headers).await?"
+                if not all(marker in body for marker in (origin, csrf, actor, operation)) or not (
+                    body.index(actor) < body.index(origin) < body.index(csrf) < body.index(operation)
+                ):
+                    errors.append(f"{label}: home policy write requires actor, origin and CSRF before command")
+        else:
+            operation = ".campaigns(after)" if entry["method"] == "GET" else ".execute(&actor, &form.command_key, &command)"
         if not (audited_editorial and all(marker in body for marker in required)
                 and operation in body and "session_actor(&digest)" in evidence
                 and "!actor.administrator" in evidence and "StatusCode::FORBIDDEN" in evidence):
@@ -2697,6 +2722,28 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
                 )) and "session_token_digest(&token)" in body
             else:
                 scoped = False
+        elif (entry["source"] == "crates/web/src/recommendation_http/mod.rs"
+              and entry["template"] == "/me/recommendations/topics"):
+            repo = _production((root / "crates/recommendations/src/repositories/feedback/topic_preferences.rs")
+                               .read_text(encoding="utf-8"))
+            scoped = (
+                entry["method"] == "POST"
+                and entry["handler"] == "topics::submit"
+                and policy == "scoped"
+                and _contains_scoped_call(body, {"save_topic_preferences"})
+                and all(marker in body for marker in (
+                    "api::csrf(&state, &headers, &form.csrf_token)",
+                    "api::actor(&state, &headers).await",
+                    "Err(status) => return deny(status)",
+                ))
+                and all(marker in repo for marker in (
+                    "WHERE id=$1 AND account_state='active' FOR UPDATE",
+                    "WHERE user_id=$1 AND token_hash=$2",
+                    "revoked_at IS NULL AND expires_at>now() FOR SHARE",
+                    "current.unwrap_or(0) != settings.revision",
+                    "ON CONFLICT(user_id) DO UPDATE",
+                ))
+            )
         elif retired_policy:
             # No actor-bound mutation is permitted after retirement. The exact
             # route must instead prove guarded terminal 410 and no analytics IO.
@@ -3310,7 +3357,9 @@ def check(root: Path = ROOT) -> list[str]:
             except OSError:
                 source_cache[path]["session_user"] = ""
         if (entry.get("source") == "crates/web/src/editorial_http/mod.rs"
-                and entry.get("handler") in {"admin::page", "admin::submit"}):
+                and entry.get("handler") in {
+                    "admin::page", "admin::submit", "home_admin::page", "home_admin::submit",
+                }):
             child = _strip_comments(_production(path.read_text(encoding="utf-8")))
             imported = re.search(r"use\s+super::\{[^}]*\badministrator\b", child)
             parent = _functions((root / entry["source"]).read_text(encoding="utf-8"))
@@ -3360,6 +3409,19 @@ def check(root: Path = ROOT) -> list[str]:
                 source_cache[path]["actor"] = parent.get("actor", "") if imported else ""
             except OSError:
                 source_cache[path]["actor"] = ""
+        if (entry.get("source") == "crates/web/src/recommendation_http/mod.rs"
+                and entry.get("handler") == "topics::submit"
+                and entry.get("template") == "/me/recommendations/topics"):
+            try:
+                child = _production(path.read_text(encoding="utf-8"))
+                api = _functions((root / "crates/web/src/recommendation_http/api.rs")
+                                 .read_text(encoding="utf-8"))
+                imported = re.search(r"use\s+super::\{\s*api,\s*Runtime\s*\}", child)
+                for helper in ("actor", "csrf"):
+                    source_cache[path][helper] = api.get(helper, "") if imported else ""
+            except OSError:
+                source_cache[path]["actor"] = ""
+                source_cache[path]["csrf"] = ""
         if _retired_policy(entry):
             try:
                 api = _functions((root / "crates/web/src/recommendation_http/api.rs")

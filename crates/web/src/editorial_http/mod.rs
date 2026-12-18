@@ -1,5 +1,6 @@
 //! Native editorial administration and optional public placements. No SQL here.
 mod admin;
+mod home_admin;
 mod observation;
 pub(crate) use observation::guard as observation_guard;
 pub(crate) mod display;
@@ -33,6 +34,10 @@ pub(crate) fn routes(accounts: PgAccounts, cookies: CookiePolicy) -> Router {
             "/odmen/promotion/editorial",
             get(admin::page).post(admin::submit),
         )
+        .route(
+            "/odmen/promotion/home",
+            get(home_admin::page).post(home_admin::submit),
+        )
         .layer(DefaultBodyLimit::max(4096))
         .with_state(Runtime {
             accounts,
@@ -41,6 +46,10 @@ pub(crate) fn routes(accounts: PgAccounts, cookies: CookiePolicy) -> Router {
             enabled: enabled(),
         })
 }
+pub(super) fn home_policy_enabled() -> bool {
+    std::env::var("TOR_HOME_POLICY_ENABLED").as_deref() == Ok("1")
+}
+
 pub(crate) fn enabled() -> bool {
     crate::product_defaults::enabled("TOR_EDITORIAL_PROMOTION_ENABLED")
 }

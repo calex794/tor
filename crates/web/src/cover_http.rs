@@ -157,12 +157,13 @@ pub(super) async fn homepage_with_cdn(
     cards: &[pages::PublicBookCard],
     updates: &[pages::PublicBookCard],
     rising: &[pages::PublicBookCard],
+    genres: &[pages::PublicBookCard],
     covers: &std::collections::HashSet<u64>,
     issuer: Option<&dyn tor_contracts::exposure::ObservationIssuer>,
 ) -> Result<axum::response::Html<String>, StatusCode> {
-    let html = pages::home_observed(cards, covers, updates, rising, issuer);
+    let html = pages::home_observed(cards, covers, updates, rising, genres, issuer);
     let mut ids = std::collections::HashSet::new();
-    for book in cards.iter().chain(updates).chain(rising) {
+    for book in cards.iter().chain(updates).chain(rising).chain(genres) {
         ids.insert(book.id);
     }
     let ids = ids.into_iter().collect::<Vec<_>>();

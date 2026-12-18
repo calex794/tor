@@ -48,8 +48,78 @@ async fn a_05_authority_pool_acquisition_is_bounded_and_recovers() {
     let result = accounts.session_actor(&[0; 32]).await;
     assert!(matches!(result, Err(sqlx::Error::PoolTimedOut)));
     assert!(started.elapsed() < Duration::from_millis(600));
+    let started = Instant::now();
+    let result = accounts.active_session_user(&[0; 32]).await;
+    assert!(matches!(result, Err(sqlx::Error::PoolTimedOut)));
+    assert!(started.elapsed() < Duration::from_millis(600));
     drop(held);
     assert!(accounts.session_actor(&[0; 32]).await.unwrap().is_none());
+    assert!(accounts
+        .active_session_user(&[0; 32])
+        .await
+        .unwrap()
+        .is_none());
+}
+
+#[tokio::test]
+#[ignore = "requires disposable tor_ci PostgreSQL"]
+async fn a_05_identity_only_matches_fresh_authority_without_roles() {
+    let (accounts, user, digest) = fixture("identity-only").await;
+    let check = |digest: [u8; 32], expected| {
+        let accounts = &accounts;
+        async move {
+            let actor = accounts.session_actor(&digest).await.unwrap();
+            assert_eq!(actor.map(|actor| actor.actor.user_id.get()), expected);
+            assert_eq!(
+                accounts.active_session_user(&digest).await.unwrap(),
+                expected
+            );
+        }
+    };
+    check(digest, Some(user)).await;
+    sqlx::query("INSERT INTO account_roles(user_id,role) VALUES($1,'author')")
+        .bind(user)
+        .execute(accounts.pool())
+        .await
+        .unwrap();
+    check(digest, Some(user)).await;
+    sqlx::query("UPDATE users SET account_state='suspended' WHERE id=$1")
+        .bind(user)
+        .execute(accounts.pool())
+        .await
+        .unwrap();
+    check(digest, None).await;
+    sqlx::query("UPDATE users SET account_state='active' WHERE id=$1")
+        .bind(user)
+        .execute(accounts.pool())
+        .await
+        .unwrap();
+    // Suspension revokes the existing login. Reactivating the account
+    // must not resurrect its token.
+    check(digest, None).await;
+    let fresh = session_token_digest(&format!("identity-only-fresh-{user}"));
+    accounts
+        .insert_session(user, &fresh, NonZeroU32::new(3600).unwrap())
+        .await
+        .unwrap();
+    check(fresh, Some(user)).await;
+    sqlx::query(
+        "UPDATE sessions SET created_at=now()-INTERVAL '2 days',
+         expires_at=now()-INTERVAL '1 day' WHERE token_hash=$1",
+    )
+    .bind(fresh.as_slice())
+    .execute(accounts.pool())
+    .await
+    .unwrap();
+    check(fresh, None).await;
+    let current = session_token_digest(&format!("identity-only-current-{user}"));
+    accounts
+        .insert_session(user, &current, NonZeroU32::new(3600).unwrap())
+        .await
+        .unwrap();
+    check(current, Some(user)).await;
+    assert!(accounts.revoke_session(&current).await.unwrap());
+    check(current, None).await;
 }
 
 #[tokio::test]

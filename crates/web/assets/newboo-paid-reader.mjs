@@ -7,6 +7,10 @@ const MAX_MEDIA_BYTES = 8 * 1024 * 1024;
 const MAX_MEDIA_CIPHERTEXT_BYTES = MAX_MEDIA_BYTES + 16;
 const MAX_MEDIA_DIMENSION = 8192;
 const MAX_MEDIA_PIXELS = 32 * 1024 * 1024;
+// Resident verified raster budget, not a bound on total Chromium process memory.
+const MAX_RESIDENT_MEDIA_PIXELS = MAX_MEDIA_PIXELS;
+const MAX_RESIDENT_MEDIA_BYTES = 16 * 1024 * 1024;
+const verifiedMediaInfo = new WeakMap();
 
 const fail = () => new Error("Не удалось безопасно открыть оплаченную главу.");
 
@@ -346,6 +350,7 @@ export async function decryptPaidAsset(
     } finally {
       bitmap.close();
     }
+    verifiedMediaInfo.set(blob, { width, height });
     return blob;
   } finally {
     clear.fill(0);
@@ -424,6 +429,8 @@ export function privateImageLoader(root, chapter, version, purchase, csrf, s3Ori
   let running = 0;
   const work = [];
   const live = new Map();
+  let residentPixels = 0;
+  let residentBytes = 0;
   const queued = new Set();
   const waitUntilOffscreen = new WeakSet();
   const MAX_VISIBLE_URLS = 12;
@@ -435,13 +442,21 @@ export function privateImageLoader(root, chapter, version, purchase, csrf, s3Ori
     frame.replaceChildren(document.createTextNode(message));
     frame.setAttribute("role", "status");
   };
+  const release = frame => {
+    const entry = live.get(frame);
+    if (!entry) return;
+    live.delete(frame);
+    residentPixels -= entry.pixels;
+    residentBytes -= entry.bytes;
+    URL.revokeObjectURL(entry.url);
+  };
   const dispose = () => {
     closed = true;
     observer?.disconnect();
-    for (const url of live.values()) URL.revokeObjectURL(url);
-    live.clear();
+    for (const frame of live.keys()) release(frame);
     work.length = 0;
     queued.clear();
+    known.clear();
   };
   window.addEventListener("pagehide", dispose, { once: true });
   const load = async ({ frame, id, alt }) => {
@@ -455,19 +470,33 @@ export function privateImageLoader(root, chapter, version, purchase, csrf, s3Ori
             body: JSON.stringify({ purchase_id: purchase }) }
         ), chapter, version, id, s3Origin);
       if (closed || !frame.isConnected) return;
-      const url = URL.createObjectURL(blob);
-      // Never retain unbounded image Blobs while reading a long chapter.
-      while (live.size >= MAX_VISIBLE_URLS) {
-        const [previous, previousURL] = live.entries().next().value;
-        live.delete(previous);
-        URL.revokeObjectURL(previousURL);
+      const info = verifiedMediaInfo.get(blob);
+      requireValue(info && blob.size > 0);
+      const pixels = info.width * info.height;
+      requireValue(pixels <= MAX_RESIDENT_MEDIA_PIXELS && blob.size <= MAX_RESIDENT_MEDIA_BYTES);
+      // Account for verified dimensions and compressed bytes, not just URLs.
+      // Evict before allocating another URL. Prefer frames outside the viewport.
+      while (live.size >= MAX_VISIBLE_URLS ||
+          residentPixels + pixels > MAX_RESIDENT_MEDIA_PIXELS ||
+          residentBytes + blob.size > MAX_RESIDENT_MEDIA_BYTES) {
+        const previous = [...live.keys()].find(candidate => {
+          const rect = candidate.getBoundingClientRect();
+          return rect.bottom <= 0 || rect.top >= window.innerHeight;
+        }) || live.keys().next().value;
+        requireValue(previous);
+        const height = Math.round(previous.getBoundingClientRect().height);
+        // Keep the reading location when replacing an already measured image.
+        if (height > 0) previous.style.minHeight = Math.min(height, 760) + "px";
+        release(previous);
         placeholder(previous, "Прокрутите к изображению для повторной загрузки.");
-        // Never create a reload loop if more than twelve images happen to be
-        // visible at once. Re-arm only after the evicted frame leaves view.
+        // Re-arm only after the evicted frame has left the observation area.
         waitUntilOffscreen.add(previous);
         if (!closed && previous.isConnected) observer?.observe(previous);
       }
-      live.set(frame, url);
+      const url = URL.createObjectURL(blob);
+      live.set(frame, { url, pixels, bytes: blob.size });
+      residentPixels += pixels;
+      residentBytes += blob.size;
       const image = document.createElement("img");
       image.className = "reader-content__image";
       image.alt = alt;
@@ -475,19 +504,21 @@ export function privateImageLoader(root, chapter, version, purchase, csrf, s3Ori
       image.decoding = "async";
       image.referrerPolicy = "no-referrer";
       image.addEventListener("load", () => {
+        if (closed || live.get(frame)?.url !== url) return;
+        frame.style.removeProperty("min-height");
         frame.classList.add("is-loaded");
         frame.classList.remove("is-error");
         frame.removeAttribute("role");
       }, { once: true });
       image.addEventListener("error", () => {
-        URL.revokeObjectURL(url);
-        if (live.get(frame) !== url) return;
-        live.delete(frame);
+        if (live.get(frame)?.url !== url) return;
+        release(frame);
         placeholder(frame, "Не удалось отобразить иллюстрацию.");
       }, { once: true });
       image.src = url;
       frame.replaceChildren(image);
     } catch {
+      release(frame);
       if (!closed && frame.isConnected) {
         placeholder(frame, "Иллюстрация недоступна. Проверьте покупку и обновите страницу.");
       }

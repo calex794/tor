@@ -9,6 +9,9 @@ mod conversions;
 pub(crate) mod discovery;
 mod flow_consent;
 mod generations;
+mod home_discovery;
+pub use home_discovery::HomeDiscoveryCard;
+mod interests;
 mod maintenance;
 mod observations;
 mod organic;
@@ -23,6 +26,7 @@ pub use shelf_policy::{ShelfShareAuditRow, ShelfShareSnapshot};
 pub use shelf_preview::ShelfCardPreview;
 mod sources;
 mod status;
+mod topic_preferences;
 
 // Public preference CAS versions include a retention epoch in their high digits.
 pub(super) const REVISION_STRIDE: i64 = 1_000_000_000;

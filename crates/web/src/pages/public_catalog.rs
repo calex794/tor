@@ -9,7 +9,11 @@ mod catalog_active_filters;
 mod catalog_filters;
 mod catalog_pagination;
 mod catalog_taxonomy_selects;
+mod day_top;
 use cards::book_cards;
+pub(crate) use day_top::{
+    discovery_section as low_exposure_section, section as day_popularity_section,
+};
 use tor_contracts::exposure::{ExposureSurface, ObservationIssuer};
 type Observer<'a> = Option<(&'a dyn ObservationIssuer, ExposureSurface)>;
 
@@ -46,13 +50,18 @@ fn recent_genre_shelves(
     }
 
     let mut html = String::new();
+    let mut seen = HashSet::new();
     for (index, genre) in genres.into_iter().enumerate() {
         let matches: Vec<_> = books
             .iter()
             .filter(|book| book.genres.iter().any(|value| value.trim() == genre))
+            .filter(|book| seen.insert(book.id))
             .take(4)
             .cloned()
             .collect();
+        if matches.is_empty() {
+            continue;
+        }
         let genre_html = escape_html(genre);
         let genre_url = encode_search_term(genre);
         let label = format!("Недавно добавленные книги жанра {genre}");
@@ -116,6 +125,7 @@ fn home_body(
     covers: &HashSet<u64>,
     updates: &[PublicBookCard],
     rising: &[PublicBookCard],
+    genre_books: &[PublicBookCard],
     issuer: Option<&dyn ObservationIssuer>,
 ) -> Html<String> {
     let observer = issuer.map(|issuer| (issuer, ExposureSurface::Home));
@@ -138,7 +148,11 @@ fn home_body(
         )
         .replace(
             "<!--PUBLIC_BOOKS-->",
-            &book_cards(books, latest, "Недавно добавленные книги", covers, observer),
+            &if latest && books.is_empty() {
+                "<p class=\"ui-empty-state\">Других подходящих новинок пока нет.</p>".to_owned()
+            } else {
+                book_cards(books, latest, "Недавно добавленные книги", covers, observer)
+            },
         )
         .replace(
             "<!--RECENT_RELEASES-->",
@@ -151,7 +165,7 @@ fn home_body(
         .replace(
             "<!--GENRE_SHELVES-->",
             &if latest {
-                recent_genre_shelves(books, covers, observer)
+                recent_genre_shelves(genre_books, covers, observer)
             } else {
                 String::new()
             },
@@ -203,9 +217,10 @@ pub fn home_observed(
     covers: &HashSet<u64>,
     updates: &[PublicBookCard],
     rising: &[PublicBookCard],
+    genre_books: &[PublicBookCard],
     issuer: Option<&dyn ObservationIssuer>,
 ) -> Html<String> {
-    home_body(books, true, covers, updates, rising, issuer)
+    home_body(books, true, covers, updates, rising, genre_books, issuer)
 }
 
 #[cfg(test)]
@@ -215,7 +230,7 @@ pub fn home_recent_with_growth(
     updates: &[PublicBookCard],
     rising: &[PublicBookCard],
 ) -> Html<String> {
-    home_body(books, true, covers, updates, rising, None)
+    home_body(books, true, covers, updates, rising, books, None)
 }
 
 /// Explicitly released books only; independent of the existing added-book shelf.
@@ -225,19 +240,19 @@ pub fn home_recent_with_updates(
     covers: &HashSet<u64>,
     updates: &[PublicBookCard],
 ) -> Html<String> {
-    home_body(books, true, covers, updates, &[], None)
+    home_body(books, true, covers, updates, &[], books, None)
 }
 
 /// Demo mode cannot claim recent insertion order; only the PG projection can.
 pub fn home(books: &[PublicBookCard]) -> Html<String> {
-    home_body(books, false, &HashSet::new(), &[], &[], None)
+    home_body(books, false, &HashSet::new(), &[], &[], &[], None)
 }
 
 /// F-04 read model supplies descending creation identity, never a false daily top
 /// or a claim about publication time, rating or personal recommendations.
 #[cfg(test)]
 pub fn home_recent_with_covers(books: &[PublicBookCard], covers: &HashSet<u64>) -> Html<String> {
-    home_body(books, true, covers, &[], &[], None)
+    home_body(books, true, covers, &[], &[], books, None)
 }
 
 pub fn catalog(books: &[PublicBookCard]) -> Html<String> {
@@ -346,7 +361,7 @@ pub fn catalog_search_observed(
 
 #[cfg(test)]
 pub fn home_recent(books: &[PublicBookCard]) -> Html<String> {
-    home_body(books, true, &HashSet::new(), &[], &[], None)
+    home_body(books, true, &HashSet::new(), &[], &[], books, None)
 }
 
 #[cfg(test)]
@@ -466,7 +481,7 @@ mod home_tests {
     fn empty_recent_home_never_invents_featured_books() {
         let html = home_recent(&[]).0;
         assert!(!html.contains("home-spotlight-card"));
-        assert!(html.contains("Каталог пока наполняется"));
+        assert!(html.contains("Других подходящих новинок пока нет."));
     }
 
     #[test]

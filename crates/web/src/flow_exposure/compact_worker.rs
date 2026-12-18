@@ -1,0 +1,240 @@
+//! Separately supervised trial projection: never retires the legacy collector.
+use super::Counters;
+use std::{
+    sync::{atomic::Ordering, Arc},
+    time::Duration,
+};
+use tokio::sync::Notify;
+use tokio::{sync::oneshot, task::JoinHandle};
+use tor_recommendations::{domain::exposure::ExposureError, repositories::exposure::PgFlowEngine};
+
+const GRACE_MS: i64 = 30_000;
+const BUSY: Duration = Duration::from_millis(5);
+// Wake on durable admissions; poll as a recovery fallback, not a busy timer.
+const IDLE: Duration = Duration::from_secs(1);
+const BACKOFF: Duration = Duration::from_secs(1);
+const STEP_LIMIT: Duration = Duration::from_secs(2);
+const DRAIN_LIMIT: Duration = Duration::from_secs(6);
+const PRUNE_PERIOD: Duration = Duration::from_secs(60);
+
+pub struct CompactWorker {
+    stop: oneshot::Sender<()>,
+    task: JoinHandle<bool>,
+}
+
+impl CompactWorker {
+    pub(super) fn spawn(
+        store: PgFlowEngine,
+        wake: Arc<Notify>,
+        health: Option<Arc<Counters>>,
+        cards_enabled: bool,
+    ) -> Self {
+        let (stop, signal) = oneshot::channel();
+        let task = tokio::spawn(run(store, signal, wake, health, cards_enabled));
+        Self { stop, task }
+    }
+
+    pub(super) fn abort(self) {
+        self.task.abort();
+    }
+
+    /// The admission endpoint and renderer must both have stopped accepting work.
+    /// A timeout, SQL error, process loss or uncertain journal reports false, never empty.
+    pub async fn shutdown_after_http_drained(self) -> bool {
+        let Self { stop, mut task } = self;
+        if stop.send(()).is_err() {
+            return false;
+        }
+        match tokio::time::timeout(DRAIN_LIMIT + STEP_LIMIT, &mut task).await {
+            Ok(Ok(drained)) => drained,
+            _ => {
+                task.abort();
+                false
+            }
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+enum WaitState {
+    Initial,
+    Busy,
+    HealthyIdle,
+    ErrorBackoff,
+}
+
+impl WaitState {
+    fn delay(self) -> Duration {
+        match self {
+            Self::Initial => Duration::ZERO,
+            Self::Busy => BUSY,
+            Self::HealthyIdle => IDLE,
+            Self::ErrorBackoff => BACKOFF,
+        }
+    }
+}
+
+async fn wait_for_step(
+    state: WaitState,
+    stop: &mut oneshot::Receiver<()>,
+    wake: &Notify,
+) -> Option<bool> {
+    tokio::select! {
+        biased;
+        request = stop => Some(request.is_ok()),
+        () = tokio::time::sleep(state.delay()) => None,
+        () = wake.notified(), if matches!(state, WaitState::HealthyIdle) => None,
+    }
+}
+
+async fn run(
+    store: PgFlowEngine,
+    mut signal: oneshot::Receiver<()>,
+    wake: Arc<Notify>,
+    health: Option<Arc<Counters>>,
+    cards_enabled: bool,
+) -> bool {
+    if !cards_enabled {
+        return run_reading_only(store, signal).await;
+    }
+    let mut state = WaitState::Initial;
+    let mut next_reap = tokio::time::Instant::now();
+    // Avoid a retention sweep competing with the first HTTP requests.
+    let mut next_prune = tokio::time::Instant::now() + PRUNE_PERIOD;
+    let mut next_reading = next_prune;
+    loop {
+        if let Some(requested) = wait_for_step(state, &mut signal, &wake).await {
+            return requested && drain(&store).await;
+        }
+        let reap_due = tokio::time::Instant::now() >= next_reap;
+        match tokio::time::timeout(STEP_LIMIT, step(&store, reap_due)).await {
+            Ok(Ok((projected, reaped))) => {
+                state = if projected || reaped == Some(true) {
+                    WaitState::Busy
+                } else {
+                    WaitState::HealthyIdle
+                };
+                if let Some(reaped) = reaped {
+                    next_reap = tokio::time::Instant::now() + if reaped { BUSY } else { IDLE };
+                }
+            }
+            _ => {
+                if let Some(health) = health.as_ref() {
+                    health.failed.fetch_add(1, Ordering::Release);
+                }
+                state = WaitState::ErrorBackoff;
+                next_reap = tokio::time::Instant::now() + BACKOFF;
+            }
+        }
+        if tokio::time::Instant::now() >= next_reading {
+            next_reading = tokio::time::Instant::now() + maintain_reading(&store).await;
+        }
+        if tokio::time::Instant::now() >= next_prune {
+            if !matches!(
+                tokio::time::timeout(STEP_LIMIT, store.prune_hourly()).await,
+                Ok(Ok(_))
+            ) {
+                tracing::warn!("FLOW compact hourly cleanup incomplete");
+            }
+            next_prune = tokio::time::Instant::now() + PRUNE_PERIOD;
+        }
+    }
+}
+
+// V3 admission commits before acknowledgement, so no separate reading
+// queue needs to be drained. Reuse this worker in reading-only legacy mode.
+async fn run_reading_only(store: PgFlowEngine, mut signal: oneshot::Receiver<()>) -> bool {
+    let mut pause = Duration::ZERO;
+    loop {
+        tokio::select! {
+            biased;
+            request = &mut signal => return request.is_ok(),
+            () = tokio::time::sleep(pause) => {}
+        }
+        pause = maintain_reading(&store).await;
+    }
+}
+
+async fn maintain_reading(store: &PgFlowEngine) -> Duration {
+    match tokio::time::timeout(STEP_LIMIT, store.maintain_reading_sessions()).await {
+        Ok(Ok((0, 0))) => PRUNE_PERIOD,
+        Ok(Ok(_)) => IDLE,
+        _ => {
+            tracing::warn!("FLOW reading session cleanup incomplete");
+            BACKOFF
+        }
+    }
+}
+
+async fn step(store: &PgFlowEngine, reap_due: bool) -> Result<(bool, Option<bool>), ExposureError> {
+    let projected = store.project_next().await?;
+    let reaped = if reap_due {
+        Some(store.reap_next(GRACE_MS).await?)
+    } else {
+        None
+    };
+    Ok((projected, reaped))
+}
+
+async fn drain(store: &PgFlowEngine) -> bool {
+    tokio::time::timeout(DRAIN_LIMIT, async {
+        loop {
+            let attempt = async {
+                if store.project_next().await? {
+                    return Ok(false);
+                }
+                store.projection_is_clear().await
+            };
+            if matches!(
+                tokio::time::timeout(STEP_LIMIT, attempt).await,
+                Ok(Ok(true))
+            ) {
+                return true;
+            }
+            tokio::time::sleep(BUSY).await;
+        }
+    })
+    .await
+    .unwrap_or(false)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{future::Future, task::Poll};
+
+    #[tokio::test]
+    async fn stored_notification_wakes_healthy_idle() {
+        let (_send, mut stop) = oneshot::channel();
+        let wake = Notify::new();
+        wake.notify_one();
+        let mut step = std::pin::pin!(wait_for_step(WaitState::HealthyIdle, &mut stop, &wake));
+        let first = std::future::poll_fn(|cx| Poll::Ready(step.as_mut().poll(cx))).await;
+        assert_eq!(first, Poll::Ready(None));
+    }
+
+    #[tokio::test]
+    async fn stored_notification_does_not_skip_error_backoff() {
+        let (_send, mut stop) = oneshot::channel();
+        let wake = Notify::new();
+        wake.notify_one();
+        let started = tokio::time::Instant::now();
+        let mut step = std::pin::pin!(wait_for_step(WaitState::ErrorBackoff, &mut stop, &wake));
+        let first = std::future::poll_fn(|cx| Poll::Ready(step.as_mut().poll(cx))).await;
+        assert_eq!(first, Poll::Pending);
+        assert_eq!(step.await, None);
+        assert!(started.elapsed() >= BACKOFF);
+    }
+
+    #[tokio::test]
+    async fn stop_takes_precedence_over_a_stored_notification() {
+        let (send, mut stop) = oneshot::channel();
+        let wake = Notify::new();
+        wake.notify_one();
+        send.send(()).unwrap();
+        assert_eq!(
+            wait_for_step(WaitState::HealthyIdle, &mut stop, &wake).await,
+            Some(true)
+        );
+    }
+}

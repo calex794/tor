@@ -58,6 +58,7 @@ from pathlib import Path
 flags = {
     "TOR_PAID_GRANTS_ENABLED", "TOR_PAID_AUTHOR_PUBLISH_ENABLED",
     "TOR_PAID_AUTHOR_S3_ONLY_ENABLED", "TOR_FREE_PACK_READER_ENABLED",
+    "TOR_DROP_U_SELECTED_READER_ENABLED", "TOR_DROP_U_SCHEDULED_TARIFF_ENABLED",
     "TOR_CHAPTER_IMPORT_PACK_DIRECT_ENABLED", "TOR_DROP_PACK_WORKER_ENABLED",
     "TOR_DROP_PACK_PLANNER_ENABLED", "TOR_DROP_PACK_CUTOVER_ENABLED",
     # AVAIL: compatible 0/1 overrides for default-on product capabilities.
@@ -278,15 +279,24 @@ def validate(values, locations):
     # This single-service VPS guard does not accept a detached worker profile:
     # publication needs a managed worker, one reviewed generation and PACK
     # fallback for full session-bound/non-SEO readers. No flags are installed.
-    for name in (chapter_seo_worker, chapter_seo_ready):
-        if values.get(name) == "1":
-            setting(values.get(seo_mode) == "public", name, "requires-public-seo-mode")
+    tariff_requested = values.get("TOR_DROP_U_SCHEDULED_TARIFF_ENABLED") == "1"
+    chapter_seo_preparation = values.get(
+        chapter_seo_worker, "1" if tariff_requested else "0"
+    ) == "1"
+    for name, enabled in ((chapter_seo_worker, chapter_seo_preparation),
+                          (chapter_seo_ready, values.get(chapter_seo_ready) == "1")):
+        if enabled:
+            # Inferred preparation has no source line of its own. Attribute
+            # prerequisites to the explicit tariff request, not a missing key.
+            source = name if name in locations else "TOR_DROP_U_SCHEDULED_TARIFF_ENABLED"
+            setting(values.get(seo_mode) == "public", source, "requires-public-seo-mode")
             for required in (chapter_seo_generation, "TOR_FREE_S3_BUCKET",
                              "TOR_FREE_S3_PUBLIC_ORIGIN"):
-                setting(required in values, name, "missing-" + required)
+                setting(required in values, source, "missing-" + required)
     if values.get(chapter_seo_ready) == "1":
-        for required in (seo_ready, chapter_seo_worker, "TOR_FREE_PACK_READER_ENABLED"):
+        for required in (seo_ready, "TOR_FREE_PACK_READER_ENABLED"):
             setting(values.get(required) == "1", chapter_seo_ready, "requires-" + required)
+        setting(chapter_seo_preparation, chapter_seo_ready, "requires-" + chapter_seo_worker)
     if values.get(guest_reading_pilot, "0") != "0":
         for required in (chapter_seo_ready, "TOR_GUEST_PREFIX_WORKER_ENABLED"):
             setting(values.get(required) == "1", guest_reading_pilot, "requires-" + required)
@@ -313,10 +323,17 @@ def validate(values, locations):
     selected = [name for name in (*mail_flags, mail_registration, mail_support)
                 if values.get(name) == "1"]
     if selected:
-        # Production release accepts only the complete managed queue path,
-        # not legacy local MTA or a public reset queue with no sender runtime.
+        # The single worker selector implies both ingress selectors ONLY
+        # when neither legacy setting is present. A partial explicit legacy
+        # configuration is still refused. Never enable the historical MTA.
+        managed_shorthand = (
+            values.get("TOR_MAIL_DISPATCH_WORKER_ENABLED") == "1"
+            and "TOR_PASSWORD_RESET_ENABLED" not in values
+            and "TOR_PASSWORD_RESET_QUEUE_ENABLED" not in values
+        )
         for required in mail_flags:
-            setting(values.get(required) == "1", selected[0], "requires-" + required)
+            setting(managed_shorthand or values.get(required) == "1",
+                    selected[0], "requires-" + required)
         for required in (mail_key, mail_master, mail_version, mail_recipient):
             setting(required in values, selected[0], "missing-" + required)
         if not problems:
@@ -338,15 +355,60 @@ def validate(values, locations):
     if "TOR_FREE_S3_BUCKET" in values:
         setting("TOR_FREE_S3_PUBLIC_ORIGIN" in values, "TOR_FREE_S3_BUCKET",
                 "missing-TOR_FREE_S3_PUBLIC_ORIGIN")
+    # Explicit planning/cutover implies only the candidate worker when its
+    # switch is absent. Never infer the reader or the mutating cutover.
+    pack_worker = "TOR_DROP_PACK_WORKER_ENABLED"
+    pack_planner = "TOR_DROP_PACK_PLANNER_ENABLED"
+    pack_cutover = "TOR_DROP_PACK_CUTOVER_ENABLED"
+    planning = values.get(pack_planner) == "1"
+    activating = values.get(pack_cutover) == "1"
+    effective_pack_worker = values.get(
+        pack_worker, "1" if planning or activating else "0"
+    ) == "1"
+    for dependent, enabled in ((pack_planner, planning), (pack_cutover, activating)):
+        if enabled:
+            setting(effective_pack_worker, dependent, "requires-" + pack_worker)
+    if effective_pack_worker:
+        source = pack_worker if pack_worker in values else (
+            pack_planner if planning else pack_cutover
+        )
+        setting("TOR_FREE_S3_BUCKET" in values, source, "missing-TOR_FREE_S3_BUCKET")
+    if activating:
+        setting(values.get("TOR_FREE_PACK_READER_ENABLED") == "1", pack_cutover,
+                "requires-TOR_FREE_PACK_READER_ENABLED")
     if values.get("TOR_PAID_GRANTS_ENABLED") == "1":
         for required in ("TOR_CONTENT_KEK_V1", "TOR_PAID_S3_BUCKET", "TOR_PAID_S3_PUBLIC_ORIGIN"):
             setting(required in values, "TOR_PAID_GRANTS_ENABLED", "missing-" + required)
-    if values.get("TOR_PAID_AUTHOR_PUBLISH_ENABLED") == "1":
+    author_flag = "TOR_PAID_AUTHOR_PUBLISH_ENABLED"
+    s3_only_flag = "TOR_PAID_AUTHOR_S3_ONLY_ENABLED"
+    s3_only = values.get(s3_only_flag) == "1"
+    # The modern publishing mode implies its own author path only when
+    # the legacy author selector is absent. Grants always remain explicit.
+    author = values.get(author_flag, "1" if s3_only else "0") == "1"
+    if author:
         setting(values.get("TOR_PAID_GRANTS_ENABLED") == "1",
-                "TOR_PAID_AUTHOR_PUBLISH_ENABLED", "paid-grants-not-enabled")
-    if values.get("TOR_PAID_AUTHOR_S3_ONLY_ENABLED") == "1":
-        setting(values.get("TOR_PAID_AUTHOR_PUBLISH_ENABLED") == "1",
-                "TOR_PAID_AUTHOR_S3_ONLY_ENABLED", "paid-author-not-enabled")
+                author_flag if author_flag in values else s3_only_flag,
+                "paid-grants-not-enabled")
+    if s3_only:
+        setting(author, s3_only_flag, "paid-author-not-enabled")
+    selected_reader = "TOR_DROP_U_SELECTED_READER_ENABLED"
+    scheduled_tariff = "TOR_DROP_U_SCHEDULED_TARIFF_ENABLED"
+    if values.get(selected_reader) == "1":
+        setting(values.get("TOR_PAID_GRANTS_ENABLED") == "1", selected_reader,
+                "requires-TOR_PAID_GRANTS_ENABLED")
+        for required in ("TOR_FREE_S3_BUCKET", "TOR_FREE_S3_PUBLIC_ORIGIN"):
+            setting(required in values, selected_reader, "missing-" + required)
+    if values.get(scheduled_tariff) == "1":
+        # Explicit tariff admission requires both derivative workers.
+        # Missing derivative switches imply strict preparation; a deliberate
+        # stop still contradicts the dependent profile. The binary probes
+        # provider/schema readiness before starting the tariff worker.
+        for required in (selected_reader, "TOR_PAID_AUTHOR_S3_ONLY_ENABLED"):
+            setting(values.get(required) == "1", scheduled_tariff, "requires-" + required)
+        prefix_worker = "TOR_GUEST_PREFIX_WORKER_ENABLED"
+        setting(values.get(prefix_worker, "1") == "1", scheduled_tariff,
+                "requires-" + prefix_worker)
+        setting(chapter_seo_preparation, scheduled_tariff, "requires-" + chapter_seo_worker)
 
 
 try:

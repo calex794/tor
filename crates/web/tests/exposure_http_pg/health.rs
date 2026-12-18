@@ -1,5 +1,7 @@
 //! Actual managed worker, HTTP fences and disabled historical reads.
 use super::*;
+#[path = "health/expiry.rs"]
+mod expiry;
 
 async fn accounts(f: &Fixture) -> PgAccounts {
     let catalog = PgCatalog::connect(&f.url).await.unwrap();
@@ -28,6 +30,7 @@ async fn managed_stop_drains_queued_cards_before_retiring_the_epoch() {
     })
     .await
     .expect("the fixture-only worker must stop before the managed drain");
+    expiry::seed(&f);
     let accounts = accounts(&f).await;
     let (runtime, mut worker) = Runtime::new(accounts.clone(), ORIGIN.into(), false, None);
     worker.prepare().await.unwrap();
@@ -35,6 +38,7 @@ async fn managed_stop_drains_queued_cards_before_retiring_the_epoch() {
     let issuer = runtime.issuer();
     let collector = worker.spawn_managed();
     let probe = collector.probe();
+    expiry::assert_caught_up(&f).await;
     for _ in 0..64 {
         assert!(issuer.issue(f.card()).is_some());
     }

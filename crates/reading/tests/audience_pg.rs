@@ -171,9 +171,12 @@ async fn flow_reading_periods_count_accounts_once_without_truncating_or_rebuildi
     let f = fixture().await;
     assert_eq!(f.chapters.len(), 127);
     let repo = PgAudience::new(f.pool.clone());
+    episode_boundary_oracle(&f.pool).await;
     let mut before = Vec::new();
+    let mut before_episodes = Vec::new();
     for days in [1, 7, 30, 90] {
         before.push(repo.report(days).await.unwrap());
+        before_episodes.push(repo.reading_episode_report(days).await.unwrap());
     }
     // More than the old detailed-report LIMIT 100, spread over different dates.
     // No REC subject or consented profile exists: these are C's canonical facts.
@@ -250,6 +253,36 @@ async fn flow_reading_periods_count_accounts_once_without_truncating_or_rebuildi
         assert_eq!(increase(&baseline.current, &report.current), current);
         assert_eq!(increase(&baseline.previous, &report.previous), previous);
         assert!(!format!("{report:?}").contains("Private analytics title"));
+        let shadow = repo.p10_shadow_report(baseline.days).await.unwrap();
+        for (exact, estimate) in [
+            (&shadow.exact.current, shadow.current),
+            (&shadow.exact.previous, shadow.previous),
+        ] {
+            match (exact.counts, estimate.unique_readers) {
+                (Some(counts), Some(value)) => {
+                    let truth = counts.unique_readers as f64;
+                    assert!((value - truth).abs() <= 2.0_f64.max(truth * 0.15));
+                }
+                (None, None) => {}
+                _ => panic!("exact and approximate evidence disagree on availability"),
+            }
+        }
+    }
+    // Each burst of canonical facts above creates only one observed episode.
+    // The forged source, future fact and repeated delivery must not count.
+    for (baseline, (current, previous)) in
+        before_episodes.iter().zip([(1, 1), (3, 1), (4, 1), (5, 1)])
+    {
+        let report = repo.reading_episode_report(baseline.days).await.unwrap();
+        for (old, new, starts) in [
+            (&baseline.current, &report.current, current),
+            (&baseline.previous, &report.previous, previous),
+        ] {
+            let old = old.counts.unwrap_or_default();
+            let new = new.counts.unwrap_or_default();
+            assert_eq!(new.observed_starts - old.observed_starts, starts);
+            assert_eq!(new.boundary_unknown, old.boundary_unknown);
+        }
     }
     // Moderation changes current access, not the historical authorized C fact.
     let before_hold = repo.report(7).await.unwrap();
@@ -271,6 +304,15 @@ async fn flow_reading_periods_count_accounts_once_without_truncating_or_rebuildi
     let erased = repo.report(90).await.unwrap();
     assert_eq!(erased.current.counts, before[3].current.counts);
     assert_eq!(erased.previous.counts, before[3].previous.counts);
+    let erased_episodes = repo.reading_episode_report(90).await.unwrap();
+    assert_eq!(
+        erased_episodes.current.counts,
+        before_episodes[3].current.counts
+    );
+    assert_eq!(
+        erased_episodes.previous.counts,
+        before_episodes[3].previous.counts
+    );
     sqlx::query("DELETE FROM outbox_events WHERE payload->>'book_id'=$1")
         .bind(f.book.to_string())
         .execute(&f.pool)
@@ -284,6 +326,52 @@ async fn flow_reading_periods_count_accounts_once_without_truncating_or_rebuildi
     f.pool.close().await;
 }
 
+// Independent deterministic clock/evidence oracle for the production SQL tail:
+// 29m59s continues, exactly 30m starts, ties do not duplicate, the oldest
+// boundary is ambiguous, and midnight does not artificially start a visit.
+async fn episode_boundary_oracle(pool: &PgPool) {
+    let rows = sqlx::query(concat!(
+        r#"
+WITH periods(ordinal,from_at,until_at,at) AS (
+    VALUES
+        (0,'2026-01-02 00:00Z'::timestamptz,'2026-01-03 00:00Z'::timestamptz,'2026-01-03 00:00Z'::timestamptz),
+        (1,'2026-01-01 00:00Z'::timestamptz,'2026-01-02 00:00Z'::timestamptz,'2026-01-03 00:00Z'::timestamptz)
+), evidence(user_id,occurred_at,kind) AS (
+    SELECT actor,at::timestamptz,kind FROM (VALUES
+        (1,'2026-01-01 00:05:00Z',0),
+        (1,'2026-01-01 00:34:59Z',1),
+        (1,'2026-01-01 01:04:59Z',0),
+        (1,'2026-01-01 23:50:00Z',0),
+        (1,'2026-01-02 00:10:00Z',0),
+        (1,'2026-01-02 00:40:00Z',0),
+        (1,'2026-01-02 00:40:00Z',1),
+        (2,'2026-01-01 00:30:00Z',0),
+        (2,'2026-01-02 12:00:00Z',1),
+        (3,'2026-01-02 00:01:00Z',0)
+    ) AS sample(actor,at,kind)
+)
+"#,
+        // The real tail binds $2; a first parameter is needed by SQLx/PG.
+        ", unused AS (SELECT $1::integer)",
+        include_str!("../src/repositories/audience/reading_episodes.sql"),
+    ))
+    .bind(1_i32)
+    .bind(1800_f64)
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    assert_eq!(rows.len(), 2);
+    for (row, (ordinal, facts, starts, continued, unknown)) in
+        rows.iter().zip([(0, 5, 3, 2, 0), (1, 5, 3, 1, 1)])
+    {
+        assert_eq!(row.get::<i32, _>("ordinal"), ordinal);
+        assert_eq!(row.get::<i64, _>("facts"), facts);
+        assert_eq!(row.get::<i64, _>("observed_starts"), starts);
+        assert_eq!(row.get::<i64, _>("continued_facts"), continued);
+        assert_eq!(row.get::<i64, _>("boundary_unknown"), unknown);
+    }
+}
+
 #[path = "audience_pg/intent.rs"]
 mod intent;
 
@@ -292,3 +380,6 @@ mod canonical;
 
 #[path = "audience_pg/time.rs"]
 mod time;
+
+#[path = "audience_pg/retained_returns.rs"]
+mod retained_returns;

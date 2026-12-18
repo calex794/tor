@@ -19,6 +19,7 @@ mod decorate;
 mod organic;
 mod pages;
 pub(crate) mod shelf_card;
+mod topics;
 pub(crate) use api::retired;
 pub(crate) mod visits;
 
@@ -45,6 +46,10 @@ impl Runtime {
 #[derive(Clone)]
 pub(crate) struct ReaderContext(pub i64);
 
+/// Canonical IDs reserved by the homepage before its SSR render.
+#[derive(Clone)]
+pub(crate) struct HomeOccupied(pub Vec<i64>);
+
 pub(crate) fn routes(state: Runtime) -> Router {
     Router::new()
         .route("/api/v1/recommendations", get(api::feed))
@@ -64,6 +69,7 @@ pub(crate) fn routes(state: Runtime) -> Router {
             get(admin::shares_page).post(admin::shares_submit),
         )
         .route("/me/recommendations", get(pages::page))
+        .route("/me/recommendations/topics", post(topics::submit))
         .route(
             "/odmen/recommendations/shelf-preview",
             get(admin::shelf::page),
