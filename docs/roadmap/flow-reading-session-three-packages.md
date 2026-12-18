@@ -437,3 +437,24 @@ logins before the server starts, as part of catalogue setup. Failure
 diagnostics use only fixed SQL-stage labels and aggregate connection
 state under the isolated CI superuser. No role, timeout, pool-size,
 reader fallback or acceptance-threshold relaxation. New CI required.
+
+## B9 — measure the contention, stop speculative tuning
+
+Exact head 48f61c0e: browser passed; full integration and REC acceptance
+were blocked by two Rustfmt diagnostics in slices_pg.rs. HTTP mixed load
+reported 6749 requests, one failed journey and 18.08ms p95. The large
+catalogue acceptance again stopped during initial page opens. The
+database showed up to three active client connections and five active
+parallel workers. The prior identity-only optimization did not remove
+the missing-marker failure; no proven bottleneck attribution yet.
+
+Apply the two exact formatter fixes. The dedicated load job now enables
+pg_stat_statements and expands track_activity_query_size in its own
+disposable PostgreSQL container before schema install. Reset statements
+after fixture creation. Collect top-level query identifiers, execution
+times, calls, block reads/hits, temporary I/O and schema-verified relation
+names even on early assertion failure; include query identifiers and
+backend types in existing failure snapshots. No query text or parameter
+values in the profile. No change to production database settings, pool,
+deadlines, workload or acceptance criteria. The profiler may add small
+measurement overhead; separate from final performance certification.

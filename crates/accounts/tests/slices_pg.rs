@@ -54,7 +54,11 @@ async fn a_05_authority_pool_acquisition_is_bounded_and_recovers() {
     assert!(started.elapsed() < Duration::from_millis(600));
     drop(held);
     assert!(accounts.session_actor(&[0; 32]).await.unwrap().is_none());
-    assert!(accounts.active_session_user(&[0; 32]).await.unwrap().is_none());
+    assert!(accounts
+        .active_session_user(&[0; 32])
+        .await
+        .unwrap()
+        .is_none());
 }
 
 #[tokio::test]
@@ -66,7 +70,10 @@ async fn a_05_identity_only_matches_fresh_authority_without_roles() {
         async move {
             let actor = accounts.session_actor(&digest).await.unwrap();
             assert_eq!(actor.map(|actor| actor.actor.user_id.get()), expected);
-            assert_eq!(accounts.active_session_user(&digest).await.unwrap(), expected);
+            assert_eq!(
+                accounts.active_session_user(&digest).await.unwrap(),
+                expected
+            );
         }
     };
     check(Some(user)).await;

@@ -50,11 +50,35 @@ jobs:
         with:
           toolchain: '1.100.1'
       - uses: Swatinem/rust-cache@v2
+      - name: Enable isolated load SQL profiling
+        if: matrix.scenario == 'load'
+        env:
+          PG_SERVICE: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          test -n "$PG_SERVICE"
+          test "$PGHOST" = 127.0.0.1
+          test "$PGUSER" = postgres
+          test "$PGDATABASE" = postgres
+          psql -X -v ON_ERROR_STOP=1 -c "ALTER SYSTEM SET shared_preload_libraries = 'pg_stat_statements'"
+          psql -X -v ON_ERROR_STOP=1 -c "ALTER SYSTEM SET track_activity_query_size = '32768'"
+          docker restart "$PG_SERVICE" >/dev/null
+          for i in $(seq 1 60); do
+            if pg_isready -h 127.0.0.1 -p 5432 -U postgres -d postgres; then
+              break
+            fi
+            sleep 1
+          done
+          test "$(psql -XAt -v ON_ERROR_STOP=1 -c 'SHOW shared_preload_libraries')" = pg_stat_statements
+          test "$(psql -XAt -v ON_ERROR_STOP=1 -c 'SHOW track_activity_query_size')" = 32kB
       - name: Install current schema and build real server
         run: |
           bash tools/ci_prepare_isolated_pg.sh
           DATABASE_URL="$MIGRATOR_URL" cargo run --locked -p tor-migrations --bin tor-migrate
           cargo build --locked -p tor-web --bin tor-web
+      - name: Install profiler in disposable load database
+        if: matrix.scenario == 'load'
+        run: psql -X -v ON_ERROR_STOP=1 -d tor_ci -c 'CREATE EXTENSION pg_stat_statements'
       - name: Prepare Chromium
         if: matrix.scenario == 'browser'
         run: bash tools/ci_prepare_chromium.sh install-and-probe

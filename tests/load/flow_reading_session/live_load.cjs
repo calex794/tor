@@ -27,8 +27,10 @@ module.exports = async function soak({assert,base,endpoint,wait,sql,digest,reade
   function diagnose(kind, status, elapsed) {
     // Numeric pressure and fixed stage labels only. No raw statements,
     // cookies, parameters, query plans or reader identities in CI output.
-    const activity=sql(`SELECT CASE
+    const activity=sql(`SELECT coalesce(query_id::text,'unknown'),backend_type,CASE
         WHEN query ILIKE '%rec_materializable_books%' THEN 'catalogue-summary'
+        WHEN query ILIKE '%rec_%' THEN 'recommendations'
+        WHEN query ILIKE '%reader_chapter_%' THEN 'reader-progress'
         WHEN query ILIKE '%account_roles%' THEN 'role-authority'
         WHEN query ILIKE '%token_hash%' AND query ILIKE '%sessions%' THEN 'login-authority'
         WHEN query ILIKE '%flow_reading_issue%' THEN 'issuer'

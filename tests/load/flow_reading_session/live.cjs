@@ -100,6 +100,8 @@ async function run() {
     const before = Date.now();
     sql('CHECKPOINT;', 'postgres');
     console.log('FLOW_V3_SETUP_CHECKPOINT_OK elapsed_ms='+(Date.now()-before));
+    // Exclude seed/migration SQL and keep only real runtime statements.
+    sql('SELECT public.pg_stat_statements_reset();','tor_ci');
   }
   const server = spawn('./target/debug/tor-web',[],{
     stdio:['ignore','ignore','pipe'],
@@ -122,6 +124,12 @@ async function run() {
     if (mode === 'browser') await require('./live_browser.cjs')(fixture);
     else await require('./live_load.cjs')(fixture);
   } finally {
+    if (mode === 'load') {
+      // Capture evidence even when open/issue/soak assertions abort early.
+      // Never replace an actual load failure with a profiling exception.
+      try { require('./live_profile.cjs').report(sql); }
+      catch (_) { console.error('FLOW_V3_SQL_PROFILE_UNAVAILABLE'); }
+    }
     if (server.exitCode===null) server.kill('SIGTERM');
     const timeout = setTimeout(()=>server.kill('SIGKILL'),15000);
     await exit;
