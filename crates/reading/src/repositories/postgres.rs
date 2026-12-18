@@ -328,7 +328,8 @@ impl PgReader {
                   AND (following.reader_released_at IS NULL OR following.reader_released_at <= now()) \
                 ORDER BY COALESCE(following.display_order_key,following.chapter_no::BIGINT * 4294967296) LIMIT 1 \
              ) AS next_public ON TRUE \
-             WHERE c.id = $1 AND b.visibility = 'public' AND b.visibility_status = 'active' AND NOT b.admin_hold \
+             WHERE c.id = $1 AND b.id=(SELECT target.book_id FROM chapters target WHERE target.id=$1) \
+               AND b.visibility = 'public' AND b.visibility_status = 'active' AND NOT b.admin_hold \
                AND NOT b.is_deleted AND c.visibility = 'public' AND c.access_level = 'free' \
                AND NOT c.admin_hold AND NOT c.is_deleted \
                AND (c.reader_released_at IS NULL OR c.reader_released_at <= now()) \

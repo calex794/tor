@@ -194,7 +194,7 @@ mod cases {
 
     #[tokio::test]
     async fn public_script_asset_keeps_its_cache_policy() {
-        let output = apply(script().await).await;
+        let output = apply(script(axum::extract::RawQuery(None)).await).await;
         assert_eq!(output.status(), StatusCode::OK);
         assert_eq!(
             output.headers()[header::CACHE_CONTROL],

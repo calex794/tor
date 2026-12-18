@@ -66,6 +66,18 @@ pub(super) fn from_env(mode: Mode) -> Result<Option<Keyring>, ()> {
     settings(&active, previous.as_deref()).map(Some).ok_or(())
 }
 
+// V3 is independent of the V1/V2 shadow experiment. Respect configured
+// rotation. A malformed configured secret must not select a fallback key.
+pub(super) fn reading_keys() -> Option<Keyring> {
+    let active = std::env::var("TOR_FLOW_COMPACT_ACTIVE_KEY").unwrap_or_default();
+    let previous = std::env::var("TOR_FLOW_COMPACT_PREVIOUS_KEY").ok();
+    if active.is_empty() && previous.is_none() {
+        Keyring::for_reading_epoch()
+    } else {
+        settings(&active, previous.as_deref())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -51,6 +51,12 @@ pub(super) fn page_with_shadow(
         r#"<section class="section"><div class="container audience-books-width"><p class="eyebrow">Администратору сайта</p><h1>Наблюдаемые показы книг</h1><p><a href="/odmen/audience">Аудитория</a></p><p>Показ: не менее 60% карточки непрерывно видимо одну секунду при открытой активной вкладке. Браузер сообщает это по подтверждённому сервером протоколу наблюдений. Это не уникальные люди и не оплачиваемые рекламные показы.</p>"#,
     );
     body.push_str(&crate::flow_navigation::links(q.days));
+    write!(
+        body,
+        r#"<p><a href="/odmen/audience/exposure?view=reading-sessions&amp;days={}">Читательские сессии (по сайту)</a></p>"#,
+        q.days
+    )
+    .expect("String");
     match dataset {
         Some("compact") => body.push_str(r#"<p data-testid="exposure-dataset">FLOW COMPACT. Пакеты и часовые агрегаты новой аналитики; полнота сбора определяется по отдельным закрытым часам. <a href="/odmen/audience/exposure?dataset=legacy">Архив LEGACY</a>.</p>"#),
         Some("legacy") => body.push_str(r#"<p data-testid="exposure-dataset">LEGACY — отдельный исторический источник. <a href="/odmen/audience/exposure?dataset=compact">FLOW COMPACT</a>.</p>"#),
