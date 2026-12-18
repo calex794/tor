@@ -104,7 +104,7 @@ async fn run(
 }
 
 async fn step(store: &PgFlowEngine, reap_due: bool) -> Result<(bool, Option<bool>), ExposureError> {
-    let projected = store.project_next().await?;
+    let projected = store.project_batch().await?;
     let reaped = if reap_due {
         Some(store.reap_next(GRACE_MS).await?)
     } else {
@@ -117,7 +117,7 @@ async fn drain(store: &PgFlowEngine) -> bool {
     tokio::time::timeout(DRAIN_LIMIT, async {
         loop {
             let attempt = async {
-                if store.project_next().await? {
+                if store.project_batch().await? {
                     return Ok(false);
                 }
                 store.projection_is_clear().await
