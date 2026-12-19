@@ -1,0 +1,85 @@
+/* S020. Keep the forms usable under the private account CSP, including without JS. */
+.bp .account-main, .bp .ui-page-header__content, .bp .book-section-card {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.bp .ui-page-header { align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+.bp .ui-page-header small { color: var(--text-muted); }
+.bp-index, .bp-links { display: flex; flex-wrap: wrap; gap: 6px; }
+.bp-index {
+  margin-bottom: 16px;
+  padding: 8px;
+  border: 1px solid var(--border-color);
+  border-radius: 14px;
+  background: var(--bg-surface);
+}
+.bp-index a, .bp-links a, .bp-sections > section > a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 42px;
+  padding: 8px 12px;
+  border-radius: 9px;
+  line-height: 1.35;
+  font-size: 14px;
+  font-weight: 650;
+  text-decoration: none;
+  color: var(--primary-color);
+}
+.bp-index a { color: var(--text-main); }
+.bp-index a:hover, .bp-links a, .bp-sections > section > a:hover {
+  background: color-mix(in srgb,var(--primary-color) 8%,var(--bg-surface));
+}
+.bp-links a.bp-danger { color: var(--danger-color, #b52740); }
+.bp-sections { display: grid; grid-template-columns: minmax(0,1fr); gap: 16px; }
+.bp-sections > section { margin: 0; scroll-margin-block-start: 100px; }
+.bp-sections > section:target { outline: 2px solid var(--primary-color); outline-offset: 3px; }
+.bp .bp-sections h2 { font-size: 19px; line-height: 1.3; margin: 0 0 12px; }
+.bp .bp-sections p { line-height: 1.55; color: var(--text-secondary); }
+.bp .bp-sections :is(.book-section-card,fieldset,form) {
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+.bp .bp-sections .book-section-card .book-section-card {
+  border: 0;
+  border-top: 1px solid var(--border-color);
+  padding: 18px 0 0;
+  margin-top: 16px;
+  box-shadow: none;
+}
+.bp-sections .auth-form { display: grid; gap: 9px; margin: 8px 0 20px; align-items: center; }
+.bp-sections .auth-form label { font-size: 14px; font-weight: 600; }
+.bp-sections :is(input:not([type=checkbox],[type=radio]),select,textarea) {
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+  width: 100%;
+  min-height: 42px;
+  padding: 9px 11px;
+  border: 1px solid var(--border-color);
+  border-radius: 9px;
+  background: var(--bg-surface);
+  color: var(--text-main);
+  font: inherit;
+}
+.bp-sections :is(textarea,button) { white-space: normal; overflow-wrap: anywhere; }
+.bp-sections textarea { resize: vertical; white-space: pre-wrap; }
+.bp :is(a,button,input,textarea,select):focus-visible {
+  outline: 2px solid var(--primary-color);
+  outline-offset: 3px;
+}
+@media (min-width: 1024px) {
+  .bp .auth-form:has(#s020-title), .bp .auth-form:has(#s020-language) {
+    grid-template-columns: minmax(12rem, 32%) minmax(0, 1fr);
+    gap: 12px;
+  }
+  .bp .auth-form :is(h2,p) { grid-column: 1/-1; }
+  .bp .auth-form button { justify-self: start; }
+}
+@media (max-width: 620px) {
+  .bp-index { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px; }
+  .bp-index a { padding: 6px; font-size: 13px; }
+  .bp-sections > section { padding: 14px; }
+  .bp-sections .auth-form { grid-template-columns: minmax(0, 1fr); }
+  .bp-sections :is(.ui-button,.button) { max-width: 100%; }
+}
