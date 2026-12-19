@@ -1,3 +1,6 @@
+#[path = "search_pg/quick_suggestions.rs"]
+mod quick_suggestions;
+
 #[path = "search_pg/pg_outage.rs"]
 mod pg_outage;
 
