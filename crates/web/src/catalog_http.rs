@@ -196,7 +196,7 @@ fn correction_link(term: &str) -> String {
         }
     }
     format!(
-        r#"<p class="catalog-search-correction">Возможно, вы искали: <a href="/catalog?q={encoded}">{}</a></p>"#,
+        r#"<p class="catalog-search-correction">Возможно, вы искали: <a href="/catalog?q={encoded}&amp;sort=relevance">{}</a></p>"#,
         pages::escape_html(term)
     )
 }
