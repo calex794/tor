@@ -15,18 +15,43 @@ impl PgFlowEngine {
 
     async fn project_bounded(&self, limit: i64) -> Result<bool, ExposureError> {
         let mut tx = self.transaction().await?;
+        let projected = Self::project_locked(&mut tx, limit).await?;
+        if projected.is_some() {
+            tx.commit().await?;
+        }
+        Ok(projected.is_some())
+    }
+
+    /// Compose one exact page projection with a caller-owned transaction.
+    /// The caller must roll back on every error and commit only after all
+    /// companion writes succeed. No identity admission or runtime switch.
+    #[doc(hidden)]
+    pub async fn project_next_in_transaction(
+        tx: &mut Transaction<'_, Postgres>,
+    ) -> Result<Option<Tag>, ExposureError> {
+        Self::configure_transaction(tx).await?;
+        Self::project_locked(tx, 1).await
+    }
+
+    // The production batch and the single-page witness share all SQL,
+    // grouping, lock ordering and checkpoint updates.
+    async fn project_locked(
+        tx: &mut Transaction<'_, Postgres>,
+        limit: i64,
+    ) -> Result<Option<Tag>, ExposureError> {
         let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {PAGE_COLUMNS} FROM public.flow_engine_pages
              WHERE NOT opportunities_applied OR pending_count>0
              ORDER BY issued_ms,digest LIMIT $1 FOR UPDATE SKIP LOCKED"
         )))
         .bind(limit)
-        .fetch_all(&mut *tx)
+        .fetch_all(&mut **tx)
         .await?;
         if rows.is_empty() {
-            return Ok(false);
+            return Ok(None);
         }
         let pages = rows.iter().map(Page::read).collect::<Result<Vec<_>, _>>()?;
+        let first = pages[0].witness.digest;
         let digests: Vec<Vec<u8>> = pages
             .iter()
             .map(|page| page.witness.digest.to_vec())
@@ -43,7 +68,7 @@ impl PgFlowEngine {
              ) r ORDER BY d.digest,r.ordinal",
         )
         .bind(&digests)
-        .fetch_all(&mut *tx)
+        .fetch_all(&mut **tx)
         .await?;
         let mut by_page: BTreeMap<Tag, Vec<PgRow>> = BTreeMap::new();
         for row in rows {
@@ -89,7 +114,7 @@ impl PgFlowEngine {
         // Group the same hourly keys across pages, rather than rewriting the
         // same aggregate once per page. Buckets and keys stay ordered.
         for (bucket, (cards, deltas)) in rollups {
-            rollup::apply(&mut tx, bucket, &cards, &deltas).await?;
+            rollup::apply(tx, bucket, &cards, &deltas).await?;
         }
         if !sequences.is_empty() {
             let updated = sqlx::query(
@@ -99,7 +124,7 @@ impl PgFlowEngine {
             )
             .bind(&receipt_pages)
             .bind(&sequences)
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await?;
             if updated.rows_affected() != sequences.len() as u64 {
                 return Err(ExposureError::Unavailable);
@@ -116,7 +141,7 @@ impl PgFlowEngine {
         .bind(&rendered)
         .bind(&viewed)
         .bind(&clicked)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await?;
         if updated.rows_affected() != digests.len() as u64 {
             return Err(ExposureError::Unavailable);
@@ -131,7 +156,7 @@ impl PgFlowEngine {
                  WHERE shard=ANY($1::smallint[]) ORDER BY shard FOR NO KEY UPDATE",
             )
             .bind(&shards)
-            .fetch_all(&mut *tx)
+            .fetch_all(&mut **tx)
             .await?;
             if locked != shards {
                 return Err(ExposureError::Unavailable);
@@ -144,14 +169,13 @@ impl PgFlowEngine {
             )
             .bind(&shards)
             .bind(&counts)
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await?;
             if updated.rows_affected() != shards.len() as u64 {
                 return Err(ExposureError::Unavailable);
             }
         }
-        tx.commit().await?;
-        Ok(true)
+        Ok(Some(first))
     }
 
     /// Receipt grace is explicit, not an implicit runtime default. The page

@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 
 pub mod audience_p10;
+pub mod reach_sketch;
 
 /// Versioned measurement contract. A changed meaning needs a new version.
 pub const FLOW_CONTRACT_VERSION: &str = "flow_v1";

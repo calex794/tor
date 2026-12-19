@@ -25,6 +25,7 @@ mod editorial;
 mod heartbeat;
 mod project;
 mod quiescent;
+mod reach_candidate;
 mod reading;
 pub use reading::{
     DurationCounts, DurationFilter, DurationItem, DurationReport, DurationView,
