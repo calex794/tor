@@ -4,18 +4,20 @@
   const KEY = 'torHomeOrder.v1';
   const LEGACY_IDS = Object.freeze(['latest', 'releases', 'editorial', 'rising', 'genres']);
   const DAY_IDS = Object.freeze([...LEGACY_IDS, 'day']);
-  const IDS = Object.freeze([...DAY_IDS, 'discovery']);
+  const PREVIOUS_IDS = Object.freeze([...DAY_IDS, 'discovery']);
+  const IDS = Object.freeze(['latest', 'packages', 'releases', 'editorial', 'rising', 'genres', 'day', 'discovery', 'completed', 'collections']);
   const VALID = new Set(IDS);
 
   function normalize(value) {
     if (!Array.isArray(value)) return IDS.slice();
-    if (value.length === LEGACY_IDS.length && new Set(value).size === LEGACY_IDS.length &&
-        value.every(id => LEGACY_IDS.includes(id))) {
-      return [...value, 'day', 'discovery'];
-    }
-    if (value.length === DAY_IDS.length && new Set(value).size === DAY_IDS.length &&
-        value.every(id => DAY_IDS.includes(id))) {
-      return [...value, 'discovery'];
+    for (const previous of [LEGACY_IDS, DAY_IDS, PREVIOUS_IDS]) {
+      if (value.length === previous.length && new Set(value).size === previous.length &&
+          value.every(id => previous.includes(id))) {
+        const order = value.slice();
+        for (const id of PREVIOUS_IDS) if (!order.includes(id)) order.push(id);
+        order.splice(order.indexOf('latest') + 1, 0, 'packages');
+        return [...order, 'completed', 'collections'];
+      }
     }
     if (value.length !== IDS.length || new Set(value).size !== IDS.length ||
         !value.every(id => VALID.has(id))) {
@@ -122,10 +124,11 @@
 /* HOME-V10: cyclic shelves, pointer inertia, no cloned observation nodes. */
 (() => {
   'use strict';
+  if (typeof window.matchMedia !== 'function' || typeof document.querySelectorAll !== 'function') return;
   function init() {
     const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
     const tracks = document.querySelectorAll(
-      '[data-tor-home-blocks] .home-shelf__track, .tor-promo-strip__track'
+      '[data-tor-home-blocks] .home-shelf__track, .tor-promo-strip__track, .home-group-track, .home-active-track'
     );
     for (const track of tracks) {
       if (track.children.length < 3) continue;

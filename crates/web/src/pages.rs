@@ -52,7 +52,7 @@ mod seo_head;
 pub use public_catalog::{
     catalog, catalog_search_observed, home, home_observed, CatalogPageQuery, PublicBookCard,
 };
-pub(crate) use public_catalog::{day_popularity_section, low_exposure_section};
+pub(crate) use public_catalog::{completed_section, day_popularity_section, low_exposure_section};
 pub fn escape_html(value: &str) -> String {
     let mut escaped = String::with_capacity(value.len());
     for ch in value.chars() {

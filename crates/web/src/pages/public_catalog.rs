@@ -212,6 +212,26 @@ fn rising_section(
     )
 }
 
+pub(crate) fn completed_section(
+    books: &[PublicBookCard],
+    covers: &HashSet<u64>,
+    issuer: Option<&dyn ObservationIssuer>,
+) -> String {
+    if books.is_empty() {
+        return String::new();
+    }
+    format!(
+        r#"<section class="section home-completed-section"><div class="container"><div class="home-section-header-row"><header class="ui-section-header"><h2 class="ui-section-header__title">Завершённые произведения</h2></header></div>{}</div></section>"#,
+        book_cards(
+            books,
+            true,
+            "Завершённые произведения",
+            covers,
+            issuer.map(|issuer| (issuer, ExposureSurface::Home)),
+        )
+    )
+}
+
 pub fn home_observed(
     books: &[PublicBookCard],
     covers: &HashSet<u64>,

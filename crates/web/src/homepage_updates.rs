@@ -1,6 +1,8 @@
 //! F-04 homepage orchestration: new additions and real free chapter releases.
 //! This is a read-only public projection. B remains the only publisher.
 pub(super) mod optional_shelves;
+mod active_reading;
+mod groups;
 mod rank_panel;
 mod shelf_allocation;
 use super::{cover_http, pages, public_cards, AppState};
@@ -130,6 +132,12 @@ async fn homepage_with_session(
             .iter()
             .filter_map(|(book, _)| i64::try_from(book.id).ok()),
     );
+    let mut seen = reserved.iter().copied().collect::<std::collections::HashSet<_>>();
+    optional.active.retain(|(book, _)| {
+        i64::try_from(book.id).is_ok_and(|id| seen.insert(id))
+    });
+    optional.active.truncate(8);
+    reserved.extend(optional.active.iter().filter_map(|(book, _)| i64::try_from(book.id).ok()));
     let base = shelf_allocation::allocate(
         latest,
         releases,
@@ -138,6 +146,16 @@ async fn homepage_with_session(
         &mut optional.discovery,
         &reserved,
     );
+    let mut taken = reserved.iter().copied().collect::<std::collections::HashSet<_>>();
+    taken.extend(
+        base.latest.iter().chain(&base.releases).chain(&base.rising).chain(&base.genres)
+            .chain(&optional.day).chain(&optional.discovery)
+            .filter_map(|book| i64::try_from(book.id).ok())
+    );
+    optional.completed.retain(|book| {
+        i64::try_from(book.id).is_ok_and(|id| taken.insert(id))
+    });
+    optional.completed.truncate(12);
     let cover_candidates = base
         .latest
         .iter()
@@ -152,6 +170,7 @@ async fn homepage_with_session(
             .iter()
             .chain(&optional.day)
             .chain(&optional.discovery)
+            .chain(&optional.completed)
             .filter_map(|book| i64::try_from(book.id).ok()),
     );
     excluded.sort_unstable();

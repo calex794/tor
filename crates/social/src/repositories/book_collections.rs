@@ -402,3 +402,58 @@ impl PgBookCollections {
         Ok(())
     }
 }
+
+/// A public collection card, with at most four Basic book previews.
+/// Private/deleted collections and hidden books never enter this projection.
+#[derive(Clone, Debug)]
+pub struct CollectionHomePreview {
+    pub id: i64,
+    pub title: String,
+    pub visible_count: i64,
+    pub book_ids: Vec<i64>,
+}
+
+impl PgBookCollections {
+    pub async fn home_previews(&self) -> Result<Vec<CollectionHomePreview>, CollectionError> {
+        let mut tx = self.pool.begin().await?;
+        sqlx::query("SET LOCAL statement_timeout='100ms'")
+            .execute(&mut *tx)
+            .await?;
+        let rows = sqlx::query(
+            "WITH heads AS MATERIALIZED (
+               SELECT id,title FROM social_book_collections
+               WHERE visibility='public' AND deleted_at IS NULL
+               ORDER BY id DESC LIMIT 24
+             )
+             SELECT h.id,h.title,p.visible_count,p.book_ids
+             FROM heads h CROSS JOIN LATERAL (
+               SELECT max(x.total_visible) AS visible_count,array_agg(x.id ORDER BY x.added_at,x.id) AS book_ids
+               FROM (
+                 SELECT b.id,i.added_at,count(*) OVER() AS total_visible
+                 FROM social_book_collection_items i JOIN books b ON b.id=i.book_id
+                 WHERE i.collection_id=h.id
+                   AND b.visibility='public' AND b.visibility_status='active'
+                   AND b.access_level='basic'
+                   AND b.lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')
+                   AND NOT b.admin_hold AND NOT b.is_deleted
+                 ORDER BY i.added_at,b.id LIMIT 4
+               ) x
+             ) p
+             WHERE p.visible_count>0 ORDER BY h.id DESC LIMIT 8",
+        )
+        .fetch_all(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        rows.into_iter()
+            .map(|r| {
+                Ok(CollectionHomePreview {
+                    id: r.try_get("id")?,
+                    title: r.try_get("title")?,
+                    visible_count: r.try_get("visible_count")?,
+                    book_ids: r.try_get("book_ids")?,
+                })
+            })
+            .collect::<Result<Vec<_>, sqlx::Error>>()
+            .map_err(CollectionError::from)
+    }
+}

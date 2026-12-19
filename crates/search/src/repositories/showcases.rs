@@ -290,6 +290,7 @@ macro_rules! verified_free_reader_source {
     };
 }
 
+mod home_extras;
 mod popularity;
 pub use popularity::{
     DayPopularity, DayPopularityCache, DayPopularitySnapshot, HomeRankEntry, HomeRankGeneration,

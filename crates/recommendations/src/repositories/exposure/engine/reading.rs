@@ -14,6 +14,7 @@ mod issuer;
 mod lifecycle;
 mod project;
 mod report;
+mod home_presence;
 pub use report::{ReadingSessionDay, ReadingSessionReport};
 
 const MAX_BATCH: usize = 256;

@@ -12,6 +12,7 @@ use tor_recommendations::repositories::{
 use tor_search::repositories::showcases::{DayPopularityCache, HomeRankPeriod, HomeRanksCache};
 
 use super::rank_panel::{self, Period, RankedCards};
+use super::{active_reading, groups};
 
 const DAY: &str = r#"<div data-tor-home-block="day"></div>"#;
 const DISCOVERY: &str = r#"<div data-tor-home-block="discovery"></div>"#;
@@ -24,6 +25,7 @@ pub(crate) struct OptionalHomeShelves {
     discovery: Option<HomeDiscoveryCache>,
     ranks: Option<Arc<HomeRanksCache>>,
     rising: bool,
+    active: Option<Arc<active_reading::Cache>>,
 }
 
 pub(crate) fn configured(catalog: Option<&PgCatalog>) -> OptionalHomeShelves {
@@ -46,6 +48,7 @@ pub(crate) fn configured(catalog: Option<&PgCatalog>) -> OptionalHomeShelves {
         discovery,
         ranks,
         rising,
+        active: active_reading::configured(catalog),
     }
 }
 
@@ -180,6 +183,9 @@ pub(super) struct Selection {
     pub discovery: Vec<pages::PublicBookCard>,
     pub rank: RankedCards,
     pub rising: Vec<pages::PublicBookCard>,
+    pub completed: Vec<pages::PublicBookCard>,
+    pub active: RankedCards,
+    groups: groups::Groups,
     period: Period,
     rank_ready: bool,
     selection_elapsed: Duration,
@@ -235,12 +241,34 @@ pub(super) async fn select(
             });
     let rank = tokio::time::timeout(SELECT_BUDGET, rank_cards(state, digest, period));
     let rising = tokio::time::timeout(SELECT_BUDGET, rising_cards(state, digest));
-    let (day, discovery, rank, rising) = tokio::join!(day, discovery, rank, rising);
+    let extras = tokio::time::timeout(SELECT_BUDGET, groups::select(state, digest));
+    let completed = tokio::time::timeout(SELECT_BUDGET, async {
+        let Some(catalog) = state.postgres.as_ref() else {
+            return Vec::new();
+        };
+        tor_search::repositories::showcases::PgShowcases::new(catalog.pool())
+            .with_session_digest(digest)
+            .completed_public()
+            .await
+            .unwrap_or_default()
+            .into_iter()
+            .map(super::card)
+            .collect::<Vec<_>>()
+    });
+    let active = tokio::time::timeout(
+        SELECT_BUDGET,
+        active_reading::cards(state, digest, state.optional_home_shelves.active.as_ref()),
+    );
+    let (day, discovery, rank, rising, extras, completed, active) =
+        tokio::join!(day, discovery, rank, rising, extras, completed, active);
     Selection {
         day,
         discovery,
         rank: rank.unwrap_or_default(),
         rising: rising.unwrap_or_default(),
+        completed: completed.unwrap_or_default(),
+        active: active.unwrap_or_default(),
+        groups: extras.unwrap_or_default(),
         period,
         rank_ready,
         selection_elapsed: started.elapsed(),
@@ -257,12 +285,18 @@ pub(super) async fn attach(
         day,
         discovery,
         rank,
+        completed,
+        active,
+        groups,
         period,
         rank_ready,
         selection_elapsed,
         ..
     } = selection;
-    if day.is_empty() && discovery.is_empty() && rank.is_empty() && !rank_ready {
+    if day.is_empty() && discovery.is_empty() && rank.is_empty() && !rank_ready
+        && completed.is_empty() && active.is_empty()
+        && groups.packages.is_empty() && groups.collections.is_empty()
+    {
         return html;
     }
     // The shared allocator has already made these candidate IDs unique.
@@ -270,8 +304,14 @@ pub(super) async fn attach(
         .iter()
         .chain(&discovery)
         .chain(rank.iter().map(|(book, _)| book))
+        .chain(&completed)
+        .chain(active.iter().map(|(book, _)| book))
         .cloned()
         .collect::<Vec<_>>();
+    let mut cover_ids = candidates.iter().map(|book| book.id).collect::<Vec<_>>();
+    cover_ids.extend(groups.ids());
+    cover_ids.sort_unstable();
+    cover_ids.dedup();
     // Account only for optional work; unrelated editorial/base I/O runs
     // under its own deadline and must not consume the optional cover budget.
     let remaining_budget = TOTAL_BUDGET.saturating_sub(selection_elapsed);
@@ -279,7 +319,18 @@ pub(super) async fn attach(
     let cover_budget = remaining_budget.min(Duration::from_millis(30));
     let covers = tokio::time::timeout(
         cover_budget,
-        cover_http::cover_card_ids(state.covers.as_ref(), &candidates),
+        async {
+            let Some(delivery) = state.covers.as_ref() else {
+                return Ok(HashSet::new());
+            };
+            // Keep each repository batch within its existing 100-ID cap.
+            let (first, rest) = cover_ids.split_at(cover_ids.len().min(100));
+            let mut ids = delivery.available_card_ids(first).await?;
+            if !rest.is_empty() {
+                ids.extend(delivery.available_card_ids(rest).await?);
+            }
+            Ok::<_, tor_ingest::domain::cover::CoverError>(ids)
+        },
     )
     .await
     .ok()
@@ -291,14 +342,21 @@ pub(super) async fn attach(
         &rank_panel::render(period, &rank, &covers, issuer, rank_ready || !rank.is_empty()),
         1,
     ));
+    let html = Html(
+        html.0
+            .replacen("<!--HOME_PACKAGES-->", &groups::packages(&groups.packages, &covers), 1)
+            .replacen("<!--HOME_COLLECTIONS-->", &groups::collections(&groups.collections, &covers), 1)
+            .replacen("<!--HOME_COMPLETED-->", &pages::completed_section(&completed, &covers, issuer), 1)
+            .replacen("<!--HOME_ACTIVE-->", &active_reading::render(&active, &covers, issuer), 1),
+    );
     let remaining = remaining_budget.saturating_sub(started.elapsed());
     if covers.is_empty() || remaining.is_zero() {
         return html;
     }
-    let ids = candidates
-        .iter()
-        .filter(|book| covers.contains(&book.id))
-        .map(|book| book.id)
+    let ids = cover_ids
+        .into_iter()
+        .filter(|id| covers.contains(id))
+        .take(100)
         .collect::<Vec<_>>();
     match tokio::time::timeout(
         remaining,
