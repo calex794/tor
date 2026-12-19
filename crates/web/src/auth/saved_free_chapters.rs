@@ -221,9 +221,9 @@ pub(super) async fn read(
         pages::saved_free_reader(&saved, &csrf)
     };
     let mut response = private_response(html, &cookies);
-    // Earlier saved-free views still have no cursor script. FLOW may
-    // attach its self-hosted observer to an actual pinned plaintext render.
-    let csp = if saved.ordinary_deleted || !saved.body_markdown.trim().is_empty() {
+    // Before deletion the saved page has no cursor script. Only the
+    // middleware that actually inserts a signed offer can pin its observer.
+    let csp = if saved.ordinary_deleted {
         "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; frame-ancestors 'none'"
     } else {
         "default-src 'none'; script-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; frame-ancestors 'none'"

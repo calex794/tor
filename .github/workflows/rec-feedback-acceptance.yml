@@ -20,6 +20,7 @@ on:
       # but must not launch this redundant specialist workflow.
       - 'migrations/*_rec_*.sql'
       - 'tests/load/flow_reading_session/delivery.cjs'
+      - 'tests/load/flow_reading_session/encrypted_fixture.cjs'
       - 'tools/rec13_*'
       - 'tools/ci_prepare_isolated_pg.sh'
       - 'tools/ci_prepare_pg_client.sh'

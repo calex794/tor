@@ -42,6 +42,20 @@ fn pinned_directive(directive: &str) -> bool {
     dialog_only_directive(directive) || script_free_directive(directive)
 }
 
+const READING_SCRIPT: &str = concat!(
+    "(() => {\n",
+    include_str!("../../assets/flow_reading_core.js"),
+    include_str!("../../assets/flow_reading.js"),
+    "})();"
+);
+
+pub(super) fn reading_integrity() -> &'static str {
+    static HASH: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+        format!("sha256-{}", STANDARD.encode(Sha256::digest(READING_SCRIPT)))
+    });
+    HASH.as_str()
+}
+
 pub(super) async fn script(query: axum::extract::RawQuery) -> Response {
     if query.0.as_deref() == Some("reading=3") {
         return (
@@ -50,12 +64,7 @@ pub(super) async fn script(query: axum::extract::RawQuery) -> Response {
                 (header::CACHE_CONTROL, "public, max-age=300"),
                 (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
             ],
-            concat!(
-                "(() => {\n",
-                include_str!("../../assets/flow_reading_core.js"),
-                include_str!("../../assets/flow_reading.js"),
-                "})();"
-            ),
+            READING_SCRIPT,
         )
             .into_response();
     }
@@ -188,6 +197,16 @@ pub(super) async fn append_script(
     let mut html = original.to_owned();
     if let Some((head, marker)) = reading_marker {
         html.insert_str(head, &marker);
+        if !has_cards
+            && let Some(policy) = parts
+                .headers
+                .get("content-security-policy")
+                .and_then(|h| h.to_str().ok())
+                .filter(|policy| policy.split(';').any(script_free_directive))
+            && let Ok(value) = HeaderValue::from_str(&asset_policy(policy, reading_integrity()))
+        {
+            parts.headers.insert("content-security-policy", value);
+        }
     }
     if !has_cards {
         parts.headers.remove(header::CONTENT_LENGTH);
@@ -273,6 +292,10 @@ fn no_store(headers: &mut HeaderMap) {
 }
 
 fn observation_policy(policy: &str) -> String {
+    asset_policy(policy, observation_integrity())
+}
+
+fn asset_policy(policy: &str, integrity: &str) -> String {
     let mut has_connect = false;
     let mut directives = Vec::new();
     for directive in policy.split(';').map(str::trim).filter(|s| !s.is_empty()) {
@@ -280,11 +303,11 @@ fn observation_policy(policy: &str) -> String {
         let name = tokens.next().unwrap_or_default();
         has_connect |= name == "connect-src";
         if dialog_only_directive(directive) {
-            directives.push(format!("{directive} '{}'", observation_integrity()));
+            directives.push(format!("{directive} '{integrity}'"));
         } else if script_free_directive(directive) {
             // A proof-bearing page needs this reviewed asset, not general
             // same-origin script access. Preserve the existing strict boundary.
-            directives.push(format!("script-src '{}'", observation_integrity()));
+            directives.push(format!("script-src '{integrity}'"));
         } else if name == "connect-src"
             && tokens.next() == Some("'none'")
             && tokens.next().is_none()

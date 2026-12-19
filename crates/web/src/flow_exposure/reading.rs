@@ -129,9 +129,11 @@ pub(super) fn marker(state: &Runtime, page: ScopedReading) -> Option<String> {
     Some(format!(
         concat!(
             "<meta name=\"tor-reading-offer\" content=\"{}\"{}>",
-            "<script defer src=\"/assets/flow-observations.js?reading=3\"></script>"
+            "<script defer src=\"/assets/flow-observations.js?reading=3\" integrity=\"{}\"></script>"
         ),
-        offer, guest
+        offer,
+        guest,
+        super::client::reading_integrity()
     ))
 }
 
@@ -214,7 +216,7 @@ async fn execute(
         .await
 }
 
-/// Retry only a rolled-back session lock attempt. The caller retains
+/// Retry only a known rolled-back lock attempt. The caller retains
 /// the single 950ms budget across authentication, backoff and all attempts.
 pub(super) async fn retry_contention<T, F, Fut>(mut work: F) -> Result<T, ExposureError>
 where

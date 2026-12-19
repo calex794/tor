@@ -231,16 +231,18 @@ async fn append(
         None => None,
     };
     *phase = "journal";
-    collector
-        .store
-        .append_shadow(
+    // Same signed frame and sequence. Retry only a known pre-write lock
+    // rollback, within the caller's existing 950ms request budget.
+    retry_contention(|| {
+        collector.store.append_shadow(
             &collector.keys,
             frame,
             actor,
             epoch,
             collector.editorial_enabled,
         )
-        .await
+    })
+    .await
 }
 
 // Login is only the transient, independent binding. This path cannot

@@ -3,17 +3,16 @@
 // HTTP responses are synthetic. This test neither authorizes a real edition
 // nor proves the PostgreSQL ACL or the integrated FLOW collector.
 const assert = require('node:assert/strict');
-const {randomBytes, randomUUID, createHash, createCipheriv} = require('node:crypto');
+const {randomBytes} = require('node:crypto');
 const {readFileSync} = require('node:fs');
 const {join} = require('node:path');
-const {gzipSync} = require('node:zlib');
+const {encrypted, sha} = require('./encrypted_fixture.cjs');
 const {chromium} = require('playwright');
 
 const origin = 'http://127.0.0.1:48921';
 const csrf = randomBytes(32).toString('base64url');
 const text = 'Первая строка главы\n\nПоследний абзац 🔎';
 const body = Buffer.from(text);
-const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 const digest = sha(body);
 const src = file => readFileSync(join(__dirname, '../../../crates/web/assets', file), 'utf8');
 const scripts = new Map([
@@ -28,29 +27,6 @@ const scripts = new Map([
   ['flow-observations.js', '(() => {\n' + src('flow_reading_core.js') + '\n' +
     src('flow_reading.js') + '\n})();']
 ]);
-
-function encrypted(free, fault) {
-  const id = randomUUID(), key = randomBytes(32), iv = randomBytes(12);
-  const aad = Buffer.from(['tor.encrypted.chapter.v1', '7', '23', id, digest, ''].join('\n'));
-  const aes = createCipheriv('aes-256-gcm', key, iv);
-  aes.setAAD(aad);
-  const bytes = Buffer.concat([aes.update(gzipSync(body)), aes.final(), aes.getAuthTag()]);
-  // Recalculate the transport checksum after tampering to exercise GCM.
-  if (fault === 'auth') bytes[bytes.length - 1] ^= 1;
-  const path = '/private/chapter-versions/' + id + '.enc';
-  const grant = {
-    schema: free ? 'tor.free-encrypted-single-grant.v1' : 'tor.paid_delivery.v1',
-    chapter_id: '7', version_id: '23', expires_at: new Date(Date.now() + 90000).toISOString(),
-    ...(free ? {plaintext_sha256: digest} : {protected_mode: 'pua_v1', assets: []}),
-    content: {
-      cipher: 'AES-256-GCM', codec: 'gzip', object_sha256: sha(bytes),
-      ciphertext_url: origin + path + '?X-Amz-Signature=' + randomBytes(32).toString('hex'),
-      nonce_b64u: iv.toString('base64url'), aad_b64u: aad.toString('base64url'),
-      dek_b64u: key.toString('base64url')
-    }
-  };
-  return {grant, bytes, path};
-}
 
 function shell(kind) {
   const root = 'data-chapter-id="7" data-csrf-token="' + csrf + '" data-s3-origin="' + origin + '"';
@@ -84,7 +60,7 @@ async function check(browser, kind, fault = '') {
   const page = await browser.newPage({javaScriptEnabled: js});
   const free = !kind.startsWith('paid-') && !kind.startsWith('layer-');
   const paid = kind.startsWith('paid-');
-  const packageData = encrypted(free, fault);
+  const packageData = encrypted({origin, body, free, fault});
   const errors = [], unexpected = [];
   const prefix = free || kind === 'layer-archive' || kind === 'layer-pack' ? 'x-tor-free-' : 'x-tor-paid-';
   let release, blocked, observed, delivered = 0, opened = 0, downloads = 0, started = 0;
