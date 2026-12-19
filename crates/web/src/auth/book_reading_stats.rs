@@ -53,13 +53,21 @@ pub(super) async fn page(
     };
     let digest = session_token_digest(&token);
     let flow = PgFlowEngine::new(state.accounts.pool().clone());
-    let report = match timeout_at(work, flow.book_reading_report(actor, &digest, id, days, after)).await {
+    let report = match timeout_at(
+        work,
+        flow.book_reading_report(actor, &digest, id, days, after),
+    )
+    .await
+    {
         Ok(Ok(Some(report))) => report,
         Ok(Ok(None)) => return deny(StatusCode::NOT_FOUND),
         _ => return deny(StatusCode::SERVICE_UNAVAILABLE),
     };
     let audience = PgAudience::new(state.accounts.pool().clone());
-    let until = time::OffsetDateTime::now_utc().unix_timestamp().div_euclid(3600) * 3600;
+    let until = time::OffsetDateTime::now_utc()
+        .unix_timestamp()
+        .div_euclid(3600)
+        * 3600;
     let evidence = timeout_at(work, audience.author_book_evidence(days, until, id))
         .await
         .ok()
@@ -82,7 +90,13 @@ pub(super) async fn page(
         Ok(Ok(_)) => return deny(StatusCode::NOT_FOUND),
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
     }
-    let body = render(days, &report, evidence.as_ref(), returns.as_ref(), finance.as_ref());
+    let body = render(
+        days,
+        &report,
+        evidence.as_ref(),
+        returns.as_ref(),
+        finance.as_ref(),
+    );
     let mut response = private_response(
         pages::private_account_layout("Чтение и продажи", "Статистика книги", &body),
         &[],
@@ -95,7 +109,10 @@ pub(super) async fn page(
 }
 
 fn slots(n: Option<i64>) -> String {
-    n.map_or_else(|| "—".into(), |n| format!("{} ч {:02} мин {:02} с", n / 120, n / 2 % 60, n % 2 * 30))
+    n.map_or_else(
+        || "—".into(),
+        |n| format!("{} ч {:02} мин {:02} с", n / 120, n / 2 % 60, n % 2 * 30),
+    )
 }
 
 fn duration_cells(body: &mut String, item: &DurationItem) {
@@ -125,8 +142,16 @@ fn render(
         pages::escape_html(&report.book.title)
     );
     for period in [1, 7, 30, 90] {
-        let current = if period == days { " aria-current=\"page\"" } else { "" };
-        write!(body, r#"<a class="button button--quiet" href="?days={period}"{current}>{period} дн.</a> "#).expect("String");
+        let current = if period == days {
+            " aria-current=\"page\""
+        } else {
+            ""
+        };
+        write!(
+            body,
+            r#"<a class="button button--quiet" href="?days={period}"{current}>{period} дн.</a> "#
+        )
+        .expect("String");
     }
     body.push_str(r#"</nav><p>Время измеряется по закрытым сессиям в календарных днях UTC, включая незаконченный текущий день. Гостевое время не означает число людей. Прочерк — нет подтверждённого измерения. Время в нескольких главах не складывается повторно.</p>"#);
     if report.pending {
@@ -136,29 +161,66 @@ fn render(
     duration_cells(&mut body, &report.book);
     body.push_str("</tr>");
     for chapter in &report.chapters {
-        write!(body, "<tr><th>{}. {}</th>", chapter.id, pages::escape_html(&chapter.title)).expect("String");
+        write!(
+            body,
+            "<tr><th>{}. {}</th>",
+            chapter.id,
+            pages::escape_html(&chapter.title)
+        )
+        .expect("String");
         duration_cells(&mut body, chapter);
         body.push_str("</tr>");
     }
     body.push_str("</tbody></table></div>");
-    if report.more && let Some(last) = report.chapters.last() {
-        write!(body, r#"<p><a rel="next" href="?days={days}&amp;after={}">Следующие 20 глав</a></p>"#, last.id).expect("String");
+    if report.more
+        && let Some(last) = report.chapters.last()
+    {
+        write!(
+            body,
+            r#"<p><a rel="next" href="?days={days}&amp;after={}">Следующие 20 глав</a></p>"#,
+            last.id
+        )
+        .expect("String");
     }
     body.push_str("<h2>Подтверждённое чтение</h2><p>Начала и завершения — записи C за выбранное число суток до последнего закрытого часа UTC. Это отдельный источник, не доля от видимого времени.</p>");
     for (label, counts) in [
-        ("Текущий период", evidence.and_then(|e| e.rows.first()).and_then(|r| r.current)),
-        ("Предыдущий период", evidence.and_then(|e| e.rows.first()).and_then(|r| r.previous)),
+        (
+            "Текущий период",
+            evidence
+                .and_then(|e| e.rows.first())
+                .and_then(|r| r.current),
+        ),
+        (
+            "Предыдущий период",
+            evidence
+                .and_then(|e| e.rows.first())
+                .and_then(|r| r.previous),
+        ),
     ] {
-        let text = counts.map_or_else(|| "—".into(), |c| format!("{} начал, {} завершений глав", c.starts, c.chapter_completions));
+        let text = counts.map_or_else(
+            || "—".into(),
+            |c| {
+                format!(
+                    "{} начал, {} завершений глав",
+                    c.starts, c.chapter_completions
+                )
+            },
+        );
         write!(body, "<p>{label}: {text}</p>").expect("String");
     }
     body.push_str("<h2>Возвраты D7 и D30</h2><p>Набор за 30 зрелых календарных дней: доля аккаунтов с подтверждённым завершением другой главы ровно на соответствующий день. Только сопоставимые выборки от 20 аккаунтов; не общая возвращаемость сайта.</p>");
     for horizon in [7, 30] {
         let counts = returns
-            .and_then(|r| r.cohorts.iter().find(|c| c.book_id == id && c.horizon == horizon))
+            .and_then(|r| {
+                r.cohorts
+                    .iter()
+                    .find(|c| c.book_id == id && c.horizon == horizon)
+            })
             .and_then(|r| r.counts);
         let text = match counts {
-            Some(c) if c.enrolled_pairs >= 20 => format!("{} из {}", c.returned_pairs, c.enrolled_pairs),
+            Some(c) if c.enrolled_pairs >= 20 => {
+                format!("{} из {}", c.returned_pairs, c.enrolled_pairs)
+            }
             Some(_) => "Малая выборка".into(),
             None => "—".into(),
         };
@@ -192,7 +254,10 @@ fn sales_row(body: &mut String, label: &str, data: Option<SalesPeriod>, admin: b
     });
     let count = if admin { 7 } else { 6 };
     for i in 0..count {
-        let value = values.as_ref().and_then(|v| v.get(i)).map_or("—", String::as_str);
+        let value = values
+            .as_ref()
+            .and_then(|v| v.get(i))
+            .map_or("—", String::as_str);
         write!(body, "<td>{value}</td>").expect("String");
     }
     body.push_str("</tr>");
