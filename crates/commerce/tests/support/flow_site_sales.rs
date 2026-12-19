@@ -2,8 +2,36 @@
 use sqlx::PgPool;
 use tor_commerce::repositories::book_sales::{PgBookSales, SalesPeriod};
 
+#[path = "flow_projection.rs"]
+mod flow_projection;
+
 pub async fn assert_reconciled(pool: &PgPool) {
     let store = PgBookSales::new(pool.clone());
+    const PHASE: &str = "SELECT phase FROM public.flow_commerce_state WHERE singleton";
+    for _ in 0..128 {
+        let phase: i16 = sqlx::query_scalar(PHASE).fetch_one(pool).await.unwrap();
+        if phase == 4 {
+            break;
+        }
+        assert!(store.project_site_step().await.unwrap());
+    }
+    let phase: i16 = sqlx::query_scalar(PHASE).fetch_one(pool).await.unwrap();
+    assert_eq!(
+        phase, 4,
+        "historical seeding must finish before the crash probe"
+    );
+    assert!(store.site_report(7).await.unwrap().current.is_none());
+    flow_projection::assert_crash_recovery(
+        pool,
+        "SELECT phase FROM public.flow_commerce_state WHERE singleton FOR UPDATE",
+        "SELECT (SELECT count(*) FROM public.flow_commerce_pending),
+         (SELECT coalesce(jsonb_agg(to_jsonb(d) ORDER BY day),'[]'::jsonb)::text
+          FROM public.flow_commerce_daily d)",
+        include_str!("../../src/repositories/book_sales/site_project.sql"),
+        store.project_site_step(),
+    )
+    .await;
+    assert!(store.site_report(7).await.unwrap().current.is_none());
     let mut drained = false;
     for _ in 0..128 {
         if !store.project_site_step().await.unwrap() {
