@@ -181,6 +181,7 @@ pub(super) struct Selection {
     pub rank: RankedCards,
     pub rising: Vec<pages::PublicBookCard>,
     period: Period,
+    rank_ready: bool,
     selection_elapsed: Duration,
 }
 
@@ -216,6 +217,22 @@ pub(super) async fn select(
             Vec::new()
         }
     };
+    let rank_ready = day_enabled
+        && state
+            .optional_home_shelves
+            .ranks
+            .as_ref()
+            .and_then(|cache| cache.snapshot())
+            .is_some_and(|snapshot| {
+                [
+                    HomeRankPeriod::Day,
+                    HomeRankPeriod::Week,
+                    HomeRankPeriod::Month,
+                    HomeRankPeriod::RetainedHistory,
+                ]
+                .into_iter()
+                .any(|period| !snapshot.entries(period).is_empty())
+            });
     let rank = tokio::time::timeout(SELECT_BUDGET, rank_cards(state, digest, period));
     let rising = tokio::time::timeout(SELECT_BUDGET, rising_cards(state, digest));
     let (day, discovery, rank, rising) = tokio::join!(day, discovery, rank, rising);
@@ -225,6 +242,7 @@ pub(super) async fn select(
         rank: rank.unwrap_or_default(),
         rising: rising.unwrap_or_default(),
         period,
+        rank_ready,
         selection_elapsed: started.elapsed(),
     }
 }
@@ -240,10 +258,11 @@ pub(super) async fn attach(
         discovery,
         rank,
         period,
+        rank_ready,
         selection_elapsed,
         ..
     } = selection;
-    if day.is_empty() && discovery.is_empty() && rank.is_empty() {
+    if day.is_empty() && discovery.is_empty() && rank.is_empty() && !rank_ready {
         return html;
     }
     // The shared allocator has already made these candidate IDs unique.
@@ -269,7 +288,7 @@ pub(super) async fn attach(
     let html = insert_shelves(html, &day, &discovery, &covers, issuer);
     let html = Html(html.0.replacen(
         rank_panel::MARKER,
-        &rank_panel::render(period, &rank, &covers, issuer),
+        &rank_panel::render(period, &rank, &covers, issuer, rank_ready || !rank.is_empty()),
         1,
     ));
     let remaining = remaining_budget.saturating_sub(started.elapsed());

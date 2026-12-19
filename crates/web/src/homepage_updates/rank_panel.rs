@@ -60,8 +60,9 @@ pub(super) fn render(
     rows: &[(PublicBookCard, u64)],
     covers: &HashSet<u64>,
     issuer: Option<&dyn ObservationIssuer>,
+    ready: bool,
 ) -> String {
-    if rows.is_empty() {
+    if !ready {
         return String::new();
     }
     let (_, _, heading) = period.labels();
@@ -81,7 +82,14 @@ pub(super) fn render(
         )
         .expect("write rank link");
     }
-    html.push_str(r#"</nav><ol class="home-v10-rank-list">"#);
+    html.push_str("</nav>");
+    if rows.is_empty() {
+        html.push_str(
+            r#"<p class="home-v10-rank-empty">Нет доступных книг за этот период.</p></section>"#,
+        );
+        return html;
+    }
+    html.push_str(r#"<ol class="home-v10-rank-list">"#);
     for (book, score) in rows.iter().take(5) {
         let Ok(id) = i64::try_from(book.id) else {
             continue;
@@ -122,12 +130,15 @@ mod tests {
             author_name: None,
             genres: Vec::new(),
         };
-        let html = render(Period::Month, &[(book, 12)], &HashSet::from([21]), None);
+        let html = render(Period::Month, &[(book, 12)], &HashSet::from([21]), None, true);
         assert!(html.contains("Топ месяца"));
         assert!(html.contains(r#"href="/?rank=month#home-rank" aria-current="page""#));
         assert!(html.contains("&lt;unsafe&gt;"));
         assert!(html.contains("/covers/21/card.webp"));
         assert_eq!(html.matches("aria-current=").count(), 1);
-        assert!(render(Period::Day, &[], &HashSet::new(), None).is_empty());
+        assert!(render(Period::Day, &[], &HashSet::new(), None, false).is_empty());
+        let empty = render(Period::Day, &[], &HashSet::new(), None, true);
+        assert!(empty.contains("Нет доступных книг"));
+        assert!(empty.contains("/?rank=month#home-rank"));
     }
 }
