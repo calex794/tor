@@ -1,5 +1,6 @@
 //! Real PostgreSQL prefix/alias discovery and immediate visibility revocation.
 use super::*;
+use tor_search::repositories::CatalogFacets;
 
 #[tokio::test]
 #[ignore = "requires isolated tor_ci PostgreSQL fixtures"]
@@ -33,7 +34,7 @@ async fn f_03_quick_suggestions_prefix_alias_and_visibility() {
         )
         .bind(format!("ci:quick:{stamp}:{n}"))
         .bind(format!("{prefix}book{n}"))
-        .bind(format!("Original {n}"))
+        .bind(format!("Original {prefix} {n}"))
         .bind(format!("{alias}edition{n}"))
         .bind(visibility)
         .bind(level)
@@ -44,10 +45,29 @@ async fn f_03_quick_suggestions_prefix_alias_and_visibility() {
         ids.push(u64::try_from(id).unwrap());
     }
     let search = PgSearch::new(pool.clone());
-    for term in [&prefix, &alias] {
+    let original = format!("Original {prefix}");
+    for term in [&prefix, &alias, &original] {
         let hits = search.quick_suggestions(term).await.unwrap();
         assert_eq!(hits.iter().map(|b| b.id).collect::<Vec<_>>(), vec![ids[0]]);
-        assert_eq!(hits[0].original_title.as_deref(), Some("Original 0"));
+        assert_eq!(
+            hits[0].original_title.as_deref(),
+            Some(format!("Original {prefix} 0").as_str())
+        );
+        let facets = CatalogFacets {
+            term,
+            language: None,
+            genre: None,
+            tag: None,
+            fandom: None,
+        };
+        assert_eq!(search.count_catalog(facets).await.unwrap(), 1);
+        for sort in ["oldest", "newest", "title", "author"] {
+            let page = search
+                .browse_catalog_page(facets, None, None, 2, Some(sort))
+                .await
+                .unwrap();
+            assert_eq!(page.items.iter().map(|b| b.id).collect::<Vec<_>>(), vec![ids[0]]);
+        }
         if term == &alias {
             assert_eq!(
                 hits[0].matched_alias.as_deref(),
@@ -69,11 +89,35 @@ async fn f_03_quick_suggestions_prefix_alias_and_visibility() {
         .unwrap();
     }
     assert_eq!(search.quick_suggestions(&prefix).await.unwrap().len(), 8);
+    let facets = CatalogFacets {
+        term: &prefix,
+        language: None,
+        genre: None,
+        tag: None,
+        fandom: None,
+    };
+    assert_eq!(search.count_catalog(facets).await.unwrap(), 12);
+    for sort in ["oldest", "newest", "title", "author"] {
+        let first = search
+            .browse_catalog_page(facets, None, None, 2, Some(sort))
+            .await
+            .unwrap();
+        let second = search
+            .browse_catalog_page(facets, first.next_cursor.as_deref(), None, 2, Some(sort))
+            .await
+            .unwrap();
+        let back = search
+            .browse_catalog_page(facets, None, second.previous_cursor.as_deref(), 2, Some(sort))
+            .await
+            .unwrap();
+        assert_eq!(first.items, back.items, "{sort}: reverse cursor mismatch");
+    }
     sqlx::query("UPDATE books SET admin_hold=TRUE WHERE id=$1")
         .bind(i64::try_from(ids[0]).unwrap())
         .execute(&pool)
         .await
         .unwrap();
     assert!(search.quick_suggestions(&alias).await.unwrap().is_empty());
+    assert_eq!(search.count_faceted(&alias, None, None).await.unwrap(), 0);
     pool.close().await;
 }
