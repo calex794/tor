@@ -139,7 +139,7 @@ async fn s020_catalog_http_rechecks_session_and_age_without_seo_leak() {
         .unwrap();
     let app = tor_web::router_with_postgres_reading_auth(
         catalog,
-        PgReader::new(pool),
+        PgReader::new(pool.clone()),
         accounts,
         false,
         "http://127.0.0.1:3098".to_owned(),
@@ -181,10 +181,56 @@ async fn s020_catalog_http_rechecks_session_and_age_without_seo_leak() {
     assert_eq!(status, StatusCode::OK);
     check(&term, &refined, &["basic"]);
     assert!(refined.contains("Найдено книг: 1"));
+    // Isolate the price-only facet from the HTTP renderer on the same fixtures.
+    let paid_extra = tor_search::domain::catalog_extra::CatalogExtra::parse(
+        tor_search::domain::catalog_extra::CatalogExtraInput {
+            price: Some("paid"),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let paid_search = tor_search::repositories::PgSearch::new(pool.clone())
+        .with_catalog_extra(&paid_extra)
+        .unwrap();
+    let paid_facets = tor_search::repositories::CatalogFacets {
+        term: &term,
+        language: None,
+        genre: None,
+        tag: None,
+        fandom: None,
+    };
+    assert_eq!(
+        sql(
+            &url,
+            &format!(
+                "SELECT count(*) FROM chapters c JOIN chapter_publications p ON p.chapter_id=c.id
+                 JOIN books b ON b.id=c.book_id WHERE b.source_identity LIKE 'ci:s020:http:{stamp}:%'
+                 AND c.visibility='public' AND NOT c.admin_hold AND NOT c.is_deleted
+                 AND c.access_level='paid' AND c.price_amount>0
+                 AND (c.reader_released_at IS NULL OR c.reader_released_at<=now())"
+            ),
+        ),
+        "0",
+        "unexpected paid chapter in isolated fixture"
+    );
+    let direct = paid_search
+        .browse_catalog_page(paid_facets, None, None, 20, Some("oldest"))
+        .await
+        .unwrap();
+    assert!(
+        direct.items.is_empty(),
+        "price-only repository page returned {:?}",
+        direct.items.iter().map(|book| book.id).collect::<Vec<_>>()
+    );
+    assert_eq!(paid_search.count_catalog(paid_facets).await.unwrap(), 0);
     let (status, paid, _) = get_as(&app, &format!("{path}&price=paid"), "").await;
     assert_eq!(status, StatusCode::OK);
+    assert_eq!(cards(&paid), 0, "HTTP price-only page returned book cards");
+    assert!(
+        paid.contains("Найдено книг: 0"),
+        "HTTP price-only page count differs from repository count"
+    );
     check(&term, &paid, &[]);
-    assert!(paid.contains("Найдено книг: 0"));
     assert_eq!(
         get_as(&app, &format!("{path}&min_chapters=10&max_chapters=1"), "")
             .await
