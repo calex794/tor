@@ -28,10 +28,7 @@ pub(super) fn configured(catalog: Option<&PgCatalog>) -> Option<Arc<Cache>> {
     let store = PgFlowEngine::new(pool);
     let runtime = tokio::runtime::Handle::try_current().ok()?;
     drop(runtime.spawn(async move {
-        loop {
-            let Some(cache) = weak.upgrade() else {
-                break;
-            };
+        while let Some(cache) = weak.upgrade() {
             let result = if store.reading_available().await {
                 store.home_active_sessions().await.ok()
             } else {
