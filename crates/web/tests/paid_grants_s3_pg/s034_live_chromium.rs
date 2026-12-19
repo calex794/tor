@@ -150,23 +150,7 @@ pub(super) async fn verify_new_buyers(
     let (_, outsider_session) = user(accounts, "s065-outsider@tor-ci.example").await;
     pg(url, &format!("INSERT INTO reader_wallet_accounts(user_id,balance_minor,currency) VALUES({desktop},600,'RUB'),({mobile},600,'RUB')"));
     let probe = if env::var("TOR_CI_PAID_E2E_PROFILE").as_deref() == Ok("quick") {
-        let catalog = PgCatalog::connect(url).await.unwrap();
-        let pool = catalog.pool().clone();
-        let reader = PgReader::new(pool.clone());
-        let signer =
-            PgPrivateDelivery::new(pool, store.clone(), kek.clone(), BUCKET.to_owned()).unwrap();
-        Some(
-            tor_web::router_with_postgres_reading_auth_paid_grants_browser(
-                catalog,
-                reader,
-                accounts.clone(),
-                false,
-                ORIGIN.to_owned(),
-                (Arc::new(signer), ENDPOINT.to_owned()),
-                None,
-            )
-            .unwrap(),
-        )
+        Some(fresh_grant_router(url, accounts, store, kek).await)
     } else {
         None
     };
@@ -181,4 +165,102 @@ pub(super) async fn verify_new_buyers(
         probe,
     )
     .await;
+}
+
+// A separate production router shares the exact PostgreSQL entitlement and
+// private S3 storage but not the accumulated in-memory per-actor quota.
+async fn fresh_grant_router(
+    url: &str,
+    accounts: &PgAccounts,
+    store: &S3PrivateStore,
+    kek: &Arc<ContentKek>,
+) -> Router {
+    let catalog = PgCatalog::connect(url).await.unwrap();
+    let pool = catalog.pool().clone();
+    let reader = PgReader::new(pool.clone());
+    let signer =
+        PgPrivateDelivery::new(pool, store.clone(), kek.clone(), BUCKET.to_owned()).unwrap();
+    tor_web::router_with_postgres_reading_auth_paid_grants_browser(
+        catalog,
+        reader,
+        accounts.clone(),
+        false,
+        ORIGIN.to_owned(),
+        (Arc::new(signer), ENDPOINT.to_owned()),
+        None,
+    )
+    .unwrap()
+}
+
+async fn primary_grant(
+    app: &Router,
+    chapter: i64,
+    (session, csrf): (&str, &str),
+    version: Option<i64>,
+) {
+    let response = post_grant(app, chapter, Some(session), Some(csrf), ORIGIN, "{}").await;
+    assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+    if let Some(version) = version {
+        assert_eq!(response.status(), StatusCode::OK);
+        let grant = decode(response).await;
+        assert_eq!(grant["version_id"], version.to_string());
+        assert!(!grant.to_string().contains(MARKDOWN));
+    } else {
+        assert_eq!(
+            response.status(),
+            StatusCode::FORBIDDEN,
+            "a quota denial is not proof of entitlement revocation"
+        );
+        assert!(to_bytes(response.into_body(), 8192).await.unwrap().is_empty());
+    }
+}
+
+// Both profiles exercise the same original buyer, not a substitute identity.
+// Only the quota state is isolated. Positive controls on the identical router
+// rule out accidental 403s from misconfigured authentication or storage.
+pub(super) async fn verify_primary_revocation(
+    (app, store, kek): (&Router, &S3PrivateStore, &Arc<ContentKek>),
+    accounts: &PgAccounts,
+    url: &str,
+    book: i64,
+    (chapter, purchase_id, v1): (i64, i64, i64),
+    (session, csrf): (&str, &str),
+) {
+    let grant_app = fresh_grant_router(url, accounts, store, kek).await;
+    primary_grant(&grant_app, chapter, (session, csrf), Some(v1)).await;
+    pg(
+        url,
+        &format!("UPDATE books SET admin_hold=true WHERE id={book}"),
+    );
+    assert_eq!(
+        paid_page(app, chapter, purchase_id, session).await.status(),
+        StatusCode::FORBIDDEN,
+    );
+    let held_list = private_get(app, "/me/purchases", Some(session)).await;
+    assert!(!html_body(held_list)
+        .await
+        .contains(&format!("purchase_id={purchase_id}")));
+    primary_grant(&grant_app, chapter, (session, csrf), None).await;
+    pg(
+        url,
+        &format!("UPDATE books SET admin_hold=false WHERE id={book}"),
+    );
+    primary_grant(&grant_app, chapter, (session, csrf), Some(v1)).await;
+    pg(
+        url,
+        &format!(
+            "INSERT INTO chapter_purchase_revocations(purchase_id,reversal_reference,reason) \
+             VALUES({purchase_id},'ci:s034-minio-refund','refund')"
+        ),
+    );
+    assert_eq!(
+        paid_page(app, chapter, purchase_id, session).await.status(),
+        StatusCode::FORBIDDEN,
+    );
+    let refunded_list = private_get(app, "/me/purchases", Some(session)).await;
+    assert!(!html_body(refunded_list)
+        .await
+        .contains(&format!("purchase_id={purchase_id}")));
+    primary_grant(&grant_app, chapter, (session, csrf), None).await;
+    println!("CI_S034_PRIMARY_REFUND_DENIAL_OK");
 }

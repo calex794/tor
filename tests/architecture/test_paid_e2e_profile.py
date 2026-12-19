@@ -47,8 +47,9 @@ class PaidTimingTests(unittest.TestCase):
             self.assertEqual(resolve_profile({**env, "GITHUB_HEAD_REF": ref}), "full")
 
     def test_proof_profiles_are_not_interchangeable(self):
-        quick = [CONTROLLED, *MARKERS, *([WAIT] * 4)]
-        full = [NATURAL, *([WAIT] * 3),
+        primary = "CI_S034_PRIMARY_REFUND_DENIAL_OK"
+        quick = [CONTROLLED, *MARKERS, primary, *([WAIT] * 4)]
+        full = [NATURAL, primary, *([WAIT] * 3),
                 "CI_S034_REVOKED_GRANT_WAIT retries=29 milliseconds=58000"]
         verify_paid_log("quick", quick)
         verify_paid_log("full", full)
@@ -56,6 +57,9 @@ class PaidTimingTests(unittest.TestCase):
                                ("quick", quick + [NATURAL]), ("full", full + [CONTROLLED]),
                                ("quick", quick[:-1]), ("quick", quick[:1] + quick[2:]),
                                ("quick", quick + [WAIT]),
+                               ("quick", [line for line in quick if line != primary]),
+                               ("full", [line for line in full if line != primary]),
+                               ("quick", quick + [primary]),
                                ("quick", quick[:-1] + [full[-1]])):
             with self.subTest(profile=profile, lines=lines), self.assertRaises(ValueError):
                 verify_paid_log(profile, lines)

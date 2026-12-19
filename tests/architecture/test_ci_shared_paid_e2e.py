@@ -124,6 +124,8 @@ if name == "cargo" and "paid_grants_s3_pg" in args:
         if os.environ.get("OMIT_EVIDENCE") != marker:
             print(marker)
 if name == "cargo" and "paid_grants_s3_pg" in args:
+    if os.environ.get("OMIT_EVIDENCE") != "CI_S034_PRIMARY_REFUND_DENIAL_OK":
+        print("CI_S034_PRIMARY_REFUND_DENIAL_OK")
     for _ in range(4):
         if os.environ.get("OMIT_EVIDENCE") != "CI_S034_REVOKED_GRANT_WAIT":
             print("CI_S034_REVOKED_GRANT_WAIT retries=0 milliseconds=0")
@@ -573,6 +575,7 @@ class SharedPaidE2EAcceptanceTests(unittest.TestCase):
             "CI_S034_ISOLATED_REVOKED_GRANT_OK viewport=desktop",
             "CI_S034_ISOLATED_REVOKED_GRANT_OK viewport=mobile",
             "CI_S034_REVOKED_GRANT_WAIT",
+            "CI_S034_PRIMARY_REFUND_DENIAL_OK",
         ):
             with self.subTest(marker=marker):
                 result, calls, receipt, leftovers = self.invoke(

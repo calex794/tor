@@ -103,6 +103,8 @@ def verify_paid_log(profile: str, log) -> None:
     expected, forbidden = (controlled, natural) if profile == "quick" else (natural, controlled)
     if lines.count(expected) != 1 or forbidden in lines:
         raise ValueError(f"missing or mixed paid crash timing proof: {expected}")
+    if lines.count("CI_S034_PRIMARY_REFUND_DENIAL_OK") != 1:
+        raise ValueError("missing exact S034 primary refund denial witness")
     waits = [line for line in lines if line.startswith("CI_S034_REVOKED_GRANT_WAIT ")]
     if len(waits) != 4 or any(
         not re.fullmatch(r"CI_S034_REVOKED_GRANT_WAIT retries=[0-9]+ milliseconds=[0-9]+", line)

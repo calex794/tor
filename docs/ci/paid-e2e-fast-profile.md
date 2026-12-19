@@ -24,3 +24,16 @@ This is a candidate, not an accepted performance result. Benchmark the quick
 profile and full manual profile on the same candidate SHA before merge. Compare
 total job seconds, S034 seconds, crash recovery seconds and exact proof receipts.
 Do not add runners or change other lanes. No deployment.
+
+## First real quick witness (run 50531424017)
+
+S034 Chromium: 8.559s vs 123.247s, four exact denials, zero quota retries.
+Real SIGKILL with controlled expiry: 15.693s vs 120.646s.
+The overall run failed on the existing primary buyer's final refund grant:
+429 instead of 403 after the faster browser phase no longer filled the idle
+window. This is not a successful paid lane or an accepted speedup.
+Isolate the primary buyer's final phase as well, retaining the exact original
+purchase, session, book hold, refund fact and private library/reader assertions.
+On the fresh production grant router require V1 success before hold, 403 while
+held, V1 success after hold removal, and an empty no-store 403 after revocation.
+Require the primary refund proof in both profiles.

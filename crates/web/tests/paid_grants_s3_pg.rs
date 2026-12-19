@@ -893,67 +893,15 @@ async fn s034_paid_minio_actual_signed_get_from_postgres_purchase() {
         &csrf,
     )
     .await;
-    pg(
+    s034_live_chromium::verify_primary_revocation(
+        (&app, &short_store, &kek),
+        &accounts,
         &url,
-        &format!("UPDATE books SET admin_hold=true WHERE id={book}"),
-    );
-    assert_eq!(
-        paid_page(&app, chapter, purchase_id, &buyer_cookie)
-            .await
-            .status(),
-        StatusCode::FORBIDDEN,
-    );
-    let held_list = private_get(&app, "/me/purchases", Some(&buyer_cookie)).await;
-    assert!(!html_body(held_list)
-        .await
-        .contains(&format!("purchase_id={purchase_id}")));
-    assert_eq!(
-        post_grant(
-            &app,
-            chapter,
-            Some(&buyer_cookie),
-            Some(&csrf),
-            ORIGIN,
-            "{}"
-        )
-        .await
-        .status(),
-        StatusCode::FORBIDDEN
-    );
-    pg(
-        &url,
-        &format!("UPDATE books SET admin_hold=false WHERE id={book}"),
-    );
-    pg(
-        &url,
-        &format!(
-            "INSERT INTO chapter_purchase_revocations(purchase_id,reversal_reference,reason) \
-             VALUES({purchase_id},'ci:s034-minio-refund','refund')"
-        ),
-    );
-    assert_eq!(
-        paid_page(&app, chapter, purchase_id, &buyer_cookie)
-            .await
-            .status(),
-        StatusCode::FORBIDDEN,
-    );
-    let refunded_list = private_get(&app, "/me/purchases", Some(&buyer_cookie)).await;
-    assert!(!html_body(refunded_list)
-        .await
-        .contains(&format!("purchase_id={purchase_id}")));
-    assert_eq!(
-        post_grant(
-            &app,
-            chapter,
-            Some(&buyer_cookie),
-            Some(&csrf),
-            ORIGIN,
-            "{}"
-        )
-        .await
-        .status(),
-        StatusCode::FORBIDDEN
-    );
+        book,
+        (chapter, purchase_id, v1),
+        (&buyer_cookie, &csrf),
+    )
+    .await;
     let revoked_finish = request_completion(
         &app,
         "POST",
