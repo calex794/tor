@@ -51,6 +51,47 @@ impl PgAccounts {
         Ok(id.filter(|id| UserId::new(*id).is_ok()))
     }
 
+    /// Header-only identity projection: the same bounded live-session lookup,
+    /// without a second profile query or an email address in the response.
+    pub async fn active_session_header(
+        &self,
+        digest: &[u8; 32],
+    ) -> Result<Option<(i64, String)>, sqlx::Error> {
+        tokio::time::timeout(
+            Duration::from_millis(300),
+            self.read_active_session_header(digest),
+        )
+        .await
+        .map_err(|_| sqlx::Error::PoolTimedOut)?
+    }
+
+    async fn read_active_session_header(
+        &self,
+        digest: &[u8; 32],
+    ) -> Result<Option<(i64, String)>, sqlx::Error> {
+        let mut tx = self
+            .pool()
+            .begin_with(
+                "BEGIN READ ONLY;
+                 SET LOCAL statement_timeout='200ms';
+                 SET LOCAL lock_timeout='25ms'",
+            )
+            .await?;
+        let row: Option<(i64, String)> = sqlx::query_as(
+            "SELECT u.id, CASE WHEN strpos(lower(u.display_name),u.email_normalized)=0
+                                      AND btrim(u.display_name) <> ''
+                               THEN u.display_name ELSE 'Кабинет' END
+             FROM sessions s JOIN users u ON u.id=s.user_id
+             WHERE s.token_hash=$1 AND s.revoked_at IS NULL
+               AND s.expires_at>now() AND u.account_state='active'",
+        )
+        .bind(digest.as_slice())
+        .fetch_optional(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(row.filter(|(id, _)| UserId::new(*id).is_ok()))
+    }
+
     pub async fn session_actor(
         &self,
         digest: &[u8; 32],

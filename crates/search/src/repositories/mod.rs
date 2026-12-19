@@ -1,12 +1,19 @@
 pub mod catalog;
+pub mod catalog_age;
+mod catalog_card;
 pub mod catalog_window;
+mod discovery_match;
 pub mod public_pages;
+mod query_correction;
+mod quick_suggestions;
 pub mod seo_analytics;
 pub mod seo_chapter_candidates;
 pub mod seo_chapter_checkpoint;
 pub mod seo_chapter_evidence;
 pub mod seo_provider;
 pub mod showcases;
+
+pub use quick_suggestions::QuickSuggestion;
 
 use crate::domain::{normalize_genre, validate_browse, CatalogSort, SearchError, SearchPage};
 use sqlx::PgPool;
@@ -26,12 +33,16 @@ pub struct PgSearch {
     pool: PgPool,
     /// Per-request authentication scope. Never shared or mutated across actors.
     viewer_digest: Option<[u8; 32]>,
+    catalog_age: Option<crate::domain::catalog_age::CatalogAge>,
+    catalog_extra_json: Option<String>,
 }
 impl PgSearch {
     pub fn new(pool: PgPool) -> Self {
         Self {
             pool,
             viewer_digest: None,
+            catalog_age: None,
+            catalog_extra_json: None,
         }
     }
 
@@ -42,6 +53,8 @@ impl PgSearch {
         Self {
             pool: self.pool.clone(),
             viewer_digest: digest,
+            catalog_age: None,
+            catalog_extra_json: None,
         }
     }
 
@@ -83,6 +96,16 @@ impl PgSearch {
     }
 
     pub async fn count_catalog(&self, filters: CatalogFacets<'_>) -> Result<u64, SearchError> {
+        self.count_catalog_for_display(filters)
+            .await?
+            .ok_or(SearchError::Unavailable)
+    }
+
+    /// The HTML catalogue may omit an exact advanced count after its SQL deadline.
+    pub async fn count_catalog_for_display(
+        &self,
+        filters: CatalogFacets<'_>,
+    ) -> Result<Option<u64>, SearchError> {
         let (_, language, genre) =
             validate_browse(filters.term, filters.language, filters.genre, None, 1)?;
         let tag = normalize_genre(filters.tag)?;
@@ -94,7 +117,7 @@ impl PgSearch {
             genre.as_deref(),
             tag.as_deref(),
             fandom.as_deref(),
-            self.viewer_digest.as_ref(),
+            self.catalog_scope(),
         )
         .await
     }
@@ -151,7 +174,10 @@ impl PgSearch {
         sort: Option<&str>,
     ) -> Result<SearchPage, SearchError> {
         let direction = CatalogSort::parse(sort)?;
-        let lexical = matches!(direction, CatalogSort::Title | CatalogSort::Author);
+        let lexical = matches!(
+            direction,
+            CatalogSort::Title | CatalogSort::Author | CatalogSort::Relevance
+        );
         let numeric_cursor = if lexical { None } else { after };
         let (after_id, language, genre) = validate_browse(
             filters.term,
@@ -185,7 +211,7 @@ impl PgSearch {
                 after,
                 limit,
                 direction,
-                self.viewer_digest.as_ref(),
+                self.catalog_scope(),
             )
             .await;
         }
@@ -195,7 +221,7 @@ impl PgSearch {
             after_id,
             limit,
             direction,
-            self.viewer_digest.as_ref(),
+            self.catalog_scope(),
         )
         .await
     }

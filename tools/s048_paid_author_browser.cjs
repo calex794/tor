@@ -70,8 +70,9 @@ function cookies(session) {
           device + ': paid chapter title not frozen');
         assert(await page.getByLabel('Номер главы').getAttribute('readonly') !== null,
           device + ': chapter number not frozen');
-        assert((await page.locator('main').innerText()).includes('100 копеек'),
-          device + ': immutable paid price missing');
+        const priceText = await page.locator('main').innerText();
+        assert(priceText.includes('Цена неизменна: 1 PC.') && !priceText.includes('100 копеек'),
+          device + ': immutable paid PC price missing or legacy denomination visible');
         const sizes = await page.evaluate(() =>
           [document.documentElement.scrollWidth, document.documentElement.clientWidth]);
         assert(sizes[0] <= sizes[1] + 1, device + ': horizontal overflow');

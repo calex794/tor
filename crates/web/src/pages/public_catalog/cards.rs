@@ -11,6 +11,25 @@ pub(super) fn book_cards(
     covers: &HashSet<u64>,
     observer: super::Observer<'_>,
 ) -> String {
+    render_cards(books, shelf, shelf_label, covers, observer, false)
+}
+
+pub(super) fn catalog_cards(
+    books: &[PublicBookCard],
+    covers: &HashSet<u64>,
+    observer: super::Observer<'_>,
+) -> String {
+    render_cards(books, false, "", covers, observer, true)
+}
+
+fn render_cards(
+    books: &[PublicBookCard],
+    shelf: bool,
+    shelf_label: &str,
+    covers: &HashSet<u64>,
+    observer: super::Observer<'_>,
+    catalog: bool,
+) -> String {
     if books.is_empty() {
         return "<div class=\"ui-empty-state\"><h3 class=\"ui-empty-state__title\">Каталог пока наполняется</h3><p class=\"ui-empty-state__text\">В каталоге пока нет опубликованных книг.</p></div>".to_owned();
     }
@@ -29,9 +48,25 @@ pub(super) fn book_cards(
         let href = url.path();
         let title = escape_html(&book.title);
         let mut details = String::new();
-        // Match the original NEwBOO BookCard: public author if present, not
-        // invented likes/comments or an extra language/genre metadata block.
-        if let Some(author) = book
+        // The catalog standard uses authorized genres instead of the original author.
+        // Leave the home shelves' existing metadata contract unchanged.
+        if catalog {
+            let genres = book
+                .genres
+                .iter()
+                .filter(|genre| !genre.trim().is_empty())
+                .take(3)
+                .map(|genre| escape_html(genre))
+                .collect::<Vec<_>>()
+                .join(" · ");
+            if !genres.is_empty() {
+                write!(
+                    details,
+                    r#"<div class="book-mini-card__meta">{genres}</div>"#
+                )
+                .expect("format genres");
+            }
+        } else if let Some(author) = book
             .author_name
             .as_deref()
             .filter(|name| !name.trim().is_empty())
@@ -68,7 +103,7 @@ pub(super) fn book_cards(
             .unwrap_or_default();
         write!(
             html,
-            "<article class=\"book-mini-card {variant}\"{observation}><a data-flow-link class=\"book-mini-card__link\" href=\"{href}\" aria-label=\"{title}\">{cover}<div class=\"book-mini-card__body\"><h3 class=\"book-mini-card__title\">{title}</h3>{details}</div></a></article>",
+            "<article class=\"book-mini-card {variant}\"{observation}><a data-flow-link class=\"book-mini-card__link\" href=\"{href}\" aria-label=\"{title}\">{cover}<div class=\"book-mini-card__body\"><h3 class=\"book-mini-card__title\" title=\"{title}\">{title}</h3>{details}</div></a></article>",
         )
         .expect("format String");
     }

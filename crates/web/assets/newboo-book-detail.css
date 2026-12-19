@@ -374,7 +374,8 @@ body:has(.book-detail-v14) .site-header .site-nav {
 }
 body:has(.book-detail-v14) .site-header .site-nav__link { font-size: 13px; white-space: nowrap; }
 body:has(.book-detail-v14) .site-header__auth {
-  min-width: 0; justify-content: flex-end; gap: 8px; position: relative; flex-wrap: nowrap;
+  display: flex; align-items: center; min-width: 0; justify-content: flex-end;
+  gap: 8px; position: relative; flex-wrap: nowrap;
 }
 body:has(.book-detail-v14) .site-header__auth > a.button { width: 96px; padding: 6px 10px; }
 body:has(.book-detail-v14) .site-appearance { display: none; }

@@ -6,7 +6,7 @@ use axum::{
     response::{Html, IntoResponse, Response},
 };
 
-const SEARCH: &str = r#"<form class="book-v14-header-search" action="/catalog" method="get" role="search"><button type="submit" aria-label="Найти"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg></button><input type="search" name="q" maxlength="160" placeholder="Поиск книг, авторов, жанров…" aria-label="Поиск по каталогу"></form>"#;
+const SEARCH: &str = r#"<form class="book-v14-header-search" action="/catalog" method="get" role="search"><button type="submit" aria-label="Найти"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg></button><input type="search" name="q" maxlength="80" placeholder="Поиск книг, авторов, жанров…" aria-label="Поиск по каталогу"><input type="hidden" name="sort" value="relevance"></form>"#;
 const NAV: &str = r#"<a class="site-nav__link" href="/catalog?sort=newest">Новинки</a><a class="site-nav__link" href="/#home-day">Популярное</a><a class="site-nav__link" href="/collections">Коллекции</a>"#;
 
 fn query_without_theme(uri: &Uri) -> String {
@@ -81,6 +81,12 @@ fn theme(uri: &Uri) -> String {
 
 pub(super) fn decorate(html: Html<String>, uri: &Uri) -> Html<String> {
     let mut body = html.0;
+    // Keep only the book-specific native header search on Book pages.
+    if let Some(start) = body.find(r#"<form class="site-header-search""#)
+        && let Some(end) = body[start..].find("</form>")
+    {
+        body.replace_range(start..start + end + "</form>".len(), "");
+    }
     body = body.replacen(
         r#"<a class="site-nav__link" href="/catalog">Каталог</a>"#,
         &format!(r#"<a class="site-nav__link" href="/catalog">Каталог</a>{NAV}"#),
@@ -134,6 +140,18 @@ mod tests {
             "/books/42?ui_theme=light&limit=30&after=abc&view=reader"
         );
         assert!(theme(&uri).contains("ui_theme=dark&amp;limit=30&amp;after=abc&amp;view=reader"));
+    }
+
+    #[test]
+    fn book_header_replaces_global_search_without_duplicating_it() {
+        let uri: Uri = "/books/42".parse().unwrap();
+        let html = Html(
+            r#"<form class="site-header-search" action="/catalog"></form><div class="site-header__auth">"#.to_owned(),
+        );
+        let body = decorate(html, &uri).0;
+        assert!(!body.contains("site-header-search"));
+        assert_eq!(body.matches(r#"action="/catalog""#).count(), 1);
+        assert!(body.contains(r#"name="sort" value="relevance""#));
     }
 
     #[test]

@@ -214,10 +214,10 @@ pub(super) async fn submit(
             page_shell(
                 &format!(
                     r#"<p role="status">Решение по заявке №{} принято.
-                       Внутренний возврат: {} коп.
+                       Внутренний возврат: {} PC.
                        {}.</p><p><a href="/odmen/finance/refunds">К заявкам</a></p>"#,
                     receipt.request_id,
-                    receipt.credited_minor,
+                    crate::pc_amount::amount(receipt.credited_minor),
                     if receipt.replayed {
                         "Повторное подтверждение"
                     } else {

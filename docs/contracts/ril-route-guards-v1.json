@@ -137,6 +137,13 @@
     },
     {
       "method": "GET",
+      "template": "/api/v1/search/suggestions",
+      "source": "crates/web/src/lib.rs",
+      "handler": "header_search::suggestions",
+      "policy": "public"
+    },
+    {
+      "method": "GET",
       "template": "/api/v1/search/books",
       "source": "crates/search/src/api/mod.rs",
       "handler": "search_books",

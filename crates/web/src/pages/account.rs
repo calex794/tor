@@ -293,8 +293,8 @@ pub fn private_account_layout(title: &str, description: &str, content: &str) -> 
     Html(
         html.0
             .replace(
-                "<a class=\"button button--small\" href=\"/login\">Войти</a>",
-                "<a class=\"site-nav__link\" href=\"/me\">Мой кабинет</a>",
+                r#"<a class="button button--small site-header__login" href="/login">Войти</a>"#,
+                r#"<a class="button button--small site-header__profile" href="/me" aria-label="Кабинет"><span class="site-header__avatar" aria-hidden="true">К</span><span class="site-header__profile-name">Мой кабинет</span></a>"#,
             )
             .replace(
                 "<a class=\"site-mobile-nav__link\" href=\"/login\">Войти</a>",
@@ -536,7 +536,8 @@ mod tests {
     fn authenticated_pages_show_profile_instead_of_login_links() {
         let html =
             private_account_layout("Уведомления", "Ваши уведомления", "<p>Уведомления</p>").0;
-        assert!(html.contains("href=\"/me\">Мой кабинет</a>"));
+        assert!(html.contains("site-header__profile\" href=\"/me\" aria-label=\"Кабинет\""));
+        assert!(html.contains("site-header__profile-name\">Мой кабинет</span>"));
         assert!(!html.contains("href=\"/login\">Войти</a>"));
         assert!(!html.contains("href=\"/register\">Регистрация</a>"));
     }

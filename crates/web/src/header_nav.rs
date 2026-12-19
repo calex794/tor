@@ -16,6 +16,9 @@ use crate::auth_cookies::CookiePolicy;
 #[derive(Clone, Default)]
 struct Visitor {
     authenticated: bool,
+    display_name: Option<String>,
+    search_scope: Option<String>,
+    search_enabled: bool,
     csrf: Option<String>,
     auth_dialog: bool,
 }
@@ -123,6 +126,50 @@ fn allow_pinned_dialog(response: &mut Response) {
     }
 }
 
+fn search_integrity() -> &'static str {
+    static INTEGRITY: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+        let bytes = include_bytes!("../assets/tor-appearance.js");
+        format!("sha256-{}", STANDARD.encode(Sha256::digest(bytes)))
+    });
+    INTEGRITY.as_str()
+}
+
+// Only / and /catalog may opt into this exact existing browser asset.
+// Private account, admin and reader policies are deliberately unchanged.
+fn allow_pinned_search(response: &mut Response) {
+    let name = "content-security-policy";
+    if response.headers().get_all(name).iter().count() != 1 {
+        return;
+    }
+    let Some(policy) = response.headers().get(name).and_then(|v| v.to_str().ok()) else {
+        return;
+    };
+    let updated = if policy.contains("script-src 'none';") && !policy.contains("connect-src") {
+        policy.replacen(
+            "script-src 'none';",
+            &format!("script-src '{}'; connect-src 'self';", search_integrity()),
+            1,
+        )
+    } else {
+        let dialog = format!("script-src '{}';", dialog_integrity());
+        if !policy.contains(&dialog) || !policy.contains("connect-src 'self';") {
+            return;
+        }
+        policy.replacen(
+            &dialog,
+            &format!(
+                "script-src '{}' '{}';",
+                dialog_integrity(),
+                search_integrity()
+            ),
+            1,
+        )
+    };
+    if let Ok(value) = HeaderValue::from_str(&updated) {
+        response.headers_mut().insert(name, value);
+    }
+}
+
 // Read-only administrative reports must neither issue CSRF cookies nor expose
 // a preexisting CSRF token in HTML. Logout remains available from /me.
 fn may_issue_header_csrf(path: &str) -> bool {
@@ -174,17 +221,17 @@ async fn with_visitor(
     let renewal_navigation = may_issue_header_csrf(request.uri().path())
         && state.cookies.same_origin(request.headers())
         && user_navigation(request.headers());
-    let authenticated = if let Some(token) = session.as_deref() {
-        matches!(
-            state
-                .accounts
-                .active_session_user(&session_token_digest(token))
-                .await,
-            Ok(Some(_))
-        )
+    let profile = if let Some(token) = session.as_deref() {
+        state
+            .accounts
+            .active_session_header(&session_token_digest(token))
+            .await
+            .ok()
+            .flatten()
     } else {
-        false
+        None
     };
+    let authenticated = profile.is_some();
     // Only a verified session may receive a working logout form.
     let (csrf, csrf_cookies) = if authenticated {
         if may_issue_header_csrf(request.uri().path()) {
@@ -208,8 +255,19 @@ async fn with_visitor(
         (None, Vec::new())
     };
     let auth_dialog = !authenticated && auth_dialog_route(request.uri().path());
+    let search_enabled = matches!(request.uri().path(), "/" | "/catalog");
+    // Aggregate administrator reports must remain identity-free, including
+    // the header. Authentication is still verified independently.
+    let header_profile = profile.filter(|_| may_issue_header_csrf(request.uri().path()));
+    let search_scope = header_profile.as_ref().map(|(id, _)| {
+        // This is a browser-local storage namespace, never an auth credential.
+        STANDARD.encode(Sha256::digest(format!("tor-search-history-v1:{id}")))
+    });
     let visitor = Visitor {
         authenticated,
+        display_name: header_profile.map(|(_, name)| name),
+        search_scope,
+        search_enabled,
         csrf,
         auth_dialog,
     };
@@ -223,11 +281,16 @@ async fn with_visitor(
         if auth_dialog && response.status() == StatusCode::OK {
             allow_pinned_dialog(&mut response);
         }
+        if search_enabled && response.status() == StatusCode::OK {
+            allow_pinned_search(&mut response);
+        }
         // Personalized pages must never be shared through a public HTML cache.
         response
             .headers_mut()
             .append(header::VARY, HeaderValue::from_static("Cookie"));
-        if session.is_some() && !response.headers().contains_key(header::CACHE_CONTROL) {
+        if authenticated
+            || (session.is_some() && !response.headers().contains_key(header::CACHE_CONTROL))
+        {
             response
                 .headers_mut()
                 .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
@@ -289,6 +352,15 @@ fn replace_marker(html: &mut String, marker: &str, replacement: &str) {
 
 fn render_for(mut html: String, visitor: &Visitor) -> String {
     let (mobile, desktop, member_nav) = if visitor.authenticated {
+        let display_name = visitor.display_name.as_deref().unwrap_or("Кабинет");
+        let name = crate::pages::escape_html(display_name);
+        let initial = display_name
+            .chars()
+            .next()
+            .unwrap_or('К')
+            .to_uppercase()
+            .collect::<String>();
+        let initial = crate::pages::escape_html(&initial);
         let (mobile_logout, desktop_logout) = visitor
             .csrf
             .as_deref()
@@ -320,7 +392,7 @@ fn render_for(mut html: String, visitor: &Visitor) -> String {
             ),
             format!(
                 r#"<a class="site-nav__link" href="/me/books">Мои книги</a>
-<a class="button button--small" href="/me">Кабинет</a>
+<a class="button button--small site-header__profile" href="/me" title="{name}" aria-label="Кабинет"><span class="site-header__avatar" aria-hidden="true">{initial}</span><span class="site-header__profile-name">{name}</span></a>
 {desktop_logout}"#
             ),
             r#"<a class="site-nav__link" href="/me/library">Библиотека</a>
@@ -329,7 +401,8 @@ fn render_for(mut html: String, visitor: &Visitor) -> String {
     } else {
         (
             r#"<a class="site-mobile-nav__link" href="/login">Войти</a>"#.to_owned(),
-            r#"<a class="button button--small" href="/login">Войти</a>"#.to_owned(),
+            r#"<a class="button button--small site-header__login" href="/login">Войти</a>"#
+                .to_owned(),
             "",
         )
     };
@@ -353,182 +426,23 @@ fn render_for(mut html: String, visitor: &Visitor) -> String {
         replace_marker(&mut html, "<!--HEADER_DESKTOP_AUTH-->", &desktop);
     }
     replace_marker(&mut html, "<!--HEADER_AUTH_DIALOG-->", &dialog);
+    replace_marker(
+        &mut html,
+        "<!--HEADER_SEARCH_SCOPE-->",
+        visitor.search_scope.as_deref().unwrap_or(""),
+    );
+    if visitor.search_enabled {
+        replace_marker(
+            &mut html,
+            r#"<script src="/assets/tor-appearance.js"></script>"#,
+            &format!(
+                r#"<script src="/assets/tor-appearance.js?v={0}" integrity="{0}"></script>"#,
+                search_integrity()
+            ),
+        );
+    }
     html
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn marker_replacement_matches_string_replace() {
-        let marker = "<!--HEADER_MOBILE_AUTH-->";
-        for source in [
-            "plain text".to_owned(),
-            format!("before{marker}after"),
-            format!("{marker}{marker}"),
-            format!("{marker}文字{marker}"),
-        ] {
-            for replacement in ["", "новый текст", marker] {
-                let expected = source.replace(marker, replacement);
-                let mut actual = source.clone();
-                replace_marker(&mut actual, marker, replacement);
-                assert_eq!(actual, expected);
-            }
-        }
-    }
-
-    #[test]
-    fn navigation_is_scoped_to_html_gets() {
-        assert!(html_route(&Method::GET, "/me/books/2"));
-        assert!(html_route(&Method::GET, "/catalog"));
-        assert!(!html_route(&Method::POST, "/me/books"));
-        assert!(!html_route(&Method::GET, "/api/v1/books"));
-        assert!(!html_route(&Method::GET, "/assets/site.css"));
-    }
-
-    #[test]
-    fn admin_reports_remain_cookie_free_without_a_preexisting_csrf_token() {
-        assert!(may_issue_header_csrf("/me/books/new"));
-        assert!(!may_issue_header_csrf("/odmen"));
-        assert!(!may_issue_header_csrf("/odmen/audience/reading"));
-        assert!(!may_issue_header_csrf("/odmen/mail/book-rooms"));
-        let html = render_for(
-            include_str!("../templates/layout.html").to_owned(),
-            &Visitor {
-                authenticated: true,
-                csrf: None,
-                auth_dialog: false,
-            },
-        );
-        assert!(html.contains("href=\"/me/books\">Мои книги</a>"));
-        assert!(!html.contains("action=\"/logout\""));
-        assert!(!html.contains("href=\"/login\">Войти</a>"));
-    }
-
-    #[test]
-    fn csrf_renewal_uses_exactly_one_token_in_header_and_form() {
-        let policy = CookiePolicy {
-            secure: false,
-            origin: "https://tor.example".to_owned(),
-        };
-        let mut headers = HeaderMap::new();
-        headers.insert(
-            header::COOKIE,
-            HeaderValue::from_static("tor-dev-session=abc; tor-dev-csrf=invalid"),
-        );
-        assert!(!policy.valid_csrf(&headers, "invalid"));
-        let (token, issued) = policy.csrf_for_page(&headers);
-        assert_eq!(issued.len(), 1);
-        install_page_csrf(&mut headers, policy.csrf_name(), &token).unwrap();
-        let (downstream, extra) = policy.csrf_for_page(&headers);
-        assert_eq!(downstream, token);
-        assert!(extra.is_empty());
-        assert!(policy.valid_csrf(&headers, &token));
-    }
-
-    #[test]
-    fn dialog_is_guest_public_only() {
-        for path in ["/", "/catalog", "/books/1", "/reader/101"] {
-            assert!(auth_dialog_route(path), "{path}");
-        }
-        for path in ["/login", "/register", "/me", "/odmen", "/read/101"] {
-            assert!(!auth_dialog_route(path), "{path}");
-        }
-        let template = include_str!("../templates/layout.html");
-        let guest = render_for(
-            template.to_owned(),
-            &Visitor {
-                auth_dialog: true,
-                ..Visitor::default()
-            },
-        );
-        assert_eq!(guest.matches("id=\"tor-auth-dialog\"").count(), 1);
-        assert!(guest.contains("/assets/tor-auth-dialog.js"));
-        assert!(guest.contains(&format!("integrity=\"{}\"", dialog_integrity())));
-        assert!(!guest.contains("<!--AUTH_DIALOG_INTEGRITY-->"));
-        let signed_in = render_for(
-            template.to_owned(),
-            &Visitor {
-                authenticated: true,
-                auth_dialog: true,
-                ..Visitor::default()
-            },
-        );
-        assert!(!signed_in.contains("id=\"tor-auth-dialog\""));
-        assert!(!signed_in.contains("/assets/tor-auth-dialog.js"));
-    }
-
-    #[test]
-    fn strict_guest_policy_allows_only_the_integrity_pinned_dialog() {
-        let mut reply = crate::auth_cookies::private_response("guest", &[]);
-        let before = reply.headers()["content-security-policy"].clone();
-        allow_pinned_dialog(&mut reply);
-        let policy = reply.headers()["content-security-policy"].to_str().unwrap();
-        let expected = before.to_str().unwrap().replacen(
-            "script-src 'none';",
-            &format!("script-src '{}'; connect-src 'self';", dialog_integrity()),
-            1,
-        );
-        assert_eq!(policy, expected);
-        assert!(!policy.contains("script-src 'self'"));
-        assert!(!policy.contains("unsafe-inline"));
-        assert!(!policy.contains("unsafe-eval"));
-        assert_eq!(reply.headers()[header::CACHE_CONTROL], "no-store");
-        let pinned = reply.headers()["content-security-policy"].clone();
-        allow_pinned_dialog(&mut reply);
-        assert_eq!(reply.headers()["content-security-policy"], pinned);
-        let mut free = crate::auth_cookies::private_response("free", &[]);
-        let existing = HeaderValue::from_static("script-src 'self'; connect-src 'self';");
-        free.headers_mut()
-            .insert("content-security-policy", existing.clone());
-        allow_pinned_dialog(&mut free);
-        assert_eq!(free.headers()["content-security-policy"], existing);
-    }
-
-    #[test]
-    fn guest_and_verified_headers_are_mutually_exclusive() {
-        let template = include_str!("../templates/layout.html");
-        let guest = render_for(template.to_owned(), &Visitor::default());
-        assert!(guest.contains("href=\"/login\">Войти</a>"));
-        assert!(!guest.contains("href=\"/register\">Регистрация</a>"));
-        assert!(!guest.contains("action=\"/logout\""));
-        let guest_header = guest.split("</header>").next().unwrap();
-        assert!(!guest_header.contains("href=\"/me/books/new\""));
-        assert!(!guest_header.contains("href=\"/me/library\""));
-        assert!(!guest_header.contains("href=\"/me\""));
-        assert!(!guest_header.contains("href=\"/me/books\""));
-        assert_eq!(guest_header.matches("href=\"/catalog\"").count(), 2);
-        let signed_in = render_for(
-            template.to_owned(),
-            &Visitor {
-                authenticated: true,
-                csrf: Some("csrf-token".to_owned()),
-                auth_dialog: false,
-            },
-        );
-        assert!(!signed_in.contains("href=\"/login\">Войти</a>"));
-        assert!(!signed_in.contains("href=\"/register\">Регистрация</a>"));
-        assert!(signed_in.contains("href=\"/me/books\">Мои книги</a>"));
-        assert!(signed_in.contains("name=\"csrf_token\" value=\"csrf-token\""));
-        assert!(signed_in.contains("action=\"/logout\""));
-        let signed_in_header = signed_in.split("</header>").next().unwrap();
-        for path in [
-            "/me/books/new",
-            "/me/library",
-            "/me",
-            "/me/books",
-            "/catalog",
-        ] {
-            assert_eq!(
-                signed_in_header
-                    .matches(&format!("href=\"{path}\""))
-                    .count(),
-                2,
-                "{path}: exactly one link in each navigation"
-            );
-        }
-        assert!(!signed_in.contains("<!--HEADER_"));
-        assert!(!guest.contains("<!--HEADER_"));
-    }
-}
+mod tests;

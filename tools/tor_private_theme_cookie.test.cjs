@@ -33,7 +33,14 @@ function firstPaint(choice, protocol, initialCookie = "") {
   };
   const document = {
     documentElement: { dataset: {} },
-    addEventListener(type, fn) { handlers[type] = fn; },
+    addEventListener(type, fn) {
+      const previous = handlers[type];
+      handlers[type] = (...args) => {
+        if (previous) previous(...args);
+        fn(...args);
+      };
+    },
+    getElementById() { return null; },
     querySelector() { return panel; },
     set cookie(value) {
       writes.push(value);

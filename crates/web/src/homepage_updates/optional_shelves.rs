@@ -32,6 +32,34 @@ pub(crate) struct OptionalHomeShelves {
     active: Option<Arc<active_reading::Cache>>,
 }
 
+impl OptionalHomeShelves {
+    /// Reuse the already configured, reader-independent daily rank cache.
+    /// No new aggregate, feature flag or cache is created for the search panel.
+    pub(crate) async fn search_popular(
+        &self,
+        digest: Option<[u8; 32]>,
+    ) -> Vec<tor_search::SearchBook> {
+        let Some(cache) = self.day.as_ref() else {
+            return Vec::new();
+        };
+        tokio::time::timeout(SELECT_BUDGET, async {
+            if let Some(ranks) = self
+                .ranks
+                .as_ref()
+                .filter(|ranks| ranks.snapshot().is_some())
+            {
+                ranks.cards(HomeRankPeriod::Day, digest, 8).await
+            } else {
+                cache.cards(digest, 8).await
+            }
+        })
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .unwrap_or_default()
+    }
+}
+
 pub(crate) fn configured(catalog: Option<&PgCatalog>) -> OptionalHomeShelves {
     let day = catalog
         .filter(|_| std::env::var("TOR_DAY_POPULARITY_ENABLED").as_deref() == Ok("1"))
