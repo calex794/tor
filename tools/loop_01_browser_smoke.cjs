@@ -88,9 +88,9 @@ async function screenshot(page, screen, step) {
         assert(approvedBook && approvedBook.status() === 200,
           screen + ': site-approved book was not publicly available');
 
-        const firstLink = owner.getByRole('link', {
-          name: /Глава 1.*Первый выпуск петли/,
-        });
+        const firstRow = owner.locator('.chapter-toc__item').filter({ hasText: 'Первый выпуск петли' });
+        assert(await firstRow.count() === 1, screen + ': first chapter row missing or duplicated');
+        const firstLink = firstRow.getByRole('link', { name: 'Читать главу 1', exact: true });
         assert(await firstLink.isVisible(), screen + ': first public chapter missing');
         const firstHref = await firstLink.getAttribute('href');
         assert(/^\/reader\/\d+$/.test(firstHref || ''),
