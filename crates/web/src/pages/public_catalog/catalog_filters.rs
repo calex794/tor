@@ -9,6 +9,7 @@ pub(super) fn render(request: &CatalogPageQuery<'_>) -> String {
         .count();
     let sort_options = options(
         &[
+            ("relevance", "По релевантности"),
             ("oldest", "Сначала добавленные"),
             ("newest", "Сначала новые"),
             ("title", "По названию"),
