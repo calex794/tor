@@ -348,10 +348,10 @@ img.book-cover-xl { display: block; height: auto; object-fit: cover; }
 @media (prefers-color-scheme: dark) {
   :root:not([data-tor-theme="light"]) { --book-unread-bg: #25394e; --book-unread-hover: #304b66; }
 }
-.book-detail-v14 .chapter-toc__item[data-book-detail-chapter] {
+.book-detail-v14 .chapter-toc__item[data-book-detail-chapter]:not([data-book-detail-completed="true"]) {
   background: var(--book-unread-bg);
 }
-.book-detail-v14 .chapter-toc__item[data-book-detail-chapter]:hover {
+.book-detail-v14 .chapter-toc__item[data-book-detail-chapter]:not([data-book-detail-completed="true"]):hover {
   background: var(--book-unread-hover);
 }
 .book-detail-v14 .chapter-toc__item[data-book-detail-completed="true"] {
