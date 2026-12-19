@@ -121,6 +121,30 @@ impl PgSearch {
         .await
     }
 
+    pub async fn catalog_facet_counts(
+        &self,
+        filters: CatalogFacets<'_>,
+    ) -> Result<crate::domain::catalog_filters::CatalogFacetCounts, SearchError> {
+        let (_, language, genre) =
+            validate_browse(filters.term, filters.language, filters.genre, None, 1)?;
+        let tag = normalize_genre(filters.tag)?;
+        let fandom = normalize_genre(filters.fandom)?;
+        tokio::time::timeout(
+            std::time::Duration::from_millis(300),
+            catalog::facet_counts(
+                &self.pool,
+                CatalogFacets {
+                    term: filters.term,
+                    language: language.as_deref(),
+                    genre: genre.as_deref(),
+                    tag: tag.as_deref(),
+                    fandom: fandom.as_deref(),
+                },
+                self.catalog_scope(),
+            ),
+        ).await.map_err(|_| SearchError::Unavailable)?
+    }
+
     pub async fn taxonomy_options(&self) -> Result<catalog::TaxonomyOptions, SearchError> {
         catalog::taxonomy_options(&self.pool).await
     }

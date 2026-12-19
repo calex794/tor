@@ -196,6 +196,70 @@ pub(super) async fn count_filtered(
     u64::try_from(total).map_err(|_| SearchError::Unavailable)
 }
 
+/// One bounded aggregate for all contextual facet values.
+pub(super) async fn facet_counts(
+    pool: &PgPool,
+    filters: CatalogFacets<'_>,
+    scope: CatalogScope<'_>,
+) -> Result<crate::domain::catalog_filters::CatalogFacetCounts, SearchError> {
+    let mut tx = pool
+        .begin_with(
+            "BEGIN READ ONLY; SET LOCAL statement_timeout='200ms'; SET LOCAL lock_timeout='25ms'",
+        )
+        .await
+        .map_err(|_| SearchError::Unavailable)?;
+    let rows = if scope.digest.is_none()
+        && scope.extras.is_empty()
+        && filters.term.trim().is_empty()
+        && filters.language.is_none()
+        && filters.genre.is_none()
+        && filters.tag.is_none()
+        && filters.fandom.is_none()
+    {
+        sqlx::query("SELECT kind,name,reference_count::bigint AS n FROM public_catalog_facets
+                     WHERE reference_count>0 ORDER BY kind,name LIMIT 300")
+            .fetch_all(&mut *tx).await
+    } else {
+        let matching = scope.sql(FILTERED_TOTAL, 6).replacen(
+            "SELECT COUNT(*) FROM books",
+            "SELECT books.genres,books.tags,books.fandoms FROM books",
+            1,
+        );
+        let sql = format!(
+            "WITH counts AS (
+                SELECT kind,name,count(*)::bigint AS n FROM ({matching}) matching
+                CROSS JOIN LATERAL (
+                    SELECT DISTINCT 'genre'::text AS kind,unnest(matching.genres) AS name
+                    UNION ALL SELECT DISTINCT 'tag'::text,unnest(matching.tags)
+                    UNION ALL SELECT DISTINCT 'fandom'::text,unnest(matching.fandoms)
+                ) facet GROUP BY kind,name
+             ), bounded AS (
+                SELECT *,row_number() OVER(PARTITION BY kind ORDER BY name) AS rn FROM counts
+             ) SELECT kind,name,n FROM bounded WHERE rn<=100"
+        );
+        let mut query = sqlx::query(sqlx::AssertSqlSafe(sql))
+            .bind(filters.term.trim())
+            .bind(filters.language)
+            .bind(filters.genre)
+            .bind(filters.tag)
+            .bind(filters.fandom);
+        if let Some(digest) = scope.digest {
+            query = query.bind(digest.as_slice());
+        }
+        if let Some(value) = scope.value() {
+            query = query.bind(value);
+        }
+        query.fetch_all(&mut *tx).await
+    }.map_err(|_| SearchError::Unavailable)?;
+    tx.commit().await.map_err(|_| SearchError::Unavailable)?;
+    rows.into_iter().map(|row| {
+        let kind: String = row.try_get("kind").map_err(|_| SearchError::Unavailable)?;
+        let name: String = row.try_get("name").map_err(|_| SearchError::Unavailable)?;
+        let n: i64 = row.try_get("n").map_err(|_| SearchError::Unavailable)?;
+        Ok((format!("{kind}:{name}"), u64::try_from(n).map_err(|_| SearchError::Unavailable)?))
+    }).collect()
+}
+
 // F-02 parity with the NEwBOO catalogue: title/author use composite keysets.
 // The extra id is the stable tie breaker for duplicate names.
 const TITLE_ORDER: &str = concat!(

@@ -197,6 +197,9 @@ impl CatalogExtras {
     }
 }
 
+/// Optional exact counts in the authorized matching set.
+pub type CatalogFacetCounts = std::collections::HashMap<String, u64>;
+
 #[derive(Clone, Debug, Default)]
 pub struct CatalogCardDetails {
     pub access_level: String,
