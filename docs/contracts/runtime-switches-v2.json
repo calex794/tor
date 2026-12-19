@@ -12,6 +12,7 @@
       "public",
       "prepare-chapters",
       "public-books",
+      "public-books-prepare",
       "public-chapters"
     ]
   },
@@ -241,7 +242,7 @@
       "note": "No automatic planning, cutover, direct import or reader admission; explicit worker=0 is rejected for dependent profile."
     },
     "seo_scope": {
-      "trigger": "TOR_SEO_MODE=prepare-chapters, public-books or public-chapters",
+      "trigger": "TOR_SEO_MODE=prepare-chapters, public-books, public-books-prepare or public-chapters",
       "omit_if_no_explicit_override": [
         "TOR_SEO_HTTP_READY",
         "TOR_CHAPTER_SEO_HTTP_READY",
@@ -256,5 +257,11 @@
       ],
       "note": "No old public-mode default change; do not mix named scopes and old flags. Scope does not establish edge or live migration readiness."
     }
+  },
+  "canonical_migration": {
+    "command": "--check-runtime-canonical",
+    "read_only": true,
+    "accepted_legacy_names": 6,
+    "removal_gate": "Validated live config has no aliases and compatible rollback is proven. Historical paid write path requires storage acceptance."
   }
 }

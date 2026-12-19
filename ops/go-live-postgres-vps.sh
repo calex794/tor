@@ -11,7 +11,7 @@ umask 077
 validate_runtime_configuration() {
   local app_file="$1/tor-app.env" mode="${3:-release}"
   local runtime_file="$1/tor-runtime.env" runtime_dropin="$2/30-runtime.conf"
-  [[ "$mode" == release || "$mode" == diagnostic ]] || return 2
+  [[ "$mode" == release || "$mode" == diagnostic || "$mode" == canonical ]] || return 2
   if [[ -L "$1" || $(stat -c '%U:%G:%a' "$1" 2>/dev/null) != root:root:700 ]]; then
     echo 'REFUSE_RUNTIME_ENV: unsafe secret directory /etc/tor' >&2
     return 1
@@ -233,7 +233,8 @@ def validate(values, locations):
                     name, "invalid-guest-reading-pilot-book")
         elif name == seo_mode:
             setting(value in {"disabled", "pilot", "public", "prepare-chapters",
-                              "public-books", "public-chapters"}, name, "invalid-seo-mode")
+                              "public-books", "public-books-prepare",
+                              "public-chapters"}, name, "invalid-seo-mode")
         elif name in buckets:
             setting(re.fullmatch(r"[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]", value)
                     and ".." not in value, name, "invalid-bucket-name")
@@ -275,12 +276,13 @@ def validate(values, locations):
     # The explicit named scope replaces three legacy switches only when
     # the operator chooses it. Old public mode remains staged/default-off.
     mode = values.get(seo_mode, "disabled")
-    explicit_scope = mode in {"prepare-chapters", "public-books", "public-chapters"}
+    explicit_scope = mode in {"prepare-chapters", "public-books",
+                              "public-books-prepare", "public-chapters"}
     if explicit_scope:
         for legacy in (seo_ready, chapter_seo_ready, chapter_seo_worker):
             setting(legacy not in values, seo_mode, "conflicting-legacy-" + legacy)
     public_policy = mode == "public" or explicit_scope
-    book_http = (mode in {"public-books", "public-chapters"} if explicit_scope
+    book_http = (mode in {"public-books", "public-books-prepare", "public-chapters"} if explicit_scope
                  else values.get(seo_ready) == "1")
     chapter_http = (mode == "public-chapters" if explicit_scope
                     else values.get(chapter_seo_ready) == "1")
@@ -293,7 +295,7 @@ def validate(values, locations):
     # fallback for full session-bound/non-SEO readers. No flags are installed.
     tariff_requested = values.get("TOR_DROP_U_SCHEDULED_TARIFF_ENABLED") == "1"
     chapter_seo_preparation = (
-        tariff_requested or mode in {"prepare-chapters", "public-chapters"}
+        tariff_requested or mode in {"prepare-chapters", "public-books-prepare", "public-chapters"}
         if explicit_scope else
         values.get(chapter_seo_worker, "1" if tariff_requested else "0") == "1"
     )
@@ -428,6 +430,97 @@ def validate(values, locations):
         setting(chapter_seo_preparation, scheduled_tariff, "requires-" + chapter_seo_worker)
 
 
+
+def canonical_plan(values, locations):
+    """Report only reviewed selectors; never edit a file or echo other values.
+
+    Called after the complete existing production guard accepts the input.
+    Preserve the effective behavior, not merely the number of assignments.
+    """
+    removals, blockers = set(), {}
+    replacements = {}
+
+    def remove(name):
+        if name in values:
+            removals.add(name)
+
+    # A valid managed mail profile is either complete or entirely off.
+    # Both historical ingress flags can be omitted together.
+    for name in mail_flags[:2]:
+        remove(name)
+
+    author = "TOR_PAID_AUTHOR_PUBLISH_ENABLED"
+    s3 = "TOR_PAID_AUTHOR_S3_ONLY_ENABLED"
+    if values.get(author) == "1" and values.get(s3) != "1":
+        blockers[author] = "legacy-paid-write-path-needs-storage-acceptance"
+    else:
+        remove(author)
+
+    tariff = values.get("TOR_DROP_U_SCHEDULED_TARIFF_ENABLED") == "1"
+    mode = values.get(seo_mode, "disabled")
+    legacy = (seo_ready, chapter_seo_ready, chapter_seo_worker)
+    if mode == "public":
+        book = values.get(seo_ready) == "1"
+        chapter = values.get(chapter_seo_ready) == "1"
+        # Preserve standalone prewarm intent even after a later tariff stop.
+        # An omitted worker is only inferred while tariff is enabled.
+        standalone_prepare = values.get(chapter_seo_worker) == "1"
+        if chapter:
+            target = "public-chapters"
+        elif book and standalone_prepare:
+            target = "public-books-prepare"
+        elif book:
+            target = "public-books"
+        elif standalone_prepare:
+            target = "prepare-chapters"
+        else:
+            target = "public"
+        if target != mode:
+            replacements[seo_mode] = target
+    # In a validated disabled/pilot profile these legacy flags can only
+    # select off. Named scopes already forbid mixing the legacy selectors.
+    for name in legacy:
+        remove(name)
+
+    if tariff and values.get(guest_reading_pilot, "0") == "0":
+        remove("TOR_GUEST_PREFIX_WORKER_ENABLED")
+    if (values.get("TOR_DROP_PACK_PLANNER_ENABLED") == "1"
+            or values.get("TOR_DROP_PACK_CUTOVER_ENABLED") == "1"):
+        remove("TOR_DROP_PACK_WORKER_ENABLED")
+
+    # Prove the proposed in-memory configuration still passes the actual
+    # guard before printing any actionable changes. Never write either file.
+    candidate = {name: value for name, value in values.items() if name not in removals}
+    candidate.update(replacements)
+    validate(candidate, {name: locations[name] for name in candidate})
+    if problems:
+        print("TOR_RUNTIME_CANONICAL_BLOCK reason=candidate-validation-failed")
+        return False
+
+    for name in sorted(removals):
+        file, line = locations[name]
+        print(f"TOR_RUNTIME_CANONICAL_REMOVE file={file} line={line} parameter={name}")
+    for name, value in sorted(replacements.items()):
+        file, line = locations[name]
+        print(f"TOR_RUNTIME_CANONICAL_REPLACE file={file} line={line} "
+              f"parameter={name} value={value}")
+    for name, reason in sorted(blockers.items()):
+        file, line = locations[name]
+        print(f"TOR_RUNTIME_CANONICAL_BLOCK file={file} line={line} "
+              f"parameter={name} reason={reason}")
+    if removals and not any(
+        name not in removals and file == "tor-runtime.env"
+        for name, (file, _) in locations.items()
+    ) and any(locations[name][0] == "tor-runtime.env" for name in removals):
+        print("TOR_RUNTIME_CANONICAL_NOTE reason=runtime-pair-would-be-empty")
+    print(f"TOR_RUNTIME_CANONICAL_SUMMARY remove={len(removals)} "
+          f"replace={len(replacements)} blockers={len(blockers)}")
+    if removals or replacements or blockers:
+        return False
+    print("TOR_RUNTIME_CANONICAL_OK")
+    return True
+
+
 try:
     values, locations = read_env(sys.argv[1], app=True)
     check("DATABASE_URL" in values, "missing-valid-database-url", "tor-app.env",
@@ -449,6 +542,10 @@ try:
         sys.exit(1)
     if sys.argv[3] == "diagnostic":
         print("TOR_RUNTIME_ENV_OK")
+    elif sys.argv[3] == "canonical":
+        # Exit 1 for a valid but noncanonical profile, without treating it
+        # as an invalid release configuration or exposing the DB password.
+        sys.exit(0 if canonical_plan(values, locations) else 1)
     else:
         print(password)
 except Exception:
@@ -457,7 +554,9 @@ except Exception:
     sys.exit(1)
 PY
   then
-    echo 'REFUSE_RUNTIME_ENV: invalid or unsupported runtime settings' >&2
+    if [[ "$mode" != canonical ]]; then
+      echo 'REFUSE_RUNTIME_ENV: invalid or unsupported runtime settings' >&2
+    fi
     return 1
   fi
 }
@@ -465,12 +564,16 @@ PY
 
 # TOR_RUNTIME_ENV_DIAGNOSTIC_BEGIN
 # Read-only operator command: no candidate, SQL, network or service actions.
-if [[ $# == 1 && $1 == --check-runtime ]]; then
+if [[ $# == 1 && ( $1 == --check-runtime || $1 == --check-runtime-canonical ) ]]; then
   if [[ $(id -u) -ne 0 ]]; then
     echo "REFUSE_RUNTIME_ENV: root privileges required" >&2
     exit 2
   fi
-  validate_runtime_configuration /etc/tor /etc/systemd/system/tor-web.service.d diagnostic
+  mode=diagnostic
+  if [[ $1 == --check-runtime-canonical ]]; then
+    mode=canonical
+  fi
+  validate_runtime_configuration /etc/tor /etc/systemd/system/tor-web.service.d "$mode"
   exit 0
 fi
 # TOR_RUNTIME_ENV_DIAGNOSTIC_END
@@ -485,7 +588,7 @@ elif [[ $# == 3 && $2 == --recover && $3 == --forward ]]; then
 elif [[ $# == 2 && $2 == --recover ]]; then
   recovery=1
 elif [[ $# != 1 ]]; then
-  echo "Usage: root bash go-live-postgres-vps.sh <STAGED_MAIN_SHA> [--recover] [--forward] | --check-runtime" >&2
+  echo "Usage: root bash go-live-postgres-vps.sh <STAGED_MAIN_SHA> [--recover] [--forward] | --check-runtime | --check-runtime-canonical" >&2
   exit 2
 fi
 if [[ $(id -u) -ne 0 || ! $sha =~ ^[0-9a-f]{40}$ ]]; then
