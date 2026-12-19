@@ -4,6 +4,7 @@ mod active_reading;
 mod groups;
 pub(super) mod optional_shelves;
 mod rank_panel;
+mod releases_markup;
 mod shelf_allocation;
 pub(crate) mod visibility;
 use super::{cover_http, pages, public_cards, AppState};
@@ -14,7 +15,7 @@ use axum::{
 use tor_search::{
     domain::SearchBook,
     repositories::showcases::PgShowcases,
-    services::showcases::{RecentShowcases, ReleaseShowcases},
+    services::showcases::RecentShowcases,
     SearchError,
 };
 
@@ -102,13 +103,19 @@ async fn homepage_with_session(
     } else {
         Vec::new()
     };
+    let mut release_details = std::collections::HashMap::new();
     let releases = if visible.shows("releases") {
-        ReleaseShowcases::new(&repository)
-            .recent_free_releases(24)
+        repository
+            .recent_free_release_rows(24)
             .await
             .map_err(status)?
             .into_iter()
-            .map(card)
+            .map(|row| {
+                if let Some(chapter) = row.chapter {
+                    release_details.insert(row.book.id, chapter);
+                }
+                card(row.book)
+            })
             .collect::<Vec<_>>()
     } else {
         Vec::new()
@@ -241,6 +248,7 @@ async fn homepage_with_session(
     };
     excluded.sort_unstable();
     excluded.dedup();
+    let html = releases_markup::attach(html, &base.releases, &release_details);
     Ok((Html(visible.apply(html.0)), excluded))
 }
 

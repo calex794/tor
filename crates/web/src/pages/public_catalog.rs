@@ -192,10 +192,35 @@ fn recent_release_section(
     if books.is_empty() {
         return String::new();
     }
-    format!(
-        "<section class=\"section home-release-section\" aria-labelledby=\"home-releases\"><div class=\"container\"><div class=\"home-section-header-row\"><header class=\"ui-section-header\"><h2 id=\"home-releases\" class=\"ui-section-header__title\">Обновились</h2></header></div>{}</div></section>",
-        book_cards(books, true, "Недавно вышли новые главы", covers, observer)
-    )
+    let mut html = String::from(
+        r#"<section class="section home-release-section" aria-labelledby="home-releases"><div class="container"><div class="home-section-header-row"><header class="ui-section-header"><h2 id="home-releases" class="ui-section-header__title">Обновились</h2></header></div><div class="home-v10-update-list">"#,
+    );
+    for book in books {
+        let Ok(id) = i64::try_from(book.id) else {
+            continue;
+        };
+        let title = escape_html(&book.title);
+        let cover = super::book_card_parts::mini_cover(book.id, covers.contains(&book.id));
+        let observation = observer
+            .map(|(issuer, surface)| {
+                crate::flow_exposure::attributes(
+                    Some(issuer),
+                    tor_contracts::exposure::CardObservation {
+                        book_id: id,
+                        surface,
+                        editorial: None,
+                    },
+                )
+            })
+            .unwrap_or_default();
+        write!(
+            html,
+            r#"<article class="home-v10-update-row"{observation}><a class="home-update-book" data-flow-link href="/books/{id}" aria-label="{title}"><span class="home-update-cover">{cover}</span><strong class="home-update-title">{title}</strong></a><div class="home-update-copy"><!--HOME_RELEASE_DETAIL:{id}--></div></article>"#,
+        )
+        .expect("write release row");
+    }
+    html.push_str("</div></div></section>");
+    html
 }
 
 fn rising_section(
@@ -566,7 +591,8 @@ mod home_tests {
         assert!(html.contains("Обновились"));
         assert!(html.contains("href=\"/books/91\""));
         assert!(html.contains("&lt;script&gt;bad&lt;/script&gt;"));
-        assert!(html.contains("&lt;img src=x&gt;"));
+        // The home update row does not present the original author as translator.
+        assert!(!html.contains("&lt;img src=x&gt;"));
         assert!(!html.contains("<script>bad</script>"));
         assert_eq!(html.matches("home-release-section").count(), 1);
         let empty = home_recent_with_updates(&[book(2, "Новая")], &HashSet::new(), &[]).0;
