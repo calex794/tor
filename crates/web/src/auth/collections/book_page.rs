@@ -160,4 +160,3 @@ pub(super) async fn general(s: &CollectionState, h: &HeaderMap, viewer: Option<i
     html.push_str("</div></section>");
     page("Подборки книг", &html, &cookies)
 }
-
