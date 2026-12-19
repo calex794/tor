@@ -180,8 +180,8 @@ async function inspectRealBookAppearances(page, viewport, bookId, secondChapterH
       });
     }
   }
-  assert(new Set(compositions).size === 3,
-    where + ': all three styles must have distinct real-book grid geometries');
+  assert(new Set(compositions).size === 1,
+    where + ': v14 book layout must remain canonical across site styles');
   await setAppearance('theme', 'system');
   await setAppearance('style', 'showcase');
   await page.reload({waitUntil: 'networkidle'});
