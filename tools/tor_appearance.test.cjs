@@ -22,7 +22,16 @@ function boot(value, storageBroken = false) {
   };
   const document = {
     documentElement: { dataset: attributes },
-    addEventListener(kind, handler) { handlers[kind] = handler; },
+    addEventListener(kind, handler) {
+      // A real DOM retains multiple listeners for the same event. Keep
+      // the original first-paint assertions running alongside search init.
+      const previous = handlers[kind];
+      handlers[kind] = (...args) => {
+        if (previous) previous(...args);
+        handler(...args);
+      };
+    },
+    getElementById() { return null; },
     querySelector() { return panel; }
   };
   const window = {

@@ -34,3 +34,10 @@ Independent shared-header slice, based on the approved SEARCH-V2.1 mock and CATA
 
 - One fixed relevance CASE (exact title, title prefix, title words, alias substring, remaining match) shared by eight suggestions and the catalogue's new relevance sort. The existing composite cursor now carries a bounded rank/key and ID; both directions use the same expression. Header submissions and “all results” explicitly request relevance, so legacy catalogue URLs keep their original ordering.
 - Acceptance remains necessary: real PostgreSQL fixtures, browser session isolation and CSP, catalogue V5 integration, and representative load. No separate engine, new schema, or migration added. The existing rank cache is a reading-popularity source, not a new search-frequency metric.
+
+## SEARCH-ACCEPT / CATALOG-V5
+- Reconcile the V5 native catalogue layout with shared matching, relevance, correction, and view-preserving pagination. The accepted cards keep genres instead of author text; HTTP acceptance exercises the actual author query and authorized book link. Reset facets without discarding the query or view.
+- Fix three observed V5 CI issues: the intentionally visually hidden semantic H1 is checked separately from visible heading typography; the real paid-reader stylesheet order includes the new scoped CSS; the HTTP author/genre test verifies actual authorized results rather than requiring removed card text. No reading/payment assertion is removed.
+- Keep both original PR histories; combined acceptance is required before either change can be considered released. No production deployment.
+
+- UI-01 test DOM now models multiple listeners and an absent search form; the original preference assertions must still pass. Reuse the latest independently corrected CATALOG-V5 test baseline, not its superseded revision.

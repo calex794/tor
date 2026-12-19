@@ -1,13 +1,15 @@
-<!-- NEwBOO backend/app/web/templates/catalog/index.html — TOR-supported filters only. -->
-<section class="section catalog-page" aria-labelledby="catalog-title">
+<!-- CATALOG-V5: use the existing server-authorized catalogue projection. -->
+<section class="section catalog-page catalog-v5" aria-labelledby="catalog-title">
   <div class="container">
-    <header class="ui-page-header catalog-page__header">
-      <h1 class="ui-page-header__title" id="catalog-title">Каталог</h1>
-    </header>
-    <!--SEARCH_FORM-->
-    <!--ACTIVE_FILTERS-->
-    <!--SEARCH_CORRECTION-->
-    <!--PUBLIC_BOOKS-->
-    <!--PAGINATION-->
+    <h1 class="catalog-v5__sr-only" id="catalog-title">Каталог</h1>
+    <div class="catalog-v5__layout">
+      <!--SEARCH_FORM-->
+      <div class="catalog-v5__results" data-catalog-view="<!--CATALOG_VIEW-->">
+        <!--ACTIVE_FILTERS-->
+        <!--SEARCH_CORRECTION-->
+        <!--PUBLIC_BOOKS-->
+        <!--PAGINATION-->
+      </div>
+    </div>
   </div>
 </section>

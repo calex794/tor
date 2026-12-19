@@ -20,6 +20,7 @@ pub(super) struct CatalogQuery {
     before: Option<String>,
     page: Option<u32>,
     sort: Option<String>,
+    view: Option<String>,
 }
 /// Guard page-number presentation from impossible navigation states.
 fn requested_page(query: &CatalogQuery) -> Result<u32, StatusCode> {
@@ -54,6 +55,11 @@ pub(super) async fn catalog(
         // Always page the real PG catalog, even without a text filter.
         // Demo mode remains a separate legacy-compatible path.
         let sort = query.sort.as_deref().unwrap_or("oldest");
+        let view = match query.view.as_deref() {
+            None | Some("") => None,
+            Some(value @ ("grid" | "list" | "covers")) => Some(value),
+            Some(_) => return Err(StatusCode::BAD_REQUEST),
+        };
         let page_number = requested_page(&query)?;
         let facets = tor_search::repositories::CatalogFacets {
             term: query.q.as_deref().unwrap_or(""),
@@ -149,6 +155,7 @@ pub(super) async fn catalog(
             },
             &covers,
             issuer.as_ref().map(|e| e.0.as_ref()),
+            view,
         );
         let correction_markup = correction
             .as_deref()
@@ -176,6 +183,7 @@ pub(super) async fn catalog(
         || query.tag.is_some()
         || query.fandom.is_some()
         || query.sort.is_some()
+        || query.view.is_some()
     {
         return Err(StatusCode::BAD_REQUEST);
     }
