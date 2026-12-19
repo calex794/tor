@@ -144,7 +144,7 @@ impl PgBookCollections {
         rows.into_iter().map(row_collection).collect()
     }
 
-    /// A bounded, owner-scoped selection list. Never reveals hidden or adult Book titles.
+    /// A bounded, owner-scoped selection list using the actor's current age rights.
     pub async fn find_addable_books(
         &self,
         actor: i64,
@@ -159,9 +159,15 @@ impl PgBookCollections {
             "SELECT b.id,b.title FROM books AS b
              JOIN social_book_collections AS c ON c.id=$2 AND c.owner_user_id=$1
                AND c.deleted_at IS NULL
+             JOIN users viewer ON viewer.id=$1 AND viewer.account_state='active'
              WHERE b.visibility='public' AND b.visibility_status='active'
                AND b.lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')
-               AND b.access_level='basic' AND NOT b.is_deleted AND NOT b.admin_hold
+               AND (b.access_level='basic'
+                 OR (b.access_level='adult' AND viewer.adult_enabled)
+                 OR (b.access_level='pro_adult' AND EXISTS (
+                     SELECT 1 FROM user_level_grants g
+                     WHERE g.user_id=viewer.id AND g.level='pro_adult' AND g.is_active)))
+               AND NOT b.is_deleted AND NOT b.admin_hold
                AND strpos(lower(b.title),lower($3))>0
                AND NOT EXISTS (
                    SELECT 1 FROM social_book_collection_items AS i
@@ -186,8 +192,8 @@ impl PgBookCollections {
     }
 
     /// A hidden collection is indistinguishable from a missing one to strangers.
-    /// Book titles are a public Basic-only projection here; paid chapter text
-    /// and all non-Basic Book metadata stay out of this read model.
+    /// Filter Book metadata by current viewer rights before ordering and LIMIT.
+    /// A collection never grants reading rights; missing age rights fail closed.
     pub async fn detail(
         &self,
         viewer: Option<i64>,
@@ -212,14 +218,23 @@ impl PgBookCollections {
         let rows = sqlx::query(
             "SELECT b.id,b.title FROM social_book_collection_items i
              JOIN books b ON b.id=i.book_id
-             WHERE i.collection_id=$1 AND b.visibility='public'
+             JOIN social_book_collections c ON c.id=i.collection_id
+             LEFT JOIN users viewer ON viewer.id=$2 AND viewer.account_state='active'
+             WHERE i.collection_id=$1 AND c.deleted_at IS NULL
+               AND (c.visibility='public' OR c.owner_user_id=$2)
+               AND b.visibility='public'
                AND b.visibility_status='active'
                AND b.lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')
-               AND b.access_level='basic'
+               AND (b.access_level='basic'
+                 OR (b.access_level='adult' AND viewer.adult_enabled)
+                 OR (b.access_level='pro_adult' AND EXISTS (
+                     SELECT 1 FROM user_level_grants g
+                     WHERE g.user_id=viewer.id AND g.level='pro_adult' AND g.is_active)))
                AND NOT b.is_deleted AND NOT b.admin_hold
              ORDER BY i.added_at,i.book_id LIMIT 100",
         )
         .bind(id)
+        .bind(viewer)
         .fetch_all(&self.pool)
         .await?;
         let books = rows
@@ -302,15 +317,22 @@ impl PgBookCollections {
         }
         let mut tx = self.pool.begin().await?;
         Self::lock_owned(&mut tx, actor, id, expected).await?;
-        // Only publicly eligible Basic books enter a collection. A future
-        // adult projection must carry the full S020 viewer policy end-to-end.
+        // Recheck the actor and independent age grants inside the mutation.
+        // Lock the qualifying account, Book and (for 21+) grant until commit.
         let visible: Option<i64> = sqlx::query_scalar(
-            "SELECT b.id FROM books b WHERE b.id=$1
-               AND b.visibility='public' AND b.visibility_status='active'
-               AND b.lifecycle_status NOT IN ('pending_deletion','ordinary_deleted') AND b.access_level='basic'
-               AND NOT b.is_deleted AND NOT b.admin_hold FOR SHARE",
+            "SELECT b.id FROM books b
+             JOIN users viewer ON viewer.id=$2 AND viewer.account_state='active'
+             WHERE b.id=$1 AND b.visibility='public' AND b.visibility_status='active'
+               AND b.lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')
+               AND (b.access_level='basic'
+                 OR (b.access_level='adult' AND viewer.adult_enabled)
+                 OR (b.access_level='pro_adult' AND EXISTS (
+                     SELECT 1 FROM user_level_grants g
+                     WHERE g.user_id=viewer.id AND g.level='pro_adult' AND g.is_active FOR SHARE OF g)))
+               AND NOT b.is_deleted AND NOT b.admin_hold FOR SHARE OF b,viewer",
         )
         .bind(book_id)
+        .bind(actor)
         .fetch_optional(&mut *tx)
         .await?;
         if visible.is_none() {
