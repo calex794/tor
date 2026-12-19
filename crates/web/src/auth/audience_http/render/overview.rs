@@ -66,6 +66,7 @@ pub(super) fn reports(body: &mut String, days: i32, zone: &str) {
         <section><h3>Текущие агрегаты</h3>
         <a href="#audience-observed-hours">Просмотры HTML по времени</a>
         <a href="/odmen/audience?days={days}&amp;view=reading_hours&amp;time_zone={}">Подтверждённое чтение по времени</a>
+        <a href="/odmen/audience?days={days}&amp;view=reading_episodes">Эпизоды чтения и переходы между главами</a>
         <a data-testid="audience-canonical-link" href="/odmen/audience/reading?days={days}">Подтверждённое чтение по книгам</a>
         <a href="/odmen/audience/continuations">Продолжения — спрос читателей</a>
         <a href="/odmen/audience/exposure?days={days}">Показы карточек</a>

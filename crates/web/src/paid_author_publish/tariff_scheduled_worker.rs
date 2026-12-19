@@ -155,8 +155,7 @@ pub fn start_scheduled_tariff_background<S: PrivateObjectStore + 'static>(
 ) -> tokio::task::JoinHandle<()> {
     let source = source.into();
     worker_runtime::started(Worker::ScheduledTariff);
-    let jitter = std::env::var("TOR_SCHEDULE_JITTER_ENABLED").as_deref() == Ok("1");
-    tracing::info!(jitter, "DROP-U schedule jitter");
+    tracing::info!(jitter = true, "DROP-U schedule jitter");
     tokio::spawn(async move {
         let mut worker = ScheduledTariffWorker::default();
         let mut pause = CYCLE_PAUSE;
@@ -164,7 +163,7 @@ pub fn start_scheduled_tariff_background<S: PrivateObjectStore + 'static>(
             tokio::time::sleep(pause).await;
             let cycle = worker_runtime::cycle(Worker::ScheduledTariff);
             let report = worker
-                .run_ready_batch_with_jitter(&catalog, source.as_ref(), jitter)
+                .run_ready_batch_with_jitter(&catalog, source.as_ref(), true)
                 .await;
             let outcome = batch_outcome(&report);
             cycle.finish(outcome);

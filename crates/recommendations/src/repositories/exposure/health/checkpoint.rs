@@ -11,7 +11,7 @@ impl PgExposureHealth {
             let mut tx = self.pool.begin().await?;
             settings(&mut tx).await?;
             let row = sqlx::query("SELECT * FROM flow_observation_epochs WHERE epoch=$1 FOR UPDATE")
-                .bind(epoch).fetch_one(&mut *tx).await?;
+                .bind(epoch).fetch_one(&mut *tx).await.map_err(super::super::prewrite_lock_error)?;
             let now = now_ms(&mut tx).await?;
             live(&row, now, self.compact_mode)?;
             let pending: Option<i64> = row.try_get("pending_cut_ms")?;
@@ -43,7 +43,8 @@ impl PgExposureHealth {
                 sqlx::query("SELECT * FROM flow_observation_epochs WHERE epoch=$1 FOR UPDATE")
                     .bind(cut.lease.epoch)
                     .fetch_one(&mut *tx)
-                    .await?;
+                    .await
+                    .map_err(super::super::prewrite_lock_error)?;
             let now = now_ms(&mut tx).await?;
             live(&row, now, self.compact_mode)?;
             let confirmed: i64 = row.try_get("confirmed_ms")?;

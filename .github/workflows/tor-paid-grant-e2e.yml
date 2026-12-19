@@ -2,6 +2,11 @@ name: TOR paid S3 grant end-to-end
 on:
   workflow_dispatch:
     inputs:
+      drop_u_reader_load:
+        description: 'Opt in to the disposable DROP-U reader and scheduled opening load witness'
+        required: false
+        type: boolean
+        default: false
       collect_coverage:
         description: 'Measure coverage of existing disposable PostgreSQL and S3 acceptance'
         required: false
@@ -21,7 +26,7 @@ jobs:
     needs: select
     if: ${{ !cancelled() && (needs.select.result != 'success' || fromJSON(needs.select.outputs.suites || '{"paid_e2e":true}').paid_e2e) }}
     runs-on: ubuntu-24.04
-    timeout-minutes: ${{ ((github.event_name == 'workflow_dispatch' && inputs.collect_coverage) || (github.event_name == 'pull_request' && contains(format('-{0}-', github.head_ref), '-test-coverage-'))) && 75 || 35 }}
+    timeout-minutes: ${{ (((github.event_name == 'workflow_dispatch' && inputs.collect_coverage) || (github.event_name == 'pull_request' && contains(format('-{0}-', github.head_ref), '-test-coverage-'))) || (matrix.lane == 'paid' && ((github.event_name == 'pull_request' && (contains(format('-{0}-', github.head_ref), '-drop-u-scale-reader-') || startsWith(github.head_ref, 'test/drop-u-release-consolidated-'))) || (github.event_name == 'workflow_dispatch' && inputs.drop_u_reader_load)))) && 75 || 35 }}
     strategy:
       fail-fast: false
       matrix:
@@ -103,6 +108,8 @@ jobs:
           TOR_TEST_S3_ACCESS_KEY: tor-chapter-ci-user
           TOR_TEST_S3_SECRET_KEY: tor-chapter-ci-secret-only
           TOR_PAID_E2E_LANE: ${{ matrix.lane }}
+          TOR_CI_PG_CONTAINER_ID: ${{ job.services.postgres.id }}
+          TOR_CI_DROP_U_READER_LOAD: ${{ (matrix.lane == 'paid' && github.event_name == 'workflow_dispatch' && inputs.drop_u_reader_load) && '1' || '0' }}
           TOR_PAID_READER_SHOTS: ${{ runner.temp }}/tor-paid-reader-visual
         run: bash tools/ci_paid_e2e_acceptance.sh
       - name: Collect coverage after successful runtime acceptance

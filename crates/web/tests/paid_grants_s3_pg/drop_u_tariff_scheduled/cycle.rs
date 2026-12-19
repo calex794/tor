@@ -4,7 +4,7 @@ use tor_web::paid_author_publish::{
     ScheduledTariffPlanning, ScheduledTariffTick, ScheduledTariffTickStop, ScheduledTariffWorker,
 };
 
-async fn fixture<'a>(
+pub(super) async fn fixture<'a>(
     url: &'a str,
     owner: i64,
     (store, kek): (&S3PrivateStore, &Arc<ContentKek>),

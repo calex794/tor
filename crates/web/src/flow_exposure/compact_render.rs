@@ -16,6 +16,9 @@ use tor_recommendations::{
 const PROOF_PREFIX: &str = " data-flow-proof=\"";
 // Bounded extra time for the opt-in shadow path to publish its committed witness.
 const REGISTRATION_DEADLINE: Duration = Duration::from_millis(180);
+// Standalone mode must publish a committed witness, not a legacy fallback.
+// Allow a bounded disk flush without retrying an uncertain registration.
+const STANDALONE_REGISTRATION_DEADLINE: Duration = Duration::from_millis(350);
 
 pub(super) struct Roster {
     legacy: Option<Arc<dyn ObservationIssuer>>,
@@ -119,8 +122,13 @@ pub(super) async fn signed_marker(state: &Runtime, roster: &Roster, html: &str) 
     // uncertainty, without affecting the legacy script or the page body.
     let probe = diagnostic_enabled().then(RegistrationProbe::default);
     let pool_before = probe.as_ref().map(|_| source.store().pool_snapshot());
+    let deadline = if state.compact_only {
+        STANDALONE_REGISTRATION_DEADLINE
+    } else {
+        REGISTRATION_DEADLINE
+    };
     let tag = match tokio::time::timeout(
-        REGISTRATION_DEADLINE,
+        deadline,
         source.register(&cards, legacy.as_deref(), epoch, probe.as_ref()),
     )
     .await
