@@ -7,15 +7,18 @@ use axum::{
     response::Response,
 };
 use serde::Deserialize;
-use std::time::Duration;
+use std::{fmt::Write, time::Duration};
 use tokio::time::{timeout_at, Instant};
 use tor_commerce::repositories::book_sales::PgBookSales;
+
+mod layer;
 
 #[derive(Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct SalesQuery {
     days: Option<i32>,
     book_id: Option<i64>,
+    layer_id: Option<i64>,
 }
 
 pub(super) async fn page(
@@ -33,7 +36,11 @@ pub(super) async fn page(
         return secure(StatusCode::BAD_REQUEST);
     };
     let days = query.days.unwrap_or(7);
-    if !matches!(days, 1 | 7 | 30 | 90) || query.book_id.is_some_and(|id| id <= 0) {
+    if !matches!(days, 1 | 7 | 30 | 90)
+        || query.book_id.is_some_and(|id| id <= 0)
+        || query.layer_id.is_some_and(|id| id <= 0)
+        || (query.book_id.is_some() && query.layer_id.is_some())
+    {
         return secure(StatusCode::BAD_REQUEST);
     }
     let id = query.book_id.map_or_else(String::new, |id| id.to_string());
@@ -45,7 +52,6 @@ pub(super) async fn page(
         crate::flow_navigation::links(days)
     );
     for period in [1, 7, 30, 90] {
-        use std::fmt::Write;
         let selected = if period == days { " selected" } else { "" };
         write!(
             body,
@@ -53,8 +59,9 @@ pub(super) async fn page(
         )
         .expect("String");
     }
-    body.push_str("</select><button class=\"button\" type=\"submit\">Показать книгу</button></form>");
-    use std::fmt::Write;
+    body.push_str(
+        "</select><button class=\"button\" type=\"submit\">Показать книгу</button></form>",
+    );
     write!(
         body,
         r#"<p><a href="/odmen/audience/commerce?days={days}">Весь сайт</a></p>"#
@@ -81,8 +88,7 @@ pub(super) async fn page(
             Err(_) => return secure(StatusCode::SERVICE_UNAVAILABLE),
         }
         if let Some(report) = &report {
-            use std::fmt::Write;
-            write!(body, "<h2>№{book} · {}</h2>", escape_html(&report.title)).expect("String");
+                write!(body, "<h2>№{book} · {}</h2>", escape_html(&report.title)).expect("String");
         }
         crate::auth::book_reading_stats::sales_section(&mut body, report.as_ref(), true);
     } else {
@@ -97,6 +103,11 @@ pub(super) async fn page(
         .await
         .ok()
         .and_then(Result::ok);
+        let layer_report = timeout_at(
+            deadline - Duration::from_millis(100),
+            sales.layer_report(days, query.layer_id),
+        )
+        .await;
         match timeout_at(deadline, administrator(&state, &headers)).await {
             Ok(Ok(())) => {}
             Ok(Err(status)) => return secure(status),
@@ -104,6 +115,12 @@ pub(super) async fn page(
         }
         body.push_str("<h2>Весь сайт</h2><p>Готовая финансовая сводка. Пока история или новые записи ожидают обработки, суммы недоступны. Прямые продажи без Layer.</p>");
         crate::auth::book_reading_stats::sales_section(&mut body, report.as_ref(), true);
+        let layer_report = match layer_report {
+            Ok(Ok(Some(report))) => Some(report),
+            Ok(Ok(None)) => return secure(StatusCode::NOT_FOUND),
+            _ => None,
+        };
+        layer::section(&mut body, days, query.layer_id, layer_report.as_ref());
     }
     body.push_str("</div></section>");
     secure(audience_layout("Продажи", "Подтверждённые операции", &body))

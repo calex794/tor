@@ -176,6 +176,7 @@ enum Task {
     Catalog,
     Prune,
     Finance,
+    LayerFinance,
     Project,
 }
 
@@ -189,6 +190,7 @@ struct QualityWork {
     catalog_period: usize,
     prune: tokio::time::Instant,
     finance: tokio::time::Instant,
+    layer_finance: tokio::time::Instant,
 }
 
 impl QualityWork {
@@ -204,6 +206,7 @@ impl QualityWork {
             catalog_period: 0,
             prune: next,
             finance: next,
+            layer_finance: next,
         }
     }
 
@@ -216,7 +219,8 @@ impl QualityWork {
                 Task::Refresh => Task::Catalog,
                 Task::Catalog => Task::Prune,
                 Task::Prune => Task::Finance,
-                Task::Finance => Task::Project,
+                Task::Finance => Task::LayerFinance,
+                Task::LayerFinance => Task::Project,
                 Task::Project => Task::Refresh,
             };
             match task {
@@ -224,6 +228,7 @@ impl QualityWork {
                 Task::Catalog if now >= self.catalog => return task,
                 Task::Prune if now >= self.prune => return task,
                 Task::Finance if now >= self.finance => return task,
+                Task::LayerFinance if now >= self.layer_finance => return task,
                 Task::Project => {
                     if now >= self.restart {
                         self.after = (0, 0);
@@ -287,6 +292,17 @@ impl QualityWork {
                     .map_err(|_| ExposureError::Unavailable)?
                 {
                     self.finance = now + IDLE;
+                }
+                return Ok(true);
+            }
+            if task == Task::LayerFinance {
+                self.layer_finance = now + PRUNE_PERIOD;
+                if sales
+                    .project_layer_step()
+                    .await
+                    .map_err(|_| ExposureError::Unavailable)?
+                {
+                    self.layer_finance = now + IDLE;
                 }
                 return Ok(true);
             }
@@ -362,6 +378,7 @@ mod tests {
             assert_eq!(work.choose(now), Task::Catalog);
             assert_eq!(work.choose(now), Task::Prune);
             assert_eq!(work.choose(now), Task::Finance);
+            assert_eq!(work.choose(now), Task::LayerFinance);
             assert_eq!(work.choose(now), Task::Project);
         }
         assert_eq!(work.after, (42, 1));
@@ -369,6 +386,7 @@ mod tests {
         work.prune = work.refresh;
         work.catalog = work.refresh;
         work.finance = work.refresh;
+        work.layer_finance = work.refresh;
         assert_eq!(work.choose(now + PRUNE_PERIOD), Task::Project);
         assert_eq!(work.after, (0, 0));
     }

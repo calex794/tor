@@ -2,7 +2,9 @@
 use super::creator_finance::CreatorFinanceError;
 use sqlx::{PgPool, Row};
 
+mod layer;
 mod site;
+pub use layer::{LayerSalesPeriod, LayerSalesReport};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SalesPeriod {

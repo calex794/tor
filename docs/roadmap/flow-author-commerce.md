@@ -62,3 +62,16 @@ This covers direct purchases, their original-sale-cohort refunds and swaps,
 not Layer, wallet cash flow or a book/recipient high-volume drilldown. No
 production migration or deployment. Test exact accounting, queue recovery,
 backfill, purchase overhead and large histories before accepting.
+
+## Layer reporting
+
+Layer has its own durable two-source work queue, migration-fenced historical
+ceilings and 256-key transactional batches. Paid terms use their original
+purchase day and exact wallet debit; revocations use their actual revocation
+day and count by reason. Revocation is not proof of money returned. Site and
+per-Layer day buckets (scope 0 or positive Layer ID) are updated atomically.
+No unique purchaser count, commission, payout or allocation is inferred.
+HTTP reuses the same administrator authorization, 950 ms deadline and shared
+report permit. Each scope reads at most 180 days; an incomplete projection
+returns unknown. The extra queue append is part of the posting transaction:
+verify overhead, crash recovery and privileges before release.

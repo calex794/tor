@@ -18,14 +18,13 @@ impl PgBookSales {
             )
             .await
             .map_err(unavailable)?;
-        let (phase, after, sales, refunds, swaps): (i16, i64, i64, i64, i64) =
-            sqlx::query_as(
-                "SELECT phase,after_purchase,sales_ceiling,refunds_ceiling,swaps_ceiling
+        let (phase, after, sales, refunds, swaps): (i16, i64, i64, i64, i64) = sqlx::query_as(
+            "SELECT phase,after_purchase,sales_ceiling,refunds_ceiling,swaps_ceiling
                  FROM public.flow_commerce_state WHERE singleton FOR UPDATE",
-            )
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(unavailable)?;
+        )
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(unavailable)?;
         if phase < 4 {
             let ceiling = match phase {
                 1 => sales,
