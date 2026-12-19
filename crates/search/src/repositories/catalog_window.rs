@@ -225,7 +225,7 @@ async fn read_previous_page(
         if let Some(value) = scope.value() {
             query = query.bind(value);
         }
-        query.fetch_all(pool).await
+        catalog::fetch_catalog_rows(pool, query, scope).await
     } else {
         let (id, _, _) = validate_browse(
             filters.term,
@@ -255,7 +255,7 @@ async fn read_previous_page(
         if let Some(value) = scope.value() {
             query = query.bind(value);
         }
-        query.fetch_all(pool).await
+        catalog::fetch_catalog_rows(pool, query, scope).await
     })
     .map_err(|_| SearchError::Unavailable)?;
     let mut entries = rows

@@ -455,6 +455,28 @@ async function draftBook(page, viewport) {
         await verifyOriginalBookCard(guest, id, viewport);
         await verifyHeaderGeometry(page, viewport);
         await verifyQuickSearch(guest, id, viewport, true);
+        // Native repeated positive/negative filters must use the same live rows.
+        const advanced = new URLSearchParams({
+          q: 'Книга поиска F03 ' + viewport,
+          chapters_min: '1', chapters_max: '1',
+          payment: 'free', price_min: '0', price_max: '0',
+          view: 'list', sort: 'relevance'
+        });
+        advanced.append('genres_all', 'фэнтези');
+        advanced.append('genres_all', 'приключения');
+        advanced.append('tags_exclude', 'not-the-tag');
+        const advancedPage = await guest.goto(base + '/catalog?' + advanced);
+        assert(advancedPage && advancedPage.status() === 200,
+          viewport + ': advanced native catalogue HTTP failed');
+        assert(await bookLink(guest, id).isVisible(), viewport + ': advanced intersection lost book');
+        assert(await guest.locator('select[name="genres_all"] option:checked').count() === 2,
+          viewport + ': repeated native values were not restored');
+        assert(await guest.locator('select[name="age"],select[name="library"]').count() === 0,
+          viewport + ': guest received restricted facet controls');
+        assert((await bookLink(guest, id).innerText()).includes('1 гл.'),
+          viewport + ': published chapter count missing on card');
+        const denied = await guest.request.get(base + '/catalog?age=adult');
+        assert(denied.status() === 403, viewport + ': guest age filter bypass');
         const native = await browser.newContext({
           viewport: { width, height }, javaScriptEnabled: false,
         });

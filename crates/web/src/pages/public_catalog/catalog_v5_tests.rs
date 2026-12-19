@@ -87,3 +87,27 @@ fn complete_catalog_preserves_repeated_facets_and_hides_unauthorized_controls() 
     assert!(html.contains("&lt;test&gt;"));
     assert!(!html.contains("<test>"));
 }
+
+#[test]
+fn complete_age_filter_uses_viewer_entitlements() {
+    use tor_search::domain::catalog_filters::{CatalogExtras, CatalogViewer};
+    let extras = CatalogExtras::default();
+    let details = std::collections::HashMap::new();
+    let query = CatalogPageQuery {
+        query: "", language: None, genre: None, tag: None, fandom: None,
+        cursor: None, previous_cursor: None, page_number: 1, sort: "oldest",
+        total: Some(0), options: None,
+    };
+    for (adult, pro_adult) in [(false, false), (true, false), (true, true)] {
+        let ui = CatalogPresentation {
+            extras: &extras,
+            viewer: CatalogViewer { authenticated: true, adult, pro_adult },
+            details: &details,
+            counts: None,
+        };
+        let html = complete::fields(&query, &ui);
+        assert_eq!(html.contains("value=\"adult\""), adult);
+        assert_eq!(html.contains("value=\"pro_adult\""), pro_adult);
+        assert!(html.contains("name=\"library\""));
+    }
+}

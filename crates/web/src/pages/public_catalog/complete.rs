@@ -165,6 +165,9 @@ pub(super) fn card_details(d: &CatalogCardDetails) -> (String, String) {
     if let Some(translator) = d.translator.as_deref().filter(|s| !s.trim().is_empty()) {
         write!(html, r#"<div class="catalog-card__translator" title="Переводчик: {}">{}</div>"#, escape_html(translator), escape_html(translator)).unwrap();
     }
+    if d.paid {
+        html.push_str(r#"<div class="catalog-card__list-extra">Есть платные главы</div>"#);
+    }
     let mut states = Vec::new();
     if d.saved { states.push("В библиотеке".to_owned()); }
     if d.chapter_count > 0 && d.read_count >= d.chapter_count {

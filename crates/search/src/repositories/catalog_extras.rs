@@ -179,6 +179,12 @@ impl PgSearch {
         ids: &[i64],
     ) -> Result<HashMap<u64, CatalogCardDetails>, SearchError> {
         const SQL: &str = "
+        WITH chosen AS MATERIALIZED (
+          SELECT books.* FROM books
+          WHERE books.id=ANY($1::bigint[]) AND visibility='public'
+            AND visibility_status='active' AND access_level='basic'
+            AND lifecycle_status<>'pending_deletion' AND NOT admin_hold AND NOT is_deleted
+        )
         SELECT books.id,books.access_level,books.original_title,books.original_language,
           left(books.description,600) AS description,books.project_status,
           COALESCE(a.handle, CASE WHEN strpos(lower(owner.display_name),owner.email_normalized)=0
@@ -189,7 +195,7 @@ impl PgSearch {
           EXISTS(SELECT 1 FROM reader_library_items li
             WHERE li.user_id=viewer.id AND li.book_id=books.id) AS saved,
           progress.chapter_no IS NOT NULL AS reading
-        FROM books
+        FROM chosen books
         LEFT JOIN users owner ON owner.id=books.owner_user_id AND owner.account_state='active'
         LEFT JOIN account_settings a ON a.user_id=owner.id
         LEFT JOIN LATERAL (
@@ -210,10 +216,7 @@ impl PgSearch {
             ON done.user_id=viewer.id AND done.book_id=books.id AND done.chapter_id=c.id
           WHERE c.book_id=books.id AND c.visibility='public' AND NOT c.admin_hold
             AND NOT c.is_deleted AND (c.reader_released_at IS NULL OR c.reader_released_at<=now())
-        ) stats
-        WHERE books.id=ANY($1::bigint[]) AND books.visibility='public'
-          AND books.visibility_status='active' AND access_level='basic'
-          AND books.lifecycle_status<>'pending_deletion' AND NOT books.admin_hold AND NOT books.is_deleted";
+        ) stats";
         // $2 exists even for a guest. Reuse the canonical live-age gate.
         let sql = scoped_sql(SQL, self.viewer_digest.as_ref(), 2);
         let mut tx = self.pool.begin_with(

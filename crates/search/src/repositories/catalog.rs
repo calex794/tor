@@ -4,8 +4,11 @@ use super::catalog_extras::CatalogScope;
 use super::discovery_match::discovery_match;
 use super::CatalogFacets;
 use crate::domain::{CatalogSort, SearchBook, SearchError, SearchPage};
-use sqlx::{PgPool, Row};
+use sqlx::{postgres::{PgArguments, PgRow}, query::Query, PgPool, Postgres, Row};
 use std::borrow::Cow;
+use tokio::sync::Semaphore;
+
+static ADVANCED_READS: Semaphore = Semaphore::const_new(4);
 
 /// Keep anonymous indexed SQL unchanged. Signed queries bind a server-side
 /// session digest and verify live A/Book state in the metadata SELECT itself.
@@ -32,6 +35,27 @@ pub(super) fn scoped_sql(
                  WHERE g.user_id=acct.id AND g.level='pro_adult' AND g.is_active)))))"
     );
     Cow::Owned(sql.replacen("access_level='basic'", &gate, 1))
+}
+
+// The existing fast path stays unchanged. Expensive advanced predicates
+// share a process limit and a database-side statement deadline.
+pub(super) async fn fetch_catalog_rows(
+    pool: &PgPool,
+    query: Query<'_, Postgres, PgArguments>,
+    scope: CatalogScope<'_>,
+) -> Result<Vec<PgRow>, sqlx::Error> {
+    if scope.extras.is_empty() {
+        return query.fetch_all(pool).await;
+    }
+    let _permit = ADVANCED_READS.try_acquire().map_err(|_| sqlx::Error::PoolTimedOut)?;
+    let mut tx = pool
+        .begin_with(
+            "BEGIN READ ONLY; SET LOCAL statement_timeout='500ms'; SET LOCAL lock_timeout='25ms'",
+        )
+        .await?;
+    let rows = query.fetch_all(&mut *tx).await?;
+    tx.commit().await?;
+    Ok(rows)
 }
 
 const ASCENDING: &str = concat!(
@@ -96,8 +120,7 @@ pub(super) async fn read_page(
     if let Some(value) = scope.value() {
         query = query.bind(value);
     }
-    let rows = query
-        .fetch_all(pool)
+    let rows = fetch_catalog_rows(pool, query, scope)
         .await
         .map_err(|_| SearchError::Unavailable)?;
 
@@ -189,10 +212,17 @@ pub(super) async fn count_filtered(
     if let Some(value) = scope.value() {
         query = query.bind(value);
     }
-    let total: i64 = query
-        .fetch_one(pool)
-        .await
-        .map_err(|_| SearchError::Unavailable)?;
+    let total: i64 = if scope.extras.is_empty() {
+        query.fetch_one(pool).await.map_err(|_| SearchError::Unavailable)?
+    } else {
+        let _permit = ADVANCED_READS.try_acquire().map_err(|_| SearchError::Unavailable)?;
+        let mut tx = pool.begin_with(
+            "BEGIN READ ONLY; SET LOCAL statement_timeout='800ms'; SET LOCAL lock_timeout='25ms'",
+        ).await.map_err(|_| SearchError::Unavailable)?;
+        let total = query.fetch_one(&mut *tx).await.map_err(|_| SearchError::Unavailable)?;
+        tx.commit().await.map_err(|_| SearchError::Unavailable)?;
+        total
+    };
     u64::try_from(total).map_err(|_| SearchError::Unavailable)
 }
 
@@ -389,8 +419,7 @@ pub(super) async fn read_lexical_page(
     if let Some(value) = scope.value() {
         query = query.bind(value);
     }
-    let rows = query
-        .fetch_all(pool)
+    let rows = fetch_catalog_rows(pool, query, scope)
         .await
         .map_err(|_| SearchError::Unavailable)?;
     let mut entries = rows
