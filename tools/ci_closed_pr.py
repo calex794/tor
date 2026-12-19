@@ -186,13 +186,15 @@ def main():
     target = os.getenv("CLOSED_PR")
     if args.apply:
         if (os.getenv("GITHUB_REPOSITORY") != REPOSITORY
-                or event not in ("schedule", "pull_request_target")):
+                or event not in ("schedule", "pull_request")):
             parser.error("apply requires the trusted TOR cleanup workflow")
-        if event == "pull_request_target":
+        if event == "pull_request":
             with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as payload:
                 data = json.load(payload)
-            if data.get("action") != "closed" or not target or int(target) != data["number"]:
-                parser.error("missing closed PR identity")
+            head = (data.get("pull_request") or {}).get("head") or {}
+            if (data.get("action") != "closed" or not target or int(target) != data.get("number")
+                    or (head.get("repo") or {}).get("full_name") != REPOSITORY):
+                parser.error("missing same-repository closed PR identity")
     cleanup(GitHub(), target=int(target) if target else None, apply=args.apply)
 
 

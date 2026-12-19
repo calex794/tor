@@ -1,6 +1,7 @@
 """I-07: verify cleanup against recorded GitHub response shapes without network."""
 from contextlib import redirect_stderr, redirect_stdout
 import io
+import json
 import os
 from pathlib import Path
 import sys
@@ -123,18 +124,23 @@ class ClosedPRTests(unittest.TestCase):
 
     @patch.object(sys, "argv", ["ci_closed_pr.py", "--apply"])
     @patch.dict(os.environ, GITHUB_REPOSITORY=ci.REPOSITORY, GITHUB_TOKEN="offline",
-                GITHUB_EVENT_NAME="pull_request_target", CLOSED_PR="1974", GITHUB_EVENT_PATH="event")
+                GITHUB_EVENT_NAME="pull_request", CLOSED_PR="1974", GITHUB_EVENT_PATH="event")
     @patch.object(ci, "cleanup")
     def test_only_a_matching_close_or_scheduled_sweep_can_apply(self, cleanup):
-        for payload in ('{"action":"opened","number":1974}', '{"action":"closed","number":42}'):
+        def event(action="closed", number=1974, repo=ci.REPOSITORY):
+            return json.dumps({"action": action, "number": number,
+                               "pull_request": {"head": {"repo": {"full_name": repo}}}})
+
+        for payload in (event(action="opened"), event(number=42), event(repo="fork/tor"),
+                        '{"action":"closed","number":1974}'):
             with patch("builtins.open", mock_open(read_data=payload)), redirect_stderr(io.StringIO()):
                 with self.assertRaises(SystemExit):
                     ci.main()
-        with patch.dict(os.environ, GITHUB_EVENT_NAME="pull_request"), redirect_stderr(io.StringIO()):
+        with patch.dict(os.environ, GITHUB_EVENT_NAME="pull_request_target"), redirect_stderr(io.StringIO()):
             with self.assertRaises(SystemExit):
                 ci.main()
         cleanup.assert_not_called()
-        with patch("builtins.open", mock_open(read_data='{"action":"closed","number":1974}')):
+        with patch("builtins.open", mock_open(read_data=event())):
             ci.main()
         self.assertEqual(cleanup.call_args.kwargs, {"target": 1974, "apply": True})
         with patch.dict(os.environ, GITHUB_EVENT_NAME="schedule", CLOSED_PR=""):
@@ -174,7 +180,9 @@ class ClosedPRTests(unittest.TestCase):
 
     def test_trusted_cleanup_workflow(self):
         workflow = (ROOT / ".github/workflows/ci-closed-pr.yml").read_text()
-        for value in ("  pull_request_target:\n    types: [closed]", "7,22,37,52 * * * *",
+        for value in ("  pull_request:\n    types: [closed]", "7,22,37,52 * * * *",
+                      "github.event.pull_request.head.repo.full_name == github.repository",
+                      "github.actor != 'dependabot[bot]'", "github.event_name == 'schedule'",
                       "permissions: {}", "actions: write", "pull-requests: read",
                       "contents: read", "ref: refs/heads/main", "persist-credentials: false",
                       "sparse-checkout: /tools/ci_closed_pr.py", "github.event.number",
@@ -183,7 +191,7 @@ class ClosedPRTests(unittest.TestCase):
         self.assertRegex(workflow, r"actions/checkout@[a-f0-9]{40}\b")
         self.assertEqual(workflow.count("uses:"), 1)
         self.assertEqual(workflow.count("run:"), 1)
-        for forbidden in ("pull_request.head", "github.head_ref", "secrets.", "contents: write",
+        for forbidden in ("pull_request_target:", "github.head_ref", "secrets.", "contents: write",
                           "pull-requests: write", "workflow_dispatch:", "  push:", "actions/cache"):
             self.assertNotIn(forbidden, workflow)
 
