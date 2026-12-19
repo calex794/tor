@@ -26,6 +26,8 @@ struct Suggestion {
     matched_alias: Option<String>,
     access_level: String,
     cover: bool,
+    work_rating: Option<String>,
+    chapter_count: u64,
 }
 
 fn validated_term(raw: &str) -> Result<Option<&str>, StatusCode> {
@@ -93,6 +95,8 @@ pub(super) async fn suggestions(
             matched_alias: book.matched_alias,
             access_level: book.access_level,
             cover: covers.contains(&book.id),
+            work_rating: book.work_rating,
+            chapter_count: book.chapter_count,
         })
         .collect::<Vec<_>>();
     auth_cookies::private_response(Json(items), &[])
