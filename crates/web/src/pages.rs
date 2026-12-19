@@ -5,6 +5,7 @@ use axum::{
 };
 use std::fmt::Write;
 mod account;
+pub(crate) mod book_detail_presentation;
 pub(crate) mod admin_shell;
 mod layer_storefront;
 pub use layer_storefront::{
