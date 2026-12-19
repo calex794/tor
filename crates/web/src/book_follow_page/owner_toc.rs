@@ -1,6 +1,6 @@
 //! BOOK-04 / B-12: the same public URL gains a private, bounded owner TOC.
 use super::FollowBookControl;
-use crate::{pages::escape_html, TocQuery};
+use crate::{book_detail_toc::BookReadState, pages::escape_html, TocQuery};
 use axum::http::{HeaderMap, StatusCode};
 use std::fmt::Write;
 use tor_accounts::services::security::session_token_digest;
@@ -41,6 +41,7 @@ pub(super) async fn decorate(
     actor: i64,
     query: &TocQuery,
     html: String,
+    read_state: &BookReadState,
 ) -> Result<String, StatusCode> {
     let Some((before, rest)) = html.split_once(START) else {
         return Ok(strip_markers(html));
@@ -94,6 +95,7 @@ pub(super) async fn decorate(
         limit,
         cursor.is_some(),
         control.paid_author_available,
+        read_state,
     );
     Ok(format!("{before}{items}{after}"))
 }
@@ -104,6 +106,7 @@ fn render(
     limit: u16,
     has_previous: bool,
     paid_editor: bool,
+    read_state: &BookReadState,
 ) -> String {
     let mut out = format!(
         "<div class=\"owner-toc-mode\"><strong>Управление главами</strong> <a href=\"/books/{book}?view=reader#chapters\">Вид читателя</a><p>Черновики и отложенные главы видны только владельцу.</p><p><a class=\"ui-button ui-button--ghost ui-button--small\" href=\"/me/books/{book}/settings/chapter-order\">Действия с группой глав</a></p></div>"
@@ -126,34 +129,45 @@ fn render(
             } else {
                 "chapter-toc__item"
             };
-            let access = if paid {
-                "Платная"
+            let editable = !paid || (chapter.published && paid_editor);
+            let read_href = if !entry.reader_visible {
+                None
+            } else if paid {
+                read_state
+                    .purchase_id(id)
+                    .map(|purchase| format!("/read/paid/{id}?purchase_id={purchase}"))
             } else {
-                "Бесплатно"
+                Some(format!("/reader/{id}"))
             };
+            write!(out, r#"<li class="{row_class} owner-toc-row""#).expect("String");
+            if entry.reader_visible {
+                write!(out, r#" data-book-detail-chapter="{id}""#).expect("String");
+                if read_state.completed(id) {
+                    out.push_str(r#" data-book-detail-completed="true""#);
+                }
+            }
             write!(
                 out,
-                "<li class=\"{row_class}\"><div class=\"owner-toc-title\"><label><input form=\"owner-toc-selection\" name=\"toc_chapter\" type=\"checkbox\" value=\"{}\" aria-label=\"Выбрать главу {}\"> Выбрать</label>",
-                chapter.number, chapter.number
+                r#"><label class="owner-toc-select"><input form="owner-toc-selection" name="toc_chapter" type="checkbox" value="{}" aria-label="Выбрать главу {}"></label><span class="book-detail-v14__number">{}</span><div class="owner-toc-title">"#,
+                chapter.number, chapter.number, chapter.number
             )
-            .expect("write String");
-            if entry.reader_visible {
+            .expect("String");
+            if editable {
                 write!(
                     out,
-                    "<a href=\"/reader/{id}\">Глава {}. {title}</a>",
+                    r#"<a class="book-detail-v14__chapter-name" href="/me/books/{book}/chapters/{id}/edit" aria-label="Редактировать главу {}: {title}">{title}</a>"#,
                     chapter.number
                 )
-                .expect("write String");
+                .expect("String");
             } else {
-                write!(out, "<strong>Глава {}. {title}</strong>", chapter.number)
-                    .expect("write String");
+                write!(
+                    out,
+                    r#"<span class="book-detail-v14__chapter-name">{title}</span>"#
+                )
+                .expect("String");
             }
-            let badge_class = if paid {
-                "chapter-toc__badge"
-            } else {
-                "chapter-toc__badge chapter-toc__badge--free"
-            };
-            write!(out, "<span class=\"{badge_class}\">{access}</span>").expect("write String");
+            // Only draft, scheduling and visibility information is displayed.
+            // No redundant free/paid badges, lock icon or implied entitlement.
             if let Some(utc) = &entry.scheduled_utc {
                 let status = if entry.schedule_claimed {
                     "Выпускается"
@@ -162,25 +176,37 @@ fn render(
                 };
                 write!(
                     out,
-                    "<span class=\"chapter-toc__badge\">{status}: {} UTC</span>",
+                    r#"<span class="owner-toc-status">{status}: {} UTC</span>"#,
                     escape_html(utc)
                 )
-                .expect("write String");
-            } else {
-                let status = if entry.reader_visible {
-                    "Опубликована"
-                } else if chapter.published {
+                .expect("String");
+            } else if !entry.reader_visible {
+                let status = if chapter.published {
                     "Недоступна читателям"
                 } else {
                     "Черновик (не виден читателям)"
                 };
-                write!(out, "<span class=\"chapter-toc__badge\">{status}</span>")
-                    .expect("write String");
+                write!(out, r#"<span class="owner-toc-status">{status}</span>"#).expect("String");
             }
-            out.push_str("</div><div class=\"owner-toc-actions\">");
-            if !paid || (chapter.published && paid_editor) {
-                write!(out, "<a class=\"ui-button ui-button--ghost ui-button--small\" href=\"/me/books/{book}/chapters/{id}/edit\">Редактировать</a>")
-                    .expect("write String");
+            out.push_str(r#"</div><div class="owner-toc-actions">"#);
+            if editable {
+                // Both entry points use the existing owner-authorized editor;
+                // frozen paid metadata and optimistic revision rules stay intact.
+                write!(
+                    out,
+                    r#"<a class="ui-button ui-button--ghost ui-button--small owner-toc-properties" href="/me/books/{book}/chapters/{id}/edit#chapter-properties" title="Свойства главы" aria-label="Свойства главы {}"><span aria-hidden="true">✎</span></a>"#,
+                    chapter.number
+                )
+                .expect("String");
+            }
+            if let Some(href) = read_href {
+                write!(
+                    out,
+                    r#"<a class="ui-button ui-button--ghost ui-button--small book-detail-v14__read" href="{}" aria-label="Читать главу {}">Читать</a>"#,
+                    escape_html(&href),
+                    chapter.number
+                )
+                .expect("String");
             }
             if !paid && !chapter.published {
                 let label = if entry.scheduled_utc.is_some() {
@@ -188,8 +214,8 @@ fn render(
                 } else {
                     "Выпустить главу"
                 };
-                write!(out, "<a class=\"ui-button ui-button--ghost ui-button--small\" href=\"/me/books/{book}/chapters/{id}/release\">{label}</a>")
-                    .expect("write String");
+                write!(out, r#"<a class="ui-button ui-button--ghost ui-button--small owner-toc-release" href="/me/books/{book}/chapters/{id}/release">{label}</a>"#)
+                    .expect("String");
             }
             out.push_str("</div></li>");
         }
@@ -221,6 +247,64 @@ fn render(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn compact_owner_rows_separate_edit_properties_and_authorized_reading() {
+        use tor_books::services::{author_toc::OwnerTocChapter, authoring::OwnedChapterSummary};
+        use tor_commerce::repositories::entitlements::ReadablePurchaseLink;
+
+        let chapters = [
+            (11, ChapterAccess::Free, true),
+            (12, ChapterAccess::Free, false),
+            (13, ChapterAccess::Paid, true),
+            (14, ChapterAccess::Paid, true),
+        ]
+        .into_iter()
+        .map(|(id, access, published)| OwnerTocChapter {
+            chapter: OwnedChapterSummary {
+                id,
+                number: id as i32,
+                title: format!("Глава {id} <текст>"),
+                access,
+                published,
+            },
+            reader_visible: published,
+            scheduled_utc: None,
+            schedule_claimed: false,
+        })
+        .collect();
+        let state = BookReadState::new(
+            vec![11],
+            vec![ReadablePurchaseLink {
+                chapter_id: 14,
+                purchase_id: 41,
+            }],
+        );
+        let html = render(
+            7,
+            OwnerTocPage {
+                chapters,
+                next: None,
+                display_order_revision: 0,
+            },
+            100,
+            false,
+            true,
+            &state,
+        );
+        assert!(html.contains("href=\"/me/books/7/chapters/11/edit\""));
+        assert!(html.contains("href=\"/me/books/7/chapters/11/edit#chapter-properties\""));
+        assert!(html.contains("href=\"/reader/11\""));
+        assert!(!html.contains("href=\"/reader/12\""));
+        assert!(!html.contains("href=\"/reader/13\""));
+        assert!(!html.contains("href=\"/read/paid/13"));
+        assert!(html.contains("href=\"/read/paid/14?purchase_id=41\""));
+        assert_eq!(html.matches("book-detail-v14__read").count(), 2);
+        assert!(html.contains("Черновик (не виден читателям)"));
+        assert!(html.contains("&lt;текст&gt;"));
+        assert!(!html.contains("<текст>"));
+        assert_eq!(html.matches("data-book-detail-completed").count(), 1);
+    }
 
     #[test]
     fn strip_markers_preserves_sequential_replacement_semantics() {
