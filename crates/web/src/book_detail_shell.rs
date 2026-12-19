@@ -87,6 +87,11 @@ pub(super) fn decorate(html: Html<String>, uri: &Uri) -> Html<String> {
         1,
     );
     body = body.replacen(
+        r#"<a class="site-mobile-nav__link" href="/catalog">Каталог</a>"#,
+        r#"<a class="site-mobile-nav__link" href="/catalog">Каталог</a><a class="site-mobile-nav__link" href="/catalog?sort=newest">Новинки</a><a class="site-mobile-nav__link" href="/#home-day">Популярное</a><a class="site-mobile-nav__link" href="/collections">Коллекции</a>"#,
+        1,
+    );
+    body = body.replacen(
         r#"<div class="site-header__auth">"#,
         &format!(
             r#"{SEARCH}<div class="site-header__auth">{}"#,
@@ -123,10 +128,7 @@ mod tests {
         let uri: Uri = "/books/42?limit=30&after=abc&view=reader&ui_theme=dark"
             .parse()
             .unwrap();
-        assert_eq!(
-            return_path(&uri),
-            "/books/42?limit=30&after=abc&view=reader"
-        );
+        assert_eq!(return_path(&uri), "/books/42?limit=30&after=abc&view=reader");
         assert_eq!(
             theme_url(&uri, "light"),
             "/books/42?limit=30&after=abc&view=reader&ui_theme=light"
