@@ -3684,6 +3684,7 @@ name = "tor-recommendations"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "hmac 0.12.1",
  "rand 0.8.8",
  "serde",
  "sha2 0.10.9",

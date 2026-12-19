@@ -2,7 +2,7 @@
 // browser WebCrypto implementation as pinned direct purchases. No purchase
 // progress, entitlement cache, signed URL or DEK is persisted.
 import * as paidReader from "/assets/newboo-paid-reader.mjs";
-const { decryptPaidGrant, loadSelectedPaidText, readerBlocks } = paidReader;
+const { loadLegacyPaidText, loadSelectedPaidText, readerBlocks, startFlowReading } = paidReader;
 
 function requireValue(ok) {
   if (!ok) throw new Error("Не удалось безопасно открыть главу Layer.");
@@ -21,9 +21,9 @@ export async function startLayerReader(root) {
     status && article
   );
 
-  const { versionId, text } = root.dataset.paidVerifiedSource === "1"
+  const { versionId, text, readingOffer } = root.dataset.paidVerifiedSource === "1"
     ? await loadSelectedPaidText(root, { source: "layer" })
-    : await legacyLayerText(chapter, csrf, s3Origin);
+    : await loadLegacyPaidText(root, { source: "layer" });
 
   // Render text nodes only: never interpret decrypted Markdown as HTML.
   // Purchased progress/completion APIs require a purchase_id and MUST NOT
@@ -39,6 +39,7 @@ export async function startLayerReader(root) {
       if (event.persisted) window.location.reload();
     });
     status.textContent = "Текущая редакция " + versionId + " · Защищённая загрузка завершена";
+    startFlowReading(article, csrf, readingOffer);
     return;
   }
   const sections = document.createDocumentFragment();
@@ -54,26 +55,9 @@ export async function startLayerReader(root) {
   });
   article.replaceChildren(sections);
   status.textContent = "Текущая редакция " + versionId + " · Защищённая загрузка завершена";
+  startFlowReading(article, csrf, readingOffer);
 }
 
-async function legacyLayerText(chapter, csrf, s3Origin) {
-  // The browser chooses only the entitlement SOURCE, not the edition,
-  // version ID, storage object or private signing host.
-  const reply = await fetch(
-    "/api/v1/reader/chapters/" + chapter + "/delivery-grants",
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
-      credentials: "same-origin",
-      redirect: "error",
-      cache: "no-store",
-      referrerPolicy: "no-referrer",
-      body: JSON.stringify({ source: "layer" }),
-    }
-  );
-  requireValue(reply.status === 200 && reply.ok);
-  return decryptPaidGrant(await reply.json(), chapter, s3Origin);
-}
 
 if (typeof document !== "undefined") {
   const root = document.querySelector("[data-layer-chapter-reader]");

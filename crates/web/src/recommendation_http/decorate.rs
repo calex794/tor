@@ -161,6 +161,8 @@ pub(super) async fn append(State(state): State<Runtime>, request: Request, next:
     }
     let at = if shelf_book.is_some() {
         original.find("<!--READER_END_SHELF-->")
+    } else if surface == Surface::BookDetail {
+        original.find("<!--BOOK_DETAIL_RECOMMENDATIONS-->")
     } else {
         original.rfind("</main>")
     };
@@ -176,7 +178,24 @@ pub(super) async fn append(State(state): State<Runtime>, request: Request, next:
     if editorial_slot && editorial_ids.is_empty() {
         return Response::from_parts(parts, Body::from(bytes));
     }
-    let feed_result = if let Some((book, chapter)) = shelf_book {
+    let feed_result = if surface == Surface::Home {
+        // The homepage owns placement. Never infer identities from rendered HTML
+        // or fall back to an uncoordinated feed if the reservation is missing.
+        let Some(occupied) = parts.extensions.get::<super::HomeOccupied>() else {
+            return Response::from_parts(parts, Body::from(bytes));
+        };
+        match tokio::time::timeout(
+            std::time::Duration::from_millis(200),
+            state
+                .store
+                .home_feed_excluding(identity.as_ref().map(|(id, _)| *id), &occupied.0, 10),
+        )
+        .await
+        {
+            Ok(result) => result,
+            Err(_) => return Response::from_parts(parts, Body::from(bytes)),
+        }
+    } else if let Some((book, chapter)) = shelf_book {
         state
             .store
             .reader_end_shelf_excluding(
@@ -247,6 +266,8 @@ pub(super) async fn append(State(state): State<Runtime>, request: Request, next:
         html = html.replace("<!--READER_END_SHELF-->", "");
     } else if shelf_book.is_some() {
         html = html.replace("<!--READER_END_SHELF-->", &panel);
+    } else if surface == Surface::BookDetail {
+        html = html.replacen("<!--BOOK_DETAIL_RECOMMENDATIONS-->", &panel, 1);
     } else {
         html.insert_str(at, &panel);
     }

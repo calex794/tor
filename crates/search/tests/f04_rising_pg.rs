@@ -4,6 +4,11 @@ use sqlx::PgPool;
 use std::time::{Duration, Instant};
 use tor_search::{repositories::showcases::PgShowcases, services::showcases::RisingShowcases};
 
+#[path = "f04_rising_pg/day_live.rs"]
+mod day_live;
+#[path = "f04_rising_pg/day_popularity.rs"]
+mod day_popularity;
+
 const BOOK: i64 = 99810;
 const CHAPTER: i64 = 99820;
 const SECOND_CHAPTER: i64 = 99821;
@@ -123,6 +128,36 @@ async fn f_04_rising_rejects_repeat_readers_owner_and_revoked_publication() {
     insert_synthetic_completion(&pool, 99803, CHAPTER, VERSION).await;
     assert!(is_rising(&shelf).await);
 
+    // A real session's exclusions apply to a growing book; the guest and
+    // invalidated session retain the same public-only shelf.
+    let digest = [42_u8; 32];
+    sqlx::query(
+        "INSERT INTO sessions(token_hash,user_id,expires_at)
+         VALUES($1,99801,now()+interval '1 hour')",
+    )
+    .bind(digest.as_slice())
+    .execute(&pool)
+    .await
+    .unwrap();
+    let personal = PgShowcases::new(pool.clone()).with_session_digest(Some(digest));
+    let personal_shelf = RisingShowcases::new(&personal);
+    assert!(is_rising(&personal_shelf).await);
+    sqlx::query(
+        "INSERT INTO rec_topic_preferences(user_id,revision,excluded_owner_ids)
+         VALUES(99801,1,ARRAY[99800::bigint])",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert!(!is_rising(&personal_shelf).await);
+    assert!(is_rising(&shelf).await);
+    sqlx::query("UPDATE sessions SET revoked_at=now() WHERE token_hash=$1")
+        .bind(digest.as_slice())
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert!(is_rising(&personal_shelf).await);
+
     // Move three synthetic facts into the older seven-day window.
     // The corresponding outbox remains unchanged; no click counts.
     for user in [99804_i64, 99805, 99806] {
@@ -189,6 +224,8 @@ async fn f_04_rising_rejects_repeat_readers_owner_and_revoked_publication() {
         sqlx::query(reset).execute(&pool).await.unwrap();
         assert!(is_rising(&shelf).await, "restored public Book can return");
     }
+    day_popularity::verify(&pool).await;
+    day_live::verify(&pool).await;
     // This test intentionally uses the one-time tor_ci disposable instance;
     // no data, tokens or events are projected to the running site.
 }

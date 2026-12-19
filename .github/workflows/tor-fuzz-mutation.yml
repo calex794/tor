@@ -4,12 +4,19 @@ on:
     paths:
       - 'fuzz/tools/mutation_calibration.py'
       - 'fuzz/manifests/mutation-calibration-v1.json'
+      - 'fuzz/manifests/mutation-calibration-v2.json'
       - 'fuzz/fuzz_targets/**'
       - 'fuzz/seed_corpus.py'
       - 'fuzz/manifests/targets-v1.json'
       - 'tests/architecture/test_ci_workflow_wiring.py'
       - '.github/workflows/tor-fuzz-mutation.yml'
   workflow_dispatch:
+    inputs:
+      catalog:
+        description: Calibration catalogue (v1 initial, v2 extended, all)
+        type: choice
+        options: [v1, v2, all]
+        default: all
 permissions:
   contents: read
 concurrency:
@@ -45,8 +52,9 @@ jobs:
         env:
           CARGO_NET_OFFLINE: 'true'
           MUTATION_GROUP: ${{ matrix.group }}
+          MUTATION_CATALOG: ${{ inputs.catalog || 'all' }}
         run: |
-          python3 fuzz/tools/mutation_calibration.py --group "$MUTATION_GROUP" --output "$RUNNER_TEMP/mutation-evidence"
+          python3 fuzz/tools/mutation_calibration.py --group "$MUTATION_GROUP" --catalog "$MUTATION_CATALOG" --output "$RUNNER_TEMP/mutation-evidence"
       - name: Confirm no tracked mutation remains
         if: always()
         run: git diff --exit-code

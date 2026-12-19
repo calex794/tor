@@ -58,7 +58,7 @@ impl SignalWorker {
             journal: PgFlowSignals::new(pool.clone()),
             html: PgFlowAudience::new(pool.clone()),
             reading: PgAudience::new(pool.clone()),
-            exposure: PgExposure::new(pool.clone()),
+            exposure: crate::flow_exposure::configured_read_store(PgExposure::new(pool.clone())),
             seo: PgSeoAnalytics::new(pool.clone()),
             pages: PgPublicPages::new(pool),
             sources,
@@ -100,15 +100,38 @@ impl SignalWorker {
             &self.sources,
             yandex.ok().and_then(Result::ok),
         ));
-        let filter = evidence::exposure_filter(days);
-        let exposure = tokio::time::timeout(
-            OWNER_BUDGET,
-            self.exposure.report_closed_with_health(&filter),
-        )
-        .await
-        .ok()
-        .and_then(Result::ok);
-        observations.extend(evidence::exposure(days, &self.sources, exposure));
+        let started = std::time::Instant::now();
+        let exposure =
+            tokio::time::timeout(OWNER_BUDGET, self.exposure.signal_summary_for_policy(days)).await;
+        if std::env::var("GITHUB_ACTIONS").as_deref() == Ok("true")
+            && std::env::var("TOR_CI_PERF02_POOL_TIMING").as_deref() == Ok("1")
+        {
+            let outcome = match &exposure {
+                Ok(Ok(_)) => "ok",
+                Ok(Err(_)) => "error",
+                Err(_) => "timeout",
+            };
+            let epoch_ms = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_millis();
+            eprintln!(
+                "TOR_FLOW_SIGNAL_SUMMARY epoch_ms={epoch_ms} days={days} outcome={outcome} elapsed_us={}",
+                started.elapsed().as_micros(),
+            );
+        }
+        let exposure = exposure.ok().and_then(Result::ok);
+        let compact = self.exposure.compact_reads();
+        let card_signals = match exposure {
+            Some((None, health)) => {
+                evidence::exposure_coverage(days, &self.sources, health, compact)
+            }
+            Some((Some(summary), health)) => {
+                evidence::exposure(days, &self.sources, Some((summary, health)), compact)
+            }
+            None => evidence::exposure(days, &self.sources, None, compact),
+        };
+        observations.extend(card_signals);
         self.journal.record_round(lease, &observations).await?;
         Ok(true)
     }

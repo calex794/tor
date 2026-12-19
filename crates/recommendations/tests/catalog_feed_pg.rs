@@ -216,12 +216,114 @@ async fn catalog_does_not_wait_for_legacy_history_generation_or_rollout_tables()
         f.store.feed(Some(f.actors[0]), Some(f.books[0]), 3),
     )
     .await;
+    // A locked optional policy must not turn a missing seed into a public feed.
+    let denied = tokio::time::timeout(
+        Duration::from_secs(2),
+        f.store.feed(None, Some(i64::MAX), 3),
+    )
+    .await;
     legacy.rollback().await.unwrap();
+    assert_eq!(denied.unwrap().err(), Some(FeedbackError::NotFound));
     let feed = result
         .expect("catalogue GET must not depend on legacy analytics locks")
         .unwrap();
     assert_catalog(&feed);
     assert_eq!(ids(&feed), vec![f.books[4], f.books[3], f.books[2]]);
+    f.cleanup().await;
+}
+
+#[tokio::test]
+#[ignore = "requires disposable tor_ci PostgreSQL"]
+async fn home_feed_excludes_reserved_books_before_limit_and_preserves_hide() {
+    let f = fixture("home-reservations").await;
+    let actor = f.actors[0];
+    f.store
+        .set_feedback(
+            actor,
+            f.books[3],
+            Choice::NotInterested,
+            0,
+            &new_ticket().unwrap(),
+        )
+        .await
+        .unwrap();
+    let occupied = [f.books[4]];
+    let feed = f
+        .store
+        .home_feed_excluding(Some(actor), &occupied, 2)
+        .await
+        .unwrap();
+    assert_catalog(&feed);
+    assert_eq!(ids(&feed), vec![f.books[2], f.books[1]]);
+    let guest = f
+        .store
+        .home_feed_excluding(None, &occupied, 2)
+        .await
+        .unwrap();
+    assert_eq!(ids(&guest), vec![f.books[3], f.books[2]]);
+    assert_eq!(
+        f.store.home_feed_excluding(None, &[0], 2).await.err(),
+        Some(FeedbackError::Invalid)
+    );
+    assert_eq!(
+        f.store.home_feed_excluding(None, &[1; 117], 2).await.err(),
+        Some(FeedbackError::Invalid)
+    );
+    f.cleanup().await;
+}
+
+#[tokio::test]
+#[ignore = "requires disposable tor_ci PostgreSQL"]
+async fn exact_chapter_seed_preserves_public_metadata_view() {
+    let f = fixture("chapter-seed").await;
+    let book = f.books[0];
+    let chapter: i64 = sqlx::query_scalar(
+        "INSERT INTO chapters(book_id,chapter_no,title,visibility,access_level,price_amount)
+         VALUES($1,1,'Seed chapter','public','free',0) RETURNING id",
+    )
+    .bind(book)
+    .fetch_one(&f.pool)
+    .await
+    .unwrap();
+    let version: i64 = sqlx::query_scalar(
+        "INSERT INTO chapter_versions(chapter_id,version_no,body_markdown)
+         VALUES($1,1,'Seed chapter body') RETURNING id",
+    )
+    .bind(chapter)
+    .fetch_one(&f.pool)
+    .await
+    .unwrap();
+    assert_eq!(f.store.seed_for_chapter(chapter).await.unwrap(), None);
+    sqlx::query("INSERT INTO chapter_publications(chapter_id,version_id) VALUES($1,$2)")
+        .bind(chapter)
+        .bind(version)
+        .execute(&f.pool)
+        .await
+        .unwrap();
+    for (book_hold, chapter_hold) in [(false, false), (true, false), (false, true), (false, false)]
+    {
+        sqlx::query("UPDATE books SET admin_hold=$2 WHERE id=$1")
+            .bind(book)
+            .bind(book_hold)
+            .execute(&f.pool)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE chapters SET admin_hold=$2 WHERE id=$1")
+            .bind(chapter)
+            .bind(chapter_hold)
+            .execute(&f.pool)
+            .await
+            .unwrap();
+        let oracle: Option<i64> =
+            sqlx::query_scalar("SELECT book_id FROM rec_public_chapter_links WHERE chapter_id=$1")
+                .bind(chapter)
+                .fetch_optional(&f.pool)
+                .await
+                .unwrap();
+        assert_eq!(oracle, (!book_hold && !chapter_hold).then_some(book));
+        assert_eq!(f.store.seed_for_chapter(chapter).await.unwrap(), oracle);
+    }
+    assert_eq!(f.store.seed_for_chapter(i64::MAX).await.unwrap(), None);
     f.cleanup().await;
 }
 

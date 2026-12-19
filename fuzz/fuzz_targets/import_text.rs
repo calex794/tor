@@ -59,7 +59,58 @@ fn check_import_boundary(spec: &[u8]) {
     }
 }
 
+// Use a separately specified filename contract, not the parser's own predicate.
+fn check_filename(name: &str) {
+    let suffix = name.rsplit_once('.').map(|(_, suffix)| suffix);
+    let valid = (1..=128).contains(&name.len())
+        && !name.chars().any(|ch| ch.is_control() || matches!(ch, '/' | '\\'))
+        && suffix.is_some_and(|ext| ext.eq_ignore_ascii_case("txt") || ext.eq_ignore_ascii_case("md"));
+    assert_eq!(valid_filename(name), valid);
+    let result = parse_text(name, "Глава 1: Контроль\nТекст");
+    assert_eq!(result.is_ok(), valid);
+    if !valid {
+        assert_eq!(result, Err(ImportError::InvalidFilename));
+    }
+}
+
+fn check_structure_boundary(spec: &[u8]) {
+    let delta = usize::from(spec.get(1).copied().unwrap_or_default() % 3);
+    if spec.first().copied().unwrap_or_default() % 2 == 0 {
+        let count = 199 + delta;
+        let prefix = "Глава 1: ";
+        let scalar = if spec.get(2).copied().unwrap_or_default() % 2 == 0 { "x" } else { "界" };
+        let title = format!("{prefix}{}", scalar.repeat(count - prefix.chars().count()));
+        let parsed = parse_text("boundary.txt", &format!("{title}\nbody"));
+        if count <= 200 {
+            let chapters = parsed.unwrap();
+            assert_eq!(chapters.len(), 1);
+            assert_eq!(chapters[0].title, title);
+            assert_eq!(chapters[0].body, "body");
+        } else {
+            assert_eq!(parsed, Err(ImportError::TooLarge));
+        }
+    } else {
+        let count = 499 + delta;
+        let source: String = (1..=count).map(|n| format!("Глава {n}: A\nbody\n")).collect();
+        let parsed = parse_text("boundary.txt", &source);
+        if count <= 500 {
+            let chapters = parsed.unwrap();
+            assert_eq!(chapters.len(), count);
+            for (index, chapter) in chapters.iter().enumerate() {
+                assert_eq!(chapter.number, i32::try_from(index + 1).unwrap());
+                assert_eq!(chapter.body, "body");
+            }
+        } else {
+            assert_eq!(parsed, Err(ImportError::TooManyChapters));
+        }
+    }
+}
+
 fuzz_target!(|data: &[u8]| {
+    if let Some(spec) = data.strip_prefix(b"FZT:") {
+        check_structure_boundary(spec);
+        return;
+    }
     if let Some(spec) = data.strip_prefix(b"FZB:") {
         check_import_boundary(spec);
         return;
@@ -84,6 +135,7 @@ fuzz_target!(|data: &[u8]| {
     assert_eq!(chapters[1].title, format!("Глава {}: Beta", number + 2));
     assert_eq!(chapters[1].body, "Second");
     check_chapters(&chapters);
-    let known = "Глава 1: Контроль\nТекст";
-    assert_eq!(parse_text(&text, known).is_ok(), valid_filename(&text));
+    check_filename(&text);
+    check_filename("folder/chapter.txt");
+    check_filename("folder\\chapter.md");
 });

@@ -22,7 +22,8 @@ fn ui_12_book_secondary_actions_are_accessible_without_js() {
     assert_eq!(menu.matches("href=\"/books/15/share\"").count(), 1);
     assert_eq!(menu.matches("href=\"/books/15/report\"").count(), 1);
     assert!(html.find("<!--BOOK_FOLLOW_ACTION-->").unwrap() < start);
-    assert!(html.find("<!--BOOK_OWNER_ACTIONS-->").unwrap() < start);
+    assert!(!menu.contains("<!--BOOK_OWNER_ACTIONS-->"));
+    assert!(html.find("<!--BOOK_OWNER_ACTIONS-->").unwrap() > start + close);
     assert!(!html.contains("<details class=\"book-hero-more\" open"));
     let css = include_str!("../../assets/newboo-book-detail.css");
     assert!(css.contains(".book-hero-more > summary:focus-visible"));

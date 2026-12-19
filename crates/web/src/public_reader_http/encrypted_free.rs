@@ -17,6 +17,7 @@ pub(crate) struct EncryptedFreeShell {
     origin: String,
     source: Option<Arc<dyn VerifiedChapterSourcePort>>,
     allow_assets: bool,
+    selected_only: bool,
 }
 
 impl EncryptedFreeShell {
@@ -32,7 +33,14 @@ impl EncryptedFreeShell {
             origin,
             source,
             allow_assets,
+            selected_only: false,
         }
+    }
+
+    #[cfg(feature = "s3-free")]
+    pub(crate) fn selected_only(mut self) -> Self {
+        self.selected_only = true;
+        self
     }
 
     pub(crate) fn seo_source(
@@ -87,6 +95,18 @@ impl EncryptedFreeShell {
         {
             return Err(StatusCode::CONFLICT);
         }
+        if self.selected_only {
+            // The same-origin asset-capable renderer also supports text-only
+            // editions. Never ask for a direct SINGLE grant in this mode.
+            if self.source.is_none()
+                || (record.access != CurrentFreeAccess::Open && digest.is_none())
+            {
+                return Err(StatusCode::SERVICE_UNAVAILABLE);
+            }
+            return Ok(FreeReaderTransport::CipherAssets {
+                restricted: requires_same_origin,
+            });
+        }
         // Never downgrade a restricted shell to a bearer capability or to
         // a PACK plan for a different physical representation.
         if requires_same_origin {
@@ -138,6 +158,12 @@ impl EncryptedFreeShell {
         };
         if record.pinned != pinned || record.actor.get() != actor {
             return Err(StatusCode::CONFLICT);
+        }
+        if self.selected_only {
+            if self.source.is_none() {
+                return Err(StatusCode::SERVICE_UNAVAILABLE);
+            }
+            return Ok(SavedFreeTransport::CipherAssets);
         }
         Ok(SavedFreeTransport::Cipher(&self.origin))
     }

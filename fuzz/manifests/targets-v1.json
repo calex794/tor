@@ -1,7 +1,7 @@
 {
   "schema": "tor_fuzz_target_passports_v1",
   "reviewed_against": "e235deca1966ee2d0a57305b2cacddda9c6de502",
-  "scope": "Ten targets after FUZZ-10A; earlier coverage evidence remains historical; new target awaits exact-head CI.",
+  "scope": "Fourteen proposed targets after FUZZ-13A import/media. Final acceptance awaits exact-head CI and independently resolved media lock.",
   "engine": {
     "name": "libFuzzer",
     "driver": "cargo-fuzz",
@@ -265,8 +265,8 @@
       "owner": "tor-storage",
       "priority": "P0",
       "origin": "Internal B/G inventory of encrypted chapters and bytes; pack readback/ranges are influenced by stored and remote object data, not directly by browser member selection.",
-      "seed_count": 5,
-      "corpus_schema": "encrypted_pack-bytes-v1",
+      "seed_count": 8,
+      "corpus_schema": "encrypted_pack-bytes-v2",
       "harness": "fuzz/fuzz_targets/encrypted_pack.rs",
       "production": [
         {
@@ -304,17 +304,19 @@
         "1–4096 members, pack <=16 MiB, each ciphertext >=17 bytes and <=16 MiB, nonzero digest, unique version/object IDs, valid private bucket and Chapter kind.",
         "Range endpoints inclusive; checked offset/length and digest are essential."
       ],
-      "generation": "Split bytes among 2–8 members; fixed valid bucket and distinct object IDs.",
+      "generation": "Split bytes among 2–8 members; fixed valid bucket and distinct object IDs. Compact FZP: descriptors synthesize 4095/4096/4097 distinct 17-byte members; verify complete download and endpoint range facts without quadratic lookups.",
       "oracles": [
         "Pack concatenation/size/digest equals independently assembled bytes; frame range strings and exact edition match.",
         "Modified/truncated download and modified frame rejected; duplicate version/object, asset kind, extreme declared size or altered hash rejected.",
-        "Exact target id, namespace key and bucket; verified target/member identity and per-frame length; rejection of invalid bucket, zero digest and truncated frame."
+        "Exact target id, namespace key and bucket; verified target/member identity and per-frame length; rejection of invalid bucket, zero digest and truncated frame.",
+        "Exact member count accepts up to 4096; denies 4097, preserves byte concatenation, digest and first/last range identity."
       ],
       "controls": [
         "Every input builds valid two-member pack; every input tests corruption, truncation and wrong edition.",
         "Seeds include short and longer arbitrary bytes; five selected metadata invalidations.",
         "Variable 2–8 members per mutation, exact 0/1/4096/4097 member controls and invalid bucket.",
-        "Accessor checks are semantic identity comparisons, not execution-only coverage padding."
+        "Accessor checks are semantic identity comparisons, not execution-only coverage padding.",
+        "Three compact member-count boundary seeds in actual libFuzzer corpus."
       ],
       "gaps": [
         "Exact total pack bytes, catalog construction and S3 metadata/stream behavior remain untested.",
@@ -322,7 +324,7 @@
         "Digest oracle uses same SHA helper (integrity consistency, not independent hash implementation).",
         "Original four-file coverage scope retained for comparison. FREE PACK proof and placement now have an independent target; do not sum overlapping coverage."
       ],
-      "next": "FUZZ-07: measure source coverage after exact-head controls pass; address remaining target-specific gaps in subsequent FUZZ-09/10/12/13 work.",
+      "next": "FUZZ-12: verify member-boundary calibration and existing PG/S3 range evidence; exact 16 MiB total geometry remains separate.",
       "harness_evidence": [
         {
           "path": "fuzz/fuzz_targets/encrypted_pack.rs",
@@ -334,7 +336,10 @@
             "frame.verify_ciphertext(",
             "u64::MAX",
             "assert_eq!(verified.target(), prepared.target())",
-            "assert_eq!(frame.member(), member)"
+            "assert_eq!(frame.member(), member)",
+            "fn check_member_boundary(",
+            "4_095 +",
+            "data.strip_prefix(b\"FZP:\")"
           ]
         },
         {
@@ -362,8 +367,8 @@
       "owner": "tor-books",
       "priority": "P0",
       "origin": "Author TXT/Markdown content and filename supplied to preview and queued import; pure parser precedes ownership and commit.",
-      "seed_count": 13,
-      "corpus_schema": "import_text-bytes-v2",
+      "seed_count": 21,
+      "corpus_schema": "import_text-bytes-v3",
       "harness": "fuzz/fuzz_targets/import_text.rs",
       "production": [
         {
@@ -380,26 +385,25 @@
       "limits": [
         "Input <=700000 bytes, filename 1–128 bytes with TXT/MD suffix and no control/path separators; 1–500 chapters, chapter numbers 1–1000000, title <=200 scalars, body <=50000 scalars, no NUL/U+FFFD."
       ],
-      "generation": "Lossy UTF-8 arbitrary source under fixed TXT/MD names, newline normalization comparison, independent known-valid chapter under arbitrary filename; accepted chapters passed to shared helper. Rare FZB: compact descriptors expand to 49999/50000/50001 Unicode scalars or 699999/700000/700001 UTF-8 bytes with valid chapter geometry, bypassing neither production limit nor the raw fuzz input cap.",
+      "generation": "Lossy UTF-8 arbitrary source under fixed TXT/MD names, newline normalization comparison, independent known-valid chapter under arbitrary filename; accepted chapters passed to shared helper. Rare FZB: compact descriptors expand to 49999/50000/50001 Unicode scalars or 699999/700000/700001 UTF-8 bytes with valid chapter geometry, bypassing neither production limit nor the raw fuzz input cap. FZT: descriptors generate exact 199/200/201 title scalars and 499/500/501 chapters. Filename oracle independently evaluates suffix, byte length, control and path policy.",
       "oracles": [
         "TXT/MD and newline normalization equivalence within smoke size.",
         "Accepted chapter uniqueness, bounds and body validity; append ordering predicate.",
         "Fingerprints distinguish book and mode and reverse-resolve matching mode only.",
-        "Exact fixed production limits: acceptance below/at the boundary with preserved body and chapter identity; TooLarge just above. Independent numeric thresholds, not imported production constants."
+        "Exact fixed production limits: acceptance below/at the boundary with preserved body and chapter identity; TooLarge just above. Independent numeric thresholds, not imported production constants.",
+        "Independent filename acceptance and specific InvalidFilename rejection, exact title/chapter count and per-chapter body/number."
       ],
       "controls": [
         "Valid single/multiple chapters, duplicate number, huge/zero number, malformed bytes and decorative heading seeds.",
         "Known-valid chapter exercises filename acceptance on every input.",
         "Always-valid generated two-chapter fixture with exact chapter fields; 500/501 chapters, 50000/50001 body scalars, 700000/700001 bytes, filename 128/129 bytes.",
-        "Six compact boundary seeds; body scalar generator varies ASCII, three-byte and four-byte Unicode; full aggregate import uses 15 nonblank chapters."
+        "Six compact boundary seeds; body scalar generator varies ASCII, three-byte and four-byte Unicode; full aggregate import uses 15 nonblank chapters.",
+        "Six structural boundary and two nested-path seeds; both slash directions rejected."
       ],
       "gaps": [
-        "More grammar diversity, independent filename acceptance and transactional no-overwrite remain.",
-        "No independent full heading/title/body parse oracle; helper compares filename API with same parser policy.",
-        "No JSON/base64 dispatch, authorization, write/queue or no-overwrite transactional proof.",
-        "500-chapter boundary remains a deterministic release test; the compact boundary generator tests size thresholds only. Long campaign throughput and coverage preservation still require CI evidence."
+        "Broader grammar, HTTP dispatch, authorization and atomic no-overwrite queue behavior remain separate integration."
       ],
-      "next": "FUZZ-CAL-02: repeat the same two previously surviving mutants and retain baseline/kill/replay evidence; then broader long campaigns.",
+      "next": "FUZZ-13A exact-head replay and calibration, FUZZ-14 queue/commit sequencing.",
       "harness_evidence": [
         {
           "path": "fuzz/fuzz_targets/import_text.rs",
@@ -407,11 +411,15 @@
             "parse_text(\"synthetic.txt\", &text)",
             "parse_text(\"synthetic.MD\", &text)",
             "check_chapters(&chapters)",
-            "valid_filename(&text)",
             "fn check_import_boundary(",
             "data.strip_prefix(b\"FZB:\")",
             "49_999 + delta",
-            "699_999 + delta"
+            "699_999 + delta",
+            "fn check_filename(",
+            "fn check_structure_boundary(",
+            "199 + delta",
+            "499 + delta",
+            "valid_filename(name)"
           ]
         },
         {
@@ -445,8 +453,8 @@
       "owner": "tor-books",
       "priority": "P0",
       "origin": "User ZIP container with TXT/MD/DOCX members and declared encoding.",
-      "seed_count": 8,
-      "corpus_schema": "import_zip-bytes-v1",
+      "seed_count": 11,
+      "corpus_schema": "import_zip-bytes-v2",
       "harness": "fuzz/fuzz_targets/import_zip.rs",
       "production": [
         {
@@ -477,21 +485,22 @@
         "Compressed input <=1250000 bytes; <=100 members; each <=1250000 bytes uncompressed; total <=16 MiB; integer compression-ratio guard 200; assembled text <=700000 bytes.",
         "UTF-8 or Windows-1251 only; unsafe paths/symlinks, duplicate member names, nested ZIP and unsupported member formats rejected."
       ],
-      "generation": "Raw ZIP mutation in both encodings and unsupported encoding; build valid stored ZIP with fixed first chapter and one mutated member selected from four names.",
+      "generation": "Raw ZIP mutation in both encodings and unsupported encoding; build valid stored ZIP with fixed first chapter and one mutated member selected from four names. FZZ: descriptors generate 99/100/101 complete reversed chapter members.",
       "oracles": [
         "Deterministic extraction; accepted output parses into valid chapter groups and shared append/fingerprint rules.",
-        "Unsupported encoding, ../escape member and nested ZIP member rejected."
+        "Unsupported encoding, ../escape member and nested ZIP member rejected.",
+        "Exact assembled ordered text at valid member counts; rejection above 100."
       ],
       "controls": [
         "Valid deflated two-member ZIP, CP1251, nested DOCX, unsafe path, truncated ZIP, and selector/body seeds.",
-        "Known three-member stored/deflated archives with natural ordering and expected bodies; 100/101 members and case-folded duplicate rejection."
+        "Known three-member stored/deflated archives with natural ordering and expected bodies; 100/101 members and case-folded duplicate rejection.",
+        "Three actual corpus entry-count boundaries."
       ],
       "gaps": [
         "Exact compressed/uncompressed/ratio limits, symlink and broader structural variations remain.",
-        "Determinism and reparse oracle reuse production parsing; no independent natural sort/chapter assembly oracle.",
         "No HTTP preview dispatch or queue/transaction tests inside target."
       ],
-      "next": "FUZZ-07: measure source coverage after exact-head controls pass; address remaining target-specific gaps in subsequent FUZZ-09/10/12/13 work.",
+      "next": "FUZZ-13A exact-head smoke and repeated existing mutation calibration.",
       "harness_evidence": [
         {
           "path": "fuzz/fuzz_targets/import_zip.rs",
@@ -501,7 +510,9 @@
             "windows-1251",
             "unsupported-encoding",
             "../escape.txt",
-            "nested.zip"
+            "nested.zip",
+            "fn check_member_count(",
+            "99 +"
           ]
         },
         {
@@ -535,8 +546,8 @@
       "owner": "tor-books",
       "priority": "P0",
       "origin": "User DOCX container; selected word/document.xml and ZIP metadata.",
-      "seed_count": 7,
-      "corpus_schema": "import_docx-bytes-v1",
+      "seed_count": 10,
+      "corpus_schema": "import_docx-bytes-v2",
       "harness": "fuzz/fuzz_targets/import_docx.rs",
       "production": [
         {
@@ -554,20 +565,21 @@
         "Compressed <=1250000 bytes, <=256 entries, <=16 MiB aggregate, XML <=8 MiB, integer compression ratio guard 200, XML <=200000 nodes, extracted text <=700000 bytes.",
         "Required [Content_Types].xml and word/document.xml; paths/symlinks and duplicate required members rejected; DTD disabled; UTF-8 and Word namespace/body required."
       ],
-      "generation": "Raw DOCX and valid stored ZIP containing arbitrary document.xml; second generated ZIP contains a fixed unsafe path.",
+      "generation": "Raw DOCX and valid stored ZIP containing arbitrary document.xml; second generated ZIP contains a fixed unsafe path. FZD: descriptors generate 255/256/257 safe entries with real Word body.",
       "oracles": [
-        "Determinism, nonblank accepted text and output byte bound; unsafe member rejected."
+        "Determinism, nonblank accepted text and output byte bound; unsafe member rejected.",
+        "Exact text including tabs and breaks at permitted count, rejection above 256."
       ],
       "controls": [
         "Valid Word XML, DTD-containing ZIP, truncated DOCX, standalone XML/DTD, malformed bytes, traversal fixture.",
-        "Known Word XML with exact paragraph/tab/break output on every mutation; explicit DTD/missing-member rejection and 256/257 entries."
+        "Known Word XML with exact paragraph/tab/break output on every mutation; explicit DTD/missing-member rejection and 256/257 entries.",
+        "Three actual corpus entry-count boundaries."
       ],
       "gaps": [
-        "More structured XML, exact node/size/ratio limits and external relationship fixtures remain.",
-        "No structured XML grammar beyond wrapping raw bytes; cannot reach all node/size/count boundaries under 16 KiB input.",
-        "No end-to-end import or external-relationship handling proof; no network/file extraction in harness."
+        "XML node/size/compression limits and external relationship fixtures remain; no real extraction or network.",
+        "No end-to-end import or transport proof."
       ],
-      "next": "FUZZ-07: measure source coverage after exact-head controls pass; address remaining target-specific gaps in subsequent FUZZ-09/10/12/13 work.",
+      "next": "FUZZ-13A exact-head smoke and repeated existing mutation calibration.",
       "harness_evidence": [
         {
           "path": "fuzz/fuzz_targets/import_docx.rs",
@@ -576,7 +588,9 @@
             "word/document.xml",
             "[Content_Types].xml",
             "../escape.txt",
-            "MAX_IMPORT_BYTES"
+            "MAX_IMPORT_BYTES",
+            "fn check_entry_count(",
+            "255 +"
           ]
         },
         {
@@ -601,8 +615,8 @@
       "owner": "tor-storage",
       "priority": "P0",
       "origin": "Synthetic Markdown and untrusted wrapped-key bytes; actual seal and V1-to-V2 rotation API, not registered reader opener.",
-      "seed_count": 6,
-      "corpus_schema": "crypto_envelope-bytes-v1",
+      "seed_count": 12,
+      "corpus_schema": "crypto_envelope-bytes-v2",
       "harness": "fuzz/fuzz_targets/crypto_envelope.rs",
       "production": [
         {
@@ -621,23 +635,25 @@
       "limits": [
         "Nonempty normalized plaintext <=200000 UTF-8 bytes and <=50000 scalars; AES-256-GCM DEK 32 bytes, nonce 12 bytes, wrapped DEK 48 bytes; distinct V1/V2 KEKs."
       ],
-      "generation": "Arbitrary wrapper bytes against fixed synthetic nonce/key/object; lossily decoded text sealed with production OS randomness; decrypt using AES-GCM library and bounded GZIP decoder in test, compare plaintext.",
+      "generation": "Arbitrary wrapper bytes against fixed synthetic nonce/key/object; lossily decoded text sealed with production OS randomness; decrypt using AES-GCM library and bounded GZIP decoder in test, compare plaintext. Compact FZC: descriptors synthesize exact 49999/50000/50001 scalar inputs in ASCII, three-byte and four-byte Unicode. Normalized byte and scalar thresholds are independently fixed.",
       "oracles": [
         "Wrapper acceptance matches authenticated AES-GCM decode for 48-byte input; valid rotation preserves DEK and changes KEK identity.",
-        "Seal preserves normalized plaintext digest and AAD; tampered ciphertext, wrong AAD, wrong object/key, equal KEKs and damaged wrapper rejected."
+        "Seal preserves normalized plaintext digest and AAD; tampered ciphertext, wrong AAD, wrong object/key, equal KEKs and damaged wrapper rejected.",
+        "Reject empty or oversized normalized plaintext with InvalidMaterial; at exact accepted bounds, verify authenticated decode, digest, AAD and rotation using the normal envelope checks."
       ],
       "controls": [
         "Short, all-FF and arbitrary 48-byte wrapper seeds; text, Unicode, newline, 4096-byte synthetic payload.",
         "Every nonempty input builds valid sealed envelope and valid rotation; tests negative authenticated paths.",
-        "Independent serialized chapter/wrap AAD comparison, varying version IDs, exact plaintext scalar and UTF-8 byte limit controls."
+        "Independent serialized chapter/wrap AAD comparison, varying version IDs, exact plaintext scalar and UTF-8 byte limit controls.",
+        "Six compact ASCII/four-byte boundary seeds plus generated three-byte Unicode."
       ],
       "gaps": [
         "Private registered chapter/asset opener, keyring selection and authenticated malformed GZIP remain.",
         "Uses same crypto library and production AAD/hash helpers; not a cryptographic implementation certification or independent AAD format reference.",
-        "No private registered chapter/asset opener, keyring selection, malformed authenticated GZIP or production-size boundaries.",
-        "No real secrets, production key access, S3 or entitlement coverage."
+        "No real secrets, production key access, S3 or entitlement coverage.",
+        "PG-gated private registered chapter/asset opener, keyring selection and authenticated malformed GZIP need existing registered-source integration evidence; not covered by this isolated target."
       ],
-      "next": "FUZZ-07: measure source coverage after exact-head controls pass; address remaining target-specific gaps in subsequent FUZZ-09/10/12/13 work.",
+      "next": "FUZZ-12: exact-head coverage and boundary calibration; use registered-source PG/S3 integration for private openers.",
       "harness_evidence": [
         {
           "path": "fuzz/fuzz_targets/crypto_envelope.rs",
@@ -647,7 +663,10 @@
             "rewrap_registered_v1_to_v2(",
             "verify_ciphertext(",
             "GzDecoder::new(",
-            "wrong synthetic AAD"
+            "wrong synthetic AAD",
+            "data.strip_prefix(b\"FZC:\")",
+            "49_999 +",
+            "normalized.chars().count() > 50_000"
           ]
         },
         {
@@ -726,7 +745,8 @@
       "oracles": [
         "Successful exact proof yields ordered edition/range/receipt identity and exact decoded bytes from independently generated body.",
         "Single-only direct plan and PACK-only range plan, wrong authoritative identity rejected.",
-        "Changed structure, digest-consistent altered sidecar/table/edition and invalid geometry rejected; arbitrary decoded result must equal known authoritative body."
+        "Changed structure, digest-consistent altered sidecar/table/edition and invalid geometry rejected; arbitrary decoded result must equal known authoritative body.",
+        "Independent unchanged valid sidecar/pack rejected when authoritative digest alone is wrong, in addition to structural checks with recomputed hashes."
       ],
       "controls": [
         "Positive valid proof on every input, ten deterministic selected invalidations and six selected metadata invalidations; exact truncation check for every frame."
@@ -735,7 +755,7 @@
         "Raw-block-only positive frames; compressed blocks, broader UTF-8/size/table/decoded budget boundaries and malformed raw sidecar input remain follow-up.",
         "No SQL/S3, remote metadata or async reauthorization per mutation; integration remains separate."
       ],
-      "next": "Review actual coverage and CI; add valid compressed corpus and exact resource bounds as needed, and retain integration for real read authorization.",
+      "next": "FUZZ-12: confirm digest calibration and inspect real S3/PG read paths; compressed-frame and resource-limit coverage remain explicit gaps.",
       "harness_evidence": [
         {
           "path": "fuzz/fuzz_targets/free_pack_proof.rs",
@@ -746,7 +766,9 @@
             "decode_exact_frame(",
             "plan_after_acl(",
             "placement_receipt()",
-            "fn check_corrupt("
+            "fn check_corrupt(",
+            "wrong_authority.manifest_sha256[0] ^= 1",
+            "wrong_pack.pack_sha256[0] ^= 1"
           ]
         }
       ],
@@ -829,6 +851,364 @@
         ]
       },
       "isolation": "Synthetic in-memory values only; no SQL, live network, credentials or real user content."
+    },
+    {
+      "id": "account_validation",
+      "owner": "tor-accounts",
+      "priority": "P0",
+      "origin": "Registration and legacy login mailbox strings, optional explicit display name, password reset and change inputs.",
+      "seed_count": 8,
+      "corpus_schema": "account_validation-bytes-v1",
+      "harness": "fuzz/fuzz_targets/account_validation.rs",
+      "production": [
+        {
+          "path": "crates/accounts/src/domain/mod.rs",
+          "symbols": [
+            "pub fn normalize_email("
+          ]
+        },
+        {
+          "path": "crates/accounts/src/domain/email.rs",
+          "symbols": [
+            "pub fn registration_email(",
+            "pub fn delivery_address(",
+            "idna::domain_to_ascii_strict(domain)"
+          ]
+        },
+        {
+          "path": "crates/accounts/src/services/validation.rs",
+          "symbols": [
+            "pub fn registration(",
+            "pub fn registration_with_optional_name(",
+            "pub fn password_change(",
+            "pub fn password_reset(",
+            "pub fn login("
+          ]
+        }
+      ],
+      "limits": [
+        "Mailbox normalized identity <=254 bytes; ASCII dot-atom local part <=64; DNS labels <=63; registration rejects control characters even before trimming.",
+        "Display name 1–80 Unicode scalar values after trim, no control or normalized private mailbox; password 12–128 scalars, <=512 bytes; legacy login/current password nonempty and <=512 bytes."
+      ],
+      "generation": "Lossy UTF-8 field adapter, arbitrary mailbox and credential fields, structured ASCII mailbox length/error modes and explicit Unicode/password boundary controls.",
+      "oracles": [
+        "Legacy normalization and password policy against independent scalar-count and identity predicates; registration success/rejection composed from the actual mailbox result plus independent display-name/password predicates.",
+        "Transport output ASCII DNS/local-part properties, stable delivery normalization, registration identity roundtrip; independent expected acceptance for structured ASCII local/label boundary cases.",
+        "Explicit-name optional registration agrees with named registration; reset/change confirmation and legacy bounds checked."
+      ],
+      "controls": [
+        "Deterministic local 64/65, label 63/64, mailbox 254/255 byte limits, IDNA example, malformed and legacy addresses; name 0/1/80/81 and password 11/12/128/129 scalar boundaries including four-byte Unicode; legacy 512/513-byte controls."
+      ],
+      "gaps": [
+        "No independent general IDNA implementation; arbitrary Unicode mailboxes use metamorphic and output checks, not an independent full acceptance oracle.",
+        "Lossy UTF-8 adapter not a raw form decoder. Omitted-name OS RNG, login identifier routing, Argon2, DNS, rate limiting, token grammar, reset consumption, session/DB ownership and races remain separate."
+      ],
+      "next": "FUZZ-10C recovery/session state and HTTP/PG corroboration; exact integrated head CI.",
+      "harness_evidence": [
+        {
+          "path": "fuzz/fuzz_targets/account_validation.rs",
+          "anchors": [
+            "fuzz_target!",
+            "check_account_validation(data)"
+          ]
+        },
+        {
+          "path": "fuzz/src/account_validation.rs",
+          "anchors": [
+            "fn scalar_count(",
+            "fn check_mailbox(",
+            "fn check_credentials(",
+            "fn check_ascii_boundary(",
+            "fn exact_account_boundaries("
+          ]
+        }
+      ],
+      "state": "implemented_smoke_only",
+      "coverage": {
+        "status": "not_measured",
+        "scope": [
+          "crates/accounts/src/domain/mod.rs",
+          "crates/accounts/src/domain/email.rs",
+          "crates/accounts/src/services/validation.rs"
+        ]
+      },
+      "isolation": "Synthetic UTF-8 strings; no credential storage, password hashing, DNS, live network, database or real accounts."
+    },
+    {
+      "id": "finance_commands",
+      "owner": "tor-commerce",
+      "priority": "P0",
+      "seed_count": 8,
+      "corpus_schema": "finance_commands-bytes-v1",
+      "harness": "fuzz/fuzz_targets/finance_commands.rs",
+      "production": [
+        {
+          "path": "crates/commerce/src/domain/money.rs",
+          "symbols": [
+            "pub struct MoneyMinor(i64);",
+            "pub fn from_rub_micros_exact(",
+            "pub struct LedgerDelta(i64);",
+            "pub struct IdempotencyKey(String);",
+            "pub struct PurchaseCommand",
+            "canonical_request_sha256"
+          ]
+        },
+        {
+          "path": "crates/commerce/src/domain/batch_checkout.rs",
+          "symbols": [
+            "pub const MAX_BATCH_CHAPTERS: usize = 20",
+            "pub struct BatchPurchaseCommand",
+            "pub fn from_volume_preview(",
+            "pub fn request_sha256("
+          ]
+        },
+        {
+          "path": "crates/commerce/src/domain/batch_volume_discount.rs",
+          "symbols": [
+            "pub const MIN_VOLUME_CHAPTERS: usize = 10",
+            "pub struct VolumeDiscountQuote",
+            "pub fn calculate(",
+            "let capacity = list_total"
+          ]
+        },
+        {
+          "path": "crates/commerce/src/domain/layers.rs",
+          "symbols": [
+            "pub struct LayerCheckoutCommand",
+            "pub fn validate(&self)"
+          ]
+        },
+        {
+          "path": "crates/commerce/src/repositories/refund_preflight.rs",
+          "symbols": [
+            "pub fn checked_swap_delta(",
+            ".checked_sub(source_minor)"
+          ]
+        },
+        {
+          "path": "crates/commerce/src/domain/apportionment.rs",
+          "symbols": [
+            "pub(super) fn allocate("
+          ]
+        }
+      ],
+      "origin": "Reader single/batch/layer purchase command, idempotency key and read-only swap/discount quote.",
+      "limits": [
+        "Integer kopecks, i64 bounds; exact 10000 micros/kopeck; canonical 43-char base64url; batch 2–20 unique positive-price chapters; discount eligibility >=10 chapters, 1–99%, minimum one kopeck per chapter."
+      ],
+      "generation": "Arbitrary signed i64/i128 plus forced valid positive fixtures, encoded and noncanonical keys, shuffled valid and invalid offers, duplicate and overflow cases, volume quote scope/revision controls.",
+      "oracles": [
+        "i128 checked money/ledger/swap arithmetic; independent lexical base64url and exact canonical byte digest; batch amount conservation, sorted identity and permutation invariance.",
+        "Independent pairwise largest-remainder calculation of discount capacity; exact volume hash, minimum unit charge, mixed books, stale revisions and changed quote rejection."
+      ],
+      "controls": [
+        "Exact signed boundaries, all 64 possible final key symbols, batch 0/1/2/20/21 and overflow, discount counts 2/9/10/20 and percent 1/50/99."
+      ],
+      "gaps": [
+        "Typed pure calls, not raw HTTP, SQL atomicity, purchase replay persistence, exposure or payout authority. Largest monetary bounds for all volume quote combinations still not exhaustive."
+      ],
+      "next": "FUZZ-11B/14: PostgreSQL purchase/refund/payout state, concurrency and replay evidence.",
+      "harness_evidence": [
+        {
+          "path": "fuzz/fuzz_targets/finance_commands.rs",
+          "anchors": [
+            "fuzz_target!",
+            "check_finance_commands(data)"
+          ]
+        },
+        {
+          "path": "fuzz/src/finance_commands.rs",
+          "anchors": [
+            "pub fn check_finance_commands(",
+            "fn exact_finance_command_boundaries("
+          ]
+        },
+        {
+          "path": "fuzz/src/finance_model.rs",
+          "anchors": [
+            "fn reference_apportion(",
+            "fn partition("
+          ]
+        }
+      ],
+      "state": "implemented_smoke_only",
+      "coverage": {
+        "status": "not_measured",
+        "scope": [
+          "crates/commerce/src/domain/money.rs",
+          "crates/commerce/src/domain/batch_checkout.rs",
+          "crates/commerce/src/domain/batch_volume_discount.rs",
+          "crates/commerce/src/domain/layers.rs",
+          "crates/commerce/src/repositories/refund_preflight.rs",
+          "crates/commerce/src/domain/apportionment.rs"
+        ]
+      },
+      "isolation": "Synthetic in-memory values only; no database, checkout posting, payment provider, external service, or customer data."
+    },
+    {
+      "id": "finance_allocation",
+      "owner": "tor-commerce",
+      "priority": "P0",
+      "seed_count": 8,
+      "corpus_schema": "finance_allocation-bytes-v1",
+      "harness": "fuzz/fuzz_targets/finance_allocation.rs",
+      "production": [
+        {
+          "path": "crates/commerce/src/domain/revenue_allocation.rs",
+          "symbols": [
+            "pub fn calculate_purchase_allocation(",
+            "pub fn creator_holds(",
+            "fee_numerator + HALF_BASIS",
+            "total_share != 100"
+          ]
+        },
+        {
+          "path": "crates/commerce/src/domain/layer_allocation.rs",
+          "symbols": [
+            "pub fn preview_layer_attribution(",
+            "pub fn full_reversal_draft(",
+            "BookWeighting::LegacyEqualLast",
+            "BookWeighting::WeightedLargestRemainder"
+          ]
+        },
+        {
+          "path": "crates/commerce/src/domain/apportionment.rs",
+          "symbols": [
+            "pub(super) fn allocate(",
+            "weight_sum != denominator"
+          ]
+        }
+      ],
+      "origin": "Purchase revenue and explicit non-posting Layer attribution and reversal previews.",
+      "limits": [
+        "Positive gross i64; fee 0–10000 bps; unique positive shares totaling 100; exact hold deadline; explicit Layer policy, currency RUB and verified snapshots."
+      ],
+      "generation": "Bounded valid partitions, arbitrary invalid shares/fees, both Layer weighting modes, permuted rows, synthetic rejected policy and snapshot variants.",
+      "oracles": [
+        "Independent i128 round-half-up and pairwise largest-remainder rank; exact per-recipient amounts, conservation, ordering, hold provenance and deadline.",
+        "Layer per-book and participant allocation, both policy modes, row permutation invariance, exact full negative mirror and rejection of invalid authority flags/snapshot shapes."
+      ],
+      "controls": [
+        "Gross zero/one/max, fee rounding endpoints and invalid 10001, ties, 100 recipients, missing/nonpositive deadline, 11 Layer rejection modes under both weighting rules."
+      ],
+      "gaps": [
+        "Only pure arithmetic and synthetic policy facts. Does not verify approved policy authenticity, actual financial posting, refund settlement, bank payout, or concurrency."
+      ],
+      "next": "FUZZ-11B/14: actual PostgreSQL ledger posting, refund and payout replay; retain distinct runtime evidence.",
+      "harness_evidence": [
+        {
+          "path": "fuzz/fuzz_targets/finance_allocation.rs",
+          "anchors": [
+            "fuzz_target!",
+            "check_finance_allocation(data)"
+          ]
+        },
+        {
+          "path": "fuzz/src/finance_allocation.rs",
+          "anchors": [
+            "pub fn check_finance_allocation(",
+            "fn exact_finance_allocation_boundaries("
+          ]
+        },
+        {
+          "path": "fuzz/src/finance_model.rs",
+          "anchors": [
+            "fn reference_apportion(",
+            "fn partition("
+          ]
+        }
+      ],
+      "state": "implemented_smoke_only",
+      "coverage": {
+        "status": "not_measured",
+        "scope": [
+          "crates/commerce/src/domain/revenue_allocation.rs",
+          "crates/commerce/src/domain/layer_allocation.rs",
+          "crates/commerce/src/domain/apportionment.rs"
+        ]
+      },
+      "isolation": "Synthetic in-memory values only; no database, checkout posting, payment provider, external service, or customer data."
+    },
+    {
+      "id": "media_decode",
+      "owner": "tor-ingest",
+      "priority": "P0",
+      "origin": "Real chapter illustration and cover raster validation: untrusted bytes and declared MIME.",
+      "seed_count": 9,
+      "corpus_schema": "media_decode-bytes-v1",
+      "harness": "fuzz/fuzz_targets/media_decode.rs",
+      "production": [
+        {
+          "path": "crates/ingest/src/services/image_pipeline/mod.rs",
+          "symbols": [
+            "pub fn validate_cover_source(",
+            "pub const MAX_SOURCE_BYTES: usize = 8 * 1024 * 1024",
+            "pub const MAX_SOURCE_SIDE: u32 = 5_000",
+            "pub const MAX_SOURCE_PIXELS: u64 = 24_000_000"
+          ]
+        },
+        {
+          "path": "crates/ingest/src/services/image_pipeline/validate.rs",
+          "symbols": [
+            "fn check_png(",
+            "fn check_jpeg(",
+            "fn check_webp(",
+            "fn dimensions(",
+            "fn validate_input("
+          ]
+        },
+        {
+          "path": "crates/ingest/src/services/image_pipeline/decode.rs",
+          "symbols": [
+            "pub(crate) fn decode_image(",
+            ".set_limits(limits)",
+            "DynamicImage::from_decoder(decoder)"
+          ]
+        }
+      ],
+      "limits": [
+        "8 MiB input, 5000 pixels per side, 24000000 pixels, PNG/JPEG/WebP only; no forbidden metadata, animation or trailing bytes."
+      ],
+      "generation": "Arbitrary raster bytes plus small valid encoded pixel fixtures for all three formats, targeted metadata/animation/truncation/bit changes; compact FZI: actual width thresholds.",
+      "oracles": [
+        "Known valid raster acceptance, exact MIME normalization and mismatch rejection, empty/unsupported input, appended/truncated container rejection, independent checksummed PNG metadata/dimension controls and WebP RIFF chunks.",
+        "Deterministic release tests exercise 8 MiB byte boundary, dimension overflow and both cover recipes with exact output dimensions and encoding."
+      ],
+      "controls": [
+        "Nine compact/raw starter seeds; exact width 4999/5000/5001, pixel-overflow header, all supported formats and valid negative metadata."
+      ],
+      "gaps": [
+        "Raw accepted inputs only prove decoder execution/no crash, not independent pixel semantics. No full-size valid 24M-pixel corpus, no exhaustive transform/FFI or multipart/S3/authorization coverage; recipe controls are ordinary tests, not in this scope."
+      ],
+      "next": "Exact-head CI and coverage, then existing isolated image and asset HTTP/PG/S3 controls; do not broaden catalogue.",
+      "harness_evidence": [
+        {
+          "path": "fuzz/fuzz_targets/media_decode.rs",
+          "anchors": [
+            "fuzz_target!",
+            "check_media_decode(data)"
+          ]
+        },
+        {
+          "path": "fuzz/src/media_decode.rs",
+          "anchors": [
+            "fn check_valid_container(",
+            "fn png_chunk(",
+            "fn check_media_decode(",
+            "fn exact_raster_controls("
+          ]
+        }
+      ],
+      "state": "implemented_smoke_only",
+      "coverage": {
+        "status": "not_measured",
+        "scope": [
+          "crates/ingest/src/services/image_pipeline/mod.rs",
+          "crates/ingest/src/services/image_pipeline/validate.rs",
+          "crates/ingest/src/services/image_pipeline/decode.rs"
+        ]
+      },
+      "isolation": "Synthetic in-memory raster only; no files, network, database, actual images or upload."
     }
   ],
   "quality": {

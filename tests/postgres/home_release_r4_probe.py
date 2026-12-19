@@ -67,7 +67,8 @@ JOIN LATERAL (
  {chapter_join}
  WHERE c.id=f.chapter_id AND c.book_id=f.book_id AND {chapter_filter}"""
     r5 = r3.replace(needle, new_join)
-    if r5 != queries["r5-book-first"]:
+    # The two Rust macro expansions have different indentation in the CTE.
+    if r5.split() != queries["r5-book-first"].split():
         raise RuntimeError("runtime R5 differs from the measured transformation")
     return {"r0": r0, "r3": r3, "r4-128": prefix(128),
             "r4-512": prefix(512), "r5-book-first": r5}

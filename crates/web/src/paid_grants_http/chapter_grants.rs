@@ -149,7 +149,21 @@ pub(super) async fn grant(
             response
                 .headers_mut()
                 .insert("x-robots-tag", HeaderValue::from_static("noindex"));
-            response
+            if matches!(body.source, Some(GrantSource::Administrator)) {
+                response
+            } else {
+                let provenance = if matches!(body.source, Some(GrantSource::Layer)) {
+                    crate::flow_exposure::ReadingSource::Layer
+                } else {
+                    crate::flow_exposure::ReadingSource::Purchased
+                };
+                crate::flow_exposure::delivered(
+                    response,
+                    version.get(),
+                    Some(session_token_digest(&session)),
+                    provenance,
+                )
+            }
         }
         Err(error) => deny(status(error)),
     }

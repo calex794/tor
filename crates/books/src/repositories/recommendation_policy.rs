@@ -92,7 +92,10 @@ impl PgRecommendationPolicy {
             return Err(RecommendationPolicyError::Invalid);
         }
         let mut tx = self.pool.begin().await?;
-        let owner:Option<i64>=sqlx::query_scalar("SELECT id FROM books WHERE id=$1 AND (owner_user_id=$2 OR $3) AND NOT is_deleted FOR UPDATE")
+        // This command changes only child settings/relations, never the Book
+        // key. Serialize Book updates and concurrent CAS without blocking
+        // another writer's FK KEY SHARE probe while it holds the HOME epoch.
+        let owner:Option<i64>=sqlx::query_scalar("SELECT id FROM books WHERE id=$1 AND (owner_user_id=$2 OR $3) AND NOT is_deleted FOR NO KEY UPDATE")
             .bind(book).bind(actor.actor.user_id.get()).bind(actor.administrator).fetch_optional(&mut *tx).await?;
         if owner.is_none() {
             return Err(RecommendationPolicyError::NotFound);

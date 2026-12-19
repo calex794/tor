@@ -6,6 +6,7 @@ mod illustrated;
 mod tariff_illustrated;
 mod tariff_scheduled_step;
 mod tariff_scheduled_tick;
+mod tariff_scheduled_worker;
 mod tariff_transition;
 pub use tariff_illustrated::{
     open_verified_scheduled_illustrated_tariff, switch_verified_illustrated_tariff,
@@ -14,6 +15,10 @@ pub use tariff_illustrated::{
 pub use tariff_scheduled_step::{run_verified_scheduled_tariff_step, ScheduledTariffStep};
 pub use tariff_scheduled_tick::{
     run_verified_scheduled_tariff_tick, ScheduledTariffTick, ScheduledTariffTickStop,
+};
+pub use tariff_scheduled_worker::{
+    start_scheduled_tariff_background, ScheduledTariffBatch, ScheduledTariffCycle,
+    ScheduledTariffPlanning, ScheduledTariffWorker,
 };
 pub use tariff_transition::{open_verified_scheduled_tariff, switch_verified_manual_tariff};
 #[cfg(feature = "s3-free")]

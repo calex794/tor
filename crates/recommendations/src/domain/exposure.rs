@@ -16,8 +16,8 @@ pub enum ExposureError {
     TooEarly,
     Forbidden,
     Capacity,
-    /// A rolled-back hourly aggregate lock wait (SQLSTATE 55P03). The
-    /// observation is rejected, but this alone does not retire the worker.
+    /// A known rolled-back lock wait (SQLSTATE 55P03), not an uncertain
+    /// commit. This alone does not retire the worker.
     Contended,
     Unavailable,
 }
@@ -173,6 +173,19 @@ pub struct ExposurePlacement {
     pub editorial: bool,
     pub current: Counts,
     pub previous: Counts,
+}
+
+/// Complete, unfiltered closed-window evidence needed by FLOW signals.
+/// Unlike the operator report, this contract has no page or placement details.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ExposureSignalSummary {
+    pub until_epoch: i64,
+    pub books: i64,
+    pub current: Counts,
+    pub previous: Counts,
+    pub low_observed_books: i64,
+    pub unknown_books: i64,
+    pub genres: GenreExposureSummary,
 }
 
 #[derive(Clone, Debug)]

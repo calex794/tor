@@ -16,7 +16,28 @@ fn check(source: &[u8], encoding: &str) {
     }
 }
 
+fn check_member_count(spec: &[u8]) {
+    let count = 99 + usize::from(spec.first().copied().unwrap_or_default() % 3);
+    let owned: Vec<_> = (1..=count).rev().map(|n| (
+        format!("chapter{n}.txt"), format!("Глава {n}: A\nbody")
+    )).collect();
+    let entries: Vec<_> = owned.iter().map(|(name, body)| (name.as_str(), body.as_bytes())).collect();
+    let source = archive(&entries);
+    let result = extract_zip_text(&source, "utf-8");
+    if count <= 100 {
+        let text = result.unwrap();
+        let expected: String = (1..=count).map(|n| format!("Глава {n}: A\nbody\n")).collect();
+        assert_eq!(text, expected);
+    } else {
+        assert!(result.is_err());
+    }
+}
+
 fuzz_target!(|data: &[u8]| {
+    if let Some(spec) = data.strip_prefix(b"FZZ:") {
+        check_member_count(spec);
+        return;
+    }
     check(data, "utf-8");
     check(data, "windows-1251");
     assert!(extract_zip_text(data, "unsupported-encoding").is_err());

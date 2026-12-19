@@ -260,11 +260,11 @@ fn archive_toc_markup(
         }
         write!(
             rows,
-            "<li class=\"archive-toc__row{current_class}\" data-archive-toc-id=\"{}\">
+            "<li class=\"archive-toc__row{current_class}\" data-archive-toc-id=\"{}\" data-archive-toc-no=\"{}\">
               <span class=\"archive-toc__title\">Глава {}. {title}</span>
               <span class=\"archive-toc__choices\">{choices}</span>
             </li>",
-            item.chapter_id, item.chapter_no
+            item.chapter_id, item.chapter_no, item.chapter_no
         )
         .expect("archive TOC row");
     }
@@ -274,10 +274,14 @@ fn archive_toc_markup(
         let title = escape_html(&chapter.chapter_title);
         let current = format!(
             "<li class=\"archive-toc__row archive-toc__row--current\"
-              data-archive-toc-id=\"{}\"><span class=\"archive-toc__title\">Глава {}. {title}</span>
+              data-archive-toc-id=\"{}\" data-archive-toc-no=\"{}\"><span class=\"archive-toc__title\">Глава {}. {title}</span>
               <span class=\"archive-toc__choices\"><a aria-current=\"page\"
                 href=\"/me/library/saved/{}\">Закреплённая бесплатная V{}</a></span></li>",
-            chapter.chapter_id, chapter.chapter_no, chapter.chapter_id, chapter.version_no
+            chapter.chapter_id,
+            chapter.chapter_no,
+            chapter.chapter_no,
+            chapter.chapter_id,
+            chapter.version_no
         );
         rows = format!("{current}{rows}");
     }
@@ -340,7 +344,9 @@ pub(crate) fn saved_free_reader_with_transport(
     let mut body = tor_reading::domain::renderer::render(&normalized);
     // Keep the canonical source/UTF-16 manifest identical to the public
     // progress reader, but serve a different, pin-gated sync endpoint.
-    let mut progress_attributes = String::new();
+    // Only the signed server offer permits FLOW. This attribute is not a
+    // progress or entitlement capability, and does not enable archive sync.
+    let mut progress_attributes = format!("data-flow-reading-csrf=\"{}\"", escape_html(csrf));
     let mut progress_notice = "";
     let mut script = "";
     if chapter.ordinary_deleted {
@@ -486,6 +492,7 @@ mod tests {
         assert!(html.contains("data-archive-toc-modal"));
         assert!(html.contains("archive-toc__row--current"));
         assert!(html.contains("data-archive-toc-id=\"38\""));
+        assert!(html.contains("data-archive-toc-no=\"1805\""));
         assert!(html.contains("Глава 1805."));
         assert!(html.contains("href=\"/me/library/saved/38\" aria-current=\"page\""));
         assert!(html.contains("/read/paid/38?purchase_id=901"));

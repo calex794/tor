@@ -6,6 +6,7 @@ use axum::{
 use std::fmt::Write;
 mod account;
 pub(crate) mod admin_shell;
+pub(crate) mod book_detail_presentation;
 mod layer_storefront;
 pub use layer_storefront::{
     offer_page as layer_offer_page, purchase_error as layer_purchase_error,
@@ -52,6 +53,7 @@ mod seo_head;
 pub use public_catalog::{
     catalog, catalog_search_observed, home, home_observed, CatalogPageQuery, PublicBookCard,
 };
+pub(crate) use public_catalog::{day_popularity_section, low_exposure_section};
 pub fn escape_html(value: &str) -> String {
     let mut escaped = String::with_capacity(value.len());
     for ch in value.chars() {
@@ -134,14 +136,14 @@ fn book_detail_with_chapters_cover_internal(
     if book.chapters.is_empty() {
         items.push_str("<p class=\"empty-state\">Опубликованных глав пока нет.</p>");
     } else {
-        items.push_str("<ol class=\"chapter-toc__list\">");
+        items.push_str("<div class=\"book-detail-v14__chapter-head\" aria-hidden=\"true\"><span>№</span><span>Название главы</span></div><ol class=\"chapter-toc__list\">");
         for chapter in &book.chapters {
             let title = escape_html(&chapter.title);
             if chapter.is_paid {
                 write!(
                     items,
-                    "<li class=\"chapter-toc__item chapter-toc__item--paid\"><a href=\"/reader/{}\">Глава {}. {title}</a><span class=\"chapter-toc__badge\">Платная · нужен доступ</span>",
-                    chapter.id, chapter.number
+                    "<li class=\"chapter-toc__item chapter-toc__item--paid\" data-book-detail-chapter=\"{}\"><span class=\"book-detail-v14__number\">{}</span><a class=\"book-detail-v14__chapter-name\" href=\"/reader/{}\">{title}</a>",
+                    chapter.id, chapter.number, chapter.id
                 )
                 .expect("writing String");
                 write!(items, "<!--BOOK_OWNER_EDIT:paid:{}--></li>", chapter.id)
@@ -149,8 +151,8 @@ fn book_detail_with_chapters_cover_internal(
             } else {
                 write!(
                     items,
-                    "<li class=\"chapter-toc__item\"><a href=\"/reader/{}\">Глава {}. {title}</a><span class=\"chapter-toc__badge chapter-toc__badge--free\">Бесплатно</span>",
-                    chapter.id, chapter.number
+                    "<li class=\"chapter-toc__item\" data-book-detail-chapter=\"{}\"><span class=\"book-detail-v14__number\">{}</span><span class=\"book-detail-v14__chapter-name\">{title}</span><a class=\"ui-button ui-button--ghost ui-button--small book-detail-v14__read\" href=\"/reader/{}\" aria-label=\"Читать главу {}\">Читать</a>",
+                    chapter.id, chapter.number, chapter.id, chapter.number
                 )
                 .expect("writing String");
                 write!(items, "<!--BOOK_OWNER_EDIT:{}--></li>", chapter.id)
@@ -168,7 +170,7 @@ fn book_detail_with_chapters_cover_internal(
         .expect("writing String");
     }
     let section = format!(
-        "<section class=\"book-section-card chapter-toc\" id=\"chapters\" aria-labelledby=\"toc-title\"><p class=\"book-section-card__kicker\">Оглавление</p><h2 class=\"book-section-card__title\" id=\"toc-title\">Главы книги</h2><!--BOOK_TOC_ITEMS_START-->{items}<!--BOOK_TOC_ITEMS_END--></section>"
+        "<section class=\"book-section-card chapter-toc\" id=\"chapters\" aria-labelledby=\"toc-title\"><div class=\"book-detail-v14__toc-tab\"><h2 class=\"book-section-card__title\" id=\"toc-title\">Главы</h2></div><!--BOOK_TOC_ITEMS_START-->{items}<!--BOOK_TOC_ITEMS_END--></section>"
     );
     // The CTA is only a chapter already verified as public and free by PgReader.
     // A paid TOC link only opens a public metadata paywall, never a grant.
@@ -305,7 +307,7 @@ fn book_detail_body(
         }
     };
     let action = if let Some(id) = first_free {
-        format!("<a class=\"ui-button ui-button--primary\" href=\"/reader/{id}\">Читать доступную главу</a>")
+        format!("<a class=\"ui-button ui-button--primary\" href=\"/reader/{id}\">Начать чтение</a>")
     } else if toc.is_some() {
         "<a class=\"ui-button ui-button--primary\" href=\"#chapters\">Посмотреть главы</a>"
             .to_owned()
@@ -315,7 +317,7 @@ fn book_detail_body(
     };
     let library_action = if toc.is_some() {
         format!(
-            "<a class=\"ui-button ui-button--ghost book-hero-actions__library\" href=\"/me/library/add/{}\">Добавить в библиотеку</a>",
+            "<a class=\"ui-button ui-button--ghost book-hero-actions__library\" aria-label=\"Добавить в библиотеку\" href=\"/me/library/add/{}\">В библиотеку</a>",
             book.id
         )
     } else {
@@ -354,7 +356,7 @@ fn book_detail_body(
     };
     let discussion = if toc.is_some() {
         format!(
-            "<section class=\"book-section-card\" aria-label=\"Комментарии\"><h2>Обсуждение книги</h2><a class=\"text-link\" href=\"/books/{}/comments\">Читать и оставить комментарий</a> · <a class=\"text-link\" href=\"/books/{}/room\">Книжный чат</a></section>",
+            "<section class=\"book-section-card\" aria-label=\"Комментарии\"><h2>Комментарии</h2><a class=\"text-link\" href=\"/books/{}/comments\">Читать и оставить комментарий</a> · <a class=\"text-link\" href=\"/books/{}/room\">Книжный чат</a></section>",
             book.id, book.id
         )
     } else {

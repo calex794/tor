@@ -2,10 +2,24 @@
 use std::{env, error::Error};
 use tokio::task::JoinHandle;
 use tor_books::repositories::PgCatalog;
+#[cfg(feature = "s3-free")]
+use {std::sync::Arc, tor_contracts::paid_delivery::VerifiedChapterSourcePort};
 
 pub enum Pending {
     #[cfg(feature = "s3-free")]
-    Verified(PgCatalog, tor_web::free_author_publish::S3FreeAuthor),
+    Verified(
+        PgCatalog,
+        tor_web::free_author_publish::S3FreeAuthor,
+        Option<Arc<dyn VerifiedChapterSourcePort>>,
+    ),
+}
+
+#[cfg(all(feature = "s3-paid", feature = "s3-free"))]
+impl Pending {
+    pub fn attach_encrypted(&mut self, source: Arc<dyn VerifiedChapterSourcePort>) {
+        let Self::Verified(_, _, encrypted) = self;
+        *encrypted = Some(source);
+    }
 }
 
 /// Return (requested, required). Explicit requests preserve strict validation.
@@ -26,19 +40,32 @@ fn selection(
     }
 }
 
-pub fn requested(demo: bool) -> Result<(bool, bool), Box<dyn Error>> {
+pub fn requested(demo: bool, tariff_requested: bool) -> Result<(bool, bool), Box<dyn Error>> {
     let setting = match env::var("TOR_GUEST_PREFIX_WORKER_ENABLED") {
         Ok(value) => Some(value),
         Err(env::VarError::NotPresent) => None,
         Err(error) => return Err(error.into()),
     };
+    // DROP-U explicitly requires verified derivative preparation.
+    // Omission becomes a strict request, never a best-effort automatic start.
+    let setting = setting.as_deref().or(tariff_requested.then_some("1"));
     Ok(selection(
-        setting.as_deref(),
+        setting,
         demo,
         env::var_os("DATABASE_URL").is_some(),
         env::var("TOR_AUTH_ENABLED").as_deref() == Ok("1"),
         cfg!(feature = "s3-free"),
     )?)
+}
+
+pub fn record_startup(mode: (bool, bool), ready: bool) {
+    use tor_web::worker_runtime::{self, Worker};
+    worker_runtime::record_startup(
+        Worker::GuestPrefix,
+        env::var("TOR_GUEST_PREFIX_WORKER_ENABLED").as_deref() == Ok("0"),
+        mode.0,
+        ready,
+    );
 }
 
 #[cfg(any(feature = "s3-free", test))]
@@ -74,7 +101,11 @@ pub async fn prepare(
         {
             return unavailable(required, "AUTH-READ preparation schema unavailable");
         }
-        Ok(Some(Pending::Verified(catalog.clone(), author.clone())))
+        Ok(Some(Pending::Verified(
+            catalog.clone(),
+            author.clone(),
+            None,
+        )))
     }
     #[cfg(not(feature = "s3-free"))]
     {
@@ -87,10 +118,15 @@ pub async fn prepare(
 pub fn start(pending: Pending) -> JoinHandle<()> {
     match pending {
         #[cfg(feature = "s3-free")]
-        Pending::Verified(catalog, author) => {
+        Pending::Verified(catalog, author, encrypted) => {
             let (store, bucket) = author.reader_store();
             println!("TOR guest-prefix preparation worker enabled");
-            tor_web::guest_prefix_worker::start_verified(&catalog, store, bucket)
+            match encrypted {
+                Some(source) => tor_web::guest_prefix_worker::start_verified_with_encrypted(
+                    &catalog, store, bucket, source,
+                ),
+                None => tor_web::guest_prefix_worker::start_verified(&catalog, store, bucket),
+            }
         }
     }
 }

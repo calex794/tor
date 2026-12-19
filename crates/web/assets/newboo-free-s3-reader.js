@@ -182,32 +182,117 @@
     });
     article.append(form);
   };
-  // Admit two visible images at a time: one reader must not exhaust
-  // the server's four source slots with an illustrated chapter.
+  // Keep the existing same-origin image URL and two-request admission.
+  // Limit settled live raster references, not Chromium's decoded cache or
+  // transient allocations while the two in-flight images are being decoded.
   const loadImages = () => {
     const images = [...article.querySelectorAll("img[data-free-asset-id]")];
-    const queued = [];
-    let active = 0;
+    if (!images.length) return;
+    const MAX_COUNT = 12, MAX_PIXELS = 32 * 1024 * 1024;
+    const queued = new Set(), running = new Set(), near = new Set();
+    const waiting = new Set(), live = new Map();
+    let pixels = 0, generation = 0, paused = false, observer = null;
+
+    const release = image => {
+      const item = live.get(image);
+      if (item) {
+        live.delete(image);
+        pixels -= item.width * item.height;
+        // Intrinsic size attributes preserve the responsive aspect ratio
+        // while the source is absent; the original alt text stays in place.
+        image.setAttribute("width", String(item.width));
+        image.setAttribute("height", String(item.height));
+      }
+      image.removeAttribute("src");
+    };
+
+    const admit = image => {
+      const width = image.naturalWidth, height = image.naturalHeight;
+      if (!width || !height) throw Error("image decode unavailable");
+      const size = width * height;
+      // Preserve the no-observer fallback's existing ability to read every
+      // image. Current server-validated sources fit the single-image budget.
+      while (observer && live.size && (live.size >= MAX_COUNT ||
+          pixels + size > MAX_PIXELS)) {
+        const previous = [...live.keys()].find(candidate => {
+          const box = candidate.getBoundingClientRect();
+          return box.bottom <= 0 || box.top >= window.innerHeight;
+        }) || live.keys().next().value;
+        release(previous);
+        // No reload loop if the evicted image is still near the viewport.
+        if (near.has(previous)) waiting.add(previous);
+      }
+      image.removeAttribute("width");
+      image.removeAttribute("height");
+      live.set(image, { width, height });
+      pixels += size;
+    };
+
+    const schedule = image => {
+      if (!paused && !running.has(image) && !live.has(image) &&
+          !waiting.has(image) && image.isConnected) queued.add(image);
+    };
     const drain = () => {
-      while (active < 2 && queued.length) {
-        const image = queued.shift();
-        active++;
+      while (!paused && running.size < 2 && queued.size) {
+        const image = queued.values().next().value;
+        queued.delete(image);
+        if (!image.isConnected || live.has(image) || waiting.has(image) ||
+            (observer && !near.has(image))) continue;
+        const ticket = generation;
+        running.add(image);
         image.src = "/api/v1/chapters/" + chapter + "/free-assets/" +
           image.dataset.freeAssetId + "?version_id=" + version +
           (article.dataset.freeS3Saved === "1" ? "&mode=saved" : "");
-        image.decode().catch(() => {}).finally(() => { active--; drain(); });
+        image.decode().then(() => {
+          if (!paused && generation === ticket && image.isConnected) admit(image);
+        }).catch(() => {
+          if (!paused && generation === ticket) {
+            release(image);
+            if (near.has(image)) waiting.add(image);
+          }
+        }).finally(() => {
+          running.delete(image);
+          if (!paused && generation !== ticket && (!observer || near.has(image))) {
+            schedule(image);
+          }
+          drain();
+        });
       }
     };
-    if (!("IntersectionObserver" in window)) {
-      queued.push(...images); drain(); return;
+    if ("IntersectionObserver" in window) {
+      observer = new IntersectionObserver(entries => {
+        if (paused) return;
+        for (const entry of entries) {
+          const image = entry.target;
+          if (entry.isIntersecting) {
+            near.add(image);
+            schedule(image);
+          } else {
+            near.delete(image);
+            waiting.delete(image);
+            queued.delete(image);
+          }
+        }
+        drain();
+      }, { rootMargin: "400px" });
     }
-    const observer = new IntersectionObserver(entries => {
-      for (const entry of entries) if (entry.isIntersecting) {
-        observer.unobserve(entry.target); queued.push(entry.target);
-      }
-      drain();
-    }, { rootMargin: "400px" });
-    images.forEach(image => observer.observe(image));
+    const resume = () => {
+      paused = false;
+      if (observer) images.forEach(image => observer.observe(image));
+      else { images.forEach(schedule); drain(); }
+    };
+    window.addEventListener("pagehide", () => {
+      paused = true;
+      generation++;
+      observer?.disconnect();
+      queued.clear(); near.clear(); waiting.clear();
+      for (const image of live.keys()) release(image);
+      for (const image of running) release(image);
+    });
+    window.addEventListener("pageshow", event => {
+      if (event.persisted && paused) resume();
+    });
+    resume();
   };
   const render = (text) => {
     const fragment = document.createDocumentFragment();
@@ -305,7 +390,33 @@
         credentials: "same-origin", cache: "no-store", redirect: "error",
         referrerPolicy: "no-referrer", signal: controller.signal
       };
-      let bytes, expected;
+      let bytes, expected, deliveryOffer = "", guest = "";
+      const rememberDelivery = response => {
+        deliveryOffer = response.headers.get("x-tor-reading-offer") || "";
+        guest = response.headers.get("x-tor-reading-guest") || "";
+      };
+      // Only called after a verified nonempty text render. Current signed-in
+      // readers require the existing ACK; saved and guest renders use their
+      // independent, exact delivery offer instead of creating a new pin.
+      const activateReading = (offer, anonymous = "") => {
+        const readingCsrf = article.dataset.freeS3Saved === "1"
+          ? (article.dataset.flowReadingCsrf || csrf) : csrf;
+        if (!article.isConnected || !article.closest("[data-free-reader]") ||
+            !article.querySelector("span[data-md-start]") ||
+            !/^[A-Za-z0-9_-]{75}$/.test(offer) ||
+            (anonymous ? !/^[A-Za-z0-9_-]{43}$/.test(anonymous) :
+              !/^[A-Za-z0-9_-]{43}$/.test(readingCsrf)) ||
+            document.head.querySelector('meta[name="tor-reading-offer"]')) return;
+        article.dataset.flowRendered = "1";
+        if (!anonymous) article.dataset.flowReadingCsrf = readingCsrf;
+        const marker = document.createElement("meta");
+        marker.name = "tor-reading-offer";
+        marker.content = offer;
+        if (anonymous) marker.dataset.flowGuest = anonymous;
+        const script = document.createElement("script");
+        script.src = "/assets/flow-observations.js?reading=3";
+        document.head.append(marker, script);
+      };
       const cipherOrigin = article.dataset.freeCipherOrigin;
       if (cipherOrigin !== undefined) {
         // Only a server-selected exact encrypted SINGLE shell may use this
@@ -323,6 +434,7 @@
             !/^application\/json\b/i.test(response.headers.get("content-type") || "")) {
           throw Error("encrypted grant denied");
         }
+        rememberDelivery(response);
         const grant = JSON.parse(new TextDecoder("utf-8", { fatal: true })
           .decode(await readBounded(response, 16384)));
         const { decryptFreeGrant } = await import("/assets/newboo-paid-reader.mjs");
@@ -379,6 +491,7 @@
               (plan && (sha256 !== plan.sha256 || size !== String(plan.size_bytes)))) {
             throw Error("invalid same-origin source");
           }
+          rememberDelivery(response);
           bytes = await readBounded(response, sizeBytes);
           expected = { sha256, size_bytes: sizeBytes };
         } else {
@@ -388,6 +501,7 @@
             "/api/v1/chapters/" + encodeURIComponent(chapter) + "/free-grant" + query,
             { ...common, headers: { "Accept": "application/json" } });
           if (grantResponse.status !== 200 || grantResponse.redirected) throw Error("grant denied");
+          rememberDelivery(grantResponse);
           const grant = JSON.parse(new TextDecoder("utf-8", { fatal: true })
             .decode(await readBounded(grantResponse, 16384)));
           if (grant?.schema !== "tor.free-s3-grant.v1" ||
@@ -434,6 +548,11 @@
         throw Error("invalid text");
       }
       render(text);
+      if (article.dataset.freeS3Saved === "1" || article.dataset.freeS3Archive === "1") {
+        if (!guest) activateReading(deliveryOffer);
+      } else if (!/^[A-Za-z0-9_-]{43}$/.test(csrf) && guest) {
+        activateReading(deliveryOffer, guest);
+      }
       // Book bookmark is not an open. Only report the exact FREE edition
       // after verified bytes have been downloaded, hashed and rendered.
       // An archived/pinned read must never create a new historical pin.
@@ -443,12 +562,16 @@
         try {
           const recorded = await fetch("/api/v1/chapters/" + encodeURIComponent(chapter) + "/free-open", {
             method: "POST", credentials: "same-origin", cache: "no-store",
-            redirect: "error", keepalive: true,
+            redirect: "error", keepalive: true, referrerPolicy: "no-referrer",
             headers: { "Content-Type": "application/json",
               "X-CSRF-Token": csrf },
             body: JSON.stringify({ version_id: version, sha256: actual })
           });
           article.dataset.freeOpenConfirmed = recorded.status === 204 ? "1" : "0";
+          // A failed ACK is never converted into current FREE evidence.
+          if (recorded.status === 204) {
+            activateReading(recorded.headers.get("x-tor-reading-offer") || "");
+          }
         } catch {
           // A failed acknowledgement is not a proven saved edition. Text is
           // already visible; a later successful read may confirm the open.

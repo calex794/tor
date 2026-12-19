@@ -11,11 +11,22 @@ use sqlx::{PgPool, Row};
 #[derive(Clone)]
 pub struct PgShowcases {
     pool: PgPool,
+    session_digest: Option<[u8; 32]>,
 }
 
 impl PgShowcases {
     pub fn new(pool: PgPool) -> Self {
-        Self { pool }
+        Self {
+            pool,
+            session_digest: None,
+        }
+    }
+
+    /// Only the server's cookie digest is accepted; SQL resolves the live actor.
+    /// A missing, expired or revoked session has ordinary guest visibility.
+    pub fn with_session_digest(mut self, digest: Option<[u8; 32]>) -> Self {
+        self.session_digest = digest;
+        self
     }
 }
 
@@ -40,6 +51,51 @@ fn decode_book(row: sqlx::postgres::PgRow) -> Result<SearchBook, SearchError> {
     })
 }
 
+// The public/age predicate is independent of personalization. These fixed
+// fragments are compiled into separate prepared SQL for guests and sessions.
+// Resolve the reader from an active session in the same statement as discovery.
+macro_rules! reader_id {
+    ($digest:literal) => {
+        concat!(
+            "(SELECT u.id FROM sessions s JOIN users u ON u.id=s.user_id
+               WHERE s.token_hash=",
+            $digest,
+            "::bytea AND s.revoked_at IS NULL AND s.expires_at>now()
+                 AND u.account_state='active')"
+        )
+    };
+}
+
+macro_rules! reader_filter {
+    ($digest:literal) => {
+        concat!(
+            " AND NOT EXISTS(SELECT 1 FROM rec_book_preferences p WHERE p.user_id=",
+            reader_id!($digest),
+            " AND p.book_id=b.id AND p.hidden AND p.expires_at>now())
+               AND NOT EXISTS(SELECT 1 FROM rec_topic_preferences p WHERE p.user_id=",
+            reader_id!($digest),
+            " AND (b.genres && p.excluded_genres OR b.tags && p.excluded_tags
+                   OR b.fandoms && p.excluded_fandoms
+                   OR b.owner_user_id=ANY(p.excluded_owner_ids))) "
+        )
+    };
+}
+
+macro_rules! latest_sql {
+    ($filter:expr) => {
+        concat!(
+            "SELECT b.id,b.title,b.target_language,b.author_name,b.genres,b.tags,b.fandoms
+             FROM books b
+             WHERE b.visibility='public' AND b.visibility_status='active'
+               AND b.access_level='basic' AND b.lifecycle_status<>'pending_deletion'
+               AND NOT b.admin_hold AND NOT b.is_deleted
+               AND ($1::text IS NULL OR b.genres @> ARRAY[$1::text])",
+            $filter,
+            " ORDER BY b.id DESC LIMIT $2"
+        )
+    };
+}
+
 #[async_trait]
 impl ShowcaseRepository for PgShowcases {
     async fn latest_public(
@@ -49,26 +105,30 @@ impl ShowcaseRepository for PgShowcases {
     ) -> Result<Vec<SearchBook>, SearchError> {
         // The partial books_public_id_idx supports descending ID order.
         // Never use cached lists without publication-version invalidation.
-        let rows = sqlx::query(
-            "SELECT id,title,target_language,author_name,genres,tags,fandoms FROM books
-             WHERE visibility='public' AND visibility_status='active' AND access_level='basic' AND lifecycle_status<>'pending_deletion' AND NOT admin_hold AND NOT is_deleted
-               AND ($1::text IS NULL OR genres @> ARRAY[$1::text])
-             ORDER BY id DESC LIMIT $2",
-        )
-        .bind(genre)
-        .bind(i64::try_from(limit).map_err(|_| SearchError::Invalid)?)
-        .fetch_all(&self.pool)
-        .await
-        .map_err(|_| SearchError::Unavailable)?;
+        let sql = if self.session_digest.is_some() {
+            latest_sql!(reader_filter!("$3"))
+        } else {
+            latest_sql!("")
+        };
+        let query = sqlx::query(sql)
+            .bind(genre)
+            .bind(i64::try_from(limit).map_err(|_| SearchError::Invalid)?);
+        let query = match &self.session_digest {
+            Some(digest) => query.bind(digest.as_slice()),
+            None => query,
+        };
+        let rows = query
+            .fetch_all(&self.pool)
+            .await
+            .map_err(|_| SearchError::Unavailable)?;
         rows.into_iter().map(decode_book).collect()
     }
 }
 
-// Compatibility for the explicitly supported installed historical schema.
-// The exact original live authority query is used only if the new relation
-// is absent, never as a retry after a timeout or permissions failure.
-const LEGACY_RECENT_FREE_RELEASES_SQL: &str =
-    "SELECT b.id,b.title,b.target_language,b.author_name,b.genres,b.tags,b.fandoms
+macro_rules! release_sql {
+    ($filter:expr) => {
+        concat!(
+            "SELECT b.id,b.title,b.target_language,b.author_name,b.genres,b.tags,b.fandoms
              FROM books b
              JOIN chapters c ON c.book_id=b.id
              JOIN chapter_first_release_events e ON e.chapter_id=c.id
@@ -80,57 +140,52 @@ const LEGACY_RECENT_FREE_RELEASES_SQL: &str =
                AND NOT b.admin_hold AND NOT b.is_deleted
                AND c.visibility='public' AND c.access_level='free'
                AND NOT c.admin_hold AND NOT c.is_deleted
-               AND (c.reader_released_at IS NULL OR c.reader_released_at<=now())
-             GROUP BY b.id
-             ORDER BY MAX(e.created_at) DESC,b.id DESC
-             LIMIT $1";
+               AND (c.reader_released_at IS NULL OR c.reader_released_at<=now())",
+            $filter,
+            " GROUP BY b.id ORDER BY MAX(e.created_at) DESC,b.id DESC LIMIT $1"
+        )
+    };
+}
 
-// R5: ordered immutable release facts; check live book authority outside
-// the per-chapter lateral probe. Both predicates precede top-K.
-const RECENT_FREE_RELEASES_SQL: &str = r#"WITH RECURSIVE chosen AS (
- (SELECT f.book_id,f.chapter_id,f.released_at,ARRAY[f.book_id] AS seen,1 AS n
- FROM public.home_release_facts f
+// R5 walks ordered release facts. Keep the same live chapter, book and
+// session predicates before LIMIT in the initial and recursive branches.
+macro_rules! authorized_release {
+    ($filter:expr) => {
+        concat!(
+            "FROM public.home_release_facts f
 JOIN books b ON b.id=f.book_id AND b.visibility='public' AND b.visibility_status='active'
                AND b.access_level='basic'
                AND b.lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')
                AND NOT b.admin_hold AND NOT b.is_deleted
 JOIN LATERAL (
  SELECT 1 AS authorized FROM chapters c
- 
         JOIN chapter_publications p ON p.chapter_id=c.id
         JOIN chapter_versions v ON v.id=p.version_id AND v.chapter_id=c.id
-    
  WHERE c.id=f.chapter_id AND c.book_id=f.book_id AND c.visibility='public' AND c.access_level='free'
                AND NOT c.admin_hold AND NOT c.is_deleted
                AND (c.reader_released_at IS NULL OR c.reader_released_at<=now())
  OFFSET 0
 ) live ON true
-WHERE true
-              ORDER BY f.released_at DESC,f.book_id DESC,f.chapter_id DESC LIMIT 1)
+WHERE true ",
+            $filter
+        )
+    };
+}
+
+macro_rules! ordered_release_sql {
+    ($filter:expr) => {
+        concat!(
+            "WITH RECURSIVE chosen AS (
+ (SELECT f.book_id,f.chapter_id,f.released_at,ARRAY[f.book_id] AS seen,1 AS n ",
+            authorized_release!($filter),
+            "              ORDER BY f.released_at DESC,f.book_id DESC,f.chapter_id DESC LIMIT 1)
  UNION ALL
  SELECT x.book_id,x.chapter_id,x.released_at,array_append(r.seen,x.book_id),r.n+1
  FROM chosen r
  CROSS JOIN LATERAL (
-   SELECT f.book_id,f.chapter_id,f.released_at
-   FROM public.home_release_facts f
-JOIN books b ON b.id=f.book_id AND b.visibility='public' AND b.visibility_status='active'
-               AND b.access_level='basic'
-               AND b.lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')
-               AND NOT b.admin_hold AND NOT b.is_deleted
-JOIN LATERAL (
- SELECT 1 AS authorized FROM chapters c
- 
-        JOIN chapter_publications p ON p.chapter_id=c.id
-        JOIN chapter_versions v ON v.id=p.version_id AND v.chapter_id=c.id
-    
- WHERE c.id=f.chapter_id AND c.book_id=f.book_id AND c.visibility='public' AND c.access_level='free'
-               AND NOT c.admin_hold AND NOT c.is_deleted
-               AND (c.reader_released_at IS NULL OR c.reader_released_at<=now())
- OFFSET 0
-) live ON true
-WHERE true
-             
-     AND (f.released_at,f.book_id,f.chapter_id)<(r.released_at,r.book_id,r.chapter_id)
+   SELECT f.book_id,f.chapter_id,f.released_at ",
+            authorized_release!($filter),
+            "     AND (f.released_at,f.book_id,f.chapter_id)<(r.released_at,r.book_id,r.chapter_id)
      AND f.book_id<>ALL(r.seen)
    ORDER BY f.released_at DESC,f.book_id DESC,f.chapter_id DESC LIMIT 1
  ) x
@@ -139,7 +194,10 @@ WHERE true
 SELECT b.id,b.title,b.target_language,b.author_name,b.genres,b.tags,b.fandoms
 FROM chosen r JOIN books b ON b.id=r.book_id
 WHERE $1>0
-ORDER BY r.released_at DESC,r.book_id DESC"#;
+ORDER BY r.released_at DESC,r.book_id DESC "
+        )
+    };
+}
 
 #[async_trait]
 impl ReleaseShowcaseRepository for PgShowcases {
@@ -151,11 +209,23 @@ impl ReleaseShowcaseRepository for PgShowcases {
         // chapter does not promote it, and a revoked publication disappears.
         // This is not a notification queue, popularity score or insertion order.
         let limit = i64::try_from(limit).map_err(|_| SearchError::Invalid)?;
-        let rows = match sqlx::query(RECENT_FREE_RELEASES_SQL)
-            .bind(limit)
-            .fetch_all(&self.pool)
-            .await
-        {
+        let fetch = |sql: &'static str| {
+            let query = sqlx::query(sql).bind(limit);
+            let query = match &self.session_digest {
+                Some(digest) => query.bind(digest.as_slice()),
+                None => query,
+            };
+            query.fetch_all(&self.pool)
+        };
+        let (ordered, legacy) = if self.session_digest.is_some() {
+            (
+                ordered_release_sql!(reader_filter!("$2")),
+                release_sql!(reader_filter!("$2")),
+            )
+        } else {
+            (ordered_release_sql!(""), release_sql!(""))
+        };
+        let rows = match fetch(ordered).await {
             Ok(rows) => rows,
             Err(error)
                 if error
@@ -170,11 +240,7 @@ impl ReleaseShowcaseRepository for PgShowcases {
                 if !absent {
                     return Err(SearchError::Unavailable);
                 }
-                sqlx::query(LEGACY_RECENT_FREE_RELEASES_SQL)
-                    .bind(limit)
-                    .fetch_all(&self.pool)
-                    .await
-                    .map_err(|_| SearchError::Unavailable)?
+                fetch(legacy).await.map_err(|_| SearchError::Unavailable)?
             }
             Err(_) => return Err(SearchError::Unavailable),
         };
@@ -182,14 +248,12 @@ impl ReleaseShowcaseRepository for PgShowcases {
     }
 }
 
-/// Exact live SQL used for PostgreSQL EXPLAIN and 100k-row load checks.
-pub const RISING_SHOWCASE_SQL: &str = "WITH periods AS (
-               SELECT c.book_id, c.user_id,
-                 MAX(CASE WHEN c.completed_at >= now() - interval '7 days'
-                          THEN 1 ELSE 0 END) AS current_reader,
-                 MAX(CASE WHEN c.completed_at < now() - interval '7 days'
-                          THEN 1 ELSE 0 END) AS previous_reader
-               FROM reader_chapter_completions c
+// The weekly growth and daily popularity projections share the same C proof
+// and current publication gate. Only the time range and owner rule differ.
+macro_rules! verified_free_reader_source {
+    ($window:literal, $owner:literal) => {
+        concat!(
+            "               FROM reader_chapter_completions c
                JOIN users u ON u.id=c.user_id AND u.account_state='active'
                JOIN books valid ON valid.id=c.book_id
                JOIN chapters chapter ON chapter.id=c.chapter_id
@@ -206,9 +270,13 @@ pub const RISING_SHOWCASE_SQL: &str = "WITH periods AS (
                  AND e.payload->>'chapter_id'=c.chapter_id::text
                  AND e.payload->>'version_id'=c.first_version_id::text
                  AND e.payload->>'authority'='C-verified-free-position'
-               WHERE c.completed_at >= now() - interval '14 days'
+               WHERE ",
+            $window,
+            "
                  AND c.purchase_id IS NULL
-                 AND c.user_id<>valid.owner_user_id
+                 AND ",
+            $owner,
+            "
                  AND valid.visibility='public'
                  AND valid.visibility_status='active'
                  AND valid.access_level='basic'
@@ -217,7 +285,33 @@ pub const RISING_SHOWCASE_SQL: &str = "WITH periods AS (
                  AND chapter.visibility='public' AND chapter.access_level='free'
                  AND NOT chapter.admin_hold AND NOT chapter.is_deleted
                  AND (chapter.reader_released_at IS NULL OR chapter.reader_released_at<=now())
-               GROUP BY c.book_id,c.user_id
+"
+        )
+    };
+}
+
+mod popularity;
+pub use popularity::{
+    DayPopularity, DayPopularityCache, DayPopularitySnapshot, HomeRankEntry, HomeRankGeneration,
+    HomeRankPeriod, HomeRanksCache, PeriodScore, DAY_POPULARITY_SQL, MAX_PERIOD_SCORE_BATCH,
+    PERIOD_POPULARITY_LAST_SEEN_SQL, PERIOD_POPULARITY_REFERENCE_SQL,
+};
+
+macro_rules! rising_sql {
+    ($filter:expr) => {
+        concat!(
+            "WITH periods AS (
+               SELECT c.book_id, c.user_id,
+                 MAX(CASE WHEN c.completed_at >= now() - interval '7 days'
+                          THEN 1 ELSE 0 END) AS current_reader,
+                 MAX(CASE WHEN c.completed_at < now() - interval '7 days'
+                          THEN 1 ELSE 0 END) AS previous_reader
+",
+            verified_free_reader_source!(
+                "c.completed_at >= now() - interval '14 days'",
+                "c.user_id<>valid.owner_user_id"
+            ),
+            "               GROUP BY c.book_id,c.user_id
              ), growth AS (
                SELECT book_id,
                  SUM(current_reader) AS this_week,
@@ -227,9 +321,16 @@ pub const RISING_SHOWCASE_SQL: &str = "WITH periods AS (
                  AND SUM(current_reader)>SUM(previous_reader)
              )
              SELECT b.id,b.title,b.target_language,b.author_name,b.genres,b.tags,b.fandoms
-             FROM growth g JOIN books b ON b.id=g.book_id
-             ORDER BY (g.this_week-g.last_week) DESC,g.this_week DESC,b.id DESC
-             LIMIT $1";
+             FROM growth g JOIN books b ON b.id=g.book_id WHERE true",
+            $filter,
+            " ORDER BY (g.this_week-g.last_week) DESC,g.this_week DESC,b.id DESC LIMIT $1"
+        )
+    };
+}
+
+/// Exact live guest SQL used for PostgreSQL EXPLAIN and 100k-row load checks.
+pub const RISING_SHOWCASE_SQL: &str = rising_sql!("");
+const READER_RISING_SHOWCASE_SQL: &str = rising_sql!(reader_filter!("$2"));
 
 #[async_trait]
 impl RisingShowcaseRepository for PgShowcases {
@@ -240,8 +341,17 @@ impl RisingShowcaseRepository for PgShowcases {
         // Count unique C-verified readers, not views, likes or repeated chapter
         // completions. The two disjoint seven-day windows use committed C facts.
         // Only existing, currently public free publications are discoverable.
-        let rows = sqlx::query(RISING_SHOWCASE_SQL)
-            .bind(i64::try_from(limit).map_err(|_| SearchError::Invalid)?)
+        let sql = if self.session_digest.is_some() {
+            READER_RISING_SHOWCASE_SQL
+        } else {
+            RISING_SHOWCASE_SQL
+        };
+        let query = sqlx::query(sql).bind(i64::try_from(limit).map_err(|_| SearchError::Invalid)?);
+        let query = match &self.session_digest {
+            Some(digest) => query.bind(digest.as_slice()),
+            None => query,
+        };
+        let rows = query
             .fetch_all(&self.pool)
             .await
             .map_err(|_| SearchError::Unavailable)?;

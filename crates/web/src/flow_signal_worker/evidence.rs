@@ -1,10 +1,7 @@
 use super::SignalSources;
 use tor_reading::services::audience::ClosedReadingReport;
 use tor_recommendations::{
-    domain::{
-        exposure::{ExposureFilter, ExposureReport},
-        exposure_health::ExposureHealth,
-    },
+    domain::{exposure::ExposureSignalSummary, exposure_health::ExposureHealth},
     repositories::flow_signals::SignalObservation,
     services::flow_signals::{source_scope, Evidence, Rule, SignalWindow},
 };
@@ -110,28 +107,51 @@ pub(super) fn reading(days: i32, report: Option<ClosedReadingReport>) -> Vec<Sig
         observation(Rule::ReadingCompletions, &scope, &window, completions),
     ]
 }
-pub(super) fn exposure_filter(days: i32) -> ExposureFilter {
-    ExposureFilter {
-        days,
-        surface: None,
-        after: 0,
-        class: None,
-        group: None,
-        campaign: None,
-        editorial: None,
-    }
-}
 fn ack(rendered: i64, opportunities: i64) -> Option<i32> {
     (opportunities > 0)
         .then(|| (i128::from(rendered) * 1000 / i128::from(opportunities)).clamp(0, 1000) as i32)
 }
+/// Health-only policy evidence preserves explicit gaps/errors, not fabricated
+/// zero card counts. An incomplete current window cannot qualify these rules.
+pub(super) fn exposure_coverage(
+    days: i32,
+    sources: &SignalSources,
+    health: ExposureHealth,
+    compact: bool,
+) -> Vec<SignalObservation> {
+    let scope = source_scope(&[
+        if compact { "cards-compact" } else { "cards" },
+        "closed-utc-hours-ttl900",
+        sources.origin.as_deref().unwrap_or("unconfigured"),
+    ]);
+    let window = closed_window(days, health.until_epoch);
+    let mut quality = Evidence::missing(sources.observations_enabled);
+    quality.available = true;
+    quality.expected_units = days * 24;
+    quality.current_units = health.current.confirmed_hours;
+    quality.previous_units = health.previous.confirmed_hours;
+    quality.known_discards =
+        i64::from(health.current.loss_hours) + i64::from(health.previous.loss_hours);
+    quality.source_failed = health.current.error_hours > 0 || health.previous.error_hours > 0;
+    let mut entities = quality;
+    entities.known_discards = i64::from(health.current.loss_hours);
+    entities.source_failed = health.current.error_hours > 0;
+    vec![
+        observation(Rule::ExposureQuality, &scope, &window, quality),
+        observation(Rule::ExposureChange, &scope, &window, quality),
+        observation(Rule::UnderexposedBooks, &scope, &window, entities),
+        observation(Rule::UnderexposedGenres, &scope, &window, entities),
+    ]
+}
+
 pub(super) fn exposure(
     days: i32,
     sources: &SignalSources,
-    report: Option<(ExposureReport, ExposureHealth)>,
+    report: Option<(ExposureSignalSummary, ExposureHealth)>,
+    compact: bool,
 ) -> Vec<SignalObservation> {
     let scope = source_scope(&[
-        "cards",
+        if compact { "cards-compact" } else { "cards" },
         "closed-utc-hours-ttl900",
         sources.origin.as_deref().unwrap_or("unconfigured"),
     ]);
@@ -200,6 +220,45 @@ mod tests {
             },
             current_quality: ClosedReadingQuality::default(),
             previous_quality: ClosedReadingQuality::default(),
+        }
+    }
+
+    #[test]
+    fn compact_health_only_keeps_source_failures_and_does_not_invent_zero_views() {
+        use tor_recommendations::domain::exposure_health::ExposureHealthPeriod;
+
+        let sources = SignalSources {
+            observations_enabled: true,
+            ..Default::default()
+        };
+        let health = ExposureHealth {
+            until_epoch: 1_797_249_600,
+            current: ExposureHealthPeriod {
+                confirmed_hours: 23,
+                error_hours: 1,
+                loss_hours: 0,
+            },
+            previous: ExposureHealthPeriod::default(),
+        };
+        let signals = exposure_coverage(1, &sources, health, true);
+        assert!(signals.iter().all(|s| s.evidence.current.is_none()));
+        assert_eq!(
+            evaluate(signals[0].rule, signals[0].evidence)
+                .unwrap()
+                .reason,
+            Reason::SourceFailure
+        );
+        assert_eq!(
+            evaluate(signals[0].rule, signals[0].evidence)
+                .unwrap()
+                .status,
+            Status::Active
+        );
+        for signal in &signals[1..] {
+            assert_eq!(
+                evaluate(signal.rule, signal.evidence).unwrap().status,
+                Status::Unknown
+            );
         }
     }
 

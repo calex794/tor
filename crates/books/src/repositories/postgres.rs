@@ -66,6 +66,8 @@ mod paid_opening_execution;
 pub use paid_opening_execution::PreparedPaidOpeningExecution;
 mod paid_opening_pause;
 pub use paid_opening_pause::PaidOpeningDraftPause;
+mod paid_opening_planner;
+pub use paid_opening_planner::{PaidOpeningPlanEntry, PaidOpeningPlanOutcome, PaidOpeningPlanPage};
 mod paid_opening_settings;
 pub use paid_opening_settings::{PaidOpeningBookForm, PaidOpeningCadence, PaidOpeningWrite};
 mod paid_opening_slots;

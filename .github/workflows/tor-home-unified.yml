@@ -1,0 +1,122 @@
+name: TOR HOME-UNIFIED isolated HTTP
+on:
+  pull_request:
+    paths:
+      - .github/workflows/tor-home-unified.yml
+      - tests/home_unified/**
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  home-million:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: tor-load-ci-superuser
+          POSTGRES_DB: postgres
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      PGHOST: 127.0.0.1
+      PGUSER: postgres
+      PGDATABASE: postgres
+      PGPASSWORD: tor-load-ci-superuser
+      TEST_DATABASE_URL: postgresql://tor_app:tor-load-ci-app@127.0.0.1:5432/tor_ci
+      MIGRATOR_URL: postgresql://tor_migrator:tor-load-ci-migrate@127.0.0.1:5432/tor_ci
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: '1.100.1'
+      - uses: Swatinem/rust-cache@v2
+      - name: Enable statement accounting in disposable PostgreSQL only
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          psql -X -v ON_ERROR_STOP=1 -c "ALTER SYSTEM SET shared_preload_libraries='pg_stat_statements'"
+          docker restart "$PG_CONTAINER"
+          for i in {1..40}; do
+            if pg_isready -q; then break; fi
+            sleep 1
+          done
+          pg_isready
+      - name: Create disposable database and application role
+        run: |
+          psql -X -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE ROLE tor_migrator LOGIN PASSWORD 'tor-load-ci-migrate';
+          CREATE ROLE tor_app LOGIN PASSWORD 'tor-load-ci-app';
+          CREATE DATABASE tor_ci OWNER tor_migrator;
+          SQL
+          psql -X -v ON_ERROR_STOP=1 -d tor_ci <<'SQL'
+          REVOKE ALL ON DATABASE tor_ci FROM PUBLIC;
+          GRANT CONNECT ON DATABASE tor_ci TO tor_app;
+          REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+          GRANT USAGE ON SCHEMA public TO tor_app;
+          ALTER DEFAULT PRIVILEGES FOR ROLE tor_migrator IN SCHEMA public
+            GRANT SELECT,INSERT,UPDATE,DELETE ON TABLES TO tor_app;
+          ALTER DEFAULT PRIVILEGES FOR ROLE tor_migrator IN SCHEMA public
+            GRANT USAGE,SELECT ON SEQUENCES TO tor_app;
+          SQL
+      - name: Build release and migrate empty tor_ci
+        run: |
+          set -euo pipefail
+          cargo build --locked --release -p tor-web -p tor-migrations
+          DATABASE_URL="$MIGRATOR_URL" ./target/release/tor-migrate
+          psql -X -v ON_ERROR_STOP=1 -d tor_ci -c 'CREATE EXTENSION pg_stat_statements'
+      - name: Mixed access catalogue, campaigns and reader profiles
+        run: |
+          set -euo pipefail
+          psql "$TEST_DATABASE_URL" -Xq -v ON_ERROR_STOP=1 -f tests/home_unified/seed.sql
+          psql -X -v ON_ERROR_STOP=1 -d tor_ci -c 'ANALYZE'
+      - name: Verify the indexed route and measure full HTTP responses
+        env:
+          DATABASE_URL: ${{ env.TEST_DATABASE_URL }}
+          TOR_LISTEN_ADDR: 127.0.0.1:3089
+          TOR_PUBLIC_ORIGIN: http://127.0.0.1:3089
+          TOR_CI_PERF02_POOL_TIMING: '1'
+          TOR_HOME_RANKED_ENABLED: '1'
+          TOR_EDITORIAL_PROMOTION_ENABLED: '1'
+          TOR_AUTH_ENABLED: '1'
+          TOR_RECOMMENDATIONS_ENABLED: '1'
+          TOR_REC_ATTRIBUTION_ENABLED: '1'
+          TOR_ORGANIC_ATTRIBUTION_ENABLED: '1'
+          TOR_FLOW_VISITS_ENABLED: '1'
+          TOR_READING_RETURNS_ENABLED: '1'
+          TOR_BOOK_READING_RETURNS_ENABLED: '1'
+          TOR_PAID_CHECKOUT_ENABLED: '0'
+        run: |
+          set -euo pipefail
+          echo "ref=$GITHUB_SHA cpu=$(nproc) node=$(node --version)"
+          ./target/release/tor-web > "$RUNNER_TEMP/tor-home-server.log" 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for i in {1..60}; do
+            if curl -fsS http://127.0.0.1:3089/readyz >/dev/null; then break; fi
+            kill -0 "$server" || exit 1
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:3089/readyz >/dev/null
+          node tests/home_unified/http.cjs "$server" | tee "$RUNNER_TEMP/tor-home-http.log"
+      - name: Retain numeric evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tor-home-unified-http
+          path: ${{ runner.temp }}/tor-home-http.log
+          if-no-files-found: warn
+          retention-days: 14

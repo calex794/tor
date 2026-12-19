@@ -1,8 +1,8 @@
 //! SQL-level public book and chapter visibility; raw versions are never returned by ID.
 use crate::services::{
     toc::{TocCursor, MAX_PAGE_SIZE},
-    PublicBookPage, PublicChapterLink, PublicChapterPage, PublicPaidChapterPreview,
-    PublicReadingRepository, ReadingError,
+    PublicBookPage, PublicBookPresentation, PublicChapterLink, PublicChapterPage,
+    PublicPaidChapterPreview, PublicReadingRepository, ReadingError,
 };
 use async_trait::async_trait;
 use sqlx::{postgres::PgPoolOptions, PgPool, Row};
@@ -143,6 +143,19 @@ impl PgReader {
         after: Option<&str>,
         session_digest: Option<&[u8; 32]>,
     ) -> Result<Option<PublicBookPage>, ReadingError> {
+        Ok(self
+            .public_book_page_with_presentation_for_session(id, limit, after, session_digest)
+            .await?
+            .map(|(page, _)| page))
+    }
+
+    pub async fn public_book_page_with_presentation_for_session(
+        &self,
+        id: u64,
+        limit: u16,
+        after: Option<&str>,
+        session_digest: Option<&[u8; 32]>,
+    ) -> Result<Option<(PublicBookPage, PublicBookPresentation)>, ReadingError> {
         if limit == 0 || limit > MAX_PAGE_SIZE {
             return Err(ReadingError::InvalidPage);
         }
@@ -164,6 +177,12 @@ impl PgReader {
         }
         let row = sqlx::query(
             "SELECT b.id, b.title, b.target_language, b.author_name, b.genres, b.description, \
+                    b.original_title, b.alt_titles, b.original_language, b.release_year, \
+                    b.catalog_section, b.project_status, b.access_level, b.tags, b.fandoms, \
+                    CASE WHEN EXISTS (SELECT 1 FROM book_members m \
+                        WHERE m.book_id=b.id AND m.user_id=b.owner_user_id \
+                          AND m.role='owner' AND m.is_active) \
+                        THEN b.owner_user_id END AS creator_user_id, \
                     b.chapter_display_order_revision FROM books b \
              WHERE b.id = $1 AND b.visibility = 'public' AND b.visibility_status = 'active' AND NOT b.admin_hold AND NOT b.is_deleted \
              AND (b.access_level = 'basic' OR EXISTS ( \
@@ -193,7 +212,13 @@ impl PgReader {
         }
         // Recheck the parent state in the chapter query, not just in the first query.
         let rows = sqlx::query(
-            "SELECT c.id, c.chapter_no, c.title, c.access_level, c.price_amount FROM chapters AS c \
+            "SELECT c.id, c.chapter_no, c.title, c.access_level, c.price_amount, \
+                    EXISTS (SELECT 1 FROM sessions sess \
+                    JOIN users acct ON acct.id=sess.user_id AND acct.account_state='active' \
+                    JOIN reader_chapter_completions finished ON finished.user_id=acct.id \
+                    AND finished.book_id=c.book_id AND finished.chapter_id=c.id \
+                    WHERE sess.token_hash=$5::bytea AND sess.revoked_at IS NULL \
+                    AND sess.expires_at>now()) AS completed FROM chapters AS c \
              JOIN books AS b ON b.id = c.book_id \
              JOIN chapter_publications AS p ON p.chapter_id = c.id \
              JOIN chapter_versions AS v ON v.id = p.version_id AND v.chapter_id = c.id \
@@ -228,6 +253,12 @@ impl PgReader {
         .fetch_all(&self.pool)
         .await
         .map_err(map_db)?;
+        let mut completed_chapter_ids = Vec::new();
+        for row in rows.iter().take(usize::from(limit)) {
+            if row.try_get::<bool, _>("completed").map_err(map_db)? {
+                completed_chapter_ids.push(positive_id(row.try_get("id").map_err(map_db)?)?);
+            }
+        }
         let mut chapters = rows
             .into_iter()
             .map(|row| {
@@ -249,7 +280,20 @@ impl PgReader {
         } else {
             None
         };
-        Ok(Some(PublicBookPage {
+        let presentation = PublicBookPresentation {
+            original_title: book.try_get("original_title").map_err(map_db)?,
+            alternative_titles: book.try_get("alt_titles").map_err(map_db)?,
+            original_language: book.try_get("original_language").map_err(map_db)?,
+            release_year: book.try_get("release_year").map_err(map_db)?,
+            catalog_section: book.try_get("catalog_section").map_err(map_db)?,
+            project_status: book.try_get("project_status").map_err(map_db)?,
+            access_level: book.try_get("access_level").map_err(map_db)?,
+            tags: book.try_get("tags").map_err(map_db)?,
+            fandoms: book.try_get("fandoms").map_err(map_db)?,
+            creator_user_id: book.try_get("creator_user_id").map_err(map_db)?,
+            completed_chapter_ids,
+        };
+        let page = PublicBookPage {
             id: positive_id(book.try_get("id").map_err(map_db)?)?,
             title: book.try_get("title").map_err(map_db)?,
             language: book.try_get("target_language").map_err(map_db)?,
@@ -258,7 +302,8 @@ impl PgReader {
             description: book.try_get("description").map_err(map_db)?,
             chapters,
             next_cursor,
-        }))
+        };
+        Ok(Some((page, presentation)))
     }
 }
 
@@ -328,7 +373,8 @@ impl PgReader {
                   AND (following.reader_released_at IS NULL OR following.reader_released_at <= now()) \
                 ORDER BY COALESCE(following.display_order_key,following.chapter_no::BIGINT * 4294967296) LIMIT 1 \
              ) AS next_public ON TRUE \
-             WHERE c.id = $1 AND b.visibility = 'public' AND b.visibility_status = 'active' AND NOT b.admin_hold \
+             WHERE c.id = $1 AND b.id=(SELECT target.book_id FROM chapters target WHERE target.id=$1) \
+               AND b.visibility = 'public' AND b.visibility_status = 'active' AND NOT b.admin_hold \
                AND NOT b.is_deleted AND c.visibility = 'public' AND c.access_level = 'free' \
                AND NOT c.admin_hold AND NOT c.is_deleted \
                AND (c.reader_released_at IS NULL OR c.reader_released_at <= now()) \

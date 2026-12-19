@@ -67,3 +67,11 @@ jobs:
           path: ${{ runner.temp }}/cover-browser-shots/*.png
           if-no-files-found: warn
           retention-days: 14
+      - name: Save HOME resource measurements
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tor-client-perf-home-cover
+          path: ${{ runner.temp }}/cover-browser-shots/client-perf-home-*.json
+          if-no-files-found: warn
+          retention-days: 14

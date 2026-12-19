@@ -18,6 +18,23 @@ fn rec_share_admin_has_only_private_bounded_get_and_post_routes() {
 }
 
 #[test]
+fn home_policy_admin_has_only_exact_read_and_write_routes() {
+    let path = "/odmen/promotion/home";
+    for (method, cost) in [("GET", CostClass::CheapRead), ("POST", CostClass::Write)] {
+        let route = classify(Some(path), method);
+        assert!(route.route_known);
+        assert_eq!(route.route_family, "/odmen/");
+        assert_eq!(route.route_match_kind, RouteMatchKind::Exact);
+        assert_eq!(route.traffic_surface, TrafficSurface::Admin);
+        assert_eq!(route.product_area, ProductArea::Admin);
+        assert_eq!(route.cost_class, cost);
+    }
+    for method in ["PUT", "PATCH", "DELETE"] {
+        assert!(!classify(Some(path), method).route_known);
+    }
+}
+
+#[test]
 fn per_chapter_moderation_has_no_registered_routes() {
     assert!(classify(Some("/moderation/books"), "GET").route_known);
     for (route, method) in [

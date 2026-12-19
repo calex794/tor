@@ -189,6 +189,20 @@ fn check_raw_frame(f: &Fixture, data: &[u8]) {
 fuzz_target!(|data: &[u8]| {
     let f = fixture(data);
     check_valid(&f, data);
+    // The independently trusted digest must reject an otherwise valid
+    // sidecar, even when its size, syntax and all frame facts are unchanged.
+    let mut wrong_authority = f.target.clone();
+    wrong_authority.manifest_sha256[0] ^= 1;
+    if wrong_authority.manifest_sha256 == [0; 32] {
+        wrong_authority.manifest_sha256[1] = 1;
+    }
+    assert!(verify_full_pack(&wrong_authority, &f.editions, &f.pack, &f.sidecar).is_err());
+    let mut wrong_pack = f.target.clone();
+    wrong_pack.pack_sha256[0] ^= 1;
+    if wrong_pack.pack_sha256 == [0; 32] {
+        wrong_pack.pack_sha256[1] = 1;
+    }
+    assert!(verify_full_pack(&wrong_pack, &f.editions, &f.pack, &f.sidecar).is_err());
     check_corrupt(&f, data);
     check_raw_frame(&f, data);
 });
