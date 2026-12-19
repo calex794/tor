@@ -248,13 +248,20 @@
         title.className = "site-header-search__title";
         highlight(title, book.title, query);
         text.append(title);
-        if (typeof book.author === "string" && book.author) {
-          const author = document.createElement("span");
-          author.className = "site-header-search__author";
-          highlight(author, book.author, query);
-          text.append(author);
+        const secondary = book.matched_alias || book.original_title || book.author;
+        if (typeof secondary === "string" && secondary && secondary !== book.title) {
+          const subtitle = document.createElement("span");
+          subtitle.className = "site-header-search__author";
+          highlight(subtitle, secondary, query);
+          text.append(subtitle);
         }
         link.append(cover, text);
+        if (book.access_level === "adult" || book.access_level === "pro_adult") {
+          const age = document.createElement("span");
+          age.className = "site-header-search__age";
+          age.textContent = book.access_level === "adult" ? "18+" : "21+";
+          link.append(age);
+        }
         addOption(link);
         count++;
       }
