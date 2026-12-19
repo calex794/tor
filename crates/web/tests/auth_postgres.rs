@@ -483,7 +483,10 @@ async fn registration_login_logout_origin_csrf_and_private_profile_impl() {
     )
     .await;
     assert_eq!(gallery.status(), StatusCode::OK);
-    assert!(body_of(gallery).await.contains("Alice Voyager"));
+    let gallery_html = body_of(gallery).await;
+    assert!(gallery_html.contains(&format!("href=\"/books/{book_id}\"")));
+    assert!(!gallery_html.contains("Alice Voyager"));
+    // The catalog card uses genres; the original author remains searchable in the JSON API above.
     let public_chapter_id = public_html
         .split("href=\"/reader/")
         .nth(1)
