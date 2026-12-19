@@ -275,3 +275,99 @@ async fn e_07_rejects_invalid_or_missing_ownership_without_writes() {
 
 #[path = "book_collections_pg/feedback.rs"]
 mod feedback;
+
+
+#[tokio::test]
+#[ignore = "requires disposable tor_ci PostgreSQL"]
+async fn book_page_collection_projection_and_atomic_creation() {
+    let (pool, owner, other, public_book, draft_book, adult_book) = fixture().await;
+    let collections = PgBookCollections::new(pool.clone());
+    let private = collections
+        .create_for_book(owner, "Private preview", "private", &key(101), public_book)
+        .await
+        .unwrap();
+    let public = collections
+        .create_for_book(other, "Public preview", "public", &key(102), public_book)
+        .await
+        .unwrap();
+    assert_eq!(public.revision, 2);
+    assert_eq!(
+        collections
+            .create_for_book(other, "Public preview", "public", &key(102), public_book)
+            .await
+            .unwrap(),
+        public
+    );
+    let rows = collections
+        .public_containing_book(public_book, None)
+        .await
+        .unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].id, public.id);
+    assert_eq!(rows[0].visible_books, Some(1));
+    assert_eq!(rows[0].cover_book_ids, vec![public_book]);
+    assert!(collections
+        .public_containing_book(public_book, Some(public.id))
+        .await
+        .unwrap()
+        .is_empty());
+    assert!(collections
+        .own_addable_collections(owner, public_book, None)
+        .await
+        .unwrap()
+        .is_empty());
+
+    let empty = collections
+        .create(owner, "Addable", "private", &key(103))
+        .await
+        .unwrap();
+    let choices = collections
+        .own_addable_collections(owner, public_book, None)
+        .await
+        .unwrap();
+    assert_eq!(choices.len(), 1);
+    assert_eq!(choices[0].id, empty.id);
+    assert_ne!(choices[0].id, private.id);
+    assert!(collections
+        .own_addable_collections(other, public_book, None)
+        .await
+        .unwrap()
+        .is_empty());
+    for denied in [draft_book, adult_book] {
+        assert_eq!(
+            collections
+                .create_for_book(owner, "Denied", "public", &key(104), denied)
+                .await,
+            Err(CollectionError::NotFound)
+        );
+        assert!(collections
+            .public_containing_book(denied, None)
+            .await
+            .unwrap()
+            .is_empty());
+        assert!(collections
+            .own_addable_collections(owner, denied, None)
+            .await
+            .unwrap()
+            .is_empty());
+    }
+    let leaked: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM social_book_collections WHERE owner_user_id=$1 AND request_key=$2",
+    )
+    .bind(owner)
+    .bind(key(104))
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(leaked, 0, "invalid initial book must roll back creation");
+
+    collections
+        .update_metadata_if_current(other, public.id, 2, "Private now", "private")
+        .await
+        .unwrap();
+    assert!(collections
+        .public_containing_book(public_book, None)
+        .await
+        .unwrap()
+        .is_empty());
+}
