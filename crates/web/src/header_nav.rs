@@ -16,6 +16,7 @@ use crate::auth_cookies::CookiePolicy;
 #[derive(Clone, Default)]
 struct Visitor {
     authenticated: bool,
+    display_name: Option<String>,
     csrf: Option<String>,
     auth_dialog: bool,
 }
@@ -174,17 +175,17 @@ async fn with_visitor(
     let renewal_navigation = may_issue_header_csrf(request.uri().path())
         && state.cookies.same_origin(request.headers())
         && user_navigation(request.headers());
-    let authenticated = if let Some(token) = session.as_deref() {
-        matches!(
-            state
-                .accounts
-                .active_session_user(&session_token_digest(token))
-                .await,
-            Ok(Some(_))
-        )
+    let profile = if let Some(token) = session.as_deref() {
+        state
+            .accounts
+            .active_session_header(&session_token_digest(token))
+            .await
+            .ok()
+            .flatten()
     } else {
-        false
+        None
     };
+    let authenticated = profile.is_some();
     // Only a verified session may receive a working logout form.
     let (csrf, csrf_cookies) = if authenticated {
         if may_issue_header_csrf(request.uri().path()) {
@@ -210,6 +211,7 @@ async fn with_visitor(
     let auth_dialog = !authenticated && auth_dialog_route(request.uri().path());
     let visitor = Visitor {
         authenticated,
+        display_name: profile.map(|(_, name)| name),
         csrf,
         auth_dialog,
     };
@@ -227,7 +229,9 @@ async fn with_visitor(
         response
             .headers_mut()
             .append(header::VARY, HeaderValue::from_static("Cookie"));
-        if session.is_some() && !response.headers().contains_key(header::CACHE_CONTROL) {
+        if authenticated
+            || (session.is_some() && !response.headers().contains_key(header::CACHE_CONTROL))
+        {
             response
                 .headers_mut()
                 .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
@@ -289,6 +293,15 @@ fn replace_marker(html: &mut String, marker: &str, replacement: &str) {
 
 fn render_for(mut html: String, visitor: &Visitor) -> String {
     let (mobile, desktop, member_nav) = if visitor.authenticated {
+        let display_name = visitor.display_name.as_deref().unwrap_or("Кабинет");
+        let name = crate::pages::escape_html(display_name);
+        let initial = display_name
+            .chars()
+            .next()
+            .unwrap_or('К')
+            .to_uppercase()
+            .collect::<String>();
+        let initial = crate::pages::escape_html(&initial);
         let (mobile_logout, desktop_logout) = visitor
             .csrf
             .as_deref()
@@ -320,7 +333,7 @@ fn render_for(mut html: String, visitor: &Visitor) -> String {
             ),
             format!(
                 r#"<a class="site-nav__link" href="/me/books">Мои книги</a>
-<a class="button button--small" href="/me">Кабинет</a>
+<a class="button button--small site-header__profile" href="/me" title="{name}" aria-label="Кабинет"><span class="site-header__avatar" aria-hidden="true">{initial}</span><span class="site-header__profile-name">{name}</span></a>
 {desktop_logout}"#
             ),
             r#"<a class="site-nav__link" href="/me/library">Библиотека</a>
@@ -329,7 +342,7 @@ fn render_for(mut html: String, visitor: &Visitor) -> String {
     } else {
         (
             r#"<a class="site-mobile-nav__link" href="/login">Войти</a>"#.to_owned(),
-            r#"<a class="button button--small" href="/login">Войти</a>"#.to_owned(),
+            r#"<a class="button button--small site-header__login" href="/login">Войти</a>"#.to_owned(),
             "",
         )
     };
@@ -387,6 +400,7 @@ mod tests {
             include_str!("../templates/layout.html").to_owned(),
             &Visitor {
                 authenticated: true,
+                display_name: None,
                 csrf: None,
                 auth_dialog: false,
             },
@@ -477,6 +491,30 @@ mod tests {
     }
 
     #[test]
+    fn header_name_is_escaped_and_not_taken_from_guest_context() {
+        let template = include_str!("../templates/layout.html");
+        let name = "<script>alert(1)</script>";
+        let visitor = Visitor {
+            authenticated: true,
+            display_name: Some(name.to_owned()),
+            ..Visitor::default()
+        };
+        let html = render_for(template.to_owned(), &visitor);
+        assert!(html.contains("site-header__profile-name"));
+        assert!(html.contains("&lt;script&gt;alert(1)&lt;/script&gt;"));
+        assert!(!html.contains(name));
+        let guest = render_for(
+            template.to_owned(),
+            &Visitor {
+                display_name: Some(name.to_owned()),
+                ..Visitor::default()
+            },
+        );
+        assert!(!guest.contains("alert(1)"));
+        assert!(guest.contains("action=\"/catalog\""));
+    }
+
+    #[test]
     fn guest_and_verified_headers_are_mutually_exclusive() {
         let template = include_str!("../templates/layout.html");
         let guest = render_for(template.to_owned(), &Visitor::default());
@@ -493,6 +531,7 @@ mod tests {
             template.to_owned(),
             &Visitor {
                 authenticated: true,
+                display_name: None,
                 csrf: Some("csrf-token".to_owned()),
                 auth_dialog: false,
             },
