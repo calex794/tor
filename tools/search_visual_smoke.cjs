@@ -73,7 +73,7 @@ async function search(page, { q = '', genre = '', language = '', tag = '', fando
     await setTaxonomy(page, 'Язык перевода', language),
   ];
   if (available.every(Boolean)) {
-    await page.getByRole('button', { name: 'Найти' }).click();
+    await page.getByRole('button', { name: 'Найти', exact: true }).click();
     await page.waitForLoadState('load');
   } else {
     // Test direct GET rejection for unpublished/nonexistent taxonomy values.
@@ -401,7 +401,7 @@ async function draftBook(page, viewport) {
         // F-02: lexical sorting is a real catalog control, not just an API flag.
         for (const sort of ['title', 'author']) {
           await guest.getByLabel('Сортировка').selectOption(sort);
-          await guest.getByRole('button', { name: 'Найти' }).click();
+          await guest.getByRole('button', { name: 'Найти', exact: true }).click();
           await guest.waitForLoadState('load');
           assert(new URL(guest.url()).searchParams.get('sort') === sort,
             viewport + ': lexical sort not applied');

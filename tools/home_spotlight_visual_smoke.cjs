@@ -50,7 +50,7 @@ async function noOverflow(page, description) {
       assert(await page.getByText('Рекомендации для вас', { exact: true }).count() === 0,
         name + ': fake personalized recommendations');
 
-      const search = page.getByRole('search', { name: 'Поиск книг' });
+      const search = page.getByRole('search', { name: 'Поиск книг', exact: true });
       const input = search.getByLabel('Найти книгу или автора');
       assert(await input.count() === 1, name + ': accessible real GET search missing');
       const inputBox = await input.boundingBox();
@@ -128,9 +128,22 @@ async function noOverflow(page, description) {
     assert(response && response.status() === 200, 'no-JS homepage unavailable');
     assert(await fallback.locator('[data-tor-home-block="latest"] .book-mini-card__link').count() >= 2,
       'no-JS fallback lost public book cards');
-    assert(await fallback.getByRole('search', { name: 'Поиск книг' }).count() === 1,
+    assert(await fallback.getByRole('search', { name: 'Поиск книг', exact: true }).count() === 1,
       'no-JS fallback lost GET search');
     await noOverflow(fallback, 'no-JS public home');
+    const nativeHeader = fallback.getByRole('search', { name: 'Быстрый поиск книг', exact: true });
+    assert(await nativeHeader.count() === 1, 'no-JS header search missing');
+    const nativeBook = fallback.locator('[data-tor-home-block="latest"] .book-mini-card__link').first();
+    const nativeTitle = await nativeBook.locator('h3').innerText();
+    const nativeHref = await nativeBook.getAttribute('href');
+    await nativeHeader.getByLabel('Поиск книг в шапке', { exact: true }).fill(nativeTitle);
+    await nativeHeader.getByRole('button', { name: 'Найти книги', exact: true }).click();
+    await fallback.waitForURL(url => url.pathname === '/catalog' &&
+      url.searchParams.get('q') === nativeTitle);
+    assert(await fallback.locator('.book-mini-card a[href="' + nativeHref + '"]').count() >= 1,
+      'native header GET search lost its public result');
+    assert(await fallback.locator('.book-mini-card a[href="/books/2"]').count() === 0,
+      'native header GET search leaked a draft');
     await noJs.close();
 
     console.log('UI-06 PostgreSQL content-first home PASS: 24 style/theme/width combinations, real search, no-JS');
