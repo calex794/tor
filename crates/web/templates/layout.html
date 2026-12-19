@@ -43,6 +43,7 @@
       <form class="site-header-search" data-search-scope="<!--HEADER_SEARCH_SCOPE-->" action="/catalog" method="get" role="search" aria-label="Быстрый поиск книг">
         <svg class="site-header-search__icon" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"></circle><path d="m16 16 4 4"></path></svg>
         <input id="tor-header-search" type="search" name="q" maxlength="80" autocomplete="off" placeholder="Поиск книг, авторов…" aria-label="Поиск книг в шапке">
+        <input type="hidden" name="sort" value="relevance">
         <button class="site-header-search__submit" type="submit" aria-label="Найти книги">Найти</button>
         <div class="site-header-search__panel" id="tor-header-suggestions" hidden>
           <div class="site-header-search__history" id="tor-header-search-history" hidden></div>
