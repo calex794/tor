@@ -25,8 +25,16 @@ pub(crate) fn attach(html: Html<String>, metadata: &[HomeCardMeta]) -> Html<Stri
                     r#"<span class="home-cover-age home-age-{age}" aria-label="Возрастное ограничение {age}+">{age}+</span>"#
                 ));
             }
-            if let Some(name) = row.public_name.as_deref().filter(|name| !name.trim().is_empty()) {
-                let role = if row.translator { "Переводчик" } else { "Публикатор" };
+            if let Some(name) = row
+                .public_name
+                .as_deref()
+                .filter(|name| !name.trim().is_empty())
+            {
+                let role = if row.translator {
+                    "Переводчик"
+                } else {
+                    "Публикатор"
+                };
                 let name = crate::pages::escape_html(name);
                 rendered.push_str(&format!(
                     r#"<span class="home-cover-publisher" title="{role}: {name}">{name}</span>"#

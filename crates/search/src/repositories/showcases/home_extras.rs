@@ -106,10 +106,7 @@ pub struct HomeCardMeta {
 }
 
 impl PgShowcases {
-    pub async fn home_card_metadata(
-        &self,
-        ids: &[i64],
-    ) -> Result<Vec<HomeCardMeta>, SearchError> {
+    pub async fn home_card_metadata(&self, ids: &[i64]) -> Result<Vec<HomeCardMeta>, SearchError> {
         if ids.len() > 160 || ids.iter().any(|id| *id <= 0) {
             return Err(SearchError::Invalid);
         }

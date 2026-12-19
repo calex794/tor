@@ -12,11 +12,11 @@ mod catalog_taxonomy_selects;
 mod day_top;
 mod home_shelves;
 use cards::book_cards;
-use home_shelves::{recent_release_section, rising_section};
-pub(crate) use home_shelves::completed_section;
 pub(crate) use day_top::{
     discovery_section as low_exposure_section, section as day_popularity_section,
 };
+pub(crate) use home_shelves::completed_section;
+use home_shelves::{recent_release_section, rising_section};
 use tor_contracts::exposure::{ExposureSurface, ObservationIssuer};
 type Observer<'a> = Option<(&'a dyn ObservationIssuer, ExposureSurface)>;
 

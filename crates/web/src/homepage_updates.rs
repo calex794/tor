@@ -15,9 +15,7 @@ use axum::{
     response::{Html, IntoResponse, Response},
 };
 use tor_search::{
-    domain::SearchBook,
-    repositories::showcases::PgShowcases,
-    services::showcases::RecentShowcases,
+    domain::SearchBook, repositories::showcases::PgShowcases, services::showcases::RecentShowcases,
     SearchError,
 };
 

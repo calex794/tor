@@ -5,10 +5,7 @@ use crate::{pages, AppState};
 use std::collections::HashSet;
 use std::fmt::Write;
 use tor_accounts::repositories::PgAccounts;
-use tor_reading::{
-    repositories::PgReadingProgress,
-    services::progress::ContinueReading,
-};
+use tor_reading::{repositories::PgReadingProgress, services::progress::ContinueReading};
 
 pub(super) async fn select(
     state: &AppState,
@@ -42,7 +39,8 @@ pub(super) async fn markup(state: &AppState, rows: &[ContinueReading]) -> String
     if rows.is_empty() {
         return String::new();
     }
-    let ids = rows.iter()
+    let ids = rows
+        .iter()
         .filter(|row| !row.archived_saved)
         .filter_map(|row| u64::try_from(row.book_id).ok())
         .collect::<Vec<_>>();
@@ -56,7 +54,11 @@ pub(super) async fn markup(state: &AppState, rows: &[ContinueReading]) -> String
 
 fn destination(row: &ContinueReading) -> String {
     if row.archived_saved {
-        let anchor = if row.block_index > 0 { "#saved-resume" } else { "" };
+        let anchor = if row.block_index > 0 {
+            "#saved-resume"
+        } else {
+            ""
+        };
         format!("/me/library/saved/{}{anchor}", row.chapter_id)
     } else {
         let anchor = if row.block_index > 0 {
@@ -84,10 +86,8 @@ fn render(rows: &[ContinueReading], covers: &HashSet<u64>) -> String {
         }
         let title = pages::escape_html(&row.book_title);
         let chapter = pages::escape_html(&row.chapter_title);
-        let cover = pages::book_card_parts::mini_cover(
-            id,
-            !row.archived_saved && covers.contains(&id),
-        );
+        let cover =
+            pages::book_card_parts::mini_cover(id, !row.archived_saved && covers.contains(&id));
         let no = row.chapter_no;
         let href = destination(row);
         write!(

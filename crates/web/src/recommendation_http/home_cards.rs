@@ -17,7 +17,9 @@ pub(super) async fn panel(
     if feed.items.is_empty() {
         return String::new();
     }
-    let ids = feed.items.iter()
+    let ids = feed
+        .items
+        .iter()
         .filter_map(|item| book_id(&item.book_id).ok())
         .collect::<Vec<_>>();
     let repository = PgShowcases::new(state.accounts.pool().clone()).with_session_digest(digest);
