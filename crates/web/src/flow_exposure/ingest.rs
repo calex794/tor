@@ -1,8 +1,8 @@
 use super::Runtime;
 use crate::auth_cookies::private_response;
 use axum::{
-    extract::{rejection::JsonRejection, State},
-    http::{HeaderMap, StatusCode},
+    extract::{FromRequest, Request, State},
+    http::{header, HeaderMap, StatusCode},
     response::Response,
     Json,
 };
@@ -13,7 +13,7 @@ use tor_recommendations::domain::exposure::{ExposureError, ObservationEvent};
 pub(super) async fn event(
     State(state): State<Runtime>,
     headers: HeaderMap,
-    body: Result<Json<ObservationEvent>, JsonRejection>,
+    request: Request,
 ) -> Response {
     if !state.cookies.same_origin(&headers)
         || headers
@@ -23,7 +23,24 @@ pub(super) async fn event(
     {
         return private_response(StatusCode::FORBIDDEN, &[]);
     }
-    let event = match body {
+    if headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|h| h.to_str().ok())
+        == Some(super::compact::MEDIA_TYPE)
+    {
+        return super::compact::event(&state, &headers, request).await;
+    }
+    if headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|h| h.to_str().ok())
+        == Some(super::reading::MEDIA_TYPE)
+    {
+        return super::reading::event(&state, &headers, request).await;
+    }
+    if state.compact_only {
+        return private_response(StatusCode::UNSUPPORTED_MEDIA_TYPE, &[]);
+    }
+    let event = match Json::<ObservationEvent>::from_request(request, &state).await {
         Ok(Json(event)) => event,
         Err(error) => return private_response(error.status(), &[]),
     };

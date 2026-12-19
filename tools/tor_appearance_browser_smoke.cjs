@@ -136,7 +136,7 @@ async function closeAppearancePicker(page, label) {
         .filter(c => c.name === "tor-ui-theme-v1").length, 0,
       width + ": restoring system theme must clear appearance cookie");
 
-      // UI-09: real SSR book detail, not three recolorings of one hero.
+      // BOOK-V14: one canonical book layout, independent of global style.
       // Preserve every server-owned action/link when switching the composition.
       const detailHref = catalogBefore.find(href => /^\/books\/\d+(?:[/?#]|$)/.test(href));
       assert(detailHref, width + ": demo catalog must offer a real book detail");
@@ -182,8 +182,8 @@ async function closeAppearancePicker(page, label) {
           });
         }
       }
-      assert.equal(new Set(compositions).size, 3,
-        width + ": three book designs must have visibly distinct computed layouts");
+      assert.equal(new Set(compositions).size, 1,
+        width + ": v14 book layout must remain the same for every site style");
       await browserCoverage.stop(page);
       await page.close();
     }

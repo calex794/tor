@@ -189,7 +189,17 @@ pub(super) async fn grant(
             .serve(&state, &headers, actor, chapter, illustrated)
             .await
         {
-            Ok(Some(response)) => return response,
+            Ok(Some(response)) => {
+                let edition = response
+                    .headers()
+                    .get("x-tor-free-version-id")
+                    .and_then(|value| value.to_str().ok())
+                    .and_then(|value| value.parse::<i64>().ok());
+                return match edition {
+                    Some(edition) => archive_delivery(response, &state, &headers, edition),
+                    None => response,
+                };
+            }
             Ok(None) => {}
             Err(status) => return deny(status),
         }
@@ -222,7 +232,24 @@ pub(super) async fn grant(
         "x-robots-tag",
         HeaderValue::from_static("noindex, nofollow"),
     );
-    response
+    archive_delivery(response, &state, &headers, record.version_id)
+}
+
+fn archive_delivery(
+    response: Response,
+    state: &FreeGrantState,
+    headers: &HeaderMap,
+    edition: i64,
+) -> Response {
+    crate::flow_exposure::delivered(
+        response,
+        edition,
+        state
+            .cookies
+            .session_token(headers)
+            .map(|token| session_token_digest(&token)),
+        crate::flow_exposure::ReadingSource::Archive,
+    )
 }
 
 pub(super) async fn script() -> impl IntoResponse {

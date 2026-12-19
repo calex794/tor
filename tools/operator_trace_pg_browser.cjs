@@ -31,7 +31,10 @@ const { chromium } = require('playwright');
       assert.ok(await workers.isVisible());
       assert.deepEqual(await workers.locator('[data-worker]').evaluateAll(
         rows => rows.map(row => row.getAttribute('data-worker')),
-      ), ['moderation', 'covers', 'import', 'schedule', 'guest-prefix', 'chapter-seo']);
+      ), ['moderation', 'covers', 'import', 'schedule', 'guest-prefix', 'chapter-seo', 'scheduled-tariff']);
+      const tariff = await workers.locator('[data-worker="scheduled-tariff"]').innerText();
+      assert.ok(tariff.includes('Отключён настройкой'));
+      assert.ok(tariff.includes('Автоматическое открытие платных глав'));
       const chapterSeo = await workers.locator('[data-worker="chapter-seo"]').innerText();
       assert.ok(chapterSeo.includes('Отключён настройкой'));
       assert.ok(chapterSeo.includes('не равно числу индексируемых глав'));

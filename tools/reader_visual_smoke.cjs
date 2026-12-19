@@ -73,7 +73,7 @@ async function inspectBookTocContrast(page, name) {
     };
     return rows.flatMap(row => {
       const background = luminance(getComputedStyle(row).backgroundColor);
-      return [...row.querySelectorAll('a, .chapter-toc__badge')].flatMap(text => {
+      return [...row.querySelectorAll('a, .book-detail-v14__number, .book-detail-v14__chapter-name, .chapter-toc__badge')].flatMap(text => {
         const foreground = luminance(getComputedStyle(text).color);
         const ratio = (Math.max(foreground, background) + .05) /
           (Math.min(foreground, background) + .05);
@@ -140,15 +140,19 @@ async function inspect(page, name, where) {
           name + ': mobile title must precede reading and secondary controls');
         assert(hero.cover.width <= 128, name + ': mobile cover dominates the first viewport');
       }
-      assert(await page.getByText('Глава 1. Начало истории').isVisible(), name + ': TOC invisible');
-      assert(await page.getByText('Платная · нужен доступ').isVisible(), name + ': paywall label missing');
+      const freeRow = page.locator('.chapter-toc__item').filter({ has: page.locator('a[href="/reader/101"]') });
+      const paidRow = page.locator('.chapter-toc__item--paid').filter({ has: page.locator('a[href="/reader/103"]') });
+      assert(await freeRow.getByText('Начало истории', { exact: true }).isVisible(), name + ': TOC invisible');
+      assert(await freeRow.locator('.book-detail-v14__read').isVisible(), name + ': free read action missing');
+      assert(await paidRow.getByText('Платная глава', { exact: true }).isVisible(), name + ': paid metadata missing');
+      assert(await paidRow.locator('.book-detail-v14__read').count() === 0, name + ': guest received a paid read action');
       assert(!(await page.content()).includes('PRIVATE-PAID-MARKER'), name + ': paid text in TOC');
       await inspectBookTocContrast(page, name);
       await inspect(page, name, 'toc');
       checkpoint = reportPhase('guest_toc', name, checkpoint);
       // S005: a visible paid TOC entry must lead to an explanatory page,
       // not an empty 404, an invented checkout, or private chapter text.
-      const paidLink = page.getByRole('link', { name: /Глава 3\. Платная глава/ });
+      const paidLink = paidRow.locator('a[href="/reader/103"]');
       assert(await paidLink.isVisible(), name + ': paid chapter link missing');
       await paidLink.click();
       await page.waitForURL('**/reader/103');
@@ -202,12 +206,12 @@ async function inspect(page, name, where) {
         name + ': missing keyset navigation');
       await page.getByRole('link', { name: 'Следующие главы' }).click();
       await page.waitForURL(/after=1\.101#chapters$/);
-      assert(await page.getByText('Глава 3. Платная глава').isVisible(),
+      assert(await page.locator('.chapter-toc__item--paid a[href="/reader/103"]').getByText('Платная глава', {exact: true}).isVisible(),
         name + ': second keyset page invisible');
       assert(!(await page.content()).includes('PRIVATE-PAID-MARKER'),
         name + ': paid body leaked in keyset page');
       await timedGoto(page, base + '/books/1');
-      await page.getByRole('link', { name: /Глава 1\. Начало истории/ }).click();
+      await page.locator('.chapter-toc__item .book-detail-v14__read[href="/reader/101"]').click();
       await page.waitForURL('**/reader/101');
       assert(await page.locator('.reader-public .reader-topbar__back[href="/books/1"]').isVisible(),
         name + ': NEwBOO reader back link missing');

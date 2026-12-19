@@ -57,7 +57,8 @@ fs.mkdirSync(out, { recursive: true });
             for (const ch of paid)
               assert.equal(await paidRows.locator('a[href="/reader/' + ch + '"]').count(), 1);
             for (const ch of free)
-              assert.equal(await freeRows.locator('a[href="/reader/' + ch + '"]').count(), 1);
+              assert.equal(await freeRows.locator('a.book-detail-v14__read[href="/reader/' + ch + '"]').count(), 1);
+            assert.equal(await paidRows.locator('.book-detail-v14__read').count(), 0, "guest paid access must not be implied");
             const read = page.locator('.book-hero-actions a[href^="/reader/"]').first();
             assert.equal(await read.count(), 1, "free read action lost");
             const titleBox = await page.locator("#book-title").boundingBox();
@@ -93,7 +94,7 @@ fs.mkdirSync(out, { recursive: true });
           } finally { await ctx.close(); }
         }
       }
-      assert.equal(new Set(shapes).size, 3, "all layouts must differ");
+      assert.equal(new Set(shapes).size, 1, "approved v14 layout must remain canonical");
     }
     console.log("UI-10B MIXED PUBLIC PASS");
   } finally { await browser.close(); }

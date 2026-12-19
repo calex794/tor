@@ -2,7 +2,8 @@
 pub(super) mod book_returns;
 pub(super) mod books;
 pub(super) mod canonical;
-mod evidence;
+pub(super) mod catalog_snapshot;
+pub(super) mod evidence;
 pub(super) mod funnel;
 pub(super) mod group_returns;
 pub(super) mod groups;
@@ -94,6 +95,7 @@ pub(super) fn page(
     reading: (
         Option<&AudienceReport>,
         Option<&tor_reading::services::audience::intent::IntentReport>,
+        Option<&tor_recommendations::repositories::exposure::ReadingCatalogueSnapshot>,
     ),
     discovery: Option<&DiscoveryReport>,
     traffic: Option<&FlowHourlyReport>,
@@ -105,10 +107,11 @@ pub(super) fn page(
         Option<&tor_traffic_behavior::domain::html_health::HtmlHealthReport>,
     ),
 ) -> Html<String> {
-    let (reading, intents) = reading;
+    let (reading, intents, catalogue) = reading;
     let mut body = start();
     overview::summary(&mut body, days, reading, observed);
     period_form(&mut body, days, observed.0, false);
+    catalog_snapshot::section(&mut body, days, catalogue, true);
     overview::reports(&mut body, days, observed.0);
     body.push_str(r#"<div class="audience-overview__details"><h2>Подробная статистика</h2>"#);
     observed::section(&mut body, observed.1, observed.2);
@@ -173,7 +176,7 @@ fn reading_section(body: &mut String, reading: Option<&AudienceReport>) {
     }
 }
 
-fn time(value: &str) -> String {
+pub(super) fn time(value: &str) -> String {
     format!(
         "<time datetime=\"{}\">{} UTC</time>",
         escape_html(value),
@@ -266,7 +269,7 @@ mod tests {
     fn periods_use_report_distinct_counts_without_inventing_retention_or_conversion() {
         let html = page(
             7,
-            (Some(&sample()), None),
+            (Some(&sample()), None, None),
             None,
             None,
             None,
@@ -295,7 +298,7 @@ mod tests {
         report.previous.counts = None;
         let html = page(
             7,
-            (Some(&report), None),
+            (Some(&report), None, None),
             None,
             None,
             None,
@@ -309,7 +312,7 @@ mod tests {
         report.current.available = false;
         let unavailable = page(
             7,
-            (Some(&report), None),
+            (Some(&report), None, None),
             None,
             None,
             None,
@@ -320,7 +323,7 @@ mod tests {
         assert!(unavailable.contains("data-overview-metric=\"readers\">Нет данных</dd>"));
         assert!(!page(
             7,
-            (Some(&report), None),
+            (Some(&report), None, None),
             None,
             None,
             None,
@@ -331,7 +334,7 @@ mod tests {
         .contains("data-metric=\"readers\""));
         assert!(page(
             30,
-            (None, None),
+            (None, None, None),
             None,
             None,
             None,
@@ -348,7 +351,7 @@ mod tests {
         report.current.from_utc = "\"><script>bad()</script>".into();
         let html = page(
             7,
-            (Some(&report), None),
+            (Some(&report), None, None),
             None,
             None,
             None,

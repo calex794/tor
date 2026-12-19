@@ -371,7 +371,12 @@ async fn pack_response(
             record_served_open(&state.accounts, &state.opened, digest.as_ref(), edition).await;
         }
     }
-    free_source_response_with_identity(bytes, edition)
+    crate::free_reader_http::reading_delivery(
+        free_source_response_with_identity(bytes, edition),
+        edition.version_id,
+        digest,
+        matches!(mode, FreePackReadMode::Saved { .. }),
+    )
 }
 
 #[cfg(test)]

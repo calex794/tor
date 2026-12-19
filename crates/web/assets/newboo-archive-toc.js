@@ -23,15 +23,14 @@
   if (!positiveId(chapterId)) return;
   const endpoint = "/api/v1/me/library/saved/" + chapterId + "/toc/window";
   const paidEnabled = root.dataset.archivePaidAvailable === "1";
-  const seen = new Set(
-    [...list.querySelectorAll("[data-archive-toc-id]")]
-      .map(item => item.dataset.archiveTocId).filter(positiveId)
-  );
-  let before = cursorValid(root.dataset.archiveTocBefore) ?
-    root.dataset.archiveTocBefore : null;
-  let after = cursorValid(root.dataset.archiveTocAfter) ?
-    root.dataset.archiveTocAfter : null;
-  let busy = false;
+  const initialBefore = cursorValid(root.dataset.archiveTocBefore) ? root.dataset.archiveTocBefore : null;
+  const initialAfter = cursorValid(root.dataset.archiveTocAfter) ? root.dataset.archiveTocAfter : null;
+  let before = initialBefore, after = initialAfter;
+  let request = null;
+  const cursorOf = row => {
+    const cursor = row && row.dataset.archiveTocNo + "." + row.dataset.archiveTocId;
+    return cursorValid(cursor) ? cursor : null;
+  };
   let oldOverflow = "";
 
   const validItem = item => item && typeof item === "object" &&
@@ -48,6 +47,8 @@
     const row = document.createElement("li");
     row.className = "archive-toc__row";
     row.dataset.archiveTocId = item.chapter_id;
+    row.dataset.archiveTocNo = String(item.chapter_no);
+    if (item.chapter_id === chapterId) row.classList.add("archive-toc__row--current");
     const title = document.createElement("span");
     title.className = "archive-toc__title";
     title.textContent = "Глава " + item.chapter_no + ". " + item.title;
@@ -56,6 +57,7 @@
     if (item.saved_free_version_no != null) {
       const link = document.createElement("a");
       link.href = "/me/library/saved/" + item.chapter_id;
+      if (item.chapter_id === chapterId) link.setAttribute("aria-current", "page");
       link.textContent = "Закреплённая бесплатная V" + item.saved_free_version_no;
       choices.append(link);
     }
@@ -75,67 +77,75 @@
     return row;
   }
 
+  const windowRows = privateTocWindow(list, scroll, row => row.dataset.archiveTocId, cursorOf, createItem);
+  function cancel() {
+    request?.abort();
+    request = null;
+    windowRows.restore();
+    before = initialBefore;
+    after = initialAfter;
+    status.textContent = "";
+  }
   async function load(side) {
-    if (!root.open || busy) return;
+    if (!root.open || request) return;
     const cursor = side === "before" ? before : after;
     if (!cursorValid(cursor)) return;
-    busy = true;
+    const controller = new AbortController();
+    request = controller;
+    const active = () => request === controller && root.open;
     status.textContent = "Загрузка соседних глав…";
-    const oldTop = scroll.scrollTop;
-    const oldHeight = scroll.scrollHeight;
     try {
       const params = new URLSearchParams({ [side]: cursor, limit: "60" });
       const reply = await fetch(endpoint + "?" + params, {
         credentials: "same-origin",
         cache: "no-store",
-        headers: { Accept: "application/json" }
+        headers: { Accept: "application/json" },
+        signal: controller.signal,
       });
+      if (!active()) return;
       if (!reply.ok) throw new Error("Archive TOC access unavailable");
       const page = await reply.json();
+      if (!active()) return;
       if (!page || !Array.isArray(page.items) || page.items.length > 60 ||
           !page.items.every(validItem) ||
           (page.next_cursor != null && !cursorValid(page.next_cursor))) {
         throw new Error("Invalid archive TOC metadata");
       }
-      const fragment = document.createDocumentFragment();
-      for (const item of page.items) {
-        if (seen.has(item.chapter_id)) continue;
-        seen.add(item.chapter_id);
-        fragment.append(createItem(item));
+      const result = windowRows.extend(side, page.items);
+      if (!result) {
+        status.textContent = "Прокрутите ещё раз.";
+        return;
       }
       if (side === "before") {
-        list.prepend(fragment);
-        scroll.scrollTop = oldTop + scroll.scrollHeight - oldHeight;
         before = page.next_cursor;
+        if (result.evicted) after = result.opposite;
       } else {
-        list.append(fragment);
         after = page.next_cursor;
+        if (result.evicted) before = result.opposite;
       }
-      status.textContent = "Загружено сохранённых глав: " + seen.size;
+      status.textContent = "Загружено сохранённых глав: " + result.count + " (в окне)";
     } catch {
-      status.textContent = "Не удалось загрузить соседние главы. Повторите прокрутку.";
+      if (active()) status.textContent = "Не удалось загрузить соседние главы. Повторите прокрутку.";
     } finally {
-      busy = false;
+      if (request === controller) request = null;
     }
   }
 
   root.addEventListener("toggle", () => {
     if (root.open) {
+      cancel();
       oldOverflow = document.body.style.overflow;
       document.body.style.overflow = "hidden";
       close.focus();
-      // Starting scroll is scoped to the modal, not the reading document.
-      const containerTop = scroll.getBoundingClientRect().top;
-      const box = current.getBoundingClientRect();
-      scroll.scrollTop = Math.max(0, scroll.scrollTop +
-        box.top - containerTop - scroll.clientHeight / 2 + box.height / 2);
+      centerTocRow(scroll, current);
     } else {
+      cancel();
       document.body.style.overflow = oldOverflow;
       trigger.focus();
     }
   });
   scroll.addEventListener("scroll", () => {
-    if (!root.open || busy) return;
+    if (!root.open || request) return;
     if (before && scroll.scrollTop < 220) void load("before");
     else if (after && scroll.scrollHeight - scroll.clientHeight - scroll.scrollTop < 220)
       void load("after");

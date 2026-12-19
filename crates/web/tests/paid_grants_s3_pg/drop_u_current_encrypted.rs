@@ -127,6 +127,23 @@ pub(super) async fn verify(
     assert_eq!(authorized.pinned, pinned);
     assert_eq!(authorized.encrypted, before);
     assert_eq!(authorized.access, CurrentFreeAccess::Open);
+    let flow_authority = format!(
+        "SELECT public.flow_reading_current_free({version},decode('{}','hex'))",
+        hex::encode(reader_digest)
+    );
+    // Real C-owned publication, encrypted manifest and authenticated login.
+    // No issue from the same edition without an actual current live scope.
+    assert_eq!(pg(url, &flow_authority), "t");
+    assert_eq!(
+        pg(
+            url,
+            &format!(
+                "SELECT public.flow_reading_current_free({version},decode('{}','hex'))",
+                "00".repeat(32)
+            )
+        ),
+        "f"
+    );
     server_source::verify(
         url,
         book,
@@ -152,7 +169,61 @@ pub(super) async fn verify(
             .unwrap_err(),
         DeliveryError::Hidden
     );
-    live_chromium::verify(&app, chapter, version, &browser_token, false).await;
+    // Use the actual encrypted reader, not a synthetic delivery response.
+    // The existing FLOW worker supplies a live epoch and the browser must
+    // receive its signed offer from the real post-render confirmation.
+    use tor_recommendations::domain::flow_engine::witness::{Key, Keyring};
+    let (runtime, mut worker) =
+        tor_web::flow_exposure::Runtime::new(accounts.clone(), ORIGIN.to_owned(), false, None);
+    worker.prepare().await.unwrap();
+    let runtime =
+        runtime.with_compact_engine(Keyring::new(Key::new(1, [23; 32]).unwrap(), None).unwrap());
+    let flow_app = runtime.attach(app.clone());
+    let collector = worker.spawn_managed();
+    live_chromium::verify_flow(&flow_app, chapter, version, &browser_token).await;
+    assert_eq!(
+        pg(
+            url,
+            &format!(
+                "SELECT count(DISTINCT g.sid) FROM flow_reading_grants g
+                 JOIN flow_reading_editions e ON e.sid=g.sid AND e.edition=g.edition
+                 WHERE g.edition={version} AND e.segments<>0"
+            )
+        ),
+        "2"
+    );
+    // Exercise the same immutable encrypted edition under login-preview.
+    // Reuse the one-book test fence; production rollout remains closed.
+    server_source::fixture_policy_fence(Some(book));
+    pg(
+        url,
+        &format!(
+            "UPDATE books SET guest_read_mode='login_preview',
+             guest_open_through_chapter_no=0,guest_policy_revision=guest_policy_revision+1
+             WHERE id={book}"
+        ),
+    );
+    assert_eq!(pg(url, &flow_authority), "t");
+    live_chromium::verify_restricted(&flow_app, chapter, version, &source_token).await;
+    assert_eq!(
+        pg(
+            url,
+            &format!(
+                "SELECT count(DISTINCT g.sid) FROM flow_reading_grants g
+                 JOIN flow_reading_editions e ON e.sid=g.sid AND e.edition=g.edition
+                 WHERE g.edition={version} AND e.segments<>0"
+            )
+        ),
+        "3"
+    );
+    pg(
+        url,
+        &format!(
+            "UPDATE books SET guest_read_mode='open',
+             guest_policy_revision=guest_policy_revision+1 WHERE id={book}"
+        ),
+    );
+    server_source::fixture_policy_fence(None);
     assert_eq!(
         issue_saved_encrypted_free_grant(&authority, signer.as_ref(), pinned, &browser_digest)
             .await
@@ -283,6 +354,7 @@ pub(super) async fn verify(
         &format!("UPDATE books SET admin_hold=true WHERE id={book}"),
     );
     assert_eq!(grant().await.unwrap_err(), DeliveryError::Hidden);
+    assert_eq!(pg(url, &flow_authority), "f");
     assert_eq!(saved().await.unwrap_err(), DeliveryError::Hidden);
     assert_eq!(
         private_get(&app, &saved_path, Some(&reader_token))
@@ -299,6 +371,7 @@ pub(super) async fn verify(
         ),
     );
     assert_eq!(grant().await.unwrap_err(), DeliveryError::Hidden);
+    assert_eq!(pg(url, &flow_authority), "f");
     // The historical pin remains readable even when the chapter is PAID.
     let retained = saved().await.unwrap();
     assert_eq!(retained.pinned, pinned);
@@ -308,7 +381,20 @@ pub(super) async fn verify(
         private_get(&app, &current_path, None).await.status(),
         StatusCode::NOT_FOUND
     );
-    live_chromium::verify(&app, chapter, version, &browser_token, true).await;
+    live_chromium::verify(&flow_app, chapter, version, &browser_token, true).await;
+    assert_eq!(
+        pg(
+            url,
+            &format!(
+                "SELECT count(DISTINCT g.sid) FROM flow_reading_grants g
+                 JOIN flow_reading_editions e ON e.sid=g.sid AND e.edition=g.edition
+                 WHERE g.edition={version} AND e.segments<>0 AND g.source=1"
+            )
+        ),
+        "1"
+    );
+    // All fixture browser contexts and the loopback HTTP listener are gone.
+    assert!(collector.shutdown_after_http_drained().await);
     let archived = private_get(&app, &archive_path, Some(&reader_token)).await;
     assert_cipher_page(archived, version, true).await;
     assert_eq!(

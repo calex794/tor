@@ -43,6 +43,15 @@ pub fn requested(demo: bool) -> Result<(bool, bool), &'static str> {
     )
 }
 
+pub fn record_startup(mode: (bool, bool), ready: bool) {
+    worker_runtime::record_startup(
+        Worker::Schedule,
+        env::var("TOR_SCHEDULED_RELEASE_WORKER_ENABLED").as_deref() == Ok("0"),
+        mode.0,
+        ready,
+    );
+}
+
 fn ready(probe: Result<(), &'static str>, required: bool) -> Result<bool, &'static str> {
     match probe {
         Ok(()) => Ok(true),
@@ -100,7 +109,7 @@ async fn drain_due_book_slots(author: &PgAuthoring, allow_paid: bool) -> Result<
         // worker reclaiming the same occurrence after its lease expires.
         let token = generate_session_token();
         let Some(claim) = author
-            .claim_due_book_slot_scoped(&token, allow_paid)
+            .claim_due_book_slot_scoped_with_jitter(&token, allow_paid, true)
             .await?
         else {
             break;
@@ -132,6 +141,7 @@ pub fn start(pending: Pending) -> tokio::task::JoinHandle<()> {
     worker_runtime::started(Worker::Schedule);
     println!("TOR S058 scheduled release worker enabled");
     println!("TOR S058 paid schedule release enabled={allow_paid}");
+    println!("TOR S058 schedule jitter enabled=true");
     tokio::spawn(async move {
         let mut interval = tokio::time::interval(std::time::Duration::from_secs(15));
         interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);

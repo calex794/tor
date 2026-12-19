@@ -7,7 +7,7 @@ use std::{
     sync::Arc,
     time::Duration,
 };
-use tokio::sync::Semaphore;
+use tokio::sync::{Semaphore, SemaphorePermit};
 use tor_books::repositories::{
     cover_publications::PgPublicCoverPublications,
     cover_slots::{PgCoverSlots, PublicCoverKind},
@@ -19,7 +19,40 @@ pub struct CoverDelivery {
     slots: PgCoverSlots,
     objects: Arc<dyn CoverObjectStore>,
     publications: Option<PgPublicCoverPublications>,
-    inflight: Arc<Semaphore>,
+    reads: Arc<CoverReads>,
+}
+
+struct CoverReads {
+    active: Semaphore,
+    waiting: Semaphore,
+}
+
+impl CoverReads {
+    fn new() -> Self {
+        Self {
+            active: Semaphore::new(6),
+            waiting: Semaphore::new(24),
+        }
+    }
+
+    // Let a short burst of HOME cards drain in FIFO order. No transaction,
+    // storage request or object buffer exists until an active permit is held.
+    async fn admit(&self, kind: PublicCoverKind) -> Result<SemaphorePermit<'_>, CoverError> {
+        if let Ok(permit) = self.active.try_acquire() {
+            return Ok(permit);
+        }
+        if !matches!(kind, PublicCoverKind::Card) {
+            return Err(CoverError::Unavailable);
+        }
+        let _waiting = self
+            .waiting
+            .try_acquire()
+            .map_err(|_| CoverError::Unavailable)?;
+        tokio::time::timeout(Duration::from_millis(250), self.active.acquire())
+            .await
+            .map_err(|_| CoverError::Unavailable)?
+            .map_err(|_| CoverError::Unavailable)
+    }
 }
 
 impl CoverDelivery {
@@ -29,7 +62,7 @@ impl CoverDelivery {
             objects,
             publications: None,
             // Every request is capped at 8 MiB; bound worst-case resident bytes.
-            inflight: Arc::new(Semaphore::new(6)),
+            reads: Arc::new(CoverReads::new()),
         }
     }
 
@@ -225,12 +258,7 @@ impl CoverDelivery {
         if book_id <= 0 {
             return Ok(None);
         }
-        // Reject excess concurrent requests, including their S3 allocations.
-        let _permit = self
-            .inflight
-            .clone()
-            .try_acquire_owned()
-            .map_err(|_| CoverError::Unavailable)?;
+        let _permit = self.reads.admit(kind).await?;
         let object = self
             .slots
             .public_variant(book_id, kind)
@@ -269,5 +297,52 @@ impl CoverDelivery {
             return Ok(None);
         }
         Ok(Some(bytes))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::task::{Context, Waker};
+    use PublicCoverKind::{Card, Main};
+
+    #[tokio::test]
+    async fn six_active_reads_bound_the_burst_and_cancelled_waiters_leave() {
+        let reads = CoverReads::new();
+        let mut active = Vec::new();
+        for _ in 0..6 {
+            active.push(reads.admit(Card).await.unwrap());
+        }
+        assert!(reads.admit(Main).await.is_err());
+        let mut queued = Vec::new();
+        for _ in 0..24 {
+            let mut request = Box::pin(reads.admit(Card));
+            let mut cx = Context::from_waker(Waker::noop());
+            assert!(request.as_mut().poll(&mut cx).is_pending());
+            queued.push(request);
+        }
+        assert!(reads.admit(Card).await.is_err());
+        assert_eq!(reads.waiting.available_permits(), 0);
+        drop(active.pop());
+        let first = queued.remove(0).await.unwrap();
+        assert_eq!(reads.active.available_permits(), 0);
+        assert_eq!(reads.waiting.available_permits(), 1);
+        drop(queued);
+        assert_eq!(reads.waiting.available_permits(), 24);
+        drop(first);
+        drop(active);
+        assert_eq!(reads.active.available_permits(), 6);
+    }
+
+    #[tokio::test]
+    async fn stalled_reads_release_the_wait_budget_without_starting_more_io() {
+        let reads = CoverReads::new();
+        let held = reads.active.acquire_many(6).await.unwrap();
+        let blocked = reads.admit(Card).await;
+        assert!(matches!(blocked, Err(CoverError::Unavailable)));
+        assert_eq!(reads.waiting.available_permits(), 24);
+        assert_eq!(reads.active.available_permits(), 0);
+        drop(held);
+        assert!(reads.admit(Card).await.is_ok());
     }
 }

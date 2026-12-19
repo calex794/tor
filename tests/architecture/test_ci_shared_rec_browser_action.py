@@ -26,7 +26,8 @@ class SharedRecBrowserActionTests(unittest.TestCase):
                 for required in (
                     "    runs-on: ubuntu-24.04",
                     "lane: [current, historical]", "fail-fast: false",
-                    "image: postgres:18", "persist-credentials: false",
+                    ("image: public.ecr.aws/docker/library/postgres:18"
+                              if filename == "tor-integration.yml" else "image: postgres:18"), "persist-credentials: false",
                     "shared-key: postgres-runtime-no-debug-v1", "node-version: '22'",
                 ):
                     self.assertIn(required, job)
