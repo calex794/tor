@@ -262,6 +262,17 @@ async fn book_toc(
 async fn book_error(state: &AppState, status: StatusCode) -> Response {
     book_error_pages::public_book_error(state, status).await
 }
+// Keep the reviewed route handler identity; composition lives in its module.
+async fn book_detail(
+    state: State<AppState>,
+    id: Path<u64>,
+    uri: OriginalUri,
+    query: Query<TocQuery>,
+    headers: axum::http::HeaderMap,
+    observation: editorial_http::display::Issuer,
+) -> Response {
+    book_detail_http::book_detail(state, id, uri, query, headers, observation).await
+}
 async fn denied_reader_api(Path(_id): Path<u64>) -> Response {
     auth_cookies::private_response(StatusCode::NOT_FOUND, &[])
 }
@@ -359,7 +370,7 @@ fn make_router_with_paid_checkout(
     let api = tor_books::api::router(repo.clone());
     // Only real authenticated PG routers may capture referral book query links.
     // This layer runs *after* book_detail has accepted public visibility.
-    let book_router = Router::new().route("/books/{id}", get(book_detail_http::book_detail));
+    let book_router = Router::new().route("/books/{id}", get(book_detail));
     let book_router = match follow_control.clone() {
         Some(control) => book_router.route_layer(axum::middleware::from_fn_with_state(
             control,
