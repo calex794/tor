@@ -44,7 +44,11 @@ impl Runtime {
         }
     }
 
-    pub(crate) fn with_covers(mut self, covers: Option<crate::cover_delivery::CoverDelivery>) -> Self {
+    #[must_use]
+    pub(crate) fn with_covers(
+        mut self,
+        covers: Option<crate::cover_delivery::CoverDelivery>,
+    ) -> Self {
         self.covers = covers;
         self
     }
