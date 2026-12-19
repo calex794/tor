@@ -106,9 +106,7 @@ pub(super) fn panel_observed(
 
 /// The contextual source, not a generic catalogue fallback, owns the "similar"
 /// label. Keep the existing feedback forms available in a native disclosure.
-pub(super) fn book_detail_items(
-    feed: &Feed,
-) -> Vec<&tor_recommendations::domain::feedback::FeedItem> {
+pub(super) fn book_detail_items(feed: &Feed) -> Vec<&tor_recommendations::domain::feedback::FeedItem> {
     let similar: Vec<_> = feed
         .items
         .iter()
@@ -137,7 +135,10 @@ pub(super) fn book_detail_panel(
     if items.is_empty() {
         return String::new();
     }
-    let label = if items.iter().all(|item| item.reason == "similar_by_content" && item.source == "content") {
+    let label = if items
+        .iter()
+        .all(|item| item.reason == "similar_by_content" && item.source == "content")
+    {
         "Похожие книги"
     } else {
         "Что почитать дальше"
@@ -157,13 +158,20 @@ pub(super) fn book_detail_panel(
                 editorial: None,
             },
         );
-        let cover = html::book_card_parts::mini_cover(id, u64::try_from(id).is_ok_and(|id| covers.contains(&id)));
+        let cover = html::book_card_parts::mini_cover(
+            id,
+            u64::try_from(id).is_ok_and(|id| covers.contains(&id)),
+        );
         let _ = write!(
             cards,
             r#"<article class="book-detail-cover-card" data-rec-card{proof}><a class="book-detail-cover-link" data-rec-link data-flow-link href="/books/{id}" title="{title}" aria-label="{title}">{cover}</a></article>"#
         );
         if let Some(revision) = item.feedback_revision {
-            let _ = write!(preferences, "<p>{title}</p>{}", choice_form(&item.book_id, revision, true, csrf));
+            let _ = write!(
+                preferences,
+                "<p>{title}</p>{}",
+                choice_form(&item.book_id, revision, true, csrf)
+            );
         }
     }
     let preferences = if preferences.is_empty() {
