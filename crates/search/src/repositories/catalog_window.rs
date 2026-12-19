@@ -1,6 +1,7 @@
 //! B-18: previous/next catalog pages without OFFSET or client cursor stacks.
 //! Visibility and bound facets are identical to the public F-02 search.
 //! A "before" request runs the reverse indexed keyset, then restores display order.
+use super::catalog_extras::CatalogScope;
 use super::discovery_match::discovery_match;
 use super::{catalog, CatalogFacets, PgSearch};
 use crate::domain::{normalize_genre, validate_browse, CatalogSort, SearchBook, SearchError};
@@ -34,7 +35,7 @@ impl PgSearch {
                 anchor,
                 limit,
                 order,
-                self.viewer_digest.as_ref(),
+                self.catalog_scope(),
             )
             .await;
         }
@@ -182,7 +183,7 @@ async fn read_previous_page(
     before: &str,
     limit: usize,
     sort: CatalogSort,
-    digest: Option<&[u8; 32]>,
+    scope: CatalogScope<'_>,
 ) -> Result<CatalogWindow, SearchError> {
     let lexical = matches!(
         sort,
@@ -207,7 +208,7 @@ async fn read_previous_page(
             CatalogSort::Relevance => super::discovery_match::RELEVANCE_BACKWARD,
             _ => return Err(SearchError::Invalid),
         };
-        let sql = catalog::scoped_sql(base, digest, 9);
+        let sql = scope.sql(base, 9);
         // scoped_sql combines static SQL with a fixed bind index; values stay bound.
         let mut query = sqlx::query(sqlx::AssertSqlSafe(sql.into_owned()))
             .bind(filters.term.trim())
@@ -218,8 +219,11 @@ async fn read_previous_page(
             .bind(genre.as_deref())
             .bind(tag.as_deref())
             .bind(fandom.as_deref());
-        if let Some(digest) = digest {
+        if let Some(digest) = scope.digest {
             query = query.bind(digest.as_slice());
+        }
+        if let Some(value) = scope.value() {
+            query = query.bind(value);
         }
         query.fetch_all(pool).await
     } else {
@@ -235,7 +239,7 @@ async fn read_previous_page(
         } else {
             PREVIOUS_NEWEST
         };
-        let sql = catalog::scoped_sql(base, digest, 8);
+        let sql = scope.sql(base, 8);
         // scoped_sql combines static SQL with a fixed bind index; values stay bound.
         let mut query = sqlx::query(sqlx::AssertSqlSafe(sql.into_owned()))
             .bind(filters.term.trim())
@@ -245,8 +249,11 @@ async fn read_previous_page(
             .bind(genre.as_deref())
             .bind(tag.as_deref())
             .bind(fandom.as_deref());
-        if let Some(digest) = digest {
+        if let Some(digest) = scope.digest {
             query = query.bind(digest.as_slice());
+        }
+        if let Some(value) = scope.value() {
+            query = query.bind(value);
         }
         query.fetch_all(pool).await
     })

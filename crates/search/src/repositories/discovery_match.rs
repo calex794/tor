@@ -19,7 +19,14 @@ macro_rules! discovery_match {
               LIKE ('%' || replace(replace(replace(
                   translate(lower($1::text), 'ё', 'е'), '!', '!!'), '%', '!%'), '_', '!_') || '%')
               ESCAPE '!'
-          ))"
+          )
+          OR (char_length(btrim($1::text))>=3 AND books.owner_user_id IN (
+            SELECT u.id FROM users u LEFT JOIN account_settings a ON a.user_id=u.id
+            WHERE u.account_state='active' AND
+              (a.handle=lower(ltrim(btrim($1::text),'@')) OR
+               (strpos(lower(u.display_name),u.email_normalized)=0
+                AND lower(u.display_name)=lower(btrim($1::text))))
+          )))"
     };
 }
 

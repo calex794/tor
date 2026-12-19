@@ -1,3 +1,4 @@
+pub mod catalog_filters;
 pub mod public_pages;
 pub mod seo;
 pub mod seo_analytics;

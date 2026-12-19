@@ -1,4 +1,5 @@
 pub mod catalog;
+mod catalog_extras;
 pub mod catalog_window;
 mod discovery_match;
 pub mod public_pages;
@@ -31,12 +32,14 @@ pub struct PgSearch {
     pool: PgPool,
     /// Per-request authentication scope. Never shared or mutated across actors.
     viewer_digest: Option<[u8; 32]>,
+    catalog_extras: crate::domain::catalog_filters::CatalogExtras,
 }
 impl PgSearch {
     pub fn new(pool: PgPool) -> Self {
         Self {
             pool,
             viewer_digest: None,
+            catalog_extras: Default::default(),
         }
     }
 
@@ -47,6 +50,20 @@ impl PgSearch {
         Self {
             pool: self.pool.clone(),
             viewer_digest: digest,
+            catalog_extras: self.catalog_extras.clone(),
+        }
+    }
+
+    /// Attach normalized request-local filters to the existing repository.
+    pub fn with_catalog_extras(mut self, extras: crate::domain::catalog_filters::CatalogExtras) -> Self {
+        self.catalog_extras = extras;
+        self
+    }
+
+    fn catalog_scope(&self) -> catalog_extras::CatalogScope<'_> {
+        catalog_extras::CatalogScope {
+            digest: self.viewer_digest.as_ref(),
+            extras: &self.catalog_extras,
         }
     }
 
@@ -99,7 +116,7 @@ impl PgSearch {
             genre.as_deref(),
             tag.as_deref(),
             fandom.as_deref(),
-            self.viewer_digest.as_ref(),
+            self.catalog_scope(),
         )
         .await
     }
@@ -193,7 +210,7 @@ impl PgSearch {
                 after,
                 limit,
                 direction,
-                self.viewer_digest.as_ref(),
+                self.catalog_scope(),
             )
             .await;
         }
@@ -203,7 +220,7 @@ impl PgSearch {
             after_id,
             limit,
             direction,
-            self.viewer_digest.as_ref(),
+            self.catalog_scope(),
         )
         .await
     }
