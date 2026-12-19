@@ -35,7 +35,7 @@ fn render(days: i32, report: Option<&ReadingSessionReport>) -> axum::response::H
         )
         .expect("String");
     }
-    body.push_str(r#"<section class="book-section-card"><h2>Завершённые зарегистрированные сессии</h2><p>Сводка по всему сайту. День UTC означает день закрытия сессии, не день чтения. Текущий день неполный. Незакрытые сессии сюда не входят.</p><p>Активное время — оценка по клиентским сигналам. Сессия не равна уникальному человеку. Пустая сессия не доказывает чтение; отсутствующий день не означает нулевую аудиторию. Доля охвата всех читателей неизвестна.</p>"#);
+    body.push_str(r#"<section class="book-section-card"><h2>Завершённые измеренные сессии</h2><p>Сводка по всему сайту. День UTC означает день закрытия сессии, не день чтения. Текущий день неполный. Незакрытые сессии сюда не входят.</p><p>Активное время — оценка по клиентским сигналам. Сессия не равна уникальному человеку. Гостевая сессия относится только к одной загрузке текста, без объединения вкладок или повторных посещений. Гостевые итоги показаны отдельно в составе общего числа. Пустая сессия не доказывает чтение; отсутствующий день не означает нулевую аудиторию. Доля охвата всех читателей неизвестна.</p>"#);
     if let Some(report) = report {
         write!(
             body,
@@ -47,7 +47,7 @@ fn render(days: i32, report: Option<&ReadingSessionReport>) -> axum::response::H
         if report.rows.is_empty() {
             body.push_str(r#"<p data-testid="flow-reading-empty">Нет сохранённых итогов. Охват неизвестен.</p>"#);
         } else {
-            body.push_str(r#"<table data-testid="flow-reading-daily"><thead><tr><th>Дата закрытия UTC</th><th>Сессии</th><th>Видимая вкладка, сек.</th><th>Оценка активности, сек.</th><th>Редакции в сессиях</th><th>Сегменты в сессиях</th></tr></thead><tbody>"#);
+            body.push_str(r#"<table data-testid="flow-reading-daily"><thead><tr><th>Дата закрытия UTC</th><th>Сессии</th><th>Видимая вкладка, сек.</th><th>Оценка активности, сек.</th><th>Редакции в сессиях</th><th>Сегменты в сессиях</th><th>Из них гостевые сессии</th><th>Гостевые видимые сек.</th><th>Гостевые активные сек.</th><th>Гостевые редакции</th><th>Гостевые сегменты</th></tr></thead><tbody>"#);
             for row in &report.rows {
                 let day = row
                     .close_day
@@ -57,12 +57,17 @@ fn render(days: i32, report: Option<&ReadingSessionReport>) -> axum::response::H
                     .unwrap_or_else(|| row.close_day.to_string());
                 write!(
                     body,
-                    "<tr><td>{day}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>",
+                    "<tr><td>{day}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>",
                     row.sessions,
                     u128::from(row.foreground_slots) * 30,
                     u128::from(row.engaged_slots) * 30,
                     row.edition_count,
-                    row.segment_bits
+                    row.segment_bits,
+                    row.guest_sessions,
+                    u128::from(row.guest_foreground_slots) * 30,
+                    u128::from(row.guest_engaged_slots) * 30,
+                    row.guest_edition_count,
+                    row.guest_segment_bits
                 )
                 .expect("String");
             }

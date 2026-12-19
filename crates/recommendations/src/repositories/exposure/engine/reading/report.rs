@@ -11,6 +11,11 @@ pub struct ReadingSessionDay {
     pub engaged_slots: u64,
     pub edition_count: u64,
     pub segment_bits: u64,
+    pub guest_sessions: u64,
+    pub guest_foreground_slots: u64,
+    pub guest_engaged_slots: u64,
+    pub guest_edition_count: u64,
+    pub guest_segment_bits: u64,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -40,7 +45,8 @@ impl PgFlowEngine {
         let until_day = checked_at_epoch.div_euclid(86400) + 1;
         let first_day = until_day - i64::from(days);
         let rows = sqlx::query(
-            "SELECT close_day,sessions,foreground_slots,engaged_slots,edition_count,segment_bits
+            "SELECT close_day,sessions,foreground_slots,engaged_slots,edition_count,segment_bits,
+                    guest_sessions,guest_foreground_slots,guest_engaged_slots,guest_edition_count,guest_segment_bits
              FROM public.flow_reading_daily WHERE close_day >= $1 AND close_day < $2
              ORDER BY close_day",
         )
@@ -57,6 +63,11 @@ impl PgFlowEngine {
                 engaged_slots: unsigned(row.try_get("engaged_slots")?)?,
                 edition_count: unsigned(row.try_get("edition_count")?)?,
                 segment_bits: unsigned(row.try_get("segment_bits")?)?,
+                guest_sessions: unsigned(row.try_get("guest_sessions")?)?,
+                guest_foreground_slots: unsigned(row.try_get("guest_foreground_slots")?)?,
+                guest_engaged_slots: unsigned(row.try_get("guest_engaged_slots")?)?,
+                guest_edition_count: unsigned(row.try_get("guest_edition_count")?)?,
+                guest_segment_bits: unsigned(row.try_get("guest_segment_bits")?)?,
             })
         })
         .collect::<Result<Vec<_>, ExposureError>>()?;

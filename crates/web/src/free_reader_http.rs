@@ -231,7 +231,17 @@ async fn grant(
                     .await
             };
             match result {
-                Ok(Some(response)) => return response,
+                Ok(Some(response)) => {
+                    let edition = response
+                        .headers()
+                        .get("x-tor-free-version-id")
+                        .and_then(|value| value.to_str().ok())
+                        .and_then(|value| value.parse::<i64>().ok());
+                    return match edition {
+                        Some(edition) => reading_delivery(response, edition, digest, saved),
+                        None => response,
+                    };
+                }
                 Ok(None) => {}
                 Err(status) => return free_response(private_response(status, &[])),
             }
@@ -254,6 +264,13 @@ async fn grant(
             {
                 return private_response(status, &[]);
             }
+            // Open-policy same-origin SINGLE also needs the existing
+            // render ACK intent. Optional analytics must not deny its text.
+            if matches!(&record, AuthorizedFree::Current(current) if !current.requires_same_origin)
+                && digest.is_some()
+            {
+                let _ = issue_open_intent(&state, digest.as_ref(), record.edition(), false).await;
+            }
             record_served_open(
                 &state.accounts,
                 &state.opened,
@@ -262,7 +279,12 @@ async fn grant(
             )
             .await;
         }
-        return free_source_response_with_identity(bytes, record.edition());
+        return reading_delivery(
+            free_source_response_with_identity(bytes, record.edition()),
+            record.edition().version_id,
+            digest,
+            saved,
+        );
     }
     // Recheck after signing to prevent a stale capability after a hide, age
     // revocation or publication change during the storage call.
@@ -290,7 +312,31 @@ async fn grant(
         sha256,
         size_bytes: record.size_bytes,
     });
-    free_response(private_response(response, &[]))
+    reading_delivery(
+        free_response(private_response(response, &[])),
+        record.version_id,
+        digest,
+        saved,
+    )
+}
+
+// A current signed-in read still uses the post-render FREE acknowledgement.
+// Saved and anonymous sources have no new-pin acknowledgement.
+pub(crate) fn reading_delivery(
+    response: Response,
+    edition: i64,
+    digest: Option<[u8; 32]>,
+    saved: bool,
+) -> Response {
+    use crate::flow_exposure::ReadingSource;
+    let source = if saved {
+        ReadingSource::Saved
+    } else if digest.is_none() {
+        ReadingSource::Guest
+    } else {
+        return response;
+    };
+    crate::flow_exposure::delivered(response, edition, digest, source)
 }
 
 async fn issue_open_intent(
@@ -444,7 +490,18 @@ async fn confirm_open(
         .record_confirmed_for_session(actor, chapter, version, &confirm.sha256, Some(&digest))
         .await
     {
-        Ok(true) => private_response(StatusCode::NO_CONTENT, &[]),
+        Ok(true) => {
+            let mut response = private_response(StatusCode::NO_CONTENT, &[]);
+            response
+                .extensions_mut()
+                .insert(crate::flow_exposure::ReadingDelivery(
+                    crate::flow_exposure::ReadingPage {
+                        edition: version,
+                        binding: digest,
+                    },
+                ));
+            response
+        }
         Ok(false) => private_response(StatusCode::CONFLICT, &[]),
         Err(_) => private_response(StatusCode::SERVICE_UNAVAILABLE, &[]),
     }

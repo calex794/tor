@@ -253,24 +253,22 @@ async fn append_reading(
     headers: &HeaderMap,
     packets: &[reading_transport::SignedFrame],
 ) -> Result<(u64, u64), ExposureError> {
-    let token = state
-        .cookies
-        .session_token(headers)
-        .ok_or(ExposureError::Forbidden)?;
+    let (binding, guest) = super::reading::binding(state, headers)?;
     let epoch = state.gate.epoch().ok_or(ExposureError::Unavailable)?;
-    let binding = session_token_digest(&token);
-    state
-        .accounts
-        .active_session_user(&binding)
-        .await
-        .map_err(|_| ExposureError::Unavailable)?
-        .ok_or(ExposureError::Forbidden)?;
+    if !guest {
+        state
+            .accounts
+            .active_session_user(&binding)
+            .await
+            .map_err(|_| ExposureError::Unavailable)?
+            .ok_or(ExposureError::Forbidden)?;
+    }
     let keys = collector
         .keys
         .reading_grants()
         .ok_or(ExposureError::Unavailable)?;
     collector
         .store
-        .append_reading_batch(&keys, binding, epoch, packets)
+        .append_scoped_reading_batch(&keys, binding, epoch, packets, guest)
         .await
 }

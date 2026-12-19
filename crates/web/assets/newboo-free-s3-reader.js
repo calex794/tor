@@ -390,7 +390,33 @@
         credentials: "same-origin", cache: "no-store", redirect: "error",
         referrerPolicy: "no-referrer", signal: controller.signal
       };
-      let bytes, expected;
+      let bytes, expected, deliveryOffer = "", guest = "";
+      const rememberDelivery = response => {
+        deliveryOffer = response.headers.get("x-tor-reading-offer") || "";
+        guest = response.headers.get("x-tor-reading-guest") || "";
+      };
+      // Only called after a verified nonempty text render. Current signed-in
+      // readers require the existing ACK; saved and guest renders use their
+      // independent, exact delivery offer instead of creating a new pin.
+      const activateReading = (offer, anonymous = "") => {
+        const readingCsrf = article.dataset.freeS3Saved === "1"
+          ? (article.dataset.flowReadingCsrf || csrf) : csrf;
+        if (!article.isConnected || !article.closest("[data-free-reader]") ||
+            !article.querySelector("span[data-md-start]") ||
+            !/^[A-Za-z0-9_-]{75}$/.test(offer) ||
+            (anonymous ? !/^[A-Za-z0-9_-]{43}$/.test(anonymous) :
+              !/^[A-Za-z0-9_-]{43}$/.test(readingCsrf)) ||
+            document.head.querySelector('meta[name="tor-reading-offer"]')) return;
+        article.dataset.flowRendered = "1";
+        if (!anonymous) article.dataset.flowReadingCsrf = readingCsrf;
+        const marker = document.createElement("meta");
+        marker.name = "tor-reading-offer";
+        marker.content = offer;
+        if (anonymous) marker.dataset.flowGuest = anonymous;
+        const script = document.createElement("script");
+        script.src = "/assets/flow-observations.js?reading=3";
+        document.head.append(marker, script);
+      };
       const cipherOrigin = article.dataset.freeCipherOrigin;
       if (cipherOrigin !== undefined) {
         // Only a server-selected exact encrypted SINGLE shell may use this
@@ -408,6 +434,7 @@
             !/^application\/json\b/i.test(response.headers.get("content-type") || "")) {
           throw Error("encrypted grant denied");
         }
+        rememberDelivery(response);
         const grant = JSON.parse(new TextDecoder("utf-8", { fatal: true })
           .decode(await readBounded(response, 16384)));
         const { decryptFreeGrant } = await import("/assets/newboo-paid-reader.mjs");
@@ -464,6 +491,7 @@
               (plan && (sha256 !== plan.sha256 || size !== String(plan.size_bytes)))) {
             throw Error("invalid same-origin source");
           }
+          rememberDelivery(response);
           bytes = await readBounded(response, sizeBytes);
           expected = { sha256, size_bytes: sizeBytes };
         } else {
@@ -473,6 +501,7 @@
             "/api/v1/chapters/" + encodeURIComponent(chapter) + "/free-grant" + query,
             { ...common, headers: { "Accept": "application/json" } });
           if (grantResponse.status !== 200 || grantResponse.redirected) throw Error("grant denied");
+          rememberDelivery(grantResponse);
           const grant = JSON.parse(new TextDecoder("utf-8", { fatal: true })
             .decode(await readBounded(grantResponse, 16384)));
           if (grant?.schema !== "tor.free-s3-grant.v1" ||
@@ -519,6 +548,11 @@
         throw Error("invalid text");
       }
       render(text);
+      if (article.dataset.freeS3Saved === "1" || article.dataset.freeS3Archive === "1") {
+        if (!guest) activateReading(deliveryOffer);
+      } else if (!/^[A-Za-z0-9_-]{43}$/.test(csrf) && guest) {
+        activateReading(deliveryOffer, guest);
+      }
       // Book bookmark is not an open. Only report the exact FREE edition
       // after verified bytes have been downloaded, hashed and rendered.
       // An archived/pinned read must never create a new historical pin.
@@ -528,12 +562,16 @@
         try {
           const recorded = await fetch("/api/v1/chapters/" + encodeURIComponent(chapter) + "/free-open", {
             method: "POST", credentials: "same-origin", cache: "no-store",
-            redirect: "error", keepalive: true,
+            redirect: "error", keepalive: true, referrerPolicy: "no-referrer",
             headers: { "Content-Type": "application/json",
               "X-CSRF-Token": csrf },
             body: JSON.stringify({ version_id: version, sha256: actual })
           });
           article.dataset.freeOpenConfirmed = recorded.status === 204 ? "1" : "0";
+          // A failed ACK is never converted into current FREE evidence.
+          if (recorded.status === 204) {
+            activateReading(recorded.headers.get("x-tor-reading-offer") || "");
+          }
         } catch {
           // A failed acknowledgement is not a proven saved edition. Text is
           // already visible; a later successful read may confirm the open.

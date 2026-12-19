@@ -910,6 +910,36 @@ export function installPaidIssueReporter(root, article, blocks, chapter, purchas
 
 // The selected-source function declaration is appended by the existing Rust asset handler.
 export const loadSelectedPaidText = (root, body) => readSelectedPaidText(root, body);
+
+// The delivery offer is deliberately carried separately from the grant JSON.
+// The caller mounts only after successful cryptographic verification/render.
+export async function loadLegacyPaidText(root, body) {
+  const reply = await fetch("/api/v1/reader/chapters/" + root.dataset.chapterId + "/delivery-grants", {
+    method: "POST", credentials: "same-origin", cache: "no-store",
+    redirect: "error", referrerPolicy: "no-referrer",
+    headers: {"Content-Type":"application/json", "X-CSRF-Token":root.dataset.csrfToken},
+    body: JSON.stringify(body),
+  });
+  requireValue(reply.status === 200 && reply.ok && !reply.redirected);
+  const decoded = await decryptPaidGrant(await reply.json(), root.dataset.chapterId, root.dataset.s3Origin);
+  return {...decoded, readingOffer:reply.headers?.get?.("x-tor-reading-offer") || ""};
+}
+
+export function startFlowReading(article, csrf, offer) {
+  if (!article?.isConnected || !article.querySelector(".reader-piece__text") ||
+      !/^[A-Za-z0-9_-]{75}$/.test(offer || "") ||
+      !/^[A-Za-z0-9_-]{43}$/.test(csrf || "") ||
+      document.head.querySelector('meta[name="tor-reading-offer"]')) return;
+  article.dataset.flowRendered = "1";
+  article.dataset.flowFragmented = "1";
+  article.dataset.flowReadingCsrf = csrf;
+  const marker = document.createElement("meta");
+  marker.name = "tor-reading-offer";
+  marker.content = offer;
+  const script = document.createElement("script");
+  script.src = "/assets/flow-observations.js?reading=3";
+  document.head.append(marker, script);
+}
 export async function startPaidReader(root) {
   const chapter = checkedId(root.dataset.chapterId);
   const purchase = checkedId(root.dataset.purchaseId);
@@ -922,13 +952,9 @@ export async function startPaidReader(root) {
   const completion = root.querySelector("[data-paid-completion]");
   requireValue(status && article && resume && completion);
   status.textContent = "Проверяем покупку и загружаем защищённую версию…";
-  const { versionId, text, plaintextSha256 } = root.dataset.paidVerifiedSource === "1"
+  const { versionId, text, plaintextSha256, readingOffer } = root.dataset.paidVerifiedSource === "1"
     ? await loadSelectedPaidText(root, { purchase_id: purchase })
-    : await decryptPaidGrant(await api("/api/v1/reader/chapters/" + chapter + "/delivery-grants", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
-      body: JSON.stringify({ purchase_id: purchase }),
-    }), chapter, s3Origin);
+    : await loadLegacyPaidText(root, { purchase_id: purchase });
   let revision = 0;
   const url = "/api/v1/me/progress/purchased";
   const lookup = new URLSearchParams({
@@ -1042,6 +1068,7 @@ export async function startPaidReader(root) {
     completion.replaceChildren(button, message);
   }
   status.textContent = "Оплаченная версия " + versionId + " · Защищённая загрузка завершена";
+  startFlowReading(article, csrf, readingOffer);
 }
 
 if (typeof document !== "undefined") {

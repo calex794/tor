@@ -210,7 +210,12 @@ pub(super) async fn read_pack(
         "x-robots-tag",
         HeaderValue::from_static("noindex, nofollow"),
     );
-    response
+    crate::flow_exposure::delivered(
+        response,
+        edition.version_id(),
+        Some(session_token_digest(&token)),
+        crate::flow_exposure::ReadingSource::Archive,
+    )
 }
 
 #[cfg(test)]
