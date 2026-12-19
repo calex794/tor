@@ -4,6 +4,7 @@ from datetime import datetime
 import json
 import os
 import re
+import time
 from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import build_opener, HTTPRedirectHandler, Request
@@ -178,6 +179,27 @@ def cleanup(api, *, target=None, apply=False):
     return selected
 
 
+def verify_sweep(api, selected):
+    """A 202 only acknowledges the request. Recheck once for the whole batch."""
+    if not selected:
+        return
+    time.sleep(20)
+    for run_id in selected:
+        try:
+            run = api.request(f"actions/runs/{run_id}")
+        except HTTPError as exc:
+            if exc.code != 404:
+                raise
+            print(f"::warning::Run {run_id} no longer accessible after cleanup")
+            continue
+        if run.get("run_attempt") != 1:
+            print(f"Run {run_id} changed attempt, leaving it alone.")
+        elif run.get("status") == "completed":
+            print(f"Run {run_id} final result: {run['conclusion']}")
+        else:
+            print(f"::warning::Run {run_id} still {run.get('status')}, cancellation unconfirmed")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--apply", action="store_true")
@@ -191,11 +213,23 @@ def main():
         if event == "pull_request":
             with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as payload:
                 data = json.load(payload)
-            head = (data.get("pull_request") or {}).get("head") or {}
+            pr = data.get("pull_request") or {}
+            head = pr.get("head") or {}
             if (data.get("action") != "closed" or not target or int(target) != data.get("number")
                     or (head.get("repo") or {}).get("full_name") != REPOSITORY):
                 parser.error("missing same-repository closed PR identity")
-    cleanup(GitHub(), target=int(target) if target else None, apply=args.apply)
+            # Schedules can be delayed. Reuse an existing merge event, without
+            # starting another job or granting a branch-wide sweep on plain close.
+            base = pr.get("base") or {}
+            if (pr.get("merged") is True and base.get("ref") == "main"
+                    and (base.get("repo") or {}).get("full_name") == REPOSITORY
+                    and os.getenv("GITHUB_REF") == "refs/heads/main"):
+                print(f"PR #{int(target)} merged into main, checking all closed PRs.")
+                target = None
+    api = GitHub()
+    selected = cleanup(api, target=int(target) if target else None, apply=args.apply)
+    if args.apply and not target:
+        verify_sweep(api, selected)
 
 
 if __name__ == "__main__":
