@@ -608,7 +608,8 @@ async fn s034_paid_minio_actual_signed_get_from_postgres_purchase() {
     assert!(visible_html.contains(&format!(
         "href=\"/read/paid/{chapter_two}?purchase_id={purchase_two_id}\""
     )));
-    assert!(visible_html.contains("1,75 ₽"));
+    assert!(visible_html.contains("1,75 PC"));
+    assert!(!visible_html.contains("1,75 ₽"));
     assert!(!visible_html.contains(&format!("href=\"/reader/{locked_chapter}\"")));
     assert!(!visible_html.contains("Unpurchased body never in TOC"));
     assert!(!visible_html.contains("SECRET_DRAFT_CHAPTER"));
