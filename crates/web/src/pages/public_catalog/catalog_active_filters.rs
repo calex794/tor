@@ -32,8 +32,8 @@ pub(super) fn render(request: &CatalogPageQuery<'_>) -> String {
             .filter(|(index, _)| *index != removed)
             .map(|(_, (_, key, value))| format!("{key}={}", encode_search_term(value)))
             .collect();
-        if matches!(request.sort, "oldest" | "newest" | "title" | "author")
-            && request.sort != "oldest"
+        if matches!(request.sort, "newest" | "title" | "author")
+            || (request.sort == "relevance" && params.iter().any(|value| value.starts_with("q=")))
         {
             params.push(format!("sort={}", request.sort));
         }
