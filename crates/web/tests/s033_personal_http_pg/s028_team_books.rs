@@ -254,6 +254,35 @@ async fn s028_team_book_association_requires_two_owners_and_member_removal_never
     assert!(member_view.contains(&format!("Owner Book {stamp}")));
     assert!(member_view.contains(&format!("Member Book {stamp}")));
     assert!(member_view.contains(&format!("TeamDraft{stamp}")));
+    // The real public shelf must never treat an attached draft as public.
+    let rec = tor_recommendations::repositories::PgRecommendations::new(pool.clone());
+    let hidden_shelves = rec.book_page_shelves(None, owner_book_id).await.unwrap();
+    assert!(hidden_shelves.team.is_empty());
+    assert!(hidden_shelves.creator_top.is_empty());
+
+    // Isolated fixture: publish only the two linked books for this read-model
+    // proof, leaving the team's third book private. Restore draft visibility
+    // before continuing the existing author workflow.
+    let set_visibility = |visibility: &str| {
+        let sql = format!(
+            "UPDATE books SET visibility='{visibility}' WHERE id IN ({owner_book_id},{member_book_id})"
+        );
+        let output = std::process::Command::new("psql")
+            .args(["-X", "-v", "ON_ERROR_STOP=1", "--dbname", &url, "--command", &sql])
+            .output()
+            .expect("disposable PostgreSQL fixture");
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    };
+    set_visibility("public");
+    let public_shelves = rec.book_page_shelves(None, owner_book_id).await.unwrap();
+    assert_eq!(
+        public_shelves.team.iter().map(|card| card.id).collect::<Vec<_>>(),
+        vec![member_book_id]
+    );
     let remove_book = format!("{book_path}/{member_book_id}/remove");
     assert_eq!(
         send(
@@ -283,6 +312,14 @@ async fn s028_team_book_association_requires_two_owners_and_member_removal_never
     assert!(!body(send(&app, "GET", &book_path, &owner, "").await)
         .await
         .contains(&format!("Member Book {stamp}")));
+    assert!(
+        rec.book_page_shelves(None, owner_book_id)
+            .await
+            .unwrap()
+            .team
+            .is_empty()
+    );
+    set_visibility("draft");
 
     assert_eq!(
         send(
