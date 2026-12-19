@@ -185,7 +185,10 @@ pub(super) async fn count_filtered(
         Ok(total) => total,
         Err(error)
             if scope.extra_json.is_some()
-                && error.as_database_error().and_then(|db| db.code()).as_deref()
+                && error
+                    .as_database_error()
+                    .and_then(|db| db.code())
+                    .as_deref()
                     == Some("57014") =>
         {
             // An optional exact count must not destroy an otherwise useful page.
