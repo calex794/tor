@@ -1,8 +1,8 @@
 //! B-18: previous/next catalog pages without OFFSET or client cursor stacks.
 //! Visibility and bound facets are identical to the public F-02 search.
 //! A "before" request runs the reverse indexed keyset, then restores display order.
-use super::{catalog, CatalogFacets, PgSearch};
 use super::discovery_match::discovery_match;
+use super::{catalog, CatalogFacets, PgSearch};
 use crate::domain::{normalize_genre, validate_browse, CatalogSort, SearchBook, SearchError};
 use sqlx::{PgPool, Row};
 
@@ -42,7 +42,14 @@ impl PgSearch {
         let previous_cursor = if after.is_some() {
             match page.items.first() {
                 Some(first) => Some(
-                    cursor_for_book(&self.pool, first, order, self.viewer_digest.as_ref(), facets.term).await?,
+                    cursor_for_book(
+                        &self.pool,
+                        first,
+                        order,
+                        self.viewer_digest.as_ref(),
+                        facets.term,
+                    )
+                    .await?,
                 ),
                 None => None,
             }
@@ -68,7 +75,8 @@ async fn cursor_for_book(
     match sort {
         CatalogSort::Oldest | CatalogSort::Newest => Ok(first.id.to_string()),
         CatalogSort::Relevance => {
-            let query_sql = catalog::scoped_sql(super::discovery_match::RELEVANCE_CURSOR, digest, 3);
+            let query_sql =
+                catalog::scoped_sql(super::discovery_match::RELEVANCE_CURSOR, digest, 3);
             // The same server-owned rank expression generates the page key.
             let mut query = sqlx::query_scalar(sqlx::AssertSqlSafe(query_sql.into_owned()))
                 .bind(term.trim())
@@ -176,7 +184,10 @@ async fn read_previous_page(
     sort: CatalogSort,
     digest: Option<&[u8; 32]>,
 ) -> Result<CatalogWindow, SearchError> {
-    let lexical = matches!(sort, CatalogSort::Title | CatalogSort::Author | CatalogSort::Relevance);
+    let lexical = matches!(
+        sort,
+        CatalogSort::Title | CatalogSort::Author | CatalogSort::Relevance
+    );
     let (_, language, genre) = validate_browse(
         filters.term,
         filters.language,

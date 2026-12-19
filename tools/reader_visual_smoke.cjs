@@ -100,9 +100,10 @@ async function inspect(page, name, where) {
     // The approved V5 catalogue deliberately has no visible title row.
     // Keep an accessible, named heading and verify its visually hidden geometry.
     const heading = page.getByRole('heading', { level: 1, name: 'Каталог', exact: true });
-    assert.equal(await heading.count(), 1, name + ': catalogue heading missing or duplicated');
-    assert.equal(await page.locator('.catalog-v5').getAttribute('aria-labelledby'), 'catalog-title');
-    assert.equal(await heading.getAttribute('id'), 'catalog-title');
+    assert(await heading.count() === 1, name + ': catalogue heading missing or duplicated');
+    assert(await page.locator('.catalog-v5').getAttribute('aria-labelledby') === 'catalog-title',
+      name + ': catalogue section lost its accessible label');
+    assert(await heading.getAttribute('id') === 'catalog-title', name + ': incorrect heading id');
     const hidden = await heading.evaluate(node => {
       const css = getComputedStyle(node);
       const rect = node.getBoundingClientRect();

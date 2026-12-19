@@ -218,7 +218,10 @@ mod tests {
         assert_eq!(CatalogSort::parse(Some("newest")), Ok(CatalogSort::Newest));
         assert_eq!(CatalogSort::parse(Some("title")), Ok(CatalogSort::Title));
         assert_eq!(CatalogSort::parse(Some("author")), Ok(CatalogSort::Author));
-        assert_eq!(CatalogSort::parse(Some("relevance")), Ok(CatalogSort::Relevance));
+        assert_eq!(
+            CatalogSort::parse(Some("relevance")),
+            Ok(CatalogSort::Relevance)
+        );
         for invalid in ["", "latest", "newest;drop", "NEWEST"] {
             assert_eq!(CatalogSort::parse(Some(invalid)), Err(SearchError::Invalid));
         }

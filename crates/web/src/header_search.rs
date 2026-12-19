@@ -1,5 +1,5 @@
 //! SEARCH-V2.1: bounded, live-session suggestions; full results use /catalog.
-use super::{AppState, auth_cookies, cover_http, pages, public_reader_http};
+use super::{auth_cookies, cover_http, pages, public_reader_http, AppState};
 use axum::{
     extract::{Query, State},
     http::HeaderMap,

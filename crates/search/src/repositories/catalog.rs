@@ -1,7 +1,7 @@
 //! F-02: PostgreSQL keyset catalog. All predicates precede pagination.
 //! Oldest and newest use fixed SQL, never a client-provided ORDER BY fragment.
-use super::CatalogFacets;
 use super::discovery_match::discovery_match;
+use super::CatalogFacets;
 use crate::domain::{CatalogSort, SearchBook, SearchError, SearchPage};
 use sqlx::{PgPool, Row};
 use std::borrow::Cow;

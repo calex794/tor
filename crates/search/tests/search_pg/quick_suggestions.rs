@@ -68,7 +68,10 @@ async fn f_03_quick_suggestions_prefix_alias_and_visibility() {
                 .browse_catalog_page(facets, None, None, 2, Some(sort))
                 .await
                 .unwrap();
-            assert_eq!(page.items.iter().map(|b| b.id).collect::<Vec<_>>(), vec![ids[0]]);
+            assert_eq!(
+                page.items.iter().map(|b| b.id).collect::<Vec<_>>(),
+                vec![ids[0]]
+            );
         }
         if term == &alias {
             assert_eq!(
@@ -78,7 +81,11 @@ async fn f_03_quick_suggestions_prefix_alias_and_visibility() {
         }
     }
     assert!(search.quick_suggestions("я").await.unwrap().is_empty());
-    assert!(search.quick_suggestions(&format!("{alias}%absent")).await.unwrap().is_empty());
+    assert!(search
+        .quick_suggestions(&format!("{alias}%absent"))
+        .await
+        .unwrap()
+        .is_empty());
     for n in 5..=15 {
         sqlx::query(
             "INSERT INTO books(source_identity,target_language,title,visibility,access_level)
@@ -118,7 +125,13 @@ async fn f_03_quick_suggestions_prefix_alias_and_visibility() {
             .await
             .unwrap();
         let back = search
-            .browse_catalog_page(facets, None, second.previous_cursor.as_deref(), 2, Some(sort))
+            .browse_catalog_page(
+                facets,
+                None,
+                second.previous_cursor.as_deref(),
+                2,
+                Some(sort),
+            )
             .await
             .unwrap();
         assert_eq!(first.items, back.items, "{sort}: reverse cursor mismatch");

@@ -157,7 +157,11 @@ fn allow_pinned_search(response: &mut Response) {
         }
         policy.replacen(
             &dialog,
-            &format!("script-src '{}' '{}';", dialog_integrity(), search_integrity()),
+            &format!(
+                "script-src '{}' '{}';",
+                dialog_integrity(),
+                search_integrity()
+            ),
             1,
         )
     };

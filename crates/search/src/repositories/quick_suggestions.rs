@@ -1,5 +1,9 @@
 //! SEARCH-V2.1: indexed, bounded prefix and title-alias suggestions.
-use super::{catalog::scoped_sql, discovery_match::{discovery_match, relevance_rank}, PgSearch};
+use super::{
+    catalog::scoped_sql,
+    discovery_match::{discovery_match, relevance_rank},
+    PgSearch,
+};
 use crate::domain::SearchError;
 use sqlx::Row;
 use std::time::Duration;
@@ -66,13 +70,21 @@ impl PgSearch {
         if term.chars().count() < 2 {
             return Ok(Vec::new());
         }
-        let _permit = PERMITS.try_acquire().map_err(|_| SearchError::Unavailable)?;
-        tokio::time::timeout(Duration::from_millis(350), self.read_quick_suggestions(term))
-            .await
-            .map_err(|_| SearchError::Unavailable)?
+        let _permit = PERMITS
+            .try_acquire()
+            .map_err(|_| SearchError::Unavailable)?;
+        tokio::time::timeout(
+            Duration::from_millis(350),
+            self.read_quick_suggestions(term),
+        )
+        .await
+        .map_err(|_| SearchError::Unavailable)?
     }
 
-    async fn read_quick_suggestions(&self, term: &str) -> Result<Vec<QuickSuggestion>, SearchError> {
+    async fn read_quick_suggestions(
+        &self,
+        term: &str,
+    ) -> Result<Vec<QuickSuggestion>, SearchError> {
         let needle = normalized(term);
         let sql = scoped_sql(SQL, self.viewer_digest.as_ref(), 2);
         let mut tx = self

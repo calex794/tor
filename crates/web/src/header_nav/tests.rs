@@ -135,7 +135,11 @@ fn search_enables_only_exact_pinned_asset_without_relaxing_other_sources() {
     allow_pinned_dialog(&mut reply);
     allow_pinned_search(&mut reply);
     let policy = reply.headers()["content-security-policy"].to_str().unwrap();
-    assert!(policy.contains(&format!("'{}' '{}'", dialog_integrity(), search_integrity())));
+    assert!(policy.contains(&format!(
+        "'{}' '{}'",
+        dialog_integrity(),
+        search_integrity()
+    )));
     assert!(!policy.contains("script-src 'self'"));
     assert!(!policy.contains("unsafe-inline"));
     assert_eq!(reply.headers()[header::CACHE_CONTROL], "no-store");
@@ -144,7 +148,10 @@ fn search_enables_only_exact_pinned_asset_without_relaxing_other_sources() {
         search_scope: Some("example-scope".to_owned()),
         ..Visitor::default()
     };
-    let html = render_for(include_str!("../../templates/layout.html").to_owned(), &visitor);
+    let html = render_for(
+        include_str!("../../templates/layout.html").to_owned(),
+        &visitor,
+    );
     assert!(html.contains(&format!("integrity=\"{}\"", search_integrity())));
     assert!(html.contains("data-search-scope=\"example-scope\""));
 }

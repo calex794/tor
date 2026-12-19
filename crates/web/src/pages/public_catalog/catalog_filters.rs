@@ -157,7 +157,9 @@ mod tests {
         request.genre = Some("Fantasy");
         request.sort = "relevance";
         let html = render(&request, Some("list"));
-        assert!(html.contains("href=\"/catalog?q=marvel%20%26%20dc&amp;sort=relevance&amp;view=list\""));
+        assert!(
+            html.contains("href=\"/catalog?q=marvel%20%26%20dc&amp;sort=relevance&amp;view=list\"")
+        );
         assert!(html.contains("value=\"relevance\" selected"));
     }
 

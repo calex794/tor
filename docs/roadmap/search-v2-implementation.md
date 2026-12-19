@@ -41,3 +41,9 @@ Independent shared-header slice, based on the approved SEARCH-V2.1 mock and CATA
 - Keep both original PR histories; combined acceptance is required before either change can be considered released. No production deployment.
 
 - UI-01 test DOM now models multiple listeners and an absent search form; the original preference assertions must still pass. Reuse the latest independently corrected CATALOG-V5 test baseline, not its superseded revision.
+
+### Combined candidate follow-up
+- Apply all 16 rustfmt hunks reported by the exact combined revision's preflight; keep the private theme-cookie regression's original assertions and model multiple DOM listeners.
+- Fix the catalogue browser assertion to use the script's existing boolean assertion helper. Retain all accessible-heading checks.
+- The registration/publishing acceptance now checks the exact published book link in the gallery and in the combined author/genre query, rather than expecting the original author text on a V5 card.
+- The prior combined candidate passed HTTP load, Rust fuzz smoke and Cargo-perf. Full integration did not reach runtime tests because preflight failed. The separate catalogue historical-browser run also hit a container registry rate limit; do not treat that as application failure or loosen required CI.
