@@ -217,6 +217,10 @@ impl Runtime {
         self.compact.as_ref().map(|collector| {
             CompactWorker::spawn(
                 collector.store(),
+                tor_commerce::repositories::book_sales::PgBookSales::new(
+                    self.accounts.pool().clone(),
+                ),
+                tor_reading::repositories::audience::PgAudience::new(self.accounts.pool().clone()),
                 collector.wake(),
                 self.compact_only.then(|| Arc::clone(&self.counters)),
                 collector.cards_enabled,

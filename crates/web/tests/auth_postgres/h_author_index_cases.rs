@@ -307,13 +307,7 @@ pub(super) async fn published_catalog_card(app: &Router, book_id: i64) {
     // V5 cards show genres; the original author remains searchable.
     let by_author = send(
         app,
-        request(
-            "GET",
-            "/catalog?q=Alice&genre=fantasy",
-            "",
-            "",
-            ORIGIN,
-        ),
+        request("GET", "/catalog?q=Alice&genre=fantasy", "", "", ORIGIN),
     )
     .await;
     assert_eq!(by_author.status(), StatusCode::OK);

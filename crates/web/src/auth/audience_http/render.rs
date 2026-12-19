@@ -113,6 +113,11 @@ pub(super) fn page(
     period_form(&mut body, days, observed.0, false);
     catalog_snapshot::section(&mut body, days, catalogue, true);
     overview::reports(&mut body, days, observed.0);
+    write!(
+        body,
+        r#"<p><a href="/odmen/audience?view=publication_trends&amp;days={days}">Динамика публикаций и продолжений</a></p>"#
+    )
+    .expect("String");
     body.push_str(r#"<div class="audience-overview__details"><h2>Подробная статистика</h2>"#);
     observed::section(&mut body, observed.1, observed.2);
     hours::section(&mut body, days, traffic);

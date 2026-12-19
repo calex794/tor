@@ -52,7 +52,11 @@ pub fn detail_with_covers_with_demand_page(
     } else {
         String::new()
     };
-    let mut extras = String::new();
+    let mut extras = format!(
+        r#"<section class="author-book-workspace__panel" aria-label="Статистика книги">
+<h2>Статистика книги</h2><p><a href="/books/{}/stats/reading?days=7">Чтение, возвраты и продажи</a> · <a href="/books/{}/stats">Все показатели и CSV</a></p></section>"#,
+        book.id, book.id
+    );
     if uploads_enabled {
         write!(extras, r#"<section class="author-book-workspace__panel" aria-label="Обложки книги">
 <h2>Обложки книги</h2><p class="author-book-workspace__hint">{}</p>
