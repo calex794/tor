@@ -137,7 +137,7 @@ impl CatalogScope<'_> {
                              OR ({param}->>'price' IN ('free','free_only')
                                  AND c.access_level='free' AND c.price_amount=0)
                          )
-                     ) AND ({param}->>'price'<>'free_only' OR NOT EXISTS (
+                     ) AND ({param}->>'price' IS DISTINCT FROM 'free_only' OR NOT EXISTS (
                          SELECT 1 {chapter_gate} AND c.access_level='paid'
                      ))
                      END

@@ -223,6 +223,9 @@ async fn catalog_v5_real_chapter_price_and_range_match_before_pagination() {
     // A free chapter and a paid chapter on the same book cannot
     // independently satisfy an incompatible price range.
     for (price, low, high, expected) in [
+        ("", 100, 100, 2),
+        ("", 0, 0, 2),
+        ("", 0, 100, 3),
         ("paid", 100, 100, 2),
         ("paid", 0, 99, 0),
         ("free", 0, 0, 2),

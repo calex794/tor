@@ -371,6 +371,13 @@ async function discoveryToMeaningfulRead(browser, viewport, width, height, bookI
       viewport + ': reader login did not restore completed state');
     assert(pg('SELECT count(*) FROM reader_chapter_completions WHERE chapter_id=' + chapterId) === '1',
       viewport + ': reader login duplicated a completion');
+    for (const [state, expected] of [['read', true], ['unread', false], ['reading', false]]) {
+      const result = await reader.goto(base + '/catalog?' + new URLSearchParams({ ...filters, library: state }));
+      assert(result.status() === 200 && (await bookLink(reader, bookId).count() === 1) === expected,
+        viewport + ': completed book in wrong reading state ' + state);
+      if (expected) assert(await reader.locator('.catalog-v5__reader').getByText('Прочитано 1/1').isVisible(),
+        viewport + ': completed count absent from real catalog');
+    }
     console.log('TOR Loop 02 ' + viewport +
       ' PASS: guest discovery -> public sample -> authenticated ChapterCompletedV1 exactly once');
   } finally {
