@@ -7,13 +7,10 @@ use tor_recommendations::{
     domain::{
         exposure::ExposureError,
         flow_engine::{
-            audience::{
-                project_account_reach, AccountReachKey, AccountReachProjection, ReachScope,
-            },
+            audience::{project_account_reach, AccountReachKey, ReachScope},
             projection::Masks,
             witness::Tag,
         },
-        reach_sketch::ReachSketch,
     },
     repositories::exposure::PgFlowEngine,
 };
@@ -21,9 +18,7 @@ use tor_recommendations::{
 type PageRow = (i64, bool, Vec<u8>, Vec<u8>, Vec<u8>);
 type ReceiptRow = (i16, Vec<u8>, Vec<u8>, Vec<u8>);
 
-pub(crate) struct Trial {
-    schema: String,
-}
+pub(crate) struct Trial;
 
 fn decode_masks(values: [Vec<u8>; 3]) -> Result<Masks, ExposureError> {
     let mut result = [0; 3];
@@ -35,48 +30,46 @@ fn decode_masks(values: [Vec<u8>; 3]) -> Result<Masks, ExposureError> {
 
 impl Trial {
     pub(crate) async fn create(f: &Fixture) -> Self {
-        let schema = format!("fn_reach_engine_{}", f.actor);
         let mut owner = f.flow_next_owner().await;
         for statement in [
-            format!("CREATE SCHEMA {schema}"),
-            format!(
-                "CREATE TABLE {schema}.reach_day(
-                    day_ms bigint NOT NULL CHECK(day_ms>=0 AND day_ms%86400000=0),
-                    scope bigint NOT NULL CHECK(scope>=0),
-                    domain bigint NOT NULL CHECK(domain>0),
-                    covered_views bigint NOT NULL CHECK(covered_views>0),
-                    sketch bytea NOT NULL CHECK(octet_length(sketch) BETWEEN 13 AND 205),
-                    PRIMARY KEY(day_ms,scope,domain))"
-            ),
-            format!("GRANT USAGE ON SCHEMA {schema} TO tor_app"),
-            format!("GRANT SELECT,INSERT,UPDATE ON {schema}.reach_day TO tor_app"),
+            "CREATE SCHEMA flow_reach_candidate",
+            "CREATE TABLE flow_reach_candidate.coverage(
+                day_ms bigint NOT NULL CHECK(day_ms>=0 AND day_ms%86400000=0),
+                scope bigint NOT NULL CHECK(scope>=0),
+                domain bigint NOT NULL CHECK(domain>0),
+                covered_views bigint NOT NULL CHECK(covered_views>0),
+                PRIMARY KEY(day_ms,scope,domain))",
+            "CREATE TABLE flow_reach_candidate.sketch(
+                day_ms bigint NOT NULL, scope bigint NOT NULL, domain bigint NOT NULL,
+                bytes bytea NOT NULL CHECK(octet_length(bytes) BETWEEN 13 AND 205),
+                PRIMARY KEY(day_ms,scope,domain),
+                FOREIGN KEY(day_ms,scope,domain)
+                REFERENCES flow_reach_candidate.coverage(day_ms,scope,domain) ON DELETE CASCADE)",
+            "GRANT USAGE ON SCHEMA flow_reach_candidate TO tor_app",
+            "GRANT SELECT,INSERT,UPDATE ON ALL TABLES IN SCHEMA flow_reach_candidate TO tor_app",
         ] {
             sqlx::query(sqlx::AssertSqlSafe(statement))
                 .execute(&mut owner)
                 .await
                 .unwrap();
         }
-        Self { schema }
+        Self
     }
 
     pub(crate) async fn remove(self, f: &Fixture) {
         let mut owner = f.flow_next_owner().await;
-        for statement in [
-            format!("DROP TABLE {}.reach_day", self.schema),
-            format!("DROP SCHEMA {}", self.schema),
-        ] {
-            sqlx::query(sqlx::AssertSqlSafe(statement))
-                .execute(&mut owner)
-                .await
-                .unwrap();
-        }
+        sqlx::query("DROP SCHEMA flow_reach_candidate CASCADE")
+            .execute(&mut owner)
+            .await
+            .unwrap();
     }
 
     pub(crate) async fn snapshot(&self, pool: &PgPool) -> Vec<(i64, i64, Vec<u8>)> {
-        sqlx::query_as(sqlx::AssertSqlSafe(format!(
-            "SELECT scope,covered_views,sketch FROM {}.reach_day ORDER BY scope,day_ms,domain",
-            self.schema
-        )))
+        sqlx::query_as(
+            "SELECT scope,covered_views,bytes FROM flow_reach_candidate.coverage
+             JOIN flow_reach_candidate.sketch USING(day_ms,scope,domain)
+             ORDER BY scope,day_ms,domain",
+        )
         .fetch_all(pool)
         .await
         .unwrap()
@@ -143,7 +136,7 @@ impl Trial {
             receipts.push((masks, key.admit(page, &binding, Some(actor))));
         }
         let result = project_account_reach(page, issued, cards, prior, !registered, &receipts)?;
-        self.persist(tx, &result).await?;
+        PgFlowEngine::apply_candidate_reach(tx, std::slice::from_ref(&result)).await?;
         // Execute the same code used by the normal worker before COMMIT.
         // A capacity error here must also undo the preceding sketch writes.
         if PgFlowEngine::project_next_in_transaction(tx).await? != Some(page) {
@@ -161,66 +154,83 @@ impl Trial {
         Ok(true)
     }
 
-    async fn persist(
-        &self,
-        tx: &mut Transaction<'_, Postgres>,
-        result: &AccountReachProjection,
-    ) -> Result<(), ExposureError> {
-        // BTreeMap order is site (scope=0), then book ID. The fixture
-        // exercises bounded per-page writes, not the final grouped SQL plan.
-        for (scope, delta) in &result.scopes {
-            let scope = match *scope {
-                ReachScope::Site => 0,
-                ReachScope::Book(book) => book,
-            };
-            let domain =
-                i64::try_from(delta.sketch.domain()).map_err(|_| ExposureError::Unavailable)?;
-            let inserted = sqlx::query(sqlx::AssertSqlSafe(format!(
-                "INSERT INTO {}.reach_day(day_ms,scope,domain,covered_views,sketch)
-                 VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING",
-                self.schema
-            )))
-            .bind(result.day_ms)
-            .bind(scope)
-            .bind(domain)
-            .bind(delta.covered_views)
-            .bind(delta.sketch.encode())
-            .execute(&mut **tx)
-            .await?;
-            if inserted.rows_affected() == 1 {
-                continue;
-            }
-            let bytes: Vec<u8> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-                "SELECT sketch FROM {}.reach_day
-                 WHERE day_ms=$1 AND scope=$2 AND domain=$3 FOR UPDATE",
-                self.schema
-            )))
-            .bind(result.day_ms)
-            .bind(scope)
-            .bind(domain)
-            .fetch_one(&mut **tx)
-            .await?;
-            let mut sketch = ReachSketch::decode(&bytes).map_err(|_| ExposureError::Unavailable)?;
-            let changed = sketch
-                .merge(&delta.sketch)
-                .map_err(|_| ExposureError::Unavailable)?;
-            let replacement = changed.then(|| sketch.encode());
-            let updated = sqlx::query(sqlx::AssertSqlSafe(format!(
-                "UPDATE {}.reach_day SET covered_views=covered_views+$4,
-                 sketch=COALESCE($5,sketch) WHERE day_ms=$1 AND scope=$2 AND domain=$3",
-                self.schema
-            )))
-            .bind(result.day_ms)
-            .bind(scope)
-            .bind(domain)
-            .bind(delta.covered_views)
-            .bind(replacement)
-            .execute(&mut **tx)
-            .await?;
-            if updated.rows_affected() != 1 {
-                return Err(ExposureError::Unavailable);
-            }
+    /// Exercise cross-page coalescing, repeated identities and incompatible epochs.
+    pub(crate) async fn check_grouped(&self, pool: &PgPool, card: CardObservation) {
+        let key = AccountReachKey::new(1, [7; 32]).unwrap();
+        let other = AccountReachKey::new(2, [8; 32]).unwrap();
+        let cards = [card, card];
+        let mut pages = Vec::new();
+        for index in 1..=8_u8 {
+            let page = [index; 32];
+            let actor = Some(i64::from(index % 2 + 1));
+            let binding = key.bind(page, actor).unwrap();
+            let receipt = ([3, 3, 0], key.admit(page, &binding, actor));
+            pages.push(project_account_reach(page, 0, &cards, [0; 3], true, &[receipt]).unwrap());
         }
-        Ok(())
+        let mut tx = pool.begin().await.unwrap();
+        assert_eq!(
+            PgFlowEngine::apply_candidate_reach(&mut tx, &pages)
+                .await
+                .unwrap(),
+            2
+        );
+        tx.commit().await.unwrap();
+
+        // New page, same account and same book. Coverage advances, HLL bytes do not.
+        let page = [9; 32];
+        let binding = key.bind(page, Some(1)).unwrap();
+        let receipt = ([3, 3, 0], key.admit(page, &binding, Some(1)));
+        let duplicate =
+            project_account_reach(page, 0, &cards, [0; 3], true, &[receipt]).unwrap();
+        let mut tx = pool.begin().await.unwrap();
+        assert_eq!(
+            PgFlowEngine::apply_candidate_reach(&mut tx, &[duplicate])
+                .await
+                .unwrap(),
+            0
+        );
+        tx.commit().await.unwrap();
+        let rows: Vec<(i64, i64, Vec<u8>)> = sqlx::query_as(
+            "SELECT scope,covered_views,bytes FROM flow_reach_candidate.coverage
+             JOIN flow_reach_candidate.sketch USING(day_ms,scope,domain)
+             WHERE day_ms=0 ORDER BY scope",
+        )
+        .fetch_all(pool)
+        .await
+        .unwrap();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0].0, 0);
+        assert_eq!(rows[1].0, card.book_id);
+        assert_eq!(rows[0].1, 18);
+        assert_eq!(rows[1].1, 18);
+        let mut expected = pages[0].scopes[&ReachScope::Site].sketch.clone();
+        expected
+            .merge(&pages[1].scopes[&ReachScope::Site].sketch)
+            .unwrap();
+        assert_eq!(rows[0].2, expected.encode());
+        assert_eq!(rows[1].2, expected.encode());
+
+        // Key rotation and UTC-day boundaries must create separate rows.
+        let binding = other.bind(page, Some(1)).unwrap();
+        let receipt = ([3, 3, 0], other.admit(page, &binding, Some(1)));
+        let rotated = project_account_reach(page, 0, &cards, [0; 3], true, &[receipt]).unwrap();
+        let next_day =
+            project_account_reach(page, 86_400_000, &cards, [0; 3], true, &[receipt]).unwrap();
+        let mut tx = pool.begin().await.unwrap();
+        assert_eq!(
+            PgFlowEngine::apply_candidate_reach(&mut tx, &[rotated, next_day])
+                .await
+                .unwrap(),
+            4
+        );
+        tx.rollback().await.unwrap();
+        let count: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM flow_reach_candidate.coverage WHERE day_ms<86400001",
+        )
+        .fetch_one(pool)
+        .await
+        .unwrap();
+        assert_eq!(count, 2);
+        println!("FLOW_HLL_GROUPED_STORAGE_OK pages=8 keys=2 unchanged_writes=0 rotation=true");
     }
 }

@@ -224,6 +224,7 @@ async fn engine_durable_receipts_and_grouped_rollup() {
         .await
         .unwrap();
     tx.commit().await.unwrap();
+    trial.check_grouped(&f.pool, f.card(0)).await;
     trial.remove(&f).await;
     f.cleanup().await;
 }

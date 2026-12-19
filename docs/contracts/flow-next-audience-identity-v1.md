@@ -99,3 +99,7 @@ The exact engine worker now shares a transaction-scoped projection method with i
 ### HLL-04C synchronization with grouped FLOW-SCALE
 
 The synchronized engine keeps the accepted grouped worker path (up to eight pages and 64 receipts) and its ordered shard locks. The transaction-scoped single-page witness delegates to that same grouped implementation with limit one. Existing contention and multi-page acceptance tests are retained, and the isolated HLL fixture continues to verify rollback and replay. No production identity or reach writes are enabled.
+
+### HLL-05A candidate: bounded grouped storage repository
+
+The candidate F-owned repository coalesces up to eight page projections by UTC day, observed scope and hash domain. Ordered coverage upserts fence concurrent scope creation. Compact sketches are separately stored; only new or changed register bytes are written. The real exact-worker fixture uses this method in its transaction and checks eight-page coalescing, repeated identity with zero sketch rewrites, epoch/day separation and rollback. The fixed candidate schema is installed exclusively by the disposable fixture owner, not a production migration. HTTP identity, retention/erasure authorization and activation remain separate gates. This is a storage implementation candidate, not installed or enabled collection.
