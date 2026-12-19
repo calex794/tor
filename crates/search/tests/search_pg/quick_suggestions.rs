@@ -63,7 +63,7 @@ async fn f_03_quick_suggestions_prefix_alias_and_visibility() {
             fandom: None,
         };
         assert_eq!(search.count_catalog(facets).await.unwrap(), 1);
-        for sort in ["oldest", "newest", "title", "author"] {
+        for sort in ["oldest", "newest", "title", "author", "relevance"] {
             let page = search
                 .browse_catalog_page(facets, None, None, 2, Some(sort))
                 .await
@@ -99,7 +99,16 @@ async fn f_03_quick_suggestions_prefix_alias_and_visibility() {
         fandom: None,
     };
     assert_eq!(search.count_catalog(facets).await.unwrap(), 12);
-    for sort in ["oldest", "newest", "title", "author"] {
+    let quick = search.quick_suggestions(&prefix).await.unwrap();
+    let ranked = search
+        .browse_catalog_page(facets, None, None, 8, Some("relevance"))
+        .await
+        .unwrap();
+    assert_eq!(
+        quick.iter().map(|b| b.id).collect::<Vec<_>>(),
+        ranked.items.iter().map(|b| b.id).collect::<Vec<_>>()
+    );
+    for sort in ["oldest", "newest", "title", "author", "relevance"] {
         let first = search
             .browse_catalog_page(facets, None, None, 2, Some(sort))
             .await
