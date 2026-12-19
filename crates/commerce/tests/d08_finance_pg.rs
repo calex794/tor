@@ -17,6 +17,9 @@ use tor_commerce::{
 };
 use tor_contracts::paid_delivery::{ChapterVersionRef, PositiveId};
 
+#[path = "support/flow_site_sales.rs"]
+mod flow_site_sales;
+
 #[path = "d08_finance_pg/s038_wallet_race.rs"]
 mod s038_wallet_race;
 
@@ -494,6 +497,7 @@ async fn d_08_single_purchase_posts_exact_credit_and_hold_once() {
     assert_eq!(other.current.unwrap().recipient_net_minor, Some(0));
     let admin = sales.report(f.book, 7, None).await.unwrap().unwrap();
     assert_eq!(admin.current.unwrap().recipient_net_minor, None);
+    flow_site_sales::assert_reconciled(&f.pool).await;
     f.pool.close().await;
 }
 

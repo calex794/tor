@@ -1,4 +1,7 @@
 use super::*;
+
+#[path = "../support/flow_site_sales.rs"]
+mod flow_site_sales;
 use tor_commerce::repositories::{
     direct_swaps::{PgDirectSwaps, SwapError},
     swap_intent::DirectSwapIntent,
@@ -224,6 +227,7 @@ async fn d_06_swap_atomically_reverses_source_and_posts_target() {
             .await,
         Err(SwapError::Conflict)
     );
+    flow_site_sales::assert_reconciled(&pool).await;
     pool.close().await;
 }
 

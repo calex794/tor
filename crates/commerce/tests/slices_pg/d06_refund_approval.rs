@@ -11,6 +11,9 @@ use tor_commerce::repositories::{
 };
 use tor_contracts::paid_delivery::{DeliveryError, PositiveId};
 
+#[path = "../support/flow_site_sales.rs"]
+mod flow_site_sales;
+
 pub(super) struct RefundFixture {
     pub(super) pool: PgPool,
     pub(super) buyer: i64,
@@ -285,6 +288,7 @@ async fn d_06_refund_approve_atomically_returns_wallet_and_reverses_20_80_split(
         .await
         .unwrap();
     assert!(!readable, "approved refund revokes the old paid right");
+    flow_site_sales::assert_reconciled(&f.pool).await;
     d06_approval_cleanup(f).await;
 }
 

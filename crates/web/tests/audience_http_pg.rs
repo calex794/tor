@@ -259,6 +259,30 @@ async fn audience_admin_live_authority_real_c_progress_replay_and_database_failu
     assert!(html.contains(&format!("AUDIENCE-HIDDEN-TITLE-{stamp}")));
     assert!(html.contains("Показы HOME, 24 ч."));
     assert!(html.contains("Завершения глав"));
+    for (cookie, status) in [
+        ("", StatusCode::UNAUTHORIZED),
+        (cookies[1].as_str(), StatusCode::FORBIDDEN),
+        (cookies[2].as_str(), StatusCode::FORBIDDEN),
+        (cookies[0].as_str(), StatusCode::OK),
+    ] {
+        let response = call(
+            &app,
+            "GET",
+            "/odmen/audience/commerce?days=7",
+            cookie,
+            "",
+            "",
+        )
+        .await;
+        assert_eq!(response.status(), status);
+        private(&response);
+        let html = page(response).await;
+        assert_eq!(
+            html.contains("Готовая финансовая сводка"),
+            status == StatusCode::OK
+        );
+        assert_eq!(html.contains("flow-book-sales"), status == StatusCode::OK);
+    }
     let sales = format!("/odmen/audience/commerce?days=7&book_id={book}");
     for (cookie, status) in [
         ("", StatusCode::UNAUTHORIZED),
