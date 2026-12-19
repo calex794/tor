@@ -180,8 +180,7 @@ impl Trial {
         let page = [9; 32];
         let binding = key.bind(page, Some(1)).unwrap();
         let receipt = ([3, 3, 0], key.admit(page, &binding, Some(1)));
-        let duplicate =
-            project_account_reach(page, 0, &cards, [0; 3], true, &[receipt]).unwrap();
+        let duplicate = project_account_reach(page, 0, &cards, [0; 3], true, &[receipt]).unwrap();
         let mut tx = pool.begin().await.unwrap();
         assert_eq!(
             PgFlowEngine::apply_candidate_reach(&mut tx, &[duplicate])
