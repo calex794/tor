@@ -217,6 +217,7 @@ mod tests {
             tags: vec!["<Тег>".into()],
             fandoms: vec!["Marvel".into()],
             creator_user_id: Some(1),
+            completed_chapter_ids: Vec::new(),
         };
         let html = render(
             &metadata,
