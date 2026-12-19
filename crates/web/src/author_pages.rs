@@ -163,9 +163,8 @@ pub fn layers_index_for_owner(
                         LayerTermKind::Lifetime => "бессрочно",
                     };
                     format!(
-                        "Последняя опубликованная цена {},{:02} ₽ · {term}",
-                        price / 100,
-                        price % 100
+                        "Последняя опубликованная цена {} PC · {term}",
+                        crate::pc_amount::amount(price)
                     )
                 }
                 None if layer.status == "blocked" => "Состав и цена недоступны".to_owned(),
@@ -374,7 +373,7 @@ mod tests {
             "genres",
             "tags",
             "fandoms",
-            "chapter_price_override_minor",
+            "chapter_price_override_pc",
             "team_id",
             "opening_mode",
             "opening_enabled",
@@ -402,7 +401,7 @@ mod tests {
             "tags",
             "fandoms",
             "source_url",
-            "chapter_price_override_minor",
+            "chapter_price_override_pc",
             "team_id",
             "project_status",
             "project_vk_url",
@@ -523,7 +522,7 @@ mod tests {
         assert!(html.contains("href=\"/me/layers/92/books\""));
         assert!(!html.contains("href=\"/me/layers/93/books\""));
         assert!(html.contains("Заблокирован"));
-        assert!(html.contains("123,45 ₽ · 30 дней"));
+        assert!(html.contains("123,45 PC · 30 дней"));
         assert!(!html.contains("action=\"/me/layers/91/metadata\""));
         assert!(!html.contains("name=\"expected_revision\""));
         assert!(html.contains("&lt;script&gt;Не доверять&lt;/script&gt;"));

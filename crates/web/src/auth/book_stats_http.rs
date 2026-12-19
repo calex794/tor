@@ -55,7 +55,7 @@ async fn load(
 }
 
 fn money(value: i64) -> String {
-    format!("{}.{:02}", value / 100, value.rem_euclid(100))
+    crate::pc_amount::amount(value)
 }
 
 pub(super) async fn page(
@@ -72,7 +72,7 @@ pub(super) async fn page(
         "<section class=\"section\"><div class=\"container\"><h1>Статистика книги: {}</h1>\
          <p>Открытия глав: {} · Анонимные: {} · Авторизованные: {} · Уникальные \
          зарегистрированные читатели: {} · Повторные открытия: {}</p>\
-         <p>Покупки: {} · Оборот прямых покупок: {} ₽ · Завершено глав: {} · Благодарностей: {}</p>\
+         <p>Покупки: {} · Оборот прямых покупок: {} PC · Завершено глав: {} · Благодарностей: {}</p>\
          <p>Закладок: {} · Отметок «Нравится»: {} · Оценка произведения: {} (голосов: {}) · Оценка перевода: {} (голосов: {})</p>\
          <p>Открытие страницы не доказывает прочтение. Авторские выплаты и комиссия здесь не рассчитаны.</p>\
          <p>Скачивание CSV соответствует выбранной странице глав.</p>\
@@ -80,7 +80,7 @@ pub(super) async fn page(
          <h2>Главы</h2><div class=\"audience-hours-scroll\" role=\"region\" tabindex=\"0\" aria-label=\"Статистика по главам\" aria-describedby=\"report-scroll-help\">\
          <table class=\"audience-hours-table author-report-table\"><thead><tr><th scope=\"col\">Глава</th><th scope=\"col\">Открытия</th>\
          <th scope=\"col\">Уникальные зарегистрированные</th><th scope=\"col\">Повторы</th><th scope=\"col\">Покупки</th>\
-         <th scope=\"col\">Оборот, ₽</th><th scope=\"col\">Завершения</th><th scope=\"col\">Спасибо</th></tr></thead><tbody>",
+         <th scope=\"col\">Оборот, PC</th><th scope=\"col\">Завершения</th><th scope=\"col\">Спасибо</th></tr></thead><tbody>",
         pages::escape_html(&data.title), data.opens, data.anonymous_opens,
         data.authenticated_opens, data.unique_registered, data.repeat_authenticated,
         data.purchases, money(data.purchase_minor), data.completed, data.thanks,
@@ -132,7 +132,7 @@ pub(super) async fn page(
         "<h2>Динамика за 30 дней</h2><div class=\"audience-hours-scroll\" role=\"region\" tabindex=\"0\" aria-label=\"Динамика за 30 дней\" aria-describedby=\"report-scroll-help\">\
          <table class=\"audience-hours-table author-report-table\"><thead><tr><th scope=\"col\">День (UTC)</th>\
         <th scope=\"col\">Открытия</th><th scope=\"col\">Первые открытия глав</th><th scope=\"col\">Покупки</th>\
-        <th scope=\"col\">Оборот, ₽</th><th scope=\"col\">Спасибо</th></tr></thead><tbody>",
+        <th scope=\"col\">Оборот, PC</th><th scope=\"col\">Спасибо</th></tr></thead><tbody>",
     );
     for row in &data.daily {
         let _ = write!(

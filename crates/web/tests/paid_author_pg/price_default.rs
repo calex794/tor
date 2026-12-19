@@ -53,7 +53,7 @@ pub(super) async fn send_default(
     command: &str,
 ) -> StatusCode {
     let form = format!(
-        "number=1&title=Paid&body=Paid%20chapter%20V2&access=paid_default&price_amount=0&default_price_amount=100&command_key={command}&csrf_token={csrf}"
+        "number=1&title=Paid&body=Paid%20chapter%20V2&access=paid_default&price_pc=0&default_price_amount=100&command_key={command}&csrf_token={csrf}"
     );
     app.clone()
         .oneshot(

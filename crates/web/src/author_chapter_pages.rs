@@ -177,8 +177,8 @@ pub fn new_chapter(
           <option value="paid">Платная</option>
           <!--DEFAULT_PAID_PRICE_OPTION-->
         </select></div>
-        <div class="author-editor__field"><label for="chapter-price">Цена в копейках (100 = 1 ₽; для бесплатной — 0)</label>
-        <input class="ui-input" id="chapter-price" name="price_amount" type="number" min="0" step="1" value="0" required>
+        <div class="author-editor__field"><label for="chapter-price">Цена (PC)</label>
+        <input class="ui-input" id="chapter-price" name="price_pc" type="text" inputmode="decimal" pattern="[0-9]+([.,][0-9]{1,2})?" maxlength="20" value="0" required>
         <!--DEFAULT_PAID_PRICE_FIELD-->
         <p>Платная глава сначала шифруется и проверяется в закрытом хранилище. При отложенном выпуске она остаётся недоступной до слота расписания книги.</p></div>"#
     } else {
@@ -249,14 +249,15 @@ pub fn new_chapter_with_price(
         is_public,
         next_number,
     );
+    let price_pc = crate::pc_amount::amount(price_minor);
     let (option, field) = if paid_enabled && price_minor > 0 {
         (
             format!(
-                r#"<option value="paid_default">Платная по настройке ({price_minor} коп.)</option>"#
+                r#"<option value="paid_default">Платная по настройке ({price_pc} PC)</option>"#
             ),
             format!(
                 r#"<input type="hidden" name="default_price_amount" value="{price_minor}">
-                <p>Для варианта «Платная по настройке» оставьте 0 в поле собственной цены. Выбранная цена — {price_minor} коп.</p>"#
+                <p>Для варианта «Платная по настройке» оставьте 0 в поле собственной цены. Выбранная цена — {price_pc} PC</p>"#
             ),
         )
     } else {
@@ -285,8 +286,8 @@ pub fn illustrated_chapter(book_id: i64, csrf: &str, command_key: &str) -> Html<
             <input id="illustrated-number" name="number" type="number" min="1" max="1000000" value="1" required>
             <label for="illustrated-title">Название</label>
             <input id="illustrated-title" name="title" type="text" maxlength="200" required>
-            <label for="illustrated-price">Цена в копейках</label>
-            <input id="illustrated-price" name="price_amount" type="number" min="1" step="1" value="100" required>
+            <label for="illustrated-price">Цена (PC)</label>
+            <input id="illustrated-price" name="price_pc" type="text" inputmode="decimal" pattern="[0-9]+([.,][0-9]{1,2})?" maxlength="20" value="1" required>
             <label for="illustrated-body">Текст главы (Markdown, до 50 000 символов)</label>
             <textarea id="illustrated-body" name="body" rows="14" maxlength="49500" required></textarea>
             <label for="illustrated-file">Иллюстрация PNG, JPEG или WebP (до 8 МиБ)</label>
@@ -398,7 +399,10 @@ fn edit_chapter_mode(
         .replace(
             "<!--EDIT_PRICE-->",
             if paid {
-                format!("<p>Цена неизменна: {} копеек.</p>", chapter.price_amount)
+                format!(
+                    "<p>Цена неизменна: {} PC.</p>",
+                    crate::pc_amount::amount(chapter.price_amount)
+                )
             } else {
                 String::new()
             }

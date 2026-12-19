@@ -169,14 +169,13 @@ fn render_purchase(
     let mut body = format!(
         "<article class=\"admin-record\"><h2>{} / {}</h2>
          <div class=\"admin-record__meta\"><p><code>Покупка №{}</code> · {} UTC</p>
-         <p>Стоимость: {},{:02} ₽</p>
+         <p>Стоимость: {} PC</p>
          <p>Доступ к главе: {} · Возврат/отзыв: {}</p></div>",
         pages::escape_html(&p.book),
         pages::escape_html(&p.chapter),
         p.id,
         pages::escape_html(&p.acquired),
-        p.amount_minor / 100,
-        p.amount_minor % 100,
+        crate::pc_amount::amount(p.amount_minor),
         if p.first_exposed {
             "выдавался"
         } else {
