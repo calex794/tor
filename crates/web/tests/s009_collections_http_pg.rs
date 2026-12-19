@@ -231,7 +231,7 @@ async fn s009_collections_real_http_create_select_hide_publish_replay_and_delete
     assert!(!other_selector.contains(&format!("action=\"{path}/books\"")));
     assert!(!other_selector.contains("PrivateShelves"));
     let guest_selector = html(send(&app, "GET", &add_page, "", "").await).await;
-    assert!(!guest_selector.contains("name=\"csrf_token\""));
+    assert!(!guest_selector.contains("name=\"request_key\""));
     assert!(!guest_selector.contains("PrivateShelves"));
     assert!(guest_selector.contains("Войдите"));
     let search = html(
