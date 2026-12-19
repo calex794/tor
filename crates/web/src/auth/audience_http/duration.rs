@@ -62,7 +62,12 @@ pub(super) async fn page(
 }
 
 fn duration(slots: i64) -> String {
-    format!("{} ч {:02} мин {:02} с", slots / 120, slots / 2 % 60, slots % 2 * 30)
+    format!(
+        "{} ч {:02} мин {:02} с",
+        slots / 120,
+        slots / 2 % 60,
+        slots % 2 * 30
+    )
 }
 
 fn utc(epoch: i64) -> String {
@@ -86,7 +91,11 @@ fn render(days: i32, view: DurationView, report: &DurationReport) -> String {
         ),
     };
     for d in [1, 7, 30, 90] {
-        let current = if d == days { " aria-current=\"page\"" } else { "" };
+        let current = if d == days {
+            " aria-current=\"page\""
+        } else {
+            ""
+        };
         write!(
             body,
             r#"<a class="button button--quiet" href="?view={param}&amp;days={d}"{current}>{d} дн.</a> "#
@@ -118,7 +127,11 @@ fn render(days: i32, view: DurationView, report: &DurationReport) -> String {
             body,
             r#"<p role="status">Данные неполные. Сессий без сверки за дни закрытия — {}. {}</p>"#,
             report.unverified,
-            if report.pending { "Итоги книг ещё обновляются." } else { "" }
+            if report.pending {
+                "Итоги книг ещё обновляются."
+            } else {
+                ""
+            }
         )
         .expect("String");
     }
@@ -134,14 +147,20 @@ fn render(days: i32, view: DurationView, report: &DurationReport) -> String {
         body.push_str("<p>Нет доступных строк для этого запроса.</p>");
     } else {
         body.push_str(r#"<div class="table-wrap"><table data-testid="flow-duration"><thead><tr>"#);
-        body.push_str(if chapters { "<th>Глава</th>" } else { "<th>Книга</th>" });
+        body.push_str(if chapters {
+            "<th>Глава</th>"
+        } else {
+            "<th>Книга</th>"
+        });
         body.push_str("<th>Видимое время</th><th>Из него у гостей</th><th>Активность</th><th>Предыдущий период, видимое время</th><th>Обновлено, UTC</th></tr></thead><tbody>");
         for item in &report.items {
             row(&mut body, item, days, chapters);
         }
         body.push_str("</tbody></table></div>");
     }
-    if report.more && let Some(last) = report.items.last() {
+    if report.more
+        && let Some(last) = report.items.last()
+    {
         let cursor = match (view, last.counts) {
             (DurationView::Ranked { .. }, Some(c)) => format!("&amp;before_slots={}", c.visible),
             _ => String::new(),
@@ -182,7 +201,10 @@ fn row(body: &mut String, item: &DurationItem, days: i32, chapters: bool) {
         )
         .expect("String");
     } else {
-        write!(body, "</th><td>—</td><td>—</td><td>—</td><td>{previous}</td><td>—</td></tr>")
-            .expect("String");
+        write!(
+            body,
+            "</th><td>—</td><td>—</td><td>—</td><td>{previous}</td><td>—</td></tr>"
+        )
+        .expect("String");
     }
 }

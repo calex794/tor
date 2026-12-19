@@ -38,12 +38,10 @@ impl PgFlowEngine {
         if let Some(rows) = rows.filter(|r| !r.is_empty()) {
             store(&mut tx, rows, guest, now).await?;
         }
-        sqlx::query(
-            "UPDATE public.flow_reading_sessions SET quality_pending=false WHERE sid=$1",
-        )
-        .bind(sid)
-        .execute(&mut *tx)
-        .await?;
+        sqlx::query("UPDATE public.flow_reading_sessions SET quality_pending=false WHERE sid=$1")
+            .bind(sid)
+            .execute(&mut *tx)
+            .await?;
         sqlx::query(
             "UPDATE public.flow_reading_daily
              SET quality_processed=quality_processed+1,quality_gaps=quality_gaps+$2

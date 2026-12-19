@@ -62,12 +62,9 @@ pub(super) async fn page(
         {
             return secure(StatusCode::BAD_REQUEST);
         }
-        let Some(view) = super::duration::select(
-            view,
-            query.book_id,
-            query.after_id,
-            query.before_slots,
-        ) else {
+        let Some(view) =
+            super::duration::select(view, query.book_id, query.after_id, query.before_slots)
+        else {
             return secure(StatusCode::BAD_REQUEST);
         };
         return super::duration::page(&state, query.days.unwrap_or(7), view, deadline).await;

@@ -58,7 +58,9 @@ async fn snapshot(
             return Some((report, false));
         }
     }
-    cache.get(index, Duration::from_secs(300)).map(|r| (r, true))
+    cache
+        .get(index, Duration::from_secs(300))
+        .map(|r| (r, true))
 }
 
 // report::page rechecks the current administrator before every lookup.

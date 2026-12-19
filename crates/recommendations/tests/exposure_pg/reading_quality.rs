@@ -11,12 +11,11 @@ async fn duration_is_atomic_replay_safe_and_hidden_books_never_reappear() {
     let mut owner = f.flow_next_owner().await;
     let store = PgFlowEngine::new(f.pool.clone());
     let sid = f.actor;
-    let yesterday: i64 = sqlx::query_scalar(
-        "SELECT floor(extract(epoch FROM now())/86400)::bigint*86400-86400",
-    )
-    .fetch_one(&f.pool)
-    .await
-    .unwrap();
+    let yesterday: i64 =
+        sqlx::query_scalar("SELECT floor(extract(epoch FROM now())/86400)::bigint*86400-86400")
+            .fetch_one(&f.pool)
+            .await
+            .unwrap();
     let window = yesterday / 30;
     sqlx::query(
         "INSERT INTO flow_reading_sessions(sid,epoch,started_at,last_seen,guest)
@@ -60,7 +59,7 @@ async fn duration_is_atomic_replay_safe_and_hidden_books_never_reappear() {
         sqlx::query(
             "WITH g AS (
                 INSERT INTO flow_reading_grants(digest,sid,ordinal,edition,key_id,issued_at,expires_at,source)
-                VALUES(sha256(convert_to($1,'UTF8')),$2,$3,$4,1,$5,$5+900,5) RETURNING digest
+                VALUES(sha256(convert_to($1,'UTF8')),$2,$3,$4,1,$5::bigint,$5::bigint+900,5) RETURNING digest
              ) INSERT INTO flow_reading_receipts(digest,frames) SELECT digest,$6 FROM g",
         )
         .bind(format!("quality-{}-{n}", f.label))
@@ -109,7 +108,10 @@ async fn duration_is_atomic_replay_safe_and_hidden_books_never_reappear() {
     let report = fresh.duration_report(7, list).await.unwrap();
     let book = report.items.iter().find(|r| r.id == f.books[0]).unwrap();
     let c = book.counts.unwrap();
-    assert_eq!((c.visible, c.active, c.ambiguous, c.guest_visible), (2, 2, 1, 2));
+    assert_eq!(
+        (c.visible, c.active, c.ambiguous, c.guest_visible),
+        (2, 2, 1, 2)
+    );
     assert!(book.previous_visible.is_none());
     let second = report.items.iter().find(|r| r.id == f.books[1]).unwrap();
     assert_eq!(second.counts.unwrap().visible, 1);
@@ -121,11 +123,18 @@ async fn duration_is_atomic_replay_safe_and_hidden_books_never_reappear() {
     assert_eq!(chapters.items.len(), 2);
     assert_eq!(chapters.items[0].counts.unwrap().visible, 1);
     assert!(chapters.items[1].counts.is_none());
-    let catalog = DurationView::Catalog { after: f.books[0] - 1 };
+    let catalog = DurationView::Catalog {
+        after: f.books[0] - 1,
+    };
     let today = fresh.duration_report(1, catalog).await.unwrap();
     assert!(today.items[0].counts.is_none());
     f.book_change("admin_hold=true").await;
-    assert!(fresh.duration_report(7, view).await.unwrap().items.is_empty());
+    assert!(fresh
+        .duration_report(7, view)
+        .await
+        .unwrap()
+        .items
+        .is_empty());
     let hidden = fresh.duration_report(7, list).await.unwrap();
     assert!(hidden.items.iter().all(|r| r.id != f.books[0]));
     fresh.prune_reading_duration().await.unwrap();
