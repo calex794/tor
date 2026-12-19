@@ -2,7 +2,12 @@
 use super::{encode_search_term, escape_html, CatalogPageQuery};
 use std::fmt::Write;
 
-pub(super) fn render(request: &CatalogPageQuery<'_>) -> String {
+#[cfg(test)]
+fn render(request: &CatalogPageQuery<'_>) -> String {
+    render_with_view(request, None)
+}
+
+pub(super) fn render_with_view(request: &CatalogPageQuery<'_>, view: Option<&str>) -> String {
     let fields = [
         ("Поиск", "q", request.query),
         ("Язык", "language", request.language.unwrap_or("")),
@@ -36,6 +41,9 @@ pub(super) fn render(request: &CatalogPageQuery<'_>) -> String {
             && request.sort != "oldest"
         {
             params.push(format!("sort={}", request.sort));
+        }
+        if let Some(view) = view {
+            params.push(format!("view={}", encode_search_term(view)));
         }
         let href = if params.is_empty() {
             "/catalog".to_owned()

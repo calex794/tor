@@ -3,7 +3,12 @@
 use super::{encode_search_term, CatalogPageQuery};
 use std::fmt::Write;
 
-pub(super) fn render(request: &CatalogPageQuery<'_>) -> String {
+#[cfg(test)]
+fn render(request: &CatalogPageQuery<'_>) -> String {
+    render_with_view(request, None)
+}
+
+pub(super) fn render_with_view(request: &CatalogPageQuery<'_>, view: Option<&str>) -> String {
     if request.page_number == 1 && request.cursor.is_none() && request.previous_cursor.is_none() {
         return String::new();
     }
@@ -21,6 +26,9 @@ pub(super) fn render(request: &CatalogPageQuery<'_>) -> String {
     }
     // The route validates the four supported sort values before rendering.
     params.push(format!("sort={}", encode_search_term(request.sort)));
+    if let Some(view) = view {
+        params.push(format!("view={}", encode_search_term(view)));
+    }
     let base = format!("/catalog?{}", params.join("&amp;"));
     let mut out = String::from(
         r#"<nav class="catalog-pagination" aria-label="Навигация по страницам каталога">"#,
