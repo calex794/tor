@@ -280,5 +280,67 @@ async fn book_stats_page_csv_owner_foreign_guest_and_csv_formulas() {
             .status(),
         StatusCode::BAD_REQUEST
     );
+    // The new tab is participant-only and reads the same keyed aggregate.
+    let flow = format!("/books/{book}/stats/reading?days=7");
+    assert_eq!(get(&app, &flow, None).await.status(), StatusCode::SEE_OTHER);
+    assert_eq!(
+        get(&app, &flow, Some(&foreign_token)).await.status(),
+        StatusCode::NOT_FOUND
+    );
+    pg(
+        &url,
+        &format!(
+            "INSERT INTO flow_reading_period
+              (days,book_id,until_day,visible,active,guest_visible,ambiguous,previous_visible,updated_at)
+             VALUES(7,{book},floor(extract(epoch FROM now())/86400)::bigint+1,
+                    120,60,40,0,60,floor(extract(epoch FROM now()))::bigint)"
+        ),
+    );
+    let response = get(&app, &flow, Some(&owner_token)).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+    let html = body(response).await;
+    assert!(html.contains("author-flow-reading"));
+    assert!(html.contains("1 ч 00 мин 00 с"));
+    assert!(html.contains("Ваши нетто начисления"));
+    assert!(html.contains("flow-book-sales"));
+    assert!(!html.contains("Нетто авторский пул"));
+    assert!(!html.contains("example.invalid"));
+    assert_eq!(
+        get(&app, &format!("{flow}&actor={owner}"), Some(&owner_token))
+            .await
+            .status(),
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        get(
+            &app,
+            &format!("/books/{book}/stats/reading?days=91"),
+            Some(&owner_token)
+        )
+        .await
+        .status(),
+        StatusCode::BAD_REQUEST
+    );
+    pg(
+        &url,
+        &format!("UPDATE books SET admin_hold=true WHERE id={book}"),
+    );
+    assert_eq!(
+        get(&app, &flow, Some(&owner_token)).await.status(),
+        StatusCode::NOT_FOUND
+    );
+    pg(
+        &url,
+        &format!("UPDATE books SET admin_hold=false WHERE id={book}"),
+    );
+    pg(
+        &url,
+        &format!("UPDATE sessions SET revoked_at=now() WHERE user_id={owner}"),
+    );
+    assert_ne!(
+        get(&app, &flow, Some(&owner_token)).await.status(),
+        StatusCode::OK
+    );
     pool.close().await;
 }

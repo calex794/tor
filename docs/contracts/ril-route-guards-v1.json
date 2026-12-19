@@ -277,6 +277,13 @@
     },
     {
       "method": "GET",
+      "template": "/books/{id}/stats/reading",
+      "source": "crates/web/src/auth.rs",
+      "handler": "book_reading_stats::page",
+      "policy": "scoped"
+    },
+    {
+      "method": "GET",
       "template": "/catalog",
       "source": "crates/web/src/lib.rs",
       "handler": "catalog_http::catalog",
@@ -2667,6 +2674,13 @@
       "template": "/odmen/audience/books",
       "source": "crates/web/src/auth/audience_http.rs",
       "handler": "books::page",
+      "policy": "administrator"
+    },
+    {
+      "method": "GET",
+      "template": "/odmen/audience/commerce",
+      "source": "crates/web/src/auth/audience_http.rs",
+      "handler": "commerce::page",
       "policy": "administrator"
     },
     {
