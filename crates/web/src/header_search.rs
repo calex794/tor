@@ -8,7 +8,6 @@ use axum::{
     Json,
 };
 use serde::{Deserialize, Serialize};
-use tor_search::repositories::CatalogFacets;
 
 const LIMIT: usize = 8;
 
@@ -23,6 +22,9 @@ struct Suggestion {
     id: String,
     title: String,
     author: String,
+    original_title: Option<String>,
+    matched_alias: Option<String>,
+    access_level: String,
     cover: bool,
 }
 
@@ -51,22 +53,8 @@ pub(super) async fn suggestions(
     // The existing search repository rechecks the live session on its SQL read.
     let search =
         search.with_session_digest(public_reader_http::reader_session_digest(&state, &headers));
-    let result = search
-        .search_catalog(
-            CatalogFacets {
-                term,
-                language: None,
-                genre: None,
-                tag: None,
-                fandom: None,
-            },
-            None,
-            LIMIT,
-            None,
-        )
-        .await;
-    let page = match result {
-        Ok(page) => page,
+    let found = match search.quick_suggestions(term).await {
+        Ok(items) => items,
         Err(tor_search::SearchError::Invalid) => {
             return auth_cookies::private_response(StatusCode::BAD_REQUEST, &[]);
         }
@@ -74,30 +62,37 @@ pub(super) async fn suggestions(
             return auth_cookies::private_response(StatusCode::SERVICE_UNAVAILABLE, &[]);
         }
     };
-    let cards: Vec<_> = page
-        .items
-        .into_iter()
+    let cards: Vec<_> = found
+        .iter()
         .take(LIMIT)
         .map(|item| pages::PublicBookCard {
             id: item.id,
-            title: item.title,
-            language: item.language,
-            author_name: (!item.author_name.is_empty()).then_some(item.author_name),
-            genres: item.genres,
+            title: item.title.clone(),
+            language: String::new(),
+            author_name: None,
+            genres: Vec::new(),
         })
         .collect();
-    // One bounded cover metadata batch, never N+1. Cover errors must not
-    // prevent the user from seeing otherwise valid results.
-    let covers = cover_http::cover_card_ids(state.covers.as_ref(), &cards)
-        .await
-        .unwrap_or_default();
-    let items = cards
+    // One cover metadata batch, never N+1. Missing covers do not suppress hits.
+    let covers = tokio::time::timeout(
+        std::time::Duration::from_millis(150),
+        cover_http::cover_card_ids(state.covers.as_ref(), &cards),
+    )
+    .await
+    .ok()
+    .and_then(Result::ok)
+    .unwrap_or_default();
+    let items = found
         .into_iter()
-        .map(|card| Suggestion {
-            id: card.id.to_string(),
-            title: card.title,
-            author: card.author_name.unwrap_or_default(),
-            cover: covers.contains(&card.id),
+        .take(LIMIT)
+        .map(|book| Suggestion {
+            id: book.id.to_string(),
+            title: book.title,
+            author: book.author_name,
+            original_title: book.original_title,
+            matched_alias: book.matched_alias,
+            access_level: book.access_level,
+            cover: covers.contains(&book.id),
         })
         .collect::<Vec<_>>();
     auth_cookies::private_response(Json(items), &[])
