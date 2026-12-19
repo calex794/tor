@@ -236,7 +236,9 @@ async fn catalog_v5_real_chapter_price_and_range_match_before_pagination() {
             ..CatalogExtraInput::default()
         })
         .unwrap();
-        let scoped = PgSearch::new(pool.clone()).with_catalog_extra(&extra).unwrap();
+        let scoped = PgSearch::new(pool.clone())
+            .with_catalog_extra(&extra)
+            .unwrap();
         assert_eq!(scoped.count_catalog(facets).await.unwrap(), expected);
     }
     for (price, min, max, expected) in [

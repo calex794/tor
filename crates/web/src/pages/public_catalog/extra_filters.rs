@@ -58,7 +58,12 @@ pub(super) fn render(extra: Option<&CatalogExtra>, authenticated: bool) -> Strin
             ("read", "Прочитано"),
             ("unread", "Не начато"),
         ] {
-            option(&mut out, value, label, extra.library.as_deref().unwrap_or(""));
+            option(
+                &mut out,
+                value,
+                label,
+                extra.library.as_deref().unwrap_or(""),
+            );
         }
         out.push_str("</select></label>");
     }

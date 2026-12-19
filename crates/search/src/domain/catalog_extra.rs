@@ -155,9 +155,21 @@ impl CatalogExtra {
     pub fn parameters(&self) -> Vec<(&'static str, &'static str, String)> {
         let pc = |n: i64| format!("{}.{:02}", n / 100, n % 100);
         [
-            ("price_min", "Цена от, PC", self.price_min.map(pc).unwrap_or_default()),
-            ("price_max", "Цена до, PC", self.price_max.map(pc).unwrap_or_default()),
-            ("library", "Библиотека", self.library.clone().unwrap_or_default()),
+            (
+                "price_min",
+                "Цена от, PC",
+                self.price_min.map(pc).unwrap_or_default(),
+            ),
+            (
+                "price_max",
+                "Цена до, PC",
+                self.price_max.map(pc).unwrap_or_default(),
+            ),
+            (
+                "library",
+                "Библиотека",
+                self.library.clone().unwrap_or_default(),
+            ),
             (
                 "exclude_fandoms",
                 "Без фэндомов",
@@ -251,7 +263,10 @@ mod range_tests {
         })
         .unwrap();
         assert_eq!(extra.exclude_fandoms, ["marvel"]);
-        assert!(extra.parameters().iter().any(|(k, _, v)| *k == "price_min" && v == "1.25"));
+        assert!(extra
+            .parameters()
+            .iter()
+            .any(|(k, _, v)| *k == "price_min" && v == "1.25"));
         for (min, max, library) in [(2, 1, "read"), (-1, 0, "saved"), (0, 0, "other")] {
             assert!(CatalogExtra::parse(CatalogExtraInput {
                 price_min: Some(min),

@@ -172,11 +172,16 @@ pub(super) fn render(
                 reader.push_str("<span>В библиотеке</span>");
             }
             if meta.read_count > 0 {
-                write!(reader, "<span>Прочитано {}/{}</span>", meta.read_count, meta.chapter_count)
-                    .expect("String");
+                write!(
+                    reader,
+                    "<span>Прочитано {}/{}</span>",
+                    meta.read_count, meta.chapter_count
+                )
+                .expect("String");
             }
             if meta.new_chapters > 0 {
-                write!(reader, "<strong>Новых глав {}</strong>", meta.new_chapters).expect("String");
+                write!(reader, "<strong>Новых глав {}</strong>", meta.new_chapters)
+                    .expect("String");
             }
             reader.push_str("</div>");
         }
