@@ -1,6 +1,7 @@
 //! F-04 homepage orchestration: new additions and real free chapter releases.
 //! This is a read-only public projection. B remains the only publisher.
 mod active_reading;
+mod continuation;
 mod groups;
 mod metadata;
 pub(super) mod optional_shelves;
@@ -132,15 +133,25 @@ async fn homepage_with_session(
             None => None,
         }
     };
-    let (mut optional, priority) = tokio::join!(
+    let (mut optional, priority, resume) = tokio::join!(
         optional_shelves::select(&state, session_digest, period, visible),
-        priority
+        priority,
+        tokio::time::timeout(
+            std::time::Duration::from_millis(150),
+            continuation::select(&state, session_digest, visible),
+        )
     );
+    let resume = resume.unwrap_or_default();
     let mut reserved = priority
         .as_ref()
         .map(|plan| plan.reserved())
         .unwrap_or_default();
-    // A book has one card/observation per home response. Reserved editorial
+    // Personal resume cards are navigation, not discovery impressions.
+    // Avoid reusing their books in the remaining organic selections.
+    reserved.extend(resume.iter().map(|row| row.book_id));
+    reserved.sort_unstable();
+    reserved.dedup();
+    // A book has one discovery card/observation per home response. Reserved editorial
     // positions win; the selected rank panel then reserves its own five IDs.
     optional
         .rank
@@ -267,7 +278,11 @@ async fn homepage_with_session(
             .await
             .unwrap_or_default()
     });
-    let (metadata, states) = tokio::join!(metadata, states);
+    let resume_markup = tokio::time::timeout(
+        std::time::Duration::from_millis(50),
+        continuation::markup(&state, &resume),
+    );
+    let (metadata, states, resume_markup) = tokio::join!(metadata, states, resume_markup);
     let metadata = metadata.ok().and_then(Result::ok).unwrap_or_default();
     let html = self::metadata::attach(html, &metadata);
     let html = releases_markup::attach(
@@ -276,7 +291,12 @@ async fn homepage_with_session(
         &release_details,
         &states.unwrap_or_default(),
     );
-    Ok((Html(visible.apply(html.0)), excluded))
+    let html = html.0.replacen(
+        "<!--HOME_CONTINUE-->",
+        &resume_markup.unwrap_or_default(),
+        1,
+    );
+    Ok((Html(visible.apply(html)), excluded))
 }
 
 #[cfg(test)]

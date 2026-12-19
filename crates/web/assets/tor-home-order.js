@@ -6,13 +6,16 @@
   const DAY_IDS = Object.freeze([...LEGACY_IDS, 'day']);
   const PREVIOUS_IDS = Object.freeze([...DAY_IDS, 'discovery']);
   const V10_IDS = Object.freeze(['latest', 'packages', 'releases', 'editorial', 'rising', 'genres', 'day', 'discovery', 'completed', 'collections']);
-  const IDS = Object.freeze(['recommendations', 'day', 'latest', 'packages', 'releases', 'editorial', 'rising', 'discovery', 'genres', 'completed', 'collections']);
+  const PRIOR_IDS = Object.freeze(['recommendations', 'day', 'latest', 'packages', 'releases', 'editorial', 'rising', 'discovery', 'genres', 'completed', 'collections']);
+  const IDS = Object.freeze(['continue', ...PRIOR_IDS]);
   const COOKIE = 'tor-home-hidden-v1';
   const HIDABLE = new Set(IDS.filter(id => id !== 'editorial'));
   const VALID = new Set(IDS);
 
   function normalize(value) {
     if (!Array.isArray(value)) return IDS.slice();
+    if (value.length === PRIOR_IDS.length && new Set(value).size === PRIOR_IDS.length &&
+        value.every(id => PRIOR_IDS.includes(id))) return ['continue', ...value];
     for (const previous of [LEGACY_IDS, DAY_IDS, PREVIOUS_IDS, V10_IDS]) {
       if (value.length === previous.length && new Set(value).size === previous.length &&
           value.every(id => previous.includes(id))) {
@@ -21,7 +24,7 @@
         for (const id of PREVIOUS_IDS) if (!order.includes(id)) order.push(id);
         if (!order.includes('packages')) order.splice(order.indexOf('latest') + 1, 0, 'packages');
         for (const id of ['completed', 'collections']) if (!order.includes(id)) order.push(id);
-        return ['recommendations', ...order];
+        return ['continue', 'recommendations', ...order];
       }
     }
     if (value.length !== IDS.length || new Set(value).size !== IDS.length ||
@@ -166,7 +169,7 @@
   function init() {
     const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
     const tracks = document.querySelectorAll(
-      '[data-tor-home-blocks] .home-shelf__track, .tor-promo-strip__track, .home-group-track, .home-active-track'
+      '[data-tor-home-blocks] .home-shelf__track, .tor-promo-strip__track, .home-group-track, .home-active-track, .home-continue-track'
     );
     for (const track of tracks) {
       if (track.children.length < 3) continue;

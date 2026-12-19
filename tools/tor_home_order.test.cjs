@@ -5,13 +5,13 @@ const vm = require('node:vm');
 const fs = require('node:fs');
 const path = require('node:path');
 const source = fs.readFileSync(path.join(__dirname, '../crates/web/assets/tor-home-order.js'), 'utf8');
-const IDS = ['recommendations', 'day', 'latest', 'packages', 'releases', 'editorial', 'rising', 'discovery', 'genres', 'completed', 'collections'];
+const IDS = ['continue', 'recommendations', 'day', 'latest', 'packages', 'releases', 'editorial', 'rising', 'discovery', 'genres', 'completed', 'collections'];
 const OLD = ['latest', 'releases', 'editorial', 'rising', 'genres', 'day', 'discovery'];
 function migrate(order) {
   const result = [...order];
   for (const id of OLD) if (!result.includes(id)) result.push(id);
   result.splice(result.indexOf('latest') + 1, 0, 'packages');
-  return ['recommendations', ...result, 'completed', 'collections'];
+  return ['continue', 'recommendations', ...result, 'completed', 'collections'];
 }
 function fixture(saved, missing = [], cookie = '') {
   const handlers = {};
@@ -99,7 +99,7 @@ function fixture(saved, missing = [], cookie = '') {
   };
 }
 test('validated persisted order moves the exact SSR nodes with proofs intact', () => {
-  const order = ['genres', 'day', 'latest', 'packages', 'discovery', 'editorial', 'rising', 'releases', 'completed', 'collections', 'recommendations'];
+  const order = ['genres', 'day', 'latest', 'packages', 'discovery', 'editorial', 'rising', 'releases', 'completed', 'collections', 'recommendations', 'continue'];
   const f = fixture(JSON.stringify(order));
   assert.deepEqual(f.ids(), order);
   assert.deepEqual(f.container.children.slice().sort((a,b) =>
@@ -123,7 +123,7 @@ test('tampered and truncated orders fall back to SSR', () => {
   }
 });
 test('up/down moves only available shelves and keeps every node', () => {
-  const f = fixture(null, ['recommendations','day','packages','editorial','rising','discovery','completed','collections']);
+  const f = fixture(null, ['continue','recommendations','day','packages','editorial','rising','discovery','completed','collections']);
   assert.equal(f.picker.hidden, false);
   assert.equal(f.rows[IDS.indexOf('latest')].hidden, false);
   assert.equal(f.rows[IDS.indexOf('packages')].hidden, true);
@@ -141,7 +141,7 @@ test('day rank and collection move as existing nodes, with stable proofs', () =>
   const f = fixture(null);
   const day = f.blocks[IDS.indexOf('day')];
   f.click('day','up');
-  assert.equal(f.container.children[0], day);
+  assert.equal(f.container.children[IDS.indexOf('day') - 1], day);
   assert.equal(day.proof,'proof-day');
   const collection = f.blocks[IDS.indexOf('collections')];
   f.click('collections','up');
@@ -152,10 +152,10 @@ test('storage-event synchronizes without creating or deleting any card', () => {
   const f = fixture(null);
   const initial = f.blocks.slice();
   f.click('day','up');
-  assert.deepEqual(f.ids().slice(0,2), ['day','recommendations']);
+  assert.deepEqual(f.ids().slice(0,3), ['continue','day','recommendations']);
   assert.deepEqual(f.blocks, initial);
   f.windowHandlers.storage({key:'other'});
-  assert.deepEqual(f.ids().slice(0,2), ['day','recommendations']);
+  assert.deepEqual(f.ids().slice(0,3), ['continue','day','recommendations']);
 });
 test('hidden SSR shelves are restorable and changes request a fresh response', () => {
   const f = fixture(null, ['packages','recommendations'], 'tor-home-hidden-v1=packages.recommendations');

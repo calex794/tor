@@ -2,9 +2,18 @@
 use axum::http::{header, HeaderMap};
 
 const COOKIE: &str = "tor-home-hidden-v1";
-const IDS: [&str; 10] = [
-    "latest", "packages", "releases", "rising", "genres", "day", "discovery",
-    "completed", "collections", "recommendations",
+const IDS: [&str; 11] = [
+    "latest",
+    "packages",
+    "releases",
+    "rising",
+    "genres",
+    "day",
+    "discovery",
+    "completed",
+    "collections",
+    "recommendations",
+    "continue",
 ];
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
