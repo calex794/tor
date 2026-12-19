@@ -1,0 +1,122 @@
+//! Bounded reverse lookup and collection selection for the book page.
+use super::{row_collection, BookCollection, CollectionError, PgBookCollections};
+use sqlx::Row;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BookCollectionPreview {
+    pub id: i64,
+    pub title: String,
+    /// Available for the first three rows, never counts private/held books.
+    pub visible_books: Option<i64>,
+    pub cover_book_ids: Vec<i64>,
+}
+
+impl PgBookCollections {
+    /// The existing collection policy accepts only visible Basic books.
+    pub async fn basic_book_title(&self, book: i64) -> Result<Option<String>, CollectionError> {
+        if book <= 0 {
+            return Err(CollectionError::Invalid);
+        }
+        Ok(sqlx::query_scalar(
+            "SELECT title FROM books WHERE id=$1 AND visibility='public'
+               AND visibility_status='active' AND access_level='basic'
+               AND lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')
+               AND NOT is_deleted AND NOT admin_hold",
+        )
+        .bind(book)
+        .fetch_optional(&self.pool)
+        .await?)
+    }
+
+    /// At most 50 public entries and one lookahead. The reverse membership
+    /// index starts with book_id. Only the first three need cover previews.
+    pub async fn public_containing_book(
+        &self,
+        book: i64,
+        before: Option<i64>,
+    ) -> Result<Vec<BookCollectionPreview>, CollectionError> {
+        if book <= 0 || before.is_some_and(|id| id <= 0) {
+            return Err(CollectionError::Invalid);
+        }
+        let rows = sqlx::query(
+            "WITH selected AS MATERIALIZED (
+               SELECT c.id,c.title FROM social_book_collection_items i
+               JOIN social_book_collections c ON c.id=i.collection_id
+               JOIN users u ON u.id=c.owner_user_id AND u.account_state='active'
+               JOIN books b ON b.id=i.book_id
+               WHERE i.book_id=$1 AND c.visibility='public' AND c.deleted_at IS NULL
+                 AND b.visibility='public' AND b.visibility_status='active'
+                 AND b.lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')
+                 AND b.access_level='basic' AND NOT b.is_deleted AND NOT b.admin_hold
+                 AND ($2::bigint IS NULL OR c.id<$2)
+               ORDER BY c.id DESC LIMIT 51
+             ), ranked AS (
+               SELECT id,title,row_number() OVER (ORDER BY id DESC) AS position
+               FROM selected
+             )
+             SELECT c.id,c.title,p.visible_books,
+                    COALESCE(p.cover_ids,ARRAY[]::bigint[]) AS cover_ids
+             FROM ranked c
+             LEFT JOIN LATERAL (
+               SELECT count(*) AS visible_books,
+                      (array_agg(b.id ORDER BY i.added_at DESC,b.id DESC))[1:2] AS cover_ids
+               FROM social_book_collection_items i JOIN books b ON b.id=i.book_id
+               WHERE c.position<=3 AND i.collection_id=c.id
+                 AND b.visibility='public' AND b.visibility_status='active'
+                 AND b.lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')
+                 AND b.access_level='basic' AND NOT b.is_deleted AND NOT b.admin_hold
+             ) p ON c.position<=3
+             ORDER BY c.id DESC",
+        )
+        .bind(book)
+        .bind(before)
+        .fetch_all(&self.pool)
+        .await?;
+        rows.into_iter()
+            .map(|r| {
+                Ok(BookCollectionPreview {
+                    id: r.try_get("id")?,
+                    title: r.try_get("title")?,
+                    visible_books: r.try_get("visible_books")?,
+                    cover_book_ids: r.try_get("cover_ids")?,
+                })
+            })
+            .collect::<Result<Vec<_>, sqlx::Error>>()
+            .map_err(CollectionError::from)
+    }
+
+    /// Selection uses the caller's verified actor, never the public list.
+    /// Full collections and existing memberships are not offered again.
+    pub async fn own_addable_collections(
+        &self,
+        actor: i64,
+        book: i64,
+        before: Option<i64>,
+    ) -> Result<Vec<BookCollection>, CollectionError> {
+        if actor <= 0 || book <= 0 || before.is_some_and(|id| id <= 0) {
+            return Err(CollectionError::Invalid);
+        }
+        let rows = sqlx::query(
+            "SELECT c.id,c.owner_user_id,c.title,c.description,c.visibility,c.revision
+             FROM social_book_collections c
+             JOIN users u ON u.id=c.owner_user_id AND u.account_state='active'
+             WHERE c.owner_user_id=$1 AND c.deleted_at IS NULL
+               AND ($3::bigint IS NULL OR c.id<$3)
+               AND EXISTS(SELECT 1 FROM books b WHERE b.id=$2
+                   AND b.visibility='public' AND b.visibility_status='active'
+                   AND b.lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')
+                   AND b.access_level='basic' AND NOT b.is_deleted AND NOT b.admin_hold)
+               AND NOT EXISTS(SELECT 1 FROM social_book_collection_items i
+                   WHERE i.collection_id=c.id AND i.book_id=$2)
+               AND NOT EXISTS(SELECT 1 FROM social_book_collection_items i
+                   WHERE i.collection_id=c.id OFFSET 99 LIMIT 1)
+             ORDER BY c.id DESC LIMIT 51",
+        )
+        .bind(actor)
+        .bind(book)
+        .bind(before)
+        .fetch_all(&self.pool)
+        .await?;
+        rows.into_iter().map(row_collection).collect()
+    }
+}
