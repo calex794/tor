@@ -263,9 +263,9 @@ async fn s028_team_book_association_requires_two_owners_and_member_removal_never
     // Isolated fixture: publish only the two linked books for this read-model
     // proof, leaving the team's third book private. Restore draft visibility
     // before continuing the existing author workflow.
-    let set_visibility = |visibility: &str| {
+    let set_visibility = |visibility: &str, status: &str| {
         let sql = format!(
-            "UPDATE books SET visibility='{visibility}' WHERE id IN ({owner_book_id},{member_book_id})"
+            "UPDATE books SET visibility='{visibility}',visibility_status='{status}' WHERE id IN ({owner_book_id},{member_book_id})"
         );
         let output = std::process::Command::new("psql")
             .args([
@@ -285,7 +285,14 @@ async fn s028_team_book_association_requires_two_owners_and_member_removal_never
             String::from_utf8_lossy(&output.stderr)
         );
     };
-    set_visibility("public");
+    set_visibility("public", "pending_moderation");
+    assert!(rec
+        .book_page_shelves(None, owner_book_id)
+        .await
+        .unwrap()
+        .team
+        .is_empty());
+    set_visibility("public", "active");
     let public_shelves = rec.book_page_shelves(None, owner_book_id).await.unwrap();
     assert_eq!(
         public_shelves
@@ -330,7 +337,7 @@ async fn s028_team_book_association_requires_two_owners_and_member_removal_never
         .unwrap()
         .team
         .is_empty());
-    set_visibility("draft");
+    set_visibility("draft", "pending_moderation");
 
     assert_eq!(
         send(
