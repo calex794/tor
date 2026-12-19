@@ -392,7 +392,7 @@ img.book-cover-xl { display: block; height: auto; object-fit: cover; }
 .book-detail-v14__collection-add { display: block; margin-top: 8px; padding-top: 9px; border-top: 1px solid var(--border-color); font-size: 12px; font-weight: 600; }
 @media (max-width: 700px) {
   .book-detail-v14__collections { grid-column: 1 / -1; grid-area: collections; }
-  .book-detail-v14 .book-hero-card, .book-detail-v14 .book-hero-card:not(:has(.book-detail-v14__right > section)) {
+  .book-detail-v14 .book-hero-card:has(.book-detail-v14__collections), .book-detail-v14 .book-hero-card:has(.book-detail-v14__collections):not(:has(.book-detail-v14__right > section)) {
     grid-template-areas: "crumb crumb" "cover info" "actions actions" "secondary secondary" "ratings ratings" "description description" "owner owner" "purchase purchase" "chapters chapters" "related related" "discussion discussion" "collections collections" "right right";
   }
 }
