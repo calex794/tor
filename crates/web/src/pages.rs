@@ -316,7 +316,7 @@ fn book_detail_body(
     };
     let library_action = if toc.is_some() {
         format!(
-            "<a class=\"ui-button ui-button--ghost book-hero-actions__library\" href=\"/me/library/add/{}\">В библиотеку</a>",
+            "<a class=\"ui-button ui-button--ghost book-hero-actions__library\" aria-label=\"Добавить в библиотеку\" href=\"/me/library/add/{}\">В библиотеку</a>",
             book.id
         )
     } else {
