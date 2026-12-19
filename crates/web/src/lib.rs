@@ -278,8 +278,13 @@ async fn book_detail(
     if let Some(reader) = state.reader.as_ref() {
         let limit = query.limit.unwrap_or(100);
         let digest = public_reader_http::reader_session_digest(&state, &headers);
-        let book = match reader
-            .public_book_page_for_session(id, limit, query.after.as_deref(), digest.as_ref())
+        let (book, presentation) = match reader
+            .public_book_page_with_presentation_for_session(
+                id,
+                limit,
+                query.after.as_deref(),
+                digest.as_ref(),
+            )
             .await
         {
             Ok(Some(book)) => book,
@@ -315,6 +320,13 @@ async fn book_detail(
             } else {
                 pages::book_detail_with_chapters_cover_stars(&book, limit, has_cover, &stars)
             };
+            let html = pages::book_detail_presentation::attach(
+                html,
+                &presentation,
+                &book.genres,
+                state.follow_control.as_ref(),
+            )
+            .await;
             let html =
                 match package_purchase_link::attach(&state, &headers, catalog, id, html).await {
                     Ok(html) => html,
@@ -329,6 +341,13 @@ async fn book_detail(
             return cover_http::book_html(&state, &headers, book.id, html, &query).await;
         }
         let html = pages::book_detail_with_chapters_cover(&book, limit, has_cover);
+        let html = pages::book_detail_presentation::attach(
+            html,
+            &presentation,
+            &book.genres,
+            state.follow_control.as_ref(),
+        )
+        .await;
         let html = Html(html.0.replace("<!--BOOK_LIKES-->", ""));
         let html = seo_http::decorate_book(&state, book.id, uri.query().is_none(), html).await;
         return cover_http::book_html(&state, &headers, book.id, html, &query).await;
