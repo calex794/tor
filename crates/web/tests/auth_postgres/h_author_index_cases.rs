@@ -169,7 +169,7 @@ pub(super) async fn creation_related_selection(
     let price_page = send(app, request("GET", &settings, "", session, ORIGIN)).await;
     assert_eq!(price_page.status(), StatusCode::OK);
     let price_html = body_of(price_page).await;
-    assert!(price_html.contains("Действующее значение: 175 коп."));
+    assert!(price_html.contains("Действующее значение: 1,75 PC"));
     assert!(price_html.contains("<option value=\"override\" selected>"));
     assert!(price_html.contains("value=\"05:10\""));
     assert!(price_html.contains("name=\"configured_cap\" type=\"number\" min=\"-1\" value=\"-1\""));
