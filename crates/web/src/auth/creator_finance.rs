@@ -381,7 +381,8 @@ mod tests {
         assert!(stats.contains("Приём заявок на резервирование сейчас выключен"));
         let enabled = render(&totals, &[], &[], &[], "csrf", true, FinanceTab::Stats).0;
         assert!(enabled.contains(r#"name="intent_key""#));
-        assert!(enabled.contains(r#"id="payout-rub""#));
+        assert!(enabled.contains(r#"id="payout-pc" name="amount_pc""#));
+        assert!(!enabled.contains(r#"id="payout-rub""#));
         assert!(stats.contains("Общий расчётный баланс"));
         assert!(stats.contains("href=\"/me/finance?tab=refunds\""));
         assert!(!stats.contains("username"));

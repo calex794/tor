@@ -5,7 +5,7 @@ use tor_books::services::{authoring::AuthorError, chapter_price_defaults::parse_
 pub(crate) fn amount(minor: i64) -> String {
     let magnitude = minor.unsigned_abs();
     let sign = if minor < 0 { "-" } else { "" };
-    if magnitude % 100 == 0 {
+    if magnitude.is_multiple_of(100) {
         format!("{sign}{}", magnitude / 100)
     } else {
         format!("{sign}{},{:02}", magnitude / 100, magnitude % 100)
