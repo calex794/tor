@@ -135,7 +135,17 @@ pub(super) async fn creation_related_selection(
         .status(),
         StatusCode::NOT_FOUND
     );
-    let valid = format!("{form}&related_book_ids={target}&chapter_price_override_minor=175");
+    let valid = format!("{form}&related_book_ids={target}&chapter_price_override_pc=1%2C75");
+    let ambiguous = format!("{valid}&chapter_price_override_minor=175");
+    assert_eq!(
+        send(
+            app,
+            request("POST", "/me/books", &ambiguous, &cookies, ORIGIN)
+        )
+        .await
+        .status(),
+        StatusCode::BAD_REQUEST
+    );
     let invalid = valid.replace("opening_cap=-1", "opening_cap=-2");
     assert_eq!(
         send(
@@ -152,7 +162,8 @@ pub(super) async fn creation_related_selection(
         .to_str()
         .unwrap()
         .to_owned();
-    let replay = send(app, request("POST", "/me/books", &valid, &cookies, ORIGIN)).await;
+    let legacy = valid.replace("chapter_price_override_pc=1%2C75", "chapter_price_override_minor=175");
+    let replay = send(app, request("POST", "/me/books", &legacy, &cookies, ORIGIN)).await;
     assert_eq!(replay.status(), StatusCode::SEE_OTHER);
     assert_eq!(replay.headers()[header::LOCATION], location.as_str());
     let changed = valid.replace("opening_cap=-1", "opening_cap=9");
