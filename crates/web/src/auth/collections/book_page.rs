@@ -1,7 +1,7 @@
 //! Book-scoped S009 index views, under the existing reviewed /collections route.
 use super::{
-    denied, escape_html, failed, generate_session_token, page, CollectionState, HeaderMap,
-    Response, StatusCode,
+    denied, escape_html, failed, generate_session_token, page, CollectionState, HeaderMap, Response,
+    StatusCode,
 };
 use serde::Deserialize;
 use std::fmt::Write as _;
@@ -124,11 +124,7 @@ pub(super) async fn filtered(
 }
 
 // Unfiltered catalogue keeps its preexisting rendering and visibility rules.
-pub(super) async fn general(
-    s: &CollectionState,
-    h: &HeaderMap,
-    viewer: Option<i64>,
-) -> Response {
+pub(super) async fn general(s: &CollectionState, h: &HeaderMap, viewer: Option<i64>) -> Response {
     let collections = match s.collections.list(viewer).await {
         Ok(v) => v,
         Err(e) => return failed(e),
