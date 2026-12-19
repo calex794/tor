@@ -455,7 +455,7 @@ async fn paid_author_post_creates_only_verified_v2_and_replays_without_second_re
     let published: String = pg(
         &url,
         &format!(
-            "SELECT v.id || '|' || v.body_markdown || '|' || a.storage_object_id::text
+            "SELECT v.id || '|' || v.body_markdown || '|' || a.storage_object_id::text || '|' || c.price_amount
              FROM chapters c JOIN chapter_publications p ON p.chapter_id=c.id
              JOIN chapter_versions v ON v.id=p.version_id
              JOIN chapter_version_assets a ON a.chapter_id=c.id AND a.version_id=v.id
@@ -463,7 +463,8 @@ async fn paid_author_post_creates_only_verified_v2_and_replays_without_second_re
         ),
     );
     let parts = published.split('|').collect::<Vec<_>>();
-    assert_eq!(parts.len(), 3);
+    assert_eq!(parts.len(), 4);
+    assert_eq!(parts[3], "125");
     let illustrated_version: i64 = parts[0].parse().unwrap();
     assert!(
         parts[1].contains(&format!("![Иллюстрация](asset:{})", parts[2])),
@@ -475,13 +476,6 @@ async fn paid_author_post_creates_only_verified_v2_and_replays_without_second_re
     )
     .parse()
     .unwrap();
-    assert_eq!(
-        pg(
-            &url,
-            &format!("SELECT price_amount FROM chapters WHERE id={illustrated_chapter}")
-        ),
-        "125"
-    );
     let illustrated_pin = ChapterVersionRef {
         chapter_id: PositiveId::new(illustrated_chapter).unwrap(),
         version_id: PositiveId::new(illustrated_version).unwrap(),
