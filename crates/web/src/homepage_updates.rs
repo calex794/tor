@@ -1,6 +1,7 @@
 //! F-04 homepage orchestration: new additions and real free chapter releases.
 //! This is a read-only public projection. B remains the only publisher.
 pub(super) mod optional_shelves;
+mod rank_panel;
 mod shelf_allocation;
 use super::{cover_http, pages, public_cards, AppState};
 use axum::{
@@ -10,12 +11,13 @@ use axum::{
 use tor_search::{
     domain::SearchBook,
     repositories::showcases::PgShowcases,
-    services::showcases::{RecentShowcases, ReleaseShowcases, RisingShowcases},
+    services::showcases::{RecentShowcases, ReleaseShowcases},
     SearchError,
 };
 
 pub(super) async fn page(
     axum::extract::State(state): axum::extract::State<AppState>,
+    axum::extract::OriginalUri(uri): axum::extract::OriginalUri,
     headers: axum::http::HeaderMap,
     observation: crate::editorial_http::display::Issuer,
 ) -> Result<Response, StatusCode> {
@@ -25,7 +27,9 @@ pub(super) async fn page(
         .and_then(|control| control.browser_context().1.session_token(&headers))
         .map(|token| tor_accounts::services::security::session_token_digest(&token));
     let issuer = observation.as_ref().map(|value| value.0.clone());
-    let (html, occupied) = homepage_with_session(state, issuer, session_digest, &headers).await?;
+    let period = rank_panel::Period::from_query(uri.query());
+    let (html, occupied) =
+        homepage_with_session(state, issuer, session_digest, &headers, period).await?;
     // Age and explicit Hide are response-specific, even if observation is unavailable.
     let mut response = html.into_response();
     response
@@ -59,6 +63,7 @@ async fn homepage_with_session(
     issuer: Option<std::sync::Arc<dyn tor_contracts::exposure::ObservationIssuer>>,
     session_digest: Option<[u8; 32]>,
     headers: &axum::http::HeaderMap,
+    period: rank_panel::Period,
 ) -> Result<(Html<String>, Vec<i64>), StatusCode> {
     let Some(catalog) = state.postgres.as_ref() else {
         let books = public_cards(state.books.as_ref(), 6).await?;
@@ -97,19 +102,6 @@ async fn homepage_with_session(
         .map(card)
         .collect::<Vec<_>>();
 
-    // Opt in only after a real-data PostgreSQL timing and abuse review.
-    let rising = if std::env::var("TOR_RISING_SHELF_ENABLED").as_deref() == Ok("1") {
-        RisingShowcases::new(&repository)
-            .rising_free_readers(24)
-            .await
-            .map_err(status)?
-            .into_iter()
-            .map(card)
-            .collect::<Vec<_>>()
-    } else {
-        Vec::new()
-    };
-
     let editorial = state
         .editorial
         .clone()
@@ -121,15 +113,27 @@ async fn homepage_with_session(
         }
     };
     let (mut optional, priority) =
-        tokio::join!(optional_shelves::select(&state, session_digest), priority);
-    let reserved = priority
+        tokio::join!(optional_shelves::select(&state, session_digest, period), priority);
+    let mut reserved = priority
         .as_ref()
         .map(|plan| plan.reserved())
         .unwrap_or_default();
+    // A book has one card/observation per home response. Reserved editorial
+    // positions win; the selected rank panel then reserves its own five IDs.
+    optional.rank.retain(|(book, _)| {
+        i64::try_from(book.id).is_ok_and(|id| !reserved.contains(&id))
+    });
+    optional.rank.truncate(5);
+    reserved.extend(
+        optional
+            .rank
+            .iter()
+            .filter_map(|(book, _)| i64::try_from(book.id).ok()),
+    );
     let base = shelf_allocation::allocate(
         latest,
         releases,
-        rising,
+        std::mem::take(&mut optional.rising),
         &mut optional.day,
         &mut optional.discovery,
         &reserved,

@@ -118,3 +118,116 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
   else init();
 })();
+
+/* HOME-V10: cyclic shelves, pointer inertia, no cloned observation nodes. */
+(() => {
+  'use strict';
+  function init() {
+    const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const tracks = document.querySelectorAll(
+      '[data-tor-home-blocks] .home-shelf__track, .tor-promo-strip__track'
+    );
+    for (const track of tracks) {
+      if (track.children.length < 3) continue;
+      let drag = null, frame = 0, speed = 0, suppressClick = false;
+      const gap = () => parseFloat(getComputedStyle(track).columnGap) || 0;
+      const stride = node => node.getBoundingClientRect().width + gap();
+      const loops = () => track.scrollWidth - track.clientWidth > 2 * stride(track.firstElementChild);
+      const stop = () => { if (frame) cancelAnimationFrame(frame); frame = 0; speed = 0; };
+      // Move only the element crossing the viewport boundary. Its proof,
+      // index, listener, focusability and identity all remain unchanged.
+      function shift(delta) {
+        let next = track.scrollLeft + delta;
+        if (loops()) {
+          for (let i = 0; i < track.children.length && next < 0; i++) {
+            const last = track.lastElementChild;
+            if (last.contains(document.activeElement)) break;
+            next += stride(last);
+            track.prepend(last);
+          }
+          for (let i = 0; i < track.children.length && next > track.scrollWidth - track.clientWidth; i++) {
+            const first = track.firstElementChild;
+            if (first.contains(document.activeElement)) break;
+            next -= stride(first);
+            track.append(first);
+          }
+        }
+        track.scrollLeft = Math.max(0, Math.min(next, track.scrollWidth - track.clientWidth));
+      }
+      track.classList.add('home-v10-loop');
+      track.addEventListener('pointerdown', e => {
+        if (!e.isPrimary || e.button !== 0) return;
+        stop();
+        suppressClick = false;
+        if (e.target.closest('button,input,select,textarea')) return;
+        drag = { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now(), moved: false };
+      });
+      track.addEventListener('pointermove', e => {
+        if (!drag || drag.id !== e.pointerId) return;
+        const dx = drag.x - e.clientX;
+        if (!drag.moved) {
+          if (Math.abs(e.clientY - drag.y) > 8 && Math.abs(e.clientY - drag.y) > Math.abs(dx)) {
+            drag = null; return;
+          }
+          if (Math.abs(dx) < 6) return;
+          drag.moved = true;
+          track.setPointerCapture(e.pointerId);
+          track.classList.add('is-dragging');
+        }
+        if (e.cancelable) e.preventDefault();
+        const now = performance.now();
+        const dt = Math.max(8, now - drag.t);
+        speed = Math.max(-2.2, Math.min(2.2, dx / dt));
+        shift(dx);
+        drag.x = e.clientX;
+        drag.y = e.clientY;
+        drag.t = now;
+      });
+      function finish(e, cancelled) {
+        if (!drag || drag.id !== e.pointerId) return;
+        const moved = drag.moved;
+        const idle = performance.now() - drag.t;
+        drag = null;
+        track.classList.remove('is-dragging');
+        suppressClick = moved && !cancelled;
+        if (cancelled || !moved || idle > 90 || motion.matches) { stop(); return; }
+        let previous = performance.now();
+        function coast(now) {
+          const dt = Math.min(40, now - previous);
+          previous = now;
+          speed *= Math.exp(-dt / 145);
+          if (Math.abs(speed) < 0.025 || document.hidden || motion.matches) { stop(); return; }
+          shift(speed * dt);
+          frame = requestAnimationFrame(coast);
+        }
+        frame = requestAnimationFrame(coast);
+      }
+      track.addEventListener('pointerup', e => finish(e, false));
+      track.addEventListener('pointercancel', e => finish(e, true));
+      track.addEventListener('lostpointercapture', e => finish(e, true));
+      track.addEventListener('click', e => {
+        if (!suppressClick || e.detail === 0) return;
+        suppressClick = false;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+      }, true);
+      track.addEventListener('wheel', e => {
+        if (e.ctrlKey || Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return;
+        if (!loops()) return;
+        stop();
+        e.preventDefault();
+        const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? track.clientWidth : 1;
+        shift(e.deltaX * unit);
+      }, { passive: false });
+      track.addEventListener('keydown', e => {
+        if (e.target !== track || !['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
+        stop();
+        e.preventDefault();
+        shift((e.key === 'ArrowLeft' ? -1 : 1) * stride(track.firstElementChild));
+      });
+      document.addEventListener('visibilitychange', () => { if (document.hidden) stop(); });
+    }
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+  else init();
+})();

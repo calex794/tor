@@ -174,3 +174,113 @@
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
 }
+
+/* HOME-V10: compact covers and soft section-specific tones. Homepage only. */
+[data-tor-home-blocks] { min-width: 0; }
+[data-tor-home-blocks] .section {
+  padding-block: 12px;
+}
+[data-tor-home-blocks] .home-section-header-row { margin-bottom: 8px; }
+[data-tor-home-blocks] .home-section-header-row .ui-section-header__title {
+  font-size: 13px;
+  line-height: 1.35;
+}
+[data-tor-home-blocks] .home-shelf__track,
+.tor-promo-strip .tor-promo-strip__track {
+  gap: 12px;
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+}
+[data-tor-home-blocks] .home-shelf__track::-webkit-scrollbar,
+.tor-promo-strip .tor-promo-strip__track::-webkit-scrollbar { display: none; }
+[data-tor-home-blocks] .home-shelf__track .book-mini-card--shelf,
+.tor-promo-strip .tor-promo-strip__card {
+  flex: 0 0 110.4px;
+  width: 110.4px;
+  min-width: 110.4px;
+}
+[data-tor-home-blocks] .home-shelf__track .book-mini-card__link {
+  padding: 0;
+  background: transparent;
+  border: 0;
+}
+[data-tor-home-blocks] .book-mini-card__cover,
+.tor-promo-strip .book-mini-card__cover { aspect-ratio: 2 / 3; }
+[data-tor-home-blocks] .book-mini-card__title,
+.tor-promo-strip .book-mini-card__title {
+  font-size: 12px;
+  line-height: 1.32;
+}
+.tor-promo-strip [data-home-organic-book] .book-mini-card__cover {
+  outline: 2px solid #bc984d;
+  outline-offset: -2px;
+}
+.tor-promo-strip [data-editorial-campaign] .book-mini-card__cover {
+  outline: 2px solid #29936e;
+  outline-offset: -2px;
+}
+[data-tor-home-block="latest"] {
+  background: linear-gradient(120deg, color-mix(in srgb, #80b0df 7%, var(--bg-surface)), var(--bg-surface));
+}
+[data-tor-home-block="day"] {
+  background: linear-gradient(120deg, color-mix(in srgb, #ae94d9 8%, var(--bg-surface)), var(--bg-surface));
+}
+[data-tor-home-block="discovery"],
+[data-tor-home-block="rising"] {
+  background: linear-gradient(120deg, color-mix(in srgb, #7db2a1 7%, var(--bg-surface)), var(--bg-surface));
+}
+.home-v10-main-grid:has(.home-v10-rank) {
+  display: grid;
+  grid-template-columns: minmax(0, 2.1fr) minmax(0, 1fr);
+  gap: 16px;
+  max-width: 1392px;
+  padding-inline: 24px;
+  margin-inline: auto;
+  align-items: start;
+}
+.home-v10-updates, .home-v10-side { min-width: 0; }
+.home-v10-main-grid:has(.home-v10-rank) .home-v10-updates .container {
+  padding-inline: 12px;
+}
+.home-v10-rank {
+  border: 1px solid var(--border-color);
+  background: var(--bg-surface);
+  color: var(--text-main);
+  border-radius: var(--radius-sm);
+  padding: 12px;
+}
+.home-v10-rank h2 { font-size: 13px; margin: 0 0 10px; }
+.home-v10-rank-periods { display: flex; flex-wrap: wrap; gap: 4px; }
+.home-v10-rank-periods a {
+  flex: 1 1 auto;
+  font-size: 11px;
+  padding: 6px 4px;
+  text-align: center;
+  color: var(--text-main);
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--text-main) 4%, var(--bg-surface));
+}
+.home-v10-rank-periods a[aria-current="page"] {
+  background: color-mix(in srgb, var(--primary-color) 14%, var(--bg-surface));
+  color: var(--primary-color);
+  font-weight: 700;
+}
+.home-v10-rank-list { list-style: decimal; margin: 8px 0 0; padding-left: 22px; }
+.home-v10-rank-list li { padding: 7px 0; border-top: 1px solid var(--border-color); }
+.home-v10-rank-list a { display: flex; align-items: center; gap: 8px; color: var(--text-main); }
+.home-v10-rank-list .book-mini-card__cover {
+  flex: 0 0 42px;
+  width: 42px;
+  min-width: 42px;
+  height: 63px;
+  min-height: 0;
+  overflow: hidden;
+}
+.home-v10-rank-copy { min-width: 0; display: grid; gap: 4px; overflow-wrap: anywhere; }
+.home-v10-rank-copy strong { font-size: 12px; line-height: 1.3; }
+.home-v10-rank-copy small { color: var(--text-muted); font-size: 10px; }
+@media (max-width: 760px) {
+  .home-v10-main-grid:has(.home-v10-rank) { grid-template-columns: minmax(0, 1fr); gap: 10px; padding-inline: 12px; }
+}
+.home-v10-loop { scroll-snap-type: none !important; overflow-anchor: none; cursor: grab; touch-action: pan-y pinch-zoom; }
+.home-v10-loop.is-dragging, .home-v10-loop.is-dragging a { cursor: grabbing; user-select: none; }

@@ -16,7 +16,7 @@ pub(super) fn book_cards(
     }
     let mut html = if shelf {
         format!(
-            "<div class=\"home-shelf__track\" aria-label=\"{}\">",
+            "<div class=\"home-shelf__track\" tabindex=\"0\" aria-label=\"{}\">",
             escape_html(shelf_label)
         )
     } else {

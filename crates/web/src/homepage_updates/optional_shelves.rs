@@ -1,7 +1,7 @@
 //! Two opt-in shelves share one deadline, one cover lookup and existing SSR authority.
 use crate::{cover_http, pages, AppState};
 use axum::response::Html;
-use std::{collections::HashSet, time::Duration};
+use std::{collections::HashSet, sync::Arc, time::Duration};
 use tokio::time::Instant;
 use tor_books::repositories::PgCatalog;
 use tor_contracts::exposure::ObservationIssuer;
@@ -9,7 +9,9 @@ use tor_recommendations::repositories::{
     exposure::{HomeDiscoveryCache, PgExposure},
     PgRecommendations,
 };
-use tor_search::repositories::showcases::DayPopularityCache;
+use tor_search::repositories::showcases::{DayPopularityCache, HomeRankPeriod, HomeRanksCache};
+
+use super::rank_panel::{self, Period, RankedCards};
 
 const DAY: &str = r#"<div data-tor-home-block="day"></div>"#;
 const DISCOVERY: &str = r#"<div data-tor-home-block="discovery"></div>"#;
@@ -20,6 +22,8 @@ const TOTAL_BUDGET: Duration = Duration::from_millis(200);
 pub(crate) struct OptionalHomeShelves {
     day: Option<DayPopularityCache>,
     discovery: Option<HomeDiscoveryCache>,
+    ranks: Option<Arc<HomeRanksCache>>,
+    rising: bool,
 }
 
 pub(crate) fn configured(catalog: Option<&PgCatalog>) -> OptionalHomeShelves {
@@ -33,7 +37,38 @@ pub(crate) fn configured(catalog: Option<&PgCatalog>) -> OptionalHomeShelves {
                 PgExposure::new(catalog.pool()),
             ))
         });
-    OptionalHomeShelves { day, discovery }
+    let rising = std::env::var("TOR_RISING_SHELF_ENABLED").as_deref() == Ok("1");
+    let ranks = catalog
+        .filter(|_| day.is_some() || rising)
+        .map(start_rank_refresh);
+    OptionalHomeShelves {
+        day,
+        discovery,
+        ranks,
+        rising,
+    }
+}
+
+// The router owns the cache. A weak worker stops when its last router is
+// dropped, and the rank cache coalesces refresh calls and bounds DB work.
+fn start_rank_refresh(catalog: &PgCatalog) -> Arc<HomeRanksCache> {
+    let cache = Arc::new(HomeRanksCache::new(catalog.pool()));
+    let weak = Arc::downgrade(&cache);
+    if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+        drop(runtime.spawn(async move {
+            loop {
+                let Some(cache) = weak.upgrade() else {
+                    break;
+                };
+                if cache.refresh().await.is_err() {
+                    tracing::debug!("optional home rank refresh unavailable");
+                }
+                drop(cache);
+                tokio::time::sleep(Duration::from_secs(300)).await;
+            }
+        }));
+    }
+    cache
 }
 
 async fn day_cards(
@@ -41,7 +76,17 @@ async fn day_cards(
     digest: Option<[u8; 32]>,
 ) -> Option<Vec<pages::PublicBookCard>> {
     let cache = state.optional_home_shelves.day.as_ref()?;
-    let books = cache.cards(digest, 12).await.ok()?;
+    let books = if let Some(ranks) = state
+        .optional_home_shelves
+        .ranks
+        .as_ref()
+        .filter(|ranks| ranks.snapshot().is_some())
+    {
+        ranks.cards(HomeRankPeriod::Day, digest, 24).await.ok()?
+    } else {
+        // Preserve the existing day shelf on cold or failed new generations.
+        cache.cards(digest, 12).await.ok()?
+    };
     Some(books.into_iter().map(super::card).collect())
 }
 
@@ -75,6 +120,40 @@ async fn discovery_cards(
     )
 }
 
+async fn rank_cards(state: &AppState, digest: Option<[u8; 32]>, period: Period) -> RankedCards {
+    let shelves = &state.optional_home_shelves;
+    if shelves.day.is_none() {
+        return Vec::new();
+    }
+    let Some(cache) = shelves.ranks.as_ref() else {
+        return Vec::new();
+    };
+    cache
+        .ranked_cards(period.rank(), digest, 12)
+        .await
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(book, score)| (super::card(book), score))
+        .collect()
+}
+
+async fn rising_cards(state: &AppState, digest: Option<[u8; 32]>) -> Vec<pages::PublicBookCard> {
+    let shelves = &state.optional_home_shelves;
+    if !shelves.rising {
+        return Vec::new();
+    }
+    let Some(cache) = shelves.ranks.as_ref() else {
+        return Vec::new();
+    };
+    cache
+        .cards(HomeRankPeriod::Rising, digest, 24)
+        .await
+        .unwrap_or_default()
+        .into_iter()
+        .map(super::card)
+        .collect()
+}
+
 fn insert_shelves(
     html: Html<String>,
     day: &[pages::PublicBookCard],
@@ -99,10 +178,17 @@ fn insert_shelves(
 pub(super) struct Selection {
     pub day: Vec<pages::PublicBookCard>,
     pub discovery: Vec<pages::PublicBookCard>,
+    pub rank: RankedCards,
+    pub rising: Vec<pages::PublicBookCard>,
+    period: Period,
     selection_elapsed: Duration,
 }
 
-pub(super) async fn select(state: &AppState, digest: Option<[u8; 32]>) -> Selection {
+pub(super) async fn select(
+    state: &AppState,
+    digest: Option<[u8; 32]>,
+    period: Period,
+) -> Selection {
     let day_enabled = state.optional_home_shelves.day.is_some();
     let discovery_enabled = state.optional_home_shelves.discovery.is_some() && digest.is_some();
     let started = Instant::now();
@@ -130,10 +216,15 @@ pub(super) async fn select(state: &AppState, digest: Option<[u8; 32]>) -> Select
             Vec::new()
         }
     };
-    let (day, discovery) = tokio::join!(day, discovery);
+    let rank = tokio::time::timeout(SELECT_BUDGET, rank_cards(state, digest, period));
+    let rising = tokio::time::timeout(SELECT_BUDGET, rising_cards(state, digest));
+    let (day, discovery, rank, rising) = tokio::join!(day, discovery, rank, rising);
     Selection {
         day,
         discovery,
+        rank: rank.unwrap_or_default(),
+        rising: rising.unwrap_or_default(),
+        period,
         selection_elapsed: started.elapsed(),
     }
 }
@@ -147,13 +238,21 @@ pub(super) async fn attach(
     let Selection {
         day,
         discovery,
+        rank,
+        period,
         selection_elapsed,
+        ..
     } = selection;
-    if day.is_empty() && discovery.is_empty() {
+    if day.is_empty() && discovery.is_empty() && rank.is_empty() {
         return html;
     }
     // The shared allocator has already made these candidate IDs unique.
-    let candidates = day.iter().chain(&discovery).cloned().collect::<Vec<_>>();
+    let candidates = day
+        .iter()
+        .chain(&discovery)
+        .chain(rank.iter().map(|(book, _)| book))
+        .cloned()
+        .collect::<Vec<_>>();
     // Account only for optional work; unrelated editorial/base I/O runs
     // under its own deadline and must not consume the optional cover budget.
     let remaining_budget = TOTAL_BUDGET.saturating_sub(selection_elapsed);
@@ -168,6 +267,11 @@ pub(super) async fn attach(
     .and_then(Result::ok)
     .unwrap_or_default();
     let html = insert_shelves(html, &day, &discovery, &covers, issuer);
+    let html = Html(html.0.replacen(
+        rank_panel::MARKER,
+        &rank_panel::render(period, &rank, &covers, issuer),
+        1,
+    ));
     let remaining = remaining_budget.saturating_sub(started.elapsed());
     if covers.is_empty() || remaining.is_zero() {
         return html;

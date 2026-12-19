@@ -44,7 +44,7 @@ pub(super) fn render(
         ("", "", "Книжная витрина")
     };
     format!(
-        r#"<section class="tor-promo-strip{class}" data-promo-strip{flag} aria-label="{label}"><h2 class="tor-promo-strip__heading">Книжная витрина</h2><div class="tor-promo-strip__track" tabindex="0" role="region" aria-label="Книги витрины">{items}</div></section>"#
+        r#"<section class="tor-promo-strip{class}" data-promo-strip{flag} aria-label="{label}"> <div class="tor-promo-strip__track" tabindex="0" role="region" aria-label="Книги витрины">{items}</div></section>"#
     )
 }
 
@@ -72,7 +72,7 @@ fn editorial_card(
         .map(|proof| format!(" data-flow-proof=\"{}\"", pages::escape_html(&proof)))
         .unwrap_or_default();
     format!(
-        r#"<article class="book-mini-card tor-promo-strip__card editorial-card" data-editorial-campaign="{}" data-editorial-book="{id}"{proof}><a data-flow-link class="book-mini-card__link" href="/books/{id}" aria-label="{title}">{cover}<div class="book-mini-card__body"><h3 class="book-mini-card__title">{title}</h3><span class="book-mini-card__meta">Выбор редакции</span></div></a></article>"#,
+        r#"<article class="book-mini-card tor-promo-strip__card editorial-card" data-editorial-campaign="{}" data-editorial-book="{id}"{proof}><a data-flow-link class="book-mini-card__link" href="/books/{id}" aria-label="{title}">{cover}<div class="book-mini-card__body"><h3 class="book-mini-card__title">{title}</h3><span class="visually-hidden">Выбор редакции</span></div></a></article>"#,
         card.campaign_id,
     )
 }
@@ -97,7 +97,7 @@ fn organic_card(
         .map(|proof| format!(" data-flow-proof=\"{}\"", pages::escape_html(&proof)))
         .unwrap_or_default();
     format!(
-        r#"<article class="book-mini-card tor-promo-strip__card" data-home-organic-book="{id}"{proof}><a data-flow-link class="book-mini-card__link" href="/books/{id}" aria-label="{title}">{cover}<div class="book-mini-card__body"><h3 class="book-mini-card__title">{title}</h3><span class="book-mini-card__meta">Из каталога</span></div></a></article>"#
+        r#"<article class="book-mini-card tor-promo-strip__card" data-home-organic-book="{id}"{proof}><a data-flow-link class="book-mini-card__link" href="/books/{id}" aria-label="{title}">{cover}<div class="book-mini-card__body"><h3 class="book-mini-card__title">{title}</h3><span class="visually-hidden">Из каталога</span></div></a></article>"#
     )
 }
 
