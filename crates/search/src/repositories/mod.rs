@@ -156,7 +156,10 @@ impl PgSearch {
         sort: Option<&str>,
     ) -> Result<SearchPage, SearchError> {
         let direction = CatalogSort::parse(sort)?;
-        let lexical = matches!(direction, CatalogSort::Title | CatalogSort::Author);
+        let lexical = matches!(
+            direction,
+            CatalogSort::Title | CatalogSort::Author | CatalogSort::Relevance
+        );
         let numeric_cursor = if lexical { None } else { after };
         let (after_id, language, genre) = validate_browse(
             filters.term,
