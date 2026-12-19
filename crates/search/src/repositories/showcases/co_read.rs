@@ -155,13 +155,11 @@ impl CoReadCache {
             let cache = self.clone();
             drop(state);
             drop(tokio::spawn(async move {
-                let ids = tokio::time::timeout(
-                    Duration::from_secs(2),
-                    cache.store.co_read_rank(seed),
-                )
-                .await
-                .ok()
-                .and_then(Result::ok);
+                let ids =
+                    tokio::time::timeout(Duration::from_secs(2), cache.store.co_read_rank(seed))
+                        .await
+                        .ok()
+                        .and_then(Result::ok);
                 if let Ok(mut state) = cache.state.lock() {
                     state.complete(seed, now, ids);
                 }
@@ -175,7 +173,11 @@ impl CoReadCache {
 impl PgShowcases {
     async fn co_read_rank(&self, seed: u64) -> Result<Vec<u64>, SearchError> {
         let seed = i64::try_from(seed).map_err(|_| SearchError::Invalid)?;
-        let mut tx = self.pool.begin().await.map_err(|_| SearchError::Unavailable)?;
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|_| SearchError::Unavailable)?;
         sqlx::query("SET TRANSACTION READ ONLY")
             .execute(&mut *tx)
             .await
@@ -227,7 +229,9 @@ mod tests {
         state.reserve(7, now);
         state.complete(7, now, Some(vec![8, 9]));
         assert_eq!(state.current(7, now).unwrap().as_slice(), &[8, 9]);
-        assert!(state.current(7, now + MAX_AGE + Duration::from_secs(1)).is_none());
+        assert!(state
+            .current(7, now + MAX_AGE + Duration::from_secs(1))
+            .is_none());
         state.complete(7, now, None);
         assert!(state.current(7, now).is_none());
     }
