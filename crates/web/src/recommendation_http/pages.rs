@@ -104,6 +104,79 @@ pub(super) fn panel_observed(
     out
 }
 
+/// The contextual source, not a generic catalogue fallback, owns the "similar"
+/// label. Keep the existing feedback forms available in a native disclosure.
+pub(super) fn book_detail_items(
+    feed: &Feed,
+) -> Vec<&tor_recommendations::domain::feedback::FeedItem> {
+    let similar: Vec<_> = feed
+        .items
+        .iter()
+        .filter(|item| item.source == "content" && item.reason == "similar_by_content")
+        .filter(|item| book_id(&item.book_id).is_ok())
+        .take(3)
+        .collect();
+    if similar.is_empty() {
+        feed.items
+            .iter()
+            .filter(|item| book_id(&item.book_id).is_ok())
+            .take(6)
+            .collect()
+    } else {
+        similar
+    }
+}
+
+pub(super) fn book_detail_panel(
+    feed: &Feed,
+    csrf: &str,
+    covers: &std::collections::HashSet<u64>,
+    issuer: Option<&dyn tor_contracts::exposure::ObservationIssuer>,
+) -> String {
+    let items = book_detail_items(feed);
+    if items.is_empty() {
+        return String::new();
+    }
+    let label = if items.iter().all(|item| item.reason == "similar_by_content" && item.source == "content") {
+        "Похожие книги"
+    } else {
+        "Что почитать дальше"
+    };
+    let mut cards = String::new();
+    let mut preferences = String::new();
+    for item in items {
+        let Ok(id) = book_id(&item.book_id) else {
+            continue;
+        };
+        let title = html::escape_html(&item.title);
+        let proof = crate::flow_exposure::attributes(
+            issuer,
+            tor_contracts::exposure::CardObservation {
+                book_id: id,
+                surface: tor_contracts::exposure::ExposureSurface::BookDetail,
+                editorial: None,
+            },
+        );
+        let cover = html::book_card_parts::mini_cover(id, u64::try_from(id).is_ok_and(|id| covers.contains(&id)));
+        let _ = write!(
+            cards,
+            r#"<article class="book-detail-cover-card" data-rec-card{proof}><a class="book-detail-cover-link" data-rec-link data-flow-link href="/books/{id}" title="{title}" aria-label="{title}">{cover}</a></article>"#
+        );
+        if let Some(revision) = item.feedback_revision {
+            let _ = write!(preferences, "<p>{title}</p>{}", choice_form(&item.book_id, revision, true, csrf));
+        }
+    }
+    let preferences = if preferences.is_empty() {
+        String::new()
+    } else {
+        format!(r#"<details class="book-detail-rec-preferences"><summary>Настроить рекомендации</summary>{preferences}<a href="/me/recommendations">Скрытые книги</a></details>"#)
+    };
+    format!(
+        r#"<section class="book-detail-cover-panel" data-rec-panel data-rec-csrf="{}" aria-label="{label}"><div class="book-detail-cover-grid">{cards}</div>{preferences}</section>"#,
+        html::escape_html(csrf)
+    )
+}
+
 /// Cross-promotion of discoverable owner/team/other-author Books after free chapters.
 /// Browser-visible observation uses the shared bounded FLOW collector, not a
 /// reader history or a second paid placement.
