@@ -9,7 +9,7 @@ use tor_recommendations::repositories::{
     exposure::{HomeDiscoveryCache, PgExposure},
     PgRecommendations,
 };
-use tor_search::repositories::showcases::DayPopularityCache;
+use tor_search::repositories::showcases::{CoReadCache, DayPopularityCache};
 
 const DAY: &str = r#"<div data-tor-home-block="day"></div>"#;
 const DISCOVERY: &str = r#"<div data-tor-home-block="discovery"></div>"#;
@@ -20,6 +20,7 @@ const TOTAL_BUDGET: Duration = Duration::from_millis(200);
 pub(crate) struct OptionalHomeShelves {
     day: Option<DayPopularityCache>,
     week: Option<DayPopularityCache>,
+    co_read: Option<CoReadCache>,
     discovery: Option<HomeDiscoveryCache>,
 }
 
@@ -38,9 +39,13 @@ pub(crate) fn configured(catalog: Option<&PgCatalog>) -> OptionalHomeShelves {
     let week = catalog
         .filter(|_| day.is_some())
         .map(|catalog| DayPopularityCache::weekly(catalog.pool()));
+    let co_read = catalog
+        .filter(|_| crate::product_defaults::enabled("TOR_RECOMMENDATIONS_ENABLED"))
+        .map(|catalog| CoReadCache::new(catalog.pool()));
     OptionalHomeShelves {
         day,
         week,
+        co_read,
         discovery,
     }
 }
@@ -70,6 +75,23 @@ pub(crate) async fn book_rank_cards(
         first(state.optional_home_shelves.day.as_ref(), digest),
         first(state.optional_home_shelves.week.as_ref(), digest)
     )
+}
+
+pub(crate) async fn co_read_cards(
+    state: &AppState,
+    digest: Option<[u8; 32]>,
+    book: u64,
+) -> Vec<pages::PublicBookCard> {
+    let Some(cache) = state.optional_home_shelves.co_read.as_ref() else {
+        return Vec::new();
+    };
+    cache
+        .cards(digest, book)
+        .await
+        .unwrap_or_default()
+        .into_iter()
+        .map(super::card)
+        .collect()
 }
 
 async fn discovery_cards(
