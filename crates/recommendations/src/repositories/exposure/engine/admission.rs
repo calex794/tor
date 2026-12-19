@@ -202,7 +202,8 @@ impl PgFlowEngine {
         )))
         .bind(digest.as_slice())
         .fetch_optional(&mut *tx)
-        .await?
+        .await
+        .map_err(super::super::prewrite_lock_error)?
         .ok_or(ExposureError::Missing)?;
         let page = Page::read(&row)?;
         let cards = keys
