@@ -1,6 +1,8 @@
 pub mod catalog;
 pub mod catalog_window;
 pub mod public_pages;
+mod quick_suggestions;
+pub use quick_suggestions::QuickSuggestion;
 pub mod seo_analytics;
 pub mod seo_chapter_candidates;
 pub mod seo_chapter_checkpoint;
