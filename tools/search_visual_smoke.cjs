@@ -405,10 +405,13 @@ async function draftBook(page, viewport) {
         // Sparse inventories may omit a genre shelf rather than repeat a book.
         const organic = guest.locator(
           '[data-tor-home-blocks] > [data-tor-home-block]:not([data-tor-home-block="editorial"])');
-        const hrefs = await organic.locator('.book-mini-card__link[href^="/books/"]')
+        // HOME-V10 release rows, ranking and active-reading cards have their
+        // own geometry. Use the actual FLOW book navigation contract rather
+        // than the old mini-card CSS class to count every organic book.
+        const hrefs = await organic.locator('a[data-flow-link][href^="/books/"]')
           .evaluateAll(nodes => nodes.map(node => node.getAttribute('href')));
         assert(hrefs.filter(href => href === '/books/' + id).length === 1,
-          viewport + ': published book missing or repeated in organic shelves');
+          viewport + ': published book missing or repeated in organic shelves ' + JSON.stringify(hrefs));
         assert(new Set(hrefs).size === hrefs.length,
           viewport + ': duplicate organic homepage book');
         const genres = await organic.locator('.home-genre-section').evaluateAll(nodes =>

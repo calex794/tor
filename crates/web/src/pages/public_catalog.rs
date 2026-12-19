@@ -17,10 +17,13 @@ mod catalog_taxonomy_selects;
 mod day_top;
 mod enriched_cards;
 mod extra_filters;
+mod home_shelves;
 use cards::{book_cards, catalog_cards};
 pub(crate) use day_top::{
     discovery_section as low_exposure_section, section as day_popularity_section,
 };
+pub(crate) use home_shelves::completed_section;
+use home_shelves::{recent_release_section, rising_section};
 use tor_contracts::exposure::{ExposureSurface, ObservationIssuer};
 type Observer<'a> = Option<(&'a dyn ObservationIssuer, ExposureSurface)>;
 
@@ -189,34 +192,6 @@ fn home_body(
         "  <script defer src=\"/assets/tor-home-order.js\"></script>\n</head>",
         1,
     ))
-}
-
-fn recent_release_section(
-    books: &[PublicBookCard],
-    covers: &HashSet<u64>,
-    observer: Observer<'_>,
-) -> String {
-    if books.is_empty() {
-        return String::new();
-    }
-    format!(
-        "<section class=\"section home-release-section\" aria-labelledby=\"home-releases\"><div class=\"container\"><div class=\"home-section-header-row\"><header class=\"ui-section-header\"><h2 id=\"home-releases\" class=\"ui-section-header__title\">Обновились</h2></header></div>{}</div></section>",
-        book_cards(books, true, "Недавно вышли новые главы", covers, observer)
-    )
-}
-
-fn rising_section(
-    books: &[PublicBookCard],
-    covers: &HashSet<u64>,
-    observer: Observer<'_>,
-) -> String {
-    if books.is_empty() {
-        return String::new();
-    }
-    format!(
-        "<section class=\"section home-rising-section\" aria-labelledby=\"home-rising\"><div class=\"container\"><div class=\"home-section-header-row\"><header class=\"ui-section-header\"><h2 id=\"home-rising\" class=\"ui-section-header__title\">Набирают читателей</h2></header></div>{}</div></section>",
-        book_cards(books, true, "Книги с ростом числа читателей", covers, observer)
-    )
 }
 
 pub fn home_observed(
@@ -549,7 +524,8 @@ mod home_tests {
         assert!(html.contains("Обновились"));
         assert!(html.contains("href=\"/books/91\""));
         assert!(html.contains("&lt;script&gt;bad&lt;/script&gt;"));
-        assert!(html.contains("&lt;img src=x&gt;"));
+        // The home update row does not present the original author as translator.
+        assert!(!html.contains("&lt;img src=x&gt;"));
         assert!(!html.contains("<script>bad</script>"));
         assert_eq!(html.matches("home-release-section").count(), 1);
         let empty = home_recent_with_updates(&[book(2, "Новая")], &HashSet::new(), &[]).0;
