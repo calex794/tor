@@ -313,7 +313,21 @@ impl PgDirectEntitlements {
         actor: PositiveId,
         chapter_ids: &[i64],
     ) -> Result<Vec<ReadablePurchaseLink>, DeliveryError> {
-        if chapter_ids.len() > 30 || chapter_ids.iter().any(|id| *id <= 0) {
+        if chapter_ids.len() > 30 {
+            return Err(DeliveryError::Denied);
+        }
+        self.readable_purchase_links_for_book_page(actor, chapter_ids)
+            .await
+    }
+
+    /// The public SSR TOC is already bounded to 100 published chapter IDs.
+    /// Use the same exact-version authority in one round trip, never N+1.
+    pub async fn readable_purchase_links_for_book_page(
+        &self,
+        actor: PositiveId,
+        chapter_ids: &[i64],
+    ) -> Result<Vec<ReadablePurchaseLink>, DeliveryError> {
+        if chapter_ids.len() > 100 || chapter_ids.iter().any(|id| *id <= 0) {
             return Err(DeliveryError::Denied);
         }
         if chapter_ids.is_empty() {
