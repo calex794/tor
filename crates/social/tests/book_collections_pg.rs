@@ -275,3 +275,64 @@ async fn e_07_rejects_invalid_or_missing_ownership_without_writes() {
 
 #[path = "book_collections_pg/feedback.rs"]
 mod feedback;
+
+#[tokio::test]
+#[ignore = "requires disposable tor_ci PostgreSQL"]
+async fn e_07_collection_age_grants_are_independent_and_revocable() {
+    let (pool, owner, other, basic, draft, adult) = fixture().await;
+    let service = PgBookCollections::new(pool.clone());
+    let pro: i64 = sqlx::query_scalar(
+        "INSERT INTO books(source_identity,target_language,title,visibility,access_level,owner_user_id)
+         VALUES($1,'ru','E07 Pro Book','public','pro_adult',$2) RETURNING id",
+    )
+    .bind(format!("ci:e07:pro:{owner}"))
+    .bind(owner)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let col = service
+        .create(owner, "Age shelf", "public", &key(42))
+        .await
+        .unwrap();
+    assert_eq!(service.add_book(owner, col.id, 1, adult).await, Err(CollectionError::NotFound));
+    assert_eq!(service.add_book(owner, col.id, 1, pro).await, Err(CollectionError::NotFound));
+    assert_eq!(service.add_book(owner, col.id, 1, draft).await, Err(CollectionError::NotFound));
+    assert_eq!(service.add_book(owner, col.id, 1, basic).await.unwrap(), 2);
+    sqlx::query("UPDATE users SET adult_enabled=TRUE WHERE id=$1")
+        .bind(owner)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(service.add_book(owner, col.id, 2, adult).await.unwrap(), 3);
+    assert_eq!(service.add_book(owner, col.id, 3, pro).await, Err(CollectionError::NotFound));
+    for user in [owner, other] {
+        sqlx::query(
+            "INSERT INTO user_level_grants(user_id,level,source,is_active)
+             VALUES($1,'pro_adult','moderation',TRUE)",
+        )
+        .bind(user)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    assert!(service.find_addable_books(owner, col.id, "E07 Pro Book").await.unwrap().iter().any(|b| b.id == pro));
+    assert_eq!(service.add_book(owner, col.id, 3, pro).await.unwrap(), 4);
+    let ids = |detail: tor_social::repositories::book_collections::CollectionDetail| {
+        detail.books.into_iter().map(|b| b.id).collect::<Vec<_>>()
+    };
+    assert_eq!(ids(service.detail(None, col.id).await.unwrap()), vec![basic]);
+    assert_eq!(ids(service.detail(Some(other), col.id).await.unwrap()), vec![basic, pro]);
+    assert_eq!(ids(service.detail(Some(owner), col.id).await.unwrap()), vec![basic, adult, pro]);
+    sqlx::query("UPDATE user_level_grants SET is_active=FALSE WHERE user_id=$1 AND level='pro_adult'")
+        .bind(other)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(ids(service.detail(Some(other), col.id).await.unwrap()), vec![basic]);
+    sqlx::query("UPDATE users SET adult_enabled=TRUE WHERE id=$1")
+        .bind(other)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(ids(service.detail(Some(other), col.id).await.unwrap()), vec![basic, adult]);
+}
