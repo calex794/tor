@@ -28,25 +28,32 @@ pub(super) fn page(
     totals: &CreatorFinanceTotals,
     csrf: &str,
     tab: FinanceTab,
+    number: Option<i64>,
     details: &str,
 ) -> Html<String> {
     let menu = pages::account_navigation("/me/finance", csrf);
     let links = navigation(tab);
+    let (key, kind, limit) = match tab {
+        FinanceTab::Stats => ("stats", "покупки", 50),
+        FinanceTab::Refunds => ("refunds", "покупки", 50),
+        FinanceTab::Payouts => ("payouts", "заявки", 30),
+    };
+    let value = number.map(|n| n.to_string()).unwrap_or_default();
     let body = format!(
-        r#"<section class="me-page"><div class="container account-layout">{menu}
+        r#"<section class="me-page tor-finance"><div class="container account-layout">{menu}
 <div class="account-main">
 <header class="ui-page-header"><div class="ui-page-header__content">
-<p class="ui-page-header__kicker">Личный кабинет</p>
+
 <h1 class="ui-page-header__title">Финансы автора</h1>
 <p class="ui-page-header__text">В баланс входят PC в кошельке и авторские начисления. До подтверждения условий платёжного провайдера реальные перечисления отключены.</p>
 </div></header>
 <section aria-label="Сводка баланса">
-<dl class="me-block-grid">
-<div class="book-section-card"><dt>Баланс кошелька</dt><dd><strong>{}</strong></dd></div>
-<div class="book-section-card"><dt>Общий расчётный баланс</dt><dd><strong>{}</strong></dd></div>
-<div class="book-section-card"><dt>Потенциально доступно к резерву</dt><dd><strong>{}</strong></dd></div>
+<dl class="finance-totals">
+<div class="book-section-card"><dt>Баланс кошелька</dt><dd><strong>{}</strong><small>Для покупок на сайте</small></dd></div>
+<div class="book-section-card"><dt>Общий расчётный баланс</dt><dd><strong>{}</strong><small>Кошелёк и авторские начисления</small></dd></div>
+<div class="book-section-card"><dt>Потенциально доступно к резерву</dt><dd><strong>{}</strong><small>После возвратов и удержаний</small></dd></div>
 </dl>
-<details class="book-section-card admin-report-disclosure">
+<details class="book-section-card admin-report-disclosure finance-calculation">
 <summary>Расчёт баланса и удержания</summary>
 <p>Из доступной суммы исключены незрелые начисления, открытые возвраты и средства в резерве.</p>
 <dl class="finance-breakdown">
@@ -57,7 +64,20 @@ pub(super) fn page(
 <dt>Удержано под незавершённые возвраты</dt><dd>{}</dd>
 <dt>Зарезервировано под заявки</dt><dd>{}</dd>
 </dl></details></section>
-<section class="me-section" aria-label="Операции автора">{links}{details}</section>
+<section class="me-section finance-operations" aria-label="Операции автора">{links}
+<form method="get" class="finance-search">
+<input type="hidden" name="tab" value="{key}">
+<label for="finance-number">Номер {kind} среди последних {limit} операций</label>
+<input id="finance-number" class="ui-input" name="number" inputmode="numeric" pattern="[0-9]+" maxlength="19" value="{value}">
+<button class="ui-button" type="submit">Найти</button>
+<a class="ui-button ui-button--ghost" href="/me/finance?tab={key}">Сбросить</a>
+</form>
+{details}</section>
+<nav class="finance-related" aria-label="Связанные разделы">
+<a href="/me/creators">Подписки на переводчиков</a>
+<a href="/me/purchases">Мои приобретения</a>
+<a href="/me/refunds/swap">Возвраты и обмены</a>
+</nav>
 </div></div></section>"#,
         pc(totals.wallet_balance_minor),
         pc(totals.combined_balance_minor),
