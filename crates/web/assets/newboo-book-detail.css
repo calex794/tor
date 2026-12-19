@@ -341,3 +341,14 @@ img.book-cover-xl { display: block; height: auto; object-fit: cover; }
   .book-detail-v14__original, .book-detail-v14__taxonomy-row { font-size: 11px; }
   .book-detail-v14__taxonomy-label { flex-basis: 100%; }
 }
+
+/* BOOK-V14-03A: distinguish confirmed completion from merely opening a chapter. */
+.book-detail-v14 .chapter-toc__item[data-book-detail-chapter] {
+  background: color-mix(in srgb, #2889ec 13%, var(--bg-surface));
+}
+.book-detail-v14 .chapter-toc__item[data-book-detail-completed="true"] {
+  background: var(--bg-surface);
+}
+.book-detail-v14 .chapter-toc__item[data-book-detail-chapter]:hover {
+  background: color-mix(in srgb, #2889ec 20%, var(--bg-surface));
+}
