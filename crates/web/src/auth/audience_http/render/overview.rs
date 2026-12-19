@@ -70,6 +70,7 @@ pub(super) fn reports(body: &mut String, days: i32, zone: &str) {
         <a data-testid="audience-canonical-link" href="/odmen/audience/reading?days={days}">Подтверждённое чтение по книгам</a>
         <a href="/odmen/audience/continuations">Продолжения — спрос читателей</a>
         <a href="/odmen/audience/books?days={days}&amp;view=quality">Возвраты к книгам и сравнение рекомендаций</a>
+        <a href="/odmen/audience/books?days={days}&amp;view=catalog">Статистика всего доступного каталога</a>
         <a href="/odmen/audience/books?days={days}&amp;view=duration">Время чтения по книгам и главам</a>
         <a href="/odmen/audience/exposure?days={days}&amp;view=reading-sessions">Сессии и охват текста</a>
         <a href="/odmen/audience/exposure?days={days}">Показы карточек</a>

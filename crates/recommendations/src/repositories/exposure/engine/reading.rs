@@ -11,7 +11,9 @@ use sqlx::Row;
 use std::collections::{BTreeMap, BTreeSet};
 
 mod duration;
-pub use duration::{DurationCounts, DurationItem, DurationReport, DurationView};
+pub use duration::{
+    DurationCounts, DurationFilter, DurationItem, DurationReport, DurationView, ReadingPresence,
+};
 mod issuer;
 mod lifecycle;
 mod project;

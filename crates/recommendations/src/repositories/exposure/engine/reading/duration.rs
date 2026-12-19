@@ -11,6 +11,62 @@ pub enum DurationView {
     Chapters { book: i64, after: i64 },
 }
 
+/// Filter current public metadata, never a historical reader identity.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ReadingPresence {
+    #[default]
+    All,
+    Current,
+    PreviousOnly,
+    Unknown,
+}
+
+impl ReadingPresence {
+    fn code(self) -> i16 {
+        match self {
+            Self::All => 0,
+            Self::Current => 1,
+            Self::PreviousOnly => 2,
+            Self::Unknown => 3,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DurationFilter {
+    pub book_id: Option<i64>,
+    pub owner_id: Option<i64>,
+    pub search: Option<String>,
+    pub genre: Option<String>,
+    pub tag: Option<String>,
+    pub presence: ReadingPresence,
+    pub ascending: bool,
+}
+
+impl DurationFilter {
+    pub fn valid(&self, view: DurationView) -> bool {
+        let text = |value: &Option<String>, max: usize| {
+            value.as_ref().is_none_or(|s| {
+                !s.trim().is_empty()
+                    && s.chars().count() <= max
+                    && !s.chars().any(char::is_control)
+            })
+        };
+        self.book_id.is_none_or(|id| id > 0)
+            && self.owner_id.is_none_or(|id| id > 0)
+            && text(&self.search, 128)
+            && text(&self.genre, 40)
+            && text(&self.tag, 40)
+            && match view {
+                DurationView::Catalog { .. } => !self.ascending,
+                DurationView::Ranked { .. } => {
+                    matches!(self.presence, ReadingPresence::All | ReadingPresence::Current)
+                }
+                DurationView::Chapters { .. } => *self == Self::default(),
+            }
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct DurationCounts {
     pub visible: i64,
@@ -54,12 +110,22 @@ impl PgFlowEngine {
         days: i32,
         view: DurationView,
     ) -> Result<DurationReport, ExposureError> {
+        self.filtered_duration_report(days, view, &DurationFilter::default())
+            .await
+    }
+
+    pub async fn filtered_duration_report(
+        &self,
+        days: i32,
+        view: DurationView,
+        filter: &DurationFilter,
+    ) -> Result<DurationReport, ExposureError> {
         let valid = match view {
             DurationView::Ranked { before } => before.is_none_or(|(time, id)| time > 0 && id > 0),
             DurationView::Catalog { after } => after >= 0,
             DurationView::Chapters { book, after } => book > 0 && after >= 0,
         };
-        if !matches!(days, 1 | 7 | 30 | 90) || !valid {
+        if !matches!(days, 1 | 7 | 30 | 90) || !valid || !filter.valid(view) {
             return Err(ExposureError::Invalid);
         }
         let mut tx = self.pool.begin().await?;
@@ -86,6 +152,28 @@ impl PgFlowEngine {
             .await?;
         let period = i16::try_from(days).map_err(|_| ExposureError::Invalid)?;
         let query = match view {
+            DurationView::Ranked { before } if *filter != DurationFilter::default() => {
+                let (visible, book) = before.unwrap_or(if filter.ascending {
+                    (0, 0)
+                } else {
+                    (i64::MAX, i64::MAX)
+                });
+                let template = if filter.ascending {
+                    include_str!("quality/ranked_filtered_asc.sql")
+                } else {
+                    include_str!("quality/ranked_filtered.sql")
+                };
+                sqlx::query(template)
+                    .bind(period)
+                    .bind(until)
+                    .bind(visible)
+                    .bind(book)
+                    .bind(filter.book_id)
+                    .bind(filter.owner_id)
+                    .bind(filter.search.as_deref())
+                    .bind(filter.genre.as_deref())
+                    .bind(filter.tag.as_deref())
+            }
             DurationView::Ranked { before } => {
                 let (visible, book) = before.unwrap_or((i64::MAX, i64::MAX));
                 sqlx::query(include_str!("quality/ranked.sql"))
@@ -93,6 +181,18 @@ impl PgFlowEngine {
                     .bind(until)
                     .bind(visible)
                     .bind(book)
+            }
+            DurationView::Catalog { after } if *filter != DurationFilter::default() => {
+                sqlx::query(include_str!("quality/catalog_filtered.sql"))
+                    .bind(period)
+                    .bind(until)
+                    .bind(after)
+                    .bind(filter.book_id)
+                    .bind(filter.owner_id)
+                    .bind(filter.search.as_deref())
+                    .bind(filter.genre.as_deref())
+                    .bind(filter.tag.as_deref())
+                    .bind(filter.presence.code())
             }
             DurationView::Catalog { after } => sqlx::query(include_str!("quality/catalog.sql"))
                 .bind(period)

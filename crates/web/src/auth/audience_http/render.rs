@@ -2,7 +2,7 @@
 pub(super) mod book_returns;
 pub(super) mod books;
 pub(super) mod canonical;
-mod evidence;
+pub(super) mod evidence;
 pub(super) mod funnel;
 pub(super) mod group_returns;
 pub(super) mod groups;

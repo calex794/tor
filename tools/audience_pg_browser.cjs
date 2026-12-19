@@ -338,6 +338,19 @@ async function periodBoundaries(page, days) {
       assert.ok(await adminPage.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
       const chapterHtml=await adminPage.content();
       for(const token of [readerEmail,event,'Audience text']) assert.ok(!chapterHtml.includes(token));
+      const catalogue=base+'/odmen/audience/books?days=7&view=catalog';
+      await privateResponse(await adminPage.goto(catalogue+'&find_id='+book),200);
+      await adminPage.locator('#duration-id').fill(String(book));
+      await adminPage.locator('#duration-presence').selectOption('all');
+      await Promise.all([
+        adminPage.waitForNavigation(),
+        adminPage.locator('form.audience-books-filters button[type=submit]').click()
+      ]);
+      const filtered=adminPage.getByTestId('flow-duration');
+      assert.equal(await filtered.locator('tbody tr').count(),1);
+      assert.match(await filtered.innerText(),/AUDIENCE-PRIVATE-SENTINEL/);
+      assert.match(await filtered.innerText(),/Показы HOME, 24 ч\./);
+      assert.ok(await adminPage.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
     }
     sql(`UPDATE account_roles SET is_active=false WHERE user_id=${administrator} AND role='administrator'`);
     await privateResponse(await adminPage.goto(quality),403);

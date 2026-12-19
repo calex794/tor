@@ -222,7 +222,15 @@ async fn audience_admin_live_authority_real_c_progress_replay_and_database_failu
         let html = page(response).await;
         assert_eq!(html.contains("Время чтения"), status == StatusCode::OK);
     }
-    for suffix in ["&before_slots=8", "&after_id=4", "&tag=test", "&book_id=0"] {
+    for suffix in [
+        "&before_slots=8",
+        "&after_id=4",
+        "&book_id=0",
+        "&presence=unknown",
+        "&sort=other",
+        "&find_id=0",
+        "&owner_id=abc",
+    ] {
         let path = format!("{duration}{suffix}");
         let bad = call(&app, "GET", &path, &cookies[0], "", "").await;
         assert_eq!(bad.status(), StatusCode::BAD_REQUEST);
@@ -241,6 +249,16 @@ async fn audience_admin_live_authority_real_c_progress_replay_and_database_failu
         "INSERT INTO books(source_identity,target_language,title,visibility,access_level)
          VALUES('ci:audience:http:{stamp}','ru','AUDIENCE-HIDDEN-TITLE-{stamp}','public','basic') RETURNING id"
     )).parse().unwrap();
+    let filtered = format!(
+        "/odmen/audience/books?days=7&view=catalog&find_id={book}&owner_id=&q=&genre=&tag="
+    );
+    let response = call(&app, "GET", &filtered, &cookies[0], "", "").await;
+    assert_eq!(response.status(), StatusCode::OK);
+    private(&response);
+    let html = page(response).await;
+    assert!(html.contains(&format!("AUDIENCE-HIDDEN-TITLE-{stamp}")));
+    assert!(html.contains("Показы HOME, 24 ч."));
+    assert!(html.contains("Завершения глав"));
     let chapter: i64 = pg(
         &url,
         &format!(

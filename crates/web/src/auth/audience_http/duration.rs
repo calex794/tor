@@ -6,8 +6,13 @@ use std::fmt::Write;
 use tokio::time::{timeout_at, Instant};
 use tor_recommendations::{
     domain::exposure::ExposureError,
-    repositories::exposure::{DurationItem, DurationReport, DurationView, PgFlowEngine},
+    repositories::exposure::{
+        DurationFilter, DurationItem, DurationReport, DurationView, PgFlowEngine,
+    },
 };
+
+mod catalogue;
+pub(super) use catalogue::Cache;
 
 pub(super) fn select(
     view: &str,
@@ -37,10 +42,11 @@ pub(super) async fn page(
     state: &AudienceState,
     days: i32,
     view: DurationView,
+    filter: &DurationFilter,
     deadline: Instant,
 ) -> Response {
     let store = PgFlowEngine::new(state.accounts.pool().clone());
-    let report = match timeout_at(deadline, store.duration_report(days, view)).await {
+    let report = match timeout_at(deadline, store.filtered_duration_report(days, view, filter)).await {
         Ok(Ok(report)) => report,
         Ok(Err(ExposureError::Invalid)) => return secure(StatusCode::BAD_REQUEST),
         _ => {
@@ -54,10 +60,15 @@ pub(super) async fn page(
             ))
         }
     };
+    let evidence = if matches!(view, DurationView::Chapters { .. }) {
+        None
+    } else {
+        catalogue::evidence(state, days, &report, deadline).await
+    };
     secure(audience_layout(
         "Время чтения",
         "По книгам и главам",
-        &render(days, view, &report),
+        &render(days, view, filter, &report, evidence.as_deref()),
     ))
 }
 
@@ -76,7 +87,13 @@ fn utc(epoch: i64) -> String {
         .unwrap_or_else(|_| "—".into())
 }
 
-fn render(days: i32, view: DurationView, report: &DurationReport) -> String {
+fn render(
+    days: i32,
+    view: DurationView,
+    filter: &DurationFilter,
+    report: &DurationReport,
+    evidence: Option<&catalogue::Evidence>,
+) -> String {
     let mut body = format!(
         r#"<section class="section"><div class="container audience-books-width">
         <h1>Время чтения</h1>{}<nav aria-label="Период">"#,
@@ -90,6 +107,7 @@ fn render(days: i32, view: DurationView, report: &DurationReport) -> String {
             format!("Главы книги №{book}"),
         ),
     };
+    let filters = catalogue::params(filter);
     for d in [1, 7, 30, 90] {
         let current = if d == days {
             " aria-current=\"page\""
@@ -98,7 +116,7 @@ fn render(days: i32, view: DurationView, report: &DurationReport) -> String {
         };
         write!(
             body,
-            r#"<a class="button button--quiet" href="?view={param}&amp;days={d}"{current}>{d} дн.</a> "#
+            r#"<a class="button button--quiet" href="?view={param}&amp;days={d}{filters}"{current}>{d} дн.</a> "#
         )
         .expect("String");
     }
@@ -143,6 +161,10 @@ fn render(days: i32, view: DurationView, report: &DurationReport) -> String {
     )
     .expect("String");
     let chapters = matches!(view, DurationView::Chapters { .. });
+    if !chapters {
+        catalogue::filters(&mut body, days, view, filter);
+        catalogue::explain(&mut body, evidence);
+    }
     if report.items.is_empty() {
         body.push_str("<p>Нет доступных строк для этого запроса.</p>");
     } else {
@@ -152,9 +174,13 @@ fn render(days: i32, view: DurationView, report: &DurationReport) -> String {
         } else {
             "<th>Книга</th>"
         });
-        body.push_str("<th>Видимое время</th><th>Из него у гостей</th><th>Активность</th><th>Предыдущий период, видимое время</th><th>Обновлено, UTC</th></tr></thead><tbody>");
+        body.push_str("<th>Видимое время</th><th>Из него у гостей</th><th>Активность</th><th>Предыдущий период, видимое время</th><th>Обновлено, UTC</th>");
+        if !chapters {
+            body.push_str("<th>Показы HOME, 24 ч.</th><th>Начала глав</th><th>Завершения глав</th>");
+        }
+        body.push_str("</tr></thead><tbody>");
         for item in &report.items {
-            row(&mut body, item, days, chapters);
+            row(&mut body, item, days, chapters, evidence);
         }
         body.push_str("</tbody></table></div>");
     }
@@ -167,7 +193,7 @@ fn render(days: i32, view: DurationView, report: &DurationReport) -> String {
         };
         write!(
             body,
-            r#"<a rel="next" href="?view={param}&amp;days={days}&amp;after_id={}{cursor}">Следующие 20</a>"#,
+            r#"<a rel="next" href="?view={param}&amp;days={days}&amp;after_id={}{cursor}{filters}">Следующие 20</a>"#,
             last.id
         )
         .expect("String");
@@ -176,7 +202,13 @@ fn render(days: i32, view: DurationView, report: &DurationReport) -> String {
     body
 }
 
-fn row(body: &mut String, item: &DurationItem, days: i32, chapters: bool) {
+fn row(
+    body: &mut String,
+    item: &DurationItem,
+    days: i32,
+    chapters: bool,
+    evidence: Option<&catalogue::Evidence>,
+) {
     let title = escape_html(&item.title);
     let id = item.id;
     body.push_str("<tr><th scope=\"row\">");
@@ -193,7 +225,7 @@ fn row(body: &mut String, item: &DurationItem, days: i32, chapters: bool) {
     if let Some(c) = item.counts {
         write!(
             body,
-            "</th><td>{}</td><td>{}</td><td>{}</td><td>{previous}</td><td>{}</td></tr>",
+            "</th><td>{}</td><td>{}</td><td>{}</td><td>{previous}</td><td>{}</td>",
             duration(c.visible),
             duration(c.guest_visible),
             duration(c.active),
@@ -203,8 +235,12 @@ fn row(body: &mut String, item: &DurationItem, days: i32, chapters: bool) {
     } else {
         write!(
             body,
-            "</th><td>—</td><td>—</td><td>—</td><td>{previous}</td><td>—</td></tr>"
+            "</th><td>—</td><td>—</td><td>—</td><td>{previous}</td><td>—</td>"
         )
         .expect("String");
     }
+    if !chapters {
+        catalogue::cells(body, id, evidence);
+    }
+    body.push_str("</tr>");
 }

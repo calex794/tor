@@ -7,9 +7,10 @@ use tor_contracts::exposure::{
 };
 mod engine;
 pub use engine::{
-    DiscoveryCohortCounts, DiscoveryCohortRow, DiscoveryHour, DurationCounts, DurationItem,
-    DurationReport, DurationView, EngineReceipt, PgFlowEngine, ReadingSessionDay,
-    ReadingSessionReport, RegistrationProbe, ShadowCohortSummary, ShadowHourComparison,
+    DiscoveryCohortCounts, DiscoveryCohortRow, DiscoveryHour, DurationCounts, DurationFilter,
+    DurationItem, DurationReport, DurationView, EngineReceipt, PgFlowEngine, ReadingPresence,
+    ReadingSessionDay, ReadingSessionReport, RegistrationProbe, ShadowCohortSummary,
+    ShadowHourComparison,
 };
 mod health;
 pub use health::PgExposureHealth;

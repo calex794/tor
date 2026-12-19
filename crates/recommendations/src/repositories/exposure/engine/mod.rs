@@ -27,8 +27,8 @@ mod project;
 mod quiescent;
 mod reading;
 pub use reading::{
-    DurationCounts, DurationItem, DurationReport, DurationView, ReadingSessionDay,
-    ReadingSessionReport,
+    DurationCounts, DurationFilter, DurationItem, DurationReport, DurationView, ReadingPresence,
+    ReadingSessionDay, ReadingSessionReport,
 };
 mod retention;
 mod rollup;

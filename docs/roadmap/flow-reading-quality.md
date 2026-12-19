@@ -98,3 +98,9 @@ points advantage in each. These are provisional diagnostic cutoffs, not
 a statistical significance test. Missing evidence preserves positions.
 Visible time, clicks, sales and raw counts cannot lift a title. No effect
 on live ranking. Held-out outcome evidence is still required.
+
+## Unified catalogue page
+
+The current public BASIC/general catalogue now supports keyset views by ID or positive observed duration in either direction, explicit current/previous-only/unknown time filters, bounded title/author word search, book and owner IDs, genre and tag. Unknown rows do not enter the positive-time rank. Filters and cursor persist in navigation. Current metadata eligibility remains mandatory. All filtered report queries use the same local transaction and statement limits; rare or expensive combinations may return unavailable rather than scan without a deadline. Filtered global totals are not inferred from one page; the displayed site totals remain explicitly site-wide.
+
+Each book page enriches at most 20 live IDs with the existing qualified organic HOME 24-hour snapshot and C-owned closed-hour starts/completions. The selected reading-time window is still calendar UTC days; source windows are labeled separately. Four aggregate pages can be cached for 60 seconds; no titles, ACL or individual history is cached. Source misses are sequential under the original 950ms HTTP deadline and shared report permit; failed sources show unknown values rather than trigger retry. C evidence has a local 850ms transaction limit and 2MB work_mem. No new history, per-user identity, schema, global recomputation or extra collector. Full-table summary counts, ranking beyond positive duration and chapter cohort continuation remain to be completed. Exact-head tests pending.

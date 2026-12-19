@@ -2,7 +2,9 @@
 use super::*;
 use sqlx::Connection;
 use tor_recommendations::domain::flow_engine::reading_session::ReadingFrame;
-use tor_recommendations::repositories::exposure::{DurationView, PgFlowEngine};
+use tor_recommendations::repositories::exposure::{
+    DurationFilter, DurationView, PgFlowEngine, ReadingPresence,
+};
 
 #[tokio::test]
 #[ignore = "requires disposable PostgreSQL 18 tor_ci"]
@@ -146,6 +148,59 @@ async fn duration_is_atomic_replay_safe_and_hidden_books_never_reappear() {
     .await
     .unwrap();
     assert!(previous_only);
+    let mut filter = DurationFilter {
+        book_id: Some(f.books[0]),
+        presence: ReadingPresence::PreviousOnly,
+        ..DurationFilter::default()
+    };
+    let previous = fresh
+        .filtered_duration_report(1, DurationView::Catalog { after: 0 }, &filter)
+        .await
+        .unwrap();
+    assert_eq!(previous.items.len(), 1);
+    assert_eq!(previous.items[0].id, f.books[0]);
+    assert!(previous.items[0].counts.is_none());
+    assert_eq!(previous.items[0].previous_visible, Some(2));
+    filter.presence = ReadingPresence::Unknown;
+    assert!(fresh
+        .filtered_duration_report(1, DurationView::Catalog { after: 0 }, &filter)
+        .await
+        .unwrap()
+        .items
+        .is_empty());
+    filter.presence = ReadingPresence::Current;
+    filter.ascending = true;
+    let asc = fresh
+        .filtered_duration_report(7, list, &filter)
+        .await
+        .unwrap();
+    assert_eq!(asc.items.len(), 1);
+    assert_eq!(asc.items[0].id, f.books[0]);
+    filter.book_id = None;
+    let asc = fresh
+        .filtered_duration_report(7, list, &filter)
+        .await
+        .unwrap();
+    let a = asc.items.iter().position(|r| r.id == f.books[0]).unwrap();
+    let b = asc.items.iter().position(|r| r.id == f.books[1]).unwrap();
+    assert!(b < a);
+    let after = DurationView::Ranked {
+        before: Some((1, f.books[1])),
+    };
+    assert!(fresh
+        .filtered_duration_report(7, after, &filter)
+        .await
+        .unwrap()
+        .items
+        .iter()
+        .all(|r| r.id != f.books[1]));
+    filter.search = Some("zzzz-nonexistent-translation-9f2".into());
+    assert!(fresh
+        .filtered_duration_report(7, list, &filter)
+        .await
+        .unwrap()
+        .items
+        .is_empty());
     f.book_change("admin_hold=true").await;
     assert!(fresh
         .duration_report(7, view)

@@ -39,6 +39,7 @@ use tor_traffic_behavior::{repositories::PgFlowAudience, services::audience::Flo
 #[derive(Clone)]
 struct AudienceState {
     quality: quality::Cache,
+    duration: duration::Cache,
     accounts: PgAccounts,
     cookies: CookiePolicy,
     store: PgAudience,
@@ -108,6 +109,7 @@ pub(crate) fn routes(accounts: PgAccounts, cookies: CookiePolicy) -> Router {
         .route("/odmen/audience/funnel", get(funnel::page))
         .with_state(AudienceState {
             quality: quality::Cache::default(),
+            duration: duration::Cache::default(),
             accounts,
             cookies,
             store,
