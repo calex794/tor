@@ -2,6 +2,7 @@ pub mod catalog;
 pub mod catalog_window;
 mod discovery_match;
 pub mod public_pages;
+mod query_correction;
 mod quick_suggestions;
 pub mod seo_analytics;
 pub mod seo_chapter_candidates;
