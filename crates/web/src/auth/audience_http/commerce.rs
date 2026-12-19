@@ -47,7 +47,11 @@ pub(super) async fn page(
     for period in [1, 7, 30, 90] {
         use std::fmt::Write;
         let selected = if period == days { " selected" } else { "" };
-        write!(body, r#"<option value="{period}"{selected}>{period} дн.</option>"#).expect("String");
+        write!(
+            body,
+            r#"<option value="{period}"{selected}>{period} дн.</option>"#
+        )
+        .expect("String");
     }
     body.push_str("</select><button class=\"button\" type=\"submit\">Показать</button></form>");
     if let Some(book) = query.book_id {
@@ -55,7 +59,12 @@ pub(super) async fn page(
             return secure(StatusCode::SERVICE_UNAVAILABLE);
         };
         let sales = PgBookSales::new(state.accounts.pool().clone());
-        let report = match timeout_at(deadline - Duration::from_millis(100), sales.report(book, days, None)).await {
+        let report = match timeout_at(
+            deadline - Duration::from_millis(100),
+            sales.report(book, days, None),
+        )
+        .await
+        {
             Ok(Ok(Some(report))) => Some(report),
             Ok(Ok(None)) => return secure(StatusCode::NOT_FOUND),
             _ => None,
