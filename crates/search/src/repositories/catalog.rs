@@ -296,6 +296,7 @@ pub(super) async fn read_lexical_page(
     let base = match sort {
         CatalogSort::Title => TITLE_ORDER,
         CatalogSort::Author => AUTHOR_ORDER,
+        CatalogSort::Relevance => super::discovery_match::RELEVANCE_FORWARD,
         _ => return Err(SearchError::Invalid),
     };
     let sql = scoped_sql(base, digest, 9);
