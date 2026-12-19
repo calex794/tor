@@ -1,0 +1,14 @@
+# SEARCH-V2.1 — first production candidate
+
+Independent shared-header slice, based on the approved SEARCH-V2.1 mock and CATALOG-V5 layout contract. The full search page remains the existing /catalog route. Do not copy the prototype's invented catalogue or demo account switching.
+
+- Same bounded session identity read now supplies the real safe display name. No extra profile query, private email, or arbitrary browser-provided identity. Signed-in HTML and suggestion responses are no-store.
+- Fixed desktop profile slot, same grid columns for shorter/longer names, full title tooltip and avatar-only mode at <=900px. Mobile search is a full second row.
+- Native GET form with no-JS fallback, plus a debounced quick search using the existing live-session catalogue repository. Eight results maximum, no exact count, bounded cover lookup, abort and sequence guard, DOM text insertion, keyboard selection and Escape. No suggestions for fewer than two characters.
+- Strict script-free reader/account/book policies are NOT relaxed. Where the existing appearance script is not allowed, the native form remains usable.
+
+## Outstanding
+- SEARCH-V2-META: original and alternative titles, genuine rating and chapter count, translator lookup, server-side relevance and keyboard-layout/typo corrections. No invented metadata in this slice.
+- SEARCH-V2-RECENT: account-scoped, bounded recent searches with individual deletion/clear, eligible cached popular results; do not log individual keystrokes or allow prior restricted results to leak after logout/revocation.
+- SEARCH-V2-CATALOG: depends on the CATALOG-V5 native facets, actual reader state, correct counts, age scope and URL restoration. Reuse /catalog rather than add another catalogue.
+- SEARCH-V2-ACCEPT: CI on the exact candidate, PG permission revocation, basic/adult/proadult, per-account cache isolation, real desktop/mobile/light/dark and no-JS, race cancellation, bounds, and query/resource measurements. No main merge or production rollout.
