@@ -104,26 +104,35 @@ pub(super) fn panel_observed(
     out
 }
 
-/// The contextual source, not a generic catalogue fallback, owns the "similar"
-/// label. Keep the existing feedback forms available in a native disclosure.
+/// Keep explicit editorial links distinct from inferred thematic similarity.
+/// Neither a fallback nor a manual relation is labelled as co-reading.
 pub(super) fn book_detail_items(
     feed: &Feed,
 ) -> Vec<&tor_recommendations::domain::feedback::FeedItem> {
-    let similar: Vec<_> = feed
+    let mut items: Vec<_> = feed
         .items
         .iter()
         .filter(|item| item.source == "content" && item.reason == "similar_by_content")
         .filter(|item| book_id(&item.book_id).is_ok())
         .take(3)
         .collect();
-    if similar.is_empty() {
+    let manual: Vec<_> = feed
+        .items
+        .iter()
+        .filter(|item| item.reason == "manually_related")
+        .filter(|item| book_id(&item.book_id).is_ok())
+        .filter(|item| !items.iter().any(|selected| selected.book_id == item.book_id))
+        .take(3)
+        .collect();
+    items.extend(manual);
+    if items.is_empty() {
         feed.items
             .iter()
             .filter(|item| book_id(&item.book_id).is_ok())
             .take(6)
             .collect()
     } else {
-        similar
+        items
     }
 }
 
@@ -137,15 +146,11 @@ pub(super) fn book_detail_panel(
     if items.is_empty() {
         return String::new();
     }
-    let label = if items
+    let similar = items
         .iter()
-        .all(|item| item.reason == "similar_by_content" && item.source == "content")
-    {
-        "Похожие книги"
-    } else {
-        "Что почитать дальше"
-    };
+        .all(|item| item.reason == "similar_by_content" && item.source == "content");
     let mut cards = String::new();
+    let mut related = String::new();
     let mut preferences = String::new();
     for item in items {
         let Ok(id) = book_id(&item.book_id) else {
@@ -164,8 +169,13 @@ pub(super) fn book_detail_panel(
             id,
             u64::try_from(id).is_ok_and(|id| covers.contains(&id)),
         );
+        let group = if item.reason == "manually_related" {
+            &mut related
+        } else {
+            &mut cards
+        };
         let _ = write!(
-            cards,
+            group,
             r#"<article class="book-detail-cover-card" data-rec-card{proof}><a class="book-detail-cover-link" data-rec-link data-flow-link href="/books/{id}" title="{title}" aria-label="{title}">{cover}</a></article>"#
         );
         if let Some(revision) = item.feedback_revision {
@@ -176,6 +186,31 @@ pub(super) fn book_detail_panel(
             );
         }
     }
+    let mut groups = String::new();
+    if !cards.is_empty() {
+        let label = if similar || !related.is_empty() {
+            "Похожие книги"
+        } else {
+            "Что почитать дальше"
+        };
+        let _ = write!(
+            groups,
+            r#"<div class="book-detail-cover-grid" role="group" aria-label="{label}">{cards}</div>"#
+        );
+    }
+    if !related.is_empty() {
+        let _ = write!(
+            groups,
+            r#"<div class="book-detail-cover-grid" role="group" aria-label="Связанные книги">{related}</div>"#
+        );
+    }
+    let label = if related.is_empty() && similar {
+        "Похожие книги"
+    } else if cards.is_empty() {
+        "Связанные книги"
+    } else {
+        "Рекомендации к книге"
+    };
     let preferences = if preferences.is_empty() {
         String::new()
     } else {
@@ -184,7 +219,7 @@ pub(super) fn book_detail_panel(
         )
     };
     format!(
-        r#"<section class="book-detail-cover-panel" data-rec-panel data-rec-csrf="{}" aria-label="{label}"><div class="book-detail-cover-grid">{cards}</div>{preferences}</section>"#,
+        r#"<section class="book-detail-cover-panel" data-rec-panel data-rec-csrf="{}" aria-label="{label}">{groups}{preferences}</section>"#,
         html::escape_html(csrf)
     )
 }
@@ -445,6 +480,48 @@ mod tests {
         assert!(!result.contains("?ticket="));
         assert!(!result.contains("data-rec-ticket"));
         assert!(!result.contains("<script"));
+    }
+
+    #[test]
+    fn book_detail_keeps_manual_relations_and_real_thematic_candidates() {
+        let mut items = Vec::new();
+        for id in 1..=8 {
+            let manual = id <= 4;
+            items.push(FeedItem {
+                book_id: id.to_string(),
+                title: format!("Book {id}"),
+                reason: if manual {
+                    "manually_related".into()
+                } else {
+                    "similar_by_content".into()
+                },
+                source: if manual {
+                    "manual".into()
+                } else {
+                    "content".into()
+                },
+                algorithm_version: "metadata_manual_v1",
+                ticket: None,
+                feedback_revision: Some(0),
+            });
+        }
+        let feed = Feed {
+            items,
+            generation_id: None,
+            next_cursor: None,
+            personalized: false,
+        };
+        let html = book_detail_panel(&feed, &"c".repeat(43), &Default::default(), None);
+        assert_eq!(html.matches("data-rec-card").count(), 6);
+        for id in [1, 2, 3, 5, 6, 7] {
+            assert!(html.contains(&format!("href=\"/books/{id}\"")));
+            assert!(html.contains(&format!("name=\"book_id\" value=\"{id}\"")));
+        }
+        assert!(!html.contains("href=\"/books/4\""));
+        assert!(!html.contains("href=\"/books/8\""));
+        assert!(html.contains("aria-label=\"Связанные книги\""));
+        assert!(html.contains("aria-label=\"Похожие книги\""));
+        assert!(html.contains("book-detail-rec-preferences"));
     }
 
     struct ProofIssuer;
