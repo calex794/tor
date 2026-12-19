@@ -12,7 +12,8 @@ impl PgFlowEngine {
             .pool
             .begin_with(
                 "BEGIN; SET LOCAL statement_timeout='150ms'; SET LOCAL lock_timeout='25ms';
-                 SET LOCAL work_mem='2MB'; SET LOCAL transaction_timeout='200ms'",
+                 SET LOCAL work_mem='2MB'; SET LOCAL transaction_timeout='200ms';
+                 SET LOCAL max_parallel_workers_per_gather=0",
             )
             .await?)
     }

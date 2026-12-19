@@ -55,7 +55,9 @@ impl PgRecommendations {
         digest: &[u8; 32],
         snapshot: &HomeDiscoverySnapshot,
     ) -> Result<Vec<HomeDiscoveryCard>, FeedbackError> {
-        let ranked = self.ranked_discovery(actor, digest, snapshot, false).await?;
+        let ranked = self
+            .ranked_discovery(actor, digest, snapshot, false)
+            .await?;
         Ok(ranked.into_iter().map(|(_, card)| card).collect())
     }
 

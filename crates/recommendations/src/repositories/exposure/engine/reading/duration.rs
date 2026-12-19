@@ -64,6 +64,16 @@ impl PgFlowEngine {
         }
         let mut tx = self.pool.begin().await?;
         limits(&mut tx).await?;
+        // Bound cumulative SQL time even when the caller's HTTP future is
+        // cancelled between statements. Do not start parallel PG workers or
+        // inherit an oversized memory budget from unrelated online queries.
+        sqlx::query(
+            "SELECT set_config('transaction_timeout','850ms',true),
+                    set_config('work_mem','2MB',true),
+                    set_config('max_parallel_workers_per_gather','0',true)",
+        )
+        .execute(&mut *tx)
+        .await?;
         let until: i64 = sqlx::query_scalar(
             "SELECT floor(extract(epoch FROM transaction_timestamp())/86400)::bigint+1",
         )

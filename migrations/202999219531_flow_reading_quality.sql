@@ -44,12 +44,20 @@ CREATE TABLE public.flow_reading_period (
     days smallint NOT NULL CHECK (days IN (1,7,30,90)),
     book_id bigint NOT NULL CHECK (book_id>0),
     until_day bigint NOT NULL,
-    visible bigint NOT NULL CHECK (visible>0),
-    active bigint NOT NULL CHECK (active BETWEEN 0 AND visible),
-    guest_visible bigint NOT NULL CHECK (guest_visible BETWEEN 0 AND visible),
-    ambiguous bigint NOT NULL CHECK (ambiguous BETWEEN 0 AND visible),
+    -- NULL means no measured current time; retain a known previous period.
+    -- Do not convert an unobserved book to an exact zero.
+    visible bigint CHECK (visible>0),
+    active bigint CHECK (active BETWEEN 0 AND visible),
+    guest_visible bigint CHECK (guest_visible BETWEEN 0 AND visible),
+    ambiguous bigint CHECK (ambiguous BETWEEN 0 AND visible),
     previous_visible bigint CHECK (previous_visible>0),
     updated_at bigint NOT NULL,
-    PRIMARY KEY (days,book_id)
+    PRIMARY KEY (days,book_id),
+    CHECK (
+        (visible IS NOT NULL AND active IS NOT NULL AND guest_visible IS NOT NULL AND ambiguous IS NOT NULL)
+        OR (visible IS NULL AND active IS NULL AND guest_visible IS NULL AND ambiguous IS NULL
+            AND previous_visible IS NOT NULL)
+    )
 );
-CREATE INDEX flow_reading_period_rank ON public.flow_reading_period(days,until_day,visible DESC,book_id DESC);
+CREATE INDEX flow_reading_period_rank ON public.flow_reading_period(days,until_day,visible DESC,book_id DESC)
+    WHERE visible>0;

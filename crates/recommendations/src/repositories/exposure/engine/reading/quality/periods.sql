@@ -13,7 +13,8 @@ WITH daily AS MATERIALIZED (
     SELECT s.book_id,s.days,
         sum(d.visible) FILTER (WHERE d.day>=s.first_day)::bigint AS visible,
         sum(d.active) FILTER (WHERE d.day>=s.first_day)::bigint AS active,
-        coalesce(sum(d.visible) FILTER (WHERE d.day>=s.first_day AND d.guest),0)::bigint AS guest_visible,
+        sum(CASE WHEN d.guest THEN d.visible ELSE 0 END)
+            FILTER (WHERE d.day>=s.first_day)::bigint AS guest_visible,
         sum(d.ambiguous) FILTER (WHERE d.day>=s.first_day)::bigint AS ambiguous,
         sum(d.visible) FILTER (WHERE d.day<s.first_day)::bigint AS previous_visible
     FROM spans s LEFT JOIN daily d ON d.book_id=s.book_id AND d.day>=s.first_day-s.days
@@ -22,18 +23,18 @@ WITH daily AS MATERIALIZED (
     INSERT INTO public.flow_reading_period
         (days,book_id,until_day,visible,active,guest_visible,ambiguous,previous_visible,updated_at)
     SELECT days,book_id,$2+1,visible,active,guest_visible,ambiguous,previous_visible,$3
-    FROM sums WHERE visible IS NOT NULL ORDER BY days,book_id
+    FROM sums WHERE visible IS NOT NULL OR previous_visible IS NOT NULL ORDER BY days,book_id
     ON CONFLICT(days,book_id) DO UPDATE SET
         until_day=EXCLUDED.until_day,visible=EXCLUDED.visible,active=EXCLUDED.active,
         guest_visible=EXCLUDED.guest_visible,ambiguous=EXCLUDED.ambiguous,
         previous_visible=EXCLUDED.previous_visible,updated_at=EXCLUDED.updated_at
 ), removed AS (
     DELETE FROM public.flow_reading_period p USING sums s
-    WHERE p.book_id=s.book_id AND p.days=s.days AND s.visible IS NULL
+    WHERE p.book_id=s.book_id AND p.days=s.days AND s.visible IS NULL AND s.previous_visible IS NULL
 ), scheduled AS (
     UPDATE public.flow_reading_refresh q SET due_day=$2+1
     WHERE q.book_id=ANY($1::bigint[]) AND EXISTS (
-        SELECT 1 FROM sums s WHERE s.book_id=q.book_id AND s.visible IS NOT NULL)
+        SELECT 1 FROM sums s WHERE s.book_id=q.book_id AND (s.visible IS NOT NULL OR s.previous_visible IS NOT NULL))
 )
 DELETE FROM public.flow_reading_refresh q WHERE q.book_id=ANY($1::bigint[])
-    AND NOT EXISTS (SELECT 1 FROM sums s WHERE s.book_id=q.book_id AND s.visible IS NOT NULL)
+    AND NOT EXISTS (SELECT 1 FROM sums s WHERE s.book_id=q.book_id AND (s.visible IS NOT NULL OR s.previous_visible IS NOT NULL))

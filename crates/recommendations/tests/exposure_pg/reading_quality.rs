@@ -130,6 +130,22 @@ async fn duration_is_atomic_replay_safe_and_hidden_books_never_reappear() {
     };
     let today = fresh.duration_report(1, catalog).await.unwrap();
     assert!(today.items[0].counts.is_none());
+    // The previous day has two attributable slots. Do not lose that
+    // evidence just because the current day has no observations.
+    assert_eq!(today.items[0].id, f.books[0]);
+    assert_eq!(today.items[0].previous_visible, Some(2));
+    let today_rank = fresh.duration_report(1, list).await.unwrap();
+    assert!(today_rank.items.iter().all(|r| r.id != f.books[0]));
+    let previous_only: bool = sqlx::query_scalar(
+        "SELECT visible IS NULL AND active IS NULL AND guest_visible IS NULL
+             AND ambiguous IS NULL AND previous_visible=2
+         FROM flow_reading_period WHERE days=1 AND book_id=$1",
+    )
+    .bind(f.books[0])
+    .fetch_one(&f.pool)
+    .await
+    .unwrap();
+    assert!(previous_only);
     f.book_change("admin_hold=true").await;
     assert!(fresh
         .duration_report(7, view)

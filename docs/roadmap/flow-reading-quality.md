@@ -38,13 +38,20 @@ measured zero active count stays zero.
 - A keyed book refresh coalesces writes. Up to 128 books refresh per batch,
   1/7/30/90 days and equal previous intervals. Midnight advances pending
   keys. An old window is excluded until refreshed. The previous period is
-  displayed separately. No inferred growth from absent evidence.
+  displayed separately. Preserve previous-only rows until both comparison
+  windows have expired; current counts remain NULL and never enter the
+  positive-time ranking. No inferred growth or decline from absent evidence.
 - The admin pages and new projection share a single immediate permit.
   Login and role checks are live, with separate admission for one
   authorization at a time and at most 20 waiting for up to 50ms. Only the four site session summaries are
   cached, 60s fresh, up to 300s explicitly stale. No cached title or ACL.
   Browser GETs cannot trigger a recalculation. The main overview executes
   its existing adapters sequentially under its original 950ms deadline.
+  New duration reports retain the existing 750ms statement and 75ms lock
+  limits and add a local 850ms transaction timeout. Both projection and
+  duration queries disable parallel PG query workers and use 2MB work_mem.
+  These are per-operation limits, not a hard bound on whole-process memory;
+  mixed resource and cancellation acceptance is still required.
 - The public catalogue and book links use current eligibility and keyset
   pages of 20. Chapter rows sum at most two periods per returned chapter.
   Previously measured time of hidden titles is only part of the site total.
