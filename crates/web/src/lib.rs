@@ -21,6 +21,7 @@ mod author_chapter_images;
 mod author_chapter_pages;
 mod author_cover_http;
 mod author_pages;
+mod book_detail_collections;
 mod book_detail_http;
 mod book_detail_toc;
 mod book_error_pages;
