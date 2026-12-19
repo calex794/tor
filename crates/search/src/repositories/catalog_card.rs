@@ -78,7 +78,8 @@ impl PgSearch {
                     let count: i64 = row.try_get("chapter_count")?;
                     let section: String = row.try_get("catalog_section")?;
                     Ok(CatalogCardMeta {
-                        id: u64::try_from(id).map_err(|_| sqlx::Error::Protocol("invalid book id".into()))?,
+                        id: u64::try_from(id)
+                            .map_err(|_| sqlx::Error::Protocol("invalid book id".into()))?,
                         original_title: row.try_get("original_title")?,
                         alternative_titles: row.try_get("alt_titles")?,
                         original_language: row.try_get("original_language")?,
@@ -87,8 +88,11 @@ impl PgSearch {
                         creator_name: row.try_get("public_name")?,
                         creator_is_translator: matches!(
                             section.as_str(),
-                            "novels/chinese" | "novels/korean" | "novels/japanese"
-                                | "novels/english" | "fanfic/translated"
+                            "novels/chinese"
+                                | "novels/korean"
+                                | "novels/japanese"
+                                | "novels/english"
+                                | "fanfic/translated"
                         ),
                         description: row.try_get("excerpt")?,
                         description_truncated: row.try_get("truncated")?,

@@ -75,12 +75,28 @@ impl CatalogExtra {
     /// Canonical URL values, including all selected terms. No cursor state.
     pub fn parameters(&self) -> Vec<(&'static str, &'static str, String)> {
         [
-            ("original_language", "Язык оригинала", self.original_language.clone().unwrap_or_default()),
-            ("project_status", "Статус проекта", self.project_status.clone().unwrap_or_default()),
+            (
+                "original_language",
+                "Язык оригинала",
+                self.original_language.clone().unwrap_or_default(),
+            ),
+            (
+                "project_status",
+                "Статус проекта",
+                self.project_status.clone().unwrap_or_default(),
+            ),
             ("include_genres", "Все жанры", self.include_genres.join(",")),
             ("include_tags", "Все теги", self.include_tags.join(",")),
-            ("include_fandoms", "Все фэндомы", self.include_fandoms.join(",")),
-            ("exclude_genres", "Без жанров", self.exclude_genres.join(",")),
+            (
+                "include_fandoms",
+                "Все фэндомы",
+                self.include_fandoms.join(","),
+            ),
+            (
+                "exclude_genres",
+                "Без жанров",
+                self.exclude_genres.join(","),
+            ),
             ("exclude_tags", "Без тегов", self.exclude_tags.join(",")),
         ]
         .into_iter()
@@ -100,14 +116,18 @@ mod tests {
             include_tags: Some("Система, Попаданцы, система"),
             exclude_tags: Some("гарем"),
             ..CatalogExtraInput::default()
-        }).unwrap();
+        })
+        .unwrap();
         assert_eq!(extra.original_language.as_deref(), Some("zh"));
         assert_eq!(extra.include_tags, ["система", "попаданцы"]);
         assert_eq!(extra.exclude_tags, ["гарем"]);
-        assert_eq!(CatalogExtra::parse(CatalogExtraInput {
-            project_status: Some("arbitrary"),
-            ..CatalogExtraInput::default()
-        }), Err(SearchError::Invalid));
+        assert_eq!(
+            CatalogExtra::parse(CatalogExtraInput {
+                project_status: Some("arbitrary"),
+                ..CatalogExtraInput::default()
+            }),
+            Err(SearchError::Invalid)
+        );
         assert!(terms(Some(&vec!["x"; 13].join(","))).is_err());
     }
 }

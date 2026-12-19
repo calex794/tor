@@ -21,7 +21,9 @@ impl CatalogScope<'_> {
             let prefix = match age {
                 CatalogAge::Basic => "WHERE books.access_level='basic' AND visibility='public'",
                 CatalogAge::Adult => "WHERE books.access_level='adult' AND visibility='public'",
-                CatalogAge::ProAdult => "WHERE books.access_level='pro_adult' AND visibility='public'",
+                CatalogAge::ProAdult => {
+                    "WHERE books.access_level='pro_adult' AND visibility='public'"
+                }
             };
             assert!(scoped.contains("WHERE visibility='public'"));
             scoped = Cow::Owned(scoped.replacen("WHERE visibility='public'", prefix, 1));
@@ -42,7 +44,8 @@ impl CatalogScope<'_> {
             );
             let marker = "visibility='public' AND visibility_status='active'";
             assert!(scoped.contains(marker));
-            scoped = Cow::Owned(scoped.replacen(marker, &format!("{marker} AND ({predicates})"), 1));
+            scoped =
+                Cow::Owned(scoped.replacen(marker, &format!("{marker} AND ({predicates})"), 1));
         }
         scoped
     }
@@ -91,9 +94,11 @@ impl PgSearch {
         .fetch_optional(&self.pool)
         .await
         .map_err(|_| SearchError::Unavailable)?;
-        Ok(result.map_or_else(CatalogAgeAccess::default, |(adult, pro_adult)| {
-            CatalogAgeAccess { adult, pro_adult }
-        }))
+        Ok(
+            result.map_or_else(CatalogAgeAccess::default, |(adult, pro_adult)| {
+                CatalogAgeAccess { adult, pro_adult }
+            }),
+        )
     }
 }
 

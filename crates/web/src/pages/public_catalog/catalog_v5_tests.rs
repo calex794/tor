@@ -72,19 +72,33 @@ fn catalog_v5_card_genre_is_html_escaped() {
 #[test]
 fn catalog_v5_age_options_do_not_disclose_unavailable_levels() {
     let query = CatalogPageQuery {
-        query: "", language: None, genre: None, tag: None, fandom: None,
-        cursor: None, previous_cursor: None, page_number: 1, sort: "oldest",
-        total: Some(0), options: None,
+        query: "",
+        language: None,
+        genre: None,
+        tag: None,
+        fandom: None,
+        cursor: None,
+        previous_cursor: None,
+        page_number: 1,
+        sort: "oldest",
+        total: Some(0),
+        options: None,
     };
     let controls = catalog_filters::render(&query, CatalogDisplay::default());
     assert!(controls.contains("value=\"basic\""));
     assert!(!controls.contains("value=\"adult\""));
     assert!(!controls.contains("value=\"pro_adult\""));
-    let controls = catalog_filters::render(&query, CatalogDisplay {
-        age: Some(CatalogAge::Adult),
-        age_access: CatalogAgeAccess { adult: true, pro_adult: false },
-        ..CatalogDisplay::default()
-    });
+    let controls = catalog_filters::render(
+        &query,
+        CatalogDisplay {
+            age: Some(CatalogAge::Adult),
+            age_access: CatalogAgeAccess {
+                adult: true,
+                pro_adult: false,
+            },
+            ..CatalogDisplay::default()
+        },
+    );
     assert!(controls.contains("value=\"adult\" selected"));
     assert!(!controls.contains("value=\"pro_adult\""));
 }

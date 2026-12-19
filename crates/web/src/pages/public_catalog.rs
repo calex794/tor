@@ -10,13 +10,13 @@ use tor_search::domain::{
 use tor_search::services::catalog_taxonomy::CatalogTaxonomyView;
 
 mod cards;
-mod enriched_cards;
 mod catalog_active_filters;
 mod catalog_filters;
-mod extra_filters;
 mod catalog_pagination;
 mod catalog_taxonomy_selects;
 mod day_top;
+mod enriched_cards;
+mod extra_filters;
 use cards::{book_cards, catalog_cards};
 pub(crate) use day_top::{
     discovery_section as low_exposure_section, section as day_popularity_section,

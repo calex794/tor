@@ -8,7 +8,10 @@ fn render(request: &CatalogPageQuery<'_>) -> String {
     render_with_view(request, CatalogDisplay::default())
 }
 
-pub(super) fn render_with_view(request: &CatalogPageQuery<'_>, display: CatalogDisplay<'_>) -> String {
+pub(super) fn render_with_view(
+    request: &CatalogPageQuery<'_>,
+    display: CatalogDisplay<'_>,
+) -> String {
     if request.page_number == 1 && request.cursor.is_none() && request.previous_cursor.is_none() {
         return String::new();
     }
@@ -26,9 +29,12 @@ pub(super) fn render_with_view(request: &CatalogPageQuery<'_>, display: CatalogD
         }
     }
     if let Some(extra) = display.extra {
-        params.extend(extra.parameters().into_iter().map(|(key, _, value)| {
-            format!("{key}={}", encode_search_term(&value))
-        }));
+        params.extend(
+            extra
+                .parameters()
+                .into_iter()
+                .map(|(key, _, value)| format!("{key}={}", encode_search_term(&value))),
+        );
     }
     // The route validates the four supported sort values before rendering.
     params.push(format!("sort={}", encode_search_term(request.sort)));

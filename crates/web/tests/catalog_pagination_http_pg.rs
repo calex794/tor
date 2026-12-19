@@ -195,7 +195,9 @@ async fn s020_catalog_http_rechecks_session_and_age_without_seo_leak() {
     check(&filtered, &["adult"]);
     assert!(filtered.contains("Найдено книг: 1"));
     assert_eq!(
-        get_as(&app, &format!("{path}&age=pro_adult"), &cookie).await.0,
+        get_as(&app, &format!("{path}&age=pro_adult"), &cookie)
+            .await
+            .0,
         StatusCode::FORBIDDEN
     );
     sql(
@@ -238,7 +240,9 @@ async fn s020_catalog_http_rechecks_session_and_age_without_seo_leak() {
     );
     check(&get_as(&app, &path, &cookie).await.1, &["basic"]);
     assert_eq!(
-        get_as(&app, &format!("{path}&age=pro_adult"), &cookie).await.0,
+        get_as(&app, &format!("{path}&age=pro_adult"), &cookie)
+            .await
+            .0,
         StatusCode::FORBIDDEN
     );
     sql(

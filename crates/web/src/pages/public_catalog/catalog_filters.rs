@@ -10,10 +10,10 @@ pub(super) fn render(request: &CatalogPageQuery<'_>, display: CatalogDisplay<'_>
         request.language,
         display.age.map(CatalogAge::as_str),
     ]
-        .into_iter()
-        .flatten()
-        .filter(|value| !value.trim().is_empty())
-        .count()
+    .into_iter()
+    .flatten()
+    .filter(|value| !value.trim().is_empty())
+    .count()
         + display.extra.map_or(0, |extra| extra.parameters().len());
     let sort_options = options(
         &[
@@ -77,7 +77,10 @@ pub(super) fn render(request: &CatalogPageQuery<'_>, display: CatalogDisplay<'_>
         .replace("<!--LANGUAGE_OPTIONS-->", &language_options)
         .replace("<!--VIEW_OPTIONS-->", &view_options)
         .replace("<!--AGE_OPTIONS-->", &age_options)
-        .replace("<!--EXTRA_FIELDS-->", &super::extra_filters::render(display.extra))
+        .replace(
+            "<!--EXTRA_FIELDS-->",
+            &super::extra_filters::render(display.extra),
+        )
         .replace("<!--ADVANCED_OPEN-->", " open")
         .replace("<!--FILTER_COUNT-->", &count)
         .replace("<!--RESET_LINK-->", &reset);
