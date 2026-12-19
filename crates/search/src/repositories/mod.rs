@@ -1,14 +1,16 @@
 pub mod catalog;
 pub mod catalog_window;
+mod discovery_match;
 pub mod public_pages;
 mod quick_suggestions;
-pub use quick_suggestions::QuickSuggestion;
 pub mod seo_analytics;
 pub mod seo_chapter_candidates;
 pub mod seo_chapter_checkpoint;
 pub mod seo_chapter_evidence;
 pub mod seo_provider;
 pub mod showcases;
+
+pub use quick_suggestions::QuickSuggestion;
 
 use crate::domain::{normalize_genre, validate_browse, CatalogSort, SearchError, SearchPage};
 use sqlx::PgPool;
