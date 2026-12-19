@@ -1605,3 +1605,7 @@ img.home-spotlight-card__cover {
 @media (min-width: 1101px) {
   .site-header-search__panel { left: auto; right: 0; }
 }
+
+.site-header-search__metadata { display: block; color: var(--text-muted); font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.catalog-search-correction { padding: 10px 0; color: var(--text-muted); }
+.catalog-search-correction a { font-weight: 700; color: var(--primary-color); }
