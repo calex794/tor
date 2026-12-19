@@ -45,5 +45,9 @@ pub(super) async fn page(
     body.push_str("</nav><p>Сводка сайта обновляется фоновыми пакетами; загрузка страницы не пересчитывает исходные записи.</p>");
     crate::auth::book_reading_stats::publication_section(&mut body, report.as_ref());
     body.push_str("</div></section>");
-    secure(audience_layout("Динамика публикаций", "Сохранённые факты", &body))
+    secure(audience_layout(
+        "Динамика публикаций",
+        "Сохранённые факты",
+        &body,
+    ))
 }

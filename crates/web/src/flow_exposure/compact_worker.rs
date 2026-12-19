@@ -328,11 +328,7 @@ impl QualityWork {
             if task == Task::Publication {
                 let ago = self.publication_ago;
                 self.publication_ago = ago % 180 + 1;
-                self.publication = now + if ago == 180 {
-                    PRUNE_PERIOD
-                } else {
-                    IDLE
-                };
+                self.publication = now + if ago == 180 { PRUNE_PERIOD } else { IDLE };
                 audience
                     .refresh_publication_day(ago)
                     .await
