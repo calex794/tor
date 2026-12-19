@@ -85,6 +85,33 @@ fn render(
     )
 }
 
+fn rank_card(
+    book: Option<&pages::PublicBookCard>,
+    weekly: bool,
+    covers: &HashSet<u64>,
+    issuer: Option<&dyn ObservationIssuer>,
+) -> String {
+    let Some(book) = book else {
+        return String::new();
+    };
+    let Ok(id) = i64::try_from(book.id) else {
+        return String::new();
+    };
+    let (label, period) = if weekly {
+        ("Топ недели", "week")
+    } else {
+        ("Топ дня", "day")
+    };
+    let shelf = BookShelfCard {
+        id,
+        title: book.title.clone(),
+    };
+    let card = card(&shelf, covers, issuer, true);
+    format!(
+        r#"<section class="book-detail-top book-detail-top--{period}" aria-label="{label}"><h2>{label}</h2>{card}</section>"#
+    )
+}
+
 pub(super) async fn attach(
     state: &AppState,
     headers: &HeaderMap,
@@ -93,22 +120,31 @@ pub(super) async fn attach(
     issuer: Option<&dyn ObservationIssuer>,
 ) -> Html<String> {
     let result = tokio::time::timeout(Duration::from_millis(150), async {
-        if !crate::product_defaults::enabled("TOR_RECOMMENDATIONS_ENABLED") {
-            return None;
-        }
-        let catalog = state.postgres.as_ref()?;
-        let control = state.follow_control.as_ref()?;
-        let actor = control.verified_reader(headers).await.ok()?;
-        let shelves = PgRecommendations::new(catalog.pool())
-            .book_page_shelves(actor, book)
-            .await
-            .ok()?;
+        let related = async {
+            if !crate::product_defaults::enabled("TOR_RECOMMENDATIONS_ENABLED") {
+                return None;
+            }
+            let catalog = state.postgres.as_ref()?;
+            let control = state.follow_control.as_ref()?;
+            let actor = control.verified_reader(headers).await.ok()?;
+            PgRecommendations::new(catalog.pool())
+                .book_page_shelves(actor, book)
+                .await
+                .ok()
+        };
+        let digest = crate::public_reader_http::reader_session_digest(state, headers);
+        let (shelves, (day, week)) = tokio::join!(
+            related,
+            crate::homepage_updates::optional_shelves::book_rank_cards(state, digest)
+        );
+        let shelves = shelves.unwrap_or_default();
         let ids: HashSet<_> = shelves
             .creator_random
             .iter()
             .chain(&shelves.creator_top)
             .chain(&shelves.team)
             .filter_map(|card| u64::try_from(card.id).ok())
+            .chain(day.iter().chain(&week).map(|book| book.id))
             .collect();
         let ids: Vec<_> = ids.into_iter().collect();
         let covers = match state.covers.as_ref() {
@@ -118,20 +154,46 @@ pub(super) async fn attach(
                 .unwrap_or_default(),
             _ => HashSet::new(),
         };
-        Some((shelves, covers))
+        (shelves, day, week, covers)
     })
     .await
-    .ok()
-    .flatten();
-    match result {
-        Some((shelves, covers)) => render(html, &shelves, &covers, issuer),
-        None => render(html, &BookPageShelves::default(), &HashSet::new(), None),
-    }
+    .unwrap_or_default();
+    let (shelves, day, week, covers) = result;
+    let html = render(html, &shelves, &covers, issuer);
+    Html(
+        html.0
+            .replace(
+                "<!--BOOK_TOP_DAY-->",
+                &rank_card(day.as_ref(), false, &covers, issuer),
+            )
+            .replace(
+                "<!--BOOK_TOP_WEEK-->",
+                &rank_card(week.as_ref(), true, &covers, issuer),
+            ),
+    )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn each_rank_has_one_card_and_no_fabricated_empty_state() {
+        let book = pages::PublicBookCard {
+            id: 8,
+            title: "Тест & книга".into(),
+            language: "ru".into(),
+            author_name: None,
+            genres: Vec::new(),
+        };
+        for weekly in [false, true] {
+            let html = rank_card(Some(&book), weekly, &HashSet::from([8]), None);
+            assert_eq!(html.matches("class=\"book-detail-cover-card\"").count(), 1);
+            assert_eq!(html.matches("/covers/8/card.webp").count(), 1);
+            assert!(html.contains("Тест &amp; книга"));
+        }
+        assert!(rank_card(None, false, &HashSet::new(), None).is_empty());
+    }
 
     #[test]
     fn shelves_use_only_supplied_books_and_real_cover_availability() {
