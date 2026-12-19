@@ -44,8 +44,14 @@ async fn auth_read_seo_http_single_and_pack_share_live_map() {
     // Separate process: do not mutate global environment in parallel Rust
     // tests or enable chapter SEO for any unrelated acceptance fixture.
     if std::env::var("TOR_CHAPTER_SEO_HTTP_TEST_CHILD").as_deref() != Ok("1") {
-        for ready in ["0", "1"] {
-            let status = std::process::Command::new(std::env::current_exe().unwrap())
+        for (mode, legacy, ready) in [
+            ("public", true, "0"),
+            ("public", true, "1"),
+            ("public-books", false, "0"),
+            ("public-chapters", false, "1"),
+        ] {
+            let mut command = std::process::Command::new(std::env::current_exe().unwrap());
+            command
                 .args([
                     "seo_chapter_http::auth_read_seo_http_single_and_pack_share_live_map",
                     "--exact",
@@ -54,19 +60,25 @@ async fn auth_read_seo_http_single_and_pack_share_live_map() {
                     "--test-threads=1",
                 ])
                 .env("TOR_CHAPTER_SEO_HTTP_TEST_CHILD", "1")
-                .env("TOR_SEO_MODE", "public")
-                .env("TOR_SEO_HTTP_READY", "1")
-                .env("TOR_CHAPTER_SEO_HTTP_READY", ready)
+                .env("TOR_SEO_MODE", mode)
+                .env("TOR_CHAPTER_SEO_HTTP_TEST_EXPECTED", ready)
+                .env_remove("TOR_SEO_HTTP_READY")
+                .env_remove("TOR_CHAPTER_SEO_HTTP_READY")
+                .env_remove("TOR_CHAPTER_SEO_WORKER_ENABLED")
                 .env("TOR_CHAPTER_SEO_RENDER_GENERATION", GENERATION.to_string())
                 .env("TOR_PUBLIC_ORIGIN", TEST_ORIGIN)
-                .env("TOR_FREE_S3_PUBLIC_ORIGIN", "http://127.0.0.1:9000")
-                .status()
-                .unwrap();
-            assert!(status.success(), "isolated HTTP gate {ready}");
+                .env("TOR_FREE_S3_PUBLIC_ORIGIN", "http://127.0.0.1:9000");
+            if legacy {
+                command
+                    .env("TOR_SEO_HTTP_READY", "1")
+                    .env("TOR_CHAPTER_SEO_HTTP_READY", ready);
+            }
+            let status = command.status().unwrap();
+            assert!(status.success(), "isolated HTTP gate {mode}/{ready}");
         }
         return;
     }
-    let active = std::env::var("TOR_CHAPTER_SEO_HTTP_READY").as_deref() == Ok("1");
+    let active = std::env::var("TOR_CHAPTER_SEO_HTTP_TEST_EXPECTED").as_deref() == Ok("1");
     for packed in [false, true] {
         let f = Fixture::new("Chapter SEO HTTP").await;
         f.enqueue("# Глава 1: SEO\nExact SEO HTTP marker.\n\nEND_OF_VERIFIED_CHAPTER")

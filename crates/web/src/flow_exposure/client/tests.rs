@@ -27,7 +27,10 @@ mod cases {
                     async move { response }
                 }),
             )
-            .layer(middleware::from_fn(append_script))
+            .layer(middleware::from_fn_with_state(
+                None::<Runtime>,
+                append_script,
+            ))
             .layer(Extension(issuer))
             .oneshot(Request::builder().uri("/").body(Body::empty()).unwrap())
             .await
@@ -190,8 +193,24 @@ mod cases {
     }
 
     #[tokio::test]
+    async fn saved_reader_pins_the_exact_served_bundle_without_other_script_access() {
+        let response = script(axum::extract::RawQuery(Some("reading=3".into()))).await;
+        let js = to_bytes(response.into_body(), 128 * 1024).await.unwrap();
+        let hash = format!("sha256-{}", STANDARD.encode(Sha256::digest(js)));
+        assert_eq!(hash, reading_integrity());
+        assert_ne!(hash, observation_integrity());
+        let policy = "default-src 'none'; script-src 'none'; frame-ancestors 'none'";
+        assert_eq!(
+            asset_policy(policy, &hash),
+            format!(
+                "default-src 'none'; script-src '{hash}'; frame-ancestors 'none'; connect-src 'self';"
+            )
+        );
+    }
+
+    #[tokio::test]
     async fn public_script_asset_keeps_its_cache_policy() {
-        let output = apply(script().await).await;
+        let output = apply(script(axum::extract::RawQuery(None)).await).await;
         assert_eq!(output.status(), StatusCode::OK);
         assert_eq!(
             output.headers()[header::CACHE_CONTROL],

@@ -5,6 +5,9 @@ use crate::repositories::exposure::{HomeDiscoverySnapshot, MAX_HOME_DISCOVERY_BO
 use sqlx::Row;
 use std::{cmp::Reverse, collections::BTreeSet, time::Duration};
 
+mod comparison;
+pub use comparison::{Comparison, ReturnSample};
+
 const MAX_CARDS: usize = 12;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -52,6 +55,19 @@ impl PgRecommendations {
         digest: &[u8; 32],
         snapshot: &HomeDiscoverySnapshot,
     ) -> Result<Vec<HomeDiscoveryCard>, FeedbackError> {
+        let ranked = self
+            .ranked_discovery(actor, digest, snapshot, false)
+            .await?;
+        Ok(ranked.into_iter().map(|(_, card)| card).collect())
+    }
+
+    async fn ranked_discovery(
+        &self,
+        actor: i64,
+        digest: &[u8; 32],
+        snapshot: &HomeDiscoverySnapshot,
+        preview: bool,
+    ) -> Result<Vec<(u8, HomeDiscoveryCard)>, FeedbackError> {
         if actor <= 0
             || snapshot.rows.len() > MAX_HOME_DISCOVERY_BOOKS
             || snapshot.rows.iter().any(|row| row.book_id <= 0)
@@ -79,7 +95,7 @@ impl PgRecommendations {
         }
         tokio::time::timeout(
             Duration::from_millis(150),
-            self.home_underexposed_inner(actor, digest, snapshot, &ids),
+            self.home_underexposed_inner(actor, digest, snapshot, &ids, preview),
         )
         .await
         .map_err(|_| FeedbackError::Unavailable)?
@@ -91,15 +107,30 @@ impl PgRecommendations {
         digest: &[u8; 32],
         snapshot: &HomeDiscoverySnapshot,
         ids: &[i64],
-    ) -> Result<Vec<HomeDiscoveryCard>, FeedbackError> {
-        let interests = self.reader_interests(actor, digest).await?;
+        preview: bool,
+    ) -> Result<Vec<(u8, HomeDiscoveryCard)>, FeedbackError> {
+        let mut tx = if preview {
+            Some(
+                self.pool
+                    .begin_with(
+                        "BEGIN READ ONLY; SET LOCAL statement_timeout='100ms';
+                         SET LOCAL lock_timeout='25ms'; SET LOCAL work_mem='2MB'",
+                    )
+                    .await?,
+            )
+        } else {
+            None
+        };
+        let interests = self
+            .discovery_interests(actor, digest, tx.as_deref_mut())
+            .await?;
         if interests.genres().is_empty()
             && interests.tags().is_empty()
             && interests.fandoms().is_empty()
         {
             return Ok(Vec::new());
         }
-        let rows = sqlx::query(LIVE_RELEVANT_SQL)
+        let query = sqlx::query(LIVE_RELEVANT_SQL)
             .bind(actor)
             .bind(digest.as_slice())
             .bind(ids)
@@ -107,9 +138,14 @@ impl PgRecommendations {
             .bind(interests.tags())
             .bind(interests.fandoms())
             .bind(snapshot.checked_at_epoch)
-            .bind(snapshot.until_epoch)
-            .fetch_all(&self.pool)
-            .await?;
+            .bind(snapshot.until_epoch);
+        let rows = if let Some(mut tx) = tx {
+            let rows = query.fetch_all(&mut *tx).await?;
+            tx.commit().await?;
+            rows
+        } else {
+            query.fetch_all(&self.pool).await?
+        };
         let mut ranked = Vec::with_capacity(rows.len());
         for row in rows {
             let genres: Vec<String> = row.try_get("genres")?;
@@ -131,10 +167,7 @@ impl PgRecommendations {
         }
         // Stable sort preserves the shared rotation order for equal scores.
         ranked.sort_by_key(|(score, _)| Reverse(*score));
-        Ok(ranked
-            .into_iter()
-            .take(MAX_CARDS)
-            .map(|(_, card)| card)
-            .collect())
+        ranked.truncate(MAX_CARDS);
+        Ok(ranked)
     }
 }

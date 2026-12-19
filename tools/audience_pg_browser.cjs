@@ -277,7 +277,87 @@ async function periodBoundaries(page, days) {
       assert.ok(await adminPage.evaluate(() => document.documentElement.scrollWidth<=innerWidth+1));
       await adminPage.screenshot({path:path.join(shots,`admin-session-records-${width}.png`),fullPage:true});
     }
+    const episodes = base+'/odmen/audience?days=7&view=reading_episodes';
+    await privateResponse(await guestPage.goto(episodes),401);
+    await privateResponse(await readerPage.goto(episodes),403);
+    await privateResponse(await adminPage.goto(episodes+'&time_zone=Europe/Moscow'),400);
+    await privateResponse(await adminPage.goto(episodes+'&reader=1'),400);
+    await privateResponse(await adminPage.goto(episodes),200);
+    const nextCount = () => adminPage.getByTestId('episodes-current').evaluate(section =>
+      Number(section.querySelector('[data-metric="next"]')?.textContent || 0));
+    const oldNext = await nextCount();
+    sql(`UPDATE books SET admin_hold=false WHERE id=${book}`);
+    const next = scalar(`INSERT INTO chapters(book_id,chapter_no,title,visibility,access_level,price_amount)
+      VALUES(${book},2,'Audience second chapter','public','free',0) RETURNING id`);
+    const edition = scalar(`INSERT INTO chapter_versions(chapter_id,version_no,body_markdown)
+      VALUES(${next},1,'Audience text') RETURNING id`);
+    sql(`INSERT INTO chapter_publications(chapter_id,version_id) VALUES(${next},${edition})`);
+    assert.equal((await readerPage.goto(base+'/reader/'+next)).status(),200);
+    // Opening the page alone must never manufacture a confirmed transition.
+    await privateResponse(await adminPage.reload(),200);
+    assert.equal(await nextCount(),oldNext);
+    await readerPage.evaluate(async ({next,edition,csrf})=>{
+      const url='/api/v1/me/progress/free';
+      const cursor=await (await fetch(url+'?chapter_id='+next)).json();
+      const saved=await fetch(url,{method:'PUT',credentials:'same-origin',
+        headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},
+        body:JSON.stringify({chapter_id:String(next),version_id:String(edition),
+          block_id:1,char_offset:3,expected_revision:cursor.revision})});
+      if(!saved.ok)throw Error('next chapter progress '+saved.status);
+    },{next,edition,csrf});
+    for (const width of [390,1440]) {
+      await adminPage.setViewportSize({width,height:900});
+      await privateResponse(await adminPage.goto(base+'/odmen/audience?days=7'),200);
+      await adminPage.getByRole('link',{name:'Эпизоды чтения и переходы между главами'}).click();
+      await adminPage.waitForURL(episodes);
+      assert.equal(await nextCount(),oldNext+1);
+      assert.equal(await adminPage.getByTestId('episodes-previous').count(),1);
+      assert.ok(await adminPage.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+      const html=await adminPage.content();
+      for(const token of [readerEmail,event,'AUDIENCE-PRIVATE-SENTINEL','Audience text']) {
+        assert.ok(!html.includes(token),'chapter report leaked source data');
+      }
+      await adminPage.screenshot({path:path.join(shots,`reading-episodes-${width}.png`),fullPage:true});
+    }
+    const quality = base+'/odmen/audience/books?days=7&view=quality&after_id='+(Number(book)-1);
+    await privateResponse(await readerPage.goto(quality),403);
+    for(const width of [390,1440]) {
+      await adminPage.setViewportSize({width,height:900});
+      await privateResponse(await adminPage.goto(quality),200);
+      const table=adminPage.getByTestId('flow-quality');
+      assert.equal(await table.count(),1);
+      const link=table.getByRole('link',{name:'AUDIENCE-PRIVATE-SENTINEL-'+run});
+      assert.equal(await link.count(),1);
+      assert.ok(await adminPage.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+      await link.click();
+      await adminPage.waitForURL(url=>url.searchParams.get('view')==='chapters'
+        &&url.searchParams.get('book_id')===String(book));
+      const rows=adminPage.getByTestId('flow-duration').locator('tbody tr');
+      assert.equal(await rows.count(),2);
+      assert.match(await rows.first().innerText(),/Audience browser chapter/);
+      assert.ok(await adminPage.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+      const chapterHtml=await adminPage.content();
+      for(const token of [readerEmail,event,'Audience text']) assert.ok(!chapterHtml.includes(token));
+      const catalogue=base+'/odmen/audience/books?days=7&view=catalog';
+      await privateResponse(await adminPage.goto(catalogue+'&find_id='+book),200);
+      await adminPage.locator('#duration-id').fill(String(book));
+      await adminPage.locator('#duration-presence').selectOption('all');
+      await Promise.all([
+        adminPage.waitForNavigation(),
+        adminPage.locator('form.audience-books-filters button[type=submit]').click()
+      ]);
+      const filtered=adminPage.getByTestId('flow-duration');
+      assert.equal(await filtered.locator('tbody tr').count(),1);
+      assert.match(await filtered.innerText(),/AUDIENCE-PRIVATE-SENTINEL/);
+      assert.match(await filtered.innerText(),/Показы HOME, 24 ч\./);
+      assert.ok(await adminPage.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+    }
     sql(`UPDATE account_roles SET is_active=false WHERE user_id=${administrator} AND role='administrator'`);
+    await privateResponse(await adminPage.goto(quality),403);
+    assert.equal(await adminPage.getByTestId('flow-quality').count(),0);
+    console.log('FLOW_QUALITY_BROWSER_OK widths=390,1440 chapters=2 revoked=403');
+    await privateResponse(await adminPage.goto(episodes),403);
+    console.log('FLOW_EPISODES_BROWSER_OK widths=390,1440 GET_delta=0 progress_delta=1 revoked=403');
     await privateResponse(await adminPage.goto(base+'/odmen/audience'), 403);
     await privateResponse(await adminPage.goto(base+'/odmen/audience/reading'), 403);
     await privateResponse(await adminPage.goto(base+'/odmen/audience/seo'), 403);

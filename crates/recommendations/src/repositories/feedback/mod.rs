@@ -10,7 +10,7 @@ pub(crate) mod discovery;
 mod flow_consent;
 mod generations;
 mod home_discovery;
-pub use home_discovery::HomeDiscoveryCard;
+pub use home_discovery::{Comparison, HomeDiscoveryCard, ReturnSample};
 mod interests;
 mod maintenance;
 mod observations;

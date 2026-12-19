@@ -22,7 +22,9 @@ use std::time::{Duration, Instant};
 use tokio::sync::Mutex;
 use tor_contracts::recommendation::ReaderInterests;
 
-const HYDRATE: &str = include_str!("hydrate.sql");
+const HYDRATE: &str = include_str!("hydrate_keyed.sql");
+#[cfg(test)]
+const HYDRATE_REFERENCE: &str = include_str!("hydrate.sql");
 const MAX_HIDDEN: usize = 4096;
 #[cfg(test)]
 const MAX_MATCHES: usize = 4096;
@@ -217,9 +219,11 @@ async fn read_generation(
         return Ok(Some(Vec::new()));
     }
     let ids = expected.keys().copied().collect::<Vec<_>>();
+    // The verified scope belongs to this transaction alone. Never pass it
+    // to another snapshot or cache it between requests.
     let rows = sqlx::query(HYDRATE)
-        .bind(viewer.map(|v| v.user_id))
-        .bind(viewer.map(|v| v.session_digest.as_slice()))
+        .bind(level)
+        .bind(&hidden)
         .bind(&ids)
         .bind(interests.genres())
         .bind(interests.tags())
@@ -345,7 +349,7 @@ mod tests {
         // Hoist only the current reader's live topic exclusions. Reconstruct
         // the canonical gate to catch accidental changes to any predicate.
         let scope = "WITH reader_topics AS MATERIALIZED (\n    SELECT user_id,excluded_genres,excluded_tags,excluded_fandoms,excluded_owner_ids\n    FROM rec_topic_preferences WHERE user_id=$1\n),\n";
-        let scoped = HYDRATE.strip_prefix(scope).unwrap();
+        let scoped = HYDRATE_REFERENCE.strip_prefix(scope).unwrap();
         assert_eq!(
             scoped
                 .matches("FROM reader_topics p WHERE p.user_id=$1")

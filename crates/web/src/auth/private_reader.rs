@@ -136,13 +136,22 @@ pub(super) async fn page(
     // C-08: the authenticated private reader also opens the exact displayed
     // FREE edition. A bodyless S3 shell is NOT a verified open and must wait
     // for the browser SHA-checked confirmation endpoint.
-    if method == Method::GET
-        && !chapter.body_markdown.is_empty()
-        && let Err(error) = PgFreeOpenCapture::new(state.accounts.pool().clone())
+    if method == Method::GET && !chapter.body_markdown.is_empty() {
+        match PgFreeOpenCapture::new(state.accounts.pool().clone())
             .record_for_session(actor, chapter_id, version_id, Some(&digest))
             .await
-    {
-        tracing::warn!(?error, "private exact FREE open not recorded");
+        {
+            Ok(true) if !chapter.body_markdown.trim().is_empty() => {
+                response
+                    .extensions_mut()
+                    .insert(crate::flow_exposure::ReadingPage {
+                        edition: version_id,
+                        binding: digest,
+                    });
+            }
+            Err(error) => tracing::warn!(?error, "private exact FREE open not recorded"),
+            Ok(_) => {}
+        }
     }
     crate::recommendation_http::visits::book_response(response, chapter.book_id, 1)
 }

@@ -435,11 +435,39 @@ pub(super) async fn reader_page(
             i64::try_from(id),
             i64::try_from(chapter.version_id),
         )
-        && let Err(error) = PgFreeOpenCapture::new(catalog.pool().clone())
+    {
+        match PgFreeOpenCapture::new(catalog.pool().clone())
             .record_for_session(actor, chapter_id, version_id, digest.as_ref())
             .await
+        {
+            Ok(true) => {
+                if let Some(binding) = digest {
+                    let page = crate::flow_exposure::ReadingPage {
+                        edition: version_id,
+                        binding,
+                    };
+                    response.extensions_mut().insert(page);
+                }
+            }
+            Err(error) => tracing::warn!(?error, "exact FREE open not recorded"),
+            Ok(false) => {}
+        }
+    }
+    // Full anonymous HTML is an independent per-render scope. Excerpts,
+    // denied pages and bodyless shells never receive this marker.
+    if method == Method::GET
+        && digest.is_none()
+        && !requires_same_origin
+        && !chapter.body_markdown.trim().is_empty()
+        && let Ok(edition) = i64::try_from(chapter.version_id)
     {
-        tracing::warn!(?error, "exact FREE open not recorded");
+        response
+            .extensions_mut()
+            .insert(crate::flow_exposure::ScopedReading {
+                edition,
+                binding: None,
+                source: crate::flow_exposure::ReadingSource::Guest,
+            });
     }
     crate::recommendation_http::visits::book_response(response, chapter.book_id, 1)
 }

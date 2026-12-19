@@ -38,8 +38,8 @@ pub async fn prepare(
             && prefix.is_some()
             && env::var("TOR_GUEST_PREFIX_WORKER_ENABLED").as_deref() == Ok("1")
             && seo.is_some()
-            && env::var("TOR_SEO_HTTP_READY").as_deref() == Ok("1")
-            && env::var("TOR_CHAPTER_SEO_HTTP_READY").as_deref() == Ok("1")
+            && tor_web::seo_http::runtime_policy::SeoRuntimePolicy::from_environment(false)
+                .is_ok_and(|policy| policy.chapters)
             && env::var("TOR_FREE_PACK_READER_ENABLED").as_deref() == Ok("1");
         Some(GuestReadingPilot::prepare(catalog, book_id, ready).await?)
     } else {

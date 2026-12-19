@@ -64,7 +64,7 @@ impl FollowBookControl {
         let login = || {
             (
                 format!(
-                    "<a class=\"ui-button ui-button--ghost\" href=\"/login?next=/books/{book_id}\">Следить за книгой</a>"
+                    "<a class=\"ui-button ui-button--ghost\" aria-label=\"Следить за книгой\" href=\"/login?next=/books/{book_id}\">Следить</a>"
                 ),
                 Vec::new(),
                 None,
@@ -86,13 +86,13 @@ impl FollowBookControl {
             return Ok(login());
         };
         let (csrf, cookies) = self.cookies.csrf_for_page(headers);
-        let (action, label) = if state.following_book {
-            ("unfollow", "Отписаться от книги")
+        let (action, label, accessible_label) = if state.following_book {
+            ("unfollow", "Слежу", "Отписаться от книги")
         } else {
-            ("follow", "Следить за книгой")
+            ("follow", "Следить", "Следить за книгой")
         };
         let mut html = format!(
-            "<form method=\"post\" action=\"/me/books/{book_id}/{action}\" class=\"book-hero-actions__follow\"><input type=\"hidden\" name=\"csrf_token\" value=\"{csrf}\"><button class=\"ui-button ui-button--ghost\" type=\"submit\">{label}</button></form>"
+            "<form method=\"post\" action=\"/me/books/{book_id}/{action}\" class=\"book-hero-actions__follow\"><input type=\"hidden\" name=\"csrf_token\" value=\"{csrf}\"><button class=\"ui-button ui-button--ghost\" type=\"submit\" aria-label=\"{accessible_label}\">{label}</button></form>"
         );
         // Creator identity comes from the B-owned row, never from a credit
         // string or client-supplied author id. A BookFollow remains separate.
@@ -110,7 +110,7 @@ impl FollowBookControl {
             };
             write!(
                 html,
-                "<form method=\"post\" action=\"{route}\" class=\"book-hero-actions__follow\"><input type=\"hidden\" name=\"csrf_token\" value=\"{csrf}\"><button class=\"ui-button ui-button--ghost\" type=\"submit\">{text}</button></form>"
+                "<form method=\"post\" action=\"{route}\" class=\"book-hero-actions__follow book-hero-actions__creator-follow\"><input type=\"hidden\" name=\"csrf_token\" value=\"{csrf}\"><button class=\"ui-button ui-button--ghost\" type=\"submit\">{text}</button></form>"
             )
             .expect("String");
         }

@@ -10,13 +10,11 @@ const { chromium } = require("playwright");
 
 const JS = fs.readFileSync(path.join(__dirname,
   "../crates/web/assets/newboo-layer-reader.mjs"), "utf8");
-const fakePaid = [
-  "export async function decryptPaidGrant() {",
-  " return {versionId:'50',text:'Layer paid private fixture'};",
-  "}",
-  "export function readerBlocks(text) { return [text]; }",
-  "export async function loadSelectedPaidText() { throw new Error('unexpected selected source in legacy TOC fixture'); }",
-].join("\n");
+const { encrypted } = require("../tests/load/flow_reading_session/encrypted_fixture.cjs");
+const asset = name => fs.readFileSync(path.join(__dirname, "../crates/web/assets", name), "utf8");
+const paid = asset("newboo-paid-reader.mjs") + "\n" + asset("newboo-paid-source.mjs");
+const comments = asset("newboo-paid-comments.mjs");
+const fixtureText = "Layer paid private fixture";
 const html = `<!doctype html><html lang="ru"><head>
 <meta charset="utf-8"></head><body>
 <div data-layer-chapter-reader data-chapter-id="33"
@@ -41,6 +39,7 @@ const html = `<!doctype html><html lang="ru"><head>
 
 function server() {
   const traffic = [];
+  let fixture;
   const httpServer = http.createServer((req, res) => {
     const url = new URL(req.url, "http://127.0.0.1");
     const finish = (status, type, body) => {
@@ -48,17 +47,35 @@ function server() {
         "cache-control": "no-store", "x-content-type-options": "nosniff" });
       res.end(body);
     };
-    if (url.pathname === "/") return finish(200, "text/html; charset=utf-8", html);
+    if (url.pathname === "/") {
+      const origin = "http://127.0.0.1:" + httpServer.address().port;
+      fixture = encrypted({origin, body: Buffer.from(fixtureText), chapter: "33", version: "50"});
+      return finish(200, "text/html; charset=utf-8", html.replace("http://127.0.0.1:9000", origin));
+    }
     if (url.pathname === "/assets/newboo-layer-reader.mjs") {
       return finish(200, "text/javascript", JS);
     }
     if (url.pathname === "/assets/newboo-paid-reader.mjs") {
-      return finish(200, "text/javascript", fakePaid);
+      return finish(200, "text/javascript", paid);
+    }
+    if (url.pathname === "/assets/newboo-paid-comments.mjs") {
+      return finish(200, "text/javascript", comments);
+    }
+    if (url.pathname === fixture?.path) {
+      assert.equal(req.method, "GET");
+      assert.equal(req.headers["x-csrf-token"], undefined);
+      assert.equal(req.headers.referer, undefined);
+      traffic.push("ciphertext");
+      return finish(200, "application/octet-stream", fixture.bytes);
+    }
+    if (url.pathname === "/api/v1/flow/observations" || url.pathname === "/assets/flow-observations.js") {
+      traffic.push("unexpected-flow");
+      return finish(403, "text/plain", "no reading offer");
     }
     if (url.pathname === "/api/v1/reader/chapters/33/delivery-grants") {
       assert.equal(req.method, "POST");
       traffic.push("paid-grant");
-      return finish(200, "application/json", JSON.stringify({schema:"test-only"}));
+      return finish(200, "application/json", JSON.stringify(fixture.grant));
     }
     if (url.pathname === "/api/v1/reader/layer/33/toc/window") {
       assert.equal(req.method, "GET");
@@ -86,6 +103,7 @@ function server() {
 }
 
 async function verify(browser, origin, viewport, traffic) {
+  const offset = traffic.length;
   const context = await browser.newContext({viewport});
   const page = await context.newPage();
   const errors = [];
@@ -96,6 +114,8 @@ async function verify(browser, origin, viewport, traffic) {
     await page.waitForFunction(() =>
       (document.querySelector("[data-layer-status]")?.textContent || "")
         .includes("Защищённая загрузка завершена"));
+    assert.equal(await page.locator("[data-layer-content]").innerText(), fixtureText);
+    assert.equal(await page.locator('meta[name="tor-reading-offer"]').count(), 0);
     await page.locator("[data-layer-toc] summary").click();
     await page.waitForFunction(() =>
       document.querySelectorAll("[data-layer-toc-list] > li").length === 4);
@@ -122,7 +142,7 @@ async function verify(browser, origin, viewport, traffic) {
       row.href === null || (!row.href.startsWith("/reader/") &&
         !row.href.includes("private/free-packs/") && !row.href.includes("X-Amz-"))));
     assert.deepEqual(errors, []);
-    assert(traffic.includes("toc-before") && traffic.includes("toc-after"));
+    assert.deepEqual(traffic.slice(offset), ["paid-grant", "ciphertext", "toc-before", "toc-after"]);
   } finally {
     await context.close();
   }
