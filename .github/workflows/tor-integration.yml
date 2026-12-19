@@ -63,6 +63,8 @@ jobs:
         run: python3 -m unittest discover -s tests/architecture -p test_postbox_relay.py
       - name: CI Smart Abort offline negative controls
         run: python3 -m unittest discover -s tests/architecture -p test_ci_smart_abort.py
+      - name: S3 cover supervisor wiring (offline)
+        run: python3 -m unittest discover -s tests/architecture -p test_ci_shared_s3_cover_action.py
       - name: Rust formatting
         run: cargo fmt --all -- --check
   demo:
@@ -1144,6 +1146,9 @@ jobs:
         if: failure()
         run: tail -n 80 "$RUNNER_TEMP/tor-chapter-minio.log" || true
   s3-cover-build:
+    permissions:
+      contents: read
+      actions: read
     needs: [select, preflight]
     if: ${{ !cancelled() && needs.preflight.result == 'success' && (needs.select.result != 'success' || fromJSON(needs.select.outputs.suites || '{"cover_s3":true}').cover_s3) }}
     runs-on: ubuntu-24.04
@@ -1194,12 +1199,20 @@ jobs:
         if: ${{ !((github.event_name == 'workflow_dispatch' && inputs.collect_coverage) || (github.event_name == 'pull_request' && contains(format('-{0}-', github.head_ref), '-test-coverage-'))) }}
       - name: Run shared private S3 cover acceptance
         uses: ./.github/actions/pg-cover-s3
+        env:
+          TOR_CI_SMART_ABORT_TOKEN: ${{ github.event_name == 'pull_request' && github.token || '' }}
       # This parallel S3 runner has spare time after real MinIO/PG acceptance.
       # Required CI only: run the shared lint here when both Rust and PG run.
       - name: Combined S3 feature Clippy (paired Rust and PostgreSQL)
+        shell: python3 tools/ci_smart_abort.py bash -e {0}
+        env:
+          TOR_CI_SMART_ABORT_TOKEN: ${{ github.event_name == 'pull_request' && github.token || '' }}
         if: ${{ github.workflow == 'TOR integration CI' && needs.select.result == 'success' && fromJSON(needs.select.outputs.suites || '{"rust":false}').rust && fromJSON(needs.select.outputs.suites || '{"postgres":false}').postgres }}
         run: cargo clippy -p tor-web --all-targets --features 's3-covers,s3-paid,s3-free,s3-chapter-import' -- -D warnings
       - name: Build the exact production profile and prove actual startup with S3 configured
+        shell: python3 tools/ci_smart_abort.py bash -e {0}
+        env:
+          TOR_CI_SMART_ABORT_TOKEN: ${{ github.event_name == 'pull_request' && github.token || '' }}
         run: |
           bash tools/build_tor_production_web.sh
           bash tools/test_tor_production_web_startup.sh

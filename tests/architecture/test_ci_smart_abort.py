@@ -29,7 +29,8 @@ class SmartAbortTests(unittest.TestCase):
                                 job("crypto", "failure", "in_progress"),
                                 job("visual", "cancelled"), job("image", "skipped"),
                                 job("paid-private-e2e (paid)"), job("sealed-remote-copy"),
-                                job("purchased-v1-recovery"), job("unknown")),
+                                job("purchased-v1-recovery"), job("s3-cover-build"),
+                                job("unknown")),
                          {"rust", "postgres"})
 
     def test_threshold_counts_distinct_suites(self):
@@ -72,10 +73,10 @@ class SmartAbortTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 abort.scope({**env, key: value})
 
-    def test_recovery_targets_and_full_diagnostics(self):
+    def test_heavy_targets_and_full_diagnostics(self):
         env = dict(GITHUB_ACTIONS="true", GITHUB_WORKFLOW="TOR integration CI",
                    GITHUB_EVENT_NAME="pull_request", GITHUB_HEAD_REF="normal-pr")
-        for name in abort.RECOVERY_JOBS:
+        for name in abort.HEAVY_JOBS:
             with self.subTest(job=name):
                 current = {**env, "GITHUB_JOB": name}
                 self.assertEqual(abort.target(current), name)
@@ -84,7 +85,10 @@ class SmartAbortTests(unittest.TestCase):
                     self.assertFalse(abort.enabled({**current, "GITHUB_EVENT_NAME": event}))
                 self.assertFalse(abort.enabled({**current, "GITHUB_HEAD_REF": "ci-diagnostics-test"}))
         self.assertIsNone(abort.target(env))
-        self.assertFalse(abort.enabled({**env, "GITHUB_JOB": "s3-cover-build"}))
+        self.assertFalse(abort.enabled({**env, "GITHUB_JOB": "s3-provider"}))
+        self.assertIn("s3-cover-build", abort.HEAVY_JOBS)
+        self.assertFalse(abort.should_abort(failed(job("s3-cover-build"),
+                                                 job("demo (tests)"), job("image"))))
 
     def test_api_outage_backs_off_without_stopping_the_child(self):
         process = Mock()

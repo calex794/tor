@@ -15,13 +15,14 @@ from ci_test_map import acceptance_event, suite_api_job_names
 TOKEN_ENV = "TOR_CI_SMART_ABORT_TOKEN"
 ABORT_CODE = 75
 INTERVAL = 20
-RECOVERY_INTERVAL = 30
+HEAVY_INTERVAL = 30
 API_BACKOFF = 60
-RECOVERY_JOBS = {"sealed-remote-copy", "purchased-v1-recovery"}
+HEAVY_JOBS = {"sealed-remote-copy", "purchased-v1-recovery", "s3-cover-build"}
 CRITICAL = {"migrations", "crypto"}
 WATCHED = {"rust", "postgres", "rec_browser", "reading_analytics",
            "migrations", "reader_browser", "visual", "cover_browser",
-           "image", "crypto", "storage_s3", "cover_s3"}
+           "image", "crypto", "storage_s3"}
+# Never count a supervised job as independent evidence of failure.
 NAMES = {name: suite for suite, names in suite_api_job_names().items()
          if suite in WATCHED for name in names}
 
@@ -30,7 +31,7 @@ def target(env):
     job = env.get("GITHUB_JOB", "")
     if job == "paid-private-e2e" and env.get("TOR_PAID_E2E_LANE") == "paid":
         return job
-    return job if job in RECOVERY_JOBS else None
+    return job if job in HEAVY_JOBS else None
 
 
 def enabled(env):
@@ -166,7 +167,7 @@ def main():
     for sig in (signal.SIGTERM, signal.SIGINT):
         signal.signal(sig, lambda received, _: sys.exit(128 + received))
     job = target(os.environ)
-    interval = RECOVERY_INTERVAL if job in RECOVERY_JOBS else INTERVAL
+    interval = HEAVY_INTERVAL if job in HEAVY_JOBS else INTERVAL
     print(f"TOR_CI_SMART_ABORT_ACTIVE job={job} run={run} attempt={attempt} interval={interval}",
           flush=True)
     return supervise(command, lambda: api_poll(token, repo, run, attempt),
