@@ -1,6 +1,7 @@
 //! F-02: PostgreSQL keyset catalog. All predicates precede pagination.
 //! Oldest and newest use fixed SQL, never a client-provided ORDER BY fragment.
 use super::CatalogFacets;
+use super::discovery_match::discovery_match;
 use crate::domain::{CatalogSort, SearchBook, SearchError, SearchPage};
 use sqlx::{PgPool, Row};
 use std::borrow::Cow;
@@ -32,31 +33,37 @@ pub(super) fn scoped_sql(
     Cow::Owned(sql.replacen("access_level='basic'", &gate, 1))
 }
 
-const ASCENDING: &str = "
+const ASCENDING: &str = concat!(
+    "
 SELECT id,title,target_language,author_name,genres,tags,fandoms FROM books
 WHERE visibility='public' AND visibility_status='active' AND access_level='basic' AND lifecycle_status<>'pending_deletion' AND NOT admin_hold AND NOT is_deleted
   AND ($1::text = '' OR
-       (to_tsvector('simple'::regconfig, translate(lower(normalize(title, NFKC)), 'ё', 'е')) || to_tsvector('simple'::regconfig, translate(lower(normalize(author_name, NFKC)), 'ё', 'е')))
-           @@ plainto_tsquery('simple'::regconfig, translate(lower(normalize($1::text, NFKC)), 'ё', 'е')))
+       ",
+    discovery_match!(),
+    ")
   AND id > $2
   AND ($4::text IS NULL OR target_language = $4)
   AND ($5::text IS NULL OR genres @> ARRAY[$5::text])
   AND ($6::text IS NULL OR tags @> ARRAY[$6::text])
   AND ($7::text IS NULL OR fandoms @> ARRAY[$7::text])
-ORDER BY id ASC LIMIT $3";
+ORDER BY id ASC LIMIT $3"
+);
 
-const DESCENDING: &str = "
+const DESCENDING: &str = concat!(
+    "
 SELECT id,title,target_language,author_name,genres,tags,fandoms FROM books
 WHERE visibility='public' AND visibility_status='active' AND access_level='basic' AND lifecycle_status<>'pending_deletion' AND NOT admin_hold AND NOT is_deleted
   AND ($1::text = '' OR
-       (to_tsvector('simple'::regconfig, translate(lower(normalize(title, NFKC)), 'ё', 'е')) || to_tsvector('simple'::regconfig, translate(lower(normalize(author_name, NFKC)), 'ё', 'е')))
-           @@ plainto_tsquery('simple'::regconfig, translate(lower(normalize($1::text, NFKC)), 'ё', 'е')))
+       ",
+    discovery_match!(),
+    ")
   AND ($2::bigint = 0 OR id < $2)
   AND ($4::text IS NULL OR target_language = $4)
   AND ($5::text IS NULL OR genres @> ARRAY[$5::text])
   AND ($6::text IS NULL OR tags @> ARRAY[$6::text])
   AND ($7::text IS NULL OR fandoms @> ARRAY[$7::text])
-ORDER BY id DESC LIMIT $3";
+ORDER BY id DESC LIMIT $3"
+);
 
 pub(super) async fn read_page(
     pool: &PgPool,
@@ -123,16 +130,19 @@ pub(super) async fn read_page(
 
 /// Exact count of the same public, non-held, non-deleted search projection.
 /// This query is separate from the hot keyset path and must be opt-in.
-const FILTERED_TOTAL: &str = "
+const FILTERED_TOTAL: &str = concat!(
+    "
 SELECT COUNT(*) FROM books
 WHERE visibility='public' AND visibility_status='active' AND access_level='basic' AND lifecycle_status<>'pending_deletion' AND NOT admin_hold AND NOT is_deleted
   AND ($1::text = '' OR
-       (to_tsvector('simple'::regconfig, translate(lower(normalize(title, NFKC)), 'ё', 'е')) || to_tsvector('simple'::regconfig, translate(lower(normalize(author_name, NFKC)), 'ё', 'е')))
-           @@ plainto_tsquery('simple'::regconfig, translate(lower(normalize($1::text, NFKC)), 'ё', 'е')))
+       ",
+    discovery_match!(),
+    ")
   AND ($2::text IS NULL OR target_language = $2)
   AND ($3::text IS NULL OR genres @> ARRAY[$3::text])
   AND ($4::text IS NULL OR tags @> ARRAY[$4::text])
-  AND ($5::text IS NULL OR fandoms @> ARRAY[$5::text])";
+  AND ($5::text IS NULL OR fandoms @> ARRAY[$5::text])"
+);
 
 pub(super) async fn count_filtered(
     pool: &PgPool,
@@ -180,31 +190,37 @@ pub(super) async fn count_filtered(
 
 // F-02 parity with the NEwBOO catalogue: title/author use composite keysets.
 // The extra id is the stable tie breaker for duplicate names.
-const TITLE_ORDER: &str = "
+const TITLE_ORDER: &str = concat!(
+    "
 SELECT id,title,target_language,author_name,genres,tags,fandoms,lower(title) AS sort_key FROM books
 WHERE visibility='public' AND visibility_status='active' AND access_level='basic' AND lifecycle_status<>'pending_deletion' AND NOT admin_hold AND NOT is_deleted
   AND ($1::text = '' OR
-       (to_tsvector('simple'::regconfig, translate(lower(normalize(title, NFKC)), 'ё', 'е')) || to_tsvector('simple'::regconfig, translate(lower(normalize(author_name, NFKC)), 'ё', 'е')))
-           @@ plainto_tsquery('simple'::regconfig, translate(lower(normalize($1::text, NFKC)), 'ё', 'е')))
+       ",
+    discovery_match!(),
+    ")
   AND ($2::text IS NULL OR (lower(title),id) > ($2::text,$3::bigint))
   AND ($5::text IS NULL OR target_language=$5)
   AND ($6::text IS NULL OR genres @> ARRAY[$6::text])
   AND ($7::text IS NULL OR tags @> ARRAY[$7::text])
   AND ($8::text IS NULL OR fandoms @> ARRAY[$8::text])
-ORDER BY lower(title) ASC,id ASC LIMIT $4";
+ORDER BY lower(title) ASC,id ASC LIMIT $4"
+);
 
-const AUTHOR_ORDER: &str = "
+const AUTHOR_ORDER: &str = concat!(
+    "
 SELECT id,title,target_language,author_name,genres,tags,fandoms,lower(author_name) AS sort_key FROM books
 WHERE visibility='public' AND visibility_status='active' AND access_level='basic' AND lifecycle_status<>'pending_deletion' AND NOT admin_hold AND NOT is_deleted
   AND ($1::text = '' OR
-       (to_tsvector('simple'::regconfig, translate(lower(normalize(title, NFKC)), 'ё', 'е')) || to_tsvector('simple'::regconfig, translate(lower(normalize(author_name, NFKC)), 'ё', 'е')))
-           @@ plainto_tsquery('simple'::regconfig, translate(lower(normalize($1::text, NFKC)), 'ё', 'е')))
+       ",
+    discovery_match!(),
+    ")
   AND ($2::text IS NULL OR (lower(author_name),id) > ($2::text,$3::bigint))
   AND ($5::text IS NULL OR target_language=$5)
   AND ($6::text IS NULL OR genres @> ARRAY[$6::text])
   AND ($7::text IS NULL OR tags @> ARRAY[$7::text])
   AND ($8::text IS NULL OR fandoms @> ARRAY[$8::text])
-ORDER BY lower(author_name) ASC,id ASC LIMIT $4";
+ORDER BY lower(author_name) ASC,id ASC LIMIT $4"
+);
 
 const fn hex_nibble(byte: u8) -> Result<u8, SearchError> {
     match byte {
