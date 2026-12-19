@@ -11,7 +11,7 @@
         <input type="hidden" name="csrf_token" value="<!--CSRF_TOKEN-->">
         <input type="hidden" name="command_key" value="<!--COMMAND_KEY-->">
         <input type="hidden" name="expected_revision" value="<!--REVISION-->">
-        <fieldset class="author-editor__panel"><legend>Параметры главы</legend>
+        <fieldset class="author-editor__panel" id="chapter-properties"><legend>Параметры главы</legend>
           <div class="author-editor__fields">
             <div class="author-editor__field">
               <label for="edit-chapter-title">Название главы</label>
@@ -24,7 +24,7 @@
             <!--EDIT_PRICE-->
           </div>
         </fieldset>
-        <fieldset class="author-editor__panel"><legend>Текст главы</legend>
+        <fieldset class="author-editor__panel" id="chapter-text"><legend>Текст главы</legend>
           <div class="author-editor__field">
             <label for="edit-chapter-body">Текст главы (Markdown, до 50 000 символов)</label>
             <textarea class="ui-textarea author-editor__body" id="edit-chapter-body" name="body" rows="18" maxlength="50000" required><!--BODY--></textarea>

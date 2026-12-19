@@ -102,7 +102,7 @@ async function inspectRealBookAppearances(page, viewport, bookId, secondChapterH
   // Compare all stable book actions and chapter links, not rotating shelves.
   const stableBookLinks = page.locator('.book-detail-page a[href]');
   const readStableLinks = () => stableBookLinks.evaluateAll(nodes => nodes
-    .filter(node => !node.closest('.book-detail-v14__right'))
+    .filter(node => !node.closest('.book-detail-v14__right, .book-detail-v14__collection-list, .book-detail-random-shelf, .book-detail-top'))
     .map(node => node.getAttribute('href')));
   const expectedLinks = await readStableLinks();
   const bookResponse = await page.context().request.get(base + '/books/' + bookId);
@@ -145,6 +145,29 @@ async function inspectRealBookAppearances(page, viewport, bookId, secondChapterH
     assert(await picker.isHidden(),
       where + ': a disabled script-only picker appeared');
   };
+  const theme = page.locator('.book-v14-theme');
+  assert(await theme.locator('summary').isVisible(), where + ': native theme control missing');
+  assert(await page.locator('.book-v14-footer__grid > *').count() === 3,
+    where + ': approved three-column footer missing');
+  const ownerSearch = await page.locator('.book-v14-header-search').boundingBox();
+  assert(ownerSearch && ownerSearch.width > 0, where + ': header search missing');
+  const guest = await page.context().browser().newPage({ viewport: page.viewportSize() });
+  try {
+    await guest.goto(base + '/books/' + bookId);
+    const guestSearch = await guest.locator('.book-v14-header-search').boundingBox();
+    assert(guestSearch && Math.abs(guestSearch.x - ownerSearch.x) <= 1 &&
+      Math.abs(guestSearch.width - ownerSearch.width) <= 1,
+      where + ': role switch moved the header search');
+    assert(await guest.locator('.owner-toc-row').count() === 0,
+      where + ': guest received owner controls');
+    await guest.locator('.book-v14-theme summary').click();
+    await guest.locator('.book-v14-theme').getByRole('link', {name:'Тёмная', exact:true}).click();
+    await guest.waitForURL(base + '/books/' + bookId);
+    assert(await guest.locator('html').getAttribute('data-tor-theme') === 'dark',
+      where + ': script-free native dark theme did not persist');
+  } finally {
+    await guest.close();
+  }
   const compositions = [];
   for (const style of ['showcase', 'library', 'minimal']) {
     await setAppearance('style', style);
@@ -609,7 +632,18 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       assert(await page.evaluate(() => window.seoInjected === undefined),
         viewport + ': description executed as HTML');
 
-      await page.getByRole('link', { name: /Глава 1.*Глава для проверки/ }).click();
+      const firstOwnerRow = page.locator('#chapters .owner-toc-row').filter({
+        has: page.locator('.book-detail-v14__number').getByText('1', { exact: true }),
+      });
+      const firstEditor = firstOwnerRow.locator('.book-detail-v14__chapter-name');
+      assert(await firstEditor.isVisible(), viewport + ': owner chapter name must open editor');
+      const firstEditHref = await firstEditor.getAttribute('href');
+      assert(/^\/me\/books\/\d+\/chapters\/\d+\/edit$/.test(firstEditHref || ''),
+        viewport + ': chapter name does not open the editor');
+      const properties = firstOwnerRow.getByRole('link', { name: 'Свойства главы 1', exact: true });
+      assert(await properties.getAttribute('href') === firstEditHref + '#chapter-properties',
+        viewport + ': properties action does not target the existing parameter panel');
+      await firstOwnerRow.getByRole('link', { name: 'Читать главу 1', exact: true }).click();
       await page.waitForURL(/\/reader\/\d+$/);
       assert(await page.getByText('Обновлённая версия:').isVisible(),
         viewport + ': published chapter text missing');
@@ -642,7 +676,7 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       const publicBook = await page.goto(base + '/books/' + bookId);
       assert(publicBook && publicBook.status() === 200,
         viewport + ': public book missing after second Save');
-      const secondLink = page.getByRole('link', { name: /Глава 2.*Вторая глава опубликована/ });
+      const secondLink = page.locator('#chapters').getByRole('link', { name: 'Читать главу 2', exact: true });
       assert(await secondLink.isVisible(),
         viewport + ': second free chapter not visible in public TOC');
       const href = await secondLink.getAttribute('href');
