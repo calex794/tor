@@ -309,7 +309,7 @@ pub(super) async fn published_catalog_card(app: &Router, book_id: i64) {
         app,
         request(
             "GET",
-            "/catalog?q=Alice&genre=fantasy&sort=relevance",
+            "/catalog?q=Alice&genre=fantasy",
             "",
             "",
             ORIGIN,
