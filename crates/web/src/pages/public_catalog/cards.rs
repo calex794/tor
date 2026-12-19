@@ -1,6 +1,7 @@
 use super::{escape_html, PublicBookCard};
 use crate::pages::book_card_parts::mini_cover;
-use std::{collections::HashSet, fmt::Write};
+use std::{collections::{HashMap, HashSet}, fmt::Write};
+use tor_search::domain::catalog_filters::CatalogCardDetails;
 use tor_search::domain::seo_urls::BookUrl;
 
 /// NEwBOO BookCard layout, with real PostgreSQL-backed author and genre metadata.
@@ -11,15 +12,16 @@ pub(super) fn book_cards(
     covers: &HashSet<u64>,
     observer: super::Observer<'_>,
 ) -> String {
-    render_cards(books, shelf, shelf_label, covers, observer, false)
+    render_cards(books, shelf, shelf_label, covers, observer, false, None)
 }
 
 pub(super) fn catalog_cards(
     books: &[PublicBookCard],
     covers: &HashSet<u64>,
     observer: super::Observer<'_>,
+    metadata: Option<&HashMap<u64, CatalogCardDetails>>,
 ) -> String {
-    render_cards(books, false, "", covers, observer, true)
+    render_cards(books, false, "", covers, observer, true, metadata)
 }
 
 fn render_cards(
@@ -29,6 +31,7 @@ fn render_cards(
     covers: &HashSet<u64>,
     observer: super::Observer<'_>,
     catalog: bool,
+    metadata: Option<&HashMap<u64, CatalogCardDetails>>,
 ) -> String {
     if books.is_empty() {
         return "<div class=\"ui-empty-state\"><h3 class=\"ui-empty-state__title\">Каталог пока наполняется</h3><p class=\"ui-empty-state__text\">В каталоге пока нет опубликованных книг.</p></div>".to_owned();
@@ -78,6 +81,11 @@ fn render_cards(
             )
             .expect("format String");
         }
+        let (age, extra) = metadata
+            .and_then(|rows| rows.get(&book.id))
+            .map(super::complete::card_details)
+            .unwrap_or_default();
+        details.push_str(&extra);
         let variant = if shelf {
             "book-mini-card--shelf"
         } else {
@@ -99,7 +107,7 @@ fn render_cards(
             .unwrap_or_default();
         write!(
             html,
-            "<article class=\"book-mini-card {variant}\"{observation}><a data-flow-link class=\"book-mini-card__link\" href=\"{href}\" aria-label=\"{title}\">{cover}<div class=\"book-mini-card__body\"><h3 class=\"book-mini-card__title\" title=\"{title}\">{title}</h3>{details}</div></a></article>",
+            "<article class=\"book-mini-card {variant}\"{observation}><a data-flow-link class=\"book-mini-card__link\" href=\"{href}\" aria-label=\"{title}\">{cover}{age}<div class=\"book-mini-card__body\"><h3 class=\"book-mini-card__title\" title=\"{title}\">{title}</h3>{details}</div></a></article>",
         )
         .expect("format String");
     }

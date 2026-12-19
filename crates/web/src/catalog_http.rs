@@ -1,13 +1,13 @@
 //! TOR F-02 catalogue HTTP projection, kept separate from routing shell.
 use super::{auth_cookies, cover_http, pages, public_cards, public_reader_http, AppState};
 use axum::{
-    extract::{Query, State},
+    extract::{Query, RawQuery, State},
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
 };
 use serde::Deserialize;
 use tor_books::services::DEFAULT_PAGE_SIZE;
-use tor_search::services::catalog_taxonomy::CatalogTaxonomyView;
+use tor_search::{domain::catalog_filters::CatalogExtras, services::catalog_taxonomy::CatalogTaxonomyView};
 
 #[derive(Default, Deserialize)]
 pub(super) struct CatalogQuery {
@@ -43,15 +43,21 @@ fn requested_page(query: &CatalogQuery) -> Result<u32, StatusCode> {
 pub(super) async fn catalog(
     State(state): State<AppState>,
     Query(query): Query<CatalogQuery>,
+    RawQuery(raw): RawQuery,
     headers: HeaderMap,
     issuer: Option<axum::Extension<std::sync::Arc<dyn tor_contracts::exposure::ObservationIssuer>>>,
 ) -> Result<Response, StatusCode> {
+    let extras = parse_extras(raw.as_deref())?;
     if let Some(search) = state.search.as_ref() {
         // Tokens are obtained from the signed session cookie, never from
         // a query parameter. The repository rechecks the live session and
         // Book age on every SQL statement that emits metadata.
         let digest = public_reader_http::reader_session_digest(&state, &headers);
-        let search = search.with_session_digest(digest);
+        let search = search.with_session_digest(digest).with_catalog_extras(extras.clone());
+        let viewer = search.catalog_viewer().await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+        if !viewer.allows(&extras) {
+            return Err(StatusCode::FORBIDDEN);
+        }
         // Always page the real PG catalog, even without a text filter.
         // Demo mode remains a separate legacy-compatible path.
         let sort = query.sort.as_deref().unwrap_or("oldest");
@@ -99,6 +105,7 @@ pub(super) async fn catalog(
         // Optional explicit correction, only after an empty submitted search.
         // Never run this fuzzy branch on typing, cursor pages, or filtered results.
         let correction = if total == Some(0)
+            && extras.is_empty()
             && !facets.term.trim().is_empty()
             && [facets.language, facets.genre, facets.tag, facets.fandom]
                 .into_iter()
@@ -109,7 +116,7 @@ pub(super) async fn catalog(
         } else {
             None
         };
-        let options = if page_number == 1 {
+        let options = if page_number == 1 || !extras.is_empty() {
             let taxonomy = search
                 .taxonomy_options()
                 .await
@@ -138,7 +145,18 @@ pub(super) async fn catalog(
             })
             .collect();
         let covers = cover_http::cover_card_ids(state.covers.as_ref(), &cards).await?;
-        let mut html = pages::catalog_search_observed(
+        let ids = cards.iter().map(|card| card.id).collect::<Vec<_>>();
+        let details = search.catalog_card_details(&ids).await.unwrap_or_default();
+        let global = digest.is_none() && extras.is_empty() && facets.term.trim().is_empty()
+            && [facets.language, facets.genre, facets.tag, facets.fandom]
+                .into_iter().flatten().all(|v| v.trim().is_empty());
+        // Optional aggregate, never present an estimate as a contextual count.
+        let counts = if page_number == 1 && (global || total.is_some_and(|n| n <= 10_000)) {
+            search.catalog_facet_counts(facets).await.ok()
+        } else {
+            None
+        };
+        let mut html = pages::catalog_search_complete(
             &cards,
             pages::CatalogPageQuery {
                 query: query.q.as_deref().unwrap_or(""),
@@ -156,6 +174,12 @@ pub(super) async fn catalog(
             &covers,
             issuer.as_ref().map(|e| e.0.as_ref()),
             view,
+            Some(&pages::CatalogPresentation {
+                extras: &extras,
+                viewer,
+                details: &details,
+                counts: counts.as_ref(),
+            }),
         );
         let correction_markup = correction
             .as_deref()
@@ -164,7 +188,6 @@ pub(super) async fn catalog(
         html.0 = html
             .0
             .replacen("<!--SEARCH_CORRECTION-->", &correction_markup, 1);
-        let ids = cards.iter().map(|card| card.id).collect::<Vec<_>>();
         let (html, origin) = cover_http::opt_in_cdn_html(state.covers.as_ref(), html, &ids).await?;
         let response = if digest.is_some() {
             // Personalized 18+/21+ metadata must never be cached for guests.
@@ -184,6 +207,7 @@ pub(super) async fn catalog(
         || query.fandom.is_some()
         || query.sort.is_some()
         || query.view.is_some()
+        || !extras.is_empty()
     {
         return Err(StatusCode::BAD_REQUEST);
     }
@@ -191,6 +215,18 @@ pub(super) async fn catalog(
         pages::catalog(&public_cards(state.books.as_ref(), DEFAULT_PAGE_SIZE).await?)
             .into_response(),
     )
+}
+
+fn parse_extras(raw: Option<&str>) -> Result<CatalogExtras, StatusCode> {
+    let raw = raw.unwrap_or("");
+    if raw.len() > 8192 || raw.contains('#') {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    // Existing URL parser supports repeated native GET select keys, no HTTP call.
+    let url = reqwest::Url::parse(&format!("http://catalog.invalid/?{raw}"))
+        .map_err(|_| StatusCode::BAD_REQUEST)?;
+    let pairs = url.query_pairs().into_owned().collect::<Vec<_>>();
+    CatalogExtras::parse(&pairs).map_err(|_| StatusCode::BAD_REQUEST)
 }
 
 fn correction_link(term: &str) -> String {
@@ -212,6 +248,14 @@ fn correction_link(term: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn native_get_repeated_facets_and_pc_range() {
+        let extras = parse_extras(Some("genres_all=fantasy&genres_all=adventure&price_min=1.25")).unwrap();
+        assert_eq!(extras.genres_all, ["fantasy", "adventure"]);
+        assert_eq!(extras.price_min, Some(125));
+        assert!(parse_extras(Some("age=adult&age=pro_adult")).is_err());
+    }
 
     #[test]
     fn corrected_query_is_a_safe_explicit_link() {

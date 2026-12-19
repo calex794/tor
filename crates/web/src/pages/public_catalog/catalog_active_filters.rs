@@ -4,10 +4,14 @@ use std::fmt::Write;
 
 #[cfg(test)]
 fn render(request: &CatalogPageQuery<'_>) -> String {
-    render_with_view(request, None)
+    render_with_view(request, None, None)
 }
 
-pub(super) fn render_with_view(request: &CatalogPageQuery<'_>, view: Option<&str>) -> String {
+pub(super) fn render_with_view(
+    request: &CatalogPageQuery<'_>,
+    view: Option<&str>,
+    extras: Option<&tor_search::domain::catalog_filters::CatalogExtras>,
+) -> String {
     let fields = [
         ("Поиск", "q", request.query),
         ("Язык", "language", request.language.unwrap_or("")),
@@ -15,9 +19,11 @@ pub(super) fn render_with_view(request: &CatalogPageQuery<'_>, view: Option<&str
         ("Тег", "tag", request.tag.unwrap_or("")),
         ("Фэндом", "fandom", request.fandom.unwrap_or("")),
     ];
+    let extra_pairs = extras.map(|v| v.pairs()).unwrap_or_default();
     let active: Vec<_> = fields
         .into_iter()
         .filter(|(_, _, value)| !value.trim().is_empty())
+        .chain(extra_pairs.iter().map(|(key, value)| (super::complete::label(key), *key, value.as_str())))
         .collect();
     if active.is_empty() {
         return String::new();
@@ -28,7 +34,7 @@ pub(super) fn render_with_view(request: &CatalogPageQuery<'_>, view: Option<&str
          <span class=\"catalog-active-filters__label\">Активные фильтры</span>\
          <div class=\"catalog-active-filters__list\">",
     );
-    for (removed, (label, _, value)) in active.iter().enumerate() {
+    for (removed, (label, key, value)) in active.iter().enumerate() {
         // Removing a filter restarts at page one, but keeps every other
         // selected filter and the supported sort order.
         let mut params: Vec<String> = active
@@ -51,7 +57,7 @@ pub(super) fn render_with_view(request: &CatalogPageQuery<'_>, view: Option<&str
             format!("/catalog?{}", params.join("&amp;"))
         };
         let safe_label = escape_html(label);
-        let safe_value = escape_html(value);
+        let safe_value = escape_html(super::complete::value_label(key, value));
         write!(
             html,
             r#"<a class="ui-chip ui-chip--active" href="{href}" aria-label="Убрать фильтр {safe_label}: {safe_value}"><span class="ui-chip__key">{safe_label}</span><span class="ui-chip__value">{safe_value}</span><span class="ui-chip__remove" aria-hidden="true">×</span></a>"#

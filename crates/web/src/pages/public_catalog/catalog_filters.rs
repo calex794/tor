@@ -1,12 +1,16 @@
 use super::{catalog_taxonomy_selects, escape_html, CatalogPageQuery};
 use std::fmt::Write as _;
 
-pub(super) fn render(request: &CatalogPageQuery<'_>, view: Option<&str>) -> String {
+pub(super) fn render(
+    request: &CatalogPageQuery<'_>,
+    view: Option<&str>,
+    ui: Option<&super::CatalogPresentation<'_>>,
+) -> String {
     let extra_count = [request.genre, request.tag, request.fandom, request.language]
         .into_iter()
         .flatten()
         .filter(|value| !value.trim().is_empty())
-        .count();
+        .count() + ui.map(|v| v.extras.pairs().len()).unwrap_or(0);
     let sort_options = options(
         &[
             ("relevance", "По релевантности"),
@@ -77,7 +81,8 @@ pub(super) fn render(request: &CatalogPageQuery<'_>, view: Option<&str>) -> Stri
         .replace("<!--VIEW_OPTIONS-->", &view_options)
         .replace("<!--ADVANCED_OPEN-->", " open")
         .replace("<!--FILTER_COUNT-->", &count)
-        .replace("<!--RESET_LINK-->", &reset);
+        .replace("<!--RESET_LINK-->", &reset)
+        .replace("<!--EXTRA_FIELDS-->", &ui.map(|v| super::complete::fields(request, v)).unwrap_or_default());
     catalog_taxonomy_selects::apply(
         form,
         request.options,
@@ -128,7 +133,7 @@ mod tests {
 
     #[test]
     fn initial_catalog_keeps_search_available_and_sidebar_expanded() {
-        let html = render(&query(), None);
+        let html = render(&query(), None, None);
         assert!(html.contains("class=\"catalog-filters__advanced\" open>"));
         assert!(html.contains("form=\"catalog-filter-form\""));
         assert!(!html.contains("catalog-filters__reset"));
@@ -142,7 +147,7 @@ mod tests {
         request.genre = Some("Фэнтези");
         request.language = Some("ru");
         request.sort = "newest";
-        let html = render(&request, None);
+        let html = render(&request, None, None);
         assert!(html.contains("class=\"catalog-filters__advanced\" open>"));
         assert!(html.contains("class=\"catalog-filters__count\">2</span>"));
         assert!(html.contains("value=\"Фэнтези\" selected"));
@@ -156,7 +161,7 @@ mod tests {
         request.query = "marvel & dc";
         request.genre = Some("Fantasy");
         request.sort = "relevance";
-        let html = render(&request, Some("list"));
+        let html = render(&request, Some("list"), None);
         assert!(
             html.contains("href=\"/catalog?q=marvel%20%26%20dc&amp;sort=relevance&amp;view=list\"")
         );
@@ -168,7 +173,7 @@ mod tests {
         let mut request = query();
         request.language = Some("\"><script>bad</script>");
         request.query = "\" onfocus=\"bad";
-        let html = render(&request, None);
+        let html = render(&request, None, None);
         assert!(!html.contains("<script>"));
         assert!(!html.contains(" onfocus=\""));
         assert!(html.contains("&lt;script&gt;bad&lt;/script&gt;"));

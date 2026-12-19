@@ -99,3 +99,20 @@
     grid-template-columns:repeat(2,minmax(0,1fr));
   }
 }
+
+/* CATALOG-COMPLETE: bounded SSR controls, real metadata and reader state. */
+.catalog-v5__extra { min-width:0; border-top:1px solid var(--border-color); padding-top:8px; }
+.catalog-v5__extra > summary { cursor:pointer; font-weight:700; font-size:13px; }
+.catalog-v5__extra-fields { display:grid; grid-template-columns:minmax(0,1fr); gap:8px; padding-top:8px; }
+.catalog-v5__extra-fields label { display:grid; gap:4px; min-width:0; font-size:12px; }
+.catalog-v5__extra-fields :is(input,select) { width:100%; min-width:0; }
+.catalog-v5__multi { min-height:84px; height:auto; padding:4px; }
+.catalog-v5 .book-mini-card__link { position:relative; }
+.catalog-card__age { position:absolute; top:5px; right:5px; z-index:1; color:white; background:#a92430; padding:2px 6px; border-radius:4px; font-size:11px; font-weight:750; }
+.catalog-card__metrics { display:flex; flex-wrap:wrap; gap:4px 8px; font-size:12px; color:var(--text-secondary); font-variant-numeric:tabular-nums; }
+.catalog-card__translator,.catalog-card__state { font-size:11px; color:var(--text-muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.catalog-card__state { color:var(--primary-color); }
+.catalog-card__list-extra { display:none; }
+:root .catalog-v5__results[data-catalog-view="list"] .catalog-card__list-extra,
+:root[data-tor-catalog="list"] .catalog-v5__results[data-catalog-view="auto"] .catalog-card__list-extra { display:block; font-size:12px; color:var(--text-muted); overflow-wrap:anywhere; }
+.catalog-card__description { max-height:4.2em; overflow:hidden; }

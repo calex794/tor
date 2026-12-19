@@ -9,6 +9,8 @@ mod catalog_active_filters;
 mod catalog_filters;
 mod catalog_pagination;
 mod catalog_taxonomy_selects;
+mod complete;
+pub use complete::CatalogPresentation;
 mod day_top;
 use cards::{book_cards, catalog_cards};
 pub(crate) use day_top::{
@@ -259,7 +261,7 @@ pub fn catalog(books: &[PublicBookCard]) -> Html<String> {
     let content = include_str!("../../templates/catalog.html")
         .replace(
             "<!--PUBLIC_BOOKS-->",
-            &catalog_cards(books, &HashSet::new(), None),
+            &catalog_cards(books, &HashSet::new(), None, None),
         )
         .replace("<!--SEARCH_FORM-->", "")
         .replace("<!--ACTIVE_FILTERS-->", "")
@@ -308,6 +310,7 @@ pub fn catalog_search_with_covers(
 ) -> Html<String> {
     catalog_search_observed(books, request, covers, None, None)
 }
+#[cfg(test)]
 pub fn catalog_search_observed(
     books: &[PublicBookCard],
     request: CatalogPageQuery<'_>,
@@ -315,15 +318,27 @@ pub fn catalog_search_observed(
     issuer: Option<&dyn ObservationIssuer>,
     view: Option<&str>,
 ) -> Html<String> {
+    catalog_search_complete(books, request, covers, issuer, view, None)
+}
+
+pub fn catalog_search_complete(
+    books: &[PublicBookCard],
+    request: CatalogPageQuery<'_>,
+    covers: &HashSet<u64>,
+    issuer: Option<&dyn ObservationIssuer>,
+    view: Option<&str>,
+    ui: Option<&CatalogPresentation<'_>>,
+) -> Html<String> {
     let surface = if request.query.trim().is_empty() {
         ExposureSurface::Catalog
     } else {
         ExposureSurface::Search
     };
     let observer = issuer.map(|issuer| (issuer, surface));
-    let active_filters = catalog_active_filters::render_with_view(&request, view);
-    let pagination = catalog_pagination::render_with_view(&request, view);
-    let controls = catalog_filters::render(&request, view);
+    let extras = ui.map(|v| v.extras);
+    let active_filters = catalog_active_filters::render_with_view(&request, view, extras);
+    let pagination = catalog_pagination::render_with_view(&request, view, extras);
+    let controls = catalog_filters::render(&request, view, ui);
     let CatalogPageQuery {
         query,
         language,
@@ -346,11 +361,12 @@ pub fn catalog_search_observed(
                     || language.is_some()
                     || genre.is_some()
                     || tag.is_some()
-                    || fandom.is_some())
+                    || fandom.is_some()
+                    || extras.is_some_and(|e| !e.is_empty()))
             {
                 "<div class=\"ui-empty-state\"><h3>Книги не найдены</h3><p>Попробуйте изменить условия поиска.</p></div>".to_owned()
             } else {
-                catalog_cards(books, covers, observer)
+                catalog_cards(books, covers, observer, ui.map(|v| v.details))
             },
         )
         .replace("<!--SEARCH_FORM-->", &controls)

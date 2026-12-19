@@ -5,10 +5,14 @@ use std::fmt::Write;
 
 #[cfg(test)]
 fn render(request: &CatalogPageQuery<'_>) -> String {
-    render_with_view(request, None)
+    render_with_view(request, None, None)
 }
 
-pub(super) fn render_with_view(request: &CatalogPageQuery<'_>, view: Option<&str>) -> String {
+pub(super) fn render_with_view(
+    request: &CatalogPageQuery<'_>,
+    view: Option<&str>,
+    extras: Option<&tor_search::domain::catalog_filters::CatalogExtras>,
+) -> String {
     if request.page_number == 1 && request.cursor.is_none() && request.previous_cursor.is_none() {
         return String::new();
     }
@@ -24,7 +28,11 @@ pub(super) fn render_with_view(request: &CatalogPageQuery<'_>, view: Option<&str
             params.push(format!("{name}={}", encode_search_term(value)));
         }
     }
-    // The route validates the four supported sort values before rendering.
+    if let Some(extras) = extras {
+        params.extend(extras.pairs().into_iter()
+            .map(|(key, value)| format!("{key}={}", encode_search_term(&value))));
+    }
+    // The route validates supported sort values before rendering.
     params.push(format!("sort={}", encode_search_term(request.sort)));
     if let Some(view) = view {
         params.push(format!("view={}", encode_search_term(view)));

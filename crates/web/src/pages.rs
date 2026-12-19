@@ -51,7 +51,7 @@ mod public_catalog;
 pub(crate) mod reader_toc_assets;
 mod seo_head;
 pub use public_catalog::{
-    catalog, catalog_search_observed, home, home_observed, CatalogPageQuery, PublicBookCard,
+    catalog, catalog_search_complete, home, home_observed, CatalogPageQuery, CatalogPresentation, PublicBookCard,
 };
 pub(crate) use public_catalog::{day_popularity_section, low_exposure_section};
 pub fn escape_html(value: &str) -> String {

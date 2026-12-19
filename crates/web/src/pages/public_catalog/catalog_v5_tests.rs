@@ -58,3 +58,32 @@ fn catalog_v5_card_genre_is_html_escaped() {
     assert!(html.contains("&lt;img src=x onerror=evil()&gt;"));
     assert!(!html.contains("<img src=x"));
 }
+
+#[test]
+fn complete_catalog_preserves_repeated_facets_and_hides_unauthorized_controls() {
+    use tor_search::domain::catalog_filters::{CatalogCardDetails, CatalogExtras, CatalogViewer};
+    let row = book(42, "Test");
+    let query = CatalogPageQuery {
+        query: "Test", language: None, genre: None, tag: None, fandom: None,
+        cursor: Some("42"), previous_cursor: None, page_number: 1, sort: "newest",
+        total: Some(21), options: None,
+    };
+    let extras = CatalogExtras {
+        genres_all: vec!["fantasy".into(), "adventure".into()],
+        ..CatalogExtras::default()
+    };
+    let details = std::collections::HashMap::from([(42, CatalogCardDetails {
+        work_rating: Some("4.50".into()), chapter_count: 7,
+        translator: Some("<test>".into()), ..CatalogCardDetails::default()
+    })]);
+    let ui = CatalogPresentation { extras: &extras, viewer: CatalogViewer::default(), details: &details, counts: None };
+    let html = catalog_search_complete(&[row], query, &HashSet::new(), None, Some("grid"), Some(&ui)).0;
+    assert!(html.contains("genres_all=fantasy&amp;genres_all=adventure"));
+    assert!(html.contains("name=\"genres_all\" multiple"));
+    assert!(!html.contains("name=\"age\""));
+    assert!(!html.contains("name=\"library\""));
+    assert!(html.contains("4,50"));
+    assert!(html.contains("7 гл."));
+    assert!(html.contains("&lt;test&gt;"));
+    assert!(!html.contains("<test>"));
+}

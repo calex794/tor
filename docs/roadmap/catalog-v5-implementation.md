@@ -13,3 +13,10 @@ The view query accepts grid/list/covers (the existing appearance preferences inc
 - CATALOG-V5-ACCEPT: browser 1440/768/390/320, light/dark and no JS, guest/18+/21+, revocation and malicious query combinations, cursor parity, bounded latency/SQL/resource evidence. Do not weaken existing CSP or cache policy.
 
 This is not the complete V5 port; only supported filters and real metadata are displayed in slice 1. No production deploy.
+
+## CATALOG-COMPLETE candidate
+- One existing catalogue query/count/keyset contract extended by bound, validated repeated facet selections; includes exclusions, original language, public translator/handle, live age options, chapter and PC chapter-price ranges, free/paid metadata, project status, and actor-scoped library predicates. No second catalogue or schema change.
+- Public safe owner handle/display name is used as translator attribution; private team membership is not exposed. Exact owner name or handle is searchable in the shared discovery predicate. Team credits remain subject to a separate public-attribution contract.
+- Page-scoped live card metadata provides real rating, chapter count, translator, age, original title/language, description, status and reader state. New chapter badge counts scheduled released chapters newer than saved reading position, not historical imports. No fabricated zero ratings or private state for guests.
+- Contextual facet counts use one optional bounded aggregate, or existing transactional basic catalogue counters for unfiltered guests. For large filtered sets/timeout the numeric hints are omitted, not estimated. Native multiple-select controls work without JS. Old single-select inputs remain as compatible shortcuts.
+- Remaining acceptance: exact-head CI and representative advanced-filter latency, public team attribution, richer rank modes from FLOW, searchable custom multi-select visual parity and cross-device reader history. No deploy.
