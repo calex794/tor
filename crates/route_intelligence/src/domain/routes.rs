@@ -497,6 +497,8 @@ static ROUTES: [RouteRegistration; 487] = [
     RouteRegistration::new("/me/recommendations/topics", "POST", "/me/", Exact, Page, ProductArea::Recommendations, Write), // 484
     RouteRegistration::new("/odmen/promotion/home", "GET", "/odmen/", Exact, TrafficSurface::Admin, ProductArea::Admin, Read), // 485
     RouteRegistration::new("/odmen/promotion/home", "POST", "/odmen/", Exact, TrafficSurface::Admin, ProductArea::Admin, Write), // 486
+    RouteRegistration::new("/books/{id}/stats/reading", "GET", "/books/", Prefix, Page, Dashboard, CostClass::ExpensiveRead), // 487
+    RouteRegistration::new("/odmen/audience/commerce", "GET", "/odmen/", Exact, TrafficSurface::Admin, ProductArea::Admin, CostClass::ExpensiveRead), // 488
 ];
 
 pub const fn registry() -> &'static [RouteRegistration] {
