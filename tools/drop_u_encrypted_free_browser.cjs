@@ -30,9 +30,12 @@ async function open(browser, viewport, session, saved) {
     const page = await context.newPage();
     let grants = 0, downloads = 0, confirmations = 0, legacy = 0;
     let flowStarts = 0, flowAcks = 0, flowProgress = 0, badFlow = 0, earlyFlow = 0;
-    let confirmedOffer = false;
+    let confirmedOffer = false, savedProgressRequests = 0;
     const expectFlow = flow;
     page.on("request", request => {
+      if (saved && new URL(request.url()).pathname.startsWith("/api/v1/me/progress/")) {
+        savedProgressRequests++;
+      }
       if (new URL(request.url()).pathname !== flowPath || request.method() !== "POST") return;
       const content = request.headers()["content-type"];
       if (content === "application/vnd.tor.reading+json") {
@@ -107,6 +110,11 @@ async function open(browser, viewport, session, saved) {
         document.querySelector("#chapter-text")?.dataset.freeOpenConfirmed === "1",
       null, { timeout: 15000 });
     }
+    if (saved) {
+      assert.equal(await article.getAttribute("data-free-s3-csrf"), "");
+      assert.equal(await article.getAttribute("data-free-progress-chapter"), null);
+      assert.match(await article.getAttribute("data-flow-reading-csrf"), /^[A-Za-z0-9_-]{43}$/);
+    }
     if (expectFlow) {
       assert.equal(confirmedOffer, true);
       await article.locator("span[data-md-start]").first().evaluate(el=>el.scrollIntoView({block:"center"}));
@@ -123,6 +131,7 @@ async function open(browser, viewport, session, saved) {
       assert.equal(flowStarts,0);
       assert.equal(flowAcks,0);
     }
+    assert.equal(savedProgressRequests,0);
     assert.equal(earlyFlow,0);
     assert.equal(badFlow,0);
     assert.equal(grants, restricted ? 0 : 1);
