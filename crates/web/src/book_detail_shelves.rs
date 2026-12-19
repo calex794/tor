@@ -52,7 +52,7 @@ fn render(
         String::new()
     } else {
         format!(
-            r#"<div class="book-detail-random-shelf" aria-label="Случайные книги переводчика">{random}</div>"#
+            r#"<div class="book-detail-random-shelf" role="region" tabindex="0" aria-label="Случайные книги переводчика">{random}</div>"#
         )
     };
     let mut team = String::new();
@@ -154,6 +154,15 @@ mod tests {
         assert!(!html.contains("/covers/2/card.webp"));
         assert!(!html.contains("href=\"/books/31\""));
         assert!(html.contains("aria-label=\"Книги команды\""));
-        assert!(render(Html(markers.into()), &BookPageShelves::default(), &HashSet::new(), None).0.is_empty());
+        assert!(
+            render(
+                Html(markers.into()),
+                &BookPageShelves::default(),
+                &HashSet::new(),
+                None,
+            )
+            .0
+            .is_empty()
+        );
     }
 }
