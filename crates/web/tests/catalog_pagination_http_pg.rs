@@ -169,6 +169,23 @@ async fn s020_catalog_http_rechecks_session_and_age_without_seo_leak() {
             );
         }
     }
+    // REC may independently suggest authorized books outside the filtered results.
+    // Keep the entire HTML under the age/visibility leak assertion.
+    #[track_caller]
+    fn check_filtered(term: &str, html: &str, expected: &[&str], authorized: &[&str]) {
+        let catalog = html
+            .split_once("<section class=\"section\" data-rec-panel")
+            .map_or(html, |(catalog, _)| catalog);
+        check(term, catalog, expected);
+        for name in ["basic", "adult", "pro", "unknown", "pending", "hidden"] {
+            if !authorized.contains(&name) {
+                assert!(
+                    !html.contains(&format!("{term} {name}")),
+                    "unauthorized {name} leaked outside filtered catalogue"
+                );
+            }
+        }
+    }
     let (status, anonymous, _) = get_as(&app, &path, "").await;
     assert_eq!(status, StatusCode::OK);
     check(&term, &anonymous, &["basic"]);
@@ -230,7 +247,7 @@ async fn s020_catalog_http_rechecks_session_and_age_without_seo_leak() {
         paid.contains("Найдено книг: 0"),
         "HTTP price-only page count differs from repository count"
     );
-    check(&term, &paid, &[]);
+    check_filtered(&term, &paid, &[], &["basic"]);
     assert_eq!(
         get_as(&app, &format!("{path}&min_chapters=10&max_chapters=1"), "")
             .await
@@ -258,7 +275,7 @@ async fn s020_catalog_http_rechecks_session_and_age_without_seo_leak() {
     assert!(!adult.contains("value=\"pro_adult\""));
     let (status, filtered, _) = get_as(&app, &format!("{path}&age=adult"), &cookie).await;
     assert_eq!(status, StatusCode::OK);
-    check(&term, &filtered, &["adult"]);
+    check_filtered(&term, &filtered, &["adult"], &["basic", "adult"]);
     assert!(filtered.contains("Найдено книг: 1"));
     assert_eq!(
         get_as(&app, &format!("{path}&age=pro_adult"), &cookie)
@@ -301,7 +318,7 @@ async fn s020_catalog_http_rechecks_session_and_age_without_seo_leak() {
     );
     let (status, filtered, _) = get_as(&app, &format!("{path}&age=pro_adult"), &cookie).await;
     assert_eq!(status, StatusCode::OK);
-    check(&term, &filtered, &["pro"]);
+    check_filtered(&term, &filtered, &["pro"], &["basic", "pro"]);
     sql(
         &url,
         &format!("UPDATE user_level_grants SET is_active=FALSE WHERE user_id={actor}"),
