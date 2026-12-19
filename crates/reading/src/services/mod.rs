@@ -36,6 +36,22 @@ pub struct PublicBookPage {
     pub next_cursor: Option<String>,
 }
 
+/// Extra public book metadata for the canonical HTML page, read through the
+/// same live visibility gate as the TOC. No private chapter data is included.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PublicBookPresentation {
+    pub original_title: String,
+    pub alternative_titles: Vec<String>,
+    pub original_language: String,
+    pub release_year: Option<i32>,
+    pub catalog_section: String,
+    pub project_status: String,
+    pub access_level: String,
+    pub tags: Vec<String>,
+    pub fandoms: Vec<String>,
+    pub creator_user_id: Option<i64>,
+}
+
 /// Public TOC metadata for a published paid chapter; never a purchase right.
 /// No chapter text, private object reference or paid edition is included.
 #[derive(Clone, Debug, Eq, PartialEq)]

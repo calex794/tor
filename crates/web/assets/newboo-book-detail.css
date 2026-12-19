@@ -323,3 +323,21 @@ img.book-cover-xl { display: block; height: auto; object-fit: cover; }
   .book-detail-v14 .chapter-toc__list { max-height: 455px; }
   .book-detail-v14 .chapter-toc__item .book-detail-v14__number, .book-detail-v14 .book-detail-v14__chapter-head span:first-child { flex-basis: 26px; }
 }
+
+/* BOOK-V14-02: actual origin and discovery metadata, no demo values. */
+.book-detail-v14 .book-hero-card__cover-col { position: relative; }
+.book-detail-v14__age-badge {
+  position: absolute; top: 9px; right: 9px; z-index: 1;
+  background: #d72e3a; color: #fff; padding: 5px 8px; border-radius: 6px;
+  font-size: 12px; font-weight: 800; line-height: 1;
+}
+.book-detail-v14__original { margin: 4px 0 0; color: var(--text-muted); font-size: 13px; overflow-wrap: anywhere; }
+.book-detail-v14__project-state { margin: 9px 0 0; font-size: 12px; color: var(--text-secondary); }
+.book-detail-v14__taxonomy { display: flex; flex-direction: column; gap: 7px; margin-top: 12px; }
+.book-detail-v14__taxonomy-row { display: flex; align-items: baseline; flex-wrap: wrap; gap: 5px; font-size: 12px; }
+.book-detail-v14__taxonomy-label { flex: 0 0 65px; color: var(--text-muted); }
+.book-detail-v14__term { display: inline-block; border: 1px solid var(--border-color); border-radius: 5px; background: var(--bg-surface); padding: 3px 7px; overflow-wrap: anywhere; max-width: 100%; }
+@media (max-width: 700px) {
+  .book-detail-v14__original, .book-detail-v14__taxonomy-row { font-size: 11px; }
+  .book-detail-v14__taxonomy-label { flex-basis: 100%; }
+}

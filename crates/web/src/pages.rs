@@ -6,6 +6,7 @@ use axum::{
 use std::fmt::Write;
 mod account;
 pub(crate) mod admin_shell;
+pub(crate) mod book_detail_presentation;
 mod layer_storefront;
 pub use layer_storefront::{
     offer_page as layer_offer_page, purchase_error as layer_purchase_error,
