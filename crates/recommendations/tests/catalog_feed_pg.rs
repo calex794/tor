@@ -265,8 +265,11 @@ async fn home_feed_excludes_reserved_books_before_limit_and_preserves_hide() {
         f.store.home_feed_excluding(None, &[0], 2).await.err(),
         Some(FeedbackError::Invalid)
     );
+    let full = [i64::MAX; tor_contracts::recommendation::MAX_HOME_RESERVATIONS];
+    assert!(f.store.home_feed_excluding(None, &full, 2).await.is_ok());
+    let over = [1; tor_contracts::recommendation::MAX_HOME_RESERVATIONS + 1];
     assert_eq!(
-        f.store.home_feed_excluding(None, &[1; 117], 2).await.err(),
+        f.store.home_feed_excluding(None, &over, 2).await.err(),
         Some(FeedbackError::Invalid)
     );
     f.cleanup().await;

@@ -340,8 +340,18 @@ fn render_for(mut html: String, visitor: &Visitor) -> String {
         String::new()
     };
     replace_marker(&mut html, "<!--HEADER_MOBILE_AUTH-->", &mobile);
-    replace_marker(&mut html, "<!--HEADER_DESKTOP_MEMBER_NAV-->", member_nav);
-    replace_marker(&mut html, "<!--HEADER_DESKTOP_AUTH-->", &desktop);
+    // Keep the search track and navigation fixed across guest/reader/owner.
+    // The existing authorized member links are moved, never regenerated.
+    if html.contains("book-detail-page book-detail-v14") && visitor.authenticated {
+        let account = format!(
+            r#"<details class="book-v14-account"><summary>Кабинет</summary><nav aria-label="Личный кабинет">{member_nav}{desktop}</nav></details>"#
+        );
+        replace_marker(&mut html, "<!--HEADER_DESKTOP_MEMBER_NAV-->", "");
+        replace_marker(&mut html, "<!--HEADER_DESKTOP_AUTH-->", &account);
+    } else {
+        replace_marker(&mut html, "<!--HEADER_DESKTOP_MEMBER_NAV-->", member_nav);
+        replace_marker(&mut html, "<!--HEADER_DESKTOP_AUTH-->", &desktop);
+    }
     replace_marker(&mut html, "<!--HEADER_AUTH_DIALOG-->", &dialog);
     html
 }

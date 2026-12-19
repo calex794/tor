@@ -92,6 +92,9 @@ pub(super) async fn append(State(state): State<Runtime>, request: Request, next:
     let headers = request.headers().clone();
     let response = next.run(request).await;
     if !state.enabled
+        || (path == "/"
+            && !crate::homepage_updates::visibility::Visibility::from_headers(&headers)
+                .shows("recommendations"))
         || response.status() != StatusCode::OK
         || !response
             .headers()
@@ -161,6 +164,8 @@ pub(super) async fn append(State(state): State<Runtime>, request: Request, next:
     }
     let at = if shelf_book.is_some() {
         original.find("<!--READER_END_SHELF-->")
+    } else if surface == Surface::Home {
+        original.find("<!--HOME_RECOMMENDATIONS-->")
     } else if surface == Surface::BookDetail {
         original.find("<!--BOOK_DETAIL_RECOMMENDATIONS-->")
     } else {
@@ -206,6 +211,16 @@ pub(super) async fn append(State(state): State<Runtime>, request: Request, next:
                 5 - editorial_ids.len(),
             )
             .await
+    } else if surface == Surface::BookDetail {
+        match tokio::time::timeout(
+            std::time::Duration::from_millis(150),
+            api::load(&state, identity, surface, seed, 20),
+        )
+        .await
+        {
+            Ok(result) => result,
+            Err(_) => return Response::from_parts(parts, Body::from(bytes)),
+        }
     } else {
         api::load(&state, identity, surface, seed, 10).await
     };
@@ -257,6 +272,32 @@ pub(super) async fn append(State(state): State<Runtime>, request: Request, next:
         pages::shelf_cards_with_previews(&feed, &previews, issuer.as_deref())
     } else if shelf_book.is_some() {
         pages::shelf_panel_with_previews(&feed, &previews, issuer.as_deref())
+    } else if surface == Surface::BookDetail {
+        let ids = pages::book_detail_items(&feed)
+            .into_iter()
+            .filter_map(|item| item.book_id.parse::<u64>().ok())
+            .collect::<Vec<_>>();
+        let covers = match state.covers.as_ref() {
+            Some(delivery) if !ids.is_empty() => tokio::time::timeout(
+                std::time::Duration::from_millis(40),
+                delivery.available_card_ids(&ids),
+            )
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .unwrap_or_default(),
+            _ => std::collections::HashSet::new(),
+        };
+        pages::book_detail_panel(&feed, &csrf, &covers, issuer.as_deref())
+    } else if surface == Surface::Home {
+        super::home_cards::panel(
+            &state,
+            &feed,
+            &csrf,
+            identity.as_ref().map(|(_, digest)| *digest),
+            issuer.as_deref(),
+        )
+        .await
     } else {
         pages::panel_observed(&feed, &csrf, observer)
     };
@@ -266,6 +307,8 @@ pub(super) async fn append(State(state): State<Runtime>, request: Request, next:
         html = html.replace("<!--READER_END_SHELF-->", "");
     } else if shelf_book.is_some() {
         html = html.replace("<!--READER_END_SHELF-->", &panel);
+    } else if surface == Surface::Home {
+        html = html.replacen("<!--HOME_RECOMMENDATIONS-->", &panel, 1);
     } else if surface == Surface::BookDetail {
         html = html.replacen("<!--BOOK_DETAIL_RECOMMENDATIONS-->", &panel, 1);
     } else {
