@@ -46,7 +46,8 @@ impl FinanceTab {
 struct RequestForm {
     csrf_token: String,
     intent_key: String,
-    amount_rub: String,
+    amount_rub: Option<String>,
+    amount_pc: Option<String>,
 }
 
 pub(super) fn router() -> Router<AuthState> {
@@ -62,36 +63,28 @@ fn reservations_enabled() -> bool {
     std::env::var("TOR_CREATOR_PAYOUT_REQUESTS_ENABLED").as_deref() == Ok("1")
 }
 
-fn rub(minor: i64) -> String {
-    format!("{}.{:02} RUB", minor / 100, minor % 100)
+fn pc(minor: i64) -> String {
+    format!("{} PC", crate::pc_amount::amount(minor))
 }
 
-fn rub_to_minor(input: &str) -> Option<i64> {
+fn reserve_minor(input: &str) -> Option<i64> {
     let trimmed = input.trim();
     if trimmed.is_empty() || trimmed.len() > 16 {
         return None;
     }
-    let (whole, fraction) = match trimmed.split_once(['.', ',']) {
-        Some((whole, fraction)) => (whole, fraction),
-        None => (trimmed, "00"),
-    };
-    if whole.is_empty()
-        || whole.len() > 12
-        || !whole.bytes().all(|b| b.is_ascii_digit())
-        || fraction.is_empty()
-        || fraction.len() > 2
-        || !fraction.bytes().all(|b| b.is_ascii_digit())
-    {
+    let whole = trimmed.split(['.', ',']).next().unwrap_or("");
+    if whole.len() > 12 {
         return None;
     }
-    let whole: i64 = whole.parse().ok()?;
-    let fraction: i64 = if fraction.len() == 1 {
-        fraction.parse::<i64>().ok()?.checked_mul(10)?
-    } else {
-        fraction.parse().ok()?
-    };
-    let minor = whole.checked_mul(100)?.checked_add(fraction)?;
+    let minor = crate::pc_amount::parse_pc(trimmed).ok()?;
     (1..=1_000_000_000_000).contains(&minor).then_some(minor)
+}
+
+fn submitted_reserve(legacy: Option<&str>, pc: Option<&str>) -> Option<i64> {
+    match (legacy, pc) {
+        (Some(value), None) | (None, Some(value)) => reserve_minor(value),
+        _ => None,
+    }
 }
 
 fn noindex(mut response: Response) -> Response {
@@ -126,7 +119,7 @@ fn render(
             "<li class=\"book-section-card\">Заявка №{} от {} UTC: {} — {state}</li>",
             row.id,
             pages::escape_html(&row.created_utc),
-            rub(row.amount_minor)
+            pc(row.amount_minor)
         )
         .expect("bounded history");
     }
@@ -162,8 +155,8 @@ fn render(
                      · {} UTC · {status}</li>",
                     line.purchase_id,
                     line.share_percent,
-                    rub(line.amount_minor),
-                    rub(line.reversed_minor),
+                    pc(line.amount_minor),
+                    pc(line.reversed_minor),
                     pages::escape_html(&line.earned_utc),
                 )
                 .expect("bounded earning rows");
@@ -180,7 +173,7 @@ fn render(
                     details,
                     "<li class=\"book-section-card\">Покупка №{} · удержано {} · {} UTC</li>",
                     line.purchase_id,
-                    rub(line.amount_minor),
+                    pc(line.amount_minor),
                     pages::escape_html(&line.reversed_utc)
                 )
                 .expect("bounded refund rows");
@@ -285,7 +278,9 @@ async fn submit(
         Ok(None) => return deny(StatusCode::UNAUTHORIZED),
         Err(status) => return deny(status),
     };
-    let Some(amount_minor) = rub_to_minor(&form.amount_rub) else {
+    let Some(amount_minor) =
+        submitted_reserve(form.amount_rub.as_deref(), form.amount_pc.as_deref())
+    else {
         return deny(StatusCode::UNPROCESSABLE_ENTITY);
     };
     let Ok(key) = IdempotencyKey::parse(&form.intent_key) else {
@@ -303,17 +298,23 @@ async fn submit(
 #[cfg(test)]
 mod tests {
     use super::{
-        render, rub_to_minor, CreatorEarningLine, CreatorFinanceTotals, CreatorPayoutRequest,
-        CreatorRefundLine, FinanceTab,
+        render, reserve_minor, submitted_reserve, CreatorEarningLine, CreatorFinanceTotals,
+        CreatorPayoutRequest, CreatorRefundLine, FinanceTab,
     };
 
     #[test]
     fn s038_strict_minor_units_without_floating_rounding() {
-        assert_eq!(rub_to_minor("10"), Some(1000));
-        assert_eq!(rub_to_minor("10.01"), Some(1001));
-        assert_eq!(rub_to_minor("10,5"), Some(1050));
+        assert_eq!(reserve_minor("10"), Some(1000));
+        assert_eq!(reserve_minor("10.01"), Some(1001));
+        assert_eq!(reserve_minor("10,5"), Some(1050));
+        assert_eq!(submitted_reserve(None, Some("10,5")), Some(1050));
+        assert_eq!(submitted_reserve(Some("10,5"), None), Some(1050));
+        assert_eq!(submitted_reserve(Some("10"), Some("10")), None);
+        assert_eq!(submitted_reserve(None, None), None);
+        assert_eq!(reserve_minor("10000000000"), Some(1_000_000_000_000));
+        assert_eq!(reserve_minor("10000000000.01"), None);
         for raw in ["0", "-1", "1e2", "1.009", "1..00", "", "NaN"] {
-            assert_eq!(rub_to_minor(raw), None);
+            assert_eq!(reserve_minor(raw), None);
         }
     }
 
@@ -394,7 +395,7 @@ mod tests {
             FinanceTab::Refunds,
         )
         .0;
-        assert!(refunds.contains("Покупка №38 · удержано 0.50 RUB"));
+        assert!(refunds.contains("Покупка №38 · удержано 0,50 PC"));
         assert!(!refunds.contains("доля 60%"));
         assert!(!refunds.contains("name=\"intent_key\""));
     }
@@ -416,7 +417,7 @@ mod tests {
         assert!(html.contains("платёжного провайдера"));
         assert!(!html.contains("Создать заявку на резерв</button>"));
         assert!(!html.contains("name=\"intent_key\""));
-        assert!(html.contains("0.00 RUB"));
+        assert!(html.contains("0 PC"));
         assert!(!html.contains("выплата выполнена"));
         let empty = render(&totals, &[], &[], &[], "csrf", true, FinanceTab::Stats).0;
         assert!(empty.contains("Сейчас нет доступной суммы для резерва"));

@@ -1,5 +1,5 @@
 //! S038: actor-only finance summary and navigation, with a separate bounded history.
-use super::{pages, rub, CreatorFinanceTotals, FinanceTab, Html, Write};
+use super::{pages, pc, CreatorFinanceTotals, FinanceTab, Html, Write};
 use tor_accounts::services::security::generate_session_token;
 
 fn navigation(tab: FinanceTab) -> String {
@@ -38,7 +38,7 @@ pub(super) fn page(
 <header class="ui-page-header"><div class="ui-page-header__content">
 <p class="ui-page-header__kicker">Личный кабинет</p>
 <h1 class="ui-page-header__title">Финансы автора</h1>
-<p class="ui-page-header__text">В баланс входят деньги в кошельке и авторские начисления. До подтверждения условий платёжного провайдера реальные перечисления отключены.</p>
+<p class="ui-page-header__text">В баланс входят PC в кошельке и авторские начисления. До подтверждения условий платёжного провайдера реальные перечисления отключены.</p>
 </div></header>
 <section aria-label="Сводка баланса">
 <dl class="me-block-grid">
@@ -59,15 +59,15 @@ pub(super) fn page(
 </dl></details></section>
 <section class="me-section" aria-label="Операции автора">{links}{details}</section>
 </div></div></section>"#,
-        rub(totals.wallet_balance_minor),
-        rub(totals.combined_balance_minor),
-        rub(totals.available_minor),
-        rub(totals.gross_minor),
-        rub(totals.reversed_minor),
-        rub(totals.immature_minor),
-        rub(totals.mature_minor),
-        rub(totals.open_refund_hold_minor),
-        rub(totals.reserved_minor),
+        pc(totals.wallet_balance_minor),
+        pc(totals.combined_balance_minor),
+        pc(totals.available_minor),
+        pc(totals.gross_minor),
+        pc(totals.reversed_minor),
+        pc(totals.immature_minor),
+        pc(totals.mature_minor),
+        pc(totals.open_refund_hold_minor),
+        pc(totals.reserved_minor),
     );
     pages::private_account_layout("Финансы автора", "Личный учёт авторских начислений.", &body)
 }
@@ -83,8 +83,8 @@ pub(super) fn reservation(
             "<form class=\"auth-form author-width\" method=\"post\" action=\"/me/finance\">\
              <input type=\"hidden\" name=\"csrf_token\" value=\"{}\">\
              <input type=\"hidden\" name=\"intent_key\" value=\"{}\">\
-             <label for=\"payout-rub\">Сумма резерва, RUB (например, 100.50)</label>\
-             <input class=\"ui-input\" id=\"payout-rub\" name=\"amount_rub\" type=\"text\" \
+             <label for=\"payout-pc\">Сумма резерва (PC)</label>\
+             <input class=\"ui-input\" id=\"payout-pc\" name=\"amount_pc\" type=\"text\" \
                inputmode=\"decimal\" maxlength=\"16\" required>\
              <button class=\"ui-button\" type=\"submit\">Создать заявку на резерв</button></form>",
             pages::escape_html(csrf),

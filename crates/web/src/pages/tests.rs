@@ -262,7 +262,7 @@ fn s005_paywall_escapes_public_metadata_and_never_fakes_checkout() {
     assert!(page.contains("&lt;script&gt;Книга&lt;/script&gt;"));
     assert!(page.contains("Глава &quot;&lt;script&gt;&quot;"));
     assert!(!page.contains("<script>Книга</script>"));
-    assert!(page.contains("12,34 ₽"));
+    assert!(page.contains("12,34 PC"));
     assert!(page.contains("href=\"/login\""));
     assert!(page.contains("href=\"/books/99#chapters\""));
     assert!(!page.contains("api/v1/purchases"));
@@ -306,7 +306,7 @@ fn s034_purchase_form_escapes_metadata_and_has_exact_terms() {
     assert!(html.contains("name=\"expected_price_minor\" value=\"175\""));
     assert!(html.contains("name=\"csrf_token\" value=\"csrf-abc\""));
     assert!(html.contains("name=\"command_key\" value=\"command-key\""));
-    assert!(html.contains("1,75 ₽"));
+    assert!(html.contains("1,75 PC"));
     assert!(!html.contains("external-payment"));
 }
 

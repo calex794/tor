@@ -10,7 +10,7 @@ pub fn chapter_purchase_form(
 ) -> Html<String> {
     let book = escape_html(&offer.book_title);
     let chapter = escape_html(&offer.chapter_title);
-    let price = format!("{},{:02}", offer.price_minor / 100, offer.price_minor % 100);
+    let price = crate::pc_amount::amount(offer.price_minor);
     let body = format!(
         r#"<section class="section auth-section">
   <div class="container">
@@ -18,14 +18,14 @@ pub fn chapter_purchase_form(
       <p class="eyebrow">Подтверждение покупки</p>
       <h1>Купить главу</h1>
       <p><strong>{book}</strong> · Глава {chapter_no}. {chapter}</p>
-      <p class="purchase-amount">К списанию из внутреннего кошелька: <strong>{price} ₽</strong></p>
+      <p class="purchase-amount">К списанию из внутреннего кошелька: <strong>{price} PC</strong></p>
       <p>Покупка закрепляет указанную редакцию; последующая правка автором её не заменяет.</p>
       <form method="post" action="/me/chapters/{id}/buy">
         <input type="hidden" name="expected_version_id" value="{version}">
         <input type="hidden" name="expected_price_minor" value="{minor}">
         <input type="hidden" name="command_key" value="{key}">
         <input type="hidden" name="csrf_token" value="{csrf}">
-        <button class="button" type="submit">Подтвердить покупку за {price} ₽</button>
+        <button class="button" type="submit">Подтвердить покупку за {price} PC</button>
       </form>
       <p>Покупка будет выполнена только при достаточном балансе. Внешние платежи здесь не принимаются.</p>
       <p>Если после подтверждения пропадёт связь, не оплачивайте повторно вслепую: сначала проверьте раздел «Мои покупки».</p>
