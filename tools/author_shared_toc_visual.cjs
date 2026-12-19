@@ -13,8 +13,13 @@ async function verifyOwnerToc(page, base, book, chapter, scheduledUtc, viewport,
     viewport + ': schedule status differs from the persisted deadline');
   assert(await row.locator('a[href="/reader/' + chapter + '"]').count() === 0,
     viewport + ': private chapter has reader link');
-  assert(await row.getByRole('link', { name: 'Редактировать', exact: true }).isVisible(),
-    viewport + ': private editor action missing');
+  const editorHref = '/me/books/' + book + '/chapters/' + chapter + '/edit';
+  const editor = row.locator('a.book-detail-v14__chapter-name[href="' + editorHref + '"]');
+  assert(await editor.count() === 1 && await editor.isVisible(),
+    viewport + ': private chapter title must open its actual editor');
+  const properties = row.locator('a.owner-toc-properties[href="' + editorHref + '#chapter-properties"]');
+  assert(await properties.count() === 1 && await properties.isVisible(),
+    viewport + ': private chapter properties action missing');
   assert(await page.getByRole('link', { name: 'Настройки книги', exact: true }).isVisible(),
     viewport + ': book settings action missing');
   assert(!(await page.content()).includes('PRIVATE S058 browser content'),
@@ -180,8 +185,10 @@ async function verifyPublishedSelection(page, viewport) {
 async function verifyReaderToc(page, viewport) {
   assert(await page.locator('#chapters').getByText('S058 scheduled draft', { exact: false }).count() === 0,
     viewport + ': private title leaked into reader TOC');
-  assert(await page.locator('#chapters').getByRole('link', { name: 'Редактировать', exact: true }).count() === 0,
-    viewport + ': reader received author edit links');
+  assert(await page.locator('#chapters a[href^="/me/books/"][href*="/chapters/"][href*="/edit"]').count() === 0,
+    viewport + ': reader received author editor or properties links');
+  assert(await page.locator('#chapters .owner-toc-properties').count() === 0,
+    viewport + ': reader received private chapter properties');
   assert(await page.locator('#chapters .owner-toc-list').count() === 0,
     viewport + ': reader received the private TOC');
   assert(await page.getByRole('link', { name: 'Действия с группой глав', exact: true }).count() === 0,
