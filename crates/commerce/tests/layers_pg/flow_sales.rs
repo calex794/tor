@@ -14,7 +14,11 @@ pub(super) async fn assert_sales(pool: &PgPool, layer: i64, expected: LayerSales
             break;
         }
     }
-    assert_eq!(actual, Some(expected), "projection must reconcile with paid terms");
+    assert_eq!(
+        actual,
+        Some(expected),
+        "projection must reconcile with paid terms"
+    );
     let site = store.layer_report(7, None).await.unwrap();
     if let Some(current) = site.unwrap().current {
         assert!(current.prepaid >= expected.prepaid);
