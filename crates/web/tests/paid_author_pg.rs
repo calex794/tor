@@ -267,7 +267,7 @@ async fn paid_author_post_creates_only_verified_v2_and_replays_without_second_re
     assert_eq!(status, StatusCode::OK);
     assert!(page.contains("<option value=\"paid\">"));
     assert!(
-        page.contains("<option value=\"paid_default\">Платная по настройке (100 коп.)</option>")
+        page.contains("<option value=\"paid_default\">Платная по настройке (1 PC)</option>")
     );
     assert_eq!(
         send(&app, book, &owner_session, &csrf, &command, false, "Paid").await,
@@ -813,7 +813,7 @@ async fn paid_author_post_creates_only_verified_v2_and_replays_without_second_re
     assert!(owner_form.contains("Paid text V2 after edit"));
     assert!(owner_form.contains("name=\"expected_revision\" value=\"2\""));
     assert!(owner_form.contains("readonly"));
-    assert!(owner_form.contains("100 копеек"));
+    assert!(owner_form.contains("Цена неизменна: 1 PC"));
     assert!(owner_form.contains("Старая купленная редакция"));
     let (status, _) = browse(&app, &route, &other_session, &csrf).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
