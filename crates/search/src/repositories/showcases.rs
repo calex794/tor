@@ -290,6 +290,8 @@ macro_rules! verified_free_reader_source {
     };
 }
 
+mod co_read;
+pub use co_read::CoReadCache;
 mod popularity;
 pub use popularity::{
     DayPopularity, DayPopularityCache, DayPopularitySnapshot, HomeRankEntry, HomeRankGeneration,

@@ -10,24 +10,37 @@ use std::{
 
 const REFRESH_INTERVAL: Duration = Duration::from_secs(60);
 const MAX_SNAPSHOT_AGE: Duration = Duration::from_secs(120);
+const WEEK_REFRESH_INTERVAL: Duration = Duration::from_secs(600);
+const WEEK_MAX_SNAPSHOT_AGE: Duration = Duration::from_secs(1200);
 
 #[derive(Default)]
 struct State {
     snapshot: Option<(Instant, Arc<DayPopularitySnapshot>)>,
     next_refresh: Option<Instant>,
+    weekly: bool,
 }
 
 impl State {
     fn current(&self, now: Instant) -> Option<Arc<DayPopularitySnapshot>> {
         let (published, snapshot) = self.snapshot.as_ref()?;
-        (now.saturating_duration_since(*published) < MAX_SNAPSHOT_AGE).then(|| snapshot.clone())
+        let max_age = if self.weekly {
+            WEEK_MAX_SNAPSHOT_AGE
+        } else {
+            MAX_SNAPSHOT_AGE
+        };
+        (now.saturating_duration_since(*published) < max_age).then(|| snapshot.clone())
     }
 
     fn reserve(&mut self, now: Instant) -> Option<Instant> {
         if self.next_refresh.is_some_and(|next| now < next) {
             return None;
         }
-        let next = now + REFRESH_INTERVAL;
+        let next = now
+            + if self.weekly {
+                WEEK_REFRESH_INTERVAL
+            } else {
+                REFRESH_INTERVAL
+            };
         self.next_refresh = Some(next);
         Some(next)
     }
@@ -57,6 +70,17 @@ impl DayPopularityCache {
         Self {
             store: PgShowcases::new(pool),
             state: Arc::new(Mutex::new(State::default())),
+        }
+    }
+
+    /// Same cache discipline, with a slower refresh for the longer window.
+    pub fn weekly(pool: PgPool) -> Self {
+        Self {
+            store: PgShowcases::new(pool),
+            state: Arc::new(Mutex::new(State {
+                weekly: true,
+                ..State::default()
+            })),
         }
     }
 
@@ -90,13 +114,18 @@ impl DayPopularityCache {
         let now = Instant::now();
         let current = state.current(now);
         let reservation = state.reserve(now);
+        let weekly = state.weekly;
         drop(state);
         if let Some(reservation) = reservation {
             let cache = self.clone();
             // The refresh already has a two-second total deadline. It only
             // reads canonical facts; no request waits for the task.
             drop(tokio::spawn(async move {
-                let result = cache.store.day_popularity_snapshot().await.ok();
+                let result = if weekly {
+                    cache.store.week_popularity_snapshot().await.ok()
+                } else {
+                    cache.store.day_popularity_snapshot().await.ok()
+                };
                 if let Ok(mut state) = cache.state.lock() {
                     state.complete(reservation, Instant::now(), result);
                 }
@@ -119,6 +148,21 @@ mod tests {
                 confirmed_readers: 3,
             }],
         }
+    }
+
+    #[test]
+    fn weekly_cache_has_its_own_slow_refresh_and_expiration() {
+        let now = Instant::now();
+        let mut state = State {
+            weekly: true,
+            ..State::default()
+        };
+        let ticket = state.reserve(now).unwrap();
+        state.complete(ticket, now, Some(sample()));
+        assert!(state.reserve(now + REFRESH_INTERVAL).is_none());
+        assert!(state.current(now + MAX_SNAPSHOT_AGE).is_some());
+        assert!(state.reserve(now + WEEK_REFRESH_INTERVAL).is_some());
+        assert!(state.current(now + WEEK_MAX_SNAPSHOT_AGE).is_none());
     }
 
     #[test]

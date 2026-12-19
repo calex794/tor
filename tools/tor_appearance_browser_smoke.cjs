@@ -149,7 +149,10 @@ async function closeAppearancePicker(page, label) {
         .evaluateAll(nodes => nodes.map(node => node.getAttribute("href")));
       const compositions = [];
       for (const style of ["showcase", "library", "minimal"]) {
+        // Global style is configured on the catalog, not on the canonical book.
+        await open(page, "/catalog");
         await select(page, "style", style);
+        await open(page, detailHref);
         // A real first-screen capture must not have the appearance menu covering
         // the book. The earlier CI screenshots accidentally kept it open.
         await page.keyboard.press("Escape");
@@ -182,6 +185,25 @@ async function closeAppearancePicker(page, label) {
       }
       assert.equal(new Set(compositions).size, 1,
         width + ": v14 book layout must remain the same for every site style");
+      const searchBox = await page.locator(".book-v14-header-search").boundingBox();
+      assert(searchBox && searchBox.width > 0, width + ": canonical header search missing");
+      assert.equal(await page.locator(".book-v14-header-search").getAttribute("action"), "/catalog");
+      assert.equal(await page.locator(".book-v14-footer__grid > *").count(), 3);
+      assert(!(await page.locator("[data-tor-appearance]").isVisible()),
+        width + ": global layout picker must not cover the canonical book");
+      const themeMenu = page.locator(".book-v14-theme");
+      assert(await themeMenu.locator("summary").isVisible(), width + ": native theme control missing");
+      for (const [label, value] of [["Светлая", "light"], ["Тёмная", "dark"], ["Системная", "system"]]) {
+        await themeMenu.locator("summary").click();
+        await themeMenu.getByRole("link", { name: label, exact: true }).click();
+        await page.waitForURL(base + detailHref);
+        assert.equal(await page.locator("html").getAttribute("data-tor-theme"), value,
+          width + ": native theme did not persist across reload");
+        const box = await page.locator(".book-v14-header-search").boundingBox();
+        assert(box && Math.abs(box.x - searchBox.x) < 1 && Math.abs(box.width - searchBox.width) < 1,
+          width + ": search moved when changing theme");
+        await noOverflow(page, width + ": native book theme " + value);
+      }
       await page.close();
     }
 

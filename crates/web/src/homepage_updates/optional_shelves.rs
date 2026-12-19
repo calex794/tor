@@ -9,7 +9,7 @@ use tor_recommendations::repositories::{
     exposure::{HomeDiscoveryCache, PgExposure},
     PgRecommendations,
 };
-use tor_search::repositories::showcases::DayPopularityCache;
+use tor_search::repositories::showcases::{CoReadCache, DayPopularityCache};
 
 const DAY: &str = r#"<div data-tor-home-block="day"></div>"#;
 const DISCOVERY: &str = r#"<div data-tor-home-block="discovery"></div>"#;
@@ -19,6 +19,8 @@ const TOTAL_BUDGET: Duration = Duration::from_millis(200);
 #[derive(Clone)]
 pub(crate) struct OptionalHomeShelves {
     day: Option<DayPopularityCache>,
+    week: Option<DayPopularityCache>,
+    co_read: Option<CoReadCache>,
     discovery: Option<HomeDiscoveryCache>,
 }
 
@@ -33,7 +35,19 @@ pub(crate) fn configured(catalog: Option<&PgCatalog>) -> OptionalHomeShelves {
                 PgExposure::new(catalog.pool()),
             ))
         });
-    OptionalHomeShelves { day, discovery }
+    // Keep the existing operational switch; do not introduce another flag.
+    let week = catalog
+        .filter(|_| day.is_some())
+        .map(|catalog| DayPopularityCache::weekly(catalog.pool()));
+    let co_read = catalog
+        .filter(|_| crate::product_defaults::enabled("TOR_RECOMMENDATIONS_ENABLED"))
+        .map(|catalog| CoReadCache::new(catalog.pool()));
+    OptionalHomeShelves {
+        day,
+        week,
+        co_read,
+        discovery,
+    }
 }
 
 async fn day_cards(
@@ -43,6 +57,41 @@ async fn day_cards(
     let cache = state.optional_home_shelves.day.as_ref()?;
     let books = cache.cards(digest, 12).await.ok()?;
     Some(books.into_iter().map(super::card).collect())
+}
+
+/// Share the day cache with the homepage. No request waits for aggregation.
+pub(crate) async fn book_rank_cards(
+    state: &AppState,
+    digest: Option<[u8; 32]>,
+) -> (Option<pages::PublicBookCard>, Option<pages::PublicBookCard>) {
+    async fn first(
+        cache: Option<&DayPopularityCache>,
+        digest: Option<[u8; 32]>,
+    ) -> Option<pages::PublicBookCard> {
+        let books = cache?.cards(digest, 1).await.ok()?;
+        books.into_iter().next().map(super::card)
+    }
+    tokio::join!(
+        first(state.optional_home_shelves.day.as_ref(), digest),
+        first(state.optional_home_shelves.week.as_ref(), digest)
+    )
+}
+
+pub(crate) async fn co_read_cards(
+    state: &AppState,
+    digest: Option<[u8; 32]>,
+    book: u64,
+) -> Vec<pages::PublicBookCard> {
+    let Some(cache) = state.optional_home_shelves.co_read.as_ref() else {
+        return Vec::new();
+    };
+    cache
+        .cards(digest, book)
+        .await
+        .unwrap_or_default()
+        .into_iter()
+        .map(super::card)
+        .collect()
 }
 
 async fn discovery_cards(

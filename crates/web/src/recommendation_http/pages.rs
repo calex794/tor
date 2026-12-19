@@ -104,6 +104,130 @@ pub(super) fn panel_observed(
     out
 }
 
+/// Keep explicit editorial links distinct from inferred thematic similarity.
+/// Neither a fallback nor a manual relation is labelled as co-reading.
+pub(super) fn book_detail_items(
+    feed: &Feed,
+) -> Vec<&tor_recommendations::domain::feedback::FeedItem> {
+    let mut items: Vec<_> = feed
+        .items
+        .iter()
+        .filter(|item| item.source == "content" && item.reason == "similar_by_content")
+        .filter(|item| book_id(&item.book_id).is_ok())
+        .take(3)
+        .collect();
+    let manual: Vec<_> = feed
+        .items
+        .iter()
+        .filter(|item| item.reason == "manually_related")
+        .filter(|item| book_id(&item.book_id).is_ok())
+        .filter(|item| {
+            !items
+                .iter()
+                .any(|selected| selected.book_id == item.book_id)
+        })
+        .take(3)
+        .collect();
+    items.extend(manual);
+    if items.is_empty() {
+        feed.items
+            .iter()
+            .filter(|item| book_id(&item.book_id).is_ok())
+            .take(6)
+            .collect()
+    } else {
+        items
+    }
+}
+
+pub(super) fn book_detail_panel(
+    feed: &Feed,
+    csrf: &str,
+    covers: &std::collections::HashSet<u64>,
+    issuer: Option<&dyn tor_contracts::exposure::ObservationIssuer>,
+) -> String {
+    let items = book_detail_items(feed);
+    if items.is_empty() {
+        return String::new();
+    }
+    let similar = items
+        .iter()
+        .all(|item| item.reason == "similar_by_content" && item.source == "content");
+    let mut cards = String::new();
+    let mut related = String::new();
+    let mut preferences = String::new();
+    for item in items {
+        let Ok(id) = book_id(&item.book_id) else {
+            continue;
+        };
+        let title = html::escape_html(&item.title);
+        let proof = crate::flow_exposure::attributes(
+            issuer,
+            tor_contracts::exposure::CardObservation {
+                book_id: id,
+                surface: tor_contracts::exposure::ExposureSurface::BookDetail,
+                editorial: None,
+            },
+        );
+        let cover = html::book_card_parts::mini_cover(
+            id,
+            u64::try_from(id).is_ok_and(|id| covers.contains(&id)),
+        );
+        let group = if item.reason == "manually_related" {
+            &mut related
+        } else {
+            &mut cards
+        };
+        let _ = write!(
+            group,
+            r#"<article class="book-detail-cover-card" data-rec-card{proof}><a class="book-detail-cover-link" data-rec-link data-flow-link href="/books/{id}" title="{title}" aria-label="{title}">{cover}</a></article>"#
+        );
+        if let Some(revision) = item.feedback_revision {
+            let _ = write!(
+                preferences,
+                "<p>{title}</p>{}",
+                choice_form(&item.book_id, revision, true, csrf)
+            );
+        }
+    }
+    let mut groups = String::new();
+    if !cards.is_empty() {
+        let label = if similar || !related.is_empty() {
+            "Похожие книги"
+        } else {
+            "Что почитать дальше"
+        };
+        let _ = write!(
+            groups,
+            r#"<div class="book-detail-cover-grid" role="group" aria-label="{label}">{cards}</div>"#
+        );
+    }
+    if !related.is_empty() {
+        let _ = write!(
+            groups,
+            r#"<div class="book-detail-cover-grid" role="group" aria-label="Связанные книги">{related}</div>"#
+        );
+    }
+    let label = if related.is_empty() && similar {
+        "Похожие книги"
+    } else if cards.is_empty() {
+        "Связанные книги"
+    } else {
+        "Рекомендации к книге"
+    };
+    let preferences = if preferences.is_empty() {
+        String::new()
+    } else {
+        format!(
+            r#"<details class="book-detail-rec-preferences"><summary>Настроить рекомендации</summary>{preferences}<a href="/me/recommendations">Скрытые книги</a></details>"#
+        )
+    };
+    format!(
+        r#"<section class="book-detail-cover-panel" data-rec-panel data-rec-csrf="{}" aria-label="{label}">{groups}{preferences}</section>"#,
+        html::escape_html(csrf)
+    )
+}
+
 /// Cross-promotion of discoverable owner/team/other-author Books after free chapters.
 /// Browser-visible observation uses the shared bounded FLOW collector, not a
 /// reader history or a second paid placement.
@@ -360,6 +484,48 @@ mod tests {
         assert!(!result.contains("?ticket="));
         assert!(!result.contains("data-rec-ticket"));
         assert!(!result.contains("<script"));
+    }
+
+    #[test]
+    fn book_detail_keeps_manual_relations_and_real_thematic_candidates() {
+        let mut items = Vec::new();
+        for id in 1..=8 {
+            let manual = id <= 4;
+            items.push(FeedItem {
+                book_id: id.to_string(),
+                title: format!("Book {id}"),
+                reason: if manual {
+                    "manually_related".into()
+                } else {
+                    "similar_by_content".into()
+                },
+                source: if manual {
+                    "manual".into()
+                } else {
+                    "content".into()
+                },
+                algorithm_version: "metadata_manual_v1",
+                ticket: None,
+                feedback_revision: Some(0),
+            });
+        }
+        let feed = Feed {
+            items,
+            generation_id: None,
+            next_cursor: None,
+            personalized: false,
+        };
+        let html = book_detail_panel(&feed, &"c".repeat(43), &Default::default(), None);
+        assert_eq!(html.matches("data-rec-card").count(), 6);
+        for id in [1, 2, 3, 5, 6, 7] {
+            assert!(html.contains(&format!("href=\"/books/{id}\"")));
+            assert!(html.contains(&format!("name=\"book_id\" value=\"{id}\"")));
+        }
+        assert!(!html.contains("href=\"/books/4\""));
+        assert!(!html.contains("href=\"/books/8\""));
+        assert!(html.contains("aria-label=\"Связанные книги\""));
+        assert!(html.contains("aria-label=\"Похожие книги\""));
+        assert!(html.contains("book-detail-rec-preferences"));
     }
 
     struct ProofIssuer;
