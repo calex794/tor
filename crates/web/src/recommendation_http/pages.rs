@@ -121,7 +121,11 @@ pub(super) fn book_detail_items(
         .iter()
         .filter(|item| item.reason == "manually_related")
         .filter(|item| book_id(&item.book_id).is_ok())
-        .filter(|item| !items.iter().any(|selected| selected.book_id == item.book_id))
+        .filter(|item| {
+            !items
+                .iter()
+                .any(|selected| selected.book_id == item.book_id)
+        })
         .take(3)
         .collect();
     items.extend(manual);
