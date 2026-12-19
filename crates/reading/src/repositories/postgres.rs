@@ -212,7 +212,13 @@ impl PgReader {
         }
         // Recheck the parent state in the chapter query, not just in the first query.
         let rows = sqlx::query(
-            "SELECT c.id, c.chapter_no, c.title, c.access_level, c.price_amount FROM chapters AS c \
+            "SELECT c.id, c.chapter_no, c.title, c.access_level, c.price_amount, \
+                    EXISTS (SELECT 1 FROM sessions sess \
+                    JOIN users acct ON acct.id=sess.user_id AND acct.account_state='active' \
+                    JOIN reader_chapter_completions finished ON finished.user_id=acct.id \
+                    AND finished.book_id=c.book_id AND finished.chapter_id=c.id \
+                    WHERE sess.token_hash=$5::bytea AND sess.revoked_at IS NULL \
+                    AND sess.expires_at>now()) AS completed FROM chapters AS c \
              JOIN books AS b ON b.id = c.book_id \
              JOIN chapter_publications AS p ON p.chapter_id = c.id \
              JOIN chapter_versions AS v ON v.id = p.version_id AND v.chapter_id = c.id \
@@ -247,6 +253,12 @@ impl PgReader {
         .fetch_all(&self.pool)
         .await
         .map_err(map_db)?;
+        let mut completed_chapter_ids = Vec::new();
+        for row in rows.iter().take(usize::from(limit)) {
+            if row.try_get::<bool, _>("completed").map_err(map_db)? {
+                completed_chapter_ids.push(positive_id(row.try_get("id").map_err(map_db)?)?);
+            }
+        }
         let mut chapters = rows
             .into_iter()
             .map(|row| {
@@ -279,6 +291,7 @@ impl PgReader {
             tags: book.try_get("tags").map_err(map_db)?,
             fandoms: book.try_get("fandoms").map_err(map_db)?,
             creator_user_id: book.try_get("creator_user_id").map_err(map_db)?,
+            completed_chapter_ids,
         };
         let page = PublicBookPage {
             id: positive_id(book.try_get("id").map_err(map_db)?)?,
