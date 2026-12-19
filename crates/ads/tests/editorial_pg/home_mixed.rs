@@ -150,12 +150,10 @@ async fn mixed_home_caps_sources_and_owners_with_live_hide_and_pause() {
         Err(EditorialError::Invalid)
     ));
     let full = [i64::MAX; tor_contracts::recommendation::MAX_HOME_RESERVATIONS];
-    assert!(
-        shelf
-            .cards_excluding(Some(&viewer), None, None, &full)
-            .await
-            .is_ok()
-    );
+    assert!(shelf
+        .cards_excluding(Some(&viewer), None, None, &full)
+        .await
+        .is_ok());
     let over = [1; tor_contracts::recommendation::MAX_HOME_RESERVATIONS + 1];
     assert!(matches!(
         shelf.cards_excluding(None, None, None, &over).await,
