@@ -3149,6 +3149,7 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
             body.count("match timeout_at(deadline, administrator(&state, &headers)).await") == 2
             and body.count("Ok(Err(status)) => return secure(status)") == 2
             and body.count("Err(_) => return secure(StatusCode::SERVICE_UNAVAILABLE)") == 2
+            and audience_read in body
             and body.index(audience_read) < body.rindex("administrator(&state, &headers)")
             and "crate::flow_navigation::admit()" in body
             and "Duration::from_millis(950)" in body
