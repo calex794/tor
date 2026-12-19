@@ -92,6 +92,9 @@ pub(super) async fn append(State(state): State<Runtime>, request: Request, next:
     let headers = request.headers().clone();
     let response = next.run(request).await;
     if !state.enabled
+        || (path == "/"
+            && !crate::homepage_updates::visibility::Visibility::from_headers(&headers)
+                .shows("recommendations"))
         || response.status() != StatusCode::OK
         || !response
             .headers()
@@ -161,6 +164,8 @@ pub(super) async fn append(State(state): State<Runtime>, request: Request, next:
     }
     let at = if shelf_book.is_some() {
         original.find("<!--READER_END_SHELF-->")
+    } else if surface == Surface::Home {
+        original.find("<!--HOME_RECOMMENDATIONS-->")
     } else if surface == Surface::BookDetail {
         original.find("<!--BOOK_DETAIL_RECOMMENDATIONS-->")
     } else {
@@ -284,6 +289,15 @@ pub(super) async fn append(State(state): State<Runtime>, request: Request, next:
             _ => std::collections::HashSet::new(),
         };
         pages::book_detail_panel(&feed, &csrf, &covers, issuer.as_deref())
+    } else if surface == Surface::Home {
+        super::home_cards::panel(
+            &state,
+            &feed,
+            &csrf,
+            identity.as_ref().map(|(_, digest)| *digest),
+            issuer.as_deref(),
+        )
+        .await
     } else {
         pages::panel_observed(&feed, &csrf, observer)
     };
@@ -293,6 +307,8 @@ pub(super) async fn append(State(state): State<Runtime>, request: Request, next:
         html = html.replace("<!--READER_END_SHELF-->", "");
     } else if shelf_book.is_some() {
         html = html.replace("<!--READER_END_SHELF-->", &panel);
+    } else if surface == Surface::Home {
+        html = html.replacen("<!--HOME_RECOMMENDATIONS-->", &panel, 1);
     } else if surface == Surface::BookDetail {
         html = html.replacen("<!--BOOK_DETAIL_RECOMMENDATIONS-->", &panel, 1);
     } else {

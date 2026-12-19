@@ -1,5 +1,5 @@
 use super::{escape_html, PublicBookCard};
-use crate::pages::book_card_parts::mini_cover;
+use crate::pages::book_card_parts::{mini_cover, mini_home_cover};
 use std::{collections::HashSet, fmt::Write};
 use tor_search::domain::seo_urls::BookUrl;
 
@@ -16,7 +16,7 @@ pub(super) fn book_cards(
     }
     let mut html = if shelf {
         format!(
-            "<div class=\"home-shelf__track\" aria-label=\"{}\">",
+            "<div class=\"home-shelf__track\" tabindex=\"0\" aria-label=\"{}\">",
             escape_html(shelf_label)
         )
     } else {
@@ -48,7 +48,11 @@ pub(super) fn book_cards(
         } else {
             "book-mini-card--compact"
         };
-        let cover = mini_cover(book.id, covers.contains(&book.id));
+        let cover = if shelf {
+            mini_home_cover(book.id, covers.contains(&book.id))
+        } else {
+            mini_cover(book.id, covers.contains(&book.id))
+        };
         let observation = observer
             .and_then(|(issuer, surface)| {
                 let book_id = i64::try_from(book.id).ok()?;

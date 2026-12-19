@@ -125,10 +125,28 @@ impl ShowcaseRepository for PgShowcases {
     }
 }
 
+/// Chapter and timestamp from the exact selected first-release fact.
+#[derive(Clone, Debug)]
+pub struct ReleaseDetails {
+    pub chapter_id: u64,
+    pub chapter_no: String,
+    pub chapter_title: String,
+    pub released_utc: String,
+}
+
+#[derive(Clone, Debug)]
+pub struct ReleasedBook {
+    pub book: SearchBook,
+    // Legacy schemas have no ordered projection. Do not invent a chapter.
+    pub chapter: Option<ReleaseDetails>,
+}
+
 macro_rules! release_sql {
     ($filter:expr) => {
         concat!(
-            "SELECT b.id,b.title,b.target_language,b.author_name,b.genres,b.tags,b.fandoms
+            "SELECT b.id,b.title,b.target_language,b.author_name,b.genres,b.tags,b.fandoms,
+               NULL::bigint AS release_chapter_id,NULL::text AS release_chapter_no,
+               NULL::text AS release_chapter_title,NULL::text AS released_utc
              FROM books b
              JOIN chapters c ON c.book_id=b.id
              JOIN chapter_first_release_events e ON e.chapter_id=c.id
@@ -191,17 +209,25 @@ macro_rules! ordered_release_sql {
  ) x
  WHERE r.n<$1
 )
-SELECT b.id,b.title,b.target_language,b.author_name,b.genres,b.tags,b.fandoms
+SELECT b.id,b.title,b.target_language,b.author_name,b.genres,b.tags,b.fandoms,
+       r.chapter_id AS release_chapter_id,c.chapter_no::text AS release_chapter_no,
+       c.title AS release_chapter_title,
+       to_char(r.released_at AT TIME ZONE 'UTC','DD.MM.YYYY HH24:MI') AS released_utc
 FROM chosen r JOIN books b ON b.id=r.book_id
+JOIN chapters c ON c.id=r.chapter_id AND c.book_id=b.id
 WHERE $1>0
 ORDER BY r.released_at DESC,r.book_id DESC "
         )
     };
 }
 
-#[async_trait]
-impl ReleaseShowcaseRepository for PgShowcases {
-    async fn recent_free_releases(&self, limit: usize) -> Result<Vec<SearchBook>, SearchError> {
+impl PgShowcases {
+    /// Preserve R5 ordering, visibility and exclusions. Additional columns
+    /// are taken from the same authorized row, not a second release scan.
+    pub async fn recent_free_release_rows(
+        &self,
+        limit: usize,
+    ) -> Result<Vec<ReleasedBook>, SearchError> {
         if !(1..=24).contains(&limit) {
             return Err(SearchError::Invalid);
         }
@@ -244,7 +270,50 @@ impl ReleaseShowcaseRepository for PgShowcases {
             }
             Err(_) => return Err(SearchError::Unavailable),
         };
-        rows.into_iter().map(decode_book).collect()
+        let mut seen = std::collections::HashSet::new();
+        if rows.len() > limit as usize {
+            return Err(SearchError::Unavailable);
+        }
+        rows.into_iter()
+            .map(|row| {
+                let chapter_id: Option<i64> = row
+                    .try_get("release_chapter_id")
+                    .map_err(|_| SearchError::Unavailable)?;
+                let chapter = chapter_id
+                    .map(|id| {
+                        Ok::<_, SearchError>(ReleaseDetails {
+                            chapter_id: u64::try_from(id).map_err(|_| SearchError::Unavailable)?,
+                            chapter_no: row
+                                .try_get("release_chapter_no")
+                                .map_err(|_| SearchError::Unavailable)?,
+                            chapter_title: row
+                                .try_get("release_chapter_title")
+                                .map_err(|_| SearchError::Unavailable)?,
+                            released_utc: row
+                                .try_get("released_utc")
+                                .map_err(|_| SearchError::Unavailable)?,
+                        })
+                    })
+                    .transpose()?;
+                let book = decode_book(row)?;
+                if book.id == 0 || !seen.insert(book.id) {
+                    return Err(SearchError::Unavailable);
+                }
+                Ok(ReleasedBook { book, chapter })
+            })
+            .collect()
+    }
+}
+
+#[async_trait]
+impl ReleaseShowcaseRepository for PgShowcases {
+    async fn recent_free_releases(&self, limit: usize) -> Result<Vec<SearchBook>, SearchError> {
+        Ok(self
+            .recent_free_release_rows(limit)
+            .await?
+            .into_iter()
+            .map(|row| row.book)
+            .collect())
     }
 }
 
@@ -292,6 +361,8 @@ macro_rules! verified_free_reader_source {
 
 mod co_read;
 pub use co_read::CoReadCache;
+mod home_extras;
+pub use home_extras::HomeCardMeta;
 mod popularity;
 pub use popularity::{
     DayPopularity, DayPopularityCache, DayPopularitySnapshot, HomeRankEntry, HomeRankGeneration,

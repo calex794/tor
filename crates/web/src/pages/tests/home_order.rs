@@ -18,6 +18,11 @@ fn ui_05_home_order_preserves_ssr_cards_and_private_reader_shell() {
         "genres",
         "day",
         "discovery",
+        "packages",
+        "completed",
+        "collections",
+        "recommendations",
+        "continue",
     ] {
         assert!(html.contains(&format!(r#"data-tor-home-block="{name}""#)));
         assert!(html.contains(&format!(r#"data-tor-home-order-item="{name}""#)));
