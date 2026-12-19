@@ -162,7 +162,10 @@ pub(super) async fn creation_related_selection(
         .to_str()
         .unwrap()
         .to_owned();
-    let legacy = valid.replace("chapter_price_override_pc=1%2C75", "chapter_price_override_minor=175");
+    let legacy = valid.replace(
+        "chapter_price_override_pc=1%2C75",
+        "chapter_price_override_minor=175",
+    );
     let replay = send(app, request("POST", "/me/books", &legacy, &cookies, ORIGIN)).await;
     assert_eq!(replay.status(), StatusCode::SEE_OTHER);
     assert_eq!(replay.headers()[header::LOCATION], location.as_str());
