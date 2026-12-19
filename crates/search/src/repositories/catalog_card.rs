@@ -64,6 +64,9 @@ impl PgSearch {
         if let Some(digest) = scope.digest {
             query = query.bind(digest.as_slice());
         }
+        if let Some(extra) = scope.extra_json {
+            query = query.bind(extra);
+        }
         let rows = query
             .fetch_all(&self.pool)
             .await

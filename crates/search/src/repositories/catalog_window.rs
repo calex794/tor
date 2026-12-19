@@ -181,6 +181,9 @@ async fn read_previous_page(
         if let Some(digest) = digest {
             query = query.bind(digest.as_slice());
         }
+        if let Some(extra) = scope.extra_json {
+            query = query.bind(extra);
+        }
         query.fetch_all(pool).await
     } else {
         let (id, _, _) = validate_browse(
@@ -207,6 +210,9 @@ async fn read_previous_page(
             .bind(fandom.as_deref());
         if let Some(digest) = digest {
             query = query.bind(digest.as_slice());
+        }
+        if let Some(extra) = scope.extra_json {
+            query = query.bind(extra);
         }
         query.fetch_all(pool).await
     })

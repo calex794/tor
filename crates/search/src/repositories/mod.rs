@@ -29,6 +29,7 @@ pub struct PgSearch {
     /// Per-request authentication scope. Never shared or mutated across actors.
     viewer_digest: Option<[u8; 32]>,
     catalog_age: Option<crate::domain::catalog_age::CatalogAge>,
+    catalog_extra_json: Option<String>,
 }
 impl PgSearch {
     pub fn new(pool: PgPool) -> Self {
@@ -36,6 +37,7 @@ impl PgSearch {
             pool,
             viewer_digest: None,
             catalog_age: None,
+            catalog_extra_json: None,
         }
     }
 
@@ -47,6 +49,7 @@ impl PgSearch {
             pool: self.pool.clone(),
             viewer_digest: digest,
             catalog_age: None,
+            catalog_extra_json: None,
         }
     }
 

@@ -8,7 +8,8 @@ fn render(request: &CatalogPageQuery<'_>) -> String {
 }
 
 pub(super) fn render_with_view(request: &CatalogPageQuery<'_>, display: CatalogDisplay<'_>) -> String {
-    let fields = [
+    let extras = display.extra.map_or_else(Vec::new, |extra| extra.parameters());
+    let mut fields = vec![
         ("Поиск", "q", request.query),
         ("Язык", "language", request.language.unwrap_or("")),
         ("Жанр", "genre", request.genre.unwrap_or("")),
@@ -16,6 +17,7 @@ pub(super) fn render_with_view(request: &CatalogPageQuery<'_>, display: CatalogD
         ("Фэндом", "fandom", request.fandom.unwrap_or("")),
         ("Возраст", "age", display.age.map_or("", CatalogAge::as_str)),
     ];
+    fields.extend(extras.iter().map(|(key, label, value)| (*label, *key, value.as_str())));
     let active: Vec<_> = fields
         .into_iter()
         .filter(|(_, _, value)| !value.trim().is_empty())

@@ -85,6 +85,9 @@ pub(super) async fn read_page(
     if let Some(digest) = digest {
         query = query.bind(digest.as_slice());
     }
+    if let Some(extra) = scope.extra_json {
+        query = query.bind(extra);
+    }
     let rows = query
         .fetch_all(pool)
         .await
@@ -149,6 +152,7 @@ pub(super) async fn count_filtered(
     // Filtered totals still use the original SQL predicates, never estimates.
     if digest.is_none()
         && scope.age.is_none()
+        && scope.extra_json.is_none()
         && term.trim().is_empty()
         && language.is_none()
         && genre.is_none()
@@ -173,6 +177,9 @@ pub(super) async fn count_filtered(
         .bind(fandom);
     if let Some(digest) = digest {
         query = query.bind(digest.as_slice());
+    }
+    if let Some(extra) = scope.extra_json {
+        query = query.bind(extra);
     }
     let total: i64 = query
         .fetch_one(pool)
@@ -300,6 +307,9 @@ pub(super) async fn read_lexical_page(
         .bind(filters.fandom);
     if let Some(digest) = digest {
         query = query.bind(digest.as_slice());
+    }
+    if let Some(extra) = scope.extra_json {
+        query = query.bind(extra);
     }
     let rows = query
         .fetch_all(pool)

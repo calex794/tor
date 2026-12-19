@@ -25,6 +25,11 @@ pub(super) fn render_with_view(request: &CatalogPageQuery<'_>, display: CatalogD
             params.push(format!("{name}={}", encode_search_term(value)));
         }
     }
+    if let Some(extra) = display.extra {
+        params.extend(extra.parameters().into_iter().map(|(key, _, value)| {
+            format!("{key}={}", encode_search_term(&value))
+        }));
+    }
     // The route validates the four supported sort values before rendering.
     params.push(format!("sort={}", encode_search_term(request.sort)));
     if let Some(view) = display.view {

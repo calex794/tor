@@ -5,6 +5,7 @@ use std::{collections::HashSet, fmt::Write};
 use tor_search::domain::{
     catalog_age::{CatalogAge, CatalogAgeAccess},
     catalog_card::CatalogCardMeta,
+    catalog_extra::CatalogExtra,
 };
 use tor_search::services::catalog_taxonomy::CatalogTaxonomyView;
 
@@ -12,6 +13,7 @@ mod cards;
 mod enriched_cards;
 mod catalog_active_filters;
 mod catalog_filters;
+mod extra_filters;
 mod catalog_pagination;
 mod catalog_taxonomy_selects;
 mod day_top;
@@ -310,6 +312,7 @@ pub struct CatalogDisplay<'a> {
     pub age: Option<CatalogAge>,
     pub age_access: CatalogAgeAccess,
     pub metadata: Option<&'a std::collections::BTreeMap<u64, CatalogCardMeta>>,
+    pub extra: Option<&'a CatalogExtra>,
 }
 
 #[cfg(test)]
@@ -359,7 +362,8 @@ pub fn catalog_search_observed(
                     || genre.is_some()
                     || tag.is_some()
                     || fandom.is_some()
-                    || display.age.is_some())
+                    || display.age.is_some()
+                    || display.extra.is_some_and(|extra| !extra.is_empty()))
             {
                 "<div class=\"ui-empty-state\"><h3>Книги не найдены</h3><p>Попробуйте изменить условия поиска.</p></div>".to_owned()
             } else {
