@@ -99,13 +99,19 @@ async function snapshot(page, name) {
   await page.screenshot({ path: path.join(shots, 'search-' + name + '.png'), fullPage: true });
 }
 // H-10: inspect the real PostgreSQL-backed BookCard, not an injected HTML
-// mock. Visual proportions and author metadata follow original NEwBOO.
+// mock. V5 retains 2:3 covers, two-line titles and live genre/chapter facts.
 async function verifyOriginalBookCard(page, id, viewport) {
-  const card = bookLink(page, id);
-  assert(await card.isVisible(), viewport + ': real published book card not visible');
-  assert((await card.locator('.book-mini-card__meta').allTextContents())
-    .some(text => text.trim() === 'АвторПоиска'),
-    viewport + ': original public author missing');
+  const link = bookLink(page, id);
+  assert(await link.isVisible(), viewport + ': real published book card not visible');
+  const card = page.locator('.book-mini-card[data-catalog-meta]').filter({ has: link });
+  assert(await card.count() === 1, viewport + ': enriched card missing or repeated');
+  const metadata = (await card.locator('.book-mini-card__meta').innerText()).toLowerCase();
+  assert(metadata.includes('фэнтези') && metadata.includes('приключения'),
+    viewport + ': approved public genres missing');
+  assert(!(await card.innerText()).includes('АвторПоиска'),
+    viewport + ': original author must be searchable but not displayed on V5 cards');
+  assert(await card.locator('.catalog-v5__chapters').innerText() === '1 гл.',
+    viewport + ': chapter count does not match the real published fixture');
   const text = await card.innerText();
   assert(!text.includes('Язык:') && !text.includes('Жанры:') &&
     !text.includes('Лайков:') && !text.includes('Комментарии:'),
@@ -135,7 +141,7 @@ async function verifyOriginalBookCard(page, id, viewport) {
     viewport + ': original two-line BookCard title lost');
   assert(dimensions.authorOverflow === 'ellipsis' &&
     dimensions.authorWhiteSpace === 'nowrap',
-    viewport + ': original author ellipsis lost');
+    viewport + ': bounded genre metadata ellipsis lost');
   assert(dimensions.container.right <= dimensions.viewport + 1,
     viewport + ': BookCard extends outside viewport');
 

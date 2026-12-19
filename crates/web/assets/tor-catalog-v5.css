@@ -34,7 +34,7 @@
   display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2;
   overflow:hidden; line-height:1.35; min-height:2.7em; max-height:2.7em;
 }
-.catalog-v5 .book-mini-card__meta { font-weight:400; margin-top:3px; }
+.catalog-v5 .book-mini-card__meta { font-weight:400; margin-top:3px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 :root[data-tor-catalog="covers"] .catalog-v5__results[data-catalog-view="auto"] .catalog-grid,
 :root .catalog-v5__results[data-catalog-view="covers"] .catalog-grid {
   grid-template-columns:repeat(auto-fill,minmax(180px,1fr));
@@ -43,8 +43,8 @@
 :root .catalog-v5__results[data-catalog-view="list"] .catalog-grid {
   grid-template-columns:minmax(0,1fr); gap:0;
 }
-:root[data-tor-catalog="list"] .catalog-v5__results[data-catalog-view="auto"] .book-mini-card__link,
-:root .catalog-v5__results[data-catalog-view="list"] .book-mini-card__link {
+:root[data-tor-catalog="list"] .catalog-v5__results[data-catalog-view="auto"] .book-mini-card__link:not(.catalog-v5__cover-link),
+:root .catalog-v5__results[data-catalog-view="list"] .book-mini-card__link:not(.catalog-v5__cover-link) {
   display:grid; grid-template-columns:84px minmax(0,1fr); gap:14px; align-items:start;
   padding:12px 0; border-bottom:1px solid var(--border-color);
 }
@@ -102,6 +102,11 @@
 /* CATALOG-V5-META: the cover overlay and list detail use the same real rows. */
 .catalog-v5 [data-catalog-meta] { min-width:0; }
 .catalog-v5__cover-link { position:relative; display:block; min-width:0; }
+/* Rich cards have a separate title/detail column. The canonical primary book
+   link is the cover, not the legacy full-card layout in list mode. */
+:root .catalog-v5 [data-catalog-meta] > .catalog-v5__cover-link {
+  display:block; height:auto; padding:0; border:0; background:transparent; box-shadow:none;
+}
 .catalog-v5__cover-link:focus-visible,
 .catalog-v5 [data-catalog-meta] h3 a:focus-visible,
 .catalog-v5__term:focus-visible { outline:2px solid var(--primary-color); outline-offset:3px; }

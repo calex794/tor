@@ -6,6 +6,8 @@ use std::collections::BTreeMap;
 
 // Reuse the catalog gate, the public profile redaction, the canonical TOC
 // publication intersection and F-05 rating facts. No private chapter content.
+// First-release timestamps come from the source event (also present in the
+// frozen analytics fixture), not the later HOME-only ordered projection.
 const SQL: &str = "
 SELECT books.id, original_title, alt_titles, original_language, project_status,
        books.access_level, catalog_section, left(description, 1200) AS excerpt,
@@ -23,11 +25,11 @@ LEFT JOIN LATERAL (
 ) creator ON TRUE
 CROSS JOIN LATERAL (
     SELECT count(*)::bigint AS chapter_count,
-           to_char(max(f.released_at) AT TIME ZONE 'UTC','YYYY-MM-DD HH24:MI') AS last_release_utc
+           to_char(max(f.created_at) AT TIME ZONE 'UTC','YYYY-MM-DD HH24:MI') AS last_release_utc
     FROM chapters c
     JOIN chapter_publications p ON p.chapter_id=c.id
     JOIN chapter_versions v ON v.id=p.version_id AND v.chapter_id=c.id
-    LEFT JOIN home_release_facts f ON f.chapter_id=c.id
+    LEFT JOIN chapter_first_release_events f ON f.chapter_id=c.id
     WHERE c.book_id=books.id AND c.visibility='public' AND NOT c.admin_hold
       AND NOT c.is_deleted AND (c.reader_released_at IS NULL OR c.reader_released_at<=now())
 ) ch

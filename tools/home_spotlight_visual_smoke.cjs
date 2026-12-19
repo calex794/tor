@@ -112,7 +112,7 @@ async function noOverflow(page, description) {
       await search.getByRole('button', { name: 'Найти', exact: true }).click();
       await page.waitForURL(url => url.pathname === '/catalog' &&
         url.searchParams.get('q') === title);
-      assert(await page.locator('.book-mini-card a[href="' + href + '"]').count() === 1,
+      assert(await page.locator('.book-mini-card a.book-mini-card__link[href="' + href + '"]').count() === 1,
         name + ': GET search failed to find public PostgreSQL book');
       assert(await page.locator('.book-mini-card a[href="/books/2"]').count() === 0,
         name + ': hidden draft leaked through search');

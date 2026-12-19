@@ -177,7 +177,7 @@ pub(super) fn render(
                 ))
             })
             .unwrap_or_default();
-        write!(out, r#"<article class="book-mini-card book-mini-card--compact" data-catalog-meta{observation}><a class="catalog-v5__cover-link" data-flow-link href="{href}" aria-label="{title}">{cover}{}</a><div class="book-mini-card__body"><h3 class="book-mini-card__title" title="{title}"><a data-flow-link href="{href}">{title}</a></h3><div class="book-mini-card__meta">{genres}</div>{}</div></article>"#, cover_badges(meta), detail(meta, book, &href)).expect("String");
+        write!(out, r#"<article class="book-mini-card book-mini-card--compact" data-catalog-meta{observation}><a class="book-mini-card__link catalog-v5__cover-link" data-flow-link href="{href}" aria-label="{title}">{cover}{}</a><div class="book-mini-card__body"><h3 class="book-mini-card__title" title="{title}"><a data-flow-link href="{href}">{title}</a></h3><div class="book-mini-card__meta">{genres}</div>{}</div></article>"#, cover_badges(meta), detail(meta, book, &href)).expect("String");
     }
     out.push_str("</div>");
     out

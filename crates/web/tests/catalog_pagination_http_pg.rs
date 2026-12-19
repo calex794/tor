@@ -159,18 +159,19 @@ async fn s020_catalog_http_rechecks_session_and_age_without_seo_leak() {
     }
     let path = format!("/catalog?q={term}&sort=oldest");
     let cookie = format!("tor-dev-session={session}");
-    let check = |html: &str, expected: &[&str]| {
+    #[track_caller]
+    fn check(term: &str, html: &str, expected: &[&str]) {
         for name in ["basic", "adult", "pro", "unknown", "pending", "hidden"] {
             assert_eq!(
                 html.contains(&format!("{term} {name}")),
                 expected.contains(&name),
-                "unexpected {name} in catalogue"
+                "unexpected {name} in catalogue; expected {expected:?}"
             );
         }
-    };
+    }
     let (status, anonymous, _) = get_as(&app, &path, "").await;
     assert_eq!(status, StatusCode::OK);
-    check(&anonymous, &["basic"]);
+    check(&term, &anonymous, &["basic"]);
     let (status, refined, _) = get_as(
         &app,
         &format!("{path}&min_chapters=0&max_chapters=0&original_language=zh&project_status=completed&translator=S020%20catalog%20reader"),
@@ -178,11 +179,12 @@ async fn s020_catalog_http_rechecks_session_and_age_without_seo_leak() {
     )
     .await;
     assert_eq!(status, StatusCode::OK);
-    check(&refined, &["basic"]);
+    check(&term, &refined, &["basic"]);
     assert!(refined.contains("Найдено книг: 1"));
     let (status, paid, _) = get_as(&app, &format!("{path}&price=paid"), "").await;
     assert_eq!(status, StatusCode::OK);
-    check(&paid, &[]);
+    check(&term, &paid, &[]);
+    assert!(paid.contains("Найдено книг: 0"));
     assert_eq!(
         get_as(&app, &format!("{path}&min_chapters=10&max_chapters=1"), "")
             .await
@@ -198,19 +200,19 @@ async fn s020_catalog_http_rechecks_session_and_age_without_seo_leak() {
     let (status, basic, private) = get_as(&app, &path, &cookie).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(private.as_deref(), Some("no-store"));
-    check(&basic, &["basic"]);
+    check(&term, &basic, &["basic"]);
 
     sql(
         &url,
         &format!("UPDATE users SET adult_enabled=TRUE WHERE id={actor}"),
     );
     let adult = get_as(&app, &path, &cookie).await.1;
-    check(&adult, &["basic", "adult"]);
+    check(&term, &adult, &["basic", "adult"]);
     assert!(adult.contains("value=\"adult\""));
     assert!(!adult.contains("value=\"pro_adult\""));
     let (status, filtered, _) = get_as(&app, &format!("{path}&age=adult"), &cookie).await;
     assert_eq!(status, StatusCode::OK);
-    check(&filtered, &["adult"]);
+    check(&term, &filtered, &["adult"]);
     assert!(filtered.contains("Найдено книг: 1"));
     assert_eq!(
         get_as(&app, &format!("{path}&age=pro_adult"), &cookie)
@@ -226,11 +228,13 @@ async fn s020_catalog_http_rechecks_session_and_age_without_seo_leak() {
         ),
     );
     check(
+        &term,
         &get_as(&app, &path, &cookie).await.1,
         &["basic", "adult", "pro"],
     );
-    check(&get_as(&app, &path, "").await.1, &["basic"]);
+    check(&term, &get_as(&app, &path, "").await.1, &["basic"]);
     check(
+        &term,
         &get_as(&app, &format!("/api/v1/search/books?q={term}"), &cookie)
             .await
             .1,
@@ -242,7 +246,7 @@ async fn s020_catalog_http_rechecks_session_and_age_without_seo_leak() {
         &format!("UPDATE users SET adult_enabled=FALSE WHERE id={actor}"),
     );
     let pro = get_as(&app, &path, &cookie).await.1;
-    check(&pro, &["basic", "pro"]);
+    check(&term, &pro, &["basic", "pro"]);
     assert!(!pro.contains("value=\"adult\""));
     assert!(pro.contains("value=\"pro_adult\""));
     assert_eq!(
@@ -251,12 +255,12 @@ async fn s020_catalog_http_rechecks_session_and_age_without_seo_leak() {
     );
     let (status, filtered, _) = get_as(&app, &format!("{path}&age=pro_adult"), &cookie).await;
     assert_eq!(status, StatusCode::OK);
-    check(&filtered, &["pro"]);
+    check(&term, &filtered, &["pro"]);
     sql(
         &url,
         &format!("UPDATE user_level_grants SET is_active=FALSE WHERE user_id={actor}"),
     );
-    check(&get_as(&app, &path, &cookie).await.1, &["basic"]);
+    check(&term, &get_as(&app, &path, &cookie).await.1, &["basic"]);
     assert_eq!(
         get_as(&app, &format!("{path}&age=pro_adult"), &cookie)
             .await
@@ -267,7 +271,7 @@ async fn s020_catalog_http_rechecks_session_and_age_without_seo_leak() {
         &url,
         &format!("UPDATE sessions SET revoked_at=now() WHERE user_id={actor}"),
     );
-    check(&get_as(&app, &path, &cookie).await.1, &["basic"]);
+    check(&term, &get_as(&app, &path, &cookie).await.1, &["basic"]);
 }
 
 // Run the loopback fuzz campaign in the existing disposable commerce PG lane.
