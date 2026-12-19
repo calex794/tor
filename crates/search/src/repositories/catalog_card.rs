@@ -61,8 +61,48 @@ impl PgSearch {
             .collect::<Result<Vec<_>, _>>()?;
         let scope = self.catalog_scope();
         let sql = scope.sql(SQL, 2);
+        // Keep the anonymous query unchanged. Recheck the live session in
+        // this statement and reuse the published-chapter aggregate.
+        let sql = if scope.digest.is_some() {
+            sql.replacen(
+                "SELECT books.id,",
+                "SELECT books.id, ch.read_count, ch.new_chapters,
+                 EXISTS (SELECT 1 FROM reader_library_items li
+                         WHERE li.user_id=viewer.id AND li.book_id=books.id) AS saved,",
+                1,
+            )
+            .replacen(
+                "FROM books",
+                "FROM books
+                 LEFT JOIN (
+                    SELECT u.id FROM sessions s JOIN users u ON u.id=s.user_id
+                    WHERE s.token_hash=$2::bytea AND s.revoked_at IS NULL
+                      AND s.expires_at>now() AND u.account_state='active'
+                 ) viewer ON TRUE
+                 LEFT JOIN reader_book_positions progress
+                   ON progress.user_id=viewer.id AND progress.book_id=books.id",
+                1,
+            )
+            .replacen(
+                "AS chapter_count,",
+                "AS chapter_count,
+                 count(done.chapter_id) AS read_count,
+                 count(*) FILTER (WHERE done.chapter_id IS NULL AND
+                   COALESCE(f.created_at,c.reader_released_at)>progress.updated_at) AS new_chapters,",
+                1,
+            )
+            .replacen(
+                "FROM chapters c",
+                "FROM chapters c
+                 LEFT JOIN reader_chapter_completions done
+                   ON done.user_id=viewer.id AND done.book_id=c.book_id AND done.chapter_id=c.id",
+                1,
+            )
+        } else {
+            sql.into_owned()
+        };
         // Only checked-in SQL fragments are composed. IDs and digest are bound.
-        let mut query = sqlx::query(sqlx::AssertSqlSafe(sql.into_owned())).bind(&ids);
+        let mut query = sqlx::query(sqlx::AssertSqlSafe(sql)).bind(&ids);
         if let Some(digest) = scope.digest {
             query = query.bind(digest.as_slice());
         }
@@ -77,7 +117,19 @@ impl PgSearch {
                     let id: i64 = row.try_get("id")?;
                     let count: i64 = row.try_get("chapter_count")?;
                     let section: String = row.try_get("catalog_section")?;
+                    let (saved, read_count, new_chapters) = if scope.digest.is_some() {
+                        (
+                            row.try_get("saved")?,
+                            row.try_get("read_count")?,
+                            row.try_get("new_chapters")?,
+                        )
+                    } else {
+                        (false, 0, 0)
+                    };
                     Ok(CatalogCardMeta {
+                        saved,
+                        read_count,
+                        new_chapters,
                         id: u64::try_from(id)
                             .map_err(|_| sqlx::Error::Protocol("invalid book id".into()))?,
                         original_title: row.try_get("original_title")?,

@@ -2,7 +2,7 @@
 use super::{escape_html, CatalogExtra};
 use std::fmt::Write as _;
 
-pub(super) fn render(extra: Option<&CatalogExtra>) -> String {
+pub(super) fn render(extra: Option<&CatalogExtra>, authenticated: bool) -> String {
     let fallback = CatalogExtra::default();
     let extra = extra.unwrap_or(&fallback);
     let mut out = String::new();
@@ -48,6 +48,32 @@ pub(super) fn render(extra: Option<&CatalogExtra>) -> String {
         option(&mut out, value, label, extra.price.as_deref().unwrap_or(""));
     }
     out.push_str("</select></label>");
+    if authenticated {
+        out.push_str(r#"<label for="catalog-library">Библиотека<select class="ui-select" id="catalog-library" name="library">"#);
+        for (value, label) in [
+            ("", "Все книги"),
+            ("saved", "В библиотеке"),
+            ("not_saved", "Не в библиотеке"),
+            ("reading", "Читаю"),
+            ("read", "Прочитано"),
+            ("unread", "Не начато"),
+        ] {
+            option(
+                &mut out,
+                value,
+                label,
+                extra.library.as_deref().unwrap_or(""),
+            );
+        }
+        out.push_str("</select></label>");
+    }
+    for (key, label, bound) in [
+        ("price_min", "Цена главы от, PC", extra.price_min),
+        ("price_max", "Цена главы до, PC", extra.price_max),
+    ] {
+        let value = bound.map(crate::pc_amount::amount).unwrap_or_default();
+        write!(out, r#"<label for="catalog-{key}">{label}<input class="ui-input" inputmode="decimal" maxlength="20" id="catalog-{key}" name="{key}" value="{value}"></label>"#).expect("String");
+    }
     for (key, label, bound) in [
         ("min_chapters", "Глав от", extra.min_chapters),
         ("max_chapters", "Глав до", extra.max_chapters),
@@ -75,6 +101,11 @@ pub(super) fn render(extra: Option<&CatalogExtra>) -> String {
         ),
         ("exclude_genres", "Исключить жанры", &extra.exclude_genres),
         ("exclude_tags", "Исключить теги", &extra.exclude_tags),
+        (
+            "exclude_fandoms",
+            "Исключить фэндомы",
+            &extra.exclude_fandoms,
+        ),
     ] {
         let value = escape_html(&terms.join(", "));
         write!(out, r#"<label for="catalog-{key}">{label}<input class="ui-input" id="catalog-{key}" name="{key}" value="{value}" placeholder="Через запятую" maxlength="492"></label>"#).expect("String");

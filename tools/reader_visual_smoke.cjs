@@ -526,6 +526,20 @@ async function inspect(page, name, where) {
         await page.setViewportSize({ width: checkWidth, height });
         const navBox = await libraryTabs.boundingBox();
         assert(navBox, name + ': missing private library tabs');
+        const sidebar = await page.locator('.library-v10__sidebar').boundingBox();
+        const results = await page.locator('.library-v10__main').boundingBox();
+        assert(sidebar && results, name + ': V10 library workspace missing');
+        assert(await libraryTabs.locator('.library-v10__nav-group').count() === 3,
+          name + ': library navigation groups missing');
+        if (checkWidth > 820) {
+          assert(sidebar.x + sidebar.width <= results.x + 1,
+            name + ': library desktop sidebar overlaps results');
+        } else {
+          assert(sidebar.y + sidebar.height <= results.y + 1,
+            name + ': library mobile navigation overlaps results');
+        }
+        assert(await page.locator('.library-v10__main > .library-display-controls').count() === 1,
+          name + ': layout choices must be in the results toolbar');
         for (const label of ['Читаю', 'Сохранено', 'Обновления', 'Куплено']) {
           const tab = libraryTabs.getByRole('link', { name: label, exact: true });
           const box = await tab.boundingBox();

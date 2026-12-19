@@ -20,8 +20,11 @@ async function verifyOwnerToc(page, base, book, chapter, scheduledUtc, viewport,
   const properties = row.locator('a.owner-toc-properties[href="' + editorHref + '#chapter-properties"]');
   assert(await properties.count() === 1 && await properties.isVisible(),
     viewport + ': private chapter properties action missing');
-  assert(await page.getByRole('link', { name: 'Настройки книги', exact: true }).isVisible(),
-    viewport + ': book settings action missing');
+  const bookProperties = page.getByRole('link', { name: 'Свойства книги', exact: true });
+  assert(await bookProperties.count() === 1 && await bookProperties.isVisible(),
+    viewport + ': book properties action missing or duplicated');
+  assert(await bookProperties.getAttribute('href') === '/me/books/' + book + '/settings',
+    viewport + ': book properties action has an incorrect destination');
   assert(!(await page.content()).includes('PRIVATE S058 browser content'),
     viewport + ': TOC contains private chapter body');
   await inspect(page, viewport, 'shared-owner-toc');

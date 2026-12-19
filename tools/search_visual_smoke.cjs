@@ -9,7 +9,6 @@ const base = 'http://127.0.0.1:3098';
 const dbUrl = process.env.APP_URL;
 const shots = process.env.TOR_SEARCH_SHOTS || 'search-shots';
 fs.mkdirSync(shots, { recursive: true });
-
 function assert(ok, reason) {
   if (!ok) throw new Error(reason);
 }
@@ -111,6 +110,97 @@ async function snapshot(page, name) {
     name + ': missing catalog heading');
   await page.screenshot({ path: path.join(shots, 'search-' + name + '.png'), fullPage: true });
 }
+// SEARCH-V2.1: verify the approved shared shell on the actual SSR page.
+async function assertHeaderContrast(page, viewport) {
+  const ratio = await page.locator('.site-header__login').evaluate(node => {
+    const luminance = value => {
+      const channels = value.match(/[\d.]+/g).slice(0, 3).map(n => {
+        const c = Number(n) / 255;
+        return c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4;
+      });
+      return .2126 * channels[0] + .7152 * channels[1] + .0722 * channels[2];
+    };
+    const css = getComputedStyle(node);
+    const fg = luminance(css.color);
+    const bg = luminance(css.backgroundColor);
+    return (Math.max(fg, bg) + .05) / (Math.min(fg, bg) + .05);
+  });
+  assert(ratio >= 4.5, viewport + ': header login contrast ' + ratio.toFixed(2));
+}
+async function verifyHeaderGeometry(page, viewport) {
+  const reply = await page.goto(base + '/catalog', { waitUntil: 'load' });
+  assert(reply && reply.status() === 200, viewport + ': signed-in catalogue unavailable');
+  const metrics = await page.evaluate(() => {
+    const nick = document.querySelector('.site-header__profile-name');
+    if (!nick) throw new Error('verified profile nickname missing');
+    const selectors = [
+      '.site-header-search', '.site-header__profile',
+      '.site-appearance__trigger', '.site-header__logout',
+    ];
+    const bounds = () => selectors.map(selector => {
+      const rect = document.querySelector(selector)?.getBoundingClientRect();
+      return rect ? [rect.x, rect.y, rect.width, rect.height] : [0, 0, 0, 0];
+    });
+    const saved = nick.textContent;
+    nick.textContent = 'Мария';
+    const short = bounds();
+    nick.textContent = 'Алексей';
+    const other = bounds();
+    nick.textContent = 'ОченьДлинныйНик'.repeat(12);
+    const long = bounds();
+    const hidden = getComputedStyle(nick).display === 'none';
+    const clipped = nick.scrollWidth > nick.clientWidth &&
+      getComputedStyle(nick).textOverflow === 'ellipsis';
+    nick.textContent = saved;
+    const shift = Math.max(...short.flatMap((row, i) =>
+      row.flatMap((n, j) => [Math.abs(n - other[i][j]), Math.abs(n - long[i][j])])
+    ));
+    return { shift, hidden, clipped, width: innerWidth };
+  });
+  assert(metrics.shift <= .1, viewport + ': nickname shifted header ' + JSON.stringify(metrics));
+  assert(metrics.width <= 900 ? metrics.hidden : metrics.clipped,
+    viewport + ': long nickname does not obey fixed-slot contract ' + JSON.stringify(metrics));
+  console.log('SEARCH_V2_HEADER ' + viewport + ' PASS shift_px=' + metrics.shift);
+}
+async function verifyQuickSearch(page, id, viewport, expected) {
+  const input = page.locator('#tor-header-search');
+  const q = 'Книга поиска F03 ' + viewport;
+  assert(await input.getAttribute('role') === 'combobox',
+    viewport + ': interactive header was not initialized under real CSP');
+  const response = page.waitForResponse(reply => {
+    const url = new URL(reply.url());
+    return url.pathname === '/api/v1/search/suggestions' && url.searchParams.get('q') === q;
+  }, { timeout: 10000 });
+  await input.fill(q);
+  const reply = await response;
+  assert(reply.status() === 200, viewport + ': quick suggestion HTTP ' + reply.status());
+  const books = await reply.json();
+  assert(Array.isArray(books) && books.length <= 8,
+    viewport + ': quick suggestion limit/shape violated');
+  assert(books.some(book => book.id === id) === expected,
+    viewport + ': quick suggestion visibility differs from live publication');
+  const panel = page.locator('#tor-header-suggestions');
+  const hit = panel.locator('a[href="/books/' + id + '"]');
+  const all = panel.locator('.site-header-search__all');
+  await all.waitFor({ state: 'visible', timeout: 10000 });
+  assert((await hit.count() === 1) === expected,
+    viewport + ': incorrect suggestion rendered');
+  if (expected) {
+    assert(await hit.isVisible(), viewport + ': published quick result invisible');
+    assert((await hit.innerText()).includes('Глав: 1'),
+      viewport + ': actual published chapter metadata missing');
+    const footer = new URL(await all.getAttribute('href'), base);
+    assert(footer.searchParams.get('q') === q && footer.searchParams.get('sort') === 'relevance',
+      viewport + ': quick/full result link diverges');
+    await input.press('ArrowDown');
+    assert(await panel.locator('[aria-selected="true"]').count() === 1,
+      viewport + ': quick keyboard selection missing');
+    await page.screenshot({ path: path.join(shots, 'search-quick-' + viewport + '.png') });
+  }
+  await input.press('Escape');
+  assert(await panel.isHidden(), viewport + ': Escape did not dismiss suggestions');
+  console.log('SEARCH_V2_QUICK ' + viewport + ' PASS published=' + expected);
+}
 // H-10: inspect the real PostgreSQL-backed BookCard, not an injected HTML
 // mock. V5 retains 2:3 covers, two-line titles and live genre/chapter facts.
 async function verifyOriginalBookCard(page, id, viewport) {
@@ -163,6 +253,7 @@ async function verifyOriginalBookCard(page, id, viewport) {
     fullPage: true,
   });
   await page.emulateMedia({ colorScheme: 'dark' });
+  await assertHeaderContrast(page, viewport + '-dark-switch');
   const dark = await card.evaluate(node => {
     const c = node.querySelector('.book-mini-card__cover');
     return getComputedStyle(c).backgroundColor;
@@ -174,6 +265,7 @@ async function verifyOriginalBookCard(page, id, viewport) {
     fullPage: true,
   });
   await page.emulateMedia({ colorScheme: 'light' });
+  await assertHeaderContrast(page, viewport + '-light-switch');
 }
 
 // Loop 02 V1: discovery is not successful just because a card was clicked.
@@ -279,6 +371,13 @@ async function discoveryToMeaningfulRead(browser, viewport, width, height, bookI
       viewport + ': reader login did not restore completed state');
     assert(pg('SELECT count(*) FROM reader_chapter_completions WHERE chapter_id=' + chapterId) === '1',
       viewport + ': reader login duplicated a completion');
+    for (const [state, expected] of [['read', true], ['unread', false], ['reading', false]]) {
+      const result = await reader.goto(base + '/catalog?' + new URLSearchParams({ ...filters, library: state }));
+      assert(result.status() === 200 && (await bookLink(reader, bookId).count() === 1) === expected,
+        viewport + ': completed book in wrong reading state ' + state);
+      if (expected) assert(await reader.locator('.catalog-v5__reader').getByText('Прочитано 1/1').isVisible(),
+        viewport + ': completed count absent from real catalog');
+    }
     console.log('TOR Loop 02 ' + viewport +
       ' PASS: guest discovery -> public sample -> authenticated ChapterCompletedV1 exactly once');
   } finally {
@@ -361,6 +460,33 @@ async function draftBook(page, viewport) {
         await search(guest, filters);
         assert(await bookLink(guest, id).isVisible(), viewport + ': public book not found');
         await verifyOriginalBookCard(guest, id, viewport);
+        await verifyHeaderGeometry(page, viewport);
+        await verifyQuickSearch(guest, id, viewport, true);
+        const advanced = new URLSearchParams({
+          q: 'Книга поиска F03 ' + viewport,
+          min_chapters: '1', max_chapters: '1', price: 'free_only',
+          price_min: '0,00', price_max: '0', view: 'list', sort: 'relevance',
+          include_genres: 'фэнтези,приключения', exclude_fandoms: 'not-this-fandom'
+        });
+        const selected = await guest.goto(base + '/catalog?' + advanced);
+        assert(selected.status() === 200 && await bookLink(guest, id).isVisible(),
+          viewport + ': advanced intersection lost published book');
+        assert(await guest.locator('select[name="library"]').count() === 0,
+          viewport + ': anonymous library controls');
+        for (const [query, status] of [['library=saved', 403], ['age=adult', 403],
+          ['price_min=1&price_max=0.99', 400], ['price_min=1.255', 400]]) {
+          const denied = await guest.request.get(base + '/catalog?' + query);
+          assert(denied.status() === status, viewport + ': invalid selection ' + query);
+        }
+        advanced.set('library', 'unread');
+        const own = await page.goto(base + '/catalog?' + advanced);
+        assert(own.status() === 200 && await bookLink(page, id).isVisible(),
+          viewport + ': signed unread facet did not return the new book');
+        assert((own.headers()['cache-control'] || '').includes('no-store'),
+          viewport + ': personal catalog must not be cached');
+        assert(await page.locator('#catalog-library').inputValue() === 'unread',
+          viewport + ': selected reading state missing');
+        await search(guest, filters);
         const native = await browser.newContext({
           viewport: { width, height }, javaScriptEnabled: false,
         });
@@ -451,6 +577,7 @@ async function draftBook(page, viewport) {
         for (const phase of ['hold', 'draft', 'deleted']) {
           changeBook(id, phase);
           if (phase === 'hold') {
+            await verifyQuickSearch(guest, id, viewport, false);
             const home = await guest.goto(base + '/', { waitUntil: 'load' });
             assert(home && home.status() === 200, viewport + ': homepage after hold unavailable');
             assert(await guest.locator('a[href="/books/' + id + '"]').count() === 0,

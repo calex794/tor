@@ -198,7 +198,11 @@ fn render(rows: &[ModerationBook], csrf: &str) -> String {
                 <a href="/moderation/books/deletions">Удаление</a>
                 <a href="/moderation/books/control" aria-current="page">Контроль</a>
               </nav>
-              <p><a href="/moderation/books/reviews">Журнал рассмотренных заявок</a></p>
+              <nav class="mod-tools" aria-label="Дополнительные разделы модерации">
+                <a href="/moderation/books/reviews">Журнал рассмотренных заявок</a>
+                <a href="/moderation/books/alerts">Сигналы ожидания</a>
+                <a href="/moderation/layers/covers">Обложки пакетов</a>
+              </nav>
               <p>Контроль видимости и удержаний — не подтверждение заявки.</p>
               <p>Удержание не меняет авторскую публикацию и не создаёт
               административное право на платные главы.</p>

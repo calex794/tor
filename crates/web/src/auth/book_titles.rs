@@ -27,15 +27,10 @@ pub(super) fn router() -> Router<AuthState> {
     Router::new().route("/me/books/{id}/settings/titles", get(edit).post(save))
 }
 
-fn render(id: i64, book: &OwnedBookTitles, csrf: &str) -> Html<String> {
+pub(super) fn form(id: i64, book: &OwnedBookTitles, csrf: &str) -> String {
     let alt = |index: usize| book.alternatives.get(index).map_or("", String::as_str);
-    let content = format!(
-        r#"<section class="section auth-section"><div class="container">
-        <div class="auth-card author-card">
-        <h1>Названия книги «{}»</h1>
-        <p>Изменения проверяются на повторы во всех названиях книг с тем же языком перевода.
-        Совпадение с чужой закрытой книгой не раскрывает её данные.</p>
-        <form class="auth-form" method="post" action="/me/books/{id}/settings/titles">
+    format!(
+        r#"<form class="auth-form" method="post" action="/me/books/{id}/settings/titles">
         <input type="hidden" name="csrf_token" value="{}">
         <input type="hidden" name="expected_revision" value="{}">
         <label for="s020-title">Основное название</label>
@@ -50,9 +45,7 @@ fn render(id: i64, book: &OwnedBookTitles, csrf: &str) -> Html<String> {
         <input id="s020-alt3" name="alt_title_3" maxlength="200" value="{}">
         <p>Здесь меняются только названия, не публикация, покупки или ссылки на источник.</p>
         <button class="button" type="submit">Сохранить названия</button>
-        </form><p><a href="/me/books/{id}/settings">Все настройки книги</a></p>
-        </div></div></section>"#,
-        pages::escape_html(&book.title),
+        <button type="reset" class="ui-button ui-button--ghost">Отменить изменения</button></form>"#,
         pages::escape_html(csrf),
         book.revision,
         pages::escape_html(&book.title),
@@ -60,6 +53,20 @@ fn render(id: i64, book: &OwnedBookTitles, csrf: &str) -> Html<String> {
         pages::escape_html(&book.original_title),
         pages::escape_html(alt(1)),
         pages::escape_html(alt(2)),
+    )
+}
+
+fn render(id: i64, book: &OwnedBookTitles, csrf: &str) -> Html<String> {
+    let fields = form(id, book, csrf);
+    let content = format!(
+        r#"<section class="section auth-section"><div class="container">
+        <div class="auth-card author-card">
+        <h1>Названия книги «{}»</h1>
+        <p>Изменения проверяются на повторы во всех названиях книг с тем же языком перевода.
+        Совпадение с чужой закрытой книгой не раскрывает её данные.</p>
+        {fields}<p><a href="/me/books/{id}/settings">Все настройки книги</a></p>
+        </div></div></section>"#,
+        pages::escape_html(&book.title),
     );
     pages::layout("Названия книги", "Редактирование названий.", &content)
 }

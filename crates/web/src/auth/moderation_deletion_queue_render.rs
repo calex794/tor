@@ -90,7 +90,11 @@ pub(super) fn render_deletion_queue(
                  <a href="/moderation/books/deletions" aria-current="page">Удаление ({deletion_count})</a>
                  <a href="/moderation/books/control">Контроль</a>
                </nav>
-              <p><a href="/moderation/books/reviews">Журнал рассмотренных заявок</a></p>
+              <nav class="mod-tools" aria-label="Дополнительные разделы модерации">
+                <a href="/moderation/books/reviews">Журнал рассмотренных заявок</a>
+                <a href="/moderation/books/alerts">Сигналы ожидания</a>
+                <a href="/moderation/layers/covers">Обложки пакетов</a>
+              </nav>
                <h2>Заявки на удаление книг</h2>
                <form method="get" action="/moderation/books/deletions" class="admin-report-filters">
                  <div class="admin-report-field"><label for="deletion-search">Поиск по названию или ID книги</label>

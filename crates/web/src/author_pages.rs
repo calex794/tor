@@ -52,6 +52,11 @@ fn render_index(
                 (_, "active", "draft") => ("Черновик", "is-draft"),
                 _ => ("Статус неизвестен", "is-draft"),
             };
+            let workspace = if status_class == "is-published" {
+                format!("/books/{}", book.id)
+            } else {
+                format!("/me/books/{}", book.id)
+            };
             let chapter = book.last_chapter_no.map_or_else(
                 || "Глав пока нет".to_owned(),
                 |number| format!("Последняя добавленная глава №{number}"),
@@ -60,13 +65,16 @@ fn render_index(
                 &mut list,
                 r#"<li class="author-workspace__book">
 <div class="author-workspace__book-summary">{cover}<div>
-<h3><a class="author-book-link" href="/me/books/{id}">{title}</a></h3>
+<h3><a class="author-book-link" href="{workspace}">{title}</a></h3>
 <span class="author-book-state {status_class}">{status}</span>
 <p>{chapter}</p></div></div>
-<a class="ui-button ui-button--primary" href="/me/books/{id}">Управлять книгой</a>
+<a class="ui-button ui-button--primary" href="{workspace}">Управлять книгой</a>
 <details class="author-workspace__more"><summary>Другие действия</summary>
 <div class="author-workspace__actions">
-<a class="text-link" href="/me/books/{id}/settings">Настройки</a>
+<a class="text-link" href="/me/books/{id}/settings">Свойства книги</a>
+<a class="text-link" href="/me/books/{id}/chapters/new">Добавить главу</a>
+<a class="text-link" href="/me/books/{id}/chapters/import">Импорт глав</a>
+<a class="text-link" href="/me/books/{id}/settings/delayed-publication">Расписание публикации</a>
 <a class="text-link" href="/me/books/{id}/recommendations">Рекомендации</a>
 <a class="text-link" href="/books/{id}/stats/reading?days=7">Чтение и продажи</a>
 <a class="text-link" href="/me/stats/continuations">Статистика продолжений</a>
@@ -443,7 +451,7 @@ mod tests {
         assert!(empty.contains("href=\"/me/books\" aria-current=\"page\""));
         assert!(empty.contains("name=\"csrf_token\" value=\"&lt;csrf&gt;\""));
         assert!(!empty.contains("author-workspace__book\""));
-        let books: Vec<_> = (1..=100)
+        let mut books: Vec<_> = (1..=100)
             .map(|id| OwnedBookCard {
                 id,
                 title: format!(
@@ -456,7 +464,17 @@ mod tests {
                 last_chapter_no: Some(12),
             })
             .collect();
+        books[0].visibility = "public".into();
+        books[1].visibility = "public".into();
+        books[1].visibility_status = "blocked".into();
+        books[2].visibility = "public".into();
+        books[2].awaiting_deletion = true;
         let html = index(&books, &covers, "csrf").0;
+        assert!(html.contains(r#"href="/books/1">Управлять книгой"#));
+        for id in [2, 3, 4] {
+            assert!(html.contains(&format!(r#"href="/me/books/{id}">Управлять книгой"#)));
+            assert!(!html.contains(&format!(r#"href="/books/{id}">Управлять книгой"#)));
+        }
         assert!(html.contains("/covers/100/card.webp"));
         assert!(!html.contains("/covers/99/card.webp"));
         assert!(html.contains("Последняя добавленная глава №12"));
