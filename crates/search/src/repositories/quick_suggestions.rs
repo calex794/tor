@@ -1,5 +1,5 @@
 //! SEARCH-V2.1: indexed, bounded prefix and title-alias suggestions.
-use super::{catalog::scoped_sql, discovery_match::discovery_match, PgSearch};
+use super::{catalog::scoped_sql, discovery_match::{discovery_match, relevance_rank}, PgSearch};
 use crate::domain::SearchError;
 use sqlx::Row;
 use std::time::Duration;
@@ -25,14 +25,9 @@ const SQL: &str = concat!(
     "
     WITH chosen AS MATERIALIZED (
     SELECT id,title,original_title,alt_titles,author_name,access_level,
-      CASE
-        WHEN translate(lower(normalize(title, NFKC)), 'ё', 'е') =
-             translate(lower(normalize($1::text, NFKC)), 'ё', 'е') THEN 0
-        WHEN starts_with(translate(lower(normalize(title, NFKC)), 'ё', 'е'),
-                         translate(lower(normalize($1::text, NFKC)), 'ё', 'е')) THEN 1
-        WHEN to_tsvector('simple'::regconfig, translate(lower(normalize(title, NFKC)), 'ё', 'е'))
-             @@ plainto_tsquery('simple'::regconfig, translate(lower(normalize($1::text, NFKC)), 'ё', 'е')) THEN 2
-        ELSE 3 END AS match_rank
+    ",
+    relevance_rank!(),
+    " AS match_rank
     FROM books
     WHERE visibility='public' AND visibility_status='active'
       AND access_level='basic' AND lifecycle_status<>'pending_deletion'
