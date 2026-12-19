@@ -282,6 +282,13 @@ async fn audience_admin_live_authority_real_c_progress_replay_and_database_failu
             status == StatusCode::OK
         );
         assert_eq!(html.contains("flow-book-sales"), status == StatusCode::OK);
+        assert_eq!(html.contains("flow-layer-sales"), status == StatusCode::OK);
+    }
+    for query in ["days=7&layer_id=0", "days=7&layer_id=1&book_id=1"] {
+        let path = format!("/odmen/audience/commerce?{query}");
+        let response = call(&app, "GET", &path, &cookies[0], "", "").await;
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        private(&response);
     }
     let sales = format!("/odmen/audience/commerce?days=7&book_id={book}");
     for (cookie, status) in [

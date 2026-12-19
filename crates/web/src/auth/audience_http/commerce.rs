@@ -88,7 +88,7 @@ pub(super) async fn page(
             Err(_) => return secure(StatusCode::SERVICE_UNAVAILABLE),
         }
         if let Some(report) = &report {
-                write!(body, "<h2>№{book} · {}</h2>", escape_html(&report.title)).expect("String");
+            write!(body, "<h2>№{book} · {}</h2>", escape_html(&report.title)).expect("String");
         }
         crate::auth::book_reading_stats::sales_section(&mut body, report.as_ref(), true);
     } else {
