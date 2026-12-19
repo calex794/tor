@@ -60,8 +60,11 @@ fn render_cards(
                 .collect::<Vec<_>>()
                 .join(" · ");
             if !genres.is_empty() {
-                write!(details, r#"<div class="book-mini-card__meta">{genres}</div>"#)
-                    .expect("format genres");
+                write!(
+                    details,
+                    r#"<div class="book-mini-card__meta">{genres}</div>"#
+                )
+                .expect("format genres");
             }
         } else if let Some(author) = book
             .author_name
