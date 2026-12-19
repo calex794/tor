@@ -5,18 +5,23 @@
   const LEGACY_IDS = Object.freeze(['latest', 'releases', 'editorial', 'rising', 'genres']);
   const DAY_IDS = Object.freeze([...LEGACY_IDS, 'day']);
   const PREVIOUS_IDS = Object.freeze([...DAY_IDS, 'discovery']);
-  const IDS = Object.freeze(['latest', 'packages', 'releases', 'editorial', 'rising', 'genres', 'day', 'discovery', 'completed', 'collections']);
+  const V10_IDS = Object.freeze(['latest', 'packages', 'releases', 'editorial', 'rising', 'genres', 'day', 'discovery', 'completed', 'collections']);
+  const IDS = Object.freeze(['recommendations', 'day', 'latest', 'packages', 'releases', 'editorial', 'rising', 'discovery', 'genres', 'completed', 'collections']);
+  const COOKIE = 'tor-home-hidden-v1';
+  const HIDABLE = new Set(IDS.filter(id => id !== 'editorial'));
   const VALID = new Set(IDS);
 
   function normalize(value) {
     if (!Array.isArray(value)) return IDS.slice();
-    for (const previous of [LEGACY_IDS, DAY_IDS, PREVIOUS_IDS]) {
+    for (const previous of [LEGACY_IDS, DAY_IDS, PREVIOUS_IDS, V10_IDS]) {
       if (value.length === previous.length && new Set(value).size === previous.length &&
           value.every(id => previous.includes(id))) {
+        if (value.every((id, i) => id === previous[i])) return IDS.slice();
         const order = value.slice();
         for (const id of PREVIOUS_IDS) if (!order.includes(id)) order.push(id);
-        order.splice(order.indexOf('latest') + 1, 0, 'packages');
-        return [...order, 'completed', 'collections'];
+        if (!order.includes('packages')) order.splice(order.indexOf('latest') + 1, 0, 'packages');
+        for (const id of ['completed', 'collections']) if (!order.includes(id)) order.push(id);
+        return ['recommendations', ...order];
       }
     }
     if (value.length !== IDS.length || new Set(value).size !== IDS.length ||
@@ -32,6 +37,18 @@
   function write(order) {
     try { window.localStorage.setItem(KEY, JSON.stringify(order)); }
     catch (_) { /* A blocked preference store must never break reading. */ }
+  }
+  function readHidden() {
+    const raw = String(document.cookie || '').split(';')
+      .map(value => value.trim()).find(value => value.startsWith(COOKIE + '='));
+    if (!raw) return new Set();
+    const ids = raw.slice(COOKIE.length + 1).split('.').filter(Boolean);
+    return ids.every(id => HIDABLE.has(id)) ? new Set(ids) : new Set();
+  }
+  function saveHidden(hidden) {
+    document.cookie = COOKIE + '=' + IDS.filter(id => hidden.has(id)).join('.') +
+      '; Path=/; Max-Age=31536000; SameSite=Lax' +
+      (window.location.protocol === 'https:' ? '; Secure' : '');
   }
   function init() {
     const container = document.querySelector('[data-tor-home-blocks]');
@@ -62,15 +79,20 @@
       return block.tagName === 'SECTION' || block.querySelector('section') !== null;
     };
     let order = read();
+    const hidden = readHidden();
+    const isShown = id => available(id) && !hidden.has(id);
 
     function apply() {
-      const active = order.filter(available);
+      const active = order.filter(isShown);
       // Only already-generated DOM nodes move: exact anchors, per-response
       // opaque proofs and the same card elements survive without cloning.
       for (const id of order) container.appendChild(blocks.get(id));
       for (const id of order) {
         const item = items.get(id);
-        item.hidden = !available(id);
+        item.hidden = !available(id) && !hidden.has(id);
+        blocks.get(id).hidden = hidden.has(id);
+        const checkbox = item.querySelector('[data-tor-home-visible]');
+        if (checkbox) checkbox.checked = !hidden.has(id);
         list.appendChild(item);
         const at = active.indexOf(id);
         const up = item.querySelector('[data-tor-home-direction="up"]');
@@ -78,7 +100,7 @@
         if (up) up.disabled = at <= 0;
         if (down) down.disabled = at < 0 || at === active.length - 1;
       }
-      picker.hidden = active.length < 2;
+      picker.hidden = active.length < 1 && hidden.size === 0;
     }
 
     picker.addEventListener('click', event => {
@@ -86,11 +108,18 @@
       if (!target || !picker.contains(target)) return;
       if (target.hasAttribute('data-tor-home-reset')) {
         order = IDS.slice();
+        if (hidden.size) {
+          hidden.clear();
+          saveHidden(hidden);
+          write(order);
+          window.location.reload();
+          return;
+        }
       } else {
         const id = target.getAttribute('data-tor-home-id');
         const direction = target.getAttribute('data-tor-home-direction');
-        if (!VALID.has(id) || !available(id) || !['up', 'down'].includes(direction)) return;
-        const active = order.filter(available);
+        if (!VALID.has(id) || !isShown(id) || !['up', 'down'].includes(direction)) return;
+        const active = order.filter(isShown);
         const index = active.indexOf(id);
         const other = active[index + (direction === 'up' ? -1 : 1)];
         if (!other) return;
@@ -107,6 +136,15 @@
         : target;
       focusControl?.focus?.({ preventScroll: true });
       write(order);
+    });
+    picker.addEventListener('change', event => {
+      const input = event.target;
+      const id = input.getAttribute?.('data-tor-home-visible');
+      if (!HIDABLE.has(id)) return;
+      if (input.checked) hidden.delete(id);
+      else hidden.add(id);
+      saveHidden(hidden);
+      window.location.reload();
     });
     window.addEventListener('storage', event => {
       if (event.key !== KEY) return;

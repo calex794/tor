@@ -12,7 +12,7 @@ use tor_recommendations::repositories::{
 use tor_search::repositories::showcases::{DayPopularityCache, HomeRankPeriod, HomeRanksCache};
 
 use super::rank_panel::{self, Period, RankedCards};
-use super::{active_reading, groups};
+use super::{active_reading, groups, visibility::Visibility};
 
 const DAY: &str = r#"<div data-tor-home-block="day"></div>"#;
 const DISCOVERY: &str = r#"<div data-tor-home-block="discovery"></div>"#;
@@ -195,9 +195,12 @@ pub(super) async fn select(
     state: &AppState,
     digest: Option<[u8; 32]>,
     period: Period,
+    visible: Visibility,
 ) -> Selection {
-    let day_enabled = state.optional_home_shelves.day.is_some();
-    let discovery_enabled = state.optional_home_shelves.discovery.is_some() && digest.is_some();
+    let day_enabled = state.optional_home_shelves.day.is_some() && visible.shows("day");
+    let discovery_enabled = state.optional_home_shelves.discovery.is_some()
+        && digest.is_some()
+        && visible.shows("discovery");
     let started = Instant::now();
     // Independent optional reads may time out separately, but their deadlines
     // run concurrently. Neither delays the other by another full budget.
@@ -223,7 +226,8 @@ pub(super) async fn select(
             Vec::new()
         }
     };
-    let rank_ready = day_enabled
+    let rank_ready = visible.shows("releases")
+        && state.optional_home_shelves.day.is_some()
         && state
             .optional_home_shelves
             .ranks
@@ -239,10 +243,25 @@ pub(super) async fn select(
                 .into_iter()
                 .any(|period| !snapshot.entries(period).is_empty())
             });
-    let rank = tokio::time::timeout(SELECT_BUDGET, rank_cards(state, digest, period));
-    let rising = tokio::time::timeout(SELECT_BUDGET, rising_cards(state, digest));
-    let extras = tokio::time::timeout(SELECT_BUDGET, groups::select(state, digest));
+    let rank = tokio::time::timeout(SELECT_BUDGET, async {
+        if visible.shows("releases") {
+            rank_cards(state, digest, period).await
+        } else {
+            Vec::new()
+        }
+    });
+    let rising = tokio::time::timeout(SELECT_BUDGET, async {
+        if visible.shows("rising") {
+            rising_cards(state, digest).await
+        } else {
+            Vec::new()
+        }
+    });
+    let extras = tokio::time::timeout(SELECT_BUDGET, groups::select(state, digest, visible));
     let completed = tokio::time::timeout(SELECT_BUDGET, async {
+        if !visible.shows("completed") {
+            return Vec::new();
+        }
         let Some(catalog) = state.postgres.as_ref() else {
             return Vec::new();
         };
@@ -255,10 +274,13 @@ pub(super) async fn select(
             .map(super::card)
             .collect::<Vec<_>>()
     });
-    let active = tokio::time::timeout(
-        SELECT_BUDGET,
-        active_reading::cards(state, digest, state.optional_home_shelves.active.as_ref()),
-    );
+    let active = tokio::time::timeout(SELECT_BUDGET, async {
+        if visible.shows("releases") {
+            active_reading::cards(state, digest, state.optional_home_shelves.active.as_ref()).await
+        } else {
+            Vec::new()
+        }
+    });
     let (day, discovery, rank, rising, extras, completed, active) =
         tokio::join!(day, discovery, rank, rising, extras, completed, active);
     Selection {

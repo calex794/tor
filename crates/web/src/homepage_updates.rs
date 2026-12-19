@@ -5,6 +5,7 @@ mod groups;
 pub(super) mod optional_shelves;
 mod rank_panel;
 mod shelf_allocation;
+pub(crate) mod visibility;
 use super::{cover_http, pages, public_cards, AppState};
 use axum::{
     http::{header, HeaderValue, StatusCode},
@@ -67,13 +68,14 @@ async fn homepage_with_session(
     headers: &axum::http::HeaderMap,
     period: rank_panel::Period,
 ) -> Result<(Html<String>, Vec<i64>), StatusCode> {
+    let visible = visibility::Visibility::from_headers(headers);
     let Some(catalog) = state.postgres.as_ref() else {
         let books = public_cards(state.books.as_ref(), 6).await?;
         let occupied = books
             .iter()
             .filter_map(|book| i64::try_from(book.id).ok())
             .collect();
-        return Ok((pages::home(&books), occupied));
+        return Ok((Html(visible.apply(pages::home(&books).0)), occupied));
     };
     // The frozen historical debug acceptance schema predates topic settings.
     // Reuse REC's exact schema gate; never downgrade a live-schema failure.
@@ -89,20 +91,28 @@ async fn homepage_with_session(
         session_digest
     };
     let repository = PgShowcases::new(catalog.pool()).with_session_digest(session_digest);
-    let latest = RecentShowcases::new(&repository)
-        .latest_added(None, 24)
-        .await
-        .map_err(status)?
-        .into_iter()
-        .map(card)
-        .collect::<Vec<_>>();
-    let releases = ReleaseShowcases::new(&repository)
-        .recent_free_releases(24)
-        .await
-        .map_err(status)?
-        .into_iter()
-        .map(card)
-        .collect::<Vec<_>>();
+    let latest = if visible.shows("latest") || visible.shows("genres") {
+        RecentShowcases::new(&repository)
+            .latest_added(None, 24)
+            .await
+            .map_err(status)?
+            .into_iter()
+            .map(card)
+            .collect::<Vec<_>>()
+    } else {
+        Vec::new()
+    };
+    let releases = if visible.shows("releases") {
+        ReleaseShowcases::new(&repository)
+            .recent_free_releases(24)
+            .await
+            .map_err(status)?
+            .into_iter()
+            .map(card)
+            .collect::<Vec<_>>()
+    } else {
+        Vec::new()
+    };
 
     let editorial = state
         .editorial
@@ -115,7 +125,7 @@ async fn homepage_with_session(
         }
     };
     let (mut optional, priority) = tokio::join!(
-        optional_shelves::select(&state, session_digest, period),
+        optional_shelves::select(&state, session_digest, period, visible),
         priority
     );
     let mut reserved = priority
@@ -148,13 +158,14 @@ async fn homepage_with_session(
             .iter()
             .filter_map(|(book, _)| i64::try_from(book.id).ok()),
     );
-    let base = shelf_allocation::allocate(
+    let base = shelf_allocation::allocate_visible(
         latest,
         releases,
         std::mem::take(&mut optional.rising),
         &mut optional.day,
         &mut optional.discovery,
         &reserved,
+        visible,
     );
     let mut taken = reserved
         .iter()
@@ -230,7 +241,7 @@ async fn homepage_with_session(
     };
     excluded.sort_unstable();
     excluded.dedup();
-    Ok((html, excluded))
+    Ok((Html(visible.apply(html.0)), excluded))
 }
 
 #[cfg(test)]

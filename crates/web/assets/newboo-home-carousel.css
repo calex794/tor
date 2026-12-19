@@ -337,3 +337,7 @@
   .home-group-card { flex-basis: 214px; width: 214px; min-width: 214px; }
   .home-group-covers .book-mini-card__cover { flex-basis: 43px; width: 43px; height: 64.5px; }
 }
+
+/* Browser-local visibility overrides section grid/flex declarations. */
+[data-tor-home-block][hidden] { display: none !important; }
+.home-order-visible { display: flex; align-items: center; gap: 7px; cursor: pointer; }

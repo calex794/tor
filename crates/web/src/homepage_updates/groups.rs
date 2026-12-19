@@ -1,4 +1,5 @@
 //! Small public previews, not individual book cards or paid entitlements.
+use super::visibility::Visibility;
 use crate::{pages, AppState};
 use std::collections::HashSet;
 use std::fmt::Write;
@@ -23,15 +24,34 @@ impl Groups {
     }
 }
 
-pub(super) async fn select(state: &AppState, digest: Option<[u8; 32]>) -> Groups {
+pub(super) async fn select(
+    state: &AppState,
+    digest: Option<[u8; 32]>,
+    visible: Visibility,
+) -> Groups {
+    if !visible.shows("packages") && !visible.shows("collections") {
+        return Groups::default();
+    }
     let Some(catalog) = state.postgres.as_ref() else {
         return Groups::default();
     };
     let pool = catalog.pool();
     let collections = PgBookCollections::new(pool.clone());
     let (packages, public_collections) = tokio::join!(
-        layer_storefront::home_previews(&pool),
-        collections.home_previews()
+        async {
+            if visible.shows("packages") {
+                layer_storefront::home_previews(&pool).await
+            } else {
+                Ok(Vec::new())
+            }
+        },
+        async {
+            if visible.shows("collections") {
+                collections.home_previews().await
+            } else {
+                Ok(Vec::new())
+            }
+        }
     );
     let mut result = Groups {
         packages: packages.unwrap_or_default(),

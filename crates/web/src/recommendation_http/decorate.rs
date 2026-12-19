@@ -92,6 +92,9 @@ pub(super) async fn append(State(state): State<Runtime>, request: Request, next:
     let headers = request.headers().clone();
     let response = next.run(request).await;
     if !state.enabled
+        || (path == "/"
+            && !crate::homepage_updates::visibility::Visibility::from_headers(&headers)
+                .shows("recommendations"))
         || response.status() != StatusCode::OK
         || !response
             .headers()
@@ -161,6 +164,8 @@ pub(super) async fn append(State(state): State<Runtime>, request: Request, next:
     }
     let at = if shelf_book.is_some() {
         original.find("<!--READER_END_SHELF-->")
+    } else if surface == Surface::Home {
+        original.find("<!--HOME_RECOMMENDATIONS-->")
     } else {
         original.rfind("</main>")
     };
@@ -264,6 +269,8 @@ pub(super) async fn append(State(state): State<Runtime>, request: Request, next:
         html = html.replace("<!--READER_END_SHELF-->", "");
     } else if shelf_book.is_some() {
         html = html.replace("<!--READER_END_SHELF-->", &panel);
+    } else if surface == Surface::Home {
+        html = html.replacen("<!--HOME_RECOMMENDATIONS-->", &panel, 1);
     } else {
         html.insert_str(at, &panel);
     }
