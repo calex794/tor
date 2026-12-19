@@ -298,7 +298,7 @@ async fn book_page_collection_projection_and_atomic_creation() {
         public
     );
     let rows = collections
-        .public_containing_book(public_book, None)
+        .public_containing_book(public_book, None, None)
         .await
         .unwrap();
     assert_eq!(rows.len(), 1);
@@ -306,7 +306,7 @@ async fn book_page_collection_projection_and_atomic_creation() {
     assert_eq!(rows[0].visible_books, Some(1));
     assert_eq!(rows[0].cover_book_ids, vec![public_book]);
     assert!(collections
-        .public_containing_book(public_book, Some(public.id))
+        .public_containing_book(public_book, Some(public.id), None)
         .await
         .unwrap()
         .is_empty());
@@ -340,7 +340,7 @@ async fn book_page_collection_projection_and_atomic_creation() {
             Err(CollectionError::NotFound)
         );
         assert!(collections
-            .public_containing_book(denied, None)
+            .public_containing_book(denied, None, None)
             .await
             .unwrap()
             .is_empty());
@@ -365,8 +365,103 @@ async fn book_page_collection_projection_and_atomic_creation() {
         .await
         .unwrap();
     assert!(collections
-        .public_containing_book(public_book, None)
+        .public_containing_book(public_book, None, None)
         .await
         .unwrap()
         .is_empty());
+}
+
+#[tokio::test]
+#[ignore = "requires disposable tor_ci PostgreSQL"]
+async fn book_page_collection_previews_obey_current_age_rights() {
+    let (pool, owner, other, basic, _, adult) = fixture().await;
+    let service = PgBookCollections::new(pool.clone());
+    let pro: i64 = sqlx::query_scalar(
+        "INSERT INTO books(source_identity,target_language,title,visibility,access_level,owner_user_id)
+         VALUES($1,'ru','E07 Pro Preview','public','pro_adult',$2) RETURNING id",
+    )
+    .bind(format!("ci:e07:preview:pro:{owner}"))
+    .bind(owner)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        service
+            .create_for_book(owner, "Restricted", "public", &key(111), adult)
+            .await,
+        Err(CollectionError::NotFound)
+    );
+    sqlx::query("UPDATE users SET adult_enabled=TRUE WHERE id=$1")
+        .bind(owner)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let collection = service
+        .create_for_book(owner, "Mixed shelf", "public", &key(112), adult)
+        .await
+        .unwrap();
+    let rev = service
+        .add_book(owner, collection.id, collection.revision, basic)
+        .await
+        .unwrap();
+    assert_eq!(
+        service.add_book(owner, collection.id, rev, pro).await,
+        Err(CollectionError::NotFound)
+    );
+    for user in [owner, other] {
+        sqlx::query(
+            "INSERT INTO user_level_grants(user_id,level,source,is_active)
+             VALUES($1,'pro_adult','moderation',TRUE)",
+        )
+        .bind(user)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    service
+        .add_book(owner, collection.id, rev, pro)
+        .await
+        .unwrap();
+    for (viewer, expected) in [(None, 1), (Some(other), 2), (Some(owner), 3)] {
+        let rows = service
+            .public_containing_book(basic, None, viewer)
+            .await
+            .unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].visible_books, Some(expected));
+        if viewer != Some(owner) {
+            assert!(!rows[0].cover_book_ids.contains(&adult));
+        }
+        if viewer.is_none() {
+            assert_eq!(rows[0].cover_book_ids, vec![basic]);
+        }
+    }
+    assert!(service
+        .visible_book_title(adult, Some(other))
+        .await
+        .unwrap()
+        .is_none());
+    assert!(service
+        .public_containing_book(adult, None, Some(other))
+        .await
+        .unwrap()
+        .is_empty());
+    assert!(service
+        .visible_book_title(pro, Some(other))
+        .await
+        .unwrap()
+        .is_some());
+    sqlx::query(
+        "UPDATE user_level_grants SET is_active=FALSE WHERE user_id=$1 AND level='pro_adult'",
+    )
+    .bind(other)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let rows = service
+        .public_containing_book(basic, None, Some(other))
+        .await
+        .unwrap();
+    assert_eq!(rows[0].visible_books, Some(1));
+    assert_eq!(rows[0].cover_book_ids, vec![basic]);
 }
