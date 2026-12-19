@@ -27,7 +27,7 @@ struct Suggestion {
     access_level: String,
     cover: bool,
     work_rating: Option<String>,
-    chapter_count: u64,
+    chapter_count: Option<u64>,
 }
 
 fn validated_term(raw: &str) -> Result<Option<&str>, StatusCode> {
@@ -43,6 +43,37 @@ pub(super) async fn suggestions(
     Query(query): Query<SuggestionQuery>,
     headers: HeaderMap,
 ) -> Response {
+    let digest = public_reader_http::reader_session_digest(&state, &headers);
+    if query.q.trim().is_empty() && !query.q.chars().any(char::is_control) {
+        let books = state.optional_home_shelves.search_popular(digest).await;
+        let cards = books
+            .iter()
+            .map(|book| pages::PublicBookCard {
+                id: book.id,
+                title: book.title.clone(),
+                language: book.language.clone(),
+                author_name: None,
+                genres: Vec::new(),
+            })
+            .collect::<Vec<_>>();
+        let covers = suggestion_covers(&state, &cards).await;
+        let items = books
+            .into_iter()
+            .take(LIMIT)
+            .map(|book| Suggestion {
+                id: book.id.to_string(),
+                title: book.title,
+                author: book.author_name,
+                original_title: None,
+                matched_alias: None,
+                access_level: "basic".to_owned(),
+                cover: covers.contains(&book.id),
+                work_rating: None,
+                chapter_count: None,
+            })
+            .collect::<Vec<_>>();
+        return auth_cookies::private_response(Json(items), &[]);
+    }
     let term = match validated_term(&query.q) {
         Ok(Some(term)) => term,
         Ok(None) => return auth_cookies::private_response(Json(Vec::<Suggestion>::new()), &[]),
@@ -53,8 +84,7 @@ pub(super) async fn suggestions(
     };
     // Never accept age, viewer, cursor, or an arbitrary limit from the browser.
     // The existing search repository rechecks the live session on its SQL read.
-    let search =
-        search.with_session_digest(public_reader_http::reader_session_digest(&state, &headers));
+    let search = search.with_session_digest(digest);
     let found = match search.quick_suggestions(term).await {
         Ok(items) => items,
         Err(tor_search::SearchError::Invalid) => {
@@ -76,14 +106,7 @@ pub(super) async fn suggestions(
         })
         .collect();
     // One cover metadata batch, never N+1. Missing covers do not suppress hits.
-    let covers = tokio::time::timeout(
-        std::time::Duration::from_millis(150),
-        cover_http::cover_card_ids(state.covers.as_ref(), &cards),
-    )
-    .await
-    .ok()
-    .and_then(Result::ok)
-    .unwrap_or_default();
+    let covers = suggestion_covers(&state, &cards).await;
     let items = found
         .into_iter()
         .take(LIMIT)
@@ -96,10 +119,27 @@ pub(super) async fn suggestions(
             access_level: book.access_level,
             cover: covers.contains(&book.id),
             work_rating: book.work_rating,
-            chapter_count: book.chapter_count,
+            chapter_count: Some(book.chapter_count),
         })
         .collect::<Vec<_>>();
     auth_cookies::private_response(Json(items), &[])
+}
+
+async fn suggestion_covers(
+    state: &AppState,
+    cards: &[pages::PublicBookCard],
+) -> std::collections::HashSet<u64> {
+    if cards.is_empty() {
+        return std::collections::HashSet::new();
+    }
+    tokio::time::timeout(
+        std::time::Duration::from_millis(150),
+        cover_http::cover_card_ids(state.covers.as_ref(), cards),
+    )
+    .await
+    .ok()
+    .and_then(Result::ok)
+    .unwrap_or_default()
 }
 
 #[cfg(test)]
