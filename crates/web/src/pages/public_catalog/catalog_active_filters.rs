@@ -1,15 +1,32 @@
 //! Presentational NEwBOO active filter chips; no additional catalog queries.
-use super::{encode_search_term, escape_html, CatalogPageQuery};
+use super::{encode_search_term, escape_html, CatalogAge, CatalogDisplay, CatalogPageQuery};
 use std::fmt::Write;
 
-pub(super) fn render(request: &CatalogPageQuery<'_>) -> String {
-    let fields = [
+#[cfg(test)]
+fn render(request: &CatalogPageQuery<'_>) -> String {
+    render_with_view(request, CatalogDisplay::default())
+}
+
+pub(super) fn render_with_view(
+    request: &CatalogPageQuery<'_>,
+    display: CatalogDisplay<'_>,
+) -> String {
+    let extras = display
+        .extra
+        .map_or_else(Vec::new, |extra| extra.parameters());
+    let mut fields = vec![
         ("Поиск", "q", request.query),
         ("Язык", "language", request.language.unwrap_or("")),
         ("Жанр", "genre", request.genre.unwrap_or("")),
         ("Тег", "tag", request.tag.unwrap_or("")),
         ("Фэндом", "fandom", request.fandom.unwrap_or("")),
+        ("Возраст", "age", display.age.map_or("", CatalogAge::as_str)),
     ];
+    fields.extend(
+        extras
+            .iter()
+            .map(|(key, label, value)| (*label, *key, value.as_str())),
+    );
     let active: Vec<_> = fields
         .into_iter()
         .filter(|(_, _, value)| !value.trim().is_empty())
@@ -23,7 +40,7 @@ pub(super) fn render(request: &CatalogPageQuery<'_>) -> String {
          <span class=\"catalog-active-filters__label\">Активные фильтры</span>\
          <div class=\"catalog-active-filters__list\">",
     );
-    for (removed, (label, _, value)) in active.iter().enumerate() {
+    for (removed, (label, key, value)) in active.iter().enumerate() {
         // Removing a filter restarts at page one, but keeps every other
         // selected filter and the supported sort order.
         let mut params: Vec<String> = active
@@ -37,13 +54,25 @@ pub(super) fn render(request: &CatalogPageQuery<'_>) -> String {
         {
             params.push(format!("sort={}", request.sort));
         }
+        if let Some(view) = display.view {
+            params.push(format!("view={}", encode_search_term(view)));
+        }
         let href = if params.is_empty() {
             "/catalog".to_owned()
         } else {
             format!("/catalog?{}", params.join("&amp;"))
         };
         let safe_label = escape_html(label);
-        let safe_value = escape_html(value);
+        let safe_value = escape_html(match (*key, *value) {
+            ("age", _) => match display.age {
+                Some(age) => age.label(),
+                None => value,
+            },
+            ("price", "free_only") => "Полностью бесплатно",
+            ("price", "free") => "Есть бесплатные главы",
+            ("price", "paid") => "Есть платные главы",
+            _ => value,
+        });
         write!(
             html,
             r#"<a class="ui-chip ui-chip--active" href="{href}" aria-label="Убрать фильтр {safe_label}: {safe_value}"><span class="ui-chip__key">{safe_label}</span><span class="ui-chip__value">{safe_value}</span><span class="ui-chip__remove" aria-hidden="true">×</span></a>"#

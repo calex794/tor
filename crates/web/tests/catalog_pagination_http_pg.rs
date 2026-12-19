@@ -153,8 +153,8 @@ async fn s020_catalog_http_rechecks_session_and_age_without_seo_leak() {
         ("hidden", "'basic'", "hidden", "in_progress"),
     ] {
         sql(&url, &format!(
-            "INSERT INTO books(source_identity,target_language,title,visibility,visibility_status,lifecycle_status,access_level)
-             VALUES('ci:s020:http:{stamp}:{name}','ru','{term} {name}','public','{visibility}','{lifecycle}',{level})"
+            "INSERT INTO books(source_identity,target_language,title,visibility,visibility_status,lifecycle_status,access_level,owner_user_id,catalog_section,original_language,project_status)
+             VALUES('ci:s020:http:{stamp}:{name}','ru','{term} {name}','public','{visibility}','{lifecycle}',{level},{actor},'novels/chinese','zh','completed')"
         ));
     }
     let path = format!("/catalog?q={term}&sort=oldest");
@@ -171,6 +171,30 @@ async fn s020_catalog_http_rechecks_session_and_age_without_seo_leak() {
     let (status, anonymous, _) = get_as(&app, &path, "").await;
     assert_eq!(status, StatusCode::OK);
     check(&anonymous, &["basic"]);
+    let (status, refined, _) = get_as(
+        &app,
+        &format!("{path}&min_chapters=0&max_chapters=0&original_language=zh&project_status=completed&translator=S020%20catalog%20reader"),
+        "",
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    check(&refined, &["basic"]);
+    assert!(refined.contains("Найдено книг: 1"));
+    let (status, paid, _) = get_as(&app, &format!("{path}&price=paid"), "").await;
+    assert_eq!(status, StatusCode::OK);
+    check(&paid, &[]);
+    assert_eq!(
+        get_as(&app, &format!("{path}&min_chapters=10&max_chapters=1"), "")
+            .await
+            .0,
+        StatusCode::BAD_REQUEST
+    );
+    assert!(!anonymous.contains("value=\"adult\""));
+    assert!(!anonymous.contains("value=\"pro_adult\""));
+    assert_eq!(
+        get_as(&app, &format!("{path}&age=adult"), "").await.0,
+        StatusCode::FORBIDDEN
+    );
     let (status, basic, private) = get_as(&app, &path, &cookie).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(private.as_deref(), Some("no-store"));
@@ -180,7 +204,20 @@ async fn s020_catalog_http_rechecks_session_and_age_without_seo_leak() {
         &url,
         &format!("UPDATE users SET adult_enabled=TRUE WHERE id={actor}"),
     );
-    check(&get_as(&app, &path, &cookie).await.1, &["basic", "adult"]);
+    let adult = get_as(&app, &path, &cookie).await.1;
+    check(&adult, &["basic", "adult"]);
+    assert!(adult.contains("value=\"adult\""));
+    assert!(!adult.contains("value=\"pro_adult\""));
+    let (status, filtered, _) = get_as(&app, &format!("{path}&age=adult"), &cookie).await;
+    assert_eq!(status, StatusCode::OK);
+    check(&filtered, &["adult"]);
+    assert!(filtered.contains("Найдено книг: 1"));
+    assert_eq!(
+        get_as(&app, &format!("{path}&age=pro_adult"), &cookie)
+            .await
+            .0,
+        StatusCode::FORBIDDEN
+    );
     sql(
         &url,
         &format!(
@@ -204,12 +241,28 @@ async fn s020_catalog_http_rechecks_session_and_age_without_seo_leak() {
         &url,
         &format!("UPDATE users SET adult_enabled=FALSE WHERE id={actor}"),
     );
-    check(&get_as(&app, &path, &cookie).await.1, &["basic", "pro"]);
+    let pro = get_as(&app, &path, &cookie).await.1;
+    check(&pro, &["basic", "pro"]);
+    assert!(!pro.contains("value=\"adult\""));
+    assert!(pro.contains("value=\"pro_adult\""));
+    assert_eq!(
+        get_as(&app, &format!("{path}&age=adult"), &cookie).await.0,
+        StatusCode::FORBIDDEN
+    );
+    let (status, filtered, _) = get_as(&app, &format!("{path}&age=pro_adult"), &cookie).await;
+    assert_eq!(status, StatusCode::OK);
+    check(&filtered, &["pro"]);
     sql(
         &url,
         &format!("UPDATE user_level_grants SET is_active=FALSE WHERE user_id={actor}"),
     );
     check(&get_as(&app, &path, &cookie).await.1, &["basic"]);
+    assert_eq!(
+        get_as(&app, &format!("{path}&age=pro_adult"), &cookie)
+            .await
+            .0,
+        StatusCode::FORBIDDEN
+    );
     sql(
         &url,
         &format!("UPDATE sessions SET revoked_at=now() WHERE user_id={actor}"),

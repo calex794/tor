@@ -1,6 +1,6 @@
 //! F-02: PostgreSQL keyset catalog. All predicates precede pagination.
 //! Oldest and newest use fixed SQL, never a client-provided ORDER BY fragment.
-use super::CatalogFacets;
+use super::{catalog_age::CatalogScope, CatalogFacets};
 use crate::domain::{CatalogSort, SearchBook, SearchError, SearchPage};
 use sqlx::{PgPool, Row};
 use std::borrow::Cow;
@@ -64,14 +64,15 @@ pub(super) async fn read_page(
     after: i64,
     limit: usize,
     sort: CatalogSort,
-    digest: Option<&[u8; 32]>,
+    scope: CatalogScope<'_>,
 ) -> Result<SearchPage, SearchError> {
+    let digest = scope.digest;
     let base = match sort {
         CatalogSort::Oldest => ASCENDING,
         CatalogSort::Newest => DESCENDING,
         _ => return Err(SearchError::Invalid),
     };
-    let sql = scoped_sql(base, digest, 8);
+    let sql = scope.sql(base, 8);
     // scoped_sql combines static SQL with a fixed bind index; values stay bound.
     let mut query = sqlx::query(sqlx::AssertSqlSafe(sql.into_owned()))
         .bind(filters.term.trim())
@@ -84,9 +85,10 @@ pub(super) async fn read_page(
     if let Some(digest) = digest {
         query = query.bind(digest.as_slice());
     }
-    let rows = query
-        .fetch_all(pool)
-        .await
+    if let Some(extra) = scope.extra_json {
+        query = query.bind(extra);
+    }
+    let rows = super::catalog_age::catalog_fetch!(scope, pool, query, fetch_all)
         .map_err(|_| SearchError::Unavailable)?;
 
     let mut items = rows
@@ -141,11 +143,14 @@ pub(super) async fn count_filtered(
     genre: Option<&str>,
     tag: Option<&str>,
     fandom: Option<&str>,
-    digest: Option<&[u8; 32]>,
-) -> Result<u64, SearchError> {
+    scope: CatalogScope<'_>,
+) -> Result<Option<u64>, SearchError> {
+    let digest = scope.digest;
     // Exact, transactionally maintained public total for unfiltered pages.
     // Filtered totals still use the original SQL predicates, never estimates.
     if digest.is_none()
+        && scope.age.is_none()
+        && scope.extra_json.is_none()
         && term.trim().is_empty()
         && language.is_none()
         && genre.is_none()
@@ -158,9 +163,11 @@ pub(super) async fn count_filtered(
         .fetch_one(pool)
         .await
         .map_err(|_| SearchError::Unavailable)?;
-        return u64::try_from(count).map_err(|_| SearchError::Unavailable);
+        return u64::try_from(count)
+            .map(Some)
+            .map_err(|_| SearchError::Unavailable);
     }
-    let sql = scoped_sql(FILTERED_TOTAL, digest, 6);
+    let sql = scope.sql(FILTERED_TOTAL, 6);
     // scoped_sql combines static SQL with a fixed bind index; values stay bound.
     let mut query = sqlx::query_scalar(sqlx::AssertSqlSafe(sql.into_owned()))
         .bind(term.trim())
@@ -171,11 +178,27 @@ pub(super) async fn count_filtered(
     if let Some(digest) = digest {
         query = query.bind(digest.as_slice());
     }
-    let total: i64 = query
-        .fetch_one(pool)
-        .await
-        .map_err(|_| SearchError::Unavailable)?;
-    u64::try_from(total).map_err(|_| SearchError::Unavailable)
+    if let Some(extra) = scope.extra_json {
+        query = query.bind(extra);
+    }
+    let total: i64 = match super::catalog_age::catalog_fetch!(scope, pool, query, fetch_one) {
+        Ok(total) => total,
+        Err(error)
+            if scope.extra_json.is_some()
+                && error
+                    .as_database_error()
+                    .and_then(|db| db.code())
+                    .as_deref()
+                    == Some("57014") =>
+        {
+            // An optional exact count must not destroy an otherwise useful page.
+            return Ok(None);
+        }
+        Err(_) => return Err(SearchError::Unavailable),
+    };
+    u64::try_from(total)
+        .map(Some)
+        .map_err(|_| SearchError::Unavailable)
 }
 
 // F-02 parity with the NEwBOO catalogue: title/author use composite keysets.
@@ -275,14 +298,15 @@ pub(super) async fn read_lexical_page(
     after: Option<&str>,
     limit: usize,
     sort: CatalogSort,
-    digest: Option<&[u8; 32]>,
+    scope: CatalogScope<'_>,
 ) -> Result<SearchPage, SearchError> {
+    let digest = scope.digest;
     let base = match sort {
         CatalogSort::Title => TITLE_ORDER,
         CatalogSort::Author => AUTHOR_ORDER,
         _ => return Err(SearchError::Invalid),
     };
-    let sql = scoped_sql(base, digest, 9);
+    let sql = scope.sql(base, 9);
     let (cursor_key, cursor_id) = decode_lexical_cursor(after, sort)?;
     // scoped_sql combines static SQL with a fixed bind index; values stay bound.
     let mut query = sqlx::query(sqlx::AssertSqlSafe(sql.into_owned()))
@@ -297,9 +321,10 @@ pub(super) async fn read_lexical_page(
     if let Some(digest) = digest {
         query = query.bind(digest.as_slice());
     }
-    let rows = query
-        .fetch_all(pool)
-        .await
+    if let Some(extra) = scope.extra_json {
+        query = query.bind(extra);
+    }
+    let rows = super::catalog_age::catalog_fetch!(scope, pool, query, fetch_all)
         .map_err(|_| SearchError::Unavailable)?;
     let mut entries = rows
         .into_iter()
