@@ -590,8 +590,7 @@ async fn s034_paid_minio_actual_signed_get_from_postgres_purchase() {
         )
         .await
         .unwrap();
-    // S065/C-12: real MinIO+Chromium switches current sealed V2 to
-    // historical sealed V1 and decrypts its attached PNG, without a purchase.
+    // S065/C-12: switch sealed V2 to V1 and decrypt its PNG without a purchase.
     s065_admin_browser::verify(&app, &accounts, &url, chapter, v2, v1, &stranger_cookie).await;
     let visible_page = paid_page(&app, chapter, purchase_id, &buyer_cookie).await;
     assert_eq!(visible_page.status(), StatusCode::OK);
