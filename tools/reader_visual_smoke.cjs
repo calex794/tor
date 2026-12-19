@@ -96,7 +96,23 @@ async function inspect(page, name, where) {
     catalog:['compact'], toc:['book','compact'], book:['book','compact'],
     me:['page'], library:['page'], bookmarked:['page'], 'library-saved':['page'],
   };
-  if (headingRoles[where]) {
+  if (where === 'catalog' && await page.locator('.catalog-v5').count() === 1) {
+    // The approved V5 catalogue deliberately has no visible title row.
+    // Keep an accessible, named heading and verify its visually hidden geometry.
+    const heading = page.getByRole('heading', { level: 1, name: 'Каталог', exact: true });
+    assert.equal(await heading.count(), 1, name + ': catalogue heading missing or duplicated');
+    assert.equal(await page.locator('.catalog-v5').getAttribute('aria-labelledby'), 'catalog-title');
+    assert.equal(await heading.getAttribute('id'), 'catalog-title');
+    const hidden = await heading.evaluate(node => {
+      const css = getComputedStyle(node);
+      const rect = node.getBoundingClientRect();
+      return { position: css.position, overflow: css.overflow,
+        clipPath: css.clipPath, width: rect.width, height: rect.height };
+    });
+    assert(hidden.position === 'absolute' && hidden.overflow === 'hidden' &&
+      hidden.clipPath === 'inset(50%)' && hidden.width === 1 && hidden.height === 1,
+      name + ': catalogue accessible heading is not visually hidden ' + JSON.stringify(hidden));
+  } else if (headingRoles[where]) {
     const {assertHeadingRole}=require('./enot_typography_roles.cjs');
     await assertHeadingRole(page.locator('h1'),headingRoles[where],name+'/'+where);
     if(where==='me') {
