@@ -159,7 +159,17 @@ impl PaidVerifiedSource {
             response
                 .headers_mut()
                 .insert("x-robots-tag", HeaderValue::from_static("noindex"));
-            Ok::<_, DeliveryError>(response)
+            let provenance = if request.layer {
+                crate::flow_exposure::ReadingSource::Layer
+            } else {
+                crate::flow_exposure::ReadingSource::Purchased
+            };
+            Ok::<_, DeliveryError>(crate::flow_exposure::delivered(
+                response,
+                verified.pinned.version_id.get(),
+                Some(digest),
+                provenance,
+            ))
         })
         .await;
         match result {

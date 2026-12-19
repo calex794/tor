@@ -9,7 +9,7 @@ use tor_recommendations::services::audience::{
     DiscoveryHealth,
 };
 
-pub(super) fn encode(value: &str) -> String {
+pub(in crate::auth::audience_http) fn encode(value: &str) -> String {
     let mut result = String::new();
     for byte in value.bytes() {
         if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {

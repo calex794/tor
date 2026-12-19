@@ -344,7 +344,9 @@ pub(crate) fn saved_free_reader_with_transport(
     let mut body = tor_reading::domain::renderer::render(&normalized);
     // Keep the canonical source/UTF-16 manifest identical to the public
     // progress reader, but serve a different, pin-gated sync endpoint.
-    let mut progress_attributes = String::new();
+    // Only the signed server offer permits FLOW. This attribute is not a
+    // progress or entitlement capability, and does not enable archive sync.
+    let mut progress_attributes = format!("data-flow-reading-csrf=\"{}\"", escape_html(csrf));
     let mut progress_notice = "";
     let mut script = "";
     if chapter.ordinary_deleted {

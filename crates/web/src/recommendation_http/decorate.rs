@@ -166,6 +166,8 @@ pub(super) async fn append(State(state): State<Runtime>, request: Request, next:
         original.find("<!--READER_END_SHELF-->")
     } else if surface == Surface::Home {
         original.find("<!--HOME_RECOMMENDATIONS-->")
+    } else if surface == Surface::BookDetail {
+        original.find("<!--BOOK_DETAIL_RECOMMENDATIONS-->")
     } else {
         original.rfind("</main>")
     };
@@ -280,6 +282,8 @@ pub(super) async fn append(State(state): State<Runtime>, request: Request, next:
         html = html.replace("<!--READER_END_SHELF-->", &panel);
     } else if surface == Surface::Home {
         html = html.replacen("<!--HOME_RECOMMENDATIONS-->", &panel, 1);
+    } else if surface == Surface::BookDetail {
+        html = html.replacen("<!--BOOK_DETAIL_RECOMMENDATIONS-->", &panel, 1);
     } else {
         html.insert_str(at, &panel);
     }

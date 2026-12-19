@@ -9,8 +9,10 @@ impl PgFlowEngine {
     pub async fn reading_available(&self) -> bool {
         let probe = sqlx::query_scalar::<_, bool>(
             "SELECT to_regclass('public.flow_reading_live') IS NOT NULL
-             AND (SELECT count(*)=3 FROM public._sqlx_migrations
-                  WHERE version BETWEEN 202999212255 AND 202999212257 AND success)",
+             AND to_regprocedure('public.flow_reading_current_free(bigint,bytea)') IS NOT NULL
+             AND to_regprocedure('public.flow_reading_scope(bigint,bytea,smallint)') IS NOT NULL
+             AND (SELECT count(*)=5 FROM public._sqlx_migrations
+                  WHERE version BETWEEN 202999212255 AND 202999212259 AND success)",
         )
         .fetch_one(&self.pool);
         matches!(
@@ -39,14 +41,20 @@ impl PgFlowEngine {
         if !ids.is_empty() {
             closed = sqlx::query_scalar(
                 "WITH closed AS (
-                   UPDATE public.flow_reading_sessions SET closed_at=$1
-                   WHERE sid=ANY($2::bigint[]) RETURNING sid,closed_at
+                   UPDATE public.flow_reading_sessions SET closed_at=$1,quality_pending=true
+                   WHERE sid=ANY($2::bigint[]) RETURNING sid,closed_at,guest
                  ), rollup AS (
                    INSERT INTO public.flow_reading_daily AS prev
-                     (close_day,sessions,foreground_slots,engaged_slots,edition_count,segment_bits)
+                     (close_day,sessions,foreground_slots,engaged_slots,edition_count,segment_bits,
+                      guest_sessions,guest_foreground_slots,guest_engaged_slots,guest_edition_count,guest_segment_bits)
                    SELECT closed_at/86400,count(*),
                      coalesce(sum(t.foreground),0)::bigint,coalesce(sum(t.engaged),0)::bigint,
-                     coalesce(sum(p.editions),0)::bigint,coalesce(sum(p.segments),0)::bigint
+                     coalesce(sum(p.editions),0)::bigint,coalesce(sum(p.segments),0)::bigint,
+                     count(*) FILTER (WHERE c.guest),
+                     coalesce(sum(t.foreground) FILTER (WHERE c.guest),0)::bigint,
+                     coalesce(sum(t.engaged) FILTER (WHERE c.guest),0)::bigint,
+                     coalesce(sum(p.editions) FILTER (WHERE c.guest),0)::bigint,
+                     coalesce(sum(p.segments) FILTER (WHERE c.guest),0)::bigint
                    FROM closed c
                    LEFT JOIN LATERAL (
                      SELECT sum(bit_count(foreground::bit(32))) AS foreground,
@@ -63,7 +71,12 @@ impl PgFlowEngine {
                      foreground_slots=prev.foreground_slots+EXCLUDED.foreground_slots,
                      engaged_slots=prev.engaged_slots+EXCLUDED.engaged_slots,
                      edition_count=prev.edition_count+EXCLUDED.edition_count,
-                     segment_bits=prev.segment_bits+EXCLUDED.segment_bits
+                     segment_bits=prev.segment_bits+EXCLUDED.segment_bits,
+                     guest_sessions=prev.guest_sessions+EXCLUDED.guest_sessions,
+                     guest_foreground_slots=prev.guest_foreground_slots+EXCLUDED.guest_foreground_slots,
+                     guest_engaged_slots=prev.guest_engaged_slots+EXCLUDED.guest_engaged_slots,
+                     guest_edition_count=prev.guest_edition_count+EXCLUDED.guest_edition_count,
+                     guest_segment_bits=prev.guest_segment_bits+EXCLUDED.guest_segment_bits
                  ) SELECT count(*) FROM closed",
             )
             .bind(now)

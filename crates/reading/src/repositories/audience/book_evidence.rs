@@ -15,6 +15,14 @@ impl PgAudience {
     ) -> Result<ClosedBookEvidenceReport, AudienceError> {
         let ids = validate(days, until_epoch, book_ids)?;
         let mut tx = self.begin_report(ReportTimeout::StatementAndLock).await?;
+        sqlx::query(
+            "SELECT set_config('transaction_timeout','850ms',true),
+                    set_config('work_mem','2MB',true),
+                    set_config('max_parallel_workers_per_gather','0',true)",
+        )
+        .execute(&mut *tx)
+        .await
+        .map_err(unavailable)?;
         let clock = sqlx::query(
             "SELECT extract(epoch FROM (date_trunc('hour',transaction_timestamp() AT TIME ZONE 'UTC')
                 AT TIME ZONE 'UTC'))::bigint AS latest,

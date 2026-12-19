@@ -98,8 +98,13 @@ async function inspectRealBookAppearances(page, viewport, bookId, secondChapterH
   const primary = page.locator('.book-hero-actions a[href^="/reader/"]').first();
   assert(await primary.count() === 1,
     where + ': real published book is missing its primary read action');
-  const expectedLinks = await page.locator('.book-detail-page a[href]')
-    .evaluateAll(nodes => nodes.map(node => node.getAttribute('href')));
+  // Contextual REC/editorial cards can legitimately rotate on each request.
+  // Compare all stable book actions and chapter links, not rotating shelves.
+  const stableBookLinks = page.locator('.book-detail-page a[href]');
+  const readStableLinks = () => stableBookLinks.evaluateAll(nodes => nodes
+    .filter(node => !node.closest('.book-detail-v14__right'))
+    .map(node => node.getAttribute('href')));
+  const expectedLinks = await readStableLinks();
   const bookResponse = await page.context().request.get(base + '/books/' + bookId);
   assert(bookResponse.status() === 200, where + ': book GET probe failed');
   await assertPinnedPublicCsp(bookResponse, [], where);
@@ -165,8 +170,7 @@ async function inspectRealBookAppearances(page, viewport, bookId, secondChapterH
         where + '/' + style + '/' + theme + ': real read action is below first screen');
       assert(await primary.getAttribute('href') !== null,
         where + '/' + style + '/' + theme + ': primary action lost its href');
-      assert(JSON.stringify(await page.locator('.book-detail-page a[href]')
-        .evaluateAll(nodes => nodes.map(node => node.getAttribute('href')))) ===
+      assert(JSON.stringify(await readStableLinks()) ===
         JSON.stringify(expectedLinks),
         where + '/' + style + '/' + theme + ': style or theme changed real book links');
       const signature = await hero.evaluate(node => {
@@ -180,8 +184,8 @@ async function inspectRealBookAppearances(page, viewport, bookId, secondChapterH
       });
     }
   }
-  assert(new Set(compositions).size === 3,
-    where + ': all three styles must have distinct real-book grid geometries');
+  assert(new Set(compositions).size === 1,
+    where + ': v14 book layout must remain canonical across site styles');
   await setAppearance('theme', 'system');
   await setAppearance('style', 'showcase');
   await page.reload({waitUntil: 'networkidle'});

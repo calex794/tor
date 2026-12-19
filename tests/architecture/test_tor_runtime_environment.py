@@ -449,6 +449,51 @@ stat() {
         self.install(content(values))
         self.assertIn("reason=duplicate-across-files", self.guard(diagnostic=True).stderr)
 
+    def test_explicit_seo_scopes_preserve_preparation_and_publication_boundaries(self):
+        generation = "TOR_CHAPTER_SEO_RENDER_GENERATION"
+        bucket = "TOR_FREE_S3_BUCKET"
+        origin = "TOR_FREE_S3_PUBLIC_ORIGIN"
+        reader = "TOR_FREE_PACK_READER_ENABLED"
+        settings = {generation: "17", bucket: "free-private-ci",
+                    origin: "https://storage.example.invalid", reader: "1"}
+        legacy = ("TOR_SEO_HTTP_READY", "TOR_CHAPTER_SEO_HTTP_READY",
+                  "TOR_CHAPTER_SEO_WORKER_ENABLED")
+        for mode in ("prepare-chapters", "public-books", "public-chapters"):
+            with self.subTest(mode=mode):
+                prefix = "TOR_SEO_MODE=" + mode + "\n"
+                self.install(prefix)
+                result = self.guard(diagnostic=True)
+                self.assertEqual(result.returncode == 0, mode == "public-books", result.stderr)
+                complete = prefix + "".join(f"{key}={value}\n"
+                                             for key, value in settings.items())
+                self.install(complete)
+                original = self.runtime.read_bytes()
+                self.assertEqual(self.guard(diagnostic=True).stdout, "TOR_RUNTIME_ENV_OK\n")
+                self.assertEqual(self.guard().returncode, 0)
+                self.assertEqual(self.runtime.read_bytes(), original)
+                for flag in legacy:
+                    for value in ("0", "1"):
+                        self.install(complete + f"{flag}={value}\n")
+                        result = self.guard(diagnostic=True)
+                        self.assertNotEqual(result.returncode, 0)
+                        self.assertIn("reason=conflicting-legacy-" + flag, result.stderr)
+                for missing in (generation, bucket, origin, reader):
+                    self.install(prefix + "".join(f"{key}={value}\n"
+                                                 for key, value in settings.items()
+                                                 if key != missing))
+                    result = self.guard(diagnostic=True)
+                    # A configured bucket always requires its origin, even
+                    # for book-only SEO. Preparation needs generation/storage.
+                    required = (missing == origin
+                                or mode != "public-books" and missing in
+                                (generation, bucket)
+                                or mode == "public-chapters" and missing == reader)
+                    self.assertEqual(result.returncode != 0, required, result.stderr)
+        self.install("TOR_SEO_MODE=public-chapters\n" +
+                     "".join(f"{key}={value}\n" for key, value in settings.items()
+                             if key != reader) + f"{reader}=0\n")
+        self.assertIn("reason=requires-" + reader, self.guard(diagnostic=True).stderr)
+
     def test_chapter_seo_rejects_malformed_generation_and_flags(self):
         for value in ("0", "-1", "+1", "01", "1.5", "9223372036854775808", "a"):
             with self.subTest(generation=value):
