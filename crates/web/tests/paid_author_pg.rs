@@ -397,7 +397,7 @@ async fn paid_author_post_creates_only_verified_v2_and_replays_without_second_re
         ("command_key", illustrated_key.as_str()),
         ("number", "2"),
         ("title", "Illustrated chapter"),
-        ("price_amount", "125"),
+        ("price_pc", "1,25"),
         ("body", "Оплаченная глава с PNG"),
     ] {
         payload.extend_from_slice(
@@ -475,6 +475,13 @@ async fn paid_author_post_creates_only_verified_v2_and_replays_without_second_re
     )
     .parse()
     .unwrap();
+    assert_eq!(
+        pg(
+            &url,
+            &format!("SELECT price_amount FROM chapters WHERE id={illustrated_chapter}")
+        ),
+        "125"
+    );
     let illustrated_pin = ChapterVersionRef {
         chapter_id: PositiveId::new(illustrated_chapter).unwrap(),
         version_id: PositiveId::new(illustrated_version).unwrap(),
