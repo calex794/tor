@@ -5,8 +5,14 @@ use crate::domain::SearchError;
 use std::time::Duration;
 
 mod cache;
+mod generation;
 mod live;
+mod period_batch;
+mod rank_cache;
 pub use cache::DayPopularityCache;
+pub use generation::{HomeRankEntry, HomeRankGeneration, HomeRankPeriod};
+pub use period_batch::{PeriodScore, MAX_PERIOD_SCORE_BATCH};
+pub use rank_cache::HomeRanksCache;
 
 const MAX_DAY_CANDIDATES: i64 = 512;
 
@@ -47,7 +53,7 @@ pub const PERIOD_POPULARITY_REFERENCE_SQL: &str = concat!(
 );
 
 /// A compact last-seen candidate evaluated against the reference above.
-/// The query is a disposable acceptance oracle, not a production read model.
+/// The query is also used by the bounded offline refresh candidate.
 /// All four windows end at the same exclusive watermark. A single maximum
 /// per eligible book/account suffices for nested windows, but NOT for disjoint
 /// growth windows or an arbitrary historical interval.
