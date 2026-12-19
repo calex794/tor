@@ -158,7 +158,24 @@ def read_queries():
     return {"r0": old, "r3": original, "r5-book-first": new}
 
 
-def read_case(query, cap, hidden):
+def detail_oracle(legacy):
+    # Independent canonical latest-chapter calculation, only for correctness
+    # on the disposable fixture. Never include it in timed runtime SQL.
+    source = legacy[legacy.index("FROM books b"):legacy.index("GROUP BY b.id")].strip()
+    return f"""
+WITH canonical AS (
+    SELECT DISTINCT ON (b.id) b.id,c.id AS chapter_id,c.chapter_no::text AS chapter_no,
+        c.title AS chapter_title,e.created_at AS released_at
+    {source}
+    ORDER BY b.id,e.created_at DESC,c.id DESC
+)
+SELECT id,chapter_id,chapter_no,chapter_title,
+       to_char(released_at AT TIME ZONE 'UTC','DD.MM.YYYY HH24:MI')
+FROM canonical ORDER BY released_at DESC,id DESC LIMIT $1
+"""
+
+
+def read_case(query, cap, hidden, oracle=None):
     # Every arm uses the exact runtime SQL, forced custom plan and same
     # logical fixture. 750ms is an experimental screen, not an R3 SLA.
     start = "BEGIN; SET LOCAL lock_timeout='75ms'; SET LOCAL statement_timeout='10s';\n"
@@ -167,29 +184,46 @@ def read_case(query, cap, hidden):
     sql = (start + "SET LOCAL statement_timeout='750ms'; SET LOCAL plan_cache_mode='force_custom_plan';\n"
            + "PREPARE shelf(bigint) AS " + query + ";\n"
            + f"EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) EXECUTE shelf({cap});\n"
-           + f"\\echo ROWS\nEXECUTE shelf({cap});\nROLLBACK;\n")
+           + f"\\echo ROWS\n\\pset format csv\nEXECUTE shelf({cap});\n")
+    if oracle is not None:
+        sql += ("SET LOCAL statement_timeout='10s';\nPREPARE detail_oracle(bigint) AS "
+                + oracle + f";\n\\echo DETAILS\nEXECUTE detail_oracle({cap});\n")
+    sql += "ROLLBACK;\n"
     result = psql(sql, allow_error=True)
     if result.returncode:
         # Distinguish an exhausted budget from malformed SQL or fixture failure.
         require("canceling statement due to statement timeout" in result.stderr,
                 result.stderr[-3000:])
+        # An oracle timeout after the runtime result is not a measured runtime
+        # timeout and must fail correctness instead of masking the detail gate.
+        require("DETAILS\n" not in result.stdout, "R5 detail oracle timed out")
         return {"timeout": True}, None
     plan, rows = result.stdout.split("ROWS\n", 1)
+    if oracle is not None:
+        rows, detail_rows = re.split(r"^DETAILS\n", rows, maxsplit=1, flags=re.M)
+        actual = home_release_r4_probe.csv_rows(rows)
+        expected = home_release_r4_probe.csv_rows(detail_rows)
+        require(all(len(row) == 11 for row in actual), "R5 metadata shape drift")
+        require([[row[0], *row[7:]] for row in actual] == expected,
+                "R5 exact selected chapter metadata mismatch")
     report = json.loads(plan)[0]
     return {"timeout": False, "execution_ms": report["Execution Time"],
             "shared_hits": report["Plan"].get("Shared Hit Blocks", 0),
-            "shared_reads": report["Plan"].get("Shared Read Blocks", 0)}, rows.strip().splitlines()
+            "shared_reads": report["Plan"].get("Shared Read Blocks", 0)}, home_release_r4_probe.csv_rows(rows)
 
 
 def reads():
     queries = read_queries()
+    oracle = detail_oracle(queries["r0"])
     failures = 0
     for hidden in (False, True):
         for cap in (1, 12, 24):
             for repeat in range(2):
                 answers = {}
                 for arm in (("r0", "r5-book-first") if repeat == 0 else ("r5-book-first", "r0")):
-                    evidence, result = read_case(queries[arm], cap, hidden)
+                    evidence, result = read_case(
+                        queries[arm], cap, hidden,
+                        oracle if arm == "r5-book-first" else None)
                     answers[arm] = result
                     emit("READ_SAMPLE", {"arm": arm, "all_hidden": hidden, "cap": cap,
                                          "repeat": repeat, **evidence,
@@ -197,7 +231,10 @@ def reads():
                 if any(value is None for value in answers.values()):
                     failures += 1
                     continue
-                require(answers["r0"] == answers["r5-book-first"], "R5 ordered read parity failed")
+                require(home_release_r4_probe.book_projection(answers["r0"], "r0", require) ==
+                        home_release_r4_probe.book_projection(
+                            answers["r5-book-first"], "r5-book-first", require),
+                        "R5 ordered read parity failed")
                 require(len(answers["r5-book-first"]) == (0 if hidden else cap), "wrong read fixture size")
     return failures
 

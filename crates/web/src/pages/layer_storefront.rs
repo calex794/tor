@@ -7,8 +7,8 @@ use tor_commerce::repositories::layer_storefront::{
     ArchivedLayerReader, LayerStorefront, LayerTermCard,
 };
 
-fn rubles(minor: i64) -> String {
-    format!("{},{:02} ₽", minor / 100, minor % 100)
+fn pc_price(minor: i64) -> String {
+    format!("{} PC", crate::pc_amount::amount(minor))
 }
 
 fn kind_label(kind: &str) -> &'static str {
@@ -74,7 +74,7 @@ pub fn offer_page(
             list.push_str("<p class=\"layer-note\">Показаны первые 40 опубликованных книг.</p>");
         }
     }
-    let price = rubles(offer.price_minor);
+    let price = pc_price(offer.price_minor);
     let kind = kind_label(&offer.term_kind);
     let price_card = format!(
         "<span class=\"layer-offer__label\">{kind}</span>
@@ -287,7 +287,7 @@ pub fn purchased_page(
              {archived_books}
              </article>",
             term.term_id,
-            rubles(term.price_minor),
+            pc_price(term.price_minor),
             term.layer_id
         )
         .expect("write purchased Layer");
@@ -341,7 +341,7 @@ mod tests {
         assert!(page.contains(r##"href="#layer-purchase">К условиям покупки</a>"##));
         assert!(page.contains(r#"id="layer-purchase" tabindex="-1""#));
         assert!(page.contains("href=\"/books/33\""));
-        assert!(page.contains("12,34 ₽"));
+        assert!(page.contains("12,34 PC"));
         assert_eq!(page.matches("class=\"layer-offer__box").count(), 1);
         assert!(page.contains("Подтверждаю разовую покупку"));
         assert!(page.contains("30 дней без автоматического продления"));

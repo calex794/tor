@@ -248,7 +248,7 @@ fn render(
 }
 
 fn money(n: i64) -> String {
-    format!("{}.{:02} ₽", n / 100, n.rem_euclid(100))
+    format!("{} PC", crate::pc_amount::amount(n))
 }
 
 fn sales_row(body: &mut String, label: &str, data: Option<SalesPeriod>, admin: bool) {

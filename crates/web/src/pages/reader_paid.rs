@@ -75,7 +75,7 @@ fn paid_book_toc_for(edition: &ReadablePurchase, toc: &MixedBookToc, bottom: boo
             }
             MixedTocAccess::Locked { price_minor } => {
                 let price = price_minor.map_or_else(String::new, |minor| {
-                    format!(" · {},{:02} ₽", minor / 100, minor % 100)
+                    format!(" · {} PC", crate::pc_amount::amount(minor))
                 });
                 write!(
                     entries,
@@ -471,7 +471,7 @@ mod tests {
         assert!(!html.contains("href=\"/read/paid/25"));
         assert!(!html.contains("href=\"/reader/25\""));
         assert!(!html.contains("href=\"/read/paid/23?purchase_id=31\""));
-        assert!(html.contains("1,75 ₽"));
+        assert!(html.contains("1,75 PC"));
         assert!(html.contains("Бесплатно"));
         assert!(html.contains("Куплено"));
         assert!(html.contains("Не куплено"));

@@ -1,9 +1,17 @@
 //! B-18: accessible previous/next navigation with only bounded cursor keys.
 //! Unlike OFFSET pagination, neither direction scans skipped pages.
-use super::{encode_search_term, CatalogPageQuery};
+use super::{encode_search_term, CatalogAge, CatalogDisplay, CatalogPageQuery};
 use std::fmt::Write;
 
-pub(super) fn render(request: &CatalogPageQuery<'_>) -> String {
+#[cfg(test)]
+fn render(request: &CatalogPageQuery<'_>) -> String {
+    render_with_view(request, CatalogDisplay::default())
+}
+
+pub(super) fn render_with_view(
+    request: &CatalogPageQuery<'_>,
+    display: CatalogDisplay<'_>,
+) -> String {
     if request.page_number == 1 && request.cursor.is_none() && request.previous_cursor.is_none() {
         return String::new();
     }
@@ -14,13 +22,25 @@ pub(super) fn render(request: &CatalogPageQuery<'_>) -> String {
         ("genre", request.genre.unwrap_or("")),
         ("tag", request.tag.unwrap_or("")),
         ("fandom", request.fandom.unwrap_or("")),
+        ("age", display.age.map_or("", CatalogAge::as_str)),
     ] {
         if !value.is_empty() {
             params.push(format!("{name}={}", encode_search_term(value)));
         }
     }
-    // The route validates the four supported sort values before rendering.
+    if let Some(extra) = display.extra {
+        params.extend(
+            extra
+                .parameters()
+                .into_iter()
+                .map(|(key, _, value)| format!("{key}={}", encode_search_term(&value))),
+        );
+    }
+    // The route validates the five supported sort values before rendering.
     params.push(format!("sort={}", encode_search_term(request.sort)));
+    if let Some(view) = display.view {
+        params.push(format!("view={}", encode_search_term(view)));
+    }
     let base = format!("/catalog?{}", params.join("&amp;"));
     let mut out = String::from(
         r#"<nav class="catalog-pagination" aria-label="Навигация по страницам каталога">"#,

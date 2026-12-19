@@ -294,7 +294,7 @@ fn update_cards(
             let chapter = escape_html(&item.chapter_title);
             let purchased = owned.iter().find(|row| row.chapter_id == item.chapter_id);
             let (state, link, button) = if item.is_paid {
-                let price = format!("{},{:02} ₽", item.price_minor / 100, item.price_minor % 100);
+                let price = format!("{} PC", crate::pc_amount::amount(item.price_minor));
                 if let Some(purchase) = purchased {
                     if paid_reader_available {
                         (

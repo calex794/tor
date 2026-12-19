@@ -33,7 +33,14 @@ function firstPaint(choice, protocol, initialCookie = "") {
   };
   const document = {
     documentElement: { dataset: {} },
-    addEventListener(type, fn) { handlers[type] = fn; },
+    addEventListener(type, fn) {
+      const previous = handlers[type];
+      handlers[type] = (...args) => {
+        if (previous) previous(...args);
+        fn(...args);
+      };
+    },
+    getElementById() { return null; },
     querySelector() { return panel; },
     set cookie(value) {
       writes.push(value);
@@ -125,7 +132,7 @@ test("http and https only carry presentation enums and honor Secure", () => {
   assert.equal(stale.attrs.torTheme, "dark");
 });
 
-test("cookie-only theme persists, while an explicit stored choice overrides it", () => {
+test("server and browser share one explicit theme choice across script-free pages", () => {
   for (const theme of ["light", "dark"]) {
     const restored = firstPaint(null, "https:", "tor-ui-theme-v1=" + theme);
     assert.equal(restored.attrs.torTheme, theme);
@@ -133,9 +140,15 @@ test("cookie-only theme persists, while an explicit stored choice overrides it",
     const invalid = firstPaint({ theme: "bad" }, "https:", "tor-ui-theme-v1=" + theme);
     assert.equal(invalid.attrs.torTheme, theme);
   }
-  const system = firstPaint({ theme: "system" }, "https:", "tor-ui-theme-v1=dark");
-  assert.equal(system.attrs.torTheme, "system");
-  assert.deepEqual(system.cookie, {});
+  const serverDark = firstPaint({ theme: "system" }, "https:", "tor-ui-theme-v1=dark");
+  assert.equal(serverDark.attrs.torTheme, "dark");
+  assert.equal(serverDark.cookie["tor-ui-theme-v1"], "dark");
+  const serverSystem = firstPaint({ theme: "dark" }, "https:", "tor-ui-theme-v1=system");
+  assert.equal(serverSystem.attrs.torTheme, "system");
+  assert.deepEqual(serverSystem.cookie, {});
+  const serverLight = firstPaint({ theme: "dark" }, "https:", "tor-ui-theme-v1=light");
+  assert.equal(serverLight.attrs.torTheme, "light");
+  assert.equal(serverLight.cookie["tor-ui-theme-v1"], "light");
   const hostile = firstPaint(null, "https:", "tor-ui-theme-v1=dark%22");
   assert.equal(hostile.attrs.torTheme, "system");
   assert.deepEqual(hostile.cookie, {});

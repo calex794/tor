@@ -106,11 +106,11 @@ fn render_request(
     let mut html = format!(
         r#"<article class="me-now-card">
         <h2>Заявка №{} — {}</h2>
-        <p>Получатель №{} · {} коп. · UTC {}</p>"#,
+        <p>Получатель №{} · {} PC · UTC {}</p>"#,
         row.id,
         label,
         row.user_id,
-        row.amount_minor,
+        crate::pc_amount::amount(row.amount_minor),
         pages::escape_html(&row.created_utc),
     );
     if allow_reject && row.state == "pending" {
@@ -248,9 +248,9 @@ async fn quote(
     let body = format!(
         r#"<article class="me-now-card">
         <h2>Проверка заявки №{}</h2>
-        <p>Получатель №{} · сумма: {} коп.</p>
-        <p>Резерв других заявок: {} коп.</p>
-        <p>Доступно без резерва этой заявки: {} коп.</p>
+        <p>Получатель №{} · сумма: {} PC</p>
+        <p>Резерв других заявок: {} PC</p>
+        <p>Доступно без резерва этой заявки: {} PC</p>
         <p><strong>{verdict}</strong></p>
         <p>Предварительный расчёт, не подтверждение, списание или банковский
         перевод. При финансовом решении сервер обязан повторить проверку
@@ -259,9 +259,9 @@ async fn quote(
         <p><a href="/odmen/finance/payouts">К очереди заявок</a></p>"#,
         q.request_id,
         q.user_id,
-        q.amount_minor,
-        q.other_reserved_minor,
-        q.available_excluding_own_minor,
+        crate::pc_amount::amount(q.amount_minor),
+        crate::pc_amount::amount(q.other_reserved_minor),
+        crate::pc_amount::amount(q.available_excluding_own_minor),
     );
     shell(&body, &[])
 }

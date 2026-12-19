@@ -26,6 +26,17 @@ pub(crate) fn mini_cover(book_id: impl Into<i128>, has_cover: bool) -> String {
     format!(r#"<div class="book-mini-card__cover book-shimmer">{content}</div>"#)
 }
 
+/// Server-only slot in the homepage cover. The bounded metadata projection
+/// fills it after allocation; no client-supplied identity or HTML.
+pub(crate) fn mini_home_cover(book_id: impl Into<i128>, has_cover: bool) -> String {
+    let id = book_id.into();
+    let cover = mini_cover(id, has_cover);
+    match cover.strip_suffix("</div>") {
+        Some(content) => format!("{content}<!--HOME_CARD_META:{id}--></div>"),
+        None => cover,
+    }
+}
+
 /// Private library wrapper and eligibility are owned by the library caller.
 pub(super) fn library_cover_image(book_id: i64) -> String {
     card_image(book_id.into(), false)

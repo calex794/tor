@@ -1,21 +1,27 @@
 //! F-04 homepage orchestration: new additions and real free chapter releases.
 //! This is a read-only public projection. B remains the only publisher.
+mod active_reading;
+mod continuation;
+mod groups;
+pub(crate) mod metadata;
 pub(super) mod optional_shelves;
+mod rank_panel;
+mod releases_markup;
 mod shelf_allocation;
+pub(crate) mod visibility;
 use super::{cover_http, pages, public_cards, AppState};
 use axum::{
     http::{header, HeaderValue, StatusCode},
     response::{Html, IntoResponse, Response},
 };
 use tor_search::{
-    domain::SearchBook,
-    repositories::showcases::PgShowcases,
-    services::showcases::{RecentShowcases, ReleaseShowcases, RisingShowcases},
+    domain::SearchBook, repositories::showcases::PgShowcases, services::showcases::RecentShowcases,
     SearchError,
 };
 
 pub(super) async fn page(
     axum::extract::State(state): axum::extract::State<AppState>,
+    axum::extract::OriginalUri(uri): axum::extract::OriginalUri,
     headers: axum::http::HeaderMap,
     observation: crate::editorial_http::display::Issuer,
 ) -> Result<Response, StatusCode> {
@@ -25,7 +31,9 @@ pub(super) async fn page(
         .and_then(|control| control.browser_context().1.session_token(&headers))
         .map(|token| tor_accounts::services::security::session_token_digest(&token));
     let issuer = observation.as_ref().map(|value| value.0.clone());
-    let (html, occupied) = homepage_with_session(state, issuer, session_digest, &headers).await?;
+    let period = rank_panel::Period::from_query(uri.query());
+    let (html, occupied) =
+        homepage_with_session(state, issuer, session_digest, &headers, period).await?;
     // Age and explicit Hide are response-specific, even if observation is unavailable.
     let mut response = html.into_response();
     response
@@ -59,14 +67,16 @@ async fn homepage_with_session(
     issuer: Option<std::sync::Arc<dyn tor_contracts::exposure::ObservationIssuer>>,
     session_digest: Option<[u8; 32]>,
     headers: &axum::http::HeaderMap,
+    period: rank_panel::Period,
 ) -> Result<(Html<String>, Vec<i64>), StatusCode> {
+    let visible = visibility::Visibility::from_headers(headers);
     let Some(catalog) = state.postgres.as_ref() else {
         let books = public_cards(state.books.as_ref(), 6).await?;
         let occupied = books
             .iter()
             .filter_map(|book| i64::try_from(book.id).ok())
             .collect();
-        return Ok((pages::home(&books), occupied));
+        return Ok((Html(visible.apply(pages::home(&books).0)), occupied));
     };
     // The frozen historical debug acceptance schema predates topic settings.
     // Reuse REC's exact schema gate; never downgrade a live-schema failure.
@@ -82,29 +92,30 @@ async fn homepage_with_session(
         session_digest
     };
     let repository = PgShowcases::new(catalog.pool()).with_session_digest(session_digest);
-    let latest = RecentShowcases::new(&repository)
-        .latest_added(None, 24)
-        .await
-        .map_err(status)?
-        .into_iter()
-        .map(card)
-        .collect::<Vec<_>>();
-    let releases = ReleaseShowcases::new(&repository)
-        .recent_free_releases(24)
-        .await
-        .map_err(status)?
-        .into_iter()
-        .map(card)
-        .collect::<Vec<_>>();
-
-    // Opt in only after a real-data PostgreSQL timing and abuse review.
-    let rising = if std::env::var("TOR_RISING_SHELF_ENABLED").as_deref() == Ok("1") {
-        RisingShowcases::new(&repository)
-            .rising_free_readers(24)
+    let latest = if visible.shows("latest") || visible.shows("genres") {
+        RecentShowcases::new(&repository)
+            .latest_added(None, 24)
             .await
             .map_err(status)?
             .into_iter()
             .map(card)
+            .collect::<Vec<_>>()
+    } else {
+        Vec::new()
+    };
+    let mut release_details = std::collections::HashMap::new();
+    let releases = if visible.shows("releases") {
+        repository
+            .recent_free_release_rows(24)
+            .await
+            .map_err(status)?
+            .into_iter()
+            .map(|row| {
+                if let Some(chapter) = row.chapter {
+                    release_details.insert(row.book.id, chapter);
+                }
+                card(row.book)
+            })
             .collect::<Vec<_>>()
     } else {
         Vec::new()
@@ -120,20 +131,77 @@ async fn homepage_with_session(
             None => None,
         }
     };
-    let (mut optional, priority) =
-        tokio::join!(optional_shelves::select(&state, session_digest), priority);
-    let reserved = priority
+    let (mut optional, priority, resume) = tokio::join!(
+        optional_shelves::select(&state, session_digest, period, visible),
+        priority,
+        tokio::time::timeout(
+            std::time::Duration::from_millis(150),
+            continuation::select(&state, session_digest, visible),
+        )
+    );
+    let resume = resume.unwrap_or_default();
+    let mut reserved = priority
         .as_ref()
         .map(|plan| plan.reserved())
         .unwrap_or_default();
-    let base = shelf_allocation::allocate(
+    // Personal resume cards are navigation, not discovery impressions.
+    // Avoid reusing their books in the remaining organic selections.
+    reserved.extend(resume.iter().map(|row| row.book_id));
+    reserved.sort_unstable();
+    reserved.dedup();
+    // A book has one discovery card/observation per home response. Reserved editorial
+    // positions win; the selected rank panel then reserves its own five IDs.
+    optional
+        .rank
+        .retain(|(book, _)| i64::try_from(book.id).is_ok_and(|id| !reserved.contains(&id)));
+    optional.rank.truncate(5);
+    reserved.extend(
+        optional
+            .rank
+            .iter()
+            .filter_map(|(book, _)| i64::try_from(book.id).ok()),
+    );
+    let mut seen = reserved
+        .iter()
+        .copied()
+        .collect::<std::collections::HashSet<_>>();
+    optional
+        .active
+        .retain(|(book, _)| i64::try_from(book.id).is_ok_and(|id| seen.insert(id)));
+    optional.active.truncate(8);
+    reserved.extend(
+        optional
+            .active
+            .iter()
+            .filter_map(|(book, _)| i64::try_from(book.id).ok()),
+    );
+    let base = shelf_allocation::allocate_visible(
         latest,
         releases,
-        rising,
+        std::mem::take(&mut optional.rising),
         &mut optional.day,
         &mut optional.discovery,
         &reserved,
+        visible,
     );
+    let mut taken = reserved
+        .iter()
+        .copied()
+        .collect::<std::collections::HashSet<_>>();
+    taken.extend(
+        base.latest
+            .iter()
+            .chain(&base.releases)
+            .chain(&base.rising)
+            .chain(&base.genres)
+            .chain(&optional.day)
+            .chain(&optional.discovery)
+            .filter_map(|book| i64::try_from(book.id).ok()),
+    );
+    optional
+        .completed
+        .retain(|book| i64::try_from(book.id).is_ok_and(|id| taken.insert(id)));
+    optional.completed.truncate(12);
     let cover_candidates = base
         .latest
         .iter()
@@ -148,6 +216,7 @@ async fn homepage_with_session(
             .iter()
             .chain(&optional.day)
             .chain(&optional.discovery)
+            .chain(&optional.completed)
             .filter_map(|book| i64::try_from(book.id).ok()),
     );
     excluded.sort_unstable();
@@ -189,7 +258,43 @@ async fn homepage_with_session(
     };
     excluded.sort_unstable();
     excluded.dedup();
-    Ok((html, excluded))
+    let release_ids = base
+        .releases
+        .iter()
+        .filter_map(|book| i64::try_from(book.id).ok())
+        .collect::<Vec<_>>();
+    let metadata = tokio::time::timeout(
+        std::time::Duration::from_millis(50),
+        repository.home_card_metadata(&excluded),
+    );
+    let states = tokio::time::timeout(std::time::Duration::from_millis(50), async {
+        let Some(digest) = session_digest else {
+            return Vec::new();
+        };
+        tor_reading::repositories::library::PgLibrary::new(catalog.pool())
+            .home_update_states(&digest, &release_ids)
+            .await
+            .unwrap_or_default()
+    });
+    let resume_markup = tokio::time::timeout(
+        std::time::Duration::from_millis(50),
+        continuation::markup(&state, &resume),
+    );
+    let (metadata, states, resume_markup) = tokio::join!(metadata, states, resume_markup);
+    let metadata = metadata.ok().and_then(Result::ok).unwrap_or_default();
+    let html = self::metadata::attach(html, &metadata);
+    let html = releases_markup::attach(
+        html,
+        &base.releases,
+        &release_details,
+        &states.unwrap_or_default(),
+    );
+    let html = html.0.replacen(
+        "<!--HOME_CONTINUE-->",
+        &resume_markup.unwrap_or_default(),
+        1,
+    );
+    Ok((Html(visible.apply(html)), excluded))
 }
 
 #[cfg(test)]

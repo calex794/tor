@@ -57,7 +57,7 @@ function reserved(owner) {
 }
 async function reserve(page, owner, amount, minor) {
   await page.goto(base + '/me/finance');
-  await page.getByLabel('Сумма резерва, RUB (например, 100.50)').fill(amount);
+  await page.getByLabel('Сумма резерва (PC)').fill(amount);
   const response = page.waitForResponse(r =>
     r.url() === base + '/me/finance' && r.request().method() === 'POST');
   await page.getByRole('button', { name: 'Создать заявку на резерв' }).click();
@@ -79,7 +79,7 @@ async function device(browser, label, width, height) {
       "VALUES('ci:s039:browser:" + label + ':' + stamp + "','ru','S039 test book','public'," + owner + ')');
     pg("INSERT INTO reader_wallet_accounts(user_id,balance_minor,currency) VALUES(" + owner + ",1000,'RUB')");
     pg("INSERT INTO account_roles(user_id,role,is_active) VALUES(" + admin + ",'administrator',true)");
-    const first = await reserve(authorPage, owner, '6.00', 600);
+    const first = await reserve(authorPage, owner, '6,00', 600);
     const second = await reserve(authorPage, owner, '3.00', 300);
     assert.notEqual(first, second);
     assert.equal(balance(owner), '1000', 'a pending request must not debit the wallet');
@@ -98,7 +98,7 @@ async function device(browser, label, width, height) {
     const action = '/odmen/finance/payouts/' + first + '/post';
     const form = adminPage.locator('form[action="' + action + '"]');
     assert.equal(await form.count(), 1);
-    assert.equal(await form.locator('[name="amount_minor"], [name="amount_rub"]').count(), 0);
+    assert.equal(await form.locator('[name="amount_minor"], [name="amount_rub"], [name="amount_pc"]').count(), 0);
     await form.getByLabel('Основание внутреннего списания').fill('S039 browser internal ' + label);
     const data = await form.evaluate(element => Object.fromEntries(new FormData(element)));
     data.current_password = password;

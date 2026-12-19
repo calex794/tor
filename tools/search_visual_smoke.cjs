@@ -60,12 +60,25 @@ async function setTaxonomy(page, label, value) {
 async function search(page, { q = '', genre = '', language = '', tag = '', fandom = '' }) {
   const res = await page.goto(base + '/catalog', { waitUntil: 'load' });
   assert(res && res.status() === 200, 'catalog HTTP failed');
-  assert(!(await page.locator('.catalog-filters__advanced').evaluate(el => el.open)),
-    'initial catalog must keep extra filters collapsed');
-  const form = await page.locator('.catalog-filters').boundingBox();
-  assert(form && form.height <= 300, 'initial search panel pushes books below a long form');
+  // V5 uses a native expanded sidebar and a separate compact toolbar.
+  const disclosure = page.locator('.catalog-filters__advanced');
+  assert(await disclosure.evaluate(el => el.open),
+    'V5 initial filter sidebar must be expanded');
+  const toolbar = await page.locator('.catalog-v5__toolbar').boundingBox();
+  const sidebar = await page.locator('.catalog-filters').boundingBox();
+  const results = await page.locator('.catalog-v5__results').boundingBox();
+  assert(toolbar && toolbar.height <= 300 && sidebar && results,
+    'V5 toolbar or sidebar/results layout is missing or oversized');
+  if (await page.evaluate(() => innerWidth >= 821)) {
+    assert(sidebar.x + sidebar.width <= results.x + 1,
+      'V5 desktop sidebar must not push results below the filters');
+    assert(toolbar.y + toolbar.height <= results.y + 1,
+      'V5 desktop search toolbar overlaps results');
+  } else {
+    assert(toolbar.y + toolbar.height <= sidebar.y + 1,
+      'V5 mobile search toolbar must precede filters');
+  }
   await page.getByLabel('Название или автор').fill(q);
-  await page.locator('.catalog-filters__advanced > summary').click();
   const available = [
     await setTaxonomy(page, 'Жанр', genre),
     await setTaxonomy(page, 'Тег', tag),
@@ -73,7 +86,7 @@ async function search(page, { q = '', genre = '', language = '', tag = '', fando
     await setTaxonomy(page, 'Язык перевода', language),
   ];
   if (available.every(Boolean)) {
-    await page.getByRole('button', { name: 'Найти' }).click();
+    await page.getByRole('button', { name: 'Найти', exact: true }).click();
     await page.waitForLoadState('load');
   } else {
     // Test direct GET rejection for unpublished/nonexistent taxonomy values.
@@ -99,13 +112,19 @@ async function snapshot(page, name) {
   await page.screenshot({ path: path.join(shots, 'search-' + name + '.png'), fullPage: true });
 }
 // H-10: inspect the real PostgreSQL-backed BookCard, not an injected HTML
-// mock. Visual proportions and author metadata follow original NEwBOO.
+// mock. V5 retains 2:3 covers, two-line titles and live genre/chapter facts.
 async function verifyOriginalBookCard(page, id, viewport) {
-  const card = bookLink(page, id);
-  assert(await card.isVisible(), viewport + ': real published book card not visible');
-  assert((await card.locator('.book-mini-card__meta').allTextContents())
-    .some(text => text.trim() === 'АвторПоиска'),
-    viewport + ': original public author missing');
+  const link = bookLink(page, id);
+  assert(await link.isVisible(), viewport + ': real published book card not visible');
+  const card = page.locator('.book-mini-card[data-catalog-meta]').filter({ has: link });
+  assert(await card.count() === 1, viewport + ': enriched card missing or repeated');
+  const metadata = (await card.locator('.book-mini-card__meta').innerText()).toLowerCase();
+  assert(metadata.includes('фэнтези') && metadata.includes('приключения'),
+    viewport + ': approved public genres missing');
+  assert(!(await card.innerText()).includes('АвторПоиска'),
+    viewport + ': original author must be searchable but not displayed on V5 cards');
+  assert(await card.locator('.catalog-v5__chapters').innerText() === '1 гл.',
+    viewport + ': chapter count does not match the real published fixture');
   const text = await card.innerText();
   assert(!text.includes('Язык:') && !text.includes('Жанры:') &&
     !text.includes('Лайков:') && !text.includes('Комментарии:'),
@@ -135,7 +154,7 @@ async function verifyOriginalBookCard(page, id, viewport) {
     viewport + ': original two-line BookCard title lost');
   assert(dimensions.authorOverflow === 'ellipsis' &&
     dimensions.authorWhiteSpace === 'nowrap',
-    viewport + ': original author ellipsis lost');
+    viewport + ': bounded genre metadata ellipsis lost');
   assert(dimensions.container.right <= dimensions.viewport + 1,
     viewport + ': BookCard extends outside viewport');
 
@@ -386,10 +405,13 @@ async function draftBook(page, viewport) {
         // Sparse inventories may omit a genre shelf rather than repeat a book.
         const organic = guest.locator(
           '[data-tor-home-blocks] > [data-tor-home-block]:not([data-tor-home-block="editorial"])');
-        const hrefs = await organic.locator('.book-mini-card__link[href^="/books/"]')
+        // HOME-V10 release rows, ranking and active-reading cards have their
+        // own geometry. Use the actual FLOW book navigation contract rather
+        // than the old mini-card CSS class to count every organic book.
+        const hrefs = await organic.locator('a[data-flow-link][href^="/books/"]')
           .evaluateAll(nodes => nodes.map(node => node.getAttribute('href')));
         assert(hrefs.filter(href => href === '/books/' + id).length === 1,
-          viewport + ': published book missing or repeated in organic shelves');
+          viewport + ': published book missing or repeated in organic shelves ' + JSON.stringify(hrefs));
         assert(new Set(hrefs).size === hrefs.length,
           viewport + ': duplicate organic homepage book');
         const genres = await organic.locator('.home-genre-section').evaluateAll(nodes =>
@@ -401,7 +423,7 @@ async function draftBook(page, viewport) {
         // F-02: lexical sorting is a real catalog control, not just an API flag.
         for (const sort of ['title', 'author']) {
           await guest.getByLabel('Сортировка').selectOption(sort);
-          await guest.getByRole('button', { name: 'Найти' }).click();
+          await guest.getByRole('button', { name: 'Найти', exact: true }).click();
           await guest.waitForLoadState('load');
           assert(new URL(guest.url()).searchParams.get('sort') === sort,
             viewport + ': lexical sort not applied');

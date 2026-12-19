@@ -1,0 +1,115 @@
+//! Catalogue presentation is an authorized batch over an already bounded page.
+use super::PgSearch;
+use crate::domain::{catalog_card::CatalogCardMeta, SearchError};
+use sqlx::Row;
+use std::collections::BTreeMap;
+
+// Reuse the catalog gate, the public profile redaction, the canonical TOC
+// publication intersection and F-05 rating facts. No private chapter content.
+// First-release timestamps come from the source event (also present in the
+// frozen analytics fixture), not the later HOME-only ordered projection.
+const SQL: &str = "
+SELECT books.id, original_title, alt_titles, original_language, project_status,
+       books.access_level, catalog_section, left(description, 1200) AS excerpt,
+       char_length(description)>1200 AS truncated, tags, fandoms,
+       creator.public_name, ch.chapter_count, ch.last_release_utc,
+       ratings.work_sum, ratings.work_votes, ratings.translation_sum, ratings.translation_votes
+FROM books
+LEFT JOIN LATERAL (
+    SELECT COALESCE(NULLIF(CASE WHEN strpos(lower(u.display_name),u.email_normalized)=0
+               THEN u.display_name END,''),s.handle) AS public_name
+    FROM users u LEFT JOIN account_settings s ON s.user_id=u.id
+    WHERE u.id=books.owner_user_id AND u.account_state='active'
+      AND EXISTS (SELECT 1 FROM book_members m WHERE m.book_id=books.id
+                  AND m.user_id=u.id AND m.role='owner' AND m.is_active)
+) creator ON TRUE
+CROSS JOIN LATERAL (
+    SELECT count(*)::bigint AS chapter_count,
+           to_char(max(f.created_at) AT TIME ZONE 'UTC','YYYY-MM-DD HH24:MI') AS last_release_utc
+    FROM chapters c
+    JOIN chapter_publications p ON p.chapter_id=c.id
+    JOIN chapter_versions v ON v.id=p.version_id AND v.chapter_id=c.id
+    LEFT JOIN chapter_first_release_events f ON f.chapter_id=c.id
+    WHERE c.book_id=books.id AND c.visibility='public' AND NOT c.admin_hold
+      AND NOT c.is_deleted AND (c.reader_released_at IS NULL OR c.reader_released_at<=now())
+) ch
+CROSS JOIN LATERAL (
+    SELECT coalesce(sum(rating::bigint) FILTER (WHERE rating_kind='work'),0)::bigint AS work_sum,
+           count(*) FILTER (WHERE rating_kind='work')::bigint AS work_votes,
+           coalesce(sum(rating::bigint) FILTER (WHERE rating_kind='translation'),0)::bigint AS translation_sum,
+           count(*) FILTER (WHERE rating_kind='translation')::bigint AS translation_votes
+    FROM user_book_star_ratings r WHERE r.book_id=books.id
+) ratings
+WHERE visibility='public' AND visibility_status='active' AND access_level='basic'
+  AND lifecycle_status<>'pending_deletion' AND NOT admin_hold AND NOT is_deleted
+  AND books.id=ANY($1::bigint[])";
+
+impl PgSearch {
+    pub async fn catalog_card_metadata(
+        &self,
+        ids: &[u64],
+    ) -> Result<BTreeMap<u64, CatalogCardMeta>, SearchError> {
+        if ids.is_empty() {
+            return Ok(BTreeMap::new());
+        }
+        if ids.len() > 100 {
+            return Err(SearchError::Invalid);
+        }
+        let ids = ids
+            .iter()
+            .map(|&id| i64::try_from(id).map_err(|_| SearchError::Invalid))
+            .collect::<Result<Vec<_>, _>>()?;
+        let scope = self.catalog_scope();
+        let sql = scope.sql(SQL, 2);
+        // Only checked-in SQL fragments are composed. IDs and digest are bound.
+        let mut query = sqlx::query(sqlx::AssertSqlSafe(sql.into_owned())).bind(&ids);
+        if let Some(digest) = scope.digest {
+            query = query.bind(digest.as_slice());
+        }
+        if let Some(extra) = scope.extra_json {
+            query = query.bind(extra);
+        }
+        let rows = super::catalog_age::catalog_fetch!(scope, &self.pool, query, fetch_all)
+            .map_err(|_| SearchError::Unavailable)?;
+        rows.into_iter()
+            .map(|row| {
+                let read = || -> Result<CatalogCardMeta, sqlx::Error> {
+                    let id: i64 = row.try_get("id")?;
+                    let count: i64 = row.try_get("chapter_count")?;
+                    let section: String = row.try_get("catalog_section")?;
+                    Ok(CatalogCardMeta {
+                        id: u64::try_from(id)
+                            .map_err(|_| sqlx::Error::Protocol("invalid book id".into()))?,
+                        original_title: row.try_get("original_title")?,
+                        alternative_titles: row.try_get("alt_titles")?,
+                        original_language: row.try_get("original_language")?,
+                        project_status: row.try_get("project_status")?,
+                        age: row.try_get("access_level")?,
+                        creator_name: row.try_get("public_name")?,
+                        creator_is_translator: matches!(
+                            section.as_str(),
+                            "novels/chinese"
+                                | "novels/korean"
+                                | "novels/japanese"
+                                | "novels/english"
+                                | "fanfic/translated"
+                        ),
+                        description: row.try_get("excerpt")?,
+                        description_truncated: row.try_get("truncated")?,
+                        tags: row.try_get("tags")?,
+                        fandoms: row.try_get("fandoms")?,
+                        chapter_count: u64::try_from(count)
+                            .map_err(|_| sqlx::Error::Protocol("invalid chapter count".into()))?,
+                        last_release_utc: row.try_get("last_release_utc")?,
+                        work_sum: row.try_get("work_sum")?,
+                        work_votes: row.try_get("work_votes")?,
+                        translation_sum: row.try_get("translation_sum")?,
+                        translation_votes: row.try_get("translation_votes")?,
+                    })
+                };
+                let metadata = read().map_err(|_| SearchError::Unavailable)?;
+                Ok((metadata.id, metadata))
+            })
+            .collect()
+    }
+}
