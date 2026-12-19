@@ -317,6 +317,11 @@ async function completeFreeChapter(page, chapter, version) {
     const homeCard=page.locator('[data-rec-panel] [data-rec-card]').filter({
       has:page.locator(`a[data-rec-link][href='${href}']`)
     }).first();
+    // HOME-V10 deliberately keeps the native feedback form inside a collapsed menu.
+    const actions=homeCard.locator('details.home-rec-actions');
+    assert.equal(await actions.count(),1,'REC card must expose its native actions');
+    await actions.locator('summary').click();
+    assert.equal(await actions.getAttribute('open'),'');
     await homeCard.getByRole('button',{name:'Не интересно'}).click();
     await page.waitForURL('**/me/recommendations');
     const hiddenLinks=await homeLinks(page);
