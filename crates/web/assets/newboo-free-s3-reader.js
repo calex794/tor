@@ -399,14 +399,16 @@
       // readers require the existing ACK; saved and guest renders use their
       // independent, exact delivery offer instead of creating a new pin.
       const activateReading = (offer, anonymous = "") => {
+        const readingCsrf = article.dataset.freeS3Saved === "1"
+          ? (article.dataset.flowReadingCsrf || csrf) : csrf;
         if (!article.isConnected || !article.closest("[data-free-reader]") ||
             !article.querySelector("span[data-md-start]") ||
             !/^[A-Za-z0-9_-]{75}$/.test(offer) ||
             (anonymous ? !/^[A-Za-z0-9_-]{43}$/.test(anonymous) :
-              !/^[A-Za-z0-9_-]{43}$/.test(csrf)) ||
+              !/^[A-Za-z0-9_-]{43}$/.test(readingCsrf)) ||
             document.head.querySelector('meta[name="tor-reading-offer"]')) return;
         article.dataset.flowRendered = "1";
-        if (!anonymous) article.dataset.flowReadingCsrf = csrf;
+        if (!anonymous) article.dataset.flowReadingCsrf = readingCsrf;
         const marker = document.createElement("meta");
         marker.name = "tor-reading-offer";
         marker.content = offer;

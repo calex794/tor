@@ -20,15 +20,15 @@ pub(super) async fn page(
         Ok(Err(status)) => return secure(status),
         Err(_) => return secure(StatusCode::SERVICE_UNAVAILABLE),
     }
-    let Some(_report) = crate::flow_navigation::admit() else {
-        return secure(StatusCode::SERVICE_UNAVAILABLE);
-    };
     let days = match query
         .map_err(|_| StatusCode::BAD_REQUEST)
         .and_then(|Query(query)| query.days())
     {
         Ok(days) => days,
         Err(status) => return secure(status),
+    };
+    let Some(_report) = crate::flow_navigation::admit() else {
+        return secure(StatusCode::SERVICE_UNAVAILABLE);
     };
     let report = match timeout_at(deadline, state.funnel.report(days)).await {
         Ok(Ok(report)) => Some(report),

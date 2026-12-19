@@ -322,11 +322,37 @@ async fn audience_admin_live_authority_real_c_progress_replay_and_database_failu
     intent::choices(&app, (&cookies[0], &reader_cookie, &csrf), book).await;
     canonical::check(&app, &url, &cookies, book, stamp, &source).await;
     seo::check(&app, &url, &cookies, book, stamp).await;
+    let quality = format!(
+        "/odmen/audience/books?days=7&view=quality&after_id={}",
+        book - 1
+    );
+    for (cookie, status) in [
+        ("", StatusCode::UNAUTHORIZED),
+        (cookies[1].as_str(), StatusCode::FORBIDDEN),
+        (cookies[0].as_str(), StatusCode::OK),
+        (cookies[0].as_str(), StatusCode::OK),
+    ] {
+        let response = call(&app, "GET", &quality, cookie, "", "").await;
+        assert_eq!(response.status(), status);
+        private(&response);
+        let html = page(response).await;
+        assert_eq!(html.contains("flow-quality"), status == StatusCode::OK);
+        assert_eq!(
+            html.contains(&format!("AUDIENCE-HIDDEN-TITLE-{stamp}")),
+            status == StatusCode::OK
+        );
+        assert!(!html.contains(&source));
+        assert!(!html.contains("Audience text"));
+    }
     // A real administrative hold hides content without rewriting past C facts.
     pg(
         &url,
         &format!("UPDATE books SET admin_hold=true WHERE id={book}"),
     );
+    let filtered = call(&app, "GET", &quality, &cookies[0], "", "").await;
+    assert_eq!(filtered.status(), StatusCode::OK);
+    let hidden = format!("AUDIENCE-HIDDEN-TITLE-{stamp}");
+    assert!(!page(filtered).await.contains(&hidden));
     let after = call(&app, "GET", "/odmen/audience?days=7", &cookies[0], "", "").await;
     assert_eq!(after.status(), StatusCode::OK);
     private(&after);
@@ -373,6 +399,9 @@ async fn audience_admin_live_authority_real_c_progress_replay_and_database_failu
         private(&response);
     }
     pg(&url, &format!("UPDATE account_roles SET is_active=false WHERE user_id={admin} AND role='administrator'"));
+    let revoked = call(&app, "GET", &quality, &cookies[0], "", "").await;
+    assert_eq!(revoked.status(), StatusCode::FORBIDDEN);
+    private(&revoked);
     let revoked = call(&app, "GET", duration, &cookies[0], "", "").await;
     assert_eq!(revoked.status(), StatusCode::FORBIDDEN);
     private(&revoked);

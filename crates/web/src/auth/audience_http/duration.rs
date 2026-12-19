@@ -146,7 +146,7 @@ fn render(days: i32, view: DurationView, report: &DurationReport) -> String {
     if report.items.is_empty() {
         body.push_str("<p>Нет доступных строк для этого запроса.</p>");
     } else {
-        body.push_str(r#"<div class="table-wrap"><table data-testid="flow-duration"><thead><tr>"#);
+        body.push_str(r#"<div class="admin-table-scroll" role="region" aria-label="Время чтения" tabindex="0"><table data-testid="flow-duration"><thead><tr>"#);
         body.push_str(if chapters {
             "<th>Глава</th>"
         } else {

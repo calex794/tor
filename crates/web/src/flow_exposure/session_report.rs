@@ -110,7 +110,7 @@ fn render(
         if report.rows.is_empty() {
             body.push_str(r#"<p data-testid="flow-reading-empty">Нет сохранённых итогов. Охват неизвестен.</p>"#);
         } else {
-            body.push_str(r#"<table data-testid="flow-reading-daily"><thead><tr><th>Дата закрытия UTC</th><th>Сессии</th><th>Видимая вкладка, сек.</th><th>Оценка активности, сек.</th><th>Редакции в сессиях</th><th>Сегменты в сессиях</th><th>Из них гостевые сессии</th><th>Гостевые видимые сек.</th><th>Гостевые активные сек.</th><th>Гостевые редакции</th><th>Гостевые сегменты</th></tr></thead><tbody>"#);
+            body.push_str(r#"<div class="admin-table-scroll" role="region" aria-label="Сессии по дням" tabindex="0"><table data-testid="flow-reading-daily"><thead><tr><th>Дата закрытия UTC</th><th>Сессии</th><th>Видимая вкладка, сек.</th><th>Оценка активности, сек.</th><th>Редакции в сессиях</th><th>Сегменты в сессиях</th><th>Из них гостевые сессии</th><th>Гостевые видимые сек.</th><th>Гостевые активные сек.</th><th>Гостевые редакции</th><th>Гостевые сегменты</th></tr></thead><tbody>"#);
             for row in &report.rows {
                 let day = row
                     .close_day
@@ -134,7 +134,7 @@ fn render(
                 )
                 .expect("String");
             }
-            body.push_str("</tbody></table>");
+            body.push_str("</tbody></table></div>");
         }
     } else {
         body.push_str(r#"<p role="alert" data-testid="flow-reading-unavailable">Данные временно недоступны. Нули не подставляются.</p>"#);

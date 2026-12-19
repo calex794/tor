@@ -6,6 +6,7 @@ mod duration;
 mod funnel;
 mod groups;
 mod public_pages;
+mod quality;
 mod reading_episodes;
 mod reading_hours;
 mod render;
@@ -37,6 +38,7 @@ use tor_traffic_behavior::{repositories::PgFlowAudience, services::audience::Flo
 
 #[derive(Clone)]
 struct AudienceState {
+    quality: quality::Cache,
     accounts: PgAccounts,
     cookies: CookiePolicy,
     store: PgAudience,
@@ -105,6 +107,7 @@ pub(crate) fn routes(accounts: PgAccounts, cookies: CookiePolicy) -> Router {
         .route("/odmen/audience/visits", get(visits::page))
         .route("/odmen/audience/funnel", get(funnel::page))
         .with_state(AudienceState {
+            quality: quality::Cache::default(),
             accounts,
             cookies,
             store,
@@ -135,9 +138,10 @@ async fn administrator(state: &AudienceState, headers: &HeaderMap) -> Result<(),
     let _auth = crate::flow_navigation::admit_auth()
         .await
         .ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
+    let digest = session_token_digest(&token);
     let actor = state
         .accounts
-        .session_actor(&session_token_digest(&token))
+        .session_actor(&digest)
         .await
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
         .ok_or(StatusCode::UNAUTHORIZED)?;

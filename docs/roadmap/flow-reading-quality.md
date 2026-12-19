@@ -62,3 +62,32 @@ age before acceptance. The independent PG fixture covers cross-book
 overlap, same-book chapters, replay, locked parent, restart, guest totals
 and admin hold. No new HOME ranking, author rights or commercial attribution
 is activated by this increment. Deployment is separate.
+
+## Scoped comparison on the administrator's own interests
+
+The explicit books view `view=quality` reads up to 20 currently eligible
+catalogue IDs. The existing C query uses book + time and account + book
+indexes to verify retained proofs. Its denominators count first retained
+verified completions per account and book in a fully mature UTC interval.
+D7 and D30 have distinct entrant intervals. The numerator requires a new
+chapter completion in that book on the exact follow-up day. This is not a
+claim of first-ever reading, whole-book completion, or an eligible next
+chapter being available to every entrant. D1 is not inferred.
+
+On a miss this diagnostic reads keyed C evidence and the existing scoped
+organic 24h FLOW observations sequentially under the report budget. Up to
+four aggregate pages (80 books), 60s maximum age. Live catalogue IDs,
+administrator role, reader interests and exclusions are checked again.
+Only the aggregate evidence can be reused. No refresh of global HOME
+indexes or raw reading data is initiated. No caller-supplied actor or
+profile, personal cache or per-user history.
+
+Compare the accepted discovery selector on this bounded ID-ordered scope,
+not a replay of the full 512-book rotating shelf. Both orders share the
+same verified interest scores, live restrictions, free publication check
+and top 12. A single adjacent swap requires equal relevance and at least
+20 entrants on each side for both horizons, with at least 10 percentage
+points advantage in each. These are provisional diagnostic cutoffs, not
+a statistical significance test. Missing evidence preserves positions.
+Visible time, clicks, sales and raw counts cannot lift a title. No effect
+on live ranking. Held-out outcome evidence is still required.

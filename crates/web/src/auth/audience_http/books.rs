@@ -62,6 +62,16 @@ pub(super) async fn page(
         {
             return secure(StatusCode::BAD_REQUEST);
         }
+        if view == "quality" && query.book_id.is_none() && query.before_slots.is_none() {
+            return super::quality::page(
+                &state,
+                &headers,
+                query.days.unwrap_or(7),
+                query.after_id.unwrap_or(0),
+                deadline,
+            )
+            .await;
+        }
         let Some(view) =
             super::duration::select(view, query.book_id, query.after_id, query.before_slots)
         else {
