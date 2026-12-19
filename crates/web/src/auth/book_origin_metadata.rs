@@ -254,7 +254,9 @@ fn render_index(id: i64, title: &str, csrf: &str, data: Properties) -> Html<Stri
         String::new()
     };
     let cover_link = if owner && cover {
-        format!(r#"<a href="/me/books/{id}/settings/covers">Выбрать обложку и проверить статус модерации</a>"#)
+        format!(
+            r#"<a href="/me/books/{id}/settings/covers">Выбрать обложку и проверить статус модерации</a>"#
+        )
     } else {
         "Загрузка обложки недоступна".to_owned()
     };
@@ -268,7 +270,9 @@ fn render_index(id: i64, title: &str, csrf: &str, data: Properties) -> Html<Stri
                 <a href="/me/books/{id}/settings/chapter-order#bulk-draft-archive">Архив черновиков</a>"#
             ),
             format!(r#"<a href="/me/books/{id}/settings/ownership">Владелец и доли доходов</a>"#),
-            format!(r#"<a class="bp-danger" href="/me/books/{id}/settings/delete">Удаление книги</a>"#),
+            format!(
+                r#"<a class="bp-danger" href="/me/books/{id}/settings/delete">Удаление книги</a>"#
+            ),
         )
     } else {
         (String::new(), String::new(), String::new())
