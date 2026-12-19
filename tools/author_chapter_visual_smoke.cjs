@@ -609,7 +609,18 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       assert(await page.evaluate(() => window.seoInjected === undefined),
         viewport + ': description executed as HTML');
 
-      await page.getByRole('link', { name: /Глава 1.*Глава для проверки/ }).click();
+      const firstOwnerRow = page.locator('#chapters .owner-toc-row').filter({
+        has: page.locator('.book-detail-v14__number').getByText('1', { exact: true }),
+      });
+      const firstEditor = firstOwnerRow.locator('.book-detail-v14__chapter-name');
+      assert(await firstEditor.isVisible(), viewport + ': owner chapter name must open editor');
+      const firstEditHref = await firstEditor.getAttribute('href');
+      assert(/^\/me\/books\/\d+\/chapters\/\d+\/edit$/.test(firstEditHref || ''),
+        viewport + ': chapter name does not open the editor');
+      const properties = firstOwnerRow.getByRole('link', { name: 'Свойства главы 1', exact: true });
+      assert(await properties.getAttribute('href') === firstEditHref + '#chapter-properties',
+        viewport + ': properties action does not target the existing parameter panel');
+      await firstOwnerRow.getByRole('link', { name: 'Читать главу 1', exact: true }).click();
       await page.waitForURL(/\/reader\/\d+$/);
       assert(await page.getByText('Обновлённая версия:').isVisible(),
         viewport + ': published chapter text missing');
@@ -642,7 +653,7 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       const publicBook = await page.goto(base + '/books/' + bookId);
       assert(publicBook && publicBook.status() === 200,
         viewport + ': public book missing after second Save');
-      const secondLink = page.getByRole('link', { name: /Глава 2.*Вторая глава опубликована/ });
+      const secondLink = page.locator('#chapters').getByRole('link', { name: 'Читать главу 2', exact: true });
       assert(await secondLink.isVisible(),
         viewport + ': second free chapter not visible in public TOC');
       const href = await secondLink.getAttribute('href');
