@@ -2,6 +2,7 @@
 //! Visibility and bound facets are identical to the public F-02 search.
 //! A "before" request runs the reverse indexed keyset, then restores display order.
 use super::{catalog, CatalogFacets, PgSearch};
+use super::discovery_match::discovery_match;
 use crate::domain::{normalize_genre, validate_browse, CatalogSort, SearchBook, SearchError};
 use sqlx::{PgPool, Row};
 
@@ -87,57 +88,69 @@ async fn cursor_for_book(
     }
 }
 
-const PREVIOUS_OLDEST: &str = "
+const PREVIOUS_OLDEST: &str = concat!(
+    "
 SELECT id,title,target_language,author_name,genres,tags,fandoms FROM books
 WHERE visibility='public' AND visibility_status='active' AND access_level='basic' AND lifecycle_status<>'pending_deletion' AND NOT admin_hold AND NOT is_deleted
   AND ($1::text = '' OR
-       (to_tsvector('simple'::regconfig, translate(lower(normalize(title, NFKC)), 'ё', 'е')) || to_tsvector('simple'::regconfig, translate(lower(normalize(author_name, NFKC)), 'ё', 'е')))
-           @@ plainto_tsquery('simple'::regconfig, translate(lower(normalize($1::text, NFKC)), 'ё', 'е')))
+       ",
+    discovery_match!(),
+    ")
   AND id < $2
   AND ($4::text IS NULL OR target_language = $4)
   AND ($5::text IS NULL OR genres @> ARRAY[$5::text])
   AND ($6::text IS NULL OR tags @> ARRAY[$6::text])
   AND ($7::text IS NULL OR fandoms @> ARRAY[$7::text])
-ORDER BY id DESC LIMIT $3";
+ORDER BY id DESC LIMIT $3"
+);
 
-const PREVIOUS_NEWEST: &str = "
+const PREVIOUS_NEWEST: &str = concat!(
+    "
 SELECT id,title,target_language,author_name,genres,tags,fandoms FROM books
 WHERE visibility='public' AND visibility_status='active' AND access_level='basic' AND lifecycle_status<>'pending_deletion' AND NOT admin_hold AND NOT is_deleted
   AND ($1::text = '' OR
-       (to_tsvector('simple'::regconfig, translate(lower(normalize(title, NFKC)), 'ё', 'е')) || to_tsvector('simple'::regconfig, translate(lower(normalize(author_name, NFKC)), 'ё', 'е')))
-           @@ plainto_tsquery('simple'::regconfig, translate(lower(normalize($1::text, NFKC)), 'ё', 'е')))
+       ",
+    discovery_match!(),
+    ")
   AND id > $2
   AND ($4::text IS NULL OR target_language = $4)
   AND ($5::text IS NULL OR genres @> ARRAY[$5::text])
   AND ($6::text IS NULL OR tags @> ARRAY[$6::text])
   AND ($7::text IS NULL OR fandoms @> ARRAY[$7::text])
-ORDER BY id ASC LIMIT $3";
+ORDER BY id ASC LIMIT $3"
+);
 
-const PREVIOUS_TITLE: &str = "
+const PREVIOUS_TITLE: &str = concat!(
+    "
 SELECT id,title,target_language,author_name,genres,tags,fandoms,lower(title) AS sort_key FROM books
 WHERE visibility='public' AND visibility_status='active' AND access_level='basic' AND lifecycle_status<>'pending_deletion' AND NOT admin_hold AND NOT is_deleted
   AND ($1::text = '' OR
-       (to_tsvector('simple'::regconfig, translate(lower(normalize(title, NFKC)), 'ё', 'е')) || to_tsvector('simple'::regconfig, translate(lower(normalize(author_name, NFKC)), 'ё', 'е')))
-           @@ plainto_tsquery('simple'::regconfig, translate(lower(normalize($1::text, NFKC)), 'ё', 'е')))
+       ",
+    discovery_match!(),
+    ")
   AND (lower(title),id) < ($2::text,$3::bigint)
   AND ($5::text IS NULL OR target_language=$5)
   AND ($6::text IS NULL OR genres @> ARRAY[$6::text])
   AND ($7::text IS NULL OR tags @> ARRAY[$7::text])
   AND ($8::text IS NULL OR fandoms @> ARRAY[$8::text])
-ORDER BY lower(title) DESC,id DESC LIMIT $4";
+ORDER BY lower(title) DESC,id DESC LIMIT $4"
+);
 
-const PREVIOUS_AUTHOR: &str = "
+const PREVIOUS_AUTHOR: &str = concat!(
+    "
 SELECT id,title,target_language,author_name,genres,tags,fandoms,lower(author_name) AS sort_key FROM books
 WHERE visibility='public' AND visibility_status='active' AND access_level='basic' AND lifecycle_status<>'pending_deletion' AND NOT admin_hold AND NOT is_deleted
   AND ($1::text = '' OR
-       (to_tsvector('simple'::regconfig, translate(lower(normalize(title, NFKC)), 'ё', 'е')) || to_tsvector('simple'::regconfig, translate(lower(normalize(author_name, NFKC)), 'ё', 'е')))
-           @@ plainto_tsquery('simple'::regconfig, translate(lower(normalize($1::text, NFKC)), 'ё', 'е')))
+       ",
+    discovery_match!(),
+    ")
   AND (lower(author_name),id) < ($2::text,$3::bigint)
   AND ($5::text IS NULL OR target_language=$5)
   AND ($6::text IS NULL OR genres @> ARRAY[$6::text])
   AND ($7::text IS NULL OR tags @> ARRAY[$7::text])
   AND ($8::text IS NULL OR fandoms @> ARRAY[$8::text])
-ORDER BY lower(author_name) DESC,id DESC LIMIT $4";
+ORDER BY lower(author_name) DESC,id DESC LIMIT $4"
+);
 
 async fn read_previous_page(
     pool: &PgPool,
