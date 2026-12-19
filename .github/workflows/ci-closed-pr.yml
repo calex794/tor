@@ -7,7 +7,8 @@ on:
 
 permissions: {}
 concurrency:
-  group: tor-closed-pr-${{ github.event.number || 'sweep' }}
+  # A newer full sweep also covers any pending sweep it replaces.
+  group: tor-closed-pr-${{ (github.event.pull_request.merged && github.ref == 'refs/heads/main' && 'sweep') || github.event.number || 'sweep' }}
   cancel-in-progress: false
 
 jobs:

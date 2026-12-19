@@ -127,6 +127,8 @@ class ClosedPRTests(unittest.TestCase):
                 GITHUB_EVENT_NAME="pull_request", CLOSED_PR="1974", GITHUB_EVENT_PATH="event")
     @patch.object(ci, "cleanup")
     def test_only_a_matching_close_or_scheduled_sweep_can_apply(self, cleanup):
+        cleanup.return_value = []
+
         def event(action="closed", number=1974, repo=ci.REPOSITORY):
             return json.dumps({"action": action, "number": number,
                                "pull_request": {"head": {"repo": {"full_name": repo}}}})
@@ -146,6 +148,60 @@ class ClosedPRTests(unittest.TestCase):
         with patch.dict(os.environ, GITHUB_EVENT_NAME="schedule", CLOSED_PR=""):
             ci.main()
         self.assertEqual(cleanup.call_args.kwargs, {"target": None, "apply": True})
+
+    @patch.object(sys, "argv", ["ci_closed_pr.py", "--apply"])
+    @patch.dict(os.environ, GITHUB_REPOSITORY=ci.REPOSITORY, GITHUB_TOKEN="offline",
+                GITHUB_EVENT_NAME="pull_request", CLOSED_PR="1988", GITHUB_EVENT_PATH="event")
+    @patch.object(ci, "verify_sweep")
+    def test_full_scope_only_on_confirmed_same_repository_main_merge(self, verify):
+        for merged, base, repo, ref, expected in (
+            (True, "main", ci.REPOSITORY, "refs/heads/main", None),
+            (False, "main", ci.REPOSITORY, "refs/heads/main", 1988),
+            ("true", "main", ci.REPOSITORY, "refs/heads/main", 1988),
+            (True, "work", ci.REPOSITORY, "refs/heads/main", 1988),
+            (True, "main", "fork/tor", "refs/heads/main", 1988),
+            (True, "main", ci.REPOSITORY, "refs/pull/1988/merge", 1988),
+        ):
+            payload = json.dumps({"action": "closed", "number": 1988, "pull_request": {
+                "merged": merged, "base": {"ref": base, "repo": {"full_name": repo}},
+                "head": {"repo": {"full_name": ci.REPOSITORY}},
+            }})
+            with self.subTest(payload=payload, ref=ref), patch.dict(os.environ, GITHUB_REF=ref), \
+                    patch("builtins.open", mock_open(read_data=payload)), \
+                    patch.object(ci, "cleanup", return_value=[11]) as cleanup:
+                verify.reset_mock()
+                ci.main()
+                self.assertEqual(cleanup.call_args.kwargs, {"target": expected, "apply": True})
+                self.assertEqual(verify.call_count, int(expected is None))
+
+    def test_sweep_protects_live_pr_and_main_in_mixed_queue(self):
+        self.api.runs.return_value = [run(), run(id=12, head_branch="i/active"),
+                                      run(id=13, head_branch="main", event="push")]
+        self.api.pulls.side_effect = [
+            [pull()], [pull(number=1988, state="open", closed_at=None,
+                            head={"ref": "i/active", "repo": {"id": 123}})],
+        ]
+        self.assertEqual(ci.cleanup(self.api, apply=True), [11])
+        self.api.cancel.assert_called_once_with(11)
+
+    @patch.object(ci.time, "sleep")
+    def test_sweep_checks_real_outcome_without_repeating_cancellation(self, sleep):
+        ci.verify_sweep(self.api, [])
+        sleep.assert_not_called()
+        self.api.request.side_effect = [
+            run(status="completed", conclusion="cancelled"),
+            run(id=12), run(id=13, run_attempt=2),
+            HTTPError("", 404, "", {}, None),
+            run(id=15, status="completed", conclusion="success"),
+        ]
+        output = io.StringIO()
+        with redirect_stdout(output):
+            ci.verify_sweep(self.api, [11, 12, 13, 14, 15])
+        sleep.assert_called_once_with(20)
+        self.api.cancel.assert_not_called()
+        for message in ("11 final result: cancelled", "12 still queued, cancellation unconfirmed",
+                        "13 changed attempt", "14 no longer accessible", "15 final result: success"):
+            self.assertIn(message, output.getvalue())
 
     @patch.dict(os.environ, GITHUB_TOKEN="offline")
     def test_http_method_host_and_parameter_encoding(self):
@@ -183,6 +239,7 @@ class ClosedPRTests(unittest.TestCase):
         for value in ("  pull_request:\n    types: [closed]", "7,22,37,52 * * * *",
                       "github.event.pull_request.head.repo.full_name == github.repository",
                       "github.actor != 'dependabot[bot]'", "github.event_name == 'schedule'",
+                      "github.event.pull_request.merged && github.ref == 'refs/heads/main'",
                       "permissions: {}", "actions: write", "pull-requests: read",
                       "contents: read", "ref: refs/heads/main", "persist-credentials: false",
                       "sparse-checkout: /tools/ci_closed_pr.py", "github.event.number",
