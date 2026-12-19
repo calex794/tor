@@ -25,6 +25,9 @@ pub(super) async fn book_detail(
     {
         return auth_cookies::private_response(StatusCode::NOT_FOUND, &[]);
     }
+    if let Some(response) = super::book_detail_shell::theme_response(&state, &uri) {
+        return response;
+    }
     if let Some(reader) = state.reader.as_ref() {
         let limit = query.limit.unwrap_or(100);
         let digest = public_reader_http::reader_session_digest(&state, &headers);
@@ -100,6 +103,7 @@ pub(super) async fn book_detail(
             .await;
             let html = editorial_http::display::book(&state, &headers, id, html, observation).await;
             let html = seo_http::decorate_book(&state, book.id, uri.query().is_none(), html).await;
+            let html = super::book_detail_shell::decorate(html, &uri);
             return cover_http::book_html(&state, &headers, book.id, html, &query, &read_state)
                 .await;
         }
@@ -115,6 +119,7 @@ pub(super) async fn book_detail(
             super::book_detail_toc::attach(&state, &headers, &book, &presentation, html).await;
         let html = Html(html.0.replace("<!--BOOK_LIKES-->", ""));
         let html = seo_http::decorate_book(&state, book.id, uri.query().is_none(), html).await;
+        let html = super::book_detail_shell::decorate(html, &uri);
         return cover_http::book_html(&state, &headers, book.id, html, &query, &read_state).await;
     }
     let repo = state.books.as_ref();
@@ -130,6 +135,7 @@ pub(super) async fn book_detail(
         author_name: None,
         genres: Vec::new(),
     });
+    let html = super::book_detail_shell::decorate(html, &uri);
     Html(
         html.0
             .replace("<!--BOOK_FOLLOW_ACTION-->", "")
