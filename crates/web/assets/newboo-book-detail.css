@@ -295,6 +295,7 @@ img.book-cover-xl { display: block; height: auto; object-fit: cover; }
   min-width: 0;
   background: var(--bg-surface);
 }
+.book-detail-v14 .book-detail-cover-grid + .book-detail-cover-grid { margin-top: 7px; }
 .book-detail-v14 .book-detail-cover-grid {
   display: grid;
   grid-template-columns: repeat(3,minmax(0,1fr));
