@@ -1,8 +1,15 @@
-use super::{catalog_taxonomy_selects, escape_html, CatalogPageQuery};
+use super::{catalog_taxonomy_selects, escape_html, CatalogAge, CatalogDisplay, CatalogPageQuery};
 use std::fmt::Write as _;
 
-pub(super) fn render(request: &CatalogPageQuery<'_>, view: Option<&str>) -> String {
-    let extra_count = [request.genre, request.tag, request.fandom, request.language]
+pub(super) fn render(request: &CatalogPageQuery<'_>, display: CatalogDisplay<'_>) -> String {
+    let view = display.view;
+    let extra_count = [
+        request.genre,
+        request.tag,
+        request.fandom,
+        request.language,
+        display.age.map(CatalogAge::as_str),
+    ]
         .into_iter()
         .flatten()
         .filter(|value| !value.trim().is_empty())
@@ -48,6 +55,13 @@ pub(super) fn render(request: &CatalogPageQuery<'_>, view: Option<&str>) -> Stri
         view.unwrap_or(""),
         false,
     );
+    let mut ages = vec![("", "Все доступные"), ("basic", "Без пометки")];
+    for age in [CatalogAge::Adult, CatalogAge::ProAdult] {
+        if display.age_access.allows(age) {
+            ages.push((age.as_str(), age.label()));
+        }
+    }
+    let age_options = options(&ages, display.age.map_or("", CatalogAge::as_str), false);
     let count = if extra_count == 0 {
         String::new()
     } else {
@@ -61,6 +75,7 @@ pub(super) fn render(request: &CatalogPageQuery<'_>, view: Option<&str>) -> Stri
         .replace("<!--SORT_OPTIONS-->", &sort_options)
         .replace("<!--LANGUAGE_OPTIONS-->", &language_options)
         .replace("<!--VIEW_OPTIONS-->", &view_options)
+        .replace("<!--AGE_OPTIONS-->", &age_options)
         .replace("<!--ADVANCED_OPEN-->", " open")
         .replace("<!--FILTER_COUNT-->", &count)
         .replace("<!--RESET_LINK-->", &reset);
@@ -114,7 +129,7 @@ mod tests {
 
     #[test]
     fn initial_catalog_keeps_search_available_and_sidebar_expanded() {
-        let html = render(&query(), None);
+        let html = render(&query(), CatalogDisplay::default());
         assert!(html.contains("class=\"catalog-filters__advanced\" open>"));
         assert!(html.contains("form=\"catalog-filter-form\""));
         assert!(!html.contains("catalog-filters__reset"));
@@ -128,7 +143,7 @@ mod tests {
         request.genre = Some("Фэнтези");
         request.language = Some("ru");
         request.sort = "newest";
-        let html = render(&request, None);
+        let html = render(&request, CatalogDisplay::default());
         assert!(html.contains("class=\"catalog-filters__advanced\" open>"));
         assert!(html.contains("class=\"catalog-filters__count\">2</span>"));
         assert!(html.contains("value=\"Фэнтези\" selected"));
@@ -141,7 +156,7 @@ mod tests {
         let mut request = query();
         request.language = Some("\"><script>bad</script>");
         request.query = "\" onfocus=\"bad";
-        let html = render(&request, None);
+        let html = render(&request, CatalogDisplay::default());
         assert!(!html.contains("<script>"));
         assert!(!html.contains(" onfocus=\""));
         assert!(html.contains("&lt;script&gt;bad&lt;/script&gt;"));

@@ -2,6 +2,7 @@
 use super::{escape_html, layout, layout_with_support_widget};
 use axum::response::Html;
 use std::{collections::HashSet, fmt::Write};
+use tor_search::repositories::catalog_age::{CatalogAge, CatalogAgeAccess};
 use tor_search::services::catalog_taxonomy::CatalogTaxonomyView;
 
 mod cards;
@@ -299,20 +300,27 @@ pub struct CatalogPageQuery<'a> {
     pub options: Option<&'a CatalogTaxonomyView>,
 }
 
+#[derive(Clone, Copy, Default)]
+pub struct CatalogDisplay<'a> {
+    pub view: Option<&'a str>,
+    pub age: Option<CatalogAge>,
+    pub age_access: CatalogAgeAccess,
+}
+
 #[cfg(test)]
 pub fn catalog_search_with_covers(
     books: &[PublicBookCard],
     request: CatalogPageQuery<'_>,
     covers: &HashSet<u64>,
 ) -> Html<String> {
-    catalog_search_observed(books, request, covers, None, None)
+    catalog_search_observed(books, request, covers, None, CatalogDisplay::default())
 }
 pub fn catalog_search_observed(
     books: &[PublicBookCard],
     request: CatalogPageQuery<'_>,
     covers: &HashSet<u64>,
     issuer: Option<&dyn ObservationIssuer>,
-    view: Option<&str>,
+    display: CatalogDisplay<'_>,
 ) -> Html<String> {
     let surface = if request.query.trim().is_empty() {
         ExposureSurface::Catalog
@@ -320,9 +328,9 @@ pub fn catalog_search_observed(
         ExposureSurface::Search
     };
     let observer = issuer.map(|issuer| (issuer, surface));
-    let active_filters = catalog_active_filters::render_with_view(&request, view);
-    let pagination = catalog_pagination::render_with_view(&request, view);
-    let controls = catalog_filters::render(&request, view);
+    let active_filters = catalog_active_filters::render_with_view(&request, display);
+    let pagination = catalog_pagination::render_with_view(&request, display);
+    let controls = catalog_filters::render(&request, display);
     let CatalogPageQuery {
         query,
         language,
@@ -345,7 +353,8 @@ pub fn catalog_search_observed(
                     || language.is_some()
                     || genre.is_some()
                     || tag.is_some()
-                    || fandom.is_some())
+                    || fandom.is_some()
+                    || display.age.is_some())
             {
                 "<div class=\"ui-empty-state\"><h3>Книги не найдены</h3><p>Попробуйте изменить условия поиска.</p></div>".to_owned()
             } else {
@@ -355,7 +364,7 @@ pub fn catalog_search_observed(
         .replace("<!--SEARCH_FORM-->", &controls)
         .replace("<!--ACTIVE_FILTERS-->", &format!("{active_filters}{count_markup}"))
         .replace("<!--PAGINATION-->", &pagination)
-        .replace("<!--CATALOG_VIEW-->", &escape_html(view.unwrap_or("auto")));
+        .replace("<!--CATALOG_VIEW-->", &escape_html(display.view.unwrap_or("auto")));
     layout(
         "Каталог",
         "Поиск опубликованных книг на Пандаолейт.",

@@ -1,4 +1,5 @@
 pub mod catalog;
+pub mod catalog_age;
 pub mod catalog_window;
 pub mod public_pages;
 pub mod seo_analytics;
@@ -26,12 +27,14 @@ pub struct PgSearch {
     pool: PgPool,
     /// Per-request authentication scope. Never shared or mutated across actors.
     viewer_digest: Option<[u8; 32]>,
+    catalog_age: Option<catalog_age::CatalogAge>,
 }
 impl PgSearch {
     pub fn new(pool: PgPool) -> Self {
         Self {
             pool,
             viewer_digest: None,
+            catalog_age: None,
         }
     }
 
@@ -42,6 +45,7 @@ impl PgSearch {
         Self {
             pool: self.pool.clone(),
             viewer_digest: digest,
+            catalog_age: None,
         }
     }
 
@@ -94,7 +98,7 @@ impl PgSearch {
             genre.as_deref(),
             tag.as_deref(),
             fandom.as_deref(),
-            self.viewer_digest.as_ref(),
+            self.catalog_scope(),
         )
         .await
     }
@@ -185,7 +189,7 @@ impl PgSearch {
                 after,
                 limit,
                 direction,
-                self.viewer_digest.as_ref(),
+                self.catalog_scope(),
             )
             .await;
         }
@@ -195,7 +199,7 @@ impl PgSearch {
             after_id,
             limit,
             direction,
-            self.viewer_digest.as_ref(),
+            self.catalog_scope(),
         )
         .await
     }

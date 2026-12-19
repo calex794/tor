@@ -1,19 +1,20 @@
 //! Presentational NEwBOO active filter chips; no additional catalog queries.
-use super::{encode_search_term, escape_html, CatalogPageQuery};
+use super::{encode_search_term, escape_html, CatalogAge, CatalogDisplay, CatalogPageQuery};
 use std::fmt::Write;
 
 #[cfg(test)]
 fn render(request: &CatalogPageQuery<'_>) -> String {
-    render_with_view(request, None)
+    render_with_view(request, CatalogDisplay::default())
 }
 
-pub(super) fn render_with_view(request: &CatalogPageQuery<'_>, view: Option<&str>) -> String {
+pub(super) fn render_with_view(request: &CatalogPageQuery<'_>, display: CatalogDisplay<'_>) -> String {
     let fields = [
         ("Поиск", "q", request.query),
         ("Язык", "language", request.language.unwrap_or("")),
         ("Жанр", "genre", request.genre.unwrap_or("")),
         ("Тег", "tag", request.tag.unwrap_or("")),
         ("Фэндом", "fandom", request.fandom.unwrap_or("")),
+        ("Возраст", "age", display.age.map_or("", CatalogAge::as_str)),
     ];
     let active: Vec<_> = fields
         .into_iter()
@@ -28,7 +29,7 @@ pub(super) fn render_with_view(request: &CatalogPageQuery<'_>, view: Option<&str
          <span class=\"catalog-active-filters__label\">Активные фильтры</span>\
          <div class=\"catalog-active-filters__list\">",
     );
-    for (removed, (label, _, value)) in active.iter().enumerate() {
+    for (removed, (label, key, value)) in active.iter().enumerate() {
         // Removing a filter restarts at page one, but keeps every other
         // selected filter and the supported sort order.
         let mut params: Vec<String> = active
@@ -42,7 +43,7 @@ pub(super) fn render_with_view(request: &CatalogPageQuery<'_>, view: Option<&str
         {
             params.push(format!("sort={}", request.sort));
         }
-        if let Some(view) = view {
+        if let Some(view) = display.view {
             params.push(format!("view={}", encode_search_term(view)));
         }
         let href = if params.is_empty() {
@@ -51,7 +52,11 @@ pub(super) fn render_with_view(request: &CatalogPageQuery<'_>, view: Option<&str
             format!("/catalog?{}", params.join("&amp;"))
         };
         let safe_label = escape_html(label);
-        let safe_value = escape_html(value);
+        let safe_value = escape_html(if *key == "age" {
+            display.age.map_or(value, CatalogAge::label)
+        } else {
+            value
+        });
         write!(
             html,
             r#"<a class="ui-chip ui-chip--active" href="{href}" aria-label="Убрать фильтр {safe_label}: {safe_value}"><span class="ui-chip__key">{safe_label}</span><span class="ui-chip__value">{safe_value}</span><span class="ui-chip__remove" aria-hidden="true">×</span></a>"#

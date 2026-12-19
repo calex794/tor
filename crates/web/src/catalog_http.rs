@@ -7,6 +7,7 @@ use axum::{
 };
 use serde::Deserialize;
 use tor_books::services::DEFAULT_PAGE_SIZE;
+use tor_search::repositories::catalog_age::CatalogAge;
 use tor_search::services::catalog_taxonomy::CatalogTaxonomyView;
 
 #[derive(Default, Deserialize)]
@@ -21,6 +22,7 @@ pub(super) struct CatalogQuery {
     page: Option<u32>,
     sort: Option<String>,
     view: Option<String>,
+    age: Option<String>,
 }
 /// Guard page-number presentation from impossible navigation states.
 fn requested_page(query: &CatalogQuery) -> Result<u32, StatusCode> {
@@ -60,6 +62,15 @@ pub(super) async fn catalog(
             Some(value @ ("grid" | "list" | "covers")) => Some(value),
             Some(_) => return Err(StatusCode::BAD_REQUEST),
         };
+        let age = CatalogAge::parse(query.age.as_deref()).map_err(|_| StatusCode::BAD_REQUEST)?;
+        let age_access = search
+            .catalog_age_access()
+            .await
+            .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+        if age.is_some_and(|age| !age_access.allows(age)) {
+            return Err(StatusCode::FORBIDDEN);
+        }
+        let search = search.with_catalog_age(age);
         let page_number = requested_page(&query)?;
         let facets = tor_search::repositories::CatalogFacets {
             term: query.q.as_deref().unwrap_or(""),
@@ -142,7 +153,11 @@ pub(super) async fn catalog(
             },
             &covers,
             issuer.as_ref().map(|e| e.0.as_ref()),
-            view,
+            pages::CatalogDisplay {
+                view,
+                age,
+                age_access,
+            },
         );
         let ids = cards.iter().map(|card| card.id).collect::<Vec<_>>();
         let (html, origin) = cover_http::opt_in_cdn_html(state.covers.as_ref(), html, &ids).await?;
@@ -164,6 +179,7 @@ pub(super) async fn catalog(
         || query.fandom.is_some()
         || query.sort.is_some()
         || query.view.is_some()
+        || query.age.is_some()
     {
         return Err(StatusCode::BAD_REQUEST);
     }

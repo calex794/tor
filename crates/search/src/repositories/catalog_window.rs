@@ -1,7 +1,7 @@
 //! B-18: previous/next catalog pages without OFFSET or client cursor stacks.
 //! Visibility and bound facets are identical to the public F-02 search.
 //! A "before" request runs the reverse indexed keyset, then restores display order.
-use super::{catalog, CatalogFacets, PgSearch};
+use super::{catalog, catalog_age::CatalogScope, CatalogFacets, PgSearch};
 use crate::domain::{normalize_genre, validate_browse, CatalogSort, SearchBook, SearchError};
 use sqlx::{PgPool, Row};
 
@@ -33,7 +33,7 @@ impl PgSearch {
                 anchor,
                 limit,
                 order,
-                self.viewer_digest.as_ref(),
+                self.catalog_scope(),
             )
             .await;
         }
@@ -145,8 +145,9 @@ async fn read_previous_page(
     before: &str,
     limit: usize,
     sort: CatalogSort,
-    digest: Option<&[u8; 32]>,
+    scope: CatalogScope<'_>,
 ) -> Result<CatalogWindow, SearchError> {
+    let digest = scope.digest;
     let lexical = matches!(sort, CatalogSort::Title | CatalogSort::Author);
     let (_, language, genre) = validate_browse(
         filters.term,
@@ -166,7 +167,7 @@ async fn read_previous_page(
         } else {
             PREVIOUS_AUTHOR
         };
-        let sql = catalog::scoped_sql(base, digest, 9);
+        let sql = scope.sql(base, 9);
         // scoped_sql combines static SQL with a fixed bind index; values stay bound.
         let mut query = sqlx::query(sqlx::AssertSqlSafe(sql.into_owned()))
             .bind(filters.term.trim())
@@ -194,7 +195,7 @@ async fn read_previous_page(
         } else {
             PREVIOUS_NEWEST
         };
-        let sql = catalog::scoped_sql(base, digest, 8);
+        let sql = scope.sql(base, 8);
         // scoped_sql combines static SQL with a fixed bind index; values stay bound.
         let mut query = sqlx::query(sqlx::AssertSqlSafe(sql.into_owned()))
             .bind(filters.term.trim())

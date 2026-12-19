@@ -27,7 +27,10 @@ fn catalog_v5_explicit_view_is_preserved_in_native_controls_and_cursor_links() {
         total: Some(21),
         options: None,
     };
-    let html = catalog_search_observed(&[row], query, &HashSet::new(), None, Some("list")).0;
+    let html = catalog_search_observed(
+        &[row], query, &HashSet::new(), None,
+        CatalogDisplay { view: Some("list"), ..CatalogDisplay::default() },
+    ).0;
     assert!(html.contains("data-catalog-view=\"list\""));
     assert!(html.contains("value=\"list\" selected"));
     assert!(html.contains("view=list&amp;after=42"));
@@ -57,4 +60,24 @@ fn catalog_v5_card_genre_is_html_escaped() {
     let html = catalog(&[card]).0;
     assert!(html.contains("&lt;img src=x onerror=evil()&gt;"));
     assert!(!html.contains("<img src=x"));
+}
+
+#[test]
+fn catalog_v5_age_options_do_not_disclose_unavailable_levels() {
+    let query = CatalogPageQuery {
+        query: "", language: None, genre: None, tag: None, fandom: None,
+        cursor: None, previous_cursor: None, page_number: 1, sort: "oldest",
+        total: Some(0), options: None,
+    };
+    let controls = catalog_filters::render(&query, CatalogDisplay::default());
+    assert!(controls.contains("value=\"basic\""));
+    assert!(!controls.contains("value=\"adult\""));
+    assert!(!controls.contains("value=\"pro_adult\""));
+    let controls = catalog_filters::render(&query, CatalogDisplay {
+        age: Some(CatalogAge::Adult),
+        age_access: CatalogAgeAccess { adult: true, pro_adult: false },
+        ..CatalogDisplay::default()
+    });
+    assert!(controls.contains("value=\"adult\" selected"));
+    assert!(!controls.contains("value=\"pro_adult\""));
 }
