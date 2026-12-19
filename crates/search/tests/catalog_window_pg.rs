@@ -175,7 +175,11 @@ async fn catalog_v5_real_chapter_price_and_range_match_before_pagination() {
         .await
         .unwrap();
         ids.push(u64::try_from(book).unwrap());
-        for (number, kind) in kinds.into_iter().chain(["draft", "unpublished"]).enumerate() {
+        for (number, kind) in kinds
+            .into_iter()
+            .chain(["draft", "unpublished"])
+            .enumerate()
+        {
             let paid = kind == "paid";
             let chapter: i64 = sqlx::query_scalar(
                 "INSERT INTO chapters(book_id,chapter_no,title,visibility,access_level,price_amount)
@@ -198,12 +202,14 @@ async fn catalog_v5_real_chapter_price_and_range_match_before_pagination() {
             .await
             .unwrap();
             if kind != "unpublished" {
-                sqlx::query("INSERT INTO chapter_publications(chapter_id,version_id) VALUES($1,$2)")
-                    .bind(chapter)
-                    .bind(version)
-                    .execute(&pool)
-                    .await
-                    .unwrap();
+                sqlx::query(
+                    "INSERT INTO chapter_publications(chapter_id,version_id) VALUES($1,$2)",
+                )
+                .bind(chapter)
+                .bind(version)
+                .execute(&pool)
+                .await
+                .unwrap();
             }
         }
     }
@@ -230,19 +236,39 @@ async fn catalog_v5_real_chapter_price_and_range_match_before_pagination() {
             ..CatalogExtraInput::default()
         })
         .unwrap();
-        let search = PgSearch::new(pool.clone()).with_catalog_extra(&extra).unwrap();
-        assert_eq!(search.count_catalog(facets).await.unwrap(), expected.len() as u64);
+        let search = PgSearch::new(pool.clone())
+            .with_catalog_extra(&extra)
+            .unwrap();
+        assert_eq!(
+            search.count_catalog(facets).await.unwrap(),
+            expected.len() as u64
+        );
         for sort in ["oldest", "newest", "title", "author"] {
             let mut ordered = expected.clone();
             if sort == "newest" {
                 ordered.reverse();
             }
-            let first = search.browse_catalog_page(facets, None, None, 1, Some(sort)).await.unwrap();
+            let first = search
+                .browse_catalog_page(facets, None, None, 1, Some(sort))
+                .await
+                .unwrap();
             assert_eq!(first.items[0].id, ordered[0]);
             if ordered.len() > 1 {
-                let next = search.browse_catalog_page(facets, first.next_cursor.as_deref(), None, 1, Some(sort)).await.unwrap();
+                let next = search
+                    .browse_catalog_page(facets, first.next_cursor.as_deref(), None, 1, Some(sort))
+                    .await
+                    .unwrap();
                 assert_eq!(next.items[0].id, ordered[1]);
-                let previous = search.browse_catalog_page(facets, None, next.previous_cursor.as_deref(), 1, Some(sort)).await.unwrap();
+                let previous = search
+                    .browse_catalog_page(
+                        facets,
+                        None,
+                        next.previous_cursor.as_deref(),
+                        1,
+                        Some(sort),
+                    )
+                    .await
+                    .unwrap();
                 assert_eq!(previous.items[0].id, ordered[0]);
             } else {
                 assert!(first.next_cursor.is_none());
