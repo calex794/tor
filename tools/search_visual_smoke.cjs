@@ -60,12 +60,25 @@ async function setTaxonomy(page, label, value) {
 async function search(page, { q = '', genre = '', language = '', tag = '', fandom = '' }) {
   const res = await page.goto(base + '/catalog', { waitUntil: 'load' });
   assert(res && res.status() === 200, 'catalog HTTP failed');
-  assert(!(await page.locator('.catalog-filters__advanced').evaluate(el => el.open)),
-    'initial catalog must keep extra filters collapsed');
-  const form = await page.locator('.catalog-filters').boundingBox();
-  assert(form && form.height <= 300, 'initial search panel pushes books below a long form');
+  // V5 uses a native expanded sidebar and a separate compact toolbar.
+  const disclosure = page.locator('.catalog-filters__advanced');
+  assert(await disclosure.evaluate(el => el.open),
+    'V5 initial filter sidebar must be expanded');
+  const toolbar = await page.locator('.catalog-v5__toolbar').boundingBox();
+  const sidebar = await page.locator('.catalog-filters').boundingBox();
+  const results = await page.locator('.catalog-v5__results').boundingBox();
+  assert(toolbar && toolbar.height <= 300 && sidebar && results,
+    'V5 toolbar or sidebar/results layout is missing or oversized');
+  if (await page.evaluate(() => innerWidth >= 821)) {
+    assert(sidebar.x + sidebar.width <= results.x + 1,
+      'V5 desktop sidebar must not push results below the filters');
+    assert(toolbar.y + toolbar.height <= results.y + 1,
+      'V5 desktop search toolbar overlaps results');
+  } else {
+    assert(toolbar.y + toolbar.height <= sidebar.y + 1,
+      'V5 mobile search toolbar must precede filters');
+  }
   await page.getByLabel('Название или автор').fill(q);
-  await page.locator('.catalog-filters__advanced > summary').click();
   const available = [
     await setTaxonomy(page, 'Жанр', genre),
     await setTaxonomy(page, 'Тег', tag),
