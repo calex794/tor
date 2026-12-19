@@ -1609,3 +1609,12 @@ img.home-spotlight-card__cover {
 .site-header-search__metadata { display: block; color: var(--text-muted); font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .catalog-search-correction { padding: 10px 0; color: var(--text-muted); }
 .catalog-search-correction a { font-weight: 700; color: var(--primary-color); }
+
+/* Search opening: existing daily-popular books, plus confirmed local queries. */
+.site-header-search__popular { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px; }
+.site-header-search__history-heading, .site-header-search__history-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 5px 8px; font-size: 13px; }
+.site-header-search__history-heading { color: var(--text-muted); font-weight: 650; }
+.site-header-search__history-row a { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text-main); }
+.site-header-search__history-heading button, .site-header-search__history-row button { flex: 0 0 auto; border: 0; background: transparent; color: var(--text-muted); cursor: pointer; padding: 4px; }
+.site-header-search__history:not([hidden]) { border-bottom: 1px solid var(--border-color); margin-bottom: 6px; }
+@media (max-width: 480px) { .site-header-search__popular { grid-template-columns: minmax(0, 1fr); } }
