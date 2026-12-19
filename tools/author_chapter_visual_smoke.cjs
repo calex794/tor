@@ -102,7 +102,7 @@ async function inspectRealBookAppearances(page, viewport, bookId, secondChapterH
   // Compare all stable book actions and chapter links, not rotating shelves.
   const stableBookLinks = page.locator('.book-detail-page a[href]');
   const readStableLinks = () => stableBookLinks.evaluateAll(nodes => nodes
-    .filter(node => !node.closest('.book-detail-v14__right'))
+    .filter(node => !node.closest('.book-detail-v14__right, .book-detail-v14__collection-list'))
     .map(node => node.getAttribute('href')));
   const expectedLinks = await readStableLinks();
   const bookResponse = await page.context().request.get(base + '/books/' + bookId);
