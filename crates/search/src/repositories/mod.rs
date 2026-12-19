@@ -1,4 +1,6 @@
 pub mod catalog;
+pub mod catalog_age;
+mod catalog_card;
 pub mod catalog_window;
 pub mod public_pages;
 pub mod seo_analytics;
@@ -26,12 +28,16 @@ pub struct PgSearch {
     pool: PgPool,
     /// Per-request authentication scope. Never shared or mutated across actors.
     viewer_digest: Option<[u8; 32]>,
+    catalog_age: Option<crate::domain::catalog_age::CatalogAge>,
+    catalog_extra_json: Option<String>,
 }
 impl PgSearch {
     pub fn new(pool: PgPool) -> Self {
         Self {
             pool,
             viewer_digest: None,
+            catalog_age: None,
+            catalog_extra_json: None,
         }
     }
 
@@ -42,6 +48,8 @@ impl PgSearch {
         Self {
             pool: self.pool.clone(),
             viewer_digest: digest,
+            catalog_age: None,
+            catalog_extra_json: None,
         }
     }
 
@@ -83,6 +91,16 @@ impl PgSearch {
     }
 
     pub async fn count_catalog(&self, filters: CatalogFacets<'_>) -> Result<u64, SearchError> {
+        self.count_catalog_for_display(filters)
+            .await?
+            .ok_or(SearchError::Unavailable)
+    }
+
+    /// The HTML catalogue may omit an exact advanced count after its SQL deadline.
+    pub async fn count_catalog_for_display(
+        &self,
+        filters: CatalogFacets<'_>,
+    ) -> Result<Option<u64>, SearchError> {
         let (_, language, genre) =
             validate_browse(filters.term, filters.language, filters.genre, None, 1)?;
         let tag = normalize_genre(filters.tag)?;
@@ -94,7 +112,7 @@ impl PgSearch {
             genre.as_deref(),
             tag.as_deref(),
             fandom.as_deref(),
-            self.viewer_digest.as_ref(),
+            self.catalog_scope(),
         )
         .await
     }
@@ -185,7 +203,7 @@ impl PgSearch {
                 after,
                 limit,
                 direction,
-                self.viewer_digest.as_ref(),
+                self.catalog_scope(),
             )
             .await;
         }
@@ -195,7 +213,7 @@ impl PgSearch {
             after_id,
             limit,
             direction,
-            self.viewer_digest.as_ref(),
+            self.catalog_scope(),
         )
         .await
     }
