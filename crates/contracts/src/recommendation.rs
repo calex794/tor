@@ -4,6 +4,7 @@ pub const MAX_TOPIC_WEIGHT: u8 = 8;
 
 /// HOME-V10: 72 base shelf books + 12 completed + 5 ranking + 8 active
 /// + 6 continuation + up to 44 promotion/fallback identities = 147.
+///
 /// Keep a fixed common upper bound for both reservation consumers.
 pub const MAX_HOME_RESERVATIONS: usize = 160;
 
