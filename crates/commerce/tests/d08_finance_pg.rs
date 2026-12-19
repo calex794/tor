@@ -468,15 +468,29 @@ async fn d_08_single_purchase_posts_exact_credit_and_hold_once() {
             .unwrap();
     assert_eq!(rows, 1);
     let sales = tor_commerce::repositories::book_sales::PgBookSales::new(f.pool.clone());
-    let owner = sales.report(f.book, 7, Some(f.owner)).await.unwrap().unwrap();
+    let owner = sales
+        .report(f.book, 7, Some(f.owner))
+        .await
+        .unwrap()
+        .unwrap();
     let current = owner.current.unwrap();
     assert_eq!(
-        (current.purchases, current.gross_minor, current.net_minor,
-         current.platform_net_minor, current.creator_net_minor, current.recipient_net_minor),
+        (
+            current.purchases,
+            current.gross_minor,
+            current.net_minor,
+            current.platform_net_minor,
+            current.creator_net_minor,
+            current.recipient_net_minor
+        ),
         (1, 250, 250, 50, 200, Some(200))
     );
     assert_eq!(owner.previous.unwrap().purchases, 0);
-    let other = sales.report(f.book, 7, Some(f.buyer)).await.unwrap().unwrap();
+    let other = sales
+        .report(f.book, 7, Some(f.buyer))
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(other.current.unwrap().recipient_net_minor, Some(0));
     let admin = sales.report(f.book, 7, None).await.unwrap().unwrap();
     assert_eq!(admin.current.unwrap().recipient_net_minor, None);
