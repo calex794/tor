@@ -77,6 +77,44 @@ async fn parity(
         .unwrap();
     let receipt = candidates(&actual);
     assert_eq!(receipt, candidates(&expected));
+    // Compare the hydration boundary itself on the same live snapshot.
+    // Include candidates not selected by Rust (including tier-denied rows
+    // and hidden/read books) so an allocator cannot conceal a gate error.
+    let (_, _, valid, level, _, hidden, topics_excluded) =
+        sqlx::query_as::<_, Authority>(include_str!("authority.sql"))
+            .bind(viewer.map(|v| v.user_id))
+            .bind(viewer.map(|v| v.session_digest.as_slice()))
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+    if valid && !topics_excluded && hidden.len() <= MAX_HIDDEN {
+        let ids = fixture.ids[..512]
+            .iter()
+            .copied()
+            .filter(|id| !excluded.contains(id))
+            .collect::<Vec<_>>();
+        let original = sqlx::query(HYDRATE_REFERENCE)
+            .bind(viewer.map(|v| v.user_id))
+            .bind(viewer.map(|v| v.session_digest.as_slice()))
+            .bind(&ids)
+            .bind(interests.genres())
+            .bind(interests.tags())
+            .bind(interests.fandoms())
+            .fetch_all(&mut *tx)
+            .await
+            .unwrap();
+        let keyed = sqlx::query(HYDRATE)
+            .bind(level)
+            .bind(&hidden)
+            .bind(&ids)
+            .bind(interests.genres())
+            .bind(interests.tags())
+            .bind(interests.fandoms())
+            .fetch_all(&mut *tx)
+            .await
+            .unwrap();
+        assert_eq!(candidates(&keyed), candidates(&original));
+    }
     let policies = [
         HomePolicy::default(),
         HomePolicy::new(20, 3, 80, 30, 17).unwrap(),
