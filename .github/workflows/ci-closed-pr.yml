@@ -1,6 +1,6 @@
 name: Cancel obsolete TOR PR checks
 on:
-  pull_request_target:
+  pull_request:
     types: [closed]
   schedule:
     - cron: '7,22,37,52 * * * *'
@@ -12,7 +12,14 @@ concurrency:
 
 jobs:
   cleanup:
-    if: github.repository == 'calex794/tor'
+    # Fork and Dependabot tokens cannot cancel runs. Leave those to the sweep.
+    if: >-
+      github.repository == 'calex794/tor' &&
+      (github.event_name == 'schedule' ||
+       (github.event.action == 'closed' &&
+        github.event.pull_request.head.repo.full_name == github.repository &&
+        github.actor != 'dependabot[bot]' &&
+        github.event.pull_request.user.login != 'dependabot[bot]'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
