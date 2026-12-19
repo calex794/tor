@@ -21,6 +21,8 @@ use tor_social::repositories::{
     collection_feedback::{CollectionFeedback, PgCollectionFeedback},
 };
 
+mod book_page;
+
 #[derive(Clone)]
 struct CollectionState {
     accounts: PgAccounts,
@@ -31,6 +33,7 @@ struct CollectionState {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct CreateForm {
+    book_id: Option<i64>,
     title: String,
     visibility: String,
     request_key: String,
@@ -152,11 +155,18 @@ fn page(title: &str, body: &str, cookies: &[String]) -> Response {
 fn form_allowed(s: &CollectionState, h: &HeaderMap, csrf: &str) -> bool {
     s.cookies.same_origin(h) && s.cookies.valid_csrf(h, csrf)
 }
-async fn index(State(s): State<CollectionState>, h: HeaderMap) -> Response {
+async fn index(
+    State(s): State<CollectionState>,
+    Query(query): Query<book_page::IndexQuery>,
+    h: HeaderMap,
+) -> Response {
     let viewer = match viewer(&s, &h).await {
         Ok(v) => v,
         Err(code) => return denied(code),
     };
+    if let Some(book) = query.book_id {
+        return book_page::filtered(&s, &h, viewer, book, query).await;
+    }
     let collections = match s.collections.list(viewer).await {
         Ok(v) => v,
         Err(e) => return failed(e),
@@ -424,11 +434,16 @@ async fn create(
         Ok(actor) => actor,
         Err(e) => return denied(e),
     };
-    match s
-        .collections
-        .create(actor, &f.title, &f.visibility, &f.request_key)
-        .await
-    {
+    let result = if let Some(book) = f.book_id {
+        s.collections
+            .create_for_book(actor, &f.title, &f.visibility, &f.request_key, book)
+            .await
+    } else {
+        s.collections
+            .create(actor, &f.title, &f.visibility, &f.request_key)
+            .await
+    };
+    match result {
         Ok(c) => private_response(Redirect::to(&format!("/collections/{}", c.id)), &[]),
         Err(e) => failed(e),
     }
