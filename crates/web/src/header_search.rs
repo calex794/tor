@@ -1,11 +1,11 @@
 //! SEARCH-V2.1: bounded, live-session suggestions; full results use /catalog.
 use super::{AppState, auth_cookies, cover_http, pages, public_reader_http};
 use axum::{
-    Json,
     extract::{Query, State},
     http::HeaderMap,
     http::StatusCode,
     response::Response,
+    Json,
 };
 use serde::{Deserialize, Serialize};
 use tor_search::repositories::CatalogFacets;
@@ -49,9 +49,8 @@ pub(super) async fn suggestions(
     };
     // Never accept age, viewer, cursor, or an arbitrary limit from the browser.
     // The existing search repository rechecks the live session on its SQL read.
-    let search = search.with_session_digest(public_reader_http::reader_session_digest(
-        &state, &headers,
-    ));
+    let search =
+        search.with_session_digest(public_reader_http::reader_session_digest(&state, &headers));
     let result = search
         .search_catalog(
             CatalogFacets {
