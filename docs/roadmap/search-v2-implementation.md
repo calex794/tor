@@ -12,3 +12,8 @@ Independent shared-header slice, based on the approved SEARCH-V2.1 mock and CATA
 - SEARCH-V2-RECENT: account-scoped, bounded recent searches with individual deletion/clear, eligible cached popular results; do not log individual keystrokes or allow prior restricted results to leak after logout/revocation.
 - SEARCH-V2-CATALOG: depends on the CATALOG-V5 native facets, actual reader state, correct counts, age scope and URL restoration. Reuse /catalog rather than add another catalogue.
 - SEARCH-V2-ACCEPT: CI on the exact candidate, PG permission revocation, basic/adult/proadult, per-account cache isolation, real desktop/mobile/light/dark and no-JS, race cancellation, bounds, and query/resource measurements. No main merge or production rollout.
+
+## SEARCH-V2.1-02: actual indexed prefix and alias matching
+- Existing primary title/author FTS vector and S019 trigram alias expression, literal escaped substring (three-character word minimum), exact and prefix main-title priority. Returns original title or matching alternate plus the authorized age marker. Four concurrent repository reads per process, 200 ms SQL and 25 ms lock timeout, 350 ms outer bound; cover lookup separately bounded. No new index or migration.
+- Repository fixture exercises prefixes, aliases, literal wildcard escaping, basic-only/revoked visibility, and eight-item cap. Requires actual PostgreSQL CI; no latency claim yet.
+- Full /catalog retains its existing matching and sort policy until unified catalogue query acceptance; a prefix-only/alias-only suggestion may not yet appear in full results. Do not describe the approved full search standard as completely shipped.
