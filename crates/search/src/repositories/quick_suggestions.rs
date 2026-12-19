@@ -6,7 +6,7 @@ use std::time::Duration;
 use tokio::sync::Semaphore;
 
 const LIMIT: i64 = 8;
-static PERMITS: Semaphore = Semaphore::const_new(4);
+pub(super) static PERMITS: Semaphore = Semaphore::const_new(4);
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct QuickSuggestion {
@@ -16,12 +16,23 @@ pub struct QuickSuggestion {
     pub matched_alias: Option<String>,
     pub author_name: String,
     pub access_level: String,
+    pub work_rating: Option<String>,
+    pub chapter_count: u64,
 }
 
 // Match exactly the same published titles as the complete catalogue.
 const SQL: &str = concat!(
     "
-    SELECT id,title,original_title,alt_titles,author_name,access_level
+    WITH chosen AS MATERIALIZED (
+    SELECT id,title,original_title,alt_titles,author_name,access_level,
+      CASE
+        WHEN translate(lower(normalize(title, NFKC)), 'ё', 'е') =
+             translate(lower(normalize($1::text, NFKC)), 'ё', 'е') THEN 0
+        WHEN starts_with(translate(lower(normalize(title, NFKC)), 'ё', 'е'),
+                         translate(lower(normalize($1::text, NFKC)), 'ё', 'е')) THEN 1
+        WHEN to_tsvector('simple'::regconfig, translate(lower(normalize(title, NFKC)), 'ё', 'е'))
+             @@ plainto_tsquery('simple'::regconfig, translate(lower(normalize($1::text, NFKC)), 'ё', 'е')) THEN 2
+        ELSE 3 END AS match_rank
     FROM books
     WHERE visibility='public' AND visibility_status='active'
       AND access_level='basic' AND lifecycle_status<>'pending_deletion'
@@ -29,14 +40,19 @@ const SQL: &str = concat!(
       AND ",
     discovery_match!(),
     "
-    ORDER BY CASE
-        WHEN translate(lower(normalize(title, NFKC)), 'ё', 'е') =
-             translate(lower(normalize($1::text, NFKC)), 'ё', 'е') THEN 0
-        WHEN starts_with(translate(lower(normalize(title, NFKC)), 'ё', 'е'),
-                         translate(lower(normalize($1::text, NFKC)), 'ё', 'е')) THEN 1
-        ELSE 2 END,
-        id ASC
-    LIMIT 8"
+    ORDER BY match_rank,id ASC LIMIT 8
+    )
+    SELECT chosen.*,
+      (SELECT round(avg(r.rating::numeric),2)::text
+       FROM user_book_star_ratings r WHERE r.book_id=chosen.id
+         AND r.rating_kind='work') AS work_rating,
+      (SELECT COUNT(*) FROM chapters c
+       JOIN chapter_publications p ON p.chapter_id=c.id
+       JOIN chapter_versions v ON v.id=p.version_id AND v.chapter_id=c.id
+       WHERE c.book_id=chosen.id AND c.visibility='public'
+         AND NOT c.admin_hold AND NOT c.is_deleted
+         AND (c.reader_released_at IS NULL OR c.reader_released_at<=now())) AS chapter_count
+    ORDER BY match_rank,id ASC"
 );
 
 fn normalized(value: &str) -> String {
@@ -101,6 +117,9 @@ impl PgSearch {
                         && original.as_ref() != Some(alias)
                         && normalized(alias).contains(&needle)
                 });
+                let chapter_count: i64 = row
+                    .try_get("chapter_count")
+                    .map_err(|_| SearchError::Unavailable)?;
                 Ok(QuickSuggestion {
                     id: u64::try_from(id).map_err(|_| SearchError::Unavailable)?,
                     title,
@@ -112,9 +131,13 @@ impl PgSearch {
                     access_level: row
                         .try_get("access_level")
                         .map_err(|_| SearchError::Unavailable)?,
+                    work_rating: row
+                        .try_get("work_rating")
+                        .map_err(|_| SearchError::Unavailable)?,
+                    chapter_count: u64::try_from(chapter_count)
+                        .map_err(|_| SearchError::Unavailable)?,
                 })
             })
             .collect()
     }
 }
-
