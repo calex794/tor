@@ -19,6 +19,12 @@ tor-books = { path = "../crates/books", default-features = false }
 tor-commerce = { path = "../crates/commerce", default-features = false }
 tor-accounts = { path = "../crates/accounts", default-features = false }
 tor-ingest = { path = "../crates/ingest", default-features = false }
+tor-reading = { path = "../crates/reading", default-features = false }
+tor-recommendations = { path = "../crates/recommendations", default-features = false }
+tor-search = { path = "../crates/search", default-features = false }
+tor-ads = { path = "../crates/ads", default-features = false }
+tor-mail = { path = "../crates/mail", default-features = false }
+serde_json = "1"
 image = { version = "=0.25.10", default-features = false, features = ["jpeg", "png", "webp"] }
 zip = { version = "=9.8.2", default-features = false, features = ["deflate"] }
 aes-gcm = "=0.10.3"
@@ -118,6 +124,41 @@ bench = false
 [[bin]]
 name = "media_decode"
 path = "fuzz_targets/media_decode.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "reading_progress"
+path = "fuzz_targets/reading_progress.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "recommendation_feedback"
+path = "fuzz_targets/recommendation_feedback.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "search_filters"
+path = "fuzz_targets/search_filters.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "editorial_commands"
+path = "fuzz_targets/editorial_commands.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "mail_feedback"
+path = "fuzz_targets/mail_feedback.rs"
 test = false
 doc = false
 bench = false

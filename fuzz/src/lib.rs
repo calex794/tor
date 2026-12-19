@@ -72,3 +72,13 @@ mod quality_contracts;
 mod quality_import;
 #[cfg(test)]
 mod quality_storage;
+
+pub mod reading_progress;
+
+pub mod recommendation_feedback;
+
+pub mod search_filters;
+
+pub mod editorial_commands;
+
+pub mod mail_feedback;

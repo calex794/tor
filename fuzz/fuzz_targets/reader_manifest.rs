@@ -20,7 +20,14 @@ fn reference_blocks(normalized: &str) -> Vec<String> {
 }
 
 fuzz_target!(|data: &[u8]| {
-    let source = String::from_utf8_lossy(data);
+    let source = if let Some(spec) = data.strip_prefix(b"FZR:") {
+        let units = 99_999 + usize::from(spec.first().copied().unwrap_or_default() % 3);
+        let mut text = "😀".repeat(units / 2);
+        if units % 2 != 0 { text.push('x'); }
+        text
+    } else {
+        String::from_utf8_lossy(data).into_owned()
+    };
     let normalized = source.replace("\r\n", "\n").replace('\r', "\n");
     let blocks = reader_blocks(&source);
     assert!(!blocks.is_empty() && blocks.len() <= 200);
@@ -53,6 +60,12 @@ fuzz_target!(|data: &[u8]| {
             assert!(!manifest.valid_place(block, -1));
             assert!(!manifest.valid_place(block, length + 1));
             assert_eq!(manifest.is_completed_place(block, length), index == last);
+            assert!(!manifest.is_completed_place(block, -1));
+            assert!(!manifest.is_completed_place(block, length + 1));
+            if length > 0 {
+                assert!(!manifest.is_completed_place(block, length - 1));
+                assert!(!manifest.is_completed_place(block, 0));
+            }
         }
         assert!(!manifest.valid_place(0, 0));
         assert!(!manifest.valid_place(i32::MAX, 0));
@@ -68,5 +81,7 @@ fuzz_target!(|data: &[u8]| {
             .and_then(|index| lengths.get(index))
             .is_some_and(|length| (0..=*length).contains(&offset));
         assert_eq!(manifest.valid_place(block, offset), expected);
+        assert_eq!(manifest.is_completed_place(block, offset),
+                   block == i32::try_from(last + 1).unwrap() && offset == lengths[last]);
     }
 });

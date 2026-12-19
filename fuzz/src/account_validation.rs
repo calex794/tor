@@ -1,5 +1,6 @@
 //! Pure registration and password checks on synthetic input, with no network.
 use tor_accounts::domain::{email::{delivery_address, registration_email}, normalize_email};
+use tor_accounts::services::login_identity::{login_identity, LoginIdentity};
 use tor_accounts::services::validation::{
     login, password_change, password_reset, registration, registration_with_optional_name,
 };
@@ -104,12 +105,35 @@ fn check_ascii_boundary(local: usize, label: usize, mode: u8) {
     check_mailbox(&raw);
 }
 
+fn check_login_alias(raw: &str, password: &str) {
+    let expected = if !legacy_ok(password) { None }
+        else if raw.contains('@') { expected_identity(raw).map(LoginIdentity::Email) }
+        else {
+            let handle = raw.trim().to_ascii_lowercase();
+            let allowed = (3..=32).contains(&handle.len())
+                && handle.bytes().all(|b| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'_' | b'.'))
+                && !["admin", "odmen", "administrator", "support", "system", "moderator",
+                     "root", "api", "me"].contains(&handle.as_str());
+            allowed.then_some(LoginIdentity::Handle(handle))
+        };
+    let actual = login_identity(raw, password).ok();
+    assert_eq!(actual, expected);
+    if let Some(identity) = actual {
+        assert_eq!(login_identity(identity.as_str(), password).ok(), Some(identity));
+    }
+}
+
 pub fn check_account_validation(data: &[u8]) {
     let mut fields = data.splitn(4, |&byte| byte == 0);
     let email = String::from_utf8_lossy(fields.next().unwrap_or_default());
     let name = String::from_utf8_lossy(fields.next().unwrap_or_default());
     let password = String::from_utf8_lossy(fields.next().unwrap_or_default());
     let confirmation = String::from_utf8_lossy(fields.next().unwrap_or_default());
+    check_login_alias(&email, &password);
+    check_login_alias(&email, "legacy");
+    check_login_alias(&name, "legacy");
+    check_login_alias(" A.B_1 ", "legacy");
+    check_login_alias("ADMIN", "legacy");
     check_mailbox(&email);
     check_mailbox(&String::from_utf8_lossy(data));
     check_credentials(&email, &name, &password, &confirmation, &name);
