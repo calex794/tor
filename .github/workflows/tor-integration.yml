@@ -61,6 +61,8 @@ jobs:
         run: node --test tools/s006_paid_progress_reconcile.test.mjs
       - name: MAIL-01g2b relay protocol offline tests (no network)
         run: python3 -m unittest discover -s tests/architecture -p test_postbox_relay.py
+      - name: CI Smart Abort offline negative controls
+        run: python3 -m unittest discover -s tests/architecture -p test_ci_smart_abort.py
       - name: Rust formatting
         run: cargo fmt --all -- --check
   demo:
@@ -1305,6 +1307,9 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
   paid-private-e2e:
+    permissions:
+      contents: read
+      actions: read
     needs: [select, preflight]
     if: ${{ !cancelled() && needs.preflight.result == 'success' && (needs.select.result != 'success' || fromJSON(needs.select.outputs.suites || '{"paid_e2e":true}').paid_e2e) }}
     runs-on: ubuntu-24.04
@@ -1393,6 +1398,7 @@ jobs:
           TOR_CI_PG_CONTAINER_ID: ${{ job.services.postgres.id }}
           TOR_CI_DROP_U_READER_LOAD: ${{ (matrix.lane == 'paid' && github.event_name == 'workflow_dispatch' && inputs.drop_u_reader_load) && '1' || '0' }}
           TOR_PAID_READER_SHOTS: ${{ runner.temp }}/tor-paid-reader-visual
+          TOR_CI_SMART_ABORT_TOKEN: ${{ matrix.lane == 'paid' && github.event_name == 'pull_request' && github.token || '' }}
         run: bash tools/ci_paid_e2e_acceptance.sh
       - name: Collect coverage after successful runtime acceptance
         if: ${{ success() && ((github.event_name == 'workflow_dispatch' && inputs.collect_coverage) || (github.event_name == 'pull_request' && contains(format('-{0}-', github.head_ref), '-test-coverage-'))) }}
