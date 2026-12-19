@@ -27,6 +27,9 @@ pub(super) async fn page(
         Ok(days) => days,
         Err(status) => return secure(status),
     };
+    let Some(_report) = crate::flow_navigation::admit() else {
+        return secure(StatusCode::SERVICE_UNAVAILABLE);
+    };
     let report = match timeout_at(deadline, state.funnel.report(days)).await {
         Ok(Ok(report)) => Some(report),
         Ok(Err(FlowFunnelError::Invalid)) => return secure(StatusCode::BAD_REQUEST),

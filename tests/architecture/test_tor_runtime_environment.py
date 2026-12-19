@@ -89,7 +89,8 @@ stat() {
 
     def guard(self, diagnostic=False):
         before = self.db.read_bytes()
-        harness = self.harness + ('\nvalidate_runtime_configuration "$1" "$2" diagnostic\n'
+        mode = "canonical" if diagnostic == "canonical" else "diagnostic"
+        harness = self.harness + (f'\nvalidate_runtime_configuration "$1" "$2" {mode}\n'
                                   if diagnostic else
                                   '\npassword=$(validate_runtime_configuration "$1" "$2")\n'
                                   '[[ "$password" == "$3" ]]\n')
@@ -110,6 +111,112 @@ stat() {
         self.assertNotIn(MAIL_RECIPIENT, result.stdout + result.stderr)
         self.assertNotIn("synthetic-secret-0000", result.stdout + result.stderr)
         return result
+
+
+    def test_canonical_plan_is_read_only_and_preserves_full_managed_profile(self):
+        values = {
+            "TOR_SEO_MODE": "public",
+            "TOR_SEO_HTTP_READY": "1",
+            "TOR_CHAPTER_SEO_HTTP_READY": "1",
+            "TOR_CHAPTER_SEO_WORKER_ENABLED": "1",
+            "TOR_CHAPTER_SEO_RENDER_GENERATION": "17",
+            "TOR_FREE_S3_BUCKET": "free-private-ci",
+            "TOR_FREE_S3_PUBLIC_ORIGIN": "https://storage.example.invalid",
+            "TOR_FREE_PACK_READER_ENABLED": "1",
+            "TOR_PAID_GRANTS_ENABLED": "1",
+            "TOR_PAID_AUTHOR_PUBLISH_ENABLED": "1",
+            "TOR_PAID_AUTHOR_S3_ONLY_ENABLED": "1",
+            "TOR_PAID_S3_BUCKET": "paid-private-ci",
+            "TOR_PAID_S3_PUBLIC_ORIGIN": "https://storage.example.invalid",
+            "TOR_CONTENT_KEK_V1": V1,
+            "TOR_DROP_U_SELECTED_READER_ENABLED": "1",
+            "TOR_DROP_U_SCHEDULED_TARIFF_ENABLED": "1",
+            "TOR_GUEST_PREFIX_WORKER_ENABLED": "1",
+            "TOR_DROP_PACK_WORKER_ENABLED": "1",
+            "TOR_DROP_PACK_PLANNER_ENABLED": "1",
+            "TOR_DROP_PACK_CUTOVER_ENABLED": "1",
+            **dict.fromkeys(MAIL_FLAGS, "1"),
+        }
+        def content(profile):
+            return "".join(f"{key}={value}\n" for key, value in profile.items())
+        # Exercise combined files, not a second parser with different rules.
+        self.db.write_text(DB_LINE + "\nTOR_PASSWORD_RESET_ENABLED=1\n")
+        del values["TOR_PASSWORD_RESET_ENABLED"]
+        self.install(MAIL_KEYS + content(values))
+        original = self.runtime.read_bytes()
+        original_dropin = self.dropin.read_bytes()
+        result = self.guard(diagnostic="canonical")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.runtime.read_bytes(), original)
+        self.assertEqual(self.dropin.read_bytes(), original_dropin)
+        self.assertIn("TOR_RUNTIME_CANONICAL_SUMMARY remove=8 replace=1 blockers=0",
+                      result.stdout)
+        self.assertIn("file=tor-app.env line=2 parameter=TOR_PASSWORD_RESET_ENABLED",
+                      result.stdout)
+        self.assertIn("parameter=TOR_SEO_MODE value=public-chapters", result.stdout)
+        self.assertNotIn(V1, result.stdout)
+        for name in (
+            "TOR_PASSWORD_RESET_QUEUE_ENABLED", "TOR_PAID_AUTHOR_PUBLISH_ENABLED",
+            "TOR_SEO_HTTP_READY", "TOR_CHAPTER_SEO_HTTP_READY",
+            "TOR_CHAPTER_SEO_WORKER_ENABLED", "TOR_GUEST_PREFIX_WORKER_ENABLED",
+            "TOR_DROP_PACK_WORKER_ENABLED",
+        ):
+            self.assertIn("parameter=" + name, result.stdout)
+            del values[name]
+        values["TOR_SEO_MODE"] = "public-chapters"
+        self.db.write_text(DB_LINE + "\n")
+        self.install(MAIL_KEYS + content(values))
+        self.assertEqual(self.guard().returncode, 0)
+        result = self.guard(diagnostic="canonical")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("TOR_RUNTIME_CANONICAL_OK", result.stdout)
+
+    def test_canonical_plan_all_legacy_seo_scopes_and_explicit_zero(self):
+        storage = ("TOR_CHAPTER_SEO_RENDER_GENERATION=17\n"
+                   "TOR_FREE_S3_BUCKET=free-private-ci\n"
+                   "TOR_FREE_S3_PUBLIC_ORIGIN=https://storage.example.invalid\n"
+                   "TOR_FREE_PACK_READER_ENABLED=1\n")
+        for book, chapter, worker, mode in (
+            (0, 0, 0, "public"),
+            (0, 0, 1, "prepare-chapters"),
+            (1, 0, 0, "public-books"),
+            (1, 0, 1, "public-books-prepare"),
+            (1, 1, 1, "public-chapters"),
+        ):
+            with self.subTest(mode=mode):
+                self.install(storage + "TOR_SEO_MODE=public\n"
+                             f"TOR_SEO_HTTP_READY={book}\n"
+                             f"TOR_CHAPTER_SEO_HTTP_READY={chapter}\n"
+                             f"TOR_CHAPTER_SEO_WORKER_ENABLED={worker}\n")
+                result = self.guard(diagnostic="canonical")
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("remove=3", result.stdout)
+                if mode != "public":
+                    self.assertIn("parameter=TOR_SEO_MODE value=" + mode, result.stdout)
+                else:
+                    self.assertIn("replace=0", result.stdout)
+                self.install(storage + "TOR_SEO_MODE=" + mode + "\n")
+                self.assertEqual(self.guard(diagnostic="canonical").returncode, 0)
+        self.install("TOR_SEO_HTTP_READY=0\n")
+        result = self.guard(diagnostic="canonical")
+        self.assertIn("reason=runtime-pair-would-be-empty", result.stdout)
+        self.assertNotEqual(result.returncode, 0)
+
+    def test_canonical_plan_blocks_legacy_paid_writer_and_invalid_inputs(self):
+        self.install(f"TOR_CONTENT_KEK_V1={V1}\n"
+                     "TOR_PAID_S3_BUCKET=paid-private-ci\n"
+                     "TOR_PAID_S3_PUBLIC_ORIGIN=https://storage.example.invalid\n"
+                     "TOR_PAID_GRANTS_ENABLED=1\nTOR_PAID_AUTHOR_PUBLISH_ENABLED=1\n")
+        result = self.guard(diagnostic="canonical")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("reason=legacy-paid-write-path-needs-storage-acceptance", result.stdout)
+        self.assertIn("remove=0 replace=0 blockers=1", result.stdout)
+        self.assertEqual(self.guard().returncode, 0)
+        self.install("TOR_PAID_AUTHOR_PUBLISH_ENABLED=1\n")
+        result = self.guard(diagnostic="canonical")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn("TOR_RUNTIME_CANONICAL_", result.stdout)
+        self.assertIn("paid-grants-not-enabled", result.stderr)
 
     def test_legacy_database_only_installation(self):
         self.assertEqual(self.guard().returncode, 0)
@@ -448,6 +555,52 @@ stat() {
         self.assertEqual(self.guard(diagnostic=True).stdout, "TOR_RUNTIME_ENV_OK\n")
         self.install(content(values))
         self.assertIn("reason=duplicate-across-files", self.guard(diagnostic=True).stderr)
+
+    def test_explicit_seo_scopes_preserve_preparation_and_publication_boundaries(self):
+        generation = "TOR_CHAPTER_SEO_RENDER_GENERATION"
+        bucket = "TOR_FREE_S3_BUCKET"
+        origin = "TOR_FREE_S3_PUBLIC_ORIGIN"
+        reader = "TOR_FREE_PACK_READER_ENABLED"
+        settings = {generation: "17", bucket: "free-private-ci",
+                    origin: "https://storage.example.invalid", reader: "1"}
+        legacy = ("TOR_SEO_HTTP_READY", "TOR_CHAPTER_SEO_HTTP_READY",
+                  "TOR_CHAPTER_SEO_WORKER_ENABLED")
+        for mode in ("prepare-chapters", "public-books", "public-books-prepare",
+                     "public-chapters"):
+            with self.subTest(mode=mode):
+                prefix = "TOR_SEO_MODE=" + mode + "\n"
+                self.install(prefix)
+                result = self.guard(diagnostic=True)
+                self.assertEqual(result.returncode == 0, mode == "public-books", result.stderr)
+                complete = prefix + "".join(f"{key}={value}\n"
+                                             for key, value in settings.items())
+                self.install(complete)
+                original = self.runtime.read_bytes()
+                self.assertEqual(self.guard(diagnostic=True).stdout, "TOR_RUNTIME_ENV_OK\n")
+                self.assertEqual(self.guard().returncode, 0)
+                self.assertEqual(self.runtime.read_bytes(), original)
+                for flag in legacy:
+                    for value in ("0", "1"):
+                        self.install(complete + f"{flag}={value}\n")
+                        result = self.guard(diagnostic=True)
+                        self.assertNotEqual(result.returncode, 0)
+                        self.assertIn("reason=conflicting-legacy-" + flag, result.stderr)
+                for missing in (generation, bucket, origin, reader):
+                    self.install(prefix + "".join(f"{key}={value}\n"
+                                                 for key, value in settings.items()
+                                                 if key != missing))
+                    result = self.guard(diagnostic=True)
+                    # A configured bucket always requires its origin, even
+                    # for book-only SEO. Preparation needs generation/storage.
+                    required = (missing == origin
+                                or mode != "public-books" and missing in
+                                (generation, bucket)
+                                or mode == "public-chapters" and missing == reader)
+                    self.assertEqual(result.returncode != 0, required, result.stderr)
+        self.install("TOR_SEO_MODE=public-chapters\n" +
+                     "".join(f"{key}={value}\n" for key, value in settings.items()
+                             if key != reader) + f"{reader}=0\n")
+        self.assertIn("reason=requires-" + reader, self.guard(diagnostic=True).stderr)
 
     def test_chapter_seo_rejects_malformed_generation_and_flags(self):
         for value in ("0", "-1", "+1", "01", "1.5", "9223372036854775808", "a"):

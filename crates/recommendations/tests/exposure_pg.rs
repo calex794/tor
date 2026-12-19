@@ -23,6 +23,8 @@ mod flow_next_storage;
 mod reach_storage;
 #[path = "exposure_pg/reading_installed.rs"]
 mod reading_installed;
+#[path = "exposure_pg/reading_quality.rs"]
+mod reading_quality;
 #[path = "exposure_pg/reading_session_storage.rs"]
 mod reading_session_storage;
 #[path = "exposure_pg/report.rs"]

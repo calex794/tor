@@ -8,6 +8,13 @@ async fn public_chapters_hide_drafts_embargoes_admin_holds_paid_and_private_book
     let reader = PgReader::connect(&url).await.expect("restricted PG reader");
     let public = reader.public_book(1).await.unwrap().unwrap();
     assert_eq!(public.title, "TOR CI public");
+    let (page, presentation) = reader
+        .public_book_page_with_presentation_for_session(1, 100, None, None)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(page, public);
+    assert_eq!(presentation.access_level, "basic");
     assert_eq!(public.chapters.len(), 3, "2 free, 1 paid metadata only");
     assert_eq!(public.chapters.iter().filter(|c| !c.is_paid).count(), 2);
     assert!(public.chapters.iter().any(|c| c.is_paid && c.id == 103));
@@ -54,6 +61,11 @@ async fn public_chapters_hide_drafts_embargoes_admin_holds_paid_and_private_book
     }
     for hidden_book in [2, 3, u64::MAX] {
         assert!(reader.public_book(hidden_book).await.unwrap().is_none());
+        assert!(reader
+            .public_book_page_with_presentation_for_session(hidden_book, 100, None, None)
+            .await
+            .unwrap()
+            .is_none());
     }
     assert!(reader.probe().await.is_ok());
 }

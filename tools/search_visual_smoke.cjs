@@ -170,7 +170,7 @@ async function discoveryToMeaningfulRead(browser, viewport, width, height, bookI
       viewport + ': discoverable book missing before reading');
     await bookLink(reader, bookId).click();
     await reader.waitForURL(base + '/books/' + bookId);
-    const start = reader.getByRole('link', { name: 'Читать доступную главу' });
+    const start = reader.getByRole('link', { name: 'Начать чтение', exact: true });
     assert(await start.isVisible(), viewport + ': missing free reading entry');
     const href = await start.getAttribute('href');
     assert(/^\/reader\/[1-9][0-9]*$/.test(href || ''),

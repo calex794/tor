@@ -37,6 +37,28 @@ impl PgAudience {
         days: i32,
         book_ids: &[i64],
     ) -> Result<CompletionReturnReport, AudienceError> {
+        self.completion_returns(days, book_ids, false).await
+    }
+
+    /// Internal bounded aggregate input for the shared recommendation
+    /// refresh. Identical proof and mature-cohort semantics, much smaller
+    /// execution budget; failure means neutral ranking, never retry inline.
+    pub async fn ranking_completion_returns(
+        &self,
+        book_ids: &[i64],
+    ) -> Result<CompletionReturnReport, AudienceError> {
+        if book_ids.len() > 20 {
+            return Err(AudienceError::Invalid);
+        }
+        self.completion_returns(30, book_ids, true).await
+    }
+
+    async fn completion_returns(
+        &self,
+        days: i32,
+        book_ids: &[i64],
+        ranking: bool,
+    ) -> Result<CompletionReturnReport, AudienceError> {
         validate_period(days)?;
         if book_ids.is_empty()
             || book_ids.len() > BOOK_EVIDENCE_LIMIT
@@ -47,7 +69,19 @@ impl PgAudience {
         let mut ids = book_ids.to_vec();
         ids.sort_unstable();
         ids.dedup();
-        let mut tx = self.begin_report(ReportTimeout::StatementAndLock).await?;
+        let mut tx = if ranking {
+            self.pool
+                .begin_with(
+                    "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
+                     SET LOCAL statement_timeout='100ms'; SET LOCAL lock_timeout='25ms';
+                     SET LOCAL transaction_timeout='120ms'; SET LOCAL work_mem='2MB';
+                     SET LOCAL max_parallel_workers_per_gather=0",
+                )
+                .await
+                .map_err(unavailable)?
+        } else {
+            self.begin_report(ReportTimeout::StatementAndLock).await?
+        };
         let rows = sqlx::query(include_str!("retained_returns.sql"))
             .bind(days)
             .bind(&ids)

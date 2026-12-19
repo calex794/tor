@@ -32,7 +32,9 @@ pub use control::ObservationCollector;
 use gate::Gate;
 pub use gate::QueueProbe;
 mod reading;
-pub(crate) use reading::ReadingPage;
+pub(crate) use reading::{
+    delivered, ReadingDelivery, ReadingPage, ReadingSource, ScopedReading, ScopedReadingDelivery,
+};
 mod render;
 mod report;
 mod session_report;
@@ -118,6 +120,7 @@ impl ObservationIssuer for DisabledIssuer {
 
 #[derive(Clone)]
 pub struct Runtime {
+    session_cache: Arc<session_report::Cache>,
     accounts: PgAccounts,
     cookies: CookiePolicy,
     store: PgExposure,
@@ -148,6 +151,7 @@ impl Runtime {
         });
         (
             Self {
+                session_cache: Arc::default(),
                 accounts,
                 cookies: CookiePolicy { origin, secure },
                 store: store.clone(),

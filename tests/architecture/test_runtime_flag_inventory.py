@@ -16,7 +16,8 @@ class RuntimeFlagInventoryTests(unittest.TestCase):
             {name for name, item in data["boolean"].items()
              if item["disposition"] == "legacy_alias"},
             {"TOR_PASSWORD_RESET_ENABLED", "TOR_PASSWORD_RESET_QUEUE_ENABLED",
-             "TOR_PAID_AUTHOR_PUBLISH_ENABLED"},
+             "TOR_PAID_AUTHOR_PUBLISH_ENABLED", "TOR_SEO_HTTP_READY",
+             "TOR_CHAPTER_SEO_HTTP_READY", "TOR_CHAPTER_SEO_WORKER_ENABLED"},
         )
 
     def test_retired_collection_is_not_a_production_option(self):
@@ -50,7 +51,7 @@ class RuntimeFlagInventoryTests(unittest.TestCase):
 
     def test_real_repository_inventory_is_reviewable_in_ci(self):
         data = report(ROOT)
-        self.assertEqual(data["canonical_booleans_excluding_legacy_aliases"], 25)
+        self.assertEqual(data["canonical_booleans_excluding_legacy_aliases"], 22)
         self.assertFalse(set(data["retired_runtime_switches"])
                          & set(data["additional_rust_switch_shaped_names"]))
         self.assertIn("rust_source", data["references"]["TOR_MAIL_DISPATCH_WORKER_ENABLED"])

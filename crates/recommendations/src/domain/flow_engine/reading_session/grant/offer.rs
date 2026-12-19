@@ -1,6 +1,6 @@
 //! A short-lived, stateless proof of one server render. Opening a page
 //! allocates no database state. Redemption requires the same live login.
-use super::{GrantKey, GrantKeyring, HmacSha256, Mac, Tag};
+use super::{GrantKey, GrantKeyring, HmacSha256, Mac, ReadingSource, Tag};
 use rand::{rngs::OsRng, RngCore};
 
 const DOMAIN: &[u8] = b"tor.flow.reading-offer.v1\0";
@@ -50,6 +50,42 @@ impl GrantKeyring {
         Some(bytes)
     }
 
+    pub fn reading_offer_for(
+        &self,
+        edition: i64,
+        epoch: i64,
+        raw: Tag,
+        rendered: i64,
+        source: ReadingSource,
+    ) -> Option<[u8; 56]> {
+        self.reading_offer(edition, epoch, source.binding(raw), rendered)
+    }
+
+    pub(crate) fn verify_offer_for(
+        &self,
+        bytes: &[u8; 56],
+        epoch: i64,
+        raw: Tag,
+        now: i64,
+        guest: bool,
+    ) -> Option<(i64, i64, i64, ReadingSource)> {
+        let sources = [
+            ReadingSource::Current,
+            ReadingSource::Saved,
+            ReadingSource::Purchased,
+            ReadingSource::Layer,
+            ReadingSource::Archive,
+            ReadingSource::Guest,
+        ];
+        sources
+            .into_iter()
+            .filter(|source| source.guest() == guest)
+            .find_map(|source| {
+                self.verify_offer(bytes, epoch, source.binding(raw), now)
+                    .map(|(sid, edition, rendered)| (sid, edition, rendered, source))
+            })
+    }
+
     pub(crate) fn verify_offer(
         &self,
         bytes: &[u8; 56],
@@ -84,4 +120,34 @@ fn offer_is_bound_to_login_epoch_and_render_time() {
     assert!(check(offer, 4, [1; 32], 220).is_none());
     offer[15] ^= 1;
     assert!(check(offer, 4, [1; 32], 100).is_none());
+}
+
+#[test]
+fn offer_sources_are_distinct_and_guest_cannot_be_a_login() {
+    let keys = GrantKeyring::new(GrantKey::new(1, [9; 32]).unwrap(), None).unwrap();
+    let raw = [7; 32];
+    for code in 0..=5 {
+        let source = ReadingSource::from_code(code).unwrap();
+        let offer = keys.reading_offer_for(42, 4, raw, 100, source).unwrap();
+        let verified = keys
+            .verify_offer_for(&offer, 4, raw, 100, source.guest())
+            .unwrap();
+        assert_eq!(verified.3, source);
+        assert!(keys
+            .verify_offer_for(&offer, 4, raw, 100, !source.guest())
+            .is_none());
+        assert!(keys
+            .verify_offer_for(&offer, 4, [8; 32], 100, source.guest())
+            .is_none());
+        for other in (0..=5).filter(|other| *other != code) {
+            assert!(keys
+                .verify_offer(
+                    &offer,
+                    4,
+                    ReadingSource::from_code(other).unwrap().binding(raw),
+                    100,
+                )
+                .is_none());
+        }
+    }
 }

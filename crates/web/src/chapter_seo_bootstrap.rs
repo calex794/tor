@@ -54,21 +54,23 @@ fn selection(
 }
 
 pub fn requested(demo: bool, tariff_requested: bool) -> Result<Option<Config>, Box<dyn Error>> {
-    let setting = match env::var("TOR_CHAPTER_SEO_WORKER_ENABLED") {
-        Ok(value) => Some(value),
-        Err(env::VarError::NotPresent) => None,
-        Err(error) => return Err(error.into()),
-    };
-    // Preparing SEO receipts is part of an explicitly requested DROP-U
-    // worker. This does not request public HTTP admission.
-    let setting = setting.as_deref().or(tariff_requested.then_some("1"));
+    let policy =
+        tor_web::seo_http::runtime_policy::SeoRuntimePolicy::from_environment(tariff_requested)?;
+    // One explicit scope can request preparation, but it does not bypass
+    // the existing runtime, provider, schema or render-generation checks.
+    let setting = Some(if policy.preparation { "1" } else { "0" });
+    if env::var("TOR_SEO_MODE").as_deref() == Ok("public-chapters")
+        && env::var("TOR_FREE_PACK_READER_ENABLED").as_deref() != Ok("1")
+    {
+        return Err("Public chapter SEO requires explicit PACK reader".into());
+    }
     Ok(selection(
         setting,
         !demo
             && env::var_os("DATABASE_URL").is_some()
             && env::var("TOR_AUTH_ENABLED").as_deref() == Ok("1")
             && cfg!(feature = "s3-free"),
-        env::var("TOR_SEO_MODE").ok().as_deref(),
+        policy.public_policy.then_some("public"),
         env::var("TOR_PUBLIC_ORIGIN").ok().as_deref(),
         env::var("TOR_CHAPTER_SEO_RENDER_GENERATION")
             .ok()

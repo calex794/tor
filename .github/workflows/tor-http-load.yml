@@ -298,6 +298,7 @@ jobs:
           TOR_AUTH_ENABLED: '1'
           TOR_PUBLIC_ORIGIN: http://127.0.0.1:3089
           TOR_PAID_CHECKOUT_ENABLED: '1'
+          TOR_FLOW_SCALE_DIAGNOSTIC_LOG: '1'
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/tor-load/progress"
@@ -308,6 +309,8 @@ jobs:
           cleanup() {
             if [[ -n "$monitor_pid" ]]; then kill "$monitor_pid" 2>/dev/null || true; fi
             kill "$server_pid" 2>/dev/null || true
+            grep -E '^free progress unavailable phase=(active_session|chapter_access|position_read)$' \
+              "$RUNNER_TEMP/tor-load/progress/server.log" | sort | uniq -c || true
           }
           trap cleanup EXIT
           ready=0

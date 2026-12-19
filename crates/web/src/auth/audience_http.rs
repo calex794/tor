@@ -2,9 +2,11 @@
 //! No tracking identifier, collection switch, SQL or operator-password fallback.
 mod books;
 mod canonical;
+mod duration;
 mod funnel;
 mod groups;
 mod public_pages;
+mod quality;
 mod reading_episodes;
 mod reading_hours;
 mod render;
@@ -36,6 +38,8 @@ use tor_traffic_behavior::{repositories::PgFlowAudience, services::audience::Flo
 
 #[derive(Clone)]
 struct AudienceState {
+    quality: quality::Cache,
+    duration: duration::Cache,
     accounts: PgAccounts,
     cookies: CookiePolicy,
     store: PgAudience,
@@ -104,6 +108,8 @@ pub(crate) fn routes(accounts: PgAccounts, cookies: CookiePolicy) -> Router {
         .route("/odmen/audience/visits", get(visits::page))
         .route("/odmen/audience/funnel", get(funnel::page))
         .with_state(AudienceState {
+            quality: quality::Cache::default(),
+            duration: duration::Cache::default(),
             accounts,
             cookies,
             store,
@@ -131,9 +137,13 @@ async fn administrator(state: &AudienceState, headers: &HeaderMap) -> Result<(),
         .cookies
         .session_token(headers)
         .ok_or(StatusCode::UNAUTHORIZED)?;
+    let _auth = crate::flow_navigation::admit_auth()
+        .await
+        .ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
+    let digest = session_token_digest(&token);
     let actor = state
         .accounts
-        .session_actor(&session_token_digest(&token))
+        .session_actor(&digest)
         .await
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
         .ok_or(StatusCode::UNAUTHORIZED)?;
@@ -155,6 +165,9 @@ async fn page(
         Ok(Err(status)) => return secure(status),
         Err(_) => return secure(StatusCode::SERVICE_UNAVAILABLE),
     }
+    let Some(_report) = crate::flow_navigation::admit() else {
+        return secure(StatusCode::SERVICE_UNAVAILABLE);
+    };
     // Carry extractor errors through authorization, and secure error responses too.
     let (days, zone, view) =
         match query
@@ -179,19 +192,17 @@ async fn page(
         return reading_hours::page(&state, days, zone, deadline).await;
     }
     let hours_supported = matches!(days, 1 | 7);
-    let (reading, intents, sources, observed, hours) = tokio::join!(
-        timeout_at(deadline, state.store.report(days)),
-        timeout_at(deadline, state.store.intent_report(days)),
-        timeout_at(deadline, state.discovery.report(days)),
-        timeout_at(deadline, state.traffic.observed_health_report(days, zone)),
-        async {
-            if hours_supported {
-                timeout_at(deadline, state.traffic.report(days)).await.ok()
-            } else {
-                None
-            }
-        },
-    );
+    // Each adapter owns its SQL transaction. Do not fan one request
+    // out to five simultaneous connections in the shared application pool.
+    let reading = timeout_at(deadline, state.store.report(days)).await;
+    let intents = timeout_at(deadline, state.store.intent_report(days)).await;
+    let sources = timeout_at(deadline, state.discovery.report(days)).await;
+    let observed = timeout_at(deadline, state.traffic.observed_health_report(days, zone)).await;
+    let hours = if hours_supported {
+        timeout_at(deadline, state.traffic.report(days)).await.ok()
+    } else {
+        None
+    };
     if matches!(reading, Ok(Err(AudienceError::Invalid)))
         || matches!(intents, Ok(Err(AudienceError::Invalid)))
         || matches!(sources, Ok(Err(DiscoveryError::Invalid)))
@@ -204,6 +215,23 @@ async fn page(
     let sources = sources.ok().and_then(Result::ok);
     let hours = hours.and_then(Result::ok);
     let observed = observed.ok().and_then(Result::ok);
+    // Optional fixed-row snapshot. Never let the new overview initiate
+    // aggregation, or change the availability of the existing reports.
+    let catalogue = if Instant::now() < deadline {
+        let store = tor_recommendations::repositories::exposure::PgFlowEngine::new(
+            state.accounts.pool().clone(),
+        );
+        timeout_at(
+            deadline.min(Instant::now() + Duration::from_millis(100)),
+            store.reading_catalog_snapshot(days),
+        )
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .flatten()
+    } else {
+        None
+    };
     let status = if reading.is_some()
         && intents.is_some()
         && sources.is_some()
@@ -218,7 +246,7 @@ async fn page(
         status,
         render::page(
             days,
-            (reading.as_ref(), intents.as_ref()),
+            (reading.as_ref(), intents.as_ref(), catalogue.as_ref()),
             sources.as_ref(),
             hours.as_ref(),
             crate::ril::flow_capture_counters(),
