@@ -93,10 +93,7 @@ pub(super) fn decorate(html: Html<String>, uri: &Uri) -> Html<String> {
     );
     body = body.replacen(
         r#"<div class="site-header__auth">"#,
-        &format!(
-            r#"{SEARCH}<div class="site-header__auth">{}"#,
-            theme(uri)
-        ),
+        &format!(r#"{SEARCH}<div class="site-header__auth">{}"#, theme(uri)),
         1,
     );
     // The existing account renderer has already proved the session. Do not
@@ -128,7 +125,10 @@ mod tests {
         let uri: Uri = "/books/42?limit=30&after=abc&view=reader&ui_theme=dark"
             .parse()
             .unwrap();
-        assert_eq!(return_path(&uri), "/books/42?limit=30&after=abc&view=reader");
+        assert_eq!(
+            return_path(&uri),
+            "/books/42?limit=30&after=abc&view=reader"
+        );
         assert_eq!(
             theme_url(&uri, "light"),
             "/books/42?ui_theme=light&limit=30&after=abc&view=reader"
