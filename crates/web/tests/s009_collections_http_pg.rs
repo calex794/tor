@@ -221,6 +221,19 @@ async fn s009_collections_real_http_create_select_hide_publish_replay_and_delete
         "INSERT INTO books(source_identity,target_language,title,visibility,access_level,owner_user_id)
          VALUES('ci:s009:{unique}','ru','{title}','public','basic',{owner_id}) RETURNING id"
     )).parse().unwrap();
+    // The book-scoped selector shows only collections owned by this session.
+    let containing = format!("/collections?book_id={book}");
+    let add_page = format!("{containing}&mode=add");
+    let own_selector = html(send(&app, "GET", &add_page, &cookies, "").await).await;
+    assert!(own_selector.contains(&format!("action=\"{path}/books\"")));
+    assert!(own_selector.contains("Создать и добавить книгу"));
+    let other_selector = html(send(&app, "GET", &add_page, &other, "").await).await;
+    assert!(!other_selector.contains(&format!("action=\"{path}/books\"")));
+    assert!(!other_selector.contains("PrivateShelves"));
+    let guest_selector = html(send(&app, "GET", &add_page, "", "").await).await;
+    assert!(!guest_selector.contains("name=\"csrf_token\""));
+    assert!(!guest_selector.contains("PrivateShelves"));
+    assert!(guest_selector.contains("Войдите"));
     let search = html(
         send(
             &app,
@@ -273,6 +286,30 @@ async fn s009_collections_real_http_create_select_hide_publish_replay_and_delete
     )
     .await;
     assert!(!after_add.contains(&format!(r#"<option value="{book}">"#)));
+    let public_reverse = html(send(&app, "GET", &containing, "", "").await).await;
+    assert!(!public_reverse.contains("PrivateShelves"));
+    let own_after_add = html(send(&app, "GET", &add_page, &cookies, "").await).await;
+    assert!(!own_after_add.contains(&format!("action=\"{path}/books\"")));
+    let new_key = field(&own_after_add, "request_key");
+    let create_with_book = format!(
+        "title=PrivateFromBook&visibility=private&request_key={new_key}&csrf_token={csrf}&book_id={book}"
+    );
+    let created = send(&app, "POST", "/collections", &cookies, &create_with_book).await;
+    assert_eq!(created.status(), StatusCode::SEE_OTHER);
+    let new_path = created.headers()[header::LOCATION]
+        .to_str()
+        .unwrap()
+        .to_owned();
+    assert!(html(send(&app, "GET", &new_path, &cookies, "").await)
+        .await
+        .contains(&title));
+    let repeated = send(&app, "POST", "/collections", &cookies, &create_with_book).await;
+    assert_eq!(repeated.status(), StatusCode::SEE_OTHER);
+    assert_eq!(repeated.headers()[header::LOCATION], new_path.as_str());
+    assert_eq!(
+        send(&app, "GET", &new_path, &other, "").await.status(),
+        StatusCode::NOT_FOUND
+    );
     let stolen = format!("title=Hacked&visibility=public&expected_revision=2&csrf_token={csrf}");
     assert_eq!(
         send(
@@ -304,6 +341,11 @@ async fn s009_collections_real_http_create_select_hide_publish_replay_and_delete
     assert!(html(send(&app, "GET", "/collections", "", "").await)
         .await
         .contains("PublicShelves"));
+
+    let reverse = html(send(&app, "GET", &containing, "", "").await).await;
+    assert!(reverse.contains("PublicShelves"));
+    assert!(!reverse.contains("PrivateFromBook"));
+    assert!(!reverse.contains(&format!("href=\"{new_path}\"")));
 
     // Public feedback, including CSRF, guest read, replay and HTML escaping.
     let other_page = send(&app, "GET", &path, &other, "").await;
