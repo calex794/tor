@@ -52,7 +52,7 @@ const SQL: &str = concat!(
        WHERE c.book_id=chosen.id AND c.visibility='public'
          AND NOT c.admin_hold AND NOT c.is_deleted
          AND (c.reader_released_at IS NULL OR c.reader_released_at<=now())) AS chapter_count
-    ORDER BY match_rank,id ASC"
+    FROM chosen ORDER BY match_rank,id ASC"
 );
 
 fn normalized(value: &str) -> String {
