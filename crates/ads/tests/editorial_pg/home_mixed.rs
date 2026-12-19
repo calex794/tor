@@ -112,6 +112,40 @@ async fn mixed_home_caps_sources_and_owners_with_live_hide_and_pause() {
             .or_insert(0_u32) += 1;
     }
     assert!(refilled_counts.values().all(|&count| count <= 12));
+
+    // The same serving allocator accepts a prepared positive organic signal.
+    // It may change organic lottery odds, never the existing authority,
+    // uniqueness, promotion ceiling or feasible owner cap.
+    use tor_ads::domain::home_pacing::{OrganicReadingSnapshot, PacingSnapshot};
+    let now: i64 = sqlx::query_scalar("SELECT floor(extract(epoch FROM now()))::bigint")
+        .fetch_one(&fixture.pool)
+        .await
+        .unwrap();
+    let boosted = OrganicReadingSnapshot::new(
+        now,
+        organic.iter().copied().take(20).collect(),
+    )
+    .unwrap();
+    let ranking = PacingSnapshot::default().with_reading(boosted);
+    let qualified = shelf
+        .cards_excluding(Some(&viewer), Some(&ranking), None, &excluded)
+        .await
+        .unwrap();
+    assert_eq!(qualified.len(), 40);
+    let mut ids = HashSet::new();
+    let mut qualified_counts = BTreeMap::new();
+    for card in &qualified {
+        let id = card.book_id();
+        assert!(ids.insert(id));
+        assert!(!excluded.contains(&id) && id != hidden && id != held);
+        *qualified_counts.entry(owners.get(&id).copied()).or_insert(0_u32) += 1;
+    }
+    assert!(qualified_counts.values().all(|&count| count <= 12));
+    assert!(qualified.iter().filter(|card| card.is_editorial()).count() <= 10);
+    assert!(qualified
+        .windows(2)
+        .all(|pair| !(pair[0].is_editorial() && pair[1].is_editorial())));
+
     assert!(matches!(
         shelf.cards_excluding(None, None, None, &[0]).await,
         Err(EditorialError::Invalid)

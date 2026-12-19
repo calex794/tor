@@ -236,6 +236,51 @@ async fn duration_is_atomic_replay_safe_and_hidden_books_never_reappear() {
         .is_empty());
     let hidden = fresh.duration_report(7, list).await.unwrap();
     assert!(hidden.items.iter().all(|r| r.id != f.books[0]));
+    // The rank feed is a keyed, bounded sample of materialized periods.
+    // Even strong counts cannot re-admit a held title or a dirty key.
+    sqlx::query(
+        "UPDATE flow_reading_period SET visible=240000000,active=120,guest_visible=30,ambiguous=0
+         WHERE days=7 AND book_id=ANY($1)",
+    )
+    .bind(&f.books)
+    .execute(&mut owner)
+    .await
+    .unwrap();
+    let ranked = fresh.reading_rank_candidates().await.unwrap();
+    assert!(ranked.len() <= 20);
+    assert!(!ranked.contains(&f.books[0]));
+    assert!(ranked.contains(&f.books[1]));
+    sqlx::query(
+        "UPDATE flow_reading_period SET guest_visible=61 WHERE days=7 AND book_id=$1",
+    )
+    .bind(f.books[1])
+    .execute(&mut owner)
+    .await
+    .unwrap();
+    assert!(!fresh
+        .reading_rank_candidates()
+        .await
+        .unwrap()
+        .contains(&f.books[1]));
+    sqlx::query(
+        "UPDATE flow_reading_period SET guest_visible=30 WHERE days=7 AND book_id=$1",
+    )
+    .bind(f.books[1])
+    .execute(&mut owner)
+    .await
+    .unwrap();
+    sqlx::query(
+        "UPDATE flow_reading_refresh SET due_day=0 WHERE book_id=$1",
+    )
+    .bind(f.books[1])
+    .execute(&mut owner)
+    .await
+    .unwrap();
+    assert!(!fresh
+        .reading_rank_candidates()
+        .await
+        .unwrap()
+        .contains(&f.books[1]));
     fresh.prune_reading_duration().await.unwrap();
     sqlx::query("DELETE FROM flow_reading_sessions WHERE sid=$1")
         .bind(sid)

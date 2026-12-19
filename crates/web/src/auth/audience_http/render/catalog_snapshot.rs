@@ -30,19 +30,45 @@ pub(in crate::auth::audience_http) fn section(
     body.push_str(r#"<section class="book-section-card" data-testid="flow-catalog-snapshot"><h2>Чтение в каталоге</h2>"#);
     if let Some(s) = snapshot {
         let at = time::OffsetDateTime::from_unix_timestamp(s.captured_at)
-            .map(|t| format!("{} {:02}:{:02}:{:02}", t.date(), t.hour(), t.minute(), t.second()))
+            .map(|t| {
+                format!(
+                    "{} {:02}:{:02}:{:02}",
+                    t.date(),
+                    t.hour(),
+                    t.minute(),
+                    t.second()
+                )
+            })
             .unwrap_or_else(|_| "—".into());
         write!(body, "<p>Снимок на {at} UTC · {days} дн.</p>").expect("String");
-        let age = time::OffsetDateTime::now_utc().unix_timestamp().saturating_sub(s.captured_at);
+        let age = time::OffsetDateTime::now_utc()
+            .unix_timestamp()
+            .saturating_sub(s.captured_at);
         if s.pending || age > 60 {
             body.push_str("<p role=\"status\">Обновление продолжается; часть завершённых сессий или периодов может ещё не попасть в сводку.</p>");
         }
         body.push_str(r#"<dl class="audience-overview__metrics">"#);
         for (key, label, value) in [
-            ("eligible", "Доступные книги (BASIC, general)", s.eligible_books),
-            ("current", "С измерениями в текущем периоде", s.current_books),
-            ("previous-only", "Только в предыдущем периоде", s.previous_only_books),
-            ("unknown", "Без сохранённых измерений в обоих периодах", s.unknown_books),
+            (
+                "eligible",
+                "Доступные книги (BASIC, general)",
+                s.eligible_books,
+            ),
+            (
+                "current",
+                "С измерениями в текущем периоде",
+                s.current_books,
+            ),
+            (
+                "previous-only",
+                "Только в предыдущем периоде",
+                s.previous_only_books,
+            ),
+            (
+                "unknown",
+                "Без сохранённых измерений в обоих периодах",
+                s.unknown_books,
+            ),
         ] {
             metric(body, key, label, &count(value));
         }
@@ -50,16 +76,26 @@ pub(in crate::auth::audience_http) fn section(
             for (key, label, value) in [
                 ("visible", "Видимое время по закрытым сессиям", s.visible),
                 ("active", "Оценка активности", s.active),
-                ("guest-visible", "Из видимого времени у гостей", s.guest_visible),
+                (
+                    "guest-visible",
+                    "Из видимого времени у гостей",
+                    s.guest_visible,
+                ),
                 ("ambiguous", "Без однозначной книги", s.ambiguous),
-                ("previous-time", "Видимое время в предыдущем периоде", s.previous_visible),
+                (
+                    "previous-time",
+                    "Видимое время в предыдущем периоде",
+                    s.previous_visible,
+                ),
             ] {
                 metric(body, key, label, &duration(value));
             }
         }
         body.push_str("</dl>");
         if s.eligible_books.is_none() || s.current_books.is_none() || s.unknown_books.is_none() {
-            body.push_str("<p>Часть итогов не рассчитана в допустимом бюджете. Прочерк не означает ноль.</p>");
+            body.push_str(
+                "<p>Часть итогов не рассчитана в допустимом бюджете. Прочерк не означает ноль.</p>",
+            );
         }
     } else {
         body.push_str("<p role=\"status\">Готового снимка пока нет или он старше пяти минут. Отчёт не запускает пересчёт.</p>");

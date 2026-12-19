@@ -19,6 +19,26 @@ pub struct ReadingCatalogueSnapshot {
 }
 
 impl PgFlowEngine {
+    /// Read at most 50 indexed period keys and qualify at most 20. This
+    /// optional input is consumed by a shared background cache, never by
+    /// the request-time homepage allocator. No raw session or receipt read.
+    pub async fn reading_rank_candidates(&self) -> Result<Vec<i64>, ExposureError> {
+        let mut tx = self
+            .pool
+            .begin_with(
+                "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
+                 SET LOCAL statement_timeout='60ms'; SET LOCAL lock_timeout='20ms';
+                 SET LOCAL transaction_timeout='80ms'; SET LOCAL work_mem='2MB';
+                 SET LOCAL max_parallel_workers_per_gather=0",
+            )
+            .await?;
+        let ids = sqlx::query_scalar(include_str!("quality/rank_candidates.sql"))
+            .fetch_all(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(ids)
+    }
+
     pub async fn reading_catalog_snapshot(
         &self,
         days: i32,
