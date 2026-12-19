@@ -1,5 +1,6 @@
 // Real Chromium + PostgreSQL, using the ordinary account routes.
 const { chromium } = require('playwright');
+const browserCoverage = require('./global_browser_coverage.cjs');
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const { assertPinnedPublicCsp } = require('./flow_csp_fixture.cjs');
@@ -76,6 +77,7 @@ async function openDialog(page, mobile = false) {
   try {
     const desktopContext = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     const desktop = await desktopContext.newPage();
+    await browserCoverage.start(desktop);
     // Chromium without the newer timeout helper must still use the modal.
     await desktop.addInitScript(() => {
       Object.defineProperty(AbortSignal, 'timeout', { value: undefined, configurable: true });
@@ -89,6 +91,7 @@ async function openDialog(page, mobile = false) {
     // A standalone form in another tab must remain usable after opening
     // and switching modal forms in this tab.
     const native = await desktopContext.newPage();
+    await browserCoverage.start(native);
     await native.goto(base + '/login');
     const csrf = await native.locator('input[name="csrf_token"]').inputValue();
     const dialog = await openDialog(desktop);
@@ -142,6 +145,7 @@ async function openDialog(page, mobile = false) {
       'switching modal forms invalidated an existing CSRF token');
     assert.ok((await desktop.context().cookies(base)).some(c =>
       c.name === 'tor-dev-csrf' && c.value === csrf), 'CSRF cookie changed across tabs');
+    await browserCoverage.stop(native);
     await native.close();
     assert.equal(await dialog.locator('[name="display_name"]').count(), 0);
     assert.equal(await dialog.locator('input[required]').count(), 2);
@@ -170,9 +174,11 @@ async function openDialog(page, mobile = false) {
       data: { handle, expected_revision: profile.revision, csrf_token: profile.csrf_token },
     });
     assert.equal(claimed.status(), 200);
+    await browserCoverage.stopContext(desktopContext);
     await desktopContext.close();
 
     const paywall = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await browserCoverage.start(paywall);
     const locked = base + '/reader/103#main';
     const lockedResponse = await paywall.goto(locked);
     assert.ok(lockedResponse.headers()['content-security-policy'].includes("script-src '" + integrity + "';"));
@@ -192,9 +198,11 @@ async function openDialog(page, mobile = false) {
     const signedLocked = await paywall.reload();
     assert.ok(signedLocked.headers()['content-security-policy'].includes("script-src 'none'"));
     assert.equal(await paywall.locator('#tor-auth-dialog').count(), 0);
+    await browserCoverage.stop(paywall);
     await paywall.close();
 
     const mobile = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    await browserCoverage.start(mobile);
     await mobile.goto(base + '/');
     await assertMobileHeader(mobile, false, 'guest');
     const reader = base + '/reader/101?dialog-test=1#main';
@@ -224,9 +232,11 @@ async function openDialog(page, mobile = false) {
     assert.equal(await mobile.locator('#tor-auth-dialog').count(), 0);
     await mobile.goto(base + '/');
     await assertMobileHeader(mobile, true, 'member');
+    await browserCoverage.stop(mobile);
     await mobile.close();
 
     const noJs = await browser.newPage({ javaScriptEnabled: false, viewport: { width: 1440, height: 900 } });
+    await browserCoverage.start(noJs, { javascriptEnabled: false });
     await noJs.goto(base + '/');
     await noJs.locator('.site-header__auth a[href="/login"]').click();
     await noJs.waitForURL('**/login');
@@ -252,9 +262,11 @@ async function openDialog(page, mobile = false) {
     const nativeProfile = await noJs.request.get(base + '/api/v1/me');
     assert.equal(nativeProfile.status(), 200);
     assert.equal((await nativeProfile.json()).handle, handle);
+    await browserCoverage.stop(noJs);
     await noJs.close();
     console.log('TOR_AUTH_DIALOG_BROWSER_OK');
   } finally {
+    await browserCoverage.stopBrowser(browser);
     await browser.close();
   }
 })().catch(error => { console.error(error); process.exitCode = 1; });

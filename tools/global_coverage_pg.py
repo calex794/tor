@@ -15,7 +15,8 @@ from global_coverage_inventory import ROOT, inventory
 from global_coverage_rust_tests import collect_evidence, llvm_tools
 
 PROFILES = ("postgres:foundation", "postgres:reading", "postgres:commerce",
-            "minio:storage", "minio:cover", "minio:paid", "minio:free", "minio:import")
+            "minio:storage", "minio:cover", "minio:paid", "minio:free", "minio:import",
+            "postgres:analytics", "postgres:rec-current", "postgres:rec-historical")
 MAP_SECTION = re.compile(r"(?:^|\s)(?:__llvm_covmap|\.llvm_covmap)(?:\s|$)")
 
 

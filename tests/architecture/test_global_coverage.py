@@ -140,6 +140,8 @@ class GlobalCoverageTests(unittest.TestCase):
             "storage-s3.yml": "cargo test -p tor-storage --features s3 --test free_pack_range_s3",
             "tor-cover-s3.yml": "uses: ./.github/actions/pg-cover-s3",
             "tor-paid-grant-e2e.yml": "run: bash tools/ci_paid_e2e_acceptance.sh",
+            "tor-pg-rec-browser.yml": "uses: ./.github/actions/pg-rec-browser",
+            "tor-pg-reading-analytics.yml": "uses: ./.github/actions/pg-reading-analytics",
         }
         for filename, acceptance in names.items():
             with self.subTest(workflow=filename):
@@ -162,8 +164,36 @@ class GlobalCoverageTests(unittest.TestCase):
         # Exact byte identity of manual and central jobs (except preflight
         # gates) is still enforced by test_ci_workflow_wiring.py.
         integration = (ROOT / ".github/workflows/tor-integration.yml").read_text()
-        self.assertEqual(integration.count("Opt in to coverage before any Rust build"), 4)
-        self.assertEqual(integration.count("Collect coverage after successful runtime acceptance"), 4)
+        self.assertEqual(integration.count("Opt in to coverage before any Rust build"), 6)
+        self.assertEqual(integration.count("Collect coverage after successful runtime acceptance"), 6)
+
+    def test_analytics_and_rec_profiles_preserve_existing_work(self):
+        from global_coverage_pg import PROFILES
+        from global_coverage_join import RUNTIME
+        self.assertEqual(len(PROFILES), 11)
+        self.assertEqual(set(RUNTIME), {"tests:" + profile for profile in PROFILES})
+        gate = (
+            "((github.event_name == 'workflow_dispatch' && inputs.collect_coverage) || "
+            "(github.event_name == 'pull_request' && "
+            "contains(format('-{0}-', github.head_ref), '-test-coverage-')))"
+        )
+        for filename, job, profile in (
+            ("tor-pg-rec-browser.yml", "pg-rec-browser", "postgres:rec-${{ matrix.lane }}"),
+            ("tor-pg-reading-analytics.yml", "pg-reading-analytics", "postgres:analytics"),
+        ):
+            for workflow_name in (filename, "tor-integration.yml"):
+                with self.subTest(workflow=workflow_name, job=job):
+                    workflow = (ROOT / ".github/workflows" / workflow_name).read_text()
+                    import re
+                    body = re.split(r"\n  [a-z][a-z0-9-]+:\n",
+                                    workflow.split("\n  " + job + ":\n", 1)[1], maxsplit=1)[0]
+                    self.assertIn("timeout-minutes: ${{ " + gate + " && 75 || 35 }}", body)
+                    self.assertIn("if: ${{ !" + gate + " }}", body)
+                    self.assertEqual(body.count("uses: ./.github/actions/" + job), 1)
+                    self.assertLess(body.index("uses: ./.github/actions/" + job),
+                                    body.index("Collect coverage after successful runtime acceptance"))
+                    self.assertIn('--profile "' + profile + '"', body)
+                    self.assertIn("success() &&", body)
 
     def test_workflow_isolated_and_not_release_gate(self):
         workflow = (ROOT / ".github/workflows/tor-global-coverage.yml").read_text()

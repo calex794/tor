@@ -11,6 +11,11 @@ on:
           - headed-smoke
           - headed-30m
           - headed-60m
+      collect_coverage:
+        description: 'Collect JavaScript execution ranges during existing browser acceptance'
+        required: false
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -120,6 +125,12 @@ jobs:
           fi
           chromium_probe
           echo "CI_BROWSER_CHROMIUM_SETUP_SECONDS seconds=$((SECONDS-ci_chromium_setup_started))"
+      - name: Enable Chromium asset coverage
+        if: ${{ ((github.event_name == 'workflow_dispatch' && inputs.collect_coverage) || (github.event_name == 'pull_request' && contains(format('-{0}-', github.head_ref), '-test-coverage-'))) }}
+        run: |
+          node --test tools/global_browser_coverage.test.cjs
+          mkdir -p "$RUNNER_TEMP/browser-coverage/raw"
+          echo "TOR_BROWSER_COVERAGE_DIR=$RUNNER_TEMP/browser-coverage/raw" >> "$GITHUB_ENV"
       - name: Browse chapter, TOC, mobile layout and locked URLs
         env:
           CLIENT_PERF_PROFILE: ${{ inputs.client_perf_profile || 'ci' }}
@@ -199,6 +210,18 @@ jobs:
           fi
           node --test tools/client_perf_acceptance.test.cjs
           node tools/client_perf_acceptance.cjs
+      - name: Report executed JavaScript asset ranges
+        if: ${{ success() && ((github.event_name == 'workflow_dispatch' && inputs.collect_coverage) || (github.event_name == 'pull_request' && contains(format('-{0}-', github.head_ref), '-test-coverage-'))) }}
+        run: |
+          node tools/global_browser_coverage.cjs report "$RUNNER_TEMP/browser-coverage/raw" "$RUNNER_TEMP/browser-coverage/report.json"
+      - name: Retain successful Chromium coverage report
+        if: ${{ success() && ((github.event_name == 'workflow_dispatch' && inputs.collect_coverage) || (github.event_name == 'pull_request' && contains(format('-{0}-', github.head_ref), '-test-coverage-'))) }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: tor-global-browser-reader-browser-${{ github.sha }}
+          path: ${{ runner.temp }}/browser-coverage/report.json
+          if-no-files-found: error
+          retention-days: 14
       - name: S059 real SQL delay, operator diagnostics and writer recovery
         run: python3 tools/operator_trace_pg_smoke.py
       - name: Preserve S059 measured acceptance
