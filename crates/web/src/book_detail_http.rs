@@ -90,7 +90,8 @@ pub(super) async fn book_detail(
             };
             let html = editorial_http::display::book(&state, &headers, id, html, observation).await;
             let html = seo_http::decorate_book(&state, book.id, uri.query().is_none(), html).await;
-            return cover_http::book_html(&state, &headers, book.id, html, &query, &read_state).await;
+            return cover_http::book_html(&state, &headers, book.id, html, &query, &read_state)
+                .await;
         }
         let html = pages::book_detail_with_chapters_cover(&book, limit, has_cover);
         let html = pages::book_detail_presentation::attach(
