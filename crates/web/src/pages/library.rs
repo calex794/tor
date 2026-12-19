@@ -223,7 +223,10 @@ fn my_library_inner(
     // V10 groups only the views that have a real actor-scoped projection.
     // More reading states require their own persisted semantics; no demo counts.
     let groups: [(&str, &[(&str, &str)]); 3] = [
-        ("Библиотека", &[("reading", "Читаю"), ("saved", "Сохранено")]),
+        (
+            "Библиотека",
+            &[("reading", "Читаю"), ("saved", "Сохранено")],
+        ),
         ("Отслеживание", &[("updates", "Обновления")]),
         ("Аккаунт", &[("purchased", "Куплено")]),
     ];

@@ -279,11 +279,7 @@ fn apply_library_layout(html: &mut String, mode: &str, view: Option<&str>) {
         &format!("class=\"section library-v2\" data-tor-library-layout=\"{selected}\""),
         1,
     );
-    *html = html.replacen(
-        "<!--LIBRARY_DISPLAY_CONTROLS-->",
-        &controls,
-        1,
-    );
+    *html = html.replacen("<!--LIBRARY_DISPLAY_CONTROLS-->", &controls, 1);
 }
 
 #[cfg(test)]
