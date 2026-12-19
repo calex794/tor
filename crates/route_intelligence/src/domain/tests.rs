@@ -26,7 +26,20 @@ fn registry_is_finite_and_classifies_each_declared_method() {
     // AUTH-UI-01 adds the integrity-pinned dialog asset; MAIL-01 adds four routes.
     // AUTH-PROFILE-04a plus two reviewed mail activation routes.
     // Includes guest preference, mail resend, administrator traffic and refund rejection routes.
-    assert_eq!(unique.len(), 487); // Includes the GET/POST home policy administrator routes.
+    assert_eq!(unique.len(), 489); // Includes the FLOW author and commerce reports.
+}
+#[test]
+fn flow_author_and_commerce_reports_are_expensive_get_only() {
+    for (path, area) in [
+        ("/books/{id}/stats/reading", ProductArea::Dashboard),
+        ("/odmen/audience/commerce", ProductArea::Admin),
+    ] {
+        let p = classify(Some(path), "GET");
+        assert!(p.route_known);
+        assert_eq!(p.cost_class, CostClass::ExpensiveRead);
+        assert_eq!(p.product_area, area);
+        assert!(!classify(Some(path), "POST").route_known);
+    }
 }
 #[path = "tests/route_guardrails.rs"]
 mod route_guardrails;
