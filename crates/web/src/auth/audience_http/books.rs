@@ -84,7 +84,8 @@ pub(super) async fn page(
                 .map(str::parse::<i64>)
                 .transpose()
         };
-        let (Ok(book_id), Ok(owner_id)) = (id(query.find_id.as_deref()), id(query.owner_id.as_deref()))
+        let (Ok(book_id), Ok(owner_id)) =
+            (id(query.find_id.as_deref()), id(query.owner_id.as_deref()))
         else {
             return secure(StatusCode::BAD_REQUEST);
         };

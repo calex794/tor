@@ -91,6 +91,21 @@ impl PgFlowEngine {
         Ok(ids.len())
     }
 
+    /// A fixed-period snapshot of existing sparse summaries. It never
+    /// runs on a report request, reads raw receipts, or scans all books.
+    pub async fn refresh_reading_catalog(&self, days: i32) -> Result<(), ExposureError> {
+        if !matches!(days, 1 | 7 | 30 | 90) {
+            return Err(ExposureError::Invalid);
+        }
+        let mut tx = self.quality_tx().await?;
+        sqlx::query(include_str!("quality/catalog_snapshot.sql"))
+            .bind(days as i16)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
     pub async fn prune_reading_duration(&self) -> Result<u64, ExposureError> {
         let mut tx = self.quality_tx().await?;
         let hour = super::clock(&mut tx).await? / 3_600_000;

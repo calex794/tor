@@ -60,10 +60,13 @@ pub(super) async fn evidence(
         .as_ref()
         .map_or(now.div_euclid(3600) * 3600, |p| p.until_epoch);
     let chapters = if Instant::now() < deadline {
-        timeout_at(deadline, state.store.closed_book_evidence(days, until, &ids))
-            .await
-            .ok()
-            .and_then(Result::ok)
+        timeout_at(
+            deadline,
+            state.store.closed_book_evidence(days, until, &ids),
+        )
+        .await
+        .ok()
+        .and_then(Result::ok)
     } else {
         None
     };
@@ -136,10 +139,19 @@ pub(super) fn filters(body: &mut String, days: i32, view: DurationView, filter: 
     .expect("String");
     if ranked {
         body.push_str(r#"<div><label for="duration-sort">Сортировка</label><select id="duration-sort" name="sort">"#);
-        for (ascending, label) in [(false, "Больше времени"), (true, "Меньше времени")] {
+        for (ascending, label) in [(false, "Больше времени"), (true, "Меньше времени")]
+        {
             let value = if ascending { "asc" } else { "desc" };
-            let selected = if filter.ascending == ascending { " selected" } else { "" };
-            write!(body, r#"<option value="{value}"{selected}>{label}</option>"#).expect("String");
+            let selected = if filter.ascending == ascending {
+                " selected"
+            } else {
+                ""
+            };
+            write!(
+                body,
+                r#"<option value="{value}"{selected}>{label}</option>"#
+            )
+            .expect("String");
         }
     } else {
         body.push_str(r#"<div><label for="duration-presence">Измерения времени</label><select id="duration-presence" name="presence">"#);
@@ -149,8 +161,17 @@ pub(super) fn filters(body: &mut String, days: i32, view: DurationView, filter: 
             (ReadingPresence::PreviousOnly, "Только в предыдущем периоде"),
             (ReadingPresence::Unknown, "Нет измерений в обоих периодах"),
         ] {
-            let selected = if filter.presence == presence { " selected" } else { "" };
-            write!(body, r#"<option value="{}"{selected}>{label}</option>"#, name(presence)).expect("String");
+            let selected = if filter.presence == presence {
+                " selected"
+            } else {
+                ""
+            };
+            write!(
+                body,
+                r#"<option value="{}"{selected}>{label}</option>"#,
+                name(presence)
+            )
+            .expect("String");
         }
     }
     write!(
@@ -171,9 +192,9 @@ pub(super) fn explain(body: &mut String, evidence: Option<&Evidence>) {
         )
         .expect("String");
     }
-    if evidence.is_none_or(|e| {
-        e.chapters.is_none() || e.exposure.as_ref().is_none_or(|s| !s.healthy)
-    }) {
+    if evidence
+        .is_none_or(|e| e.chapters.is_none() || e.exposure.as_ref().is_none_or(|s| !s.healthy))
+    {
         body.push_str("<p>Часть источников недоступна или охват не подтверждён. Показаны прочерки, без повторного расчёта.</p>");
     }
 }

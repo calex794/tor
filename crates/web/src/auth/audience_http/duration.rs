@@ -2,12 +2,13 @@
 use super::{secure, AudienceState};
 use crate::pages::{admin_shell::audience_layout, escape_html};
 use axum::{http::StatusCode, response::Response};
-use std::fmt::Write;
+use std::{fmt::Write, time::Duration};
 use tokio::time::{timeout_at, Instant};
 use tor_recommendations::{
     domain::exposure::ExposureError,
     repositories::exposure::{
         DurationFilter, DurationItem, DurationReport, DurationView, PgFlowEngine,
+        ReadingCatalogueSnapshot,
     },
 };
 
@@ -46,19 +47,32 @@ pub(super) async fn page(
     deadline: Instant,
 ) -> Response {
     let store = PgFlowEngine::new(state.accounts.pool().clone());
-    let report = match timeout_at(deadline, store.filtered_duration_report(days, view, filter)).await {
-        Ok(Ok(report)) => report,
-        Ok(Err(ExposureError::Invalid)) => return secure(StatusCode::BAD_REQUEST),
-        _ => {
-            return secure((
-                StatusCode::SERVICE_UNAVAILABLE,
-                audience_layout(
-                    "Время чтения",
-                    "Сводка временно недоступна",
-                    "<p role=\"alert\">Данные не получены. Повторите запрос позже.</p>",
-                ),
-            ))
-        }
+    let report =
+        match timeout_at(deadline, store.filtered_duration_report(days, view, filter)).await {
+            Ok(Ok(report)) => report,
+            Ok(Err(ExposureError::Invalid)) => return secure(StatusCode::BAD_REQUEST),
+            _ => {
+                return secure((
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    audience_layout(
+                        "Время чтения",
+                        "Сводка временно недоступна",
+                        "<p role=\"alert\">Данные не получены. Повторите запрос позже.</p>",
+                    ),
+                ))
+            }
+        };
+    let snapshot = if !matches!(view, DurationView::Chapters { .. }) && Instant::now() < deadline {
+        timeout_at(
+            deadline.min(Instant::now() + Duration::from_millis(100)),
+            store.reading_catalog_snapshot(days),
+        )
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .flatten()
+    } else {
+        None
     };
     let evidence = if matches!(view, DurationView::Chapters { .. }) {
         None
@@ -68,7 +82,14 @@ pub(super) async fn page(
     secure(audience_layout(
         "Время чтения",
         "По книгам и главам",
-        &render(days, view, filter, &report, evidence.as_deref()),
+        &render(
+            days,
+            view,
+            filter,
+            &report,
+            snapshot.as_ref(),
+            evidence.as_deref(),
+        ),
     ))
 }
 
@@ -92,6 +113,7 @@ fn render(
     view: DurationView,
     filter: &DurationFilter,
     report: &DurationReport,
+    snapshot: Option<&ReadingCatalogueSnapshot>,
     evidence: Option<&catalogue::Evidence>,
 ) -> String {
     let mut body = format!(
@@ -162,6 +184,7 @@ fn render(
     .expect("String");
     let chapters = matches!(view, DurationView::Chapters { .. });
     if !chapters {
+        super::render::catalog_snapshot::section(&mut body, days, snapshot, false);
         catalogue::filters(&mut body, days, view, filter);
         catalogue::explain(&mut body, evidence);
     }
@@ -176,7 +199,9 @@ fn render(
         });
         body.push_str("<th>Видимое время</th><th>Из него у гостей</th><th>Активность</th><th>Предыдущий период, видимое время</th><th>Обновлено, UTC</th>");
         if !chapters {
-            body.push_str("<th>Показы HOME, 24 ч.</th><th>Начала глав</th><th>Завершения глав</th>");
+            body.push_str(
+                "<th>Показы HOME, 24 ч.</th><th>Начала глав</th><th>Завершения глав</th>",
+            );
         }
         body.push_str("</tr></thead><tbody>");
         for item in &report.items {

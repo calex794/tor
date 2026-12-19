@@ -148,6 +148,28 @@ async fn duration_is_atomic_replay_safe_and_hidden_books_never_reappear() {
     .await
     .unwrap();
     assert!(previous_only);
+    fresh.refresh_reading_catalog(1).await.unwrap();
+    let snapshot = fresh.reading_catalog_snapshot(1).await.unwrap().unwrap();
+    // Independent full-catalogue oracle is only used on the disposable
+    // fixture. The production request reads one fixed row.
+    let expected: (i64, i64, i64) = sqlx::query_as(
+        "SELECT count(*),count(p.visible),
+                count(*) FILTER (WHERE p.visible IS NULL AND p.previous_visible IS NOT NULL)
+         FROM rec_public_books b LEFT JOIN flow_reading_period p
+           ON p.book_id=b.id AND p.days=1
+           AND p.until_day=floor(extract(epoch FROM now())/86400)::bigint+1",
+    )
+    .fetch_one(&f.pool)
+    .await
+    .unwrap();
+    assert_eq!(snapshot.eligible_books, Some(expected.0));
+    assert_eq!(snapshot.current_books, Some(expected.1));
+    assert_eq!(snapshot.previous_only_books, Some(expected.2));
+    assert_eq!(
+        snapshot.unknown_books,
+        Some(expected.0 - expected.1 - expected.2)
+    );
+    assert!(expected.2 >= 2);
     let mut filter = DurationFilter {
         book_id: Some(f.books[0]),
         presence: ReadingPresence::PreviousOnly,
@@ -202,6 +224,10 @@ async fn duration_is_atomic_replay_safe_and_hidden_books_never_reappear() {
         .items
         .is_empty());
     f.book_change("admin_hold=true").await;
+    fresh.refresh_reading_catalog(1).await.unwrap();
+    let moderated = fresh.reading_catalog_snapshot(1).await.unwrap().unwrap();
+    assert_eq!(moderated.eligible_books, Some(expected.0 - 1));
+    assert_eq!(moderated.previous_only_books, Some(expected.2 - 1));
     assert!(fresh
         .duration_report(7, view)
         .await
@@ -239,6 +265,10 @@ async fn duration_is_atomic_replay_safe_and_hidden_books_never_reappear() {
     .execute(&mut owner)
     .await
     .unwrap();
+    sqlx::query("DELETE FROM flow_reading_catalog_snapshot WHERE days=1")
+        .execute(&mut owner)
+        .await
+        .unwrap();
     owner.close().await.unwrap();
     f.cleanup().await;
 }

@@ -215,6 +215,23 @@ async fn page(
     let sources = sources.ok().and_then(Result::ok);
     let hours = hours.and_then(Result::ok);
     let observed = observed.ok().and_then(Result::ok);
+    // Optional fixed-row snapshot. Never let the new overview initiate
+    // aggregation, or change the availability of the existing reports.
+    let catalogue = if Instant::now() < deadline {
+        let store = tor_recommendations::repositories::exposure::PgFlowEngine::new(
+            state.accounts.pool().clone(),
+        );
+        timeout_at(
+            deadline.min(Instant::now() + Duration::from_millis(100)),
+            store.reading_catalog_snapshot(days),
+        )
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .flatten()
+    } else {
+        None
+    };
     let status = if reading.is_some()
         && intents.is_some()
         && sources.is_some()
@@ -229,7 +246,7 @@ async fn page(
         status,
         render::page(
             days,
-            (reading.as_ref(), intents.as_ref()),
+            (reading.as_ref(), intents.as_ref(), catalogue.as_ref()),
             sources.as_ref(),
             hours.as_ref(),
             crate::ril::flow_capture_counters(),

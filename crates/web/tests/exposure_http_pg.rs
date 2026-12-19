@@ -732,6 +732,64 @@ async fn twenty_admin_tabs_cannot_pin_the_reader_pool_or_bypass_revocation() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "requires disposable PostgreSQL 18 tor_ci"]
+async fn catalogue_reports_yield_to_readers_under_twenty_concurrent_tabs() {
+    let f = Fixture::new().await;
+    sql(
+        &f.url,
+        &format!(
+            "INSERT INTO account_roles(user_id,role) VALUES({},'administrator')",
+            f.actor
+        ),
+    );
+    let path = format!(
+        "/odmen/audience/books?days=7&view=catalog&find_id={}",
+        f.book
+    );
+    let held = hold_table(&f.url, "flow_reading_period");
+    let barrier = Arc::new(tokio::sync::Barrier::new(21));
+    let mut tabs = tokio::task::JoinSet::new();
+    for _ in 0..20 {
+        let (app, cookie, path) = (f.app.clone(), f.cookie.clone(), path.clone());
+        let start = barrier.clone();
+        tabs.spawn(async move {
+            start.wait().await;
+            let response = send(&app, "GET", &path, &cookie, ORIGIN, "").await;
+            private(&response, StatusCode::SERVICE_UNAVAILABLE);
+            text(response).await.contains("Сводка временно недоступна")
+        });
+    }
+    barrier.wait().await;
+    let now = std::time::Instant::now();
+    assert_eq!(
+        f.send("GET", "/catalog", "", ORIGIN, "").await.status(),
+        StatusCode::OK
+    );
+    let mut reached_sql = 0;
+    while let Some(result) = tabs.join_next().await {
+        reached_sql += usize::from(result.unwrap());
+    }
+    assert!(reached_sql > 0, "test must enter the locked catalogue SQL");
+    assert!(now.elapsed() < Duration::from_millis(950));
+    assert_eq!(
+        sql(
+            &f.url,
+            "SELECT count(*) FROM pg_stat_activity WHERE datname=current_database()
+             AND usename='tor_app' AND wait_event_type='Lock' AND query LIKE '%flow_reading_period%'",
+        ),
+        "0",
+        "catalogue work retained a reader connection"
+    );
+    drop(held);
+    let response = f.send("GET", &path, &f.cookie, ORIGIN, "").await;
+    private(&response, StatusCode::OK);
+    let html = text(response).await;
+    assert!(html.contains("flow-duration"));
+    assert!(html.contains("flow-catalog-snapshot"));
+    f.cleanup().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "requires disposable PostgreSQL 18 tor_ci"]
 async fn authority_lock_fails_closed_and_releases_the_production_reader_pool() {
     // Fixture uses PgCatalog::connect's real three-connection pool shared by
     // A, F and the reader. A cancelled HTTP future must not leave SQL running.

@@ -47,9 +47,7 @@ impl DurationFilter {
     pub fn valid(&self, view: DurationView) -> bool {
         let text = |value: &Option<String>, max: usize| {
             value.as_ref().is_none_or(|s| {
-                !s.trim().is_empty()
-                    && s.chars().count() <= max
-                    && !s.chars().any(char::is_control)
+                !s.trim().is_empty() && s.chars().count() <= max && !s.chars().any(char::is_control)
             })
         };
         self.book_id.is_none_or(|id| id > 0)
@@ -60,7 +58,10 @@ impl DurationFilter {
             && match view {
                 DurationView::Catalog { .. } => !self.ascending,
                 DurationView::Ranked { .. } => {
-                    matches!(self.presence, ReadingPresence::All | ReadingPresence::Current)
+                    matches!(
+                        self.presence,
+                        ReadingPresence::All | ReadingPresence::Current
+                    )
                 }
                 DurationView::Chapters { .. } => *self == Self::default(),
             }

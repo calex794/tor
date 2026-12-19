@@ -166,6 +166,7 @@ async fn run_reading_only(store: PgFlowEngine, mut signal: oneshot::Receiver<()>
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Task {
     Refresh,
+    Catalog,
     Prune,
     Project,
 }
@@ -176,6 +177,8 @@ struct QualityWork {
     restart: tokio::time::Instant,
     next: tokio::time::Instant,
     refresh: tokio::time::Instant,
+    catalog: tokio::time::Instant,
+    catalog_period: usize,
     prune: tokio::time::Instant,
 }
 
@@ -188,25 +191,36 @@ impl QualityWork {
             restart: next + PRUNE_PERIOD,
             next,
             refresh: next,
+            catalog: next,
+            catalog_period: 0,
             prune: next,
         }
     }
 
     fn choose(&mut self, now: tokio::time::Instant) -> Task {
-        // A midnight backlog must not starve projection or retention.
-        if self.turn == Task::Refresh && now >= self.refresh {
-            self.turn = Task::Prune;
-            Task::Refresh
-        } else if self.turn != Task::Project && now >= self.prune {
-            self.turn = Task::Project;
-            Task::Prune
-        } else {
-            self.turn = Task::Refresh;
-            if now >= self.restart {
-                self.after = (0, 0);
-                self.restart = now + PRUNE_PERIOD;
+        // All optional maintenance shares the same permit. A large
+        // midnight backlog cannot starve the other bounded tasks.
+        loop {
+            let task = self.turn;
+            self.turn = match task {
+                Task::Refresh => Task::Catalog,
+                Task::Catalog => Task::Prune,
+                Task::Prune => Task::Project,
+                Task::Project => Task::Refresh,
+            };
+            match task {
+                Task::Refresh if now >= self.refresh => return task,
+                Task::Catalog if now >= self.catalog => return task,
+                Task::Prune if now >= self.prune => return task,
+                Task::Project => {
+                    if now >= self.restart {
+                        self.after = (0, 0);
+                        self.restart = now + PRUNE_PERIOD;
+                    }
+                    return task;
+                }
+                _ => {}
             }
-            Task::Project
         }
     }
 
@@ -232,6 +246,18 @@ impl QualityWork {
                 if store.refresh_reading_periods().await? == 128 {
                     self.refresh = now + IDLE;
                 }
+                return Ok(true);
+            }
+            if task == Task::Catalog {
+                let days = [1, 7, 30, 90][self.catalog_period];
+                self.catalog_period = (self.catalog_period + 1) % 4;
+                self.catalog = now
+                    + if self.catalog_period == 0 {
+                        PRUNE_PERIOD
+                    } else {
+                        IDLE
+                    };
+                store.refresh_reading_catalog(days).await?;
                 return Ok(true);
             }
             if task == Task::Prune {
@@ -310,12 +336,14 @@ mod tests {
         work.after = (42, 1);
         for _ in 0..3 {
             assert_eq!(work.choose(now), Task::Refresh);
+            assert_eq!(work.choose(now), Task::Catalog);
             assert_eq!(work.choose(now), Task::Prune);
             assert_eq!(work.choose(now), Task::Project);
         }
         assert_eq!(work.after, (42, 1));
         work.refresh = now + 2 * PRUNE_PERIOD;
         work.prune = work.refresh;
+        work.catalog = work.refresh;
         assert_eq!(work.choose(now + PRUNE_PERIOD), Task::Project);
         assert_eq!(work.after, (0, 0));
     }

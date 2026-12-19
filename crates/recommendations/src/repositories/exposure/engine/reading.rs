@@ -10,6 +10,8 @@ use sha2::{Digest, Sha256};
 use sqlx::Row;
 use std::collections::{BTreeMap, BTreeSet};
 
+mod catalog_snapshot;
+pub use catalog_snapshot::ReadingCatalogueSnapshot;
 mod duration;
 pub use duration::{
     DurationCounts, DurationFilter, DurationItem, DurationReport, DurationView, ReadingPresence,
