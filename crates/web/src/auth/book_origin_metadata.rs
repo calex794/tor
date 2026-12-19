@@ -246,7 +246,7 @@ fn render_index(id: i64, title: &str, csrf: &str, data: Properties) -> Html<Stri
     let role = if owner {
         "Владелец"
     } else {
-        "Редактор · цены, доступ и передача книги доступны владельцу"
+        "Участник команды · цены и гостевое чтение настраивает владелец"
     };
     let age = if age_editor {
         format!(r#"<a href="/me/books/{id}/settings/access-level">Возрастной уровень книги</a>"#)
@@ -400,14 +400,11 @@ pub(super) async fn index(
         Ok(None) => return deny(StatusCode::NOT_FOUND),
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
     };
-    let titles = if owner {
-        match state.authoring.owned_book_titles(actor, id).await {
-            Ok(Some(value)) => super::book_titles::form(id, &value, &csrf),
-            Ok(None) => return deny(StatusCode::NOT_FOUND),
-            Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
-        }
-    } else {
-        String::new()
+    // The title repository authorizes active translators and moderators too.
+    let titles = match state.authoring.owned_book_titles(actor, id).await {
+        Ok(Some(value)) => super::book_titles::form(id, &value, &csrf),
+        Ok(None) => return deny(StatusCode::NOT_FOUND),
+        Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
     };
     let data = Properties {
         titles,

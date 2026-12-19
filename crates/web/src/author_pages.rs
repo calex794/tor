@@ -451,7 +451,7 @@ mod tests {
         assert!(empty.contains("href=\"/me/books\" aria-current=\"page\""));
         assert!(empty.contains("name=\"csrf_token\" value=\"&lt;csrf&gt;\""));
         assert!(!empty.contains("author-workspace__book\""));
-        let books: Vec<_> = (1..=100)
+        let mut books: Vec<_> = (1..=100)
             .map(|id| OwnedBookCard {
                 id,
                 title: format!(
@@ -464,7 +464,17 @@ mod tests {
                 last_chapter_no: Some(12),
             })
             .collect();
+        books[0].visibility = "public".into();
+        books[1].visibility = "public".into();
+        books[1].visibility_status = "blocked".into();
+        books[2].visibility = "public".into();
+        books[2].awaiting_deletion = true;
         let html = index(&books, &covers, "csrf").0;
+        assert!(html.contains(r#"href="/books/1">Управлять книгой"#));
+        for id in [2, 3, 4] {
+            assert!(html.contains(&format!(r#"href="/me/books/{id}">Управлять книгой"#)));
+            assert!(!html.contains(&format!(r#"href="/books/{id}">Управлять книгой"#)));
+        }
         assert!(html.contains("/covers/100/card.webp"));
         assert!(!html.contains("/covers/99/card.webp"));
         assert!(html.contains("Последняя добавленная глава №12"));
