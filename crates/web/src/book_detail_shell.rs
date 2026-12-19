@@ -23,7 +23,7 @@ fn theme_url(uri: &Uri, value: &str) -> String {
     if query.is_empty() {
         format!("{}?ui_theme={value}", uri.path())
     } else {
-        format!("{}?{query}&ui_theme={value}", uri.path())
+        format!("{}?ui_theme={value}&{query}", uri.path())
     }
 }
 
@@ -131,9 +131,9 @@ mod tests {
         assert_eq!(return_path(&uri), "/books/42?limit=30&after=abc&view=reader");
         assert_eq!(
             theme_url(&uri, "light"),
-            "/books/42?limit=30&after=abc&view=reader&ui_theme=light"
+            "/books/42?ui_theme=light&limit=30&after=abc&view=reader"
         );
-        assert!(theme(&uri).contains("after=abc&amp;view=reader&amp;ui_theme=dark"));
+        assert!(theme(&uri).contains("ui_theme=dark&amp;limit=30&amp;after=abc&amp;view=reader"));
     }
 
     #[test]
@@ -148,7 +148,7 @@ mod tests {
         assert!(body.contains(r#"href="/me/library?view=updates""#));
         assert!(body.contains("book-v14-footer__grid"));
         assert!(!body.contains("Old"));
-        assert!(!body.contains(r#"href="#info-"#));
+        assert!(!body.contains("href=\"#info-"));
         assert!(!body.contains("<script"));
     }
 }
