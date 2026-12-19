@@ -22,6 +22,7 @@ mod author_chapter_pages;
 mod author_cover_http;
 mod author_pages;
 mod book_detail_http;
+mod book_detail_toc;
 mod book_error_pages;
 mod book_follow_page;
 mod book_rating_context;
@@ -130,6 +131,7 @@ struct AppState {
     reader: Option<PgReader>,
     search: Option<tor_search::PgSearch>,
     paid_batch_browser_enabled: bool,
+    paid_reader_browser_enabled: bool,
     paid_checkout_browser: bool,
     private_admin_reader_enabled: bool,
     private_admin_sealed_reader_enabled: bool,
@@ -489,6 +491,7 @@ fn make_router_with_paid_checkout(
             postgres,
             reader,
             search,
+            paid_reader_browser_enabled: active_auth && modes.paid_browser,
             paid_checkout_browser: active_auth
                 && modes.paid_browser
                 && std::env::var("TOR_PAID_CHECKOUT_ENABLED").as_deref() == Ok("1"),
