@@ -88,6 +88,8 @@ pub(super) async fn book_detail(
                 Ok(html) => html,
                 Err(status) => return book_error(&state, status).await,
             };
+            let html =
+                super::book_detail_collections::attach(&state, id, &presentation, html).await;
             let html = editorial_http::display::book(&state, &headers, id, html, observation).await;
             let html = seo_http::decorate_book(&state, book.id, uri.query().is_none(), html).await;
             return cover_http::book_html(&state, &headers, book.id, html, &query, &read_state)
