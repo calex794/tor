@@ -7,6 +7,24 @@ use crate::domain::{
 };
 use std::borrow::Cow;
 
+// Keep the deadline on the PostgreSQL server, not just on the HTTP future.
+// SET LOCAL is scoped to the transaction and cannot poison a pooled session.
+macro_rules! catalog_fetch {
+    ($scope:expr, $pool:expr, $query:ident, $method:ident) => {{
+        async {
+            if let Some(mut tx) = $scope.bounded_transaction($pool).await? {
+                let value = $query.$method(&mut *tx).await?;
+                tx.commit().await?;
+                Ok::<_, sqlx::Error>(value)
+            } else {
+                $query.$method($pool).await
+            }
+        }
+        .await
+    }};
+}
+pub(super) use catalog_fetch;
+
 #[derive(Clone, Copy)]
 pub(super) struct CatalogScope<'a> {
     pub digest: Option<&'a [u8; 32]>,
@@ -15,6 +33,20 @@ pub(super) struct CatalogScope<'a> {
 }
 
 impl CatalogScope<'_> {
+    pub(super) async fn bounded_transaction(
+        self,
+        pool: &sqlx::PgPool,
+    ) -> Result<Option<sqlx::Transaction<'static, sqlx::Postgres>>, sqlx::Error> {
+        if self.extra_json.is_none() {
+            return Ok(None);
+        }
+        let mut tx = pool.begin().await?;
+        sqlx::query("SET LOCAL statement_timeout = '1500ms'")
+            .execute(&mut *tx)
+            .await?;
+        Ok(Some(tx))
+    }
+
     pub fn sql(self, sql: &'static str, bind_index: usize) -> Cow<'static, str> {
         let mut scoped = catalog::scoped_sql(sql, self.digest, bind_index);
         if let Some(age) = self.age {
@@ -33,6 +65,12 @@ impl CatalogScope<'_> {
             // Only a bind index and checked-in SQL are formatted. Every term is
             // serialized from a validated request and bound as data.
             let param = format!("(${index}::jsonb)");
+            let chapter_gate = "FROM chapters c
+                JOIN chapter_publications p ON p.chapter_id=c.id
+                JOIN chapter_versions v ON v.id=p.version_id AND v.chapter_id=c.id
+                WHERE c.book_id=books.id AND c.visibility='public' AND NOT c.admin_hold
+                  AND NOT c.is_deleted
+                  AND (c.reader_released_at IS NULL OR c.reader_released_at<=now())";
             let predicates = format!(
                 "({param}->>'original_language' IS NULL OR books.original_language={param}->>'original_language')
                  AND ({param}->>'project_status' IS NULL OR books.project_status={param}->>'project_status')
@@ -40,7 +78,45 @@ impl CatalogScope<'_> {
                  AND books.tags @> ARRAY(SELECT jsonb_array_elements_text({param}->'include_tags'))
                  AND books.fandoms @> ARRAY(SELECT jsonb_array_elements_text({param}->'include_fandoms'))
                  AND NOT (books.genres && ARRAY(SELECT jsonb_array_elements_text({param}->'exclude_genres')))
-                 AND NOT (books.tags && ARRAY(SELECT jsonb_array_elements_text({param}->'exclude_tags')))"
+                 AND NOT (books.tags && ARRAY(SELECT jsonb_array_elements_text({param}->'exclude_tags')))
+                 AND CASE WHEN {param}->>'min_chapters' IS NULL
+                                AND {param}->>'max_chapters' IS NULL THEN TRUE
+                     ELSE (SELECT count(*) FROM (
+                         SELECT 1 {chapter_gate}
+                         LIMIT COALESCE(({param}->>'max_chapters')::bigint+1,
+                                        ({param}->>'min_chapters')::bigint)
+                     ) bounded)
+                     BETWEEN COALESCE(({param}->>'min_chapters')::bigint,0)
+                         AND COALESCE(({param}->>'max_chapters')::bigint,1000000)
+                     END
+                 AND CASE WHEN {param}->>'price' IS NULL THEN TRUE
+                     ELSE EXISTS (
+                         SELECT 1 {chapter_gate} AND (
+                             ({param}->>'price'='paid' AND c.access_level='paid' AND c.price_amount>0)
+                             OR ({param}->>'price' IN ('free','free_only')
+                                 AND c.access_level='free' AND c.price_amount=0)
+                         )
+                     ) AND ({param}->>'price'<>'free_only' OR NOT EXISTS (
+                         SELECT 1 {chapter_gate} AND c.access_level='paid'
+                     ))
+                     END
+                 AND CASE WHEN {param}->>'translator' IS NULL THEN TRUE
+                     ELSE books.catalog_section IN ('novels/chinese','novels/korean',
+                         'novels/japanese','novels/english','fanfic/translated')
+                         AND EXISTS (
+                             SELECT 1 FROM users u
+                             LEFT JOIN account_settings s ON s.user_id=u.id
+                             WHERE u.id=books.owner_user_id AND u.account_state='active'
+                               AND EXISTS (SELECT 1 FROM book_members m
+                                   WHERE m.book_id=books.id AND m.user_id=u.id
+                                     AND m.role='owner' AND m.is_active)
+                               AND (
+                                   lower(s.handle)=lower(ltrim({param}->>'translator','@'))
+                                   OR (strpos(lower(u.display_name),u.email_normalized)=0
+                                       AND lower(u.display_name)=lower({param}->>'translator'))
+                               )
+                         )
+                     END"
             );
             let marker = "visibility='public' AND visibility_status='active'";
             assert!(scoped.contains(marker));

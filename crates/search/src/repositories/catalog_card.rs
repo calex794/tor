@@ -67,9 +67,7 @@ impl PgSearch {
         if let Some(extra) = scope.extra_json {
             query = query.bind(extra);
         }
-        let rows = query
-            .fetch_all(&self.pool)
-            .await
+        let rows = super::catalog_age::catalog_fetch!(scope, &self.pool, query, fetch_all)
             .map_err(|_| SearchError::Unavailable)?;
         rows.into_iter()
             .map(|row| {

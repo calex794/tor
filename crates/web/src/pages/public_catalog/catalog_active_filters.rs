@@ -63,13 +63,15 @@ pub(super) fn render_with_view(
             format!("/catalog?{}", params.join("&amp;"))
         };
         let safe_label = escape_html(label);
-        let safe_value = escape_html(if *key == "age" {
-            match display.age {
+        let safe_value = escape_html(match (*key, *value) {
+            ("age", _) => match display.age {
                 Some(age) => age.label(),
                 None => value,
-            }
-        } else {
-            value
+            },
+            ("price", "free_only") => "Полностью бесплатно",
+            ("price", "free") => "Есть бесплатные главы",
+            ("price", "paid") => "Есть платные главы",
+            _ => value,
         });
         write!(
             html,

@@ -11,6 +11,10 @@ pub struct CatalogExtraInput<'a> {
     pub include_fandoms: Option<&'a str>,
     pub exclude_genres: Option<&'a str>,
     pub exclude_tags: Option<&'a str>,
+    pub min_chapters: Option<&'a str>,
+    pub max_chapters: Option<&'a str>,
+    pub price: Option<&'a str>,
+    pub translator: Option<&'a str>,
 }
 
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize)]
@@ -22,6 +26,10 @@ pub struct CatalogExtra {
     pub include_fandoms: Vec<String>,
     pub exclude_genres: Vec<String>,
     pub exclude_tags: Vec<String>,
+    pub min_chapters: Option<u32>,
+    pub max_chapters: Option<u32>,
+    pub price: Option<String>,
+    pub translator: Option<String>,
 }
 
 fn terms(raw: Option<&str>) -> Result<Vec<String>, SearchError> {
@@ -42,6 +50,30 @@ fn terms(raw: Option<&str>) -> Result<Vec<String>, SearchError> {
     Ok(result)
 }
 
+fn chapter_bound(raw: Option<&str>) -> Result<Option<u32>, SearchError> {
+    let Some(value) = raw.filter(|value| !value.is_empty()) else {
+        return Ok(None);
+    };
+    if value.len() > 7 || !value.bytes().all(|byte| byte.is_ascii_digit()) {
+        return Err(SearchError::Invalid);
+    }
+    let bound = value.parse::<u32>().map_err(|_| SearchError::Invalid)?;
+    if bound > 1_000_000 {
+        return Err(SearchError::Invalid);
+    }
+    Ok(Some(bound))
+}
+
+fn public_translator(raw: Option<&str>) -> Result<Option<String>, SearchError> {
+    let Some(value) = raw.map(str::trim).filter(|value| !value.is_empty()) else {
+        return Ok(None);
+    };
+    if value.chars().count() > 80 || value.chars().any(char::is_control) {
+        return Err(SearchError::Invalid);
+    }
+    Ok(Some(value.to_owned()))
+}
+
 impl CatalogExtra {
     pub fn parse(raw: CatalogExtraInput<'_>) -> Result<Self, SearchError> {
         let project_status = match raw.project_status {
@@ -49,6 +81,18 @@ impl CatalogExtra {
             Some(value @ ("ongoing" | "completed" | "paused" | "planned")) => {
                 Some(value.to_owned())
             }
+            Some(_) => return Err(SearchError::Invalid),
+        };
+        let min_chapters = chapter_bound(raw.min_chapters)?;
+        let max_chapters = chapter_bound(raw.max_chapters)?;
+        if let (Some(min), Some(max)) = (min_chapters, max_chapters)
+            && min > max
+        {
+            return Err(SearchError::Invalid);
+        }
+        let price = match raw.price {
+            None | Some("") => None,
+            Some(value @ ("free" | "paid" | "free_only")) => Some(value.to_owned()),
             Some(_) => return Err(SearchError::Invalid),
         };
         Ok(Self {
@@ -59,6 +103,10 @@ impl CatalogExtra {
             include_fandoms: terms(raw.include_fandoms)?,
             exclude_genres: terms(raw.exclude_genres)?,
             exclude_tags: terms(raw.exclude_tags)?,
+            min_chapters,
+            max_chapters,
+            price,
+            translator: public_translator(raw.translator)?,
         })
     }
 
@@ -70,6 +118,10 @@ impl CatalogExtra {
             && self.include_fandoms.is_empty()
             && self.exclude_genres.is_empty()
             && self.exclude_tags.is_empty()
+            && self.min_chapters.is_none()
+            && self.max_chapters.is_none()
+            && self.price.is_none()
+            && self.translator.is_none()
     }
 
     /// Canonical URL values, including all selected terms. No cursor state.
@@ -98,6 +150,22 @@ impl CatalogExtra {
                 self.exclude_genres.join(","),
             ),
             ("exclude_tags", "Без тегов", self.exclude_tags.join(",")),
+            (
+                "min_chapters",
+                "Глав от",
+                self.min_chapters.map(|v| v.to_string()).unwrap_or_default(),
+            ),
+            (
+                "max_chapters",
+                "Глав до",
+                self.max_chapters.map(|v| v.to_string()).unwrap_or_default(),
+            ),
+            ("price", "Оплата", self.price.clone().unwrap_or_default()),
+            (
+                "translator",
+                "Переводчик",
+                self.translator.clone().unwrap_or_default(),
+            ),
         ]
         .into_iter()
         .filter(|(_, _, value)| !value.is_empty())
@@ -129,5 +197,34 @@ mod tests {
             Err(SearchError::Invalid)
         );
         assert!(terms(Some(&vec!["x"; 13].join(","))).is_err());
+    }
+}
+
+#[cfg(test)]
+mod range_tests {
+    use super::*;
+
+    #[test]
+    fn catalog_range_and_payment_validate_before_sql() {
+        let extra = CatalogExtra::parse(CatalogExtraInput {
+            min_chapters: Some("10"),
+            max_chapters: Some("20"),
+            price: Some("free_only"),
+            translator: Some(" @translator "),
+            ..CatalogExtraInput::default()
+        })
+        .unwrap();
+        assert_eq!(extra.min_chapters, Some(10));
+        assert_eq!(extra.max_chapters, Some(20));
+        assert_eq!(extra.price.as_deref(), Some("free_only"));
+        assert_eq!(extra.translator.as_deref(), Some("@translator"));
+        for value in ["-1", "1.5", "1000001", "1 OR 1=1"] {
+            assert_eq!(chapter_bound(Some(value)), Err(SearchError::Invalid));
+        }
+        assert!(CatalogExtra::parse(CatalogExtraInput {
+            min_chapters: Some("20"),
+            max_chapters: Some("10"),
+            ..CatalogExtraInput::default()
+        }).is_err());
     }
 }

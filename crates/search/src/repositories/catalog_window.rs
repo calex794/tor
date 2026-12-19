@@ -184,7 +184,7 @@ async fn read_previous_page(
         if let Some(extra) = scope.extra_json {
             query = query.bind(extra);
         }
-        query.fetch_all(pool).await
+        super::catalog_age::catalog_fetch!(scope, pool, query, fetch_all)
     } else {
         let (id, _, _) = validate_browse(
             filters.term,
@@ -214,7 +214,7 @@ async fn read_previous_page(
         if let Some(extra) = scope.extra_json {
             query = query.bind(extra);
         }
-        query.fetch_all(pool).await
+        super::catalog_age::catalog_fetch!(scope, pool, query, fetch_all)
     })
     .map_err(|_| SearchError::Unavailable)?;
     let mut entries = rows

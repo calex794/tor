@@ -91,6 +91,16 @@ impl PgSearch {
     }
 
     pub async fn count_catalog(&self, filters: CatalogFacets<'_>) -> Result<u64, SearchError> {
+        self.count_catalog_for_display(filters)
+            .await?
+            .ok_or(SearchError::Unavailable)
+    }
+
+    /// The HTML catalogue may omit an exact advanced count after its SQL deadline.
+    pub async fn count_catalog_for_display(
+        &self,
+        filters: CatalogFacets<'_>,
+    ) -> Result<Option<u64>, SearchError> {
         let (_, language, genre) =
             validate_browse(filters.term, filters.language, filters.genre, None, 1)?;
         let tag = normalize_genre(filters.tag)?;

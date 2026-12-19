@@ -33,6 +33,10 @@ pub(super) struct CatalogQuery {
     include_fandoms: Option<String>,
     exclude_genres: Option<String>,
     exclude_tags: Option<String>,
+    min_chapters: Option<String>,
+    max_chapters: Option<String>,
+    price: Option<String>,
+    translator: Option<String>,
 }
 /// Guard page-number presentation from impossible navigation states.
 fn requested_page(query: &CatalogQuery) -> Result<u32, StatusCode> {
@@ -88,6 +92,10 @@ pub(super) async fn catalog(
             include_fandoms: query.include_fandoms.as_deref(),
             exclude_genres: query.exclude_genres.as_deref(),
             exclude_tags: query.exclude_tags.as_deref(),
+            min_chapters: query.min_chapters.as_deref(),
+            max_chapters: query.max_chapters.as_deref(),
+            price: query.price.as_deref(),
+            translator: query.translator.as_deref(),
         })
         .map_err(|_| StatusCode::BAD_REQUEST)?;
         let search = search
@@ -118,15 +126,13 @@ pub(super) async fn catalog(
         // First page shows the exact count once. Cursor requests remain
         // cheap and do not perform a repeated full-filter count.
         let total = if page_number == 1 {
-            Some(
-                search
-                    .count_catalog(facets)
-                    .await
-                    .map_err(|error| match error {
-                        tor_search::SearchError::Invalid => StatusCode::BAD_REQUEST,
-                        tor_search::SearchError::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
-                    })?,
-            )
+            search
+                .count_catalog_for_display(facets)
+                .await
+                .map_err(|error| match error {
+                    tor_search::SearchError::Invalid => StatusCode::BAD_REQUEST,
+                    tor_search::SearchError::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
+                })?
         } else {
             None
         };
@@ -218,6 +224,10 @@ pub(super) async fn catalog(
         || query.include_fandoms.is_some()
         || query.exclude_genres.is_some()
         || query.exclude_tags.is_some()
+        || query.min_chapters.is_some()
+        || query.max_chapters.is_some()
+        || query.price.is_some()
+        || query.translator.is_some()
     {
         return Err(StatusCode::BAD_REQUEST);
     }

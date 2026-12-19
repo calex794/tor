@@ -38,7 +38,29 @@ pub(super) fn render(extra: Option<&CatalogExtra>) -> String {
             extra.project_status.as_deref().unwrap_or(""),
         );
     }
+    out.push_str(r#"</select></label><label for="catalog-price">Оплата<select class="ui-select" id="catalog-price" name="price">"#);
+    for (value, label) in [
+        ("", "Любая"),
+        ("free_only", "Полностью бесплатно"),
+        ("free", "Есть бесплатные главы"),
+        ("paid", "Есть платные главы"),
+    ] {
+        option(&mut out, value, label, extra.price.as_deref().unwrap_or(""));
+    }
     out.push_str("</select></label>");
+    for (key, label, bound) in [
+        ("min_chapters", "Глав от", extra.min_chapters),
+        ("max_chapters", "Глав до", extra.max_chapters),
+    ] {
+        let value = bound.map(|v| v.to_string()).unwrap_or_default();
+        write!(out, r#"<label for="catalog-{key}">{label}<input class="ui-input" type="number" min="0" max="1000000" step="1" id="catalog-{key}" name="{key}" value="{value}"></label>"#).expect("String");
+    }
+    write!(
+        out,
+        r#"<label for="catalog-translator">Переводчик<input class="ui-input" id="catalog-translator" name="translator" value="{}" placeholder="Имя или @логин" maxlength="80"></label>"#,
+        escape_html(extra.translator.as_deref().unwrap_or(""))
+    )
+    .expect("String");
     for (key, label, terms) in [
         (
             "include_genres",

@@ -88,9 +88,7 @@ pub(super) async fn read_page(
     if let Some(extra) = scope.extra_json {
         query = query.bind(extra);
     }
-    let rows = query
-        .fetch_all(pool)
-        .await
+    let rows = super::catalog_age::catalog_fetch!(scope, pool, query, fetch_all)
         .map_err(|_| SearchError::Unavailable)?;
 
     let mut items = rows
@@ -146,7 +144,7 @@ pub(super) async fn count_filtered(
     tag: Option<&str>,
     fandom: Option<&str>,
     scope: CatalogScope<'_>,
-) -> Result<u64, SearchError> {
+) -> Result<Option<u64>, SearchError> {
     let digest = scope.digest;
     // Exact, transactionally maintained public total for unfiltered pages.
     // Filtered totals still use the original SQL predicates, never estimates.
@@ -165,7 +163,9 @@ pub(super) async fn count_filtered(
         .fetch_one(pool)
         .await
         .map_err(|_| SearchError::Unavailable)?;
-        return u64::try_from(count).map_err(|_| SearchError::Unavailable);
+        return u64::try_from(count)
+            .map(Some)
+            .map_err(|_| SearchError::Unavailable);
     }
     let sql = scope.sql(FILTERED_TOTAL, 6);
     // scoped_sql combines static SQL with a fixed bind index; values stay bound.
@@ -181,11 +181,21 @@ pub(super) async fn count_filtered(
     if let Some(extra) = scope.extra_json {
         query = query.bind(extra);
     }
-    let total: i64 = query
-        .fetch_one(pool)
-        .await
-        .map_err(|_| SearchError::Unavailable)?;
-    u64::try_from(total).map_err(|_| SearchError::Unavailable)
+    let total: i64 = match super::catalog_age::catalog_fetch!(scope, pool, query, fetch_one) {
+        Ok(total) => total,
+        Err(error)
+            if scope.extra_json.is_some()
+                && error.as_database_error().and_then(|db| db.code()).as_deref()
+                    == Some("57014") =>
+        {
+            // An optional exact count must not destroy an otherwise useful page.
+            return Ok(None);
+        }
+        Err(_) => return Err(SearchError::Unavailable),
+    };
+    u64::try_from(total)
+        .map(Some)
+        .map_err(|_| SearchError::Unavailable)
 }
 
 // F-02 parity with the NEwBOO catalogue: title/author use composite keysets.
@@ -311,9 +321,7 @@ pub(super) async fn read_lexical_page(
     if let Some(extra) = scope.extra_json {
         query = query.bind(extra);
     }
-    let rows = query
-        .fetch_all(pool)
-        .await
+    let rows = super::catalog_age::catalog_fetch!(scope, pool, query, fetch_all)
         .map_err(|_| SearchError::Unavailable)?;
     let mut entries = rows
         .into_iter()
