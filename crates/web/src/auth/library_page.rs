@@ -280,8 +280,8 @@ fn apply_library_layout(html: &mut String, mode: &str, view: Option<&str>) {
         1,
     );
     *html = html.replacen(
-        "<nav class=\"library-tabs\"",
-        &format!("{controls}<nav class=\"library-tabs\""),
+        "<!--LIBRARY_DISPLAY_CONTROLS-->",
+        &controls,
         1,
     );
 }
@@ -318,12 +318,15 @@ mod private_library_layout_tests {
                 let mut html = String::from(
                     "<html lang=\"ru\"><section class=\"section library-v2\">\
                      <nav class=\"library-tabs\"><a href=\"/me/library?view=saved\">Сохранено</a></nav>\
+                     <div class=\"library-v10__main\"><!--LIBRARY_DISPLAY_CONTROLS--></div>\
                      <form method=\"post\" action=\"/me/library/5/remove\">\
                      <button>Убрать</button></form></section></html>",
                 );
                 apply_library_layout(&mut html, mode, Some(tab));
                 assert!(html.contains(&format!("data-tor-library-layout=\"{mode}\"")));
                 assert_eq!(html.matches("aria-current=\"true\"").count(), 1);
+                assert!(html.contains("<div class=\"library-v10__main\"><nav"));
+                assert!(!html.contains("<!--LIBRARY_DISPLAY_CONTROLS-->"));
                 assert!(html.contains(&format!(
                     "href=\"/me/library?view={tab}&amp;layout={mode}\" aria-current=\"true\""
                 )));
@@ -334,7 +337,7 @@ mod private_library_layout_tests {
         }
         let mut html = String::from(
             "<html lang=\"ru\"><section class=\"section library-v2\">\
-             <nav class=\"library-tabs\"></nav></section></html>",
+             <nav class=\"library-tabs\"></nav><!--LIBRARY_DISPLAY_CONTROLS--></section></html>",
         );
         apply_library_layout(&mut html, "><script", Some("<img>"));
         assert!(html.contains("data-tor-library-layout=\"standard\""));

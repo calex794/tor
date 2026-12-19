@@ -132,4 +132,14 @@ fn ui13_library_header_shows_actions_without_decorative_copy() {
         assert!(html.contains(&format!("href=\"/me/library?view={tab}\"")));
     }
     assert!(html.contains("aria-label=\"Разделы библиотеки\""));
+    assert!(html.contains("class=\"library-v10__layout\""));
+    assert!(html.contains("class=\"library-v10__sidebar\""));
+    assert_eq!(html.matches("class=\"library-v10__nav-group\"").count(), 3);
+    for group in ["Библиотека", "Отслеживание", "Аккаунт"] {
+        assert!(html.contains(&format!(
+            "class=\"library-v10__nav-label\">{group}</span>"
+        )));
+    }
+    assert!(html.contains("class=\"library-v10__main\"><!--LIBRARY_DISPLAY_CONTROLS-->"));
+    assert!(html.contains("class=\"library-v10__results\""));
 }

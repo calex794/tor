@@ -220,24 +220,33 @@ fn my_library_inner(
         _ => "reading",
     };
     let selected = requested;
-    let tabs = [
-        ("reading", "Читаю"),
-        ("saved", "Сохранено"),
-        ("updates", "Обновления"),
-        ("purchased", "Куплено"),
+    // V10 groups only the views that have a real actor-scoped projection.
+    // More reading states require their own persisted semantics; no demo counts.
+    let groups: [(&str, &[(&str, &str)]); 3] = [
+        ("Библиотека", &[("reading", "Читаю"), ("saved", "Сохранено")]),
+        ("Отслеживание", &[("updates", "Обновления")]),
+        ("Аккаунт", &[("purchased", "Куплено")]),
     ];
     let mut nav = String::new();
-    for (key, label) in tabs {
-        let current = if key == selected {
-            " aria-current=\"page\""
-        } else {
-            ""
-        };
+    for (group, tabs) in groups {
         write!(
             nav,
-            "<a class=\"library-tab\" href=\"/me/library?view={key}\"{current}>{label}</a>"
+            "<div class=\"library-v10__nav-group\"><span class=\"library-v10__nav-label\">{group}</span>"
         )
-        .expect("write library nav");
+        .expect("write library group");
+        for (key, label) in tabs {
+            let current = if *key == selected {
+                " aria-current=\"page\""
+            } else {
+                ""
+            };
+            write!(
+                nav,
+                "<a class=\"library-tab\" href=\"/me/library?view={key}\"{current}>{label}</a>"
+            )
+            .expect("write library nav");
+        }
+        nav.push_str("</div>");
     }
     let main = if no_content && selected != "updates" {
         "<div class=\"library-onboarding\"><div class=\"library-onboarding__art\" aria-hidden=\"true\"><span></span><span></span><span></span></div><h2>Ваша книжная полка пока пуста</h2><p>Начните с интересной книги. Здесь будут сохранённые истории, новые главы и место, на котором вы остановились.</p><a class=\"button\" href=\"/catalog\">Найти книгу</a></div>".to_owned()
@@ -267,8 +276,12 @@ fn my_library_inner(
         "<section class=\"section library-v2\"><div class=\"container library-shell\">\
          <nav class=\"breadcrumbs\" aria-label=\"Навигационная цепочка\"><a href=\"/me\">Мой кабинет</a><span aria-hidden=\"true\">/</span><span aria-current=\"page\">Библиотека</span></nav>\
          <div class=\"library-topline\"><h1>Моя библиотека</h1><div class=\"library-top-actions\"><a class=\"button button--small\" href=\"/catalog\">Найти книгу</a><a class=\"library-friends-link\" href=\"/library/shared\">Рекомендации друзей</a></div></div>\
-         <div class=\"library-quick-links\">{purchased_link}{layers_link}</div>\
-         <nav class=\"library-tabs\" aria-label=\"Разделы библиотеки\">{nav}</nav>{main}</div></section>"
+         <div class=\"library-v10__layout\">\
+         <aside class=\"library-v10__sidebar\">\
+         <nav class=\"library-tabs\" aria-label=\"Разделы библиотеки\">{nav}</nav>\
+         <div class=\"library-quick-links\">{purchased_link}{layers_link}</div></aside>\
+         <div class=\"library-v10__main\"><!--LIBRARY_DISPLAY_CONTROLS--><div class=\"library-v10__results\">{main}</div></div>\
+         </div></div></section>"
     );
     layout(
         "Моя библиотека",
