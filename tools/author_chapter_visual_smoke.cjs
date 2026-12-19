@@ -145,6 +145,29 @@ async function inspectRealBookAppearances(page, viewport, bookId, secondChapterH
     assert(await picker.isHidden(),
       where + ': a disabled script-only picker appeared');
   };
+  const theme = page.locator('.book-v14-theme');
+  assert(await theme.locator('summary').isVisible(), where + ': native theme control missing');
+  assert(await page.locator('.book-v14-footer__grid > *').count() === 3,
+    where + ': approved three-column footer missing');
+  const ownerSearch = await page.locator('.book-v14-header-search').boundingBox();
+  assert(ownerSearch && ownerSearch.width > 0, where + ': header search missing');
+  const guest = await page.context().browser().newPage({ viewport: page.viewportSize() });
+  try {
+    await guest.goto(base + '/books/' + bookId);
+    const guestSearch = await guest.locator('.book-v14-header-search').boundingBox();
+    assert(guestSearch && Math.abs(guestSearch.x - ownerSearch.x) <= 1 &&
+      Math.abs(guestSearch.width - ownerSearch.width) <= 1,
+      where + ': role switch moved the header search');
+    assert(await guest.locator('.owner-toc-row').count() === 0,
+      where + ': guest received owner controls');
+    await guest.locator('.book-v14-theme summary').click();
+    await guest.locator('.book-v14-theme').getByRole('link', {name:'Тёмная', exact:true}).click();
+    await guest.waitForURL(base + '/books/' + bookId);
+    assert(await guest.locator('html').getAttribute('data-tor-theme') === 'dark',
+      where + ': script-free native dark theme did not persist');
+  } finally {
+    await guest.close();
+  }
   const compositions = [];
   for (const style of ['showcase', 'library', 'minimal']) {
     await setAppearance('style', style);
