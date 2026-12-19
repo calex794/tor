@@ -173,7 +173,7 @@ fn reading_section(body: &mut String, reading: Option<&AudienceReport>) {
     }
 }
 
-fn time(value: &str) -> String {
+pub(super) fn time(value: &str) -> String {
     format!(
         "<time datetime=\"{}\">{} UTC</time>",
         escape_html(value),

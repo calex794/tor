@@ -5,6 +5,7 @@ mod canonical;
 mod funnel;
 mod groups;
 mod public_pages;
+mod reading_episodes;
 mod reading_hours;
 mod render;
 mod returns;
@@ -47,23 +48,25 @@ struct AudienceState {
     public_pages: tor_search::repositories::public_pages::PgPublicPages,
 }
 
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq)]
+#[serde(rename_all = "snake_case")]
+enum AudienceView {
+    #[default]
+    Overview,
+    ReadingHours,
+    ReadingEpisodes,
+}
+
 #[derive(Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct AudienceQuery {
     days: Option<i32>,
     time_zone: Option<String>,
-    view: Option<String>,
+    #[serde(default)]
+    view: AudienceView,
 }
 
 impl AudienceQuery {
-    fn reading_hours(&self) -> Result<bool, StatusCode> {
-        match self.view.as_deref().unwrap_or("overview") {
-            "overview" => Ok(false),
-            "reading_hours" => Ok(true),
-            _ => Err(StatusCode::BAD_REQUEST),
-        }
-    }
-
     fn days(&self) -> Result<i32, StatusCode> {
         match self.days.unwrap_or(7) {
             days @ (1 | 7 | 30 | 90) => Ok(days),
@@ -153,7 +156,7 @@ async fn page(
         Err(_) => return secure(StatusCode::SERVICE_UNAVAILABLE),
     }
     // Carry extractor errors through authorization, and secure error responses too.
-    let (days, zone, reading_hours) =
+    let (days, zone, view) =
         match query
             .map_err(|_| StatusCode::BAD_REQUEST)
             .and_then(|Query(query)| {
@@ -161,12 +164,18 @@ async fn page(
                     query.time_zone.as_deref().unwrap_or("UTC"),
                 )
                 .map_err(|_| StatusCode::BAD_REQUEST)?;
-                Ok((query.days()?, zone, query.reading_hours()?))
+                Ok((query.days()?, zone, query.view))
             }) {
             Ok(selection) => selection,
             Err(status) => return secure(status),
         };
-    if reading_hours {
+    if view == AudienceView::ReadingEpisodes {
+        if zone != "UTC" {
+            return secure(StatusCode::BAD_REQUEST);
+        }
+        return reading_episodes::page(&state, days, deadline).await;
+    }
+    if view == AudienceView::ReadingHours {
         return reading_hours::page(&state, days, zone, deadline).await;
     }
     let hours_supported = matches!(days, 1 | 7);
@@ -255,18 +264,19 @@ mod tests {
 
     #[test]
     fn time_view_is_explicit_and_unknown_values_are_rejected() {
-        assert_eq!(AudienceQuery::default().reading_hours(), Ok(false));
-        for (value, expected) in [("overview", false), ("reading_hours", true)] {
+        assert_eq!(AudienceQuery::default().view, AudienceView::Overview);
+        for (value, expected) in [
+            ("overview", AudienceView::Overview),
+            ("reading_hours", AudienceView::ReadingHours),
+            ("reading_episodes", AudienceView::ReadingEpisodes),
+        ] {
             let uri: Uri = format!("/odmen/audience?view={value}").parse().unwrap();
             let query = Query::<AudienceQuery>::try_from_uri(&uri).unwrap();
-            assert_eq!(query.reading_hours(), Ok(expected));
+            assert_eq!(query.view, expected);
         }
         for value in ["", "reading", "HTML", "reading_hours&view=overview"] {
             let uri: Uri = format!("/odmen/audience?view={value}").parse().unwrap();
-            assert!(Query::<AudienceQuery>::try_from_uri(&uri)
-                .map_err(|_| StatusCode::BAD_REQUEST)
-                .and_then(|Query(query)| query.reading_hours())
-                .is_err());
+            assert!(Query::<AudienceQuery>::try_from_uri(&uri).is_err());
         }
     }
 

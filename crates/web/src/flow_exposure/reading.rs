@@ -91,7 +91,7 @@ async fn execute(
         .await
 }
 
-/// Retry only a rolled-back session lock attempt. The caller retains
+/// Retry only a known rolled-back lock attempt. The caller retains
 /// the single 950ms budget across authentication, backoff and all attempts.
 pub(super) async fn retry_contention<T, F, Fut>(mut work: F) -> Result<T, ExposureError>
 where
