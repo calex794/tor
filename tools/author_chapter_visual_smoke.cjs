@@ -33,6 +33,16 @@ async function inspect(page, viewport, name) {
     window: document.documentElement.clientWidth,
     body: document.body.scrollWidth,
   }));
+  if (sizes.doc > sizes.window + 1 || sizes.body > sizes.window + 1) {
+    // Geometry only: never emit book text, account names, cookies or HTML.
+    const overflow = await page.evaluate(() => Array.from(document.querySelectorAll('body *'))
+      .map(node => ({tag: node.tagName, cls: typeof node.className === 'string' ? node.className : '',
+        rect: node.getBoundingClientRect()}))
+      .filter(({rect}) => rect.width > 0 && rect.height > 0 &&
+        (rect.right > document.documentElement.clientWidth + 1 || rect.left < -1))
+      .slice(0, 12).map(({tag, cls, rect}) => ({tag, cls, left: rect.left, right: rect.right})));
+    console.log('BOOK_UI_OVERFLOW_GEOMETRY ' + JSON.stringify(overflow));
+  }
   assert(
     sizes.doc <= sizes.window + 1 && sizes.body <= sizes.window + 1,
     viewport + '/' + name + ': horizontal overflow ' + JSON.stringify(sizes)
@@ -159,11 +169,28 @@ async function inspectRealBookAppearances(page, viewport, bookId, secondChapterH
   assert(await theme.locator('summary').isVisible(), where + ': native theme control missing');
   assert(await page.locator('.book-v14-footer__grid > *').count() === 3,
     where + ': approved three-column footer missing');
+  const checkNativeHeader = async (target, role) => {
+    assert(await target.locator('.site-header-search').count() === 0 &&
+      await target.locator('.book-v14-header-search').count() === 1,
+      where + '/' + role + ': book header must have exactly one native search');
+    const auth = target.locator('.site-header__auth');
+    assert(await auth.evaluate(node => getComputedStyle(node).display) === 'flex',
+      where + '/' + role + ': shared search grid leaked into the book account shell');
+    const bounds = await auth.evaluate(node => {
+      const rect = node.getBoundingClientRect();
+      const controls = Array.from(node.children).filter(el => el.getBoundingClientRect().width > 0);
+      return {right: Math.max(rect.right, ...controls.map(el => el.getBoundingClientRect().right)),
+        viewport: document.documentElement.clientWidth};
+    });
+    assert(bounds.right <= bounds.viewport + 1, where + '/' + role + ': book header overflows');
+  };
+  await checkNativeHeader(page, 'owner');
   const ownerSearch = await page.locator('.book-v14-header-search').boundingBox();
   assert(ownerSearch && ownerSearch.width > 0, where + ': header search missing');
   const guest = await page.context().browser().newPage({ viewport: page.viewportSize() });
   try {
     await guest.goto(base + '/books/' + bookId);
+    await checkNativeHeader(guest, 'guest');
     const guestSearch = await guest.locator('.book-v14-header-search').boundingBox();
     assert(guestSearch && Math.abs(guestSearch.x - ownerSearch.x) <= 1 &&
       Math.abs(guestSearch.width - ownerSearch.width) <= 1,
