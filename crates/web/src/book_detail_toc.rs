@@ -1,0 +1,152 @@
+//! Book page reading-state presentation. This is navigation, never a grant.
+use super::AppState;
+use axum::{http::HeaderMap, response::Html};
+use std::time::Duration;
+use tor_commerce::repositories::entitlements::{PgDirectEntitlements, ReadablePurchaseLink};
+use tor_contracts::paid_delivery::PositiveId;
+use tor_reading::services::{PublicBookPage, PublicBookPresentation};
+
+fn decorate(
+    mut body: String,
+    completed: &[u64],
+    purchased: &[ReadablePurchaseLink],
+    book: &PublicBookPage,
+) -> String {
+    // All identifiers come from the bounded, already visible server TOC.
+    // Never use a user's title or body as a replacement pattern.
+    for id in completed {
+        let marker = format!("data-book-detail-chapter=\"{id}\"");
+        body = body.replace(
+            &marker,
+            &format!("{marker} data-book-detail-completed=\"true\""),
+        );
+    }
+    for entry in purchased {
+        let Ok(id) = u64::try_from(entry.chapter_id) else {
+            continue;
+        };
+        let Some(chapter) = book.chapters.iter().find(|c| c.id == id && c.is_paid) else {
+            continue;
+        };
+        if entry.purchase_id <= 0 {
+            continue;
+        }
+        let marker = format!("<!--BOOK_OWNER_EDIT:paid:{id}-->");
+        let purchase = entry.purchase_id;
+        body = body.replace(
+            &marker,
+            &format!(
+                r#"<a class="ui-button ui-button--ghost ui-button--small book-detail-v14__read" href="/read/paid/{id}?purchase_id={purchase}" aria-label="Читать главу {}">Читать</a>{marker}"#,
+                chapter.number,
+            ),
+        );
+    }
+    body
+}
+
+async fn purchases(
+    state: &AppState,
+    headers: &HeaderMap,
+    book: &PublicBookPage,
+) -> Vec<ReadablePurchaseLink> {
+    if !state.paid_reader_browser_enabled {
+        return Vec::new();
+    }
+    let ids: Vec<_> = book
+        .chapters
+        .iter()
+        .filter(|chapter| chapter.is_paid)
+        .filter_map(|chapter| i64::try_from(chapter.id).ok())
+        .collect();
+    if ids.is_empty() {
+        return Vec::new();
+    }
+    let Some(control) = state.follow_control.as_ref() else {
+        return Vec::new();
+    };
+    let (accounts, cookies) = control.browser_context();
+    if cookies.session_token(headers).is_none() {
+        return Vec::new();
+    }
+    // Optional decoration must not hold up the public book page. Failure
+    // never grants a link, and the existing paywall remains available.
+    tokio::time::timeout(Duration::from_millis(60), async {
+        let actor = control.verified_reader(headers).await.ok().flatten()?;
+        let actor = PositiveId::new(actor).ok()?;
+        PgDirectEntitlements::new(accounts.pool().clone())
+            .readable_purchase_links_for_book_page(actor, &ids)
+            .await
+            .ok()
+    })
+    .await
+    .ok()
+    .flatten()
+    .unwrap_or_default()
+}
+
+pub(super) async fn attach(
+    state: &AppState,
+    headers: &HeaderMap,
+    book: &PublicBookPage,
+    metadata: &PublicBookPresentation,
+    html: Html<String>,
+) -> Html<String> {
+    let owned = purchases(state, headers, book).await;
+    Html(decorate(
+        html.0,
+        &metadata.completed_chapter_ids,
+        &owned,
+        book,
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tor_reading::services::PublicChapterLink;
+
+    #[test]
+    fn only_confirmed_visible_purchase_has_read_button() {
+        let book = PublicBookPage {
+            id: 1,
+            title: "Книга".into(),
+            language: "ru".into(),
+            author_name: String::new(),
+            genres: Vec::new(),
+            description: String::new(),
+            chapters: [11, 12]
+                .into_iter()
+                .map(|id| PublicChapterLink {
+                    id,
+                    number: id as i32,
+                    title: "Глава".into(),
+                    is_paid: true,
+                    price_minor: 100,
+                })
+                .collect(),
+            next_cursor: None,
+        };
+        let input = r#"<li data-book-detail-chapter="11"><!--BOOK_OWNER_EDIT:paid:11--></li><li data-book-detail-chapter="12"><!--BOOK_OWNER_EDIT:paid:12--></li>"#;
+        let result = decorate(
+            input.into(),
+            &[12],
+            &[
+                ReadablePurchaseLink {
+                    chapter_id: 11,
+                    purchase_id: 21,
+                },
+                ReadablePurchaseLink {
+                    chapter_id: 99,
+                    purchase_id: 22,
+                },
+            ],
+            &book,
+        );
+        assert!(result.contains("data-book-detail-chapter=\"12\" data-book-detail-completed=\"true\""));
+        assert!(!result.contains("data-book-detail-chapter=\"11\" data-book-detail-completed"));
+        assert!(result.contains("/read/paid/11?purchase_id=21"));
+        assert!(!result.contains("/read/paid/12"));
+        assert!(!result.contains("/read/paid/99"));
+        assert_eq!(result.matches("book-detail-v14__read").count(), 1);
+    }
+}
