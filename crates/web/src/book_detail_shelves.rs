@@ -192,10 +192,9 @@ pub(super) async fn attach(
             .collect();
         let ids: Vec<_> = ids.into_iter().collect();
         let covers = match state.covers.as_ref() {
-            Some(delivery) if !ids.is_empty() => delivery
-                .available_card_ids(&ids)
-                .await
-                .unwrap_or_default(),
+            Some(delivery) if !ids.is_empty() => {
+                delivery.available_card_ids(&ids).await.unwrap_or_default()
+            }
             _ => HashSet::new(),
         };
         (shelves, day, week, together, covers)
@@ -280,15 +279,13 @@ mod tests {
         assert!(!html.contains("/covers/2/card.webp"));
         assert!(!html.contains("href=\"/books/31\""));
         assert!(html.contains("aria-label=\"Книги команды\""));
-        assert!(
-            render(
-                Html(markers.into()),
-                &BookPageShelves::default(),
-                &HashSet::new(),
-                None,
-            )
-            .0
-            .is_empty()
-        );
+        assert!(render(
+            Html(markers.into()),
+            &BookPageShelves::default(),
+            &HashSet::new(),
+            None,
+        )
+        .0
+        .is_empty());
     }
 }
