@@ -56,6 +56,7 @@ mod book_ordinary_deletion;
 mod book_origin_metadata;
 mod book_ownership_finance;
 mod book_project_status;
+mod book_reading_stats;
 mod book_registration_http;
 mod book_related;
 mod book_rooms;
@@ -407,6 +408,7 @@ fn router_inner(
         )
         .route("/me/books/{id}/preview", get(mail_book_previews::page))
         .route("/books/{id}/stats", get(book_stats_http::page))
+        .route("/books/{id}/stats/reading", get(book_reading_stats::page))
         .route("/books/{id}/stats/export.csv", get(book_stats_http::export))
         .route(
             "/me/books/{id}/description",

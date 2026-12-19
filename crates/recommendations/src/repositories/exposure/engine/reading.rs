@@ -14,7 +14,8 @@ mod catalog_snapshot;
 pub use catalog_snapshot::ReadingCatalogueSnapshot;
 mod duration;
 pub use duration::{
-    DurationCounts, DurationFilter, DurationItem, DurationReport, DurationView, ReadingPresence,
+    BookReadingReport, DurationCounts, DurationFilter, DurationItem, DurationReport, DurationView,
+    ReadingPresence,
 };
 mod issuer;
 mod lifecycle;

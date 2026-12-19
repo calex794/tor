@@ -85,3 +85,17 @@ fn encrypted_free_image_is_a_bounded_expensive_read() {
     assert_eq!(passport.cost_class, CostClass::ExpensiveRead);
     assert!(!classify(Some(path), "POST").route_known);
 }
+
+#[test]
+fn flow_author_and_commerce_reports_are_expensive_get_only() {
+    for (path, area) in [
+        ("/books/{id}/stats/reading", ProductArea::Dashboard),
+        ("/odmen/audience/commerce", ProductArea::Admin),
+    ] {
+        let p = classify(Some(path), "GET");
+        assert!(p.route_known);
+        assert_eq!(p.cost_class, CostClass::ExpensiveRead);
+        assert_eq!(p.product_area, area);
+        assert!(!classify(Some(path), "POST").route_known);
+    }
+}

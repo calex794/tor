@@ -28,18 +28,19 @@ fn parse_after(input: Option<&str>) -> Result<Option<(i32, i64)>, StatusCode> {
     Ok(Some((no, id)))
 }
 
-async fn load(
+pub(super) async fn participant(
     state: &AuthState,
     headers: &HeaderMap,
     id: i64,
-    query: &StatsQuery,
-) -> Result<BookStatsReport, Box<Response>> {
+) -> Result<i64, Box<Response>> {
+    let _auth = crate::flow_navigation::admit_auth()
+        .await
+        .ok_or_else(|| Box::new(deny(StatusCode::SERVICE_UNAVAILABLE)))?;
     let actor = match session_user(state, headers).await {
         Ok(Some(actor)) => actor,
         Ok(None) => return Err(Box::new(private_response(Redirect::to("/login"), &[]))),
         Err(code) => return Err(Box::new(deny(code))),
     };
-    let after = parse_after(query.after.as_deref()).map_err(|code| Box::new(deny(code)))?;
     let member = PgBookMembers::new(state.accounts.pool().clone())
         .active_role(actor, id)
         .await
@@ -47,11 +48,32 @@ async fn load(
     if member.is_none() {
         return Err(Box::new(deny(StatusCode::NOT_FOUND)));
     }
-    PgBookStats::new(state.accounts.pool().clone())
-        .report(id, after)
-        .await
-        .map_err(|_| Box::new(deny(StatusCode::SERVICE_UNAVAILABLE)))?
-        .ok_or_else(|| Box::new(deny(StatusCode::NOT_FOUND)))
+    Ok(actor)
+}
+
+async fn load(
+    state: &AuthState,
+    headers: &HeaderMap,
+    id: i64,
+    query: &StatsQuery,
+) -> Result<BookStatsReport, Box<Response>> {
+    tokio::time::timeout(std::time::Duration::from_millis(950), async {
+        let actor = participant(state, headers, id).await?;
+        let after = parse_after(query.after.as_deref()).map_err(|code| Box::new(deny(code)))?;
+        let _report = crate::flow_navigation::admit()
+            .ok_or_else(|| Box::new(deny(StatusCode::SERVICE_UNAVAILABLE)))?;
+        let data = PgBookStats::new(state.accounts.pool().clone())
+            .report(id, after)
+            .await
+            .map_err(|_| Box::new(deny(StatusCode::SERVICE_UNAVAILABLE)))?
+            .ok_or_else(|| Box::new(deny(StatusCode::NOT_FOUND)))?;
+        if participant(state, headers, id).await? != actor {
+            return Err(Box::new(deny(StatusCode::NOT_FOUND)));
+        }
+        Ok(data)
+    })
+    .await
+    .map_err(|_| Box::new(deny(StatusCode::SERVICE_UNAVAILABLE)))?
 }
 
 fn money(value: i64) -> String {
@@ -74,6 +96,7 @@ pub(super) async fn page(
          зарегистрированные читатели: {} · Повторные открытия: {}</p>\
          <p>Покупки: {} · Оборот прямых покупок: {} ₽ · Завершено глав: {} · Благодарностей: {}</p>\
          <p>Закладок: {} · Отметок «Нравится»: {} · Оценка произведения: {} (голосов: {}) · Оценка перевода: {} (голосов: {})</p>\
+         <p><a href=\"/books/{id}/stats/reading?days=7\">Время чтения, возвраты и продажи FLOW</a></p>\
          <p>Открытие страницы не доказывает прочтение. Авторские выплаты и комиссия здесь не рассчитаны.</p>\
          <p>Скачивание CSV соответствует выбранной странице глав.</p>\
          <p class=\"author-report-help\" id=\"report-scroll-help\">Прокрутите таблицу вправо, чтобы увидеть остальные показатели. Можно использовать клавиши со стрелками.</p>\

@@ -2,10 +2,12 @@
 //! No tracking identifier, collection switch, SQL or operator-password fallback.
 mod books;
 mod canonical;
+mod commerce;
 mod duration;
 mod funnel;
 mod groups;
 mod public_pages;
+mod publications;
 mod quality;
 mod reading_episodes;
 mod reading_hours;
@@ -59,6 +61,7 @@ enum AudienceView {
     Overview,
     ReadingHours,
     ReadingEpisodes,
+    PublicationTrends,
 }
 
 #[derive(Default, Deserialize)]
@@ -102,6 +105,7 @@ pub(crate) fn routes(accounts: PgAccounts, cookies: CookiePolicy) -> Router {
             axum::routing::post(seo::refresh).layer(axum::extract::DefaultBodyLimit::max(4096)),
         )
         .route("/odmen/audience/books", get(books::page))
+        .route("/odmen/audience/commerce", get(commerce::page))
         .route("/odmen/audience/reading", get(canonical::page))
         .route("/odmen/audience/groups", get(groups::page))
         .route("/odmen/audience/returns", get(returns::page))
@@ -182,6 +186,12 @@ async fn page(
             Ok(selection) => selection,
             Err(status) => return secure(status),
         };
+    if view == AudienceView::PublicationTrends {
+        if zone != "UTC" {
+            return secure(StatusCode::BAD_REQUEST);
+        }
+        return publications::page(&state, &headers, days, deadline).await;
+    }
     if view == AudienceView::ReadingEpisodes {
         if zone != "UTC" {
             return secure(StatusCode::BAD_REQUEST);
@@ -297,6 +307,7 @@ mod tests {
             ("overview", AudienceView::Overview),
             ("reading_hours", AudienceView::ReadingHours),
             ("reading_episodes", AudienceView::ReadingEpisodes),
+            ("publication_trends", AudienceView::PublicationTrends),
         ] {
             let uri: Uri = format!("/odmen/audience?view={value}").parse().unwrap();
             let query = Query::<AudienceQuery>::try_from_uri(&uri).unwrap();

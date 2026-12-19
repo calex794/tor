@@ -4,6 +4,9 @@ use super::{ExposureError, PgFlowEngine, PgRow};
 use crate::repositories::exposure::report::limits;
 use sqlx::Row;
 
+mod book;
+pub use book::BookReadingReport;
+
 #[derive(Clone, Copy, Debug)]
 pub enum DurationView {
     Ranked { before: Option<(i64, i64)> },
