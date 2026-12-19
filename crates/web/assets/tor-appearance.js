@@ -156,7 +156,7 @@
 })();
 
 // SEARCH-V2.1. The native GET form stays usable when script-free CSP applies.
-// No account history, cookies, or synthetic popularity in this first package.
+// History is local to this tab and the current account; popularity uses existing live-ranked cards.
 (function () {
   "use strict";
   document.addEventListener("DOMContentLoaded", function () {
@@ -166,6 +166,61 @@
     const panel = document.getElementById("tor-header-suggestions");
     const list = document.getElementById("tor-header-suggestions-list");
     const status = panel.querySelector(".site-header-search__status");
+    const historyPanel = document.getElementById("tor-header-search-history");
+    const scope = form.dataset.searchScope;
+    const historyKey = scope ? "tor-search-history-v1:" + scope : null;
+    function historyItems() {
+      if (!historyKey) return [];
+      try {
+        const data = JSON.parse(sessionStorage.getItem(historyKey) || "[]");
+        return Array.isArray(data) ? data.filter(q => typeof q === "string" &&
+          [...q].length >= 2 && [...q].length <= 80).slice(0, 10) : [];
+      } catch (_) { return []; }
+    }
+    function saveHistory(items) {
+      if (!historyKey) return;
+      try { sessionStorage.setItem(historyKey, JSON.stringify(items.slice(0, 10))); }
+      catch (_) { /* storage disabled; the search itself still works */ }
+    }
+    function remember(raw) {
+      const term = raw.trim();
+      if ([...term].length < 2 || [...term].length > 80) return;
+      saveHistory([term, ...historyItems().filter(q => q !== term)]);
+    }
+    function renderHistory() {
+      historyPanel.replaceChildren();
+      const items = input.value.trim() ? [] : historyItems();
+      historyPanel.hidden = !items.length;
+      if (!items.length) return;
+      const heading = document.createElement("div");
+      heading.className = "site-header-search__history-heading";
+      const title = document.createElement("span");
+      title.textContent = "Недавние запросы";
+      const clear = document.createElement("button");
+      clear.type = "button";
+      clear.textContent = "Очистить";
+      clear.addEventListener("click", function () { saveHistory([]); renderHistory(); });
+      heading.append(title, clear);
+      historyPanel.append(heading);
+      for (const term of items) {
+        const row = document.createElement("div");
+        row.className = "site-header-search__history-row";
+        const link = document.createElement("a");
+        link.href = "/catalog?" + new URLSearchParams({ q: term });
+        link.textContent = term;
+        link.addEventListener("click", function () { remember(term); });
+        const remove = document.createElement("button");
+        remove.type = "button";
+        remove.textContent = "×";
+        remove.setAttribute("aria-label", "Удалить запрос " + term);
+        remove.addEventListener("click", function () {
+          saveHistory(historyItems().filter(q => q !== term));
+          renderHistory();
+        });
+        row.append(link, remove);
+        historyPanel.append(row);
+      }
+    }
     input.setAttribute("role", "combobox");
     input.setAttribute("aria-autocomplete", "list");
     input.setAttribute("aria-controls", list.id);
@@ -183,11 +238,14 @@
       selected = -1;
       input.removeAttribute("aria-activedescendant");
       list.replaceChildren();
+      list.classList.remove("site-header-search__popular");
     }
     function close() {
       cancel();
       clearRows();
       status.textContent = "";
+      historyPanel.replaceChildren();
+      historyPanel.hidden = true;
       panel.hidden = true;
       input.setAttribute("aria-expanded", "false");
     }
@@ -199,6 +257,7 @@
     function highlight(node, text, query) {
       const lower = text.toLocaleLowerCase("ru");
       const needle = query.toLocaleLowerCase("ru");
+      if (!needle) { node.textContent = text; return; }
       let from = 0;
       let at = lower.indexOf(needle, from);
       while (at !== -1) {
@@ -221,6 +280,7 @@
     }
     function showResults(items, query) {
       clearRows();
+      list.classList.toggle("site-header-search__popular", !query);
       let count = 0;
       for (const book of items.slice(0, 8)) {
         if (!book || typeof book.id !== "string" ||
@@ -276,15 +336,21 @@
           age.textContent = book.access_level === "adult" ? "18+" : "21+";
           link.append(age);
         }
+        link.addEventListener("click", function () { if (query) remember(query); });
         addOption(link);
         count++;
       }
-      const all = document.createElement("a");
-      all.className = "site-header-search__result site-header-search__all";
-      all.href = "/catalog?" + new URLSearchParams({ q: query });
-      all.textContent = "Все результаты по «" + query + "»";
-      addOption(all);
-      open(count ? "" : "Совпадений не найдено");
+      if (query) {
+        const all = document.createElement("a");
+        all.className = "site-header-search__result site-header-search__all";
+        all.href = "/catalog?" + new URLSearchParams({ q: query });
+        all.textContent = "Все результаты по «" + query + "»";
+        all.addEventListener("click", function () { remember(query); });
+        addOption(all);
+        open(count ? "" : "Совпадений не найдено");
+      } else {
+        open(count ? "Популярные книги" : "Введите название книги или имя автора");
+      }
     }
     async function request(query, stamp) {
       controller = new AbortController();
@@ -309,6 +375,13 @@
       cancel();
       clearRows();
       const query = input.value.trim();
+      renderHistory();
+      if (!query) {
+        const stamp = sequence;
+        open("Введите название книги или имя автора");
+        timer = setTimeout(function () { request("", stamp); }, 100);
+        return;
+      }
       if ([...query].length < 2) {
         open("Введите не менее двух символов");
         return;
@@ -338,6 +411,7 @@
         current.scrollIntoView({ block: "nearest" });
       } else if (event.key === "Enter" && selected !== -1 && !panel.hidden) {
         event.preventDefault();
+        remember(input.value);
         location.assign(options[selected].href);
       }
     });
@@ -347,8 +421,14 @@
     document.addEventListener("pointerdown", function (event) {
       if (!form.contains(event.target)) close();
     });
-    form.addEventListener("submit", close);
+    form.addEventListener("submit", function () { remember(input.value); close(); });
     window.addEventListener("pagehide", close);
-    window.addEventListener("pageshow", function (event) { if (event.persisted) close(); });
+    window.addEventListener("pageshow", function (event) {
+      if (event.persisted) {
+        close();
+        // Recheck the session before displaying a previous account's local history.
+        if (scope) location.reload();
+      }
+    });
   });
 })();
