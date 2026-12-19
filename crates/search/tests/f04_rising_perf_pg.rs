@@ -5,7 +5,10 @@ use std::time::{Duration, Instant};
 
 use sqlx::PgPool;
 use tor_search::{
-    repositories::showcases::{PgShowcases, RISING_SHOWCASE_SQL},
+    repositories::showcases::{
+        PERIOD_POPULARITY_LAST_SEEN_SQL, PERIOD_POPULARITY_REFERENCE_SQL, PgShowcases,
+        RISING_SHOWCASE_SQL,
+    },
     services::showcases::RisingShowcases,
 };
 
@@ -68,4 +71,62 @@ async fn f_04_rising_plan_on_100k_books_and_100k_completions() {
         p95 < Duration::from_secs(2),
         "F04 unindexed/read-expensive query cannot load the home page"
     );
+    // Same 100k canonical-shaped facts, same 20 book scopes and watermark.
+    // These are offline builder measurements, not homepage latency gates.
+    let ids: Vec<i64> =
+        sqlx::query_scalar("SELECT id FROM books WHERE owner_user_id=9000000 ORDER BY id")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(ids.len(), 20);
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query("SET LOCAL statement_timeout='30s'")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let until: i64 =
+        sqlx::query_scalar("SELECT floor(extract(epoch FROM now())/3600)::bigint*3600")
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+    type Counts = (i64, i64, i64, i64, i64);
+    let expected: Vec<Counts> = ids.iter().map(|&id| (id, 0, 3334, 5000, 5000)).collect();
+    for (label, sql) in [
+        ("distinct", PERIOD_POPULARITY_REFERENCE_SQL),
+        ("last_seen", PERIOD_POPULARITY_LAST_SEEN_SQL),
+    ] {
+        let plan: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+            "EXPLAIN (ANALYZE, BUFFERS) {sql}"
+        )))
+        .bind(until)
+        .bind(&ids)
+        .fetch_all(&mut *tx)
+        .await
+        .unwrap();
+        assert!(plan.iter().any(|line| line.contains("Execution Time:")));
+        println!("HOME_RANK_100K_PLAN {label}\n{}", plan.join("\n"));
+        let mut samples = Vec::new();
+        for _ in 0..5 {
+            let start = Instant::now();
+            let rows: Vec<Counts> = sqlx::query_as(sql)
+                .bind(until)
+                .bind(&ids)
+                .fetch_all(&mut *tx)
+                .await
+                .unwrap();
+            samples.push(start.elapsed().as_micros());
+            assert_eq!(rows, expected);
+        }
+        samples.sort_unstable();
+        println!(
+            "HOME_RANK_100K_OK strategy={label} books=20 facts=100000 median_us={} max_us={}",
+            samples[2], samples[4]
+        );
+    }
+    tx.commit().await.unwrap();
+
 }

@@ -6,7 +6,9 @@ use std::time::Duration;
 
 mod cache;
 mod live;
+mod period_batch;
 pub use cache::DayPopularityCache;
+pub use period_batch::{MAX_PERIOD_SCORE_BATCH, PeriodScore};
 
 const MAX_DAY_CANDIDATES: i64 = 512;
 
@@ -47,7 +49,7 @@ pub const PERIOD_POPULARITY_REFERENCE_SQL: &str = concat!(
 );
 
 /// A compact last-seen candidate evaluated against the reference above.
-/// The query is a disposable acceptance oracle, not a production read model.
+/// The query is also used by the bounded offline refresh candidate.
 /// All four windows end at the same exclusive watermark. A single maximum
 /// per eligible book/account suffices for nested windows, but NOT for disjoint
 /// growth windows or an arbitrary historical interval.

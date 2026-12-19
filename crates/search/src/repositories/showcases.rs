@@ -293,7 +293,8 @@ macro_rules! verified_free_reader_source {
 mod popularity;
 pub use popularity::{
     DayPopularity, DayPopularityCache, DayPopularitySnapshot, DAY_POPULARITY_SQL,
-    PERIOD_POPULARITY_LAST_SEEN_SQL, PERIOD_POPULARITY_REFERENCE_SQL,
+    MAX_PERIOD_SCORE_BATCH, PERIOD_POPULARITY_LAST_SEEN_SQL, PERIOD_POPULARITY_REFERENCE_SQL,
+    PeriodScore,
 };
 
 macro_rules! rising_sql {

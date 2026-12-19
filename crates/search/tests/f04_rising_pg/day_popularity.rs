@@ -3,7 +3,7 @@ use sqlx::PgPool;
 use tor_search::{
     repositories::showcases::{
         PgShowcases, DAY_POPULARITY_SQL, PERIOD_POPULARITY_LAST_SEEN_SQL,
-        PERIOD_POPULARITY_REFERENCE_SQL,
+        PERIOD_POPULARITY_REFERENCE_SQL, PeriodScore,
     },
     SearchError,
 };
@@ -43,6 +43,23 @@ async fn check_periods(pool: &PgPool, until: i64, expected: Option<(i64, i64, i6
             .into_iter()
             .collect::<Vec<_>>()
     );
+    let batch = PgShowcases::new(pool.clone())
+        .period_scores_for_refresh(&[BOOK as u64], until)
+        .await
+        .unwrap();
+    assert_eq!(
+        batch,
+        expected
+            .map(|(day, week, month, all)| PeriodScore {
+                book_id: BOOK as u64,
+                day: day as u64,
+                week: week as u64,
+                month: month as u64,
+                retained_history: all as u64,
+            })
+            .into_iter()
+            .collect::<Vec<_>>()
+    );
     let visible_day = expected.and_then(|(day, _, _, _)| (day >= 3).then_some(day));
     assert_eq!(count_at(pool, until).await, visible_day);
 }
@@ -50,6 +67,29 @@ async fn check_periods(pool: &PgPool, until: i64, expected: Option<(i64, i64, i6
 pub(super) async fn verify(pool: &PgPool) {
     let pg = PgShowcases::new(pool.clone());
     let until = pg.day_popularity_snapshot().await.unwrap().until_epoch;
+    for ids in [vec![], vec![0], vec![1, 1], vec![2, 1], (1..=65).collect()] {
+        assert_eq!(
+            pg.period_scores_for_refresh(&ids, until).await,
+            Err(SearchError::Invalid)
+        );
+    }
+    assert_eq!(
+        pg.period_scores_for_refresh(&[BOOK as u64], until + 1)
+            .await,
+        Err(SearchError::Invalid)
+    );
+    assert_eq!(
+        pg.period_scores_for_refresh(&[BOOK as u64], until + 7200)
+            .await,
+        Err(SearchError::Invalid)
+    );
+    assert_eq!(
+        PgShowcases::new(pool.clone())
+            .with_session_digest(Some([42; 32]))
+            .period_scores_for_refresh(&[BOOK as u64], until)
+            .await,
+        Err(SearchError::Invalid)
+    );
     let original: Vec<(i64, i64, String)> = sqlx::query_as(
         "SELECT user_id,chapter_id,completed_at::text FROM reader_chapter_completions
          WHERE book_id=$1",
