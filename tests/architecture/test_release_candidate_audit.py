@@ -77,6 +77,78 @@ class MockAPI:
         raise AssertionError(path)
 
 
+class ConditionalFuzzTests(unittest.TestCase):
+    @staticmethod
+    def candidate():
+        _, runs, jobs = fixtures()
+        runs.append(dict(runs[0], id=50545321084, name="TOR Rust fuzz smoke",
+                         path=".github/workflows/tor-rust-fuzz.yml",
+                         head_branch="main", workflow_id=448639519))
+        jobs[50545321084] = [
+            {"name": name, "status": "completed", "conclusion": "success"}
+            for name in ("fuzz", "coverage")
+        ]
+        return runs, jobs
+
+    def test_existing_two_workflows_and_real_three_workflow_shape(self):
+        from check_one_click_release_ci import evaluate
+        runs, jobs = self.candidate()
+        for count in (2, 3):
+            current = runs[:count]
+            self.assertEqual(evaluate(current, SHA)[0], "pass")
+            receipt = collect(MockAPI(current, jobs), SHA)
+            self.assertTrue(receipt["ci_complete"])
+            self.assertEqual(receipt["verified_workflows"], count)
+            self.assertEqual(receipt["required_workflows"], count)
+            self.assertFalse(receipt["release_approved"])
+        self.assertEqual(receipt["checks"]["TOR Rust fuzz smoke"]["jobs"], 2)
+
+    def test_workflow_file_matches_the_reviewed_contract(self):
+        source = (ROOT / ".github/workflows/tor-rust-fuzz.yml").read_text()
+        self.assertEqual(source.splitlines()[0], "name: TOR Rust fuzz smoke")
+        self.assertIn("  push:\n    branches: [main]\n    paths:", source)
+        jobs = source.split("\njobs:\n", 1)[1]
+        self.assertEqual(re.findall(r"^  ([a-z0-9_-]+):", jobs, re.M), ["fuzz", "coverage"])
+
+    def test_fuzz_identity_never_matched_by_title_alone(self):
+        from check_one_click_release_ci import evaluate
+        for key, value in (("workflow_id", 1), ("path", "other.yml"), ("head_branch", "other"),
+                           ("name", "unexpected"), ("workflow_id", None)):
+            runs, jobs = self.candidate()
+            runs[-1][key] = value
+            self.assertEqual(evaluate(runs, SHA)[0], "fail")
+            self.assertFalse(collect(MockAPI(runs, jobs), SHA)["ci_complete"])
+
+    def test_fuzz_parent_must_finish_and_latest_retry_wins(self):
+        from check_one_click_release_ci import evaluate
+        for status, result, outcome in (("queued", None, "wait"), ("in_progress", None, "wait"),
+                                        ("completed", "failure", "fail"),
+                                        ("completed", "cancelled", "fail")):
+            runs, jobs = self.candidate()
+            runs.append(dict(runs[-1], run_attempt=2, status=status, conclusion=result))
+            self.assertEqual(evaluate(runs, SHA)[0], outcome)
+            self.assertFalse(collect(MockAPI(runs, jobs), SHA)["ci_complete"])
+
+    def test_fuzz_is_not_a_substitute_for_rules_or_integration(self):
+        for index in (0, 1):
+            runs, jobs = self.candidate()
+            del runs[index]
+            self.assertFalse(collect(MockAPI(runs, jobs), SHA)["ci_complete"])
+
+    def test_fuzz_and_coverage_must_both_pass_without_extra_jobs(self):
+        for index in (0, 1):
+            for bad in ("missing", "extra", "duplicate", "skipped", "failure", "cancelled"):
+                runs, jobs = self.candidate()
+                rows = jobs[runs[-1]["id"]]
+                if bad == "missing":
+                    rows.pop(index)
+                elif bad in ("duplicate", "extra"):
+                    rows.append(dict(rows[index], name=rows[index]["name"] if bad == "duplicate" else "new"))
+                else:
+                    rows[index]["conclusion"] = bad
+                self.assertFalse(collect(MockAPI(runs, jobs), SHA)["ci_complete"])
+
+
 class ReleaseCandidateAuditTests(unittest.TestCase):
     def test_registry_requires_rules_and_one_integration_workflow(self):
         expected, _, jobs = fixtures()
