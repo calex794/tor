@@ -255,6 +255,20 @@
           highlight(subtitle, secondary, query);
           text.append(subtitle);
         }
+        const metadata = document.createElement("span");
+        metadata.className = "site-header-search__metadata";
+        const details = [];
+        if (typeof book.work_rating === "string" && /^[1-5]\.\d{2}$/.test(book.work_rating)) {
+          details.push("★ " + book.work_rating.replace(".", ","));
+          metadata.title = "Оценка произведения";
+        }
+        if (Number.isSafeInteger(book.chapter_count) && book.chapter_count >= 0) {
+          details.push("Глав: " + book.chapter_count);
+        }
+        if (details.length) {
+          metadata.textContent = details.join(" · ");
+          text.append(metadata);
+        }
         link.append(cover, text);
         if (book.access_level === "adult" || book.access_level === "pro_adult") {
           const age = document.createElement("span");
