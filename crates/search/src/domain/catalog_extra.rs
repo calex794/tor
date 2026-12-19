@@ -225,6 +225,7 @@ mod range_tests {
             min_chapters: Some("20"),
             max_chapters: Some("10"),
             ..CatalogExtraInput::default()
-        }).is_err());
+        })
+        .is_err());
     }
 }
