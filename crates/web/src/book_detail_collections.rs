@@ -15,11 +15,7 @@ fn rotate_previews(rows: &mut [BookCollectionPreview], seed: usize) {
     }
 }
 
-fn render(
-    book: i64,
-    rows: Option<&[BookCollectionPreview]>,
-    covers: &HashSet<u64>,
-) -> String {
+fn render(book: i64, rows: Option<&[BookCollectionPreview]>, covers: &HashSet<u64>) -> String {
     let count = match rows {
         Some(rows) if rows.len() > 50 => "50+".into(),
         Some(rows) => rows.len().to_string(),
@@ -88,9 +84,11 @@ pub(super) async fn attach(
 ) -> Html<String> {
     // S009 currently permits only public Basic books. Do not silently
     // expand the policy to Adult/ProAdult through a cosmetic entry point.
-    let Some(catalog) = state.postgres.as_ref().filter(|_| {
-        state.follow_control.is_some() && metadata.access_level == "basic"
-    }) else {
+    let Some(catalog) = state
+        .postgres
+        .as_ref()
+        .filter(|_| state.follow_control.is_some() && metadata.access_level == "basic")
+    else {
         return Html(html.0.replace(SLOT, ""));
     };
     let repo = PgBookCollections::new(catalog.pool());
@@ -144,7 +142,11 @@ mod tests {
             vec![2, 3, 1, 4, 5]
         );
         let html = render(8, Some(&rows), &HashSet::from([9]));
-        assert_eq!(html.matches("class=\"book-detail-v14__collection-item\"").count(), 3);
+        assert_eq!(
+            html.matches("class=\"book-detail-v14__collection-item\"")
+                .count(),
+            3
+        );
         assert!(html.contains("&amp;Название 2"));
         assert!(!html.contains("href=\"/collections/4\""));
         assert!(html.contains("/covers/9/card.webp"));
