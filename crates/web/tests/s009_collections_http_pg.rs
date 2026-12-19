@@ -221,6 +221,35 @@ async fn s009_collections_real_http_create_select_hide_publish_replay_and_delete
         "INSERT INTO books(source_identity,target_language,title,visibility,access_level,owner_user_id)
          VALUES('ci:s009:{unique}','ru','{title}','public','basic',{owner_id}) RETURNING id"
     )).parse().unwrap();
+    let restricted: i64 = pg(&format!(
+        "INSERT INTO books(source_identity,target_language,title,visibility,access_level,owner_user_id)
+         VALUES('ci:s009:adult:{unique}','ru','S009Adult{unique}','public','adult',{owner_id}) RETURNING id"
+    )).parse().unwrap();
+    let restricted_path = format!("/collections?book_id={restricted}&mode=add");
+    assert_eq!(
+        send(&app, "GET", &restricted_path, &cookies, "")
+            .await
+            .status(),
+        StatusCode::NOT_FOUND
+    );
+    pg(&format!("UPDATE users SET adult_enabled=TRUE WHERE id={owner_id}"));
+    assert_eq!(
+        send(&app, "GET", &restricted_path, &cookies, "")
+            .await
+            .status(),
+        StatusCode::OK
+    );
+    assert_eq!(
+        send(&app, "GET", &restricted_path, "", "").await.status(),
+        StatusCode::NOT_FOUND
+    );
+    pg(&format!("UPDATE users SET adult_enabled=FALSE WHERE id={owner_id}"));
+    assert_eq!(
+        send(&app, "GET", &restricted_path, &cookies, "")
+            .await
+            .status(),
+        StatusCode::NOT_FOUND
+    );
     // The book-scoped selector shows only collections owned by this session.
     let containing = format!("/collections?book_id={book}");
     let add_page = format!("{containing}&mode=add");
