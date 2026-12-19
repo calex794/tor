@@ -436,7 +436,16 @@ mod tests {
         assert!(stats.contains("Баланс кошелька"));
         assert!(stats.contains(r#"href="/me/finance?tab=stats" aria-current="page""#));
         assert!(stats.contains("Приём заявок на резервирование сейчас выключен"));
-        let enabled = render(&totals, &[], &[], &[], "csrf", true, (FinanceTab::Stats, None)).0;
+        let enabled = render(
+            &totals,
+            &[],
+            &[],
+            &[],
+            "csrf",
+            true,
+            (FinanceTab::Stats, None),
+        )
+        .0;
         assert!(enabled.contains(r#"name="intent_key""#));
         assert!(enabled.contains(r#"id="payout-pc" name="amount_pc""#));
         assert!(!enabled.contains(r#"id="payout-rub""#));
@@ -484,13 +493,31 @@ mod tests {
             reserved_minor: 0,
             available_minor: 0,
         };
-        let html = render(&totals, &[], &[], &[], "csrf", false, (FinanceTab::Stats, None)).0;
+        let html = render(
+            &totals,
+            &[],
+            &[],
+            &[],
+            "csrf",
+            false,
+            (FinanceTab::Stats, None),
+        )
+        .0;
         assert!(html.contains("платёжного провайдера"));
         assert!(!html.contains("Создать заявку на резерв</button>"));
         assert!(!html.contains("name=\"intent_key\""));
         assert!(html.contains("0 PC"));
         assert!(!html.contains("выплата выполнена"));
-        let empty = render(&totals, &[], &[], &[], "csrf", true, (FinanceTab::Stats, None)).0;
+        let empty = render(
+            &totals,
+            &[],
+            &[],
+            &[],
+            "csrf",
+            true,
+            (FinanceTab::Stats, None),
+        )
+        .0;
         assert!(empty.contains("Сейчас нет доступной суммы для резерва"));
         assert!(!empty.contains("Приём заявок на резервирование сейчас выключен"));
         assert!(!empty.contains(r#"name="intent_key""#));
