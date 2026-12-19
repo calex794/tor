@@ -12,18 +12,29 @@ pub struct BookCollectionPreview {
 }
 
 impl PgBookCollections {
-    /// The existing collection policy accepts only visible Basic books.
-    pub async fn basic_book_title(&self, book: i64) -> Result<Option<String>, CollectionError> {
+    /// Current viewer rights, never the age category supplied by the client.
+    pub async fn visible_book_title(
+        &self,
+        book: i64,
+        viewer: Option<i64>,
+    ) -> Result<Option<String>, CollectionError> {
         if book <= 0 {
             return Err(CollectionError::Invalid);
         }
         Ok(sqlx::query_scalar(
-            "SELECT title FROM books WHERE id=$1 AND visibility='public'
-               AND visibility_status='active' AND access_level='basic'
-               AND lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')
-               AND NOT is_deleted AND NOT admin_hold",
+            "SELECT b.title FROM books b
+             LEFT JOIN users viewer ON viewer.id=$2 AND viewer.account_state='active'
+             WHERE b.id=$1 AND b.visibility='public' AND b.visibility_status='active'
+               AND b.lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')
+               AND (b.access_level='basic'
+                 OR (b.access_level='adult' AND viewer.adult_enabled)
+                 OR (b.access_level='pro_adult' AND EXISTS (
+                     SELECT 1 FROM user_level_grants g
+                     WHERE g.user_id=viewer.id AND g.level='pro_adult' AND g.is_active)))
+               AND NOT b.is_deleted AND NOT b.admin_hold",
         )
         .bind(book)
+        .bind(viewer.unwrap_or(0))
         .fetch_optional(&self.pool)
         .await?)
     }
@@ -34,6 +45,7 @@ impl PgBookCollections {
         &self,
         book: i64,
         before: Option<i64>,
+        viewer: Option<i64>,
     ) -> Result<Vec<BookCollectionPreview>, CollectionError> {
         if book <= 0 || before.is_some_and(|id| id <= 0) {
             return Err(CollectionError::Invalid);
@@ -44,10 +56,15 @@ impl PgBookCollections {
                JOIN social_book_collections c ON c.id=i.collection_id
                JOIN users u ON u.id=c.owner_user_id AND u.account_state='active'
                JOIN books b ON b.id=i.book_id
+               LEFT JOIN users viewer ON viewer.id=$3 AND viewer.account_state='active'
                WHERE i.book_id=$1 AND c.visibility='public' AND c.deleted_at IS NULL
                  AND b.visibility='public' AND b.visibility_status='active'
                  AND b.lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')
-                 AND b.access_level='basic' AND NOT b.is_deleted AND NOT b.admin_hold
+                 AND (b.access_level='basic'
+                 OR (b.access_level='adult' AND viewer.adult_enabled)
+                 OR (b.access_level='pro_adult' AND EXISTS (
+                     SELECT 1 FROM user_level_grants g
+                     WHERE g.user_id=viewer.id AND g.level='pro_adult' AND g.is_active))) AND NOT b.is_deleted AND NOT b.admin_hold
                  AND ($2::bigint IS NULL OR c.id<$2)
                ORDER BY c.id DESC LIMIT 51
              ), ranked AS (
@@ -61,15 +78,21 @@ impl PgBookCollections {
                SELECT count(*) AS visible_books,
                       (array_agg(b.id ORDER BY i.added_at DESC,b.id DESC))[1:2] AS cover_ids
                FROM social_book_collection_items i JOIN books b ON b.id=i.book_id
+               LEFT JOIN users viewer ON viewer.id=$3 AND viewer.account_state='active'
                WHERE c.position<=3 AND i.collection_id=c.id
                  AND b.visibility='public' AND b.visibility_status='active'
                  AND b.lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')
-                 AND b.access_level='basic' AND NOT b.is_deleted AND NOT b.admin_hold
+                 AND (b.access_level='basic'
+                 OR (b.access_level='adult' AND viewer.adult_enabled)
+                 OR (b.access_level='pro_adult' AND EXISTS (
+                     SELECT 1 FROM user_level_grants g
+                     WHERE g.user_id=viewer.id AND g.level='pro_adult' AND g.is_active))) AND NOT b.is_deleted AND NOT b.admin_hold
              ) p ON c.position<=3
              ORDER BY c.id DESC",
         )
         .bind(book)
         .bind(before)
+        .bind(viewer.unwrap_or(0))
         .fetch_all(&self.pool)
         .await?;
         rows.into_iter()
@@ -105,7 +128,11 @@ impl PgBookCollections {
                AND EXISTS(SELECT 1 FROM books b WHERE b.id=$2
                    AND b.visibility='public' AND b.visibility_status='active'
                    AND b.lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')
-                   AND b.access_level='basic' AND NOT b.is_deleted AND NOT b.admin_hold)
+                   AND (b.access_level='basic'
+                 OR (b.access_level='adult' AND u.adult_enabled)
+                 OR (b.access_level='pro_adult' AND EXISTS (
+                     SELECT 1 FROM user_level_grants g
+                     WHERE g.user_id=u.id AND g.level='pro_adult' AND g.is_active))) AND NOT b.is_deleted AND NOT b.admin_hold)
                AND NOT EXISTS(SELECT 1 FROM social_book_collection_items i
                    WHERE i.collection_id=c.id AND i.book_id=$2)
                AND NOT EXISTS(SELECT 1 FROM social_book_collection_items i

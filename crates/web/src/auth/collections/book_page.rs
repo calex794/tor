@@ -23,7 +23,7 @@ pub(super) async fn filtered(
     if query.before.is_some_and(|id| id <= 0) {
         return denied(StatusCode::BAD_REQUEST);
     }
-    let title = match state.collections.basic_book_title(book).await {
+    let title = match state.collections.visible_book_title(book, viewer).await {
         Ok(Some(title)) => escape_html(&title),
         Ok(None) => return denied(StatusCode::NOT_FOUND),
         Err(error) => return failed(error),
@@ -35,7 +35,7 @@ pub(super) async fn filtered(
         None => {
             let rows = match state
                 .collections
-                .public_containing_book(book, query.before)
+                .public_containing_book(book, query.before, viewer)
                 .await
             {
                 Ok(rows) => rows,

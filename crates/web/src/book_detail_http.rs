@@ -91,8 +91,14 @@ pub(super) async fn book_detail(
                 Ok(html) => html,
                 Err(status) => return book_error(&state, status).await,
             };
-            let html =
-                super::book_detail_collections::attach(&state, id, &presentation, html).await;
+            let html = super::book_detail_collections::attach(
+                &state,
+                id,
+                &presentation,
+                digest.as_ref(),
+                html,
+            )
+            .await;
             let html = super::book_detail_shelves::attach(
                 &state,
                 &headers,
