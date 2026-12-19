@@ -42,12 +42,17 @@ pub(super) struct HomePacingCache {
 }
 
 impl HomePacingCache {
-    pub(super) fn new(store: PgEditorial, exposure: PgExposure, pool: sqlx::PgPool) -> Self {
+    pub(super) fn new(
+        store: PgEditorial,
+        exposure: PgExposure,
+        flow: PgFlowEngine,
+        audience: PgAudience,
+    ) -> Self {
         Self {
             store,
             exposure,
-            flow: PgFlowEngine::new(pool.clone()),
-            audience: PgAudience::new(pool),
+            flow,
+            audience,
             state: Arc::new(Mutex::new(State::default())),
         }
     }

@@ -250,32 +250,26 @@ async fn duration_is_atomic_replay_safe_and_hidden_books_never_reappear() {
     assert!(ranked.len() <= 20);
     assert!(!ranked.contains(&f.books[0]));
     assert!(ranked.contains(&f.books[1]));
-    sqlx::query(
-        "UPDATE flow_reading_period SET guest_visible=61 WHERE days=7 AND book_id=$1",
-    )
-    .bind(f.books[1])
-    .execute(&mut owner)
-    .await
-    .unwrap();
+    sqlx::query("UPDATE flow_reading_period SET guest_visible=61 WHERE days=7 AND book_id=$1")
+        .bind(f.books[1])
+        .execute(&mut owner)
+        .await
+        .unwrap();
     assert!(!fresh
         .reading_rank_candidates()
         .await
         .unwrap()
         .contains(&f.books[1]));
-    sqlx::query(
-        "UPDATE flow_reading_period SET guest_visible=30 WHERE days=7 AND book_id=$1",
-    )
-    .bind(f.books[1])
-    .execute(&mut owner)
-    .await
-    .unwrap();
-    sqlx::query(
-        "UPDATE flow_reading_refresh SET due_day=0 WHERE book_id=$1",
-    )
-    .bind(f.books[1])
-    .execute(&mut owner)
-    .await
-    .unwrap();
+    sqlx::query("UPDATE flow_reading_period SET guest_visible=30 WHERE days=7 AND book_id=$1")
+        .bind(f.books[1])
+        .execute(&mut owner)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE flow_reading_refresh SET due_day=0 WHERE book_id=$1")
+        .bind(f.books[1])
+        .execute(&mut owner)
+        .await
+        .unwrap();
     assert!(!fresh
         .reading_rank_candidates()
         .await

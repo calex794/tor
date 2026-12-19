@@ -21,7 +21,10 @@ use tor_ads::{
 use tor_contracts::exposure::{
     CardObservation, EditorialPlacement, ObservationIssuer, PromotionSlot,
 };
-use tor_recommendations::repositories::{feedback::ShelfCardPreview, PgRecommendations};
+use tor_reading::repositories::audience::PgAudience;
+use tor_recommendations::repositories::{
+    exposure::PgFlowEngine, feedback::ShelfCardPreview, PgRecommendations,
+};
 
 pub(crate) const MARKER: &str = "<!--EDITORIAL_PROMOTION-->";
 pub(crate) const HOME_STRIP_MARKER: &str = "<!--HOME_PROMO_STRIP-->";
@@ -51,7 +54,8 @@ pub(crate) fn configured(
                 crate::flow_exposure::configured_read_store(
                     tor_recommendations::repositories::exposure::PgExposure::new(catalog.pool()),
                 ),
-                catalog.pool(),
+                PgFlowEngine::new(catalog.pool()),
+                PgAudience::new(catalog.pool()),
             ),
     )
 }
@@ -106,12 +110,14 @@ impl DisplayRuntime {
     fn with_home_pacing(
         mut self,
         exposure: tor_recommendations::repositories::exposure::PgExposure,
-        pool: sqlx::PgPool,
+        flow: PgFlowEngine,
+        audience: PgAudience,
     ) -> Self {
         self.home_pacing = Some(home_pacing::HomePacingCache::new(
             self.store.clone(),
             exposure,
-            pool,
+            flow,
+            audience,
         ));
         self
     }

@@ -121,11 +121,8 @@ async fn mixed_home_caps_sources_and_owners_with_live_hide_and_pause() {
         .fetch_one(&fixture.pool)
         .await
         .unwrap();
-    let boosted = OrganicReadingSnapshot::new(
-        now,
-        organic.iter().copied().take(20).collect(),
-    )
-    .unwrap();
+    let boosted =
+        OrganicReadingSnapshot::new(now, organic.iter().copied().take(20).collect()).unwrap();
     let ranking = PacingSnapshot::default().with_reading(boosted);
     let qualified = shelf
         .cards_excluding(Some(&viewer), Some(&ranking), None, &excluded)
@@ -138,7 +135,9 @@ async fn mixed_home_caps_sources_and_owners_with_live_hide_and_pause() {
         let id = card.book_id();
         assert!(ids.insert(id));
         assert!(!excluded.contains(&id) && id != hidden && id != held);
-        *qualified_counts.entry(owners.get(&id).copied()).or_insert(0_u32) += 1;
+        *qualified_counts
+            .entry(owners.get(&id).copied())
+            .or_insert(0_u32) += 1;
     }
     assert!(qualified_counts.values().all(|&count| count <= 12));
     assert!(qualified.iter().filter(|card| card.is_editorial()).count() <= 10);
