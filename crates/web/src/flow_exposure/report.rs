@@ -167,6 +167,9 @@ pub(super) async fn page(
         Ok(None) => {}
         Err(_) => return secure(StatusCode::BAD_REQUEST),
     }
+    let Some(_report) = crate::flow_navigation::admit() else {
+        return secure(StatusCode::SERVICE_UNAVAILABLE);
+    };
     let Ok(dataset) = selection.dataset(state.compact_only) else {
         return secure(StatusCode::BAD_REQUEST);
     };

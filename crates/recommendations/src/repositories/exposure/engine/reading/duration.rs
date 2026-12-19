@@ -1,0 +1,119 @@
+//! Read only keyed rollups. Current book visibility is checked on every
+//! request, even when the period row predates a moderation decision.
+use super::{ExposureError, PgFlowEngine, PgRow};
+use crate::repositories::exposure::report::limits;
+use sqlx::Row;
+
+#[derive(Clone, Copy, Debug)]
+pub enum DurationView {
+    Ranked { before: Option<(i64, i64)> },
+    Catalog { after: i64 },
+    Chapters { book: i64, after: i64 },
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct DurationCounts {
+    pub visible: i64,
+    pub active: i64,
+    pub guest_visible: i64,
+    pub ambiguous: i64,
+    pub updated_at: i64,
+}
+
+pub struct DurationItem {
+    pub id: i64,
+    pub title: String,
+    pub counts: Option<DurationCounts>,
+    pub previous_visible: Option<i64>,
+}
+
+pub struct DurationReport {
+    pub site: Option<DurationCounts>,
+    pub unverified: i64,
+    pub pending: bool,
+    pub items: Vec<DurationItem>,
+    pub more: bool,
+}
+
+fn counts(row: &PgRow) -> Result<Option<DurationCounts>, ExposureError> {
+    let Some(visible) = row.try_get("visible")? else {
+        return Ok(None);
+    };
+    Ok(Some(DurationCounts {
+        visible,
+        active: row.try_get("active")?,
+        guest_visible: row.try_get("guest_visible")?,
+        ambiguous: row.try_get("ambiguous")?,
+        updated_at: row.try_get("updated_at")?,
+    }))
+}
+
+impl PgFlowEngine {
+    pub async fn duration_report(
+        &self,
+        days: i32,
+        view: DurationView,
+    ) -> Result<DurationReport, ExposureError> {
+        let valid = match view {
+            DurationView::Ranked { before } => before.is_none_or(|(time, id)| time > 0 && id > 0),
+            DurationView::Catalog { after } => after >= 0,
+            DurationView::Chapters { book, after } => book > 0 && after >= 0,
+        };
+        if !matches!(days, 1 | 7 | 30 | 90) || !valid {
+            return Err(ExposureError::Invalid);
+        }
+        let mut tx = self.pool.begin().await?;
+        limits(&mut tx).await?;
+        let until: i64 = sqlx::query_scalar(
+            "SELECT floor(extract(epoch FROM transaction_timestamp())/86400)::bigint+1",
+        )
+        .fetch_one(&mut *tx)
+        .await?;
+        let summary = sqlx::query(include_str!("quality/summary.sql"))
+            .bind(until - i64::from(days))
+            .bind(until)
+            .fetch_one(&mut *tx)
+            .await?;
+        let period = i16::try_from(days).map_err(|_| ExposureError::Invalid)?;
+        let query = match view {
+            DurationView::Ranked { before } => {
+                let (visible, book) = before.unwrap_or((i64::MAX, i64::MAX));
+                sqlx::query(include_str!("quality/ranked.sql"))
+                    .bind(period)
+                    .bind(until)
+                    .bind(visible)
+                    .bind(book)
+            }
+            DurationView::Catalog { after } => sqlx::query(include_str!("quality/catalog.sql"))
+                .bind(period)
+                .bind(until)
+                .bind(after),
+            DurationView::Chapters { book, after } => {
+                sqlx::query(include_str!("quality/chapters.sql"))
+                    .bind(i64::from(days))
+                    .bind(until)
+                    .bind(book)
+                    .bind(after)
+            }
+        };
+        let rows = query.fetch_all(&mut *tx).await?;
+        tx.commit().await?;
+        let more = rows.len() > 20;
+        let mut items = Vec::with_capacity(20);
+        for row in rows.iter().take(20) {
+            items.push(DurationItem {
+                id: row.try_get("id")?,
+                title: row.try_get("title")?,
+                counts: counts(row)?,
+                previous_visible: row.try_get("previous_visible")?,
+            });
+        }
+        Ok(DurationReport {
+            site: counts(&summary)?,
+            unverified: summary.try_get("unverified")?,
+            pending: summary.try_get("pending")?,
+            items,
+            more,
+        })
+    }
+}

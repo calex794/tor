@@ -1,0 +1,162 @@
+//! Closed real-schema sessions. Fixtures own grants, the app only projects.
+use super::*;
+use sqlx::Connection;
+use tor_recommendations::domain::flow_engine::reading_session::ReadingFrame;
+use tor_recommendations::repositories::exposure::{DurationView, PgFlowEngine};
+
+#[tokio::test]
+#[ignore = "requires disposable PostgreSQL 18 tor_ci"]
+async fn duration_is_atomic_replay_safe_and_hidden_books_never_reappear() {
+    let f = Fixture::new(2).await;
+    let mut owner = f.flow_next_owner().await;
+    let store = PgFlowEngine::new(f.pool.clone());
+    let sid = f.actor;
+    let yesterday: i64 = sqlx::query_scalar(
+        "SELECT floor(extract(epoch FROM now())/86400)::bigint*86400-86400",
+    )
+    .fetch_one(&f.pool)
+    .await
+    .unwrap();
+    let window = yesterday / 30;
+    sqlx::query(
+        "INSERT INTO flow_reading_sessions(sid,epoch,started_at,last_seen,guest)
+         VALUES($1,1,$2,$2+150,true)",
+    )
+    .bind(sid)
+    .bind(yesterday)
+    .execute(&mut owner)
+    .await
+    .unwrap();
+    for (n, book, chapter, visible, active) in [
+        (1_i16, f.books[0], 1, 7, 1),
+        (2, f.books[0], 2, 2, 2),
+        (3, f.books[1], 1, 12, 4),
+    ] {
+        let chapter_id: i64 = sqlx::query_scalar(
+            "INSERT INTO chapters(book_id,chapter_no,title,visibility,access_level,price_amount)
+             VALUES($1,$2,'test chapter','public','free',0) RETURNING id",
+        )
+        .bind(book)
+        .bind(chapter)
+        .fetch_one(&mut owner)
+        .await
+        .unwrap();
+        let edition: i64 = sqlx::query_scalar(
+            "INSERT INTO chapter_versions(chapter_id,version_no,body_markdown)
+             VALUES($1,1,'test text') RETURNING id",
+        )
+        .bind(chapter_id)
+        .fetch_one(&mut owner)
+        .await
+        .unwrap();
+        sqlx::query("INSERT INTO chapter_publications(chapter_id,version_id) VALUES($1,$2)")
+            .bind(chapter_id)
+            .bind(edition)
+            .execute(&mut owner)
+            .await
+            .unwrap();
+        let frame = ReadingFrame::new(window as u64, visible, active, 0).unwrap();
+        let bytes = frame.encode();
+        sqlx::query(
+            "WITH g AS (
+                INSERT INTO flow_reading_grants(digest,sid,ordinal,edition,key_id,issued_at,expires_at,source)
+                VALUES(sha256(convert_to($1,'UTF8')),$2,$3,$4,1,$5,$5+900,5) RETURNING digest
+             ) INSERT INTO flow_reading_receipts(digest,frames) SELECT digest,$6 FROM g",
+        )
+        .bind(format!("quality-{}-{n}", f.label))
+        .bind(sid)
+        .bind(n)
+        .bind(edition)
+        .bind(yesterday)
+        .bind([bytes, bytes].concat())
+        .execute(&mut owner)
+        .await
+        .unwrap();
+    }
+    sqlx::query("INSERT INTO flow_reading_time VALUES($1,$2,15,7)")
+        .bind(sid)
+        .bind(window)
+        .execute(&mut owner)
+        .await
+        .unwrap();
+    store.maintain_reading_sessions().await.unwrap();
+    let mut lock = owner.begin().await.unwrap();
+    sqlx::query("SELECT sid FROM flow_reading_sessions WHERE sid=$1 FOR UPDATE")
+        .bind(sid)
+        .fetch_one(&mut *lock)
+        .await
+        .unwrap();
+    store.project_reading_duration().await.unwrap();
+    let missing: bool = sqlx::query_scalar(
+        "SELECT NOT EXISTS(SELECT 1 FROM flow_reading_duration WHERE book_id=$1)",
+    )
+    .bind(f.books[0])
+    .fetch_one(&f.pool)
+    .await
+    .unwrap();
+    assert!(missing);
+    lock.rollback().await.unwrap();
+    for _ in 0..8 {
+        if !store.project_reading_duration().await.unwrap() {
+            break;
+        }
+    }
+    let fresh = PgFlowEngine::new(f.pool.clone());
+    assert!(!fresh.project_reading_duration().await.unwrap());
+    fresh.refresh_reading_periods().await.unwrap();
+    assert_eq!(fresh.refresh_reading_periods().await.unwrap(), 0);
+    let list = DurationView::Ranked { before: None };
+    let report = fresh.duration_report(7, list).await.unwrap();
+    let book = report.items.iter().find(|r| r.id == f.books[0]).unwrap();
+    let c = book.counts.unwrap();
+    assert_eq!((c.visible, c.active, c.ambiguous, c.guest_visible), (2, 2, 1, 2));
+    assert!(book.previous_visible.is_none());
+    let second = report.items.iter().find(|r| r.id == f.books[1]).unwrap();
+    assert_eq!(second.counts.unwrap().visible, 1);
+    let view = DurationView::Chapters {
+        book: f.books[0],
+        after: 0,
+    };
+    let chapters = fresh.duration_report(7, view).await.unwrap();
+    assert_eq!(chapters.items.len(), 2);
+    assert_eq!(chapters.items[0].counts.unwrap().visible, 1);
+    assert!(chapters.items[1].counts.is_none());
+    let catalog = DurationView::Catalog { after: f.books[0] - 1 };
+    let today = fresh.duration_report(1, catalog).await.unwrap();
+    assert!(today.items[0].counts.is_none());
+    f.book_change("admin_hold=true").await;
+    assert!(fresh.duration_report(7, view).await.unwrap().items.is_empty());
+    let hidden = fresh.duration_report(7, list).await.unwrap();
+    assert!(hidden.items.iter().all(|r| r.id != f.books[0]));
+    fresh.prune_reading_duration().await.unwrap();
+    sqlx::query("DELETE FROM flow_reading_sessions WHERE sid=$1")
+        .bind(sid)
+        .execute(&mut owner)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM flow_reading_duration WHERE book_id=ANY($1)")
+        .bind(&f.books)
+        .execute(&mut owner)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM flow_reading_period WHERE book_id=ANY($1)")
+        .bind(&f.books)
+        .execute(&mut owner)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM flow_reading_refresh WHERE book_id=ANY($1)")
+        .bind(&f.books)
+        .execute(&mut owner)
+        .await
+        .unwrap();
+    sqlx::query(
+        "DELETE FROM chapter_publications WHERE chapter_id IN
+         (SELECT id FROM chapters WHERE book_id=ANY($1))",
+    )
+    .bind(&f.books)
+    .execute(&mut owner)
+    .await
+    .unwrap();
+    owner.close().await.unwrap();
+    f.cleanup().await;
+}

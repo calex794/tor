@@ -102,6 +102,7 @@ async fn run(
     // Avoid a retention sweep competing with the first HTTP requests.
     let mut next_prune = tokio::time::Instant::now() + PRUNE_PERIOD;
     let mut next_reading = next_prune;
+    let mut quality = QualityWork::new();
     loop {
         if let Some(requested) = wait_for_step(state, &mut signal, &wake).await {
             return requested && drain(&store).await;
@@ -129,6 +130,7 @@ async fn run(
         if tokio::time::Instant::now() >= next_reading {
             next_reading = tokio::time::Instant::now() + maintain_reading(&store).await;
         }
+        quality.tick(&store).await;
         if tokio::time::Instant::now() >= next_prune {
             if !matches!(
                 tokio::time::timeout(STEP_LIMIT, store.prune_hourly()).await,
@@ -145,13 +147,79 @@ async fn run(
 // queue needs to be drained. Reuse this worker in reading-only legacy mode.
 async fn run_reading_only(store: PgFlowEngine, mut signal: oneshot::Receiver<()>) -> bool {
     let mut pause = Duration::ZERO;
+    let mut quality = QualityWork::new();
+    let mut next_reading = tokio::time::Instant::now();
     loop {
         tokio::select! {
             biased;
             request = &mut signal => return request.is_ok(),
             () = tokio::time::sleep(pause) => {}
         }
-        pause = maintain_reading(&store).await;
+        if tokio::time::Instant::now() >= next_reading {
+            next_reading = tokio::time::Instant::now() + maintain_reading(&store).await;
+        }
+        quality.tick(&store).await;
+        pause = IDLE;
+    }
+}
+
+struct QualityWork {
+    next: tokio::time::Instant,
+    refresh: tokio::time::Instant,
+    prune: tokio::time::Instant,
+}
+
+impl QualityWork {
+    fn new() -> Self {
+        let next = tokio::time::Instant::now() + PRUNE_PERIOD;
+        Self {
+            next,
+            refresh: next,
+            prune: next,
+        }
+    }
+
+    async fn tick(&mut self, store: &PgFlowEngine) {
+        let now = tokio::time::Instant::now();
+        if now < self.next {
+            return;
+        }
+        self.next = now + BACKOFF;
+        let (size, idle) = store.pool_snapshot();
+        if idle == 0 || (size > 1 && idle < 2) {
+            return;
+        }
+        let Some(_permit) = crate::flow_navigation::admit() else {
+            return;
+        };
+        // One bounded operation per tick. The original receipt worker
+        // remains independent of all projection errors and timeouts.
+        let work = async {
+            if now >= self.refresh {
+                self.refresh = now + PRUNE_PERIOD;
+                if store.refresh_reading_periods().await? == 128 {
+                    self.refresh = now + IDLE;
+                }
+                return Ok(true);
+            }
+            if now >= self.prune {
+                self.prune = now + PRUNE_PERIOD;
+                if store.prune_reading_duration().await? >= 256 {
+                    self.prune = now + IDLE;
+                }
+                return Ok(true);
+            }
+            store.project_reading_duration().await
+        };
+        let pause = match tokio::time::timeout(Duration::from_millis(200), work).await {
+            Ok(Ok(true)) => Duration::from_millis(100),
+            Ok(Ok(false)) => Duration::from_secs(5),
+            _ => {
+                tracing::warn!("FLOW duration projection deferred");
+                Duration::from_secs(10)
+            }
+        };
+        self.next = tokio::time::Instant::now() + pause;
     }
 }
 

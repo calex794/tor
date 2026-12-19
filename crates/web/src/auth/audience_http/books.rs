@@ -19,6 +19,9 @@ pub(super) struct BooksQuery {
     without_genre: Option<bool>,
     without_tag: Option<bool>,
     after_id: Option<i64>,
+    view: Option<String>,
+    book_id: Option<i64>,
+    before_slots: Option<i64>,
 }
 
 impl BooksQuery {
@@ -45,10 +48,34 @@ pub(super) async fn page(
         Ok(Err(status)) => return secure(status),
         Err(_) => return secure(StatusCode::SERVICE_UNAVAILABLE),
     }
-    let Ok(query) = query
-        .map_err(|_| DiscoveryError::Invalid)
-        .and_then(|Query(query)| query.validated())
-    else {
+    let Some(_report) = crate::flow_navigation::admit() else {
+        return secure(StatusCode::SERVICE_UNAVAILABLE);
+    };
+    let Ok(Query(query)) = query else {
+        return secure(StatusCode::BAD_REQUEST);
+    };
+    if let Some(view) = query.view.as_deref() {
+        if query.genre.is_some()
+            || query.tag.is_some()
+            || query.without_genre.is_some()
+            || query.without_tag.is_some()
+        {
+            return secure(StatusCode::BAD_REQUEST);
+        }
+        let Some(view) = super::duration::select(
+            view,
+            query.book_id,
+            query.after_id,
+            query.before_slots,
+        ) else {
+            return secure(StatusCode::BAD_REQUEST);
+        };
+        return super::duration::page(&state, query.days.unwrap_or(7), view, deadline).await;
+    }
+    if query.book_id.is_some() || query.before_slots.is_some() {
+        return secure(StatusCode::BAD_REQUEST);
+    }
+    let Ok(query) = query.validated() else {
         return secure(StatusCode::BAD_REQUEST);
     };
     let report = match timeout_at(deadline, state.discovery.books_report(&query)).await {

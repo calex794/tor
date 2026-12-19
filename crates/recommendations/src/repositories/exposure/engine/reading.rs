@@ -10,9 +10,12 @@ use sha2::{Digest, Sha256};
 use sqlx::Row;
 use std::collections::{BTreeMap, BTreeSet};
 
+mod duration;
+pub use duration::{DurationCounts, DurationItem, DurationReport, DurationView};
 mod issuer;
 mod lifecycle;
 mod project;
+mod quality;
 mod report;
 pub use report::{ReadingSessionDay, ReadingSessionReport};
 

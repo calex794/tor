@@ -26,7 +26,9 @@ mod heartbeat;
 mod project;
 mod quiescent;
 mod reading;
-pub use reading::{ReadingSessionDay, ReadingSessionReport};
+pub use reading::{
+    DurationCounts, DurationItem, DurationReport, DurationView, ReadingSessionDay, ReadingSessionReport,
+};
 mod retention;
 mod rollup;
 

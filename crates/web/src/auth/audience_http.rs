@@ -2,6 +2,7 @@
 //! No tracking identifier, collection switch, SQL or operator-password fallback.
 mod books;
 mod canonical;
+mod duration;
 mod funnel;
 mod groups;
 mod public_pages;
@@ -155,6 +156,9 @@ async fn page(
         Ok(Err(status)) => return secure(status),
         Err(_) => return secure(StatusCode::SERVICE_UNAVAILABLE),
     }
+    let Some(_report) = crate::flow_navigation::admit() else {
+        return secure(StatusCode::SERVICE_UNAVAILABLE);
+    };
     // Carry extractor errors through authorization, and secure error responses too.
     let (days, zone, view) =
         match query
@@ -179,19 +183,17 @@ async fn page(
         return reading_hours::page(&state, days, zone, deadline).await;
     }
     let hours_supported = matches!(days, 1 | 7);
-    let (reading, intents, sources, observed, hours) = tokio::join!(
-        timeout_at(deadline, state.store.report(days)),
-        timeout_at(deadline, state.store.intent_report(days)),
-        timeout_at(deadline, state.discovery.report(days)),
-        timeout_at(deadline, state.traffic.observed_health_report(days, zone)),
-        async {
-            if hours_supported {
-                timeout_at(deadline, state.traffic.report(days)).await.ok()
-            } else {
-                None
-            }
-        },
-    );
+    // Each adapter owns its SQL transaction. Do not fan one request
+    // out to five simultaneous connections in the shared application pool.
+    let reading = timeout_at(deadline, state.store.report(days)).await;
+    let intents = timeout_at(deadline, state.store.intent_report(days)).await;
+    let sources = timeout_at(deadline, state.discovery.report(days)).await;
+    let observed = timeout_at(deadline, state.traffic.observed_health_report(days, zone)).await;
+    let hours = if hours_supported {
+        timeout_at(deadline, state.traffic.report(days)).await.ok()
+    } else {
+        None
+    };
     if matches!(reading, Ok(Err(AudienceError::Invalid)))
         || matches!(intents, Ok(Err(AudienceError::Invalid)))
         || matches!(sources, Ok(Err(DiscoveryError::Invalid)))

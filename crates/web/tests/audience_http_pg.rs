@@ -209,6 +209,24 @@ async fn audience_admin_live_authority_real_c_progress_replay_and_database_failu
         private(&denied);
         assert!(!page(denied).await.contains("data-metric="));
     }
+    let duration = "/odmen/audience/books?days=7&view=duration";
+    for (cookie, status) in [
+        ("", StatusCode::UNAUTHORIZED),
+        (cookies[1].as_str(), StatusCode::FORBIDDEN),
+        (cookies[2].as_str(), StatusCode::FORBIDDEN),
+        (cookies[0].as_str(), StatusCode::OK),
+    ] {
+        let response = call(&app, "GET", duration, cookie, "", "").await;
+        assert_eq!(response.status(), status);
+        private(&response);
+        let html = page(response).await;
+        assert_eq!(html.contains("Время чтения"), status == StatusCode::OK);
+    }
+    for suffix in ["&before_slots=8", "&after_id=4", "&tag=test", "&book_id=0"] {
+        let path = format!("{duration}{suffix}");
+        let bad = call(&app, "GET", &path, &cookies[0], "", "").await;
+        assert_eq!(bad.status(), StatusCode::BAD_REQUEST);
+    }
     let denied = call(&app, "GET", "/odmen/audience?days=bad", "", "", "").await;
     assert_eq!(denied.status(), StatusCode::UNAUTHORIZED);
     private(&denied);
@@ -355,6 +373,9 @@ async fn audience_admin_live_authority_real_c_progress_replay_and_database_failu
         private(&response);
     }
     pg(&url, &format!("UPDATE account_roles SET is_active=false WHERE user_id={admin} AND role='administrator'"));
+    let revoked = call(&app, "GET", duration, &cookies[0], "", "").await;
+    assert_eq!(revoked.status(), StatusCode::FORBIDDEN);
+    private(&revoked);
     let revoked = call(&app, "GET", "/odmen/audience", &cookies[0], "", "").await;
     assert_eq!(revoked.status(), StatusCode::FORBIDDEN);
     private(&revoked);
