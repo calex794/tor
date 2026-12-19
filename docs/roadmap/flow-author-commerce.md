@@ -44,3 +44,21 @@ Remaining package acceptance: exact-head CI, browser and sustained mixed
 workload; add indexed incremental site-wide
 commercial summary, Layer evidence and publication/continuation trends.
 No production deployment.
+
+## Site-wide direct sales projection
+
+The optional D-owned daily sale-cohort projection stores no reader or recipient
+identity. Three narrow AFTER INSERT work-key hooks run in the same canonical
+posting transaction (one indexed key, no shared daily-counter lock). Installing
+these triggers takes brief table locks and must be planned; their overhead and
+failure coupling to checkout require acceptance before release. History uses a
+migration-fenced ceiling per immutable source and 256-key batches. No keys are
+removed until all three backfills finish, so replay and concurrent low-ID
+commits cannot double count. Every aggregate update and key removal is one
+transaction. A singleton lock serializes projectors across instances. The same
+optional maintenance rotation and report permit keep work away from normal
+traffic; HTTP reads at most 180 daily buckets and refuses incomplete results.
+This covers direct purchases, their original-sale-cohort refunds and swaps,
+not Layer, wallet cash flow or a book/recipient high-volume drilldown. No
+production migration or deployment. Test exact accounting, queue recovery,
+backfill, purchase overhead and large histories before accepting.

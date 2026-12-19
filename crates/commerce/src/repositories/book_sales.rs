@@ -2,6 +2,8 @@
 use super::creator_finance::CreatorFinanceError;
 use sqlx::{PgPool, Row};
 
+mod site;
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SalesPeriod {
     pub purchases: i64,
@@ -77,56 +79,60 @@ impl PgBookSales {
         if rows.len() != 2 {
             return Err(CreatorFinanceError::Unavailable);
         }
-        let read =
-            |row: &sqlx::postgres::PgRow| -> Result<Option<SalesPeriod>, CreatorFinanceError> {
-                if !row.try_get::<bool, _>("available").map_err(unavailable)? {
-                    return Ok(None);
-                }
-                let period = SalesPeriod {
-                    purchases: row.try_get("purchases").map_err(unavailable)?,
-                    gross_minor: row.try_get("gross").map_err(unavailable)?,
-                    refunds: row.try_get("refunds").map_err(unavailable)?,
-                    refunded_minor: row.try_get("refunded").map_err(unavailable)?,
-                    swaps: row.try_get("swaps").map_err(unavailable)?,
-                    swapped_minor: row.try_get("swapped").map_err(unavailable)?,
-                    net_minor: row.try_get("net").map_err(unavailable)?,
-                    platform_net_minor: row.try_get("platform_net").map_err(unavailable)?,
-                    creator_net_minor: row.try_get("creator_net").map_err(unavailable)?,
-                    recipient_net_minor: row.try_get("recipient_net").map_err(unavailable)?,
-                };
-                if period.refunds < 0
-                    || period.swaps < 0
-                    || period.refunded_minor < 0
-                    || period.swapped_minor < 0
-                    || period.net_minor < 0
-                    || period.platform_net_minor < 0
-                    || period.creator_net_minor < 0
-                    || period
-                        .platform_net_minor
-                        .checked_add(period.creator_net_minor)
-                        != Some(period.net_minor)
-                    || period.recipient_net_minor.is_some() != recipient.is_some()
-                    || period
-                        .recipient_net_minor
-                        .is_some_and(|n| n < 0 || n > period.creator_net_minor)
-                    || period
-                        .refunds
-                        .checked_add(period.swaps)
-                        .is_none_or(|n| n > period.purchases)
-                    || period
-                        .gross_minor
-                        .checked_sub(period.refunded_minor)
-                        .and_then(|n| n.checked_sub(period.swapped_minor))
-                        != Some(period.net_minor)
-                {
-                    return Err(CreatorFinanceError::Unavailable);
-                }
-                Ok(Some(period))
-            };
         Ok(Some(BookSalesReport {
             title,
-            current: read(&rows[0])?,
-            previous: read(&rows[1])?,
+            current: read_period(&rows[0], recipient)?,
+            previous: read_period(&rows[1], recipient)?,
         }))
     }
+}
+
+fn read_period(
+    row: &sqlx::postgres::PgRow,
+    recipient: Option<i64>,
+) -> Result<Option<SalesPeriod>, CreatorFinanceError> {
+    let unavailable = |_| CreatorFinanceError::Unavailable;
+    if !row.try_get::<bool, _>("available").map_err(unavailable)? {
+        return Ok(None);
+    }
+    let period = SalesPeriod {
+        purchases: row.try_get("purchases").map_err(unavailable)?,
+        gross_minor: row.try_get("gross").map_err(unavailable)?,
+        refunds: row.try_get("refunds").map_err(unavailable)?,
+        refunded_minor: row.try_get("refunded").map_err(unavailable)?,
+        swaps: row.try_get("swaps").map_err(unavailable)?,
+        swapped_minor: row.try_get("swapped").map_err(unavailable)?,
+        net_minor: row.try_get("net").map_err(unavailable)?,
+        platform_net_minor: row.try_get("platform_net").map_err(unavailable)?,
+        creator_net_minor: row.try_get("creator_net").map_err(unavailable)?,
+        recipient_net_minor: row.try_get("recipient_net").map_err(unavailable)?,
+    };
+    if period.refunds < 0
+        || period.swaps < 0
+        || period.refunded_minor < 0
+        || period.swapped_minor < 0
+        || period.net_minor < 0
+        || period.platform_net_minor < 0
+        || period.creator_net_minor < 0
+        || period
+            .platform_net_minor
+            .checked_add(period.creator_net_minor)
+            != Some(period.net_minor)
+        || period.recipient_net_minor.is_some() != recipient.is_some()
+        || period
+            .recipient_net_minor
+            .is_some_and(|n| n < 0 || n > period.creator_net_minor)
+        || period
+            .refunds
+            .checked_add(period.swaps)
+            .is_none_or(|n| n > period.purchases)
+        || period
+            .gross_minor
+            .checked_sub(period.refunded_minor)
+            .and_then(|n| n.checked_sub(period.swapped_minor))
+            != Some(period.net_minor)
+    {
+        return Err(CreatorFinanceError::Unavailable);
+    }
+    Ok(Some(period))
 }

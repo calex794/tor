@@ -38,7 +38,7 @@ pub(super) async fn page(
     }
     let id = query.book_id.map_or_else(String::new, |id| id.to_string());
     let mut body = format!(
-        r#"<section class="section"><div class="container"><h1>Продажи и возвраты по книге</h1>{}
+        r#"<section class="section"><div class="container"><h1>Продажи и возвраты</h1>{}
         <form method="get" action="/odmen/audience/commerce"><label for="sales-book">ID книги</label>
         <input id="sales-book" name="book_id" type="number" min="1" value="{id}" required>
         <label for="sales-days">Период</label><select id="sales-days" name="days">"#,
@@ -53,7 +53,13 @@ pub(super) async fn page(
         )
         .expect("String");
     }
-    body.push_str("</select><button class=\"button\" type=\"submit\">Показать</button></form>");
+    body.push_str("</select><button class=\"button\" type=\"submit\">Показать книгу</button></form>");
+    use std::fmt::Write;
+    write!(
+        body,
+        r#"<p><a href="/odmen/audience/commerce?days={days}">Весь сайт</a></p>"#
+    )
+    .expect("String");
     if let Some(book) = query.book_id {
         let Some(_report) = crate::flow_navigation::admit() else {
             return secure(StatusCode::SERVICE_UNAVAILABLE);
@@ -80,7 +86,24 @@ pub(super) async fn page(
         }
         crate::auth::book_reading_stats::sales_section(&mut body, report.as_ref(), true);
     } else {
-        body.push_str("<p>Выберите конкретную книгу. Ссылка также доступна в статистике каталога. Отчёт не пересчитывает весь сайт.</p>");
+        let Some(_report) = crate::flow_navigation::admit() else {
+            return secure(StatusCode::SERVICE_UNAVAILABLE);
+        };
+        let sales = PgBookSales::new(state.accounts.pool().clone());
+        let report = timeout_at(
+            deadline - Duration::from_millis(100),
+            sales.site_report(days),
+        )
+        .await
+        .ok()
+        .and_then(Result::ok);
+        match timeout_at(deadline, administrator(&state, &headers)).await {
+            Ok(Ok(())) => {}
+            Ok(Err(status)) => return secure(status),
+            Err(_) => return secure(StatusCode::SERVICE_UNAVAILABLE),
+        }
+        body.push_str("<h2>Весь сайт</h2><p>Готовая финансовая сводка. Пока история или новые записи ожидают обработки, суммы недоступны. Прямые продажи без Layer.</p>");
+        crate::auth::book_reading_stats::sales_section(&mut body, report.as_ref(), true);
     }
     body.push_str("</div></section>");
     secure(audience_layout("Продажи", "Подтверждённые операции", &body))

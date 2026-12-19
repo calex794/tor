@@ -6,6 +6,7 @@ use std::{
 };
 use tokio::sync::Notify;
 use tokio::{sync::oneshot, task::JoinHandle};
+use tor_commerce::repositories::book_sales::PgBookSales;
 use tor_recommendations::{domain::exposure::ExposureError, repositories::exposure::PgFlowEngine};
 
 const GRACE_MS: i64 = 30_000;
@@ -25,12 +26,13 @@ pub struct CompactWorker {
 impl CompactWorker {
     pub(super) fn spawn(
         store: PgFlowEngine,
+        sales: PgBookSales,
         wake: Arc<Notify>,
         health: Option<Arc<Counters>>,
         cards_enabled: bool,
     ) -> Self {
         let (stop, signal) = oneshot::channel();
-        let task = tokio::spawn(run(store, signal, wake, health, cards_enabled));
+        let task = tokio::spawn(run(store, sales, signal, wake, health, cards_enabled));
         Self { stop, task }
     }
 
@@ -89,13 +91,14 @@ async fn wait_for_step(
 
 async fn run(
     store: PgFlowEngine,
+    sales: PgBookSales,
     mut signal: oneshot::Receiver<()>,
     wake: Arc<Notify>,
     health: Option<Arc<Counters>>,
     cards_enabled: bool,
 ) -> bool {
     if !cards_enabled {
-        return run_reading_only(store, signal).await;
+        return run_reading_only(store, sales, signal).await;
     }
     let mut state = WaitState::Initial;
     let mut next_reap = tokio::time::Instant::now();
@@ -130,7 +133,7 @@ async fn run(
         if tokio::time::Instant::now() >= next_reading {
             next_reading = tokio::time::Instant::now() + maintain_reading(&store).await;
         }
-        quality.tick(&store).await;
+        quality.tick(&store, &sales).await;
         if tokio::time::Instant::now() >= next_prune {
             if !matches!(
                 tokio::time::timeout(STEP_LIMIT, store.prune_hourly()).await,
@@ -145,7 +148,11 @@ async fn run(
 
 // V3 admission commits before acknowledgement, so no separate reading
 // queue needs to be drained. Reuse this worker in reading-only legacy mode.
-async fn run_reading_only(store: PgFlowEngine, mut signal: oneshot::Receiver<()>) -> bool {
+async fn run_reading_only(
+    store: PgFlowEngine,
+    sales: PgBookSales,
+    mut signal: oneshot::Receiver<()>,
+) -> bool {
     let mut pause = Duration::ZERO;
     let mut quality = QualityWork::new();
     let mut next_reading = tokio::time::Instant::now();
@@ -158,7 +165,7 @@ async fn run_reading_only(store: PgFlowEngine, mut signal: oneshot::Receiver<()>
         if tokio::time::Instant::now() >= next_reading {
             next_reading = tokio::time::Instant::now() + maintain_reading(&store).await;
         }
-        quality.tick(&store).await;
+        quality.tick(&store, &sales).await;
         pause = IDLE;
     }
 }
@@ -168,6 +175,7 @@ enum Task {
     Refresh,
     Catalog,
     Prune,
+    Finance,
     Project,
 }
 
@@ -180,6 +188,7 @@ struct QualityWork {
     catalog: tokio::time::Instant,
     catalog_period: usize,
     prune: tokio::time::Instant,
+    finance: tokio::time::Instant,
 }
 
 impl QualityWork {
@@ -194,6 +203,7 @@ impl QualityWork {
             catalog: next,
             catalog_period: 0,
             prune: next,
+            finance: next,
         }
     }
 
@@ -205,13 +215,15 @@ impl QualityWork {
             self.turn = match task {
                 Task::Refresh => Task::Catalog,
                 Task::Catalog => Task::Prune,
-                Task::Prune => Task::Project,
+                Task::Prune => Task::Finance,
+                Task::Finance => Task::Project,
                 Task::Project => Task::Refresh,
             };
             match task {
                 Task::Refresh if now >= self.refresh => return task,
                 Task::Catalog if now >= self.catalog => return task,
                 Task::Prune if now >= self.prune => return task,
+                Task::Finance if now >= self.finance => return task,
                 Task::Project => {
                     if now >= self.restart {
                         self.after = (0, 0);
@@ -224,7 +236,7 @@ impl QualityWork {
         }
     }
 
-    async fn tick(&mut self, store: &PgFlowEngine) {
+    async fn tick(&mut self, store: &PgFlowEngine, sales: &PgBookSales) {
         let now = tokio::time::Instant::now();
         if now < self.next {
             return;
@@ -267,13 +279,24 @@ impl QualityWork {
                 }
                 return Ok(true);
             }
+            if task == Task::Finance {
+                self.finance = now + PRUNE_PERIOD;
+                if sales
+                    .project_site_step()
+                    .await
+                    .map_err(|_| ExposureError::Unavailable)?
+                {
+                    self.finance = now + IDLE;
+                }
+                return Ok(true);
+            }
             store.project_reading_duration(&mut self.after).await
         };
         let pause = match tokio::time::timeout(Duration::from_millis(200), work).await {
             Ok(Ok(true)) => Duration::from_millis(100),
             Ok(Ok(false)) => Duration::from_secs(5),
             _ => {
-                tracing::warn!("FLOW duration projection deferred");
+                tracing::warn!("FLOW optional analytics projection deferred");
                 Duration::from_secs(10)
             }
         };
@@ -338,12 +361,14 @@ mod tests {
             assert_eq!(work.choose(now), Task::Refresh);
             assert_eq!(work.choose(now), Task::Catalog);
             assert_eq!(work.choose(now), Task::Prune);
+            assert_eq!(work.choose(now), Task::Finance);
             assert_eq!(work.choose(now), Task::Project);
         }
         assert_eq!(work.after, (42, 1));
         work.refresh = now + 2 * PRUNE_PERIOD;
         work.prune = work.refresh;
         work.catalog = work.refresh;
+        work.finance = work.refresh;
         assert_eq!(work.choose(now + PRUNE_PERIOD), Task::Project);
         assert_eq!(work.after, (0, 0));
     }

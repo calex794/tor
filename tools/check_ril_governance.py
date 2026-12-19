@@ -3146,12 +3146,14 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
         ):
             errors.append(f"{label}: FLOW {audience_child} must reject failed authorization before reading")
         if audience_commerce and not (
-            body.count("match timeout_at(deadline, administrator(&state, &headers)).await") == 2
-            and body.count("Ok(Err(status)) => return secure(status)") == 2
-            and body.count("Err(_) => return secure(StatusCode::SERVICE_UNAVAILABLE)") == 2
-            and audience_read in body
-            and body.index(audience_read) < body.rindex("administrator(&state, &headers)")
-            and "crate::flow_navigation::admit()" in body
+            body.count("match timeout_at(deadline, administrator(&state, &headers)).await") == 3
+            and body.count("Ok(Err(status)) => return secure(status)") == 3
+            and body.count("Err(_) => return secure(StatusCode::SERVICE_UNAVAILABLE)") == 3
+            and audience_read in body and ".site_report(days)" in body
+            and body.index("administrator(&state, &headers)") < body.index(audience_read)
+            < body.index("administrator(&state, &headers)", body.index(audience_read))
+            < body.index(".site_report(days)") < body.rindex("administrator(&state, &headers)")
+            and body.count("crate::flow_navigation::admit()") == 2
             and "Duration::from_millis(950)" in body
             and "secure(audience_layout(" in body
         ):
