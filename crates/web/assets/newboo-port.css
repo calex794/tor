@@ -1489,6 +1489,8 @@ img.home-spotlight-card__cover {
   width: 124px; min-width: 0; max-width: 124px;
   display: inline-flex; align-items: center; justify-content: flex-start;
   gap: 7px; padding: 5px 7px; overflow: hidden;
+  /* Theme foreground and background must change in the same frame. */
+  transition: none;
 }
 .site-header__auth > .site-header__login { justify-content: center; }
 .site-header__avatar {
@@ -1518,6 +1520,7 @@ img.home-spotlight-card__cover {
   flex: 1 1 0; width: 0; min-width: 0; padding: 8px 0; border: 0;
   background: transparent; color: var(--text-main); font: inherit; outline: none;
 }
+.site-header-search input::placeholder { color: var(--text-muted); opacity: 1; }
 .site-header-search__submit {
   flex: 0 0 auto; border: 0; border-radius: 4px; background: transparent;
   color: var(--primary-color); font: inherit; font-size: 12px; cursor: pointer;
