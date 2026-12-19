@@ -5,6 +5,7 @@ mod canonical;
 mod closed;
 mod intent;
 mod p10;
+mod publication_trends;
 mod reading_episodes;
 mod retained_returns;
 mod time;
@@ -14,6 +15,7 @@ use crate::services::audience::{
     validate_period, AudienceCounts, AudienceError, AudiencePeriod, AudienceReport,
 };
 pub use p10::{P10PeriodEstimate, P10ShadowReport};
+pub use publication_trends::{PublicationPeriod, PublicationTrends};
 pub use reading_episodes::{ReadingEpisodeCounts, ReadingEpisodePeriod, ReadingEpisodeReport};
 pub use retained_returns::{CompletionCohort, CompletionCohortCounts, CompletionReturnReport};
 use sqlx::{postgres::PgRow, PgPool, Row};

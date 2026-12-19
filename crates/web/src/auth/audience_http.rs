@@ -7,6 +7,7 @@ mod duration;
 mod funnel;
 mod groups;
 mod public_pages;
+mod publications;
 mod quality;
 mod reading_episodes;
 mod reading_hours;
@@ -60,6 +61,7 @@ enum AudienceView {
     Overview,
     ReadingHours,
     ReadingEpisodes,
+    PublicationTrends,
 }
 
 #[derive(Default, Deserialize)]
@@ -184,6 +186,12 @@ async fn page(
             Ok(selection) => selection,
             Err(status) => return secure(status),
         };
+    if view == AudienceView::PublicationTrends {
+        if zone != "UTC" {
+            return secure(StatusCode::BAD_REQUEST);
+        }
+        return publications::page(&state, &headers, days, deadline).await;
+    }
     if view == AudienceView::ReadingEpisodes {
         if zone != "UTC" {
             return secure(StatusCode::BAD_REQUEST);
@@ -299,6 +307,7 @@ mod tests {
             ("overview", AudienceView::Overview),
             ("reading_hours", AudienceView::ReadingHours),
             ("reading_episodes", AudienceView::ReadingEpisodes),
+            ("publication_trends", AudienceView::PublicationTrends),
         ] {
             let uri: Uri = format!("/odmen/audience?view={value}").parse().unwrap();
             let query = Query::<AudienceQuery>::try_from_uri(&uri).unwrap();

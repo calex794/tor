@@ -75,3 +75,15 @@ HTTP reuses the same administrator authorization, 950 ms deadline and shared
 report permit. Each scope reads at most 180 days; an incomplete projection
 returns unknown. The extra queue append is part of the posting transaction:
 verify overhead, crash recovery and privileges before release.
+
+## Publication and explicit continuation trends
+
+Reuse B's ordered first-release facts and C's retained deduplicated demand.
+A background task refreshes one closed UTC day at a time (180 days, indexed
+16,385-row sentinel per source, 150 ms SQL deadline); the site reads only
+stored daily rows. Missing or overflow days are unknown. Snapshots can differ
+in capture time; the range is disclosed. Deleted source facts are not restored.
+The authorized author page uses indexed single-book period reads with a
+4,097-row sentinel, not a full-catalogue scan. This is a bounded initial
+implementation, not a precomputed high-volume per-book projection. Explicit
+requests are not proof of chapter-to-chapter reading transitions.

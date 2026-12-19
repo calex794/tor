@@ -12,7 +12,7 @@ use tokio::time::{timeout_at, Instant};
 use tor_accounts::services::security::session_token_digest;
 use tor_commerce::repositories::book_sales::{BookSalesReport, PgBookSales, SalesPeriod};
 use tor_reading::{
-    repositories::audience::{CompletionReturnReport, PgAudience},
+    repositories::audience::{CompletionReturnReport, PgAudience, PublicationTrends},
     services::audience::ClosedBookEvidenceReport,
 };
 use tor_recommendations::repositories::exposure::{BookReadingReport, DurationItem, PgFlowEngine};
@@ -76,6 +76,10 @@ pub(super) async fn page(
         .await
         .ok()
         .and_then(Result::ok);
+    let publication = timeout_at(work, audience.publication_trends(days, Some(id)))
+        .await
+        .ok()
+        .and_then(Result::ok);
     let sales = PgBookSales::new(state.accounts.pool().clone());
     let finance = timeout_at(work, sales.report(id, days, Some(actor)))
         .await
@@ -96,6 +100,7 @@ pub(super) async fn page(
         evidence.as_ref(),
         returns.as_ref(),
         finance.as_ref(),
+        publication.as_ref(),
     );
     let mut response = private_response(
         pages::private_account_layout("Чтение и продажи", "Статистика книги", &body),
@@ -132,6 +137,7 @@ fn render(
     evidence: Option<&ClosedBookEvidenceReport>,
     returns: Option<&CompletionReturnReport>,
     finance: Option<&BookSalesReport>,
+    publication: Option<&PublicationTrends>,
 ) -> String {
     let id = report.book.id;
     let mut body = format!(
@@ -226,6 +232,7 @@ fn render(
         };
         write!(body, "<p>D{horizon}: {text}</p>").expect("String");
     }
+    publication_section(&mut body, publication);
     sales_section(&mut body, finance, false);
     body.push_str("</div></section>");
     body
@@ -274,4 +281,32 @@ pub(super) fn sales_section(body: &mut String, report: Option<&BookSalesReport>,
     sales_row(body, "Текущий", report.and_then(|r| r.current), admin);
     sales_row(body, "Предыдущий", report.and_then(|r| r.previous), admin);
     body.push_str("</tbody></table></div><p>Начисления не означают вывод денег. Конверсия в покупку не рассчитана: нет подтверждённой связанной когорты показов и покупок. Прочерк — источник недоступен или превышен лимит точного расчёта.</p>");
+}
+
+pub(super) fn publication_section(body: &mut String, report: Option<&PublicationTrends>) {
+    body.push_str(r#"<h2>Публикации и запросы продолжения</h2><p>Два равных периода завершённых суток UTC. Первые выпуски глав и сохранённые явные запросы продолжения, не просмотры и не переходы. Удалённые исходные записи не восстанавливаются. Прочерк — нет полной сводки либо превышен лимит.</p><div class="admin-table-scroll" role="region" tabindex="0" aria-label="Динамика публикаций"><table data-testid="flow-publication-trends"><thead><tr><th>Период</th><th>Первые выпуски глав</th><th>Запросы продолжения</th></tr></thead><tbody>"#);
+    for (label, period) in [
+        ("Текущий", report.map(|r| &r.current)),
+        ("Предыдущий", report.map(|r| &r.previous)),
+    ] {
+        let value = |n: Option<i64>| n.map_or_else(|| "—".into(), |n| n.to_string());
+        write!(
+            body,
+            "<tr><th>{label}</th><td>{}</td><td>{}</td></tr>",
+            value(period.and_then(|p| p.releases)),
+            value(period.and_then(|p| p.requests))
+        )
+        .expect("String");
+    }
+    body.push_str("</tbody></table></div>");
+    if let Some(report) = report {
+        write!(
+            body,
+            "<p>До {} (не включая). Снимки: {} — {}.</p>",
+            pages::escape_html(&report.until_day),
+            pages::escape_html(report.oldest_snapshot.as_deref().unwrap_or("—")),
+            pages::escape_html(report.newest_snapshot.as_deref().unwrap_or("—"))
+        )
+        .expect("String");
+    }
 }
