@@ -268,7 +268,15 @@ async fn s028_team_book_association_requires_two_owners_and_member_removal_never
             "UPDATE books SET visibility='{visibility}' WHERE id IN ({owner_book_id},{member_book_id})"
         );
         let output = std::process::Command::new("psql")
-            .args(["-X", "-v", "ON_ERROR_STOP=1", "--dbname", &url, "--command", &sql])
+            .args([
+                "-X",
+                "-v",
+                "ON_ERROR_STOP=1",
+                "--dbname",
+                &url,
+                "--command",
+                &sql,
+            ])
             .output()
             .expect("disposable PostgreSQL fixture");
         assert!(
@@ -316,13 +324,12 @@ async fn s028_team_book_association_requires_two_owners_and_member_removal_never
     assert!(!body(send(&app, "GET", &book_path, &owner, "").await)
         .await
         .contains(&format!("Member Book {stamp}")));
-    assert!(
-        rec.book_page_shelves(None, owner_book_id)
-            .await
-            .unwrap()
-            .team
-            .is_empty()
-    );
+    assert!(rec
+        .book_page_shelves(None, owner_book_id)
+        .await
+        .unwrap()
+        .team
+        .is_empty());
     set_visibility("draft");
 
     assert_eq!(
