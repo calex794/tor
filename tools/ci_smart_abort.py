@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Best-effort, read-only early exit for the ordinary PR paid E2E lane."""
+"""Best-effort, read-only early exit for selected heavy PR acceptance steps."""
 import http.client
 import json
 import os
@@ -15,6 +15,9 @@ from ci_test_map import acceptance_event, suite_api_job_names
 TOKEN_ENV = "TOR_CI_SMART_ABORT_TOKEN"
 ABORT_CODE = 75
 INTERVAL = 20
+RECOVERY_INTERVAL = 30
+API_BACKOFF = 60
+RECOVERY_JOBS = {"sealed-remote-copy", "purchased-v1-recovery"}
 CRITICAL = {"migrations", "crypto"}
 WATCHED = {"rust", "postgres", "rec_browser", "reading_analytics",
            "migrations", "reader_browser", "visual", "cover_browser",
@@ -23,12 +26,19 @@ NAMES = {name: suite for suite, names in suite_api_job_names().items()
          if suite in WATCHED for name in names}
 
 
+def target(env):
+    job = env.get("GITHUB_JOB", "")
+    if job == "paid-private-e2e" and env.get("TOR_PAID_E2E_LANE") == "paid":
+        return job
+    return job if job in RECOVERY_JOBS else None
+
+
 def enabled(env):
     ref = env.get("GITHUB_HEAD_REF", "")
     segments = "-" + ref.replace("/", "-") + "-"
     return (env.get("GITHUB_ACTIONS") == "true"
             and env.get("GITHUB_WORKFLOW") == "TOR integration CI"
-            and env.get("TOR_PAID_E2E_LANE") == "paid"
+            and target(env) is not None
             and acceptance_event(env.get("GITHUB_EVENT_NAME", ""), ref) == "pull_request"
             and not any(marker in segments for marker in (
                 "-test-coverage-", "-drop-u-scale-reader-", "-ci-diagnostics-",
@@ -131,13 +141,14 @@ def supervise(command, poll, env, interval=INTERVAL, grace=5):
                     terminate_group(process, grace)
                     return ABORT_CODE
             try:
-                return exit_code(process.wait(timeout=interval))
+                return exit_code(process.wait(timeout=max(interval, API_BACKOFF)
+                                                   if unavailable else interval))
             except subprocess.TimeoutExpired:
                 pass
         return exit_code(process.returncode)
-    finally:
-        if process.poll() is None:
-            terminate_group(process, grace)
+    except BaseException:
+        terminate_group(process, grace)
+        raise
 
 
 def main():
@@ -152,10 +163,14 @@ def main():
     except ValueError:
         print("TOR_CI_SMART_ABORT_DISABLED invalid run scope", flush=True)
         os.execvp(command[0], command)
-    signal.signal(signal.SIGTERM, lambda sig, _: sys.exit(128 + sig))
-    print(f"TOR_CI_SMART_ABORT_ACTIVE run={run} attempt={attempt} interval={INTERVAL}",
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(sig, lambda received, _: sys.exit(128 + received))
+    job = target(os.environ)
+    interval = RECOVERY_INTERVAL if job in RECOVERY_JOBS else INTERVAL
+    print(f"TOR_CI_SMART_ABORT_ACTIVE job={job} run={run} attempt={attempt} interval={interval}",
           flush=True)
-    return supervise(command, lambda: api_poll(token, repo, run, attempt), os.environ)
+    return supervise(command, lambda: api_poll(token, repo, run, attempt),
+                     os.environ, interval=interval)
 
 
 if __name__ == "__main__":

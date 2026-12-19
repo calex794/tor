@@ -1427,6 +1427,9 @@ jobs:
         if: failure()
         run: tail -n 80 "$RUNNER_TEMP/tor-paid-minio.log" || true
   sealed-remote-copy:
+    permissions:
+      contents: read
+      actions: read
     needs: [select, preflight]
     if: ${{ !cancelled() && needs.preflight.result == 'success' && (needs.select.result != 'success' || fromJSON(needs.select.outputs.suites || '{"backup_recovery":true}').backup_recovery) }}
     runs-on: ubuntu-24.04
@@ -1471,6 +1474,9 @@ jobs:
           bash -n tools/tor_dr_s3_backup_smoke.sh
           node --check tools/tor_dr_archive_crypto.cjs
       - name: Start pinned MinIO backup vault on loopback with verified SHA-256
+        shell: python3 tools/ci_smart_abort.py bash -e {0}
+        env:
+          TOR_CI_SMART_ABORT_TOKEN: ${{ github.event_name == 'pull_request' && github.token || '' }}
         run: |
           set -euo pipefail
           release=minio.linux-amd64.RELEASE.2025-09-07T16-13-09Z
@@ -1501,6 +1507,9 @@ jobs:
             exit 1
           fi
       - name: Create disposable PostgreSQL roles, database and SQLx schema
+        shell: python3 tools/ci_smart_abort.py bash -e {0}
+        env:
+          TOR_CI_SMART_ABORT_TOKEN: ${{ github.event_name == 'pull_request' && github.token || '' }}
         run: |
           set -euo pipefail
           bash tools/ci_prepare_pg_client.sh
@@ -1521,8 +1530,14 @@ jobs:
           SQL
           DATABASE_URL="$MIGRATOR_URL" cargo run -p tor-migrations --bin tor-migrate
       - name: Build real TOR binary off VPS
+        shell: python3 tools/ci_smart_abort.py bash -e {0}
+        env:
+          TOR_CI_SMART_ABORT_TOKEN: ${{ github.event_name == 'pull_request' && github.token || '' }}
         run: cargo build -p tor-web
       - name: Encrypted archive to independent MinIO, destroy local copy and restore
+        shell: python3 tools/ci_smart_abort.py bash -e {0}
+        env:
+          TOR_CI_SMART_ABORT_TOKEN: ${{ github.event_name == 'pull_request' && github.token || '' }}
         id: foundation
         run: |
           set -euo pipefail
@@ -1536,6 +1551,9 @@ jobs:
           curl -fsS --max-time 3 http://127.0.0.1:9010/minio/health/ready || true
           echo "TOR recovery CI failed; no secret, archive or database files are published"
   purchased-v1-recovery:
+    permissions:
+      contents: read
+      actions: read
     needs: [select, preflight]
     if: ${{ !cancelled() && needs.preflight.result == 'success' && (needs.select.result != 'success' || fromJSON(needs.select.outputs.suites || '{"purchased_recovery":true}').purchased_recovery) }}
     runs-on: ubuntu-24.04
@@ -1588,6 +1606,9 @@ jobs:
           node --check tools/paid_grant_webcrypto_e2e.mjs
           cargo fmt --all -- --check
       - name: Prepare isolated PostgreSQL roles and SQLx schema
+        shell: python3 tools/ci_smart_abort.py bash -e {0}
+        env:
+          TOR_CI_SMART_ABORT_TOKEN: ${{ github.event_name == 'pull_request' && github.token || '' }}
         run: |
           set -euo pipefail
           bash tools/ci_prepare_pg_client.sh
@@ -1608,6 +1629,9 @@ jobs:
           SQL
           DATABASE_URL="$MIGRATOR_URL" cargo run -p tor-migrations --bin tor-migrate
       - name: Start upstream checksum-verified private MinIO on loopback
+        shell: python3 tools/ci_smart_abort.py bash -e {0}
+        env:
+          TOR_CI_SMART_ABORT_TOKEN: ${{ github.event_name == 'pull_request' && github.token || '' }}
         run: |
           set -euo pipefail
           release=minio.linux-amd64.RELEASE.2025-09-07T16-13-09Z
@@ -1638,6 +1662,9 @@ jobs:
             exit 1
           fi
       - name: Create isolated recovery KEK, seed paid V1 and publish V2
+        shell: python3 tools/ci_smart_abort.py bash -e {0}
+        env:
+          TOR_CI_SMART_ABORT_TOKEN: ${{ github.event_name == 'pull_request' && github.token || '' }}
         run: |
           set -euo pipefail
           openssl rand -out "$RUNNER_TEMP/s334-content-kek.bin" 32
@@ -1647,6 +1674,9 @@ jobs:
             --test s334_paid_restore_pg_s3 s3_34_seed_paid_v1_and_publish_v2 \
             -- --ignored --exact --test-threads=1
       - name: Restore PostgreSQL, V1 ciphertext and KEK; decrypt through WebCrypto
+        shell: python3 tools/ci_smart_abort.py bash -e {0}
+        env:
+          TOR_CI_SMART_ABORT_TOKEN: ${{ github.event_name == 'pull_request' && github.token || '' }}
         id: foundation
         run: |
           set -euo pipefail

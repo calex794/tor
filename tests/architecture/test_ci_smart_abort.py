@@ -5,7 +5,7 @@ import sys
 import tempfile
 import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
@@ -28,7 +28,8 @@ class SmartAbortTests(unittest.TestCase):
                                 job("reader-browser", "success"),
                                 job("crypto", "failure", "in_progress"),
                                 job("visual", "cancelled"), job("image", "skipped"),
-                                job("paid-private-e2e (paid)"), job("unknown")),
+                                job("paid-private-e2e (paid)"), job("sealed-remote-copy"),
+                                job("purchased-v1-recovery"), job("unknown")),
                          {"rust", "postgres"})
 
     def test_threshold_counts_distinct_suites(self):
@@ -47,7 +48,8 @@ class SmartAbortTests(unittest.TestCase):
 
     def test_scope_and_diagnostic_modes(self):
         env = dict(GITHUB_ACTIONS="true", GITHUB_WORKFLOW="TOR integration CI",
-                   TOR_PAID_E2E_LANE="paid", GITHUB_EVENT_NAME="pull_request",
+                   GITHUB_JOB="paid-private-e2e", TOR_PAID_E2E_LANE="paid",
+                   GITHUB_EVENT_NAME="pull_request",
                    GITHUB_HEAD_REF="normal-pr", GITHUB_REPOSITORY="calex794/tor",
                    GITHUB_RUN_ID="123", GITHUB_RUN_ATTEMPT="2")
         self.assertTrue(abort.enabled(env))
@@ -55,7 +57,8 @@ class SmartAbortTests(unittest.TestCase):
         for key, value in (("GITHUB_EVENT_NAME", "push"), ("GITHUB_EVENT_NAME", "schedule"),
                            ("GITHUB_EVENT_NAME", "workflow_dispatch"),
                            ("TOR_PAID_E2E_LANE", "free"), ("TOR_PAID_E2E_LANE", "import"),
-                           ("GITHUB_WORKFLOW", "other"), ("TOR_CI_DROP_U_READER_LOAD", "1"),
+                           ("GITHUB_WORKFLOW", "other"), ("GITHUB_JOB", "other"),
+                           ("TOR_CI_DROP_U_READER_LOAD", "1"),
                            ("GITHUB_HEAD_REF", "test/full-100k"),
                            ("GITHUB_HEAD_REF", "test-coverage-probe"),
                            ("GITHUB_HEAD_REF", "test/drop-u-scale-reader-probe"),
@@ -68,6 +71,38 @@ class SmartAbortTests(unittest.TestCase):
                            ("GITHUB_RUN_ID", "0"), ("GITHUB_RUN_ATTEMPT", "0")):
             with self.assertRaises(ValueError):
                 abort.scope({**env, key: value})
+
+    def test_recovery_targets_and_full_diagnostics(self):
+        env = dict(GITHUB_ACTIONS="true", GITHUB_WORKFLOW="TOR integration CI",
+                   GITHUB_EVENT_NAME="pull_request", GITHUB_HEAD_REF="normal-pr")
+        for name in abort.RECOVERY_JOBS:
+            with self.subTest(job=name):
+                current = {**env, "GITHUB_JOB": name}
+                self.assertEqual(abort.target(current), name)
+                self.assertTrue(abort.enabled(current))
+                for event in ("push", "schedule", "workflow_dispatch"):
+                    self.assertFalse(abort.enabled({**current, "GITHUB_EVENT_NAME": event}))
+                self.assertFalse(abort.enabled({**current, "GITHUB_HEAD_REF": "ci-diagnostics-test"}))
+        self.assertIsNone(abort.target(env))
+        self.assertFalse(abort.enabled({**env, "GITHUB_JOB": "s3-cover-build"}))
+
+    def test_api_outage_backs_off_without_stopping_the_child(self):
+        process = Mock()
+        process.poll.side_effect = [None, None, None]
+        process.wait.side_effect = [abort.subprocess.TimeoutExpired("test", 60), 0]
+        poll = Mock(side_effect=[OSError("outage"), set()])
+        with patch.object(abort.subprocess, "Popen", return_value=process):
+            self.assertEqual(abort.supervise(["test"], poll, {}, interval=20), 0)
+        self.assertEqual([call.kwargs["timeout"] for call in process.wait.call_args_list], [60, 20])
+        self.assertEqual(poll.call_count, 2)
+
+    def test_manual_shell_keeps_status_and_does_not_pass_token(self):
+        env = {**os.environ, abort.TOKEN_ENV: "fake", "GITHUB_EVENT_NAME": "workflow_dispatch",
+               "GITHUB_JOB": "sealed-remote-copy"}
+        script = "test -z \"$TOR_CI_SMART_ABORT_TOKEN\" && exit 19"
+        result = abort.subprocess.run([sys.executable, str(ROOT / "tools/ci_smart_abort.py"),
+                                       "bash", "-e", "-c", script], env=env, check=False)
+        self.assertEqual(result.returncode, 19)
 
     def test_green_and_real_child_failure_are_preserved(self):
         for code in (0, 17):
