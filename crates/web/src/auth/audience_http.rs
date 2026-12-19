@@ -2,6 +2,7 @@
 //! No tracking identifier, collection switch, SQL or operator-password fallback.
 mod books;
 mod canonical;
+mod commerce;
 mod duration;
 mod funnel;
 mod groups;
@@ -102,6 +103,7 @@ pub(crate) fn routes(accounts: PgAccounts, cookies: CookiePolicy) -> Router {
             axum::routing::post(seo::refresh).layer(axum::extract::DefaultBodyLimit::max(4096)),
         )
         .route("/odmen/audience/books", get(books::page))
+        .route("/odmen/audience/commerce", get(commerce::page))
         .route("/odmen/audience/reading", get(canonical::page))
         .route("/odmen/audience/groups", get(groups::page))
         .route("/odmen/audience/returns", get(returns::page))

@@ -62,6 +62,7 @@ mod book_rooms;
 mod book_shares;
 mod book_sources;
 mod book_stars;
+mod book_reading_stats;
 mod book_stats_http;
 mod book_title_suggestions;
 mod book_titles;
@@ -407,6 +408,7 @@ fn router_inner(
         )
         .route("/me/books/{id}/preview", get(mail_book_previews::page))
         .route("/books/{id}/stats", get(book_stats_http::page))
+        .route("/books/{id}/stats/reading", get(book_reading_stats::page))
         .route("/books/{id}/stats/export.csv", get(book_stats_http::export))
         .route(
             "/me/books/{id}/description",

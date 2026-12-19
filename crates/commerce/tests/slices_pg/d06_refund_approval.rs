@@ -254,6 +254,21 @@ async fn d_06_refund_approve_atomically_returns_wallet_and_reverses_20_80_split(
     .await
     .unwrap();
     assert_eq!(refund_credits, 1);
+    let book: i64 = sqlx::query_scalar(
+        "SELECT book_id FROM finance_chapter_postings WHERE purchase_id=$1",
+    )
+    .bind(f.purchase)
+    .fetch_one(&f.pool)
+    .await
+    .unwrap();
+    let sales = tor_commerce::repositories::book_sales::PgBookSales::new(f.pool.clone());
+    let report = sales.report(book, 7, None).await.unwrap().unwrap();
+    let current = report.current.unwrap();
+    assert_eq!(
+        (current.purchases, current.gross_minor, current.refunds, current.refunded_minor,
+         current.swaps, current.net_minor, current.platform_net_minor, current.creator_net_minor),
+        (1, 300, 1, 300, 0, 0, 0, 0)
+    );
     let readable: bool = sqlx::query_scalar("SELECT tor_purchase_version_readable($1,$2,$3,$4)")
         .bind(f.buyer)
         .bind(f.purchase)

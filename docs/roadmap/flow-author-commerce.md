@@ -1,0 +1,46 @@
+# F-12 / S046 — AUTHOR + COMMERCE (#1961)
+
+Stacked draft on QUALITY. Reuse the private existing book-statistics page and
+its B-owned active membership rules; new /books/{id}/stats/reading tab is
+linked from the author workspace. Inside the FLOW read transaction the
+exact live session, active account and active owner/translator/moderator
+membership are required. Held/deleted/pending-deletion books are excluded.
+The final HTTP check repeats session and membership, no shared report
+cache. No reader identity, text or entitlement is disclosed.
+
+The new tab reads a single keyed period and at most twenty released
+chapters, not a site summary or raw V3 frames. C-owned optional starts and
+completions use closed-hour windows; D7/D30 use fixed 30-day mature
+enrollment and minimum 20 account-book pairs for display. The clocks and
+scope limits are explicit. Existing historical stats and CSV share the
+same report admission and gain a read-only 850ms transaction deadline.
+All new work uses the existing global one-permit admission, separate
+bounded authorization, 950ms request deadline, shorter SQL transactions
+(200ms FLOW/D, 120ms optional C) and no parallel query workers.
+
+Direct finance is read from immutable finance_chapter_postings plus exact
+refund and swap reversals. The two sale cohorts use posting dates and
+current UTC partial day, with reversals attached to the original sale at
+capture. This is not period cash flow. No legacy purchase without D
+posting, Layer, payment/provider balance, or individual reader disclosure
+is inferred. The author sees book turnover and only their own recipient
+net accrual; administrator sees net platform and creator pool through
+/odmen/audience/commerce?book_id=... and the catalogue links. No customer,
+recipient identity, or per-purchase output. A new keyed finance index
+supports at most 4,097 postings (sentinel included) across both periods;
+above 4,096 the numbers are unknown. This is bounded exact drilldown,
+not a new accounting ledger, and not yet a full-catalogue finance
+projection. The ordinary index build needs deployment planning, never
+performed from HTTP. No attributed conversion is claimed.
+
+The existing D08 checkout/replay and D06 refund/swap PostgreSQL fixtures now
+assert the new book report against the actual immutable postings, including
+personal accrual, zero results for another recipient and the admin projection.
+HTTP fixtures check book participant access, guest/foreign denial, hidden
+and revoked authority, matching keyed duration and independent admin commerce.
+These are added acceptance cases, not claims that exact-head CI passed.
+
+Remaining package acceptance: exact-head CI, browser and sustained mixed
+workload; add indexed incremental site-wide
+commercial summary, Layer evidence and publication/continuation trends.
+No production deployment.

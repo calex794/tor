@@ -1,0 +1,78 @@
+//! Independently authorized canonical sales drilldown; no catalogue scan.
+use super::{administrator, secure, AudienceState};
+use crate::pages::{admin_shell::audience_layout, escape_html};
+use axum::{
+    extract::{rejection::QueryRejection, Query, State},
+    http::{HeaderMap, StatusCode},
+    response::Response,
+};
+use serde::Deserialize;
+use std::time::Duration;
+use tokio::time::{timeout_at, Instant};
+use tor_commerce::repositories::book_sales::PgBookSales;
+
+#[derive(Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct SalesQuery {
+    days: Option<i32>,
+    book_id: Option<i64>,
+}
+
+pub(super) async fn page(
+    State(state): State<AudienceState>,
+    headers: HeaderMap,
+    query: Result<Query<SalesQuery>, QueryRejection>,
+) -> Response {
+    let deadline = Instant::now() + Duration::from_millis(950);
+    match timeout_at(deadline, administrator(&state, &headers)).await {
+        Ok(Ok(())) => {}
+        Ok(Err(status)) => return secure(status),
+        Err(_) => return secure(StatusCode::SERVICE_UNAVAILABLE),
+    }
+    let Ok(Query(query)) = query else {
+        return secure(StatusCode::BAD_REQUEST);
+    };
+    let days = query.days.unwrap_or(7);
+    if !matches!(days, 1 | 7 | 30 | 90) || query.book_id.is_some_and(|id| id <= 0) {
+        return secure(StatusCode::BAD_REQUEST);
+    }
+    let id = query.book_id.map_or_else(String::new, |id| id.to_string());
+    let mut body = format!(
+        r#"<section class="section"><div class="container"><h1>Продажи и возвраты по книге</h1>{}
+        <form method="get" action="/odmen/audience/commerce"><label for="sales-book">ID книги</label>
+        <input id="sales-book" name="book_id" type="number" min="1" value="{id}" required>
+        <label for="sales-days">Период</label><select id="sales-days" name="days">"#,
+        crate::flow_navigation::links(days)
+    );
+    for period in [1, 7, 30, 90] {
+        use std::fmt::Write;
+        let selected = if period == days { " selected" } else { "" };
+        write!(body, r#"<option value="{period}"{selected}>{period} дн.</option>"#).expect("String");
+    }
+    body.push_str("</select><button class=\"button\" type=\"submit\">Показать</button></form>");
+    if let Some(book) = query.book_id {
+        let Some(_report) = crate::flow_navigation::admit() else {
+            return secure(StatusCode::SERVICE_UNAVAILABLE);
+        };
+        let sales = PgBookSales::new(state.accounts.pool().clone());
+        let report = match timeout_at(deadline - Duration::from_millis(100), sales.report(book, days, None)).await {
+            Ok(Ok(Some(report))) => Some(report),
+            Ok(Ok(None)) => return secure(StatusCode::NOT_FOUND),
+            _ => None,
+        };
+        match timeout_at(deadline, administrator(&state, &headers)).await {
+            Ok(Ok(())) => {}
+            Ok(Err(status)) => return secure(status),
+            Err(_) => return secure(StatusCode::SERVICE_UNAVAILABLE),
+        }
+        if let Some(report) = &report {
+            use std::fmt::Write;
+            write!(body, "<h2>№{book} · {}</h2>", escape_html(&report.title)).expect("String");
+        }
+        crate::auth::book_reading_stats::sales_section(&mut body, report.as_ref(), true);
+    } else {
+        body.push_str("<p>Выберите конкретную книгу. Ссылка также доступна в статистике каталога. Отчёт не пересчитывает весь сайт.</p>");
+    }
+    body.push_str("</div></section>");
+    secure(audience_layout("Продажи", "Подтверждённые операции", &body))
+}

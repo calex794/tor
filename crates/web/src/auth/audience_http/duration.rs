@@ -242,7 +242,7 @@ fn row(
     } else {
         write!(
             body,
-            r#"<a href="?view=chapters&amp;days={days}&amp;book_id={id}">{title} · №{id}</a>"#
+            r#"<a href="?view=chapters&amp;days={days}&amp;book_id={id}">{title} · №{id}</a> <a href="/odmen/audience/commerce?days={days}&amp;book_id={id}">Продажи</a>"#
         )
         .expect("String");
     }
