@@ -342,7 +342,8 @@ fn render_for(mut html: String, visitor: &Visitor) -> String {
     } else {
         (
             r#"<a class="site-mobile-nav__link" href="/login">Войти</a>"#.to_owned(),
-            r#"<a class="button button--small site-header__login" href="/login">Войти</a>"#.to_owned(),
+            r#"<a class="button button--small site-header__login" href="/login">Войти</a>"#
+                .to_owned(),
             "",
         )
     };
