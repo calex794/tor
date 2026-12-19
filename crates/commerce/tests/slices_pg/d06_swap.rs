@@ -1,7 +1,4 @@
-use super::*;
-
-#[path = "../support/flow_site_sales.rs"]
-mod flow_site_sales;
+use super::{d06_refund_approval::flow_site_sales, *};
 use tor_commerce::repositories::{
     direct_swaps::{PgDirectSwaps, SwapError},
     swap_intent::DirectSwapIntent,

@@ -12,7 +12,7 @@ use tor_commerce::repositories::{
 use tor_contracts::paid_delivery::{DeliveryError, PositiveId};
 
 #[path = "../support/flow_site_sales.rs"]
-mod flow_site_sales;
+pub(super) mod flow_site_sales;
 
 pub(super) struct RefundFixture {
     pub(super) pool: PgPool,
