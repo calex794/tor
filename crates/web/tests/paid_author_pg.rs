@@ -266,9 +266,7 @@ async fn paid_author_post_creates_only_verified_v2_and_replays_without_second_re
     .await;
     assert_eq!(status, StatusCode::OK);
     assert!(page.contains("<option value=\"paid\">"));
-    assert!(
-        page.contains("<option value=\"paid_default\">Платная по настройке (1 PC)</option>")
-    );
+    assert!(page.contains("<option value=\"paid_default\">Платная по настройке (1 PC)</option>"));
     assert_eq!(
         send(&app, book, &owner_session, &csrf, &command, false, "Paid").await,
         StatusCode::FORBIDDEN
