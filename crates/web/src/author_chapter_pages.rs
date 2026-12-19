@@ -287,7 +287,7 @@ pub fn illustrated_chapter(book_id: i64, csrf: &str, command_key: &str) -> Html<
             <label for="illustrated-title">Название</label>
             <input id="illustrated-title" name="title" type="text" maxlength="200" required>
             <label for="illustrated-price">Цена (PC)</label>
-            <input id="illustrated-price" name="price_pc" type="text" inputmode="decimal" pattern="[0-9]+([.,][0-9]{1,2})?" maxlength="20" value="1" required>
+            <input id="illustrated-price" name="price_pc" type="text" inputmode="decimal" pattern="[0-9]+([.,][0-9]{{1,2}})?" maxlength="20" value="1" required>
             <label for="illustrated-body">Текст главы (Markdown, до 50 000 символов)</label>
             <textarea id="illustrated-body" name="body" rows="14" maxlength="49500" required></textarea>
             <label for="illustrated-file">Иллюстрация PNG, JPEG или WebP (до 8 МиБ)</label>

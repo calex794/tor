@@ -68,6 +68,7 @@ fn render_index(
 <div class="author-workspace__actions">
 <a class="text-link" href="/me/books/{id}/settings">Настройки</a>
 <a class="text-link" href="/me/books/{id}/recommendations">Рекомендации</a>
+<a class="text-link" href="/books/{id}/stats/reading?days=7">Чтение и продажи</a>
 <a class="text-link" href="/me/stats/continuations">Статистика продолжений</a>
 <a class="text-link" href="/me/books/{id}/settings/delete">Удаление книги</a>
 </div></details>

@@ -208,6 +208,7 @@ def check_repository(root: Path = ROOT) -> list[str]:
                 and key in {
                     ("GET", "/odmen/audience", "page", "administrator"),
                     ("GET", "/odmen/audience/books", "books::page", "administrator"),
+                    ("GET", "/odmen/audience/commerce", "commerce::page", "administrator"),
                     ("GET", "/odmen/audience/groups", "groups::page", "administrator"),
                     ("GET", "/odmen/audience/returns", "returns::page", "administrator"),
                     ("GET", "/odmen/audience/visits", "visits::page", "administrator"),

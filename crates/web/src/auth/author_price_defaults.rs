@@ -119,7 +119,7 @@ pub(super) fn account_form(
 <input type="hidden" name="csrf_token" value="{csrf}">
 <input type="hidden" name="expected_revision" value="{revision}">
 <label for="account-chapter-price">Цена новой платной главы по умолчанию (PC)</label>
-<input class="ui-input" id="account-chapter-price" name="price_pc" type="text" inputmode="decimal" pattern="[0-9]+([.,][0-9]{1,2})?" maxlength="20" value="{price}" required>
+<input class="ui-input" id="account-chapter-price" name="price_pc" type="text" inputmode="decimal" pattern="[0-9]+([.,][0-9]{{1,2}})?" maxlength="20" value="{price}" required>
 <p>0 — не предлагать цену. Книги без собственной настройки наследуют это значение.</p>
 {discount}<button class="ui-button" type="submit">Сохранить цену автора</button></form></section>"#,
         csrf = pages::escape_html(csrf),
@@ -156,7 +156,7 @@ pub(super) fn book_form(
 <input type="hidden" name="csrf_token" value="{csrf}">
 <input type="hidden" name="expected_revision" value="{revision}">
 <label for="book-price-minor">Собственная цена (PC)</label>
-<input class="ui-input" id="book-price-minor" name="price_pc" type="text" inputmode="decimal" pattern="[0-9]+([.,][0-9]{1,2})?" maxlength="20" value="{value}" placeholder="Наследовать настройку автора">
+<input class="ui-input" id="book-price-minor" name="price_pc" type="text" inputmode="decimal" pattern="[0-9]+([.,][0-9]{{1,2}})?" maxlength="20" value="{value}" placeholder="Наследовать настройку автора">
 <p>Настройка автора: {author} PC. Действующее значение: {effective} PC. Пустое поле — наследовать, 0 — не предлагать цену.</p>
 {discount}<button class="ui-button" type="submit">Сохранить цену книги</button></form></section>"#,
         csrf = pages::escape_html(csrf),
