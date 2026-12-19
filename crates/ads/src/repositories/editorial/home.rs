@@ -347,7 +347,11 @@ pub(super) fn cards_from_rows(
                     }),
                 )
             }
-            (None, None, None) => (Source::Organic, 1, HomeCard::Organic { book_id, title }),
+            (None, None, None) => (
+                Source::Organic,
+                pacing.map_or(1, |s| s.organic_weight(book_id, now_epoch)),
+                HomeCard::Organic { book_id, title },
+            ),
             _ => return Err(EditorialError::Unavailable),
         };
         // Score only the already bounded candidate pool. No per-book

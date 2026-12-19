@@ -41,7 +41,7 @@ impl PgFlowEngine {
         if !ids.is_empty() {
             closed = sqlx::query_scalar(
                 "WITH closed AS (
-                   UPDATE public.flow_reading_sessions SET closed_at=$1
+                   UPDATE public.flow_reading_sessions SET closed_at=$1,quality_pending=true
                    WHERE sid=ANY($2::bigint[]) RETURNING sid,closed_at,guest
                  ), rollup AS (
                    INSERT INTO public.flow_reading_daily AS prev

@@ -1,4 +1,5 @@
 //! Isolated reading-session evidence model. No production identity or runtime wiring.
+pub mod attribution;
 pub mod grant;
 pub mod transport;
 

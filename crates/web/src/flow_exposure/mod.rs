@@ -120,6 +120,7 @@ impl ObservationIssuer for DisabledIssuer {
 
 #[derive(Clone)]
 pub struct Runtime {
+    session_cache: Arc<session_report::Cache>,
     accounts: PgAccounts,
     cookies: CookiePolicy,
     store: PgExposure,
@@ -150,6 +151,7 @@ impl Runtime {
         });
         (
             Self {
+                session_cache: Arc::default(),
                 accounts,
                 cookies: CookiePolicy { origin, secure },
                 store: store.clone(),

@@ -143,6 +143,9 @@ pub(super) async fn page(
             .cookies
             .session_token(&headers)
             .ok_or(StatusCode::UNAUTHORIZED)?;
+        let _auth = crate::flow_navigation::admit_auth()
+            .await
+            .ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
         let actor = state
             .accounts
             .session_actor(&session_token_digest(&token))
@@ -167,6 +170,9 @@ pub(super) async fn page(
         Ok(None) => {}
         Err(_) => return secure(StatusCode::BAD_REQUEST),
     }
+    let Some(_report) = crate::flow_navigation::admit() else {
+        return secure(StatusCode::SERVICE_UNAVAILABLE);
+    };
     let Ok(dataset) = selection.dataset(state.compact_only) else {
         return secure(StatusCode::BAD_REQUEST);
     };

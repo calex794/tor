@@ -10,9 +10,16 @@ use sha2::{Digest, Sha256};
 use sqlx::Row;
 use std::collections::{BTreeMap, BTreeSet};
 
+mod catalog_snapshot;
+pub use catalog_snapshot::ReadingCatalogueSnapshot;
+mod duration;
+pub use duration::{
+    DurationCounts, DurationFilter, DurationItem, DurationReport, DurationView, ReadingPresence,
+};
 mod issuer;
 mod lifecycle;
 mod project;
+mod quality;
 mod report;
 pub use report::{ReadingSessionDay, ReadingSessionReport};
 
