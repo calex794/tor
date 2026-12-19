@@ -290,3 +290,32 @@ async fn opening_forms(app: &Router, session: &str, revoked: &str, location: &st
     println!("ENOT_OPENING_NATIVE_SETTINGS_REVISION_AND_INHERITANCE_HTTP_OK");
     println!("ENOT_OPENING_UNIFIED_CREATION_REPLAY_HTTP_OK");
 }
+
+pub(super) async fn published_catalog_card(app: &Router, book_id: i64) {
+    let gallery = send(
+        app,
+        request("GET", "/catalog?genre=fantasy", "", "", ORIGIN),
+    )
+    .await;
+    assert_eq!(gallery.status(), StatusCode::OK);
+    let html = body_of(gallery).await;
+    let href = format!("href=\"/books/{book_id}\"");
+    assert!(html.contains(&href));
+    assert!(html.contains("book-mini-card__meta"));
+    assert!(!html.contains("Alice Voyager"));
+
+    // V5 cards show genres; the original author remains searchable.
+    let by_author = send(
+        app,
+        request(
+            "GET",
+            "/catalog?q=Alice&genre=fantasy&sort=relevance",
+            "",
+            "",
+            ORIGIN,
+        ),
+    )
+    .await;
+    assert_eq!(by_author.status(), StatusCode::OK);
+    assert!(body_of(by_author).await.contains(&href));
+}
