@@ -198,6 +198,28 @@ img.book-cover-xl { display: block; height: auto; object-fit: cover; }
 .book-detail-page .owner-toc-title > :first-child { flex-basis: 100%; }
 .book-detail-page .owner-toc-actions { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
 
+/* BOOK-V14-04: three real public collection previews below book actions. */
+.book-detail-v14__collections { padding: 11px; border: 1px solid var(--border-color); border-radius: 12px; background: var(--bg-surface); min-width: 0; }
+.book-detail-v14__collection-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 5px; margin-bottom: 8px; }
+.book-detail-v14__collection-heading h2 { margin: 0; font-size: 13px; font-weight: 700; }
+.book-detail-v14__collection-heading a { flex-shrink: 0; font-size: 11px; }
+.book-detail-v14__collection-list { list-style: none; padding: 0; margin: 0; }
+.book-detail-v14__collection-list li + li { border-top: 1px solid var(--border-color); }
+.book-detail-v14__collection-item { display: flex; align-items: center; gap: 8px; padding: 7px 0; color: var(--text-main); text-decoration: none; min-width: 0; }
+.book-detail-v14__collection-covers { width: 40px; height: 39px; flex: 0 0 40px; position: relative; }
+.book-detail-v14__collection-covers > * { position: absolute; width: 23px; height: 33px; object-fit: cover; background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: 3px; }
+.book-detail-v14__collection-covers > :first-child { top: 0; left: 0; transform: rotate(-6deg); }
+.book-detail-v14__collection-covers > :nth-child(2) { top: 5px; left: 15px; transform: rotate(5deg); }
+.book-detail-v14__collection-copy { display: grid; min-width: 0; gap: 3px; font-size: 12px; overflow-wrap: anywhere; }
+.book-detail-v14__collection-copy small, .book-detail-v14__collection-empty { font-size: 11px; color: var(--text-muted); }
+.book-detail-v14__collection-add { display: block; margin-top: 8px; padding-top: 9px; border-top: 1px solid var(--border-color); font-size: 12px; font-weight: 600; }
+@media (max-width: 700px) {
+  .book-detail-v14__collections { grid-column: 1 / -1; grid-area: collections; }
+  .book-detail-v14 .book-hero-card:has(.book-detail-v14__collections), .book-detail-v14 .book-hero-card:has(.book-detail-v14__collections):not(:has(.book-detail-v14__right > section)) {
+    grid-template-areas: "crumb crumb" "cover info" "actions actions" "secondary secondary" "ratings ratings" "description description" "owner owner" "purchase purchase" "chapters chapters" "related related" "discussion discussion" "collections collections" "right right";
+  }
+}
+
 /* BOOK-V14-01: one canonical book geometry across site appearance modes.
    Keep the shared tokens, server-owned forms and script-free CSP. */
 .book-detail-v14 { padding: 8px 0 42px; }
@@ -384,26 +406,4 @@ img.book-cover-xl { display: block; height: auto; object-fit: cover; }
 }
 .book-detail-v14 .chapter-toc__item .book-detail-v14__read {
   background: transparent;
-}
-
-/* BOOK-V14-04: three real public collection previews below book actions. */
-.book-detail-v14__collections { padding: 11px; border: 1px solid var(--border-color); border-radius: 12px; background: var(--bg-surface); min-width: 0; }
-.book-detail-v14__collection-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 5px; margin-bottom: 8px; }
-.book-detail-v14__collection-heading h2 { margin: 0; font-size: 13px; font-weight: 700; }
-.book-detail-v14__collection-heading a { flex-shrink: 0; font-size: 11px; }
-.book-detail-v14__collection-list { list-style: none; padding: 0; margin: 0; }
-.book-detail-v14__collection-list li + li { border-top: 1px solid var(--border-color); }
-.book-detail-v14__collection-item { display: flex; align-items: center; gap: 8px; padding: 7px 0; color: var(--text-main); text-decoration: none; min-width: 0; }
-.book-detail-v14__collection-covers { width: 40px; height: 39px; flex: 0 0 40px; position: relative; }
-.book-detail-v14__collection-covers > * { position: absolute; width: 23px; height: 33px; object-fit: cover; background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: 3px; }
-.book-detail-v14__collection-covers > :first-child { top: 0; left: 0; transform: rotate(-6deg); }
-.book-detail-v14__collection-covers > :nth-child(2) { top: 5px; left: 15px; transform: rotate(5deg); }
-.book-detail-v14__collection-copy { display: grid; min-width: 0; gap: 3px; font-size: 12px; overflow-wrap: anywhere; }
-.book-detail-v14__collection-copy small, .book-detail-v14__collection-empty { font-size: 11px; color: var(--text-muted); }
-.book-detail-v14__collection-add { display: block; margin-top: 8px; padding-top: 9px; border-top: 1px solid var(--border-color); font-size: 12px; font-weight: 600; }
-@media (max-width: 700px) {
-  .book-detail-v14__collections { grid-column: 1 / -1; grid-area: collections; }
-  .book-detail-v14 .book-hero-card:has(.book-detail-v14__collections), .book-detail-v14 .book-hero-card:has(.book-detail-v14__collections):not(:has(.book-detail-v14__right > section)) {
-    grid-template-areas: "crumb crumb" "cover info" "actions actions" "secondary secondary" "ratings ratings" "description description" "owner owner" "purchase purchase" "chapters chapters" "related related" "discussion discussion" "collections collections" "right right";
-  }
 }
