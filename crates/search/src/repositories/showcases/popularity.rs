@@ -5,14 +5,14 @@ use crate::domain::SearchError;
 use std::time::Duration;
 
 mod cache;
+mod generation;
 mod live;
 mod period_batch;
-mod generation;
 mod rank_cache;
 pub use cache::DayPopularityCache;
 pub use generation::{HomeRankEntry, HomeRankGeneration, HomeRankPeriod};
+pub use period_batch::{PeriodScore, MAX_PERIOD_SCORE_BATCH};
 pub use rank_cache::HomeRanksCache;
-pub use period_batch::{MAX_PERIOD_SCORE_BATCH, PeriodScore};
 
 const MAX_DAY_CANDIDATES: i64 = 512;
 

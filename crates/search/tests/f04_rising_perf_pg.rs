@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use sqlx::PgPool;
 use tor_search::{
     repositories::showcases::{
-        PERIOD_POPULARITY_LAST_SEEN_SQL, PERIOD_POPULARITY_REFERENCE_SQL, PgShowcases,
+        PgShowcases, PERIOD_POPULARITY_LAST_SEEN_SQL, PERIOD_POPULARITY_REFERENCE_SQL,
         RISING_SHOWCASE_SQL,
     },
     services::showcases::RisingShowcases,
@@ -128,5 +128,4 @@ async fn f_04_rising_plan_on_100k_books_and_100k_completions() {
         );
     }
     tx.commit().await.unwrap();
-
 }

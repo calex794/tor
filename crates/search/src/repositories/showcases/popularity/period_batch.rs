@@ -1,7 +1,7 @@
 //! HOME-RANK-02A: bounded, refresh-only exact score candidate.
 //! No request path, identity table or globally consistent generation is
 //! introduced here. The caller must handle cross-batch invalidation.
-use super::{PERIOD_POPULARITY_LAST_SEEN_SQL, PgShowcases};
+use super::{PgShowcases, PERIOD_POPULARITY_LAST_SEEN_SQL};
 use crate::domain::SearchError;
 use std::time::Duration;
 
@@ -81,13 +81,12 @@ impl PgShowcases {
         if until_epoch > current_hour {
             return Err(SearchError::Invalid);
         }
-        let raw: Vec<(i64, i64, i64, i64, i64)> =
-            sqlx::query_as(PERIOD_POPULARITY_LAST_SEEN_SQL)
-                .bind(until_epoch)
-                .bind(ids)
-                .fetch_all(&mut *tx)
-                .await
-                .map_err(|_| SearchError::Unavailable)?;
+        let raw: Vec<(i64, i64, i64, i64, i64)> = sqlx::query_as(PERIOD_POPULARITY_LAST_SEEN_SQL)
+            .bind(until_epoch)
+            .bind(ids)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(|_| SearchError::Unavailable)?;
         tx.commit().await.map_err(|_| SearchError::Unavailable)?;
 
         if raw.len() > ids.len()

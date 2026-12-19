@@ -1,5 +1,5 @@
 //! Bounded complete rank generation, built off the HTTP path.
-use super::{MAX_DAY_CANDIDATES, MAX_PERIOD_SCORE_BATCH, PgShowcases};
+use super::{PgShowcases, MAX_DAY_CANDIDATES, MAX_PERIOD_SCORE_BATCH};
 use crate::domain::SearchError;
 use std::time::Duration;
 
@@ -144,8 +144,11 @@ impl HomeRankGeneration {
         // top-list union, and no per-book history or identity in the cache.
         for list in &mut self.lists {
             list.sort_unstable_by(|a, b| {
-                (b.score, b.current_readers, b.book_id)
-                    .cmp(&(a.score, a.current_readers, a.book_id))
+                (b.score, b.current_readers, b.book_id).cmp(&(
+                    a.score,
+                    a.current_readers,
+                    a.book_id,
+                ))
             });
             list.truncate(MAX_DAY_CANDIDATES as usize);
         }
@@ -168,7 +171,11 @@ impl PgShowcases {
     }
 
     async fn build_home_rank_inner(&self) -> Result<HomeRankGeneration, SearchError> {
-        let mut tx = self.pool.begin().await.map_err(|_| SearchError::Unavailable)?;
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|_| SearchError::Unavailable)?;
         for statement in [
             "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY",
             "SET LOCAL statement_timeout='1500ms'",
@@ -251,13 +258,26 @@ mod tests {
     fn minimum_signal_and_rising_tie_break_are_separate() {
         let mut generation = HomeRankGeneration::new(3_600_000);
         generation
-            .add(&[1, 2, 3, 4], &[(1, 2, 5, 6, 9, 2), (2, 3, 6, 6, 9, 3),
-                (3, 1, 2, 2, 2, 0), (4, 3, 3, 5, 8, 4)])
+            .add(
+                &[1, 2, 3, 4],
+                &[
+                    (1, 2, 5, 6, 9, 2),
+                    (2, 3, 6, 6, 9, 3),
+                    (3, 1, 2, 2, 2, 0),
+                    (4, 3, 3, 5, 8, 4),
+                ],
+            )
             .unwrap();
         let day = generation.entries(HomeRankPeriod::Day);
-        assert_eq!(day.iter().map(|r| r.book_id).collect::<Vec<_>>(), vec![4, 2]);
+        assert_eq!(
+            day.iter().map(|r| r.book_id).collect::<Vec<_>>(),
+            vec![4, 2]
+        );
         let rising = generation.entries(HomeRankPeriod::Rising);
-        assert_eq!(rising.iter().map(|r| r.book_id).collect::<Vec<_>>(), vec![2, 1]);
+        assert_eq!(
+            rising.iter().map(|r| r.book_id).collect::<Vec<_>>(),
+            vec![2, 1]
+        );
     }
 
     #[test]

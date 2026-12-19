@@ -2,8 +2,8 @@ use super::{BOOK, SECOND_CHAPTER, SECOND_VERSION};
 use sqlx::PgPool;
 use tor_search::{
     repositories::showcases::{
-        PgShowcases, DAY_POPULARITY_SQL, PERIOD_POPULARITY_LAST_SEEN_SQL,
-        PERIOD_POPULARITY_REFERENCE_SQL, PeriodScore, HomeRankPeriod, HomeRanksCache,
+        HomeRankPeriod, HomeRanksCache, PeriodScore, PgShowcases, DAY_POPULARITY_SQL,
+        PERIOD_POPULARITY_LAST_SEEN_SQL, PERIOD_POPULARITY_REFERENCE_SQL,
     },
     SearchError,
 };
@@ -206,7 +206,9 @@ pub(super) async fn verify(pool: &PgPool) {
         (HomeRankPeriod::Rising, Some(2)),
     ] {
         assert_eq!(
-            generation.entries(period).iter()
+            generation
+                .entries(period)
+                .iter()
                 .find(|entry| entry.book_id == BOOK as u64)
                 .map(|entry| entry.score),
             expected
