@@ -290,6 +290,29 @@ async fn audience_admin_live_authority_real_c_progress_replay_and_database_failu
         assert_eq!(response.status(), StatusCode::BAD_REQUEST);
         private(&response);
     }
+    for (cookie, status) in [
+        ("", StatusCode::UNAUTHORIZED),
+        (cookies[1].as_str(), StatusCode::FORBIDDEN),
+        (cookies[2].as_str(), StatusCode::FORBIDDEN),
+        (cookies[0].as_str(), StatusCode::OK),
+    ] {
+        let response = call(
+            &app,
+            "GET",
+            "/odmen/audience?view=publication_trends&days=7",
+            cookie,
+            "",
+            "",
+        )
+        .await;
+        assert_eq!(response.status(), status);
+        private(&response);
+        let html = page(response).await;
+        assert_eq!(
+            html.contains("flow-publication-trends"),
+            status == StatusCode::OK
+        );
+    }
     let sales = format!("/odmen/audience/commerce?days=7&book_id={book}");
     for (cookie, status) in [
         ("", StatusCode::UNAUTHORIZED),

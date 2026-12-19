@@ -12,7 +12,9 @@ use tokio::time::{timeout_at, Instant};
 use tor_accounts::services::security::session_token_digest;
 use tor_commerce::repositories::book_sales::{BookSalesReport, PgBookSales, SalesPeriod};
 use tor_reading::{
-    repositories::audience::{CompletionReturnReport, PgAudience, PublicationTrends},
+    repositories::audience::{
+        ChapterContinuationReport, CompletionReturnReport, PgAudience, PublicationTrends,
+    },
     services::audience::ClosedBookEvidenceReport,
 };
 use tor_recommendations::repositories::exposure::{BookReadingReport, DurationItem, PgFlowEngine};
@@ -76,16 +78,20 @@ pub(super) async fn page(
         .await
         .ok()
         .and_then(Result::ok);
-    let publication = timeout_at(work, audience.publication_trends(days, Some(id)))
-        .await
-        .ok()
-        .and_then(Result::ok);
     let sales = PgBookSales::new(state.accounts.pool().clone());
     let finance = timeout_at(work, sales.report(id, days, Some(actor)))
         .await
         .ok()
         .and_then(Result::ok)
         .flatten();
+    let publication = timeout_at(work, audience.publication_trends(days, Some(id)))
+        .await
+        .ok()
+        .and_then(Result::ok);
+    let continuation = timeout_at(work, audience.author_book_continuation(days, id))
+        .await
+        .ok()
+        .and_then(Result::ok);
     // Revocation or transfer during the optional reads must not disclose
     // previously authorized data. No cross-user or cross-role report cache.
     match timeout_at(deadline, participant(&state, &headers, id)).await {
@@ -101,6 +107,7 @@ pub(super) async fn page(
         returns.as_ref(),
         finance.as_ref(),
         publication.as_ref(),
+        continuation.as_ref(),
     );
     let mut response = private_response(
         pages::private_account_layout("Чтение и продажи", "Статистика книги", &body),
@@ -138,6 +145,7 @@ fn render(
     returns: Option<&CompletionReturnReport>,
     finance: Option<&BookSalesReport>,
     publication: Option<&PublicationTrends>,
+    continuation: Option<&ChapterContinuationReport>,
 ) -> String {
     let id = report.book.id;
     let mut body = format!(
@@ -233,6 +241,7 @@ fn render(
         write!(body, "<p>D{horizon}: {text}</p>").expect("String");
     }
     publication_section(&mut body, publication);
+    continuation_section(&mut body, continuation);
     sales_section(&mut body, finance, false);
     body.push_str("</div></section>");
     body
@@ -309,4 +318,35 @@ pub(super) fn publication_section(body: &mut String, report: Option<&Publication
         )
         .expect("String");
     }
+}
+
+fn continuation_section(body: &mut String, report: Option<&ChapterContinuationReport>) {
+    body.push_str(r#"<section data-testid="flow-chapter-continuation"><h2>Продолжение чтения</h2><p>Доля зарегистрированных аккаунтов с подтверждённым началом другой главы этой же книги в течение 7 суток после первого завершения в выбранном зрелом периоде. Это не обязательно следующая по номеру глава, не гостевой трафик и не переход по кнопке. Минимум 20 аккаунтов для вывода.</p>"#);
+    if let Some(report) = report {
+        write!(
+            body,
+            "<p>Когорты завершений до {} (не включая), окно наблюдения 7 суток.</p>",
+            pages::escape_html(&report.mature_until_day)
+        )
+        .expect("String");
+    }
+    for (label, counts) in [
+        ("Текущая когорта", report.and_then(|r| r.current)),
+        ("Предыдущая когорта", report.and_then(|r| r.previous)),
+    ] {
+        let value = match counts {
+            Some(c) if c.enrolled >= 20 => {
+                format!(
+                    "{} из {} ({:.1} %)",
+                    c.continued,
+                    c.enrolled,
+                    c.continued as f64 * 100.0 / c.enrolled as f64
+                )
+            }
+            Some(_) => "Малая выборка".into(),
+            None => "Нет полной подтверждённой выборки".into(),
+        };
+        write!(body, "<p>{label}: {value}</p>").expect("String");
+    }
+    body.push_str("</section>");
 }

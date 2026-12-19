@@ -87,3 +87,12 @@ The authorized author page uses indexed single-book period reads with a
 4,097-row sentinel, not a full-catalogue scan. This is a bounded initial
 implementation, not a precomputed high-volume per-book projection. Explicit
 requests are not proof of chapter-to-chapter reading transitions.
+
+Author continuation uses two adjacent mature completion cohorts ending seven
+closed UTC days ago. One account per book and cohort is enrolled at its first
+retained verified completion in that cohort. Another verified chapter start
+strictly after completion and within 168 hours is a continuation. A missing
+or mismatched proof or either 4,097-row sentinel makes results unknown;
+counts below 20 accounts are suppressed in HTML. This is not an immediate
+next-chapter click or a guest measure. The initial author drilldown is a
+bounded indexed read, not yet precomputed for high-volume books.
