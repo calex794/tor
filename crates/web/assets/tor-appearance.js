@@ -206,7 +206,7 @@
         const row = document.createElement("div");
         row.className = "site-header-search__history-row";
         const link = document.createElement("a");
-        link.href = "/catalog?" + new URLSearchParams({ q: term });
+        link.href = "/catalog?" + new URLSearchParams({ q: term, sort: "relevance" });
         link.textContent = term;
         link.addEventListener("click", function () { remember(term); });
         const remove = document.createElement("button");
@@ -343,7 +343,7 @@
       if (query) {
         const all = document.createElement("a");
         all.className = "site-header-search__result site-header-search__all";
-        all.href = "/catalog?" + new URLSearchParams({ q: query });
+        all.href = "/catalog?" + new URLSearchParams({ q: query, sort: "relevance" });
         all.textContent = "Все результаты по «" + query + "»";
         all.addEventListener("click", function () { remember(query); });
         addOption(all);
