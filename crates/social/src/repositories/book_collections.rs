@@ -403,7 +403,7 @@ impl PgBookCollections {
     }
 }
 
-/// A public collection card, with at most four Basic book previews.
+/// A public collection card, with at most four viewer-visible book previews.
 /// Private/deleted collections and hidden books never enter this projection.
 #[derive(Clone, Debug)]
 pub struct CollectionHomePreview {
@@ -414,13 +414,20 @@ pub struct CollectionHomePreview {
 }
 
 impl PgBookCollections {
-    pub async fn home_previews(&self) -> Result<Vec<CollectionHomePreview>, CollectionError> {
+    pub async fn home_previews(
+        &self,
+        digest: Option<&[u8; 32]>,
+    ) -> Result<Vec<CollectionHomePreview>, CollectionError> {
         let mut tx = self.pool.begin().await?;
         sqlx::query("SET LOCAL statement_timeout='100ms'")
             .execute(&mut *tx)
             .await?;
         let rows = sqlx::query(
-            "WITH heads AS MATERIALIZED (
+            "WITH viewer AS MATERIALIZED (
+               SELECT u.id,u.adult_enabled FROM sessions s
+               JOIN users u ON u.id=s.user_id AND u.account_state='active'
+               WHERE s.token_hash=$1::bytea AND s.revoked_at IS NULL AND s.expires_at>now()
+             ), heads AS MATERIALIZED (
                SELECT id,title FROM social_book_collections
                WHERE visibility='public' AND deleted_at IS NULL
                ORDER BY id DESC LIMIT 24
@@ -431,9 +438,27 @@ impl PgBookCollections {
                FROM (
                  SELECT b.id,i.added_at,count(*) OVER() AS total_visible
                  FROM social_book_collection_items i JOIN books b ON b.id=i.book_id
+                 LEFT JOIN viewer v ON true
                  WHERE i.collection_id=h.id
                    AND b.visibility='public' AND b.visibility_status='active'
-                   AND b.access_level='basic'
+                   AND (
+                     b.access_level='basic'
+                     OR (b.access_level='adult' AND v.adult_enabled)
+                     OR (b.access_level='pro_adult' AND EXISTS (
+                       SELECT 1 FROM user_level_grants g
+                       WHERE g.user_id=v.id AND g.level='pro_adult' AND g.is_active
+                     ))
+                   )
+                   AND NOT EXISTS (
+                     SELECT 1 FROM rec_book_preferences p WHERE p.user_id=v.id
+                       AND p.book_id=b.id AND p.hidden AND p.expires_at>now()
+                   )
+                   AND NOT EXISTS (
+                     SELECT 1 FROM rec_topic_preferences p WHERE p.user_id=v.id
+                       AND (b.genres && p.excluded_genres OR b.tags && p.excluded_tags
+                         OR b.fandoms && p.excluded_fandoms
+                         OR b.owner_user_id=ANY(p.excluded_owner_ids))
+                   )
                    AND b.lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')
                    AND NOT b.admin_hold AND NOT b.is_deleted
                  ORDER BY i.added_at,b.id LIMIT 4
@@ -441,6 +466,7 @@ impl PgBookCollections {
              ) p
              WHERE p.visible_count>0 ORDER BY h.id DESC LIMIT 8",
         )
+        .bind(digest.map(|digest| digest.as_slice()))
         .fetch_all(&mut *tx)
         .await?;
         tx.commit().await?;
