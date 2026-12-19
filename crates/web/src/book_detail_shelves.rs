@@ -145,12 +145,15 @@ pub(super) async fn attach(
     state: &AppState,
     headers: &HeaderMap,
     book: i64,
+    has_creator: bool,
     html: Html<String>,
     issuer: Option<&dyn ObservationIssuer>,
 ) -> Html<String> {
     let result = tokio::time::timeout(Duration::from_millis(150), async {
         let related = async {
-            if !crate::product_defaults::enabled("TOR_RECOMMENDATIONS_ENABLED") {
+            // The canonical book projection already checks active owner membership.
+            // No owner means no creator or team shelf; other shelves remain independent.
+            if !has_creator || !crate::product_defaults::enabled("TOR_RECOMMENDATIONS_ENABLED") {
                 return None;
             }
             let catalog = state.postgres.as_ref()?;

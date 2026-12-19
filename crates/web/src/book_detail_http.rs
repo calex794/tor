@@ -103,6 +103,7 @@ pub(super) async fn book_detail(
                 &state,
                 &headers,
                 id,
+                presentation.creator_user_id.is_some(),
                 html,
                 editorial_http::display::issuer(&observation),
             )
