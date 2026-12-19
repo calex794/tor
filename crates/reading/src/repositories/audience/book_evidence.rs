@@ -13,8 +13,50 @@ impl PgAudience {
         until_epoch: i64,
         book_ids: &[i64],
     ) -> Result<ClosedBookEvidenceReport, AudienceError> {
+        self.book_evidence(days, until_epoch, book_ids, false).await
+    }
+
+    /// Smaller optional budget for one authorized author-book page.
+    pub async fn author_book_evidence(
+        &self,
+        days: i32,
+        until_epoch: i64,
+        book: i64,
+    ) -> Result<ClosedBookEvidenceReport, AudienceError> {
+        self.book_evidence(days, until_epoch, &[book], true).await
+    }
+
+    async fn book_evidence(
+        &self,
+        days: i32,
+        until_epoch: i64,
+        book_ids: &[i64],
+        bounded: bool,
+    ) -> Result<ClosedBookEvidenceReport, AudienceError> {
         let ids = validate(days, until_epoch, book_ids)?;
-        let mut tx = self.begin_report(ReportTimeout::StatementAndLock).await?;
+        let mut tx = if bounded {
+            self.pool
+                .begin_with(
+                    "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
+                     SET LOCAL statement_timeout='100ms'; SET LOCAL lock_timeout='25ms';
+                     SET LOCAL transaction_timeout='120ms'; SET LOCAL work_mem='2MB';
+                     SET LOCAL max_parallel_workers_per_gather=0",
+                )
+                .await
+                .map_err(unavailable)?
+        } else {
+            self.begin_report(ReportTimeout::StatementAndLock).await?
+        };
+        if !bounded {
+            sqlx::query(
+                "SELECT set_config('transaction_timeout','850ms',true),
+                        set_config('work_mem','2MB',true),
+                        set_config('max_parallel_workers_per_gather','0',true)",
+            )
+            .execute(&mut *tx)
+            .await
+            .map_err(unavailable)?;
+        }
         let clock = sqlx::query(
             "SELECT extract(epoch FROM (date_trunc('hour',transaction_timestamp() AT TIME ZONE 'UTC')
                 AT TIME ZONE 'UTC'))::bigint AS latest,

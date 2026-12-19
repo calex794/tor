@@ -58,8 +58,8 @@ class RilExposureTests(unittest.TestCase):
     def test_current_contract_is_loopback_and_off_by_default(self):
         self.assertEqual(check_repository(self.root), [])
         report = fingerprint(self.root)
-        self.assertEqual(report["route_bindings"], 491)  # Includes search suggestions.
-        self.assertEqual(report["route_pairs"], 488)
+        self.assertEqual(report["route_bindings"], 493)  # Includes FLOW and quick search.
+        self.assertEqual(report["route_pairs"], 490)
         self.assertEqual(len(report["sha256"]), 64)
         audit, issues = run(self.root)
         self.assertEqual(issues, [])
@@ -156,7 +156,8 @@ class RilExposureTests(unittest.TestCase):
         path = self.root / "docs/contracts/ril-route-guards-v1.json"
         original = path.read_text(encoding="utf-8")
         for route in ("/odmen/audience", "/odmen/audience/books", "/odmen/audience/groups",
-                      "/odmen/audience/returns", "/odmen/audience/visits", "/odmen/audience/funnel"):
+                      "/odmen/audience/returns", "/odmen/audience/visits", "/odmen/audience/funnel",
+                      "/odmen/audience/commerce"):
             for field, value in (("template", route + "/export"), ("policy", "session")):
                 with self.subTest(route=route, field=field):
                     data = json.loads(original)

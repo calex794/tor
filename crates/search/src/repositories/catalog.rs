@@ -49,15 +49,16 @@ WHERE visibility='public' AND visibility_status='active' AND access_level='basic
 ORDER BY id ASC LIMIT $3"
 );
 
+// Keep the newest keyset identity near the SQL prefix for pg_stat_activity.
 const DESCENDING: &str = concat!(
     "
 SELECT id,title,target_language,author_name,genres,tags,fandoms FROM books
 WHERE visibility='public' AND visibility_status='active' AND access_level='basic' AND lifecycle_status<>'pending_deletion' AND NOT admin_hold AND NOT is_deleted
+  AND ($2::bigint = 0 OR id < $2)
   AND ($1::text = '' OR
        ",
     discovery_match!(),
     ")
-  AND ($2::bigint = 0 OR id < $2)
   AND ($4::text IS NULL OR target_language = $4)
   AND ($5::text IS NULL OR genres @> ARRAY[$5::text])
   AND ($6::text IS NULL OR tags @> ARRAY[$6::text])

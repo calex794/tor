@@ -9,7 +9,11 @@
     "TOR_SEO_MODE": [
       "disabled",
       "pilot",
-      "public"
+      "public",
+      "prepare-chapters",
+      "public-books",
+      "public-books-prepare",
+      "public-chapters"
     ]
   },
   "boolean": {
@@ -114,16 +118,16 @@
       "reason": "Explicit support-reply purpose; verified recipient and managed runtime required."
     },
     "TOR_SEO_HTTP_READY": {
-      "disposition": "readiness_candidate",
-      "reason": "Replace operator acknowledgement only with real equivalent readiness evidence."
+      "disposition": "legacy_alias",
+      "reason": "Legacy staged public configuration remains accepted. Explicit named SEO scopes replace these three selectors; mixing scopes with legacy selectors is refused."
     },
     "TOR_CHAPTER_SEO_WORKER_ENABLED": {
-      "disposition": "automatic_candidate",
-      "reason": "Optional standalone prewarm selector; explicitly requested DROP-U implies strict preparation when absent. Never implies public HTTP."
+      "disposition": "legacy_alias",
+      "reason": "Legacy staged public configuration remains accepted. Explicit named SEO scopes replace these three selectors; mixing scopes with legacy selectors is refused."
     },
     "TOR_CHAPTER_SEO_HTTP_READY": {
-      "disposition": "readiness_candidate",
-      "reason": "Separate HTTP serving from background preparation; preserve receipt checks."
+      "disposition": "legacy_alias",
+      "reason": "Legacy staged public configuration remains accepted. Explicit named SEO scopes replace these three selectors; mixing scopes with legacy selectors is refused."
     }
   },
   "retired_runtime_switches": {
@@ -236,6 +240,28 @@
         "activation schema for cutover"
       ],
       "note": "No automatic planning, cutover, direct import or reader admission; explicit worker=0 is rejected for dependent profile."
+    },
+    "seo_scope": {
+      "trigger": "TOR_SEO_MODE=prepare-chapters, public-books, public-books-prepare or public-chapters",
+      "omit_if_no_explicit_override": [
+        "TOR_SEO_HTTP_READY",
+        "TOR_CHAPTER_SEO_HTTP_READY",
+        "TOR_CHAPTER_SEO_WORKER_ENABLED"
+      ],
+      "requires": [
+        "explicit operator scope",
+        "trusted origin",
+        "generation and FREE S3 for preparation",
+        "explicit PACK reader for full chapter scope",
+        "existing per-book/per-chapter proofs"
+      ],
+      "note": "No old public-mode default change; do not mix named scopes and old flags. Scope does not establish edge or live migration readiness."
     }
+  },
+  "canonical_migration": {
+    "command": "--check-runtime-canonical",
+    "read_only": true,
+    "accepted_legacy_names": 6,
+    "removal_gate": "Validated live config has no aliases and compatible rollback is proven. Historical paid write path requires storage acceptance."
   }
 }

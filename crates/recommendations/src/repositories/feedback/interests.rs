@@ -122,6 +122,15 @@ impl PgRecommendations {
         actor: i64,
         session_digest: &[u8; 32],
     ) -> Result<ReaderInterests, FeedbackError> {
+        self.discovery_interests(actor, session_digest, None).await
+    }
+
+    pub(super) async fn discovery_interests(
+        &self,
+        actor: i64,
+        session_digest: &[u8; 32],
+        connection: Option<&mut sqlx::PgConnection>,
+    ) -> Result<ReaderInterests, FeedbackError> {
         if actor <= 0 {
             return Err(FeedbackError::Invalid);
         }
@@ -137,12 +146,13 @@ impl PgRecommendations {
              )) authorized
              LEFT JOIN bounded_terms w ON w.position<=128"
         );
-        let rows: Vec<(Option<String>, Option<String>, Option<i32>)> =
-            sqlx::query_as(sqlx::AssertSqlSafe(sql))
-                .bind(actor)
-                .bind(session_digest.as_slice())
-                .fetch_all(&self.pool)
-                .await?;
+        let query = sqlx::query_as(sqlx::AssertSqlSafe(sql))
+            .bind(actor)
+            .bind(session_digest.as_slice());
+        let rows: Vec<(Option<String>, Option<String>, Option<i32>)> = match connection {
+            Some(conn) => query.fetch_all(conn).await?,
+            None => query.fetch_all(&self.pool).await?,
+        };
         if rows.is_empty() {
             return Err(FeedbackError::Forbidden);
         }

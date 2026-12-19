@@ -134,10 +134,14 @@ async fn public_reading_http_renders_safe_markdown_and_blocks_paid_text() {
     assert!(!page_two.contains("PRIVATE-PAID-MARKER"));
     let (status, book) = get(app.clone(), "/books/1").await;
     assert_eq!(status, StatusCode::OK);
-    assert!(book.contains("Глава 1. Начало истории"));
+    assert!(book.contains("book-detail-v14__number\">1</span>"));
+    assert!(book.contains("book-detail-v14__chapter-name\">Начало истории</span>"));
     assert!(book.contains("href=\"/reader/101\""));
     assert!(book.contains("href=\"/reader/103\""));
-    assert!(book.contains("Платная · нужен доступ"));
+    assert!(book.contains("chapter-toc__item--paid"));
+    assert!(book.contains("book-detail-v14__read\" href=\"/reader/101\""));
+    assert!(!book.contains("book-detail-v14__read\" href=\"/reader/103\""));
+    assert!(!book.contains("Платная · нужен доступ"));
     assert!(!book.contains("PRIVATE-PAID-MARKER"));
     assert!(!book.contains("Секретный черновик"));
     assert!(!book.contains("Запланированная глава"));

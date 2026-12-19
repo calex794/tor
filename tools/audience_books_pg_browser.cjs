@@ -131,7 +131,9 @@ async function periods(page, days) {
     await adminPage.goto(base+'/me');
     await adminPage.locator('a[href="/odmen/audience"]').click();
     await adminPage.waitForURL('**/odmen/audience');
-    await adminPage.locator('a[href^="/odmen/audience/books"]').click();
+    const booksLink = adminPage.getByTestId('audience-books-link');
+    assert.equal(await booksLink.getAttribute('href'), '/odmen/audience/books?days=7');
+    await booksLink.click();
     await adminPage.waitForURL(url => url.pathname === '/odmen/audience/books');
     await filter(adminPage,7,genre,tag);
     await periods(adminPage,7);

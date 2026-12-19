@@ -1557,11 +1557,11 @@ img.home-spotlight-card__cover {
 @media (max-width: 1100px) {
   .site-header .site-header__inner,
   .site-header .site-header__inner:has(.site-header__auth a[href="/me/books"]) {
-    grid-template-columns: 44px minmax(0,1fr) auto; gap: 8px;
+    grid-template-columns: 44px minmax(0,1fr) auto; gap: 12px;
   }
   .site-header .site-mobile-menu { display: block; position: relative; grid-column: 1; grid-row: 1; }
   .site-header .site-mobile-menu__trigger {
-    display: grid; place-items: center; width: 42px; height: 42px; padding: 0;
+    display: grid; place-items: center; width: 44px; height: 44px; padding: 0;
     border: 1px solid var(--border-color); border-radius: 8px;
     background: var(--bg-secondary); color: var(--text-main); cursor: pointer;
     list-style: none;

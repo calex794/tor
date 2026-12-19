@@ -888,6 +888,99 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
     if mail_findings is not None:
         return mail_findings
     evidence = _with_known_helpers(body, functions)
+    # Follow the exact report delegates, not arbitrary helpers with similar names.
+    flow_route = (entry["method"], entry["template"], entry["source"], entry["handler"])
+    book_report_route = flow_route in {
+        ("GET", "/books/{id}/stats", "crates/web/src/auth.rs", "book_stats_http::page"),
+        ("GET", "/books/{id}/stats/export.csv", "crates/web/src/auth.rs", "book_stats_http::export"),
+        ("GET", "/books/{id}/stats/reading", "crates/web/src/auth.rs", "book_reading_stats::page"),
+    }
+    if book_report_route:
+        reading = entry["handler"] == "book_reading_stats::page"
+        participant = functions.get("participant", "")
+        if reading:
+            try:
+                child = (root / "crates/web/src/auth/book_reading_stats.rs").read_text(encoding="utf-8")
+                if ("book_stats_http::participant" in _strip_comments(child)
+                        and "participant" not in functions):
+                    participant = _functions(
+                        (root / "crates/web/src/auth/book_stats_http.rs").read_text(encoding="utf-8")
+                    ).get("participant", "")
+            except OSError:
+                participant = ""
+        guard = all(marker in participant for marker in (
+            "match session_user(state, headers).await",
+            "Ok(Some(actor)) => actor",
+            'Ok(None) => return Err(Box::new(private_response(Redirect::to("/login"), &[])))',
+            ".active_role(actor, id)", "if member.is_none()",
+            "return Err(Box::new(deny(StatusCode::NOT_FOUND)))",
+            "Ok(actor)",
+        ))
+        work = body if reading else functions.get("load", "")
+        read = ".book_reading_report(actor, &digest, id, days, after)" if reading else ".report(id, after)"
+        before = "participant(&state, &headers, id)" if reading else "participant(state, headers, id).await?"
+        delegated = reading or (
+            "match load(&state, &headers, id, &query).await" in body
+            and "Err(response) => return *response" in body
+        )
+        ordered = (
+            read in work and before in work and work.count(before) == 2
+            and work.index(before) < work.index(read) < work.rindex(before)
+            and "crate::flow_navigation::admit()" in work
+            and "Duration::from_millis(950)" in work
+        )
+        checked = (
+            "Ok(Ok(actor)) => actor" in work and "Ok(Ok(current)) if current == actor" in work
+            and "Ok(Err(response)) => return *response" in work
+            and "Ok(Ok(_)) => return deny(StatusCode::NOT_FOUND)" in work
+        ) if reading else (
+            "let actor = participant(state, headers, id).await?" in work
+            and "if participant(state, headers, id).await? != actor" in work
+            and "return Err(Box::new(deny(StatusCode::NOT_FOUND)))" in work
+        )
+        if entry["policy"] != "scoped" or not (guard and delegated and ordered and checked):
+            errors.append(f"{label}: book analytics must prove live participant before and after bounded reading")
+        else:
+            evidence += "\n" + participant
+    continuation_owner_delegate = (
+        flow_route == ("GET", "/me/stats/continuations", "crates/web/src/auth.rs", "continuation_stats::owner")
+        and all(marker in functions.get("owner_actor", "") for marker in (
+            "crate::flow_navigation::admit_auth()", ".ok_or(StatusCode::SERVICE_UNAVAILABLE)?",
+            "super::session_user(state, headers).await",
+        ))
+        and all(marker in body for marker in (
+            "match timeout_at(work, owner_actor(&state, &headers)).await",
+            "Ok(Ok(Some(actor))) => actor",
+            'Ok(Ok(None)) => return private_response(Redirect::to("/login"), &[])',
+            ".stats_report(Some(actor), cursor)",
+            "match timeout_at(deadline, owner_actor(&state, &headers)).await",
+            "Ok(Ok(Some(current))) if current == actor => {}",
+            "Ok(Ok(_)) => return deny(StatusCode::UNAUTHORIZED)",
+            "crate::flow_navigation::admit()", "Duration::from_millis(950)",
+        ))
+        and body.index("owner_actor(&state, &headers)") < body.index(".stats_report(Some(actor), cursor)") < body.rindex("owner_actor(&state, &headers)")
+    )
+    continuation_admin_delegate = (
+        flow_route == ("GET", "/odmen/audience/continuations", "crates/web/src/auth.rs", "continuation_stats::administrator")
+        and all(marker in functions.get("admin_actor", "") for marker in (
+            ".session_token(headers)", "StatusCode::UNAUTHORIZED",
+            "crate::flow_navigation::admit_auth()", ".session_actor(&session_token_digest(&token))",
+            "if !verified.administrator", "return Err(StatusCode::FORBIDDEN)", "Ok(())",
+        ))
+        and all(marker in body for marker in (
+            "match timeout_at(work, admin_actor(&state, &headers)).await",
+            ".stats_report(None, cursor)",
+            "match timeout_at(deadline, admin_actor(&state, &headers)).await",
+            "crate::flow_navigation::admit()", "Duration::from_millis(950)",
+        ))
+        and body.count("Ok(Err(status)) => return deny(status)") == 2
+        and body.count("Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE)") >= 2
+        and body.index("admin_actor(&state, &headers)") < body.index(".stats_report(None, cursor)") < body.rindex("admin_actor(&state, &headers)")
+    )
+    if continuation_owner_delegate:
+        evidence += "\n" + functions["owner_actor"]
+    if continuation_admin_delegate:
+        evidence += "\n" + functions["admin_actor"]
     if _layer_asset_binding(entry) and entry.get("policy") != "scoped":
         errors.append(f"{label}: archived Layer image must remain actor-scoped")
     if _paid_grant_auth_binding(entry):
@@ -1010,7 +1103,13 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
         and (entry["method"], entry["template"], entry["handler"])
             == ("GET", "/odmen/audience/pages", "public_pages::page")
     )
+    audience_commerce = (
+        entry["source"] == "crates/web/src/auth/audience_http.rs"
+        and (entry["method"], entry["template"], entry["handler"])
+            == ("GET", "/odmen/audience/commerce", "commerce::page")
+    )
     audience_child = (
+        "commerce" if audience_commerce else
         "books" if audience_books else "groups" if audience_groups
         else "returns" if audience_returns else "visits" if audience_visits
         else "funnel" if audience_funnel else "canonical" if audience_canonical
@@ -1409,6 +1508,7 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
         and admin_key in {
             ("GET", "/odmen/audience", "page"),
             ("GET", "/odmen/audience/books", "books::page"),
+            ("GET", "/odmen/audience/commerce", "commerce::page"),
             ("GET", "/odmen/audience/groups", "groups::page"),
             ("GET", "/odmen/audience/returns", "returns::page"),
             ("GET", "/odmen/audience/visits", "visits::page"),
@@ -1632,12 +1732,14 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
         and entry["source"] == "crates/web/src/auth.rs"
         and (entry["method"], entry["template"], entry["handler"])
             == ("GET", "/odmen/audience/continuations", "continuation_stats::administrator")
-        and all(marker in body for marker in (
-            "session_token_digest(&token)", "session_actor(",
-            "if !verified.administrator", "StatusCode::FORBIDDEN",
-            "StatusCode::UNAUTHORIZED", ".stats_report(None, cursor)",
+        and (continuation_admin_delegate or (
+            all(marker in body for marker in (
+                "session_token_digest(&token)", "session_actor(",
+                "if !verified.administrator", "StatusCode::FORBIDDEN",
+                "StatusCode::UNAUTHORIZED", ".stats_report(None, cursor)",
+            ))
+            and body.index("if !verified.administrator") < body.index(".stats_report(None, cursor)")
         ))
-        and body.index("if !verified.administrator") < body.index(".stats_report(None, cursor)")
     )
     if entry["template"].startswith(("/odmen", "/internal")) and policy != "deny" and not (
             audited_admin or audited_support or audited_refund or prepared_refund or approved_refund or rejected_refund or audited_payout
@@ -2847,14 +2949,14 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
     # RET-R03: these two reports must prove their own live guard and explicit
     # SQL scope. A helper naming convention or merely an inventory policy is
     # never enough to authorize the sitewide read.
-    if continuation_stats_owner and not all(marker in body for marker in (
+    if continuation_stats_owner and not continuation_owner_delegate and not all(marker in body for marker in (
         "match super::session_user(&state, &headers).await",
         "Ok(Some(actor)) => actor",
         "Ok(None) => return private_response(Redirect::to(\"/login\"), &[])",
         ".stats_report(Some(actor), cursor)",
     )):
         errors.append(f"{label}: owner demand statistics must use live actor-scoped report")
-    if continuation_stats_admin and not (
+    if continuation_stats_admin and not continuation_admin_delegate and not (
         all(marker in body for marker in (
             "session_token_digest(&token)",
             "session_actor(",
@@ -2870,6 +2972,7 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
         route_key in {
             ("GET", "/odmen/audience", "page"),
             ("GET", "/odmen/audience/books", "books::page"),
+            ("GET", "/odmen/audience/commerce", "commerce::page"),
             ("GET", "/odmen/audience/groups", "groups::page"),
             ("GET", "/odmen/audience/returns", "returns::page"),
             ("GET", "/odmen/audience/visits", "visits::page"),
@@ -3020,6 +3123,7 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
         audience_read = (
             ".report(days, provider, q.after.as_deref())" if audience_seo and entry["method"] == "GET"
             else ".request_refresh(provider)" if audience_seo and entry["method"] == "POST"
+            else ".report(book, days, None)" if audience_commerce
             else ".report(days, q.before)" if audience_signals
             else ".report(origin.origin())" if audience_pages
             else ".report(days)" if audience_visits or audience_funnel
@@ -3041,6 +3145,21 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
             and body.index("administrator(&state, &headers)") < body.index(audience_read)
         ):
             errors.append(f"{label}: FLOW {audience_child} must reject failed authorization before reading")
+        if audience_commerce and not (
+            body.count("match timeout_at(deadline, administrator(&state, &headers)).await") == 3
+            and body.count("Ok(Err(status)) => return secure(status)") == 3
+            and body.count("Err(_) => return secure(StatusCode::SERVICE_UNAVAILABLE)") == 3
+            and audience_read in body and ".site_report(days)" in body
+            and ".layer_report(days, query.layer_id)" in body
+            and body.index("administrator(&state, &headers)") < body.index(audience_read)
+            < body.index("administrator(&state, &headers)", body.index(audience_read))
+            < body.index(".site_report(days)") < body.index(".layer_report(days, query.layer_id)")
+            < body.rindex("administrator(&state, &headers)")
+            and body.count("crate::flow_navigation::admit()") == 2
+            and "Duration::from_millis(950)" in body
+            and "secure(audience_layout(" in body
+        ):
+            errors.append(f"{label}: FLOW commerce must keep bounded read and fresh administrator checks")
         if (audience_signals or audience_pages) and not (
             "Duration::from_millis(950)" in body
             and "timeout_at(deadline, store.report(" in body
@@ -3368,6 +3487,7 @@ def check(root: Path = ROOT) -> list[str]:
                 and (entry.get("method"), entry.get("template"), entry.get("handler"))
                     in {
                         ("GET", "/odmen/audience/books", "books::page"),
+                        ("GET", "/odmen/audience/commerce", "commerce::page"),
                         ("GET", "/odmen/audience/groups", "groups::page"),
                         ("GET", "/odmen/audience/returns", "returns::page"),
                         ("GET", "/odmen/audience/visits", "visits::page"),

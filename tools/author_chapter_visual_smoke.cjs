@@ -60,8 +60,18 @@ async function inspectCompactAuthorNav(page, label) {
     label + ': decorative author nav heading still consumes space');
   assert(await nav.locator('.account-sidebar__logout').isHidden(),
     label + ': redundant logout still consumes author nav space');
-  assert(await page.locator('.site-header__auth').getByText('Выйти', { exact:true }).isVisible(),
-    label + ': compact author navigation lost accessible logout');
+  const desktopLogout = page.locator('.site-header__auth form[action="/logout"] button');
+  if (await desktopLogout.isVisible()) {
+    assert(await desktopLogout.getByText('Выйти', { exact:true }).count() === 1 ||
+      await desktopLogout.textContent() === 'Выйти', label + ': desktop logout label missing');
+  } else {
+    const menu = page.locator('.site-mobile-menu > summary');
+    assert(await menu.isVisible(), label + ': no accessible global navigation');
+    await menu.click();
+    assert(await page.locator('.site-mobile-nav form[action="/logout"] button').isVisible(),
+      label + ': compact author navigation lost accessible logout');
+    await menu.click();
+  }
   const toggle = nav.locator('#account-workspace-nav-toggle');
   assert(await nav.locator('.dashboard-nav').isHidden(), label + ': menu is not collapsed');
   assert((await nav.locator('.workspace-nav-toggle__label').boundingBox()).height >= 44);
@@ -98,8 +108,13 @@ async function inspectRealBookAppearances(page, viewport, bookId, secondChapterH
   const primary = page.locator('.book-hero-actions a[href^="/reader/"]').first();
   assert(await primary.count() === 1,
     where + ': real published book is missing its primary read action');
-  const expectedLinks = await page.locator('.book-detail-page a[href]')
-    .evaluateAll(nodes => nodes.map(node => node.getAttribute('href')));
+  // Contextual REC/editorial cards can legitimately rotate on each request.
+  // Compare all stable book actions and chapter links, not rotating shelves.
+  const stableBookLinks = page.locator('.book-detail-page a[href]');
+  const readStableLinks = () => stableBookLinks.evaluateAll(nodes => nodes
+    .filter(node => !node.closest('.book-detail-v14__right'))
+    .map(node => node.getAttribute('href')));
+  const expectedLinks = await readStableLinks();
   const bookResponse = await page.context().request.get(base + '/books/' + bookId);
   assert(bookResponse.status() === 200, where + ': book GET probe failed');
   await assertPinnedPublicCsp(bookResponse, [], where);
@@ -165,8 +180,7 @@ async function inspectRealBookAppearances(page, viewport, bookId, secondChapterH
         where + '/' + style + '/' + theme + ': real read action is below first screen');
       assert(await primary.getAttribute('href') !== null,
         where + '/' + style + '/' + theme + ': primary action lost its href');
-      assert(JSON.stringify(await page.locator('.book-detail-page a[href]')
-        .evaluateAll(nodes => nodes.map(node => node.getAttribute('href')))) ===
+      assert(JSON.stringify(await readStableLinks()) ===
         JSON.stringify(expectedLinks),
         where + '/' + style + '/' + theme + ': style or theme changed real book links');
       const signature = await hero.evaluate(node => {
@@ -180,8 +194,8 @@ async function inspectRealBookAppearances(page, viewport, bookId, secondChapterH
       });
     }
   }
-  assert(new Set(compositions).size === 3,
-    where + ': all three styles must have distinct real-book grid geometries');
+  assert(new Set(compositions).size === 1,
+    where + ': v14 book layout must remain canonical across site styles');
   await setAppearance('theme', 'system');
   await setAppearance('style', 'showcase');
   await page.reload({waitUntil: 'networkidle'});

@@ -1,4 +1,4 @@
-use super::*;
+use super::{d06_refund_approval::flow_site_sales, *};
 use tor_commerce::repositories::{
     direct_swaps::{PgDirectSwaps, SwapError},
     swap_intent::DirectSwapIntent,
@@ -164,6 +164,54 @@ async fn d_06_swap_atomically_reverses_source_and_posts_target() {
             .await
             .unwrap();
     assert!(!old_readable && new_readable);
+    let source_book: i64 = sqlx::query_scalar("SELECT book_id FROM chapters WHERE id=$1")
+        .bind(source_chapter)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let target_book: i64 = sqlx::query_scalar("SELECT book_id FROM chapters WHERE id=$1")
+        .bind(i.target_chapter_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let sales = tor_commerce::repositories::book_sales::PgBookSales::new(pool.clone());
+    let source = sales
+        .report(source_book, 7, None)
+        .await
+        .unwrap()
+        .unwrap()
+        .current
+        .unwrap();
+    let target = sales
+        .report(target_book, 7, None)
+        .await
+        .unwrap()
+        .unwrap()
+        .current
+        .unwrap();
+    assert_eq!(
+        (
+            source.purchases,
+            source.gross_minor,
+            source.swaps,
+            source.swapped_minor,
+            source.net_minor
+        ),
+        (1, 300, 1, 300, 0)
+    );
+    assert_eq!(
+        (
+            target.purchases,
+            target.gross_minor,
+            target.swaps,
+            target.net_minor
+        ),
+        (1, 450, 0, 450)
+    );
+    assert_eq!(
+        (target.platform_net_minor, target.creator_net_minor),
+        (90, 360)
+    );
     assert_eq!(
         swaps
             .swap_once(
@@ -176,6 +224,7 @@ async fn d_06_swap_atomically_reverses_source_and_posts_target() {
             .await,
         Err(SwapError::Conflict)
     );
+    flow_site_sales::assert_reconciled(&pool).await;
     pool.close().await;
 }
 

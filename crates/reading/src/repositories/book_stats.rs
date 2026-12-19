@@ -179,11 +179,20 @@ impl PgBookStats {
         if book_id <= 0 {
             return Ok(None);
         }
+        let mut tx = self
+            .pool
+            .begin_with(
+                "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
+                 SET LOCAL statement_timeout='750ms'; SET LOCAL lock_timeout='75ms';
+                 SET LOCAL transaction_timeout='850ms'; SET LOCAL work_mem='2MB';
+                 SET LOCAL max_parallel_workers_per_gather=0",
+            )
+            .await?;
         let title: Option<String> = sqlx::query_scalar(
             "SELECT title FROM books WHERE id=$1 AND NOT admin_hold AND NOT is_deleted",
         )
         .bind(book_id)
-        .fetch_optional(&self.pool)
+        .fetch_optional(&mut *tx)
         .await?;
         let Some(title) = title else {
             return Ok(None);
@@ -209,7 +218,7 @@ impl PgBookStats {
                (SELECT COUNT(*) FROM book_likes WHERE book_id=$1) AS likes",
         )
         .bind(book_id)
-        .fetch_one(&self.pool)
+        .fetch_one(&mut *tx)
         .await?;
 
         // Only public F-05 rating records; no invented integrity/trusted split.
@@ -225,7 +234,7 @@ impl PgBookStats {
              WHERE book_id=$1",
         )
         .bind(book_id)
-        .fetch_one(&self.pool)
+        .fetch_one(&mut *tx)
         .await?;
 
         let (after_no, after_id) = after.map_or((None, None), |(no, id)| (Some(no), Some(id)));
@@ -256,7 +265,7 @@ impl PgBookStats {
         .bind(after_no)
         .bind(after_id)
         .bind(i64::try_from(CHAPTER_PAGE_LIMIT + 1).expect("fixed page limit"))
-        .fetch_all(&self.pool)
+        .fetch_all(&mut *tx)
         .await?;
         let has_next = chapter_rows.len() > CHAPTER_PAGE_LIMIT;
         let mut chapters = Vec::with_capacity(CHAPTER_PAGE_LIMIT.min(chapter_rows.len()));
@@ -319,7 +328,7 @@ impl PgBookStats {
              ORDER BY COALESCE(o.day,p.day,t.day) DESC LIMIT 30",
         )
         .bind(book_id)
-        .fetch_all(&self.pool)
+        .fetch_all(&mut *tx)
         .await?;
         let daily = day_rows
             .into_iter()
@@ -344,7 +353,7 @@ impl PgBookStats {
              ORDER BY count DESC,c.chapter_no,c.id LIMIT 5",
         )
         .bind(book_id)
-        .fetch_all(&self.pool)
+        .fetch_all(&mut *tx)
         .await?;
         let top_by_opens = top_open_rows
             .into_iter()
@@ -364,7 +373,7 @@ impl PgBookStats {
              ORDER BY count DESC,c.chapter_no,c.id LIMIT 5",
         )
         .bind(book_id)
-        .fetch_all(&self.pool)
+        .fetch_all(&mut *tx)
         .await?;
         let top_by_purchases = top_purchase_rows
             .into_iter()
@@ -385,7 +394,7 @@ impl PgBookStats {
              ORDER BY count DESC,c.chapter_no,c.id LIMIT 5",
         )
         .bind(book_id)
-        .fetch_all(&self.pool)
+        .fetch_all(&mut *tx)
         .await?;
         let top_by_thanks = top_thanks_rows
             .into_iter()
@@ -397,7 +406,7 @@ impl PgBookStats {
                 })
             })
             .collect::<Result<Vec<_>, sqlx::Error>>()?;
-        Ok(Some(BookStatsReport {
+        let report = BookStatsReport {
             title,
             opens: totals.try_get("opens")?,
             anonymous_opens: totals.try_get("anonymous_opens")?,
@@ -424,7 +433,9 @@ impl PgBookStats {
             top_by_purchases,
             top_by_thanks,
             next_after,
-        }))
+        };
+        tx.commit().await?;
+        Ok(Some(report))
     }
 }
 

@@ -542,6 +542,34 @@ async fn enot_opening_due_plan_preserves_overdue_occurrence_and_never_reuses_tar
     .await
     .unwrap();
     assert_eq!(audit, (3, 3, 1, 1));
+
+    // The final synthetic occurrence must not become eligible for a later
+    // test's global claim as the real wall clock passes its target.
+    // Retire only this fixture, preserving its historical ledger.
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::query("SELECT id FROM books WHERE id=$1 FOR UPDATE")
+        .bind(book)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    assert!(PgAuthoring::invalidate_paid_opening_slot(
+        &mut tx,
+        book,
+        scheduled.policy_revision,
+        scheduled.target_unix,
+    )
+    .await
+    .unwrap());
+    tx.commit().await.unwrap();
+    let remaining: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM book_paid_free_opening_slots
+         WHERE book_id=$1 AND closed_at IS NULL AND policy_invalidated_at IS NULL",
+    )
+    .bind(book)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(remaining, 0);
 }
 
 #[tokio::test]

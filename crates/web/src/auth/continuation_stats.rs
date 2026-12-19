@@ -8,7 +8,8 @@ use axum::{
     response::{Redirect, Response},
 };
 use serde::Deserialize;
-use std::fmt::Write;
+use std::{fmt::Write, time::Duration};
+use tokio::time::{timeout_at, Instant};
 use tor_accounts::services::security::session_token_digest;
 use tor_reading::repositories::demand::{ContinuationStatsReport, PgContinuationDemand};
 
@@ -29,16 +30,46 @@ impl StatsQuery {
     }
 }
 
+async fn owner_actor(state: &AuthState, headers: &HeaderMap) -> Result<Option<i64>, StatusCode> {
+    let _auth = crate::flow_navigation::admit_auth()
+        .await
+        .ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
+    super::session_user(state, headers).await
+}
+
+async fn admin_actor(state: &AuthState, headers: &HeaderMap) -> Result<(), StatusCode> {
+    let token = state
+        .cookies
+        .session_token(headers)
+        .ok_or(StatusCode::UNAUTHORIZED)?;
+    let _auth = crate::flow_navigation::admit_auth()
+        .await
+        .ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
+    let verified = state
+        .accounts
+        .session_actor(&session_token_digest(&token))
+        .await
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
+        .ok_or(StatusCode::UNAUTHORIZED)?;
+    if !verified.administrator {
+        return Err(StatusCode::FORBIDDEN);
+    }
+    Ok(())
+}
+
 pub(super) async fn owner(
     State(state): State<AuthState>,
     headers: HeaderMap,
     query: Result<Query<StatsQuery>, QueryRejection>,
 ) -> Response {
+    let deadline = Instant::now() + Duration::from_millis(950);
+    let work = deadline - Duration::from_millis(100);
     // A live, session-scoped actor is the only source of the owner filter.
-    let actor = match super::session_user(&state, &headers).await {
-        Ok(Some(actor)) => actor,
-        Ok(None) => return private_response(Redirect::to("/login"), &[]),
-        Err(status) => return deny(status),
+    let actor = match timeout_at(work, owner_actor(&state, &headers)).await {
+        Ok(Ok(Some(actor))) => actor,
+        Ok(Ok(None)) => return private_response(Redirect::to("/login"), &[]),
+        Ok(Err(status)) => return deny(status),
+        Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
     };
     let cursor = match query {
         Ok(Query(query)) => match query.cursor() {
@@ -47,13 +78,20 @@ pub(super) async fn owner(
         },
         Err(_) => return deny(StatusCode::BAD_REQUEST),
     };
-    let report = match PgContinuationDemand::new(state.accounts.pool().clone())
-        .stats_report(Some(actor), cursor)
-        .await
-    {
-        Ok(report) => report,
-        Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
+    let Some(_report) = crate::flow_navigation::admit() else {
+        return deny(StatusCode::SERVICE_UNAVAILABLE);
     };
+    let store = PgContinuationDemand::new(state.accounts.pool().clone());
+    let report = match timeout_at(work, store.stats_report(Some(actor), cursor)).await {
+        Ok(Ok(report)) => report,
+        _ => return deny(StatusCode::SERVICE_UNAVAILABLE),
+    };
+    match timeout_at(deadline, owner_actor(&state, &headers)).await {
+        Ok(Ok(Some(current))) if current == actor => {}
+        Ok(Ok(_)) => return deny(StatusCode::UNAUTHORIZED),
+        Ok(Err(status)) => return deny(status),
+        Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
+    }
     let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
     private_response(render(&report, &csrf, false), &cookies)
 }
@@ -63,21 +101,12 @@ pub(super) async fn administrator(
     headers: HeaderMap,
     query: Result<Query<StatsQuery>, QueryRejection>,
 ) -> Response {
-    // The sitewide report never accepts an actor ID or role from query params.
-    let Some(token) = state.cookies.session_token(&headers) else {
-        return deny(StatusCode::UNAUTHORIZED);
-    };
-    let verified = match state
-        .accounts
-        .session_actor(&session_token_digest(&token))
-        .await
-    {
-        Ok(Some(verified)) => verified,
-        Ok(None) => return deny(StatusCode::UNAUTHORIZED),
+    let deadline = Instant::now() + Duration::from_millis(950);
+    let work = deadline - Duration::from_millis(100);
+    match timeout_at(work, admin_actor(&state, &headers)).await {
+        Ok(Ok(())) => {}
+        Ok(Err(status)) => return deny(status),
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
-    };
-    if !verified.administrator {
-        return deny(StatusCode::FORBIDDEN);
     }
     let cursor = match query {
         Ok(Query(query)) => match query.cursor() {
@@ -86,13 +115,19 @@ pub(super) async fn administrator(
         },
         Err(_) => return deny(StatusCode::BAD_REQUEST),
     };
-    let report = match PgContinuationDemand::new(state.accounts.pool().clone())
-        .stats_report(None, cursor)
-        .await
-    {
-        Ok(report) => report,
-        Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
+    let Some(_report) = crate::flow_navigation::admit() else {
+        return deny(StatusCode::SERVICE_UNAVAILABLE);
     };
+    let store = PgContinuationDemand::new(state.accounts.pool().clone());
+    let report = match timeout_at(work, store.stats_report(None, cursor)).await {
+        Ok(Ok(report)) => report,
+        _ => return deny(StatusCode::SERVICE_UNAVAILABLE),
+    };
+    match timeout_at(deadline, admin_actor(&state, &headers)).await {
+        Ok(Ok(())) => {}
+        Ok(Err(status)) => return deny(status),
+        Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
+    }
     let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
     private_response(render(&report, &csrf, true), &cookies)
 }

@@ -38,12 +38,14 @@ async function assertMobileHeader(page, member, label) {
       r.left >= metrics.container.left - 1 && r.right <= metrics.container.right + 1),
       m + ' logo and controls touch or overflow');
     assert.ok(metrics.container.right <= metrics.viewport + 1, m + ' header outside viewport');
-    assert.equal(await page.locator('.site-header__auth a[href="/me/books"]').isVisible(), member);
-    if (member) {
-      assert.equal(await page.locator('.site-header__auth form[action="/logout"] button').isVisible(), true);
-    }
+    // The shared header keeps a compact profile slot; full member actions
+    // remain accessible in the native mobile disclosure.
+    assert.equal(await page.locator('.site-header__auth a.site-header__profile[href="/me"]').isVisible(), member);
+    assert.equal(await page.locator('.site-header__auth > a[href="/me/books"]').isVisible(), false);
+    assert.equal(await page.locator('.site-header__auth > form[action="/logout"]').isVisible(), false);
     const trigger = page.locator('.site-mobile-menu__trigger');
     await trigger.click();
+    assert.equal(await page.locator('.site-mobile-nav a[href="/me/books"]').isVisible(), member);
     assert.equal(await page.locator('.site-mobile-nav a[href="/me/books/new"]').isVisible(), member);
     assert.equal(await page.locator('.site-mobile-nav form[action="/logout"] button').isVisible(), member);
     assert.equal(await page.locator('.site-mobile-nav a[href="/login"]').isVisible(), !member);

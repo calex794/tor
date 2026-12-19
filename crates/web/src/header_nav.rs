@@ -256,13 +256,16 @@ async fn with_visitor(
     };
     let auth_dialog = !authenticated && auth_dialog_route(request.uri().path());
     let search_enabled = matches!(request.uri().path(), "/" | "/catalog");
-    let search_scope = profile.as_ref().map(|(id, _)| {
+    // Aggregate administrator reports must remain identity-free, including
+    // the header. Authentication is still verified independently.
+    let header_profile = profile.filter(|_| may_issue_header_csrf(request.uri().path()));
+    let search_scope = header_profile.as_ref().map(|(id, _)| {
         // This is a browser-local storage namespace, never an auth credential.
         STANDARD.encode(Sha256::digest(format!("tor-search-history-v1:{id}")))
     });
     let visitor = Visitor {
         authenticated,
-        display_name: profile.map(|(_, name)| name),
+        display_name: header_profile.map(|(_, name)| name),
         search_scope,
         search_enabled,
         csrf,

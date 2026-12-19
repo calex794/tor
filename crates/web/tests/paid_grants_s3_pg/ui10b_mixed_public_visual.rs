@@ -35,7 +35,13 @@ pub(super) async fn verify(
     assert!(html.contains("data-tor-style=\"showcase\""));
     assert_eq!(html.matches("class=\"book-hero-card__title\"").count(), 1);
     assert!(html.matches("chapter-toc__item--paid").count() >= 2);
-    assert!(html.matches("chapter-toc__badge--free").count() >= 2);
+    assert!(html.matches("book-detail-v14__read").count() >= 2);
+    for id in paid {
+        assert!(!html.contains(&format!("book-detail-v14__read\" href=\"/reader/{id}\"")));
+    }
+    for id in free {
+        assert!(html.contains(&format!("book-detail-v14__read\" href=\"/reader/{id}\"")));
+    }
     for id in paid.into_iter().chain(free) {
         assert!(
             html.contains(&format!("href=\"/reader/{id}\"")),
