@@ -77,3 +77,7 @@ Home-only cover slots are populated from a bounded batch of existing allocated b
 ### Continuation and source-size correction
 
 Move home-only chapter/update shelf renderers out of public_catalog.rs to respect the existing 600-line architecture gate; do not change the gate. The private continue shelf resolves the live login through A and reuses C's existing continuation projection, including current-edition anchors, next free chapter and saved archival destination. At most six items, 150ms selection/50ms cover deadlines, no query when hidden or unauthenticated. It is navigation, not a discovery observation; its book IDs are reserved before organic allocation. Paid-only resume remains owned by the private library. No new history or source identity storage.
+
+### Recommendation visual integration
+
+The existing HOME feed now has a dedicated compact cover shelf, using its current item identities, source and observation issuer; the feedback form retains the existing command key, CSRF token and revision. Metadata is hydrated in one optional 50ms batch with the same live session digest. No parallel recommendation engine, new exposure protocol or mutation endpoint. Other surfaces continue to use their existing renderers. Pending exact-head CI and visual/performance acceptance. Cover existence is not yet batched in REC's runtime, so the existing protected same-origin cover endpoint remains authoritative; missing images require browser acceptance.

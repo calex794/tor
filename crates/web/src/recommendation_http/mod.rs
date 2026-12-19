@@ -16,6 +16,7 @@ mod admin;
 mod api;
 mod author;
 mod decorate;
+mod home_cards;
 mod organic;
 mod pages;
 pub(crate) mod shelf_card;

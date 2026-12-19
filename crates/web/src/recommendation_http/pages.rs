@@ -46,7 +46,7 @@ pub(super) fn secure_page(body: impl IntoResponse, cookies: &[String]) -> Respon
         "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"));
     response
 }
-fn choice_form(book: &str, revision: i64, hidden: bool, csrf: &str) -> String {
+pub(super) fn choice_form(book: &str, revision: i64, hidden: bool, csrf: &str) -> String {
     let (choice, label) = if hidden {
         ("not_interested", "Не интересно")
     } else {

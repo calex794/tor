@@ -260,6 +260,15 @@ pub(super) async fn append(State(state): State<Runtime>, request: Request, next:
         pages::shelf_cards_with_previews(&feed, &previews, issuer.as_deref())
     } else if shelf_book.is_some() {
         pages::shelf_panel_with_previews(&feed, &previews, issuer.as_deref())
+    } else if surface == Surface::Home {
+        super::home_cards::panel(
+            &state,
+            &feed,
+            &csrf,
+            identity.as_ref().map(|(_, digest)| *digest),
+            issuer.as_deref(),
+        )
+        .await
     } else {
         pages::panel_observed(&feed, &csrf, observer)
     };

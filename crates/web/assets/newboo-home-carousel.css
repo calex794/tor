@@ -373,3 +373,12 @@
 .home-continue-copy { min-width: 0; display: grid; gap: 5px; }
 .home-continue-copy strong, .home-continue-copy small { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; font-size: 12px; }
 .home-continue-copy small { font-size: 11px; color: var(--text-muted); }
+
+/* Recommendation controls keep the native CSRF/CAS form; no second tracking client. */
+.home-rec-section { background: linear-gradient(120deg, color-mix(in srgb, #ae94d9 8%, var(--bg-surface)), var(--bg-surface)); }
+.home-rec-card { position: relative; }
+.home-rec-actions { position: absolute; top: 5px; left: 5px; z-index: 3; }
+.home-rec-actions summary { display: grid; place-items: center; list-style: none; cursor: pointer; width: 25px; height: 24px; background: #151625db; color: white; border-radius: 5px; font-size: 15px; line-height: 1; }
+.home-rec-actions summary::-webkit-details-marker { display: none; }
+.home-rec-actions form { margin-top: 3px; background: var(--bg-surface); border: 1px solid var(--border-color); border-radius: 5px; padding: 3px; }
+.home-rec-actions button { padding: 4px; font-size: 10px; white-space: normal; }

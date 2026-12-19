@@ -3,7 +3,7 @@
 mod active_reading;
 mod continuation;
 mod groups;
-mod metadata;
+pub(crate) mod metadata;
 pub(super) mod optional_shelves;
 mod rank_panel;
 mod releases_markup;

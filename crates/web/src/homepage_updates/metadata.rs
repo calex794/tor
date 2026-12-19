@@ -5,7 +5,7 @@ use tor_search::repositories::showcases::HomeCardMeta;
 
 const PREFIX: &str = "<!--HOME_CARD_META:";
 
-pub(super) fn attach(html: Html<String>, metadata: &[HomeCardMeta]) -> Html<String> {
+pub(crate) fn attach(html: Html<String>, metadata: &[HomeCardMeta]) -> Html<String> {
     let by_id = metadata
         .iter()
         .map(|row| (row.book_id, row))
