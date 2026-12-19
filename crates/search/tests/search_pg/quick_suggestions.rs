@@ -49,6 +49,8 @@ async fn f_03_quick_suggestions_prefix_alias_and_visibility() {
     for term in [&prefix, &alias, &original] {
         let hits = search.quick_suggestions(term).await.unwrap();
         assert_eq!(hits.iter().map(|b| b.id).collect::<Vec<_>>(), vec![ids[0]]);
+        assert_eq!(hits[0].work_rating, None);
+        assert_eq!(hits[0].chapter_count, 0);
         assert_eq!(
             hits[0].original_title.as_deref(),
             Some(format!("Original {prefix} 0").as_str())
