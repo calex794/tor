@@ -560,3 +560,122 @@ async fn e_07_collection_age_grants_are_independent_and_revocable() {
         vec![basic, adult]
     );
 }
+
+#[tokio::test]
+#[ignore = "requires disposable tor_ci PostgreSQL"]
+async fn home_collection_counts_and_cover_ids_follow_live_session() {
+    let (pool, owner, viewer, basic, draft, adult) = fixture().await;
+    let service = PgBookCollections::new(pool.clone());
+    let pro: i64 = sqlx::query_scalar(
+        "INSERT INTO books(source_identity,target_language,title,visibility,access_level,owner_user_id)
+         VALUES($1,'ru','Home Pro Preview','public','pro_adult',$2) RETURNING id",
+    )
+    .bind(format!("ci:e07:home:pro:{owner}"))
+    .bind(owner)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let collection = service
+        .create(owner, "Home mixed age fixture", "public", &key(121))
+        .await
+        .unwrap();
+    // Include a legacy draft membership to verify the read projection rejects it.
+    for book in [basic, draft, adult, pro] {
+        sqlx::query(
+            "INSERT INTO social_book_collection_items(collection_id,book_id) VALUES($1,$2)",
+        )
+        .bind(collection.id)
+        .bind(book)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    let mut digest = [0_u8; 32];
+    digest[..8].copy_from_slice(&owner.to_be_bytes());
+    digest[8..16].copy_from_slice(&viewer.to_be_bytes());
+    sqlx::query(
+        "INSERT INTO sessions(user_id,token_hash,expires_at)
+         VALUES($1,$2,now()+interval '1 hour')",
+    )
+    .bind(viewer)
+    .bind(digest.as_slice())
+    .execute(&pool)
+    .await
+    .unwrap();
+    let check = |rows: Vec<tor_social::repositories::book_collections::CollectionHomePreview>,
+                 expected: &[i64]| {
+        let row = rows.iter().find(|row| row.id == collection.id).unwrap();
+        assert_eq!(row.visible_count, i64::try_from(expected.len()).unwrap());
+        let mut actual = row.book_ids.clone();
+        actual.sort_unstable();
+        let mut expected = expected.to_vec();
+        expected.sort_unstable();
+        assert_eq!(actual, expected);
+    };
+    check(service.home_previews(None).await.unwrap(), &[basic]);
+    check(
+        service.home_previews(Some(&digest)).await.unwrap(),
+        &[basic],
+    );
+    sqlx::query("UPDATE users SET adult_enabled=TRUE WHERE id=$1")
+        .bind(viewer)
+        .execute(&pool)
+        .await
+        .unwrap();
+    check(
+        service.home_previews(Some(&digest)).await.unwrap(),
+        &[basic, adult],
+    );
+    sqlx::query(
+        "INSERT INTO user_level_grants(user_id,level,source,is_active)
+         VALUES($1,'pro_adult','moderation',TRUE)",
+    )
+    .bind(viewer)
+    .execute(&pool)
+    .await
+    .unwrap();
+    check(
+        service.home_previews(Some(&digest)).await.unwrap(),
+        &[basic, adult, pro],
+    );
+    sqlx::query("UPDATE users SET adult_enabled=FALSE WHERE id=$1")
+        .bind(viewer)
+        .execute(&pool)
+        .await
+        .unwrap();
+    check(
+        service.home_previews(Some(&digest)).await.unwrap(),
+        &[basic, pro],
+    );
+    sqlx::query("UPDATE books SET tags=ARRAY['e07-home-hidden'] WHERE id=$1")
+        .bind(pro)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO rec_topic_preferences(user_id,revision,excluded_tags)
+         VALUES($1,1,ARRAY['e07-home-hidden'])",
+    )
+    .bind(viewer)
+    .execute(&pool)
+    .await
+    .unwrap();
+    check(
+        service.home_previews(Some(&digest)).await.unwrap(),
+        &[basic],
+    );
+    sqlx::query("DELETE FROM rec_topic_preferences WHERE user_id=$1")
+        .bind(viewer)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE sessions SET revoked_at=now() WHERE token_hash=$1")
+        .bind(digest.as_slice())
+        .execute(&pool)
+        .await
+        .unwrap();
+    check(
+        service.home_previews(Some(&digest)).await.unwrap(),
+        &[basic],
+    );
+}

@@ -47,7 +47,7 @@ pub(super) async fn select(
         },
         async {
             if visible.shows("collections") {
-                collections.home_previews().await
+                collections.home_previews(digest.as_ref()).await
             } else {
                 Ok(Vec::new())
             }
@@ -57,27 +57,27 @@ pub(super) async fn select(
         packages: packages.unwrap_or_default(),
         collections: public_collections.unwrap_or_default(),
     };
+    // Collection previews already apply live age and preference filters before
+    // counting and selecting covers. The legacy package filter stays Basic-only.
     let ids = result
-        .ids()
-        .into_iter()
-        .map(|id| id as i64)
+        .packages
+        .iter()
+        .flat_map(|package| package.book_ids.iter().copied())
         .collect::<Vec<_>>();
-    let Ok(allowed) = PgShowcases::new(pool)
+    match PgShowcases::new(pool)
         .with_session_digest(digest)
         .home_preview_ids(&ids)
         .await
-    else {
-        return Groups::default();
-    };
-    let allowed = allowed.into_iter().collect::<HashSet<_>>();
-    for package in &mut result.packages {
-        package.book_ids.retain(|id| allowed.contains(id));
+    {
+        Ok(allowed) => {
+            let allowed = allowed.into_iter().collect::<HashSet<_>>();
+            for package in &mut result.packages {
+                package.book_ids.retain(|id| allowed.contains(id));
+            }
+            result.packages.retain(|p| !p.book_ids.is_empty());
+        }
+        Err(_) => result.packages.clear(),
     }
-    for collection in &mut result.collections {
-        collection.book_ids.retain(|id| allowed.contains(id));
-    }
-    result.packages.retain(|p| !p.book_ids.is_empty());
-    result.collections.retain(|c| !c.book_ids.is_empty());
     result
 }
 
