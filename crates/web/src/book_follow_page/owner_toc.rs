@@ -155,7 +155,7 @@ fn render(
             if editable {
                 write!(
                     out,
-                    r#"<a class="book-detail-v14__chapter-name" href="/me/books/{book}/chapters/{id}/edit" aria-label="Редактировать главу {}: {title}">{title}</a>"#,
+                    r#"<a class="book-detail-v14__chapter-name" href="/me/books/{book}/chapters/{id}/edit" aria-label="Редактировать главу {}">{title}</a>"#,
                     chapter.number
                 )
                 .expect("String");
