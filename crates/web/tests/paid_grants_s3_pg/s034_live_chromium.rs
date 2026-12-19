@@ -211,7 +211,10 @@ async fn primary_grant(
             StatusCode::FORBIDDEN,
             "a quota denial is not proof of entitlement revocation"
         );
-        assert!(to_bytes(response.into_body(), 8192).await.unwrap().is_empty());
+        assert!(to_bytes(response.into_body(), 8192)
+            .await
+            .unwrap()
+            .is_empty());
     }
 }
 
