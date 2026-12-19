@@ -7,7 +7,7 @@ use axum::{
 };
 use serde::Deserialize;
 use tor_books::services::DEFAULT_PAGE_SIZE;
-use tor_search::repositories::catalog_age::CatalogAge;
+use tor_search::domain::catalog_age::CatalogAge;
 use tor_search::services::catalog_taxonomy::CatalogTaxonomyView;
 
 #[derive(Default, Deserialize)]
@@ -120,9 +120,15 @@ pub(super) async fn catalog(
         } else {
             None
         };
+        let ids = page.items.iter().map(|item| item.id).collect::<Vec<_>>();
+        let metadata = search
+            .catalog_card_metadata(&ids)
+            .await
+            .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
         let cards: Vec<_> = page
             .items
             .into_iter()
+            .filter(|item| metadata.contains_key(&item.id))
             .map(|item| pages::PublicBookCard {
                 id: item.id,
                 title: item.title,
@@ -157,6 +163,7 @@ pub(super) async fn catalog(
                 view,
                 age,
                 age_access,
+                metadata: Some(&metadata),
             },
         );
         let ids = cards.iter().map(|card| card.id).collect::<Vec<_>>();

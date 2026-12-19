@@ -13,3 +13,6 @@ The view query accepts grid/list/covers (the existing appearance preferences inc
 - CATALOG-V5-ACCEPT: browser 1440/768/390/320, light/dark and no JS, guest/18+/21+, revocation and malicious query combinations, cursor parity, bounded latency/SQL/resource evidence. Do not weaken existing CSP or cache policy.
 
 This is not the complete V5 port; only supported filters and real metadata are displayed in slice 1. No production deploy.
+
+## CATALOG-V5-02 candidate
+Age filtering uses independently resolved live grants and fixed SQL conditions on both cursor directions and total. Metadata is fetched in one additional SQL batch for the bounded page, repeating the visibility gate. Work rating is the primary card badge; translation rating appears in the expanded list. Only actual published chapter counts and first release dates are shown; the list excerpt is capped at 1200 characters with a link to the full book. Creator names follow the existing public-name redaction. Cost of aggregate scans and end-to-end rendering still needs acceptance; no deployment.

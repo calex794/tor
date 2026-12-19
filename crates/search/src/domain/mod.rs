@@ -1,3 +1,5 @@
+pub mod catalog_age;
+pub mod catalog_card;
 pub mod public_pages;
 pub mod seo;
 pub mod seo_analytics;

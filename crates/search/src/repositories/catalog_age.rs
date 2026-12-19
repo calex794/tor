@@ -1,58 +1,10 @@
 //! CATALOG-V5: request-local exact age facet. An enum never grants authority.
 use super::{catalog, PgSearch};
-use crate::domain::SearchError;
+use crate::domain::{
+    catalog_age::{CatalogAge, CatalogAgeAccess},
+    SearchError,
+};
 use std::borrow::Cow;
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum CatalogAge {
-    Basic,
-    Adult,
-    ProAdult,
-}
-
-impl CatalogAge {
-    pub fn parse(raw: Option<&str>) -> Result<Option<Self>, SearchError> {
-        match raw {
-            None | Some("") => Ok(None),
-            Some("basic") => Ok(Some(Self::Basic)),
-            Some("adult") => Ok(Some(Self::Adult)),
-            Some("pro_adult") => Ok(Some(Self::ProAdult)),
-            Some(_) => Err(SearchError::Invalid),
-        }
-    }
-
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Basic => "basic",
-            Self::Adult => "adult",
-            Self::ProAdult => "pro_adult",
-        }
-    }
-
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::Basic => "Без пометки",
-            Self::Adult => "18+",
-            Self::ProAdult => "21+",
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, Default)]
-pub struct CatalogAgeAccess {
-    pub adult: bool,
-    pub pro_adult: bool,
-}
-
-impl CatalogAgeAccess {
-    pub const fn allows(self, age: CatalogAge) -> bool {
-        match age {
-            CatalogAge::Basic => true,
-            CatalogAge::Adult => self.adult,
-            CatalogAge::ProAdult => self.pro_adult,
-        }
-    }
-}
 
 #[derive(Clone, Copy)]
 pub(super) struct CatalogScope<'a> {
@@ -145,7 +97,10 @@ mod tests {
 
     #[test]
     fn grants_are_independent() {
-        let access = CatalogAgeAccess { adult: false, pro_adult: true };
+        let access = CatalogAgeAccess {
+            adult: false,
+            pro_adult: true,
+        };
         assert!(access.allows(CatalogAge::Basic));
         assert!(!access.allows(CatalogAge::Adult));
         assert!(access.allows(CatalogAge::ProAdult));

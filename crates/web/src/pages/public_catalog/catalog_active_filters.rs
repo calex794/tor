@@ -53,7 +53,10 @@ pub(super) fn render_with_view(request: &CatalogPageQuery<'_>, display: CatalogD
         };
         let safe_label = escape_html(label);
         let safe_value = escape_html(if *key == "age" {
-            display.age.map_or(value, CatalogAge::label)
+            match display.age {
+                Some(age) => age.label(),
+                None => value,
+            }
         } else {
             value
         });

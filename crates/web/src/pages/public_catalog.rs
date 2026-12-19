@@ -2,10 +2,14 @@
 use super::{escape_html, layout, layout_with_support_widget};
 use axum::response::Html;
 use std::{collections::HashSet, fmt::Write};
-use tor_search::repositories::catalog_age::{CatalogAge, CatalogAgeAccess};
+use tor_search::domain::{
+    catalog_age::{CatalogAge, CatalogAgeAccess},
+    catalog_card::CatalogCardMeta,
+};
 use tor_search::services::catalog_taxonomy::CatalogTaxonomyView;
 
 mod cards;
+mod enriched_cards;
 mod catalog_active_filters;
 mod catalog_filters;
 mod catalog_pagination;
@@ -305,6 +309,7 @@ pub struct CatalogDisplay<'a> {
     pub view: Option<&'a str>,
     pub age: Option<CatalogAge>,
     pub age_access: CatalogAgeAccess,
+    pub metadata: Option<&'a std::collections::BTreeMap<u64, CatalogCardMeta>>,
 }
 
 #[cfg(test)]
@@ -358,7 +363,10 @@ pub fn catalog_search_observed(
             {
                 "<div class=\"ui-empty-state\"><h3>Книги не найдены</h3><p>Попробуйте изменить условия поиска.</p></div>".to_owned()
             } else {
-                catalog_cards(books, covers, observer)
+                match display.metadata {
+                    Some(metadata) => enriched_cards::render(books, covers, observer, metadata),
+                    None => catalog_cards(books, covers, observer),
+                }
             },
         )
         .replace("<!--SEARCH_FORM-->", &controls)

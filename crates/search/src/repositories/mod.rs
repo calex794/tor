@@ -1,5 +1,6 @@
 pub mod catalog;
 pub mod catalog_age;
+mod catalog_card;
 pub mod catalog_window;
 pub mod public_pages;
 pub mod seo_analytics;
@@ -27,7 +28,7 @@ pub struct PgSearch {
     pool: PgPool,
     /// Per-request authentication scope. Never shared or mutated across actors.
     viewer_digest: Option<[u8; 32]>,
-    catalog_age: Option<catalog_age::CatalogAge>,
+    catalog_age: Option<crate::domain::catalog_age::CatalogAge>,
 }
 impl PgSearch {
     pub fn new(pool: PgPool) -> Self {

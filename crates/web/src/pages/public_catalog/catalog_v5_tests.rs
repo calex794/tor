@@ -28,9 +28,16 @@ fn catalog_v5_explicit_view_is_preserved_in_native_controls_and_cursor_links() {
         options: None,
     };
     let html = catalog_search_observed(
-        &[row], query, &HashSet::new(), None,
-        CatalogDisplay { view: Some("list"), ..CatalogDisplay::default() },
-    ).0;
+        &[row],
+        query,
+        &HashSet::new(),
+        None,
+        CatalogDisplay {
+            view: Some("list"),
+            ..CatalogDisplay::default()
+        },
+    )
+    .0;
     assert!(html.contains("data-catalog-view=\"list\""));
     assert!(html.contains("value=\"list\" selected"));
     assert!(html.contains("view=list&amp;after=42"));
