@@ -352,3 +352,15 @@
 .home-update-copy { grid-row: 2; grid-column: 2; min-width: 0; display: grid; gap: 3px; }
 .home-update-chapter { color: var(--primary-color); font-size: 12px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .home-update-time { color: var(--text-muted); font-size: 11px; }
+
+/* Real homepage metadata, independent of book author and entitlement. */
+[data-tor-home-blocks] .book-mini-card--shelf .book-mini-card__meta { display: none; }
+[data-tor-home-blocks] .book-mini-card__cover, .tor-promo-strip .book-mini-card__cover { position: relative; }
+.home-cover-age, .home-cover-publisher { position: absolute; z-index: 1; font-size: 10px; line-height: 1.2; border-radius: 4px; padding: 3px 5px; }
+.home-cover-age { top: 4px; right: 4px; font-weight: 750; color: white; }
+.home-age-18 { background: #d84f55; }
+.home-age-21 { background: #5a2431; }
+.home-cover-publisher { bottom: 4px; left: 4px; max-width: calc(100% - 8px); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; background: #151625db; color: white; }
+.home-update-state { justify-self: start; font-size: 10px; padding: 2px 6px; border-radius: 4px; color: var(--text-main); background: color-mix(in srgb, #55aa85 12%, var(--bg-surface)); }
+.home-v10-update-row[data-library-state="reading"] { background: color-mix(in srgb, #55aa85 7%, var(--bg-surface)); }
+.home-v10-update-row[data-library-state="saved"] { background: color-mix(in srgb, #9d8bd4 7%, var(--bg-surface)); }

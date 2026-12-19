@@ -524,3 +524,39 @@ impl PgLibrary {
         Ok(SavedFreeChapterPage { items, next_cursor })
     }
 }
+
+/// The homepage needs only boolean states of its already authorized release
+/// cards. Resolve the active account from the same statement as these private
+/// reads, not from an untrusted browser-supplied account ID.
+impl PgLibrary {
+    pub async fn home_update_states(
+        &self,
+        digest: &[u8; 32],
+        book_ids: &[i64],
+    ) -> Result<Vec<(i64, bool, bool)>, LibraryError> {
+        if book_ids.len() > 12 || book_ids.iter().any(|id| *id <= 0) {
+            return Err(LibraryError::Invalid);
+        }
+        if book_ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        sqlx::query_as(
+            "WITH actor AS MATERIALIZED (
+               SELECT u.id FROM sessions s JOIN users u ON u.id=s.user_id
+               WHERE s.token_hash=$2::bytea AND s.revoked_at IS NULL AND s.expires_at>now()
+                 AND u.account_state='active'
+             )
+             SELECT scope.id,
+               EXISTS(SELECT 1 FROM reader_book_positions p
+                      WHERE p.user_id=actor.id AND p.book_id=scope.id),
+               EXISTS(SELECT 1 FROM reader_library_items l
+                      WHERE l.user_id=actor.id AND l.book_id=scope.id)
+             FROM unnest($1::bigint[]) AS scope(id) CROSS JOIN actor",
+        )
+        .bind(book_ids)
+        .bind(digest.as_slice())
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|_| LibraryError::Unavailable)
+    }
+}

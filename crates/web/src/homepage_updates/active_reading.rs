@@ -100,7 +100,7 @@ pub(super) fn render(
         let Ok(id) = i64::try_from(book.id) else {
             continue;
         };
-        let cover = pages::book_card_parts::mini_cover(book.id, covers.contains(&book.id));
+        let cover = pages::book_card_parts::mini_home_cover(book.id, covers.contains(&book.id));
         let title = pages::escape_html(&book.title);
         let observation = crate::flow_exposure::attributes(
             issuer,

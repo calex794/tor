@@ -2,6 +2,7 @@
 //! This is a read-only public projection. B remains the only publisher.
 mod active_reading;
 mod groups;
+mod metadata;
 pub(super) mod optional_shelves;
 mod rank_panel;
 mod releases_markup;
@@ -248,7 +249,33 @@ async fn homepage_with_session(
     };
     excluded.sort_unstable();
     excluded.dedup();
-    let html = releases_markup::attach(html, &base.releases, &release_details);
+    let release_ids = base
+        .releases
+        .iter()
+        .filter_map(|book| i64::try_from(book.id).ok())
+        .collect::<Vec<_>>();
+    let metadata = tokio::time::timeout(
+        std::time::Duration::from_millis(50),
+        repository.home_card_metadata(&excluded),
+    );
+    let states = tokio::time::timeout(std::time::Duration::from_millis(50), async {
+        let Some(digest) = session_digest else {
+            return Vec::new();
+        };
+        tor_reading::repositories::library::PgLibrary::new(catalog.pool())
+            .home_update_states(&digest, &release_ids)
+            .await
+            .unwrap_or_default()
+    });
+    let (metadata, states) = tokio::join!(metadata, states);
+    let metadata = metadata.ok().and_then(Result::ok).unwrap_or_default();
+    let html = self::metadata::attach(html, &metadata);
+    let html = releases_markup::attach(
+        html,
+        &base.releases,
+        &release_details,
+        &states.unwrap_or_default(),
+    );
     Ok((Html(visible.apply(html.0)), excluded))
 }
 

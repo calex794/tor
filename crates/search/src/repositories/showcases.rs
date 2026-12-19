@@ -281,7 +281,7 @@ impl PgShowcases {
                     .map_err(|_| SearchError::Unavailable)?;
                 let chapter = chapter_id
                     .map(|id| {
-                        Ok(ReleaseDetails {
+                        Ok::<_, SearchError>(ReleaseDetails {
                             chapter_id: u64::try_from(id).map_err(|_| SearchError::Unavailable)?,
                             chapter_no: row
                                 .try_get("release_chapter_no")
@@ -360,6 +360,7 @@ macro_rules! verified_free_reader_source {
 }
 
 mod home_extras;
+pub use home_extras::HomeCardMeta;
 mod popularity;
 pub use popularity::{
     DayPopularity, DayPopularityCache, DayPopularitySnapshot, HomeRankEntry, HomeRankGeneration,

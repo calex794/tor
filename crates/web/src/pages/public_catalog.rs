@@ -200,7 +200,7 @@ fn recent_release_section(
             continue;
         };
         let title = escape_html(&book.title);
-        let cover = super::book_card_parts::mini_cover(book.id, covers.contains(&book.id));
+        let cover = super::book_card_parts::mini_home_cover(book.id, covers.contains(&book.id));
         let observation = observer
             .map(|(issuer, surface)| {
                 crate::flow_exposure::attributes(
@@ -215,7 +215,7 @@ fn recent_release_section(
             .unwrap_or_default();
         write!(
             html,
-            r#"<article class="home-v10-update-row"{observation}><a class="home-update-book" data-flow-link href="/books/{id}" aria-label="{title}"><span class="home-update-cover">{cover}</span><strong class="home-update-title">{title}</strong></a><div class="home-update-copy"><!--HOME_RELEASE_DETAIL:{id}--></div></article>"#,
+            r#"<article class="home-v10-update-row" data-home-update-id="{id}"{observation}><a class="home-update-book" data-flow-link href="/books/{id}" aria-label="{title}"><span class="home-update-cover">{cover}</span><strong class="home-update-title">{title}</strong></a><div class="home-update-copy"><!--HOME_RELEASE_DETAIL:{id}--></div></article>"#,
         )
         .expect("write release row");
     }

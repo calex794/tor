@@ -95,7 +95,7 @@ pub(super) fn render(
             continue;
         };
         let title = pages::escape_html(&book.title);
-        let cover = pages::book_card_parts::mini_cover(book.id, covers.contains(&book.id));
+        let cover = pages::book_card_parts::mini_home_cover(book.id, covers.contains(&book.id));
         let observation = crate::flow_exposure::attributes(
             issuer,
             CardObservation {

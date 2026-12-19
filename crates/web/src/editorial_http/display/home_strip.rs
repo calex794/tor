@@ -56,7 +56,7 @@ fn editorial_card(
     let title = pages::escape_html(&card.title);
     let id = card.book_id;
     let has_cover = u64::try_from(id).is_ok_and(|id| covers.contains(&id));
-    let cover = pages::book_card_parts::mini_cover(id, has_cover);
+    let cover = pages::book_card_parts::mini_home_cover(id, has_cover);
     let proof = issuer
         .and_then(|issuer| {
             issuer.issue(CardObservation {
@@ -85,7 +85,7 @@ fn organic_card(
 ) -> String {
     let title = pages::escape_html(title);
     let has_cover = u64::try_from(id).is_ok_and(|id| covers.contains(&id));
-    let cover = pages::book_card_parts::mini_cover(id, has_cover);
+    let cover = pages::book_card_parts::mini_home_cover(id, has_cover);
     let proof = issuer
         .and_then(|issuer| {
             issuer.issue(CardObservation {
