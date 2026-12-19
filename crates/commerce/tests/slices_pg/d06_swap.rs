@@ -175,13 +175,43 @@ async fn d_06_swap_atomically_reverses_source_and_posts_target() {
         .await
         .unwrap();
     let sales = tor_commerce::repositories::book_sales::PgBookSales::new(pool.clone());
-    let source = sales.report(source_book, 7, None).await.unwrap().unwrap().current.unwrap();
-    let target = sales.report(target_book, 7, None).await.unwrap().unwrap().current.unwrap();
-    assert_eq!((source.purchases, source.gross_minor, source.swaps, source.swapped_minor, source.net_minor),
-               (1, 300, 1, 300, 0));
-    assert_eq!((target.purchases, target.gross_minor, target.swaps, target.net_minor),
-               (1, 450, 0, 450));
-    assert_eq!((target.platform_net_minor, target.creator_net_minor), (90, 360));
+    let source = sales
+        .report(source_book, 7, None)
+        .await
+        .unwrap()
+        .unwrap()
+        .current
+        .unwrap();
+    let target = sales
+        .report(target_book, 7, None)
+        .await
+        .unwrap()
+        .unwrap()
+        .current
+        .unwrap();
+    assert_eq!(
+        (
+            source.purchases,
+            source.gross_minor,
+            source.swaps,
+            source.swapped_minor,
+            source.net_minor
+        ),
+        (1, 300, 1, 300, 0)
+    );
+    assert_eq!(
+        (
+            target.purchases,
+            target.gross_minor,
+            target.swaps,
+            target.net_minor
+        ),
+        (1, 450, 0, 450)
+    );
+    assert_eq!(
+        (target.platform_net_minor, target.creator_net_minor),
+        (90, 360)
+    );
     assert_eq!(
         swaps
             .swap_once(
