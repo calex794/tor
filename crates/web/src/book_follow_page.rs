@@ -64,7 +64,7 @@ impl FollowBookControl {
         let login = || {
             (
                 format!(
-                    "<a class=\"ui-button ui-button--ghost\" href=\"/login?next=/books/{book_id}\">Следить за книгой</a>"
+                    "<a class=\"ui-button ui-button--ghost\" href=\"/login?next=/books/{book_id}\">Следить</a>"
                 ),
                 Vec::new(),
                 None,
@@ -87,9 +87,9 @@ impl FollowBookControl {
         };
         let (csrf, cookies) = self.cookies.csrf_for_page(headers);
         let (action, label) = if state.following_book {
-            ("unfollow", "Отписаться от книги")
+            ("unfollow", "Слежу")
         } else {
-            ("follow", "Следить за книгой")
+            ("follow", "Следить")
         };
         let mut html = format!(
             "<form method=\"post\" action=\"/me/books/{book_id}/{action}\" class=\"book-hero-actions__follow\"><input type=\"hidden\" name=\"csrf_token\" value=\"{csrf}\"><button class=\"ui-button ui-button--ghost\" type=\"submit\">{label}</button></form>"
@@ -110,7 +110,7 @@ impl FollowBookControl {
             };
             write!(
                 html,
-                "<form method=\"post\" action=\"{route}\" class=\"book-hero-actions__follow\"><input type=\"hidden\" name=\"csrf_token\" value=\"{csrf}\"><button class=\"ui-button ui-button--ghost\" type=\"submit\">{text}</button></form>"
+                "<form method=\"post\" action=\"{route}\" class=\"book-hero-actions__follow book-hero-actions__creator-follow\"><input type=\"hidden\" name=\"csrf_token\" value=\"{csrf}\"><button class=\"ui-button ui-button--ghost\" type=\"submit\">{text}</button></form>"
             )
             .expect("String");
         }
