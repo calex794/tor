@@ -51,8 +51,14 @@ fn render_cards(
         // The catalog standard uses authorized genres instead of the original author.
         // Leave the home shelves' existing metadata contract unchanged.
         if catalog {
-            let genres = book.genres.iter().filter(|genre| !genre.trim().is_empty())
-                .take(3).map(|genre| escape_html(genre)).collect::<Vec<_>>().join(" · ");
+            let genres = book
+                .genres
+                .iter()
+                .filter(|genre| !genre.trim().is_empty())
+                .take(3)
+                .map(|genre| escape_html(genre))
+                .collect::<Vec<_>>()
+                .join(" · ");
             if !genres.is_empty() {
                 write!(details, r#"<div class="book-mini-card__meta">{genres}</div>"#)
                     .expect("format genres");

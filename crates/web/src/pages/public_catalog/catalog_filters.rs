@@ -39,7 +39,12 @@ pub(super) fn render(request: &CatalogPageQuery<'_>, view: Option<&str>) -> Stri
         String::new()
     };
     let view_options = options(
-        &[("", "Как в настройках"), ("grid", "Плитка"), ("list", "Список"), ("covers", "Крупные")],
+        &[
+            ("", "Как в настройках"),
+            ("grid", "Плитка"),
+            ("list", "Список"),
+            ("covers", "Крупные"),
+        ],
         view.unwrap_or(""),
         false,
     );
