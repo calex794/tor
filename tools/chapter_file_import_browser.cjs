@@ -446,19 +446,20 @@ function makeDocxXml(xml) {
           assert(await publicPage.getByRole('heading', {
             name: 'Импортированный сборник ' + name,
           }).isVisible(), name + ': public imported Book title missing');
+          const chapterRow = number => publicPage.locator('#chapters .chapter-toc__item').filter({
+            has: publicPage.locator('.book-detail-v14__number').getByText(String(number), { exact: true }),
+          });
           for (const number of [1, 2, 3, 4, 5, 10]) {
-            assert(await publicPage.getByRole('link', {
-              name: new RegExp('Глава ' + number + '(?![0-9])'),
-            }).isVisible(), name + ': imported chapter ' + number + ' missing in public TOC');
+            assert(await chapterRow(number).locator('a.book-detail-v14__read').isVisible(),
+              name + ': imported chapter ' + number + ' missing in public TOC');
           }
-          assert(await publicPage.getByRole('link', {
-            name: /Глава 6(?![0-9])/, // rejected ZIP must not create a chapter
-          }).count() === 0, name + ': rejected unsafe ZIP leaked into publication');
+          assert(await chapterRow(6).count() === 0,
+            name + ': rejected unsafe ZIP leaked into publication');
           assert(await publicPage.getByRole('link', { name: 'Импорт глав', exact: true }).count() === 0,
             name + ': guest received owner import link');
-          assert(await publicPage.getByRole('link', { name: /Глава 11(?![0-9])/ }).count() === 0,
+          assert(await chapterRow(11).count() === 0,
             name + ': appended draft leaked into public TOC');
-          const first = publicPage.getByRole('link', { name: /Глава 1(?![0-9])/ });
+          const first = chapterRow(1).locator('a.book-detail-v14__read');
           const readHref = await first.getAttribute('href');
           assert(new RegExp('^/reader/[1-9][0-9]*$').test(readHref || ''),
             name + ': imported chapter points to invalid public reader route');
