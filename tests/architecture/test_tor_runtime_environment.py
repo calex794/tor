@@ -1,6 +1,7 @@
 """Execute the actual go-live runtime guard with private synthetic files."""
 from pathlib import Path
 import base64
+import json
 import os
 import subprocess
 import tempfile
@@ -88,7 +89,8 @@ stat() {
 
     def guard(self, diagnostic=False):
         before = self.db.read_bytes()
-        harness = self.harness + ('\nvalidate_runtime_configuration "$1" "$2" diagnostic\n'
+        mode = "canonical" if diagnostic == "canonical" else "diagnostic"
+        harness = self.harness + (f'\nvalidate_runtime_configuration "$1" "$2" {mode}\n'
                                   if diagnostic else
                                   '\npassword=$(validate_runtime_configuration "$1" "$2")\n'
                                   '[[ "$password" == "$3" ]]\n')
@@ -109,6 +111,112 @@ stat() {
         self.assertNotIn(MAIL_RECIPIENT, result.stdout + result.stderr)
         self.assertNotIn("synthetic-secret-0000", result.stdout + result.stderr)
         return result
+
+
+    def test_canonical_plan_is_read_only_and_preserves_full_managed_profile(self):
+        values = {
+            "TOR_SEO_MODE": "public",
+            "TOR_SEO_HTTP_READY": "1",
+            "TOR_CHAPTER_SEO_HTTP_READY": "1",
+            "TOR_CHAPTER_SEO_WORKER_ENABLED": "1",
+            "TOR_CHAPTER_SEO_RENDER_GENERATION": "17",
+            "TOR_FREE_S3_BUCKET": "free-private-ci",
+            "TOR_FREE_S3_PUBLIC_ORIGIN": "https://storage.example.invalid",
+            "TOR_FREE_PACK_READER_ENABLED": "1",
+            "TOR_PAID_GRANTS_ENABLED": "1",
+            "TOR_PAID_AUTHOR_PUBLISH_ENABLED": "1",
+            "TOR_PAID_AUTHOR_S3_ONLY_ENABLED": "1",
+            "TOR_PAID_S3_BUCKET": "paid-private-ci",
+            "TOR_PAID_S3_PUBLIC_ORIGIN": "https://storage.example.invalid",
+            "TOR_CONTENT_KEK_V1": V1,
+            "TOR_DROP_U_SELECTED_READER_ENABLED": "1",
+            "TOR_DROP_U_SCHEDULED_TARIFF_ENABLED": "1",
+            "TOR_GUEST_PREFIX_WORKER_ENABLED": "1",
+            "TOR_DROP_PACK_WORKER_ENABLED": "1",
+            "TOR_DROP_PACK_PLANNER_ENABLED": "1",
+            "TOR_DROP_PACK_CUTOVER_ENABLED": "1",
+            **dict.fromkeys(MAIL_FLAGS, "1"),
+        }
+        def content(profile):
+            return "".join(f"{key}={value}\n" for key, value in profile.items())
+        # Exercise combined files, not a second parser with different rules.
+        self.db.write_text(DB_LINE + "\nTOR_PASSWORD_RESET_ENABLED=1\n")
+        del values["TOR_PASSWORD_RESET_ENABLED"]
+        self.install(MAIL_KEYS + content(values))
+        original = self.runtime.read_bytes()
+        original_dropin = self.dropin.read_bytes()
+        result = self.guard(diagnostic="canonical")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.runtime.read_bytes(), original)
+        self.assertEqual(self.dropin.read_bytes(), original_dropin)
+        self.assertIn("TOR_RUNTIME_CANONICAL_SUMMARY remove=8 replace=1 blockers=0",
+                      result.stdout)
+        self.assertIn("file=tor-app.env line=2 parameter=TOR_PASSWORD_RESET_ENABLED",
+                      result.stdout)
+        self.assertIn("parameter=TOR_SEO_MODE value=public-chapters", result.stdout)
+        self.assertNotIn(V1, result.stdout)
+        for name in (
+            "TOR_PASSWORD_RESET_QUEUE_ENABLED", "TOR_PAID_AUTHOR_PUBLISH_ENABLED",
+            "TOR_SEO_HTTP_READY", "TOR_CHAPTER_SEO_HTTP_READY",
+            "TOR_CHAPTER_SEO_WORKER_ENABLED", "TOR_GUEST_PREFIX_WORKER_ENABLED",
+            "TOR_DROP_PACK_WORKER_ENABLED",
+        ):
+            self.assertIn("parameter=" + name, result.stdout)
+            del values[name]
+        values["TOR_SEO_MODE"] = "public-chapters"
+        self.db.write_text(DB_LINE + "\n")
+        self.install(MAIL_KEYS + content(values))
+        self.assertEqual(self.guard().returncode, 0)
+        result = self.guard(diagnostic="canonical")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("TOR_RUNTIME_CANONICAL_OK", result.stdout)
+
+    def test_canonical_plan_all_legacy_seo_scopes_and_explicit_zero(self):
+        storage = ("TOR_CHAPTER_SEO_RENDER_GENERATION=17\n"
+                   "TOR_FREE_S3_BUCKET=free-private-ci\n"
+                   "TOR_FREE_S3_PUBLIC_ORIGIN=https://storage.example.invalid\n"
+                   "TOR_FREE_PACK_READER_ENABLED=1\n")
+        for book, chapter, worker, mode in (
+            (0, 0, 0, "public"),
+            (0, 0, 1, "prepare-chapters"),
+            (1, 0, 0, "public-books"),
+            (1, 0, 1, "public-books-prepare"),
+            (1, 1, 1, "public-chapters"),
+        ):
+            with self.subTest(mode=mode):
+                self.install(storage + "TOR_SEO_MODE=public\n"
+                             f"TOR_SEO_HTTP_READY={book}\n"
+                             f"TOR_CHAPTER_SEO_HTTP_READY={chapter}\n"
+                             f"TOR_CHAPTER_SEO_WORKER_ENABLED={worker}\n")
+                result = self.guard(diagnostic="canonical")
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("remove=3", result.stdout)
+                if mode != "public":
+                    self.assertIn("parameter=TOR_SEO_MODE value=" + mode, result.stdout)
+                else:
+                    self.assertIn("replace=0", result.stdout)
+                self.install(storage + "TOR_SEO_MODE=" + mode + "\n")
+                self.assertEqual(self.guard(diagnostic="canonical").returncode, 0)
+        self.install("TOR_SEO_HTTP_READY=0\n")
+        result = self.guard(diagnostic="canonical")
+        self.assertIn("reason=runtime-pair-would-be-empty", result.stdout)
+        self.assertNotEqual(result.returncode, 0)
+
+    def test_canonical_plan_blocks_legacy_paid_writer_and_invalid_inputs(self):
+        self.install(f"TOR_CONTENT_KEK_V1={V1}\n"
+                     "TOR_PAID_S3_BUCKET=paid-private-ci\n"
+                     "TOR_PAID_S3_PUBLIC_ORIGIN=https://storage.example.invalid\n"
+                     "TOR_PAID_GRANTS_ENABLED=1\nTOR_PAID_AUTHOR_PUBLISH_ENABLED=1\n")
+        result = self.guard(diagnostic="canonical")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("reason=legacy-paid-write-path-needs-storage-acceptance", result.stdout)
+        self.assertIn("remove=0 replace=0 blockers=1", result.stdout)
+        self.assertEqual(self.guard().returncode, 0)
+        self.install("TOR_PAID_AUTHOR_PUBLISH_ENABLED=1\n")
+        result = self.guard(diagnostic="canonical")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn("TOR_RUNTIME_CANONICAL_", result.stdout)
+        self.assertIn("paid-grants-not-enabled", result.stderr)
 
     def test_legacy_database_only_installation(self):
         self.assertEqual(self.guard().returncode, 0)
@@ -448,6 +556,52 @@ stat() {
         self.install(content(values))
         self.assertIn("reason=duplicate-across-files", self.guard(diagnostic=True).stderr)
 
+    def test_explicit_seo_scopes_preserve_preparation_and_publication_boundaries(self):
+        generation = "TOR_CHAPTER_SEO_RENDER_GENERATION"
+        bucket = "TOR_FREE_S3_BUCKET"
+        origin = "TOR_FREE_S3_PUBLIC_ORIGIN"
+        reader = "TOR_FREE_PACK_READER_ENABLED"
+        settings = {generation: "17", bucket: "free-private-ci",
+                    origin: "https://storage.example.invalid", reader: "1"}
+        legacy = ("TOR_SEO_HTTP_READY", "TOR_CHAPTER_SEO_HTTP_READY",
+                  "TOR_CHAPTER_SEO_WORKER_ENABLED")
+        for mode in ("prepare-chapters", "public-books", "public-books-prepare",
+                     "public-chapters"):
+            with self.subTest(mode=mode):
+                prefix = "TOR_SEO_MODE=" + mode + "\n"
+                self.install(prefix)
+                result = self.guard(diagnostic=True)
+                self.assertEqual(result.returncode == 0, mode == "public-books", result.stderr)
+                complete = prefix + "".join(f"{key}={value}\n"
+                                             for key, value in settings.items())
+                self.install(complete)
+                original = self.runtime.read_bytes()
+                self.assertEqual(self.guard(diagnostic=True).stdout, "TOR_RUNTIME_ENV_OK\n")
+                self.assertEqual(self.guard().returncode, 0)
+                self.assertEqual(self.runtime.read_bytes(), original)
+                for flag in legacy:
+                    for value in ("0", "1"):
+                        self.install(complete + f"{flag}={value}\n")
+                        result = self.guard(diagnostic=True)
+                        self.assertNotEqual(result.returncode, 0)
+                        self.assertIn("reason=conflicting-legacy-" + flag, result.stderr)
+                for missing in (generation, bucket, origin, reader):
+                    self.install(prefix + "".join(f"{key}={value}\n"
+                                                 for key, value in settings.items()
+                                                 if key != missing))
+                    result = self.guard(diagnostic=True)
+                    # A configured bucket always requires its origin, even
+                    # for book-only SEO. Preparation needs generation/storage.
+                    required = (missing == origin
+                                or mode != "public-books" and missing in
+                                (generation, bucket)
+                                or mode == "public-chapters" and missing == reader)
+                    self.assertEqual(result.returncode != 0, required, result.stderr)
+        self.install("TOR_SEO_MODE=public-chapters\n" +
+                     "".join(f"{key}={value}\n" for key, value in settings.items()
+                             if key != reader) + f"{reader}=0\n")
+        self.assertIn("reason=requires-" + reader, self.guard(diagnostic=True).stderr)
+
     def test_chapter_seo_rejects_malformed_generation_and_flags(self):
         for value in ("0", "-1", "+1", "01", "1.5", "9223372036854775808", "a"):
             with self.subTest(generation=value):
@@ -491,6 +645,53 @@ stat() {
         result = self.guard(diagnostic=True)
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_retired_collection_switches_remain_outside_vps_allowlist(self):
+        catalog = json.loads(
+            (ROOT / "docs/contracts/runtime-switches-v2.json").read_text(encoding="utf-8"))
+        for name in catalog["retired_runtime_switches"]:
+            for bit in (0, 1):
+                with self.subTest(name=name, bit=bit):
+                    self.install(f"{name}={bit}\n")
+                    result = self.guard(diagnostic=True)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn("parameter=unknown reason=unsupported-parameter",
+                                  result.stderr)
+
+    def test_pack_worker_inference_preserves_explicit_stops_and_reader_gate(self):
+        from itertools import product
+
+        worker = "TOR_DROP_PACK_WORKER_ENABLED"
+        planner = "TOR_DROP_PACK_PLANNER_ENABLED"
+        cutover = "TOR_DROP_PACK_CUTOVER_ENABLED"
+        reader = "TOR_FREE_PACK_READER_ENABLED"
+        storage = ("TOR_FREE_S3_BUCKET=free-private-ci\n"
+                   "TOR_FREE_S3_PUBLIC_ORIGIN=https://storage.example.invalid\n")
+        for w, p, c, r in product((None, "0", "1"), (None, "1"),
+                                  (None, "1"), (None, "1")):
+            with self.subTest(worker=w, planner=p, cutover=c, reader=r):
+                values = {name: value for name, value in
+                          zip((worker, planner, cutover, reader), (w, p, c, r))
+                          if value is not None}
+                self.install(storage + "".join(f"{key}={value}\n"
+                                               for key, value in values.items()))
+                original = self.runtime.read_bytes()
+                effective = w == "1" if w is not None else p == "1" or c == "1"
+                expected = ((p != "1" and c != "1" or effective)
+                            and (c != "1" or r == "1"))
+                result = self.guard(diagnostic=True)
+                self.assertEqual(result.returncode == 0, expected, result.stderr)
+                self.assertEqual(self.runtime.read_bytes(), original)
+        for trigger in (worker, planner, cutover):
+            self.install(f"{trigger}=1\n{reader}=1\n")
+            result = self.guard(diagnostic=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("parameter=" + trigger + " reason=missing-TOR_FREE_S3_BUCKET",
+                          result.stderr)
+        self.install(storage + f"{cutover}=1\n{reader}=0\n")
+        self.assertIn("reason=requires-" + reader, self.guard(diagnostic=True).stderr)
+        self.install(storage + f"{planner}=1\n{worker}=0\n")
+        self.assertIn("reason=requires-" + worker, self.guard(diagnostic=True).stderr)
+
     def test_paid_grants_require_bucket_origin_and_key_before_sqlx(self):
         self.db.write_text(DB_LINE + "\nTOR_PAID_GRANTS_ENABLED=1\n")
         result = self.guard(diagnostic=True)
@@ -503,8 +704,148 @@ stat() {
                      "TOR_PAID_S3_PUBLIC_ORIGIN=https://storage.example.invalid\n")
         self.assertEqual(self.guard().returncode, 0)
         self.install("TOR_PAID_AUTHOR_S3_ONLY_ENABLED=1\n")
-        self.assertIn("parameter=TOR_PAID_AUTHOR_S3_ONLY_ENABLED reason=paid-author-not-enabled",
-                      self.guard(diagnostic=True).stderr)
+        result = self.guard(diagnostic=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("parameter=TOR_PAID_GRANTS_ENABLED reason=missing-TOR_CONTENT_KEK_V1",
+                      result.stderr)
+
+    def test_paid_author_shorthand_does_not_infer_grants_or_override_legacy_off(self):
+        grants = "TOR_PAID_GRANTS_ENABLED"
+        author = "TOR_PAID_AUTHOR_PUBLISH_ENABLED"
+        modern = "TOR_PAID_AUTHOR_S3_ONLY_ENABLED"
+        keys = (f"TOR_CONTENT_KEK_V1={V1}\n"
+                "TOR_PAID_S3_BUCKET=paid-private-ci\n"
+                "TOR_PAID_S3_PUBLIC_ORIGIN=https://storage.example.invalid\n")
+        from itertools import product
+        for read, write, s3 in product((None, "0", "1"), repeat=3):
+            with self.subTest(read=read, write=write, s3=s3):
+                selected = {name: value for name, value in
+                            zip((grants, author, modern), (read, write, s3))
+                            if value is not None}
+                self.install(keys + "".join(f"{key}={value}\n"
+                                            for key, value in selected.items()))
+                original = self.runtime.read_bytes()
+                effective_write = write == "1" if write is not None else s3 == "1"
+                expected = ((not effective_write or read == "1")
+                            and (s3 != "1" or effective_write))
+                result = self.guard(diagnostic=True)
+                self.assertEqual(result.returncode == 0, expected, result.stderr)
+                self.assertEqual(self.runtime.read_bytes(), original)
+        self.install(keys + f"{grants}=1\n{modern}=1\n{author}=0\n")
+        self.assertIn("reason=paid-author-not-enabled", self.guard(diagnostic=True).stderr)
+        self.install(keys + f"{modern}=1\n")
+        self.assertIn("reason=paid-grants-not-enabled", self.guard(diagnostic=True).stderr)
+
+    def test_drop_u_flags_default_off_strict_and_disjoint(self):
+        names = ("TOR_DROP_U_SELECTED_READER_ENABLED",
+                 "TOR_DROP_U_SCHEDULED_TARIFF_ENABLED")
+        self.install("".join(name + "=0\n" for name in names))
+        self.assertEqual(self.guard(diagnostic=True).stdout, "TOR_RUNTIME_ENV_OK\n")
+        for name in names:
+            self.install(name + "=true\n")
+            result = self.guard(diagnostic=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("parameter=" + name + " reason=expected-boolean-01", result.stderr)
+            self.db.write_text(DB_LINE + "\n" + name + "=0\n")
+            self.install(name + "=0\n")
+            self.assertIn("reason=duplicate-across-files", self.guard(diagnostic=True).stderr)
+            self.db.write_text(DB_LINE + "\n")
+
+    def test_drop_u_selected_reader_does_not_enable_tariff_worker(self):
+        reader = "TOR_DROP_U_SELECTED_READER_ENABLED"
+        tariff = "TOR_DROP_U_SCHEDULED_TARIFF_ENABLED"
+        values = {
+            "TOR_PAID_GRANTS_ENABLED": "1",
+            "TOR_PAID_S3_BUCKET": "paid-private-ci",
+            "TOR_PAID_S3_PUBLIC_ORIGIN": "https://storage.example.invalid",
+            "TOR_CONTENT_KEK_V1": V1,
+            "TOR_FREE_S3_BUCKET": "free-private-ci",
+            "TOR_FREE_S3_PUBLIC_ORIGIN": "https://storage.example.invalid",
+            reader: "1",
+        }
+
+        def content(settings):
+            return "".join(f"{key}={value}\n" for key, value in settings.items())
+
+        self.install(content(values))
+        self.assertEqual(self.guard(diagnostic=True).stdout, "TOR_RUNTIME_ENV_OK\n")
+        for required in ("TOR_PAID_GRANTS_ENABLED", "TOR_FREE_S3_BUCKET",
+                         "TOR_FREE_S3_PUBLIC_ORIGIN"):
+            incomplete = dict(values)
+            del incomplete[required]
+            self.install(content(incomplete))
+            result = self.guard(diagnostic=True)
+            self.assertNotEqual(result.returncode, 0)
+            reason = "requires-" if required.endswith("_ENABLED") else "missing-"
+            self.assertIn("parameter=" + reader + " reason=" + reason + required,
+                          result.stderr)
+        self.install(content({**values, tariff: "1"}))
+        result = self.guard(diagnostic=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("parameter=" + tariff + " reason=requires-TOR_PAID_AUTHOR_S3_ONLY_ENABLED",
+                      result.stderr)
+
+    def test_drop_u_tariff_requires_complete_profile_without_rewriting(self):
+        tariff = "TOR_DROP_U_SCHEDULED_TARIFF_ENABLED"
+        values = {
+            "TOR_PAID_GRANTS_ENABLED": "1",
+            "TOR_PAID_AUTHOR_PUBLISH_ENABLED": "1",
+            "TOR_PAID_AUTHOR_S3_ONLY_ENABLED": "1",
+            "TOR_DROP_U_SELECTED_READER_ENABLED": "1",
+            "TOR_GUEST_PREFIX_WORKER_ENABLED": "1",
+            "TOR_CHAPTER_SEO_WORKER_ENABLED": "1",
+            "TOR_CHAPTER_SEO_RENDER_GENERATION": "17",
+            "TOR_SEO_MODE": "public",
+            "TOR_PAID_S3_BUCKET": "paid-private-ci",
+            "TOR_PAID_S3_PUBLIC_ORIGIN": "https://storage.example.invalid",
+            "TOR_FREE_S3_BUCKET": "free-private-ci",
+            "TOR_FREE_S3_PUBLIC_ORIGIN": "https://storage.example.invalid",
+            "TOR_CONTENT_KEK_V1": V1,
+            tariff: "1",
+        }
+
+        def content(settings):
+            return "".join(f"{key}={value}\n" for key, value in settings.items())
+
+        self.install(content(values))
+        original = self.runtime.read_bytes()
+        self.assertEqual(self.guard(diagnostic=True).stdout, "TOR_RUNTIME_ENV_OK\n")
+        self.assertEqual(self.guard().returncode, 0)
+        self.assertEqual(self.runtime.read_bytes(), original)
+        shorthand = dict(values)
+        derivatives = ("TOR_GUEST_PREFIX_WORKER_ENABLED", "TOR_CHAPTER_SEO_WORKER_ENABLED")
+        del shorthand["TOR_PAID_AUTHOR_PUBLISH_ENABLED"]
+        for name in derivatives:
+            del shorthand[name]
+        self.install(content(shorthand))
+        self.assertEqual(self.guard(diagnostic=True).stdout, "TOR_RUNTIME_ENV_OK\n")
+        self.assertEqual(self.guard().returncode, 0)
+        for required in ("TOR_CHAPTER_SEO_RENDER_GENERATION", "TOR_FREE_S3_BUCKET",
+                         "TOR_FREE_S3_PUBLIC_ORIGIN", "TOR_SEO_MODE"):
+            incomplete = dict(shorthand)
+            del incomplete[required]
+            self.install(content(incomplete))
+            result = self.guard(diagnostic=True)
+            self.assertNotEqual(result.returncode, 0)
+            reason = ("requires-public-seo-mode" if required == "TOR_SEO_MODE"
+                      else "missing-" + required)
+            self.assertIn("reason=" + reason, result.stderr)
+        for required in ("TOR_DROP_U_SELECTED_READER_ENABLED",
+                         "TOR_PAID_AUTHOR_S3_ONLY_ENABLED", *derivatives):
+            for value in (("0",) if required in derivatives else (None, "0")):
+                with self.subTest(required=required, value=value):
+                    incomplete = dict(values)
+                    if value is None:
+                        del incomplete[required]
+                    else:
+                        incomplete[required] = value
+                    self.install(content(incomplete))
+                    result = self.guard(diagnostic=True)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn("parameter=" + tariff + " reason=requires-" + required,
+                                  result.stderr)
+        self.install(content({**values, tariff: "0"}))
+        self.assertEqual(self.guard(diagnostic=True).stdout, "TOR_RUNTIME_ENV_OK\n")
 
     def test_diagnostics_report_invalid_database_without_echoing_url(self):
         invalid = DB_LINE.replace("127.0.0.1", "private-host.invalid")
@@ -578,8 +919,39 @@ stat() {
         self.stop_reply.unlink()
         self.assertNotEqual(self.guard().returncode, 0)
 
+    def test_mail_single_managed_switch_and_legacy_compatibility(self):
+        self.install(MAIL_KEYS + MAIL_FLAGS[2] + "=1\n")
+        original = self.runtime.read_bytes()
+        self.assertEqual(self.guard(diagnostic=True).stdout, "TOR_RUNTIME_ENV_OK\n")
+        self.assertEqual(self.guard().returncode, 0)
+        self.assertEqual(self.runtime.read_bytes(), original)
+        # Both independent product choices retain their existing prerequisites.
+        self.install(MAIL_KEYS + MAIL_FLAGS[2] + "=1\n" +
+                     "".join(name + "=1\n" for name in PRODUCT_FLAGS))
+        self.assertEqual(self.guard().returncode, 0)
+        for row in MAIL_KEYS.splitlines():
+            self.install(MAIL_FLAGS[2] + "=1\n" + MAIL_KEYS.replace(row + "\n", ""))
+            self.assertNotEqual(self.guard().returncode, 0)
+        self.install(MAIL_KEYS + MAIL_FLAGS[2] + "=1\n")
+        self.stop_reply.write_text("90s\n")
+        self.assertIn("reason=invalid-effective-mail-stop-budget",
+                      self.guard(diagnostic=True).stderr)
+        self.stop_reply.write_text("150s\n")
+        for legacy in MAIL_FLAGS[:2]:
+            for bit in (0, 1):
+                self.install(MAIL_KEYS + MAIL_FLAGS[2] + "=1\n" +
+                             f"{legacy}={bit}\n")
+                self.assertNotEqual(self.guard().returncode, 0)
+        self.install(MAIL_KEYS + MAIL_ON)
+        self.assertEqual(self.guard().returncode, 0)
+        self.stop_reply.unlink()
+        self.install(MAIL_FLAGS[2] + "=0\n")
+        self.assertEqual(self.guard().returncode, 0)
+        self.install(MAIL_FLAGS[2] + "=invalid\n")
+        self.assertNotEqual(self.guard().returncode, 0)
+
     def test_mail_partial_enablement_and_missing_required_settings_refused(self):
-        for name in MAIL_FLAGS:
+        for name in MAIL_FLAGS[:2]:
             self.install(MAIL_KEYS + name + "=1\n")
             self.assertNotEqual(self.guard().returncode, 0)
         for row in MAIL_KEYS.splitlines():

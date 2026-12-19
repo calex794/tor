@@ -67,6 +67,7 @@ fn row(
     window: ReportWindow,
     item: &ExposurePlacement,
     health: Option<&ExposureHealth>,
+    dataset: Option<&str>,
 ) {
     let label = match item.surface {
         ExposureSurface::Home => "Главная",
@@ -110,7 +111,7 @@ fn row(
         if item.editorial { "editorial" } else { "organic" },
         current_quality.key(),
         delta_state,
-        e(&url(&drill, window, 0)),
+        e(&url(&drill, window, 0, dataset)),
         item.current.opportunities,
         item.current.rendered,
         current_quality.label(),
@@ -123,6 +124,7 @@ pub(super) fn placements(
     window: ReportWindow,
     report: &ExposureReport,
     health: Option<&ExposureHealth>,
+    dataset: Option<&str>,
 ) {
     // Never compare calendar windows, different UTC anchors, or incomplete
     // collector hours: unknown is not an invented zero or a decline.
@@ -137,7 +139,7 @@ pub(super) fn placements(
     } else {
         out.push_str(r#"<ul class="audience-attention-list">"#);
         for placement in &report.placements {
-            row(out, q, window, placement, health);
+            row(out, q, window, placement, health, dataset);
         }
         out.push_str("</ul>");
     }
@@ -207,6 +209,7 @@ mod tests {
                 previous: Counts::default(),
             },
             None,
+            None,
         );
         assert!(html.contains(r#"data-attn-surface="reader_end""#));
         assert!(html.contains(r#"data-attn-source="editorial""#));
@@ -238,6 +241,7 @@ mod tests {
                 previous: sample(5),
             },
             Some(&full),
+            None,
         );
         assert!(html.contains(r#"data-attn-quality="observed" data-attn-delta="known""#));
         assert!(html.contains("DOM среди зарегистрированных: 80%"));
@@ -310,6 +314,7 @@ mod tests {
             ReportWindow::Closed,
             &report,
             Some(&full),
+            None,
         );
         assert!(html.contains(r#"data-attn-quality="unknown" data-attn-delta="unknown""#));
         html.clear();
@@ -319,6 +324,7 @@ mod tests {
             ReportWindow::Calendar,
             &report,
             Some(&full),
+            None,
         );
         assert!(html.contains(r#"data-attn-quality="unknown" data-attn-delta="unknown""#));
     }

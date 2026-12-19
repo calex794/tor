@@ -120,7 +120,7 @@ async function openLayerFree(root) {
       "X-Tor-Layer-Assets": "same-origin-v1" }
   });
   requireSafe(!reply.redirected);
-  let version, sha256, size, bytes;
+  let version, sha256, size, bytes, readingOffer = '';
   let illustrated = false;
   const sourceReply = reply.status === 200 &&
     /^text\/plain\b/i.test(reply.headers.get("content-type") || "");
@@ -139,6 +139,7 @@ async function openLayerFree(root) {
     requireSafe(pack.status === 200 && pack.ok && !pack.redirected);
     requireSafe(/^text\/plain\b/i.test(pack.headers.get("content-type") || ""));
     illustrated = sourceReply && pack.headers.get("x-tor-layer-assets") === "same-origin-v1";
+    readingOffer = pack.headers.get("x-tor-reading-offer") || "";
     version = pack.headers.get("x-tor-free-version-id");
     sha256 = pack.headers.get("x-tor-free-sha256");
     const sizeRaw = pack.headers.get("x-tor-free-size");
@@ -151,6 +152,7 @@ async function openLayerFree(root) {
   } else {
     requireSafe(reply.ok && reply.status === 200);
     requireSafe(/^application\/json\b/i.test(reply.headers.get("content-type") || ""));
+    readingOffer = reply.headers.get("x-tor-reading-offer") || "";
     const grant = await reply.json();
     requireSafe(grant?.schema === "tor.layer-free-s3-grant.v1");
     requireSafe(grant.chapter_id === chapter);
@@ -204,6 +206,11 @@ async function openLayerFree(root) {
   }
   article.replaceChildren(sections);
   status.textContent = "Архивная редакция · защищённое чтение";
+  // Analytics is optional. Its unavailable script must not destroy text.
+  if (/^[A-Za-z0-9_-]{75}$/.test(readingOffer)) {
+    void import("/assets/newboo-paid-reader.mjs").then(({startFlowReading}) =>
+      startFlowReading(article, csrf, readingOffer)).catch(() => {});
+  }
 }
 
 if (typeof document !== "undefined") {

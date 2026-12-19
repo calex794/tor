@@ -82,7 +82,10 @@ MANUAL_WORKFLOWS = {"tor-vps-staging.yml", "tor-one-click-release.yml", "chapter
 BUILD_ONLY_WORKFLOWS = {"tor-s3-candidate-build.yml"}
 # Safe local-only performance workflows run for changes to their harness, and
 # can also be started manually. They never contact live infrastructure.
-PERFORMANCE_WORKFLOWS = {"tor-home-unified.yml", "tor-http-load.yml", "tor-f04-sandbox.yml", "perf-static-import-ab.yml"}
+PERFORMANCE_WORKFLOWS = {
+    "tor-home-unified.yml", "tor-http-load.yml", "tor-f04-sandbox.yml",
+    "perf-static-import-ab.yml", "tor-flow-scale-30.yml",
+}
 # Dedicated throwaway network-namespace ingress test: no PostgreSQL, no live hosts.
 ISOLATED_GATEWAY_WORKFLOWS = {"tor-vps-ingress.yml", "tor-fallback-edge.yml", "tor-deploy-vm.yml"}
 # Additional exact-head PG/HTTP/Chromium acceptance; never a deployment gate.
@@ -158,12 +161,21 @@ TEST_SUITES = {
     "tools/newboo_cover_visual_smoke.cjs": {"visual"},
     "tools/reader_visual_smoke.cjs": {"reader_browser"},
     "tools/client_perf_browser.cjs": {"reader_browser"},
-    "tools/client_perf_metrics.cjs": {"reader_browser"},
+    "tools/client_perf_metrics.cjs": {"reader_browser", "paid_e2e", "rec_browser", "cover_browser"},
+    "tools/client_perf_home.cjs": {"rec_browser", "cover_browser"},
+    "tools/client_perf_rich_home.cjs": {"cover_browser"},
+    "tools/client_perf_real_paid_media.cjs": {"paid_e2e"},
+    "tools/client_perf_real_paid_toc.cjs": {"paid_e2e"},
     "tools/client_perf_metrics.test.cjs": {"reader_browser"},
     "tools/client_perf_assets_ab.cjs": {"reader_browser"},
     "tools/client_perf_assets_ab.test.cjs": {"reader_browser"},
+    "tools/client_perf_private_toc.cjs": {"reader_browser"},
     "tools/client_perf_scale.cjs": {"reader_browser"},
     "tools/client_perf_scale_fixture.sql": {"reader_browser"},
+    "tools/client_perf_session.cjs": {"reader_browser"},
+    "tools/client_perf_session_fixture.sql": {"reader_browser"},
+    "tools/client_perf_acceptance.cjs": {"reader_browser"},
+    "tools/client_perf_acceptance.test.cjs": {"reader_browser"},
     "tools/auth_dialog_browser.cjs": {"reader_browser"},
     "tools/mail_browser_pg.cjs": {"reader_browser"},
     "tools/support_browser_pg.cjs": {"reader_browser"},
@@ -178,6 +190,8 @@ TEST_SUITES = {
     "tools/author_cover_pg_visual_smoke.cjs": {"cover_browser"},
     "tools/paid_reader_browser_smoke.cjs": {"reader_browser"},
     "tools/client_perf_media.cjs": {"reader_browser"},
+    "tools/client_perf_raster.cjs": {"reader_browser"},
+    "tools/client_perf_free_media.cjs": {"reader_browser"},
     "tools/paid_reader_minio_chromium_e2e.cjs": {"paid_e2e"},
     "tools/drop_06b_pack_chromium.cjs": {"paid_e2e"},
     "tools/d05_layer_toc_chromium.cjs": {"paid_e2e"},

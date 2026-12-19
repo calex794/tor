@@ -41,7 +41,8 @@ class SharedPgRuntimeFixturesTests(unittest.TestCase):
                     previous = start
                 self.assertLess(previous, job.index("Database and HTTP integration"))
                 self.assertIn("PGHOST: 127.0.0.1", job)
-                self.assertIn("image: postgres:18", job)
+                self.assertIn(("image: public.ecr.aws/docker/library/postgres:18"
+                              if filename == "tor-integration.yml" else "image: postgres:18"), job)
 
     def test_fixture_inventory_visibility_and_schema_owner_sequence_repairs(self):
         self.assertEqual({p.stem for p in FIXTURES.glob("*.sql")},

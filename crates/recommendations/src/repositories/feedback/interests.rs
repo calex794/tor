@@ -1,6 +1,6 @@
 //! Shared explicit-ranking interest extraction for chapter and home shelves.
 use super::{
-    discovery::{ACTOR_DISCOVERY_CTE, REC_CANDIDATES_CTE},
+    discovery::{KEYED_ACTOR_DISCOVERY_CTE, REC_CANDIDATES_CTE},
     PgRecommendations,
 };
 use crate::domain::feedback::FeedbackError;
@@ -8,12 +8,16 @@ use tor_contracts::recommendation::ReaderInterests;
 
 // Bind $1 from the verified actor. The caller supplies rec_actor_books.
 // A live hidden or no-longer-discoverable book cannot seed interests.
-pub(super) const RANKED_INTERESTS_CTE: &str = r#"
+macro_rules! ranked_interests_cte {
+    ($join:literal) => {
+        concat!(
+            r#"
     favored AS (
       SELECT book.genres,book.tags,book.fandoms
       FROM user_book_rank r
-      JOIN rec_actor_candidates visible ON visible.id=r.book_id
-      JOIN books book ON book.id=visible.id
+"#,
+            $join,
+            r#"
       WHERE r.user_id=$1
         AND NOT EXISTS(SELECT 1 FROM rec_book_preferences p
           WHERE p.user_id=$1 AND p.book_id=r.book_id AND p.hidden AND p.expires_at>now())
@@ -38,7 +42,29 @@ pub(super) const RANKED_INTERESTS_CTE: &str = r#"
               CROSS JOIN LATERAL unnest(f.fandoms) AS d(fandom)
               WHERE d.fandom IS NOT NULL AND d.fandom<>'' ORDER BY d.fandom LIMIT 128) AS fandoms
     )
-"#;
+"#
+        )
+    };
+}
+
+pub(super) const RANKED_INTERESTS_CTE: &str = ranked_interests_cte!(
+    r#"
+      JOIN rec_actor_candidates visible ON visible.id=r.book_id
+      JOIN books book ON book.id=visible.id
+"#
+);
+
+// Avoid constructing a million-row shared actor catalogue just to extract
+// interests from the reader's own rank and bookmark keys.
+const KEYED_RANKED_INTERESTS_CTE: &str = ranked_interests_cte!(
+    r#"
+      JOIN LATERAL (
+        SELECT book.id,book.genres,book.tags,book.fandoms
+        FROM rec_actor_candidates visible JOIN books book ON book.id=visible.id
+        WHERE visible.id=r.book_id OFFSET 0
+      ) book ON true
+"#
+);
 
 // A ranked book contributes at most one vote for each of its distinct terms.
 // Explicit choices have weight eight; five ranked seeds contribute at most
@@ -52,8 +78,11 @@ const WEIGHTED_TERMS_CTE: &str = r#"
     bookmark_sources AS (
       SELECT book.genres,book.tags,book.fandoms
       FROM recent_bookmarks l
-      JOIN rec_actor_candidates visible ON visible.id=l.book_id
-      JOIN books book ON book.id=visible.id
+      JOIN LATERAL (
+        SELECT book.genres,book.tags,book.fandoms
+        FROM rec_actor_candidates visible JOIN books book ON book.id=visible.id
+        WHERE visible.id=l.book_id OFFSET 0
+      ) book ON true
       WHERE NOT EXISTS(SELECT 1 FROM user_book_rank r
           WHERE r.user_id=$1 AND r.book_id=l.book_id)
         AND NOT EXISTS(SELECT 1 FROM rec_book_preferences p
@@ -93,12 +122,21 @@ impl PgRecommendations {
         actor: i64,
         session_digest: &[u8; 32],
     ) -> Result<ReaderInterests, FeedbackError> {
+        self.discovery_interests(actor, session_digest, None).await
+    }
+
+    pub(super) async fn discovery_interests(
+        &self,
+        actor: i64,
+        session_digest: &[u8; 32],
+        connection: Option<&mut sqlx::PgConnection>,
+    ) -> Result<ReaderInterests, FeedbackError> {
         if actor <= 0 {
             return Err(FeedbackError::Invalid);
         }
         let topic_scope = self.topic_scope_cte().await?;
         let sql = format!(
-            "{ACTOR_DISCOVERY_CTE}, {topic_scope}, {REC_CANDIDATES_CTE}, {RANKED_INTERESTS_CTE},
+            "{KEYED_ACTOR_DISCOVERY_CTE}, {topic_scope}, {REC_CANDIDATES_CTE}, {KEYED_RANKED_INTERESTS_CTE},
              {WEIGHTED_TERMS_CTE}
              SELECT w.kind,w.term,w.weight
              FROM (SELECT 1 WHERE EXISTS(
@@ -108,12 +146,13 @@ impl PgRecommendations {
              )) authorized
              LEFT JOIN bounded_terms w ON w.position<=128"
         );
-        let rows: Vec<(Option<String>, Option<String>, Option<i32>)> =
-            sqlx::query_as(sqlx::AssertSqlSafe(sql))
-                .bind(actor)
-                .bind(session_digest.as_slice())
-                .fetch_all(&self.pool)
-                .await?;
+        let query = sqlx::query_as(sqlx::AssertSqlSafe(sql))
+            .bind(actor)
+            .bind(session_digest.as_slice());
+        let rows: Vec<(Option<String>, Option<String>, Option<i32>)> = match connection {
+            Some(conn) => query.fetch_all(conn).await?,
+            None => query.fetch_all(&self.pool).await?,
+        };
         if rows.is_empty() {
             return Err(FeedbackError::Forbidden);
         }

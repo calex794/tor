@@ -3,6 +3,8 @@
 //! Domain owners must establish the asserted provenance before using these types.
 use std::collections::BTreeMap;
 
+pub mod audience_p10;
+
 /// Versioned measurement contract. A changed meaning needs a new version.
 pub const FLOW_CONTRACT_VERSION: &str = "flow_v1";
 /// A visit expires after 30 minutes without observed activity (FLOW-02).

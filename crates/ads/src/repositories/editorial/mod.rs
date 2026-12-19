@@ -1,6 +1,7 @@
 //! Atomic editorial state. B-owned discovery views remain the metadata authority.
 mod commands;
 mod home;
+mod home_guest;
 mod home_policy;
 mod home_rank;
 mod pacing;

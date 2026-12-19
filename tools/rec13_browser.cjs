@@ -8,6 +8,8 @@ const {execFileSync} = require('node:child_process');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const {attachPageProbe}=require('./client_perf_metrics.cjs');
+const {captureHome,reportHome}=require('./client_perf_home.cjs');
 const db = process.env.APP_URL || '';
 const base = process.env.TOR_REC_BASE || 'http://127.0.0.1:3108';
 const shots = process.env.TOR_REC_SHOTS || '/tmp/rec13-shots';
@@ -270,15 +272,28 @@ async function completeFreeChapter(page, chapter, version) {
     assert.equal(extra.length,130);
     assert.ok(extra.every(id=>Number.isSafeInteger(id)&&id>0));
     denseBooks.push(...extra);
+    const desktopProbe=await attachPageProbe(page);
+    const mobileProbe=await attachPageProbe(mobilePage);
+    desktopProbe.resetNetwork();
     const links=await homeLinks(page);
+    const desktopHome=await captureHome(page,desktopProbe,'personalized-home');
     // Different reading histories reserve different books on earlier shelves.
     // Prove the precondition for both users before testing isolation of Hide.
+    mobileProbe.resetNetwork();
     await homeLinks(mobilePage);
+    const mobileHome=await captureHome(mobilePage,mobileProbe,'personalized-home');
     const recLinks=actor=>actor.locator('[data-rec-panel] a[data-rec-link]').evaluateAll(
       nodes=>nodes.map(node=>node.getAttribute('href')));
     const desktopRec=await recLinks(page);
     const mobileRec=await recLinks(mobilePage);
     assert.ok(desktopRec.length && mobileRec.length,'both readers need native homepage REC');
+    assert.equal(desktopHome.home.recommendationLinks,desktopRec.length);
+    assert.equal(mobileHome.home.recommendationLinks,mobileRec.length);
+    reportHome(browser,shots,'client-perf-home-personalized.json',
+      'real-pg-two-readers-distinct-history-dense-inventory',[
+        {device:'desktop',phase:'existing-context',sample:desktopHome},
+        {device:'mobile',phase:'existing-context',sample:mobileHome},
+      ]);
     const href=desktopRec.find(link=>mobileRec.includes(link));
     assert.ok(href,'two readers must share a visible REC control before Hide');
     assert.equal(mobileRec.filter(link=>link===href).length,1);

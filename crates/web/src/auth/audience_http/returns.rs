@@ -34,6 +34,9 @@ pub(super) async fn page(
         Ok(Err(status)) => return secure(status),
         Err(_) => return secure(StatusCode::SERVICE_UNAVAILABLE),
     }
+    let Some(_report) = crate::flow_navigation::admit() else {
+        return secure(StatusCode::SERVICE_UNAVAILABLE);
+    };
     let Ok(Query(query)) = query else {
         return secure(StatusCode::BAD_REQUEST);
     };

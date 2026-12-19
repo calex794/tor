@@ -30,35 +30,59 @@ class ProductionReleaseRecoveryTests(unittest.TestCase):
         self.assertIn("runuser -u tor-deploy -- env -i", GO_LIVE)
 
     def test_build_gate_uses_actual_binary_capabilities(self):
-        for supported in (True, False):
-            with self.subTest(supported=supported), tempfile.TemporaryDirectory() as tmp:
+        for mode in ("valid", "missing-capability", "wrong-sha", "unknown-sha"):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp)
+                subprocess.run(["git", "init", "-q", str(root)], check=True)
+                subprocess.run(
+                    ["git", "-c", "user.name=Release fixture",
+                     "-c", "user.email=fixture@example.invalid",
+                     "commit", "--allow-empty", "-qm", "fixture"],
+                    cwd=root, check=True,
+                )
+                sha = subprocess.check_output(
+                    ["git", "rev-parse", "HEAD"], cwd=root, text=True,
+                ).strip()
                 bin_dir = root / "bin"
                 bin_dir.mkdir()
                 cargo = bin_dir / "cargo"
+                compiled_sha = {
+                    "wrong-sha": "0" * 40,
+                    "unknown-sha": "unknown",
+                }.get(mode, "$TOR_BUILD_SHA")
+                profile = (PROFILE.replace("s3-covers=true", "s3-covers=false")
+                           if mode == "missing-capability" else PROFILE)
                 cargo.write_text(
                     "#!/bin/bash\n"
                     "[[ \"$*\" == \"build --locked --release -p tor-web --features "
                     "s3-covers,s3-free,s3-paid,s3-chapter-import\" ]] || exit 2\n"
                     "mkdir -p target/release\n"
-                    "cat > target/release/tor-web <<'EOF'\n"
+                    "cat > target/release/tor-web <<EOF\n"
                     "#!/bin/bash\n"
-                    "[[ \"$1\" == --release-capabilities ]] || exit 2\n"
-                    "printf '%s\\n' '" + (
-                        PROFILE if supported else PROFILE.replace("s3-covers=true", "s3-covers=false")
-                    ) + "'\nEOF\nchmod +x target/release/tor-web\n"
+                    "case \"\\$1\" in\n"
+                    f"--release-capabilities) echo '{profile}' ;;\n"
+                    f"--release-sha) echo '{compiled_sha}' ;;\n"
+                    "*) exit 2 ;;\nesac\nEOF\n"
+                    "chmod +x target/release/tor-web\n"
                 )
                 cargo.chmod(0o755)
                 result = subprocess.run(
                     ["bash", str(BUILD)], cwd=root,
-                    env=dict(os.environ, PATH=str(bin_dir) + ":" + os.environ["PATH"]),
+                    env=dict(os.environ, PATH=str(bin_dir) + ":" + os.environ["PATH"],
+                             TOR_BUILD_SHA="f" * 40),
                     capture_output=True, text=True, timeout=5,
                 )
-                self.assertEqual(result.returncode, 0 if supported else 1, result.stderr)
-                if supported:
-                    self.assertEqual(result.stdout.strip(), PROFILE)
-                else:
+                self.assertEqual(result.returncode, 0 if mode == "valid" else 1,
+                                 result.stderr)
+                if mode == "valid":
+                    self.assertEqual(result.stdout.strip().splitlines(), [
+                        PROFILE, f"TOR_RELEASE_VERSION_OK {sha}",
+                    ])
+                elif mode == "missing-capability":
                     self.assertIn("lacks required compiled capabilities", result.stderr)
+                else:
+                    self.assertIn("compiled release SHA differs from checkout", result.stderr)
+                    self.assertNotIn("TOR_RELEASE_VERSION_OK", result.stdout)
 
     def test_root_approval_exact_sha_permissions_and_single_link(self):
         source = HELPER.split("# TOR_RECOVERY_APPROVAL_BEGIN\n", 1)[1].split(

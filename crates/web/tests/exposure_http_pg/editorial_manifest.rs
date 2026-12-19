@@ -1,6 +1,8 @@
 //! FLOW-NEXT: mixed occurrence authority against the real legacy HTTP collector.
 //! This is an independent test boundary, not a production compact endpoint.
 use super::*;
+use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
+use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use time::{format_description::well_known::Rfc3339, OffsetDateTime};
 use tor_ads::{
@@ -9,6 +11,14 @@ use tor_ads::{
     },
     repositories::editorial::PgEditorial,
     services::editorial::Editorial,
+};
+
+use tor_recommendations::{
+    domain::{
+        exposure::ExposureError,
+        flow_engine::witness::{Key, Keyring, Tag},
+    },
+    repositories::exposure::{EngineReceipt, PgFlowEngine},
 };
 
 #[path = "../../../recommendations/tests/flow_next_page_model.rs"]
@@ -239,5 +249,246 @@ async fn compact_mixed_occurrences_match_live_editorial_http_authority() {
     );
     assert_eq!(actual, expected);
     println!("FLOW_NEXT_EDITORIAL_ORACLE_OK occurrences=40 scenarios=5 slots=4");
+    sql(
+        &f.url,
+        &format!("UPDATE books SET admin_hold=false WHERE id={}", f.book),
+    );
+    check_engine(&f, &catalog, &admin, &store, &resumed).await;
     f.cleanup().await;
+}
+
+async fn check_engine(
+    f: &Fixture,
+    catalog: &PgCatalog,
+    admin: &Administrator,
+    store: &PgEditorial,
+    active: &Receipt,
+) {
+    let pool = catalog.pool();
+    let epoch = sql(
+        &f.url,
+        "SELECT max(epoch) FROM flow_observation_epochs WHERE NOT retired",
+    )
+    .parse::<i64>()
+    .unwrap();
+    let engine = PgFlowEngine::new(pool);
+    let key = Key::new(1, [5; 32]).unwrap();
+    let keys = Keyring::new(key.clone(), None).unwrap();
+    let ad = card(f.book, PromotionSlot::ALL[0], active);
+    let mut stale = ad;
+    stale.editorial.as_mut().unwrap().revision -= 1;
+    let organic = CardObservation {
+        book_id: f.book,
+        surface: ExposureSurface::Home,
+        editorial: None,
+    };
+    assert_eq!(
+        engine.register_mixed(&keys, &[organic, stale], epoch).await,
+        Err(ExposureError::Forbidden)
+    );
+    let runtime = f
+        .runtime
+        .clone()
+        .with_compact_engine(Keyring::new(key, None).unwrap());
+    let (compact, tag) = trial_home_tag(runtime.clone(), [organic, ad, ad]).await;
+    let digest: Tag = Sha256::digest(tag).into();
+    assert_eq!(
+        sql(
+            &f.url,
+            &format!(
+                "SELECT count(*) FROM flow_engine_shadow_links WHERE page=decode('{}','hex')",
+                hex::encode(digest)
+            )
+        ),
+        "3"
+    );
+    let mut frame = vec![1, 3, 1, 0];
+    frame.extend_from_slice(&tag);
+    frame.extend_from_slice(&[0, 0, 7]); // Click all three, no synthesized views.
+    check_compact_rejections(&f.app, &compact, &frame).await;
+    check_reading_protocol_isolation(&compact, tag).await;
+    private(
+        &send_compact(&compact, ORIGIN, &frame).await,
+        StatusCode::NO_CONTENT,
+    );
+    assert_eq!(
+        engine.append_mixed(&keys, &frame, None, epoch).await,
+        Ok(EngineReceipt::Existing([0, 0, 7]))
+    );
+    assert_eq!(
+        engine
+            .append_shadow(&keys, &frame, None, epoch, false)
+            .await,
+        Ok(EngineReceipt::Existing([0, 0, 7]))
+    );
+    frame[2] = 3;
+    assert_eq!(
+        engine
+            .append_shadow(&keys, &frame, None, epoch, false)
+            .await,
+        Ok(EngineReceipt::Stored([0, 0, 1]))
+    );
+    frame[2] = 1;
+    command(store, admin, Action::Pause, active).await;
+    private(
+        &send_compact(&compact, ORIGIN, &frame).await,
+        StatusCode::NO_CONTENT,
+    );
+    assert_eq!(
+        engine.append_mixed(&keys, &frame, None, epoch).await,
+        Ok(EngineReceipt::Existing([0, 0, 7]))
+    );
+    frame[38] = 3;
+    private(
+        &send_compact(&compact, ORIGIN, &frame).await,
+        StatusCode::CONFLICT,
+    );
+    assert_eq!(
+        engine.append_mixed(&keys, &frame, None, epoch).await,
+        Ok(EngineReceipt::Conflict)
+    );
+    frame[2] = 2;
+    frame[38] = 7;
+    private(
+        &send_compact(&compact, ORIGIN, &frame).await,
+        StatusCode::NO_CONTENT,
+    );
+    assert_eq!(
+        engine.append_mixed(&keys, &frame, None, epoch).await,
+        Ok(EngineReceipt::Existing([0, 0, 1]))
+    );
+    let worker = runtime.spawn_compact_worker().expect("trial enabled");
+    // All test HTTP operations above have returned; this fixture sends no new
+    // callbacks after requesting the worker to stop.
+    assert!(worker.shutdown_after_http_drained().await);
+    assert_eq!(
+        sql(
+            &f.url,
+            &format!(
+                "SELECT campaign_id||'|'||slot||'|'||opportunities||'|'||clicks
+                 FROM flow_engine_hourly WHERE book_id={} ORDER BY campaign_id",
+                f.book
+            ),
+        ),
+        format!("0||1|1\n{}|home_promo_strip|2|2", active.campaign_id)
+    );
+    clean_engine(f, tag);
+
+    let legacy = f.proof().await;
+    private(
+        &f.send(
+            "POST",
+            API,
+            "",
+            ORIGIN,
+            &payload(&legacy, "click").to_string(),
+        )
+        .await,
+        StatusCode::NO_CONTENT,
+    );
+}
+
+async fn trial_home_tag(runtime: Runtime, cards: [CardObservation; 3]) -> (Router, Tag) {
+    let home = move |axum::Extension(issuer): axum::Extension<Arc<dyn ObservationIssuer>>| async move {
+        let mut html = "<html><head></head><body>".to_owned();
+        for card in cards {
+            let proof = issuer.issue(card).expect("live trusted renderer issuer");
+            html.push_str(&format!("<article data-flow-proof=\"{proof}\"></article>"));
+        }
+        html.push_str("</body></html>");
+        axum::response::Html(html)
+    };
+    let app = runtime.attach(Router::new().route("/", axum::routing::get(home)));
+    let response = app
+        .clone()
+        .oneshot(Request::get("/").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+    let bytes = to_bytes(response.into_body(), 32 * 1024).await.unwrap();
+    let html = std::str::from_utf8(&bytes).unwrap();
+    let (marker, rest) = html
+        .split_once("<meta name=\"tor-flow-page\" content=\"")
+        .unwrap()
+        .1
+        .split_once('"')
+        .unwrap();
+    assert!(rest.starts_with(" data-cards=\"3\">"));
+    assert!(html.contains("/assets/flow-observations.js"));
+    let tag = URL_SAFE_NO_PAD.decode(marker).unwrap().try_into().unwrap();
+    (app, tag)
+}
+
+async fn check_compact_rejections(legacy: &Router, compact: &Router, frame: &[u8]) {
+    private(
+        &send_compact(legacy, ORIGIN, frame).await,
+        StatusCode::UNSUPPORTED_MEDIA_TYPE,
+    );
+    private(
+        &send_compact(compact, "http://127.0.0.1:3110", frame).await,
+        StatusCode::FORBIDDEN,
+    );
+    private(
+        &send_compact(compact, ORIGIN, &[0; 597]).await,
+        StatusCode::PAYLOAD_TOO_LARGE,
+    );
+    private(
+        &send_compact(compact, ORIGIN, &[]).await,
+        StatusCode::BAD_REQUEST,
+    );
+}
+
+// A real page tag is not a reading grant. The disabled v3 path must not
+// enter the v1 database admission path or emit a success acknowledgement.
+async fn check_reading_protocol_isolation(compact: &Router, tag: Tag) {
+    use tor_recommendations::domain::flow_engine::reading_session::{
+        transport::SignedFrame, ReadingFrame,
+    };
+    let frame = ReadingFrame::new(30, 5, 1, 0x8001).unwrap();
+    let bytes = SignedFrame { tag, frame }.encode();
+    private(
+        &send_compact(compact, ORIGIN, &bytes).await,
+        StatusCode::FORBIDDEN,
+    );
+    private(
+        &send_compact(compact, ORIGIN, &bytes[..51]).await,
+        StatusCode::BAD_REQUEST,
+    );
+    private(
+        &send_compact(compact, "http://127.0.0.1:3110", &bytes).await,
+        StatusCode::FORBIDDEN,
+    );
+}
+
+async fn send_compact(app: &Router, origin: &str, frame: &[u8]) -> Response {
+    app.clone()
+        .oneshot(
+            Request::post(API)
+                .header(header::ORIGIN, origin)
+                .header(header::CONTENT_TYPE, "application/octet-stream")
+                .header("x-tor-observation", "1")
+                .body(Body::from(frame.to_vec()))
+                .unwrap(),
+        )
+        .await
+        .unwrap()
+}
+
+fn clean_engine(f: &Fixture, tag: Tag) {
+    let digest: Tag = Sha256::digest(tag).into();
+    let shard = digest[0] % 16;
+    let hex = hex::encode(digest);
+    let book = f.book;
+    sql(
+        &f.url,
+        &format!(
+            "BEGIN;
+             DELETE FROM flow_engine_receipts WHERE page=decode('{hex}','hex');
+             DELETE FROM flow_engine_pages WHERE digest=decode('{hex}','hex');
+             UPDATE flow_engine_capacity SET live_cards=live_cards-3 WHERE shard={shard};
+             DELETE FROM flow_engine_hourly WHERE book_id={book};
+             COMMIT"
+        ),
+    );
 }

@@ -19,6 +19,8 @@ on:
       # exercised by mandatory TOR integration (PostgreSQL, including REC),
       # but must not launch this redundant specialist workflow.
       - 'migrations/*_rec_*.sql'
+      - 'tests/load/flow_reading_session/delivery.cjs'
+      - 'tests/load/flow_reading_session/encrypted_fixture.cjs'
       - 'tools/rec13_*'
       - 'tools/ci_prepare_isolated_pg.sh'
       - 'tools/ci_prepare_pg_client.sh'
@@ -130,10 +132,16 @@ jobs:
           fi
           rec_chromium_probe
           echo "CI_REC_CHROMIUM_SETUP_SECONDS seconds=$((SECONDS-rec_chromium_started))"
+      - name: FLOW reader delivery boundaries in Chromium (synthetic responses)
+        run: node tests/load/flow_reading_session/delivery.cjs
       - name: FLOW-NEXT compact browser wire experiment (isolated)
         run: |
           node --test tests/load/flow_next_wire/wire.test.cjs
           node tests/load/flow_next_wire/browser.cjs
+      - name: FLOW-SESSION isolated measurement oracle
+        run: |
+          node --test tests/load/flow_reading_session/model.test.cjs
+          node tests/load/flow_reading_session/browser.cjs
       - name: Native HTML quality on the fresh schema
         env:
           TOR_AUDIENCE_SHOTS: ${{ runner.temp }}/rec13-browser/shots
@@ -221,4 +229,5 @@ jobs:
           path: |
             ${{ runner.temp }}/rec13-browser/*.log
             ${{ runner.temp }}/rec13-browser/shots/*.png
+            ${{ runner.temp }}/rec13-browser/shots/client-perf-home-*.json
           retention-days: 3

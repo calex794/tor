@@ -1,10 +1,11 @@
 //! Test-only integration of actual wire, authenticated witness and logged journal.
 //! Deliberately organic-only: editorial admission requires the web owner's guard.
-use super::super::{wire_model, witness_model};
 use super::*;
-use rand::{rngs::OsRng, RngCore};
 use sha2::{Digest, Sha256};
-use witness_model::{Key, Keyring, Tag, Witness};
+use tor_recommendations::domain::flow_engine::{
+    wire as engine_wire,
+    witness::{Key, Keyring, Tag, Witness},
+};
 
 // Reuse the installed actor discovery predicate; the sibling constant in this
 // source is for recommendation selection, not observation admission.
@@ -97,11 +98,15 @@ async fn issue_signed(
     .unwrap();
     assert_eq!(eligible, i64::try_from(ids.len()).unwrap());
     let issued = clock(&mut tx).await - historical_age_ms;
-    let mut nonce = [0; 32];
-    OsRng.try_fill_bytes(&mut nonce).unwrap();
-    let (tag, row) = keys
-        .issue(nonce, issued, witness_model::organic(ids))
-        .unwrap();
+    let cards: Vec<_> = ids
+        .iter()
+        .map(|&book_id| CardObservation {
+            book_id,
+            surface: ExposureSurface::Home,
+            editorial: None,
+        })
+        .collect();
+    let (tag, row) = keys.issue(issued, &cards).unwrap();
     sqlx::query(
         "INSERT INTO fn_page(id,cards,issued_at,expires_at)
          SELECT $1,$2,t,t+interval '15 minutes'
@@ -132,24 +137,6 @@ async fn issue_signed(
     Some(tag)
 }
 
-fn organic_ids(manifest: &[u8], count: u8) -> Option<Vec<i64>> {
-    let n = usize::from(count);
-    if manifest.len() != 2 + 9 * n {
-        return None;
-    }
-    manifest[2..]
-        .as_chunks::<9>()
-        .0
-        .iter()
-        .map(|item| {
-            if item[8] > 4 {
-                return None;
-            }
-            Some(i64::from_be_bytes(item[..8].try_into().ok()?))
-        })
-        .collect()
-}
-
 async fn allowed(tx: &mut Transaction<'_, Postgres>, ids: &[i64], actor: Option<i64>) -> u128 {
     let sql = format!(
         "{} SELECT x.ord FROM unnest($2::bigint[]) WITH ORDINALITY AS x(book_id,ord)
@@ -177,7 +164,7 @@ async fn append_wire(
     bytes: &[u8],
     actor: Option<i64>,
 ) -> Ack {
-    if bytes.len() > 596 {
+    if bytes.len() > engine_wire::MAX_FRAME_BYTES {
         return Ack::Invalid;
     }
     let Some(tag) = bytes.get(4..36) else {
@@ -208,25 +195,25 @@ async fn append_wire(
     };
     // Authenticate immutable fields even for an old receipt. No new admission
     // after TTL; an existing receipt may be retrieved during retention grace.
-    let Some(count) = keys.verify(tag, &row, issued) else {
+    let Some(manifest) = keys.authenticate(tag, &row) else {
         tx.rollback().await.unwrap();
         return Ack::Invalid;
     };
-    if i16::from(count) != cards {
+    if usize::try_from(cards).ok() != Some(manifest.len())
+        || manifest.iter().any(|card| card.editorial.is_some())
+    {
         tx.rollback().await.unwrap();
         return Ack::Invalid;
     }
-    let Some((sequence, slots)) = wire_model::decode(bytes, count) else {
+    let count = u8::try_from(manifest.len()).unwrap();
+    let Some(frame) = engine_wire::decode(bytes, count) else {
         tx.rollback().await.unwrap();
         return Ack::Invalid;
     };
-    let Some(ids) = organic_ids(&row.manifest, count) else {
-        tx.rollback().await.unwrap();
-        return Ack::Invalid;
-    };
-    let batch = i64::from(sequence);
+    let ids: Vec<_> = manifest.into_iter().map(|card| card.book_id).collect();
+    let batch = i64::from(frame.sequence);
     // Persist only the digest of the canonical full request, not the bearer tag.
-    let request: Tag = Sha256::digest(bytes).into();
+    let request = frame.request_digest;
     let old: Option<(Vec<u8>, String, String, String)> = sqlx::query_as(
         "SELECT request,rendered::text,viewed::text,clicked::text
          FROM fn_batch WHERE page=$1 AND batch=$2",
@@ -252,16 +239,8 @@ async fn append_wire(
         tx.rollback().await.unwrap();
         return Ack::Capacity;
     }
-    let mut masks = [0_u128; 3];
-    for (i, flags) in slots.iter().enumerate() {
-        for (kind, flag) in flags.iter().enumerate() {
-            if *flag {
-                masks[kind] |= 1_u128 << i;
-            }
-        }
-    }
     let authority = allowed(&mut tx, &ids, actor).await;
-    let mut accepted = masks.map(|mask| mask & authority);
+    let mut accepted = frame.masks.map(|mask| mask & authority);
     if clock(&mut tx).await - issued < 1000 {
         accepted[1] = 0;
     }
@@ -302,21 +281,9 @@ fn frame(tag: Tag) -> Vec<u8> {
 pub(super) async fn compare(f: &Fixture, owner: &mut PgConnection, schema: &str) {
     install_signed(owner).await;
     retention::install(owner).await;
-    let old = Key {
-        id: 7,
-        bytes: [7; 32],
-    };
-    let keys = Keyring {
-        active: old,
-        previous: None,
-    };
-    let rotated = Keyring {
-        active: Key {
-            id: 8,
-            bytes: [8; 32],
-        },
-        previous: Some(old),
-    };
+    let old = Key::new(7, [7; 32]).unwrap();
+    let keys = Keyring::new(old.clone(), None).unwrap();
+    let rotated = Keyring::new(Key::new(8, [8; 32]).unwrap(), Some(old)).unwrap();
     let mut writer = app(schema).await;
     let mut ids = vec![f.books[0]; 65];
     ids[64] = f.books[1];
