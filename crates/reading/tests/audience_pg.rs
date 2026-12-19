@@ -172,6 +172,7 @@ async fn flow_reading_periods_count_accounts_once_without_truncating_or_rebuildi
     assert_eq!(f.chapters.len(), 127);
     let repo = PgAudience::new(f.pool.clone());
     episode_boundary_oracle(&f.pool).await;
+    next_chapter_oracle(&f).await;
     let mut before = Vec::new();
     let mut before_episodes = Vec::new();
     for days in [1, 7, 30, 90] {
@@ -339,8 +340,8 @@ WITH periods(ordinal,from_at,until_at,at) AS (
     VALUES
         (0,'2026-01-02 00:00Z'::timestamptz,'2026-01-03 00:00Z'::timestamptz,'2026-01-03 00:00Z'::timestamptz),
         (1,'2026-01-01 00:00Z'::timestamptz,'2026-01-02 00:00Z'::timestamptz,'2026-01-03 00:00Z'::timestamptz)
-), evidence(user_id,occurred_at,kind) AS (
-    SELECT actor,at::timestamptz,kind FROM (VALUES
+), evidence(user_id,occurred_at,kind,book_id,chapter_id) AS (
+    SELECT actor,at::timestamptz,kind,NULL::bigint,NULL::bigint FROM (VALUES
         (1,'2026-01-01 00:05:00Z',0),
         (1,'2026-01-01 00:34:59Z',1),
         (1,'2026-01-01 01:04:59Z',0),
@@ -386,3 +387,50 @@ mod time;
 
 #[path = "audience_pg/retained_returns.rs"]
 mod retained_returns;
+
+// The clock is fixed. Chapter order and publication checks use real rows.
+async fn next_chapter_oracle(f: &Fixture) {
+    const SQL: &str = concat!(
+        r#"
+WITH periods(ordinal,from_at,until_at,at) AS (
+    VALUES
+        (0,'2026-01-02 00:00Z'::timestamptz,'2026-01-03 00:00Z'::timestamptz,'2026-01-03 00:00Z'::timestamptz),
+        (1,'2026-01-01 00:00Z'::timestamptz,'2026-01-02 00:00Z'::timestamptz,'2026-01-03 00:00Z'::timestamptz)
+), evidence(user_id,occurred_at,kind,book_id,chapter_id) AS (
+    SELECT actor,'2026-01-02 00:00Z'::timestamptz + seconds*interval '1 second',kind,c.book_id,c.id
+    FROM (VALUES
+        (1,-1,1,1),(1,1798,0,2),                 -- crosses midnight
+        (2,1,1,1),(2,2,0,3),                     -- skips a chapter
+        (3,1,1,1),(3,1801,0,2),                  -- exactly 30 min
+        (4,1,1,1),(5,2,0,2),                     -- different accounts
+        (6,1,1,1),(6,2,0,2),(6,2,0,3),           -- ambiguous target
+        (7,1,1,1),(7,1,1,2),(7,2,0,3),           -- ambiguous origin
+        (8,1,1,1),(8,1,0,2),                     -- simultaneous
+        (9,1,1,1),(9,2,0,2)
+    ) AS sample(actor,seconds,kind,number)
+    JOIN chapters c ON c.book_id=$1 AND c.chapter_no=sample.number
+)
+"#,
+        include_str!("../src/repositories/audience/reading_episodes.sql"),
+    );
+    let mut tx = f.pool.begin().await.unwrap();
+    for (hold, pairs, adjacent) in [(false, 3, 2), (true, 1, 1)] {
+        sqlx::query("UPDATE chapters SET admin_hold=$1 WHERE book_id=$2 AND chapter_no=2")
+            .bind(hold)
+            .bind(f.book)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        let rows = sqlx::query(SQL)
+            .bind(f.book)
+            .bind(1800_f64)
+            .fetch_all(&mut *tx)
+            .await
+            .unwrap();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0].get::<i64, _>("comparable_pairs"), pairs);
+        assert_eq!(rows[0].get::<i64, _>("next_chapter_starts"), adjacent);
+        assert_eq!(rows[1].get::<i64, _>("comparable_pairs"), 0);
+    }
+    tx.rollback().await.unwrap();
+}

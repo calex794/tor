@@ -7,7 +7,9 @@ use tor_recommendations::{
     domain::{
         exposure::ExposureError,
         flow_engine::{
-            audience::{project_account_reach, AccountReachKey, AccountReachProjection, ReachScope},
+            audience::{
+                project_account_reach, AccountReachKey, AccountReachProjection, ReachScope,
+            },
             projection::Masks,
             witness::Tag,
         },

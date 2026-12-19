@@ -2,13 +2,13 @@
 //! This is an adapter witness, not runtime identity persistence or collection.
 #[path = "engine_reach/transaction.rs"]
 mod transaction;
-pub(super) use transaction::Trial;
 use sqlx::PgPool;
 use tor_contracts::exposure::CardObservation;
 use tor_recommendations::domain::flow_engine::{
     audience::{project_account_reach, AccountReachKey, ReachScope},
     witness::Tag,
 };
+pub(super) use transaction::Trial;
 
 pub(super) async fn check_admitted_receipts(pool: &PgPool, page: Tag, cards: &[CardObservation]) {
     let issued: i64 = sqlx::query_scalar("SELECT issued_ms FROM flow_engine_pages WHERE digest=$1")

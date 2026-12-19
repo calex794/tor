@@ -95,3 +95,7 @@ The new F-owned `flow_engine::audience` candidate uses a separate versioned HMAC
 ### HLL-04C candidate: transactional engine witness
 
 The exact engine worker now shares a transaction-scoped projection method with its original transaction-owning wrapper. The disposable PostgreSQL acceptance fixture creates a logged reach relation in an isolated owner-created schema and grants the application role only fixture DML. It uses synthetic account dispositions and real immutable pending receipts, writes p8 deltas and exact covered views in the same transaction as the existing engine projection, then verifies masks, capacity-failure rollback and no additional reach on repeated receipts across the eight-receipt boundary. The fixture reads accepted rows twice and uses per-scope SQL; it is not the final grouped production path. No new installed schema, live actor collection, runtime configuration, or deployment is introduced. CI must demonstrate the marker `FLOW_HLL_ENGINE_ATOMIC_OK` on the exact new head. HLL-04 HTTP identity/erasure and HLL-05 production gating remain open.
+
+### HLL-04C synchronization with grouped FLOW-SCALE
+
+The synchronized engine keeps the accepted grouped worker path (up to eight pages and 64 receipts) and its ordered shard locks. The transaction-scoped single-page witness delegates to that same grouped implementation with limit one. Existing contention and multi-page acceptance tests are retained, and the isolated HLL fixture continues to verify rollback and replay. No production identity or reach writes are enabled.
