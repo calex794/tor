@@ -154,3 +154,180 @@
     });
   });
 })();
+
+// SEARCH-V2.1. The native GET form stays usable when script-free CSP applies.
+// No account history, cookies, or synthetic popularity in this first package.
+(function () {
+  "use strict";
+  document.addEventListener("DOMContentLoaded", function () {
+    const input = document.getElementById("tor-header-search");
+    if (!input || !input.form) return;
+    const form = input.form;
+    const panel = document.getElementById("tor-header-suggestions");
+    const list = document.getElementById("tor-header-suggestions-list");
+    const status = panel.querySelector(".site-header-search__status");
+    input.setAttribute("role", "combobox");
+    input.setAttribute("aria-autocomplete", "list");
+    input.setAttribute("aria-controls", list.id);
+    input.setAttribute("aria-expanded", "false");
+    let timer, controller, sequence = 0, selected = -1;
+    let options = [];
+    function cancel() {
+      sequence++;
+      clearTimeout(timer);
+      if (controller) controller.abort();
+      controller = undefined;
+    }
+    function clearRows() {
+      options = [];
+      selected = -1;
+      input.removeAttribute("aria-activedescendant");
+      list.replaceChildren();
+    }
+    function close() {
+      cancel();
+      clearRows();
+      status.textContent = "";
+      panel.hidden = true;
+      input.setAttribute("aria-expanded", "false");
+    }
+    function open(message) {
+      status.textContent = message;
+      panel.hidden = false;
+      input.setAttribute("aria-expanded", "true");
+    }
+    function highlight(node, text, query) {
+      const lower = text.toLocaleLowerCase("ru");
+      const needle = query.toLocaleLowerCase("ru");
+      let from = 0;
+      let at = lower.indexOf(needle, from);
+      while (at !== -1) {
+        node.append(document.createTextNode(text.slice(from, at)));
+        const mark = document.createElement("mark");
+        mark.textContent = text.slice(at, at + needle.length);
+        node.append(mark);
+        from = at + needle.length;
+        at = lower.indexOf(needle, from);
+      }
+      node.append(document.createTextNode(text.slice(from)));
+    }
+    function addOption(link) {
+      link.id = "tor-header-option-" + options.length;
+      link.setAttribute("role", "option");
+      link.setAttribute("aria-selected", "false");
+      link.tabIndex = -1;
+      list.append(link);
+      options.push(link);
+    }
+    function showResults(items, query) {
+      clearRows();
+      let count = 0;
+      for (const book of items.slice(0, 8)) {
+        if (!book || typeof book.id !== "string" ||
+            !/^[1-9][0-9]{0,19}$/.test(book.id) || typeof book.title !== "string") continue;
+        const link = document.createElement("a");
+        link.className = "site-header-search__result";
+        link.href = "/books/" + book.id;
+        const cover = document.createElement("span");
+        cover.className = "site-header-search__cover";
+        cover.setAttribute("aria-hidden", "true");
+        cover.textContent = "◇";
+        if (book.cover === true) {
+          const image = document.createElement("img");
+          image.alt = "";
+          image.width = 30;
+          image.height = 45;
+          image.decoding = "async";
+          image.addEventListener("error", function () { cover.textContent = "◇"; }, { once: true });
+          image.src = "/covers/" + book.id + "/card.webp";
+          cover.replaceChildren(image);
+        }
+        const text = document.createElement("span");
+        text.className = "site-header-search__text";
+        const title = document.createElement("span");
+        title.className = "site-header-search__title";
+        highlight(title, book.title, query);
+        text.append(title);
+        if (typeof book.author === "string" && book.author) {
+          const author = document.createElement("span");
+          author.className = "site-header-search__author";
+          highlight(author, book.author, query);
+          text.append(author);
+        }
+        link.append(cover, text);
+        addOption(link);
+        count++;
+      }
+      const all = document.createElement("a");
+      all.className = "site-header-search__result site-header-search__all";
+      all.href = "/catalog?" + new URLSearchParams({ q: query });
+      all.textContent = "Все результаты по «" + query + "»";
+      addOption(all);
+      open(count ? "" : "Совпадений не найдено");
+    }
+    async function request(query, stamp) {
+      controller = new AbortController();
+      try {
+        const response = await fetch("/api/v1/search/suggestions?" +
+          new URLSearchParams({ q: query }), {
+          credentials: "same-origin", cache: "no-store", signal: controller.signal,
+          headers: { Accept: "application/json" }
+        });
+        if (!response.ok) throw new Error("search unavailable");
+        const items = await response.json();
+        if (!Array.isArray(items)) throw new Error("invalid search response");
+        if (stamp === sequence) showResults(items, query);
+      } catch (error) {
+        if (stamp === sequence && error.name !== "AbortError") {
+          clearRows();
+          open("Подсказки недоступны. Нажмите Enter для полного поиска.");
+        }
+      }
+    }
+    function schedule() {
+      cancel();
+      clearRows();
+      const query = input.value.trim();
+      if ([...query].length < 2) {
+        open("Введите не менее двух символов");
+        return;
+      }
+      const stamp = sequence;
+      open("Поиск…");
+      timer = setTimeout(function () { request(query, stamp); }, 270);
+    }
+    input.addEventListener("focus", schedule);
+    input.addEventListener("input", schedule);
+    input.addEventListener("keydown", function (event) {
+      if (event.key === "Escape") {
+        if (!panel.hidden) {
+          event.preventDefault();
+          close();
+        }
+      } else if (!panel.hidden && options.length &&
+                 (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+        event.preventDefault();
+        if (selected !== -1) options[selected].setAttribute("aria-selected", "false");
+        selected = selected === -1
+          ? (event.key === "ArrowDown" ? 0 : options.length - 1)
+          : (selected + (event.key === "ArrowDown" ? 1 : -1) + options.length) % options.length;
+        const current = options[selected];
+        current.setAttribute("aria-selected", "true");
+        input.setAttribute("aria-activedescendant", current.id);
+        current.scrollIntoView({ block: "nearest" });
+      } else if (event.key === "Enter" && selected !== -1 && !panel.hidden) {
+        event.preventDefault();
+        location.assign(options[selected].href);
+      }
+    });
+    form.addEventListener("focusout", function (event) {
+      if (!form.contains(event.relatedTarget)) close();
+    });
+    document.addEventListener("pointerdown", function (event) {
+      if (!form.contains(event.target)) close();
+    });
+    form.addEventListener("submit", close);
+    window.addEventListener("pagehide", close);
+    window.addEventListener("pageshow", function (event) { if (event.persisted) close(); });
+  });
+})();
