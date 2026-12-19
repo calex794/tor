@@ -280,7 +280,11 @@ async fn s028_team_book_association_requires_two_owners_and_member_removal_never
     set_visibility("public");
     let public_shelves = rec.book_page_shelves(None, owner_book_id).await.unwrap();
     assert_eq!(
-        public_shelves.team.iter().map(|card| card.id).collect::<Vec<_>>(),
+        public_shelves
+            .team
+            .iter()
+            .map(|card| card.id)
+            .collect::<Vec<_>>(),
         vec![member_book_id]
     );
     let remove_book = format!("{book_path}/{member_book_id}/remove");
