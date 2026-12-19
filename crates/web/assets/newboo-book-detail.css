@@ -465,7 +465,7 @@ img.book-cover-xl { display: block; height: auto; object-fit: cover; }
   font-size: 12px; line-height: 1.3; overflow-wrap: anywhere;
 }
 .book-detail-v14 .book-detail-top--day .book-detail-cover-link {
-  grid-template-columns: minmax(0,100px); justify-content: center; text-align: center;
+  grid-template-columns: minmax(0,198px); justify-content: center; text-align: center;
 }
 .book-detail-v14 .book-detail-top--week .book-detail-cover-link {
   grid-template-columns: 58px minmax(0,1fr);
