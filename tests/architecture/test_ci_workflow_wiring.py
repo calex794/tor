@@ -889,7 +889,7 @@ class WorkflowWiringTests(unittest.TestCase):
             "  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}\n"
             "  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\n"
         )
-        for filename in (CI_WORKFLOW, "rules.yml"):
+        for filename in (CI_WORKFLOW, "rules.yml", "flow-reading-mutations.yml", "reuse-audit.yml"):
             with self.subTest(workflow=filename):
                 text = (WORKFLOWS / filename).read_text()
                 self.assertIn(expected, text)
@@ -1323,7 +1323,7 @@ class WorkflowWiringTests(unittest.TestCase):
                     "perf-static-pack-cpu.yml", "rust-modernization-audit.yml",
                     "tor-rust-fuzz.yml", "tor-global-coverage.yml", "tor-fuzz-mutation.yml",
                     "flow-reading-mutations.yml", "flow-next-real-ttl.yml",
-                    "flow-reading-session.yml"}
+                    "flow-reading-session.yml", "ci-closed-pr.yml"}
                  | MANUAL_WORKFLOWS | BUILD_ONLY_WORKFLOWS | PERFORMANCE_WORKFLOWS | ISOLATED_GATEWAY_WORKFLOWS | ACCEPTANCE_WORKFLOWS)
         self.assertEqual({p.name for p in WORKFLOWS.glob("*.yml")}, known)
         self.assertEqual(set(SUITES), set(SUITE_JOB_IDS))
