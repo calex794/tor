@@ -232,7 +232,8 @@ def validate(values, locations):
                     and int(value) <= 9223372036854775807),
                     name, "invalid-guest-reading-pilot-book")
         elif name == seo_mode:
-            setting(value in {"disabled", "pilot", "public"}, name, "invalid-seo-mode")
+            setting(value in {"disabled", "pilot", "public", "prepare-chapters",
+                              "public-books", "public-chapters"}, name, "invalid-seo-mode")
         elif name in buckets:
             setting(re.fullmatch(r"[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]", value)
                     and ".." not in value, name, "invalid-bucket-name")
@@ -271,35 +272,51 @@ def validate(values, locations):
         elif name == "TOR_CONTENT_ACTIVE_KEK_ID":
             setting(value in {"content-kek-v1", "content-kek-v2"},
                     name, "invalid-active-kek-id")
-    # The operator's acknowledgement is not proof of actual indexing readiness.
-    # Preserve the runtime's two independent, default-off book SEO conditions.
-    if values.get(seo_ready) == "1":
-        setting(values.get(seo_mode) == "public", seo_ready, "requires-public-seo-mode")
+    # The explicit named scope replaces three legacy switches only when
+    # the operator chooses it. Old public mode remains staged/default-off.
+    mode = values.get(seo_mode, "disabled")
+    explicit_scope = mode in {"prepare-chapters", "public-books", "public-chapters"}
+    if explicit_scope:
+        for legacy in (seo_ready, chapter_seo_ready, chapter_seo_worker):
+            setting(legacy not in values, seo_mode, "conflicting-legacy-" + legacy)
+    public_policy = mode == "public" or explicit_scope
+    book_http = (mode in {"public-books", "public-chapters"} if explicit_scope
+                 else values.get(seo_ready) == "1")
+    chapter_http = (mode == "public-chapters" if explicit_scope
+                    else values.get(chapter_seo_ready) == "1")
+    if book_http:
+        setting(public_policy, seo_mode if explicit_scope else seo_ready,
+                "requires-public-seo-mode")
     # Chapter preparation may prewarm receipts before chapter HTTP publication.
     # This single-service VPS guard does not accept a detached worker profile:
     # publication needs a managed worker, one reviewed generation and PACK
     # fallback for full session-bound/non-SEO readers. No flags are installed.
     tariff_requested = values.get("TOR_DROP_U_SCHEDULED_TARIFF_ENABLED") == "1"
-    chapter_seo_preparation = values.get(
-        chapter_seo_worker, "1" if tariff_requested else "0"
-    ) == "1"
+    chapter_seo_preparation = (
+        tariff_requested or mode in {"prepare-chapters", "public-chapters"}
+        if explicit_scope else
+        values.get(chapter_seo_worker, "1" if tariff_requested else "0") == "1"
+    )
     for name, enabled in ((chapter_seo_worker, chapter_seo_preparation),
-                          (chapter_seo_ready, values.get(chapter_seo_ready) == "1")):
+                          (chapter_seo_ready, chapter_http)):
         if enabled:
-            # Inferred preparation has no source line of its own. Attribute
-            # prerequisites to the explicit tariff request, not a missing key.
-            source = name if name in locations else "TOR_DROP_U_SCHEDULED_TARIFF_ENABLED"
-            setting(values.get(seo_mode) == "public", source, "requires-public-seo-mode")
+            # Attribute implied prerequisites to the explicit selector.
+            source = (seo_mode if explicit_scope else name if name in locations
+                      else "TOR_DROP_U_SCHEDULED_TARIFF_ENABLED")
+            setting(public_policy, source, "requires-public-seo-mode")
             for required in (chapter_seo_generation, "TOR_FREE_S3_BUCKET",
                              "TOR_FREE_S3_PUBLIC_ORIGIN"):
                 setting(required in values, source, "missing-" + required)
-    if values.get(chapter_seo_ready) == "1":
-        for required in (seo_ready, "TOR_FREE_PACK_READER_ENABLED"):
-            setting(values.get(required) == "1", chapter_seo_ready, "requires-" + required)
-        setting(chapter_seo_preparation, chapter_seo_ready, "requires-" + chapter_seo_worker)
+    if chapter_http:
+        source = seo_mode if explicit_scope else chapter_seo_ready
+        setting(book_http, source, "requires-" + seo_ready)
+        setting(values.get("TOR_FREE_PACK_READER_ENABLED") == "1", source,
+                "requires-TOR_FREE_PACK_READER_ENABLED")
+        setting(chapter_seo_preparation, source, "requires-" + chapter_seo_worker)
     if values.get(guest_reading_pilot, "0") != "0":
-        for required in (chapter_seo_ready, "TOR_GUEST_PREFIX_WORKER_ENABLED"):
-            setting(values.get(required) == "1", guest_reading_pilot, "requires-" + required)
+        setting(chapter_http, guest_reading_pilot, "requires-" + chapter_seo_ready)
+        setting(values.get("TOR_GUEST_PREFIX_WORKER_ENABLED") == "1",
+                guest_reading_pilot, "requires-TOR_GUEST_PREFIX_WORKER_ENABLED")
     if (mail_master in values) != (mail_version in values):
         name = mail_master if mail_master in values else mail_version
         setting(False, name, "incomplete-mail-master-key-pair")
