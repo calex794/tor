@@ -28,9 +28,9 @@
       const pair = (document.cookie || "").split(";").map(item => item.trim())
         .find(item => item.startsWith(prefix));
       const theme = pair?.slice(prefix.length);
-      return OPTIONS.theme.includes(theme) ? theme : DEFAULTS.theme;
+      return OPTIONS.theme.includes(theme) ? theme : null;
     } catch (_) {
-      return DEFAULTS.theme;
+      return null;
     }
   }
 
@@ -42,7 +42,10 @@
       // The server-rendered cookie survives blocked or cleared localStorage.
     }
     const result = normalize(raw);
-    if (!OPTIONS.theme.includes(raw?.theme)) result.theme = cookieTheme();
+    // A script-free book page can explicitly choose the theme through the
+    // same first-party enum cookie. Do not overwrite that choice on return.
+    const cookie = cookieTheme();
+    if (cookie !== null) result.theme = cookie;
     return result;
   }
 
@@ -102,6 +105,8 @@
     mirrorStyleCookie();
   }
 
+  // Persist explicit server-side choices before a system theme removes its cookie.
+  if (cookieTheme() !== null) save();
   // This script intentionally loads before CSS to avoid a light/dark flash.
   apply();
 

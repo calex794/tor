@@ -1,5 +1,6 @@
 pub mod catalog;
-mod catalog_extras;
+pub mod catalog_age;
+mod catalog_card;
 pub mod catalog_window;
 mod discovery_match;
 pub mod public_pages;
@@ -32,14 +33,16 @@ pub struct PgSearch {
     pool: PgPool,
     /// Per-request authentication scope. Never shared or mutated across actors.
     viewer_digest: Option<[u8; 32]>,
-    catalog_extras: crate::domain::catalog_filters::CatalogExtras,
+    catalog_age: Option<crate::domain::catalog_age::CatalogAge>,
+    catalog_extra_json: Option<String>,
 }
 impl PgSearch {
     pub fn new(pool: PgPool) -> Self {
         Self {
             pool,
             viewer_digest: None,
-            catalog_extras: Default::default(),
+            catalog_age: None,
+            catalog_extra_json: None,
         }
     }
 
@@ -50,20 +53,8 @@ impl PgSearch {
         Self {
             pool: self.pool.clone(),
             viewer_digest: digest,
-            catalog_extras: self.catalog_extras.clone(),
-        }
-    }
-
-    /// Attach normalized request-local filters to the existing repository.
-    pub fn with_catalog_extras(mut self, extras: crate::domain::catalog_filters::CatalogExtras) -> Self {
-        self.catalog_extras = extras;
-        self
-    }
-
-    fn catalog_scope(&self) -> catalog_extras::CatalogScope<'_> {
-        catalog_extras::CatalogScope {
-            digest: self.viewer_digest.as_ref(),
-            extras: &self.catalog_extras,
+            catalog_age: None,
+            catalog_extra_json: None,
         }
     }
 
@@ -105,6 +96,16 @@ impl PgSearch {
     }
 
     pub async fn count_catalog(&self, filters: CatalogFacets<'_>) -> Result<u64, SearchError> {
+        self.count_catalog_for_display(filters)
+            .await?
+            .ok_or(SearchError::Unavailable)
+    }
+
+    /// The HTML catalogue may omit an exact advanced count after its SQL deadline.
+    pub async fn count_catalog_for_display(
+        &self,
+        filters: CatalogFacets<'_>,
+    ) -> Result<Option<u64>, SearchError> {
         let (_, language, genre) =
             validate_browse(filters.term, filters.language, filters.genre, None, 1)?;
         let tag = normalize_genre(filters.tag)?;
@@ -119,30 +120,6 @@ impl PgSearch {
             self.catalog_scope(),
         )
         .await
-    }
-
-    pub async fn catalog_facet_counts(
-        &self,
-        filters: CatalogFacets<'_>,
-    ) -> Result<crate::domain::catalog_filters::CatalogFacetCounts, SearchError> {
-        let (_, language, genre) =
-            validate_browse(filters.term, filters.language, filters.genre, None, 1)?;
-        let tag = normalize_genre(filters.tag)?;
-        let fandom = normalize_genre(filters.fandom)?;
-        tokio::time::timeout(
-            std::time::Duration::from_millis(300),
-            catalog::facet_counts(
-                &self.pool,
-                CatalogFacets {
-                    term: filters.term,
-                    language: language.as_deref(),
-                    genre: genre.as_deref(),
-                    tag: tag.as_deref(),
-                    fandom: fandom.as_deref(),
-                },
-                self.catalog_scope(),
-            ),
-        ).await.map_err(|_| SearchError::Unavailable)?
     }
 
     pub async fn taxonomy_options(&self) -> Result<catalog::TaxonomyOptions, SearchError> {

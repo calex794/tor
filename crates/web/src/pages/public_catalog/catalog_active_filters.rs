@@ -1,29 +1,35 @@
 //! Presentational NEwBOO active filter chips; no additional catalog queries.
-use super::{encode_search_term, escape_html, CatalogPageQuery};
+use super::{encode_search_term, escape_html, CatalogAge, CatalogDisplay, CatalogPageQuery};
 use std::fmt::Write;
 
 #[cfg(test)]
 fn render(request: &CatalogPageQuery<'_>) -> String {
-    render_with_view(request, None, None)
+    render_with_view(request, CatalogDisplay::default())
 }
 
 pub(super) fn render_with_view(
     request: &CatalogPageQuery<'_>,
-    view: Option<&str>,
-    extras: Option<&tor_search::domain::catalog_filters::CatalogExtras>,
+    display: CatalogDisplay<'_>,
 ) -> String {
-    let fields = [
+    let extras = display
+        .extra
+        .map_or_else(Vec::new, |extra| extra.parameters());
+    let mut fields = vec![
         ("Поиск", "q", request.query),
         ("Язык", "language", request.language.unwrap_or("")),
         ("Жанр", "genre", request.genre.unwrap_or("")),
         ("Тег", "tag", request.tag.unwrap_or("")),
         ("Фэндом", "fandom", request.fandom.unwrap_or("")),
+        ("Возраст", "age", display.age.map_or("", CatalogAge::as_str)),
     ];
-    let extra_pairs = extras.map(|v| v.pairs()).unwrap_or_default();
+    fields.extend(
+        extras
+            .iter()
+            .map(|(key, label, value)| (*label, *key, value.as_str())),
+    );
     let active: Vec<_> = fields
         .into_iter()
         .filter(|(_, _, value)| !value.trim().is_empty())
-        .chain(extra_pairs.iter().map(|(key, value)| (super::complete::label(key), *key, value.as_str())))
         .collect();
     if active.is_empty() {
         return String::new();
@@ -48,7 +54,7 @@ pub(super) fn render_with_view(
         {
             params.push(format!("sort={}", request.sort));
         }
-        if let Some(view) = view {
+        if let Some(view) = display.view {
             params.push(format!("view={}", encode_search_term(view)));
         }
         let href = if params.is_empty() {
@@ -57,7 +63,21 @@ pub(super) fn render_with_view(
             format!("/catalog?{}", params.join("&amp;"))
         };
         let safe_label = escape_html(label);
-        let safe_value = escape_html(super::complete::value_label(key, value));
+        let safe_value = escape_html(match (*key, *value) {
+            ("age", _) => match display.age {
+                Some(age) => age.label(),
+                None => value,
+            },
+            ("library", "saved") => "В библиотеке",
+            ("library", "not_saved") => "Не в библиотеке",
+            ("library", "reading") => "Читаю",
+            ("library", "read") => "Прочитано",
+            ("library", "unread") => "Не начато",
+            ("price", "free_only") => "Полностью бесплатно",
+            ("price", "free") => "Есть бесплатные главы",
+            ("price", "paid") => "Есть платные главы",
+            _ => value,
+        });
         write!(
             html,
             r#"<a class="ui-chip ui-chip--active" href="{href}" aria-label="Убрать фильтр {safe_label}: {safe_value}"><span class="ui-chip__key">{safe_label}</span><span class="ui-chip__value">{safe_value}</span><span class="ui-chip__remove" aria-hidden="true">×</span></a>"#

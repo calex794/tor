@@ -40,6 +40,7 @@ struct ChapterForm {
     command_key: String,
     access: Option<String>,
     price_amount: Option<i64>,
+    price_pc: Option<String>,
     default_price_amount: Option<i64>,
     save_as_draft: Option<String>,
     is_delayed_publication: Option<String>,
@@ -195,9 +196,14 @@ async fn create_chapter(
         Some("1") => 0,
         _ => return deny(StatusCode::BAD_REQUEST),
     };
+    let Ok(custom_price) =
+        crate::pc_amount::explicit_chapter(form.price_amount, form.price_pc.as_deref())
+    else {
+        return deny(StatusCode::BAD_REQUEST);
+    };
     let Ok((access, price_amount)) = tor_books::services::chapter_price_defaults::selected_price(
         form.access.as_deref().unwrap_or("free"),
-        form.price_amount,
+        custom_price,
         form.default_price_amount,
     ) else {
         return deny(StatusCode::BAD_REQUEST);

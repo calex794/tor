@@ -92,7 +92,7 @@ async function testViewport(browser, buyer, viewport) {
     assert.equal((await select).status(), 200);
     assert(await page.getByRole("heading",
       { name: "Подтверждение покупки" }).isVisible());
-    assert(await page.getByText("Итого: 3,50 ₽").isVisible());
+    assert(await page.getByText("Итого: 3,50 PC").isVisible());
     assert.equal(
       count("SELECT balance_minor FROM reader_wallet_accounts WHERE user_id=" + buyer.id),
       600,
@@ -106,7 +106,7 @@ async function testViewport(browser, buyer, viewport) {
     const buy = page.waitForResponse((r) =>
       r.url().endsWith("/buy-chapters") && r.request().method() === "POST");
     await page.getByRole("button",
-      { name: "Подтвердить покупку на 3,50 ₽" }).click();
+      { name: "Подтвердить покупку на 3,50 PC" }).click();
     assert.equal((await buy).status(), 200);
     assert(await page.getByRole("heading",
       { name: "Покупка завершена" }).isVisible());

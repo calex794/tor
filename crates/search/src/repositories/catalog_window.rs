@@ -1,9 +1,8 @@
 //! B-18: previous/next catalog pages without OFFSET or client cursor stacks.
 //! Visibility and bound facets are identical to the public F-02 search.
 //! A "before" request runs the reverse indexed keyset, then restores display order.
-use super::catalog_extras::CatalogScope;
 use super::discovery_match::discovery_match;
-use super::{catalog, CatalogFacets, PgSearch};
+use super::{catalog, catalog_age::CatalogScope, CatalogFacets, PgSearch};
 use crate::domain::{normalize_genre, validate_browse, CatalogSort, SearchBook, SearchError};
 use sqlx::{PgPool, Row};
 
@@ -185,6 +184,7 @@ async fn read_previous_page(
     sort: CatalogSort,
     scope: CatalogScope<'_>,
 ) -> Result<CatalogWindow, SearchError> {
+    let digest = scope.digest;
     let lexical = matches!(
         sort,
         CatalogSort::Title | CatalogSort::Author | CatalogSort::Relevance
@@ -219,13 +219,13 @@ async fn read_previous_page(
             .bind(genre.as_deref())
             .bind(tag.as_deref())
             .bind(fandom.as_deref());
-        if let Some(digest) = scope.digest {
+        if let Some(digest) = digest {
             query = query.bind(digest.as_slice());
         }
-        if let Some(value) = scope.value() {
-            query = query.bind(value);
+        if let Some(extra) = scope.extra_json {
+            query = query.bind(extra);
         }
-        catalog::fetch_catalog_rows(pool, query, scope).await
+        super::catalog_age::catalog_fetch!(scope, pool, query, fetch_all)
     } else {
         let (id, _, _) = validate_browse(
             filters.term,
@@ -249,13 +249,13 @@ async fn read_previous_page(
             .bind(genre.as_deref())
             .bind(tag.as_deref())
             .bind(fandom.as_deref());
-        if let Some(digest) = scope.digest {
+        if let Some(digest) = digest {
             query = query.bind(digest.as_slice());
         }
-        if let Some(value) = scope.value() {
-            query = query.bind(value);
+        if let Some(extra) = scope.extra_json {
+            query = query.bind(extra);
         }
-        catalog::fetch_catalog_rows(pool, query, scope).await
+        super::catalog_age::catalog_fetch!(scope, pool, query, fetch_all)
     })
     .map_err(|_| SearchError::Unavailable)?;
     let mut entries = rows

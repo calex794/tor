@@ -160,7 +160,13 @@ async function openDialog(page, mobile = false) {
     const registration = desktop.waitForResponse(r => r.url() === base + '/register' && r.request().method() === 'POST');
     await dialog.getByRole('button', { name: 'Создать учётную запись' }).click();
     assert.equal((await registration).status(), 204);
+    // BOOK-V14 moves the signed-in actions into an accessible disclosure.
+    const accountMenu = desktop.locator('.book-v14-account > summary');
+    await accountMenu.waitFor({ state: 'visible' });
+    await accountMenu.click();
     await desktop.locator('.site-header__auth a[href="/me"]').waitFor();
+    await desktop.locator('.book-v14-account form[action="/logout"] button').waitFor();
+    await accountMenu.click();
     assert.equal(desktop.url(), destination);
     assert.equal(await desktop.locator('#tor-auth-dialog').count(), 0);
     const signedBook = await desktop.reload();

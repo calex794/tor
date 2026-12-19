@@ -32,7 +32,7 @@ async function position(card,left){await card.evaluate((element,x)=>{Object.assi
     const response=await np.goto(base+`/catalog?q=${label}`);assert.equal(response.status(),200);assert.equal((await response.allHeaders())['cache-control'],'no-store');
     const nojsCard=np.locator('.catalog-grid article[data-flow-proof]').first();const nojsProof=await nojsCard.getAttribute('data-flow-proof');assert.ok(nojsProof);
     await until(()=>counts(nojsProof)!==null,'no-JS opportunity not committed');await pause(1200);assert.deepEqual(counts(nojsProof),[0,0,0]);assert.deepEqual(await nojs.cookies(),[]);
-    await nojsCard.locator('a[data-flow-link]').click();await np.waitForURL(base+`/books/${book}`);assert.deepEqual(counts(nojsProof),[0,0,0]);
+    const links=await nojsCard.locator('a[data-flow-link]').evaluateAll(nodes=>nodes.map(node=>node.getAttribute('href')));assert.deepEqual(links,[`/books/${book}`,`/books/${book}`]);await nojsCard.locator('h3 a[data-flow-link]').click();await np.waitForURL(base+`/books/${book}`);assert.deepEqual(counts(nojsProof),[0,0,0]);
     // Genuine admin role and native no-JS forms; no operator password fallback.
     const admin=await browser.newContext({javaScriptEnabled:false,viewport:{width:1440,height:900}});const ap=await admin.newPage();await ap.goto(base+'/register');
     const email=`exposure-browser-${stamp}@tor-ci.example`;
@@ -66,7 +66,7 @@ async function position(card,left){await card.evaluate((element,x)=>{Object.assi
     await page.goto(base+`/catalog?q=${label}`,{waitUntil:'domcontentloaded'});const navigationCard=page.locator('.catalog-grid article[data-flow-proof]').first();const navigationProof=await navigationCard.getAttribute('data-flow-proof');await position(navigationCard,0);
     let held;
     await page.route('**/api/v1/flow/observations',async route=>{if(route.request().postDataJSON().kind==='click'){held=route;return;}await route.continue();});
-    await navigationCard.locator('a[data-flow-link]').click({position:{x:20,y:20}});await page.waitForURL(base+`/books/${book}`,{timeout:4000});await until(()=>!!held,'click callback was not attempted');
+    await navigationCard.locator('a.book-mini-card__link[data-flow-link]').click({position:{x:20,y:20}});await page.waitForURL(base+`/books/${book}`,{timeout:4000});await until(()=>!!held,'click callback was not attempted');
     assert.equal(counts(navigationProof)?.[2]||0,0);await held.abort('failed').catch(()=>{});await page.unroute('**/api/v1/flow/observations');
     // A proof cannot keep a now-unavailable book observable.
     sql(`UPDATE books SET admin_hold=true WHERE id=${book}`);assert.equal((await page.request.post(base+'/api/v1/flow/observations',{headers:{Origin:base,'X-Tor-Observation':'1'},data:view})).status(),403);

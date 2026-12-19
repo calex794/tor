@@ -22,7 +22,7 @@ use tor_contracts::paid_delivery::{ChapterVersionRef, PositiveId};
 mod volume;
 
 fn money(amount: i64) -> String {
-    format!("{},{:02} ₽", amount / 100, amount % 100)
+    format!("{} PC", crate::pc_amount::amount(amount))
 }
 
 fn shell(title: &str, book_id: i64, contents: &str) -> axum::response::Html<String> {
@@ -549,7 +549,7 @@ mod tests {
         assert!(!html.contains("<script>bad</script>"));
         assert!(!html.contains("name=\"version_ids\""));
         let confirmation = confirm_page(3, "Книга", "csrf", &offers).unwrap().0;
-        assert!(confirmation.contains("Итого: 3,50 ₽"));
+        assert!(confirmation.contains("Итого: 3,50 PC"));
         assert!(confirmation.contains("Подтвердить покупку"));
         assert!(confirmation.contains("name=\"prices\" value=\"125,225\""));
     }

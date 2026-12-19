@@ -21,6 +21,8 @@ use tor_social::repositories::{
     collection_feedback::{CollectionFeedback, PgCollectionFeedback},
 };
 
+mod book_page;
+
 #[derive(Clone)]
 struct CollectionState {
     accounts: PgAccounts,
@@ -31,6 +33,7 @@ struct CollectionState {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct CreateForm {
+    book_id: Option<i64>,
     title: String,
     visibility: String,
     request_key: String,
@@ -152,45 +155,19 @@ fn page(title: &str, body: &str, cookies: &[String]) -> Response {
 fn form_allowed(s: &CollectionState, h: &HeaderMap, csrf: &str) -> bool {
     s.cookies.same_origin(h) && s.cookies.valid_csrf(h, csrf)
 }
-async fn index(State(s): State<CollectionState>, h: HeaderMap) -> Response {
+async fn index(
+    State(s): State<CollectionState>,
+    Query(query): Query<book_page::IndexQuery>,
+    h: HeaderMap,
+) -> Response {
     let viewer = match viewer(&s, &h).await {
         Ok(v) => v,
         Err(code) => return denied(code),
     };
-    let collections = match s.collections.list(viewer).await {
-        Ok(v) => v,
-        Err(e) => return failed(e),
-    };
-    let (csrf, cookies) = s.cookies.csrf_for_page(&h);
-    let mut html=String::from(
-        "<section class=\"section\"><div class=\"container\"><h1>Подборки книг</h1>         <p>Подборка не открывает доступ к платным главам.</p><ul>"
-    );
-    for c in &collections {
-        let visibility = if c.visibility == "private" {
-            "Личная"
-        } else {
-            "Публичная"
-        };
-        write!(
-            html,
-            "<li><a href=\"/collections/{}\">{}</a> — {}</li>",
-            c.id,
-            escape_html(&c.title),
-            visibility
-        )
-        .expect("HTML");
+    if let Some(book) = query.book_id {
+        return book_page::filtered(&s, &h, viewer, book, query).await;
     }
-    html.push_str("</ul>");
-    if viewer.is_some() {
-        write!(html,
-            "<h2>Новая подборка</h2><form action=\"/collections\" method=\"post\">             <label>Название<input name=\"title\" required maxlength=\"160\"></label>             <label>Видимость<select name=\"visibility\">             <option value=\"private\">Личная</option>             <option value=\"public\">Публичная</option></select></label>             <input type=\"hidden\" name=\"request_key\" value=\"{}\">             <input type=\"hidden\" name=\"csrf_token\" value=\"{}\">             <button type=\"submit\">Создать</button></form>",
-            generate_session_token(),escape_html(&csrf)
-        ).expect("HTML");
-    } else {
-        html.push_str("<p><a href=\"/login\">Войти для создания</a></p>");
-    }
-    html.push_str("</div></section>");
-    page("Подборки книг", &html, &cookies)
+    book_page::general(&s, &h, viewer).await
 }
 async fn detail(
     State(s): State<CollectionState>,
@@ -424,11 +401,16 @@ async fn create(
         Ok(actor) => actor,
         Err(e) => return denied(e),
     };
-    match s
-        .collections
-        .create(actor, &f.title, &f.visibility, &f.request_key)
-        .await
-    {
+    let result = if let Some(book) = f.book_id {
+        s.collections
+            .create_for_book(actor, &f.title, &f.visibility, &f.request_key, book)
+            .await
+    } else {
+        s.collections
+            .create(actor, &f.title, &f.visibility, &f.request_key)
+            .await
+    };
+    match result {
         Ok(c) => private_response(Redirect::to(&format!("/collections/{}", c.id)), &[]),
         Err(e) => failed(e),
     }

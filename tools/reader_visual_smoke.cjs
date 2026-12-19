@@ -102,8 +102,8 @@ async function inspect(page, name, where) {
     const heading = page.getByRole('heading', { level: 1, name: 'Каталог', exact: true });
     assert(await heading.count() === 1, name + ': catalogue heading missing or duplicated');
     assert(await page.locator('.catalog-v5').getAttribute('aria-labelledby') === 'catalog-title',
-      name + ': catalogue section lost its accessible label');
-    assert(await heading.getAttribute('id') === 'catalog-title', name + ': incorrect heading id');
+      name + ': catalogue accessible name is not wired');
+    assert(await heading.getAttribute('id') === 'catalog-title', name + ': catalogue heading ID changed');
     const hidden = await heading.evaluate(node => {
       const css = getComputedStyle(node);
       const rect = node.getBoundingClientRect();

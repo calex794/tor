@@ -9,7 +9,6 @@ const base = 'http://127.0.0.1:3098';
 const dbUrl = process.env.APP_URL;
 const shots = process.env.TOR_SEARCH_SHOTS || 'search-shots';
 fs.mkdirSync(shots, { recursive: true });
-
 function assert(ok, reason) {
   if (!ok) throw new Error(reason);
 }
@@ -128,7 +127,6 @@ async function assertHeaderContrast(page, viewport) {
   });
   assert(ratio >= 4.5, viewport + ': header login contrast ' + ratio.toFixed(2));
 }
-
 async function verifyHeaderGeometry(page, viewport) {
   const reply = await page.goto(base + '/catalog', { waitUntil: 'load' });
   assert(reply && reply.status() === 200, viewport + ': signed-in catalogue unavailable');
@@ -164,7 +162,6 @@ async function verifyHeaderGeometry(page, viewport) {
     viewport + ': long nickname does not obey fixed-slot contract ' + JSON.stringify(metrics));
   console.log('SEARCH_V2_HEADER ' + viewport + ' PASS shift_px=' + metrics.shift);
 }
-
 async function verifyQuickSearch(page, id, viewport, expected) {
   const input = page.locator('#tor-header-search');
   const q = 'Книга поиска F03 ' + viewport;
@@ -204,17 +201,20 @@ async function verifyQuickSearch(page, id, viewport, expected) {
   assert(await panel.isHidden(), viewport + ': Escape did not dismiss suggestions');
   console.log('SEARCH_V2_QUICK ' + viewport + ' PASS published=' + expected);
 }
-
 // H-10: inspect the real PostgreSQL-backed BookCard, not an injected HTML
-// mock. V5 preserves cover/title proportions and displays real public genres.
+// mock. V5 retains 2:3 covers, two-line titles and live genre/chapter facts.
 async function verifyOriginalBookCard(page, id, viewport) {
-  const card = bookLink(page, id);
-  assert(await card.isVisible(), viewport + ': real published book card not visible');
+  const link = bookLink(page, id);
+  assert(await link.isVisible(), viewport + ': real published book card not visible');
+  const card = page.locator('.book-mini-card[data-catalog-meta]').filter({ has: link });
+  assert(await card.count() === 1, viewport + ': enriched card missing or repeated');
   const metadata = (await card.locator('.book-mini-card__meta').innerText()).toLowerCase();
   assert(metadata.includes('фэнтези') && metadata.includes('приключения'),
     viewport + ': approved public genres missing');
   assert(!(await card.innerText()).includes('АвторПоиска'),
     viewport + ': original author must be searchable but not displayed on V5 cards');
+  assert(await card.locator('.catalog-v5__chapters').innerText() === '1 гл.',
+    viewport + ': chapter count does not match the real published fixture');
   const text = await card.innerText();
   assert(!text.includes('Язык:') && !text.includes('Жанры:') &&
     !text.includes('Лайков:') && !text.includes('Комментарии:'),
@@ -455,28 +455,31 @@ async function draftBook(page, viewport) {
         await verifyOriginalBookCard(guest, id, viewport);
         await verifyHeaderGeometry(page, viewport);
         await verifyQuickSearch(guest, id, viewport, true);
-        // Native repeated positive/negative filters must use the same live rows.
         const advanced = new URLSearchParams({
           q: 'Книга поиска F03 ' + viewport,
-          chapters_min: '1', chapters_max: '1',
-          payment: 'free', price_min: '0', price_max: '0',
-          view: 'list', sort: 'relevance'
+          min_chapters: '1', max_chapters: '1', price: 'free_only',
+          price_min: '0,00', price_max: '0', view: 'list', sort: 'relevance',
+          include_genres: 'фэнтези,приключения', exclude_fandoms: 'not-this-fandom'
         });
-        advanced.append('genres_all', 'фэнтези');
-        advanced.append('genres_all', 'приключения');
-        advanced.append('tags_exclude', 'not-the-tag');
-        const advancedPage = await guest.goto(base + '/catalog?' + advanced);
-        assert(advancedPage && advancedPage.status() === 200,
-          viewport + ': advanced native catalogue HTTP failed');
-        assert(await bookLink(guest, id).isVisible(), viewport + ': advanced intersection lost book');
-        assert(await guest.locator('select[name="genres_all"] option:checked').count() === 2,
-          viewport + ': repeated native values were not restored');
-        assert(await guest.locator('select[name="age"],select[name="library"]').count() === 0,
-          viewport + ': guest received restricted facet controls');
-        assert((await bookLink(guest, id).innerText()).includes('1 гл.'),
-          viewport + ': published chapter count missing on card');
-        const denied = await guest.request.get(base + '/catalog?age=adult');
-        assert(denied.status() === 403, viewport + ': guest age filter bypass');
+        const selected = await guest.goto(base + '/catalog?' + advanced);
+        assert(selected.status() === 200 && await bookLink(guest, id).isVisible(),
+          viewport + ': advanced intersection lost published book');
+        assert(await guest.locator('select[name="library"]').count() === 0,
+          viewport + ': anonymous library controls');
+        for (const [query, status] of [['library=saved', 403], ['age=adult', 403],
+          ['price_min=1&price_max=0.99', 400], ['price_min=1.255', 400]]) {
+          const denied = await guest.request.get(base + '/catalog?' + query);
+          assert(denied.status() === status, viewport + ': invalid selection ' + query);
+        }
+        advanced.set('library', 'unread');
+        const own = await page.goto(base + '/catalog?' + advanced);
+        assert(own.status() === 200 && await bookLink(page, id).isVisible(),
+          viewport + ': signed unread facet did not return the new book');
+        assert((own.headers()['cache-control'] || '').includes('no-store'),
+          viewport + ': personal catalog must not be cached');
+        assert(await page.locator('#catalog-library').inputValue() === 'unread',
+          viewport + ': selected reading state missing');
+        await search(guest, filters);
         const native = await browser.newContext({
           viewport: { width, height }, javaScriptEnabled: false,
         });
@@ -521,10 +524,13 @@ async function draftBook(page, viewport) {
         // Sparse inventories may omit a genre shelf rather than repeat a book.
         const organic = guest.locator(
           '[data-tor-home-blocks] > [data-tor-home-block]:not([data-tor-home-block="editorial"])');
-        const hrefs = await organic.locator('.book-mini-card__link[href^="/books/"]')
+        // HOME-V10 release rows, ranking and active-reading cards have their
+        // own geometry. Use the actual FLOW book navigation contract rather
+        // than the old mini-card CSS class to count every organic book.
+        const hrefs = await organic.locator('a[data-flow-link][href^="/books/"]')
           .evaluateAll(nodes => nodes.map(node => node.getAttribute('href')));
         assert(hrefs.filter(href => href === '/books/' + id).length === 1,
-          viewport + ': published book missing or repeated in organic shelves');
+          viewport + ': published book missing or repeated in organic shelves ' + JSON.stringify(hrefs));
         assert(new Set(hrefs).size === hrefs.length,
           viewport + ': duplicate organic homepage book');
         const genres = await organic.locator('.home-genre-section').evaluateAll(nodes =>
@@ -564,6 +570,7 @@ async function draftBook(page, viewport) {
         for (const phase of ['hold', 'draft', 'deleted']) {
           changeBook(id, phase);
           if (phase === 'hold') {
+            await verifyQuickSearch(guest, id, viewport, false);
             const home = await guest.goto(base + '/', { waitUntil: 'load' });
             assert(home && home.status() === 200, viewport + ': homepage after hold unavailable');
             assert(await guest.locator('a[href="/books/' + id + '"]').count() === 0,
@@ -573,7 +580,6 @@ async function draftBook(page, viewport) {
           await guest.reload({ waitUntil: 'load' });
           assert(await bookLink(guest, id).count() === 0, viewport + ': ' + phase + ' in HTML');
           assert(!(await apiHas(guest, id, detective)), viewport + ': ' + phase + ' in JSON');
-          if (phase === 'hold') await verifyQuickSearch(guest, id, viewport, false);
           const forbidden = await guest.goto(base + '/books/' + id);
           assert(forbidden && forbidden.status() === 404,
             viewport + ': ' + phase + ' public book detail accessible');

@@ -1,13 +1,17 @@
 //! TOR F-02 catalogue HTTP projection, kept separate from routing shell.
 use super::{auth_cookies, cover_http, pages, public_cards, public_reader_http, AppState};
 use axum::{
-    extract::{Query, RawQuery, State},
+    extract::{Query, State},
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
 };
 use serde::Deserialize;
 use tor_books::services::DEFAULT_PAGE_SIZE;
-use tor_search::{domain::catalog_filters::CatalogExtras, services::catalog_taxonomy::CatalogTaxonomyView};
+use tor_search::domain::{
+    catalog_age::CatalogAge,
+    catalog_extra::{CatalogExtra, CatalogExtraInput},
+};
+use tor_search::services::catalog_taxonomy::CatalogTaxonomyView;
 
 #[derive(Default, Deserialize)]
 pub(super) struct CatalogQuery {
@@ -21,6 +25,22 @@ pub(super) struct CatalogQuery {
     page: Option<u32>,
     sort: Option<String>,
     view: Option<String>,
+    age: Option<String>,
+    original_language: Option<String>,
+    project_status: Option<String>,
+    include_genres: Option<String>,
+    include_tags: Option<String>,
+    include_fandoms: Option<String>,
+    exclude_genres: Option<String>,
+    exclude_tags: Option<String>,
+    min_chapters: Option<String>,
+    max_chapters: Option<String>,
+    price: Option<String>,
+    translator: Option<String>,
+    exclude_fandoms: Option<String>,
+    library: Option<String>,
+    price_min: Option<String>,
+    price_max: Option<String>,
 }
 /// Guard page-number presentation from impossible navigation states.
 fn requested_page(query: &CatalogQuery) -> Result<u32, StatusCode> {
@@ -43,21 +63,15 @@ fn requested_page(query: &CatalogQuery) -> Result<u32, StatusCode> {
 pub(super) async fn catalog(
     State(state): State<AppState>,
     Query(query): Query<CatalogQuery>,
-    RawQuery(raw): RawQuery,
     headers: HeaderMap,
     issuer: Option<axum::Extension<std::sync::Arc<dyn tor_contracts::exposure::ObservationIssuer>>>,
 ) -> Result<Response, StatusCode> {
-    let extras = parse_extras(raw.as_deref())?;
     if let Some(search) = state.search.as_ref() {
         // Tokens are obtained from the signed session cookie, never from
         // a query parameter. The repository rechecks the live session and
         // Book age on every SQL statement that emits metadata.
         let digest = public_reader_http::reader_session_digest(&state, &headers);
-        let search = search.with_session_digest(digest).with_catalog_extras(extras.clone());
-        let viewer = search.catalog_viewer().await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-        if !viewer.allows(&extras) {
-            return Err(StatusCode::FORBIDDEN);
-        }
+        let search = search.with_session_digest(digest);
         // Always page the real PG catalog, even without a text filter.
         // Demo mode remains a separate legacy-compatible path.
         let sort = query.sort.as_deref().unwrap_or("oldest");
@@ -66,6 +80,45 @@ pub(super) async fn catalog(
             Some(value @ ("grid" | "list" | "covers")) => Some(value),
             Some(_) => return Err(StatusCode::BAD_REQUEST),
         };
+        let age = CatalogAge::parse(query.age.as_deref()).map_err(|_| StatusCode::BAD_REQUEST)?;
+        let age_access = search
+            .catalog_age_access()
+            .await
+            .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+        if age.is_some_and(|age| !age_access.allows(age)) {
+            return Err(StatusCode::FORBIDDEN);
+        }
+        let pc = |v: Option<&str>| {
+            v.filter(|raw| !raw.trim().is_empty())
+                .map(crate::pc_amount::parse_pc)
+                .transpose()
+                .map_err(|_| StatusCode::BAD_REQUEST)
+        };
+        let extra = CatalogExtra::parse(CatalogExtraInput {
+            library: query.library.as_deref(),
+            exclude_fandoms: query.exclude_fandoms.as_deref(),
+            price_min: pc(query.price_min.as_deref())?,
+            price_max: pc(query.price_max.as_deref())?,
+            original_language: query.original_language.as_deref(),
+            project_status: query.project_status.as_deref(),
+            include_genres: query.include_genres.as_deref(),
+            include_tags: query.include_tags.as_deref(),
+            include_fandoms: query.include_fandoms.as_deref(),
+            exclude_genres: query.exclude_genres.as_deref(),
+            exclude_tags: query.exclude_tags.as_deref(),
+            min_chapters: query.min_chapters.as_deref(),
+            max_chapters: query.max_chapters.as_deref(),
+            price: query.price.as_deref(),
+            translator: query.translator.as_deref(),
+        })
+        .map_err(|_| StatusCode::BAD_REQUEST)?;
+        if extra.library.is_some() && !age_access.authenticated {
+            return Err(StatusCode::FORBIDDEN);
+        }
+        let search = search
+            .with_catalog_age(age)
+            .with_catalog_extra(&extra)
+            .map_err(|_| StatusCode::BAD_REQUEST)?;
         let page_number = requested_page(&query)?;
         let facets = tor_search::repositories::CatalogFacets {
             term: query.q.as_deref().unwrap_or(""),
@@ -90,22 +143,21 @@ pub(super) async fn catalog(
         // First page shows the exact count once. Cursor requests remain
         // cheap and do not perform a repeated full-filter count.
         let total = if page_number == 1 {
-            Some(
-                search
-                    .count_catalog(facets)
-                    .await
-                    .map_err(|error| match error {
-                        tor_search::SearchError::Invalid => StatusCode::BAD_REQUEST,
-                        tor_search::SearchError::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
-                    })?,
-            )
+            search
+                .count_catalog_for_display(facets)
+                .await
+                .map_err(|error| match error {
+                    tor_search::SearchError::Invalid => StatusCode::BAD_REQUEST,
+                    tor_search::SearchError::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
+                })?
         } else {
             None
         };
         // Optional explicit correction, only after an empty submitted search.
         // Never run this fuzzy branch on typing, cursor pages, or filtered results.
         let correction = if total == Some(0)
-            && extras.is_empty()
+            && age.is_none()
+            && extra.is_empty()
             && !facets.term.trim().is_empty()
             && [facets.language, facets.genre, facets.tag, facets.fandom]
                 .into_iter()
@@ -116,7 +168,7 @@ pub(super) async fn catalog(
         } else {
             None
         };
-        let options = if page_number == 1 || !extras.is_empty() {
+        let options = if page_number == 1 {
             let taxonomy = search
                 .taxonomy_options()
                 .await
@@ -129,9 +181,15 @@ pub(super) async fn catalog(
         } else {
             None
         };
+        let ids = page.items.iter().map(|item| item.id).collect::<Vec<_>>();
+        let metadata = search
+            .catalog_card_metadata(&ids)
+            .await
+            .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
         let cards: Vec<_> = page
             .items
             .into_iter()
+            .filter(|item| metadata.contains_key(&item.id))
             .map(|item| pages::PublicBookCard {
                 id: item.id,
                 title: item.title,
@@ -145,18 +203,7 @@ pub(super) async fn catalog(
             })
             .collect();
         let covers = cover_http::cover_card_ids(state.covers.as_ref(), &cards).await?;
-        let ids = cards.iter().map(|card| card.id).collect::<Vec<_>>();
-        let details = search.catalog_card_details(&ids).await.unwrap_or_default();
-        let global = digest.is_none() && extras.is_empty() && facets.term.trim().is_empty()
-            && [facets.language, facets.genre, facets.tag, facets.fandom]
-                .into_iter().flatten().all(|v| v.trim().is_empty());
-        // Optional aggregate, never present an estimate as a contextual count.
-        let counts = if page_number == 1 && (global || total.is_some_and(|n| n <= 10_000)) {
-            search.catalog_facet_counts(facets).await.ok()
-        } else {
-            None
-        };
-        let mut html = pages::catalog_search_complete(
+        let mut html = pages::catalog_search_observed(
             &cards,
             pages::CatalogPageQuery {
                 query: query.q.as_deref().unwrap_or(""),
@@ -173,13 +220,13 @@ pub(super) async fn catalog(
             },
             &covers,
             issuer.as_ref().map(|e| e.0.as_ref()),
-            view,
-            Some(&pages::CatalogPresentation {
-                extras: &extras,
-                viewer,
-                details: &details,
-                counts: counts.as_ref(),
-            }),
+            pages::CatalogDisplay {
+                view,
+                age,
+                age_access,
+                metadata: Some(&metadata),
+                extra: Some(&extra),
+            },
         );
         let correction_markup = correction
             .as_deref()
@@ -188,6 +235,7 @@ pub(super) async fn catalog(
         html.0 = html
             .0
             .replacen("<!--SEARCH_CORRECTION-->", &correction_markup, 1);
+        let ids = cards.iter().map(|card| card.id).collect::<Vec<_>>();
         let (html, origin) = cover_http::opt_in_cdn_html(state.covers.as_ref(), html, &ids).await?;
         let response = if digest.is_some() {
             // Personalized 18+/21+ metadata must never be cached for guests.
@@ -207,7 +255,22 @@ pub(super) async fn catalog(
         || query.fandom.is_some()
         || query.sort.is_some()
         || query.view.is_some()
-        || !extras.is_empty()
+        || query.age.is_some()
+        || query.original_language.is_some()
+        || query.project_status.is_some()
+        || query.include_genres.is_some()
+        || query.include_tags.is_some()
+        || query.include_fandoms.is_some()
+        || query.exclude_genres.is_some()
+        || query.exclude_tags.is_some()
+        || query.min_chapters.is_some()
+        || query.max_chapters.is_some()
+        || query.price.is_some()
+        || query.translator.is_some()
+        || query.exclude_fandoms.is_some()
+        || query.price_min.is_some()
+        || query.price_max.is_some()
+        || query.library.is_some()
     {
         return Err(StatusCode::BAD_REQUEST);
     }
@@ -215,18 +278,6 @@ pub(super) async fn catalog(
         pages::catalog(&public_cards(state.books.as_ref(), DEFAULT_PAGE_SIZE).await?)
             .into_response(),
     )
-}
-
-fn parse_extras(raw: Option<&str>) -> Result<CatalogExtras, StatusCode> {
-    let raw = raw.unwrap_or("");
-    if raw.len() > 8192 || raw.contains('#') {
-        return Err(StatusCode::BAD_REQUEST);
-    }
-    // Existing URL parser supports repeated native GET select keys, no HTTP call.
-    let url = reqwest::Url::parse(&format!("http://catalog.invalid/?{raw}"))
-        .map_err(|_| StatusCode::BAD_REQUEST)?;
-    let pairs = url.query_pairs().into_owned().collect::<Vec<_>>();
-    CatalogExtras::parse(&pairs).map_err(|_| StatusCode::BAD_REQUEST)
 }
 
 fn correction_link(term: &str) -> String {
@@ -248,14 +299,6 @@ fn correction_link(term: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn native_get_repeated_facets_and_pc_range() {
-        let extras = parse_extras(Some("genres_all=fantasy&genres_all=adventure&price_min=1.25")).unwrap();
-        assert_eq!(extras.genres_all, ["fantasy", "adventure"]);
-        assert_eq!(extras.price_min, Some(125));
-        assert!(parse_extras(Some("age=adult&age=pro_adult")).is_err());
-    }
 
     #[test]
     fn corrected_query_is_a_safe_explicit_link() {

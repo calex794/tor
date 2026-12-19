@@ -102,7 +102,7 @@ pub(super) fn registration_page(
     let mut html = author_pages::new_book(csrf, key, teams);
     html.0 = html.0.replace(
         "<!--AUTHOR_DEFAULT_CHAPTER_PRICE-->",
-        &author_price_minor.to_string(),
+        &crate::pc_amount::amount(author_price_minor),
     );
     let volume = author_volume_percent.map_or_else(String::new, |percent| {
         format!(

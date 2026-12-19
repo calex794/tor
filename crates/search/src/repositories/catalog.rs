@@ -1,14 +1,10 @@
 //! F-02: PostgreSQL keyset catalog. All predicates precede pagination.
 //! Oldest and newest use fixed SQL, never a client-provided ORDER BY fragment.
-use super::catalog_extras::CatalogScope;
 use super::discovery_match::discovery_match;
-use super::CatalogFacets;
+use super::{catalog_age::CatalogScope, CatalogFacets};
 use crate::domain::{CatalogSort, SearchBook, SearchError, SearchPage};
-use sqlx::{postgres::{PgArguments, PgRow}, query::Query, PgPool, Postgres, Row};
+use sqlx::{PgPool, Row};
 use std::borrow::Cow;
-use tokio::sync::Semaphore;
-
-static ADVANCED_READS: Semaphore = Semaphore::const_new(4);
 
 /// Keep anonymous indexed SQL unchanged. Signed queries bind a server-side
 /// session digest and verify live A/Book state in the metadata SELECT itself.
@@ -35,27 +31,6 @@ pub(super) fn scoped_sql(
                  WHERE g.user_id=acct.id AND g.level='pro_adult' AND g.is_active)))))"
     );
     Cow::Owned(sql.replacen("access_level='basic'", &gate, 1))
-}
-
-// The existing fast path stays unchanged. Expensive advanced predicates
-// share a process limit and a database-side statement deadline.
-pub(super) async fn fetch_catalog_rows(
-    pool: &PgPool,
-    query: Query<'_, Postgres, PgArguments>,
-    scope: CatalogScope<'_>,
-) -> Result<Vec<PgRow>, sqlx::Error> {
-    if scope.extras.is_empty() {
-        return query.fetch_all(pool).await;
-    }
-    let _permit = ADVANCED_READS.try_acquire().map_err(|_| sqlx::Error::PoolTimedOut)?;
-    let mut tx = pool
-        .begin_with(
-            "BEGIN READ ONLY; SET LOCAL statement_timeout='500ms'; SET LOCAL lock_timeout='25ms'",
-        )
-        .await?;
-    let rows = query.fetch_all(&mut *tx).await?;
-    tx.commit().await?;
-    Ok(rows)
 }
 
 const ASCENDING: &str = concat!(
@@ -99,6 +74,7 @@ pub(super) async fn read_page(
     sort: CatalogSort,
     scope: CatalogScope<'_>,
 ) -> Result<SearchPage, SearchError> {
+    let digest = scope.digest;
     let base = match sort {
         CatalogSort::Oldest => ASCENDING,
         CatalogSort::Newest => DESCENDING,
@@ -114,14 +90,13 @@ pub(super) async fn read_page(
         .bind(filters.genre)
         .bind(filters.tag)
         .bind(filters.fandom);
-    if let Some(digest) = scope.digest {
+    if let Some(digest) = digest {
         query = query.bind(digest.as_slice());
     }
-    if let Some(value) = scope.value() {
-        query = query.bind(value);
+    if let Some(extra) = scope.extra_json {
+        query = query.bind(extra);
     }
-    let rows = fetch_catalog_rows(pool, query, scope)
-        .await
+    let rows = super::catalog_age::catalog_fetch!(scope, pool, query, fetch_all)
         .map_err(|_| SearchError::Unavailable)?;
 
     let mut items = rows
@@ -180,10 +155,13 @@ pub(super) async fn count_filtered(
     tag: Option<&str>,
     fandom: Option<&str>,
     scope: CatalogScope<'_>,
-) -> Result<u64, SearchError> {
+) -> Result<Option<u64>, SearchError> {
+    let digest = scope.digest;
     // Exact, transactionally maintained public total for unfiltered pages.
     // Filtered totals still use the original SQL predicates, never estimates.
-    if scope.digest.is_none() && scope.extras.is_empty()
+    if digest.is_none()
+        && scope.age.is_none()
+        && scope.extra_json.is_none()
         && term.trim().is_empty()
         && language.is_none()
         && genre.is_none()
@@ -196,7 +174,9 @@ pub(super) async fn count_filtered(
         .fetch_one(pool)
         .await
         .map_err(|_| SearchError::Unavailable)?;
-        return u64::try_from(count).map_err(|_| SearchError::Unavailable);
+        return u64::try_from(count)
+            .map(Some)
+            .map_err(|_| SearchError::Unavailable);
     }
     let sql = scope.sql(FILTERED_TOTAL, 6);
     // scoped_sql combines static SQL with a fixed bind index; values stay bound.
@@ -206,88 +186,30 @@ pub(super) async fn count_filtered(
         .bind(genre)
         .bind(tag)
         .bind(fandom);
-    if let Some(digest) = scope.digest {
+    if let Some(digest) = digest {
         query = query.bind(digest.as_slice());
     }
-    if let Some(value) = scope.value() {
-        query = query.bind(value);
+    if let Some(extra) = scope.extra_json {
+        query = query.bind(extra);
     }
-    let total: i64 = if scope.extras.is_empty() {
-        query.fetch_one(pool).await.map_err(|_| SearchError::Unavailable)?
-    } else {
-        let _permit = ADVANCED_READS.try_acquire().map_err(|_| SearchError::Unavailable)?;
-        let mut tx = pool.begin_with(
-            "BEGIN READ ONLY; SET LOCAL statement_timeout='800ms'; SET LOCAL lock_timeout='25ms'",
-        ).await.map_err(|_| SearchError::Unavailable)?;
-        let total = query.fetch_one(&mut *tx).await.map_err(|_| SearchError::Unavailable)?;
-        tx.commit().await.map_err(|_| SearchError::Unavailable)?;
-        total
+    let total: i64 = match super::catalog_age::catalog_fetch!(scope, pool, query, fetch_one) {
+        Ok(total) => total,
+        Err(error)
+            if scope.extra_json.is_some()
+                && error
+                    .as_database_error()
+                    .and_then(|db| db.code())
+                    .as_deref()
+                    == Some("57014") =>
+        {
+            // An optional exact count must not destroy an otherwise useful page.
+            return Ok(None);
+        }
+        Err(_) => return Err(SearchError::Unavailable),
     };
-    u64::try_from(total).map_err(|_| SearchError::Unavailable)
-}
-
-/// One bounded aggregate for all contextual facet values.
-pub(super) async fn facet_counts(
-    pool: &PgPool,
-    filters: CatalogFacets<'_>,
-    scope: CatalogScope<'_>,
-) -> Result<crate::domain::catalog_filters::CatalogFacetCounts, SearchError> {
-    let mut tx = pool
-        .begin_with(
-            "BEGIN READ ONLY; SET LOCAL statement_timeout='200ms'; SET LOCAL lock_timeout='25ms'",
-        )
-        .await
-        .map_err(|_| SearchError::Unavailable)?;
-    let rows = if scope.digest.is_none()
-        && scope.extras.is_empty()
-        && filters.term.trim().is_empty()
-        && filters.language.is_none()
-        && filters.genre.is_none()
-        && filters.tag.is_none()
-        && filters.fandom.is_none()
-    {
-        sqlx::query("SELECT kind,name,reference_count::bigint AS n FROM public_catalog_facets
-                     WHERE reference_count>0 ORDER BY kind,name LIMIT 300")
-            .fetch_all(&mut *tx).await
-    } else {
-        let matching = scope.sql(FILTERED_TOTAL, 6).replacen(
-            "SELECT COUNT(*) FROM books",
-            "SELECT books.genres,books.tags,books.fandoms FROM books",
-            1,
-        );
-        let sql = format!(
-            "WITH counts AS (
-                SELECT kind,name,count(*)::bigint AS n FROM ({matching}) matching
-                CROSS JOIN LATERAL (
-                    SELECT DISTINCT 'genre'::text AS kind,unnest(matching.genres) AS name
-                    UNION ALL SELECT DISTINCT 'tag'::text,unnest(matching.tags)
-                    UNION ALL SELECT DISTINCT 'fandom'::text,unnest(matching.fandoms)
-                ) facet GROUP BY kind,name
-             ), bounded AS (
-                SELECT *,row_number() OVER(PARTITION BY kind ORDER BY name) AS rn FROM counts
-             ) SELECT kind,name,n FROM bounded WHERE rn<=100"
-        );
-        let mut query = sqlx::query(sqlx::AssertSqlSafe(sql))
-            .bind(filters.term.trim())
-            .bind(filters.language)
-            .bind(filters.genre)
-            .bind(filters.tag)
-            .bind(filters.fandom);
-        if let Some(digest) = scope.digest {
-            query = query.bind(digest.as_slice());
-        }
-        if let Some(value) = scope.value() {
-            query = query.bind(value);
-        }
-        query.fetch_all(&mut *tx).await
-    }.map_err(|_| SearchError::Unavailable)?;
-    tx.commit().await.map_err(|_| SearchError::Unavailable)?;
-    rows.into_iter().map(|row| {
-        let kind: String = row.try_get("kind").map_err(|_| SearchError::Unavailable)?;
-        let name: String = row.try_get("name").map_err(|_| SearchError::Unavailable)?;
-        let n: i64 = row.try_get("n").map_err(|_| SearchError::Unavailable)?;
-        Ok((format!("{kind}:{name}"), u64::try_from(n).map_err(|_| SearchError::Unavailable)?))
-    }).collect()
+    u64::try_from(total)
+        .map(Some)
+        .map_err(|_| SearchError::Unavailable)
 }
 
 // F-02 parity with the NEwBOO catalogue: title/author use composite keysets.
@@ -395,6 +317,7 @@ pub(super) async fn read_lexical_page(
     sort: CatalogSort,
     scope: CatalogScope<'_>,
 ) -> Result<SearchPage, SearchError> {
+    let digest = scope.digest;
     let base = match sort {
         CatalogSort::Title => TITLE_ORDER,
         CatalogSort::Author => AUTHOR_ORDER,
@@ -413,14 +336,13 @@ pub(super) async fn read_lexical_page(
         .bind(filters.genre)
         .bind(filters.tag)
         .bind(filters.fandom);
-    if let Some(digest) = scope.digest {
+    if let Some(digest) = digest {
         query = query.bind(digest.as_slice());
     }
-    if let Some(value) = scope.value() {
-        query = query.bind(value);
+    if let Some(extra) = scope.extra_json {
+        query = query.bind(extra);
     }
-    let rows = fetch_catalog_rows(pool, query, scope)
-        .await
+    let rows = super::catalog_age::catalog_fetch!(scope, pool, query, fetch_all)
         .map_err(|_| SearchError::Unavailable)?;
     let mut entries = rows
         .into_iter()

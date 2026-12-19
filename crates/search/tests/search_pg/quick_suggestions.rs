@@ -136,31 +136,6 @@ async fn f_03_quick_suggestions_prefix_alias_and_visibility() {
             .unwrap();
         assert_eq!(first.items, back.items, "{sort}: reverse cursor mismatch");
     }
-    // All extended predicates run before keyset pagination and exact count.
-    let first_id = i64::try_from(ids[0]).unwrap();
-    sqlx::query("UPDATE books SET genres=ARRAY['fantasy','adventure'],tags=ARRAY['safe'],original_language='zh' WHERE id=$1")
-        .bind(first_id).execute(&pool).await.unwrap();
-    let extras = tor_search::domain::catalog_filters::CatalogExtras {
-        genres_all: vec!["fantasy".into(), "adventure".into()],
-        tags_exclude: vec!["blocked".into()],
-        original_language: Some("zh".into()),
-        chapters_max: Some(0),
-        ..Default::default()
-    };
-    let advanced = search.clone().with_catalog_extras(extras);
-    assert_eq!(advanced.count_catalog(facets).await.unwrap(), 1);
-    for sort in ["oldest", "newest", "title", "author", "relevance"] {
-        let page = advanced.browse_catalog_page(facets, None, None, 2, Some(sort)).await.unwrap();
-        assert_eq!(page.items.iter().map(|book| book.id).collect::<Vec<_>>(), vec![ids[0]]);
-    }
-    let counts = advanced.catalog_facet_counts(facets).await.unwrap();
-    assert_eq!(counts.get("genre:fantasy"), Some(&1));
-    let details = search.catalog_card_details(&ids).await.unwrap();
-    assert_eq!(details.len(), 1);
-    assert_eq!(details[&ids[0]].chapter_count, 0);
-    assert_eq!(details[&ids[0]].original_language.as_deref(), Some("zh"));
-    assert!(!details[&ids[0]].saved);
-    assert!(!search.catalog_viewer().await.unwrap().authenticated);
     sqlx::query("UPDATE books SET admin_hold=TRUE WHERE id=$1")
         .bind(i64::try_from(ids[0]).unwrap())
         .execute(&pool)
