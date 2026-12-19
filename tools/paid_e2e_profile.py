@@ -41,6 +41,7 @@ BENCHMARK_FILES = {
     "tools/s034_single_paid_browser.cjs",
     "tests/architecture/test_ci_selection.py",
     "tests/architecture/test_ci_required_gate.py",
+    "tests/architecture/test_ci_shared_paid_e2e.py",
     "tests/architecture/test_paid_e2e_profile.py",
     "crates/web/tests/paid_grants_s3_pg.rs",
     "crates/web/tests/paid_grants_s3_pg/s034_live_chromium.rs",
@@ -50,9 +51,10 @@ BENCHMARK_FILES = {
 
 
 def ordinary_pr(event: str, head_ref: str) -> bool:
-    ref = "-" + head_ref + "-"
+    ref = "-" + head_ref.replace("/", "-") + "-"
     return (
-        acceptance_event(event, head_ref) == "pull_request"
+        bool(head_ref)
+        and acceptance_event(event, head_ref) == "pull_request"
         and "-test-coverage-" not in ref
         and "-drop-u-scale-reader-" not in ref
         and not head_ref.startswith("test/drop-u-release-consolidated-")
@@ -100,7 +102,7 @@ def verify_paid_log(profile: str, log) -> None:
     controlled = "DROP_U_TARIFF_CONTROLLED_CRASH_RECOVERY_PROOF_OK"
     expected, forbidden = (controlled, natural) if profile == "quick" else (natural, controlled)
     if lines.count(expected) != 1 or forbidden in lines:
-        raise ValueError("missing or mixed paid crash timing proof")
+        raise ValueError(f"missing or mixed paid crash timing proof: {expected}")
     waits = [line for line in lines if line.startswith("CI_S034_REVOKED_GRANT_WAIT ")]
     if len(waits) != 4 or any(
         not re.fullmatch(r"CI_S034_REVOKED_GRANT_WAIT retries=[0-9]+ milliseconds=[0-9]+", line)
@@ -110,7 +112,7 @@ def verify_paid_log(profile: str, log) -> None:
     for viewport in ("desktop", "mobile"):
         marker = f"CI_S034_ISOLATED_REVOKED_GRANT_OK viewport={viewport}"
         if lines.count(marker) != (1 if profile == "quick" else 0):
-            raise ValueError("missing or mixed S034 isolated quota witness")
+            raise ValueError(f"missing or mixed S034 isolated quota witness: {marker}")
     if profile == "quick" and any("retries=0 " not in line for line in waits):
         raise ValueError("quick S034 grant quota was not fresh")
 

@@ -24,7 +24,7 @@ class PaidTimingTests(unittest.TestCase):
             self.assertEqual(choose_profile("pull_request", "fix/catalog", safe + [path]), "full")
         for event in ("push", "workflow_dispatch", "schedule", "pull_request_full", ""):
             self.assertEqual(choose_profile(event, "fix/catalog", safe), "full")
-        for ref in ("fix/catalog-100k", "test/test-coverage-01", "test/drop-u-scale-reader-01",
+        for ref in ("", "fix/catalog-100k", "test/test-coverage-01", "test/drop-u-scale-reader-01",
                     "test/drop-u-release-consolidated-01"):
             self.assertEqual(choose_profile("pull_request", ref, safe), "full")
 
@@ -42,7 +42,9 @@ class PaidTimingTests(unittest.TestCase):
         self.assertEqual(resolve_profile({**env, "TOR_CI_DROP_U_READER_LOAD": "1"}), "full")
         for event in ("push", "workflow_dispatch", "schedule", "pull_request_full", ""):
             self.assertEqual(resolve_profile({**env, "GITHUB_EVENT_NAME": event}), "full")
-        self.assertEqual(resolve_profile({**env, "GITHUB_HEAD_REF": "fix/catalog-100k"}), "full")
+        for ref in ("", "fix/catalog-100k", "test/test-coverage-01",
+                    "test/drop-u-scale-reader-01", "test/drop-u-release-consolidated-01"):
+            self.assertEqual(resolve_profile({**env, "GITHUB_HEAD_REF": ref}), "full")
 
     def test_proof_profiles_are_not_interchangeable(self):
         quick = [CONTROLLED, *MARKERS, *([WAIT] * 4)]

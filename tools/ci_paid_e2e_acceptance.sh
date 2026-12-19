@@ -31,7 +31,8 @@ else
 fi
 # Full is the fail-closed default. The shared selector may request quick only
 # on an ordinary PR. Never shorten manual, main or explicit full acceptance.
-export TOR_CI_PAID_E2E_PROFILE="$(python3 tools/paid_e2e_profile.py resolve)"
+TOR_CI_PAID_E2E_PROFILE="$(python3 tools/paid_e2e_profile.py resolve)"
+export TOR_CI_PAID_E2E_PROFILE
 echo "CI_PAID_E2E_PROFILE profile=$TOR_CI_PAID_E2E_PROFILE lane=$lane"
 export TOR_PAID_GRANT_FIXTURE_PATH="$RUNNER_TEMP/paid-grant-e2e.json"
 foundation_log="$(mktemp "$RUNNER_TEMP/tor-fnd07.XXXXXXXX")"
