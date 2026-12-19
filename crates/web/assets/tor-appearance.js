@@ -105,6 +105,8 @@
     mirrorStyleCookie();
   }
 
+  // Persist explicit server-side choices before a system theme removes its cookie.
+  if (cookieTheme() !== null) save();
   // This script intentionally loads before CSS to avoid a light/dark flash.
   apply();
 
