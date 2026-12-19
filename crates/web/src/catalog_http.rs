@@ -90,6 +90,19 @@ pub(super) async fn catalog(
         } else {
             None
         };
+        // Optional explicit correction, only after an empty submitted search.
+        // Never run this fuzzy branch on typing, cursor pages, or filtered results.
+        let correction = if total == Some(0)
+            && !facets.term.trim().is_empty()
+            && [facets.language, facets.genre, facets.tag, facets.fandom]
+                .into_iter()
+                .flatten()
+                .all(|value| value.trim().is_empty())
+        {
+            search.suggest_query_correction(facets.term).await
+        } else {
+            None
+        };
         let options = if page_number == 1 {
             let taxonomy = search
                 .taxonomy_options()
@@ -119,7 +132,7 @@ pub(super) async fn catalog(
             })
             .collect();
         let covers = cover_http::cover_card_ids(state.covers.as_ref(), &cards).await?;
-        let html = pages::catalog_search_observed(
+        let mut html = pages::catalog_search_observed(
             &cards,
             pages::CatalogPageQuery {
                 query: query.q.as_deref().unwrap_or(""),
@@ -137,6 +150,13 @@ pub(super) async fn catalog(
             &covers,
             issuer.as_ref().map(|e| e.0.as_ref()),
         );
+        let correction_markup = correction
+            .as_deref()
+            .map(correction_link)
+            .unwrap_or_default();
+        html.0 = html
+            .0
+            .replacen("<!--SEARCH_CORRECTION-->", &correction_markup, 1);
         let ids = cards.iter().map(|card| card.id).collect::<Vec<_>>();
         let (html, origin) = cover_http::opt_in_cdn_html(state.covers.as_ref(), html, &ids).await?;
         let response = if digest.is_some() {
@@ -165,9 +185,33 @@ pub(super) async fn catalog(
     )
 }
 
+fn correction_link(term: &str) -> String {
+    use std::fmt::Write as _;
+    let mut encoded = String::new();
+    for byte in term.bytes() {
+        if byte.is_ascii_alphanumeric() || b"-._~".contains(&byte) {
+            encoded.push(char::from(byte));
+        } else {
+            write!(encoded, "%{byte:02X}").expect("write query");
+        }
+    }
+    format!(
+        r#"<p class="catalog-search-correction">Возможно, вы искали: <a href="/catalog?q={encoded}">{}</a></p>"#,
+        pages::escape_html(term)
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn corrected_query_is_a_safe_explicit_link() {
+        let html = correction_link("Марвел & <tag>");
+        assert!(html.contains("%20%26%20%3Ctag%3E"));
+        assert!(html.contains("Марвел &amp; &lt;tag&gt;"));
+        assert!(!html.contains("<tag>"));
+    }
 
     #[test]
     fn b_18_exactly_twenty_books_and_page_query_is_validated() {
