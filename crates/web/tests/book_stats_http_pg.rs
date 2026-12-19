@@ -282,10 +282,7 @@ async fn book_stats_page_csv_owner_foreign_guest_and_csv_formulas() {
     );
     // The new tab is participant-only and reads the same keyed aggregate.
     let flow = format!("/books/{book}/stats/reading?days=7");
-    assert_eq!(
-        get(&app, &flow, None).await.status(),
-        StatusCode::SEE_OTHER
-    );
+    assert_eq!(get(&app, &flow, None).await.status(), StatusCode::SEE_OTHER);
     assert_eq!(
         get(&app, &flow, Some(&foreign_token)).await.status(),
         StatusCode::NOT_FOUND
@@ -316,9 +313,13 @@ async fn book_stats_page_csv_owner_foreign_guest_and_csv_formulas() {
         StatusCode::BAD_REQUEST
     );
     assert_eq!(
-        get(&app, &format!("/books/{book}/stats/reading?days=91"), Some(&owner_token))
-            .await
-            .status(),
+        get(
+            &app,
+            &format!("/books/{book}/stats/reading?days=91"),
+            Some(&owner_token)
+        )
+        .await
+        .status(),
         StatusCode::BAD_REQUEST
     );
     pg(
