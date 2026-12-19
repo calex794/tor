@@ -18,6 +18,10 @@ case "$lane" in
   paid|free|import) ;;
   *) echo 'Unknown or missing paid E2E lane' >&2; exit 2 ;;
 esac
+# The supervisor removes its read-only token before re-entering this script.
+if [[ "$lane" == paid && -n "${TOR_CI_SMART_ABORT_TOKEN:-}" ]]; then
+  exec python3 tools/ci_smart_abort.py bash "$0"
+fi
 if [[ "$lane" == paid && ( "${TOR_CI_DROP_U_READER_LOAD:-}" == 1 ||
       "-${GITHUB_HEAD_REF:-}-" == *-drop-u-scale-reader-* ||
       "${GITHUB_HEAD_REF:-}" == test/drop-u-release-consolidated-* ) ]]; then
