@@ -25,6 +25,54 @@ pub const DAY_POPULARITY_SQL: &str = concat!(
      ORDER BY readers DESC,c.book_id DESC LIMIT $2"
 );
 
+// Acceptance-only reference queries. Never execute these historical scans
+// from the homepage or its request-triggered cache refresh. Both queries share
+// the existing eligibility predicate; independent fixtures exercise that gate.
+pub const PERIOD_POPULARITY_REFERENCE_SQL: &str = concat!(
+    "SELECT c.book_id,
+       COUNT(DISTINCT c.user_id) FILTER (
+         WHERE c.completed_at>=to_timestamp(($1::bigint-86400)::double precision)),
+       COUNT(DISTINCT c.user_id) FILTER (
+         WHERE c.completed_at>=to_timestamp(($1::bigint-604800)::double precision)),
+       COUNT(DISTINCT c.user_id) FILTER (
+         WHERE c.completed_at>=to_timestamp(($1::bigint-2592000)::double precision)),
+       COUNT(DISTINCT c.user_id)
+",
+    verified_free_reader_source!(
+        "c.completed_at<to_timestamp($1::bigint::double precision)
+         AND c.book_id=ANY($2::bigint[])",
+        "c.user_id IS DISTINCT FROM valid.owner_user_id"
+    ),
+    "GROUP BY c.book_id ORDER BY c.book_id"
+);
+
+/// A compact last-seen candidate evaluated against the reference above.
+/// The query is a disposable acceptance oracle, not a production read model.
+/// All four windows end at the same exclusive watermark. A single maximum
+/// per eligible book/account suffices for nested windows, but NOT for disjoint
+/// growth windows or an arbitrary historical interval.
+pub const PERIOD_POPULARITY_LAST_SEEN_SQL: &str = concat!(
+    "WITH pairs AS (
+       SELECT c.book_id,c.user_id,MAX(c.completed_at) AS last_seen
+",
+    verified_free_reader_source!(
+        "c.completed_at<to_timestamp($1::bigint::double precision)
+         AND c.book_id=ANY($2::bigint[])",
+        "c.user_id IS DISTINCT FROM valid.owner_user_id"
+    ),
+    "GROUP BY c.book_id,c.user_id
+     )
+     SELECT book_id,
+       COUNT(*) FILTER (
+         WHERE last_seen>=to_timestamp(($1::bigint-86400)::double precision)),
+       COUNT(*) FILTER (
+         WHERE last_seen>=to_timestamp(($1::bigint-604800)::double precision)),
+       COUNT(*) FILTER (
+         WHERE last_seen>=to_timestamp(($1::bigint-2592000)::double precision)),
+       COUNT(*)
+     FROM pairs GROUP BY book_id ORDER BY book_id"
+);
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DayPopularity {
     pub book_id: u64,
