@@ -142,8 +142,8 @@ fn book_detail_with_chapters_cover_internal(
             if chapter.is_paid {
                 write!(
                     items,
-                    "<li class=\"chapter-toc__item chapter-toc__item--paid\"><span class=\"book-detail-v14__number\">{}</span><a class=\"book-detail-v14__chapter-name\" href=\"/reader/{}\">{title}</a>",
-                    chapter.number, chapter.id
+                    "<li class=\"chapter-toc__item chapter-toc__item--paid\" data-book-detail-chapter=\"{}\"><span class=\"book-detail-v14__number\">{}</span><a class=\"book-detail-v14__chapter-name\" href=\"/reader/{}\">{title}</a>",
+                    chapter.id, chapter.number, chapter.id
                 )
                 .expect("writing String");
                 write!(items, "<!--BOOK_OWNER_EDIT:paid:{}--></li>", chapter.id)
@@ -151,8 +151,8 @@ fn book_detail_with_chapters_cover_internal(
             } else {
                 write!(
                     items,
-                    "<li class=\"chapter-toc__item\"><span class=\"book-detail-v14__number\">{}</span><span class=\"book-detail-v14__chapter-name\">{title}</span><a class=\"ui-button ui-button--ghost ui-button--small book-detail-v14__read\" href=\"/reader/{}\" aria-label=\"Читать главу {}\">Читать</a>",
-                    chapter.number, chapter.id, chapter.number
+                    "<li class=\"chapter-toc__item\" data-book-detail-chapter=\"{}\"><span class=\"book-detail-v14__number\">{}</span><span class=\"book-detail-v14__chapter-name\">{title}</span><a class=\"ui-button ui-button--ghost ui-button--small book-detail-v14__read\" href=\"/reader/{}\" aria-label=\"Читать главу {}\">Читать</a>",
+                    chapter.id, chapter.number, chapter.id, chapter.number
                 )
                 .expect("writing String");
                 write!(items, "<!--BOOK_OWNER_EDIT:{}--></li>", chapter.id)

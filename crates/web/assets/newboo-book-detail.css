@@ -341,3 +341,25 @@ img.book-cover-xl { display: block; height: auto; object-fit: cover; }
   .book-detail-v14__original, .book-detail-v14__taxonomy-row { font-size: 11px; }
   .book-detail-v14__taxonomy-label { flex-basis: 100%; }
 }
+
+/* BOOK-V14-03A: explicit sRGB colors with readable chapter controls. */
+:root { --book-unread-bg: #e4f2fa; --book-unread-hover: #d7e9f6; }
+:root[data-tor-theme="dark"] { --book-unread-bg: #25394e; --book-unread-hover: #304b66; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-tor-theme="light"]) { --book-unread-bg: #25394e; --book-unread-hover: #304b66; }
+}
+.book-detail-v14 .chapter-toc__item[data-book-detail-chapter]:not([data-book-detail-completed="true"]) {
+  background: var(--book-unread-bg);
+}
+.book-detail-v14 .chapter-toc__item[data-book-detail-chapter]:not([data-book-detail-completed="true"]):hover {
+  background: var(--book-unread-hover);
+}
+.book-detail-v14 .chapter-toc__item[data-book-detail-completed="true"] {
+  background: var(--bg-surface);
+}
+.book-detail-v14 .chapter-toc__item :is(.book-detail-v14__number,.book-detail-v14__chapter-name,.book-detail-v14__read) {
+  color: var(--text-main);
+}
+.book-detail-v14 .chapter-toc__item .book-detail-v14__read {
+  background: transparent;
+}

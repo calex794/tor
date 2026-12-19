@@ -50,6 +50,8 @@ pub struct PublicBookPresentation {
     pub tags: Vec<String>,
     pub fandoms: Vec<String>,
     pub creator_user_id: Option<i64>,
+    /// Confirmed chapter completions for this bounded TOC page only.
+    pub completed_chapter_ids: Vec<u64>,
 }
 
 /// Public TOC metadata for a published paid chapter; never a purchase right.

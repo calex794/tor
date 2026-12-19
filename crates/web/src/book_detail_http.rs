@@ -78,6 +78,8 @@ pub(super) async fn book_detail(
             )
             .await;
             let html =
+                super::book_detail_toc::attach(&state, &headers, &book, &presentation, html).await;
+            let html =
                 match package_purchase_link::attach(&state, &headers, catalog, id, html).await {
                     Ok(html) => html,
                     Err(status) => return book_error(&state, status).await,
@@ -98,6 +100,8 @@ pub(super) async fn book_detail(
             state.follow_control.as_ref(),
         )
         .await;
+        let html =
+            super::book_detail_toc::attach(&state, &headers, &book, &presentation, html).await;
         let html = Html(html.0.replace("<!--BOOK_LIKES-->", ""));
         let html = seo_http::decorate_book(&state, book.id, uri.query().is_none(), html).await;
         return cover_http::book_html(&state, &headers, book.id, html, &query).await;
