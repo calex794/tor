@@ -23,6 +23,7 @@ mod author_cover_http;
 mod author_pages;
 mod book_detail_collections;
 mod book_detail_http;
+mod book_detail_shell;
 mod book_detail_shelves;
 mod book_detail_toc;
 mod book_error_pages;
