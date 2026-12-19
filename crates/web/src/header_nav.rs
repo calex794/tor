@@ -17,6 +17,8 @@ use crate::auth_cookies::CookiePolicy;
 struct Visitor {
     authenticated: bool,
     display_name: Option<String>,
+    search_scope: Option<String>,
+    search_enabled: bool,
     csrf: Option<String>,
     auth_dialog: bool,
 }
@@ -124,6 +126,46 @@ fn allow_pinned_dialog(response: &mut Response) {
     }
 }
 
+fn search_integrity() -> &'static str {
+    static INTEGRITY: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+        let bytes = include_bytes!("../assets/tor-appearance.js");
+        format!("sha256-{}", STANDARD.encode(Sha256::digest(bytes)))
+    });
+    INTEGRITY.as_str()
+}
+
+// Only / and /catalog may opt into this exact existing browser asset.
+// Private account, admin and reader policies are deliberately unchanged.
+fn allow_pinned_search(response: &mut Response) {
+    let name = "content-security-policy";
+    if response.headers().get_all(name).iter().count() != 1 {
+        return;
+    }
+    let Some(policy) = response.headers().get(name).and_then(|v| v.to_str().ok()) else {
+        return;
+    };
+    let updated = if policy.contains("script-src 'none';") && !policy.contains("connect-src") {
+        policy.replacen(
+            "script-src 'none';",
+            &format!("script-src '{}'; connect-src 'self';", search_integrity()),
+            1,
+        )
+    } else {
+        let dialog = format!("script-src '{}';", dialog_integrity());
+        if !policy.contains(&dialog) || !policy.contains("connect-src 'self';") {
+            return;
+        }
+        policy.replacen(
+            &dialog,
+            &format!("script-src '{}' '{}';", dialog_integrity(), search_integrity()),
+            1,
+        )
+    };
+    if let Ok(value) = HeaderValue::from_str(&updated) {
+        response.headers_mut().insert(name, value);
+    }
+}
+
 // Read-only administrative reports must neither issue CSRF cookies nor expose
 // a preexisting CSRF token in HTML. Logout remains available from /me.
 fn may_issue_header_csrf(path: &str) -> bool {
@@ -209,9 +251,16 @@ async fn with_visitor(
         (None, Vec::new())
     };
     let auth_dialog = !authenticated && auth_dialog_route(request.uri().path());
+    let search_enabled = matches!(request.uri().path(), "/" | "/catalog");
+    let search_scope = profile.as_ref().map(|(id, _)| {
+        // This is a browser-local storage namespace, never an auth credential.
+        STANDARD.encode(Sha256::digest(format!("tor-search-history-v1:{id}")))
+    });
     let visitor = Visitor {
         authenticated,
         display_name: profile.map(|(_, name)| name),
+        search_scope,
+        search_enabled,
         csrf,
         auth_dialog,
     };
@@ -224,6 +273,9 @@ async fn with_visitor(
     if is_html {
         if auth_dialog && response.status() == StatusCode::OK {
             allow_pinned_dialog(&mut response);
+        }
+        if search_enabled && response.status() == StatusCode::OK {
+            allow_pinned_search(&mut response);
         }
         // Personalized pages must never be shared through a public HTML cache.
         response
@@ -357,6 +409,21 @@ fn render_for(mut html: String, visitor: &Visitor) -> String {
     replace_marker(&mut html, "<!--HEADER_DESKTOP_MEMBER_NAV-->", member_nav);
     replace_marker(&mut html, "<!--HEADER_DESKTOP_AUTH-->", &desktop);
     replace_marker(&mut html, "<!--HEADER_AUTH_DIALOG-->", &dialog);
+    replace_marker(
+        &mut html,
+        "<!--HEADER_SEARCH_SCOPE-->",
+        visitor.search_scope.as_deref().unwrap_or(""),
+    );
+    if visitor.search_enabled {
+        replace_marker(
+            &mut html,
+            r#"<script src="/assets/tor-appearance.js"></script>"#,
+            &format!(
+                r#"<script src="/assets/tor-appearance.js?v={0}" integrity="{0}"></script>"#,
+                search_integrity()
+            ),
+        );
+    }
     html
 }
 
@@ -402,6 +469,8 @@ mod tests {
             &Visitor {
                 authenticated: true,
                 display_name: None,
+                search_scope: None,
+                search_enabled: false,
                 csrf: None,
                 auth_dialog: false,
             },
@@ -492,6 +561,26 @@ mod tests {
     }
 
     #[test]
+    fn search_enables_only_exact_pinned_asset_without_relaxing_other_sources() {
+        let mut reply = crate::auth_cookies::private_response("guest", &[]);
+        allow_pinned_dialog(&mut reply);
+        allow_pinned_search(&mut reply);
+        let policy = reply.headers()["content-security-policy"].to_str().unwrap();
+        assert!(policy.contains(&format!("'{}' '{}'", dialog_integrity(), search_integrity())));
+        assert!(!policy.contains("script-src 'self'"));
+        assert!(!policy.contains("unsafe-inline"));
+        assert_eq!(reply.headers()[header::CACHE_CONTROL], "no-store");
+        let visitor = Visitor {
+            search_enabled: true,
+            search_scope: Some("example-scope".to_owned()),
+            ..Visitor::default()
+        };
+        let html = render_for(include_str!("../templates/layout.html").to_owned(), &visitor);
+        assert!(html.contains(&format!("integrity=\"{}\"", search_integrity())));
+        assert!(html.contains("data-search-scope=\"example-scope\""));
+    }
+
+    #[test]
     fn header_name_is_escaped_and_not_taken_from_guest_context() {
         let template = include_str!("../templates/layout.html");
         let name = "<script>alert(1)</script>";
@@ -533,6 +622,8 @@ mod tests {
             &Visitor {
                 authenticated: true,
                 display_name: None,
+                search_scope: None,
+                search_enabled: false,
                 csrf: Some("csrf-token".to_owned()),
                 auth_dialog: false,
             },
