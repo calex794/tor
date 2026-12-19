@@ -160,6 +160,29 @@ class CIRequiredGateTests(unittest.TestCase):
         with self.assertRaisesRegex(GateError, "paid-private-e2e: missing or mismatched"):
             verify("pull_request", evidence())
 
+    def test_quick_paid_receipt_requires_successful_ordinary_pr_profile(self):
+        data = evidence(event_name="pull_request")
+        data["select"]["outputs"]["paid_profile"] = "quick"
+        data["paid-private-e2e"]["outputs"]["paid_evidence"] += ":quick"
+        self.assertEqual(verify("pull_request", data)["verified"], len(SUITE_JOB_IDS))
+        data["select"]["result"] = "failure"
+        with self.assertRaisesRegex(GateError, "missing or mismatched paid lane"):
+            verify("pull_request", data)
+        data["select"]["result"] = "success"
+        data["select"]["outputs"]["paid_profile"] = "full"
+        with self.assertRaisesRegex(GateError, "missing or mismatched paid lane"):
+            verify("pull_request", data)
+        for event in ("push", "workflow_dispatch", "schedule", "pull_request_full"):
+            full = evidence()
+            full["select"]["outputs"]["paid_profile"] = "quick"
+            full["paid-private-e2e"]["outputs"]["paid_evidence"] += ":quick"
+            with self.assertRaisesRegex(GateError, "missing or mismatched paid lane"):
+                verify(event, full)
+        data = evidence(event_name="pull_request")
+        data["select"]["outputs"]["paid_profile"] = "quick"
+        with self.assertRaisesRegex(GateError, "missing or mismatched paid lane"):
+            verify("pull_request", data)
+
     def test_selected_pr_checks_only_foundation_jobs_that_ran(self):
         data = evidence({"backup_recovery"})
         self.assertEqual(verify("pull_request", data)["foundation_jobs"], ["sealed-remote-copy"])

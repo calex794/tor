@@ -460,7 +460,7 @@ async fn s034_paid_minio_actual_signed_get_from_postgres_purchase() {
     )
     .await;
     s034_live_chromium::verify_new_buyers(
-        &app,
+        (&app, &short_store, &kek),
         &accounts,
         &url,
         book,

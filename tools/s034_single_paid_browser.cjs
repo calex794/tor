@@ -13,6 +13,8 @@ const temp = process.env.RUNNER_TEMP || "";
 const file = process.env.TOR_S034_REAL_BROWSER_FIXTURE || "";
 assert(temp && file && path.resolve(file).startsWith(path.resolve(temp) + path.sep));
 const fixture = JSON.parse(fs.readFileSync(file, "utf8"));
+const probe = fixture.revocation_probe_origin || SITE;
+assert.match(probe, /^http:\/\/127\.0\.0\.1:[0-9]+$/);
 const db = process.env.TEST_DATABASE_URL || "";
 const target = new URL(db);
 assert.equal(target.protocol, "postgresql:");
@@ -505,6 +507,18 @@ async function verify(browser, buyer, viewport) {
       }
     }
 
+    const csrf = (await context.cookies(SITE)).find((c) => c.name === "tor-dev-csrf").value;
+    const deliveryGrant = () => context.request.post(probe + "/api/v1/reader/chapters/" + chapter.id + "/delivery-grants",
+      { data: {}, headers: { origin: SITE, "x-csrf-token": csrf } });
+    const assetGrant = () => context.request.post(probe + assetGrantPath,
+      { data: { purchase_id: String(purchase) }, headers: { origin: SITE, "x-csrf-token": csrf } });
+    // Positive controls on the same independent router rule out false 403s
+    // from a miswired route, invalid session or cross-origin policy.
+    if (probe !== SITE) for (const request of [deliveryGrant, assetGrant]) {
+      const positive = await request();
+      assert.equal(positive.status(), 200, "S034 isolated pre-revocation grant");
+      assert((positive.headers()["cache-control"] || "").includes("no-store"));
+    }
     // Simulate the canonical access-revocation fact used by D refunds. This
     // verifies C access revocation, not execution of the money-refund workflow.
     pg("INSERT INTO chapter_purchase_revocations(purchase_id,reversal_reference,reason) VALUES(" +
@@ -520,26 +534,11 @@ async function verify(browser, buyer, viewport) {
       "revoked paid discussion must not retain spoiler payloads");
     assert.equal(commentCount(), 2, "revocation retains immutable discussion facts");
     assert(!(await page.content()).includes("Оплаченная V1: кириллица"));
-    const csrf = (await context.cookies(SITE)).find((c) => c.name === "tor-dev-csrf").value;
-    // The reader has legitimately opened its signed V1 and private image
-    // several times. Under the production 12-grants/60-second safety cap,
-    // a later *negative* revocation probe may reach the limit before D.
-    // A 429 is NOT evidence that the revoked purchase was denied by rights:
-    // poll within one bounded window and demand the exact 403 on recheck.
-    await verifyRevokedGrant(
-      () => context.request.post(
-        SITE + "/api/v1/reader/chapters/" + chapter.id + "/delivery-grants",
-        { data: {}, headers: { origin: SITE, "x-csrf-token": csrf } }
-      ),
-      "S034 revoked paid delivery grant",
-    );
-    await verifyRevokedGrant(
-      () => context.request.post(SITE + assetGrantPath, {
-        data: { purchase_id: String(purchase) },
-        headers: { origin: SITE, "x-csrf-token": csrf },
-      }),
-      "S034 revoked paid asset grant",
-    );
+    // Full retains the original real limiter-window witness. Quick uses the
+    // independent production router with both grants verified before revoke.
+    // Either way, 429 is never proof: require an exact empty no-store 403.
+    await verifyRevokedGrant(deliveryGrant, "S034 revoked paid delivery grant");
+    await verifyRevokedGrant(assetGrant, "S034 revoked paid asset grant");
     await assertAlternateSurfacesClosed();
     const rejectedIssue = await context.request.post(
       SITE + "/api/v1/reader/chapters/" + chapter.id + "/text-issues", {
@@ -572,6 +571,7 @@ async function verify(browser, buyer, viewport) {
     assert.equal(balance(), 600 - price, "revocation alone must never pretend to refund money");
     assert.equal(purchases(), 1);
     const width = viewport.width === 1440 ? "desktop" : "mobile";
+    if (probe !== SITE) console.log("CI_S034_ISOLATED_REVOKED_GRANT_OK viewport=" + width);
     console.log("S034 single Chromium PASS: " + width + " purchase, replay, denial after revocation");
   } finally { await context.close(); }
 }

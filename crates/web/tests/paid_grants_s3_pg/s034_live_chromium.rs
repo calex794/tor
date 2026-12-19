@@ -10,7 +10,7 @@ pub(super) struct Fixture<'a> {
     pub outsider_session: &'a str,
 }
 
-pub(super) async fn verify(app: &Router, fixture: Fixture<'_>) {
+async fn verify(app: &Router, fixture: Fixture<'_>, probe: Option<Router>) {
     assert_eq!(env::var("TOR_PAID_CHECKOUT_ENABLED").as_deref(), Ok("1"));
     let temp = env::var("RUNNER_TEMP").expect("isolated CI temp directory");
     let fixture_path = Path::new(&temp).join("s034-contiguous-private-reader.json");
@@ -24,7 +24,25 @@ pub(super) async fn verify(app: &Router, fixture: Fixture<'_>) {
         .iter()
         .map(|(id, session)| json!({"id": id, "session": session}))
         .collect();
+    // A second real router has independent in-memory quotas, but uses the
+    // same PG rights, S3 and production request authentication.
+    let probe_server = if let Some(probe) = probe {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let origin = format!("http://{}", listener.local_addr().unwrap());
+        let task = tokio::spawn(async move {
+            axum::serve(
+                listener,
+                probe.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+            )
+            .await
+            .expect("S034 independent real HTTP grant probe");
+        });
+        Some((origin, task))
+    } else {
+        None
+    };
     let payload = json!({
+        "revocation_probe_origin": probe_server.as_ref().map(|(origin, _)| origin),
         "book_id": fixture.book,
         "chapters": chapter_rows,
         "buyers": buyer_rows,
@@ -73,6 +91,11 @@ pub(super) async fn verify(app: &Router, fixture: Fixture<'_>) {
     .expect("S034 Chromium runner thread");
     server.abort();
     let _ = server.await;
+    let controlled = probe_server.is_some();
+    if let Some((_, task)) = probe_server {
+        task.abort();
+        let _ = task.await;
+    }
     std::fs::remove_file(&fixture_path).expect("remove temporary session fixture");
 
     let output = output.expect("S034 requires Linux timeout and Node/Chromium");
@@ -87,11 +110,26 @@ pub(super) async fn verify(app: &Router, fixture: Fixture<'_>) {
         "CI_PAID_S034_BROWSER_SECONDS seconds={:.3}",
         started.elapsed().as_secs_f64()
     );
-    for line in stdout
+    let waits: Vec<_> = stdout
         .lines()
         .filter(|line| line.starts_with("CI_S034_REVOKED_GRANT_WAIT "))
-    {
+        .collect();
+    assert_eq!(waits.len(), 4, "two real grant denials for each buyer");
+    for line in waits {
+        if controlled {
+            assert!(
+                line.contains("retries=0 "),
+                "isolated grant quota was not fresh"
+            );
+        }
         println!("{line}");
+    }
+    if controlled {
+        for viewport in ["desktop", "mobile"] {
+            let marker = format!("CI_S034_ISOLATED_REVOKED_GRANT_OK viewport={viewport}");
+            assert!(stdout.lines().any(|line| line == marker));
+            println!("{marker}");
+        }
     }
     assert!(
         stdout.contains("S034 single Chromium PASS: desktop")
@@ -101,7 +139,7 @@ pub(super) async fn verify(app: &Router, fixture: Fixture<'_>) {
 }
 
 pub(super) async fn verify_new_buyers(
-    app: &Router,
+    (app, store, kek): (&Router, &S3PrivateStore, &Arc<ContentKek>),
     accounts: &PgAccounts,
     url: &str,
     book: i64,
@@ -111,6 +149,27 @@ pub(super) async fn verify_new_buyers(
     let (mobile, mobile_session) = user(accounts, "s034-single-mobile@tor-ci.example").await;
     let (_, outsider_session) = user(accounts, "s065-outsider@tor-ci.example").await;
     pg(url, &format!("INSERT INTO reader_wallet_accounts(user_id,balance_minor,currency) VALUES({desktop},600,'RUB'),({mobile},600,'RUB')"));
+    let probe = if env::var("TOR_CI_PAID_E2E_PROFILE").as_deref() == Ok("quick") {
+        let catalog = PgCatalog::connect(url).await.unwrap();
+        let pool = catalog.pool().clone();
+        let reader = PgReader::new(pool.clone());
+        let signer =
+            PgPrivateDelivery::new(pool, store.clone(), kek.clone(), BUCKET.to_owned()).unwrap();
+        Some(
+            tor_web::router_with_postgres_reading_auth_paid_grants_browser(
+                catalog,
+                reader,
+                accounts.clone(),
+                false,
+                ORIGIN.to_owned(),
+                (Arc::new(signer), ENDPOINT.to_owned()),
+                None,
+            )
+            .unwrap(),
+        )
+    } else {
+        None
+    };
     verify(
         app,
         Fixture {
@@ -119,6 +178,7 @@ pub(super) async fn verify_new_buyers(
             buyers: [(desktop, &desktop_session), (mobile, &mobile_session)],
             outsider_session: &outsider_session,
         },
+        probe,
     )
     .await;
 }
