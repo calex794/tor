@@ -232,7 +232,9 @@ async fn s009_collections_real_http_create_select_hide_publish_replay_and_delete
             .status(),
         StatusCode::NOT_FOUND
     );
-    pg(&format!("UPDATE users SET adult_enabled=TRUE WHERE id={owner_id}"));
+    pg(&format!(
+        "UPDATE users SET adult_enabled=TRUE WHERE id={owner_id}"
+    ));
     assert_eq!(
         send(&app, "GET", &restricted_path, &cookies, "")
             .await
@@ -243,7 +245,9 @@ async fn s009_collections_real_http_create_select_hide_publish_replay_and_delete
         send(&app, "GET", &restricted_path, "", "").await.status(),
         StatusCode::NOT_FOUND
     );
-    pg(&format!("UPDATE users SET adult_enabled=FALSE WHERE id={owner_id}"));
+    pg(&format!(
+        "UPDATE users SET adult_enabled=FALSE WHERE id={owner_id}"
+    ));
     assert_eq!(
         send(&app, "GET", &restricted_path, &cookies, "")
             .await
