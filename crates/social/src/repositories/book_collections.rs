@@ -1,4 +1,6 @@
 //! E-07 / S009: collections and their membership never grant paid or private Book access.
+mod book_page;
+pub use book_page::BookCollectionPreview;
 use sqlx::{PgPool, Row};
 
 #[derive(Clone)]
@@ -73,6 +75,35 @@ impl PgBookCollections {
         visibility: &str,
         request_key: &str,
     ) -> Result<BookCollection, CollectionError> {
+        self.create_inner(actor, title, visibility, request_key, None)
+            .await
+    }
+
+    /// The new collection and its first item commit together. Replaying a
+    /// form cannot add another book to an existing collection.
+    pub async fn create_for_book(
+        &self,
+        actor: i64,
+        title: &str,
+        visibility: &str,
+        request_key: &str,
+        book: i64,
+    ) -> Result<BookCollection, CollectionError> {
+        if book <= 0 {
+            return Err(CollectionError::Invalid);
+        }
+        self.create_inner(actor, title, visibility, request_key, Some(book))
+            .await
+    }
+
+    async fn create_inner(
+        &self,
+        actor: i64,
+        title: &str,
+        visibility: &str,
+        request_key: &str,
+        initial_book: Option<i64>,
+    ) -> Result<BookCollection, CollectionError> {
         let title = clean_title(title)?;
         if actor <= 0
             || !valid_visibility(visibility)
@@ -105,13 +136,14 @@ impl PgBookCollections {
         .bind(request_key)
         .fetch_optional(&mut *tx)
         .await?;
+        let is_new = inserted.is_some();
         let row = match inserted {
             Some(row) => row,
             None => {
                 let found = sqlx::query(
                     "SELECT id,owner_user_id,title,description,visibility,revision
                      FROM social_book_collections
-                     WHERE owner_user_id=$1 AND request_key=$2 AND deleted_at IS NULL",
+                     WHERE owner_user_id=$1 AND request_key=$2 AND deleted_at IS NULL FOR UPDATE",
                 )
                 .bind(actor)
                 .bind(request_key)
@@ -126,7 +158,51 @@ impl PgBookCollections {
                 found
             }
         };
-        let collection = row_collection(row)?;
+        let mut collection = row_collection(row)?;
+        if let Some(book) = initial_book {
+            let visible: Option<i64> = sqlx::query_scalar(
+                "SELECT b.id FROM books b WHERE b.id=$1
+                   AND b.visibility='public' AND b.visibility_status='active'
+                   AND b.lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')
+                   AND b.access_level='basic' AND NOT b.is_deleted AND NOT b.admin_hold
+                   FOR SHARE",
+            )
+            .bind(book)
+            .fetch_optional(&mut *tx)
+            .await?;
+            if visible.is_none() {
+                return Err(CollectionError::NotFound);
+            }
+            if is_new {
+                sqlx::query(
+                    "INSERT INTO social_book_collection_items(collection_id,book_id)
+                     VALUES ($1,$2)",
+                )
+                .bind(collection.id)
+                .bind(book)
+                .execute(&mut *tx)
+                .await?;
+                collection.revision = sqlx::query_scalar(
+                    "UPDATE social_book_collections SET revision=revision+1,
+                     updated_at=clock_timestamp() WHERE id=$1 RETURNING revision",
+                )
+                .bind(collection.id)
+                .fetch_one(&mut *tx)
+                .await?;
+            } else {
+                let present: bool = sqlx::query_scalar(
+                    "SELECT EXISTS(SELECT 1 FROM social_book_collection_items
+                     WHERE collection_id=$1 AND book_id=$2)",
+                )
+                .bind(collection.id)
+                .bind(book)
+                .fetch_one(&mut *tx)
+                .await?;
+                if !present {
+                    return Err(CollectionError::Conflict);
+                }
+            }
+        }
         tx.commit().await?;
         Ok(collection)
     }
