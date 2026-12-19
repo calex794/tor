@@ -106,7 +106,9 @@ pub(super) fn panel_observed(
 
 /// The contextual source, not a generic catalogue fallback, owns the "similar"
 /// label. Keep the existing feedback forms available in a native disclosure.
-pub(super) fn book_detail_items(feed: &Feed) -> Vec<&tor_recommendations::domain::feedback::FeedItem> {
+pub(super) fn book_detail_items(
+    feed: &Feed,
+) -> Vec<&tor_recommendations::domain::feedback::FeedItem> {
     let similar: Vec<_> = feed
         .items
         .iter()
@@ -177,7 +179,9 @@ pub(super) fn book_detail_panel(
     let preferences = if preferences.is_empty() {
         String::new()
     } else {
-        format!(r#"<details class="book-detail-rec-preferences"><summary>Настроить рекомендации</summary>{preferences}<a href="/me/recommendations">Скрытые книги</a></details>"#)
+        format!(
+            r#"<details class="book-detail-rec-preferences"><summary>Настроить рекомендации</summary>{preferences}<a href="/me/recommendations">Скрытые книги</a></details>"#
+        )
     };
     format!(
         r#"<section class="book-detail-cover-panel" data-rec-panel data-rec-csrf="{}" aria-label="{label}"><div class="book-detail-cover-grid">{cards}</div>{preferences}</section>"#,
