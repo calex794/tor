@@ -3,7 +3,7 @@ use sqlx::PgPool;
 use tor_search::{
     repositories::showcases::{
         PgShowcases, DAY_POPULARITY_SQL, PERIOD_POPULARITY_LAST_SEEN_SQL,
-        PERIOD_POPULARITY_REFERENCE_SQL, PeriodScore,
+        PERIOD_POPULARITY_REFERENCE_SQL, PeriodScore, HomeRankPeriod, HomeRanksCache,
     },
     SearchError,
 };
@@ -176,7 +176,7 @@ pub(super) async fn verify(pool: &PgPool) {
     sqlx::query(
         "UPDATE reader_chapter_completions SET completed_at=to_timestamp(
           ($1::bigint+CASE
-            WHEN user_id=99801 AND chapter_id=99821 THEN -2592001
+            WHEN user_id=99801 AND chapter_id=99821 THEN -604801
             WHEN user_id=99802 THEN -86400
             WHEN user_id=99803 THEN -2592001
             WHEN user_id=99805 AND chapter_id=99820 THEN -604800
@@ -190,6 +190,31 @@ pub(super) async fn verify(pool: &PgPool) {
     .await
     .unwrap();
     check_periods(pool, until, Some((2, 3, 4, 5))).await;
+    // Exercise the real complete generation and shared cache on the same
+    // canonical fixture. Ranking retains exactly the same score semantics.
+    let cache = HomeRanksCache::new(pool.clone());
+    assert!(cache.snapshot().is_none());
+    assert!(cache.refresh().await.unwrap());
+    assert!(!cache.refresh().await.unwrap());
+    let generation = cache.snapshot().unwrap();
+    assert_eq!(generation.until_epoch, until);
+    for (period, expected) in [
+        (HomeRankPeriod::Day, None),
+        (HomeRankPeriod::Week, Some(3)),
+        (HomeRankPeriod::Month, Some(4)),
+        (HomeRankPeriod::RetainedHistory, Some(5)),
+        (HomeRankPeriod::Rising, Some(2)),
+    ] {
+        assert_eq!(
+            generation.entries(period).iter()
+                .find(|entry| entry.book_id == BOOK as u64)
+                .map(|entry| entry.score),
+            expected
+        );
+    }
+    let cards = cache.cards(HomeRankPeriod::Week, None, 12).await.unwrap();
+    assert!(cards.iter().any(|book| book.id == BOOK as u64));
+
     sqlx::query("UPDATE books SET admin_hold=true WHERE id=$1")
         .bind(BOOK)
         .execute(pool)
@@ -197,6 +222,12 @@ pub(super) async fn verify(pool: &PgPool) {
         .unwrap();
     assert_eq!(count_at(pool, until).await, None);
     check_periods(pool, until, None).await;
+    assert!(!cache
+        .cards(HomeRankPeriod::Week, None, 12)
+        .await
+        .unwrap()
+        .iter()
+        .any(|book| book.id == BOOK as u64));
     sqlx::query("UPDATE books SET admin_hold=false WHERE id=$1")
         .bind(BOOK)
         .execute(pool)
