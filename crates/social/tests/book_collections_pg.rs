@@ -276,7 +276,6 @@ async fn e_07_rejects_invalid_or_missing_ownership_without_writes() {
 #[path = "book_collections_pg/feedback.rs"]
 mod feedback;
 
-
 #[tokio::test]
 #[ignore = "requires disposable tor_ci PostgreSQL"]
 async fn book_page_collection_projection_and_atomic_creation() {
