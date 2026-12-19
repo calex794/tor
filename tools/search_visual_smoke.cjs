@@ -60,12 +60,25 @@ async function setTaxonomy(page, label, value) {
 async function search(page, { q = '', genre = '', language = '', tag = '', fandom = '' }) {
   const res = await page.goto(base + '/catalog', { waitUntil: 'load' });
   assert(res && res.status() === 200, 'catalog HTTP failed');
-  assert(!(await page.locator('.catalog-filters__advanced').evaluate(el => el.open)),
-    'initial catalog must keep extra filters collapsed');
-  const form = await page.locator('.catalog-filters').boundingBox();
-  assert(form && form.height <= 300, 'initial search panel pushes books below a long form');
+  // V5 uses a native expanded sidebar and a separate compact toolbar.
+  const disclosure = page.locator('.catalog-filters__advanced');
+  assert(await disclosure.evaluate(el => el.open),
+    'V5 initial filter sidebar must be expanded');
+  const toolbar = await page.locator('.catalog-v5__toolbar').boundingBox();
+  const sidebar = await page.locator('.catalog-filters').boundingBox();
+  const results = await page.locator('.catalog-v5__results').boundingBox();
+  assert(toolbar && toolbar.height <= 300 && sidebar && results,
+    'V5 toolbar or sidebar/results layout is missing or oversized');
+  if (await page.evaluate(() => innerWidth >= 821)) {
+    assert(sidebar.x + sidebar.width <= results.x + 1,
+      'V5 desktop sidebar must not push results below the filters');
+    assert(toolbar.y + toolbar.height <= results.y + 1,
+      'V5 desktop search toolbar overlaps results');
+  } else {
+    assert(toolbar.y + toolbar.height <= sidebar.y + 1,
+      'V5 mobile search toolbar must precede filters');
+  }
   await page.getByLabel('Название или автор').fill(q);
-  await page.locator('.catalog-filters__advanced > summary').click();
   const available = [
     await setTaxonomy(page, 'Жанр', genre),
     await setTaxonomy(page, 'Тег', tag),
@@ -99,13 +112,15 @@ async function snapshot(page, name) {
   await page.screenshot({ path: path.join(shots, 'search-' + name + '.png'), fullPage: true });
 }
 // H-10: inspect the real PostgreSQL-backed BookCard, not an injected HTML
-// mock. Visual proportions and author metadata follow original NEwBOO.
+// mock. V5 preserves cover/title proportions and displays real public genres.
 async function verifyOriginalBookCard(page, id, viewport) {
   const card = bookLink(page, id);
   assert(await card.isVisible(), viewport + ': real published book card not visible');
-  assert((await card.locator('.book-mini-card__meta').allTextContents())
-    .some(text => text.trim() === 'АвторПоиска'),
-    viewport + ': original public author missing');
+  const metadata = (await card.locator('.book-mini-card__meta').innerText()).toLowerCase();
+  assert(metadata.includes('фэнтези') && metadata.includes('приключения'),
+    viewport + ': approved public genres missing');
+  assert(!(await card.innerText()).includes('АвторПоиска'),
+    viewport + ': original author must be searchable but not displayed on V5 cards');
   const text = await card.innerText();
   assert(!text.includes('Язык:') && !text.includes('Жанры:') &&
     !text.includes('Лайков:') && !text.includes('Комментарии:'),
@@ -135,7 +150,7 @@ async function verifyOriginalBookCard(page, id, viewport) {
     viewport + ': original two-line BookCard title lost');
   assert(dimensions.authorOverflow === 'ellipsis' &&
     dimensions.authorWhiteSpace === 'nowrap',
-    viewport + ': original author ellipsis lost');
+    viewport + ': bounded genre metadata ellipsis lost');
   assert(dimensions.container.right <= dimensions.viewport + 1,
     viewport + ': BookCard extends outside viewport');
 
