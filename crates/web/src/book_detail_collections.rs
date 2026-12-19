@@ -87,9 +87,11 @@ pub(super) async fn attach(
     // independently rechecks the live age rights of the current visitor.
     let Some(catalog) = state.postgres.as_ref().filter(|_| {
         state.follow_control.is_some()
-            && matches!(metadata.access_level.as_str(), "basic" | "adult" | "pro_adult")
-    })
-    else {
+            && matches!(
+                metadata.access_level.as_str(),
+                "basic" | "adult" | "pro_adult"
+            )
+    }) else {
         return Html(html.0.replace(SLOT, ""));
     };
     let repo = PgBookCollections::new(catalog.pool());
@@ -101,10 +103,7 @@ pub(super) async fn attach(
                 .ok()?,
             None => None,
         };
-        let mut rows = repo
-            .public_containing_book(book, None, viewer)
-            .await
-            .ok()?;
+        let mut rows = repo.public_containing_book(book, None, viewer).await.ok()?;
         // Random cyclic rotation of the same top three. No visitor state,
         // new tracking cookie, or client script is needed.
         let token = generate_session_token();
