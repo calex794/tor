@@ -10,7 +10,7 @@ mod catalog_filters;
 mod catalog_pagination;
 mod catalog_taxonomy_selects;
 mod day_top;
-use cards::book_cards;
+use cards::{book_cards, catalog_cards};
 pub(crate) use day_top::{
     discovery_section as low_exposure_section, section as day_popularity_section,
 };
@@ -259,10 +259,13 @@ pub fn catalog(books: &[PublicBookCard]) -> Html<String> {
     let content = include_str!("../../templates/catalog.html")
         .replace(
             "<!--PUBLIC_BOOKS-->",
-            &book_cards(books, false, "", &HashSet::new(), None),
+            &catalog_cards(books, &HashSet::new(), None),
         )
         .replace("<!--SEARCH_FORM-->", "")
-        .replace("<!--ACTIVE_FILTERS-->", "");
+        .replace("<!--ACTIVE_FILTERS-->", "")
+        .replace("<!--SEARCH_CORRECTION-->", "")
+        .replace("<!--PAGINATION-->", "")
+        .replace("<!--CATALOG_VIEW-->", "auto");
     layout(
         "Каталог",
         "Опубликованные книги и переводы на Пандаолейт.",
@@ -303,13 +306,14 @@ pub fn catalog_search_with_covers(
     request: CatalogPageQuery<'_>,
     covers: &HashSet<u64>,
 ) -> Html<String> {
-    catalog_search_observed(books, request, covers, None)
+    catalog_search_observed(books, request, covers, None, None)
 }
 pub fn catalog_search_observed(
     books: &[PublicBookCard],
     request: CatalogPageQuery<'_>,
     covers: &HashSet<u64>,
     issuer: Option<&dyn ObservationIssuer>,
+    view: Option<&str>,
 ) -> Html<String> {
     let surface = if request.query.trim().is_empty() {
         ExposureSurface::Catalog
@@ -317,9 +321,9 @@ pub fn catalog_search_observed(
         ExposureSurface::Search
     };
     let observer = issuer.map(|issuer| (issuer, surface));
-    let active_filters = catalog_active_filters::render(&request);
-    let pagination = catalog_pagination::render(&request);
-    let controls = catalog_filters::render(&request);
+    let active_filters = catalog_active_filters::render_with_view(&request, view);
+    let pagination = catalog_pagination::render_with_view(&request, view);
+    let controls = catalog_filters::render(&request, view);
     let CatalogPageQuery {
         query,
         language,
@@ -346,12 +350,13 @@ pub fn catalog_search_observed(
             {
                 "<div class=\"ui-empty-state\"><h3>Книги не найдены</h3><p>Попробуйте изменить условия поиска.</p></div>".to_owned()
             } else {
-                book_cards(books, false, "", covers, observer)
+                catalog_cards(books, covers, observer)
             },
         )
         .replace("<!--SEARCH_FORM-->", &controls)
         .replace("<!--ACTIVE_FILTERS-->", &format!("{active_filters}{count_markup}"))
-        .replace("<!--PAGINATION-->", &pagination);
+        .replace("<!--PAGINATION-->", &pagination)
+        .replace("<!--CATALOG_VIEW-->", &escape_html(view.unwrap_or("auto")));
     layout(
         "Каталог",
         "Поиск опубликованных книг на Пандаолейт.",
@@ -517,28 +522,6 @@ mod home_tests {
     }
 
     #[test]
-    fn h_10_cards_match_original_public_neboo_author_only_metadata() {
-        let mut card = book(42, "Пробная новелла");
-        card.author_name = Some("Имя автора".into());
-        card.genres = vec!["Детектив".into()];
-        let html = catalog(&[card]).0;
-        assert!(html.contains("book-mini-card__cover book-shimmer"));
-        assert!(html.contains("<div class=\"book-mini-card__meta\">Имя автора</div>"));
-        assert!(!html.contains("Язык: ru"));
-        assert!(!html.contains("Жанры:"));
-        assert!(!html.contains("Лайков:"));
-    }
-
-    #[test]
-    fn h_11_card_author_is_html_escaped() {
-        let mut card = book(43, "Название");
-        card.author_name = Some("<img src=x onerror=evil()>".into());
-        let html = catalog(&[card]).0;
-        assert!(html.contains("&lt;img src=x onerror=evil()&gt;"));
-        assert!(!html.contains("<img src=x"));
-    }
-
-    #[test]
     fn releases_render_once_and_escape_untrusted_text() {
         let mut release = book(91, "<script>bad</script>");
         release.author_name = Some("<img src=x>".into());
@@ -578,3 +561,6 @@ mod home_tests {
         assert!(html.contains("Опубликованные книги"));
     }
 }
+
+#[cfg(test)]
+mod catalog_v5_tests;

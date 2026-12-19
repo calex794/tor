@@ -34,6 +34,7 @@ GET	/api/v1/reader/chapters/{chapter_id}/toc/window	crates/web/src/paid_grants_h
 GET	/api/v1/reader/layer/{chapter_id}/toc/window	crates/web/src/paid_grants_http.rs	layer_toc::page	api	
 GET	/api/v1/recommendations	crates/web/src/recommendation_http/mod.rs	api::feed	api	
 GET	/api/v1/search/books	crates/search/src/api/mod.rs	search_books	api	
+GET	/api/v1/search/suggestions	crates/web/src/lib.rs	header_search::suggestions	api	
 GET	/api/v1/social/mentions/discover	crates/web/src/auth.rs	book_comments::discover_mentions	api	
 GET	/api/v1/support/tickets	crates/web/src/auth/support.rs	widget	api	
 GET	/apple-touch-icon.png	crates/web/src/lib.rs	site_icons::apple_touch_icon	asset	

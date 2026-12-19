@@ -7,6 +7,7 @@ ROOT = Path(__file__).resolve().parents[2]
 PROFILE = ROOT / "tests/load/catalog_sql_profile.sql"
 AB_PROFILE = ROOT / "tests/load/perf04_search_plan_ab.sql"
 CATALOG = ROOT / "crates/search/src/repositories/catalog.rs"
+DISCOVERY = ROOT / "crates/search/src/repositories/discovery_match.rs"
 
 
 def compact(value):
@@ -16,7 +17,30 @@ def compact(value):
 class DenseSearchPlanProfile(unittest.TestCase):
     def setUp(self):
         self.profile = PROFILE.read_text(encoding="utf-8")
-        self.runtime = CATALOG.read_text(encoding="utf-8")
+        self.catalog = CATALOG.read_text(encoding="utf-8")
+        discovery = DISCOVERY.read_text(encoding="utf-8")
+        match = re.search(r'macro_rules! discovery_match \{\s*\(\) => \{\s*"([\s\S]*?)"\s*\};\s*\}', discovery)
+        self.assertIsNotNone(match, "shared SQL predicate must remain reviewable")
+        self.predicate = match.group(1)
+        self.runtime = self.catalog + self.predicate
+
+    def test_profiles_match_full_runtime_queries(self):
+        for constant, profiles in (
+            ("ASCENDING", ((self.profile, "perf04_public_fts"),
+                           (AB_PROFILE.read_text(encoding="utf-8"), "perf04_ab_public_fts"))),
+            ("FILTERED_TOTAL", ((self.profile, "perf233_count"),)),
+        ):
+            with self.subTest(constant=constant):
+                pattern = (r'const ' + constant + r': &str = concat!\(\s*"([\s\S]*?)",'
+                           r'\s*discovery_match!\(\),\s*"([\s\S]*?)"\s*\);')
+                match = re.search(pattern, self.catalog)
+                self.assertIsNotNone(match)
+                query = compact(match.group(1) + self.predicate + match.group(2))
+                for profile, name in profiles:
+                    with self.subTest(profile=name):
+                        prepared = re.search(r"PREPARE " + name + r"\([^;]+?\) AS\s*([^;]+);", profile)
+                        self.assertIsNotNone(prepared)
+                        self.assertEqual(compact(prepared.group(1)), query)
 
     def test_profile_is_select_only_and_reviewable(self):
         # Source SQL has no DML/DDL; EXPLAIN ANALYZE only executes SELECT.

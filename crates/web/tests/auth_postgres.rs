@@ -477,13 +477,7 @@ async fn registration_login_logout_origin_csrf_and_private_profile_impl() {
         "book_id={book_id}; combined={found}; name_only={name_only}; genre_only={genre_only}"
     );
     assert!(found.contains("Alice Voyager"));
-    let gallery = send(
-        &app,
-        request("GET", "/catalog?genre=fantasy", "", "", ORIGIN),
-    )
-    .await;
-    assert_eq!(gallery.status(), StatusCode::OK);
-    assert!(body_of(gallery).await.contains("Alice Voyager"));
+    h_author_index_cases::published_catalog_card(&app, book_id).await;
     let public_chapter_id = public_html
         .split("href=\"/reader/")
         .nth(1)

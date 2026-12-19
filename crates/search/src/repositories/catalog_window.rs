@@ -1,6 +1,7 @@
 //! B-18: previous/next catalog pages without OFFSET or client cursor stacks.
 //! Visibility and bound facets are identical to the public F-02 search.
 //! A "before" request runs the reverse indexed keyset, then restores display order.
+use super::discovery_match::discovery_match;
 use super::{catalog, CatalogFacets, PgSearch};
 use crate::domain::{normalize_genre, validate_browse, CatalogSort, SearchBook, SearchError};
 use sqlx::{PgPool, Row};
@@ -41,7 +42,14 @@ impl PgSearch {
         let previous_cursor = if after.is_some() {
             match page.items.first() {
                 Some(first) => Some(
-                    cursor_for_book(&self.pool, first, order, self.viewer_digest.as_ref()).await?,
+                    cursor_for_book(
+                        &self.pool,
+                        first,
+                        order,
+                        self.viewer_digest.as_ref(),
+                        facets.term,
+                    )
+                    .await?,
                 ),
                 None => None,
             }
@@ -62,9 +70,26 @@ async fn cursor_for_book(
     first: &SearchBook,
     sort: CatalogSort,
     digest: Option<&[u8; 32]>,
+    term: &str,
 ) -> Result<String, SearchError> {
     match sort {
         CatalogSort::Oldest | CatalogSort::Newest => Ok(first.id.to_string()),
+        CatalogSort::Relevance => {
+            let query_sql =
+                catalog::scoped_sql(super::discovery_match::RELEVANCE_CURSOR, digest, 3);
+            // The same server-owned rank expression generates the page key.
+            let mut query = sqlx::query_scalar(sqlx::AssertSqlSafe(query_sql.into_owned()))
+                .bind(term.trim())
+                .bind(i64::try_from(first.id).map_err(|_| SearchError::Unavailable)?);
+            if let Some(digest) = digest {
+                query = query.bind(digest.as_slice());
+            }
+            let key: String = query
+                .fetch_one(pool)
+                .await
+                .map_err(|_| SearchError::Unavailable)?;
+            Ok(catalog::encode_lexical_cursor(sort, &key, first.id))
+        }
         CatalogSort::Title | CatalogSort::Author => {
             let sql = if sort == CatalogSort::Title {
                 "SELECT lower(title) FROM books WHERE id=$1 AND visibility='public' AND visibility_status='active' AND access_level='basic' AND lifecycle_status<>'pending_deletion' AND NOT admin_hold AND NOT is_deleted"
@@ -87,57 +112,69 @@ async fn cursor_for_book(
     }
 }
 
-const PREVIOUS_OLDEST: &str = "
+const PREVIOUS_OLDEST: &str = concat!(
+    "
 SELECT id,title,target_language,author_name,genres,tags,fandoms FROM books
 WHERE visibility='public' AND visibility_status='active' AND access_level='basic' AND lifecycle_status<>'pending_deletion' AND NOT admin_hold AND NOT is_deleted
   AND ($1::text = '' OR
-       (to_tsvector('simple'::regconfig, translate(lower(normalize(title, NFKC)), 'ё', 'е')) || to_tsvector('simple'::regconfig, translate(lower(normalize(author_name, NFKC)), 'ё', 'е')))
-           @@ plainto_tsquery('simple'::regconfig, translate(lower(normalize($1::text, NFKC)), 'ё', 'е')))
+       ",
+    discovery_match!(),
+    ")
   AND id < $2
   AND ($4::text IS NULL OR target_language = $4)
   AND ($5::text IS NULL OR genres @> ARRAY[$5::text])
   AND ($6::text IS NULL OR tags @> ARRAY[$6::text])
   AND ($7::text IS NULL OR fandoms @> ARRAY[$7::text])
-ORDER BY id DESC LIMIT $3";
+ORDER BY id DESC LIMIT $3"
+);
 
-const PREVIOUS_NEWEST: &str = "
+const PREVIOUS_NEWEST: &str = concat!(
+    "
 SELECT id,title,target_language,author_name,genres,tags,fandoms FROM books
 WHERE visibility='public' AND visibility_status='active' AND access_level='basic' AND lifecycle_status<>'pending_deletion' AND NOT admin_hold AND NOT is_deleted
   AND ($1::text = '' OR
-       (to_tsvector('simple'::regconfig, translate(lower(normalize(title, NFKC)), 'ё', 'е')) || to_tsvector('simple'::regconfig, translate(lower(normalize(author_name, NFKC)), 'ё', 'е')))
-           @@ plainto_tsquery('simple'::regconfig, translate(lower(normalize($1::text, NFKC)), 'ё', 'е')))
+       ",
+    discovery_match!(),
+    ")
   AND id > $2
   AND ($4::text IS NULL OR target_language = $4)
   AND ($5::text IS NULL OR genres @> ARRAY[$5::text])
   AND ($6::text IS NULL OR tags @> ARRAY[$6::text])
   AND ($7::text IS NULL OR fandoms @> ARRAY[$7::text])
-ORDER BY id ASC LIMIT $3";
+ORDER BY id ASC LIMIT $3"
+);
 
-const PREVIOUS_TITLE: &str = "
+const PREVIOUS_TITLE: &str = concat!(
+    "
 SELECT id,title,target_language,author_name,genres,tags,fandoms,lower(title) AS sort_key FROM books
 WHERE visibility='public' AND visibility_status='active' AND access_level='basic' AND lifecycle_status<>'pending_deletion' AND NOT admin_hold AND NOT is_deleted
   AND ($1::text = '' OR
-       (to_tsvector('simple'::regconfig, translate(lower(normalize(title, NFKC)), 'ё', 'е')) || to_tsvector('simple'::regconfig, translate(lower(normalize(author_name, NFKC)), 'ё', 'е')))
-           @@ plainto_tsquery('simple'::regconfig, translate(lower(normalize($1::text, NFKC)), 'ё', 'е')))
+       ",
+    discovery_match!(),
+    ")
   AND (lower(title),id) < ($2::text,$3::bigint)
   AND ($5::text IS NULL OR target_language=$5)
   AND ($6::text IS NULL OR genres @> ARRAY[$6::text])
   AND ($7::text IS NULL OR tags @> ARRAY[$7::text])
   AND ($8::text IS NULL OR fandoms @> ARRAY[$8::text])
-ORDER BY lower(title) DESC,id DESC LIMIT $4";
+ORDER BY lower(title) DESC,id DESC LIMIT $4"
+);
 
-const PREVIOUS_AUTHOR: &str = "
+const PREVIOUS_AUTHOR: &str = concat!(
+    "
 SELECT id,title,target_language,author_name,genres,tags,fandoms,lower(author_name) AS sort_key FROM books
 WHERE visibility='public' AND visibility_status='active' AND access_level='basic' AND lifecycle_status<>'pending_deletion' AND NOT admin_hold AND NOT is_deleted
   AND ($1::text = '' OR
-       (to_tsvector('simple'::regconfig, translate(lower(normalize(title, NFKC)), 'ё', 'е')) || to_tsvector('simple'::regconfig, translate(lower(normalize(author_name, NFKC)), 'ё', 'е')))
-           @@ plainto_tsquery('simple'::regconfig, translate(lower(normalize($1::text, NFKC)), 'ё', 'е')))
+       ",
+    discovery_match!(),
+    ")
   AND (lower(author_name),id) < ($2::text,$3::bigint)
   AND ($5::text IS NULL OR target_language=$5)
   AND ($6::text IS NULL OR genres @> ARRAY[$6::text])
   AND ($7::text IS NULL OR tags @> ARRAY[$7::text])
   AND ($8::text IS NULL OR fandoms @> ARRAY[$8::text])
-ORDER BY lower(author_name) DESC,id DESC LIMIT $4";
+ORDER BY lower(author_name) DESC,id DESC LIMIT $4"
+);
 
 async fn read_previous_page(
     pool: &PgPool,
@@ -147,7 +184,10 @@ async fn read_previous_page(
     sort: CatalogSort,
     digest: Option<&[u8; 32]>,
 ) -> Result<CatalogWindow, SearchError> {
-    let lexical = matches!(sort, CatalogSort::Title | CatalogSort::Author);
+    let lexical = matches!(
+        sort,
+        CatalogSort::Title | CatalogSort::Author | CatalogSort::Relevance
+    );
     let (_, language, genre) = validate_browse(
         filters.term,
         filters.language,
@@ -161,10 +201,11 @@ async fn read_previous_page(
     let rows = (if lexical {
         let (key, id) = catalog::decode_lexical_cursor(Some(before), sort)?;
         let key = key.ok_or(SearchError::Invalid)?;
-        let base = if sort == CatalogSort::Title {
-            PREVIOUS_TITLE
-        } else {
-            PREVIOUS_AUTHOR
+        let base = match sort {
+            CatalogSort::Title => PREVIOUS_TITLE,
+            CatalogSort::Author => PREVIOUS_AUTHOR,
+            CatalogSort::Relevance => super::discovery_match::RELEVANCE_BACKWARD,
+            _ => return Err(SearchError::Invalid),
         };
         let sql = catalog::scoped_sql(base, digest, 9);
         // scoped_sql combines static SQL with a fixed bind index; values stay bound.

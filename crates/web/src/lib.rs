@@ -49,6 +49,7 @@ pub mod flow_signal_worker;
 pub mod guest_prefix_worker;
 pub mod guest_reading_pilot;
 mod header_nav;
+mod header_search;
 mod homepage_updates;
 mod layer_reader_assets;
 mod layer_reader_pages;
@@ -385,6 +386,10 @@ fn make_router_with_paid_checkout(
     let public_pages = Router::new()
         .route("/", get(homepage_updates::page))
         .route("/catalog", get(catalog_http::catalog))
+        .route(
+            "/api/v1/search/suggestions",
+            get(header_search::suggestions),
+        )
         .route("/robots.txt", get(seo_http::robots_txt))
         .route("/sitemap.xml", get(seo_http::sitemap_xml))
         .route("/sitemaps/books/{bucket}", get(seo_http::sitemap_books))

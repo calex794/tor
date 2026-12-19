@@ -1,12 +1,17 @@
 pub mod catalog;
 pub mod catalog_window;
+mod discovery_match;
 pub mod public_pages;
+mod query_correction;
+mod quick_suggestions;
 pub mod seo_analytics;
 pub mod seo_chapter_candidates;
 pub mod seo_chapter_checkpoint;
 pub mod seo_chapter_evidence;
 pub mod seo_provider;
 pub mod showcases;
+
+pub use quick_suggestions::QuickSuggestion;
 
 use crate::domain::{normalize_genre, validate_browse, CatalogSort, SearchError, SearchPage};
 use sqlx::PgPool;
@@ -151,7 +156,10 @@ impl PgSearch {
         sort: Option<&str>,
     ) -> Result<SearchPage, SearchError> {
         let direction = CatalogSort::parse(sort)?;
-        let lexical = matches!(direction, CatalogSort::Title | CatalogSort::Author);
+        let lexical = matches!(
+            direction,
+            CatalogSort::Title | CatalogSort::Author | CatalogSort::Relevance
+        );
         let numeric_cursor = if lexical { None } else { after };
         let (after_id, language, genre) = validate_browse(
             filters.term,

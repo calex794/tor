@@ -154,3 +154,281 @@
     });
   });
 })();
+
+// SEARCH-V2.1. The native GET form stays usable when script-free CSP applies.
+// History is local to this tab and the current account; popularity uses existing live-ranked cards.
+(function () {
+  "use strict";
+  document.addEventListener("DOMContentLoaded", function () {
+    const input = document.getElementById("tor-header-search");
+    if (!input || !input.form) return;
+    const form = input.form;
+    const panel = document.getElementById("tor-header-suggestions");
+    const list = document.getElementById("tor-header-suggestions-list");
+    const status = panel.querySelector(".site-header-search__status");
+    const historyPanel = document.getElementById("tor-header-search-history");
+    const scope = form.dataset.searchScope;
+    const historyKey = scope ? "tor-search-history-v1:" + scope : null;
+    function historyItems() {
+      if (!historyKey) return [];
+      try {
+        const data = JSON.parse(sessionStorage.getItem(historyKey) || "[]");
+        return Array.isArray(data) ? data.filter(q => typeof q === "string" &&
+          [...q].length >= 2 && [...q].length <= 80).slice(0, 10) : [];
+      } catch (_) { return []; }
+    }
+    function saveHistory(items) {
+      if (!historyKey) return;
+      try { sessionStorage.setItem(historyKey, JSON.stringify(items.slice(0, 10))); }
+      catch (_) { /* storage disabled; the search itself still works */ }
+    }
+    function remember(raw) {
+      const term = raw.trim();
+      if ([...term].length < 2 || [...term].length > 80) return;
+      saveHistory([term, ...historyItems().filter(q => q !== term)]);
+    }
+    function renderHistory() {
+      historyPanel.replaceChildren();
+      const items = input.value.trim() ? [] : historyItems();
+      historyPanel.hidden = !items.length;
+      if (!items.length) return;
+      const heading = document.createElement("div");
+      heading.className = "site-header-search__history-heading";
+      const title = document.createElement("span");
+      title.textContent = "Недавние запросы";
+      const clear = document.createElement("button");
+      clear.type = "button";
+      clear.textContent = "Очистить";
+      clear.addEventListener("click", function () { saveHistory([]); renderHistory(); });
+      heading.append(title, clear);
+      historyPanel.append(heading);
+      for (const term of items) {
+        const row = document.createElement("div");
+        row.className = "site-header-search__history-row";
+        const link = document.createElement("a");
+        link.href = "/catalog?" + new URLSearchParams({ q: term, sort: "relevance" });
+        link.textContent = term;
+        link.addEventListener("click", function () { remember(term); });
+        const remove = document.createElement("button");
+        remove.type = "button";
+        remove.textContent = "×";
+        remove.setAttribute("aria-label", "Удалить запрос " + term);
+        remove.addEventListener("click", function () {
+          saveHistory(historyItems().filter(q => q !== term));
+          renderHistory();
+        });
+        row.append(link, remove);
+        historyPanel.append(row);
+      }
+    }
+    input.setAttribute("role", "combobox");
+    input.setAttribute("aria-autocomplete", "list");
+    input.setAttribute("aria-controls", list.id);
+    input.setAttribute("aria-expanded", "false");
+    let timer, controller, sequence = 0, selected = -1;
+    let options = [];
+    function cancel() {
+      sequence++;
+      clearTimeout(timer);
+      if (controller) controller.abort();
+      controller = undefined;
+    }
+    function clearRows() {
+      options = [];
+      selected = -1;
+      input.removeAttribute("aria-activedescendant");
+      list.replaceChildren();
+      list.classList.remove("site-header-search__popular");
+    }
+    function close() {
+      cancel();
+      clearRows();
+      status.textContent = "";
+      historyPanel.replaceChildren();
+      historyPanel.hidden = true;
+      panel.hidden = true;
+      input.setAttribute("aria-expanded", "false");
+    }
+    function open(message) {
+      status.textContent = message;
+      panel.hidden = false;
+      input.setAttribute("aria-expanded", "true");
+    }
+    function highlight(node, text, query) {
+      const lower = text.toLocaleLowerCase("ru");
+      const needle = query.toLocaleLowerCase("ru");
+      if (!needle) { node.textContent = text; return; }
+      let from = 0;
+      let at = lower.indexOf(needle, from);
+      while (at !== -1) {
+        node.append(document.createTextNode(text.slice(from, at)));
+        const mark = document.createElement("mark");
+        mark.textContent = text.slice(at, at + needle.length);
+        node.append(mark);
+        from = at + needle.length;
+        at = lower.indexOf(needle, from);
+      }
+      node.append(document.createTextNode(text.slice(from)));
+    }
+    function addOption(link) {
+      link.id = "tor-header-option-" + options.length;
+      link.setAttribute("role", "option");
+      link.setAttribute("aria-selected", "false");
+      link.tabIndex = -1;
+      list.append(link);
+      options.push(link);
+    }
+    function showResults(items, query) {
+      clearRows();
+      list.classList.toggle("site-header-search__popular", !query);
+      let count = 0;
+      for (const book of items.slice(0, 8)) {
+        if (!book || typeof book.id !== "string" ||
+            !/^[1-9][0-9]{0,19}$/.test(book.id) || typeof book.title !== "string") continue;
+        const link = document.createElement("a");
+        link.className = "site-header-search__result";
+        link.href = "/books/" + book.id;
+        const cover = document.createElement("span");
+        cover.className = "site-header-search__cover";
+        cover.setAttribute("aria-hidden", "true");
+        cover.textContent = "◇";
+        if (book.cover === true) {
+          const image = document.createElement("img");
+          image.alt = "";
+          image.width = 30;
+          image.height = 45;
+          image.decoding = "async";
+          image.addEventListener("error", function () { cover.textContent = "◇"; }, { once: true });
+          image.src = "/covers/" + book.id + "/card.webp";
+          cover.replaceChildren(image);
+        }
+        const text = document.createElement("span");
+        text.className = "site-header-search__text";
+        const title = document.createElement("span");
+        title.className = "site-header-search__title";
+        highlight(title, book.title, query);
+        text.append(title);
+        const secondary = book.matched_alias || book.original_title || book.author;
+        if (typeof secondary === "string" && secondary && secondary !== book.title) {
+          const subtitle = document.createElement("span");
+          subtitle.className = "site-header-search__author";
+          highlight(subtitle, secondary, query);
+          text.append(subtitle);
+        }
+        const metadata = document.createElement("span");
+        metadata.className = "site-header-search__metadata";
+        const details = [];
+        if (typeof book.work_rating === "string" && /^[1-5]\.\d{2}$/.test(book.work_rating)) {
+          details.push("★ " + book.work_rating.replace(".", ","));
+          metadata.title = "Оценка произведения";
+        }
+        if (Number.isSafeInteger(book.chapter_count) && book.chapter_count >= 0) {
+          details.push("Глав: " + book.chapter_count);
+        }
+        if (details.length) {
+          metadata.textContent = details.join(" · ");
+          text.append(metadata);
+        }
+        link.append(cover, text);
+        if (book.access_level === "adult" || book.access_level === "pro_adult") {
+          const age = document.createElement("span");
+          age.className = "site-header-search__age";
+          age.textContent = book.access_level === "adult" ? "18+" : "21+";
+          link.append(age);
+        }
+        link.addEventListener("click", function () { if (query) remember(query); });
+        addOption(link);
+        count++;
+      }
+      if (query) {
+        const all = document.createElement("a");
+        all.className = "site-header-search__result site-header-search__all";
+        all.href = "/catalog?" + new URLSearchParams({ q: query, sort: "relevance" });
+        all.textContent = "Все результаты по «" + query + "»";
+        all.addEventListener("click", function () { remember(query); });
+        addOption(all);
+        open(count ? "" : "Совпадений не найдено");
+      } else {
+        open(count ? "Популярные книги" : "Введите название книги или имя автора");
+      }
+    }
+    async function request(query, stamp) {
+      controller = new AbortController();
+      try {
+        const response = await fetch("/api/v1/search/suggestions?" +
+          new URLSearchParams({ q: query }), {
+          credentials: "same-origin", cache: "no-store", signal: controller.signal,
+          headers: { Accept: "application/json" }
+        });
+        if (!response.ok) throw new Error("search unavailable");
+        const items = await response.json();
+        if (!Array.isArray(items)) throw new Error("invalid search response");
+        if (stamp === sequence) showResults(items, query);
+      } catch (error) {
+        if (stamp === sequence && error.name !== "AbortError") {
+          clearRows();
+          open("Подсказки недоступны. Нажмите Enter для полного поиска.");
+        }
+      }
+    }
+    function schedule() {
+      cancel();
+      clearRows();
+      const query = input.value.trim();
+      renderHistory();
+      if (!query) {
+        const stamp = sequence;
+        open("Введите название книги или имя автора");
+        timer = setTimeout(function () { request("", stamp); }, 100);
+        return;
+      }
+      if ([...query].length < 2) {
+        open("Введите не менее двух символов");
+        return;
+      }
+      const stamp = sequence;
+      open("Поиск…");
+      timer = setTimeout(function () { request(query, stamp); }, 270);
+    }
+    input.addEventListener("focus", schedule);
+    input.addEventListener("input", schedule);
+    input.addEventListener("keydown", function (event) {
+      if (event.key === "Escape") {
+        if (!panel.hidden) {
+          event.preventDefault();
+          close();
+        }
+      } else if (!panel.hidden && options.length &&
+                 (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+        event.preventDefault();
+        if (selected !== -1) options[selected].setAttribute("aria-selected", "false");
+        selected = selected === -1
+          ? (event.key === "ArrowDown" ? 0 : options.length - 1)
+          : (selected + (event.key === "ArrowDown" ? 1 : -1) + options.length) % options.length;
+        const current = options[selected];
+        current.setAttribute("aria-selected", "true");
+        input.setAttribute("aria-activedescendant", current.id);
+        current.scrollIntoView({ block: "nearest" });
+      } else if (event.key === "Enter" && selected !== -1 && !panel.hidden) {
+        event.preventDefault();
+        remember(input.value);
+        location.assign(options[selected].href);
+      }
+    });
+    form.addEventListener("focusout", function (event) {
+      if (!form.contains(event.relatedTarget)) close();
+    });
+    document.addEventListener("pointerdown", function (event) {
+      if (!form.contains(event.target)) close();
+    });
+    form.addEventListener("submit", function () { remember(input.value); close(); });
+    window.addEventListener("pagehide", close);
+    window.addEventListener("pageshow", function (event) {
+      if (event.persisted) {
+        close();
+        // Recheck the session before displaying a previous account's local history.
+        if (scope) location.reload();
+      }
+    });
+  });
+})();
