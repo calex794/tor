@@ -1,0 +1,88 @@
+name: CI Smart Abort disposable live witness
+on:
+  push:
+    branches:
+      - test/ci-smart-abort-witness-20261219
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  migrations:
+    if: github.ref == 'refs/heads/test/ci-smart-abort-witness-20261219'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Intentional critical failure (no real database)
+        run: |
+          echo 'TOR_CI_SMART_ABORT_WITNESS_INTENTIONAL_FAILURE'
+          sleep 5
+          exit 1
+  live-supervisor:
+    if: github.ref == 'refs/heads/test/ci-smart-abort-witness-20261219'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Observe actual failed job and stop a live process group
+        env:
+          TOR_CI_SMART_ABORT_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import os
+          import pathlib
+          import sys
+          import tempfile
+          import time
+
+          sys.path.insert(0, "tools")
+          import ci_smart_abort as abort
+
+          # Only the test harness calls the core directly. The real production
+          # entry point must still refuse non-PR and unrelated workflow events.
+          assert not abort.enabled(os.environ)
+          token = os.environ.pop(abort.TOKEN_ENV)
+          repo, run, attempt = abort.scope(os.environ)
+          assert token
+          child = (
+              "import os,pathlib,signal,sys,time; "
+              "assert 'TOR_CI_SMART_ABORT_TOKEN' not in os.environ; "
+              "signal.signal(signal.SIGTERM,signal.SIG_IGN); "
+              "p=pathlib.Path(sys.argv[1]); "
+              "exec('for _ in range(5000):\\n p.write_text(str(time.monotonic()))\\n time.sleep(.02)')"
+          )
+          parent = (
+              "import subprocess,sys,time; "
+              "subprocess.Popen([sys.executable,'-c',sys.argv[1],sys.argv[2]]); "
+              "time.sleep(100)"
+          )
+          with tempfile.TemporaryDirectory() as tmp:
+              heartbeat = pathlib.Path(tmp) / "heartbeat"
+              observed = set()
+              def poll():
+                  deadline = time.monotonic() + 5
+                  while not heartbeat.exists() and time.monotonic() < deadline:
+                      time.sleep(.02)
+                  assert heartbeat.exists(), "controlled descendant did not start"
+                  result = abort.api_poll(token, repo, run, attempt)
+                  observed.update(result)
+                  return result
+              started = time.monotonic()
+              code = abort.supervise(
+                  [sys.executable, "-c", parent, child, str(heartbeat)],
+                  poll, os.environ, interval=abort.INTERVAL)
+              elapsed = time.monotonic() - started
+              assert code == abort.ABORT_CODE == 75, (code, observed)
+              assert "migrations" in observed, observed
+              before = heartbeat.read_text()
+              time.sleep(.3)
+              assert heartbeat.read_text() == before, "descendant still running"
+              print(f"TOR_CI_SMART_ABORT_LIVE_WITNESS_OK run={run} attempt={attempt} "
+                    f"exit={code} elapsed_s={elapsed:.3f} descendant_stopped=true", flush=True)
+              # Keep intentional abort red just as in the actual PR workflow.
+              sys.exit(code)
+          PY
