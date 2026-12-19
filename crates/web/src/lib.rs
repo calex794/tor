@@ -86,6 +86,7 @@ mod operator_overview;
 mod operator_traces;
 mod package_purchase_link;
 mod pages;
+mod pc_amount;
 #[cfg(feature = "s3-paid")]
 pub mod paid_author_assets;
 #[cfg(feature = "s3-paid")]
