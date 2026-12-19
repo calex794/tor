@@ -67,7 +67,7 @@ pub(super) async fn checkout_and_verify(
     let quote = native_batch_post(app, book, buyer_cookie, csrf, &choose).await;
     assert_eq!(quote.status(), StatusCode::OK);
     let quote_html = html_body(quote).await;
-    assert!(quote_html.contains("Итого: 3,50 ₽"));
+    assert!(quote_html.contains("Итого: 3,50 PC"));
     assert!(quote_html.contains("Подтвердить покупку"));
     assert_eq!(
         scalar(
