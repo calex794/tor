@@ -142,7 +142,9 @@ mod tests {
             ],
             &book,
         );
-        assert!(result.contains("data-book-detail-chapter=\"12\" data-book-detail-completed=\"true\""));
+        assert!(
+            result.contains("data-book-detail-chapter=\"12\" data-book-detail-completed=\"true\"")
+        );
         assert!(!result.contains("data-book-detail-chapter=\"11\" data-book-detail-completed"));
         assert!(result.contains("/read/paid/11?purchase_id=21"));
         assert!(!result.contains("/read/paid/12"));
