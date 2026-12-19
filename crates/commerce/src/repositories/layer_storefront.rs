@@ -515,9 +515,15 @@ pub async fn home_previews(pool: &PgPool) -> Result<Vec<LayerHomePreview>, Layer
             Ok(LayerHomePreview {
                 id: r.try_get("id").map_err(|_| LayerError::Unavailable)?,
                 title: r.try_get("title").map_err(|_| LayerError::Unavailable)?,
-                owner_name: r.try_get("owner_name").map_err(|_| LayerError::Unavailable)?,
-                term_kind: r.try_get("term_kind").map_err(|_| LayerError::Unavailable)?,
-                visible_count: r.try_get("visible_count").map_err(|_| LayerError::Unavailable)?,
+                owner_name: r
+                    .try_get("owner_name")
+                    .map_err(|_| LayerError::Unavailable)?,
+                term_kind: r
+                    .try_get("term_kind")
+                    .map_err(|_| LayerError::Unavailable)?,
+                visible_count: r
+                    .try_get("visible_count")
+                    .map_err(|_| LayerError::Unavailable)?,
                 book_ids: r.try_get("book_ids").map_err(|_| LayerError::Unavailable)?,
             })
         })

@@ -293,9 +293,14 @@ pub(super) async fn attach(
         selection_elapsed,
         ..
     } = selection;
-    if day.is_empty() && discovery.is_empty() && rank.is_empty() && !rank_ready
-        && completed.is_empty() && active.is_empty()
-        && groups.packages.is_empty() && groups.collections.is_empty()
+    if day.is_empty()
+        && discovery.is_empty()
+        && rank.is_empty()
+        && !rank_ready
+        && completed.is_empty()
+        && active.is_empty()
+        && groups.packages.is_empty()
+        && groups.collections.is_empty()
     {
         return html;
     }
@@ -317,21 +322,18 @@ pub(super) async fn attach(
     let remaining_budget = TOTAL_BUDGET.saturating_sub(selection_elapsed);
     let started = Instant::now();
     let cover_budget = remaining_budget.min(Duration::from_millis(30));
-    let covers = tokio::time::timeout(
-        cover_budget,
-        async {
-            let Some(delivery) = state.covers.as_ref() else {
-                return Ok(HashSet::new());
-            };
-            // Keep each repository batch within its existing 100-ID cap.
-            let (first, rest) = cover_ids.split_at(cover_ids.len().min(100));
-            let mut ids = delivery.available_card_ids(first).await?;
-            if !rest.is_empty() {
-                ids.extend(delivery.available_card_ids(rest).await?);
-            }
-            Ok::<_, tor_ingest::domain::cover::CoverError>(ids)
-        },
-    )
+    let covers = tokio::time::timeout(cover_budget, async {
+        let Some(delivery) = state.covers.as_ref() else {
+            return Ok(HashSet::new());
+        };
+        // Keep each repository batch within its existing 100-ID cap.
+        let (first, rest) = cover_ids.split_at(cover_ids.len().min(100));
+        let mut ids = delivery.available_card_ids(first).await?;
+        if !rest.is_empty() {
+            ids.extend(delivery.available_card_ids(rest).await?);
+        }
+        Ok::<_, tor_ingest::domain::cover::CoverError>(ids)
+    })
     .await
     .ok()
     .and_then(Result::ok)
@@ -339,15 +341,37 @@ pub(super) async fn attach(
     let html = insert_shelves(html, &day, &discovery, &covers, issuer);
     let html = Html(html.0.replacen(
         rank_panel::MARKER,
-        &rank_panel::render(period, &rank, &covers, issuer, rank_ready || !rank.is_empty()),
+        &rank_panel::render(
+            period,
+            &rank,
+            &covers,
+            issuer,
+            rank_ready || !rank.is_empty(),
+        ),
         1,
     ));
     let html = Html(
         html.0
-            .replacen("<!--HOME_PACKAGES-->", &groups::packages(&groups.packages, &covers), 1)
-            .replacen("<!--HOME_COLLECTIONS-->", &groups::collections(&groups.collections, &covers), 1)
-            .replacen("<!--HOME_COMPLETED-->", &pages::completed_section(&completed, &covers, issuer), 1)
-            .replacen("<!--HOME_ACTIVE-->", &active_reading::render(&active, &covers, issuer), 1),
+            .replacen(
+                "<!--HOME_PACKAGES-->",
+                &groups::packages(&groups.packages, &covers),
+                1,
+            )
+            .replacen(
+                "<!--HOME_COLLECTIONS-->",
+                &groups::collections(&groups.collections, &covers),
+                1,
+            )
+            .replacen(
+                "<!--HOME_COMPLETED-->",
+                &pages::completed_section(&completed, &covers, issuer),
+                1,
+            )
+            .replacen(
+                "<!--HOME_ACTIVE-->",
+                &active_reading::render(&active, &covers, issuer),
+                1,
+            ),
     );
     let remaining = remaining_budget.saturating_sub(started.elapsed());
     if covers.is_empty() || remaining.is_zero() {

@@ -29,13 +29,19 @@ pub(super) async fn select(state: &AppState, digest: Option<[u8; 32]>) -> Groups
     };
     let pool = catalog.pool();
     let collections = PgBookCollections::new(pool.clone());
-    let (packages, public_collections) =
-        tokio::join!(layer_storefront::home_previews(&pool), collections.home_previews());
+    let (packages, public_collections) = tokio::join!(
+        layer_storefront::home_previews(&pool),
+        collections.home_previews()
+    );
     let mut result = Groups {
         packages: packages.unwrap_or_default(),
         collections: public_collections.unwrap_or_default(),
     };
-    let ids = result.ids().into_iter().map(|id| id as i64).collect::<Vec<_>>();
+    let ids = result
+        .ids()
+        .into_iter()
+        .map(|id| id as i64)
+        .collect::<Vec<_>>();
     let Ok(allowed) = PgShowcases::new(pool)
         .with_session_digest(digest)
         .home_preview_ids(&ids)

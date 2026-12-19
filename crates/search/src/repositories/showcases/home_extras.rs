@@ -33,16 +33,22 @@ macro_rules! preview_sql {
 
 impl PgShowcases {
     pub async fn completed_public(&self) -> Result<Vec<SearchBook>, SearchError> {
-        let mut tx = self.pool.begin().await.map_err(|_| SearchError::Unavailable)?;
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|_| SearchError::Unavailable)?;
         sqlx::query("SET LOCAL statement_timeout='100ms'")
             .execute(&mut *tx)
             .await
             .map_err(|_| SearchError::Unavailable)?;
         let rows = match &self.session_digest {
-            Some(digest) => sqlx::query(completed_sql!(reader_filter!("$1")))
-                .bind(digest.as_slice())
-                .fetch_all(&mut *tx)
-                .await,
+            Some(digest) => {
+                sqlx::query(completed_sql!(reader_filter!("$1")))
+                    .bind(digest.as_slice())
+                    .fetch_all(&mut *tx)
+                    .await
+            }
             None => sqlx::query(completed_sql!("")).fetch_all(&mut *tx).await,
         }
         .map_err(|_| SearchError::Unavailable)?;
@@ -59,21 +65,29 @@ impl PgShowcases {
         if ids.is_empty() {
             return Ok(Vec::new());
         }
-        let mut tx = self.pool.begin().await.map_err(|_| SearchError::Unavailable)?;
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|_| SearchError::Unavailable)?;
         sqlx::query("SET LOCAL statement_timeout='100ms'")
             .execute(&mut *tx)
             .await
             .map_err(|_| SearchError::Unavailable)?;
         let rows = match &self.session_digest {
-            Some(digest) => sqlx::query_scalar(preview_sql!(reader_filter!("$2")))
-                .bind(ids)
-                .bind(digest.as_slice())
-                .fetch_all(&mut *tx)
-                .await,
-            None => sqlx::query_scalar(preview_sql!(""))
-                .bind(ids)
-                .fetch_all(&mut *tx)
-                .await,
+            Some(digest) => {
+                sqlx::query_scalar(preview_sql!(reader_filter!("$2")))
+                    .bind(ids)
+                    .bind(digest.as_slice())
+                    .fetch_all(&mut *tx)
+                    .await
+            }
+            None => {
+                sqlx::query_scalar(preview_sql!(""))
+                    .bind(ids)
+                    .fetch_all(&mut *tx)
+                    .await
+            }
         }
         .map_err(|_| SearchError::Unavailable)?;
         tx.commit().await.map_err(|_| SearchError::Unavailable)?;

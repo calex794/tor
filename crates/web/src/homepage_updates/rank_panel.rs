@@ -130,7 +130,13 @@ mod tests {
             author_name: None,
             genres: Vec::new(),
         };
-        let html = render(Period::Month, &[(book, 12)], &HashSet::from([21]), None, true);
+        let html = render(
+            Period::Month,
+            &[(book, 12)],
+            &HashSet::from([21]),
+            None,
+            true,
+        );
         assert!(html.contains("Топ месяца"));
         assert!(html.contains(r#"href="/?rank=month#home-rank" aria-current="page""#));
         assert!(html.contains("&lt;unsafe&gt;"));

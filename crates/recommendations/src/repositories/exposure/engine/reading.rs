@@ -10,11 +10,11 @@ use sha2::{Digest, Sha256};
 use sqlx::Row;
 use std::collections::BTreeMap;
 
+mod home_presence;
 mod issuer;
 mod lifecycle;
 mod project;
 mod report;
-mod home_presence;
 pub use report::{ReadingSessionDay, ReadingSessionReport};
 
 const MAX_BATCH: usize = 256;
