@@ -85,6 +85,35 @@ fn render(
     )
 }
 
+fn co_read_panel(
+    books: &[pages::PublicBookCard],
+    covers: &HashSet<u64>,
+    issuer: Option<&dyn ObservationIssuer>,
+) -> String {
+    let cards: String = books
+        .iter()
+        .take(6)
+        .filter_map(|book| {
+            let id = i64::try_from(book.id).ok()?;
+            Some(card(
+                &BookShelfCard {
+                    id,
+                    title: book.title.clone(),
+                },
+                covers,
+                issuer,
+                false,
+            ))
+        })
+        .collect();
+    if cards.is_empty() {
+        return String::new();
+    }
+    format!(
+        r#"<section class="book-detail-cover-panel" aria-label="Также читают"><div class="book-detail-cover-grid">{cards}</div></section>"#
+    )
+}
+
 fn rank_card(
     book: Option<&pages::PublicBookCard>,
     weekly: bool,
@@ -133,10 +162,24 @@ pub(super) async fn attach(
                 .ok()
         };
         let digest = crate::public_reader_http::reader_session_digest(state, headers);
-        let (shelves, (day, week)) = tokio::join!(
-            related,
-            crate::homepage_updates::optional_shelves::book_rank_cards(state, digest)
+        let (shelves, ranks, together) = tokio::join!(
+            tokio::time::timeout(Duration::from_millis(100), related),
+            tokio::time::timeout(
+                Duration::from_millis(100),
+                crate::homepage_updates::optional_shelves::book_rank_cards(state, digest),
+            ),
+            tokio::time::timeout(
+                Duration::from_millis(100),
+                crate::homepage_updates::optional_shelves::co_read_cards(
+                    state,
+                    digest,
+                    u64::try_from(book).unwrap_or_default(),
+                ),
+            ),
         );
+        let (day, week) = ranks.unwrap_or_default();
+        let together = together.unwrap_or_default();
+        let shelves = shelves.ok().flatten();
         let shelves = shelves.unwrap_or_default();
         let ids: HashSet<_> = shelves
             .creator_random
@@ -145,6 +188,7 @@ pub(super) async fn attach(
             .chain(&shelves.team)
             .filter_map(|card| u64::try_from(card.id).ok())
             .chain(day.iter().chain(&week).map(|book| book.id))
+            .chain(together.iter().map(|book| book.id))
             .collect();
         let ids: Vec<_> = ids.into_iter().collect();
         let covers = match state.covers.as_ref() {
@@ -154,14 +198,16 @@ pub(super) async fn attach(
                 .unwrap_or_default(),
             _ => HashSet::new(),
         };
-        (shelves, day, week, covers)
+        (shelves, day, week, together, covers)
     })
     .await
     .unwrap_or_default();
-    let (shelves, day, week, covers) = result;
+    let (shelves, day, week, together, covers) = result;
     let html = render(html, &shelves, &covers, issuer);
+    let co_read = co_read_panel(&together, &covers, issuer);
     Html(
         html.0
+            .replace("<!--BOOK_CO_READ-->", &co_read)
             .replace(
                 "<!--BOOK_TOP_DAY-->",
                 &rank_card(day.as_ref(), false, &covers, issuer),
@@ -176,6 +222,24 @@ pub(super) async fn attach(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn co_read_panel_never_invents_or_exceeds_six_cards() {
+        let books: Vec<_> = (1..=8)
+            .map(|id| pages::PublicBookCard {
+                id,
+                title: format!("Book {id}"),
+                language: "ru".into(),
+                author_name: None,
+                genres: Vec::new(),
+            })
+            .collect();
+        let html = co_read_panel(&books, &HashSet::new(), None);
+        assert!(html.contains("Также читают"));
+        assert_eq!(html.matches("class=\"book-detail-cover-card\"").count(), 6);
+        assert!(!html.contains("/books/7"));
+        assert!(co_read_panel(&[], &HashSet::new(), None).is_empty());
+    }
 
     #[test]
     fn each_rank_has_one_card_and_no_fabricated_empty_state() {
