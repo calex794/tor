@@ -5,12 +5,20 @@ const vm = require('node:vm');
 const fs = require('node:fs');
 const path = require('node:path');
 const source = fs.readFileSync(path.join(__dirname, '../crates/web/assets/tor-home-order.js'), 'utf8');
-const IDS = ['latest', 'releases', 'editorial', 'rising', 'genres', 'day', 'discovery'];
-function fixture(saved, missing = []) {
+const IDS = ['continue', 'recommendations', 'day', 'latest', 'packages', 'releases', 'editorial', 'rising', 'discovery', 'genres', 'completed', 'collections'];
+const OLD = ['latest', 'releases', 'editorial', 'rising', 'genres', 'day', 'discovery'];
+function migrate(order) {
+  const result = [...order];
+  for (const id of OLD) if (!result.includes(id)) result.push(id);
+  result.splice(result.indexOf('latest') + 1, 0, 'packages');
+  return ['continue', 'recommendations', ...result, 'completed', 'collections'];
+}
+function fixture(saved, missing = [], cookie = '') {
   const handlers = {};
   const windowHandlers = {};
   const calls = [];
   let stored = saved;
+  let reloads = 0;
   function node(attributes = {}) {
     const listeners = {};
     return {
@@ -54,6 +62,7 @@ function fixture(saved, missing = []) {
   list.children = rows.slice();
   const document = {
     readyState: 'loading',
+    cookie,
     querySelector(selector) {
       if (selector === '[data-tor-home-blocks]') return container;
       if (selector === '[data-tor-home-order]') return picker;
@@ -62,6 +71,7 @@ function fixture(saved, missing = []) {
     addEventListener(name, callback) { handlers[name] = callback; }
   };
   const window = {
+    location: {protocol: 'https:', reload() { reloads++; }},
     localStorage: {
       getItem() { return stored; },
       setItem(_, value) { stored = value; }
@@ -80,11 +90,16 @@ function fixture(saved, missing = []) {
   return {
     container, list, picker, blocks, rows, calls, click,
     getStored: () => stored, windowHandlers,
+    getCookie: () => document.cookie,
+    getReloads: () => reloads,
+    toggle(id, checked) {
+      picker.listeners.change({target: {checked, getAttribute: () => id}});
+    },
     ids: () => container.children.map(el => el.getAttribute('data-tor-home-block'))
   };
 }
 test('validated persisted order moves the exact SSR nodes with proofs intact', () => {
-  const order = ['genres', 'day', 'latest', 'discovery', 'editorial', 'rising', 'releases'];
+  const order = ['genres', 'day', 'latest', 'packages', 'discovery', 'editorial', 'rising', 'releases', 'completed', 'collections', 'recommendations', 'continue'];
   const f = fixture(JSON.stringify(order));
   assert.deepEqual(f.ids(), order);
   assert.deepEqual(f.container.children.slice().sort((a,b) =>
@@ -94,64 +109,64 @@ test('validated persisted order moves the exact SSR nodes with proofs intact', (
 test('legacy saved order keeps all old relative positions and appends the new shelf', () => {
   const legacy = ['genres', 'latest', 'editorial', 'rising', 'releases'];
   const f = fixture(JSON.stringify(legacy));
-  assert.deepEqual(f.ids(), [...legacy, 'day', 'discovery']);
-  assert.equal(f.rows[5].hidden, false);
+  assert.deepEqual(f.ids(), migrate(legacy));
+  assert.equal(f.rows[IDS.indexOf('day')].hidden, false);
 });
 test('six-shelf saved order is extended without losing positions', () => {
   const prior = ['day', 'genres', 'latest', 'editorial', 'rising', 'releases'];
   const f = fixture(JSON.stringify(prior));
-  assert.deepEqual(f.ids(), [...prior, 'discovery']);
+  assert.deepEqual(f.ids(), migrate(prior));
 });
 test('tampered and truncated orders fall back to SSR', () => {
   for (const bad of ['{', 'null', '{}', '["latest"]', JSON.stringify([...IDS.slice(1), 'evil']), JSON.stringify(['latest','latest','editorial','rising','genres'])]) {
     assert.deepEqual(fixture(bad).ids(), IDS);
   }
 });
-test('up/down moves only visible shelves, preserving hidden and storage', () => {
-  const f = fixture(null, ['editorial', 'rising', 'day', 'discovery']);
+test('up/down moves only available shelves and keeps every node', () => {
+  const f = fixture(null, ['continue','recommendations','day','packages','editorial','rising','discovery','completed','collections']);
   assert.equal(f.picker.hidden, false);
-  assert.equal(f.rows[0].hidden, false, 'top-level section remains accessible');
-  assert.equal(f.rows[2].hidden, true);
-  assert.equal(f.rows[3].hidden, true);
-  assert.equal(f.rows[5].hidden, true);
-  assert.equal(f.rows[6].hidden, true);
-  f.click('genres', 'up');
-  assert.deepEqual(f.ids(), ['latest','genres','editorial','rising','releases','day','discovery']);
-  assert.deepEqual(JSON.parse(f.getStored()), ['latest','genres','editorial','rising','releases','day','discovery']);
-  f.click('latest', 'up');
-  assert.deepEqual(f.ids(), ['latest','genres','editorial','rising','releases','day','discovery']);
-  f.click('rising', 'up');
-  assert.deepEqual(f.ids(), ['latest','genres','editorial','rising','releases','day','discovery']);
-});
-test('day rank moves as an existing organic shelf and can be saved', () => {
-  const f = fixture(null);
-  const day = f.blocks[5];
-  f.click('day', 'up');
-  const expected = ['latest', 'releases', 'editorial', 'rising', 'day', 'genres', 'discovery'];
+  assert.equal(f.rows[IDS.indexOf('latest')].hidden, false);
+  assert.equal(f.rows[IDS.indexOf('packages')].hidden, true);
+  f.click('genres','up');
+  const expected = IDS.slice();
+  [expected[IDS.indexOf('releases')], expected[IDS.indexOf('genres')]] =
+    [expected[IDS.indexOf('genres')], expected[IDS.indexOf('releases')]];
   assert.deepEqual(f.ids(), expected);
   assert.deepEqual(JSON.parse(f.getStored()), expected);
-  assert.equal(f.container.children[4], day);
-  assert.equal(day.proof, 'proof-day');
-});
-test('discovery shelf moves without cloning or altering proof', () => {
-  const f = fixture(null);
-  const discovery = f.blocks[6];
-  f.click('discovery', 'up');
-  const expected = ['latest', 'releases', 'editorial', 'rising', 'genres', 'discovery', 'day'];
+  f.click('latest','up');
+  f.click('rising','up');
   assert.deepEqual(f.ids(), expected);
-  assert.deepEqual(JSON.parse(f.getStored()), expected);
-  assert.equal(f.container.children[5], discovery);
-  assert.equal(discovery.proof, 'proof-discovery');
+});
+test('day rank and collection move as existing nodes, with stable proofs', () => {
+  const f = fixture(null);
+  const day = f.blocks[IDS.indexOf('day')];
+  f.click('day','up');
+  assert.equal(f.container.children[IDS.indexOf('day') - 1], day);
+  assert.equal(day.proof,'proof-day');
+  const collection = f.blocks[IDS.indexOf('collections')];
+  f.click('collections','up');
+  assert.equal(f.container.children[IDS.indexOf('collections')-1], collection);
+  assert.equal(collection.proof,'proof-collections');
 });
 test('storage-event synchronizes without creating or deleting any card', () => {
   const f = fixture(null);
-  assert.equal(f.picker.hidden, false);
   const initial = f.blocks.slice();
-  f.click('releases','up');
-  assert.deepEqual(f.ids().slice(0,2), ['releases','latest']);
+  f.click('day','up');
+  assert.deepEqual(f.ids().slice(0,3), ['continue','day','recommendations']);
   assert.deepEqual(f.blocks, initial);
   f.windowHandlers.storage({key:'other'});
-  assert.deepEqual(f.ids().slice(0,2), ['releases','latest']);
+  assert.deepEqual(f.ids().slice(0,3), ['continue','day','recommendations']);
+});
+test('hidden SSR shelves are restorable and changes request a fresh response', () => {
+  const f = fixture(null, ['packages','recommendations'], 'tor-home-hidden-v1=packages.recommendations');
+  assert.equal(f.blocks[IDS.indexOf('packages')].hidden, true);
+  assert.equal(f.rows[IDS.indexOf('packages')].hidden, false);
+  assert.equal(f.blocks[IDS.indexOf('recommendations')].hidden, true);
+  f.toggle('packages', true);
+  assert.match(f.getCookie(), /^tor-home-hidden-v1=recommendations;/);
+  assert.equal(f.getReloads(), 1);
+  f.toggle('editorial', false);
+  assert.equal(f.getReloads(), 1);
 });
 test('HTML and CSS wire the same allowlist without visual-only order', () => {
   const layout = fs.readFileSync(path.join(__dirname,'../crates/web/templates/layout.html'),'utf8');

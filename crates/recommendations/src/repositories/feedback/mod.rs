@@ -3,6 +3,8 @@ use crate::domain::feedback::FeedbackError;
 use sqlx::{PgPool, Postgres, Transaction};
 
 mod assignments;
+mod book_page;
+pub use book_page::{BookPageShelves, BookShelfCard};
 mod consent;
 mod contextual;
 mod conversions;

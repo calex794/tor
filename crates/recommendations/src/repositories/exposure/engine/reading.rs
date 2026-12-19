@@ -16,6 +16,7 @@ mod duration;
 pub use duration::{
     DurationCounts, DurationFilter, DurationItem, DurationReport, DurationView, ReadingPresence,
 };
+mod home_presence;
 mod issuer;
 mod lifecycle;
 mod project;
