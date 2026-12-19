@@ -4,7 +4,7 @@ use std::fmt::Write;
 use tor_commerce::repositories::book_sales::{LayerSalesPeriod, LayerSalesReport};
 
 fn money(value: i64) -> String {
-    format!("{}.{:02} ₽", value / 100, value.rem_euclid(100))
+    format!("{} PC", crate::pc_amount::amount(value))
 }
 
 fn row(body: &mut String, label: &str, data: Option<LayerSalesPeriod>) {
@@ -45,7 +45,7 @@ pub(super) fn section(
         <button class="button" type="submit">Показать пакет</button></form>
         <p><a href="/odmen/audience/commerce?days={days}">Все пакеты</a></p>
         <p>Покупки — оплаченные периоды, включая продления, не число покупателей.
-        Оборот — списания из кошелька в рублях. Отзывы доступа считаются по дате отзыва;
+        Оборот — списания из кошелька в PC. Отзывы доступа считаются по дате отзыва;
         они не подтверждают возврат денег. Комиссии и авторские выплаты Layer не рассчитаны.</p>"#,
         escape_html(title)
     )

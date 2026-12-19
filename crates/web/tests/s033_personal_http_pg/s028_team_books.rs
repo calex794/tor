@@ -254,6 +254,90 @@ async fn s028_team_book_association_requires_two_owners_and_member_removal_never
     assert!(member_view.contains(&format!("Owner Book {stamp}")));
     assert!(member_view.contains(&format!("Member Book {stamp}")));
     assert!(member_view.contains(&format!("TeamDraft{stamp}")));
+    // The real public shelf must never treat an attached draft as public.
+    let rec = tor_recommendations::repositories::PgRecommendations::new(pool.clone());
+    let hidden_shelves = rec.book_page_shelves(None, owner_book_id).await.unwrap();
+    assert!(hidden_shelves.team.is_empty());
+    assert!(hidden_shelves.creator_top.is_empty());
+
+    // Isolated fixture: publish only the two linked books for this read-model
+    // proof, leaving the team's third book private. Never bypass registration
+    // approval: an independent site moderator must approve both pending books.
+    let fixture_sql = |sql: &str| {
+        let output = std::process::Command::new("psql")
+            .args([
+                "-X",
+                "-v",
+                "ON_ERROR_STOP=1",
+                "--dbname",
+                &url,
+                "--command",
+                sql,
+            ])
+            .output()
+            .expect("disposable PostgreSQL fixture");
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    };
+    let set_visibility = |visibility: &str, status: &str| {
+        fixture_sql(&format!(
+            "UPDATE books SET visibility='{visibility}',visibility_status='{status}' WHERE id IN ({owner_book_id},{member_book_id})"
+        ));
+    };
+    set_visibility("public", "pending_moderation");
+    assert!(rec
+        .book_page_shelves(None, owner_book_id)
+        .await
+        .unwrap()
+        .team
+        .is_empty());
+    let reviewer = signup(&app, &format!("s028-reviewer-{stamp}@example.invalid")).await;
+    let reviewer_digest = id(&reviewer);
+    let reviewer_id = lookup
+        .active_session_user(&reviewer_digest)
+        .await
+        .unwrap()
+        .unwrap();
+    fixture_sql(&format!(
+        "INSERT INTO account_roles(user_id,role,is_active) VALUES({reviewer_id},'moderator',true)"
+    ));
+    for book_id in [owner_book_id, member_book_id] {
+        let candidates = lookup
+            .moderation_registration_queue_filtered(
+                &reviewer_digest,
+                None,
+                Some(&book_id.to_string()),
+            )
+            .await
+            .unwrap();
+        let candidate = candidates
+            .iter()
+            .find(|candidate| candidate.book_id == book_id)
+            .expect("pending registration");
+        assert!(candidate.can_review);
+        lookup
+            .moderate_book_registration(
+                &reviewer_digest,
+                book_id,
+                candidate.revision,
+                "approve",
+                "",
+            )
+            .await
+            .unwrap();
+    }
+    let public_shelves = rec.book_page_shelves(None, owner_book_id).await.unwrap();
+    assert_eq!(
+        public_shelves
+            .team
+            .iter()
+            .map(|card| card.id)
+            .collect::<Vec<_>>(),
+        vec![member_book_id]
+    );
     let remove_book = format!("{book_path}/{member_book_id}/remove");
     assert_eq!(
         send(
@@ -283,6 +367,14 @@ async fn s028_team_book_association_requires_two_owners_and_member_removal_never
     assert!(!body(send(&app, "GET", &book_path, &owner, "").await)
         .await
         .contains(&format!("Member Book {stamp}")));
+    assert!(rec
+        .book_page_shelves(None, owner_book_id)
+        .await
+        .unwrap()
+        .team
+        .is_empty());
+    // Restore nonpublic visibility while retaining the immutable real approval.
+    set_visibility("draft", "active");
 
     assert_eq!(
         send(

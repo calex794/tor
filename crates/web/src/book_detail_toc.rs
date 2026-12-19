@@ -84,20 +84,54 @@ async fn purchases(
     .unwrap_or_default()
 }
 
+/// A bounded, request-local projection shared with the verified owner TOC.
+/// Never resolve purchases from editor permission or an HTML string.
+#[derive(Default)]
+pub(crate) struct BookReadState {
+    completed: Vec<u64>,
+    purchased: Vec<ReadablePurchaseLink>,
+}
+
+impl BookReadState {
+    pub(crate) fn new(completed: Vec<u64>, purchased: Vec<ReadablePurchaseLink>) -> Self {
+        Self {
+            completed,
+            purchased,
+        }
+    }
+
+    pub(crate) fn completed(&self, chapter: i64) -> bool {
+        u64::try_from(chapter)
+            .ok()
+            .is_some_and(|id| self.completed.contains(&id))
+    }
+
+    pub(crate) fn purchase_id(&self, chapter: i64) -> Option<i64> {
+        self.purchased
+            .iter()
+            .find(|entry| entry.chapter_id == chapter && entry.purchase_id > 0)
+            .map(|entry| entry.purchase_id)
+    }
+}
+
 pub(super) async fn attach(
     state: &AppState,
     headers: &HeaderMap,
     book: &PublicBookPage,
     metadata: &PublicBookPresentation,
     html: Html<String>,
-) -> Html<String> {
+) -> (Html<String>, BookReadState) {
     let owned = purchases(state, headers, book).await;
-    Html(decorate(
+    let html = Html(decorate(
         html.0,
         &metadata.completed_chapter_ids,
         &owned,
         book,
-    ))
+    ));
+    (
+        html,
+        BookReadState::new(metadata.completed_chapter_ids.clone(), owned),
+    )
 }
 
 #[cfg(test)]

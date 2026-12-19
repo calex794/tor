@@ -199,13 +199,15 @@ async fn primary_grant(
     version: Option<i64>,
 ) {
     let response = post_grant(app, chapter, Some(session), Some(csrf), ORIGIN, "{}").await;
-    assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+    let cache = &response.headers()[header::CACHE_CONTROL];
     if let Some(version) = version {
+        assert_eq!(cache, "private, no-store");
         assert_eq!(response.status(), StatusCode::OK);
         let grant = decode(response).await;
         assert_eq!(grant["version_id"], version.to_string());
         assert!(!grant.to_string().contains(MARKDOWN));
     } else {
+        assert_eq!(cache, "no-store");
         assert_eq!(
             response.status(),
             StatusCode::FORBIDDEN,

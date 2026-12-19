@@ -16,6 +16,7 @@ mod admin;
 mod api;
 mod author;
 mod decorate;
+mod home_cards;
 mod organic;
 mod pages;
 pub(crate) mod shelf_card;
@@ -30,6 +31,7 @@ pub(crate) struct Runtime {
     pub(super) store: PgRecommendations,
     pub(super) publishing: PgRecommendationPolicy,
     pub(super) enabled: bool,
+    pub(super) covers: Option<crate::cover_delivery::CoverDelivery>,
 }
 impl Runtime {
     pub(crate) fn new(accounts: PgAccounts, cookies: CookiePolicy) -> Self {
@@ -39,7 +41,17 @@ impl Runtime {
             accounts,
             cookies,
             enabled: crate::product_defaults::enabled("TOR_RECOMMENDATIONS_ENABLED"),
+            covers: None,
         }
+    }
+
+    #[must_use]
+    pub(crate) fn with_covers(
+        mut self,
+        covers: Option<crate::cover_delivery::CoverDelivery>,
+    ) -> Self {
+        self.covers = covers;
+        self
     }
 }
 

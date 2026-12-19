@@ -33,6 +33,16 @@ async function inspect(page, viewport, name) {
     window: document.documentElement.clientWidth,
     body: document.body.scrollWidth,
   }));
+  if (sizes.doc > sizes.window + 1 || sizes.body > sizes.window + 1) {
+    // Geometry only: never emit book text, account names, cookies or HTML.
+    const overflow = await page.evaluate(() => Array.from(document.querySelectorAll('body *'))
+      .map(node => ({tag: node.tagName, cls: typeof node.className === 'string' ? node.className : '',
+        rect: node.getBoundingClientRect()}))
+      .filter(({rect}) => rect.width > 0 && rect.height > 0 &&
+        (rect.right > document.documentElement.clientWidth + 1 || rect.left < -1))
+      .slice(0, 12).map(({tag, cls, rect}) => ({tag, cls, left: rect.left, right: rect.right})));
+    console.log('BOOK_UI_OVERFLOW_GEOMETRY ' + JSON.stringify(overflow));
+  }
   assert(
     sizes.doc <= sizes.window + 1 && sizes.body <= sizes.window + 1,
     viewport + '/' + name + ': horizontal overflow ' + JSON.stringify(sizes)
@@ -60,8 +70,18 @@ async function inspectCompactAuthorNav(page, label) {
     label + ': decorative author nav heading still consumes space');
   assert(await nav.locator('.account-sidebar__logout').isHidden(),
     label + ': redundant logout still consumes author nav space');
-  assert(await page.locator('.site-header__auth').getByText('Выйти', { exact:true }).isVisible(),
-    label + ': compact author navigation lost accessible logout');
+  const desktopLogout = page.locator('.site-header__auth form[action="/logout"] button');
+  if (await desktopLogout.isVisible()) {
+    assert(await desktopLogout.getByText('Выйти', { exact:true }).count() === 1 ||
+      await desktopLogout.textContent() === 'Выйти', label + ': desktop logout label missing');
+  } else {
+    const menu = page.locator('.site-mobile-menu > summary');
+    assert(await menu.isVisible(), label + ': no accessible global navigation');
+    await menu.click();
+    assert(await page.locator('.site-mobile-nav form[action="/logout"] button').isVisible(),
+      label + ': compact author navigation lost accessible logout');
+    await menu.click();
+  }
   const toggle = nav.locator('#account-workspace-nav-toggle');
   assert(await nav.locator('.dashboard-nav').isHidden(), label + ': menu is not collapsed');
   assert((await nav.locator('.workspace-nav-toggle__label').boundingBox()).height >= 44);
@@ -102,7 +122,7 @@ async function inspectRealBookAppearances(page, viewport, bookId, secondChapterH
   // Compare all stable book actions and chapter links, not rotating shelves.
   const stableBookLinks = page.locator('.book-detail-page a[href]');
   const readStableLinks = () => stableBookLinks.evaluateAll(nodes => nodes
-    .filter(node => !node.closest('.book-detail-v14__right'))
+    .filter(node => !node.closest('.book-detail-v14__right, .book-detail-v14__collection-list, .book-detail-random-shelf, .book-detail-top'))
     .map(node => node.getAttribute('href')));
   const expectedLinks = await readStableLinks();
   const bookResponse = await page.context().request.get(base + '/books/' + bookId);
@@ -145,6 +165,46 @@ async function inspectRealBookAppearances(page, viewport, bookId, secondChapterH
     assert(await picker.isHidden(),
       where + ': a disabled script-only picker appeared');
   };
+  const theme = page.locator('.book-v14-theme');
+  assert(await theme.locator('summary').isVisible(), where + ': native theme control missing');
+  assert(await page.locator('.book-v14-footer__grid > *').count() === 3,
+    where + ': approved three-column footer missing');
+  const checkNativeHeader = async (target, role) => {
+    assert(await target.locator('.site-header-search').count() === 0 &&
+      await target.locator('.book-v14-header-search').count() === 1,
+      where + '/' + role + ': book header must have exactly one native search');
+    const auth = target.locator('.site-header__auth');
+    assert(await auth.evaluate(node => getComputedStyle(node).display) === 'flex',
+      where + '/' + role + ': shared search grid leaked into the book account shell');
+    const bounds = await auth.evaluate(node => {
+      const rect = node.getBoundingClientRect();
+      const controls = Array.from(node.children).filter(el => el.getBoundingClientRect().width > 0);
+      return {right: Math.max(rect.right, ...controls.map(el => el.getBoundingClientRect().right)),
+        viewport: document.documentElement.clientWidth};
+    });
+    assert(bounds.right <= bounds.viewport + 1, where + '/' + role + ': book header overflows');
+  };
+  await checkNativeHeader(page, 'owner');
+  const ownerSearch = await page.locator('.book-v14-header-search').boundingBox();
+  assert(ownerSearch && ownerSearch.width > 0, where + ': header search missing');
+  const guest = await page.context().browser().newPage({ viewport: page.viewportSize() });
+  try {
+    await guest.goto(base + '/books/' + bookId);
+    await checkNativeHeader(guest, 'guest');
+    const guestSearch = await guest.locator('.book-v14-header-search').boundingBox();
+    assert(guestSearch && Math.abs(guestSearch.x - ownerSearch.x) <= 1 &&
+      Math.abs(guestSearch.width - ownerSearch.width) <= 1,
+      where + ': role switch moved the header search');
+    assert(await guest.locator('.owner-toc-row').count() === 0,
+      where + ': guest received owner controls');
+    await guest.locator('.book-v14-theme summary').click();
+    await guest.locator('.book-v14-theme').getByRole('link', {name:'Тёмная', exact:true}).click();
+    await guest.waitForURL(base + '/books/' + bookId);
+    assert(await guest.locator('html').getAttribute('data-tor-theme') === 'dark',
+      where + ': script-free native dark theme did not persist');
+  } finally {
+    await guest.close();
+  }
   const compositions = [];
   for (const style of ['showcase', 'library', 'minimal']) {
     await setAppearance('style', style);
@@ -357,10 +417,10 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       await setFixtureDisplayName(page, 'Автор ' + viewport);
       await page.goto(base + '/me/settings');
       const authorPriceForm = page.locator('form[action="/me/settings/chapter-price"]');
-      await authorPriceForm.locator('[name="price_minor"]').fill('125');
+      await authorPriceForm.locator('[name="price_pc"]').fill('1,25');
       await authorPriceForm.getByRole('button', { name: 'Сохранить цену автора' }).click();
       await page.waitForURL(base + '/me/settings');
-      assert(await authorPriceForm.locator('[name="price_minor"]').inputValue() === '125',
+      assert(await authorPriceForm.locator('[name="price_pc"]').inputValue() === '1,25',
         viewport + ': account default price was not persisted');
       await openingSettings.account(page, base);
       await inspect(page, viewport, 'author-paid-opening-settings');
@@ -378,9 +438,9 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       phaseStarted = reportPhase('registration_and_navigation', viewport, phaseStarted);
       await page.locator('.account-main').getByRole('link', { name: 'Создать книгу' }).click();
       await page.waitForURL('**/me/books/new');
-      assert(await page.locator('#book-price-panel').innerText().then(text => text.includes('125 коп.')),
+      assert(await page.locator('#book-price-panel').innerText().then(text => text.includes('1,25 PC')),
         viewport + ': inherited account price absent from unified form');
-      await page.locator('#book-chapter-price-override').fill('175');
+      await page.locator('#book-chapter-price-override').fill('1,75');
       const emptyTitle = page.getByLabel('Название книги');
       await page.getByRole('button', { name: 'Создать книгу', exact: true }).click();
       assert(page.url() === base + '/me/books/new', 'invalid book form navigated away');
@@ -458,17 +518,17 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       await inspect(page, viewport, 'book-paid-opening-settings');
       await page.goto(bookSettings);
       const bookPriceForm = page.locator('form[action="/me/books/' + bookId + '/settings/chapter-price"]');
-      assert(await bookPriceForm.locator('[name="price_minor"]').inputValue() === '175',
+      assert(await bookPriceForm.locator('[name="price_pc"]').inputValue() === '1,75',
         viewport + ': creation override missing');
-      await bookPriceForm.locator('[name="price_minor"]').fill('');
+      await bookPriceForm.locator('[name="price_pc"]').fill('');
       await bookPriceForm.getByRole('button', { name: 'Сохранить цену книги' }).click();
       await page.waitForURL(bookSettings);
-      assert((await bookPriceForm.innerText()).includes('Действующее значение: 125 коп.'),
+      assert((await bookPriceForm.innerText()).includes('Действующее значение: 1,25 PC'),
         viewport + ': book did not return to account inheritance');
-      await bookPriceForm.locator('[name="price_minor"]').fill('0');
+      await bookPriceForm.locator('[name="price_pc"]').fill('0');
       await bookPriceForm.getByRole('button', { name: 'Сохранить цену книги' }).click();
       await page.waitForURL(bookSettings);
-      assert((await bookPriceForm.innerText()).includes('Действующее значение: 0 коп.'),
+      assert((await bookPriceForm.innerText()).includes('Действующее значение: 0 PC'),
         viewport + ': explicit opt-out was treated as inheritance');
       await page.goto(base + '/me/books/' + bookId + '/settings/related');
       assert(await page.locator('a[href="/books/' + relatedId + '"]').count() >= 1,
@@ -609,7 +669,18 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       assert(await page.evaluate(() => window.seoInjected === undefined),
         viewport + ': description executed as HTML');
 
-      await page.getByRole('link', { name: /Глава 1.*Глава для проверки/ }).click();
+      const firstOwnerRow = page.locator('#chapters .owner-toc-row').filter({
+        has: page.locator('.book-detail-v14__number').getByText('1', { exact: true }),
+      });
+      const firstEditor = firstOwnerRow.locator('.book-detail-v14__chapter-name');
+      assert(await firstEditor.isVisible(), viewport + ': owner chapter name must open editor');
+      const firstEditHref = await firstEditor.getAttribute('href');
+      assert(/^\/me\/books\/\d+\/chapters\/\d+\/edit$/.test(firstEditHref || ''),
+        viewport + ': chapter name does not open the editor');
+      const properties = firstOwnerRow.getByRole('link', { name: 'Свойства главы 1', exact: true });
+      assert(await properties.getAttribute('href') === firstEditHref + '#chapter-properties',
+        viewport + ': properties action does not target the existing parameter panel');
+      await firstOwnerRow.getByRole('link', { name: 'Читать главу 1', exact: true }).click();
       await page.waitForURL(/\/reader\/\d+$/);
       assert(await page.getByText('Обновлённая версия:').isVisible(),
         viewport + ': published chapter text missing');
@@ -642,7 +713,7 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       const publicBook = await page.goto(base + '/books/' + bookId);
       assert(publicBook && publicBook.status() === 200,
         viewport + ': public book missing after second Save');
-      const secondLink = page.getByRole('link', { name: /Глава 2.*Вторая глава опубликована/ });
+      const secondLink = page.locator('#chapters').getByRole('link', { name: 'Читать главу 2', exact: true });
       assert(await secondLink.isVisible(),
         viewport + ': second free chapter not visible in public TOC');
       const href = await secondLink.getAttribute('href');

@@ -45,6 +45,7 @@ const orderedNewbooFiles = [
   "tor-appearance.css",
   "tor-auth-dialog.css",
   "admin-reports.css",
+  "tor-catalog-v5.css",
 ];
 // Extract the actual Rust handler's include_str! order, so future changes
 // cannot silently turn this Chromium smoke into a stale visual fixture.
@@ -530,7 +531,7 @@ async function run() {
           device + ": closed chapter must be visibly disabled");
         assert.equal(await locked.locator("a").count(), 0,
           device + ": inaccessible chapter has a clickable link");
-        assert((await locked.textContent()).includes("1,75 ₽"),
+        assert((await locked.textContent()).includes("1,75 PC"),
           device + ": real price in kopecks was not formatted in RUB");
         assert.equal(await toc.locator('[data-toc-state="owned"]').count(), 1,
           device + ": paid chapters not visually distinguished");

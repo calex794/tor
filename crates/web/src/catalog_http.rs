@@ -7,6 +7,10 @@ use axum::{
 };
 use serde::Deserialize;
 use tor_books::services::DEFAULT_PAGE_SIZE;
+use tor_search::domain::{
+    catalog_age::CatalogAge,
+    catalog_extra::{CatalogExtra, CatalogExtraInput},
+};
 use tor_search::services::catalog_taxonomy::CatalogTaxonomyView;
 
 #[derive(Default, Deserialize)]
@@ -20,6 +24,19 @@ pub(super) struct CatalogQuery {
     before: Option<String>,
     page: Option<u32>,
     sort: Option<String>,
+    view: Option<String>,
+    age: Option<String>,
+    original_language: Option<String>,
+    project_status: Option<String>,
+    include_genres: Option<String>,
+    include_tags: Option<String>,
+    include_fandoms: Option<String>,
+    exclude_genres: Option<String>,
+    exclude_tags: Option<String>,
+    min_chapters: Option<String>,
+    max_chapters: Option<String>,
+    price: Option<String>,
+    translator: Option<String>,
 }
 /// Guard page-number presentation from impossible navigation states.
 fn requested_page(query: &CatalogQuery) -> Result<u32, StatusCode> {
@@ -54,6 +71,37 @@ pub(super) async fn catalog(
         // Always page the real PG catalog, even without a text filter.
         // Demo mode remains a separate legacy-compatible path.
         let sort = query.sort.as_deref().unwrap_or("oldest");
+        let view = match query.view.as_deref() {
+            None | Some("") => None,
+            Some(value @ ("grid" | "list" | "covers")) => Some(value),
+            Some(_) => return Err(StatusCode::BAD_REQUEST),
+        };
+        let age = CatalogAge::parse(query.age.as_deref()).map_err(|_| StatusCode::BAD_REQUEST)?;
+        let age_access = search
+            .catalog_age_access()
+            .await
+            .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+        if age.is_some_and(|age| !age_access.allows(age)) {
+            return Err(StatusCode::FORBIDDEN);
+        }
+        let extra = CatalogExtra::parse(CatalogExtraInput {
+            original_language: query.original_language.as_deref(),
+            project_status: query.project_status.as_deref(),
+            include_genres: query.include_genres.as_deref(),
+            include_tags: query.include_tags.as_deref(),
+            include_fandoms: query.include_fandoms.as_deref(),
+            exclude_genres: query.exclude_genres.as_deref(),
+            exclude_tags: query.exclude_tags.as_deref(),
+            min_chapters: query.min_chapters.as_deref(),
+            max_chapters: query.max_chapters.as_deref(),
+            price: query.price.as_deref(),
+            translator: query.translator.as_deref(),
+        })
+        .map_err(|_| StatusCode::BAD_REQUEST)?;
+        let search = search
+            .with_catalog_age(age)
+            .with_catalog_extra(&extra)
+            .map_err(|_| StatusCode::BAD_REQUEST)?;
         let page_number = requested_page(&query)?;
         let facets = tor_search::repositories::CatalogFacets {
             term: query.q.as_deref().unwrap_or(""),
@@ -78,15 +126,28 @@ pub(super) async fn catalog(
         // First page shows the exact count once. Cursor requests remain
         // cheap and do not perform a repeated full-filter count.
         let total = if page_number == 1 {
-            Some(
-                search
-                    .count_catalog(facets)
-                    .await
-                    .map_err(|error| match error {
-                        tor_search::SearchError::Invalid => StatusCode::BAD_REQUEST,
-                        tor_search::SearchError::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
-                    })?,
-            )
+            search
+                .count_catalog_for_display(facets)
+                .await
+                .map_err(|error| match error {
+                    tor_search::SearchError::Invalid => StatusCode::BAD_REQUEST,
+                    tor_search::SearchError::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
+                })?
+        } else {
+            None
+        };
+        // Optional explicit correction, only after an empty submitted search.
+        // Never run this fuzzy branch on typing, cursor pages, or filtered results.
+        let correction = if total == Some(0)
+            && age.is_none()
+            && extra.is_empty()
+            && !facets.term.trim().is_empty()
+            && [facets.language, facets.genre, facets.tag, facets.fandom]
+                .into_iter()
+                .flatten()
+                .all(|value| value.trim().is_empty())
+        {
+            search.suggest_query_correction(facets.term).await
         } else {
             None
         };
@@ -103,9 +164,15 @@ pub(super) async fn catalog(
         } else {
             None
         };
+        let ids = page.items.iter().map(|item| item.id).collect::<Vec<_>>();
+        let metadata = search
+            .catalog_card_metadata(&ids)
+            .await
+            .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
         let cards: Vec<_> = page
             .items
             .into_iter()
+            .filter(|item| metadata.contains_key(&item.id))
             .map(|item| pages::PublicBookCard {
                 id: item.id,
                 title: item.title,
@@ -119,7 +186,7 @@ pub(super) async fn catalog(
             })
             .collect();
         let covers = cover_http::cover_card_ids(state.covers.as_ref(), &cards).await?;
-        let html = pages::catalog_search_observed(
+        let mut html = pages::catalog_search_observed(
             &cards,
             pages::CatalogPageQuery {
                 query: query.q.as_deref().unwrap_or(""),
@@ -136,7 +203,21 @@ pub(super) async fn catalog(
             },
             &covers,
             issuer.as_ref().map(|e| e.0.as_ref()),
+            pages::CatalogDisplay {
+                view,
+                age,
+                age_access,
+                metadata: Some(&metadata),
+                extra: Some(&extra),
+            },
         );
+        let correction_markup = correction
+            .as_deref()
+            .map(correction_link)
+            .unwrap_or_default();
+        html.0 = html
+            .0
+            .replacen("<!--SEARCH_CORRECTION-->", &correction_markup, 1);
         let ids = cards.iter().map(|card| card.id).collect::<Vec<_>>();
         let (html, origin) = cover_http::opt_in_cdn_html(state.covers.as_ref(), html, &ids).await?;
         let response = if digest.is_some() {
@@ -156,6 +237,19 @@ pub(super) async fn catalog(
         || query.tag.is_some()
         || query.fandom.is_some()
         || query.sort.is_some()
+        || query.view.is_some()
+        || query.age.is_some()
+        || query.original_language.is_some()
+        || query.project_status.is_some()
+        || query.include_genres.is_some()
+        || query.include_tags.is_some()
+        || query.include_fandoms.is_some()
+        || query.exclude_genres.is_some()
+        || query.exclude_tags.is_some()
+        || query.min_chapters.is_some()
+        || query.max_chapters.is_some()
+        || query.price.is_some()
+        || query.translator.is_some()
     {
         return Err(StatusCode::BAD_REQUEST);
     }
@@ -165,9 +259,33 @@ pub(super) async fn catalog(
     )
 }
 
+fn correction_link(term: &str) -> String {
+    use std::fmt::Write as _;
+    let mut encoded = String::new();
+    for byte in term.bytes() {
+        if byte.is_ascii_alphanumeric() || b"-._~".contains(&byte) {
+            encoded.push(char::from(byte));
+        } else {
+            write!(encoded, "%{byte:02X}").expect("write query");
+        }
+    }
+    format!(
+        r#"<p class="catalog-search-correction">Возможно, вы искали: <a href="/catalog?q={encoded}&amp;sort=relevance">{}</a></p>"#,
+        pages::escape_html(term)
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn corrected_query_is_a_safe_explicit_link() {
+        let html = correction_link("Марвел & <tag>");
+        assert!(html.contains("%20%26%20%3Ctag%3E"));
+        assert!(html.contains("Марвел &amp; &lt;tag&gt;"));
+        assert!(!html.contains("<tag>"));
+    }
 
     #[test]
     fn b_18_exactly_twenty_books_and_page_query_is_validated() {

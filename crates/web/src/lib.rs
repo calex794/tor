@@ -21,7 +21,10 @@ mod author_chapter_images;
 mod author_chapter_pages;
 mod author_cover_http;
 mod author_pages;
+mod book_detail_collections;
 mod book_detail_http;
+mod book_detail_shell;
+mod book_detail_shelves;
 mod book_detail_toc;
 mod book_error_pages;
 mod book_follow_page;
@@ -49,6 +52,7 @@ pub mod flow_signal_worker;
 pub mod guest_prefix_worker;
 pub mod guest_reading_pilot;
 mod header_nav;
+mod header_search;
 mod homepage_updates;
 mod layer_reader_assets;
 mod layer_reader_pages;
@@ -90,6 +94,7 @@ mod pages;
 pub mod paid_author_assets;
 #[cfg(feature = "s3-paid")]
 pub mod paid_author_publish;
+mod pc_amount;
 pub mod release_version;
 #[cfg(feature = "s3-free")]
 pub use free_s3_router::router_with_postgres_reading_auth_free_s3;
@@ -385,6 +390,10 @@ fn make_router_with_paid_checkout(
     let public_pages = Router::new()
         .route("/", get(homepage_updates::page))
         .route("/catalog", get(catalog_http::catalog))
+        .route(
+            "/api/v1/search/suggestions",
+            get(header_search::suggestions),
+        )
         .route("/robots.txt", get(seo_http::robots_txt))
         .route("/sitemap.xml", get(seo_http::sitemap_xml))
         .route("/sitemaps/books/{bucket}", get(seo_http::sitemap_books))
@@ -482,6 +491,7 @@ fn make_router_with_paid_checkout(
     let rec_runtime = follow_control.as_ref().map(|control| {
         let (accounts, cookies) = control.browser_context();
         recommendation_http::Runtime::new(accounts.clone(), cookies.clone())
+            .with_covers(covers.clone())
     });
     let editorial = editorial_http::display::configured(postgres.as_ref(), follow_control.as_ref());
     let optional_home_shelves = homepage_updates::optional_shelves::configured(postgres.as_ref());

@@ -191,6 +191,7 @@ pub(super) async fn attach(
     book_id: u64,
     html: axum::response::Html<String>,
     query: &super::TocQuery,
+    read_state: &super::book_detail_toc::BookReadState,
 ) -> axum::response::Response {
     use axum::response::IntoResponse;
     let Some(control) = control else {
@@ -202,7 +203,10 @@ pub(super) async fn attach(
         Ok((action, cookies, owner)) => {
             let body = match owner {
                 Some(actor) => {
-                    match owner_toc::decorate(control, headers, book_id, actor, query, html.0).await
+                    match owner_toc::decorate(
+                        control, headers, book_id, actor, query, html.0, read_state,
+                    )
+                    .await
                     {
                         Ok(body) => body,
                         Err(status) => return crate::auth_cookies::private_response(status, &[]),

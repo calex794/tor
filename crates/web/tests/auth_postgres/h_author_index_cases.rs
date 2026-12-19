@@ -135,7 +135,17 @@ pub(super) async fn creation_related_selection(
         .status(),
         StatusCode::NOT_FOUND
     );
-    let valid = format!("{form}&related_book_ids={target}&chapter_price_override_minor=175");
+    let valid = format!("{form}&related_book_ids={target}&chapter_price_override_pc=1%2C75");
+    let ambiguous = format!("{valid}&chapter_price_override_minor=175");
+    assert_eq!(
+        send(
+            app,
+            request("POST", "/me/books", &ambiguous, &cookies, ORIGIN)
+        )
+        .await
+        .status(),
+        StatusCode::BAD_REQUEST
+    );
     let invalid = valid.replace("opening_cap=-1", "opening_cap=-2");
     assert_eq!(
         send(
@@ -152,7 +162,11 @@ pub(super) async fn creation_related_selection(
         .to_str()
         .unwrap()
         .to_owned();
-    let replay = send(app, request("POST", "/me/books", &valid, &cookies, ORIGIN)).await;
+    let legacy = valid.replace(
+        "chapter_price_override_pc=1%2C75",
+        "chapter_price_override_minor=175",
+    );
+    let replay = send(app, request("POST", "/me/books", &legacy, &cookies, ORIGIN)).await;
     assert_eq!(replay.status(), StatusCode::SEE_OTHER);
     assert_eq!(replay.headers()[header::LOCATION], location.as_str());
     let changed = valid.replace("opening_cap=-1", "opening_cap=9");
@@ -169,7 +183,7 @@ pub(super) async fn creation_related_selection(
     let price_page = send(app, request("GET", &settings, "", session, ORIGIN)).await;
     assert_eq!(price_page.status(), StatusCode::OK);
     let price_html = body_of(price_page).await;
-    assert!(price_html.contains("Действующее значение: 175 коп."));
+    assert!(price_html.contains("Действующее значение: 1,75 PC"));
     assert!(price_html.contains("<option value=\"override\" selected>"));
     assert!(price_html.contains("value=\"05:10\""));
     assert!(price_html.contains("name=\"configured_cap\" type=\"number\" min=\"-1\" value=\"-1\""));
@@ -289,4 +303,33 @@ async fn opening_forms(app: &Router, session: &str, revoked: &str, location: &st
         .contains("<option value=\"off\" selected>"));
     println!("ENOT_OPENING_NATIVE_SETTINGS_REVISION_AND_INHERITANCE_HTTP_OK");
     println!("ENOT_OPENING_UNIFIED_CREATION_REPLAY_HTTP_OK");
+}
+
+pub(super) async fn published_catalog_card(app: &Router, book_id: i64) {
+    let gallery = send(
+        app,
+        request("GET", "/catalog?genre=fantasy", "", "", ORIGIN),
+    )
+    .await;
+    assert_eq!(gallery.status(), StatusCode::OK);
+    let html = body_of(gallery).await;
+    let href = format!("href=\"/books/{book_id}\"");
+    assert!(html.contains(&href));
+    assert!(html.contains("book-mini-card__meta"));
+    assert!(!html.contains("Alice Voyager"));
+
+    // V5 cards show genres; the original author remains searchable.
+    let by_author = send(
+        app,
+        request(
+            "GET",
+            "/catalog?q=Alice&genre=fantasy&sort=relevance",
+            "",
+            "",
+            ORIGIN,
+        ),
+    )
+    .await;
+    assert_eq!(by_author.status(), StatusCode::OK);
+    assert!(body_of(by_author).await.contains(&href));
 }

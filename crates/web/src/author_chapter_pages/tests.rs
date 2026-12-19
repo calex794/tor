@@ -149,7 +149,7 @@ fn paid_controls_only_appear_in_enabled_author_pages() {
     assert!(free_public.contains("value=\"3\" readonly required"));
     assert!(!free_public.contains("<option value=\"paid\">"));
     assert!(enabled.contains("<option value=\"paid\">"));
-    assert!(enabled.contains("name=\"price_amount\""));
+    assert!(enabled.contains("name=\"price_pc\""));
     assert!(enabled.contains("сразу после сохранения"));
     assert!(!enabled.contains("<!--CHAPTER_ACCESS-->"));
     assert!(enabled.contains("/me/books/42/chapters/illustrated"));
@@ -390,7 +390,7 @@ fn edit_form_escapes_title_and_textarea_breakout() {
         .next()
         .unwrap()
         .contains("readonly"));
-    assert!(paid.contains("Цена неизменна: 250 копеек."));
+    assert!(paid.contains("Цена неизменна: 2,50 PC."));
     assert!(paid.contains("name=\"expected_revision\" value=\"7\""));
     assert!(!paid.contains("<script>evil()"));
 }
