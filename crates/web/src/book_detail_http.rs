@@ -77,6 +77,14 @@ pub(super) async fn book_detail(
                 state.follow_control.as_ref(),
             )
             .await;
+            let html = super::book_detail_toc::attach(
+                &state,
+                &headers,
+                &book,
+                &presentation,
+                html,
+            )
+            .await;
             let html =
                 match package_purchase_link::attach(&state, &headers, catalog, id, html).await {
                     Ok(html) => html,
@@ -96,6 +104,14 @@ pub(super) async fn book_detail(
             &presentation,
             &book.genres,
             state.follow_control.as_ref(),
+        )
+        .await;
+        let html = super::book_detail_toc::attach(
+            &state,
+            &headers,
+            &book,
+            &presentation,
+            html,
         )
         .await;
         let html = Html(html.0.replace("<!--BOOK_LIKES-->", ""));
