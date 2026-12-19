@@ -2,7 +2,7 @@
 use super::{pages::escape_html, AppState};
 use axum::response::Html;
 use std::{collections::HashSet, fmt::Write as _, time::Duration};
-use tor_accounts::services::security::generate_session_token;
+use tor_accounts::{repositories::PgAccounts, services::security::generate_session_token};
 use tor_reading::services::PublicBookPresentation;
 use tor_social::repositories::book_collections::{BookCollectionPreview, PgBookCollections};
 
@@ -80,20 +80,31 @@ pub(super) async fn attach(
     state: &AppState,
     book: i64,
     metadata: &PublicBookPresentation,
+    digest: Option<&[u8; 32]>,
     html: Html<String>,
 ) -> Html<String> {
-    // S009 currently permits only public Basic books. Do not silently
-    // expand the policy to Adult/ProAdult through a cosmetic entry point.
-    let Some(catalog) = state
-        .postgres
-        .as_ref()
-        .filter(|_| state.follow_control.is_some() && metadata.access_level == "basic")
+    // The canonical book reader already checked access; the repository
+    // independently rechecks the live age rights of the current visitor.
+    let Some(catalog) = state.postgres.as_ref().filter(|_| {
+        state.follow_control.is_some()
+            && matches!(metadata.access_level.as_str(), "basic" | "adult" | "pro_adult")
+    })
     else {
         return Html(html.0.replace(SLOT, ""));
     };
     let repo = PgBookCollections::new(catalog.pool());
     let result = tokio::time::timeout(Duration::from_millis(60), async {
-        let mut rows = repo.public_containing_book(book, None).await.ok()?;
+        let viewer = match digest {
+            Some(digest) => PgAccounts::from_pool(catalog.pool().clone())
+                .active_session_user(digest)
+                .await
+                .ok()?,
+            None => None,
+        };
+        let mut rows = repo
+            .public_containing_book(book, None, viewer)
+            .await
+            .ok()?;
         // Random cyclic rotation of the same top three. No visitor state,
         // new tracking cookie, or client script is needed.
         let token = generate_session_token();
