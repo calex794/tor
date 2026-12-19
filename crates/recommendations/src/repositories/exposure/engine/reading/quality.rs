@@ -19,20 +19,30 @@ impl PgFlowEngine {
 
     /// The closed parent is the job and the idempotency fence. Forget and
     /// TTL use the same parent lock. No session key survives in a summary.
-    pub async fn project_reading_duration(&self) -> Result<bool, ExposureError> {
+    /// Advance the in-memory scan before recovery so a slow parent cannot
+    /// monopolize retries. Reset on wrap. Only a commit clears pending.
+    pub async fn project_reading_duration(
+        &self,
+        after: &mut (i64, i64),
+    ) -> Result<bool, ExposureError> {
         let mut tx = self.quality_tx().await?;
         let job: Option<(i64, bool, i64, i64)> = sqlx::query_as(
-            "SELECT sid,guest,closed_at/86400,floor(extract(epoch FROM now()))::bigint
+            "SELECT sid,guest,closed_at,floor(extract(epoch FROM now()))::bigint
              FROM public.flow_reading_sessions
-             WHERE closed_at IS NOT NULL AND quality_pending
+             WHERE closed_at IS NOT NULL AND quality_pending AND (closed_at,sid)>($1,$2)
              ORDER BY closed_at,sid LIMIT 1 FOR UPDATE SKIP LOCKED",
         )
+        .bind(after.0)
+        .bind(after.1)
         .fetch_optional(&mut *tx)
         .await?;
-        let Some((sid, guest, close_day, now)) = job else {
+        let Some((sid, guest, closed_at, now)) = job else {
+            *after = (0, 0);
             tx.commit().await?;
             return Ok(false);
         };
+        *after = (closed_at, sid);
+        let close_day = closed_at / 86400;
         let rows = recover(&mut tx, sid).await?;
         let gap = rows.is_none();
         if let Some(rows) = rows.filter(|r| !r.is_empty()) {

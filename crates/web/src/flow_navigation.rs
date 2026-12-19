@@ -18,6 +18,19 @@ pub(crate) fn admit() -> Option<tokio::sync::SemaphorePermit<'static>> {
     REPORT.try_acquire().ok()
 }
 
+// Authentication happens even on a cache hit. Bound its pool use separately
+// so a burst of refreshes cannot occupy all three reader connections.
+static AUTH: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
+static WAITERS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(20);
+
+pub(crate) async fn admit_auth() -> Option<tokio::sync::SemaphorePermit<'static>> {
+    let _slot = WAITERS.try_acquire().ok()?;
+    tokio::time::timeout(std::time::Duration::from_millis(50), AUTH.acquire())
+        .await
+        .ok()?
+        .ok()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -52,4 +52,4 @@ CREATE TABLE public.flow_reading_period (
     updated_at bigint NOT NULL,
     PRIMARY KEY (days,book_id)
 );
-CREATE INDEX flow_reading_period_rank ON public.flow_reading_period(days,visible DESC,book_id DESC);
+CREATE INDEX flow_reading_period_rank ON public.flow_reading_period(days,until_day,visible DESC,book_id DESC);

@@ -85,7 +85,8 @@ async fn duration_is_atomic_replay_safe_and_hidden_books_never_reappear() {
         .fetch_one(&mut *lock)
         .await
         .unwrap();
-    store.project_reading_duration().await.unwrap();
+    let mut after = (0, 0);
+    store.project_reading_duration(&mut after).await.unwrap();
     let missing: bool = sqlx::query_scalar(
         "SELECT NOT EXISTS(SELECT 1 FROM flow_reading_duration WHERE book_id=$1)",
     )
@@ -95,13 +96,14 @@ async fn duration_is_atomic_replay_safe_and_hidden_books_never_reappear() {
     .unwrap();
     assert!(missing);
     lock.rollback().await.unwrap();
+    after = (0, 0);
     for _ in 0..8 {
-        if !store.project_reading_duration().await.unwrap() {
+        if !store.project_reading_duration(&mut after).await.unwrap() {
             break;
         }
     }
     let fresh = PgFlowEngine::new(f.pool.clone());
-    assert!(!fresh.project_reading_duration().await.unwrap());
+    assert!(!fresh.project_reading_duration(&mut (0, 0)).await.unwrap());
     fresh.refresh_reading_periods().await.unwrap();
     assert_eq!(fresh.refresh_reading_periods().await.unwrap(), 0);
     let list = DurationView::Ranked { before: None };

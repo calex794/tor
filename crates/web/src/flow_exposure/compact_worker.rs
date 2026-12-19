@@ -163,7 +163,17 @@ async fn run_reading_only(store: PgFlowEngine, mut signal: oneshot::Receiver<()>
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Task {
+    Refresh,
+    Prune,
+    Project,
+}
+
 struct QualityWork {
+    turn: Task,
+    after: (i64, i64),
+    restart: tokio::time::Instant,
     next: tokio::time::Instant,
     refresh: tokio::time::Instant,
     prune: tokio::time::Instant,
@@ -173,9 +183,30 @@ impl QualityWork {
     fn new() -> Self {
         let next = tokio::time::Instant::now() + PRUNE_PERIOD;
         Self {
+            turn: Task::Refresh,
+            after: (0, 0),
+            restart: next + PRUNE_PERIOD,
             next,
             refresh: next,
             prune: next,
+        }
+    }
+
+    fn choose(&mut self, now: tokio::time::Instant) -> Task {
+        // A midnight backlog must not starve projection or retention.
+        if self.turn == Task::Refresh && now >= self.refresh {
+            self.turn = Task::Prune;
+            Task::Refresh
+        } else if self.turn != Task::Project && now >= self.prune {
+            self.turn = Task::Project;
+            Task::Prune
+        } else {
+            self.turn = Task::Refresh;
+            if now >= self.restart {
+                self.after = (0, 0);
+                self.restart = now + PRUNE_PERIOD;
+            }
+            Task::Project
         }
     }
 
@@ -194,22 +225,23 @@ impl QualityWork {
         };
         // One bounded operation per tick. The original receipt worker
         // remains independent of all projection errors and timeouts.
+        let task = self.choose(now);
         let work = async {
-            if now >= self.refresh {
+            if task == Task::Refresh {
                 self.refresh = now + PRUNE_PERIOD;
                 if store.refresh_reading_periods().await? == 128 {
                     self.refresh = now + IDLE;
                 }
                 return Ok(true);
             }
-            if now >= self.prune {
+            if task == Task::Prune {
                 self.prune = now + PRUNE_PERIOD;
                 if store.prune_reading_duration().await? >= 256 {
                     self.prune = now + IDLE;
                 }
                 return Ok(true);
             }
-            store.project_reading_duration().await
+            store.project_reading_duration(&mut self.after).await
         };
         let pause = match tokio::time::timeout(Duration::from_millis(200), work).await {
             Ok(Ok(true)) => Duration::from_millis(100),
@@ -270,6 +302,23 @@ async fn drain(store: &PgFlowEngine) -> bool {
 mod tests {
     use super::*;
     use std::{future::Future, task::Poll};
+
+    #[test]
+    fn maintenance_backlog_cannot_monopolize_the_worker() {
+        let mut work = QualityWork::new();
+        let now = work.next;
+        work.after = (42, 1);
+        for _ in 0..3 {
+            assert_eq!(work.choose(now), Task::Refresh);
+            assert_eq!(work.choose(now), Task::Prune);
+            assert_eq!(work.choose(now), Task::Project);
+        }
+        assert_eq!(work.after, (42, 1));
+        work.refresh = now + 2 * PRUNE_PERIOD;
+        work.prune = work.refresh;
+        assert_eq!(work.choose(now + PRUNE_PERIOD), Task::Project);
+        assert_eq!(work.after, (0, 0));
+    }
 
     #[tokio::test]
     async fn stored_notification_wakes_healthy_idle() {

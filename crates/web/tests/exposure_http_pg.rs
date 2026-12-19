@@ -615,9 +615,7 @@ async fn editorial_guard_receives_only_issued_context_and_registration_queue_nev
     f.cleanup().await;
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "requires disposable PostgreSQL 18 tor_ci"]
-async fn authority_lock_fails_closed_and_releases_the_production_reader_pool() {
+fn hold_table(url: &str, table: &str) -> impl Drop {
     use std::io::{BufRead, BufReader, Write};
     use std::process::{Child, ChildStdin, Stdio};
 
@@ -632,12 +630,8 @@ async fn authority_lock_fails_closed_and_releases_the_production_reader_pool() {
         }
     }
 
-    // Fixture uses PgCatalog::connect's real three-connection pool shared by
-    // A, F and the reader. A cancelled HTTP future must not leave SQL running.
-    let f = Fixture::new().await;
-    let proof = f.proof().await;
     let mut child = Command::new("psql")
-        .args(["-XAtq", "-v", "ON_ERROR_STOP=1", "--dbname", &f.url])
+        .args(["-XAtq", "-v", "ON_ERROR_STOP=1", "--dbname", url])
         .env(
             "PGOPTIONS",
             "-c statement_timeout=5000 -c idle_in_transaction_session_timeout=10000",
@@ -650,7 +644,7 @@ async fn authority_lock_fails_closed_and_releases_the_production_reader_pool() {
     let mut output = BufReader::new(child.stdout.take().unwrap());
     writeln!(
         input,
-        "BEGIN; LOCK TABLE users IN ACCESS EXCLUSIVE MODE; SELECT 'READY';"
+        "BEGIN; LOCK TABLE {table} IN ACCESS EXCLUSIVE MODE; SELECT 'READY';"
     )
     .unwrap();
     input.flush().unwrap();
@@ -661,7 +655,89 @@ async fn authority_lock_fails_closed_and_releases_the_production_reader_pool() {
             break;
         }
     }
-    let held = HeldLock(child, Some(input));
+    HeldLock(child, Some(input))
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "requires disposable PostgreSQL 18 tor_ci"]
+async fn twenty_admin_tabs_cannot_pin_the_reader_pool_or_bypass_revocation() {
+    let f = Fixture::new().await;
+    sql(
+        &f.url,
+        &format!(
+            "INSERT INTO account_roles(user_id,role) VALUES({},'administrator')",
+            f.actor
+        ),
+    );
+    let warm = format!("{REPORT}?view=reading-sessions&days=7");
+    let cold = format!("{REPORT}?view=reading-sessions&days=30");
+    let response = f.send("GET", &warm, &f.cookie, ORIGIN, "").await;
+    private(&response, StatusCode::OK);
+    let html = text(response).await;
+    let held = hold_table(&f.url, "flow_reading_daily");
+    let response = f.send("GET", &warm, &f.cookie, ORIGIN, "").await;
+    private(&response, StatusCode::OK);
+    assert_eq!(text(response).await, html);
+
+    let barrier = Arc::new(tokio::sync::Barrier::new(21));
+    let mut tabs = tokio::task::JoinSet::new();
+    for _ in 0..20 {
+        let (app, cookie, path) = (f.app.clone(), f.cookie.clone(), cold.clone());
+        let start = barrier.clone();
+        tabs.spawn(async move {
+            start.wait().await;
+            let response = send(&app, "GET", &path, &cookie, ORIGIN, "").await;
+            private(&response, StatusCode::SERVICE_UNAVAILABLE);
+            text(response).await.contains("flow-reading-unavailable")
+        });
+    }
+    barrier.wait().await;
+    let now = std::time::Instant::now();
+    let reader = f.send("GET", "/catalog", "", ORIGIN, "").await;
+    assert_eq!(reader.status(), StatusCode::OK);
+    let mut reached_sql = 0;
+    while let Some(result) = tabs.join_next().await {
+        reached_sql += usize::from(result.unwrap());
+    }
+    assert!(reached_sql > 0, "test must exercise the locked SQL path");
+    assert!(now.elapsed() < Duration::from_millis(950));
+    let blocked = sql(
+        &f.url,
+        "SELECT count(*) FROM pg_stat_activity WHERE datname=current_database()
+         AND usename='tor_app' AND wait_event_type='Lock' AND query LIKE '%flow_reading_daily%'",
+    );
+    assert_eq!(blocked, "0", "database work outlived HTTP cancellation");
+    sql(
+        &f.url,
+        &format!("DELETE FROM account_roles WHERE user_id={}", f.actor),
+    );
+    private(
+        &f.send("GET", &warm, &f.cookie, ORIGIN, "").await,
+        StatusCode::FORBIDDEN,
+    );
+    drop(held);
+    sql(
+        &f.url,
+        &format!(
+            "INSERT INTO account_roles(user_id,role) VALUES({},'administrator')",
+            f.actor
+        ),
+    );
+    private(
+        &f.send("GET", &cold, &f.cookie, ORIGIN, "").await,
+        StatusCode::OK,
+    );
+    f.cleanup().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "requires disposable PostgreSQL 18 tor_ci"]
+async fn authority_lock_fails_closed_and_releases_the_production_reader_pool() {
+    // Fixture uses PgCatalog::connect's real three-connection pool shared by
+    // A, F and the reader. A cancelled HTTP future must not leave SQL running.
+    let f = Fixture::new().await;
+    let proof = f.proof().await;
+    let held = hold_table(&f.url, "users");
     let body = payload(&proof, "click").to_string();
     let started = std::time::Instant::now();
     let responses = tokio::join!(

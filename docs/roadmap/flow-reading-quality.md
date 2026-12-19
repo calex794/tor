@@ -29,6 +29,9 @@ measured zero active count stays zero.
 
 - Up to 1,024 grants of 64 frames, 97 windows of 30 slots, one parent
   per projection. Existing parent deletion remains authoritative.
+  Round-robin projection, expiry and refresh when all are due. Advance
+  past a timed-out parent in memory and revisit skipped rows within the
+  next sweep or on restart. A failed projection leaves its durable bit set.
 - Only nonempty keys. At most four levels per observed slot, one row per
   grain, key and guest class. Hourly history covers 168 hours, daily history
   covers 180 calendar days. Each sweep deletes at most 256 of each.
@@ -37,7 +40,8 @@ measured zero active count stays zero.
   keys. An old window is excluded until refreshed. The previous period is
   displayed separately. No inferred growth from absent evidence.
 - The admin pages and new projection share a single immediate permit.
-  Login and role checks are live. Only the four site session summaries are
+  Login and role checks are live, with separate admission for one
+  authorization at a time and at most 20 waiting for up to 50ms. Only the four site session summaries are
   cached, 60s fresh, up to 300s explicitly stale. No cached title or ACL.
   Browser GETs cannot trigger a recalculation. The main overview executes
   its existing adapters sequentially under its original 950ms deadline.
@@ -50,8 +54,10 @@ measured zero active count stays zero.
 ## Verification and release
 
 Run the attribution unit tests, installed exposure_pg and audience_http_pg
-tests under the existing disposable setup. Also verify the browser, 20
-concurrent tabs, mixed loads, PostgreSQL cancellation, RSS, WAL and queue
+tests under the existing disposable setup. The HTTP test locks the daily
+table, reads a warm period, races 20 cold requests with the public catalog,
+checks server-side cancellation and revocation, then verifies recovery.
+Also verify the browser, mixed loads, RSS, WAL and queue
 age before acceptance. The independent PG fixture covers cross-book
 overlap, same-book chapters, replay, locked parent, restart, guest totals
 and admin hold. No new HOME ranking, author rights or commercial attribution
