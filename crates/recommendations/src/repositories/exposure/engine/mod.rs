@@ -90,9 +90,12 @@ impl PgFlowEngine {
     }
 
     async fn transaction(&self) -> Result<Transaction<'_, Postgres>, ExposureError> {
-        let mut tx = self.pool.begin().await?;
-        Self::configure_transaction(&mut tx).await?;
-        Ok(tx)
+        // Apply the same transaction-local limits in the BEGIN round trip.
+        // Every caller still commits or rolls back the same atomic journal work.
+        Ok(self
+            .pool
+            .begin_with("BEGIN; SET LOCAL statement_timeout='500ms'; SET LOCAL lock_timeout='50ms'")
+            .await?)
     }
 
     async fn configure_transaction(

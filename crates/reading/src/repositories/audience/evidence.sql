@@ -5,7 +5,7 @@ WITH anchor AS (
     UNION ALL
     SELECT 1, at-span*2, at-span, at FROM anchor
 ), evidence AS MATERIALIZED (
-    SELECT c.user_id,c.started_at AS occurred_at,0 AS kind
+    SELECT c.user_id,c.started_at AS occurred_at,0 AS kind,c.book_id,c.chapter_id
     FROM reader_chapter_starts c
     JOIN outbox_events e ON e.id=c.source_event_id
     CROSS JOIN anchor a
@@ -23,7 +23,7 @@ WITH anchor AS (
             AND e.payload->>'authority'='C-verified-purchased-start'
             AND e.payload->>'purchase_id'=c.purchase_id::text))
     UNION ALL
-    SELECT c.user_id,c.completed_at,1
+    SELECT c.user_id,c.completed_at,1,c.book_id,c.chapter_id
     FROM reader_chapter_completions c
     JOIN outbox_events e ON e.id=c.source_event_id
     CROSS JOIN anchor a
