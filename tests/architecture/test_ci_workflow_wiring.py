@@ -64,6 +64,18 @@ class WorkflowWiringTests(unittest.TestCase):
         self.assertEqual(text.count("    uses: ./.github/workflows/ci-selection.yml\n"), 1)
         self.assertIn("      caller: all\n", sections["select"])
         self.assertNotIn("pull_request_target:", text)
+        self.assertIn("ready_for_review, converted_to_draft", events)
+        preflight = sections["preflight"]
+        self.assertIn("mode: ${{ steps.mode.outputs.mode }}", preflight)
+        self.assertIn("needs: select", preflight)
+        self.assertIn("cargo check --workspace --all-targets --locked", preflight)
+        self.assertIn("cargo check -p tor-web --all-targets", preflight)
+        self.assertIn("steps.mode.outputs.mode == 'quick'", preflight)
+        self.assertIn("cargo test --workspace --lib --locked", preflight)
+        self.assertLess(preflight.index("cargo fmt --all -- --check"),
+                        preflight.index("cargo check --workspace"))
+        self.assertIn("check_ril_governance.py", preflight)
+        self.assertIn("test_ui_inventory.py", preflight)
         for suite, (filename, _) in SUITES.items():
             with self.subTest(suite=suite):
                 old = (WORKFLOWS / filename).read_text()
@@ -71,7 +83,8 @@ class WorkflowWiringTests(unittest.TestCase):
                 job_id = SUITE_JOB_IDS[suite]
                 gate = workflow_gate(suite).replace(
                     "!cancelled() && ",
-                    "!cancelled() && needs.preflight.result == 'success' && ",
+                    "!cancelled() && needs.preflight.result == 'success' && "
+                    "needs.preflight.outputs.mode == 'full' && ",
                     1,
                 )
                 self.assertIn("    needs: [select, preflight]\n    if: " + gate + "\n",

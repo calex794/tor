@@ -1,4 +1,6 @@
 """I-07: existing CI suites and their Cargo entry points (no test replacement)."""
+import json
+from pathlib import Path
 
 def acceptance_event(event_name: str, head_ref: str = "") -> str:
     """A PR with a dedicated '100k' branch-name segment requests full CI.
@@ -10,6 +12,38 @@ def acceptance_event(event_name: str, head_ref: str = "") -> str:
     if event_name == "pull_request" and "100k" in segments:
         return "pull_request_full"
     return event_name
+
+
+def read_ci_event(env):
+    """Missing or malformed event metadata must never enable draft shortcuts."""
+    try:
+        event = json.loads(Path(env["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
+    except (OSError, KeyError, TypeError, ValueError):
+        return {}
+    return event if isinstance(event, dict) else {}
+
+
+def is_draft_pr(event_name, event):
+    request = event.get("pull_request") if isinstance(event, dict) else None
+    return (event_name == "pull_request" and isinstance(request, dict)
+            and request.get("draft") is True)
+
+
+def integration_mode(event_name, head_ref, event):
+    """Ordinary drafts get fast feedback, never acceptance evidence."""
+    if not is_draft_pr(event_name, event) or not head_ref:
+        return "full"
+    segments = "-" + head_ref.replace("/", "-") + "-"
+    # Keep explicitly requested benchmark, coverage and diagnostics jobs.
+    if (acceptance_event(event_name, head_ref) != "pull_request"
+            or head_ref.startswith("test/")
+            or any(marker in segments for marker in (
+                "-test-coverage-", "-drop-u-scale-reader-",
+                "-drop-u-scale-million-", "-ci-diagnostics-",
+                "-paid-e2e-benchmark-",
+            ))):
+        return "full"
+    return "quick"
 
 
 # A suite consumes its roots plus their transitive local Cargo dependencies.
