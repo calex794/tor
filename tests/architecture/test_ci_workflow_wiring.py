@@ -88,6 +88,10 @@ class WorkflowWiringTests(unittest.TestCase):
                     "        image: postgres:18\n",
                     "        image: public.ecr.aws/docker/library/postgres:18\n",
                 )
+                expected = expected.replace(
+                    "image: ${{ matrix.shard == 'foundation' && 'postgres:18' || '' }}",
+                    "image: ${{ matrix.shard == 'foundation' && 'public.ecr.aws/docker/library/postgres:18' || '' }}",
+                )
                 self.assertNotEqual(manual, expected)
                 self.assertEqual(sections[job_id], expected)
 
@@ -132,8 +136,8 @@ class WorkflowWiringTests(unittest.TestCase):
                 body = job_sections((WORKFLOWS / workflow).read_text())["pg-rec-browser"]
                 self.assertIn("lane: [current, historical]", body)
                 self.assertIn("fail-fast: false", body)
-                self.assertIn(("image: public.ecr.aws/docker/library/postgres:18"
-                              if workflow == "tor-integration.yml" else "image: postgres:18"), body)
+                self.assertIn("run: bash tools/ci_native_pg18.sh start", body)
+                self.assertNotIn("services:", body)
                 self.assertIn("TOR_REC13_LANE: ${{ matrix.lane }}", body)
                 self.assertIn("run: bash tools/rec13_browser_acceptance.sh", body)
                 self.assertIn(
@@ -193,9 +197,9 @@ class WorkflowWiringTests(unittest.TestCase):
         self.assertEqual(len(READING_ANALYTICS_TEST_FILES), 36)
         required = job_sections((WORKFLOWS / CI_WORKFLOW).read_text())
         manual = job_sections((WORKFLOWS / "tor-pg-reading-analytics.yml").read_text())
-        for body, image in ((required["pg-reading-analytics"], "public.ecr.aws/docker/library/postgres:18"),
-                            (manual["pg-reading-analytics"], "postgres:18")):
-            self.assertIn("image: " + image, body)
+        for body in (required["pg-reading-analytics"], manual["pg-reading-analytics"]):
+            self.assertIn("run: bash tools/ci_native_pg18.sh start", body)
+            self.assertNotIn("services:", body)
             self.assertIn("LEGACY_ANALYTICS_DATABASE_URL:", body)
             self.assertIn("LEGACY_ANALYTICS_MIGRATOR_URL:", body)
             self.assertIn("COLLECTION_RETIREMENT_UPGRADE_DATABASE_URL:", body)
@@ -404,8 +408,8 @@ class WorkflowWiringTests(unittest.TestCase):
             self.assertNotIn("bash tools/rec13_browser_acceptance.sh", core)
         for filename in (CI_WORKFLOW, "tor-pg-rec-browser.yml"):
             browser = job_sections((WORKFLOWS / filename).read_text())["pg-rec-browser"]
-            self.assertIn(("image: public.ecr.aws/docker/library/postgres:18"
-                              if filename == "tor-integration.yml" else "image: postgres:18"), browser)
+            self.assertIn("run: bash tools/ci_native_pg18.sh start", browser)
+            self.assertNotIn("services:", browser)
             self.assertIn("TEST_DATABASE_URL: postgresql://tor_app:", browser)
             self.assertIn("LEGACY_ANALYTICS_DATABASE_URL:", browser)
             self.assertIn("COLLECTION_RETIREMENT_APP_DATABASE_URL:", browser)
@@ -845,10 +849,13 @@ class WorkflowWiringTests(unittest.TestCase):
         sections = job_sections((WORKFLOWS / CI_WORKFLOW).read_text())
         images = re.findall(r"(?m)^\s+image:\s+(\S*postgres:18)\s*$",
                             (WORKFLOWS / CI_WORKFLOW).read_text())
-        # One existing migration lane is now native PG18; all ten remaining
-        # service definitions retain the reviewed official registry.
-        self.assertEqual(images, ["public.ecr.aws/docker/library/postgres:18"] * 10)
-        self.assertIn("image: public.ecr.aws/docker/library/postgres:18", sections["postgres-runtime"])
+        # Four unconditional service definitions plus the conditional foundation
+        # service; the paid matrix adds two more instances, for seven total.
+        self.assertEqual(images, ["public.ecr.aws/docker/library/postgres:18"] * 4)
+        self.assertIn(
+            "image: ${{ matrix.shard == 'foundation' && 'public.ecr.aws/docker/library/postgres:18' || '' }}",
+            sections["postgres-runtime"],
+        )
         scan = (WORKFLOWS / "perf-static-pilot.yml").read_text()
         self.assertIn("docker pull public.ecr.aws/docker/library/ubuntu:24.04", scan)
         self.assertIn("--entrypoint /tools/cargo-perf public.ecr.aws/docker/library/ubuntu:24.04", scan)
@@ -889,6 +896,62 @@ class WorkflowWiringTests(unittest.TestCase):
         ):
             self.assertIn(expected, source)
         self.assertNotRegex(source, r"(?m)^\s*(sudo|docker)\s+")
+
+    def test_native_pg18_expansion_keeps_exact_job_matrix_and_production_profile(self):
+        names = {
+            "postgres-runtime": "tor-pg-runtime.yml",
+            "pg-rec-browser": "tor-pg-rec-browser.yml",
+            "pg-reading-analytics": "tor-pg-reading-analytics.yml",
+            "migrations": "postgres-migrations.yml",
+            "reader-browser": "tor-reader-visual.yml",
+            "author-cover": "tor-cover-browser.yml",
+            "f02-100k": "tor-f02-load.yml",
+        }
+        required = job_sections((WORKFLOWS / CI_WORKFLOW).read_text())
+        self.assertEqual(
+            {name for name, body in required.items()
+             if "run: bash tools/ci_native_pg18.sh start" in body},
+            set(names),
+        )
+        for name, filename in names.items():
+            manual = job_sections((WORKFLOWS / filename).read_text())[name]
+            for body in (required[name], manual):
+                with self.subTest(job=name):
+                    self.assertIn("PGHOST: 127.0.0.1", body)
+                    self.assertIn("PGPORT: 5432", body)
+                    self.assertEqual(body.count("run: bash tools/ci_native_pg18.sh start"), 1)
+                    self.assertEqual(body.count("run: bash tools/ci_native_pg18.sh stop"), 1)
+                    self.assertLess(body.index("persist-credentials: false"),
+                                    body.index("ci_native_pg18.sh start"))
+                    self.assertLess(body.index("ci_native_pg18.sh start"),
+                                    body.index("ci_native_pg18.sh stop"))
+                    self.assertNotIn("continue-on-error:", body)
+                    if name == "postgres-runtime":
+                        self.assertIn("shard: [foundation, reading, commerce]", body)
+                        self.assertIn("matrix.shard == 'foundation' && 'ubuntu-24.04' || 'ubuntu-26.04'", body)
+                        self.assertIn("if: ${{ matrix.shard != 'foundation' }}", body)
+                        self.assertIn("if: ${{ always() && matrix.shard != 'foundation' }}", body)
+                        self.assertIn("postgres-runtime-no-debug-v1-ubuntu26-pg18", body)
+                    else:
+                        self.assertIn("runs-on: ubuntu-26.04", body)
+                        self.assertNotIn("services:", body)
+                        self.assertIn("if: always()", body[body.index("Stop disposable native PostgreSQL"):])
+                        if name != "migrations":
+                            self.assertTrue("ubuntu26-pg18" in body or "native-pg18-ubuntu26-v1" in body)
+        self.assertIn("lane: [current, historical]", required["pg-rec-browser"])
+        self.assertIn("lane: [paid, free, import]", required["paid-private-e2e"])
+        for name in ("s3-cover-build", "paid-private-e2e", "sealed-remote-copy", "purchased-v1-recovery"):
+            self.assertIn("runs-on: ubuntu-24.04", required[name])
+            self.assertIn("image: public.ecr.aws/docker/library/postgres:18", required[name])
+            self.assertNotIn("ci_native_pg18.sh", required[name])
+        for command in ("bash tools/build_tor_production_web.sh", "bash tools/test_tor_production_web_startup.sh"):
+            self.assertIn(command, required["s3-cover-build"])
+        mirror = (ROOT / "tools/ci_prepare_ubuntu_mirror.sh").read_text()
+        self.assertIn("24.04) flow_ci_codename=noble", mirror)
+        self.assertIn("26.04) flow_ci_codename=resolute", mirror)
+        self.assertIn('gpgv "$flow_ci_keyring"', mirror)
+        self.assertIn('"$flow_ci_codename-security"', mirror)
+        subprocess.run(["bash", "-n", str(ROOT / "tools/ci_prepare_ubuntu_mirror.sh")], check=True)
 
     def test_preflight_is_fast_and_all_expensive_jobs_depend_on_it(self):
         sections = job_sections((WORKFLOWS / CI_WORKFLOW).read_text())

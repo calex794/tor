@@ -6,15 +6,19 @@ if [[ "${GITHUB_ACTIONS:-}" != true || "${RUNNER_ENVIRONMENT:-}" != github-hoste
       "${RUNNER_OS:-}" != Linux || "${PGHOST:-}" != 127.0.0.1 ||
       "${PGPORT:-}" != 5432 || "${PGUSER:-}" != postgres ||
       "${PGDATABASE:-postgres}" != postgres ||
-      "${PGPASSWORD:-}" != tor-disposable-ci-only ||
       ! "${RUNNER_TEMP:-}" =~ ^/[a-zA-Z0-9_./-]+$ || ! -d "${RUNNER_TEMP:-}" ]]; then
   echo 'Refusing non-disposable native PostgreSQL CI invocation' >&2
   exit 2
 fi
+# Only the fixed disposable CI role passwords are permitted.
+case "${PGPASSWORD:-}" in
+  tor-disposable-ci-only|tor-ci-postgres|isolated-ci-only|tor-reader-ci-superuser|tor-cover-browser-ci-superuser|tor-f02-ci-superuser) ;;
+  *) echo 'Refusing non-disposable PostgreSQL credential' >&2; exit 2 ;;
+esac
 # The explicit runner label and binary major must agree; never silently test PG16.
 . /etc/os-release
 if [[ "$ID" != ubuntu || "$VERSION_ID" != 26.04 || "$(id -u)" == 0 ]]; then
-  echo 'Native PostgreSQL pilot requires non-root Ubuntu 26.04' >&2
+  echo 'Native PostgreSQL requires non-root Ubuntu 26.04' >&2
   exit 2
 fi
 
