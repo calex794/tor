@@ -1,0 +1,124 @@
+//! F-13: recent committed editions alongside the regular repair sweep.
+//! One lease, sequential verification and a shared time budget. No new
+//! reader permissions, remote concurrency, source storage or fanout writes.
+use super::chapter_refresh::{refresh, RefreshOutcome, RefreshSources};
+use std::time::Duration;
+use tokio::time::{timeout, Instant};
+use tor_reading::repositories::PgReader;
+use tor_search::{
+    domain::{seo::SeoMode, seo_urls::TrustedSeoOrigin},
+    repositories::seo_chapter_evidence::SeoEvidenceWindow,
+    PgSearch, SearchError,
+};
+
+#[derive(Default, Debug)]
+pub struct ChapterBatch {
+    pub stored: u64,
+    pub retries: u64,
+    pub publications: u64,
+    pub sweep_steps: u64,
+    pub lease_lost: bool,
+}
+
+impl ChapterBatch {
+    fn record(&mut self, outcome: RefreshOutcome) {
+        match outcome {
+            RefreshOutcome::Stored => self.stored += 1,
+            RefreshOutcome::RetryNextSweep => self.retries += 1,
+            RefreshOutcome::NoCandidate => {}
+        }
+    }
+}
+
+pub async fn advance_pg(
+    search: &PgSearch,
+    reader: &PgReader,
+    mode: SeoMode,
+    origin: &TrustedSeoOrigin,
+    generation: i64,
+) -> Result<Option<ChapterBatch>, SearchError> {
+    advance(search, reader, mode, origin, generation, (None, None)).await
+}
+
+pub(super) async fn advance(
+    search: &PgSearch,
+    reader: &PgReader,
+    mode: SeoMode,
+    origin: &TrustedSeoOrigin,
+    generation: i64,
+    sources: RefreshSources<'_>,
+) -> Result<Option<ChapterBatch>, SearchError> {
+    if mode != SeoMode::Public {
+        return Err(SearchError::Invalid);
+    }
+    let budget = Duration::from_secs(4);
+    let Some(lease) = timeout(budget, search.claim_seo_sweep(generation))
+        .await
+        .map_err(|_| SearchError::Unavailable)??
+    else {
+        return Ok(None);
+    };
+    let mut batch = ChapterBatch::default();
+    let mut window = lease.window();
+    // Always advance one repair step, even during a flood of new releases.
+    let first = refresh(search, reader, mode, origin, window, sources).await?;
+    batch.record(first.outcome);
+    batch.sweep_steps = 1;
+    let mut scan = first.scan;
+    let extra = Instant::now() + Duration::from_secs(6);
+    let mut recent = None;
+    // Keep a slow or unavailable outbox from blocking cursor settlement.
+    if let Ok(Ok(events)) = timeout(budget, search.seo_publications(lease)).await {
+        for event in events {
+            if let Some(id) = event.chapter_id() {
+                let exact = SeoEvidenceWindow {
+                    render_generation: generation,
+                    after: id - 1,
+                    through: id,
+                };
+                let attempt = refresh(search, reader, mode, origin, exact, sources);
+                match tokio::time::timeout_at(extra, attempt).await {
+                    Ok(Ok(step)) => batch.record(step.outcome),
+                    _ => {
+                        batch.retries += 1;
+                        break;
+                    }
+                }
+            }
+            batch.publications += 1;
+            recent = Some(event);
+        }
+    } else {
+        batch.retries += 1;
+    }
+    if let Some(last) = recent
+        && !timeout(budget, search.settle_seo_publications(lease, &last))
+            .await
+            .map_err(|_| SearchError::Unavailable)??
+    {
+        batch.lease_lost = true;
+        return Ok(Some(batch));
+    }
+    // A cold catalog can advance up to four chapters per pause. Do not
+    // skip a failed lookup or cross the fixed high-water mark.
+    while batch.sweep_steps < 4 && scan.next_after < window.through && Instant::now() < extra {
+        window.after = scan.next_after;
+        let attempt = refresh(search, reader, mode, origin, window, sources);
+        match tokio::time::timeout_at(extra, attempt).await {
+            Ok(Ok(step)) => {
+                batch.record(step.outcome);
+                batch.sweep_steps += 1;
+                scan = step.scan;
+            }
+            _ => {
+                batch.retries += 1;
+                break;
+            }
+        }
+    }
+    let settle = search.settle_seo_batch(lease, scan, batch.publications == 4);
+    batch.lease_lost = !timeout(budget, settle)
+        .await
+        .map_err(|_| SearchError::Unavailable)??;
+    Ok(Some(batch))
+}

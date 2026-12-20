@@ -1,7 +1,5 @@
 //! Managed, opt-in SEO preparation loop. Never mounts a reader or sitemap.
-use super::{
-    chapter_checkpoint, chapter_checkpoint::SweepOutcome, chapter_refresh::RefreshOutcome,
-};
+use super::chapter_batch;
 use crate::{
     free_author_publish::S3FreeAuthor,
     worker_runtime::{self, Outcome, Worker},
@@ -9,7 +7,10 @@ use crate::{
 use std::{sync::Arc, time::Duration};
 use tokio::{task::JoinHandle, time::Instant};
 use tor_contracts::paid_delivery::VerifiedChapterSourcePort;
-use tor_reading::repositories::{free_s3_ref::PgFreeS3Ref, PgReader};
+use tor_reading::{
+    repositories::{free_s3_ref::PgFreeS3Ref, PgReader},
+    services::paid_delivery::CurrentEncryptedFreePort,
+};
 use tor_search::{
     domain::{seo::SeoMode, seo_urls::TrustedSeoOrigin},
     PgSearch,
@@ -22,6 +23,7 @@ struct Counts {
     retries: u64,
     failures: u64,
     pruned: u64,
+    publications: u64,
 }
 
 /// A cancelled task leaves its durable lease to expire. No connection is
@@ -63,54 +65,34 @@ fn start_inner(
         let mut counts = Counts::default();
         loop {
             let cycle = worker_runtime::cycle(Worker::ChapterSeo);
-            let result = tokio::time::timeout(Duration::from_secs(45), async {
-                match encrypted.as_ref() {
-                    Some((authority, source)) => {
-                        chapter_checkpoint::advance(
-                            &search,
-                            &reader,
-                            SeoMode::Public,
-                            &origin,
-                            generation,
-                            (Some(&author), Some((authority, source.as_ref()))),
-                        )
-                        .await
-                    }
-                    None => {
-                        chapter_checkpoint::advance_with_store(
-                            &search,
-                            &reader,
-                            SeoMode::Public,
-                            &origin,
-                            generation,
-                            &author,
-                        )
-                        .await
-                    }
-                }
-            })
+            let source = encrypted.as_ref().map(|(authority, source)| {
+                (authority as &dyn CurrentEncryptedFreePort, source.as_ref())
+            });
+            let result = tokio::time::timeout(
+                Duration::from_secs(45),
+                chapter_batch::advance(
+                    &search,
+                    &reader,
+                    SeoMode::Public,
+                    &origin,
+                    generation,
+                    (Some(&author), source),
+                ),
+            )
             .await;
             counts.cycles += 1;
             let (delay, mut outcome) = match result {
-                Ok(Ok(SweepOutcome::Advanced(step))) => {
-                    let outcome = match step.outcome {
-                        RefreshOutcome::Stored => {
-                            counts.stored += 1;
-                            Outcome::Progress
-                        }
-                        RefreshOutcome::RetryNextSweep => {
-                            counts.retries += 1;
-                            Outcome::Retry
-                        }
-                        RefreshOutcome::NoCandidate => Outcome::Progress,
-                    };
-                    (Duration::from_secs(1), outcome)
+                Ok(Ok(Some(batch))) => {
+                    counts.stored += batch.stored;
+                    counts.publications += batch.publications;
+                    counts.retries += batch.retries + u64::from(batch.lease_lost);
+                    if batch.lease_lost || batch.retries > 0 {
+                        (Duration::from_secs(2), Outcome::Retry)
+                    } else {
+                        (Duration::from_secs(1), Outcome::Progress)
+                    }
                 }
-                Ok(Ok(SweepOutcome::Idle)) => (Duration::from_secs(2), Outcome::Idle),
-                Ok(Ok(SweepOutcome::LeaseLost)) => {
-                    counts.retries += 1;
-                    (Duration::from_secs(2), Outcome::Retry)
-                }
+                Ok(Ok(None)) => (Duration::from_secs(2), Outcome::Idle),
                 Ok(Err(_)) => {
                     counts.failures += 1;
                     (Duration::from_secs(5), Outcome::Failure)
@@ -142,6 +124,7 @@ fn start_inner(
                 tracing::info!(
                     cycles = counts.cycles,
                     stored = counts.stored,
+                    publications = counts.publications,
                     retries = counts.retries,
                     failures = counts.failures,
                     pruned = counts.pruned,

@@ -15,9 +15,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 INVENTORY = Path("docs/contracts/ril-route-guards-v1.json")
 METHODS = r"get|post|put|patch|delete|head|options|trace"
-POLICIES = {"admin_system_mail", "postbox_relay", "admin_editorial", "observation", "recovery", "public", "deny", "entry", "csrf_only", "session", "scoped", "owner", "token", "operator", "administrator", "admin_reader", "admin_mail", "admin_refund", "admin_refund_prepare", "admin_refund_approve", "admin_refund_reject", "admin_payout", "admin_share_reports", "admin_book_reports", "admin_comment_appeals", "admin_paid_comment_reports", "admin_paid_comment_appeals", "admin_free_comment_reports", "admin_free_comment_appeals", "support_requester", "support_admin", "admin_outbox_retry", "admin_g09", "admin_surprises", "admin_s3_connection", "admin_session_management", "admin_traffic_readonly"}
+POLICIES = {"admin_system_mail", "postbox_relay", "admin_editorial", "observation", "recovery", "public", "deny", "entry", "csrf_only", "session", "scoped", "owner", "token", "operator", "administrator", "admin_reader", "admin_mail", "admin_refund", "admin_refund_prepare", "admin_refund_approve", "admin_refund_reject", "admin_payout", "admin_share_reports", "admin_book_reports", "admin_comment_appeals", "admin_paid_comment_reports", "admin_paid_comment_appeals", "admin_free_comment_reports", "admin_free_comment_appeals", "support_requester", "support_admin", "admin_outbox_retry", "admin_g09", "admin_surprises", "admin_s3_connection", "admin_session_management", "admin_traffic_readonly", "admin_seo_rollout"}
 WRITES = {"POST", "PUT", "PATCH", "DELETE"}
-PROTECTED = {"admin_editorial", "session", "scoped", "owner", "administrator", "admin_reader", "admin_mail", "admin_refund", "admin_refund_prepare", "admin_refund_approve", "admin_refund_reject", "admin_payout", "admin_share_reports", "admin_book_reports", "admin_comment_appeals", "admin_paid_comment_reports", "admin_paid_comment_appeals", "admin_free_comment_reports", "admin_free_comment_appeals", "support_admin", "admin_outbox_retry", "admin_g09", "admin_surprises", "admin_s3_connection", "admin_session_management", "admin_traffic_readonly"}
+PROTECTED = {"admin_editorial", "session", "scoped", "owner", "administrator", "admin_reader", "admin_mail", "admin_refund", "admin_refund_prepare", "admin_refund_approve", "admin_refund_reject", "admin_payout", "admin_share_reports", "admin_book_reports", "admin_comment_appeals", "admin_paid_comment_reports", "admin_paid_comment_appeals", "admin_free_comment_reports", "admin_free_comment_appeals", "support_admin", "admin_outbox_retry", "admin_g09", "admin_surprises", "admin_s3_connection", "admin_session_management", "admin_traffic_readonly", "admin_seo_rollout"}
 ADMIN_MAIL_HANDLERS = {
     ("GET", "/odmen/mail", "admin_mail::index"): "users",
     ("GET", "/odmen/mail/users/{user_id}", "admin_mail::user"): "mailbox",
@@ -1894,6 +1894,31 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
         )
         if not (audited_g09 and guard and read_only and write_guard):
             errors.append(f"{label}: G-09 admin role, CSRF or bounded read-only scan guard missing")
+    seo_control = entry["source"] == "crates/web/src/auth/admin_seo.rs"
+    if seo_control or policy == "admin_seo_rollout":
+        actions = {
+            ("GET", "/api/v1/odmen/seo-generations", "status"): ".seo_rollout(configured)",
+            ("POST", "/api/v1/odmen/seo-generations/{id}/activate", "activate"): "SeoSwitch::Activate",
+            ("POST", "/api/v1/odmen/seo-generations/{id}/rollback", "rollback"): "SeoSwitch::Rollback",
+        }
+        repo = _production((root / "crates/search/src/repositories/seo_rollout.rs")
+                           .read_text(encoding="utf-8"))
+        if not (seo_control and policy == "admin_seo_rollout" and admin_key in actions
+                and actions[admin_key] in body
+                and all(token in evidence for token in (
+                    "administrator(&state, &headers)", "session_actor(&digest)",
+                    "!actor.administrator", "preparation_generation()", "StatusCode::FORBIDDEN",
+                )) and (entry["method"] == "GET" or (
+                    "write(state, id, headers," in body
+                    and "header::IF_MATCH" in evidence
+                    and ".switch_seo_generation(&digest, configured, id, expected, operation)" in evidence
+                    and all(token in repo for token in (
+                        "FOR SHARE OF s,u,r", "r.role='administrator' AND r.is_active",
+                        "s.revoked_at IS NULL", "u.account_state='active'", "FOR UPDATE",
+                        "revision != expected", "verified_from(", "INSERT INTO seo_chapter_rollout_audit",
+                        "tx.commit()",
+                    ))))):
+            errors.append(f"{label}: S060 requires administrator, reviewed target, CAS and live audit")
     if policy == "admin_outbox_retry":
         # G-07: requeue is authorized by the locked live role in the SAME
         # transaction as event mutation and append-only audit.

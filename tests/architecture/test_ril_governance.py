@@ -49,6 +49,20 @@ class RilGovernanceTests(unittest.TestCase):
     def test_current_registration_and_guards_are_consistent(self):
         self.assertEqual([], check(self.root))
 
+    def test_seo_rollout_requires_a_live_admin(self):
+        self.mutate("crates/web/src/auth/admin_seo.rs", "!actor.administrator", "false")
+        self.assert_detected("S060 requires administrator")
+
+    def test_seo_rollout_requires_a_revision_and_audit(self):
+        self.mutate("crates/search/src/repositories/seo_rollout.rs",
+                    "INSERT INTO seo_chapter_rollout_audit", "SELECT")
+        self.assert_detected("S060 requires administrator")
+
+    def test_seo_rollout_cannot_skip_csrf(self):
+        self.mutate("crates/web/src/auth/admin_seo.rs",
+                    "state.cookies.valid_csrf(&headers, csrf)", "true")
+        self.assert_detected("missing Origin+CSRF rejection")
+
     def test_refund_rejection_requires_live_role(self):
         self.mutate("crates/web/src/auth/admin_refund_review/rejection.rs",
                     "if !verified.administrator", "if false")

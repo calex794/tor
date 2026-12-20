@@ -1,6 +1,7 @@
 //! SEO-06: read-only public sitemap and robots projection.
 //! Indexing stays disabled unless the operator explicitly enables the
 //! public mode AND confirms the HTTP publication barrier.
+pub mod chapter_batch;
 pub mod chapter_checkpoint;
 pub mod chapter_delivery;
 pub mod chapter_page;
@@ -28,6 +29,18 @@ use tor_search::{
 fn trusted_origin() -> Option<TrustedSeoOrigin> {
     let value = std::env::var("TOR_PUBLIC_ORIGIN").ok()?;
     TrustedSeoOrigin::from_config(&value)
+}
+
+pub(crate) fn preparation_generation() -> Option<i64> {
+    let policy = runtime_policy::SeoRuntimePolicy::from_environment(false).ok()?;
+    if !policy.public_policy || !policy.preparation || trusted_origin().is_none() {
+        return None;
+    }
+    std::env::var("TOR_CHAPTER_SEO_RENDER_GENERATION")
+        .ok()?
+        .parse::<i64>()
+        .ok()
+        .filter(|generation| *generation > 0)
 }
 
 fn indexing_active() -> bool {
@@ -121,7 +134,10 @@ pub(super) async fn sitemap_xml(
     if let Some(publication) =
         chapter_publication::ChapterPublication::configured(&state, source.map(|source| source.0))
     {
-        return match publication.sitemap().prepare_index(search, parts).await {
+        let Ok(map) = publication.sitemap(search).await else {
+            return auth_cookies::private_response(StatusCode::SERVICE_UNAVAILABLE, &[]);
+        };
+        return match map.prepare_index(search, parts).await {
             Ok(xml) => xml_response(xml),
             Err(_) => auth_cookies::private_response(StatusCode::SERVICE_UNAVAILABLE, &[]),
         };
@@ -171,7 +187,10 @@ pub(super) async fn sitemap_chapters(
     let Some(search) = state.search.as_ref() else {
         return auth_cookies::private_response(StatusCode::SERVICE_UNAVAILABLE, &[]);
     };
-    let prepared = publication.sitemap().prepare_shard(search, bucket).await;
+    let Ok(map) = publication.sitemap(search).await else {
+        return auth_cookies::private_response(StatusCode::SERVICE_UNAVAILABLE, &[]);
+    };
+    let prepared = map.prepare_shard(search, bucket).await;
     match prepared {
         Ok(xml) => xml_response(xml),
         Err(_) => auth_cookies::private_response(StatusCode::SERVICE_UNAVAILABLE, &[]),
