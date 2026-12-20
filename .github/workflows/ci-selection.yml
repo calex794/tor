@@ -10,6 +10,8 @@ on:
         value: ${{ jobs.select.outputs.suites }}
       mode:
         value: ${{ jobs.select.outputs.mode }}
+      paid_profile:
+        value: ${{ jobs.select.outputs.paid_profile }}
 permissions:
   contents: read
 jobs:
@@ -19,6 +21,7 @@ jobs:
     outputs:
       suites: ${{ steps.plan.outputs.suites }}
       mode: ${{ steps.plan.outputs.mode }}
+      paid_profile: ${{ steps.plan.outputs.paid_profile }}
     steps:
       - uses: actions/checkout@v4
         with:

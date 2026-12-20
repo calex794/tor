@@ -41,6 +41,22 @@ if name in ("psql", "curl", "nohup"):
     sys.exit(99)  # Negative controls must never touch PostgreSQL or the network.
 if os.environ["FAIL_MATCH"] and os.environ["FAIL_MATCH"] in label:
     sys.exit(17)
+# Exercise the real, read-only timing policy, not a stub that accepts any log.
+if name == "python3" and args[0] == "tools/paid_e2e_profile.py":
+    sys.path.insert(0, str(Path.cwd() / "tools"))
+    from paid_e2e_profile import resolve_profile, verify_paid_log
+    profile = resolve_profile(os.environ)
+    if args[1:] == ["resolve"]:
+        print(profile)
+    elif len(args) == 3 and args[1] == "verify-log":
+        try:
+            with Path(args[2]).open() as log:
+                verify_paid_log(profile, log)
+        except ValueError as exc:
+            print(exc, file=sys.stderr)
+            sys.exit(1)
+    else:
+        sys.exit(99)
 if name == "cargo" and "paid_grants_s3_pg" in args:
     Path(os.environ["TOR_PAID_GRANT_FIXTURE_PATH"]).write_text("test fixture")
     # Simulated shell-control-flow output only; never actual browser proof.
@@ -97,7 +113,9 @@ if name == "cargo" and "paid_grants_s3_pg" in args:
                    "DROP_U_TARIFF_SCHEDULED_CYCLE_OK",
                    "DROP_U_TARIFF_SCHEDULED_PROCESS_RESTART_OK",
                    "DROP_U_TARIFF_READY_BATCH_OK",
-                   "DROP_U_TARIFF_NATURAL_CRASH_RECOVERY_PROOF_OK",
+                   ("DROP_U_TARIFF_CONTROLLED_CRASH_RECOVERY_PROOF_OK"
+                    if os.environ.get("TOR_CI_PAID_E2E_PROFILE") == "quick"
+                    else "DROP_U_TARIFF_NATURAL_CRASH_RECOVERY_PROOF_OK"),
                    "DROP_U_RUNTIME_VERIFIED_READER_OK",
                    "DROP_U_PAID_ASSET_VERIFIED_HTTP_OK",
                    "DROP_U_PAID_ASSET_VERIFIED_CHROMIUM_OK",
@@ -105,6 +123,17 @@ if name == "cargo" and "paid_grants_s3_pg" in args:
                    "DROP_U_PAID_SELECTED_SOURCE_CHROMIUM_OK"):
         if os.environ.get("OMIT_EVIDENCE") != marker:
             print(marker)
+if name == "cargo" and "paid_grants_s3_pg" in args:
+    if os.environ.get("OMIT_EVIDENCE") != "CI_S034_PRIMARY_REFUND_DENIAL_OK":
+        print("CI_S034_PRIMARY_REFUND_DENIAL_OK")
+    for _ in range(4):
+        if os.environ.get("OMIT_EVIDENCE") != "CI_S034_REVOKED_GRANT_WAIT":
+            print("CI_S034_REVOKED_GRANT_WAIT retries=0 milliseconds=0")
+    if os.environ.get("TOR_CI_PAID_E2E_PROFILE") == "quick":
+        for viewport in ("desktop", "mobile"):
+            marker = "CI_S034_ISOLATED_REVOKED_GRANT_OK viewport=" + viewport
+            if os.environ.get("OMIT_EVIDENCE") != marker:
+                print(marker)
 if name == "cargo" and "paid_grants_s3_pg" in args and os.environ.get("TOR_CI_DROP_U_READER_LOAD") == "1":
     for marker in ("DROP_U_TARIFF_READER_BASELINE_OK",
                    "DROP_U_TARIFF_READER_MIXED_OK",
@@ -174,6 +203,15 @@ if name == "python3" and args[:3] == [
     Path(os.environ["GITHUB_OUTPUT"]).write_text("MOCK_ONLY\n")
 if name == "python3" and args[:2] == ["tools/verify_ci_gate.py", "record-paid-lane"]:
     assert args[2] == os.environ["TOR_PAID_E2E_LANE"]
+    if args[2] == "paid":
+        assert len(args) == 4
+        assert Path(args[3]).parent == Path(os.environ["RUNNER_TEMP"])
+        sys.path.insert(0, str(Path.cwd() / "tools"))
+        from paid_e2e_profile import resolve_profile, verify_paid_log
+        with Path(args[3]).open() as log:
+            verify_paid_log(resolve_profile(os.environ), log)
+    else:
+        assert len(args) == 3
     if os.environ.get("CHECK_OVERLAP"):
         assert "mock-expiry-proof" in Path(os.environ["TRACE"]).read_text()
     with Path(os.environ["GITHUB_OUTPUT"]).open("a") as out:
@@ -293,7 +331,11 @@ class SharedPaidE2EAcceptanceTests(unittest.TestCase):
         self.assertEqual(leftovers, [])
         purchase = next(i for i, c in enumerate(calls) if "paid_grants_s3_pg" in c[1])
         self.assertEqual(calls[purchase][2:], ["1", "1"])
-        self.assertEqual([c[:2] for c in calls[purchase + 1:purchase + 5]], [
+        proof = calls[purchase + 1]
+        self.assertEqual(proof[:1], ["python3"])
+        self.assertEqual(proof[1][:2], ["tools/paid_e2e_profile.py", "verify-log"])
+        self.assertTrue(Path(proof[1][2]).name.startswith("tor-s3-snapshot."))
+        self.assertEqual([c[:2] for c in calls[purchase + 2:purchase + 6]], [
             ["node", ["tools/layer_reader_minio_chromium_e2e.cjs"]],
             ["node", ["tools/paid_grant_webcrypto_e2e.mjs"]],
             ["node", ["tools/paid_reader_minio_chromium_e2e.cjs"]],
@@ -346,7 +388,9 @@ class SharedPaidE2EAcceptanceTests(unittest.TestCase):
         self.assertEqual(receipt, "MOCK_LANE_paid\n")
         self.assertEqual(leftovers, [])
         self.assertEqual(calls[-2][0], "mock-expiry-proof")
-        self.assertEqual(calls[-1][1][-2:], ["record-paid-lane", "paid"])
+        self.assertEqual(calls[-1][1][:3], ["tools/verify_ci_gate.py", "record-paid-lane", "paid"])
+        self.assertEqual(calls[-1][1][3], next(
+            c[1][2] for c in calls if c[1][:2] == ["tools/paid_e2e_profile.py", "verify-log"]))
 
     def test_reader_failure_and_missing_phase_marker_never_pass(self):
         for override, status in (
@@ -402,8 +446,15 @@ class SharedPaidE2EAcceptanceTests(unittest.TestCase):
                     "tools/paid_reader_minio_chromium_e2e.cjs",
                     "tools/paid_reader_private_media_browser.cjs",
                 ] if lane == "paid" else [])
-                self.assertEqual(calls[-1][:2],
-                                 ["python3", ["tools/verify_ci_gate.py", "record-paid-lane", lane]])
+                self.assertEqual(calls[-1][0], "python3")
+                self.assertEqual(calls[-1][1][:3], ["tools/verify_ci_gate.py", "record-paid-lane", lane])
+                if lane == "paid":
+                    self.assertEqual(len(calls[-1][1]), 4)
+                    self.assertEqual(calls[-1][1][3], next(
+                        c[1][2] for c in calls
+                        if c[1][:2] == ["tools/paid_e2e_profile.py", "verify-log"]))
+                else:
+                    self.assertEqual(len(calls[-1][1]), 3)
                 self.assertEqual(sum(c[:2] == ["bash", ["tools/drop_04d_worker_ci.sh"]]
                                      for c in calls), int(lane == "import"))
                 if lane == "import":
@@ -413,7 +464,9 @@ class SharedPaidE2EAcceptanceTests(unittest.TestCase):
 
     def test_failures_in_cargo_browser_pipes_and_verifier_do_not_emit_receipt(self):
         for lane, fail in (
+            ("paid", "tools/paid_e2e_profile.py resolve"),
             ("paid", "paid_grants_s3_pg"),
+            ("paid", "tools/paid_e2e_profile.py verify-log"),
             ("paid", "node tools/paid_grant_webcrypto_e2e.mjs"),
             ("paid", "node tools/paid_reader_minio_chromium_e2e.cjs"),
             ("paid", "record-paid-lane paid"),
@@ -500,8 +553,37 @@ class SharedPaidE2EAcceptanceTests(unittest.TestCase):
                 self.assertIn(missing, result.stderr)
                 self.assertIsNone(receipt)
                 self.assertEqual(leftovers, [])
-                self.assertIn("paid_grants_s3_pg", calls[-1][1])
+                if missing == "DROP_U_TARIFF_NATURAL_CRASH_RECOVERY_PROOF_OK":
+                    self.assertEqual(calls[-1][1][:2], ["tools/paid_e2e_profile.py", "verify-log"])
+                else:
+                    self.assertIn("paid_grants_s3_pg", calls[-1][1])
                 self.assertFalse(any("record-paid-lane" in c[1] for c in calls))
+
+    def test_quick_profile_requires_its_own_real_log_verifier(self):
+        env = {
+            "GITHUB_EVENT_NAME": "pull_request",
+            "GITHUB_HEAD_REF": "test/paid-e2e-benchmark-fixture",
+            "TOR_CI_PAID_E2E_PROFILE": "quick",
+        }
+        result, calls, receipt, leftovers = self.invoke(PAID_E2E_SCRIPTS[2], override=env)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("CI_PAID_E2E_PROFILE profile=quick lane=paid", result.stdout)
+        self.assertEqual(receipt, "MOCK_LANE_paid\n")
+        self.assertEqual(leftovers, [])
+        for marker in (
+            "DROP_U_TARIFF_CONTROLLED_CRASH_RECOVERY_PROOF_OK",
+            "CI_S034_ISOLATED_REVOKED_GRANT_OK viewport=desktop",
+            "CI_S034_ISOLATED_REVOKED_GRANT_OK viewport=mobile",
+            "CI_S034_REVOKED_GRANT_WAIT",
+            "CI_S034_PRIMARY_REFUND_DENIAL_OK",
+        ):
+            with self.subTest(marker=marker):
+                result, calls, receipt, leftovers = self.invoke(
+                    PAID_E2E_SCRIPTS[2], override={**env, "OMIT_EVIDENCE": marker})
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertEqual(calls[-1][1][:2], ["tools/paid_e2e_profile.py", "verify-log"])
+                self.assertIsNone(receipt)
+                self.assertEqual(leftovers, [])
 
     def test_missing_snapshot_evidence_stops_even_successful_cargo(self):
         for missing in (

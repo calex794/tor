@@ -29,6 +29,11 @@ if [[ "$lane" == paid && ( "${TOR_CI_DROP_U_READER_LOAD:-}" == 1 ||
 else
   unset TOR_CI_DROP_U_READER_LOAD
 fi
+# Full is the fail-closed default. The shared selector may request quick only
+# on an ordinary PR. Never shorten manual, main or explicit full acceptance.
+TOR_CI_PAID_E2E_PROFILE="$(python3 tools/paid_e2e_profile.py resolve)"
+export TOR_CI_PAID_E2E_PROFILE
+echo "CI_PAID_E2E_PROFILE profile=$TOR_CI_PAID_E2E_PROFILE lane=$lane"
 export TOR_PAID_GRANT_FIXTURE_PATH="$RUNNER_TEMP/paid-grant-e2e.json"
 foundation_log="$(mktemp "$RUNNER_TEMP/tor-fnd07.XXXXXXXX")"
 snapshot_log="$(mktemp "$RUNNER_TEMP/tor-s3-snapshot.XXXXXXXX")"
@@ -97,7 +102,6 @@ if [[ "$lane" == paid ]]; then
     DROP_U_TARIFF_STRESS_SINGLE_OK DROP_U_TARIFF_STRESS_PACK_OK \
     DROP_U_TARIFF_SCHEDULED_TICK_OK DROP_U_TARIFF_SCHEDULED_CYCLE_OK DROP_U_RUNTIME_VERIFIED_READER_OK \
     DROP_U_TARIFF_SCHEDULED_PROCESS_RESTART_OK DROP_U_TARIFF_READY_BATCH_OK \
-    DROP_U_TARIFF_NATURAL_CRASH_RECOVERY_PROOF_OK \
     DROP_U_PAID_SELECTED_SOURCE_HTTP_OK DROP_U_PAID_SELECTED_SOURCE_CHROMIUM_OK \
     DROP_U_PAID_ASSET_VERIFIED_HTTP_OK DROP_U_PAID_ASSET_VERIFIED_CHROMIUM_OK; do
     if ! grep -Fxq "$marker" "$snapshot_log"; then
@@ -105,6 +109,7 @@ if [[ "$lane" == paid ]]; then
       exit 1
     fi
   done
+  python3 tools/paid_e2e_profile.py verify-log "$snapshot_log"
   if [[ "${TOR_CI_DROP_U_READER_LOAD:-}" == 1 ]]; then
     for marker in DROP_U_TARIFF_READER_BASELINE_OK DROP_U_TARIFF_READER_MIXED_OK DROP_U_TARIFF_READER_DRAIN_OK DROP_U_SCHEDULE_JITTER_RUNTIME_OK; do
       if ! grep -Eq "^$marker " "$snapshot_log"; then
@@ -202,4 +207,8 @@ else
   bash tools/drop_04d_worker_ci.sh | tee -a "$foundation_log"
   python3 tools/verify_ci_gate.py record-foundation paid-private-e2e "$foundation_log"
 fi
-python3 tools/verify_ci_gate.py record-paid-lane "$lane"
+if [[ "$lane" == paid ]]; then
+  python3 tools/verify_ci_gate.py record-paid-lane "$lane" "$snapshot_log"
+else
+  python3 tools/verify_ci_gate.py record-paid-lane "$lane"
+fi
