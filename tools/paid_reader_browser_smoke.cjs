@@ -52,7 +52,7 @@ function sealedFixture() {
 function html() {
   return '<!doctype html><html lang="ru"><head><meta charset="utf-8">' +
     '<meta name="viewport" content="width=device-width,initial-scale=1">' +
-    '<link rel="stylesheet" href="/assets/newboo.css"><title>Купленная глава</title>' +
+    '<link rel="stylesheet" href="/assets/site-ui.css"><title>Купленная глава</title>' +
     '</head><body><main class="reader-page reader-private reader-paid" data-paid-chapter-reader ' +
     'data-chapter-id="103" data-purchase-id="501" data-csrf-token="' + "c".repeat(43) +
     '" data-s3-origin="' + S3 + '"><div class="container reader-width">' +
@@ -62,7 +62,7 @@ function html() {
     '<div class="reader-resume" data-paid-resume></div>' +
     '<div class="reader-resume reader-paid__completion" data-paid-completion aria-live="polite" hidden></div>' +
     '<article class="chapter-content reader-markdown reader-paid__content" data-paid-content>' +
-    '</article></div><script type="module" src="/assets/newboo-paid-reader.mjs"></script>' +
+    '</article></div><script type="module" src="/assets/paid-reader.mjs"></script>' +
     '</main></body></html>';
 }
 
@@ -239,7 +239,7 @@ async function testDevice(browser, name, width, height, tamper) {
         // A forged Content-Length must not make the browser buffer an
         // unbounded object before the cryptographic hash check.
         const blockedOversize = await page.evaluate(async (grant) => {
-          const { decryptPaidGrant } = await import("/assets/newboo-paid-reader.mjs");
+          const { decryptPaidGrant } = await import("/assets/paid-reader.mjs");
           let cancelled = false;
           const streaming = new ReadableStream({
             start(controller) {

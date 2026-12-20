@@ -174,7 +174,7 @@ test('HTML and CSS wire the same allowlist without visual-only order', () => {
   const css = fs.readFileSync(path.join(__dirname,'../crates/web/assets/tor-appearance.css'),'utf8');
   const homeRenderer = fs.readFileSync(path.join(__dirname,
     '../crates/web/src/pages/public_catalog.rs'), 'utf8');
-  assert(!layout.includes('<script defer src="/assets/tor-home-order.js"></script>'),
+  assert(!layout.includes('<script defer src="/assets/home-order.js"></script>'),
     'do not modify the trusted script allowlist of account or library pages');
   assert(homeRenderer.includes('tor-home-order.js'),
     'only the homepage renderer may opt in');

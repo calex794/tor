@@ -13,7 +13,7 @@ const path = require('node:path');
         if (!response || response.status() !== 200) throw new Error(name + ': ' + url + ' HTTP != 200');
         if (!(await page.locator('h1').isVisible())) throw new Error(name + ': ' + url + ' missing visible h1');
         if (!(await page.locator('.site-logo').isVisible())) throw new Error(name + ': missing NEwBOO brand logo');
-        if (!(await page.locator('link[href="/assets/newboo.css"]').count())) throw new Error(name + ': missing NEwBOO design CSS');
+        if (!(await page.locator('link[href="/assets/site-ui.css"]').count())) throw new Error(name + ': missing NEwBOO design CSS');
         const dims = await page.evaluate(() => ({
           scroll: document.documentElement.scrollWidth,
           viewport: document.documentElement.clientWidth,

@@ -229,7 +229,7 @@ pub(super) async fn upload_and_show(
     assert!(settings_html.contains("Обложка 1"));
     assert!(settings_html.contains("data-cover-picker-input"));
     assert!(settings_html.contains("name=\"cover\""));
-    assert!(settings_html.contains("/assets/newboo-cover-picker.js"));
+    assert!(settings_html.contains("/assets/cover-picker.js"));
     assert!(!settings_html.contains("cover_file_2"));
     assert!(settings_html.contains("Обложка ожидает обработки."));
     let anonymous_settings = send(

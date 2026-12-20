@@ -35,7 +35,7 @@ function shell(kind) {
     return '<main data-paid-chapter-reader data-purchase-id="61" ' + root + selected + '>' +
       '<div data-paid-status></div><article data-paid-content></article>' +
       '<div data-paid-resume></div><div data-paid-completion></div></main>' +
-      '<script type="module" src="/assets/newboo-paid-reader.mjs"></script>';
+      '<script type="module" src="/assets/paid-reader.mjs"></script>';
   }
   if (kind.startsWith('layer-')) {
     const archive = kind === 'layer-archive' || kind === 'layer-pack';
@@ -51,7 +51,7 @@ function shell(kind) {
     (kind === 'restricted' ? ' data-free-same-origin="1"' : '') +
     (kind === 'selected' ? ' data-free-asset-source="1"' : '') +
     (['cipher', 'guest', 'saved'].includes(kind) ? ' data-free-cipher-origin="' + origin + '"' : '') +
-    '></article></main><script defer src="/assets/newboo-free-s3-reader.js"></script>';
+    '></article></main><script defer src="/assets/free-s3-reader.js"></script>';
 }
 
 async function check(browser, kind, fault = '') {

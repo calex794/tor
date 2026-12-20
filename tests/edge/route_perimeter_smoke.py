@@ -240,9 +240,9 @@ http {{
             # documents and unmatched local paths remain inaccessible.
             before = len(upstream.calls)
             for asset in ("style.css", "game.js", "config.json"):
-                assert request(port, "/_tor-fallback/" + asset)[0] == 200
+                assert request(port, "/_fallback/" + asset)[0] == 200
             for asset in ("index.html", "plain.txt", "unknown"):
-                assert request(port, "/_tor-fallback/" + asset)[0] == 404
+                assert request(port, "/_fallback/" + asset)[0] == 404
             assert len(upstream.calls) == before
 
             # Access logs are buffered with a one-second flush. Verify that

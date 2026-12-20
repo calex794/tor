@@ -189,7 +189,7 @@ fn home_body(
     );
     Html(page.0.replacen(
         "</head>",
-        "  <script defer src=\"/assets/tor-home-order.js\"></script>\n</head>",
+        "  <script defer src=\"/assets/home-order.js\"></script>\n</head>",
         1,
     ))
 }

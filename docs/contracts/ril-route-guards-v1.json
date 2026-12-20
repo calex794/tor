@@ -207,42 +207,42 @@
     },
     {
       "method": "GET",
-      "template": "/assets/newboo-chapter-import.js",
+      "template": "/assets/chapter-import.js",
       "source": "crates/web/src/lib.rs",
       "handler": "chapter_import_assets::script",
       "policy": "public"
     },
     {
       "method": "GET",
-      "template": "/assets/newboo-cover-picker.js",
+      "template": "/assets/cover-picker.js",
       "source": "crates/web/src/lib.rs",
       "handler": "pages::cover_picker_script",
       "policy": "public"
     },
     {
       "method": "GET",
-      "template": "/assets/newboo-paid-reader.mjs",
+      "template": "/assets/paid-reader.mjs",
       "source": "crates/web/src/lib.rs",
       "handler": "pages::paid_reader_script",
       "policy": "public"
     },
     {
       "method": "GET",
-      "template": "/assets/newboo.css",
+      "template": "/assets/site-ui.css",
       "source": "crates/web/src/lib.rs",
       "handler": "pages::newboo_stylesheet",
       "policy": "public"
     },
     {
       "method": "GET",
-      "template": "/assets/tor-appearance.js",
+      "template": "/assets/appearance.js",
       "source": "crates/web/src/lib.rs",
       "handler": "pages::appearance_script",
       "policy": "public"
     },
     {
       "method": "GET",
-      "template": "/assets/tor-home-order.js",
+      "template": "/assets/home-order.js",
       "source": "crates/web/src/lib.rs",
       "handler": "pages::home_order_script",
       "policy": "public"
@@ -1551,7 +1551,7 @@
     },
     {
       "method": "GET",
-      "template": "/assets/newboo-text-issues.js",
+      "template": "/assets/text-issues.js",
       "source": "crates/web/src/lib.rs",
       "handler": "text_issue_script",
       "policy": "public"
@@ -1670,14 +1670,14 @@
     },
     {
       "method": "GET",
-      "template": "/assets/newboo-support-widget.js",
+      "template": "/assets/support-widget.js",
       "source": "crates/web/src/auth/support.rs",
       "handler": "widget_script",
       "policy": "public"
     },
     {
       "method": "GET",
-      "template": "/assets/newboo-odmen-support.js",
+      "template": "/assets/odmen-support.js",
       "source": "crates/web/src/auth/support.rs",
       "handler": "admin_script",
       "policy": "public"
@@ -1705,7 +1705,7 @@
     },
     {
       "method": "GET",
-      "template": "/assets/newboo-paid-comments.mjs",
+      "template": "/assets/paid-comments.mjs",
       "source": "crates/web/src/lib.rs",
       "handler": "pages::paid_comments_script",
       "policy": "public"
@@ -1726,7 +1726,7 @@
     },
     {
       "method": "GET",
-      "template": "/assets/newboo-free-reader.js",
+      "template": "/assets/free-reader.js",
       "source": "crates/web/src/lib.rs",
       "handler": "pages::free_reader_script",
       "policy": "public"
@@ -1824,7 +1824,7 @@
     },
     {
       "method": "GET",
-      "template": "/assets/newboo-layer-reader.mjs",
+      "template": "/assets/layer-reader.mjs",
       "source": "crates/web/src/lib.rs",
       "handler": "layer_reader_assets::script",
       "policy": "public"
@@ -1859,7 +1859,7 @@
     },
     {
       "method": "GET",
-      "template": "/assets/newboo-odmen-reader.mjs",
+      "template": "/assets/odmen-reader.mjs",
       "source": "crates/web/src/paid_grants_http.rs",
       "handler": "admin_reader::script",
       "policy": "public"
@@ -2132,7 +2132,7 @@
     },
     {
       "method": "GET",
-      "template": "/assets/newboo-archive-progress.js",
+      "template": "/assets/archive-progress.js",
       "source": "crates/web/src/auth/saved_free_chapters.rs",
       "handler": "progress_script",
       "policy": "public"
@@ -3196,14 +3196,14 @@
     },
     {
       "method": "GET",
-      "template": "/assets/newboo-free-progress-s3.js",
+      "template": "/assets/free-progress-s3.js",
       "source": "crates/web/src/lib.rs",
       "handler": "pages::free_s3_progress_script",
       "policy": "public"
     },
     {
       "method": "GET",
-      "template": "/assets/newboo-free-s3-reader.js",
+      "template": "/assets/free-s3-reader.js",
       "source": "crates/web/src/lib.rs",
       "handler": "pages::free_s3_reader_script",
       "policy": "public"
@@ -3231,7 +3231,7 @@
     },
     {
       "method": "GET",
-      "template": "/assets/newboo-layer-free-reader.mjs",
+      "template": "/assets/layer-free-reader.mjs",
       "source": "crates/web/src/free_reader_http.rs",
       "handler": "layer_archive::script",
       "policy": "public"
@@ -3301,7 +3301,7 @@
     },
     {
       "method": "GET",
-      "template": "/assets/tor-auth-dialog.js",
+      "template": "/assets/auth-dialog.js",
       "source": "crates/web/src/auth/account_form_http.rs",
       "handler": "dialog_script",
       "policy": "public"

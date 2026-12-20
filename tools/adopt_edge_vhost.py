@@ -90,7 +90,7 @@ def render(original: bytes, root: Path) -> bytes:
     if b"\x00" in original or b"\r" in original:
         raise edge.EdgeError("unsupported vhost encoding or line endings")
     text = original.decode("utf-8")
-    if "tor-edge/current/" in text or "/_tor-fallback/" in text:
+    if "tor-edge/current/" in text or "/_fallback/" in text:
         raise edge.EdgeError("existing managed or conflicting fallback configuration")
     if not edge.PATH.fullmatch(str(root)):
         raise edge.EdgeError("unsafe managed include path")
@@ -224,7 +224,7 @@ def adopt(store, source, sha, signers, vhost, approved_hash, nginx):
     nginx.test()
     nginx.loaded(vhost)
     before = nginx.snapshot("/catalog")
-    old_asset = nginx.snapshot("/_tor-fallback/game.js")
+    old_asset = nginx.snapshot("/_fallback/game.js")
     if old_asset.headers.get(edge.MARKER.lower()):
         raise edge.EdgeError("existing live edge marker requires review")
     store.preserve_hsts(before.hsts())
@@ -237,7 +237,7 @@ def adopt(store, source, sha, signers, vhost, approved_hash, nginx):
         nginx.reload()
         nginx.probe(sha, target)
         compare_catalog(before, nginx.snapshot("/catalog"))
-        if nginx.snapshot("/_tor-fallback/game.js").hsts() != before.hsts():
+        if nginx.snapshot("/_fallback/game.js").hsts() != before.hsts():
             raise edge.EdgeError("fallback asset does not preserve live HSTS")
     except (Exception, KeyboardInterrupt) as failure:
         try:
@@ -252,7 +252,7 @@ def adopt(store, source, sha, signers, vhost, approved_hash, nginx):
             for attempt in range(8):
                 try:
                     compare_catalog(before, nginx.snapshot("/catalog"))
-                    restored = nginx.snapshot("/_tor-fallback/game.js")
+                    restored = nginx.snapshot("/_fallback/game.js")
                     if restored.status != old_asset.status or restored.headers.get(edge.MARKER.lower()):
                         raise edge.EdgeError("previous HTTPS response not restored")
                     break
@@ -281,13 +281,13 @@ class ProductionAdoption(edge.ProductionNginx):
             raise edge.EdgeError("approved file not loaded exactly once")
         active = "\n".join(line for line in config.splitlines()
                            if not line.lstrip().startswith("#"))
-        if ("/_tor-fallback/" in active or "tor-edge/current/" in active
+        if ("/_fallback/" in active or "tor-edge/current/" in active
                 or re.search(r"\berror_page\s", active)
                 or re.search(r"\bproxy_intercept_errors\s+on\s*;", active)):
             raise edge.EdgeError("existing active error handling requires review")
 
     def snapshot(self, route):
-        if route not in ("/catalog", "/_tor-fallback/game.js"):
+        if route not in ("/catalog", "/_fallback/game.js"):
             raise edge.EdgeError("unsupported probe path")
         result = subprocess.run([
             "curl", "--disable", "--silent", "--show-error", "--http1.1",

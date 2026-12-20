@@ -106,7 +106,7 @@ mod tests {
         assert!(!html.contains("<bad>"));
         assert!(html.contains("пока не подключена"));
         assert!(html.contains("/me/library#new-chapters"));
-        let trusted = r#"<script src="/assets/tor-appearance.js"></script>"#;
+        let trusted = r#"<script src="/assets/appearance.js"></script>"#;
         assert_eq!(html.matches(trusted).count(), 1);
         assert!(!html.replacen(trusted, "", 1).contains("<script"));
         let smart =
@@ -137,7 +137,7 @@ mod tests {
         let proof = delivery_preferences_page(DeliveryMode::Disabled, "csrf", None, false, true).0;
         assert!(proof.contains("/me/notification-email/confirm"));
         assert!(proof.contains("name=\"email_opt_in\" value=\"on\" required"));
-        let trusted = r#"<script src="/assets/tor-appearance.js"></script>"#;
+        let trusted = r#"<script src="/assets/appearance.js"></script>"#;
         assert_eq!(proof.matches(trusted).count(), 1);
         assert!(!proof.replacen(trusted, "", 1).contains("<script"));
     }

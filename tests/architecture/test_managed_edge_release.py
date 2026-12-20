@@ -66,7 +66,7 @@ class ManagedEdgeTests(unittest.TestCase):
         (self.repo / bundle.EDGE["fallback-config.example.json"]).write_text('{"telegram_url":null}')
         template = self.repo / bundle.EDGE["nginx-server.conf"]
         template.write_text("\n".join(
-            f"location = /_tor-fallback/{name} {{\n    alias /var/lib/tor-fallback/{name};\n}}"
+            f"location = /_fallback/{name} {{\n    alias /var/lib/tor-fallback/{name};\n}}"
             for name in (*edge.ASSETS, "config.json")) + "\n")
         self.stage(A)
         with self.store.locked():

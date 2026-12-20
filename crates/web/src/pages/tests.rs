@@ -186,7 +186,7 @@ fn ne_wboo_public_shell_and_catalog_reuse_source_components() {
     }])
     .0;
     assert!(html.contains("site-logo"));
-    assert!(html.contains("href=\"/assets/newboo.css\""));
+    assert!(html.contains("href=\"/assets/site-ui.css\""));
     assert!(html.contains("book-mini-card book-mini-card--compact"));
     assert!(html.contains("Старый &lt;каталог&gt;"));
     assert!(!html.contains("Старый <каталог>"));
@@ -324,7 +324,7 @@ fn ne_wboo_reader_shell_uses_live_chapter_data_and_free_preferences() {
     assert!(template.contains("href=\"/books/<!--BOOK_ID-->\""));
     assert!(template.contains("data-free-theme-cycle"));
     assert!(template.contains("data-free-settings-open"));
-    assert!(template.contains("/assets/newboo-free-reader.js"));
+    assert!(template.contains("/assets/free-reader.js"));
     assert!(!template.contains("Сохранение прогресса появится"));
     assert!(include_str!("../../assets/newboo-reader.css").contains(".reader-topbar__back"));
 }
@@ -518,11 +518,11 @@ fn s019_guest_header_hides_book_registration_on_desktop_and_mobile() {
 #[test]
 fn ui_01_appearance_picker_is_progressive_and_does_not_change_reader_shell() {
     let html = layout("Каталог", "Описание", "<p>Текст</p>").0;
-    assert!(html.contains("src=\"/assets/tor-appearance.js\""));
+    assert!(html.contains("src=\"/assets/appearance.js\""));
     assert!(html.contains("data-tor-appearance hidden"));
     assert!(html.contains("data-tor-setting=\"style\""));
     assert!(html.contains("data-tor-setting=\"catalog\""));
-    assert!(html.contains("href=\"/assets/newboo.css\""));
+    assert!(html.contains("href=\"/assets/site-ui.css\""));
     assert!(html.contains("<p>Текст</p>"));
     let reader_shell = include_str!("../../templates/reader_layout.html");
     assert!(!reader_shell.contains("tor-appearance.js"));

@@ -71,7 +71,7 @@ map $uri $tor_edge_route {
     ~^/(?:odmen|api/v1/odmen)(?:/|$) admin;
     ~^/ops(?:/|$) operator;
     ~^/(?:me|api/v1/me)(?:/|$) account;
-    ~^/(?:assets|_tor-fallback)(?:/|$) static;
+    ~^/(?:assets|_fallback)(?:/|$) static;
     ~^/(?:favicon[.]ico|favicon[.]svg|favicon-32x32[.]png|apple-touch-icon[.]png|icon-192[.]png|site[.]webmanifest)$ static;
     ~^/(?:catalog|sitemaps|sitemap[.]xml|robots[.]txt)(?:/|$) discovery;
     ~^/(?:books|reader|read|covers|api/v1/books|api/v1/chapters|api/v1/reader)(?:/|$) reading;
@@ -157,13 +157,13 @@ def public_pairs(pairs: set[tuple[str, str]]) -> set[tuple[str, str]]:
         if (method, path) in BLOCKED:
             continue
         if path in {"/healthz", "/readyz", "/metrics", "/internal",
-                    "/_tor-fallback", "/__bp_honeypot"}:
+                    "/_fallback", "/__bp_honeypot"}:
             raise ValueError("reserved edge path requires explicit review")
         if method not in METHODS:
             raise ValueError("method requires explicit edge review: " + method)
         if path.startswith("/internal/") and (method, path) != RELAY:
             raise ValueError("new internal route requires explicit edge policy")
-        if path.startswith(("/_tor-fallback/", "/__bp_honeypot/")):
+        if path.startswith(("/_fallback/", "/__bp_honeypot/")):
             raise ValueError("reserved edge namespace")
         path_pattern(path)
         result.add((method, path))

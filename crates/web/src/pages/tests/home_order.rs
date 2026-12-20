@@ -29,7 +29,7 @@ fn ui_05_home_order_preserves_ssr_cards_and_private_reader_shell() {
     }
     assert!(html.contains("data-tor-home-blocks"));
     assert!(html.contains(r#"href="/books/44""#));
-    assert!(html.contains(r#"src="/assets/tor-home-order.js""#));
+    assert!(html.contains(r#"src="/assets/home-order.js""#));
     assert!(html.contains("data-tor-home-order hidden"));
     assert!(!layout("Кабинет", "Описание", "<p>Защищённая форма</p>")
         .0

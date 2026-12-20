@@ -175,7 +175,7 @@ test("restores exact UTF-16 anchors only after verification", async () => {
   assert.equal(result.article.dataset.freeProgressBlocks, "0:4,6:2");
   assert.equal(result.article.children[1].children[0].dataset.mdStart, "6");
   assert.equal(result.scripts.length, 1);
-  assert.equal(result.scripts[0].src, "/assets/newboo-free-progress-s3.js");
+  assert.equal(result.scripts[0].src, "/assets/free-progress-s3.js");
 });
 
 test("more than 200 paragraphs keep bounded progress anchors", async () => {
@@ -216,7 +216,7 @@ test("guest comment anchors initialize from the registered S3 bundle after verif
   const result = await runCase({ comments: true });
   assert.equal(result.failed, false);
   assert.equal(result.scripts.length, 1);
-  assert.equal(result.scripts[0].src, "/assets/newboo-free-progress-s3.js");
+  assert.equal(result.scripts[0].src, "/assets/free-progress-s3.js");
   assert.equal(result.article.dataset.freeProgressCsrf, "");
 });
 

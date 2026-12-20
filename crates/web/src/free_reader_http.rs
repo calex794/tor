@@ -167,7 +167,7 @@ pub fn router(
                 post(layer_archive::asset::image),
             )
             .route(
-                "/assets/newboo-layer-free-reader.mjs",
+                "/assets/layer-free-reader.mjs",
                 get(layer_archive::script),
             );
     }

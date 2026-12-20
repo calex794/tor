@@ -98,7 +98,7 @@ fn shell(chapter: i64, csrf: &str, origin: &str) -> Html<String> {
               <a href="/me/library/layers">К моим пакетам</a>
             </p>
           </div>
-          <script type="module" src="/assets/newboo-layer-free-reader.mjs"></script>
+          <script type="module" src="/assets/layer-free-reader.mjs"></script>
         </section>"#,
         csrf = crate::pages::escape_html(csrf),
         origin = crate::pages::escape_html(origin),

@@ -133,12 +133,12 @@ async fn h_09_owner_preview_and_confirm_are_private_and_replay_safe() {
     let page = call(&app, &root, "GET", &owner_cookie, ORIGIN, None).await;
     assert_eq!(page.0, StatusCode::OK);
     assert!(page.1.contains("Импорт глав из файла"));
-    assert!(page.1.contains("/assets/newboo-chapter-import.js"));
+    assert!(page.1.contains("/assets/chapter-import.js"));
     assert!(page.1.contains(&format!("value=\"{csrf}\"")));
     assert!(page.2.unwrap().contains("script-src 'self'"));
     let script = call(
         &app,
-        "/assets/newboo-chapter-import.js",
+        "/assets/chapter-import.js",
         "GET",
         "",
         ORIGIN,

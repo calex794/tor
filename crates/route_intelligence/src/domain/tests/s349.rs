@@ -13,8 +13,8 @@ fn s349_free_grant_and_static_scripts_have_correct_costs() {
     assert_eq!(pack.product_area, ProductArea::Reading);
     assert!(!classify(Some("/api/v1/chapters/{id}/free-pack-source"), "POST").route_known);
     for path in [
-        "/assets/newboo-free-progress-s3.js",
-        "/assets/newboo-free-s3-reader.js",
+        "/assets/free-progress-s3.js",
+        "/assets/free-s3-reader.js",
     ] {
         let asset = classify(Some(path), "GET");
         assert!(asset.route_known);

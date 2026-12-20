@@ -193,12 +193,12 @@ class EdgeStore:
             if "strict-transport-security" in text.lower():
                 raise EdgeError("signed template has a conflicting HSTS policy")
             for name in (*ASSETS, "config.json"):
-                location = f"location = /_tor-fallback/{name} {{"
+                location = f"location = /_fallback/{name} {{"
                 if text.count(location) != 1:
                     raise EdgeError("unsupported HSTS location template")
                 text = text.replace(location, location +
                                     f'\n    add_header Strict-Transport-Security "{hsts}" always;')
-        marker = "location = /_tor-fallback/game.js {"
+        marker = "location = /_fallback/game.js {"
         if text.count(marker) != 1 or MARKER.lower() in text.lower():
             raise EdgeError("signed marker template does not match contract")
         text = text.replace(marker, marker + f'\n    add_header {MARKER} "{sha}" always;')
@@ -422,7 +422,7 @@ class ProductionNginx:
                 "curl", "--disable", "--fail", "--silent", "--show-error", "--include",
                 "--max-time", "4", "--max-filesize", "1048576",
                 "--noproxy", "*", "--resolve", "pandaolate.ru:443:127.0.0.1",
-                "https://pandaolate.ru/_tor-fallback/game.js",
+                "https://pandaolate.ru/_fallback/game.js",
             ], capture_output=True, timeout=6, check=False)
             headers, _, body = result.stdout.partition(b"\r\n\r\n")
             markers = [line.partition(b":")[2].strip()

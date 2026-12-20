@@ -34,7 +34,7 @@ const html = `<!doctype html><html lang="ru"><head>
     </div>
   </details>
 </div>
-<script type="module" src="/assets/newboo-layer-reader.mjs"></script>
+<script type="module" src="/assets/layer-reader.mjs"></script>
 </body></html>`;
 
 function server() {
@@ -52,13 +52,13 @@ function server() {
       fixture = encrypted({origin, body: Buffer.from(fixtureText), chapter: "33", version: "50"});
       return finish(200, "text/html; charset=utf-8", html.replace("http://127.0.0.1:9000", origin));
     }
-    if (url.pathname === "/assets/newboo-layer-reader.mjs") {
+    if (url.pathname === "/assets/layer-reader.mjs") {
       return finish(200, "text/javascript", JS);
     }
-    if (url.pathname === "/assets/newboo-paid-reader.mjs") {
+    if (url.pathname === "/assets/paid-reader.mjs") {
       return finish(200, "text/javascript", paid);
     }
-    if (url.pathname === "/assets/newboo-paid-comments.mjs") {
+    if (url.pathname === "/assets/paid-comments.mjs") {
       return finish(200, "text/javascript", comments);
     }
     if (url.pathname === fixture?.path) {

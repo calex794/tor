@@ -81,7 +81,7 @@ pub(super) fn layout_with_support_widget(
     let html = layout(title, description, content);
     Html(html.0.replace(
         "</body>",
-        "<script src=\"/assets/newboo-support-widget.js\" defer></script>\n</body>",
+        "<script src=\"/assets/support-widget.js\" defer></script>\n</body>",
     ))
 }
 fn layout_with_seo(

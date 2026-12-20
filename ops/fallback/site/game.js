@@ -132,7 +132,7 @@
 
   async function loadTelegram() {
     try {
-      const response = await fetch("/_tor-fallback/config.json", {cache:"no-store", credentials:"omit", referrerPolicy:"no-referrer", redirect:"error"});
+      const response = await fetch("/_fallback/config.json", {cache:"no-store", credentials:"omit", referrerPolicy:"no-referrer", redirect:"error"});
       if (!response.ok) return;
       const config = await response.json();
       // Only an explicitly configured public Telegram channel username.

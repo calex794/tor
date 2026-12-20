@@ -59,7 +59,7 @@ async function assertSharedStyles(page){
     const links=[...document.querySelectorAll('link[rel=stylesheet]')];
     const loaded=links.filter(link=>link.sheet!==null).map(link=>new URL(link.href).pathname);
     return links.length===loaded.length
-      && ['/assets/site.css','/assets/newboo.css'].every(path=>loaded.includes(path));
+      && ['/assets/site.css','/assets/site-ui.css'].every(path=>loaded.includes(path));
   });
   assert.equal(found,true,'audit requires the loaded shared stylesheets');
 }

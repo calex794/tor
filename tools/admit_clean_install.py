@@ -243,8 +243,8 @@ class Operations:
         for route, expected in (("/catalog", 200), ("/readyz", 403),
                                 ("/healthz", 403), ("/metrics", 404),
                                 ("/internal/metrics", 404),
-                                ("/_tor-fallback/index.html", 404),
-                                ("/_tor-fallback/game.js", 200)):
+                                ("/_fallback/index.html", 404),
+                                ("/_fallback/game.js", 200)):
             status, headers = self.snapshot(route)
             if status != expected or headers.get("strict-transport-security") != [HSTS]:
                 raise Refused("public-interface route or HSTS acceptance failed")

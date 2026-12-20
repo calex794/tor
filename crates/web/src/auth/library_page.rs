@@ -289,7 +289,7 @@ fn apply_private_library_theme(html: &mut String, headers: &HeaderMap) {
     pages::site_theme::apply_cookie(html, headers);
     // The canonical layout contains this asset for public pages, but the
     // private library must not even request it under script-src 'none'.
-    *html = html.replacen("<script src=\"/assets/tor-appearance.js\"></script>", "", 1);
+    *html = html.replacen("<script src=\"/assets/appearance.js\"></script>", "", 1);
 }
 
 #[cfg(test)]
@@ -303,7 +303,7 @@ mod private_library_appearance_tests {
             headers.insert(header::COOKIE, HeaderValue::from_static(cookie));
         }
         let mut html = String::from(
-            "<html lang=\"ru\"><head><script src=\"/assets/tor-appearance.js\"></script></head>\
+            "<html lang=\"ru\"><head><script src=\"/assets/appearance.js\"></script></head>\
              <body><form action=\"/me/library/1/remove\"></form></body></html>",
         );
         apply_private_library_theme(&mut html, &headers);

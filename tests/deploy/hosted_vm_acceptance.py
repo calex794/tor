@@ -301,7 +301,7 @@ def repair_witness(db, credentials, book, *, stopped, previous, candidate=None,
              "stopped restoration not durably recorded")
         executor.require_stopped_web()
         need(http("/catalog", fail=False) == b"502", "offline fallback missing")
-        need(http("/_tor-fallback/game.js"), "offline asset missing")
+        need(http("/_fallback/game.js"), "offline asset missing")
     else:
         need(record.state == "committed" and record.candidate == previous,
              "healthy repair was not durably committed")
@@ -548,7 +548,7 @@ def make_legacy_fixture(sha, key):
     nginx.reload()
     nginx.loaded(vhost)
     need(nginx.snapshot("/catalog").status == 200 and
-         not nginx.snapshot("/_tor-fallback/game.js").headers.get(edge.MARKER.lower()),
+         not nginx.snapshot("/_fallback/game.js").headers.get(edge.MARKER.lower()),
          "legacy vhost not actually active")
     shutil.move(str(edge.ROOT), str(LAB / "pre-adoption-managed-edge"))
     wrapper = (ROOT / "ops/one-click-release-vps.sh").read_bytes()
@@ -963,7 +963,7 @@ def run():
             # Check actual autonomous edge with real Rust stopped.
             executor.command("systemctl", "stop", executor.APP)
             need(http("/catalog", fail=False) == b"502", "edge did not retain 502")
-            need(http("/_tor-fallback/game.js"), "offline fallback asset unavailable")
+            need(http("/_fallback/game.js"), "offline fallback asset unavailable")
             nginx.probe(shas["A"], edge_store.releases / shas["A"])
             # No mocked service status, process identity or readiness.
             # The stopped app must fail the real baseline preflight.

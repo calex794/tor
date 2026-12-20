@@ -83,7 +83,7 @@ pub fn layer_reader_shell(
                  <a class="text-link" href="/me/library">К библиотеке</a>
                </p>
              </div>
-             <script type="module" src="/assets/newboo-layer-reader.mjs"></script>
+             <script type="module" src="/assets/layer-reader.mjs"></script>
            </section>"#,
         csrf = escape_html(csrf),
         s3_origin = escape_html(s3_origin),

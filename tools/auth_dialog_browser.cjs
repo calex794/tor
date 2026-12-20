@@ -84,7 +84,7 @@ async function openDialog(page, mobile = false) {
     });
     const destination = base + '/books/1?dialog-test=1#main';
     const bookResponse = await desktop.goto(destination);
-    const integrity = await desktop.locator('script[src^="/assets/tor-auth-dialog.js"]').getAttribute('integrity');
+    const integrity = await desktop.locator('script[src^="/assets/auth-dialog.js"]').getAttribute('integrity');
     assert.match(integrity, /^sha256-[A-Za-z0-9+/]{43}=$/);
     await assertPinnedPublicCsp(bookResponse, [integrity], 'guest book');
     assert.ok(bookResponse.headers()['content-security-policy'].includes("connect-src 'self';"));
