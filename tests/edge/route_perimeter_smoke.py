@@ -6,6 +6,7 @@ Never connects to a production address or uses real credentials.
 """
 from __future__ import annotations
 
+from datetime import datetime, timezone
 import http.client
 import http.server
 import json
@@ -23,6 +24,8 @@ from fallback_smoke import available_port, request, stop_backend
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 from generate_edge_routes import public_pairs, route_pairs
+from edge_governance import candidate, snapshot
+from edge_log_window import summarize_edge
 
 EDGE = ROOT / "ops/edge"
 FALLBACK = ROOT / "ops/fallback"
@@ -69,6 +72,8 @@ def start_backend():
 
 
 def main():
+    report = snapshot(candidate())
+    assert report["result"] == "PASS", report["findings"]
     pairs = sorted(public_pairs(route_pairs()))
     with tempfile.TemporaryDirectory(prefix="tor-route-perimeter-") as tmp:
         path = Path(tmp)
@@ -91,6 +96,16 @@ def main():
                 encoding="utf-8",
             )
             port = available_port()
+            priority = available_port()
+            while priority == port:
+                priority = available_port()
+            # This second listener has no production routing and no upstream.
+            # Let Nginx resolve conflicts instead of guessing PCRE order.
+            (path / "enforced.conf").write_text(
+                (path / "proxy.conf").read_text().replace(
+                    "limit_req_dry_run on;", "limit_req_dry_run off;"
+                ).replace(str(log), str(path / "enforced.jsonl"))
+            )
             conf = path / "nginx.conf"
             conf.write_text(f"""
 worker_processes 1;
@@ -107,6 +122,15 @@ http {{
     scgi_temp_path {path}/scgi;
     include {EDGE}/nginx-http.conf;
     include {path}/fallback-nginx-http.conf;
+    server {{
+        listen 127.0.0.1:{priority};
+        location = /check/a.js {{ return 200; }}
+        location ^~ /strict/ {{ return 201; }}
+        location /check/ {{ return 202; }}
+        location ~ ^/check/b[.]js$ {{ return 203; }}
+        location ~ [.]js$ {{ return 204; }}
+        location / {{ return 404; }}
+    }}
     server {{
         listen 127.0.0.1:{port};
         server_name localhost;
@@ -133,6 +157,13 @@ http {{
             else:
                 raise AssertionError("isolated Nginx did not start")
 
+            before = len(upstream.calls)
+            for url, code in (("/check/a.js", 200), ("/strict/a.js", 201),
+                              ("/check/plain", 202), ("/check/b.js", 203),
+                              ("/check/c.js", 204), ("/unlisted", 404)):
+                assert request(priority, url)[0] == code
+            assert len(upstream.calls) == before
+            print("TOR_EDGE_LOCATION_ORDER_OK cases=6", flush=True)
             logged = 1
 
             def check(method, uri, allowed, headers=None):
@@ -266,6 +297,13 @@ http {{
             assert "127.0.0.1" not in raw
             records = [json.loads(line) for line in raw.splitlines()]
             assert len(records) == logged
+            summary = summarize_edge(raw.splitlines(), now=datetime.now(timezone.utc))
+            assert summary["requests"] == logged and summary["invalid_lines"] == 0
+            assert summary["forwarded_denials"] == 0
+            assert summary["classes"]["scanner_candidate"]["upstream"] == 0
+            assert summary["classes"]["unmatched"]["upstream"] == 0
+            assert summary["classes"]["crawler_claimed"]["would_reject"] > 0
+            assert summary["classes"]["allowed_other"]["upstream_time"]["samples"] > 0
             assert all(set(row) == FIELDS for row in records)
             assert all(row["class"] in {
                 "allowed_other", "crawler_claimed", "scanner_candidate", "unmatched",
@@ -287,6 +325,33 @@ http {{
             print(f"TOR_EDGE_PERIMETER registered_shapes={len(pairs)} "
                   f"forwarded_samples={len(admitted)} denied_no_upstream={len(denied)} "
                   f"local_fallback_checks=6 dry_run=PASS bounded_log=PASS", flush=True)
+            # A separate, throwaway instance exercises actual 429s with fresh
+            # shared memory. The reviewed include stays in observation mode.
+            process.terminate()
+            process.wait(timeout=10)
+            conf.write_text(conf.read_text().replace("include " + str(path / "proxy.conf"),
+                                                      "include " + str(path / "enforced.conf")))
+            subprocess.run(cmd + ["-t"], check=True, timeout=15)
+            process = subprocess.Popen(cmd + ["-g", "daemon off;"])
+            for _ in range(50):
+                try:
+                    if request(priority, "/check/a.js")[0] == 200:
+                        break
+                except OSError:
+                    time.sleep(.1)
+            else:
+                raise AssertionError("isolated enforcement listener unavailable")
+            for method, url, count in (("POST", "/login", 18), ("GET", "/catalog", 140)):
+                statuses = set()
+                for _ in range(count):
+                    before = len(upstream.calls)
+                    status = request(port, url, method=method)[0]
+                    assert status in {204, 429}
+                    assert len(upstream.calls) == before + int(status == 204)
+                    statuses.add(status)
+                assert statuses == {204, 429}, statuses
+            print("TOR_EDGE_ISOLATED_ENFORCEMENT_OK public=429 auth=429 rejected_upstream=0",
+                  flush=True)
         finally:
             if process is not None:
                 process.terminate()

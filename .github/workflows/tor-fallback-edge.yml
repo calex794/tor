@@ -2,6 +2,9 @@ name: TOR standalone fallback edge
 on:
   pull_request:
     paths:
+      - 'tools/edge_governance.py'
+      - 'tools/edge_log_window.py'
+      - 'tools/security_log_report.py'
       - 'ops/fallback/**'
       - 'ops/edge/**'
       - 'tools/generate_edge_routes.py'

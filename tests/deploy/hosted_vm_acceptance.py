@@ -942,6 +942,9 @@ def run():
             need(http("/catalog"), "missing first catalog")
             print("DEPLOY08A_REAL_FIRST_START_OK", flush=True)
             auth_read_rollback_catalog_probe()
+            sys.path.insert(0, str(ROOT / "tests/deploy"))
+            from edge_runtime import check_edge_runtime
+            check_edge_runtime()
             # The production transition guard is read-only and must accept
             # the healthy real app. This is not a wrapper installation.
             need(transition.require_healthy_baseline(fd) == shas["A"],

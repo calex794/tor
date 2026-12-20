@@ -879,8 +879,13 @@ class WorkflowWiringTests(unittest.TestCase):
         )
         scan = (WORKFLOWS / "perf-static-pilot.yml").read_text()
         self.assertIn("docker pull public.ecr.aws/docker/library/ubuntu:24.04", scan)
-        self.assertIn("--entrypoint /tools/cargo-perf public.ecr.aws/docker/library/ubuntu:24.04", scan)
-        self.assertIn("--entrypoint /tools/ast-grep public.ecr.aws/docker/library/ubuntu:24.04", scan)
+        self.assertIn("image=public.ecr.aws/docker/library/ubuntu:24.04", scan)
+        self.assertIn("image=mirror.gcr.io/library/ubuntu:24.04", scan)
+        self.assertIn('grep -Eiq \'toomanyrequests|rate exceeded|429 Too Many Requests\' "$root/pull.log" || exit 1', scan)
+        self.assertIn('[[ "$image_id" =~ ^sha256:[a-f0-9]{64}$ ]]', scan)
+        self.assertIn('echo "PERF_IMAGE_ID=$image_id" >> "$GITHUB_ENV"', scan)
+        self.assertIn('--entrypoint /tools/cargo-perf "$PERF_IMAGE_ID"', scan)
+        self.assertIn('--entrypoint /tools/ast-grep "$PERF_IMAGE_ID"', scan)
         self.assertNotIn("docker pull ubuntu:24.04", scan)
 
     def test_native_pg18_pilot_preserves_migration_contract(self):

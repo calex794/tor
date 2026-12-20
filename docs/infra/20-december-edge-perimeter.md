@@ -42,7 +42,7 @@ admitted traffic have separate bounded categories. A User-Agent claim
 does not prove crawler identity and other admitted traffic is not proof of
 a human reader. No IP reputation lists, external DNS requests, or bans.
 
-## Logs (EDGE-05)
+## Logs (EDGE-04/05)
 
 A separate JSON access log contains only bounded route/method/class,
 admission, status, limiter result, response bytes and timings. No raw
@@ -52,15 +52,70 @@ contain request details. Limiter log level is info; review the production
 error log threshold. Require restricted permissions and seven-day retention
 without duplicating Ubuntu's existing logrotate rules.
 
-## Acceptance and adoption
 
-Generated-file and architecture checks plus a real disposable Nginx fixture
-with a counted upstream are required. The fixture is not the actual Rust
-application, real TLS, a load benchmark, or the live VPS audit. Existing
-fallback/managed-edge tests and all application authorization checks remain.
-The separately agreed 52 NEVBU scenario transfer is still pending; do not
-count new local cases as that transfer. No release script installs these
-includes. First adoption requires reviewed vhost hash, retained headers,
-`nginx -t`, reload/rollback and public HTTPS checks. No production changes,
-no main merge, no claim of enforced live limits. ASSETS/SEO/VPS tasks remain
-separate.
+
+On the host the operator can use the existing report command.
+
+```sh
+python3 tools/security_log_report.py --edge --minutes 15
+```
+
+The EDGE mode reads only tor-edge.log and refuses the IP option. It reports
+counts, bytes, 5xx, actual and simulated rejections, request and upstream p95
+per traffic class. Missing upstream samples stay null. Malformed records and
+forwarded denials fail the command. No untrusted values enter dimensions.
+Keep the source log restricted even though this format omits identity.
+Verify the host rotation policy covers this file exactly once.
+
+## EDGE-02 and acceptance
+
+Run `python3 tools/edge_governance.py --candidate` on a complete checkout.
+The test composes the dedicated loopback template in memory, retaining
+its private diagnostics and staging noindex. No production config is written.
+The ordered registry and classifier indexes, route costs, Axum bindings,
+RIL guard evidence, Nginx map and expected placement of the route check
+are verified together. A stale record still fails the TOR contract.
+The signed FALLBACK includes remain separate from the perimeter.
+
+For a proposed dedicated site file use `--vhost /restricted/site.conf`.
+One http-level /etc/nginx/tor-perimeter/nginx-http.conf include precedes
+the managed FALLBACK map. The sole public proxy must include
+/etc/nginx/tor-perimeter/nginx-proxy.conf before the managed proxy snippet.
+The local-only exact /readyz location remains mandatory for HTTPS release
+verification. The parser rejects additional locations, dynamic changes
+to forwarding, unexpected trust rules and alternate proxy destinations.
+It checks the site topology against repository snippets. It does not read
+arbitrary local includes or prove that the installed bytes match them.
+Do not pass a concatenated nginx -T dump as a single site.
+
+The repository rules cover ordered dispatch and mutation cases. The
+disposable Nginx fixture exercises exact, longest prefix, ^~ and first regex
+selection, explicit method denials, the signed callback shape, all admitted
+method/path samples, local fallback, and separately dry-run and enforced
+limits. The deployment VM also starts a second disposable Nginx on loopback,
+preserves TLS verification and compares asset responses with the real
+production-profile Rust process on PostgreSQL. The admin/owner, CSRF, relay,
+write and rate policies remain checked in RIL-08 and the Rust tests.
+Operator diagnostics keep their independent authentication boundary.
+No new web endpoint exposes reports, raw logs or configuration.
+
+## Production prerequisites, not performed by CI
+
+1. Confirm the deployed SHA, Ubuntu update and reboot requirements, recovery
+   access and usable backups. Record the current TLS site hash, actual include
+   paths, proxy trust, logging permissions, free space and rollback files.
+2. Run the existing release checks on the final main SHA. Verify the trusted
+   edge helper supports both signed fallback namespaces before changing URLs.
+   Keep the signed app, fallback and matching perimeter map together during
+   switch and rollback. The previous map cannot serve renamed asset paths.
+3. Review the real site and inherited settings. Compare installed includes
+   byte-for-byte with the approved candidate. Retain the local readiness
+   exception, TLS/HSTS, staging noindex and private responses. Verify with
+   nginx -t, the existing RIL exposure audit and the scoped SEO audit.
+4. Only with separate approval, apply changes following the existing managed
+   rollout. Verify local and external readiness boundaries, public asset
+   delivery, authenticated pages, sitemap and fallback. Roll back all affected
+   pointers and the perimeter configuration together on a mismatch.
+5. Review the observation window before enforcing any limits. Follow the
+   [S060 activation gates](../contracts/seo-policy-v1.md) separately. A clean
+   local audit never authorizes indexing or activation.
