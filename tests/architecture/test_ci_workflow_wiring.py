@@ -93,7 +93,7 @@ class WorkflowWiringTests(unittest.TestCase):
                     "image: ${{ matrix.shard == 'foundation' && 'public.ecr.aws/docker/library/postgres:18' || '' }}",
                 )
                 self.assertNotEqual(manual, expected)
-                self.assertEqual(sections[job_id], expected)
+                self.assertEqual(sections[job_id].rstrip("\n"), expected.rstrip("\n"))
 
     def test_rec13_matrix_preserves_current_history_and_scale(self):
         script_path = ROOT / "tools/rec13_browser_acceptance.sh"
@@ -321,21 +321,25 @@ class WorkflowWiringTests(unittest.TestCase):
 
         script = ROOT / "tools/ci_prepare_chromium.sh"
         code = script.read_text()
-        self.assertEqual(code.count("npm install --no-save playwright@1.56.1"), 1)
+        self.assertEqual(code.count('npm install --no-save "playwright@$version"'), 1)
+        self.assertIn('version="${TOR_CI_PLAYWRIGHT_VERSION:-1.56.1}"', code)
+        self.assertIn("1.56.1|1.61.0)", code)
         self.assertEqual(code.count("npx playwright install --only-shell chromium"), 1)
         self.assertEqual(code.count("chromium.launch({headless:true})"), 1)
         self.assertNotIn("--with-deps", code)
         subprocess.run(["bash", "-n", str(script)], check=True)
-        for args, fail, expected, exit_code in (
-            (["install"], "", ["npm", "npx"], 0),
-            (["install-and-probe"], "", ["npm", "npx", "node"], 0),
-            ([], "", [], 2),
-            (["invalid"], "", [], 2),
-            (["install-and-probe"], "npm", ["npm"], 9),
-            (["install-and-probe"], "npx", ["npm", "npx"], 9),
-            (["install-and-probe"], "node", ["npm", "npx", "node"], 9),
+        for args, fail, expected, exit_code, version in (
+            (["install"], "", ["npm", "npx"], 0, ""),
+            (["install-and-probe"], "", ["npm", "npx", "node"], 0, "1.56.1"),
+            (["install-and-probe"], "", ["npm", "npx", "node"], 0, "1.61.0"),
+            ([], "", [], 2, ""),
+            (["invalid"], "", [], 2, ""),
+            (["install"], "", [], 2, "latest"),
+            (["install-and-probe"], "npm", ["npm"], 9, ""),
+            (["install-and-probe"], "npx", ["npm", "npx"], 9, "1.61.0"),
+            (["install-and-probe"], "node", ["npm", "npx", "node"], 9, "1.61.0"),
         ):
-            with self.subTest(args=args, fail=fail):
+            with self.subTest(args=args, fail=fail, version=version):
                 with tempfile.TemporaryDirectory() as tmp:
                     root = Path(tmp)
                     trace = root / "trace"
@@ -349,14 +353,15 @@ class WorkflowWiringTests(unittest.TestCase):
                         exe.chmod(0o700)
                     result = subprocess.run(
                         ["/bin/bash", str(script), *args],
-                        env={"PATH": tmp, "TRACE": str(trace), "FAIL": fail},
+                        env={"PATH": tmp, "TRACE": str(trace), "FAIL": fail,
+                             **({"TOR_CI_PLAYWRIGHT_VERSION": version} if version else {})},
                         capture_output=True, text=True, check=False,
                     )
                     commands = trace.read_text().splitlines() if trace.exists() else []
                     self.assertEqual([c.split()[0] for c in commands], expected)
                     self.assertEqual(result.returncode, exit_code)
                     if "npm" in expected:
-                        self.assertEqual(commands[0], "npm install --no-save playwright@1.56.1")
+                        self.assertEqual(commands[0], "npm install --no-save playwright@" + (version or "1.56.1"))
                     if "npx" in expected:
                         self.assertEqual(commands[1], "npx playwright install --only-shell chromium")
                     if "node" in expected:
@@ -398,7 +403,10 @@ class WorkflowWiringTests(unittest.TestCase):
         self.assertIn("npm install --prefix", script)
         self.assertIn("install --only-shell chromium", script)
         self.assertNotIn("install --with-deps chromium", script)
-        self.assertIn("require('playwright/package.json').version !== '1.56.1'", script)
+        self.assertIn("require('playwright/package.json').version !== process.argv[1]", script)
+        self.assertIn('ci_playwright_version="${TOR_CI_PLAYWRIGHT_VERSION:-1.56.1}"', script)
+        self.assertIn('playwright@$ci_playwright_version', script)
+        self.assertIn("1.56.1|1.61.0)", script)
         self.assertIn("p.chromium.launch({headless:true}).then(b=>b.close())", script)
         self.assertNotIn("p.chromium.executablePath()", script)
         self.assertIn('NODE_PATH="$node_path"', script)
@@ -458,7 +466,7 @@ class WorkflowWiringTests(unittest.TestCase):
                 self.assertIn("          bash tools/ci_prepare_chromium.sh install\n", step)
                 self.assertIn("npx playwright install --with-deps --only-shell chromium", step)
                 self.assertIn('p.chromium.launch({headless:true})', step)
-                self.assertIn('version !== "1.56.1"', step)
+                self.assertIn('version !== (process.env.TOR_CI_PLAYWRIGHT_VERSION || "1.56.1")', step)
                 self.assertIn("if ! chromium_probe; then", step)
                 self.assertEqual(step.count("          chromium_probe\n"), 1)
                 self.assertLess(
@@ -940,6 +948,14 @@ class WorkflowWiringTests(unittest.TestCase):
                             self.assertTrue("ubuntu26-pg18" in body or "native-pg18-ubuntu26-v1" in body)
         self.assertIn("lane: [current, historical]", required["pg-rec-browser"])
         self.assertIn("lane: [paid, free, import]", required["paid-private-e2e"])
+        for name in ("pg-rec-browser", "reader-browser", "author-cover"):
+            self.assertIn("TOR_CI_PLAYWRIGHT_VERSION: '1.61.0'", required[name])
+            self.assertIn("TOR_CI_PLAYWRIGHT_VERSION: '1.61.0'",
+                          job_sections((WORKFLOWS / names[name]).read_text())[name])
+        self.assertIn("matrix.shard == 'foundation' && '1.56.1' || '1.61.0'",
+                      required["postgres-runtime"])
+        for name in ("visual", "paid-private-e2e", "s3-cover-build"):
+            self.assertNotIn("TOR_CI_PLAYWRIGHT_VERSION:", required[name])
         for name in ("s3-cover-build", "paid-private-e2e", "sealed-remote-copy", "purchased-v1-recovery"):
             self.assertIn("runs-on: ubuntu-24.04", required[name])
             self.assertIn("image: public.ecr.aws/docker/library/postgres:18", required[name])
@@ -949,7 +965,7 @@ class WorkflowWiringTests(unittest.TestCase):
         mirror = (ROOT / "tools/ci_prepare_ubuntu_mirror.sh").read_text()
         self.assertIn("24.04) flow_ci_codename=noble", mirror)
         self.assertIn("26.04) flow_ci_codename=resolute", mirror)
-        self.assertIn('gpgv "$flow_ci_keyring"', mirror)
+        self.assertIn('gpgv --keyring "$flow_ci_keyring" "$flow_ci_dir/metadata"', mirror)
         self.assertIn('"$flow_ci_codename-security"', mirror)
         subprocess.run(["bash", "-n", str(ROOT / "tools/ci_prepare_ubuntu_mirror.sh")], check=True)
 

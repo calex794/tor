@@ -176,6 +176,7 @@ jobs:
       CARGO_PROFILE_TEST_DEBUG: '0'
       PGHOST: 127.0.0.1
       PGPORT: 5432
+      TOR_CI_PLAYWRIGHT_VERSION: ${{ matrix.shard == 'foundation' && '1.56.1' || '1.61.0' }}
       PGUSER: postgres
       PGDATABASE: postgres
       PGPASSWORD: tor-ci-postgres
@@ -546,6 +547,7 @@ jobs:
     env:
       PGHOST: 127.0.0.1
       PGPORT: 5432
+      TOR_CI_PLAYWRIGHT_VERSION: '1.61.0'
       PGUSER: postgres
       PGDATABASE: postgres
       PGPASSWORD: isolated-ci-only
@@ -672,6 +674,7 @@ jobs:
     env:
       PGHOST: 127.0.0.1
       PGPORT: 5432
+      TOR_CI_PLAYWRIGHT_VERSION: '1.61.0'
       PGUSER: postgres
       PGDATABASE: postgres
       PGPASSWORD: tor-reader-ci-superuser
@@ -747,7 +750,7 @@ jobs:
           # existing dependency-install path rather than a skipped browser test.
           bash tools/ci_prepare_chromium.sh install
           chromium_probe() {
-            node -e 'const p=require("playwright"); if(require("playwright/package.json").version !== "1.56.1") process.exit(1); p.chromium.launch({headless:true}).then(browser=>browser.close()).catch(error=>{console.error(error);process.exit(1)})'
+            node -e 'const p=require("playwright"); if(require("playwright/package.json").version !== (process.env.TOR_CI_PLAYWRIGHT_VERSION || "1.56.1")) process.exit(1); p.chromium.launch({headless:true}).then(browser=>browser.close()).catch(error=>{console.error(error);process.exit(1)})'
           }
           if ! chromium_probe; then
             echo "Headless Chromium needs OS libraries; use verified Ubuntu fallback"
@@ -930,6 +933,7 @@ jobs:
     env:
       PGHOST: 127.0.0.1
       PGPORT: 5432
+      TOR_CI_PLAYWRIGHT_VERSION: '1.61.0'
       PGUSER: postgres
       PGDATABASE: postgres
       PGPASSWORD: tor-cover-browser-ci-superuser

@@ -57,6 +57,7 @@ jobs:
       CARGO_PROFILE_TEST_DEBUG: '0'
       PGHOST: 127.0.0.1
       PGPORT: 5432
+      TOR_CI_PLAYWRIGHT_VERSION: ${{ matrix.shard == 'foundation' && '1.56.1' || '1.61.0' }}
       PGUSER: postgres
       PGDATABASE: postgres
       PGPASSWORD: tor-ci-postgres
