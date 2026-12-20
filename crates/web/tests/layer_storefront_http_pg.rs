@@ -276,11 +276,12 @@ async fn d_05_newboo_layer_offer_form_ledger_and_private_library() {
     assert_eq!(public.headers()[header::CACHE_CONTROL], "no-store");
     let public = html(public).await;
     assert!(public.contains("layers-public-layout"));
+    assert!(public.contains("tor-package-hero"));
     assert!(public.contains("&lt;script&gt;alert(1)&lt;/script&gt;"));
     assert!(public.contains("Пакет &lt;b&gt;автора&lt;/b&gt;"));
     assert!(!public.contains("SECRET-DRAFT-LAYER"));
     assert!(!public.contains("layer-purchase-form"));
-    assert!(public.contains("Войти и приобрести доступ"));
+    assert!(public.contains("Войти и подписаться"));
 
     let buyer_page = get(&app, &path, Some(&buyer_token)).await;
     assert_eq!(buyer_page.status(), StatusCode::OK);
@@ -493,7 +494,7 @@ async fn d_05_newboo_layer_offer_form_ledger_and_private_library() {
         })
         .expect("lifetime upgrade must receive CSRF cookie");
     let upgrade_page = html(upgrade_reply).await;
-    assert!(upgrade_page.contains("Купить бессрочный доступ"));
+    assert!(upgrade_page.contains("Подписаться бессрочно"));
     assert!(upgrade_page.contains("layer-purchase-form"));
     let upgrade_csrf = input(&upgrade_page, "csrf_token");
     assert_eq!(upgrade_csrf, upgrade_cookie);

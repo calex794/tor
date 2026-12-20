@@ -1621,3 +1621,61 @@ img.home-spotlight-card__cover {
 .site-header-search__history-heading button, .site-header-search__history-row button { flex: 0 0 auto; border: 0; background: transparent; color: var(--text-muted); cursor: pointer; padding: 4px; }
 .site-header-search__history:not([hidden]) { border-bottom: 1px solid var(--border-color); margin-bottom: 6px; }
 @media (max-width: 480px) { .site-header-search__popular { grid-template-columns: minmax(0, 1fr); } }
+
+/* COLLECTION-V1 / PACKAGE-V1 public surfaces. */
+.tor-public-surface .container { min-width: 0; }
+.tor-public-breadcrumbs { margin-bottom: 12px; font-size: 13px; color: var(--text-muted); }
+.tor-public-hero, .tor-package-hero {
+  display: grid; grid-template-columns: minmax(0,310px) minmax(0,1fr);
+  align-items: center; gap: 24px; padding: 24px; margin-bottom: 20px;
+  border: 1px solid var(--border-color); border-radius: var(--radius-lg);
+  background: linear-gradient(120deg,color-mix(in srgb,var(--primary-color) 7%,var(--bg-surface)),var(--bg-surface));
+}
+.tor-public-heading, .tor-package-hero .ui-page-header__content { min-width: 0; overflow-wrap: anywhere; }
+.tor-public-heading h1 { margin: 4px 0 12px; line-height: 1.2; }
+.tor-public-kicker { color: var(--text-muted); font-size: 13px; margin: 0; }
+.tor-public-description { white-space: pre-wrap; overflow-wrap: anywhere; }
+.tor-public-meta-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.tor-public-meta-row > * { padding: 5px 10px; border-radius: 999px; background: var(--bg-surface); border: 1px solid var(--border-color); font-size: 13px; }
+.tor-public-rating { color: var(--text-main); text-decoration: none; font-weight: 700; }
+.tor-public-fan { display: flex; align-items: center; justify-content: center; min-height: 150px; padding: 10px 12px; }
+.tor-public-fan:empty { display: none; }
+.tor-public-hero:has(.tor-public-fan:empty) { grid-template-columns: minmax(0,1fr); }
+.tor-public-fan__item { display: block; width: min(22%,82px); flex-shrink: 0; margin-left: -10px; transform: rotate(-5deg); }
+.tor-public-fan__item:nth-child(even) { transform: rotate(5deg); }
+.tor-public-fan__item:first-child { margin-left: 0; }
+.tor-public-fan__item .book-mini-card__cover { box-shadow: 0 8px 18px rgba(0,0,0,.13); border: 1px solid var(--border-color); }
+.tor-public-panel { min-width: 0; padding: 20px; margin: 16px 0; background: var(--bg-surface); border: 1px solid var(--border-color); border-radius: var(--radius-lg); }
+.tor-public-panel h2 { font-size: var(--tor-type-section); margin: 0 0 16px; }
+.tor-public-books { display: grid; grid-template-columns: repeat(auto-fill,minmax(128px,1fr)); gap: 14px; align-items: start; }
+.tor-public-books > .ui-empty-state { grid-column: 1 / -1; }
+.tor-public-book { min-width: 0; padding: 9px; border: 1px solid var(--border-color); border-radius: var(--radius-md); background: var(--bg-secondary); }
+.tor-public-book__link { display: block; color: var(--text-main); text-decoration: none; }
+.tor-public-book__title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; line-height: 1.35; min-height: 2.7em; margin: 8px 0 0; font-weight: 650; }
+.tor-public-book form { margin-top: 6px; }
+.tor-public-book form button { width: 100%; }
+.tor-collection-manage summary, .tor-collection-delete summary { cursor: pointer; font-weight: 650; }
+.tor-collection-manage form, .tor-collection #collection-feedback form:not(.tor-collection-stars) { display: grid; gap: 8px; margin: 12px 0; }
+.tor-collection-manage :is(input:not([type=hidden]),select), .tor-collection textarea { box-sizing: border-box; display: block; width: 100%; min-width: 0; max-width: 100%; padding: 9px 11px; border: 1px solid var(--border-color); border-radius: var(--radius-md); background: var(--bg-surface); color: var(--text-main); font: inherit; }
+.tor-collection-stars { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 16px; }
+.tor-collection-star { min-width: 44px; min-height: 44px; padding: 6px; background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: var(--radius-md); color: var(--text-muted); font-size: 23px; cursor: pointer; }
+.tor-collection-star.is-selected, .tor-collection-star:hover { color: #b98624; }
+.tor-collection .collection-comments { list-style: none; padding: 0; margin: 16px 0 0; }
+.tor-collection .collection-comments li { border-top: 1px solid var(--border-color); padding: 14px 0; overflow-wrap: anywhere; }
+.tor-collection .collection-comments p { white-space: pre-wrap; }
+.tor-public-surface :is(a,button,input,textarea,select):focus-visible { outline: 2px solid var(--primary-color); outline-offset: 3px; }
+.tor-public-surface .tor-package-hero { grid-template-columns: minmax(100px,170px) minmax(0,1fr) auto; align-items: center; }
+.tor-package-hero .layer-cover__image { width: 100%; margin: 0; }
+.layer-cover__placeholder { display: grid; place-items: center; width: 100%; aspect-ratio: 2/3; background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: var(--radius-md); color: var(--text-muted); }
+.tor-public-surface .layer-storefront-books { grid-template-columns: repeat(auto-fill,minmax(125px,1fr)); }
+.tor-public-surface .layer-storefront-book { display: flex; flex-direction: column; align-items: stretch; min-width: 0; gap: 8px; }
+.tor-public-surface .layer-storefront-book__cover { width: 100%; height: auto; aspect-ratio: 2/3; }
+.tor-public-surface .layer-storefront-book__title { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; line-height: 1.35; min-height: 2.7em; }
+@media (max-width: 760px) {
+  .tor-public-hero, .tor-public-surface .tor-package-hero { grid-template-columns: minmax(0,1fr); padding: 16px; gap: 14px; }
+  .tor-package-hero__cover { width: min(132px,100%); }
+  .tor-package-hero > .ui-button { justify-self: start; }
+  .tor-public-fan { min-height: 0; }
+  .tor-public-panel { padding: 14px; }
+  .tor-public-books, .tor-public-surface .layer-storefront-books { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 9px; }
+}

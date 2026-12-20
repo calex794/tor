@@ -366,6 +366,9 @@ async fn s009_collections_real_http_create_select_hide_publish_replay_and_delete
     );
     let public_html = html(send(&app, "GET", &path, "", "").await).await;
     assert!(public_html.contains("PublicShelves"));
+    assert!(public_html.contains("tor-public-hero"));
+    assert!(public_html.contains("tor-public-books"));
+    assert!(!public_html.contains("tor-collection-manage"));
     assert!(public_html.contains(&title));
     assert!(
         !public_html.contains("name=\"expected_revision\""),

@@ -109,16 +109,16 @@ pub fn offer_page(
         write!(
             action,
             "<div class=\"layer-offer\"><a class=\"layer-offer__box layer-offer__box--button\" href=\"/login\">{price_card}
-             <span class=\"layer-offer__meta\">Войти и приобрести доступ</span></a></div>"
+             <span class=\"layer-offer__meta\">Войти и подписаться</span></a></div>"
         )
         .expect("String");
     } else if let (Some(csrf), Some(key)) = (csrf, key) {
         let button = if offer.has_access && offer.term_kind == "lifetime" {
-            "Купить бессрочный доступ"
+            "Подписаться бессрочно"
         } else if offer.has_access {
             "Продлить ещё на 30 дней"
         } else {
-            "Приобрести пакет"
+            "Подписаться"
         };
         write!(
             action,
@@ -155,14 +155,18 @@ pub fn offer_page(
     } else {
         ""
     };
+    let package_cover = if package_cover.is_empty() {
+        r#"<div class="layer-cover__placeholder" aria-hidden="true">Пакет</div>"#.to_owned()
+    } else {
+        package_cover
+    };
     let content = format!(
-        "<section class=\"layers-page\"><div class=\"container\">
-         <header class=\"ui-page-header ui-page-header--stackable\"><div class=\"ui-page-header__content\"><p class=\"ui-page-header__kicker\">Пакет доступа</p>
+        "<section class=\"layers-page tor-public-surface\"><div class=\"container\">
+         <header class=\"ui-page-header ui-page-header--stackable tor-package-hero\"><div class=\"tor-package-hero__cover\">{package_cover}</div><div class=\"ui-page-header__content\"><p class=\"ui-page-header__kicker\">Пакет доступа</p>
          <h1 class=\"ui-page-header__title\">{title}</h1>
          <p class=\"ui-page-header__text\">Книги автора в одном пакете. Условия доступа указаны до оплаты.</p></div>
          <a class=\"ui-button ui-button--ghost\" href=\"#layer-purchase\">К условиям покупки</a></header>
          {notice}
-         {package_cover}
          <div class=\"layers-public-layout\">
            <section class=\"layer-panel\" aria-labelledby=\"layer-books-title\">
              <h2 id=\"layer-books-title\">Состав пакета</h2>
@@ -350,7 +354,7 @@ mod tests {
         assert!(!page.contains("<script>alert"));
         assert!(!page.contains("<img src=x>"));
         let guest = offer_page(&offer, None, None, None, false, true).0;
-        assert!(guest.contains("Войти и приобрести доступ"));
+        assert!(guest.contains("Войти и подписаться"));
         assert_eq!(guest.matches("class=\"layer-offer__box").count(), 1);
         assert!(!guest.contains("csrf_token"));
         let without_cover = offer_page(&offer, None, None, None, false, false).0;
@@ -364,7 +368,7 @@ mod tests {
         assert!(!selected.contains("/layers/8/cover/main.webp"));
         let disabled_guest = offer_page(&offer, None, None, None, false, false).0;
         assert!(disabled_guest.contains("Покупка временно отключена"));
-        assert!(!disabled_guest.contains("Войти и приобрести доступ"));
+        assert!(!disabled_guest.contains("Войти и подписаться"));
     }
 
     #[test]
@@ -469,7 +473,7 @@ mod tests {
         };
         let upgrade = offer_page(&offer, Some(12), Some("csrf"), Some("key"), false, true).0;
         assert!(upgrade.contains("layer-purchase-form"));
-        assert!(upgrade.contains("Купить бессрочный доступ"));
+        assert!(upgrade.contains("Подписаться бессрочно"));
         assert!(!upgrade.contains("Этот пакет уже доступен"));
 
         // Once the lifetime term is paid, all further checkout paths are hidden.
