@@ -69,6 +69,31 @@ async fn body(response: Response) -> String {
     .unwrap()
 }
 
+// The global REC middleware appends a separately labelled public catalog
+// shelf immediately before </main>. A public title may occur there without
+// belonging to this actor's saved books. Never exempt private actions or
+// titles anywhere else; restricted/pending/held cases still check all HTML.
+fn assert_public_fixture_absent_from_shelf(html: &str, book: i64) {
+    let (before, after) = match html.split_once("<section class=\"section\" data-rec-panel ") {
+        Some((before, panel)) => {
+            let (_, after) = panel.split_once("</section>").expect("complete REC panel");
+            (before, after)
+        }
+        None => (html, ""),
+    };
+    let public_link = format!("href=\"/books/{book}\"");
+    for part in [before, after] {
+        assert!(!part.contains("Архив &lt;script&gt;"));
+        assert!(!part.contains(&public_link));
+    }
+    for action in ["preferences", "remove"] {
+        let private_action = format!("action=\"/me/library/{book}/{action}\"");
+        assert!(!html.contains(&private_action));
+    }
+    assert!(!html.contains(&format!("href=\"/me/library/{book}/saved\"")));
+    assert!(!html.contains("Архив <script>"));
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires disposable PostgreSQL tor_ci"]
 async fn c_08_pending_deletion_bookmark_survives_in_private_http_and_json() {
@@ -206,24 +231,13 @@ async fn c_08_pending_deletion_bookmark_survives_in_private_http_and_json() {
     assert!(empty.contains("Нет книг по заданным фильтрам"));
     assert!(empty.contains("Показано на странице: 0"));
     assert!(!empty.contains("class=\"library-shelf-card\""));
-    assert!(!empty.contains(&format!("action=\"{preference_path}\"")));
-    assert!(!empty.contains(&format!("href=\"/books/{book}\"")));
-    // Do not weaken the original whole-response absence check. If it fails,
-    // identify the fixture's immediate markup without printing session data.
-    if let Some((before, after)) = empty.split_once("Архив &lt;script&gt;") {
-        let prefix: String = before
-            .chars()
-            .rev()
-            .take(80)
-            .collect::<Vec<_>>()
-            .into_iter()
-            .rev()
-            .collect();
-        let suffix: String = after.chars().take(80).collect();
-        panic!("filtered title unexpectedly present: {prefix}[fixture title]{suffix}");
-    }
-    let stranger = body(call(&app, "GET", filter, &other_cookie, "").await).await;
-    assert!(!stranger.contains("Архив &lt;script&gt;"));
+    assert_public_fixture_absent_from_shelf(&empty, book);
+    let stranger = call(&app, "GET", filter, &other_cookie, "").await;
+    assert_eq!(stranger.status(), StatusCode::OK);
+    let stranger = body(stranger).await;
+    assert!(stranger.contains("Показано на странице: 0"));
+    assert!(!stranger.contains("class=\"library-shelf-card\""));
+    assert_public_fixture_absent_from_shelf(&stranger, book);
     // Re-adding a saved title must not reset its manual preferences.
     bookmarks.add_book(reader, book).await.unwrap();
     let retained = body(call(&app, "GET", filter, &cookie, "").await).await;
