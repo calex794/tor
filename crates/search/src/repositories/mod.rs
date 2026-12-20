@@ -11,6 +11,7 @@ pub mod seo_chapter_candidates;
 pub mod seo_chapter_checkpoint;
 pub mod seo_chapter_evidence;
 pub mod seo_provider;
+pub mod seo_rollout;
 pub mod showcases;
 
 pub use quick_suggestions::QuickSuggestion;

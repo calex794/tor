@@ -49,15 +49,24 @@ impl ChapterPublication {
         })
     }
 
-    pub(crate) fn sitemap(&self) -> ChapterSitemap {
+    pub(crate) async fn sitemap(
+        &self,
+        search: &tor_search::PgSearch,
+    ) -> Result<ChapterSitemap, SearchError> {
+        let rollout = tokio::time::timeout(
+            std::time::Duration::from_secs(4),
+            search.seo_rollout(self.generation),
+        )
+        .await
+        .map_err(|_| SearchError::Unavailable)??;
         ChapterSitemap::new(
             SeoMode::Public,
             true,
             true,
             self.origin.clone(),
-            self.generation,
+            rollout.active,
         )
-        .expect("validated chapter publication")
+        .ok_or(SearchError::Unavailable)
     }
 
     pub(crate) async fn prepare(

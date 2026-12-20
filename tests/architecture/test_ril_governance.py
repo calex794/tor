@@ -49,6 +49,38 @@ class RilGovernanceTests(unittest.TestCase):
     def test_current_registration_and_guards_are_consistent(self):
         self.assertEqual([], check(self.root))
 
+    def test_library_preferences_require_actor_bound_call(self):
+        self.mutate("crates/web/src/auth/library_actions.rs",
+                    ".set_shelf_preference(actor, &digest, book_id, preference)",
+                    ".set_shelf_preference(1, &digest, book_id, preference)")
+        self.assert_detected("POST /me/library/{id}/preferences [library_actions::browser_preferences]: missing actor-bound scoped repository call")
+
+    def test_library_preferences_require_live_session(self):
+        self.mutate("crates/reading/src/repositories/library/shelf.rs",
+                    "sess.revoked_at IS NULL", "TRUE",
+                    start="pub async fn set_shelf_preference(")
+        self.assert_detected("POST /me/library/{id}/preferences [library_actions::browser_preferences]: missing actor-bound scoped repository call")
+
+    def test_library_preferences_require_eligibility(self):
+        self.mutate("crates/reading/src/repositories/library/shelf.rs",
+                    "shelf_eligibility!()", '"AND TRUE"',
+                    start="pub async fn set_shelf_preference(")
+        self.assert_detected("POST /me/library/{id}/preferences [library_actions::browser_preferences]: missing actor-bound scoped repository call")
+
+    def test_seo_rollout_requires_a_live_admin(self):
+        self.mutate("crates/web/src/auth/admin_seo.rs", "!actor.administrator", "false")
+        self.assert_detected("S060 requires administrator")
+
+    def test_seo_rollout_requires_a_revision_and_audit(self):
+        self.mutate("crates/search/src/repositories/seo_rollout.rs",
+                    "INSERT INTO seo_chapter_rollout_audit", "SELECT")
+        self.assert_detected("S060 requires administrator")
+
+    def test_seo_rollout_cannot_skip_csrf(self):
+        self.mutate("crates/web/src/auth/admin_seo.rs",
+                    "state.cookies.valid_csrf(&headers, csrf)", "true")
+        self.assert_detected("missing Origin+CSRF rejection")
+
     def test_refund_rejection_requires_live_role(self):
         self.mutate("crates/web/src/auth/admin_refund_review/rejection.rs",
                     "if !verified.administrator", "if false")
