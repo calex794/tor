@@ -220,6 +220,30 @@ async fn catalog_v5_real_chapter_price_and_range_match_before_pagination() {
         tag: None,
         fandom: None,
     };
+    // A free chapter and a paid chapter on the same book cannot
+    // independently satisfy an incompatible price range.
+    for (price, low, high, expected) in [
+        ("", 100, 100, 2),
+        ("", 0, 0, 2),
+        ("", 0, 100, 3),
+        ("paid", 100, 100, 2),
+        ("paid", 0, 99, 0),
+        ("free", 0, 0, 2),
+        ("free_only", 0, 0, 1),
+        ("free", 100, 100, 0),
+    ] {
+        let extra = CatalogExtra::parse(CatalogExtraInput {
+            price: Some(price),
+            price_min: Some(low),
+            price_max: Some(high),
+            ..CatalogExtraInput::default()
+        })
+        .unwrap();
+        let scoped = PgSearch::new(pool.clone())
+            .with_catalog_extra(&extra)
+            .unwrap();
+        assert_eq!(scoped.count_catalog(facets).await.unwrap(), expected);
+    }
     for (price, min, max, expected) in [
         (Some("free"), Some("1"), None, vec![ids[0], ids[1]]),
         (Some("paid"), None, None, vec![ids[1], ids[2]]),

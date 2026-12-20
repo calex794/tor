@@ -14,6 +14,10 @@ pub struct CatalogExtraInput<'a> {
     pub min_chapters: Option<&'a str>,
     pub max_chapters: Option<&'a str>,
     pub price: Option<&'a str>,
+    pub exclude_fandoms: Option<&'a str>,
+    pub library: Option<&'a str>,
+    pub price_min: Option<i64>,
+    pub price_max: Option<i64>,
     pub translator: Option<&'a str>,
 }
 
@@ -29,6 +33,10 @@ pub struct CatalogExtra {
     pub min_chapters: Option<u32>,
     pub max_chapters: Option<u32>,
     pub price: Option<String>,
+    pub exclude_fandoms: Vec<String>,
+    pub library: Option<String>,
+    pub price_min: Option<i64>,
+    pub price_max: Option<i64>,
     pub translator: Option<String>,
 }
 
@@ -95,7 +103,22 @@ impl CatalogExtra {
             Some(value @ ("free" | "paid" | "free_only")) => Some(value.to_owned()),
             Some(_) => return Err(SearchError::Invalid),
         };
+        let library = match raw.library {
+            None | Some("") => None,
+            Some(v @ ("saved" | "not_saved" | "reading" | "read" | "unread")) => Some(v.to_owned()),
+            Some(_) => return Err(SearchError::Invalid),
+        };
+        if raw.price_min.is_some_and(|v| v < 0)
+            || raw.price_max.is_some_and(|v| v < 0)
+            || raw.price_min.zip(raw.price_max).is_some_and(|(a, b)| a > b)
+        {
+            return Err(SearchError::Invalid);
+        }
         Ok(Self {
+            library,
+            price_min: raw.price_min,
+            price_max: raw.price_max,
+            exclude_fandoms: terms(raw.exclude_fandoms)?,
             original_language: normalize_language(raw.original_language)?,
             project_status,
             include_genres: terms(raw.include_genres)?,
@@ -120,13 +143,38 @@ impl CatalogExtra {
             && self.exclude_tags.is_empty()
             && self.min_chapters.is_none()
             && self.max_chapters.is_none()
+            && self.exclude_fandoms.is_empty()
+            && self.library.is_none()
+            && self.price_min.is_none()
+            && self.price_max.is_none()
             && self.price.is_none()
             && self.translator.is_none()
     }
 
     /// Canonical URL values, including all selected terms. No cursor state.
     pub fn parameters(&self) -> Vec<(&'static str, &'static str, String)> {
+        let pc = |n: i64| format!("{}.{:02}", n / 100, n % 100);
         [
+            (
+                "price_min",
+                "Цена от, PC",
+                self.price_min.map(pc).unwrap_or_default(),
+            ),
+            (
+                "price_max",
+                "Цена до, PC",
+                self.price_max.map(pc).unwrap_or_default(),
+            ),
+            (
+                "library",
+                "Библиотека",
+                self.library.clone().unwrap_or_default(),
+            ),
+            (
+                "exclude_fandoms",
+                "Без фэндомов",
+                self.exclude_fandoms.join(","),
+            ),
             (
                 "original_language",
                 "Язык оригинала",
@@ -203,6 +251,32 @@ mod tests {
 #[cfg(test)]
 mod range_tests {
     use super::*;
+
+    #[test]
+    fn personal_and_pc_limits_are_canonical() {
+        let extra = CatalogExtra::parse(CatalogExtraInput {
+            price_min: Some(125),
+            price_max: Some(150),
+            exclude_fandoms: Some("Marvel,marvel"),
+            library: Some("reading"),
+            ..CatalogExtraInput::default()
+        })
+        .unwrap();
+        assert_eq!(extra.exclude_fandoms, ["marvel"]);
+        assert!(extra
+            .parameters()
+            .iter()
+            .any(|(k, _, v)| *k == "price_min" && v == "1.25"));
+        for (min, max, library) in [(2, 1, "read"), (-1, 0, "saved"), (0, 0, "other")] {
+            assert!(CatalogExtra::parse(CatalogExtraInput {
+                price_min: Some(min),
+                price_max: Some(max),
+                library: Some(library),
+                ..CatalogExtraInput::default()
+            })
+            .is_err());
+        }
+    }
 
     #[test]
     fn catalog_range_and_payment_validate_before_sql() {

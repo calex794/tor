@@ -93,7 +93,7 @@ pub(super) fn render(request: &CatalogPageQuery<'_>, display: CatalogDisplay<'_>
         .replace("<!--AGE_OPTIONS-->", &age_options)
         .replace(
             "<!--EXTRA_FIELDS-->",
-            &super::extra_filters::render(display.extra),
+            &super::extra_filters::render(display.extra, display.age_access.authenticated),
         )
         .replace("<!--ADVANCED_OPEN-->", " open")
         .replace("<!--FILTER_COUNT-->", &count)

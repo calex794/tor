@@ -57,6 +57,8 @@ function reserved(owner) {
 }
 async function reserve(page, owner, amount, minor) {
   await page.goto(base + '/me/finance');
+  assert.equal(await page.locator('.finance-totals dd strong').count(), 3);
+  assert.equal(await page.locator('.finance-totals dd strong').filter({ hasText: 'PC' }).count(), 3);
   await page.getByLabel('Сумма резерва (PC)').fill(amount);
   const response = page.waitForResponse(r =>
     r.url() === base + '/me/finance' && r.request().method() === 'POST');
@@ -162,6 +164,15 @@ async function device(browser, label, width, height) {
     assert.equal(await authorPage.locator('form[action="/me/finance"]').count(), 0);
     assert.ok(await authorPage.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
     assert((await authorPage.locator('main').innerText()).includes('банковский перевод не подтверждён'));
+    const number = authorPage.locator('#finance-number');
+    await number.fill(String(first));
+    await authorPage.locator('.finance-search button').click();
+    await authorPage.waitForURL('**/me/finance?tab=payouts&number=' + first);
+    assert.ok((await authorPage.locator('.finance-operations').innerText()).includes('Заявка №' + first));
+    await number.fill('9223372036854775807');
+    await authorPage.locator('.finance-search button').click();
+    await authorPage.getByText('В последних операциях такого номера нет.').waitFor();
+    assert.equal(await authorPage.locator('.finance-totals dd strong').count(), 3);
     pg("UPDATE account_roles SET is_active=false WHERE user_id=" + admin + " AND role='administrator'");
     assert.equal((await post(data)).status(), 404, 'revoked administrator must lose access');
     assert.equal(balance(owner), '400');

@@ -38,6 +38,7 @@ impl CatalogAge {
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct CatalogAgeAccess {
+    pub authenticated: bool,
     pub adult: bool,
     pub pro_adult: bool,
 }

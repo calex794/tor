@@ -37,6 +37,10 @@ pub(super) struct CatalogQuery {
     max_chapters: Option<String>,
     price: Option<String>,
     translator: Option<String>,
+    exclude_fandoms: Option<String>,
+    library: Option<String>,
+    price_min: Option<String>,
+    price_max: Option<String>,
 }
 /// Guard page-number presentation from impossible navigation states.
 fn requested_page(query: &CatalogQuery) -> Result<u32, StatusCode> {
@@ -84,7 +88,17 @@ pub(super) async fn catalog(
         if age.is_some_and(|age| !age_access.allows(age)) {
             return Err(StatusCode::FORBIDDEN);
         }
+        let pc = |v: Option<&str>| {
+            v.filter(|raw| !raw.trim().is_empty())
+                .map(crate::pc_amount::parse_pc)
+                .transpose()
+                .map_err(|_| StatusCode::BAD_REQUEST)
+        };
         let extra = CatalogExtra::parse(CatalogExtraInput {
+            library: query.library.as_deref(),
+            exclude_fandoms: query.exclude_fandoms.as_deref(),
+            price_min: pc(query.price_min.as_deref())?,
+            price_max: pc(query.price_max.as_deref())?,
             original_language: query.original_language.as_deref(),
             project_status: query.project_status.as_deref(),
             include_genres: query.include_genres.as_deref(),
@@ -98,6 +112,9 @@ pub(super) async fn catalog(
             translator: query.translator.as_deref(),
         })
         .map_err(|_| StatusCode::BAD_REQUEST)?;
+        if extra.library.is_some() && !age_access.authenticated {
+            return Err(StatusCode::FORBIDDEN);
+        }
         let search = search
             .with_catalog_age(age)
             .with_catalog_extra(&extra)
@@ -250,6 +267,10 @@ pub(super) async fn catalog(
         || query.max_chapters.is_some()
         || query.price.is_some()
         || query.translator.is_some()
+        || query.exclude_fandoms.is_some()
+        || query.price_min.is_some()
+        || query.price_max.is_some()
+        || query.library.is_some()
     {
         return Err(StatusCode::BAD_REQUEST);
     }

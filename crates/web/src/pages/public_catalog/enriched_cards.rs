@@ -165,6 +165,26 @@ pub(super) fn render(
             .map(|value| escape_html(value))
             .collect::<Vec<_>>()
             .join(" · ");
+        let mut reader = String::new();
+        if meta.saved || meta.read_count > 0 || meta.new_chapters > 0 {
+            reader.push_str(r#"<div class="catalog-v5__reader">"#);
+            if meta.saved {
+                reader.push_str("<span>В библиотеке</span>");
+            }
+            if meta.read_count > 0 {
+                write!(
+                    reader,
+                    "<span>Прочитано {}/{}</span>",
+                    meta.read_count, meta.chapter_count
+                )
+                .expect("String");
+            }
+            if meta.new_chapters > 0 {
+                write!(reader, "<strong>Новых глав {}</strong>", meta.new_chapters)
+                    .expect("String");
+            }
+            reader.push_str("</div>");
+        }
         let observation = observer
             .and_then(|(issuer, surface)| {
                 Some(crate::flow_exposure::attributes(
@@ -177,7 +197,7 @@ pub(super) fn render(
                 ))
             })
             .unwrap_or_default();
-        write!(out, r#"<article class="book-mini-card book-mini-card--compact" data-catalog-meta{observation}><a class="book-mini-card__link catalog-v5__cover-link" data-flow-link href="{href}" aria-label="{title}">{cover}{}</a><div class="book-mini-card__body"><h3 class="book-mini-card__title" title="{title}"><a data-flow-link href="{href}">{title}</a></h3><div class="book-mini-card__meta">{genres}</div>{}</div></article>"#, cover_badges(meta), detail(meta, book, &href)).expect("String");
+        write!(out, r#"<article class="book-mini-card book-mini-card--compact" data-catalog-meta{observation}><a class="book-mini-card__link catalog-v5__cover-link" data-flow-link href="{href}" aria-label="{title}">{cover}{}</a><div class="book-mini-card__body"><h3 class="book-mini-card__title" title="{title}"><a data-flow-link href="{href}">{title}</a></h3><div class="book-mini-card__meta">{genres}</div>{reader}{}</div></article>"#, cover_badges(meta), detail(meta, book, &href)).expect("String");
     }
     out.push_str("</div>");
     out

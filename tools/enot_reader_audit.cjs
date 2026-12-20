@@ -149,6 +149,18 @@ async function checkLayout(page, kind, layout, width) {
   console.log('ENOT00_LAYOUT_OK', kind, width, layout.scroll_width);
 }
 
+// Both viewports share the router's single FLOW report permit. Serialize
+// only the report GETs for the layout audit. Never retry a 503 or turn a
+// failed navigation into success. Screenshots and other requests stay parallel.
+let reportReady = Promise.resolve();
+function navigateForLayout(page, url, kind) {
+  const open = () => page.goto(url, {waitUntil:'load',timeout:4000});
+  if (kind !== 'stats' && kind !== 'analytics') return open();
+  const response = reportReady.then(open);
+  reportReady = response.then(() => undefined, () => undefined);
+  return response;
+}
+
 module.exports = async function captureAudit(context, base, out, name, width, height,
     targets = readerTargets, fixture = 'existing-reader') {
   if (process.env.GITHUB_ACTIONS !== 'true') return;
@@ -191,7 +203,7 @@ module.exports = async function captureAudit(context, base, out, name, width, he
         continue;
       }
       try {
-        const response = await page.goto(base + route, {waitUntil:'load',timeout:4000});
+        const response = await navigateForLayout(page, base + route, required);
         const http = response?.status() ?? 0;
         const exact = page.url() === base + route && !response?.request().redirectedFrom();
         if (http !== 200 || !exact || !response.headers()['content-type']?.includes('text/html')) {

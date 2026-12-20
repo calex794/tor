@@ -34,6 +34,8 @@ const DASHBOARD_NAV: &str = r#"<nav class="admin-shell__nav admin-dashboard-nav"
   <h2 class="admin-shell__nav-title">Люди и контент</h2>
   <a href="/moderation/books/registrations">Регистрация книг</a><p>Проверка новых книг перед публикацией.</p>
   <a href="/moderation/covers">Обложки</a><p>Проверка новых обложек.</p>
+  <a href="/moderation/books/alerts">Сигналы ожидания</a><p>Заявки, которые ждут решения.</p>
+  <a href="/moderation/books/reviews">Журнал решений</a><p>История рассмотренных заявок.</p>
   <a href="/odmen/support">Поддержка</a><p>Обращения пользователей и ответы.</p>
   <a href="/odmen/mail">Личные сообщения</a><p>Работа с административной перепиской.</p>
 </div>
@@ -42,6 +44,7 @@ const DASHBOARD_NAV: &str = r#"<nav class="admin-shell__nav admin-dashboard-nav"
   <a href="/moderation/books/control">Контроль книг</a><p>Видимость и ограничения доступа.</p>
   <a href="/moderation/books/deletions">Удаление книг</a><p>Рассмотрение заявок на удаление.</p>
   <a href="/odmen/finance/refunds">Возвраты</a><p>Проверка и обработка денежных возвратов.</p>
+  <a href="/odmen/finance/payouts">Заявки на резерв</a><p>Резервы и внутренние проводки переводчиков.</p>
 </div>
 <div class="admin-shell__nav-group">
   <h2 class="admin-shell__nav-title">Продвижение и аналитика</h2>
@@ -50,6 +53,7 @@ const DASHBOARD_NAV: &str = r#"<nav class="admin-shell__nav admin-dashboard-nav"
   <a href="/odmen/promotion/home">Настройки книжной витрины</a><p>Версии параметров выдачи и восстановление.</p>
   <a href="/odmen/surprises">Сюрпризы</a><p>Настройки случайных открытий.</p>
   <a href="/odmen/audience">Аудитория</a><p>Отчёты и качество данных.</p>
+  <a href="/odmen/audience/reading">Чтение книг</a><p>Время чтения и активность по книгам.</p>
 </div>
 <div class="admin-shell__nav-group">
   <h2 class="admin-shell__nav-title">Инфраструктура и безопасность</h2>
@@ -196,6 +200,9 @@ mod tests {
         let nonzero = landing(Some(17));
         assert!(nonzero.contains(r#"data-attention-known="true">17</p>"#));
         assert!(unknown.contains("Требует внимания"));
+        assert!(unknown.contains("/odmen/finance/payouts"));
+        assert!(unknown.contains("/odmen/audience/reading"));
+        assert!(unknown.contains("/moderation/books/alerts"));
     }
 
     #[test]

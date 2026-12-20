@@ -71,6 +71,41 @@ impl CatalogScope<'_> {
                 WHERE c.book_id=books.id AND c.visibility='public' AND NOT c.admin_hold
                   AND NOT c.is_deleted
                   AND (c.reader_released_at IS NULL OR c.reader_released_at<=now())";
+            let personal = if self.digest.is_some() {
+                format!(
+                    "CASE WHEN {param}->>'library' IS NULL THEN TRUE ELSE EXISTS (
+                        SELECT 1 FROM sessions sess JOIN users viewer ON viewer.id=sess.user_id
+                        WHERE sess.token_hash=${bind_index}::bytea AND sess.revoked_at IS NULL
+                          AND sess.expires_at>now() AND viewer.account_state='active'
+                          AND CASE {param}->>'library'
+                            WHEN 'saved' THEN EXISTS (SELECT 1 FROM reader_library_items li
+                                WHERE li.user_id=viewer.id AND li.book_id=books.id)
+                            WHEN 'not_saved' THEN NOT EXISTS (SELECT 1 FROM reader_library_items li
+                                WHERE li.user_id=viewer.id AND li.book_id=books.id)
+                            ELSE (
+                                SELECT CASE {param}->>'library'
+                                  WHEN 'unread' THEN NOT started
+                                  WHEN 'reading' THEN started AND remaining
+                                  WHEN 'read' THEN started AND NOT remaining AND EXISTS (SELECT 1 {chapter_gate})
+                                  ELSE FALSE END
+                                FROM (SELECT (
+                                    EXISTS (SELECT 1 FROM reader_book_positions bp
+                                        WHERE bp.book_id=books.id AND bp.user_id=viewer.id)
+                                    OR EXISTS (SELECT 1 FROM reader_chapter_completions cc
+                                        WHERE cc.book_id=books.id AND cc.user_id=viewer.id)
+                                    ) AS started,
+                                    EXISTS (SELECT 1 {chapter_gate} AND NOT EXISTS (
+                                        SELECT 1 FROM reader_chapter_completions cc
+                                        WHERE cc.book_id=books.id AND cc.user_id=viewer.id
+                                          AND cc.chapter_id=c.id)) AS remaining
+                                ) facts
+                            )
+                          END
+                    ) END"
+                )
+            } else {
+                format!("{param}->>'library' IS NULL")
+            };
             let predicates = format!(
                 "({param}->>'original_language' IS NULL OR books.original_language={param}->>'original_language')
                  AND ({param}->>'project_status' IS NULL OR books.project_status={param}->>'project_status')
@@ -79,6 +114,8 @@ impl CatalogScope<'_> {
                  AND books.fandoms @> ARRAY(SELECT jsonb_array_elements_text({param}->'include_fandoms'))
                  AND NOT (books.genres && ARRAY(SELECT jsonb_array_elements_text({param}->'exclude_genres')))
                  AND NOT (books.tags && ARRAY(SELECT jsonb_array_elements_text({param}->'exclude_tags')))
+                 AND NOT (books.fandoms && ARRAY(SELECT jsonb_array_elements_text({param}->'exclude_fandoms')))
+                 AND ({personal})
                  AND CASE WHEN {param}->>'min_chapters' IS NULL
                                 AND {param}->>'max_chapters' IS NULL THEN TRUE
                      ELSE (SELECT count(*) FROM (
@@ -89,14 +126,18 @@ impl CatalogScope<'_> {
                      BETWEEN COALESCE(({param}->>'min_chapters')::bigint,0)
                          AND COALESCE(({param}->>'max_chapters')::bigint,1000000)
                      END
-                 AND CASE WHEN {param}->>'price' IS NULL THEN TRUE
+                 AND CASE WHEN {param}->>'price' IS NULL AND {param}->>'price_min' IS NULL
+                              AND {param}->>'price_max' IS NULL THEN TRUE
                      ELSE EXISTS (
-                         SELECT 1 {chapter_gate} AND (
+                         SELECT 1 {chapter_gate}
+                          AND c.price_amount BETWEEN COALESCE(({param}->>'price_min')::bigint,0)
+                              AND COALESCE(({param}->>'price_max')::bigint,9223372036854775807)
+                          AND ({param}->>'price' IS NULL OR
                              ({param}->>'price'='paid' AND c.access_level='paid' AND c.price_amount>0)
                              OR ({param}->>'price' IN ('free','free_only')
                                  AND c.access_level='free' AND c.price_amount=0)
                          )
-                     ) AND ({param}->>'price'<>'free_only' OR NOT EXISTS (
+                     ) AND ({param}->>'price' IS DISTINCT FROM 'free_only' OR NOT EXISTS (
                          SELECT 1 {chapter_gate} AND c.access_level='paid'
                      ))
                      END
@@ -172,7 +213,11 @@ impl PgSearch {
         .map_err(|_| SearchError::Unavailable)?;
         Ok(
             result.map_or_else(CatalogAgeAccess::default, |(adult, pro_adult)| {
-                CatalogAgeAccess { adult, pro_adult }
+                CatalogAgeAccess {
+                    authenticated: true,
+                    adult,
+                    pro_adult,
+                }
             }),
         )
     }
@@ -209,6 +254,7 @@ mod tests {
     #[test]
     fn grants_are_independent() {
         let access = CatalogAgeAccess {
+            authenticated: true,
             adult: false,
             pro_adult: true,
         };

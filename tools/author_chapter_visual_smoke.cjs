@@ -514,6 +514,22 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       const bookId = page.url().split('/').pop();
       const bookSettings = base + '/me/books/' + bookId + '/settings';
       await page.goto(bookSettings);
+      const bookPanels = page.locator('.bp-sections');
+      assert(await page.locator('.bp-index a').count() === 7, 'book property navigation incomplete');
+      for (const section of ['main', 'origin', 'cover', 'access', 'release', 'team', 'status']) {
+        assert(await bookPanels.locator('#bp-' + section).count() === 1,
+          'missing property section ' + section);
+      }
+      for (const route of ['/settings/titles', '/description', '/settings/origin']) {
+        const form = bookPanels.locator('form[action="/me/books/' + bookId + route + '"]');
+        assert(await form.count() === 1 && await form.locator('[name=csrf_token]').count() === 1,
+          'missing protected form ' + route);
+      }
+      const annotation = bookPanels.locator('#book-description');
+      const originalAnnotation = await annotation.inputValue();
+      await annotation.fill('Проверка отмены');
+      await bookPanels.locator('form:has(#book-description) button[type=reset]').click();
+      assert(await annotation.inputValue() === originalAnnotation, 'native reset lost annotation');
       await openingSettings.book(page, bookSettings, bookId);
       await inspect(page, viewport, 'book-paid-opening-settings');
       await page.goto(bookSettings);

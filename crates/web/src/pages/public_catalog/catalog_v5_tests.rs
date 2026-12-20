@@ -85,6 +85,7 @@ fn catalog_v5_age_options_do_not_disclose_unavailable_levels() {
         options: None,
     };
     let controls = catalog_filters::render(&query, CatalogDisplay::default());
+    assert!(!controls.contains("name=\"library\""));
     assert!(controls.contains("value=\"basic\""));
     assert!(!controls.contains("value=\"adult\""));
     assert!(!controls.contains("value=\"pro_adult\""));
@@ -93,12 +94,14 @@ fn catalog_v5_age_options_do_not_disclose_unavailable_levels() {
         CatalogDisplay {
             age: Some(CatalogAge::Adult),
             age_access: CatalogAgeAccess {
+                authenticated: true,
                 adult: true,
                 pro_adult: false,
             },
             ..CatalogDisplay::default()
         },
     );
+    assert!(controls.contains("name=\"library\""));
     assert!(controls.contains("value=\"adult\" selected"));
     assert!(!controls.contains("value=\"pro_adult\""));
 }
