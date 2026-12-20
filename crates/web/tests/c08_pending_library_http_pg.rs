@@ -193,12 +193,9 @@ async fn c_08_pending_deletion_bookmark_survives_in_private_http_and_json() {
     let (_, shelf_html) = empty.split_once("id=\"saved-books\"").unwrap();
     assert!(!shelf_html.contains("Архив &lt;script&gt;"));
     assert!(!empty.contains(&format!("action=\"{preference_path}\"")));
-    let dropped = tor_reading::services::library::shelf::ShelfFilter::parse(
-        None,
-        Some("dropped"),
-        None,
-    )
-    .unwrap();
+    let dropped =
+        tor_reading::services::library::shelf::ShelfFilter::parse(None, Some("dropped"), None)
+            .unwrap();
     let projection = bookmarks
         .list_shelf(
             reader,
