@@ -1,4 +1,5 @@
 //! Read-only worker evidence behind the existing independent operator password.
+mod maintenance;
 use crate::worker_runtime::{self, Observation, Status, Worker};
 use std::{
     fmt::Write,
@@ -169,6 +170,34 @@ pub(super) fn render(snapshot: &Snapshot) -> String {
                 90,
                 format!("Незавершённые события: {}", capped(snapshot.queues.guest)),
             ),
+            Worker::SecurityCleanup => (
+                "security-cleanup",
+                "Очистка данных безопасности",
+                "PostgreSQL",
+                360,
+                "Удаление просроченных данных и обезличивание записей входа.".to_owned(),
+            ),
+            Worker::PreferenceCleanup => (
+                "preference-cleanup",
+                "Очистка предпочтений",
+                "PostgreSQL",
+                90,
+                "Учитываются только просроченные настройки и команды.".to_owned(),
+            ),
+            Worker::AnalyticsRetirement => (
+                "analytics-retirement",
+                "Очистка устаревшей аналитики",
+                "PostgreSQL",
+                360,
+                "До 256 строк за проход. Ноль удалений возможен при занятой блокировке.".to_owned(),
+            ),
+            Worker::ContextualBuild => (
+                "contextual-build",
+                "Подготовка рекомендаций",
+                "PostgreSQL",
+                90,
+                "Обрабатываются только запущенные администратором сборки.".to_owned(),
+            ),
             Worker::ScheduledTariff => (
                 "scheduled-tariff",
                 "Автоматическое открытие платных глав",
@@ -206,6 +235,7 @@ pub(super) fn render(snapshot: &Snapshot) -> String {
             html.push_str("</div>");
             continue;
         }
+        maintenance::render(&mut html, row);
         let warning = stale(now, row, limit) || row.consecutive_errors >= 3;
         if warning {
             html.push_str("<p role=\"alert\">Длительное отсутствие завершения цикла или повторные ошибки; требуется проверка.</p>");

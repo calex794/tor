@@ -87,6 +87,27 @@ async fn prepare_real_installed_retirement_state_for_production_startup() -> Tes
         "restriction changed the old assignment"
     );
     assert_eq!(count(&owner, "SELECT count(*) FROM rec_subjects").await?, 2);
+    check_full_page(&owner).await?;
     owner.close().await;
+    Ok(())
+}
+
+/// Exercise the current SQL against the installed, still populated database.
+/// Roll back so the real binary must still drain every original row.
+async fn check_full_page(owner: &sqlx::PgPool) -> TestResult {
+    let mut tx = owner.begin().await?;
+    let result: (i64, bool) =
+        sqlx::query_as("SELECT * FROM public.rec_retire_analytics_batch(1)")
+            .fetch_one(&mut *tx)
+            .await?;
+    assert_eq!(result, (1, true));
+    let touched_later_table: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM pg_locks WHERE pid=pg_backend_pid()
+         AND relation='public.organic_discovery_dirty'::regclass)",
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+    assert!(!touched_later_table, "full page must not scan the next table");
+    tx.rollback().await?;
     Ok(())
 }
