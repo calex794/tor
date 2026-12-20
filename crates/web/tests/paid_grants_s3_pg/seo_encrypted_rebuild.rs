@@ -17,6 +17,8 @@ use tor_web::seo_http::{chapter_runtime, chapter_sitemap::ChapterSitemap};
 
 #[path = "seo_concurrent_readers.rs"]
 mod concurrent;
+#[path = "seo_reader_admission.rs"]
+mod reader_admission;
 
 const GENERATION: i64 = 810000003;
 const LOAD_GENERATION: i64 = 810000004;
@@ -296,10 +298,7 @@ pub(super) async fn verify(
         );
         second = Some(map);
     }
-    pg(
-        url,
-        &format!("UPDATE books SET admin_hold=true WHERE id={book}"),
-    );
+    reader_admission::verify_and_hide(url, accounts, app, book, free[0]).await;
     assert!(links(&search, &sitemap, &ids).await.is_empty());
     if let Some(map) = second {
         assert!(links(&search, &map, &ids).await.is_empty());

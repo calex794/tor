@@ -58,12 +58,12 @@ async fn run(
         });
     }
     let mut delivered = Vec::new();
-    let mut rejected = vec![0; rounds];
+    let mut limited = 0;
     while let Some(task) = tasks.join_next().await {
-        for (round, result) in task.unwrap().into_iter().enumerate() {
+        for result in task.unwrap() {
             match result {
                 Some(us) => delivered.push(us),
-                None => rejected[round] += 1,
+                None => limited += 1,
             }
         }
     }
@@ -71,7 +71,6 @@ async fn run(
     let reads = progress() - before;
     let peak = activity.peak.load(Ordering::SeqCst);
     let ok = delivered.len();
-    let limited: usize = rejected.iter().sum();
     assert_eq!(ok + limited, rounds * CLIENTS);
     assert_eq!(activity.current.load(Ordering::SeqCst), 0);
     assert!(ok > 0);
@@ -83,15 +82,11 @@ async fn run(
         percentile(95),
         percentile(99)
     );
+    assert_eq!(limited, 0, "{schedule} requests hit the admission limit");
     if burst {
-        // The real admission gate allows 16 simultaneous source requests.
-        assert!(peak >= 16);
-        assert!(rejected.iter().all(|count| *count <= CLIENTS - 16));
-    } else {
-        assert_eq!(limited, 0, "paced requests hit the admission limit");
-        if worker.is_some() {
-            assert!(reads > 0, "no SEO progress during sustained traffic");
-        }
+        assert!(peak > 16, "burst did not exercise the waiting path");
+    } else if worker.is_some() {
+        assert!(reads > 0, "no SEO progress during sustained traffic");
     }
 }
 

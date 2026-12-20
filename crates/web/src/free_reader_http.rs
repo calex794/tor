@@ -14,7 +14,7 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 use std::{sync::Arc, time::Duration};
-use tokio::sync::Semaphore;
+use tokio::sync::{Semaphore, SemaphorePermit};
 use tor_accounts::{repositories::PgAccounts, services::security::session_token_digest};
 use tor_commerce::repositories::layer_entitlements::PgLayerChapterEntitlements;
 use tor_contracts::paid_delivery::SecretValue;
@@ -53,8 +53,25 @@ struct FreeGrantState {
     cookies: CookiePolicy,
     store: S3FreeChapterStore,
     source_slots: Arc<Semaphore>,
+    source_waiters: Arc<Semaphore>,
     bucket: String,
     s3_origin: String,
+}
+
+impl FreeGrantState {
+    // Absorb one extra wave before any access lookup, DB checkout or S3 read.
+    // Drop the waiting permit on admission, cancellation or timeout. Archived
+    // Layer reads still share the active limit without joining this queue.
+    async fn admit_source(&self) -> Option<SemaphorePermit<'_>> {
+        if let Ok(slot) = self.source_slots.try_acquire() {
+            return Some(slot);
+        }
+        let _waiting = self.source_waiters.try_acquire().ok()?;
+        tokio::time::timeout(Duration::from_millis(250), self.source_slots.acquire())
+            .await
+            .ok()?
+            .ok()
+    }
 }
 
 /// Keep current policy and placement identity through the provider call.
@@ -131,6 +148,7 @@ pub fn router(
         },
         store,
         source_slots: Arc::new(Semaphore::new(16)),
+        source_waiters: Arc::new(Semaphore::new(16)),
         bucket,
         s3_origin,
     };
@@ -212,7 +230,7 @@ async fn grant(
         if headers.contains_key(header::RANGE) || headers.contains_key(header::IF_RANGE) {
             return private_response(StatusCode::BAD_REQUEST, &[]);
         }
-        let Ok(_slot) = state.source_slots.try_acquire() else {
+        let Some(_slot) = state.admit_source().await else {
             return private_response(StatusCode::TOO_MANY_REQUESTS, &[]);
         };
         let _reading = crate::seo_http::reader_activity::READERS.enter();
