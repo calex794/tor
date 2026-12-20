@@ -75,21 +75,82 @@ impl PgLibrary {
         Ok(())
     }
 
+    // Keep the original bookmark-only projection independent of additive
+    // preference fields. Historical FLOW acceptance and the existing JSON
+    // API rely on this contract; the native V10 shelf has its own projection.
     pub async fn list_books(
         &self,
         user_id: i64,
         limit: u16,
         after: Option<i64>,
     ) -> Result<SavedBookPage, LibraryError> {
-        self.list_shelf(
-            user_id,
-            None,
-            limit,
-            after,
-            &crate::services::library::shelf::ShelfFilter::default(),
+        if user_id <= 0
+            || limit == 0
+            || limit > MAX_LIBRARY_LIMIT
+            || after.is_some_and(|cursor| cursor <= 0)
+        {
+            return Err(LibraryError::Invalid);
+        }
+        // The user_id comes from the verified session. This is a private
+        // previously-saved Book list, not public discovery; pending_deletion
+        // preserves the bookmark and shows its status without granting a chapter.
+        // Held, blocked, hard-deleted and age-ineligible Books stay denied.
+        // Purchases/text are not joined or selected.
+        let rows = sqlx::query(
+            "SELECT li.id AS cursor_id, b.id AS book_id, b.title, \
+                    (b.lifecycle_status='pending_deletion') AS pending_deletion, \
+                    (b.lifecycle_status='ordinary_deleted') AS ordinary_deleted \
+             FROM reader_library_items AS li \
+             JOIN books AS b ON b.id = li.book_id \
+             JOIN users AS u ON u.id=li.user_id AND u.account_state='active' \
+             WHERE li.user_id = $1 AND ($2::BIGINT IS NULL OR li.id < $2) \
+               AND (b.visibility='public' OR b.lifecycle_status='pending_deletion' \
+                    OR (b.lifecycle_status='ordinary_deleted' AND b.ordinary_deleted_at IS NOT NULL)) \
+               AND b.visibility_status='active' AND NOT b.admin_hold AND NOT b.is_deleted \
+               AND (b.access_level='basic' \
+                    OR (b.access_level='adult' AND u.adult_enabled) \
+                    OR (b.access_level='pro_adult' AND EXISTS ( \
+                        SELECT 1 FROM user_level_grants AS g \
+                        WHERE g.user_id=u.id AND g.level='pro_adult' AND g.is_active \
+                    ))) \
+             ORDER BY li.id DESC LIMIT $3",
         )
+        .bind(user_id)
+        .bind(after)
+        .bind(i64::from(limit) + 1)
+        .fetch_all(&self.pool)
         .await
-        .map(|shelf| shelf.books)
+        .map_err(|_| LibraryError::Unavailable)?;
+        let mut items = rows
+            .into_iter()
+            .map(|row| {
+                Ok(SavedBook {
+                    cursor_id: row
+                        .try_get("cursor_id")
+                        .map_err(|_| LibraryError::Unavailable)?,
+                    book_id: row
+                        .try_get("book_id")
+                        .map_err(|_| LibraryError::Unavailable)?,
+                    title: row
+                        .try_get("title")
+                        .map_err(|_| LibraryError::Unavailable)?,
+                    pending_deletion: row
+                        .try_get("pending_deletion")
+                        .map_err(|_| LibraryError::Unavailable)?,
+                    ordinary_deleted: row
+                        .try_get("ordinary_deleted")
+                        .map_err(|_| LibraryError::Unavailable)?,
+                })
+            })
+            .collect::<Result<Vec<_>, LibraryError>>()?;
+        let has_more = items.len() > usize::from(limit);
+        items.truncate(usize::from(limit));
+        let next_cursor = if has_more {
+            items.last().map(|item| item.cursor_id)
+        } else {
+            None
+        };
+        Ok(SavedBookPage { items, next_cursor })
     }
 }
 

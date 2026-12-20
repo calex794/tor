@@ -189,7 +189,28 @@ async fn c_08_pending_deletion_bookmark_survives_in_private_http_and_json() {
     )
     .await;
     assert!(empty.contains("Нет книг по заданным фильтрам"));
-    assert!(!empty.contains("Архив &lt;script&gt;"));
+    assert!(empty.contains("Показано на странице: 0"));
+    let (_, shelf_html) = empty.split_once("id=\"saved-books\"").unwrap();
+    assert!(!shelf_html.contains("Архив &lt;script&gt;"));
+    assert!(!empty.contains(&format!("action=\"{preference_path}\"")));
+    let dropped = tor_reading::services::library::shelf::ShelfFilter::parse(
+        None,
+        Some("dropped"),
+        None,
+    )
+    .unwrap();
+    let projection = bookmarks
+        .list_shelf(
+            reader,
+            Some(&session_token_digest(&token)),
+            30,
+            None,
+            &dropped,
+        )
+        .await
+        .unwrap();
+    assert!(projection.books.items.is_empty());
+    assert!(projection.preferences.is_empty());
     let stranger = body(call(&app, "GET", filter, &other_cookie, "").await).await;
     assert!(!stranger.contains("Архив &lt;script&gt;"));
     // Re-adding a saved title must not reset its manual preferences.
@@ -312,8 +333,18 @@ async fn c_08_pending_deletion_bookmark_survives_in_private_http_and_json() {
     let cleared = body(call(&app, "GET", "/api/v1/me/library", &cookie, "").await).await;
     assert!(!cleared.contains(&format!("\"book_id\":\"{book}\"")));
     // A real revoked session with an existing bookmark cannot update labels.
-    // The test fixture retains book 1; the extra bookmark is removed below.
-    bookmarks.add_book(reader, 1).await.unwrap();
+    // Use a dedicated public book, not a catalog row owned by another test.
+    let revoked_book: i64 = pg(
+        &url,
+        &format!(
+            "INSERT INTO books(source_identity,target_language,title,visibility,access_level)
+             VALUES('ci:c08:revoked:{nonce}','ru','Revoked shelf fixture','public','basic')
+             RETURNING id"
+        ),
+    )
+    .parse()
+    .unwrap();
+    bookmarks.add_book(reader, revoked_book).await.unwrap();
     pg(
         &url,
         &format!("UPDATE sessions SET revoked_at=now() WHERE user_id={reader}"),
@@ -322,7 +353,7 @@ async fn c_08_pending_deletion_bookmark_survives_in_private_http_and_json() {
         .set_shelf_preference(
             reader,
             &session_token_digest(&token),
-            1,
+            revoked_book,
             tor_reading::services::library::shelf::ShelfPreference::default(),
         )
         .await;
@@ -330,7 +361,8 @@ async fn c_08_pending_deletion_bookmark_survives_in_private_http_and_json() {
         revoked,
         Err(tor_reading::services::library::LibraryError::NotFound)
     );
-    bookmarks.remove_book(reader, 1).await.unwrap();
+    bookmarks.remove_book(reader, revoked_book).await.unwrap();
+    pg(&url, &format!("DELETE FROM books WHERE id={revoked_book}"));
     pg(&url, &format!("DELETE FROM books WHERE id={book}"));
     pool.close().await;
 }
