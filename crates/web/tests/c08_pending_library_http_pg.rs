@@ -188,11 +188,6 @@ async fn c_08_pending_deletion_bookmark_survives_in_private_http_and_json() {
         .await,
     )
     .await;
-    assert!(empty.contains("Нет книг по заданным фильтрам"));
-    assert!(empty.contains("Показано на странице: 0"));
-    let (_, shelf_html) = empty.split_once("id=\"saved-books\"").unwrap();
-    assert!(!shelf_html.contains("Архив &lt;script&gt;"));
-    assert!(!empty.contains(&format!("action=\"{preference_path}\"")));
     let dropped =
         tor_reading::services::library::shelf::ShelfFilter::parse(None, Some("dropped"), None)
             .unwrap();
@@ -208,6 +203,25 @@ async fn c_08_pending_deletion_bookmark_survives_in_private_http_and_json() {
         .unwrap();
     assert!(projection.books.items.is_empty());
     assert!(projection.preferences.is_empty());
+    assert!(empty.contains("Нет книг по заданным фильтрам"));
+    assert!(empty.contains("Показано на странице: 0"));
+    assert!(!empty.contains("class=\"library-shelf-card\""));
+    assert!(!empty.contains(&format!("action=\"{preference_path}\"")));
+    assert!(!empty.contains(&format!("href=\"/books/{book}\"")));
+    // Do not weaken the original whole-response absence check. If it fails,
+    // identify the fixture's immediate markup without printing session data.
+    if let Some((before, after)) = empty.split_once("Архив &lt;script&gt;") {
+        let prefix: String = before
+            .chars()
+            .rev()
+            .take(80)
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .collect();
+        let suffix: String = after.chars().take(80).collect();
+        panic!("filtered title unexpectedly present: {prefix}[fixture title]{suffix}");
+    }
     let stranger = body(call(&app, "GET", filter, &other_cookie, "").await).await;
     assert!(!stranger.contains("Архив &lt;script&gt;"));
     // Re-adding a saved title must not reset its manual preferences.
