@@ -84,7 +84,16 @@ impl PgLibrary {
         let items: Vec<_> = rows
             .into_iter()
             .map(
-                |(book_id, title, saved, positioned, completed, purchased, pending_deletion, ordinary_deleted)| {
+                |(
+                    book_id,
+                    title,
+                    saved,
+                    positioned,
+                    completed,
+                    purchased,
+                    pending_deletion,
+                    ordinary_deleted,
+                )| {
                     AllLibraryBook {
                         book_id,
                         title,

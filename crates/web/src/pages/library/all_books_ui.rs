@@ -12,8 +12,9 @@ pub(crate) fn all_books_cards(page: Option<&AllLibraryBookPage>) -> String {
     );
     match page {
         None => html.push_str(r#"<p class="library-placeholder">Список временно недоступен.</p>"#),
-        Some(page) if page.items.is_empty() => html
-            .push_str(r#"<p class="library-placeholder">Книг пока нет.</p>"#),
+        Some(page) if page.items.is_empty() => {
+            html.push_str(r#"<p class="library-placeholder">Книг пока нет.</p>"#)
+        }
         Some(page) => {
             for item in &page.items {
                 let title = escape_html(&item.title);
