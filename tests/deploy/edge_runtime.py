@@ -3,6 +3,7 @@ import hashlib
 import http.client
 import json
 from pathlib import Path
+import re
 import socket
 import subprocess
 import tempfile
@@ -10,12 +11,27 @@ import time
 
 from edge_governance import HOST, HTTP, PROXY, ROOT, candidate, topology
 from edge_log_window import parse_record
+from adopt_edge_vhost import directives, parse
 
 
 def unused_port():
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         return sock.getsockname()[1]
+
+
+def isolated_listeners(site, http_port, tls_port):
+    if http_port == tls_port or not all(1024 <= p <= 65535 for p in (http_port, tls_port)):
+        raise ValueError("two different unprivileged ports required")
+    ports = {"80": http_port, "443": tls_port}
+    site = re.sub(r"\blisten\s+127[.]0[.]0[.]1:(80|443)(?=[\s;])",
+                  lambda m: f"listen 127.0.0.1:{ports[m[1]]}", site)
+    listeners = [row for e in parse(site) if e.words == ("server",)
+                 for row in directives(e.children, "listen")]
+    http, tls = f"127.0.0.1:{http_port}", f"127.0.0.1:{tls_port}"
+    if listeners != [(http, "default_server"), (http,), (tls, "ssl", "default_server"), (tls, "ssl")]:
+        raise ValueError("unapproved VM listeners")
+    return site
 
 
 def application(path):
@@ -43,10 +59,9 @@ def check_edge_runtime():
         log = root / "access.log"
         proxy = (ROOT / "ops/edge/nginx-proxy.conf").read_text()
         (root / "proxy.conf").write_text(proxy.replace("/var/log/nginx/tor-edge.log", str(log)))
+        site = isolated_listeners(site, http_port, port)
         site = (site.replace(HTTP, str(ROOT / "ops/edge/nginx-http.conf"))
-                .replace(PROXY, str(root / "proxy.conf"))
-                .replace("127.0.0.1:443 ", f"127.0.0.1:{port} ")
-                .replace("127.0.0.1:80 ", f"127.0.0.1:{http_port} "))
+                .replace(PROXY, str(root / "proxy.conf")))
         config = root / "nginx.conf"
         config.write_text(f"""
 worker_processes 1;

@@ -8,6 +8,8 @@ import unittest
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 from edge_governance import HTTP, PROXY, FALLBACK, LOCAL, candidate, snapshot, taxonomy, topology
+sys.path.insert(0, str(ROOT / "tests/deploy"))
+from edge_runtime import isolated_listeners
 
 ROUTE = 'RouteRegistration::new("/books/{id}", "GET", "/books/", Prefix, Page, Reading, Read)'
 WRITE = 'RouteRegistration::new("/login", "POST", "/login/", Exact, Page, Auth, Write)'
@@ -62,6 +64,18 @@ class Dispatch(unittest.TestCase):
 
 
 class TrustedSite(unittest.TestCase):
+    def test_isolated_listeners_remap_bare_and_qualified_ports(self):
+        site = isolated_listeners(candidate(), 23080, 23443)
+        self.assertIn("listen 127.0.0.1:23080;", site)
+        self.assertIn("listen 127.0.0.1:23080 default_server;", site)
+        self.assertEqual(site.count("listen 127.0.0.1:23443 ssl"), 2)
+        self.assertNotRegex(site, r"listen 127[.]0[.]0[.]1:(80|443)\b")
+        for invalid in ("listen 0.0.0.0:80;", "listen 127.0.0.1:81;", "listen 80;"):
+            with self.assertRaises(ValueError):
+                isolated_listeners(candidate().replace("listen 127.0.0.1:80;", invalid), 23080, 23443)
+        with self.assertRaises(ValueError):
+            isolated_listeners(candidate(), 23443, 23443)
+
     def test_only_the_expected_direct_peer_proxy_is_accepted(self):
         self.assertFalse(topology(candidate()))
 
