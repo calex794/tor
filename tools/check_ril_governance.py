@@ -2676,7 +2676,14 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
             # Bind the actual session, actor, bookmark, and eligibility predicate.
             repo = _production((root / "crates/reading/src/repositories/library/shelf.rs")
                                .read_text(encoding="utf-8"))
-            mutation = _functions(repo).get("set_shelf_preference", "")
+            # _functions recognizes free functions at column zero. Normalize
+            # this reviewed impl declaration only, not the method's body.
+            repo = _strip_comments(repo)
+            method_source = re.sub(
+                r"(?m)^    (?=pub async fn set_shelf_preference\s*\()",
+                "", repo,
+            )
+            mutation = _functions(method_source).get("set_shelf_preference", "")
             scoped = (
                 policy == "scoped"
                 and _contains_scoped_call(body, {"set_shelf_preference"})
