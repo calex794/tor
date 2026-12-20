@@ -269,7 +269,7 @@ function makeDocxXml(xml) {
           name + ': CP1251 title was decoded incorrectly');
         await page.getByRole('button', { name: 'Подтвердить и создать главы' }).click();
         await page.waitForURL(base + '/me/books/' + id);
-        assert(await page.getByText(/№3/).isVisible(),
+        assert(await page.locator('.author-chapter-row').getByText('№3', { exact: true }).isVisible(),
           name + ': decoded chapter was not saved');
 
         // Original 350001-byte CP1251 can expand beyond 700000 UTF-8 bytes.
@@ -311,7 +311,7 @@ function makeDocxXml(xml) {
         await page.getByText(/Найдено глав: 1/).waitFor();
         await page.getByRole('button', { name: 'Подтвердить и создать главы' }).click();
         await page.waitForURL(base + '/me/books/' + id);
-        assert(await page.getByText(/№4/).isVisible(),
+        assert(await page.locator('.author-chapter-row').getByText('№4', { exact: true }).isVisible(),
           name + ': extracted DOCX chapter not saved');
 
         // A ZIP with out-of-order member names must preview in natural order.
