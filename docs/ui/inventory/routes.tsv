@@ -389,6 +389,7 @@ POST	/me/layers/{layer_id}/cover-choice	crates/web/src/auth/layer_routes/layer_c
 POST	/me/layers/{layer_id}/metadata	crates/web/src/auth/layer_routes/layer_create.rs	update_metadata	action_review	
 POST	/me/layers/{layer_id}/offer	crates/web/src/auth/layer_routes/layer_offer_manage.rs	publish	action_review	
 POST	/me/layers/{layer_id}/sales	crates/web/src/auth/layer_routes/layer_paid_sales.rs	save	action_review	
+POST	/me/library/{id}/preferences	crates/web/src/auth.rs	library_actions::browser_preferences	action_review	
 POST	/me/library/{id}/remove	crates/web/src/auth.rs	library_actions::browser_remove	action_review	
 POST	/me/library/{id}/save	crates/web/src/auth.rs	library_actions::browser_add	action_review	
 POST	/me/email-confirmation/resend	crates/web/src/auth/settings_routes.rs	email_confirmation::resend	action_review	

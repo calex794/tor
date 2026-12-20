@@ -275,10 +275,17 @@ impl Fixture {
             } else {
                 "to_jsonb(t)"
             };
-            result.push(text(pool, &format!(
-                "SELECT COALESCE(jsonb_agg({row} ORDER BY {row}::text),'[]'::jsonb)::text
-                 FROM {relation} t WHERE user_id={} AND book_id={}", self.actor, self.book
-            )).await?);
+            result.push(
+                text(
+                    pool,
+                    &format!(
+                        "SELECT COALESCE(jsonb_agg({row} ORDER BY {row}::text),'[]'::jsonb)::text
+                 FROM {relation} t WHERE user_id={} AND book_id={}",
+                        self.actor, self.book
+                    ),
+                )
+                .await?,
+            );
         }
         result.push(
             text(
