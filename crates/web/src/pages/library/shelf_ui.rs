@@ -1,17 +1,20 @@
 //! Native controls for explicit private shelf labels; no independent SQL.
 use super::{book_art, deletion_notice, escape_html};
 use crate::pages::public_catalog::encode_search_term;
-use std::fmt::Write;
+use std::{collections::HashMap, fmt::Write};
+use tor_search::domain::catalog_age::CatalogAgeAccess;
 use tor_reading::services::library::{
-    shelf::{ShelfFilter, ShelfPage, ShelfPreference, ShelfState},
+    shelf::{ShelfAge, ShelfFilter, ShelfPage, ShelfPreference, ShelfProgress, ShelfState},
     SavedBookPage,
 };
 
 #[derive(Clone, Copy)]
-pub(super) struct ShelfView<'a> {
+pub(crate) struct ShelfView<'a> {
     pub page: &'a ShelfPage,
     pub filter: &'a ShelfFilter,
     pub limit: u16,
+    pub age_access: CatalogAgeAccess,
+    pub progress: &'a HashMap<i64, ShelfProgress>,
 }
 
 /// Encode validated, actor-local filters for HTML href attributes.
@@ -26,6 +29,12 @@ pub(crate) fn filter_suffix(filter: &ShelfFilter, limit: u16) -> String {
     }
     if filter.favorite_only() {
         suffix.push_str("&amp;shelf_favorite=1");
+    }
+    if let Some(age) = filter.age() {
+        write!(suffix, "&amp;shelf_age={}", age.as_str()).expect("write shelf age");
+    }
+    if filter.title_order() {
+        suffix.push_str("&amp;shelf_sort=title");
     }
     if limit != 30 {
         write!(suffix, "&amp;limit={limit}").expect("write shelf page size");
@@ -52,9 +61,42 @@ fn state_options(state: Option<ShelfState>, empty_label: &str) -> String {
     options
 }
 
+fn age_options(shelf: ShelfView<'_>) -> String {
+    let mut options = String::from(r#"<option value="">Все возраста</option>"#);
+    for age in ShelfAge::ALL {
+        let allowed = match age {
+            ShelfAge::Basic => true,
+            ShelfAge::Adult => shelf.age_access.adult,
+            ShelfAge::ProAdult => shelf.age_access.pro_adult,
+        };
+        if !allowed {
+            continue;
+        }
+        let selected = if shelf.filter.age() == Some(age) {
+            " selected"
+        } else {
+            ""
+        };
+        write!(
+            options,
+            r#"<option value="{}"{selected}>{}</option>"#,
+            age.as_str(),
+            age.label()
+        )
+        .expect("write shelf age option");
+    }
+    options
+}
+
 pub(super) fn filter_form(shelf: ShelfView<'_>) -> String {
     let query = escape_html(shelf.filter.term());
     let options = state_options(shelf.filter.state(), "Все статусы");
+    let ages = age_options(shelf);
+    let title_selected = if shelf.filter.title_order() {
+        " selected"
+    } else {
+        ""
+    };
     let checked = if shelf.filter.favorite_only() {
         " checked"
     } else {
@@ -79,6 +121,8 @@ pub(super) fn filter_form(shelf: ShelfView<'_>) -> String {
         <input type="hidden" name="view" value="saved">{limit}
         <label>Поиск в библиотеке<input type="search" name="shelf_q" maxlength="80" value="{query}" placeholder="Название книги"></label>
         <label>Личный статус<select name="shelf_state">{options}</select></label>
+        <label>Возраст<select name="shelf_age">{ages}</select></label>
+        <label>Сортировка<select name="shelf_sort"><option value="newest">Недавно добавленные</option><option value="title"{title_selected}>По названию</option></select></label>
         <label class="library-v10__check"><input type="checkbox" name="shelf_favorite" value="1"{checked}> Только избранное</label>
         <div class="library-v10__filter-actions"><button class="button button--small" type="submit">Найти</button><a href="/me/library?view=saved">Сбросить</a></div>
         <p class="library-v10__page-count">Показано на странице: {count}{more}</p></form>"#
@@ -95,6 +139,19 @@ pub(super) fn preference_form(book_id: i64, preference: ShelfPreference, csrf: &
         <label>Личный статус<select name="reading_state">{options}</select></label>
         <label class="library-v10__check"><input type="checkbox" name="favorite" value="1"{checked}> Избранное</label>
         <button class="button button--small" type="submit">Сохранить статус</button></form>"#
+    )
+}
+
+fn progress_markup(progress: ShelfProgress) -> String {
+    if progress.published <= 0 || !(0..=progress.published).contains(&progress.completed) {
+        return String::new();
+    }
+    let ShelfProgress {
+        published,
+        completed,
+    } = progress;
+    format!(
+        r#"<div class="library-v10__progress"><span>Прочитано глав: {completed} / {published}</span><progress max="{published}" value="{completed}" aria-label="Прогресс чтения: {completed} из {published} глав"></progress></div>"#
     )
 }
 
@@ -129,6 +186,9 @@ pub(super) fn saved_cards(
                 !book.ordinary_deleted && !book.pending_deletion,
                 confirmed_covers,
             );
+            let progress = shelf
+                .and_then(|shelf| shelf.progress.get(&book.book_id))
+                .map_or_else(String::new, |progress| progress_markup(*progress));
             let preferences = shelf.map_or_else(String::new, |shelf| {
                 shelf
                     .page
@@ -140,7 +200,7 @@ pub(super) fn saved_cards(
             });
             write!(
                 saved_html,
-                "<article class=\"library-shelf-card\">{art}<div class=\"library-shelf-card__body\">{title_view}{state}<a href=\"/me/library/{}/saved\">Сохранённые главы</a>{preferences}</div><form method=\"post\" action=\"/me/library/{}/remove\"><input type=\"hidden\" name=\"csrf_token\" value=\"{token}\"><button class=\"library-remove\" type=\"submit\">Убрать из библиотеки</button></form></article>",
+                "<article class=\"library-shelf-card\">{art}<div class=\"library-shelf-card__body\">{title_view}{state}{progress}<a href=\"/me/library/{}/saved\">Сохранённые главы</a>{preferences}</div><form method=\"post\" action=\"/me/library/{}/remove\"><input type=\"hidden\" name=\"csrf_token\" value=\"{token}\"><button class=\"library-remove\" type=\"submit\">Убрать из библиотеки</button></form></article>",
                 book.book_id, book.book_id
             )
             .expect("writing saved book");
@@ -181,11 +241,36 @@ mod tests {
             page: &page,
             filter: &filter,
             limit: 10,
+            age_access: CatalogAgeAccess::default(),
+            progress: &HashMap::new(),
         });
         assert!(html.contains("value=\"A&amp;&lt;x&gt;\""));
         assert!(html.contains("value=\"paused\" selected"));
         assert!(html.contains("name=\"shelf_favorite\" value=\"1\" checked"));
         assert!(html.contains("Показано на странице: 0"));
+        assert!(!html.contains(r#"value="adult""#));
+        assert!(!html.contains(r#"value="pro_adult""#));
+        let filter = filter
+            .with_options(Some("adult"), Some("title"))
+            .unwrap();
+        let html = filter_form(ShelfView {
+            page: &page,
+            filter: &filter,
+            limit: 10,
+            age_access: CatalogAgeAccess {
+                authenticated: true,
+                adult: true,
+                pro_adult: false,
+            },
+            progress: &HashMap::new(),
+        });
+        assert!(html.contains(r#"value="adult" selected"#));
+        assert!(!html.contains(r#"value="pro_adult""#));
+        assert!(html.contains(r#"value="title" selected"#));
+        assert!(filter_suffix(&filter, 10).contains("&amp;shelf_age=adult&amp;shelf_sort=title"));
+        assert!(progress_markup(ShelfProgress { published: 10, completed: 3 })
+            .contains("Прочитано глав: 3 / 10"));
+        assert!(progress_markup(ShelfProgress { published: 0, completed: 0 }).is_empty());
         let form = preference_form(
             7,
             ShelfPreference {

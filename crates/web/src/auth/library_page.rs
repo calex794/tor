@@ -1,6 +1,8 @@
 //! Authenticated reader library with explicit new-chapter updates.
 use super::{deny, followed_purchase_links, pages, session_token_digest, AuthState, LibraryQuery};
 use crate::auth_cookies::private_response;
+use tor_reading::services::library::shelf::ShelfAge;
+use tor_search::{domain::catalog_age::CatalogAgeAccess, repositories::PgSearch};
 use axum::{
     extract::{Query, State},
     http::{HeaderMap, StatusCode},
@@ -39,13 +41,30 @@ pub(super) async fn my_library(
             query.shelf_q.as_deref(),
             query.shelf_state.as_deref(),
             query.shelf_favorite.as_deref(),
-        ) {
+        )
+        .and_then(|filter| {
+            filter.with_options(query.shelf_age.as_deref(), query.shelf_sort.as_deref())
+        }) {
             Ok(filter) => filter,
             Err(_) => return deny(StatusCode::BAD_REQUEST),
         }
     } else {
         tor_reading::services::library::shelf::ShelfFilter::default()
     };
+    let age_access = if view == Some("saved") {
+        let search = PgSearch::new(state.accounts.pool().clone()).with_session_digest(Some(digest));
+        match search.catalog_age_access().await {
+            Ok(access) => access,
+            Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
+        }
+    } else {
+        CatalogAgeAccess::default()
+    };
+    if matches!(shelf_filter.age(), Some(ShelfAge::Adult)) && !age_access.adult
+        || matches!(shelf_filter.age(), Some(ShelfAge::ProAdult)) && !age_access.pro_adult
+    {
+        return deny(StatusCode::FORBIDDEN);
+    }
     let shelf_limit = query.limit.unwrap_or(30);
     let books = match state.progress.continue_reading(user_id).await {
         Ok(books) => books,
@@ -69,6 +88,18 @@ pub(super) async fn my_library(
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
     };
     let saved = &shelf.books;
+    // Counts are optional and bounded to the returned page; a timeout must
+    // not hide the shelf or fabricate zero reading progress.
+    let shelf_progress = if view == Some("saved") {
+        let ids: Vec<_> = saved.items.iter().map(|book| book.book_id).collect();
+        state
+            .bookmarks
+            .shelf_progress(user_id, &digest, &ids)
+            .await
+            .unwrap_or_default()
+    } else {
+        Default::default()
+    };
     // A paid Book need not have a bookmark: purchases are independent facts.
     // Query the same live age, session, moderation and D purchase policies.
     let purchase_books = match state
@@ -144,7 +175,13 @@ pub(super) async fn my_library(
     let mut page = if view == Some("saved") {
         pages::library::my_library_with_shelf(
             &books,
-            (&shelf, &shelf_filter, shelf_limit),
+            pages::library::ShelfView {
+                page: &shelf,
+                filter: &shelf_filter,
+                limit: shelf_limit,
+                age_access,
+                progress: &shelf_progress,
+            },
             &csrf,
             availability,
             state.paid_checkout_enabled,

@@ -111,6 +111,43 @@ async fn c_08_bookmarks_are_private_bounded_and_never_grant_paid_text() {
         assert!(matched.len() <= 10);
     }
     assert_eq!(matched, (92010_i64..=92019).collect());
+    let by_title = term
+        .clone()
+        .with_options(Some("basic"), Some("title"))
+        .unwrap();
+    let mut ordered = Vec::new();
+    let mut cursor = None;
+    loop {
+        let page = bookmarks
+            .list_shelf(92001, None, 3, cursor, &by_title)
+            .await
+            .unwrap();
+        ordered.extend(page.books.items.iter().map(|book| book.book_id));
+        cursor = page.books.next_cursor;
+        if cursor.is_none() {
+            break;
+        }
+        assert!(ordered.len() <= 10);
+    }
+    assert_eq!(ordered, (92010_i64..=92019).collect::<Vec<_>>());
+    let digest = [23_u8; 32];
+    sqlx::query("INSERT INTO sessions(token_hash,user_id,expires_at) VALUES($1,92001,now()+interval '1 hour')")
+        .bind(digest.as_slice())
+        .execute(&pool)
+        .await
+        .unwrap();
+    let progress = bookmarks
+        .shelf_progress(92001, &digest, &[1, 92010])
+        .await
+        .unwrap();
+    assert_eq!(progress[&92010].published, 0);
+    assert_eq!(progress[&92010].completed, 0);
+    assert!(progress[&1].published > 0);
+    assert!(bookmarks
+        .shelf_progress(92002, &digest, &[92010])
+        .await
+        .unwrap()
+        .is_empty());
     // Percent/underscore are literal, not SQL wildcard patterns.
     let literal = ShelfFilter::parse(Some("Длинный список %_"), None, None).unwrap();
     assert!(bookmarks

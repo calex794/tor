@@ -158,6 +158,20 @@ async fn c_08_pending_deletion_bookmark_survives_in_private_http_and_json() {
     let html = body(first).await;
     assert!(!html.contains("Ожидает удаления"));
     assert!(html.contains("Показано на странице: 1"));
+    assert!(html.contains(r#"name="shelf_sort""#));
+    assert!(html.contains(r#"name="shelf_age""#));
+    assert_eq!(
+        call(
+            &app,
+            "GET",
+            "/me/library?view=saved&shelf_age=adult",
+            &cookie,
+            "",
+        )
+        .await
+        .status(),
+        StatusCode::FORBIDDEN,
+    );
     assert!(html.contains(&format!("action=\"/me/library/{book}/preferences\"")));
 
     let preference_path = format!("/me/library/{book}/preferences");
@@ -193,7 +207,7 @@ async fn c_08_pending_deletion_bookmark_survives_in_private_http_and_json() {
             .status(),
         StatusCode::SEE_OTHER
     );
-    let filter = "/me/library?view=saved&shelf_q=%D0%90%D1%80%D1%85%D0%B8%D0%B2&shelf_state=read&shelf_favorite=1";
+    let filter = "/me/library?view=saved&shelf_q=%D0%90%D1%80%D1%85%D0%B8%D0%B2&shelf_state=read&shelf_favorite=1&shelf_age=basic&shelf_sort=title";
     let selected = call(&app, "GET", filter, &cookie, "").await;
     assert_eq!(selected.status(), StatusCode::OK);
     assert_eq!(selected.headers()[header::CACHE_CONTROL], "no-store");
@@ -202,6 +216,8 @@ async fn c_08_pending_deletion_bookmark_survives_in_private_http_and_json() {
     assert!(html.contains("value=\"read\" selected"));
     assert!(html.contains("name=\"favorite\" value=\"1\" checked"));
     assert!(html.contains("&amp;shelf_state=read&amp;shelf_favorite=1"));
+    assert!(html.contains(r#"value="title" selected"#));
+    assert!(html.contains("&amp;shelf_age=basic&amp;shelf_sort=title"));
     let empty = body(
         call(
             &app,

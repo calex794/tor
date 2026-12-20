@@ -1,7 +1,7 @@
 //! Bounded private shelf projection and manual preferences; no chapter grants.
 use super::{LibraryError, PgLibrary, MAX_LIBRARY_LIMIT};
 use crate::services::library::{
-    shelf::{ShelfFilter, ShelfPage, ShelfPreference, ShelfState},
+    shelf::{ShelfAge, ShelfFilter, ShelfPage, ShelfPreference, ShelfProgress, ShelfState},
     SavedBook, SavedBookPage,
 };
 
@@ -38,27 +38,53 @@ impl PgLibrary {
             return Err(LibraryError::Invalid);
         }
         // Compose checked-in literals at compile time; every input is bound.
-        let statement = concat!(
-            "SELECT li.id,b.id,b.title,
-                    (b.lifecycle_status='pending_deletion'),
-                    (b.lifecycle_status='ordinary_deleted'),
-                    li.reading_state,li.favorite
-             FROM reader_library_items li
-             JOIN books b ON b.id=li.book_id
-             JOIN users u ON u.id=li.user_id AND u.account_state='active'
-             WHERE li.user_id=$1 AND ($2::bigint IS NULL OR li.id<$2)
-             ",
-            shelf_eligibility!(),
-            "
-             AND ($4='' OR strpos(lower(b.title), lower($4))>0)
-             AND ($5::text IS NULL OR li.reading_state=$5)
-             AND (NOT $6 OR li.favorite)
-             AND ($7::bytea IS NULL OR EXISTS (
-                 SELECT 1 FROM sessions sess WHERE sess.user_id=u.id
-                   AND sess.token_hash=$7 AND sess.revoked_at IS NULL
-                   AND sess.expires_at>now()))
-             ORDER BY li.id DESC LIMIT $3"
-        );
+        macro_rules! shelf_statement {
+            ($cursor:expr, $order:literal) => {
+                concat!(
+                    "SELECT li.id,b.id,b.title,
+                            (b.lifecycle_status='pending_deletion'),
+                            (b.lifecycle_status='ordinary_deleted'),
+                            li.reading_state,li.favorite
+                     FROM reader_library_items li
+                     JOIN books b ON b.id=li.book_id
+                     JOIN users u ON u.id=li.user_id AND u.account_state='active'
+                     WHERE li.user_id=$1 ",
+                    shelf_eligibility!(),
+                    "
+                     AND ($4='' OR strpos(lower(b.title), lower($4))>0)
+                     AND ($5::text IS NULL OR li.reading_state=$5)
+                     AND (NOT $6 OR li.favorite)
+                     AND ($7::bytea IS NULL OR EXISTS (
+                         SELECT 1 FROM sessions sess WHERE sess.user_id=u.id
+                           AND sess.token_hash=$7 AND sess.revoked_at IS NULL
+                           AND sess.expires_at>now()))
+                     AND ($8::text IS NULL OR b.access_level=$8) ",
+                    $cursor,
+                    $order
+                )
+            };
+        }
+        let statement = if filter.title_order() {
+            // Resolve the title key only from the same authorized actor's shelf.
+            // A foreign, removed or newly restricted anchor returns no rows.
+            shelf_statement!(
+                concat!(
+                    "AND ($2::bigint IS NULL OR (lower(b.title),li.id) > (
+                        SELECT lower(b.title),li.id FROM reader_library_items li
+                        JOIN books b ON b.id=li.book_id
+                        JOIN users u ON u.id=li.user_id AND u.account_state='active'
+                        WHERE li.user_id=$1 AND li.id=$2 ",
+                    shelf_eligibility!(),
+                    ")) "
+                ),
+                "ORDER BY lower(b.title),li.id LIMIT $3"
+            )
+        } else {
+            shelf_statement!(
+                "AND ($2::bigint IS NULL OR li.id<$2) ",
+                "ORDER BY li.id DESC LIMIT $3"
+            )
+        };
         let query = sqlx::query_as::<_, ShelfRow>(statement)
             .bind(user_id)
             .bind(after)
@@ -66,8 +92,9 @@ impl PgLibrary {
             .bind(filter.term())
             .bind(filter.state().map(ShelfState::as_str))
             .bind(filter.favorite_only())
-            .bind(session_digest.map(|digest| digest.as_slice()));
-        let mut rows = if filter.is_active() {
+            .bind(session_digest.map(|digest| digest.as_slice()))
+            .bind(filter.age().map(ShelfAge::as_str));
+        let mut rows = if filter.is_active() || filter.title_order() {
             // Search/filters may scan the actor's own bookmarks. Bound work
             // server-side without changing the timeout of a pooled session.
             let mut tx = self
@@ -120,6 +147,70 @@ impl PgLibrary {
             books: SavedBookPage { items, next_cursor },
             preferences,
         })
+    }
+
+    /// Current-page progress only, with the same live shelf and session gates.
+    /// No historical/withdrawn chapter counts or chapter bodies are returned.
+    pub async fn shelf_progress(
+        &self,
+        user_id: i64,
+        digest: &[u8; 32],
+        book_ids: &[i64],
+    ) -> Result<std::collections::HashMap<i64, ShelfProgress>, LibraryError> {
+        if user_id <= 0 || book_ids.len() > usize::from(MAX_LIBRARY_LIMIT) {
+            return Err(LibraryError::Invalid);
+        }
+        if book_ids.is_empty() {
+            return Ok(std::collections::HashMap::new());
+        }
+        let sql = concat!(
+            "SELECT b.id,counts.published,counts.completed
+             FROM reader_library_items li
+             JOIN books b ON b.id=li.book_id
+             JOIN users u ON u.id=li.user_id AND u.account_state='active'
+             CROSS JOIN LATERAL (
+                 SELECT count(*)::bigint AS published,
+                        count(done.chapter_id)::bigint AS completed
+                 FROM chapters c
+                 JOIN chapter_publications p ON p.chapter_id=c.id
+                 JOIN chapter_versions v ON v.id=p.version_id AND v.chapter_id=c.id
+                 LEFT JOIN reader_chapter_completions done
+                   ON done.user_id=li.user_id AND done.book_id=b.id AND done.chapter_id=c.id
+                 WHERE c.book_id=b.id AND c.visibility='public' AND NOT c.admin_hold
+                   AND NOT c.is_deleted AND (c.reader_released_at IS NULL OR c.reader_released_at<=now())
+             ) counts
+             WHERE li.user_id=$1 AND b.id=ANY($2::bigint[])
+               AND b.visibility='public'
+               AND b.lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')
+               ",
+            shelf_eligibility!(),
+            "
+               AND EXISTS (SELECT 1 FROM sessions sess WHERE sess.user_id=u.id
+                 AND sess.token_hash=$3 AND sess.revoked_at IS NULL AND sess.expires_at>now())"
+        );
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|_| LibraryError::Unavailable)?;
+        sqlx::query("SET LOCAL statement_timeout = '750ms'")
+            .execute(&mut *tx)
+            .await
+            .map_err(|_| LibraryError::Unavailable)?;
+        let rows = sqlx::query_as::<_, (i64, i64, i64)>(sql)
+            .bind(user_id)
+            .bind(book_ids)
+            .bind(digest.as_slice())
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(|_| LibraryError::Unavailable)?;
+        tx.commit().await.map_err(|_| LibraryError::Unavailable)?;
+        Ok(rows
+            .into_iter()
+            .map(|(id, published, completed)| {
+                (id, ShelfProgress { published, completed })
+            })
+            .collect())
     }
 
     /// Update an existing bookmark only. No insert, completion, follow, like,

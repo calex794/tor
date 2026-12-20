@@ -79,12 +79,48 @@ impl ShelfPreference {
     }
 }
 
-/// Filter the entire eligible shelf before the existing newest-first keyset.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ShelfAge {
+    Basic,
+    Adult,
+    ProAdult,
+}
+
+impl ShelfAge {
+    pub const ALL: [Self; 3] = [Self::Basic, Self::Adult, Self::ProAdult];
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Basic => "basic",
+            Self::Adult => "adult",
+            Self::ProAdult => "pro_adult",
+        }
+    }
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Basic => "Без пометки",
+            Self::Adult => "18+",
+            Self::ProAdult => "21+",
+        }
+    }
+}
+
+/// Factual progress over currently published chapters, never a manual label.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ShelfProgress {
+    pub published: i64,
+    pub completed: i64,
+}
+
+/// Filter the entire eligible shelf before the selected keyset.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct ShelfFilter {
     term: String,
     state: Option<ShelfState>,
     favorite_only: bool,
+    age: Option<ShelfAge>,
+    title_order: bool,
 }
 
 impl ShelfFilter {
@@ -101,7 +137,38 @@ impl ShelfFilter {
             term: term.to_owned(),
             state: optional_state(state.unwrap_or(""))?,
             favorite_only: optional_favorite(favorite)?,
+            ..Self::default()
         })
+    }
+
+    pub fn with_options(
+        mut self,
+        age: Option<&str>,
+        order: Option<&str>,
+    ) -> Result<Self, LibraryError> {
+        self.age = match age {
+            None | Some("") => None,
+            Some(raw) => Some(
+                ShelfAge::ALL
+                    .into_iter()
+                    .find(|age| age.as_str() == raw)
+                    .ok_or(LibraryError::Invalid)?,
+            ),
+        };
+        self.title_order = match order {
+            None | Some("") | Some("newest") => false,
+            Some("title") => true,
+            Some(_) => return Err(LibraryError::Invalid),
+        };
+        Ok(self)
+    }
+
+    pub fn age(&self) -> Option<ShelfAge> {
+        self.age
+    }
+
+    pub fn title_order(&self) -> bool {
+        self.title_order
     }
 
     pub fn term(&self) -> &str {
@@ -117,7 +184,7 @@ impl ShelfFilter {
     }
 
     pub fn is_active(&self) -> bool {
-        !self.term.is_empty() || self.state.is_some() || self.favorite_only
+        !self.term.is_empty() || self.state.is_some() || self.favorite_only || self.age.is_some()
     }
 }
 
@@ -169,5 +236,12 @@ mod tests {
         assert!(ShelfFilter::parse(Some("a\0b"), None, None).is_err());
         assert!(ShelfFilter::parse(None, Some("unknown"), None).is_err());
         assert!(ShelfFilter::parse(None, None, Some("2")).is_err());
+        let filter = ShelfFilter::default()
+            .with_options(Some("pro_adult"), Some("title"))
+            .unwrap();
+        assert_eq!(filter.age(), Some(ShelfAge::ProAdult));
+        assert!(filter.title_order() && filter.is_active());
+        assert!(ShelfFilter::default().with_options(Some("16+"), None).is_err());
+        assert!(ShelfFilter::default().with_options(None, Some("invalid")).is_err());
     }
 }

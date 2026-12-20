@@ -2,11 +2,8 @@
 use super::{book_card_parts::library_cover_image, escape_html, private_account_layout as layout};
 use axum::response::Html;
 use std::fmt::Write;
-use tor_reading::services::library::shelf::{ShelfFilter, ShelfPage};
-
 mod shelf_ui;
-pub(crate) use shelf_ui::filter_suffix as library_shelf_filter_suffix;
-use shelf_ui::ShelfView;
+pub(crate) use shelf_ui::{ShelfView, filter_suffix as library_shelf_filter_suffix};
 
 /// Canonical private resume target shared by Library and Account Home.
 /// This is navigation only: the target reader rechecks actor, live age,
@@ -60,7 +57,7 @@ pub fn my_library_with_updates_and_layers_and_purchased_only_selected(
 
 pub(crate) fn my_library_with_shelf(
     items: &[tor_reading::services::progress::ContinueReading],
-    shelf: (&ShelfPage, &ShelfFilter, u16),
+    shelf: ShelfView<'_>,
     csrf: &str,
     availability: (bool, bool),
     checkout_enabled: bool,
@@ -74,17 +71,9 @@ pub(crate) fn my_library_with_shelf(
         Option<&std::collections::HashSet<u64>>,
     ),
 ) -> Html<String> {
-    let (page, filter, limit) = shelf;
     render_library(
         items,
-        (
-            &page.books,
-            Some(ShelfView {
-                page,
-                filter,
-                limit,
-            }),
-        ),
+        (&shelf.page.books, Some(shelf)),
         csrf,
         availability,
         checkout_enabled,
