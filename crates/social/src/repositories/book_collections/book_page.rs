@@ -65,7 +65,6 @@ impl PgBookCollections {
         })
     }
 
-
     /// Current viewer rights, never the age category supplied by the client.
     pub async fn visible_book_title(
         &self,

@@ -32,7 +32,10 @@ pub(super) fn detail_html(
         write!(fan, r#"<span class="tor-public-fan__item">{cover}</span>"#).expect("HTML");
     }
     let owner = match appearance.owner_name.as_deref() {
-        Some(name) => format!(r#"<span class="tor-public-meta">{}</span>"#, escape_html(name)),
+        Some(name) => format!(
+            r#"<span class="tor-public-meta">{}</span>"#,
+            escape_html(name)
+        ),
         None => String::new(),
     };
     let rating = match feedback.and_then(|value| value.average_rating) {
@@ -201,7 +204,9 @@ pub(super) fn detail_html(
             )
             .expect("HTML");
         } else {
-            html.push_str(r#"<p><a href="/login">Войти, чтобы оценить или оставить комментарий</a></p>"#);
+            html.push_str(
+                r#"<p><a href="/login">Войти, чтобы оценить или оставить комментарий</a></p>"#,
+            );
         }
         html.push_str(r#"<ul class="collection-comments">"#);
         for comment in &feedback.comments {
