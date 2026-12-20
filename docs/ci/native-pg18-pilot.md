@@ -10,3 +10,7 @@ Acceptance: validate all nine real native lanes and exact job parity with manual
 
 Runner inventory: https://github.com/actions/runner-images/blob/main/images/ubuntu/Ubuntu2604-Readme.md
 Conditional services: https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax
+
+## Combined acceptance with QUICK GATE
+
+The combined diagnostic branch preserves the accepted native and container lanes, and adds the reviewed quick/full mode condition to all sixteen existing logical integration jobs. Ordinary drafts do not start these lanes; the explicit `-ci-diagnostics-` branch requests the existing full diagnostic mode without allowing a merge or deployment. The workflow and architecture tests retain exact manual-wrapper parity, including the conditional foundation service, and verify that neither optimization removes required evidence. Record the combined exact-head result before considering consolidation of the original PRs #2002 and #2003.

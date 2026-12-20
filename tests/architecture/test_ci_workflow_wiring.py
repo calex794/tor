@@ -64,6 +64,18 @@ class WorkflowWiringTests(unittest.TestCase):
         self.assertEqual(text.count("    uses: ./.github/workflows/ci-selection.yml\n"), 1)
         self.assertIn("      caller: all\n", sections["select"])
         self.assertNotIn("pull_request_target:", text)
+        self.assertIn("ready_for_review, converted_to_draft", events)
+        preflight = sections["preflight"]
+        self.assertIn("mode: ${{ steps.mode.outputs.mode }}", preflight)
+        self.assertIn("needs: select", preflight)
+        self.assertIn("cargo check --workspace --all-targets --locked", preflight)
+        self.assertIn("cargo check -p tor-web --all-targets", preflight)
+        self.assertIn("steps.mode.outputs.mode == 'quick'", preflight)
+        self.assertIn("cargo test --workspace --lib --locked", preflight)
+        self.assertLess(preflight.index("cargo fmt --all -- --check"),
+                        preflight.index("cargo check --workspace"))
+        self.assertIn("check_ril_governance.py", preflight)
+        self.assertIn("test_ui_inventory.py", preflight)
         for suite, (filename, _) in SUITES.items():
             with self.subTest(suite=suite):
                 old = (WORKFLOWS / filename).read_text()
@@ -71,7 +83,8 @@ class WorkflowWiringTests(unittest.TestCase):
                 job_id = SUITE_JOB_IDS[suite]
                 gate = workflow_gate(suite).replace(
                     "!cancelled() && ",
-                    "!cancelled() && needs.preflight.result == 'success' && ",
+                    "!cancelled() && needs.preflight.result == 'success' && "
+                    "needs.preflight.outputs.mode == 'full' && ",
                     1,
                 )
                 self.assertIn("    needs: [select, preflight]\n    if: " + gate + "\n",
@@ -976,13 +989,26 @@ class WorkflowWiringTests(unittest.TestCase):
         self.assertIn("run: python3 tools/check_feature_layout.py", preflight)
         self.assertIn("run: cargo fmt --all -- --check", preflight)
         self.assertNotIn("cargo build", preflight)
-        self.assertNotIn("cargo test --workspace", preflight)
+        # A draft may run the exact non-ignored library test pack. Full
+        # integration and arbitrary workspace test invocations remain forbidden.
+        tests = re.findall(r"(?m)^\s*run: (cargo test [^\n]+)$", preflight)
+        self.assertEqual(tests, ["cargo test --workspace --lib --locked"])
+        self.assertIn(
+            "      - name: Fast Rust library tests for ordinary drafts\n"
+            "        if: ${{ steps.mode.outputs.mode == 'quick' && "
+            "(needs.select.result != 'success' || needs.select.outputs.mode != 'cheap') }}\n"
+            "        run: cargo test --workspace --lib --locked\n",
+            preflight,
+        )
+        self.assertNotIn("--ignored", preflight)
+        self.assertNotIn("services:", preflight)
         self.assertNotIn("postgres:18", preflight)
         for name in SUITE_JOB_IDS.values():
             with self.subTest(job=name):
                 job = sections[name]
                 self.assertIn("    needs: [select, preflight]", job)
                 self.assertIn("needs.preflight.result == 'success'", job)
+                self.assertIn("needs.preflight.outputs.mode == 'full'", job)
 
     def test_stable_required_ci_waits_for_all_suites(self):
         text = (WORKFLOWS / CI_WORKFLOW).read_text()
