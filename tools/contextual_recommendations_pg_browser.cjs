@@ -22,7 +22,7 @@ async function privateResponse(response,status=200){assert.equal(response.status
 async function submit(page,form){const [response]=await Promise.all([page.waitForResponse(r=>r.url()===base+PAGE&&r.request().method()==='POST'),form.getByRole('button').click()]);await privateResponse(response,303);await page.waitForURL(base+PAGE);}
 async function poll(page,id,seeds){
  // The production limit is per seed, whereas this waits for the entire catalogue.
- // Include its 2s page deadline, 250ms inter-page delay and 5s idle wake-up without
+ // Include its 2s page deadline, 250ms inter-page delay and up to 10s idle wait without
  // altering any runtime limit. A stalled cursor fails well before the hard ceiling.
  const budget=Math.min(600000,15000+(seeds+1)*2250);
  const started=performance.now();let progressed=started,cursor=-1n;

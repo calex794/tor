@@ -41,7 +41,8 @@ pub(crate) const CONTEXTUAL: Schedule = Schedule {
     worker: Worker::ContextualBuild,
     deadline: Duration::from_secs(2),
     progress: Duration::from_millis(250),
-    max_idle: Duration::from_secs(30),
+    // A refresh can arrive immediately after the idle query took its snapshot.
+    max_idle: Duration::from_secs(10),
     unavailable: "TOR_CONTEXTUAL_BUILD_UNAVAILABLE",
 };
 
@@ -152,6 +153,21 @@ impl Schedule {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn contextual_refresh_after_long_idle_fits_the_cursor_watchdog() {
+        for spare in [true, false] {
+            let mut pace = Pace::default();
+            for attempt in 0..100 {
+                let delay = pace.next(CONTEXTUAL, Outcome::Idle, spare);
+                let seconds = if attempt == 0 { 5 } else { 10 };
+                assert_eq!(delay, Duration::from_secs(seconds));
+                // Allow both the in-flight empty query and the first page their full deadlines.
+                let worst = CONTEXTUAL.deadline + delay + CONTEXTUAL.deadline;
+                assert!(worst < Duration::from_secs(20));
+            }
+        }
+    }
 
     #[test]
     fn idle_and_failures_back_off_independently_and_recover() {
