@@ -2,14 +2,14 @@
   {
     "id": "HC01",
     "description": "Accept proof one millisecond short",
-    "before": "SELECT coalesce(range_agg(int8range(e.started_ms,e.confirmed_ms,'[)')) @> int8range(h.b,h.b+3600000,'[)'),false)\n              AND coalesce(bool_and(e.confirmed_ms>=CASE WHEN e.retired THEN least(e.lease_until_ms,h.b+3600000) ELSE h.b+3600000 END),false) AS covered",
-    "after": "SELECT coalesce(range_agg(int8range(e.started_ms,e.confirmed_ms,'[)')) @> int8range(h.b,h.b+3599999,'[)'),false)\n              AND coalesce(bool_and(e.confirmed_ms>=CASE WHEN e.retired THEN least(e.lease_until_ms,h.b+3599999) ELSE h.b+3599999 END),false) AS covered"
+    "before": "p.confirmed @> int8range(h.b,h.b+3600000,'[)')\n              AND NOT (p.unresolved && int8range(h.b,h.b+3600000,'[)'))",
+    "after": "p.confirmed @> int8range(h.b,h.b+3599999,'[)')\n              AND NOT (p.unresolved && int8range(h.b,h.b+3599999,'[)'))"
   },
   {
     "id": "HC02",
     "description": "Ignore unresolved overlapping epochs",
-    "before": "SELECT coalesce(range_agg(int8range(e.started_ms,e.confirmed_ms,'[)')) @> int8range(h.b,h.b+3600000,'[)'),false)\n              AND coalesce(bool_and(e.confirmed_ms>=CASE WHEN e.retired THEN least(e.lease_until_ms,h.b+3600000) ELSE h.b+3600000 END),false) AS covered",
-    "after": "SELECT coalesce(range_agg(int8range(e.started_ms,e.confirmed_ms,'[)')) @> int8range(h.b,h.b+3600000,'[)'),false) AS covered"
+    "before": "p.confirmed @> int8range(h.b,h.b+3600000,'[)')\n              AND NOT (p.unresolved && int8range(h.b,h.b+3600000,'[)'))",
+    "after": "p.confirmed @> int8range(h.b,h.b+3600000,'[)')"
   },
   {
     "id": "HC03",
@@ -20,7 +20,7 @@
   {
     "id": "HC04",
     "description": "Require all workers to report error",
-    "before": "bool_or(had_error) AS error",
-    "after": "bool_and(had_error) AS error"
+    "before": "bool_or(d.had_error) AS error",
+    "after": "bool_and(d.had_error) AS error"
   }
 ]
