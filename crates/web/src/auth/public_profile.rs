@@ -6,7 +6,11 @@ use axum::{
     http::{HeaderMap, StatusCode},
     response::Response,
 };
-use std::fmt::Write as _;
+use std::{collections::HashSet, fmt::Write as _, time::Duration};
+use tor_accounts::services::security::session_token_digest;
+use tor_books::repositories::cover_slots::PgCoverSlots;
+use tor_search::repositories::PgSearch;
+use tor_social::repositories::book_collections::PgBookCollections;
 
 pub(super) async fn page(
     State(state): State<AuthState>,
@@ -81,7 +85,7 @@ async fn render_profile(
         // and without conferring a chapter purchase or age entitlement.
         write!(
             action,
-            "<form method=\"post\" action=\"/users/{recipient}/{suffix}\"><input type=\"hidden\" name=\"csrf_token\" value=\"{token}\"><button type=\"submit\">{label}</button></form>"
+            "<form method=\"post\" action=\"/users/{recipient}/{suffix}\"><input type=\"hidden\" name=\"csrf_token\" value=\"{token}\"><button class=\"ui-button ui-button--ghost\" type=\"submit\">{label}</button></form>"
         )
         .expect("String");
         // The source shows mail on logged-in, non-self profiles.
@@ -101,7 +105,7 @@ async fn render_profile(
         if let Some((suffix, label)) = friend_action {
             write!(
                 action,
-                "<form method=\"post\" action=\"/users/{recipient}/{suffix}\"><input type=\"hidden\" name=\"csrf_token\" value=\"{token}\"><button type=\"submit\">{label}</button></form>"
+                "<form method=\"post\" action=\"/users/{recipient}/{suffix}\"><input type=\"hidden\" name=\"csrf_token\" value=\"{token}\"><button class=\"ui-button ui-button--ghost\" type=\"submit\">{label}</button></form>"
             )
             .expect("String");
         } else {
@@ -113,7 +117,7 @@ async fn render_profile(
         if state_view == FriendState::Incoming {
             write!(
                 action,
-                "<form method=\"post\" action=\"/users/{recipient}/unfriend\"><input type=\"hidden\" name=\"csrf_token\" value=\"{token}\"><button type=\"submit\">Отклонить заявку</button></form>"
+                "<form method=\"post\" action=\"/users/{recipient}/unfriend\"><input type=\"hidden\" name=\"csrf_token\" value=\"{token}\"><button class=\"ui-button ui-button--ghost\" type=\"submit\">Отклонить заявку</button></form>"
             )
             .expect("String");
         }
@@ -123,7 +127,7 @@ async fn render_profile(
         ) {
             write!(
                 action,
-                "<form method=\"post\" action=\"/users/{recipient}/block\"><input type=\"hidden\" name=\"csrf_token\" value=\"{token}\"><button type=\"submit\">Заблокировать</button></form>"
+                "<form method=\"post\" action=\"/users/{recipient}/block\"><input type=\"hidden\" name=\"csrf_token\" value=\"{token}\"><button class=\"ui-button ui-button--ghost\" type=\"submit\">Заблокировать</button></form>"
             )
             .expect("String");
         }
@@ -131,13 +135,118 @@ async fn render_profile(
     let handle_label = handle.map_or_else(String::new, |handle| {
         format!("<p>@{}</p>", pages::escape_html(&handle))
     });
-    let html = pages::layout(
-        "Публичный профиль",
-        "Профиль участника.",
-        &format!(
-        "<section class=\"me-page\"><div class=\"container\"><h1>{}</h1>{handle_label}{action}</div></section>",
-        pages::escape_html(&name)
-    ),
+    let digest = state
+        .cookies
+        .session_token(&headers)
+        .map(|token| session_token_digest(&token));
+    let search = PgSearch::new(state.accounts.pool().clone()).with_session_digest(digest);
+    let collections = PgBookCollections::new(state.accounts.pool().clone());
+    let (books, collections) = tokio::join!(
+        tokio::time::timeout(Duration::from_secs(1), search.public_creator_books(recipient)),
+        tokio::time::timeout(Duration::from_secs(1), collections.public_by_owner(recipient)),
     );
+    let books = books.ok().and_then(Result::ok);
+    let collections = collections.ok().and_then(Result::ok);
+    let ids: Vec<u64> = books
+        .iter()
+        .flatten()
+        .filter_map(|(id, _)| u64::try_from(*id).ok())
+        .collect();
+    let covers = PgCoverSlots::new(state.accounts.pool().clone());
+    let covers = tokio::time::timeout(Duration::from_millis(150), covers.public_card_ids(&ids))
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .unwrap_or_default();
+    let content = profile_content(
+        &name,
+        &handle_label,
+        &action,
+        books.as_deref(),
+        &covers,
+        collections.as_deref(),
+    );
+    let html = pages::layout("Публичный профиль", "Профиль участника.", &content);
     private_response(html, &cookies)
+}
+
+fn profile_content(
+    name: &str,
+    handle_label: &str,
+    action: &str,
+    books: Option<&[(i64, String)]>,
+    covers: &HashSet<u64>,
+    collections: Option<&[tor_social::repositories::book_collections::BookCollection]>,
+) -> String {
+    let avatar = pages::escape_html(&name.chars().next().unwrap_or('?').to_string());
+    let name = pages::escape_html(name);
+    let mut html = format!(
+        r#"<section class="section tor-public-surface tor-profile"><div class="container">
+        <header class="tor-public-hero tor-profile-hero">
+        <div class="tor-profile-avatar" aria-hidden="true">{avatar}</div>
+        <div class="tor-public-heading"><p class="tor-public-kicker">Публичный профиль</p>
+        <h1>{name}</h1>{handle_label}</div>
+        <div class="tor-profile-actions">{action}</div></header>
+        <section class="tor-public-panel" aria-labelledby="profile-books">
+        <h2 id="profile-books">Книги переводчика</h2><div class="tor-public-books">"#
+    );
+    match books {
+        None => html.push_str(r#"<p class="ui-empty-state">Список книг временно недоступен.</p>"#),
+        Some([]) => html.push_str(r#"<p class="ui-empty-state">Публичных книг пока нет.</p>"#),
+        Some(books) => {
+            for (id, title) in books {
+                let title = pages::escape_html(title);
+                let cover = pages::book_card_parts::mini_cover(
+                    *id,
+                    u64::try_from(*id).is_ok_and(|id| covers.contains(&id)),
+                );
+                write!(
+                    html,
+                    r#"<article class="tor-public-book"><a class="tor-public-book__link" href="/books/{id}">{cover}<span class="tor-public-book__title" title="{title}">{title}</span></a></article>"#
+                )
+                .expect("String");
+            }
+        }
+    }
+    html.push_str(
+        r#"</div></section><section class="tor-public-panel" aria-labelledby="profile-collections">
+        <h2 id="profile-collections">Коллекции</h2><div class="tor-collection-list">"#,
+    );
+    match collections {
+        None => html.push_str(r#"<p class="ui-empty-state">Коллекции временно недоступны.</p>"#),
+        Some([]) => html.push_str(r#"<p class="ui-empty-state">Публичных коллекций пока нет.</p>"#),
+        Some(collections) => {
+            for collection in collections {
+                write!(
+                    html,
+                    r#"<article class="tor-collection-tile"><h3><a href="/collections/{}">{}</a></h3></article>"#,
+                    collection.id,
+                    pages::escape_html(&collection.title)
+                )
+                .expect("String");
+            }
+        }
+    }
+    html.push_str("</div></section></div></section>");
+    html
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn public_profile_escapes_identity_and_distinguishes_unavailable_from_empty() {
+        let books = vec![(7, "<script>".to_owned())];
+        let html = profile_content("A&B", "", "", Some(&books), &HashSet::new(), None);
+        assert!(html.contains("A&amp;B"));
+        assert!(html.contains("&lt;script&gt;"));
+        assert!(html.contains(r#"href="/books/7""#));
+        assert!(html.contains("Коллекции временно недоступны"));
+        assert!(!html.contains("<script>"));
+        assert!(!html.contains("/covers/7/card.webp"));
+        let empty = profile_content("A", "", "", Some(&[]), &HashSet::new(), Some(&[]));
+        assert!(empty.contains("Публичных книг пока нет"));
+        assert!(empty.contains("Публичных коллекций пока нет"));
+    }
 }

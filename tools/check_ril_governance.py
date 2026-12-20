@@ -2670,6 +2670,46 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
                 and "StatusCode::UNAUTHORIZED" in evidence
             )
         elif (entry["source"] == "crates/web/src/auth.rs"
+              and (entry["method"], entry["template"], entry["handler"]) ==
+              ("POST", "/me/library/{id}/preferences", "library_actions::browser_preferences")):
+            # Personal shelf preferences are not grants or public likes.
+            # Bind the actual session, actor, bookmark, and eligibility predicate.
+            repo = _production((root / "crates/reading/src/repositories/library/shelf.rs")
+                               .read_text(encoding="utf-8"))
+            # _functions recognizes free functions at column zero. Normalize
+            # this reviewed impl declaration only, not the method's body.
+            repo = _strip_comments(repo)
+            method_source = re.sub(
+                r"(?m)^    (?=pub async fn set_shelf_preference\s*\()",
+                "", repo,
+            )
+            mutation = _functions(method_source).get("set_shelf_preference", "")
+            scoped = (
+                policy == "scoped"
+                and _contains_scoped_call(body, {"set_shelf_preference"})
+                and all(marker in body for marker in (
+                    "session_user(&state, &headers).await",
+                    "state.cookies.session_token(&headers)",
+                    "session_token_digest(&token)",
+                    ".set_shelf_preference(actor, &digest, book_id, preference)",
+                ))
+                and all(marker in mutation for marker in (
+                    "UPDATE reader_library_items li SET reading_state=$4,favorite=$5",
+                    "WHERE li.user_id=$1 AND li.book_id=$2 AND b.id=li.book_id",
+                    "u.id=li.user_id AND u.account_state='active'",
+                    "shelf_eligibility!()",
+                    "sess.user_id=u.id", "sess.token_hash=$3::bytea",
+                    "sess.revoked_at IS NULL", "sess.expires_at>now()",
+                    ".bind(user_id)", ".bind(book_id)", ".bind(session_digest.as_slice())",
+                ))
+                and all(marker in repo for marker in (
+                    "b.visibility_status='active' AND NOT b.admin_hold AND NOT b.is_deleted",
+                    "b.access_level='basic'", "b.access_level='adult' AND u.adult_enabled",
+                    "b.access_level='pro_adult'", "g.user_id=u.id",
+                    "g.level='pro_adult' AND g.is_active",
+                ))
+            )
+        elif (entry["source"] == "crates/web/src/auth.rs"
               and (entry["method"], entry["template"], entry["handler"]) in {
                   ("POST", "/read/{id}/place", "save_place"),
                   ("POST", "/read/{id}/complete", "complete_chapter::complete"),

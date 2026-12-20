@@ -2,6 +2,11 @@
 use super::{book_card_parts::library_cover_image, escape_html, private_account_layout as layout};
 use axum::response::Html;
 use std::fmt::Write;
+use tor_reading::services::library::shelf::{ShelfFilter, ShelfPage};
+
+mod shelf_ui;
+pub(crate) use shelf_ui::filter_suffix as library_shelf_filter_suffix;
+use shelf_ui::ShelfView;
 
 /// Canonical private resume target shared by Library and Account Home.
 /// This is navigation only: the target reader rechecks actor, live age,
@@ -29,6 +34,71 @@ pub(super) fn reading_destination(
 pub fn my_library_with_updates_and_layers_and_purchased_only_selected(
     items: &[tor_reading::services::progress::ContinueReading],
     saved: &tor_reading::services::library::SavedBookPage,
+    csrf: &str,
+    availability: (bool, bool),
+    checkout_enabled: bool,
+    updates_and_owned: (
+        &tor_reading::repositories::follow_updates::FollowedReleasePage,
+        &[tor_commerce::services::reader_views::ReadablePurchaseLink],
+    ),
+    purchased_and_view: (
+        &tor_reading::services::library::PurchasedOnlyBookPage,
+        Option<&str>,
+        Option<&std::collections::HashSet<u64>>,
+    ),
+) -> Html<String> {
+    render_library(
+        items,
+        (saved, None),
+        csrf,
+        availability,
+        checkout_enabled,
+        updates_and_owned,
+        purchased_and_view,
+    )
+}
+
+pub(crate) fn my_library_with_shelf(
+    items: &[tor_reading::services::progress::ContinueReading],
+    shelf: (&ShelfPage, &ShelfFilter, u16),
+    csrf: &str,
+    availability: (bool, bool),
+    checkout_enabled: bool,
+    updates_and_owned: (
+        &tor_reading::repositories::follow_updates::FollowedReleasePage,
+        &[tor_commerce::services::reader_views::ReadablePurchaseLink],
+    ),
+    purchased_and_view: (
+        &tor_reading::services::library::PurchasedOnlyBookPage,
+        Option<&str>,
+        Option<&std::collections::HashSet<u64>>,
+    ),
+) -> Html<String> {
+    let (page, filter, limit) = shelf;
+    render_library(
+        items,
+        (
+            &page.books,
+            Some(ShelfView {
+                page,
+                filter,
+                limit,
+            }),
+        ),
+        csrf,
+        availability,
+        checkout_enabled,
+        updates_and_owned,
+        purchased_and_view,
+    )
+}
+
+fn render_library(
+    items: &[tor_reading::services::progress::ContinueReading],
+    saved: (
+        &tor_reading::services::library::SavedBookPage,
+        Option<ShelfView<'_>>,
+    ),
     csrf: &str,
     availability: (bool, bool),
     checkout_enabled: bool,
@@ -142,7 +212,10 @@ fn purchase_only_book_cards(
 
 fn my_library_inner(
     items: &[tor_reading::services::progress::ContinueReading],
-    saved: &tor_reading::services::library::SavedBookPage,
+    saved: (
+        &tor_reading::services::library::SavedBookPage,
+        Option<ShelfView<'_>>,
+    ),
     csrf: &str,
     availability: (bool, bool),
     updates_html: &str,
@@ -151,6 +224,8 @@ fn my_library_inner(
 ) -> Html<String> {
     let (purchased_available, layers_available) = availability;
     let (has_updates, view, confirmed_covers) = selection;
+    let (saved, shelf) = saved;
+    let filtered = shelf.is_some_and(|shelf| shelf.filter.is_active());
     let mut cards = String::new();
     if items.is_empty() {
         cards.push_str("<div class=\"library-placeholder\"><h2>Вы ещё не сохраняли место чтения</h2><p>Выберите книгу и сохраните позицию в главе, чтобы продолжить позже.</p><a class=\"button button--small\" href=\"/catalog\">Выбрать книгу</a></div>");
@@ -174,41 +249,7 @@ fn my_library_inner(
             write!(cards, "<article class=\"library-reading-card\">{art}<div class=\"library-reading-card__copy\"><span class=\"library-status\">{mode}</span><h3>{book}</h3><p>Глава {}. {chapter}</p><p class=\"library-card__place\">{hint}</p></div><a class=\"button\" href=\"{target}\">Продолжить</a></article>", item.chapter_no).expect("write HTML");
         }
     }
-    let token = escape_html(csrf);
-    let mut saved_html = String::new();
-    if saved.items.is_empty() {
-        saved_html.push_str("<div class=\"library-placeholder\"><h2>Пока нет сохранённых книг</h2><p>Добавьте книгу в личную библиотеку из каталога.</p><a class=\"button button--small\" href=\"/catalog\">Открыть каталог</a></div>");
-    } else {
-        for book in &saved.items {
-            let title = escape_html(&book.title);
-            // A saved Book is still present after ordinary deletion.
-            // Its public detail URL is gone; use only the private pinned reader.
-            let state = deletion_notice(book.ordinary_deleted, book.pending_deletion);
-            let title_view = if book.ordinary_deleted {
-                format!("<h3>{title}</h3>")
-            } else {
-                format!("<h3><a href=\"/books/{}\">{title}</a></h3>", book.book_id)
-            };
-            let art = book_art(
-                book.book_id,
-                !book.ordinary_deleted && !book.pending_deletion,
-                confirmed_covers,
-            );
-            write!(
-                saved_html,
-                "<article class=\"library-shelf-card\">{art}<div class=\"library-shelf-card__body\">{title_view}{state}<a href=\"/me/library/{}/saved\">Сохранённые главы</a></div><form method=\"post\" action=\"/me/library/{}/remove\"><input type=\"hidden\" name=\"csrf_token\" value=\"{token}\"><button class=\"library-remove\" type=\"submit\">Убрать из библиотеки</button></form></article>",
-                book.book_id, book.book_id
-            )
-            .expect("writing saved book");
-        }
-    }
-    if let Some(after) = saved.next_cursor {
-        write!(
-            saved_html,
-            "<p class=\"library-cursor\"><a href=\"/me/library?after={after}&amp;view=saved\">Другие сохранённые книги</a></p>"
-        )
-        .expect("writing library cursor");
-    }
+    let saved_html = shelf_ui::saved_cards(saved, shelf, csrf, confirmed_covers);
     let no_content = items.is_empty()
         && saved.items.is_empty()
         && !has_updates
@@ -251,7 +292,12 @@ fn my_library_inner(
         }
         nav.push_str("</div>");
     }
-    let main = if no_content && selected != "updates" {
+    let shelf_controls = if selected == "saved" {
+        shelf.map_or_else(String::new, shelf_ui::filter_form)
+    } else {
+        String::new()
+    };
+    let main = if no_content && selected != "updates" && !filtered {
         "<div class=\"library-onboarding\"><div class=\"library-onboarding__art\" aria-hidden=\"true\"><span></span><span></span><span></span></div><h2>Ваша книжная полка пока пуста</h2><p>Начните с интересной книги. Здесь будут сохранённые истории, новые главы и место, на котором вы остановились.</p><a class=\"button\" href=\"/catalog\">Найти книгу</a></div>".to_owned()
     } else {
         match selected {
@@ -283,7 +329,7 @@ fn my_library_inner(
          <aside class=\"library-v10__sidebar\">\
          <nav class=\"library-tabs\" aria-label=\"Разделы библиотеки\">{nav}</nav>\
          <div class=\"library-quick-links\">{purchased_link}{layers_link}</div></aside>\
-         <div class=\"library-v10__main\"><!--LIBRARY_DISPLAY_CONTROLS--><div class=\"library-v10__results\">{main}</div></div>\
+         <div class=\"library-v10__main\"><!--LIBRARY_DISPLAY_CONTROLS-->{shelf_controls}<div class=\"library-v10__results\">{main}</div></div>\
          </div></div></section>"
     );
     layout(

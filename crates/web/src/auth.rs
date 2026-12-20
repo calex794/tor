@@ -380,6 +380,10 @@ fn router_inner(
             "/me/library/{id}/remove",
             post(library_actions::browser_remove),
         )
+        .route(
+            "/me/library/{id}/preferences",
+            post(library_actions::browser_preferences),
+        )
         .route("/api/v1/me/library", get(library_actions::api_list))
         .route(
             "/api/v1/me/library/{id}",

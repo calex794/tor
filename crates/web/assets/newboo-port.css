@@ -1679,3 +1679,24 @@ img.home-spotlight-card__cover {
   .tor-public-panel { padding: 14px; }
   .tor-public-books, .tor-public-surface .layer-storefront-books { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 9px; }
 }
+
+/* Shared profile and collection index surfaces. */
+.tor-public-surface .tor-profile-hero { grid-template-columns: 104px minmax(0,1fr); align-items: center; }
+.tor-profile-avatar { display: grid; place-items: center; width: 96px; height: 96px; border-radius: 50%; border: 1px solid var(--border-color); background: var(--bg-secondary); color: var(--text-main); font-size: 40px; font-weight: 700; }
+.tor-profile-actions { grid-column: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.tor-profile-actions:empty { display: none; }
+.tor-profile-actions form { margin: 0; }
+.tor-profile-actions p { width: 100%; margin: 0; color: var(--text-muted); overflow-wrap: anywhere; }
+.tor-collection-list { display: grid; grid-template-columns: repeat(auto-fill,minmax(min(100%,240px),1fr)); gap: 14px; align-items: stretch; }
+.tor-collection-tile { display: block; min-width: 0; padding: 18px; border: 1px solid var(--border-color); border-radius: var(--radius-lg); background: var(--bg-surface); overflow-wrap: anywhere; }
+.tor-collection-tile :is(h2,h3) { margin: 4px 0; font-size: var(--tor-type-section); }
+.tor-collection-tile :is(h2,h3) a { color: var(--text-main); text-decoration: none; }
+.tor-collection-tile p { margin: 8px 0 0; white-space: pre-wrap; color: var(--text-muted); }
+.tor-collection-tile .ui-button { max-width: 100%; white-space: normal; }
+.tor-collection-index .tor-collection-list { margin: 12px 0 18px; }
+@media (max-width: 600px) {
+  .tor-public-surface .tor-profile-hero { grid-template-columns: 68px minmax(0,1fr); }
+  .tor-profile-avatar { width: 64px; height: 64px; font-size: 28px; }
+  .tor-profile-actions { grid-column: 1 / -1; }
+  .tor-collection-tile { padding: 14px; }
+}

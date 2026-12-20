@@ -165,3 +165,43 @@ impl PgSearch {
             .collect()
     }
 }
+
+impl PgSearch {
+    /// Public creator shelf; ownership and the live catalogue ACL are checked
+    /// together before LIMIT. No draft or purchased chapter text is selected.
+    pub async fn public_creator_books(
+        &self,
+        creator: i64,
+    ) -> Result<Vec<(i64, String)>, SearchError> {
+        if creator <= 0 {
+            return Err(SearchError::Invalid);
+        }
+        const SQL: &str = "
+            SELECT books.id,books.title FROM books
+            WHERE visibility='public' AND visibility_status='active'
+              AND access_level='basic' AND NOT admin_hold AND NOT is_deleted
+              AND lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')
+              AND owner_user_id=$1
+              AND EXISTS (SELECT 1 FROM users u WHERE u.id=$1 AND u.account_state='active')
+              AND EXISTS (SELECT 1 FROM book_members m WHERE m.book_id=books.id
+                          AND m.user_id=$1 AND m.role='owner' AND m.is_active)
+            ORDER BY books.id DESC LIMIT 24";
+        let sql = super::catalog::scoped_sql(SQL, self.viewer_digest.as_ref(), 2);
+        let mut tx = self.pool.begin().await.map_err(|_| SearchError::Unavailable)?;
+        sqlx::query("SET LOCAL statement_timeout = '750ms'")
+            .execute(&mut *tx)
+            .await
+            .map_err(|_| SearchError::Unavailable)?;
+        let mut query = sqlx::query_as::<_, (i64, String)>(sqlx::AssertSqlSafe(sql.into_owned()))
+            .bind(creator);
+        if let Some(digest) = self.viewer_digest.as_ref() {
+            query = query.bind(digest.as_slice());
+        }
+        let rows = query
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(|_| SearchError::Unavailable)?;
+        tx.commit().await.map_err(|_| SearchError::Unavailable)?;
+        Ok(rows)
+    }
+}

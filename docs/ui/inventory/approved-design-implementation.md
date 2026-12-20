@@ -9,3 +9,7 @@ Base: d8008d85d6a53845c803888b9b46376e5d017aa8. All sixteen design families are 
 - Acceptance: native integration, visual comparison across roles, allowed ages, empty/error, light/dark, keyboard and responsive, plus security and bounded query/load checks.
 
 The first slice uses one bounded collection metadata query with live age/visibility gates. Package checkout fields, confirmation, idempotency and price representation are unchanged. Neither full parity nor runtime acceptance is claimed. No merge or deploy authorized.
+
+## Integrated release candidate, 20 December
+The candidate combines #2000 and #2001 from the same main base without overlapping files. It also adds the native collection index/selection layout and public profile header, bounded owner-book shelf (live catalogue session/age authority) and public-only collection shelf. Unavailable data is not zero. Collection owner name redaction and cover slot predicates follow existing authorities. Tests are candidates until exact-head CI succeeds.
+Public team membership, collaborative project lists, package-native ratings/comments, full library history and other missing read models remain pending. Do not infer public team visibility from private membership. No fabricated numbers, financial changes, main merge or VPS deployment.

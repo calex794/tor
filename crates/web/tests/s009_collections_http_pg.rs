@@ -225,6 +225,21 @@ async fn s009_collections_real_http_create_select_hide_publish_replay_and_delete
         "INSERT INTO books(source_identity,target_language,title,visibility,access_level,owner_user_id)
          VALUES('ci:s009:adult:{unique}','ru','S009Adult{unique}','public','adult',{owner_id}) RETURNING id"
     )).parse().unwrap();
+    let profile_name = format!("S009Profile{unique}");
+    pg(&format!(
+        "UPDATE users SET display_name='{profile_name}' WHERE id={owner_id};
+         INSERT INTO book_members(book_id,user_id,role,is_active,share_percent)
+         VALUES({book},{owner_id},'owner',TRUE,100),({restricted},{owner_id},'owner',TRUE,100)
+         ON CONFLICT(book_id,user_id) DO NOTHING"
+    ));
+    let profile_path = format!("/users/{profile_name}");
+    let guest_profile = send(&app, "GET", &profile_path, "", "").await;
+    assert_eq!(guest_profile.status(), StatusCode::OK);
+    let guest_profile = html(guest_profile).await;
+    assert!(guest_profile.contains("tor-profile-hero"));
+    assert!(guest_profile.contains(&title));
+    assert!(!guest_profile.contains(&format!("S009Adult{unique}")));
+    assert!(!guest_profile.contains("PrivateShelves"));
     let restricted_path = format!("/collections?book_id={restricted}&mode=add");
     assert_eq!(
         send(&app, "GET", &restricted_path, &cookies, "")
@@ -364,6 +379,9 @@ async fn s009_collections_real_http_create_select_hide_publish_replay_and_delete
             .status(),
         StatusCode::SEE_OTHER
     );
+    let profile = html(send(&app, "GET", &profile_path, "", "").await).await;
+    assert!(profile.contains("PublicShelves"));
+    assert!(!profile.contains("PrivateFromBook"));
     let public_html = html(send(&app, "GET", &path, "", "").await).await;
     assert!(public_html.contains("PublicShelves"));
     assert!(public_html.contains("tor-public-hero"));

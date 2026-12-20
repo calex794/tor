@@ -29,7 +29,8 @@ impl PgBookCollections {
             return Err(CollectionError::Invalid);
         }
         let row = sqlx::query(
-            "SELECT owner.display_name AS owner_name,
+            "SELECT CASE WHEN strpos(lower(owner.display_name),owner.email_normalized)=0
+                         THEN owner.display_name END AS owner_name,
                     ARRAY(SELECT b.id FROM social_book_collection_items i
                           JOIN books b ON b.id=i.book_id
                           WHERE i.collection_id=c.id AND b.id=ANY($3::bigint[])
@@ -45,7 +46,9 @@ impl PgBookCollections {
                                 SELECT 1 FROM book_cover_slots s
                                 JOIN cover_variant_jobs j ON j.id=s.job_id AND j.book_id=b.id
                                 JOIN cover_variants v ON v.job_id=j.id AND v.variant_name='card'
-                                WHERE s.book_id=b.id AND j.status='ready')
+                                WHERE s.book_id=b.id AND NOT s.is_withdrawn
+                                  AND b.access_level='basic' AND b.owner_user_id=j.actor_user_id
+                                  AND j.status='done')
                           ORDER BY i.added_at,i.book_id LIMIT 100) AS covers
              FROM social_book_collections c
              LEFT JOIN users owner ON owner.id=c.owner_user_id AND owner.account_state='active'
@@ -197,6 +200,31 @@ impl PgBookCollections {
         .bind(before)
         .fetch_all(&self.pool)
         .await?;
+        rows.into_iter().map(row_collection).collect()
+    }
+}
+
+impl PgBookCollections {
+    /// Profile shelves are public-only, including on the owner's public page.
+    pub async fn public_by_owner(&self, owner: i64) -> Result<Vec<BookCollection>, CollectionError> {
+        if owner <= 0 {
+            return Err(CollectionError::Invalid);
+        }
+        let mut tx = self.pool.begin().await?;
+        sqlx::query("SET LOCAL statement_timeout = '750ms'")
+            .execute(&mut *tx)
+            .await?;
+        let rows = sqlx::query(
+            "SELECT c.id,c.owner_user_id,c.title,c.description,c.visibility,c.revision
+             FROM social_book_collections c
+             JOIN users u ON u.id=c.owner_user_id AND u.account_state='active'
+             WHERE c.owner_user_id=$1 AND c.visibility='public' AND c.deleted_at IS NULL
+             ORDER BY c.id DESC LIMIT 12",
+        )
+        .bind(owner)
+        .fetch_all(&mut *tx)
+        .await?;
+        tx.commit().await?;
         rows.into_iter().map(row_collection).collect()
     }
 }

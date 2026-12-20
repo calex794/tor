@@ -3,6 +3,8 @@
 
 use crate::services::progress::ReadingPlace;
 
+pub mod shelf;
+
 pub const DEFAULT_LIBRARY_LIMIT: u16 = 30;
 pub const MAX_LIBRARY_LIMIT: u16 = 100;
 

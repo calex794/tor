@@ -84,6 +84,58 @@ async fn c_08_bookmarks_are_private_bounded_and_never_grant_paid_text() {
     }
     assert_eq!(pages, 4);
     assert_eq!(seen.len(), 106);
+    // Filter the full actor shelf before the keyset, not its first 30 rows.
+    use tor_reading::services::library::shelf::{ShelfFilter, ShelfPreference, ShelfState};
+    let term = ShelfFilter::parse(Some("Длинный список 9201"), None, None).unwrap();
+    let first = bookmarks
+        .list_shelf(92001, None, 3, None, &term)
+        .await
+        .unwrap();
+    assert_eq!(first.books.items.len(), 3);
+    assert!(first.books.next_cursor.is_some());
+    let mut matched = HashSet::new();
+    let mut cursor = None;
+    loop {
+        let page = bookmarks
+            .list_shelf(92001, None, 3, cursor, &term)
+            .await
+            .unwrap();
+        for book in &page.books.items {
+            assert!(matched.insert(book.book_id));
+            assert_eq!(page.preferences[&book.book_id], ShelfPreference::default());
+        }
+        cursor = page.books.next_cursor;
+        if cursor.is_none() {
+            break;
+        }
+        assert!(matched.len() <= 10);
+    }
+    assert_eq!(matched, (92010_i64..=92019).collect());
+    // Percent/underscore are literal, not SQL wildcard patterns.
+    let literal = ShelfFilter::parse(Some("Длинный список %_"), None, None).unwrap();
+    assert!(bookmarks
+        .list_shelf(92001, None, 30, None, &literal)
+        .await
+        .unwrap()
+        .books
+        .items
+        .is_empty());
+    let digest = [9_u8; 32];
+    assert_eq!(
+        bookmarks
+            .set_shelf_preference(
+                92001,
+                &digest,
+                92010,
+                ShelfPreference {
+                    state: Some(ShelfState::Paused),
+                    favorite: true,
+                },
+            )
+            .await,
+        Err(LibraryError::NotFound),
+        "a forged or revoked session must not mutate preferences"
+    );
     assert!(bookmarks
         .list_books(92001, 100, None)
         .await

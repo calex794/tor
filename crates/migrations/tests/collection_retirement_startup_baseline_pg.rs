@@ -53,6 +53,7 @@ async fn prepare_real_installed_retirement_state_for_production_startup() -> Tes
     tor_migrations::repositories::MIGRATOR.run(&owner).await?;
     harness::assert_current_ledger(&owner).await?;
     assert_eq!(fixture.canonical(&owner).await?, canonical);
+    fixture.assert_shelf_defaults(&owner).await?;
     assert_eq!(fixture.preferences(&owner).await?, preferences);
     assert_eq!(count(&owner, "SELECT count(*) FROM rec_subjects").await?, 2);
     // The new FK never mutates a fenced historical assignment to delete its model.
