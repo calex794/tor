@@ -29,6 +29,9 @@ ASSETS = {
     "plain.txt": "fallback-plain.txt",
 }
 SNIPPETS = ("nginx-http.conf", "nginx-server.conf", "nginx-proxy.conf")
+# Legacy namespace is retained for verifying and rolling back immutable
+# signed releases, never as an extra public alias in a new release.
+FALLBACK_PREFIXES = ("/_fallback", "/_tor-fallback")
 CHANNEL = re.compile(r"https://t\.me/[A-Za-z][A-Za-z0-9_]{4,31}")
 LINK = re.compile(r"releases/([0-9a-f]{40})")
 PATH = re.compile(r"/[A-Za-z0-9_./-]+")
@@ -47,6 +50,27 @@ def validate_hsts(value: str) -> str:
 
 class EdgeError(ValueError):
     """Fixed diagnostics; never print configuration or secrets."""
+
+
+def fallback_prefix(text: str) -> str:
+    """Require one complete fixed signed URL namespace; reject mixed layouts."""
+    valid = []
+    for prefix in FALLBACK_PREFIXES:
+        counts = [text.count(f"location = {prefix}/{name} {{")
+                  for name in (*ASSETS, "config.json")]
+        if all(count == 1 for count in counts):
+            valid.append(prefix)
+        elif any(counts):
+            raise EdgeError("incomplete or duplicate fallback namespace")
+    if len(valid) != 1:
+        raise EdgeError("ambiguous fallback namespace")
+    return valid[0]
+
+
+def release_fallback_prefix(directory: Path) -> str:
+    return fallback_prefix(
+        read_small(directory / "nginx-server.conf", 2 * 1024 * 1024).decode("utf-8")
+    )
 
 
 def trusted(path: Path, directory: bool = False):
@@ -178,6 +202,7 @@ class EdgeStore:
         # alias targets and a public version marker. Old workers keep immutable
         # release-specific paths while the new config is being tested/reloaded.
         text = files["nginx-server.conf"].decode("utf-8")
+        prefix = fallback_prefix(text)
         for name in (*ASSETS, "config.json"):
             old = "alias /var/lib/tor-fallback/" + name + ";"
             target = self.settings / name if name == "config.json" else site / name
@@ -193,12 +218,12 @@ class EdgeStore:
             if "strict-transport-security" in text.lower():
                 raise EdgeError("signed template has a conflicting HSTS policy")
             for name in (*ASSETS, "config.json"):
-                location = f"location = /_fallback/{name} {{"
+                location = f"location = {prefix}/{name} {{"
                 if text.count(location) != 1:
                     raise EdgeError("unsupported HSTS location template")
                 text = text.replace(location, location +
                                     f'\n    add_header Strict-Transport-Security "{hsts}" always;')
-        marker = "location = /_fallback/game.js {"
+        marker = f"location = {prefix}/game.js {{"
         if text.count(marker) != 1 or MARKER.lower() in text.lower():
             raise EdgeError("signed marker template does not match contract")
         text = text.replace(marker, marker + f'\n    add_header {MARKER} "{sha}" always;')
@@ -417,12 +442,13 @@ class ProductionNginx:
 
     def probe(self, sha: str, directory: Path):
         expected = hashlib.sha256(read_small(directory / "site/game.js", 1024 * 1024)).digest()
+        prefix = release_fallback_prefix(directory)
         for _ in range(8):
             result = subprocess.run([
                 "curl", "--disable", "--fail", "--silent", "--show-error", "--include",
                 "--max-time", "4", "--max-filesize", "1048576",
                 "--noproxy", "*", "--resolve", "pandaolate.ru:443:127.0.0.1",
-                "https://pandaolate.ru/_fallback/game.js",
+                f"https://pandaolate.ru{prefix}/game.js",
             ], capture_output=True, timeout=6, check=False)
             headers, _, body = result.stdout.partition(b"\r\n\r\n")
             markers = [line.partition(b":")[2].strip()

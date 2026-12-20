@@ -28,7 +28,7 @@ CANDIDATE = (
 # offline review. Only the exact internal error documents are exempt.
 FALLBACK_DOCUMENTS = {
     f"/{namespace}/{name}"
-    for namespace in ("_fallback", "_fallback")
+    for namespace in ("_tor-fallback", "_fallback")
     for name in ("index.html", "plain.txt")
 }
 HEADER = "x-robots-tag"

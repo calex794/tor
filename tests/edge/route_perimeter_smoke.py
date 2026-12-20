@@ -233,6 +233,12 @@ http {{
                 ("OPTIONS", "/catalog"),
                 ("GET", "/not-a-tor-route?" + SECRET),
             ]
+            # New public URLs are covered by the full registry pass above;
+            # the previous branded URLs must not reach the application.
+            old_urls = json.loads((ROOT / "docs/contracts/public-asset-url-cutover.json")
+                                  .read_text(encoding="utf-8"))
+            denied.extend(("GET", old) for old in old_urls)
+            denied.append(("GET", "/_tor-fallback/game.js"))
             for method, uri in denied:
                 check(method, uri, False, {"User-Agent": "Googlebot " + SECRET})
 

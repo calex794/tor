@@ -7,6 +7,8 @@ on:
       - 'tools/generate_edge_routes.py'
       - 'tools/audit_seo_edge.py'
       - 'tests/architecture/test_seo_edge_header_policy.py'
+      - 'tests/architecture/test_public_asset_url_cutover.py'
+      - 'docs/contracts/public-asset-url-cutover.json'
       - 'docs/contracts/ril-route-guards-v1.json'
       - 'docs/ui/inventory/routes.tsv'
       - 'tests/architecture/test_edge_route_contract.py'

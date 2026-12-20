@@ -157,13 +157,13 @@ def public_pairs(pairs: set[tuple[str, str]]) -> set[tuple[str, str]]:
         if (method, path) in BLOCKED:
             continue
         if path in {"/healthz", "/readyz", "/metrics", "/internal",
-                    "/_fallback", "/__bp_honeypot"}:
+                    "/_fallback", "/_tor-fallback", "/__bp_honeypot"}:
             raise ValueError("reserved edge path requires explicit review")
         if method not in METHODS:
             raise ValueError("method requires explicit edge review: " + method)
         if path.startswith("/internal/") and (method, path) != RELAY:
             raise ValueError("new internal route requires explicit edge policy")
-        if path.startswith(("/_fallback/", "/__bp_honeypot/")):
+        if path.startswith(("/_fallback/", "/_tor-fallback/", "/__bp_honeypot/")):
             raise ValueError("reserved edge namespace")
         path_pattern(path)
         result.add((method, path))
