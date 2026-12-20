@@ -34,7 +34,9 @@ fn ui_05_home_order_preserves_ssr_cards_and_private_reader_shell() {
     assert!(!layout("Кабинет", "Описание", "<p>Защищённая форма</p>")
         .0
         .contains("/assets/home-order.js"));
-    assert!(!include_str!("../../../templates/reader_layout.html").contains("/assets/home-order.js"));
+    assert!(
+        !include_str!("../../../templates/reader_layout.html").contains("/assets/home-order.js")
+    );
     assert!(!include_str!("../../../assets/tor-home-order.js").contains("innerHTML"));
     assert!(!include_str!("../../../assets/tor-home-order.js").contains("cloneNode"));
 }
