@@ -240,6 +240,20 @@ async fn f_13_publication_priority_and_s060_rollback() {
         .unwrap()
         .iter()
         .any(|c| c.chapter_id == second as u64));
+    // /tor_ci is shared with the last-administrator regression. Revoke
+    // only this fixture's grant and prove the same live cookie loses access.
+    pg(
+        &url,
+        &format!(
+            "UPDATE account_roles SET is_active=false
+             WHERE user_id={owner} AND role='administrator'"
+        ),
+    );
+    assert_eq!(
+        control(&app, &token, &activate, 3, true).await.0,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(search.seo_rollout(SECOND).await.unwrap(), result);
     assert_eq!(
         pg(&url, "SELECT COUNT(*) FROM seo_chapter_rollout_audit"),
         "3"
