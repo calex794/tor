@@ -846,13 +846,50 @@ class WorkflowWiringTests(unittest.TestCase):
         sections = job_sections((WORKFLOWS / CI_WORKFLOW).read_text())
         images = re.findall(r"(?m)^\s+image:\s+(\S*postgres:18)\s*$",
                             (WORKFLOWS / CI_WORKFLOW).read_text())
-        self.assertEqual(images, ["public.ecr.aws/docker/library/postgres:18"] * 11)
+        # One existing migration lane is now native PG18; all ten remaining
+        # service definitions retain the reviewed official registry.
+        self.assertEqual(images, ["public.ecr.aws/docker/library/postgres:18"] * 10)
         self.assertIn("image: public.ecr.aws/docker/library/postgres:18", sections["postgres-runtime"])
         scan = (WORKFLOWS / "perf-static-pilot.yml").read_text()
         self.assertIn("docker pull public.ecr.aws/docker/library/ubuntu:24.04", scan)
         self.assertIn("--entrypoint /tools/cargo-perf public.ecr.aws/docker/library/ubuntu:24.04", scan)
         self.assertIn("--entrypoint /tools/ast-grep public.ecr.aws/docker/library/ubuntu:24.04", scan)
         self.assertNotIn("docker pull ubuntu:24.04", scan)
+
+    def test_native_pg18_pilot_preserves_migration_contract(self):
+        for filename in (CI_WORKFLOW, "postgres-migrations.yml"):
+            with self.subTest(workflow=filename):
+                body = job_sections((WORKFLOWS / filename).read_text())["migrations"]
+                self.assertIn("runs-on: ubuntu-26.04", body)
+                self.assertNotIn("services:", body)
+                self.assertNotIn("image:", body)
+                self.assertIn("PGHOST: 127.0.0.1", body)
+                self.assertIn("PGPORT: 5432", body)
+                self.assertIn("PGPASSWORD: tor-disposable-ci-only", body)
+                start = body.index("run: bash tools/ci_native_pg18.sh start")
+                proof = body.index("run: bash tests/postgres/verify-migrations.sh")
+                stop = body.index("run: bash tools/ci_native_pg18.sh stop")
+                self.assertLess(start, proof)
+                self.assertLess(proof, stop)
+                self.assertIn("if: always()", body[proof:stop])
+        script = ROOT / "tools/ci_native_pg18.sh"
+        subprocess.run(["bash", "-n", str(script)], check=True)
+        for args in (["start"], ["stop"]):
+            result = subprocess.run(
+                ["bash", str(script), *args],
+                env={"PATH": "/usr/bin:/bin"},
+                capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(result.returncode, 2)
+            self.assertIn("Refusing non-disposable", result.stderr)
+        source = script.read_text()
+        for expected in (
+            "github-hosted", "127.0.0.1", "/usr/lib/postgresql/18/bin",
+            "--auth=scram-sha-256", "--locale-provider=libc",
+            "TOR_CI_NATIVE_PG_READY", "docker_pulls=0",
+        ):
+            self.assertIn(expected, source)
+        self.assertNotRegex(source, r"(?m)^\s*(sudo|docker)\s+")
 
     def test_preflight_is_fast_and_all_expensive_jobs_depend_on_it(self):
         sections = job_sections((WORKFLOWS / CI_WORKFLOW).read_text())
