@@ -13,3 +13,8 @@ The first slice uses one bounded collection metadata query with live age/visibil
 ## Integrated release candidate, 20 December
 The candidate combines #2000 and #2001 from the same main base without overlapping files. It also adds the native collection index/selection layout and public profile header, bounded owner-book shelf (live catalogue session/age authority) and public-only collection shelf. Unavailable data is not zero. Collection owner name redaction and cover slot predicates follow existing authorities. Tests are candidates until exact-head CI succeeds.
 Public team membership, collaborative project lists, package-native ratings/comments, full library history and other missing read models remain pending. Do not infer public team visibility from private membership. No fabricated numbers, financial changes, main merge or VPS deployment.
+
+### Second integrated slice
+- Apply exact Rustfmt corrections from the first integrated preflight. Reuse the bounded public offer and basic-visible-book contract for a creator package shelf, honoring the existing layer page switch. No synthetic package rating, no exposure of paid text.
+- Private personal-book list, editor, chapter list and reader use the shared responsive panel and form components. Existing no-store/noindex, owner-only checks, routes and CSRF are unchanged. Existing PostgreSQL HTTP tests gain markup and privacy assertions.
+- Package ratings, team publication policy and full visual acceptance are still open. No new migration or main/VPS operation in this slice.

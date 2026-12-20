@@ -206,7 +206,10 @@ impl PgBookCollections {
 
 impl PgBookCollections {
     /// Profile shelves are public-only, including on the owner's public page.
-    pub async fn public_by_owner(&self, owner: i64) -> Result<Vec<BookCollection>, CollectionError> {
+    pub async fn public_by_owner(
+        &self,
+        owner: i64,
+    ) -> Result<Vec<BookCollection>, CollectionError> {
         if owner <= 0 {
             return Err(CollectionError::Invalid);
         }

@@ -187,13 +187,17 @@ impl PgSearch {
                           AND m.user_id=$1 AND m.role='owner' AND m.is_active)
             ORDER BY books.id DESC LIMIT 24";
         let sql = super::catalog::scoped_sql(SQL, self.viewer_digest.as_ref(), 2);
-        let mut tx = self.pool.begin().await.map_err(|_| SearchError::Unavailable)?;
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|_| SearchError::Unavailable)?;
         sqlx::query("SET LOCAL statement_timeout = '750ms'")
             .execute(&mut *tx)
             .await
             .map_err(|_| SearchError::Unavailable)?;
-        let mut query = sqlx::query_as::<_, (i64, String)>(sqlx::AssertSqlSafe(sql.into_owned()))
-            .bind(creator);
+        let mut query =
+            sqlx::query_as::<_, (i64, String)>(sqlx::AssertSqlSafe(sql.into_owned())).bind(creator);
         if let Some(digest) = self.viewer_digest.as_ref() {
             query = query.bind(digest.as_slice());
         }

@@ -283,6 +283,20 @@ async fn d_05_newboo_layer_offer_form_ledger_and_private_library() {
     assert!(!public.contains("layer-purchase-form"));
     assert!(public.contains("Войти и подписаться"));
 
+    let profile_name = format!("D05Creator{author}");
+    pg(
+        &url,
+        &format!("UPDATE users SET display_name='{profile_name}' WHERE id={author} RETURNING id"),
+    );
+    let profile = get(&app, &format!("/users/{profile_name}"), None).await;
+    assert_eq!(profile.status(), StatusCode::OK);
+    let profile = html(profile).await;
+    assert!(profile.contains("profile-packages"));
+    assert!(profile.contains(&format!(r#"href="{path}""#)));
+    assert!(profile.contains("Пакет &lt;b&gt;автора&lt;/b&gt;"));
+    assert!(!profile.contains("SECRET-DRAFT-LAYER"));
+    assert!(!profile.contains("SECRET-LAYER-CHAPTER-PLAIN-TEXT"));
+
     let buyer_page = get(&app, &path, Some(&buyer_token)).await;
     assert_eq!(buyer_page.status(), StatusCode::OK);
     let csrf_cookie = buyer_page

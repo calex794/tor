@@ -9,6 +9,7 @@ use axum::{
 use std::{collections::HashSet, fmt::Write as _, time::Duration};
 use tor_accounts::services::security::session_token_digest;
 use tor_books::repositories::cover_slots::PgCoverSlots;
+use tor_commerce::repositories::layer_storefront;
 use tor_search::repositories::PgSearch;
 use tor_social::repositories::book_collections::PgBookCollections;
 
@@ -141,9 +142,16 @@ async fn render_profile(
         .map(|token| session_token_digest(&token));
     let search = PgSearch::new(state.accounts.pool().clone()).with_session_digest(digest);
     let collections = PgBookCollections::new(state.accounts.pool().clone());
-    let (books, collections) = tokio::join!(
-        tokio::time::timeout(Duration::from_secs(1), search.public_creator_books(recipient)),
-        tokio::time::timeout(Duration::from_secs(1), collections.public_by_owner(recipient)),
+    let (books, collections, packages) = tokio::join!(
+        tokio::time::timeout(
+            Duration::from_secs(1),
+            search.public_creator_books(recipient)
+        ),
+        tokio::time::timeout(
+            Duration::from_secs(1),
+            collections.public_by_owner(recipient)
+        ),
+        profile_packages(&state, recipient),
     );
     let books = books.ok().and_then(Result::ok);
     let collections = collections.ok().and_then(Result::ok);
@@ -165,9 +173,23 @@ async fn render_profile(
         books.as_deref(),
         &covers,
         collections.as_deref(),
+        packages.as_deref(),
     );
     let html = pages::layout("Публичный профиль", "Профиль участника.", &content);
     private_response(html, &cookies)
+}
+
+async fn profile_packages(state: &AuthState, recipient: i64) -> Option<Vec<(i64, String)>> {
+    if !state.layer_pages_enabled {
+        return None;
+    }
+    tokio::time::timeout(
+        Duration::from_secs(1),
+        layer_storefront::public_creator_packages(state.accounts.pool(), recipient),
+    )
+    .await
+    .ok()
+    .and_then(Result::ok)
 }
 
 fn profile_content(
@@ -177,6 +199,7 @@ fn profile_content(
     books: Option<&[(i64, String)]>,
     covers: &HashSet<u64>,
     collections: Option<&[tor_social::repositories::book_collections::BookCollection]>,
+    packages: Option<&[(i64, String)]>,
 ) -> String {
     let avatar = pages::escape_html(&name.chars().next().unwrap_or('?').to_string());
     let name = pages::escape_html(name);
@@ -227,7 +250,23 @@ fn profile_content(
             }
         }
     }
-    html.push_str("</div></section></div></section>");
+    html.push_str("</div></section>");
+    if let Some(packages) = packages.filter(|rows| !rows.is_empty()) {
+        html.push_str(
+            r#"<section class="tor-public-panel" aria-labelledby="profile-packages">
+            <h2 id="profile-packages">Пакеты книг</h2><div class="tor-collection-list">"#,
+        );
+        for (id, title) in packages {
+            write!(
+                html,
+                r#"<article class="tor-collection-tile"><h3><a href="/layers/{id}">{}</a></h3></article>"#,
+                pages::escape_html(title)
+            )
+            .expect("String");
+        }
+        html.push_str("</div></section>");
+    }
+    html.push_str("</div></section>");
     html
 }
 
@@ -238,14 +277,26 @@ mod tests {
     #[test]
     fn public_profile_escapes_identity_and_distinguishes_unavailable_from_empty() {
         let books = vec![(7, "<script>".to_owned())];
-        let html = profile_content("A&B", "", "", Some(&books), &HashSet::new(), None);
+        let packages = vec![(3, "Пакет <b>".to_owned())];
+        let html = profile_content(
+            "A&B",
+            "",
+            "",
+            Some(&books),
+            &HashSet::new(),
+            None,
+            Some(&packages),
+        );
         assert!(html.contains("A&amp;B"));
         assert!(html.contains("&lt;script&gt;"));
         assert!(html.contains(r#"href="/books/7""#));
         assert!(html.contains("Коллекции временно недоступны"));
         assert!(!html.contains("<script>"));
         assert!(!html.contains("/covers/7/card.webp"));
-        let empty = profile_content("A", "", "", Some(&[]), &HashSet::new(), Some(&[]));
+        assert!(html.contains("Пакет &lt;b&gt;"));
+        assert!(html.contains(r#"href="/layers/3""#));
+        let empty = profile_content("A", "", "", Some(&[]), &HashSet::new(), Some(&[]), None);
+        assert!(!empty.contains("profile-packages"));
         assert!(empty.contains("Публичных книг пока нет"));
         assert!(empty.contains("Публичных коллекций пока нет"));
     }

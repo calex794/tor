@@ -93,6 +93,7 @@ pub(super) async fn filtered(
             if rows.is_empty() {
                 html.push_str("<p>Нет коллекций, в которые можно добавить эту книгу.</p>");
             }
+            html.push_str(r#"<div class="tor-collection-list">"#);
             for row in rows.iter().take(50) {
                 write!(
                     html,
@@ -103,6 +104,7 @@ pub(super) async fn filtered(
                 )
                 .expect("String");
             }
+            html.push_str("</div>");
             if rows.len() > 50 {
                 write!(
                     html,
@@ -173,7 +175,9 @@ pub(super) async fn general(s: &CollectionState, h: &HeaderMap, viewer: Option<i
         )
         .expect("HTML");
     } else {
-        html.push_str(r#"<p><a class="ui-button ui-button--ghost" href="/login">Войти для создания</a></p>"#);
+        html.push_str(
+            r#"<p><a class="ui-button ui-button--ghost" href="/login">Войти для создания</a></p>"#,
+        );
     }
     html.push_str("</div></section>");
     page("Подборки книг", &html, &cookies)
