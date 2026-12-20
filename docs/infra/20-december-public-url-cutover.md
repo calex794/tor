@@ -5,8 +5,10 @@
 The exact old/new mapping is in docs/contracts/public-asset-url-cutover.json.
 All eighteen public CSS/JS paths now use unbranded URLs; site-ui.css is the
 shared UI stylesheet. Current FALLBACK routes use /_fallback. Internal
-filenames, include_str! paths, storage, permissions, signed filenames,
-and the private /var/lib/tor-fallback directory are unchanged.
+filenames remain stable except for paid-comments.mjs. This dependency
+uses a relative ES module import, so the file and public basename match
+in the browser and in Node. Storage, permissions, signed filenames and
+the private /var/lib/tor-fallback directory are unchanged.
 
 The read-only preview scanned 3,299 tracked text files, identified 251
 substitutions in 83 files, and produced blob SHA-1 fingerprints. The

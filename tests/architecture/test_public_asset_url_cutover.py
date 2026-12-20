@@ -1,4 +1,4 @@
-"""ASSETS-01: public resource names change; private source names do not."""
+"""ASSETS-01: require current public URLs in routes, modules and browser fixtures."""
 import json
 from pathlib import Path
 import re
@@ -49,6 +49,27 @@ class PublicAssetUrlCutover(unittest.TestCase):
                     if re.search(boundary + re.escape(old) + r"(?![A-Za-z0-9_.-])", text):
                         leftovers.append((path.relative_to(ROOT).as_posix(), old))
         self.assertEqual(leftovers, [])
+
+    def test_paid_module_imports_resolve_both_locally_and_over_http(self):
+        assets = ROOT / "crates/web/assets"
+        module = (assets / "newboo-paid-reader.mjs").read_text(encoding="utf-8")
+        relatives = re.findall(r"""from\s+["']\./([^"']+)["']""", module)
+        self.assertIn("paid-comments.mjs", relatives)
+        registered = public_pairs(route_pairs(ROOT))
+        for name in relatives:
+            self.assertTrue((assets / name).is_file())
+            self.assertIn(("GET", "/assets/" + name), registered)
+
+    def test_browser_fixtures_request_current_paths(self):
+        roots = (ROOT / "tests/load", ROOT / "tools")
+        for root in roots:
+            for path in root.rglob("*.cjs"):
+                text = path.read_text(encoding="utf-8")
+                self.assertNotRegex(text, r"(?<![.\w])/assets/(?:newboo[.-]|tor-)", str(path))
+        delivery = (ROOT / "tests/load/flow_reading_session/delivery.cjs").read_text()
+        registered = public_pairs(route_pairs(ROOT))
+        for name in re.findall(r"^  \['([^']+)',", delivery, re.M):
+            self.assertIn(("GET", "/assets/" + name), registered)
 
     def test_new_fallback_uses_only_unbranded_public_namespace(self):
         for name in ("nginx-http.conf", "nginx-server.conf",

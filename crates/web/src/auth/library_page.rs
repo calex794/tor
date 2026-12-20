@@ -341,7 +341,7 @@ mod private_library_appearance_tests {
     fn private_library_does_not_execute_appearance_script() {
         let html = rendered(Some("tor-ui-theme-v1=dark"));
         assert!(html.contains("data-tor-theme=\"dark\""));
-        assert!(!html.contains("tor-appearance.js"));
+        assert!(!html.contains("/assets/appearance.js"));
     }
 }
 

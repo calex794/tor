@@ -78,7 +78,7 @@ function envelope(objectId, kind, plaintext) {
   };
 }
 const script = fs.readFileSync("crates/web/assets/newboo-paid-reader.mjs", "utf8");
-const paidCommentScript = fs.readFileSync("crates/web/assets/newboo-paid-comments.mjs", "utf8");
+const paidCommentScript = fs.readFileSync("crates/web/assets/paid-comments.mjs", "utf8");
 const pageMarkup = '<!doctype html><html lang="ru"><head>' +
   '<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
   '</head><body><section data-paid-chapter-reader ' +

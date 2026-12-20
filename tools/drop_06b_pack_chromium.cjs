@@ -44,8 +44,8 @@ async function scenario(browser, width, { saved = false, transport = "gateway", 
       if (url.origin === ORIGIN && url.pathname === "/assets/free-s3-reader.js") {
         return route.fulfill({ status: 200, contentType: "application/javascript", body: script });
       }
-      if (url.origin === ORIGIN && url.pathname.startsWith("/assets/newboo-") &&
-          url.pathname.endsWith(".js")) {
+      if (url.origin === ORIGIN &&
+          ["/assets/free-progress-s3.js", "/assets/archive-progress.js"].includes(url.pathname)) {
         return route.fulfill({ status: 200, contentType: "application/javascript", body: "" });
       }
       if (url.origin === ORIGIN && url.pathname.endsWith("/free-source-plan")) {

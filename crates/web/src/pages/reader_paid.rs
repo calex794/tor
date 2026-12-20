@@ -555,7 +555,7 @@ mod tests {
         assert!(body.contains("<link rel=\"stylesheet\" href=\"/assets/site-ui.css\">"));
 
         assert!(body.contains("data-paid-chapter-reader"));
-        assert!(body.contains("newboo-paid-reader.mjs"));
+        assert!(body.contains("/assets/paid-reader.mjs"));
         assert!(body.contains("data-purchase-id=\"31\""));
         assert!(body.contains("data-chapter-id=\"23\""));
         assert!(body.contains("Купленная редакция 1"));

@@ -29,7 +29,7 @@ const scripts = {
   "/assets/paid-reader.mjs":
     Buffer.from(fixture.reader_script, "utf8"),
   "/assets/paid-comments.mjs":
-    fs.readFileSync("crates/web/assets/newboo-paid-comments.mjs"),
+    fs.readFileSync("crates/web/assets/paid-comments.mjs"),
   "/assets/layer-reader.mjs":
     fs.readFileSync("crates/web/assets/newboo-layer-reader.mjs"),
 };

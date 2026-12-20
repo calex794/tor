@@ -531,7 +531,7 @@ pub async fn paid_comments_script() -> impl IntoResponse {
             ),
             (header::CACHE_CONTROL, "public, max-age=3600"),
         ],
-        include_str!("../assets/newboo-paid-comments.mjs"),
+        include_str!("../assets/paid-comments.mjs"),
     )
 }
 

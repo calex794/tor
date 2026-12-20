@@ -31,7 +31,7 @@ const path = require('node:path');
       await page.close();
     }
     const page = await browser.newPage();
-    const css = await page.request.get('http://127.0.0.1:3099/assets/newboo.css');
+    const css = await page.request.get('http://127.0.0.1:3099/assets/site-ui.css');
     if (!css.ok() || !(await css.text()).includes('--primary-color: #4f46e5'))
       throw new Error('NEwBOO design tokens not served');
     const logo = await page.request.get('http://127.0.0.1:3099/assets/brand/pandaolate-header.png');

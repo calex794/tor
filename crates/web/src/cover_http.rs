@@ -412,7 +412,7 @@ mod cdn_html_tests {
         assert!(html
             .0
             .contains("<html lang=\"ru\" data-tor-style=\"library\" data-tor-theme=\"dark\">"));
-        assert!(!html.0.contains("tor-appearance.js"));
+        assert!(!html.0.contains("/assets/appearance.js"));
         assert!(html.0.contains("href=\"/reader/41\""));
         let private = auth_cookies::private_response(html, &[]);
         let csp = private.headers()["content-security-policy"]
@@ -471,6 +471,6 @@ mod cdn_html_tests {
         let html =
             book_appearance_from_cookie(axum::response::Html(source.into()), &headers, false);
         assert!(html.0.contains("data-tor-style=\"minimal\""));
-        assert!(html.0.contains("tor-appearance.js"));
+        assert!(html.0.contains("/assets/appearance.js"));
     }
 }

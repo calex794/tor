@@ -525,7 +525,7 @@ fn ui_01_appearance_picker_is_progressive_and_does_not_change_reader_shell() {
     assert!(html.contains("href=\"/assets/site-ui.css\""));
     assert!(html.contains("<p>Текст</p>"));
     let reader_shell = include_str!("../../templates/reader_layout.html");
-    assert!(!reader_shell.contains("tor-appearance.js"));
+    assert!(!reader_shell.contains("/assets/appearance.js"));
     assert!(!reader_shell.contains("data-tor-appearance"));
     let styles = include_str!("../../assets/tor-appearance.css");
     assert!(styles.contains(":root[data-tor-theme=\"light\"]"));

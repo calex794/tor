@@ -13,7 +13,7 @@ const JS = fs.readFileSync(path.join(__dirname,
 const { encrypted } = require("../tests/load/flow_reading_session/encrypted_fixture.cjs");
 const asset = name => fs.readFileSync(path.join(__dirname, "../crates/web/assets", name), "utf8");
 const paid = asset("newboo-paid-reader.mjs") + "\n" + asset("newboo-paid-source.mjs");
-const comments = asset("newboo-paid-comments.mjs");
+const comments = asset("paid-comments.mjs");
 const fixtureText = "Layer paid private fixture";
 const html = `<!doctype html><html lang="ru"><head>
 <meta charset="utf-8"></head><body>

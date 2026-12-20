@@ -16,14 +16,14 @@ const body = Buffer.from(text);
 const digest = sha(body);
 const src = file => readFileSync(join(__dirname, '../../../crates/web/assets', file), 'utf8');
 const scripts = new Map([
-  ['newboo-free-s3-reader.js', src('newboo-free-s3-reader.js')],
-  ['newboo-paid-reader.mjs', src('newboo-paid-reader.mjs') + '\n' + src('newboo-paid-source.mjs')],
-  ['newboo-paid-comments.mjs', src('newboo-paid-comments.mjs')],
-  ['newboo-layer-reader.mjs', src('newboo-layer-reader.mjs')],
-  ['newboo-layer-free-reader.mjs', src('newboo-layer-free-reader.mjs')],
+  ['free-s3-reader.js', src('newboo-free-s3-reader.js')],
+  ['paid-reader.mjs', src('newboo-paid-reader.mjs') + '\n' + src('newboo-paid-source.mjs')],
+  ['paid-comments.mjs', src('paid-comments.mjs')],
+  ['layer-reader.mjs', src('newboo-layer-reader.mjs')],
+  ['layer-free-reader.mjs', src('newboo-layer-free-reader.mjs')],
   // Progress scripts are independent of text rendering.
-  ['newboo-free-progress-s3.js', ''],
-  ['newboo-archive-progress.js', ''],
+  ['free-progress-s3.js', ''],
+  ['archive-progress.js', ''],
   ['flow-observations.js', '(() => {\n' + src('flow_reading_core.js') + '\n' +
     src('flow_reading.js') + '\n})();']
 ]);
@@ -42,7 +42,7 @@ function shell(kind) {
     const name = archive ? 'layer-free' : 'layer';
     return '<main data-' + (archive ? 'layer-free' : 'layer-chapter') + '-reader ' + root + selected + '>' +
       '<div data-' + name + '-status></div><article data-' + name + '-content></article></main>' +
-      '<script type="module" src="/assets/newboo-' + name + '-reader.mjs"></script>';
+      '<script type="module" src="/assets/' + name + '-reader.mjs"></script>';
   }
   return '<main data-free-reader><article id="chapter-text" data-free-s3-chapter="7" data-free-s3-version="23"' +
     (kind === 'guest' ? '' : ' data-free-s3-csrf="' + csrf + '"') +

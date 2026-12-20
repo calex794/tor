@@ -25,7 +25,7 @@ const csp = fixture.reader_csp;
 assert(typeof fixture.reader_script === "string" && fixture.reader_script.length > 0,
   "missing actual Rust paid reader script");
 const script = Buffer.from(fixture.reader_script, "utf8");
-const paidCommentScript = fs.readFileSync("crates/web/assets/newboo-paid-comments.mjs");
+const paidCommentScript = fs.readFileSync("crates/web/assets/paid-comments.mjs");
 // Serve the EXACT two stylesheets used by pages::layout and
 // pages::newboo_stylesheet, not reader-only CSS as both URLs.
 const siteCss = fs.readFileSync("crates/web/assets/site.css");

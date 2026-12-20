@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {parseCommentSpoilers, maskCommentMentions, appendPaidCommentMarkup}
-  from "../crates/web/assets/newboo-paid-comments.mjs";
+  from "../crates/web/assets/paid-comments.mjs";
 
 test("paid S013 pairs are closed by default, empty and unpaired literal", () => {
   assert.deepEqual(parseCommentSpoilers("до ||секрет <b>|| после ||ещё||"), [

@@ -127,7 +127,7 @@ pub(super) async fn assert_layer_s3_grants(
     let body = html_body(shell).await;
     assert!(body.contains("data-layer-chapter-reader"));
     assert!(body.contains("data-chapter-id"));
-    assert!(body.contains("newboo-layer-reader.mjs"));
+    assert!(body.contains("/assets/layer-reader.mjs"));
     assert!(!body.contains("data-purchase-id"));
     assert!(!body.contains(MARKDOWN));
     assert!(!body.contains("dek_b64u"));
