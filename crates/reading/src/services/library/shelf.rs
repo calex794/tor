@@ -113,6 +113,37 @@ pub struct ShelfProgress {
     pub completed: i64,
 }
 
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum ShelfOrder {
+    #[default]
+    Newest,
+    Oldest,
+    Title,
+    Position,
+}
+
+impl ShelfOrder {
+    pub const ALL: [Self; 4] = [Self::Newest, Self::Oldest, Self::Title, Self::Position];
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Newest => "newest",
+            Self::Oldest => "oldest",
+            Self::Title => "title",
+            Self::Position => "position",
+        }
+    }
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Newest => "Недавно добавленные",
+            Self::Oldest => "Сначала добавленные раньше",
+            Self::Title => "По названию",
+            Self::Position => "По сохранённой позиции",
+        }
+    }
+}
+
 /// Filter the entire eligible shelf before the selected keyset.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct ShelfFilter {
@@ -120,7 +151,7 @@ pub struct ShelfFilter {
     state: Option<ShelfState>,
     favorite_only: bool,
     age: Option<ShelfAge>,
-    title_order: bool,
+    order: ShelfOrder,
 }
 
 impl ShelfFilter {
@@ -155,9 +186,11 @@ impl ShelfFilter {
                     .ok_or(LibraryError::Invalid)?,
             ),
         };
-        self.title_order = match order {
-            None | Some("") | Some("newest") => false,
-            Some("title") => true,
+        self.order = match order {
+            None | Some("") | Some("newest") => ShelfOrder::Newest,
+            Some("oldest") => ShelfOrder::Oldest,
+            Some("title") => ShelfOrder::Title,
+            Some("position") => ShelfOrder::Position,
             Some(_) => return Err(LibraryError::Invalid),
         };
         Ok(self)
@@ -167,8 +200,8 @@ impl ShelfFilter {
         self.age
     }
 
-    pub fn title_order(&self) -> bool {
-        self.title_order
+    pub fn order(&self) -> ShelfOrder {
+        self.order
     }
 
     pub fn term(&self) -> &str {
@@ -240,8 +273,13 @@ mod tests {
             .with_options(Some("pro_adult"), Some("title"))
             .unwrap();
         assert_eq!(filter.age(), Some(ShelfAge::ProAdult));
-        assert!(filter.title_order() && filter.is_active());
-        assert!(ShelfFilter::default().with_options(Some("16+"), None).is_err());
-        assert!(ShelfFilter::default().with_options(None, Some("invalid")).is_err());
+        assert_eq!(filter.order(), ShelfOrder::Title);
+        assert!(filter.is_active());
+        assert!(ShelfFilter::default()
+            .with_options(Some("16+"), None)
+            .is_err());
+        assert!(ShelfFilter::default()
+            .with_options(None, Some("invalid"))
+            .is_err());
     }
 }

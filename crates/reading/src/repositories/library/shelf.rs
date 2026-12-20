@@ -1,7 +1,7 @@
 //! Bounded private shelf projection and manual preferences; no chapter grants.
 use super::{LibraryError, PgLibrary, MAX_LIBRARY_LIMIT};
 use crate::services::library::{
-    shelf::{ShelfAge, ShelfFilter, ShelfPage, ShelfPreference, ShelfProgress, ShelfState},
+    shelf::{ShelfAge, ShelfFilter, ShelfOrder, ShelfPage, ShelfPreference, ShelfProgress, ShelfState},
     SavedBook, SavedBookPage,
 };
 
@@ -39,7 +39,7 @@ impl PgLibrary {
         }
         // Compose checked-in literals at compile time; every input is bound.
         macro_rules! shelf_statement {
-            ($cursor:expr, $order:literal) => {
+            ($joins:literal, $cursor:expr, $order:literal) => {
                 concat!(
                     "SELECT li.id,b.id,b.title,
                             (b.lifecycle_status='pending_deletion'),
@@ -48,7 +48,9 @@ impl PgLibrary {
                      FROM reader_library_items li
                      JOIN books b ON b.id=li.book_id
                      JOIN users u ON u.id=li.user_id AND u.account_state='active'
-                     WHERE li.user_id=$1 ",
+                     ",
+                    $joins,
+                    " WHERE li.user_id=$1 ",
                     shelf_eligibility!(),
                     "
                      AND ($4='' OR strpos(lower(b.title), lower($4))>0)
@@ -64,10 +66,9 @@ impl PgLibrary {
                 )
             };
         }
-        let statement = if filter.title_order() {
-            // Resolve the title key only from the same authorized actor's shelf.
-            // A foreign, removed or newly restricted anchor returns no rows.
-            shelf_statement!(
+        let statement = match filter.order() {
+            ShelfOrder::Title => shelf_statement!(
+                "",
                 concat!(
                     "AND ($2::bigint IS NULL OR (lower(b.title),li.id) > (
                         SELECT lower(b.title),li.id FROM reader_library_items li
@@ -78,12 +79,32 @@ impl PgLibrary {
                     ")) "
                 ),
                 "ORDER BY lower(b.title),li.id LIMIT $3"
-            )
-        } else {
-            shelf_statement!(
+            ),
+            ShelfOrder::Position => shelf_statement!(
+                "LEFT JOIN reader_book_positions pos ON pos.user_id=li.user_id AND pos.book_id=b.id ",
+                concat!(
+                    "AND ($2::bigint IS NULL OR (COALESCE(pos.updated_at,'-infinity'::timestamptz),li.id) < (
+                        SELECT COALESCE(pos.updated_at,'-infinity'::timestamptz),li.id
+                        FROM reader_library_items li
+                        JOIN books b ON b.id=li.book_id
+                        JOIN users u ON u.id=li.user_id AND u.account_state='active'
+                        LEFT JOIN reader_book_positions pos ON pos.user_id=li.user_id AND pos.book_id=b.id
+                        WHERE li.user_id=$1 AND li.id=$2 ",
+                    shelf_eligibility!(),
+                    ")) "
+                ),
+                "ORDER BY COALESCE(pos.updated_at,'-infinity'::timestamptz) DESC,li.id DESC LIMIT $3"
+            ),
+            ShelfOrder::Oldest => shelf_statement!(
+                "",
+                "AND ($2::bigint IS NULL OR li.id>$2) ",
+                "ORDER BY li.id ASC LIMIT $3"
+            ),
+            ShelfOrder::Newest => shelf_statement!(
+                "",
                 "AND ($2::bigint IS NULL OR li.id<$2) ",
                 "ORDER BY li.id DESC LIMIT $3"
-            )
+            ),
         };
         let query = sqlx::query_as::<_, ShelfRow>(statement)
             .bind(user_id)
@@ -94,7 +115,7 @@ impl PgLibrary {
             .bind(filter.favorite_only())
             .bind(session_digest.map(|digest| digest.as_slice()))
             .bind(filter.age().map(ShelfAge::as_str));
-        let mut rows = if filter.is_active() || filter.title_order() {
+        let mut rows = if filter.is_active() || filter.order() != ShelfOrder::Newest {
             // Search/filters may scan the actor's own bookmarks. Bound work
             // server-side without changing the timeout of a pooled session.
             let mut tx = self
@@ -208,7 +229,13 @@ impl PgLibrary {
         Ok(rows
             .into_iter()
             .map(|(id, published, completed)| {
-                (id, ShelfProgress { published, completed })
+                (
+                    id,
+                    ShelfProgress {
+                        published,
+                        completed,
+                    },
+                )
             })
             .collect())
     }

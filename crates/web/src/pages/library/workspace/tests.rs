@@ -128,7 +128,7 @@ fn ui13_library_header_shows_actions_without_decorative_copy() {
     assert_eq!(html.matches("href=\"/library/shared\"").count(), 1);
     assert!(html.contains("href=\"/catalog\""));
     assert!(html.contains("class=\"library-quick-links\"></div>"));
-    for tab in ["reading", "saved", "updates", "purchased"] {
+    for tab in ["reading", "saved", "updates", "purchased", "history"] {
         assert!(html.contains(&format!("href=\"/me/library?view={tab}\"")));
     }
     assert!(html.contains("aria-label=\"Разделы библиотеки\""));

@@ -174,6 +174,25 @@ async fn c_08_pending_deletion_bookmark_survives_in_private_http_and_json() {
     );
     assert!(html.contains(&format!("action=\"/me/library/{book}/preferences\"")));
 
+    let history = call(&app, "GET", "/me/library?view=history", &cookie, "").await;
+    assert_eq!(history.status(), StatusCode::OK);
+    assert_eq!(history.headers()[header::CACHE_CONTROL], "no-store");
+    let history = body(history).await;
+    assert!(history.contains("История завершения глав"));
+    assert!(history.contains("Подтверждённых завершений пока нет"));
+    assert!(history.contains(r#"view=history&amp;layout=compact"#));
+    assert_eq!(
+        call(
+            &app,
+            "GET",
+            "/me/library?view=history&history_before=0",
+            &cookie,
+            "",
+        )
+        .await
+        .status(),
+        StatusCode::BAD_REQUEST,
+    );
     let preference_path = format!("/me/library/{book}/preferences");
     let preference = format!("csrf_token={csrf}&reading_state=read&favorite=1");
     assert_eq!(

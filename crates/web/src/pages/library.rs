@@ -2,8 +2,10 @@
 use super::{book_card_parts::library_cover_image, escape_html, private_account_layout as layout};
 use axum::response::Html;
 use std::fmt::Write;
+mod history_ui;
 mod shelf_ui;
-pub(crate) use shelf_ui::{ShelfView, filter_suffix as library_shelf_filter_suffix};
+pub(crate) use history_ui::history_cards;
+pub(crate) use shelf_ui::{filter_suffix as library_shelf_filter_suffix, ShelfView};
 
 /// Canonical private resume target shared by Library and Account Home.
 /// This is navigation only: the target reader rechecks actor, live age,
@@ -247,6 +249,7 @@ fn my_library_inner(
         Some("saved") => "saved",
         Some("updates") => "updates",
         Some("purchased") => "purchased",
+        Some("history") => "history",
         _ => "reading",
     };
     let selected = requested;
@@ -257,7 +260,10 @@ fn my_library_inner(
             "Библиотека",
             &[("reading", "Читаю"), ("saved", "Сохранено")],
         ),
-        ("Отслеживание", &[("updates", "Обновления")]),
+        (
+            "Отслеживание",
+            &[("updates", "Обновления"), ("history", "История")],
+        ),
         ("Аккаунт", &[("purchased", "Куплено")]),
     ];
     let mut nav = String::new();
@@ -286,7 +292,9 @@ fn my_library_inner(
     } else {
         String::new()
     };
-    let main = if no_content && selected != "updates" && !filtered {
+    let main = if selected == "history" {
+        "<!--LIBRARY_READING_HISTORY-->".to_owned()
+    } else if no_content && selected != "updates" && !filtered {
         "<div class=\"library-onboarding\"><div class=\"library-onboarding__art\" aria-hidden=\"true\"><span></span><span></span><span></span></div><h2>Ваша книжная полка пока пуста</h2><p>Начните с интересной книги. Здесь будут сохранённые истории, новые главы и место, на котором вы остановились.</p><a class=\"button\" href=\"/catalog\">Найти книгу</a></div>".to_owned()
     } else {
         match selected {

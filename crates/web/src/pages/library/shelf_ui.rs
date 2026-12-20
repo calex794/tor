@@ -2,11 +2,11 @@
 use super::{book_art, deletion_notice, escape_html};
 use crate::pages::public_catalog::encode_search_term;
 use std::{collections::HashMap, fmt::Write};
-use tor_search::domain::catalog_age::CatalogAgeAccess;
 use tor_reading::services::library::{
-    shelf::{ShelfAge, ShelfFilter, ShelfPage, ShelfPreference, ShelfProgress, ShelfState},
+    shelf::{ShelfAge, ShelfFilter, ShelfOrder, ShelfPage, ShelfPreference, ShelfProgress, ShelfState},
     SavedBookPage,
 };
+use tor_search::domain::catalog_age::CatalogAgeAccess;
 
 #[derive(Clone, Copy)]
 pub(crate) struct ShelfView<'a> {
@@ -33,8 +33,8 @@ pub(crate) fn filter_suffix(filter: &ShelfFilter, limit: u16) -> String {
     if let Some(age) = filter.age() {
         write!(suffix, "&amp;shelf_age={}", age.as_str()).expect("write shelf age");
     }
-    if filter.title_order() {
-        suffix.push_str("&amp;shelf_sort=title");
+    if filter.order() != ShelfOrder::Newest {
+        write!(suffix, "&amp;shelf_sort={}", filter.order().as_str()).expect("write shelf order");
     }
     if limit != 30 {
         write!(suffix, "&amp;limit={limit}").expect("write shelf page size");
@@ -92,11 +92,21 @@ pub(super) fn filter_form(shelf: ShelfView<'_>) -> String {
     let query = escape_html(shelf.filter.term());
     let options = state_options(shelf.filter.state(), "Все статусы");
     let ages = age_options(shelf);
-    let title_selected = if shelf.filter.title_order() {
-        " selected"
-    } else {
-        ""
-    };
+    let mut orders = String::new();
+    for order in ShelfOrder::ALL {
+        let selected = if shelf.filter.order() == order {
+            " selected"
+        } else {
+            ""
+        };
+        write!(
+            orders,
+            r#"<option value="{}"{selected}>{}</option>"#,
+            order.as_str(),
+            order.label()
+        )
+        .expect("write shelf order option");
+    }
     let checked = if shelf.filter.favorite_only() {
         " checked"
     } else {
@@ -122,7 +132,7 @@ pub(super) fn filter_form(shelf: ShelfView<'_>) -> String {
         <label>Поиск в библиотеке<input type="search" name="shelf_q" maxlength="80" value="{query}" placeholder="Название книги"></label>
         <label>Личный статус<select name="shelf_state">{options}</select></label>
         <label>Возраст<select name="shelf_age">{ages}</select></label>
-        <label>Сортировка<select name="shelf_sort"><option value="newest">Недавно добавленные</option><option value="title"{title_selected}>По названию</option></select></label>
+        <label>Сортировка<select name="shelf_sort">{orders}</select></label>
         <label class="library-v10__check"><input type="checkbox" name="shelf_favorite" value="1"{checked}> Только избранное</label>
         <div class="library-v10__filter-actions"><button class="button button--small" type="submit">Найти</button><a href="/me/library?view=saved">Сбросить</a></div>
         <p class="library-v10__page-count">Показано на странице: {count}{more}</p></form>"#
@@ -250,9 +260,7 @@ mod tests {
         assert!(html.contains("Показано на странице: 0"));
         assert!(!html.contains(r#"value="adult""#));
         assert!(!html.contains(r#"value="pro_adult""#));
-        let filter = filter
-            .with_options(Some("adult"), Some("title"))
-            .unwrap();
+        let filter = filter.with_options(Some("adult"), Some("title")).unwrap();
         let html = filter_form(ShelfView {
             page: &page,
             filter: &filter,
@@ -268,9 +276,16 @@ mod tests {
         assert!(!html.contains(r#"value="pro_adult""#));
         assert!(html.contains(r#"value="title" selected"#));
         assert!(filter_suffix(&filter, 10).contains("&amp;shelf_age=adult&amp;shelf_sort=title"));
-        assert!(progress_markup(ShelfProgress { published: 10, completed: 3 })
-            .contains("Прочитано глав: 3 / 10"));
-        assert!(progress_markup(ShelfProgress { published: 0, completed: 0 }).is_empty());
+        assert!(progress_markup(ShelfProgress {
+            published: 10,
+            completed: 3
+        })
+        .contains("Прочитано глав: 3 / 10"));
+        assert!(progress_markup(ShelfProgress {
+            published: 0,
+            completed: 0
+        })
+        .is_empty());
         let form = preference_form(
             7,
             ShelfPreference {

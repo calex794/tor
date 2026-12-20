@@ -1,13 +1,13 @@
 //! Authenticated reader library with explicit new-chapter updates.
 use super::{deny, followed_purchase_links, pages, session_token_digest, AuthState, LibraryQuery};
 use crate::auth_cookies::private_response;
-use tor_reading::services::library::shelf::ShelfAge;
-use tor_search::{domain::catalog_age::CatalogAgeAccess, repositories::PgSearch};
 use axum::{
     extract::{Query, State},
     http::{HeaderMap, StatusCode},
     response::{Redirect, Response},
 };
+use tor_reading::services::library::shelf::ShelfAge;
+use tor_search::{domain::catalog_age::CatalogAgeAccess, repositories::PgSearch};
 
 pub(super) async fn my_library(
     State(state): State<AuthState>,
@@ -26,7 +26,9 @@ pub(super) async fn my_library(
     // Query-selected panels work with the strict script-src none CSP.
     // Preserve legacy cursors by deriving the panel when view is omitted.
     let view = query.view.as_deref().or_else(|| {
-        if query.updates_after.is_some() {
+        if query.history_before.is_some() {
+            Some("history")
+        } else if query.updates_after.is_some() {
             Some("updates")
         } else if query.purchased_after.is_some() {
             Some("purchased")
@@ -36,6 +38,18 @@ pub(super) async fn my_library(
             None
         }
     });
+    if view == Some("history") && query.history_before.is_some_and(|id| id <= 0) {
+        return deny(StatusCode::BAD_REQUEST);
+    }
+    let history = if view == Some("history") {
+        state
+            .bookmarks
+            .reading_history(user_id, &digest, query.history_before)
+            .await
+            .ok()
+    } else {
+        None
+    };
     let shelf_filter = if view == Some("saved") {
         match tor_reading::services::library::shelf::ShelfFilter::parse(
             query.shelf_q.as_deref(),
@@ -199,6 +213,12 @@ pub(super) async fn my_library(
             purchased_and_view,
         )
     };
+    if view == Some("history") {
+        page.0 = page.0.replace(
+            "<!--LIBRARY_READING_HISTORY-->",
+            &pages::library::history_cards(history.as_ref()),
+        );
+    }
     // Per-version read receipts are held by E-08 and never overwrite
     // C-16's (user,chapter) first-release acknowledgement.
     page.0 = page.0.replace(
@@ -221,6 +241,10 @@ pub(super) async fn my_library(
             write!(suffix, "&amp;after={after}").expect("write library cursor");
         }
         suffix
+    } else if view == Some("history") {
+        query
+            .history_before
+            .map_or_else(String::new, |id| format!("&amp;history_before={id}"))
     } else {
         String::new()
     };
@@ -332,6 +356,7 @@ fn apply_library_layout(html: &mut String, mode: &str, view: Option<&str>, suffi
         Some("saved") => "saved",
         Some("updates") => "updates",
         Some("purchased") => "purchased",
+        Some("history") => "history",
         _ => "reading",
     };
     let mut controls = String::from(
@@ -392,7 +417,7 @@ mod private_library_layout_tests {
     #[test]
     fn three_css_layouts_preserve_library_links_and_script_free_controls() {
         for mode in ["standard", "compact", "cards"] {
-            for tab in ["reading", "saved", "updates", "purchased"] {
+            for tab in ["reading", "saved", "updates", "purchased", "history"] {
                 let mut html = String::from(
                     "<html lang=\"ru\"><section class=\"section library-v2\">\
                      <nav class=\"library-tabs\"><a href=\"/me/library?view=saved\">Сохранено</a></nav>\

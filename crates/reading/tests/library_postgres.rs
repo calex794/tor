@@ -130,6 +130,26 @@ async fn c_08_bookmarks_are_private_bounded_and_never_grant_paid_text() {
         assert!(ordered.len() <= 10);
     }
     assert_eq!(ordered, (92010_i64..=92019).collect::<Vec<_>>());
+    let oldest = term.clone().with_options(None, Some("oldest")).unwrap();
+    let first = bookmarks
+        .list_shelf(92001, None, 3, None, &oldest)
+        .await
+        .unwrap();
+    let second = bookmarks
+        .list_shelf(92001, None, 3, first.books.next_cursor, &oldest)
+        .await
+        .unwrap();
+    assert!(first.books.items[2].cursor_id < second.books.items[0].cursor_id);
+    let by_position = term.with_options(None, Some("position")).unwrap();
+    let first = bookmarks
+        .list_shelf(92001, None, 3, None, &by_position)
+        .await
+        .unwrap();
+    let second = bookmarks
+        .list_shelf(92001, None, 3, first.books.next_cursor, &by_position)
+        .await
+        .unwrap();
+    assert!(first.books.items[2].cursor_id > second.books.items[0].cursor_id);
     let digest = [23_u8; 32];
     sqlx::query("INSERT INTO sessions(token_hash,user_id,expires_at) VALUES($1,92001,now()+interval '1 hour')")
         .bind(digest.as_slice())
@@ -147,6 +167,34 @@ async fn c_08_bookmarks_are_private_bounded_and_never_grant_paid_text() {
         .shelf_progress(92002, &digest, &[92010])
         .await
         .unwrap()
+        .is_empty());
+    // History records first completion facts, not shelf labels or purchases.
+    let chapter: i64 = sqlx::query_scalar(
+        "INSERT INTO reader_chapter_completions
+         (user_id,book_id,chapter_id,first_version_id,source_event_id)
+         SELECT 92001,c.book_id,c.id,p.version_id,gen_random_uuid()
+         FROM chapters c JOIN chapter_publications p ON p.chapter_id=c.id
+         WHERE c.book_id=1 AND c.visibility='public' AND NOT c.admin_hold AND NOT c.is_deleted
+           AND (c.reader_released_at IS NULL OR c.reader_released_at<=now())
+         ORDER BY c.id LIMIT 1 RETURNING chapter_id",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let history = bookmarks.reading_history(92001, &digest, None).await.unwrap();
+    assert_eq!(history.items.len(), 1);
+    assert_eq!(history.items[0].chapter_id, chapter);
+    assert!(bookmarks
+        .reading_history(92002, &digest, None)
+        .await
+        .unwrap()
+        .items
+        .is_empty());
+    assert!(bookmarks
+        .reading_history(92001, &digest, Some(chapter))
+        .await
+        .unwrap()
+        .items
         .is_empty());
     // Percent/underscore are literal, not SQL wildcard patterns.
     let literal = ShelfFilter::parse(Some("Длинный список %_"), None, None).unwrap();
