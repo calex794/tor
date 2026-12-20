@@ -598,7 +598,7 @@ async fn s034_real_http_pinned_v1_sessions_csrf_refund_and_creator_hide() {
     )
     .unwrap();
     assert!(html.contains("data-paid-chapter-reader"));
-    assert!(html.contains("newboo-paid-reader.mjs"));
+    assert!(html.contains("/assets/paid-reader.mjs"));
     assert!(html.contains(&format!("data-purchase-id=\"{purchase_id}\"")));
     assert!(
         !html.contains(BODY),

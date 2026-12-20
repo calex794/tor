@@ -18,6 +18,12 @@ async function verify(browser, viewport) {
   const context = await browser.newContext({ viewport });
   try {
     const page = await context.newPage();
+    let purchaseRequests = 0;
+    page.on('request', request => {
+      if (request.method() === 'POST' && new URL(request.url()).pathname === '/layers/' + fixture.layer + '/purchase') {
+        purchaseRequests++;
+      }
+    });
     const book = await page.goto(SITE + "/books/" + fixture.book);
     assert.equal(book.status(), 200);
     assert(await page.getByRole("heading", { name: "Доступно через пакет" }).isVisible());
@@ -45,10 +51,20 @@ async function verify(browser, viewport) {
     await page.waitForURL('**/layers/'+fixture.layer+'#layer-purchase');
     const offer=page.locator('#layer-purchase');
     assert(await offer.isVisible());
+    // Native hash navigation updates the URL before smooth scrolling finishes.
+    // Wait for real geometry; do not scroll the element ourselves.
+    await page.waitForFunction(() => {
+      const node = document.getElementById('layer-purchase');
+      if (!node) return false;
+      const rect = node.getBoundingClientRect();
+      const headerBottom = document.querySelector('.site-header')?.getBoundingClientRect().bottom ?? 0;
+      return rect.top < innerHeight && rect.bottom > Math.max(0, headerBottom);
+    }, undefined, { timeout: 5000 });
     assert(await offer.evaluate(node=>{
       const rect=node.getBoundingClientRect();
       return rect.top<innerHeight&&rect.bottom>0;
     }), 'purchase conditions reached without submitting a purchase');
+    assert.equal(purchaseRequests, 0, 'purchase shortcut must not submit checkout');
   } finally {
     await context.close();
   }

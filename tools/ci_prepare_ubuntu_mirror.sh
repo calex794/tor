@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# GitHub Ubuntu 24.04 only: retain stock mirrors unless all three DNS probes fail.
+# GitHub Ubuntu 24.04/26.04: retain stock mirrors unless all three DNS probes fail.
 set -euo pipefail
 if [[ "$(printenv GITHUB_ACTIONS)" != true || "$(printenv RUNNER_OS)" != Linux ]]; then
   printf 'FLOW CI mirror helper requires GitHub Actions on Linux\n' >&2
@@ -7,10 +7,15 @@ if [[ "$(printenv GITHUB_ACTIONS)" != true || "$(printenv RUNNER_OS)" != Linux ]
 fi
 flow_ci_os="$(awk -F= '$1=="ID" {gsub(/"/,"",$2); print $2}' /etc/os-release)"
 flow_ci_version="$(awk -F= '$1=="VERSION_ID" {gsub(/"/,"",$2); print $2}' /etc/os-release)"
-if [[ "$flow_ci_os" != ubuntu || "$flow_ci_version" != 24.04 ]]; then
-  printf 'FLOW CI mirror helper requires Ubuntu 24.04\n' >&2
+if [[ "$flow_ci_os" != ubuntu ]]; then
+  printf 'FLOW CI mirror helper requires Ubuntu\n' >&2
   exit 1
 fi
+case "$flow_ci_version" in
+  24.04) flow_ci_codename=noble ;;
+  26.04) flow_ci_codename=resolute ;;
+  *) printf 'FLOW CI mirror helper requires Ubuntu 24.04 or 26.04\n' >&2; exit 1 ;;
+esac
 for flow_ci_host in azure.archive.ubuntu.com archive.ubuntu.com security.ubuntu.com; do
   if timeout 4s getent ahosts "$flow_ci_host" >/dev/null; then
     printf 'FLOW CI: stock Ubuntu DNS is available; retaining current mirrorlist\n'
@@ -31,7 +36,7 @@ if ! awk '$1=="URIs:" {for(i=2;i<=NF;i++) if($i=="mirror+file:/etc/apt/apt-mirro
 fi
 flow_ci_dir="$(mktemp -d)"
 trap 'rm -f "$flow_ci_dir/metadata" "$flow_ci_dir/mirrors"; rmdir "$flow_ci_dir"' EXIT
-for flow_ci_suite in noble noble-updates noble-backports noble-security; do
+for flow_ci_suite in "$flow_ci_codename" "$flow_ci_codename-updates" "$flow_ci_codename-backports" "$flow_ci_codename-security"; do
   curl --fail --silent --show-error --proto '=https' --tlsv1.2 \
     --connect-timeout 10 --max-time 20 --max-filesize 1048576 \
     --retry 2 --retry-delay 1 --retry-max-time 45 \

@@ -87,7 +87,7 @@ fn dialog_is_guest_public_only() {
         },
     );
     assert_eq!(guest.matches("id=\"tor-auth-dialog\"").count(), 1);
-    assert!(guest.contains("/assets/tor-auth-dialog.js"));
+    assert!(guest.contains("/assets/auth-dialog.js"));
     assert!(guest.contains(&format!("integrity=\"{}\"", dialog_integrity())));
     assert!(!guest.contains("<!--AUTH_DIALOG_INTEGRITY-->"));
     let signed_in = render_for(
@@ -99,7 +99,7 @@ fn dialog_is_guest_public_only() {
         },
     );
     assert!(!signed_in.contains("id=\"tor-auth-dialog\""));
-    assert!(!signed_in.contains("/assets/tor-auth-dialog.js"));
+    assert!(!signed_in.contains("/assets/auth-dialog.js"));
 }
 
 #[test]

@@ -1,12 +1,24 @@
-use super::PgRecommendations;
+use super::{Maintenance, MaintenanceError, PgRecommendations};
 use crate::domain::feedback::FeedbackError;
 
 impl PgRecommendations {
     /// Drain only the retired analytics store through I's bounded SQL port.
     /// Deleted rows exclude normalized rows, which also spend the SQL budget.
     pub async fn retire_analytics_batch(&self, limit: i32) -> Result<(u64, bool), FeedbackError> {
+        self.maintenance()
+            .retire_analytics_batch(limit)
+            .await
+            .map_err(Into::into)
+    }
+}
+
+impl Maintenance<'_> {
+    pub async fn retire_analytics_batch(
+        &self,
+        limit: i32,
+    ) -> Result<(u64, bool), MaintenanceError> {
         if !(1..=1000).contains(&limit) {
-            return Err(FeedbackError::Invalid);
+            return Err(MaintenanceError::Invalid);
         }
         let mut tx = self.pool.begin().await?;
         // Both settings precede the function call, including its table locks.
@@ -21,9 +33,10 @@ impl PgRecommendations {
                 .bind(limit)
                 .fetch_one(&mut *tx)
                 .await?;
-        let erased_rows = u64::try_from(erased_rows).map_err(|_| FeedbackError::Unavailable)?;
-        if erased_rows > u64::try_from(limit).map_err(|_| FeedbackError::Invalid)? {
-            return Err(FeedbackError::Unavailable);
+        let erased_rows =
+            u64::try_from(erased_rows).map_err(|_| MaintenanceError::InvalidResult)?;
+        if erased_rows > u64::try_from(limit).map_err(|_| MaintenanceError::Invalid)? {
+            return Err(MaintenanceError::InvalidResult);
         }
         tx.commit().await?;
         Ok((erased_rows, pending))

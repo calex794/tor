@@ -416,11 +416,8 @@ fn make_router_with_paid_checkout(
             get(toc_window_http::book_toc_window),
         )
         .route("/api/v1/chapters/{id}/read", get(denied_reader_api))
-        .route("/assets/newboo-text-issues.js", get(text_issue_script))
-        .route(
-            "/assets/newboo-free-reader.js",
-            get(pages::free_reader_script),
-        )
+        .route("/assets/text-issues.js", get(text_issue_script))
+        .route("/assets/free-reader.js", get(pages::free_reader_script))
         .route("/favicon.ico", get(site_icons::favicon_ico))
         .route("/favicon.svg", get(site_icons::favicon_svg))
         .route("/favicon-32x32.png", get(site_icons::favicon_png))
@@ -428,35 +425,26 @@ fn make_router_with_paid_checkout(
         .route("/icon-192.png", get(site_icons::android_icon))
         .route("/site.webmanifest", get(site_icons::manifest))
         .route(
-            "/assets/newboo-free-s3-reader.js",
+            "/assets/free-s3-reader.js",
             get(pages::free_s3_reader_script),
         )
         .route(
-            "/assets/newboo-free-progress-s3.js",
+            "/assets/free-progress-s3.js",
             get(pages::free_s3_progress_script),
         )
         .route("/assets/site.css", get(pages::stylesheet))
-        .route("/assets/tor-appearance.js", get(pages::appearance_script))
-        .route("/assets/tor-home-order.js", get(pages::home_order_script))
-        .route("/assets/newboo.css", get(pages::newboo_stylesheet))
+        .route("/assets/appearance.js", get(pages::appearance_script))
+        .route("/assets/home-order.js", get(pages::home_order_script))
+        .route("/assets/site-ui.css", get(pages::newboo_stylesheet))
+        .route("/assets/paid-reader.mjs", get(pages::paid_reader_script))
         .route(
-            "/assets/newboo-paid-reader.mjs",
-            get(pages::paid_reader_script),
-        )
-        .route(
-            "/assets/newboo-paid-comments.mjs",
+            "/assets/paid-comments.mjs",
             get(pages::paid_comments_script),
         )
+        .route("/assets/layer-reader.mjs", get(layer_reader_assets::script))
+        .route("/assets/cover-picker.js", get(pages::cover_picker_script))
         .route(
-            "/assets/newboo-layer-reader.mjs",
-            get(layer_reader_assets::script),
-        )
-        .route(
-            "/assets/newboo-cover-picker.js",
-            get(pages::cover_picker_script),
-        )
-        .route(
-            "/assets/newboo-chapter-import.js",
+            "/assets/chapter-import.js",
             get(chapter_import_assets::script),
         )
         .route(

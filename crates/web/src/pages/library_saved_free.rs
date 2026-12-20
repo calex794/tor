@@ -373,13 +373,13 @@ pub(crate) fn saved_free_reader_with_transport(
             escape_html(csrf)
         );
         progress_notice = "<p data-free-progress-notice hidden role=\"status\"></p>";
-        script = "<script defer src=\"/assets/newboo-archive-progress.js\"></script>";
+        script = "<script defer src=\"/assets/archive-progress.js\"></script>";
     }
 
     let s3 = cfg!(feature = "s3-free") && chapter.body_markdown.is_empty();
     if s3 {
         (progress_attributes, body) = source_shell::build(chapter, csrf, transport);
-        script = "<script defer src=\"/assets/newboo-free-s3-reader.js\"></script>";
+        script = "<script defer src=\"/assets/free-s3-reader.js\"></script>";
     }
     let resume = if chapter
         .saved_place
@@ -547,7 +547,7 @@ mod tests {
         assert!(html.contains("X &amp; Y"));
         assert!(html.contains("Original V1"));
         assert!(!html.contains("data-free-progress-archive"));
-        assert!(!html.contains("/assets/newboo-archive-progress.js"));
+        assert!(!html.contains("/assets/archive-progress.js"));
         assert!(html.contains("/me/library/1/saved"));
     }
 
@@ -572,7 +572,7 @@ mod tests {
         let html = saved_free_reader(&saved, "csrf").0;
         assert!(html.contains("href=\"#saved-resume\""));
         assert!(html.contains("data-free-progress-archive=\"1\""));
-        assert!(html.contains("/assets/newboo-archive-progress.js"));
+        assert!(html.contains("/assets/archive-progress.js"));
         assert!(html.contains("data-free-progress-blocks=\"0:7\""));
         assert!(html.contains("AB😀<span id=\"saved-resume\"></span>&amp;CD"));
         let stale = SavedFreeChapter {

@@ -8,6 +8,9 @@ use crate::services::library::{
 use crate::services::progress::ReadingPlace;
 use sqlx::{PgPool, Row};
 mod add_book;
+mod all_books;
+mod history;
+mod shelf;
 mod toc_window;
 
 #[derive(Clone)]
@@ -74,6 +77,9 @@ impl PgLibrary {
         Ok(())
     }
 
+    // Keep the original bookmark-only projection independent of additive
+    // preference fields. Historical FLOW acceptance and the existing JSON
+    // API rely on this contract; the native V10 shelf has its own projection.
     pub async fn list_books(
         &self,
         user_id: i64,

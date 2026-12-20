@@ -26,11 +26,11 @@ assert(csrf, "Layer shell must provide server-generated CSRF token");
 assert(typeof fixture.reader_script === "string" && fixture.reader_script.length > 0,
   "missing actual Rust paid reader script");
 const scripts = {
-  "/assets/newboo-paid-reader.mjs":
+  "/assets/paid-reader.mjs":
     Buffer.from(fixture.reader_script, "utf8"),
-  "/assets/newboo-paid-comments.mjs":
-    fs.readFileSync("crates/web/assets/newboo-paid-comments.mjs"),
-  "/assets/newboo-layer-reader.mjs":
+  "/assets/paid-comments.mjs":
+    fs.readFileSync("crates/web/assets/paid-comments.mjs"),
+  "/assets/layer-reader.mjs":
     fs.readFileSync("crates/web/assets/newboo-layer-reader.mjs"),
 };
 const siteCss = fs.readFileSync("crates/web/assets/site.css");
@@ -78,7 +78,7 @@ const server = http.createServer(async (req, reply) => {
       send(reply, 200, scripts[url.pathname], "application/javascript; charset=utf-8");
     } else if (req.method === "GET" && url.pathname === "/assets/site.css") {
       send(reply, 200, siteCss, "text/css; charset=utf-8");
-    } else if (req.method === "GET" && url.pathname === "/assets/newboo.css") {
+    } else if (req.method === "GET" && url.pathname === "/assets/site-ui.css") {
       send(reply, 200, newbooCss, "text/css; charset=utf-8");
     } else if (req.method === "POST" &&
       url.pathname === "/api/v1/reader/chapters/" + chapter + "/delivery-grants") {

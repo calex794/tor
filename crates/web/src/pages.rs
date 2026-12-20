@@ -81,7 +81,7 @@ pub(super) fn layout_with_support_widget(
     let html = layout(title, description, content);
     Html(html.0.replace(
         "</body>",
-        "<script src=\"/assets/newboo-support-widget.js\" defer></script>\n</body>",
+        "<script src=\"/assets/support-widget.js\" defer></script>\n</body>",
     ))
 }
 fn layout_with_seo(
@@ -428,7 +428,7 @@ pub fn bookmark_prompt(book: &tor_reading::services::PublicBookPage, csrf: &str)
     )
 }
 
-mod library;
+pub(crate) mod library;
 pub use library::library_revision_cards;
 pub use library::my_library_with_updates_and_layers_and_purchased_only_selected;
 mod library_saved_free;
@@ -531,7 +531,7 @@ pub async fn paid_comments_script() -> impl IntoResponse {
             ),
             (header::CACHE_CONTROL, "public, max-age=3600"),
         ],
-        include_str!("../assets/newboo-paid-comments.mjs"),
+        include_str!("../assets/paid-comments.mjs"),
     )
 }
 

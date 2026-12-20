@@ -27,7 +27,7 @@ article{max-width:860px;margin:auto;overflow-wrap:anywhere}
  data-free-s3-csrf="${"x".repeat(43)}" data-free-pack-reader="1"
  ${saved ? 'data-free-s3-saved="1" data-free-s3-archive="1"' : ""}
  ><p role="status">Загружаем текст главы…</p></article>
-</section><script defer src="/assets/newboo-free-s3-reader.js"></script></body></html>`;
+</section><script defer src="/assets/free-s3-reader.js"></script></body></html>`;
 
 async function scenario(browser, width, { saved = false, transport = "gateway", packStatus = 200,
   corrupted = false, deniedPlan = false } = {}) {
@@ -41,11 +41,11 @@ async function scenario(browser, width, { saved = false, transport = "gateway", 
       if (url.origin === ORIGIN && url.pathname === "/") {
         return route.fulfill({ status: 200, contentType: "text/html", body: doc(saved) });
       }
-      if (url.origin === ORIGIN && url.pathname === "/assets/newboo-free-s3-reader.js") {
+      if (url.origin === ORIGIN && url.pathname === "/assets/free-s3-reader.js") {
         return route.fulfill({ status: 200, contentType: "application/javascript", body: script });
       }
-      if (url.origin === ORIGIN && url.pathname.startsWith("/assets/newboo-") &&
-          url.pathname.endsWith(".js")) {
+      if (url.origin === ORIGIN &&
+          ["/assets/free-progress-s3.js", "/assets/archive-progress.js"].includes(url.pathname)) {
         return route.fulfill({ status: 200, contentType: "application/javascript", body: "" });
       }
       if (url.origin === ORIGIN && url.pathname.endsWith("/free-source-plan")) {

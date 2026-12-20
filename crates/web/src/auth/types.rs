@@ -75,6 +75,13 @@ pub(super) struct LibraryQuery {
     pub(super) view: Option<String>,
     pub(super) layout: Option<String>,
     pub(super) limit: Option<u16>,
+    pub(super) shelf_q: Option<String>,
+    pub(super) shelf_state: Option<String>,
+    pub(super) shelf_favorite: Option<String>,
+    pub(super) shelf_age: Option<String>,
+    pub(super) shelf_sort: Option<String>,
+    pub(super) history_before: Option<i64>,
+    pub(super) all_before: Option<i64>,
 }
 
 #[derive(Deserialize)]

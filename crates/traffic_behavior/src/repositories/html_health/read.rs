@@ -25,24 +25,37 @@ impl PgHtmlHealth {
         if !valid {
             return Err(HtmlHealthError::Invalid);
         }
-        let rows=sqlx::query(r#"WITH hours AS (
-          SELECT b,CASE WHEN b>=($2::bigint-$1::bigint*86400)*1000 THEN 0 ELSE 1 END AS period
-          FROM generate_series(($2::bigint-$1::bigint*172800)*1000,$2::bigint*1000-3600000,3600000) b
+        // For each hour, the old per-worker proof is equivalent to coverage
+        // by the union of acknowledged intervals and no overlap with any
+        // unresolved tail. Build both unions once per report, not per hour.
+        let rows=sqlx::query(r#"WITH bounds AS MATERIALIZED (
+          SELECT ($2::bigint-$1::bigint*172800)*1000 AS from_ms,
+                 ($2::bigint-$1::bigint*86400)*1000 AS current_ms,
+                 $2::bigint*1000 AS until_ms,
+                 (extract(epoch FROM date_trunc('hour',now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC')::bigint
+                   - 180*86400::bigint)*1000 AS retention_ms
+        ), hours AS (
+          SELECT b,CASE WHEN b>=w.current_ms THEN 0 ELSE 1 END AS period,
+                 w.retention_ms
+          FROM bounds w CROSS JOIN LATERAL generate_series(w.from_ms,w.until_ms-3600000,3600000) b
+        ), proof AS MATERIALIZED (
+          SELECT coalesce(range_agg(int8range(e.started_ms,e.confirmed_ms,'[)')),'{}'::int8multirange) AS confirmed,
+                 coalesce(range_agg(int8range(e.confirmed_ms,CASE WHEN e.retired THEN e.lease_until_ms ELSE NULL END,'[)')),'{}'::int8multirange) AS unresolved
+          FROM ril_flow_health_epochs e CROSS JOIN bounds w
+          WHERE int8range(e.started_ms,CASE WHEN e.retired THEN e.lease_until_ms ELSE NULL END,'[)')
+                && int8range(w.from_ms,w.until_ms,'[)')
+        ), flags AS MATERIALIZED (
+          SELECT d.bucket_ms,bool_or(d.had_loss) AS loss,bool_or(d.had_error) AS error
+          FROM ril_flow_health_hourly d CROSS JOIN bounds w
+          WHERE d.bucket_ms>=w.from_ms AND d.bucket_ms<w.until_ms
+          GROUP BY d.bucket_ms
         ), measured AS (
           SELECT h.period,
-            q.covered AND h.b >= (
-              extract(epoch FROM date_trunc('hour',now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC')::bigint
-              - 180*86400::bigint)*1000 AS covered,
+            p.confirmed @> int8range(h.b,h.b+3600000,'[)')
+              AND NOT (p.unresolved && int8range(h.b,h.b+3600000,'[)'))
+              AND h.b>=h.retention_ms AS covered,
             coalesce(d.loss,false) AS loss,coalesce(d.error,false) AS error
-          FROM hours h LEFT JOIN LATERAL (
-            SELECT coalesce(range_agg(int8range(e.started_ms,e.confirmed_ms,'[)')) @> int8range(h.b,h.b+3600000,'[)'),false)
-              AND coalesce(bool_and(e.confirmed_ms>=CASE WHEN e.retired THEN least(e.lease_until_ms,h.b+3600000) ELSE h.b+3600000 END),false) AS covered
-            FROM ril_flow_health_epochs e
-            WHERE int8range(e.started_ms,CASE WHEN e.retired THEN e.lease_until_ms ELSE NULL END,'[)') && int8range(h.b,h.b+3600000,'[)')
-          ) q ON true LEFT JOIN LATERAL (
-            SELECT bool_or(had_loss) AS loss,bool_or(had_error) AS error
-            FROM ril_flow_health_hourly WHERE bucket_ms=h.b
-          ) d ON true
+          FROM hours h CROSS JOIN proof p LEFT JOIN flags d ON d.bucket_ms=h.b
         ) SELECT period,count(*) FILTER(WHERE covered)::integer AS confirmed_hours,
           count(*) FILTER(WHERE loss)::integer AS loss_hours,count(*) FILTER(WHERE error)::integer AS error_hours
           FROM measured GROUP BY period ORDER BY period"#)

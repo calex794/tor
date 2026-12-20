@@ -13,7 +13,7 @@ const JS = fs.readFileSync(path.join(__dirname,
 const { encrypted } = require("../tests/load/flow_reading_session/encrypted_fixture.cjs");
 const asset = name => fs.readFileSync(path.join(__dirname, "../crates/web/assets", name), "utf8");
 const paid = asset("newboo-paid-reader.mjs") + "\n" + asset("newboo-paid-source.mjs");
-const comments = asset("newboo-paid-comments.mjs");
+const comments = asset("paid-comments.mjs");
 const fixtureText = "Layer paid private fixture";
 const html = `<!doctype html><html lang="ru"><head>
 <meta charset="utf-8"></head><body>
@@ -34,7 +34,7 @@ const html = `<!doctype html><html lang="ru"><head>
     </div>
   </details>
 </div>
-<script type="module" src="/assets/newboo-layer-reader.mjs"></script>
+<script type="module" src="/assets/layer-reader.mjs"></script>
 </body></html>`;
 
 function server() {
@@ -52,13 +52,13 @@ function server() {
       fixture = encrypted({origin, body: Buffer.from(fixtureText), chapter: "33", version: "50"});
       return finish(200, "text/html; charset=utf-8", html.replace("http://127.0.0.1:9000", origin));
     }
-    if (url.pathname === "/assets/newboo-layer-reader.mjs") {
+    if (url.pathname === "/assets/layer-reader.mjs") {
       return finish(200, "text/javascript", JS);
     }
-    if (url.pathname === "/assets/newboo-paid-reader.mjs") {
+    if (url.pathname === "/assets/paid-reader.mjs") {
       return finish(200, "text/javascript", paid);
     }
-    if (url.pathname === "/assets/newboo-paid-comments.mjs") {
+    if (url.pathname === "/assets/paid-comments.mjs") {
       return finish(200, "text/javascript", comments);
     }
     if (url.pathname === fixture?.path) {

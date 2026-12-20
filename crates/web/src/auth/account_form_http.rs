@@ -30,7 +30,7 @@ pub(super) fn router() -> Router<AuthState> {
     Router::new()
         .route("/register", get(show_registration).post(register))
         .route("/login", get(show_login).post(login))
-        .route("/assets/tor-auth-dialog.js", get(dialog_script))
+        .route("/assets/auth-dialog.js", get(dialog_script))
 }
 
 #[derive(Deserialize)]

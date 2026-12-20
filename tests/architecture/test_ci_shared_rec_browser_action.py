@@ -23,12 +23,14 @@ class SharedRecBrowserActionTests(unittest.TestCase):
                                text.split("\n  pg-rec-browser:\n", 1)[1],
                                maxsplit=1)[0]
                 self.assertEqual(job.count(REC_ACTION_CALL), 1)
+                self.assertNotIn("services:", job)
+                self.assertLess(job.index("ci_native_pg18.sh start"), job.index(REC_ACTION_CALL))
+                self.assertGreater(job.index("ci_native_pg18.sh stop"), job.index(REC_ACTION_CALL))
                 for required in (
-                    "    runs-on: ubuntu-24.04", "    timeout-minutes: 35",
+                    "    runs-on: ubuntu-26.04", "    timeout-minutes: 35",
                     "lane: [current, historical]", "fail-fast: false",
-                    ("image: public.ecr.aws/docker/library/postgres:18"
-                              if filename == "tor-integration.yml" else "image: postgres:18"), "persist-credentials: false",
-                    "shared-key: postgres-runtime-no-debug-v1", "node-version: '22'",
+                    "run: bash tools/ci_native_pg18.sh start", "persist-credentials: false",
+                    "shared-key: postgres-runtime-no-debug-v1-ubuntu26-pg18", "node-version: '22'",
                 ):
                     self.assertIn(required, job)
                 self.assertLess(job.index("uses: actions/checkout@v4"), job.index(REC_ACTION_CALL))

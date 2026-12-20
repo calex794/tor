@@ -434,9 +434,9 @@ fn render_for(mut html: String, visitor: &Visitor) -> String {
     if visitor.search_enabled {
         replace_marker(
             &mut html,
-            r#"<script src="/assets/tor-appearance.js"></script>"#,
+            r#"<script src="/assets/appearance.js"></script>"#,
             &format!(
-                r#"<script src="/assets/tor-appearance.js?v={0}" integrity="{0}"></script>"#,
+                r#"<script src="/assets/appearance.js?v={0}" integrity="{0}"></script>"#,
                 search_integrity()
             ),
         );

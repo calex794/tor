@@ -53,7 +53,7 @@
     if (article.dataset.freeS3Archive === "1") article.dataset.freeProgressArchive = "1";
     const script = document.createElement("script");
     script.src = article.dataset.freeS3Archive === "1"
-      ? "/assets/newboo-archive-progress.js" : "/assets/newboo-free-progress-s3.js";
+      ? "/assets/archive-progress.js" : "/assets/free-progress-s3.js";
     script.defer = true;
     document.head.append(script);
   };
@@ -437,7 +437,7 @@
         rememberDelivery(response);
         const grant = JSON.parse(new TextDecoder("utf-8", { fatal: true })
           .decode(await readBounded(response, 16384)));
-        const { decryptFreeGrant } = await import("/assets/newboo-paid-reader.mjs");
+        const { decryptFreeGrant } = await import("/assets/paid-reader.mjs");
         const verified = await decryptFreeGrant(grant, chapter, version, cipherOrigin,
           (url, options) => fetch(url, { ...options, signal: controller.signal }));
         if (controller.signal.aborted) throw Error("encrypted source timed out");

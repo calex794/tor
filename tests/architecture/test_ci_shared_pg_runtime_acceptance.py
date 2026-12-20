@@ -32,8 +32,12 @@ class SharedPgRuntimeAcceptanceTests(unittest.TestCase):
                 self.assertEqual(job.count(PG_RUNTIME_CALL), 1)
                 self.assertIn("shard: [foundation, reading, commerce]", job)
                 self.assertIn("CI_PG_SHARD: ${{ matrix.shard }}", job)
-                self.assertIn(("image: public.ecr.aws/docker/library/postgres:18"
-                              if filename == "tor-integration.yml" else "image: postgres:18"), job)
+                self.assertIn("image: ${{ matrix.shard == 'foundation' && '" + (
+                    "public.ecr.aws/docker/library/postgres:18"
+                    if filename == "tor-integration.yml" else "postgres:18") + "' || '' }}", job)
+                self.assertIn("matrix.shard == 'foundation' && 'ubuntu-24.04' || 'ubuntu-26.04'", job)
+                self.assertIn("if: ${{ matrix.shard != 'foundation' }}", job)
+                self.assertIn("run: bash tools/ci_native_pg18.sh start", job)
                 self.assertIn("fail-fast: false", job)
                 self.assertLess(job.index("Advance explicit-ID fixture sequences as schema owner"),
                                 job.index(PG_RUNTIME_CALL))

@@ -169,6 +169,8 @@ pub(super) async fn reader_page(
         return auth_cookies::private_response(StatusCode::NOT_FOUND, &[]);
     };
     let digest = reader_session_digest(&state, &headers);
+    // The guard is released on every return path, including cancellation.
+    let _reading = crate::seo_http::reader_activity::READERS.enter();
     // SEO is an anonymous canonical rendering only. Never replace the
     // session-bound reader, purchase, or excerpt decision with SEO evidence.
     let publication = publication.filter(|_| digest.is_none());

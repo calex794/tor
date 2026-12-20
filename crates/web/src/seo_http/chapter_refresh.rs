@@ -83,6 +83,7 @@ pub(super) async fn refresh(
     if mode != SeoMode::Public {
         return Err(SearchError::Invalid);
     }
+    super::reader_activity::READERS.yield_to_readers().await;
     let scan = tokio::time::timeout(
         Duration::from_secs(4),
         search.seo_evidence_refresh_scan(window),

@@ -26,6 +26,8 @@ mod guest_prefix_scheduler;
 mod seo_chapter_checkpoint;
 #[path = "scheduled_release_http_pg/seo_chapter_sitemap.rs"]
 mod seo_chapter_sitemap;
+#[path = "scheduled_release_http_pg/seo_rollout.rs"]
+mod seo_rollout;
 use axum::{
     body::{to_bytes, Body},
     http::{header, Request, StatusCode},

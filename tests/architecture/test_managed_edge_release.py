@@ -66,7 +66,7 @@ class ManagedEdgeTests(unittest.TestCase):
         (self.repo / bundle.EDGE["fallback-config.example.json"]).write_text('{"telegram_url":null}')
         template = self.repo / bundle.EDGE["nginx-server.conf"]
         template.write_text("\n".join(
-            f"location = /_tor-fallback/{name} {{\n    alias /var/lib/tor-fallback/{name};\n}}"
+            f"location = /_fallback/{name} {{\n    alias /var/lib/tor-fallback/{name};\n}}"
             for name in (*edge.ASSETS, "config.json")) + "\n")
         self.stage(A)
         with self.store.locked():
@@ -108,6 +108,25 @@ class ManagedEdgeTests(unittest.TestCase):
             self.assertEqual(self.store.active_sha(), B)
             self.assertEqual(self.store.activate(A, nginx), B)
         self.assertIn("fixture_channel", config.read_text())
+
+    def test_legacy_signed_namespace_is_supported_without_public_alias(self):
+        template = self.repo / bundle.EDGE["nginx-server.conf"]
+        text = template.read_text()
+        template.write_text(text.replace("/_fallback/", "/_tor-fallback/"))
+        sha = "d" * 40
+        self.stage(sha)
+        with self.store.locked():
+            self.store.preserve_hsts("max-age=31536000")
+            target = self.store.prepare(self.root / sha, sha, self.signers)
+            self.assertEqual(edge.release_fallback_prefix(target), "/_tor-fallback")
+            rendered = (target / "nginx-server.conf").read_text()
+            self.assertNotIn("location = /_fallback/", rendered)
+            self.assertEqual(rendered.count("add_header Strict-Transport-Security"), 5)
+            self.assertIn(sha, rendered)
+        with self.assertRaises(edge.EdgeError):
+            edge.fallback_prefix(text + text.replace("/_fallback/", "/_tor-fallback/"))
+        with self.assertRaises(edge.EdgeError):
+            edge.fallback_prefix(text.replace("/_fallback/game.js", "/_tor-fallback/game.js"))
 
     def test_strict_root_umask_keeps_site_readable(self):
         other = edge.EdgeStore(self.root / "strict-umask")

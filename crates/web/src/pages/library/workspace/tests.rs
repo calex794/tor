@@ -44,7 +44,7 @@ fn empty_library_has_one_onboarding_state_and_csp_safe_navigation() {
     assert!(!html.contains("После подписки новые главы появятся здесь"));
     assert!(html.contains("href=\"/me/library?view=saved\""));
     assert!(html.contains("aria-current=\"page\""));
-    let trusted = r#"<script src="/assets/tor-appearance.js"></script>"#;
+    let trusted = r#"<script src="/assets/appearance.js"></script>"#;
     assert_eq!(html.matches(trusted).count(), 1);
     assert!(!html.replacen(trusted, "", 1).contains("<script"));
 }
@@ -128,7 +128,7 @@ fn ui13_library_header_shows_actions_without_decorative_copy() {
     assert_eq!(html.matches("href=\"/library/shared\"").count(), 1);
     assert!(html.contains("href=\"/catalog\""));
     assert!(html.contains("class=\"library-quick-links\"></div>"));
-    for tab in ["reading", "saved", "updates", "purchased"] {
+    for tab in ["reading", "saved", "updates", "purchased", "history", "all"] {
         assert!(html.contains(&format!("href=\"/me/library?view={tab}\"")));
     }
     assert!(html.contains("aria-label=\"Разделы библиотеки\""));

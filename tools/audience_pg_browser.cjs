@@ -38,8 +38,8 @@ async function register(page, email) {
   await page.getByRole('button', {name:'Создать учётную запись'}).click();
   await page.waitForURL('**/me');
 }
-async function privateResponse(response, status) {
-  assert.equal(response.status(), status);
+async function privateResponse(response, status, label='private response') {
+  assert.equal(response.status(), status, label);
   const headers = await response.allHeaders();
   assert.equal(headers['cache-control'], 'no-store');
   assert.match(headers['x-robots-tag'], /noindex/);
@@ -225,7 +225,8 @@ async function periodBoundaries(page, days) {
       assert.equal(readingUrl.searchParams.get('time_zone'), 'Europe/Moscow');
     }
     for (const days of [1,90]) {
-      await privateResponse(await adminPage.goto(base+`/odmen/audience?days=${days}`), 200);
+      await privateResponse(await adminPage.goto(base+`/odmen/audience?days=${days}`), 200,
+        'audience overview period '+days);
       await periodBoundaries(adminPage, days);
       assert.equal(await adminPage.locator('select[name="days"]').inputValue(), String(days));
     }

@@ -64,7 +64,7 @@ async function checkLayout(page, label) {
           (node, markup) => { node.innerHTML = markup; },
           fixtureHtml()
         );
-        await page.addScriptTag({ url: base + '/assets/newboo-cover-picker.js' });
+        await page.addScriptTag({ url: base + '/assets/cover-picker.js' });
         const key = mode + '-' + scheme;
         await checkLayout(page, key);
         await page.screenshot({

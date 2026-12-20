@@ -29,6 +29,7 @@ GET	/api/v1/me/referrals	crates/web/src/auth/referral_routes.rs	referral_dashboa
 GET	/api/v1/me/surprises/plan	crates/web/src/auth/surprise_http.rs	plan	api	
 GET	/api/v1/odmen/recommendations/contextual	crates/web/src/recommendation_http/mod.rs	admin::contextual::status	api	
 GET	/api/v1/odmen/recommendations/quality	crates/web/src/recommendation_http/mod.rs	admin::quality	api	
+GET	/api/v1/odmen/seo-generations	crates/web/src/auth/admin_seo.rs	status	api	""
 GET	/api/v1/reader/chapters/{chapter_id}/paid-comments	crates/web/src/paid_grants_http.rs	paid_comments::list	api	
 GET	/api/v1/reader/chapters/{chapter_id}/toc/window	crates/web/src/paid_grants_http.rs	toc_window::page	api	
 GET	/api/v1/reader/layer/{chapter_id}/toc/window	crates/web/src/paid_grants_http.rs	layer_toc::page	api	
@@ -46,29 +47,29 @@ GET	/assets/brand/pandaolate-header.png	crates/web/src/lib.rs	pages::brand_logo	
 GET	/assets/flow-observations.js	crates/web/src/flow_exposure/mod.rs	client::script	asset	
 GET	/assets/mail.js	crates/web/src/auth/admin_mail_routes.rs	mail::script	asset	
 GET	/assets/mentions.js	crates/web/src/auth.rs	book_comments::mention_script	asset	
-GET	/assets/newboo-archive-progress.js	crates/web/src/auth/saved_free_chapters.rs	progress_script	asset	
-GET	/assets/newboo-chapter-import.js	crates/web/src/lib.rs	chapter_import_assets::script	asset	
-GET	/assets/newboo-cover-picker.js	crates/web/src/lib.rs	pages::cover_picker_script	asset	
-GET	/assets/newboo-free-progress-s3.js	crates/web/src/lib.rs	pages::free_s3_progress_script	asset	
-GET	/assets/newboo-free-reader.js	crates/web/src/lib.rs	pages::free_reader_script	asset	
-GET	/assets/newboo-free-s3-reader.js	crates/web/src/lib.rs	pages::free_s3_reader_script	asset	
-GET	/assets/newboo-layer-free-reader.mjs	crates/web/src/free_reader_http.rs	layer_archive::script	asset	
-GET	/assets/newboo-layer-reader.mjs	crates/web/src/lib.rs	layer_reader_assets::script	asset	
-GET	/assets/newboo-odmen-reader.mjs	crates/web/src/paid_grants_http.rs	admin_reader::script	asset	
-GET	/assets/newboo-odmen-support.js	crates/web/src/auth/support.rs	admin_script	asset	
-GET	/assets/newboo-paid-comments.mjs	crates/web/src/lib.rs	pages::paid_comments_script	asset	
-GET	/assets/newboo-paid-reader.mjs	crates/web/src/lib.rs	pages::paid_reader_script	asset	
-GET	/assets/newboo-support-widget.js	crates/web/src/auth/support.rs	widget_script	asset	
-GET	/assets/newboo-text-issues.js	crates/web/src/lib.rs	text_issue_script	asset	
-GET	/assets/newboo.css	crates/web/src/lib.rs	pages::newboo_stylesheet	asset	
+GET	/assets/archive-progress.js	crates/web/src/auth/saved_free_chapters.rs	progress_script	asset	
+GET	/assets/chapter-import.js	crates/web/src/lib.rs	chapter_import_assets::script	asset	
+GET	/assets/cover-picker.js	crates/web/src/lib.rs	pages::cover_picker_script	asset	
+GET	/assets/free-progress-s3.js	crates/web/src/lib.rs	pages::free_s3_progress_script	asset	
+GET	/assets/free-reader.js	crates/web/src/lib.rs	pages::free_reader_script	asset	
+GET	/assets/free-s3-reader.js	crates/web/src/lib.rs	pages::free_s3_reader_script	asset	
+GET	/assets/layer-free-reader.mjs	crates/web/src/free_reader_http.rs	layer_archive::script	asset	
+GET	/assets/layer-reader.mjs	crates/web/src/lib.rs	layer_reader_assets::script	asset	
+GET	/assets/odmen-reader.mjs	crates/web/src/paid_grants_http.rs	admin_reader::script	asset	
+GET	/assets/odmen-support.js	crates/web/src/auth/support.rs	admin_script	asset	
+GET	/assets/paid-comments.mjs	crates/web/src/lib.rs	pages::paid_comments_script	asset	
+GET	/assets/paid-reader.mjs	crates/web/src/lib.rs	pages::paid_reader_script	asset	
+GET	/assets/support-widget.js	crates/web/src/auth/support.rs	widget_script	asset	
+GET	/assets/text-issues.js	crates/web/src/lib.rs	text_issue_script	asset	
+GET	/assets/site-ui.css	crates/web/src/lib.rs	pages::newboo_stylesheet	asset	
 GET	/assets/organic_discovery.js	crates/web/src/recommendation_http/mod.rs	organic::script	asset	
 GET	/assets/recommendations.js	crates/web/src/recommendation_http/mod.rs	pages::script	asset	
 GET	/assets/site.css	crates/web/src/lib.rs	pages::stylesheet	asset	
 GET	/assets/surprise.css	crates/web/src/auth/surprise_http.rs	styles	asset	
 GET	/assets/surprise.js	crates/web/src/auth/surprise_http.rs	script	asset	
-GET	/assets/tor-appearance.js	crates/web/src/lib.rs	pages::appearance_script	asset	
-GET	/assets/tor-auth-dialog.js	crates/web/src/auth/account_form_http.rs	dialog_script	asset	
-GET	/assets/tor-home-order.js	crates/web/src/lib.rs	pages::home_order_script	asset	
+GET	/assets/appearance.js	crates/web/src/lib.rs	pages::appearance_script	asset	
+GET	/assets/auth-dialog.js	crates/web/src/auth/account_form_http.rs	dialog_script	asset	
+GET	/assets/home-order.js	crates/web/src/lib.rs	pages::home_order_script	asset	
 GET	/books/{id}	crates/web/src/lib.rs	book_detail	screen	GET /books/{id}
 GET	/books/{id}/comments	crates/web/src/auth.rs	book_comments::page	screen	GET /books/{id}/comments
 GET	/books/{id}/like	crates/web/src/auth.rs	book_likes::page	screen	GET /books/{id}/like
@@ -283,6 +284,8 @@ POST	/api/v1/me/surprises/open	crates/web/src/auth/surprise_http.rs	open	api
 POST	/api/v1/odmen/jobs/{id}/retry	crates/web/src/auth/admin_jobs.rs	retry	api	
 POST	/api/v1/odmen/recommendations/contextual	crates/web/src/recommendation_http/mod.rs	admin::contextual::control	api	
 POST	/api/v1/odmen/recommendations/control	crates/web/src/recommendation_http/mod.rs	admin::control	api	
+POST	/api/v1/odmen/seo-generations/{id}/activate	crates/web/src/auth/admin_seo.rs	activate	api	""
+POST	/api/v1/odmen/seo-generations/{id}/rollback	crates/web/src/auth/admin_seo.rs	rollback	api	""
 POST	/api/v1/purchases	crates/web/src/auth.rs	checkout::buy	api	
 POST	/api/v1/purchases/batch	crates/web/src/auth.rs	checkout::buy_batch	api	
 POST	/api/v1/reader/chapters/{chapter_id}/assets/{object_id}/delivery-grants	crates/web/src/paid_grants_http.rs	asset_grants::grant_asset	api	
@@ -389,6 +392,7 @@ POST	/me/layers/{layer_id}/cover-choice	crates/web/src/auth/layer_routes/layer_c
 POST	/me/layers/{layer_id}/metadata	crates/web/src/auth/layer_routes/layer_create.rs	update_metadata	action_review	
 POST	/me/layers/{layer_id}/offer	crates/web/src/auth/layer_routes/layer_offer_manage.rs	publish	action_review	
 POST	/me/layers/{layer_id}/sales	crates/web/src/auth/layer_routes/layer_paid_sales.rs	save	action_review	
+POST	/me/library/{id}/preferences	crates/web/src/auth.rs	library_actions::browser_preferences	action_review	
 POST	/me/library/{id}/remove	crates/web/src/auth.rs	library_actions::browser_remove	action_review	
 POST	/me/library/{id}/save	crates/web/src/auth.rs	library_actions::browser_add	action_review	
 POST	/me/email-confirmation/resend	crates/web/src/auth/settings_routes.rs	email_confirmation::resend	action_review	

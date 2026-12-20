@@ -43,7 +43,7 @@ fn document(content: &str) -> Html<String> {
 <meta name="robots" content="noindex,nofollow"><meta name="color-scheme" content="light dark">
 <title>Подтверждение почты · NEwBOO</title>
 <link rel="stylesheet" href="/assets/site.css">
-<link rel="stylesheet" href="/assets/newboo.css">
+<link rel="stylesheet" href="/assets/site-ui.css">
 </head><body><main class="section auth-section"><div class="container">
 <div class="auth-card"><h1>Подтверждение электронной почты</h1>{content}</div>
 </div></main></body></html>"#

@@ -440,7 +440,7 @@ mod tests {
             assert!(html.contains("name=\"website\""));
             assert!(html.contains("auth-form__website-trap"));
             assert!(!html.contains("<!--AUTH_PANDA-->"));
-            let trusted = r#"<script src="/assets/tor-appearance.js"></script>"#;
+            let trusted = r#"<script src="/assets/appearance.js"></script>"#;
             assert_eq!(html.matches(trusted).count(), 1);
             assert!(!html.replacen(trusted, "", 1).contains("<script"));
         }

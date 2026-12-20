@@ -13,7 +13,7 @@ const path = require('node:path');
         if (!response || response.status() !== 200) throw new Error(name + ': ' + url + ' HTTP != 200');
         if (!(await page.locator('h1').isVisible())) throw new Error(name + ': ' + url + ' missing visible h1');
         if (!(await page.locator('.site-logo').isVisible())) throw new Error(name + ': missing NEwBOO brand logo');
-        if (!(await page.locator('link[href="/assets/newboo.css"]').count())) throw new Error(name + ': missing NEwBOO design CSS');
+        if (!(await page.locator('link[href="/assets/site-ui.css"]').count())) throw new Error(name + ': missing NEwBOO design CSS');
         const dims = await page.evaluate(() => ({
           scroll: document.documentElement.scrollWidth,
           viewport: document.documentElement.clientWidth,
@@ -31,7 +31,7 @@ const path = require('node:path');
       await page.close();
     }
     const page = await browser.newPage();
-    const css = await page.request.get('http://127.0.0.1:3099/assets/newboo.css');
+    const css = await page.request.get('http://127.0.0.1:3099/assets/site-ui.css');
     if (!css.ok() || !(await css.text()).includes('--primary-color: #4f46e5'))
       throw new Error('NEwBOO design tokens not served');
     const logo = await page.request.get('http://127.0.0.1:3099/assets/brand/pandaolate-header.png');

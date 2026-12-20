@@ -149,6 +149,13 @@ def signed_releases(root):
         repo = sources / sha
         fallback = repo / "ops" / "fallback"
         shutil.copytree(ROOT / "ops" / "fallback", fallback)
+        if sha == A:
+            # First release uses the pre-cutover signed namespace; do not
+            # rewrite it during prepare, activation or rollback.
+            for name in ("nginx-http.conf", "nginx-server.conf",
+                         "site/index.html", "site/game.js"):
+                path = fallback / name
+                path.write_text(path.read_text().replace("/_fallback/", "/_tor-fallback/"))
         for rel in (*bundle.SYSTEMD.values(), *bundle.SCRIPTS.values(), *bundle.INSTALL.values()):
             target = repo / rel
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -162,7 +169,7 @@ def signed_releases(root):
         if sha == D:
             server = fallback / "nginx-server.conf"
             text = server.read_text()
-            location = "location = /_tor-fallback/game.js {"
+            location = "location = /_fallback/game.js {"
             assert text.count(location) == 1
             server.write_text(text.replace(location, location + "\n    return 403;"))
         dest = incoming / sha
@@ -186,15 +193,19 @@ def expect_error(call, expected):
 def assert_live(store, nginx, sha):
     assert store.active_sha() == sha
     nginx.probe(sha, store.releases / sha)
-    status, headers, body = request("/_tor-fallback/game.js")
+    prefix = "/_tor-fallback" if sha == A else "/_fallback"
+    other = "/_fallback" if sha == A else "/_tor-fallback"
+    assert edge.release_fallback_prefix(store.releases / sha) == prefix
+    status, headers, body = request(prefix + "/game.js")
     assert status == 200 and headers[edge.MARKER.lower()] == sha
+    assert request(other + "/game.js")[0] != 200 or not request(other + "/game.js")[1].get(edge.MARKER.lower())
     assert headers["strict-transport-security"] == HSTS
     assert body == (store.releases / sha / "site/game.js").read_bytes()
     offline = request("/catalog")
     game_response(offline, 502)
     assert offline[1]["strict-transport-security"] == HSTS
     assert request("/internal/metrics")[0] == 404
-    assert request("/_tor-fallback/index.html")[0] == 404
+    assert request(prefix + "/index.html")[0] == 404
     for path, accept, method in (
         ("/api/v1/books", "application/json", "GET"),
         ("/odmen", "text/html", "GET"),
@@ -226,11 +237,12 @@ def interface_admission(root, vhost, store, nginx, staged):
         vhost.write_bytes(admission.render(local, ipv4))
         nginx.test()
         nginx.reload()
+        prefix = edge.release_fallback_prefix(store.releases / A)
         for route, expected in (("/catalog", 200), ("/readyz", 403),
                                 ("/healthz", 403), ("/metrics", 404),
                                 ("/internal/metrics", 404),
-                                ("/_tor-fallback/index.html", 404),
-                                ("/_tor-fallback/game.js", 200)):
+                                (prefix + "/index.html", 404),
+                                (prefix + "/game.js", 200)):
             status, headers, body = request(route, ipv4=ipv4)
             assert status == expected, (route, status, expected)
             assert headers.get("strict-transport-security") == HSTS, route
@@ -295,7 +307,7 @@ def main():
                     assert vhost.read_bytes() == original
                     assert vhost.stat().st_mode & 0o777 == 0o640
                     assert not os.path.lexists(store.current)
-                    assert request("/_tor-fallback/game.js")[0] == 502
+                    assert request("/_fallback/game.js")[0] == 502
                     assert request("/catalog")[0] == 502
                 backup = adopt(A)
                 assert backup.read_bytes() == original
@@ -312,7 +324,7 @@ def main():
                 assert_live(store, nginx, B)
                 assert (store.releases / A / "site/game.js").read_bytes() != (
                     store.releases / B / "site/game.js").read_bytes()
-                assert request("/_tor-fallback/config.json")[2] == persistent
+                assert request("/_fallback/config.json")[2] == persistent
                 print("PASS: real signed A-to-B switch and persistent settings", flush=True)
 
                 for sha in (C, D):

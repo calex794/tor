@@ -25,7 +25,7 @@ const csp = fixture.reader_csp;
 assert(typeof fixture.reader_script === "string" && fixture.reader_script.length > 0,
   "missing actual Rust paid reader script");
 const script = Buffer.from(fixture.reader_script, "utf8");
-const paidCommentScript = fs.readFileSync("crates/web/assets/newboo-paid-comments.mjs");
+const paidCommentScript = fs.readFileSync("crates/web/assets/paid-comments.mjs");
 // Serve the EXACT two stylesheets used by pages::layout and
 // pages::newboo_stylesheet, not reader-only CSS as both URLs.
 const siteCss = fs.readFileSync("crates/web/assets/site.css");
@@ -79,7 +79,7 @@ assert(data.includes('<html lang="ru">') &&
   data.includes('<body class="reader-standalone">') &&
   data.includes('<main id="main" class="reader-standalone__main">') &&
   data.includes('<link rel="stylesheet" href="/assets/site.css">') &&
-  data.includes('<link rel="stylesheet" href="/assets/newboo.css">') &&
+  data.includes('<link rel="stylesheet" href="/assets/site-ui.css">') &&
   data.includes("data-paid-chapter-reader") &&
   !data.includes('class="site-header"') &&
   !data.includes('class="site-footer"') &&
@@ -127,10 +127,10 @@ const server = http.createServer(async (req, reply) => {
       assert.equal(uri.searchParams.get("purchase_id"), purchase);
       send(reply, 200, data, "text/html; charset=utf-8",
         { "content-security-policy": csp });
-    } else if (req.method === "GET" && uri.pathname === "/assets/newboo-paid-reader.mjs") {
+    } else if (req.method === "GET" && uri.pathname === "/assets/paid-reader.mjs") {
       send(reply, 200, script, "application/javascript; charset=utf-8",
         { "cache-control": "public, max-age=3600" });
-    } else if (req.method === "GET" && uri.pathname === "/assets/newboo-paid-comments.mjs") {
+    } else if (req.method === "GET" && uri.pathname === "/assets/paid-comments.mjs") {
       send(reply, 200, paidCommentScript, "application/javascript; charset=utf-8",
         { "cache-control": "public, max-age=3600" });
     } else if (req.method === "GET" &&
@@ -143,7 +143,7 @@ const server = http.createServer(async (req, reply) => {
     } else if (req.method === "GET" && uri.pathname === "/assets/site.css") {
       send(reply, 200, siteCss, "text/css; charset=utf-8",
         { "cache-control": "public, max-age=3600" });
-    } else if (req.method === "GET" && uri.pathname === "/assets/newboo.css") {
+    } else if (req.method === "GET" && uri.pathname === "/assets/site-ui.css") {
       send(reply, 200, newbooCss, "text/css; charset=utf-8",
         { "cache-control": "public, max-age=3600" });
     } else if (req.method === "GET" && uri.pathname === "/assets/brand/pandaolate-header.png") {
@@ -592,7 +592,7 @@ async function run() {
         assert(!state.overflow && !state.xss && !state.local &&
           !state.caches && !state.indexed, device + ": unsafe reader state");
 
-        for (const resource of ["/assets/site.css", "/assets/newboo.css"]) {
+        for (const resource of ["/assets/site.css", "/assets/site-ui.css"]) {
           assert(loadedAssets.has(resource), device + ": missing reader stylesheet " + resource);
         }
         assert.equal(await page.locator(".site-header, .site-footer, .site-logo").count(), 0,

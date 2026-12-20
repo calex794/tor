@@ -29,9 +29,15 @@ const { chromium } = require('playwright');
       assert.equal(overview.headers()['cache-control'], 'no-store');
       const workers = page.locator('section[aria-labelledby="worker-readiness"]');
       assert.ok(await workers.isVisible());
+      const maintenance = ['security-cleanup', 'preference-cleanup', 'analytics-retirement', 'contextual-build'];
       assert.deepEqual(await workers.locator('[data-worker]').evaluateAll(
         rows => rows.map(row => row.getAttribute('data-worker')),
-      ), ['moderation', 'covers', 'import', 'schedule', 'guest-prefix', 'chapter-seo', 'scheduled-tariff']);
+      ), ['moderation', 'covers', 'import', 'schedule', 'guest-prefix', 'chapter-seo', 'scheduled-tariff', ...maintenance]);
+      for (const key of maintenance) {
+        const row = workers.locator(`[data-worker="${key}"]`);
+        assert.ok((await row.innerText()).includes('Запущен в текущем процессе'));
+        assert.ok((await row.innerText()).includes('Завершено циклов'));
+      }
       const tariff = await workers.locator('[data-worker="scheduled-tariff"]').innerText();
       assert.ok(tariff.includes('Отключён настройкой'));
       assert.ok(tariff.includes('Автоматическое открытие платных глав'));
