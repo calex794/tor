@@ -15,7 +15,11 @@ use tor_search::{
 };
 use tor_web::seo_http::{chapter_runtime, chapter_sitemap::ChapterSitemap};
 
+#[path = "seo_concurrent_readers.rs"]
+mod concurrent;
+
 const GENERATION: i64 = 810000003;
+const LOAD_GENERATION: i64 = 810000004;
 
 struct MeasuredSource {
     source: Arc<dyn VerifiedChapterSourcePort>,
@@ -104,17 +108,25 @@ async fn publish(
     (book, ids)
 }
 
-async fn read(app: &Router, ids: &[i64], index: usize) -> u128 {
+async fn attempt(app: &Router, ids: &[i64], index: usize) -> Option<u128> {
     let pos = index % ids.len();
     let path = format!("/api/v1/chapters/{}/free-grant?format=source", ids[pos]);
     let start = Instant::now();
     let response = private_get(app, &path, None).await;
-    assert_eq!(response.status(), StatusCode::OK);
     assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+    if response.status() == StatusCode::TOO_MANY_REQUESTS {
+        assert!(html_body(response).await.is_empty());
+        return None;
+    }
+    assert_eq!(response.status(), StatusCode::OK);
     let actual = html_body(response).await;
     let micros = start.elapsed().as_micros();
     assert_eq!(actual, chapter_text(pos + 1));
-    micros
+    Some(micros)
+}
+
+async fn read(app: &Router, ids: &[i64], index: usize) -> u128 {
+    attempt(app, ids, index).await.expect("throttled")
 }
 
 fn p95(samples: &mut [u128]) -> u128 {
@@ -162,12 +174,41 @@ pub(super) async fn verify(
         STORE.to_owned(),
     )
     .unwrap();
-    let measured = Arc::new(MeasuredSource {
-        source,
-        started: AtomicU64::new(0),
-        reads: AtomicU64::new(0),
-        bytes: AtomicU64::new(0),
-    });
+    let launch = |generation: i64| {
+        let measured = Arc::new(MeasuredSource {
+            source: source.clone(),
+            started: AtomicU64::new(0),
+            reads: AtomicU64::new(0),
+            bytes: AtomicU64::new(0),
+        });
+        // Isolate this book from earlier tests. Start past all publication hints
+        // so the measured cold pass cannot benefit from the priority queue.
+        pg(
+            url,
+            &format!(
+                "INSERT INTO seo_chapter_sweep_checkpoint
+                 (render_generation,after_chapter_id,through_chapter_id,lease_epoch,
+                  publication_at,publication_id)
+                 VALUES({generation},{first},{last},1,clock_timestamp(),
+                        '00000000-0000-0000-0000-000000000000')"
+            ),
+        );
+        let started = Instant::now();
+        let worker = chapter_runtime::start_with_encrypted(
+            PgSearch::new(pool.clone()),
+            PgReader::new(pool.clone()),
+            author.clone(),
+            origin.clone(),
+            generation,
+            (PgFreeS3Ref::new(pool.clone()), measured.clone()),
+        );
+        let done = format!(
+            "SELECT count(*) FROM seo_chapter_sweep_checkpoint
+             WHERE render_generation={generation} AND after_chapter_id={last}
+               AND through_chapter_id={last} AND lease_until IS NULL"
+        );
+        (started, worker, measured, done)
+    };
     let mut baseline = Vec::new();
     let pause = Duration::from_millis(50);
     let samples = if extended { 240 } else { 16 };
@@ -176,32 +217,7 @@ pub(super) async fn verify(
         tokio::time::sleep(pause).await;
     }
     assert!(links(&search, &sitemap, &ids).await.is_empty());
-    // Isolate this book from earlier tests. Start past all publication hints
-    // so the measured cold pass cannot benefit from the priority queue.
-    pg(
-        url,
-        &format!(
-            "INSERT INTO seo_chapter_sweep_checkpoint
-             (render_generation,after_chapter_id,through_chapter_id,lease_epoch,
-              publication_at,publication_id)
-             VALUES({GENERATION},{first},{last},1,clock_timestamp(),
-                    '00000000-0000-0000-0000-000000000000')"
-        ),
-    );
-    let started = Instant::now();
-    let worker = chapter_runtime::start_with_encrypted(
-        PgSearch::new(pool.clone()),
-        PgReader::new(pool.clone()),
-        author,
-        origin,
-        GENERATION,
-        (PgFreeS3Ref::new(pool), measured.clone()),
-    );
-    let done = format!(
-        "SELECT count(*) FROM seo_chapter_sweep_checkpoint
-         WHERE render_generation={GENERATION} AND after_chapter_id={last}
-           AND through_chapter_id={last} AND lease_until IS NULL"
-    );
+    let (started, worker, measured, done) = launch(GENERATION);
     let mut mixed = Vec::new();
     let mut overlap = Vec::new();
     loop {
@@ -231,11 +247,6 @@ pub(super) async fn verify(
         .map(|id| format!("https://pandaolate.ru/reader/{id}"))
         .collect();
     assert_eq!(links(&search, &sitemap, &ids).await, expected);
-    pg(
-        url,
-        &format!("UPDATE books SET admin_hold=true WHERE id={book}"),
-    );
-    assert!(links(&search, &sitemap, &ids).await.is_empty());
     if !overlap.is_empty() {
         let n = overlap.len();
         let us = p95(&mut overlap);
@@ -248,5 +259,51 @@ pub(super) async fn verify(
         baseline.len(),
         mixed.len()
     );
+
+    let mut second = None;
+    if extended {
+        let generation = LOAD_GENERATION;
+        let map =
+            ChapterSitemap::new(SeoMode::Public, true, true, origin.clone(), generation).unwrap();
+        concurrent::phase(app, free, "baseline", None).await;
+        assert!(links(&search, &map, &ids).await.is_empty());
+        let (start, handle, meter, done) = launch(generation);
+        concurrent::phase(app, free, "mixed", Some(&meter)).await;
+        let during_ms = start.elapsed().as_millis();
+        let during = meter.reads.load(Ordering::SeqCst);
+        let cursor = scalar(
+            url,
+            &format!(
+                "SELECT after_chapter_id FROM seo_chapter_sweep_checkpoint
+                 WHERE render_generation={generation}"
+            ),
+        );
+        assert!(first < cursor && cursor < last);
+        while scalar(url, &done) != 1 {
+            assert!(!handle.is_finished());
+            assert!(start.elapsed() < Duration::from_secs(600));
+            tokio::time::sleep(Duration::from_millis(500)).await;
+        }
+        let total_ms = start.elapsed().as_millis();
+        handle.abort();
+        assert!(handle.await.unwrap_err().is_cancelled());
+        assert_eq!(meter.started.load(Ordering::SeqCst), reads);
+        assert_eq!(meter.reads.load(Ordering::SeqCst), reads);
+        assert_eq!(links(&search, &map, &ids).await, expected);
+        assert_eq!(links(&search, &sitemap, &ids).await, expected);
+        println!(
+            "S060_CONCURRENT_REBUILD during_ms={during_ms} during_reads={during} total_ms={total_ms} total_reads={reads}"
+        );
+        second = Some(map);
+    }
+    pg(
+        url,
+        &format!("UPDATE books SET admin_hold=true WHERE id={book}"),
+    );
+    assert!(links(&search, &sitemap, &ids).await.is_empty());
+    if let Some(map) = second {
+        assert!(links(&search, &map, &ids).await.is_empty());
+        println!("S060_CONCURRENT_READERS_OK");
+    }
     println!("S060_ENCRYPTED_REBUILD_OK");
 }

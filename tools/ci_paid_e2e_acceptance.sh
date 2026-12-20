@@ -109,6 +109,12 @@ if [[ "$lane" == paid ]]; then
       exit 1
     fi
   done
+  if [[ "${TOR_CI_DROP_U_READER_LOAD:-}" == 1 || "${GITHUB_HEAD_REF:-}" == f/seo-* ]]; then
+    if ! grep -Fxq S060_CONCURRENT_READERS_OK "$snapshot_log"; then
+      echo 'Missing required SEO reader proof: S060_CONCURRENT_READERS_OK' >&2
+      exit 1
+    fi
+  fi
   python3 tools/paid_e2e_profile.py verify-log "$snapshot_log"
   if [[ "${TOR_CI_DROP_U_READER_LOAD:-}" == 1 ]]; then
     for marker in DROP_U_TARIFF_READER_BASELINE_OK DROP_U_TARIFF_READER_MIXED_OK DROP_U_TARIFF_READER_DRAIN_OK DROP_U_SCHEDULE_JITTER_RUNTIME_OK; do

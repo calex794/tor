@@ -125,6 +125,10 @@ if name == "cargo" and "paid_grants_s3_pg" in args:
         if os.environ.get("OMIT_EVIDENCE") != marker:
             print(marker)
 if name == "cargo" and "paid_grants_s3_pg" in args:
+    if (os.environ.get("GITHUB_HEAD_REF", "").startswith("f/seo-")
+            or os.environ.get("TOR_CI_DROP_U_READER_LOAD") == "1"):
+        if os.environ.get("OMIT_EVIDENCE") != "S060_CONCURRENT_READERS_OK":
+            print("S060_CONCURRENT_READERS_OK")
     if os.environ.get("OMIT_EVIDENCE") != "CI_S034_PRIMARY_REFUND_DENIAL_OK":
         print("CI_S034_PRIMARY_REFUND_DENIAL_OK")
     for _ in range(4):
@@ -381,6 +385,17 @@ class SharedPaidE2EAcceptanceTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(receipt, "MOCK_LANE_paid\n")
         self.assertEqual(leftovers, [])
+
+    def test_seo_load_requires_both_reader_phases(self):
+        marker = "S060_CONCURRENT_READERS_OK"
+        for env in ({"GITHUB_HEAD_REF": "f/seo-load"}, {"TOR_CI_DROP_U_READER_LOAD": "1"}):
+            with self.subTest(env=env):
+                result, _, receipt, leftovers = self.invoke(
+                    PAID_E2E_SCRIPTS[2], override={**env, "OMIT_EVIDENCE": marker})
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertIn(marker, result.stderr)
+                self.assertIsNone(receipt)
+                self.assertEqual(leftovers, [])
 
     def test_expiry_wait_overlaps_author_tests_but_must_finish_before_receipt(self):
         result, calls, receipt, leftovers = self.invoke(
