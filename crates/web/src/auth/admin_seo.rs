@@ -22,8 +22,14 @@ use tor_search::{
 pub(super) fn router() -> Router<AuthState> {
     Router::new()
         .route("/api/v1/odmen/seo-generations", get(status))
-        .route("/api/v1/odmen/seo-generations/{id}/activate", post(activate))
-        .route("/api/v1/odmen/seo-generations/{id}/rollback", post(rollback))
+        .route(
+            "/api/v1/odmen/seo-generations/{id}/activate",
+            post(activate),
+        )
+        .route(
+            "/api/v1/odmen/seo-generations/{id}/rollback",
+            post(rollback),
+        )
 }
 
 async fn administrator(state: &AuthState, headers: &HeaderMap) -> Result<[u8; 32], StatusCode> {

@@ -122,13 +122,12 @@ impl PgSearch {
             verified_from("$1"),
             verified_from("$2"),
         );
-        let (count, maximum, missing): (i64, i64, bool) =
-            sqlx::query_as(sqlx::AssertSqlSafe(sql))
-                .bind(target)
-                .bind(active)
-                .fetch_one(&mut *tx)
-                .await
-                .map_err(unavailable)?;
+        let (count, maximum, missing): (i64, i64, bool) = sqlx::query_as(sqlx::AssertSqlSafe(sql))
+            .bind(target)
+            .bind(active)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(unavailable)?;
         if count == 0 {
             return Err(Empty);
         }
