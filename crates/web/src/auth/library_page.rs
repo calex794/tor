@@ -21,21 +21,54 @@ pub(super) async fn my_library(
         Ok(None) => return private_response(Redirect::to("/login?next=/me/library"), &[]),
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
     };
+    // Query-selected panels work with the strict script-src none CSP.
+    // Preserve legacy cursors by deriving the panel when view is omitted.
+    let view = query.view.as_deref().or_else(|| {
+        if query.updates_after.is_some() {
+            Some("updates")
+        } else if query.purchased_after.is_some() {
+            Some("purchased")
+        } else if query.after.is_some() {
+            Some("saved")
+        } else {
+            None
+        }
+    });
+    let shelf_filter = if view == Some("saved") {
+        match tor_reading::services::library::shelf::ShelfFilter::parse(
+            query.shelf_q.as_deref(),
+            query.shelf_state.as_deref(),
+            query.shelf_favorite.as_deref(),
+        ) {
+            Ok(filter) => filter,
+            Err(_) => return deny(StatusCode::BAD_REQUEST),
+        }
+    } else {
+        tor_reading::services::library::shelf::ShelfFilter::default()
+    };
+    let shelf_limit = query.limit.unwrap_or(30);
     let books = match state.progress.continue_reading(user_id).await {
         Ok(books) => books,
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
     };
-    let saved = match state
+    let shelf = match state
         .bookmarks
-        .list_books(user_id, query.limit.unwrap_or(30), query.after)
+        .list_shelf(
+            user_id,
+            Some(&digest),
+            shelf_limit,
+            query.after,
+            &shelf_filter,
+        )
         .await
     {
-        Ok(saved) => saved,
+        Ok(shelf) => shelf,
         Err(tor_reading::services::library::LibraryError::Invalid) => {
             return deny(StatusCode::BAD_REQUEST);
         }
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
     };
+    let saved = &shelf.books;
     // A paid Book need not have a bookmark: purchases are independent facts.
     // Query the same live age, session, moderation and D purchase policies.
     let purchase_books = match state
@@ -93,19 +126,6 @@ pub(super) async fn my_library(
         }
     }
     let (csrf, mut cookies) = state.cookies.csrf_for_page(&headers);
-    // Query-selected panels work with the strict script-src none CSP.
-    // Preserve legacy cursors by deriving the panel when view is omitted.
-    let view = query.view.as_deref().or_else(|| {
-        if query.updates_after.is_some() {
-            Some("updates")
-        } else if query.purchased_after.is_some() {
-            Some("purchased")
-        } else if query.after.is_some() {
-            Some("saved")
-        } else {
-            None
-        }
-    });
     let revisions = if view == Some("updates") {
         let repo = tor_social::repositories::notifications::PgNotifications::new(
             state.accounts.pool().clone(),
@@ -118,15 +138,30 @@ pub(super) async fn my_library(
     } else {
         Vec::new()
     };
-    let mut page = pages::my_library_with_updates_and_layers_and_purchased_only_selected(
-        &books,
-        &saved,
-        &csrf,
-        (state.paid_reader_available, state.layer_pages_enabled),
-        state.paid_checkout_enabled,
-        (&updates, &owned),
-        (&purchase_books, view, Some(&confirmed_covers)),
-    );
+    let availability = (state.paid_reader_available, state.layer_pages_enabled);
+    let updates_and_owned = (&updates, owned.as_slice());
+    let purchased_and_view = (&purchase_books, view, Some(&confirmed_covers));
+    let mut page = if view == Some("saved") {
+        pages::my_library_with_shelf(
+            &books,
+            (&shelf, &shelf_filter, shelf_limit),
+            &csrf,
+            availability,
+            state.paid_checkout_enabled,
+            updates_and_owned,
+            purchased_and_view,
+        )
+    } else {
+        pages::my_library_with_updates_and_layers_and_purchased_only_selected(
+            &books,
+            saved,
+            &csrf,
+            availability,
+            state.paid_checkout_enabled,
+            updates_and_owned,
+            purchased_and_view,
+        )
+    };
     // Per-version read receipts are held by E-08 and never overwrite
     // C-16's (user,chapter) first-release acknowledgement.
     page.0 = page.0.replace(
@@ -142,7 +177,17 @@ pub(super) async fn my_library(
     let selected_layout = requested_layout
         .or_else(|| library_layout_cookie(&headers))
         .unwrap_or("standard");
-    apply_library_layout(&mut page.0, selected_layout, view);
+    let suffix = if view == Some("saved") {
+        let mut suffix = pages::library_shelf_filter_suffix(&shelf_filter, shelf_limit);
+        if let Some(after) = query.after {
+            use std::fmt::Write;
+            write!(suffix, "&amp;after={after}").expect("write library cursor");
+        }
+        suffix
+    } else {
+        String::new()
+    };
+    apply_library_layout(&mut page.0, selected_layout, view, &suffix);
     if let Some(selected) = requested_layout {
         let secure = if state.cookies.secure { "; Secure" } else { "" };
         cookies.push(format!(
@@ -244,7 +289,7 @@ fn library_layout_cookie(headers: &HeaderMap) -> Option<&'static str> {
 
 /// The real account page keeps the exact same DOM elements, forms, and links.
 /// The only mutations are a validated CSS attribute and a native nav.
-fn apply_library_layout(html: &mut String, mode: &str, view: Option<&str>) {
+fn apply_library_layout(html: &mut String, mode: &str, view: Option<&str>, suffix: &str) {
     let selected = library_layout_mode(mode).unwrap_or("standard");
     let active_tab = match view {
         Some("saved") => "saved",
@@ -269,7 +314,7 @@ fn apply_library_layout(html: &mut String, mode: &str, view: Option<&str>) {
         use std::fmt::Write;
         write!(
             controls,
-            "<a href=\"/me/library?view={active_tab}&amp;layout={name}\"{current}>{label}</a>"
+            "<a href=\"/me/library?view={active_tab}&amp;layout={name}{suffix}\"{current}>{label}</a>"
         )
         .expect("write static library layout link");
     }
@@ -318,7 +363,7 @@ mod private_library_layout_tests {
                      <form method=\"post\" action=\"/me/library/5/remove\">\
                      <button>Убрать</button></form></section></html>",
                 );
-                apply_library_layout(&mut html, mode, Some(tab));
+                apply_library_layout(&mut html, mode, Some(tab), "");
                 assert!(html.contains(&format!("data-tor-library-layout=\"{mode}\"")));
                 assert_eq!(html.matches("aria-current=\"true\"").count(), 1);
                 assert!(html.contains("<div class=\"library-v10__main\"><nav"));
@@ -335,7 +380,7 @@ mod private_library_layout_tests {
             "<html lang=\"ru\"><section class=\"section library-v2\">\
              <nav class=\"library-tabs\"></nav><!--LIBRARY_DISPLAY_CONTROLS--></section></html>",
         );
-        apply_library_layout(&mut html, "><script", Some("<img>"));
+        apply_library_layout(&mut html, "><script", Some("<img>"), "");
         assert!(html.contains("data-tor-library-layout=\"standard\""));
         assert!(html.contains("?view=reading&amp;layout=standard"));
         assert!(!html.contains("<script"));

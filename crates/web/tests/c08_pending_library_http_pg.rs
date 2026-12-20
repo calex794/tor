@@ -132,6 +132,95 @@ async fn c_08_pending_deletion_bookmark_survives_in_private_http_and_json() {
     assert_eq!(first.headers()[header::CACHE_CONTROL], "no-store");
     let html = body(first).await;
     assert!(!html.contains("Ожидает удаления"));
+    assert!(html.contains("Показано на странице: 1"));
+    assert!(html.contains(&format!("action=\"/me/library/{book}/preferences\"")));
+
+    let preference_path = format!("/me/library/{book}/preferences");
+    let preference = format!("csrf_token={csrf}&reading_state=read&favorite=1");
+    assert_eq!(
+        call(&app, "POST", &preference_path, &cookie, "reading_state=read")
+            .await
+            .status(),
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        call(&app, "POST", &preference_path, &other_cookie, &preference)
+            .await
+            .status(),
+        StatusCode::NOT_FOUND
+    );
+    let invalid = format!("csrf_token={csrf}&reading_state=unknown");
+    assert_eq!(
+        call(&app, "POST", &preference_path, &cookie, &invalid)
+            .await
+            .status(),
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        call(&app, "POST", &preference_path, &cookie, &preference)
+            .await
+            .status(),
+        StatusCode::SEE_OTHER
+    );
+    let filter = "/me/library?view=saved&shelf_q=%D0%90%D1%80%D1%85%D0%B8%D0%B2&shelf_state=read&shelf_favorite=1";
+    let selected = call(&app, "GET", filter, &cookie, "").await;
+    assert_eq!(selected.status(), StatusCode::OK);
+    assert_eq!(selected.headers()[header::CACHE_CONTROL], "no-store");
+    let html = body(selected).await;
+    assert!(html.contains("Архив &lt;script&gt;"));
+    assert!(html.contains("value=\"read\" selected"));
+    assert!(html.contains("name=\"favorite\" value=\"1\" checked"));
+    assert!(html.contains("&amp;shelf_state=read&amp;shelf_favorite=1"));
+    let empty = body(
+        call(
+            &app,
+            "GET",
+            "/me/library?view=saved&shelf_state=dropped",
+            &cookie,
+            "",
+        )
+        .await,
+    )
+    .await;
+    assert!(empty.contains("Нет книг по заданным фильтрам"));
+    assert!(!empty.contains("Архив &lt;script&gt;"));
+    let stranger = body(call(&app, "GET", filter, &other_cookie, "").await).await;
+    assert!(!stranger.contains("Архив &lt;script&gt;"));
+    // Re-adding a saved title must not reset its manual preferences.
+    bookmarks.add_book(reader, book).await.unwrap();
+    let retained = body(call(&app, "GET", filter, &cookie, "").await).await;
+    assert!(retained.contains("value=\"read\" selected"));
+    assert!(retained.contains("name=\"favorite\" value=\"1\" checked"));
+
+    pg(
+        &url,
+        &format!("UPDATE books SET access_level='adult' WHERE id={book}"),
+    );
+    let ineligible = body(call(&app, "GET", filter, &cookie, "").await).await;
+    assert!(!ineligible.contains("Архив &lt;script&gt;"));
+    assert_eq!(
+        call(&app, "POST", &preference_path, &cookie, &preference)
+            .await
+            .status(),
+        StatusCode::NOT_FOUND
+    );
+    pg(
+        &url,
+        &format!("UPDATE books SET access_level='basic' WHERE id={book}"),
+    );
+    let restored = body(call(&app, "GET", filter, &cookie, "").await).await;
+    assert!(restored.contains("name=\"favorite\" value=\"1\" checked"));
+
+    // Marking a book as read must not create real reading/completion evidence.
+    assert_eq!(
+        pg(
+            &url,
+            &format!(
+                "SELECT count(*) FROM reader_chapter_completions WHERE user_id={reader} AND book_id={book}"
+            )
+        ),
+        "0"
+    );
 
     pg(
         &url,
@@ -192,6 +281,12 @@ async fn c_08_pending_deletion_bookmark_survives_in_private_http_and_json() {
     );
     let held = body(call(&app, "GET", "/me/library?view=saved", &cookie, "").await).await;
     assert!(!held.contains("Архив &lt;script&gt;"));
+    assert_eq!(
+        call(&app, "POST", &preference_path, &cookie, &preference)
+            .await
+            .status(),
+        StatusCode::NOT_FOUND
+    );
     pg(
         &url,
         &format!("UPDATE books SET admin_hold=FALSE WHERE id={book}"),
@@ -210,6 +305,26 @@ async fn c_08_pending_deletion_bookmark_survives_in_private_http_and_json() {
     );
     let cleared = body(call(&app, "GET", "/api/v1/me/library", &cookie, "").await).await;
     assert!(!cleared.contains(&format!("\"book_id\":\"{book}\"")));
+    // A real revoked session with an existing bookmark cannot update labels.
+    // The test fixture retains book 1; the extra bookmark is removed below.
+    bookmarks.add_book(reader, 1).await.unwrap();
+    pg(
+        &url,
+        &format!("UPDATE sessions SET revoked_at=now() WHERE user_id={reader}"),
+    );
+    let revoked = bookmarks
+        .set_shelf_preference(
+            reader,
+            &session_token_digest(&token),
+            1,
+            tor_reading::services::library::shelf::ShelfPreference::default(),
+        )
+        .await;
+    assert_eq!(
+        revoked,
+        Err(tor_reading::services::library::LibraryError::NotFound)
+    );
+    bookmarks.remove_book(reader, 1).await.unwrap();
     pg(&url, &format!("DELETE FROM books WHERE id={book}"));
     pool.close().await;
 }
