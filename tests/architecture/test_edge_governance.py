@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 from edge_governance import HTTP, PROXY, FALLBACK, LOCAL, candidate, snapshot, taxonomy, topology
 sys.path.insert(0, str(ROOT / "tests/deploy"))
-from edge_runtime import isolated_listeners
+from edge_runtime import isolated_listeners, verify_delivery
 
 ROUTE = 'RouteRegistration::new("/books/{id}", "GET", "/books/", Prefix, Page, Reading, Read)'
 WRITE = 'RouteRegistration::new("/login", "POST", "/login/", Exact, Page, Auth, Write)'
@@ -64,6 +64,17 @@ class Dispatch(unittest.TestCase):
 
 
 class TrustedSite(unittest.TestCase):
+    def test_denial_requires_no_selected_peer_no_status_and_no_time(self):
+        ok = {"allowed": "1", "status": "200", "upstream_status": "200", "upstream_ms": 5}
+        denied = {"allowed": "0", "status": "404", "upstream_status": "", "upstream_ms": None}
+        for marker in ("", "-"):
+            verify_delivery([ok, dict(denied, upstream_status=marker)], ["rust", "local"], 1, 1)
+        for peer, changes in (("rust", {}), ("unexpected", {}), ("local", {"upstream_ms": 0}),
+                              ("local", {"upstream_status": "404"}), ("local", {"allowed": "1"}),
+                              ("local", {"status": "200"})):
+            with self.assertRaises(AssertionError):
+                verify_delivery([ok, {**denied, **changes}], ["rust", peer], 1, 1)
+
     def test_isolated_listeners_remap_bare_and_qualified_ports(self):
         site = isolated_listeners(candidate(), 23080, 23443)
         self.assertIn("listen 127.0.0.1:23080;", site)

@@ -44,6 +44,23 @@ def application(path):
         client.close()
 
 
+def verify_delivery(records, witness, public_count, denied_count):
+    """Cross-check bounded JSON with the independent VM-only peer classification."""
+    if len(records) != public_count + denied_count or not all(records):
+        raise AssertionError("edge observation incomplete")
+    if witness != ["rust"] * public_count + ["local"] * denied_count:
+        raise AssertionError("unexpected upstream selection in TLS fixture")
+    if not all(r["allowed"] == "1" and r["upstream_status"] == r["status"]
+               for r in records[:public_count]):
+        raise AssertionError("Rust delivery evidence missing")
+    # Missing upstream fields can be empty in an escape=json log. A rejection
+    # still requires a real 404, no upstream timing and no selected peer.
+    if not all(r["allowed"] == "0" and r["status"] == "404"
+               and r["upstream_status"] in {"", "-"} and r["upstream_ms"] is None
+               for r in records[public_count:]):
+        raise AssertionError("unexpected delivery evidence on a denied route")
+
+
 def check_edge_runtime():
     # Called after hosted_guard(), signed installation and verified app startup.
     site = candidate()
@@ -57,8 +74,11 @@ def check_edge_runtime():
         while port == http_port:
             http_port = unused_port()
         log = root / "access.log"
+        selection = root / "selection.log"
         proxy = (ROOT / "ops/edge/nginx-proxy.conf").read_text()
-        (root / "proxy.conf").write_text(proxy.replace("/var/log/nginx/tor-edge.log", str(log)))
+        (root / "proxy.conf").write_text(
+            proxy.replace("/var/log/nginx/tor-edge.log", str(log))
+            + f"\naccess_log {selection} vm_selection;\n")
         site = isolated_listeners(site, http_port, port)
         site = (site.replace(HTTP, str(ROOT / "ops/edge/nginx-http.conf"))
                 .replace(PROXY, str(root / "proxy.conf")))
@@ -70,6 +90,13 @@ error_log {root}/error.log warn;
 events {{ worker_connections 128; }}
 http {{
     access_log off;
+    map $upstream_addr $tor_vm_selection {{
+        default unexpected;
+        "" local;
+        "-" local;
+        "127.0.0.1:3000" rust;
+    }}
+    log_format vm_selection '$tor_vm_selection';
     include /etc/nginx/mime.types;
     client_body_temp_path {root}/body;
     proxy_temp_path {root}/proxy;
@@ -131,14 +158,7 @@ http {{
                     break
                 time.sleep(.1)
             records = [parse_record(line) for line in lines]
-            if len(records) != expected or not all(records):
-                raise AssertionError("edge observation incomplete")
-            passed, stopped = records[:-len(denied)], records[-len(denied):]
-            if not all(r["allowed"] == "1" and r["upstream_status"] == r["status"] for r in passed):
-                raise AssertionError("Rust delivery evidence missing")
-            if not all(r["allowed"] == "0" and r["upstream_status"] == "-"
-                       and r["upstream_ms"] is None for r in stopped):
-                raise AssertionError("forbidden request reached application")
+            verify_delivery(records, selection.read_text().splitlines(), 1 + len(assets), len(denied))
             print(f"TOR_EDGE_VM_OK assets_checked={len(assets)} assets_served={active} "
                   f"denied_without_upstream={len(denied)} release_readiness=ok", flush=True)
         finally:
