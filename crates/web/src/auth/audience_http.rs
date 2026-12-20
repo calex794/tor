@@ -183,7 +183,9 @@ async fn page(
         Ok(Ok(())) => {}
         Ok(Err(status)) => {
             if cfg!(debug_assertions) && status == StatusCode::SERVICE_UNAVAILABLE {
-                eprintln!("TOR_AUDIENCE_OVERVIEW_UNAVAILABLE stage=authorization outcome=unavailable");
+                eprintln!(
+                    "TOR_AUDIENCE_OVERVIEW_UNAVAILABLE stage=authorization outcome=unavailable"
+                );
             }
             return secure(status);
         }
@@ -328,8 +330,7 @@ mod tests {
         let error: Result<Result<(), ()>, tokio::time::error::Elapsed> = Ok(Err(()));
         assert_eq!(overview_stage(started, &ok).0, "ok");
         assert_eq!(overview_stage(started, &error).0, "repository_error");
-        let expired =
-            timeout_at(Instant::now(), std::future::pending::<Result<(), ()>>()).await;
+        let expired = timeout_at(Instant::now(), std::future::pending::<Result<(), ()>>()).await;
         assert_eq!(overview_stage(started, &expired).0, "deadline");
     }
 
