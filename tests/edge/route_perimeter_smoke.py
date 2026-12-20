@@ -6,6 +6,7 @@ Never connects to a production address or uses real credentials.
 """
 from __future__ import annotations
 
+import http.client
 import http.server
 import json
 from pathlib import Path
@@ -35,6 +36,20 @@ FIELDS = {
 class Backend(http.server.BaseHTTPRequestHandler):
     def forward(self):
         self.server.calls.append((self.command, self.path))
+        seo = {
+            "/books/42?seo_fixture=public": (200, "index,follow"),
+            "/me?seo_fixture=private": (401, "noindex,nofollow"),
+        }.get(self.path) if self.command == "GET" else None
+        if seo is not None:
+            status, robots = seo
+            body = f'<meta name="robots" content="{robots}">'.encode("ascii")
+            self.send_response(status)
+            self.send_header("Content-Type", "text/html")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("X-Robots-Tag", robots)
+            self.end_headers()
+            self.wfile.write(body)
+            return
         self.send_response(204)
         self.send_header("X-Edge-Fixture", "forwarded")
         self.end_headers()
@@ -150,6 +165,28 @@ http {{
                     admitted.add(("HEAD", sample))
             for method, uri in sorted(admitted):
                 check(method, uri, True)
+
+            # SEO-01: use raw header pairs, not a dict that could hide a
+            # second inherited X-Robots-Tag. Keep private noindex unchanged.
+            for uri, status, robots in (
+                ("/books/42?seo_fixture=public", 200, "index,follow"),
+                ("/me?seo_fixture=private", 401, "noindex,nofollow"),
+            ):
+                before = len(upstream.calls)
+                conn = http.client.HTTPConnection("127.0.0.1", port, timeout=6)
+                try:
+                    conn.request("GET", uri)
+                    response = conn.getresponse()
+                    values = [value for name, value in response.getheaders()
+                              if name.lower() == "x-robots-tag"]
+                    assert response.status == status
+                    assert values == [robots], ("robots header mismatch", status)
+                    assert response.read() == f'<meta name="robots" content="{robots}">'.encode("ascii")
+                finally:
+                    conn.close()
+                logged += 1
+                assert len(upstream.calls) == before + 1
+            print("TOR_SEO_EDGE_ROBOTS upstream_index_and_private_noindex=PASS", flush=True)
 
             # Keep scanner signatures, unknown paths and method mismatches
             # independent from generated positive samples.

@@ -17,6 +17,7 @@ class FallbackWorkflowTests(unittest.TestCase):
             "  pull_request:", "  workflow_dispatch:", "contents: read",
             "persist-credentials: false", "python3 tests/edge/fallback_smoke.py",
             "python3 tools/generate_edge_routes.py --check",
+            "python3 tools/audit_seo_edge.py --check-candidate",
             "python3 tests/edge/route_perimeter_smoke.py",
             "'ops/edge/**'", "'docs/contracts/ril-route-guards-v1.json'",
             "unshare --net", "python3 tests/edge/managed_edge_smoke.py",
