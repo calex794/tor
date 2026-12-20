@@ -255,7 +255,7 @@ pub fn catalog(books: &[PublicBookCard]) -> Html<String> {
     )
 }
 
-fn encode_search_term(value: &str) -> String {
+pub(super) fn encode_search_term(value: &str) -> String {
     let mut result = String::new();
     for byte in value.bytes() {
         if byte.is_ascii_alphanumeric() || b"-._~".contains(&byte) {

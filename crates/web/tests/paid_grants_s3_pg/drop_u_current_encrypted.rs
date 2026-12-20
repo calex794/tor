@@ -6,6 +6,8 @@ use super::*;
 mod guest_prefix;
 #[path = "drop_u_live_chromium.rs"]
 mod live_chromium;
+#[path = "seo_encrypted_rebuild.rs"]
+mod seo_load;
 #[path = "drop_u_seo_source.rs"]
 mod seo_source;
 #[path = "drop_u_server_source.rs"]
@@ -29,10 +31,11 @@ pub(super) async fn verify(
     url: &str,
     owner: i64,
     (store, kek, legacy_store): (&S3PrivateStore, &Arc<ContentKek>, &S3FreeChapterStore),
-    base_app: &Router,
+    (base_app, shared): (&Router, &PgAccounts),
 ) {
-    let catalog = PgCatalog::connect(url).await.unwrap();
-    let pool = catalog.pool().clone();
+    // All guest checks, storage reads and the SEO worker share the same pool.
+    let pool = shared.pool().clone();
+    let catalog = PgCatalog::new(pool.clone());
     let publisher = PgPaidAuthorPublisher::new(
         catalog,
         store.clone(),
@@ -452,6 +455,16 @@ pub(super) async fn verify(
         "DROP_U_CURRENT_FREE_REUSES_VERIFIED_CIPHERTEXT_WITHOUT_NEW_EDITION_OK"
     )
     .unwrap();
+    Box::pin(seo_load::verify(
+        url,
+        owner,
+        &app,
+        &accounts,
+        &publisher,
+        legacy_store,
+        signer.clone(),
+    ))
+    .await;
 }
 
 async fn assert_cipher_page(response: Response, version: i64, saved: bool) {

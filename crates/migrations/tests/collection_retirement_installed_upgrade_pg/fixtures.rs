@@ -268,10 +268,24 @@ impl Fixture {
             "reader_library_items",
             "reader_book_follows",
         ] {
-            result.push(text(pool, &format!(
-                "SELECT COALESCE(jsonb_agg(to_jsonb(t) ORDER BY to_jsonb(t)::text),'[]'::jsonb)::text
-                 FROM {relation} t WHERE user_id={} AND book_id={}", self.actor, self.book
-            )).await?);
+            // Compare the entire original row across additive shelf migration.
+            // New fields have their own explicit post-migration assertion.
+            let row = if relation == "reader_library_items" {
+                "(to_jsonb(t) - 'reading_state' - 'favorite')"
+            } else {
+                "to_jsonb(t)"
+            };
+            result.push(
+                text(
+                    pool,
+                    &format!(
+                        "SELECT COALESCE(jsonb_agg({row} ORDER BY {row}::text),'[]'::jsonb)::text
+                 FROM {relation} t WHERE user_id={} AND book_id={}",
+                        self.actor, self.book
+                    ),
+                )
+                .await?,
+            );
         }
         result.push(
             text(
@@ -296,6 +310,22 @@ impl Fixture {
             .await?,
         );
         Ok(result)
+    }
+
+    pub async fn assert_shelf_defaults(&self, pool: &PgPool) -> TestResult {
+        let actual: (Option<String>, bool) = sqlx::query_as(
+            "SELECT reading_state,favorite FROM reader_library_items WHERE user_id=$1 AND book_id=$2",
+        )
+        .bind(self.actor)
+        .bind(self.book)
+        .fetch_one(pool)
+        .await?;
+        assert_eq!(
+            actual,
+            (None, false),
+            "legacy bookmark must remain unclassified"
+        );
+        Ok(())
     }
 
     pub async fn preferences(&self, pool: &PgPool) -> TestResult<Vec<String>> {

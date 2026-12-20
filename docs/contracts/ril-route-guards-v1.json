@@ -4,6 +4,27 @@
   "routes": [
     {
       "method": "GET",
+      "template": "/api/v1/odmen/seo-generations",
+      "source": "crates/web/src/auth/admin_seo.rs",
+      "handler": "status",
+      "policy": "admin_seo_rollout"
+    },
+    {
+      "method": "POST",
+      "template": "/api/v1/odmen/seo-generations/{id}/activate",
+      "source": "crates/web/src/auth/admin_seo.rs",
+      "handler": "activate",
+      "policy": "admin_seo_rollout"
+    },
+    {
+      "method": "POST",
+      "template": "/api/v1/odmen/seo-generations/{id}/rollback",
+      "source": "crates/web/src/auth/admin_seo.rs",
+      "handler": "rollback",
+      "policy": "admin_seo_rollout"
+    },
+    {
+      "method": "GET",
       "template": "/__bp_honeypot/{*trap_name}",
       "source": "crates/web/src/auth.rs",
       "handler": "honeypot::trap",
@@ -939,6 +960,13 @@
       "source": "crates/web/src/auth/creator_follows.rs",
       "handler": "unfollow",
       "policy": "session"
+    },
+    {
+      "method": "POST",
+      "template": "/me/library/{id}/preferences",
+      "source": "crates/web/src/auth.rs",
+      "handler": "library_actions::browser_preferences",
+      "policy": "scoped"
     },
     {
       "method": "POST",

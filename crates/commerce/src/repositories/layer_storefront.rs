@@ -529,3 +529,39 @@ pub async fn home_previews(pool: &PgPool) -> Result<Vec<LayerHomePreview>, Layer
         })
         .collect()
 }
+
+/// Profile storefront uses the same conservative basic public-book rule as
+/// homepage previews. It grants no entitlement and excludes unpublished offers.
+pub async fn public_creator_packages(
+    pool: &PgPool,
+    creator: i64,
+) -> Result<Vec<(i64, String)>, LayerError> {
+    if creator <= 0 {
+        return Err(LayerError::Invalid);
+    }
+    let mut tx = pool.begin().await.map_err(|_| LayerError::Unavailable)?;
+    sqlx::query("SET LOCAL statement_timeout='750ms'")
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| LayerError::Unavailable)?;
+    let rows = sqlx::query_as::<_, (i64, String)>(
+        "SELECT l.id,l.title FROM commerce_layers l
+         JOIN users u ON u.id=l.owner_user_id AND u.account_state='active'
+         JOIN commerce_layer_offers o ON o.id=l.current_offer_id AND o.layer_id=l.id
+         WHERE l.owner_user_id=$1 AND l.status='active' AND l.current_version_id IS NOT NULL
+           AND EXISTS (
+             SELECT 1 FROM commerce_layer_version_books vb JOIN books b ON b.id=vb.book_id
+             WHERE vb.layer_version_id=l.current_version_id
+               AND b.visibility='public' AND b.visibility_status='active'
+               AND b.access_level='basic' AND NOT b.admin_hold AND NOT b.is_deleted
+               AND b.lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')
+           )
+         ORDER BY l.id DESC LIMIT 12",
+    )
+    .bind(creator)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(|_| LayerError::Unavailable)?;
+    tx.commit().await.map_err(|_| LayerError::Unavailable)?;
+    Ok(rows)
+}

@@ -1,5 +1,10 @@
 //! AVAIL: local readiness and completed-cycle evidence, not distributed health.
-use std::{sync::Mutex, time::Instant};
+pub(crate) mod maintenance;
+use std::{
+    sync::Mutex,
+    time::{Duration, Instant},
+};
+use tor_recommendations::repositories::feedback::MaintenanceError;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Worker {
@@ -10,10 +15,14 @@ pub enum Worker {
     GuestPrefix,
     ChapterSeo,
     ScheduledTariff,
+    SecurityCleanup,
+    PreferenceCleanup,
+    AnalyticsRetirement,
+    ContextualBuild,
 }
 
 impl Worker {
-    pub(crate) const ALL: [Self; 7] = [
+    pub(crate) const ALL: [Self; 11] = [
         Self::Moderation,
         Self::Covers,
         Self::Import,
@@ -21,6 +30,10 @@ impl Worker {
         Self::GuestPrefix,
         Self::ChapterSeo,
         Self::ScheduledTariff,
+        Self::SecurityCleanup,
+        Self::PreferenceCleanup,
+        Self::AnalyticsRetirement,
+        Self::ContextualBuild,
     ];
 }
 
@@ -38,6 +51,7 @@ pub(crate) enum Status {
 pub enum Outcome {
     Idle,
     Progress,
+    Pending,
     Retry,
     Failure,
     Timeout,
@@ -48,6 +62,10 @@ pub(crate) struct Observation {
     pub status: Status,
     pub started: Option<Instant>,
     pub active: Option<Instant>,
+    pub duration: Option<Duration>,
+    pub delay: Option<Duration>,
+    pub outcome: Option<Outcome>,
+    pub cause: Option<MaintenanceError>,
     pub last_cycle: Option<Instant>,
     pub last_ok: Option<Instant>,
     pub last_progress: Option<Instant>,
@@ -64,6 +82,10 @@ impl Observation {
         status: Status::Unknown,
         started: None,
         active: None,
+        duration: None,
+        delay: None,
+        outcome: None,
+        cause: None,
         last_cycle: None,
         last_ok: None,
         last_progress: None,
@@ -76,11 +98,17 @@ impl Observation {
     };
 
     fn finish(&mut self, now: Instant, outcome: Outcome) {
-        self.active = None;
+        self.duration = self
+            .active
+            .take()
+            .map(|start| now.saturating_duration_since(start));
+        self.outcome = Some(outcome);
+        self.cause = None;
+        self.delay = None;
         self.last_cycle = Some(now);
         self.cycles = self.cycles.saturating_add(1);
         match outcome {
-            Outcome::Idle | Outcome::Progress => {
+            Outcome::Idle | Outcome::Progress | Outcome::Pending => {
                 self.last_ok = Some(now);
                 self.consecutive_errors = 0;
                 if outcome == Outcome::Progress {
@@ -154,6 +182,19 @@ pub fn cycle(worker: Worker) -> Cycle {
 }
 
 impl Cycle {
+    fn finish_maintenance(
+        self,
+        outcome: Outcome,
+        delay: Duration,
+        cause: Option<MaintenanceError>,
+    ) {
+        with(self.0, |row| {
+            row.finish(Instant::now(), outcome);
+            row.delay = Some(delay);
+            row.cause = cause;
+        });
+    }
+
     pub fn finish(self, outcome: Outcome) {
         with(self.0, |value| value.finish(Instant::now(), outcome));
     }
@@ -196,6 +237,11 @@ mod tests {
         assert_eq!(row.consecutive_errors, 3);
         assert!(row.last_ok.is_none());
         assert_eq!((row.retries, row.failures, row.timeouts), (1, 1, 1));
+        row.finish(now, Outcome::Pending);
+        assert_eq!(row.retries, 1);
+        assert_eq!(row.consecutive_errors, 0);
+        assert_eq!(row.progress, 0);
+        assert_eq!(row.outcome, Some(Outcome::Pending));
         row.finish(now, Outcome::Idle);
         assert_eq!(row.progress, 0);
         assert!(row.last_progress.is_none());

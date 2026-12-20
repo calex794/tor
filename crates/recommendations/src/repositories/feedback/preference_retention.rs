@@ -5,6 +5,15 @@ impl PgRecommendations {
     /// Safe for the always-on privacy worker, including REC/AUTH flag-off mode.
     /// Concurrent workers skip locked accounts; no GET or analytics scope is needed.
     pub async fn prune_preferences(&self) -> Result<u64, FeedbackError> {
+        self.maintenance()
+            .prune_preferences()
+            .await
+            .map_err(Into::into)
+    }
+}
+
+impl Maintenance<'_> {
+    pub async fn prune_preferences(&self) -> Result<u64, MaintenanceError> {
         let mut tx = self.pool.begin().await?;
         // Both row marks are nonblocking: a busy user or setting head does not
         // consume the batch limit. No physical join lock order is assumed, and

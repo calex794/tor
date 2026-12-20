@@ -573,6 +573,32 @@ async function inspect(page, name, where) {
       await page.waitForURL('**/me/library?view=saved');
       assert(await page.locator('#saved-books').getByRole('link', { name: 'Книга для браузерной приёмки', exact: true }).isVisible(),
         name + ': personal bookmark missing');
+      const shelfCard = page.locator('#saved-books .library-shelf-card').filter({
+        has: page.getByRole('link', { name: 'Книга для браузерной приёмки', exact: true })
+      });
+      const preferences = shelfCard.locator('.library-v10__preferences');
+      assert(await preferences.locator('select[name="reading_state"]').inputValue() === '',
+        name + ': legacy/new bookmark was assigned an invented reading state');
+      await preferences.locator('select[name="reading_state"]').selectOption('planned');
+      await preferences.getByRole('checkbox', { name: 'Избранное' }).check();
+      await preferences.getByRole('button', { name: 'Сохранить статус' }).click();
+      await page.waitForURL('**/me/library?view=saved');
+      assert(await shelfCard.locator('select[name="reading_state"]').inputValue() === 'planned',
+        name + ': explicit reading state not persisted');
+      assert(await shelfCard.getByRole('checkbox', { name: 'Избранное' }).isChecked(),
+        name + ': private favorite not persisted');
+      const shelfFilters = page.getByRole('form', { name: 'Фильтры сохранённых книг' });
+      await shelfFilters.getByRole('searchbox').fill('браузерной');
+      await shelfFilters.locator('select[name="shelf_state"]').selectOption('planned');
+      await shelfFilters.getByRole('checkbox', { name: 'Только избранное' }).check();
+      await Promise.all([
+        page.waitForResponse(r => r.url().includes('shelf_state=planned') && r.status() === 200),
+        shelfFilters.getByRole('button', { name: 'Найти' }).click()
+      ]);
+      assert(await shelfCard.isVisible(), name + ': filtered bookmark missing');
+      await inspectLibraryNoOverflow(page, name + '/filtered-shelf');
+      await shelfFilters.getByRole('link', { name: 'Сбросить' }).click();
+      await page.waitForURL('**/me/library?view=saved');
       await inspect(page, name, 'bookmarked');
       // UI-04: authenticated, script-free library layouts use a native GET
       // selector. Verify the same real bookmark and protected remove form.

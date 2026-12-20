@@ -38,6 +38,7 @@ mod admin_mail_routes;
 mod admin_refund_review;
 #[cfg(feature = "s3-free")]
 mod admin_s3;
+mod admin_seo;
 mod admin_traffic;
 mod audience_http;
 pub(crate) mod auth_observation;
@@ -284,6 +285,7 @@ fn router_inner(
         .route("/users/{target_user_id}/block", post(friendship::block))
         .merge(admin_mail_routes::router())
         .merge(admin_jobs::router())
+        .merge(admin_seo::router())
         .merge(admin_traffic::router())
         .merge(admin_refund_review::router())
         .merge(admin_creator_payouts::router())
@@ -379,6 +381,10 @@ fn router_inner(
         .route(
             "/me/library/{id}/remove",
             post(library_actions::browser_remove),
+        )
+        .route(
+            "/me/library/{id}/preferences",
+            post(library_actions::browser_preferences),
         )
         .route("/api/v1/me/library", get(library_actions::api_list))
         .route(
