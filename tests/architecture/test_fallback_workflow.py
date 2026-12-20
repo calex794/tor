@@ -16,6 +16,9 @@ class FallbackWorkflowTests(unittest.TestCase):
         for required in (
             "  pull_request:", "  workflow_dispatch:", "contents: read",
             "persist-credentials: false", "python3 tests/edge/fallback_smoke.py",
+            "python3 tools/generate_edge_routes.py --check",
+            "python3 tests/edge/route_perimeter_smoke.py",
+            "'ops/edge/**'", "'docs/contracts/ril-route-guards-v1.json'",
             "unshare --net", "python3 tests/edge/managed_edge_smoke.py",
         ):
             self.assertIn(required, text)
@@ -26,5 +29,6 @@ class FallbackWorkflowTests(unittest.TestCase):
         ):
             self.assertNotIn(forbidden, text)
         for path in ("tests/edge/fallback_smoke.py", "tests/edge/fallback_browser.cjs",
-                     "tests/edge/managed_edge_smoke.py"):
+                     "tests/edge/managed_edge_smoke.py",
+                     "tests/edge/route_perimeter_smoke.py"):
             self.assertTrue((ROOT / path).is_file())

@@ -3,6 +3,11 @@ on:
   pull_request:
     paths:
       - 'ops/fallback/**'
+      - 'ops/edge/**'
+      - 'tools/generate_edge_routes.py'
+      - 'docs/contracts/ril-route-guards-v1.json'
+      - 'docs/ui/inventory/routes.tsv'
+      - 'tests/architecture/test_edge_route_contract.py'
       - 'ops/systemd/**'
       - 'ops/install/**'
       - 'tools/admit_clean_install.py'
@@ -38,6 +43,10 @@ jobs:
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq nginx iproute2 util-linux openssl openssh-client
           npm install --no-save playwright@1.56.1
           npx playwright install --only-shell chromium
+      - name: Exact route registry and disposable Nginx perimeter
+        run: |
+          python3 tools/generate_edge_routes.py --check
+          python3 tests/edge/route_perimeter_smoke.py
       - name: Real Nginx failures and Chromium acceptance
         run: |
           mkdir -p "$RUNNER_TEMP/fallback-shots"

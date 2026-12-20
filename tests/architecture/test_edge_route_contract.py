@@ -50,6 +50,8 @@ class EdgeRouteContract(unittest.TestCase):
             with self.subTest(path=path), self.assertRaises(ValueError):
                 path_pattern(path)
         for pair in (("GET", "/internal/new"), ("TRACE", "/catalog"),
+                     ("HEAD", "/metrics"), ("POST", "/readyz"),
+                     ("GET", "/internal"), ("GET", "/_tor-fallback"),
                      ("GET", "/_tor-fallback/new"), ("GET", "/__bp_honeypot/new")):
             with self.subTest(pair=pair), self.assertRaises(ValueError):
                 public_pairs({pair})

@@ -1,0 +1,255 @@
+#!/usr/bin/env python3
+"""Real disposable Nginx, counted loopback upstream and privacy-safe logs.
+
+The upstream is an inert HTTP fixture, not an actual TOR application.
+Never connects to a production address or uses real credentials.
+"""
+from __future__ import annotations
+
+import http.server
+import json
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+
+from fallback_smoke import available_port, request, stop_backend
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools"))
+from generate_edge_routes import public_pairs, route_pairs
+
+EDGE = ROOT / "ops/edge"
+FALLBACK = ROOT / "ops/fallback"
+SECRET = "EDGE_TEST_SECRET_NOT_REAL"
+FIELDS = {
+    "ts", "class", "route", "method", "allowed", "status", "limit",
+    "rt", "urt", "upstream_status", "bytes",
+}
+
+
+class Backend(http.server.BaseHTTPRequestHandler):
+    def forward(self):
+        self.server.calls.append((self.command, self.path))
+        self.send_response(204)
+        self.send_header("X-Edge-Fixture", "forwarded")
+        self.end_headers()
+
+    do_GET = do_HEAD = do_POST = do_DELETE = do_PATCH = do_PUT = do_OPTIONS = forward
+
+    def log_message(self, *_):
+        pass
+
+
+def start_backend():
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Backend)
+    server.calls = []
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    return server, thread
+
+
+def main():
+    pairs = sorted(public_pairs(route_pairs()))
+    with tempfile.TemporaryDirectory(prefix="tor-route-perimeter-") as tmp:
+        path = Path(tmp)
+        upstream, thread = start_backend()
+        process = None
+        try:
+            site = path / "site"
+            shutil.copytree(FALLBACK / "site", site)
+            for name in ("nginx-http.conf", "nginx-proxy.conf", "nginx-server.conf"):
+                (path / ("fallback-" + name)).write_text(
+                    (FALLBACK / name).read_text(encoding="utf-8").replace(
+                        "/var/lib/tor-fallback", str(site)),
+                    encoding="utf-8",
+                )
+            log = path / "edge.jsonl"
+            proxy = (EDGE / "nginx-proxy.conf").read_text(encoding="utf-8")
+            assert proxy.count("/var/log/nginx/tor-edge.log") == 1
+            (path / "proxy.conf").write_text(
+                proxy.replace("/var/log/nginx/tor-edge.log", str(log)),
+                encoding="utf-8",
+            )
+            port = available_port()
+            conf = path / "nginx.conf"
+            conf.write_text(f"""
+worker_processes 1;
+pid {path}/nginx.pid;
+error_log {path}/error.log warn;
+events {{ worker_connections 128; }}
+http {{
+    access_log off;
+    include /etc/nginx/mime.types;
+    client_body_temp_path {path}/body;
+    proxy_temp_path {path}/proxy;
+    fastcgi_temp_path {path}/fastcgi;
+    uwsgi_temp_path {path}/uwsgi;
+    scgi_temp_path {path}/scgi;
+    include {EDGE}/nginx-http.conf;
+    include {path}/fallback-nginx-http.conf;
+    server {{
+        listen 127.0.0.1:{port};
+        server_name localhost;
+        include {path}/fallback-nginx-server.conf;
+        location / {{
+            include {path}/proxy.conf;
+            include {path}/fallback-nginx-proxy.conf;
+            proxy_pass http://127.0.0.1:{upstream.server_port};
+            proxy_connect_timeout 1s;
+            proxy_read_timeout 3s;
+        }}
+    }}
+}}
+""", encoding="utf-8")
+            cmd = ["nginx", "-p", str(path), "-c", str(conf)]
+            subprocess.run(cmd + ["-t"], check=True, timeout=15)
+            process = subprocess.Popen(cmd + ["-g", "daemon off;"])
+            for _ in range(50):
+                try:
+                    if request(port, "/catalog")[0] == 204:
+                        break
+                except OSError:
+                    time.sleep(.1)
+            else:
+                raise AssertionError("isolated Nginx did not start")
+
+            logged = 1
+
+            def check(method, uri, allowed, headers=None):
+                nonlocal logged
+                before = len(upstream.calls)
+                status, response_headers, _ = request(
+                    port, uri, method=method, headers=headers,
+                )
+                logged += 1
+                assert status == (204 if allowed else 404), (method, uri, status)
+                assert len(upstream.calls) == before + int(allowed), (method, uri)
+                assert ("x-edge-fixture" in response_headers) == allowed, (method, uri)
+
+            # Exercise strict auth bucket before the general burst is filled.
+            # Spoofed forwarding headers and bot claims cannot provide new keys.
+            for index in range(24):
+                check("POST", "/login?" + SECRET, True, {
+                    "User-Agent": "Googlebot " + SECRET,
+                    "X-Forwarded-For": f"203.0.113.{index + 1}",
+                    "Cookie": "fixture=" + SECRET,
+                    "Authorization": "Bearer " + SECRET,
+                    "Referer": "https://example.invalid/" + SECRET,
+                })
+
+            admitted = set()
+            for method, template in pairs:
+                sample = re.sub(r"\{[a-z_][a-z0-9_]*\}", "42", template)
+                admitted.add((method, sample))
+                if method == "GET":
+                    admitted.add(("HEAD", sample))
+            for method, uri in sorted(admitted):
+                check(method, uri, True)
+
+            # Keep scanner signatures, unknown paths and method mismatches
+            # independent from generated positive samples.
+            denied = [
+                ("GET", "/.env"),
+                ("GET", "/%2eenv"),
+                ("GET", "/.git/config"),
+                ("GET", "/users/.git"),
+                ("GET", "/users/.svn"),
+                ("GET", "/users/.hg"),
+                ("GET", "/users/.htaccess"),
+                ("GET", "/users/.htpasswd"),
+                ("GET", "/users/shell.php"),
+                ("GET", "/WP-ADMIN"),
+                ("GET", "/wp-admin/"),
+                ("GET", "/wp-content/plugin"),
+                ("GET", "/wp-includes/a"),
+                ("GET", "/wp-login.php"),
+                ("GET", "/xmlrpc.php"),
+                ("GET", "/phpmyadmin"),
+                ("GET", "/pma"),
+                ("GET", "/cgi-bin/a"),
+                ("GET", "/vendor/phpunit/a"),
+                ("GET", "/actuator/health"),
+                ("GET", "/server-status"),
+                ("GET", "/__bp_honeypot/edge"),
+                ("GET", "/healthz"),
+                ("HEAD", "/healthz"),
+                ("GET", "/readyz"),
+                ("GET", "/metrics"),
+                ("GET", "/internal/metrics"),
+                ("POST", "/internal/unknown"),
+                ("GET", "/internal/mail/postbox-feedback"),
+                ("GET", "/not-a-tor-route"),
+                ("GET", "/catalog/"),
+                ("GET", "/Catalog"),
+                ("GET", "/catalog/not-a-route"),
+                ("GET", "/assets/missing-fixture.js"),
+                ("GET", "/api/v1/no-such-resource"),
+                ("GET", "/books/42/not-a-route"),
+                ("POST", "/catalog"),
+                ("DELETE", "/login"),
+                ("PUT", "/robots.txt"),
+                ("OPTIONS", "/catalog"),
+                ("GET", "/not-a-tor-route?" + SECRET),
+            ]
+            for method, uri in denied:
+                check(method, uri, False, {"User-Agent": "Googlebot " + SECRET})
+
+            # Exact local fallback assets never require Rust. Internal fallback
+            # documents and unmatched local paths remain inaccessible.
+            before = len(upstream.calls)
+            for asset in ("style.css", "game.js", "config.json"):
+                assert request(port, "/_tor-fallback/" + asset)[0] == 200
+            for asset in ("index.html", "plain.txt", "unknown"):
+                assert request(port, "/_tor-fallback/" + asset)[0] == 404
+            assert len(upstream.calls) == before
+
+            # Access logs are buffered with a one-second flush. Verify that
+            # all proxied-location requests appear, including those denied
+            # before proxy_pass. Do not print the raw log.
+            for _ in range(40):
+                raw = log.read_text(encoding="utf-8") if log.exists() else ""
+                if len(raw.splitlines()) >= logged:
+                    break
+                time.sleep(.1)
+            else:
+                raise AssertionError("bounded edge access log did not flush")
+            assert SECRET not in raw
+            assert "203.0.113." not in raw
+            assert "127.0.0.1" not in raw
+            records = [json.loads(line) for line in raw.splitlines()]
+            assert len(records) == logged
+            assert all(set(row) == FIELDS for row in records)
+            assert all(row["class"] in {
+                "allowed_other", "crawler_claimed", "scanner_candidate", "unmatched",
+            } for row in records)
+            assert all(row["upstream_status"] in ("-", "") for row in records
+                       if row["allowed"] == "0")
+            assert sum(row["allowed"] == "0" for row in records) == len(denied)
+            assert any(row["class"] == "scanner_candidate" for row in records)
+            assert any(row["class"] == "unmatched" for row in records)
+            assert any(row["class"] == "crawler_claimed" for row in records)
+            assert any(row["route"] == "auth"
+                       and row["method"] == "POST"
+                       and row["limit"] == "REJECTED_DRY_RUN"
+                       and row["status"] == "204" for row in records)
+            assert any(row["route"] != "auth"
+                       and row["limit"] == "REJECTED_DRY_RUN"
+                       and row["status"] == "204" for row in records)
+            assert not any(row["status"] == "429" for row in records)
+            print(f"TOR_EDGE_PERIMETER registered_shapes={len(pairs)} "
+                  f"forwarded_samples={len(admitted)} denied_no_upstream={len(denied)} "
+                  f"local_fallback_checks=6 dry_run=PASS bounded_log=PASS", flush=True)
+        finally:
+            if process is not None:
+                process.terminate()
+                process.wait(timeout=10)
+            stop_backend(upstream, thread)
+
+
+if __name__ == "__main__":
+    main()
