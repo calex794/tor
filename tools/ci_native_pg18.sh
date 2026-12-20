@@ -50,7 +50,8 @@ case "${1:-}" in
       grep -qx t
     psql --version | grep -E '^psql \(PostgreSQL\) 18(\.|$)'
     "$bin/psql" -X -v ON_ERROR_STOP=1 -d postgres \
-      -c 'SHOW server_encoding' -c 'SHOW lc_collate' -c 'SHOW lc_ctype'
+      -c 'SHOW server_encoding' \
+      -c 'SELECT datcollate, datctype, datlocprovider FROM pg_database WHERE datname=current_database()'
     printf 'TOR_CI_NATIVE_PG_READY major=18 version=%s startup_ms=%s docker_pulls=0\n' \
       "$version" "$(( ($(date +%s%N) - start_ns) / 1000000 ))"
     ;;
