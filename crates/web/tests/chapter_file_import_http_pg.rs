@@ -136,15 +136,7 @@ async fn h_09_owner_preview_and_confirm_are_private_and_replay_safe() {
     assert!(page.1.contains("/assets/chapter-import.js"));
     assert!(page.1.contains(&format!("value=\"{csrf}\"")));
     assert!(page.2.unwrap().contains("script-src 'self'"));
-    let script = call(
-        &app,
-        "/assets/chapter-import.js",
-        "GET",
-        "",
-        ORIGIN,
-        None,
-    )
-    .await;
+    let script = call(&app, "/assets/chapter-import.js", "GET", "", ORIGIN, None).await;
     assert_eq!(script.0, StatusCode::OK);
     assert!(script.1.contains("TextDecoder"));
 

@@ -417,10 +417,7 @@ fn make_router_with_paid_checkout(
         )
         .route("/api/v1/chapters/{id}/read", get(denied_reader_api))
         .route("/assets/text-issues.js", get(text_issue_script))
-        .route(
-            "/assets/free-reader.js",
-            get(pages::free_reader_script),
-        )
+        .route("/assets/free-reader.js", get(pages::free_reader_script))
         .route("/favicon.ico", get(site_icons::favicon_ico))
         .route("/favicon.svg", get(site_icons::favicon_svg))
         .route("/favicon-32x32.png", get(site_icons::favicon_png))
@@ -439,22 +436,13 @@ fn make_router_with_paid_checkout(
         .route("/assets/appearance.js", get(pages::appearance_script))
         .route("/assets/home-order.js", get(pages::home_order_script))
         .route("/assets/site-ui.css", get(pages::newboo_stylesheet))
-        .route(
-            "/assets/paid-reader.mjs",
-            get(pages::paid_reader_script),
-        )
+        .route("/assets/paid-reader.mjs", get(pages::paid_reader_script))
         .route(
             "/assets/paid-comments.mjs",
             get(pages::paid_comments_script),
         )
-        .route(
-            "/assets/layer-reader.mjs",
-            get(layer_reader_assets::script),
-        )
-        .route(
-            "/assets/cover-picker.js",
-            get(pages::cover_picker_script),
-        )
+        .route("/assets/layer-reader.mjs", get(layer_reader_assets::script))
+        .route("/assets/cover-picker.js", get(pages::cover_picker_script))
         .route(
             "/assets/chapter-import.js",
             get(chapter_import_assets::script),

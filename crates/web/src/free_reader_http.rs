@@ -166,10 +166,7 @@ pub fn router(
                 "/api/v1/reader/layer/free/{id}/assets/{version}/{asset}",
                 post(layer_archive::asset::image),
             )
-            .route(
-                "/assets/layer-free-reader.mjs",
-                get(layer_archive::script),
-            );
+            .route("/assets/layer-free-reader.mjs", get(layer_archive::script));
     }
     Ok(routes.with_state(state))
 }
