@@ -138,9 +138,15 @@ async fn c_08_pending_deletion_bookmark_survives_in_private_http_and_json() {
     let preference_path = format!("/me/library/{book}/preferences");
     let preference = format!("csrf_token={csrf}&reading_state=read&favorite=1");
     assert_eq!(
-        call(&app, "POST", &preference_path, &cookie, "reading_state=read")
-            .await
-            .status(),
+        call(
+            &app,
+            "POST",
+            &preference_path,
+            &cookie,
+            "reading_state=read"
+        )
+        .await
+        .status(),
         StatusCode::FORBIDDEN
     );
     assert_eq!(

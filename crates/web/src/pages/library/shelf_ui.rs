@@ -69,7 +69,10 @@ pub(super) fn filter_form(shelf: ShelfView<'_>) -> String {
     let limit = if shelf.limit == 30 {
         String::new()
     } else {
-        format!("<input type=\"hidden\" name=\"limit\" value=\"{}\">", shelf.limit)
+        format!(
+            "<input type=\"hidden\" name=\"limit\" value=\"{}\">",
+            shelf.limit
+        )
     };
     format!(
         r#"<form class="library-v10__shelf-filter" method="get" action="/me/library" aria-label="Фильтры сохранённых книг">

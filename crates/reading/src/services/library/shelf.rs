@@ -160,8 +160,7 @@ mod tests {
 
     #[test]
     fn filter_validates_literal_search_and_static_values() {
-        let filter =
-            ShelfFilter::parse(Some("  Мир 100%_  "), Some("planned"), Some("1")).unwrap();
+        let filter = ShelfFilter::parse(Some("  Мир 100%_  "), Some("planned"), Some("1")).unwrap();
         assert_eq!(filter.term(), "Мир 100%_");
         assert_eq!(filter.state(), Some(ShelfState::Planned));
         assert!(filter.favorite_only() && filter.is_active());

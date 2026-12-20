@@ -77,7 +77,14 @@ pub(crate) fn my_library_with_shelf(
     let (page, filter, limit) = shelf;
     render_library(
         items,
-        (&page.books, Some(ShelfView { page, filter, limit })),
+        (
+            &page.books,
+            Some(ShelfView {
+                page,
+                filter,
+                limit,
+            }),
+        ),
         csrf,
         availability,
         checkout_enabled,
@@ -88,7 +95,10 @@ pub(crate) fn my_library_with_shelf(
 
 fn render_library(
     items: &[tor_reading::services::progress::ContinueReading],
-    saved: (&tor_reading::services::library::SavedBookPage, Option<ShelfView<'_>>),
+    saved: (
+        &tor_reading::services::library::SavedBookPage,
+        Option<ShelfView<'_>>,
+    ),
     csrf: &str,
     availability: (bool, bool),
     checkout_enabled: bool,
@@ -202,7 +212,10 @@ fn purchase_only_book_cards(
 
 fn my_library_inner(
     items: &[tor_reading::services::progress::ContinueReading],
-    saved: (&tor_reading::services::library::SavedBookPage, Option<ShelfView<'_>>),
+    saved: (
+        &tor_reading::services::library::SavedBookPage,
+        Option<ShelfView<'_>>,
+    ),
     csrf: &str,
     availability: (bool, bool),
     updates_html: &str,
