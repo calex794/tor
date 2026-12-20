@@ -182,7 +182,12 @@ pub fn cycle(worker: Worker) -> Cycle {
 }
 
 impl Cycle {
-    fn finish_maintenance(self, outcome: Outcome, delay: Duration, cause: Option<MaintenanceError>) {
+    fn finish_maintenance(
+        self,
+        outcome: Outcome,
+        delay: Duration,
+        cause: Option<MaintenanceError>,
+    ) {
         with(self.0, |row| {
             row.finish(Instant::now(), outcome);
             row.delay = Some(delay);

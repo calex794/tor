@@ -33,7 +33,8 @@ impl Maintenance<'_> {
                 .bind(limit)
                 .fetch_one(&mut *tx)
                 .await?;
-        let erased_rows = u64::try_from(erased_rows).map_err(|_| MaintenanceError::InvalidResult)?;
+        let erased_rows =
+            u64::try_from(erased_rows).map_err(|_| MaintenanceError::InvalidResult)?;
         if erased_rows > u64::try_from(limit).map_err(|_| MaintenanceError::Invalid)? {
             return Err(MaintenanceError::InvalidResult);
         }

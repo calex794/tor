@@ -1,7 +1,7 @@
 //! Only the versioned metadata/manual builder. Retired analytics consumers stay absent.
 mod returns;
-pub use returns::{book_reading_returns_enabled, reading_returns_enabled};
 use crate::worker_runtime::{maintenance::CONTEXTUAL, Outcome};
+pub use returns::{book_reading_returns_enabled, reading_returns_enabled};
 use tor_accounts::repositories::PgAccounts;
 use tor_recommendations::repositories::PgRecommendations;
 
