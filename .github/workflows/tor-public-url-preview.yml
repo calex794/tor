@@ -1,0 +1,28 @@
+name: Public resource URL cutover preview
+on:
+  pull_request:
+    paths:
+      - 'tools/preview_public_asset_urls.py'
+      - 'docs/contracts/public-asset-url-cutover.json'
+      - '.github/workflows/tor-public-url-preview.yml'
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Produce deterministic source-only URL change preview
+        run: |
+          python3 tools/preview_public_asset_urls.py --preview "$RUNNER_TEMP/public-url-cutover"
+          git diff --exit-code HEAD
+      - uses: actions/upload-artifact@v4
+        with:
+          name: public-url-cutover-preview
+          path: ${{ runner.temp }}/public-url-cutover/
+          if-no-files-found: error
+          retention-days: 7
