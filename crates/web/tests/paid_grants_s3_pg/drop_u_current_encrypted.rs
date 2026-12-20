@@ -31,10 +31,11 @@ pub(super) async fn verify(
     url: &str,
     owner: i64,
     (store, kek, legacy_store): (&S3PrivateStore, &Arc<ContentKek>, &S3FreeChapterStore),
-    base_app: &Router,
+    (base_app, shared): (&Router, &PgAccounts),
 ) {
-    let catalog = PgCatalog::connect(url).await.unwrap();
-    let pool = catalog.pool().clone();
+    // All guest checks, storage reads and the SEO worker share the same pool.
+    let pool = shared.pool().clone();
+    let catalog = PgCatalog::new(pool.clone());
     let publisher = PgPaidAuthorPublisher::new(
         catalog,
         store.clone(),

@@ -7,6 +7,7 @@ use tokio::time::{timeout, Instant};
 use tor_reading::repositories::PgReader;
 use tor_search::{
     domain::{seo::SeoMode, seo_urls::TrustedSeoOrigin},
+    repositories::seo_chapter_checkpoint::SeoSweepPace,
     repositories::seo_chapter_evidence::SeoEvidenceWindow,
     PgSearch, SearchError,
 };
@@ -16,8 +17,10 @@ pub struct ChapterBatch {
     pub stored: u64,
     pub retries: u64,
     pub publications: u64,
-    pub sweep_steps: u64,
+    pub sweep_steps: usize,
     pub lease_lost: bool,
+    pub next_delay: Duration,
+    pub throttled: bool,
 }
 
 impl ChapterBatch {
@@ -51,6 +54,8 @@ pub(super) async fn advance(
     if mode != SeoMode::Public {
         return Err(SearchError::Invalid);
     }
+    let started = Instant::now();
+    let throttled = !search.seo_sweep_has_capacity();
     let budget = Duration::from_secs(4);
     let Some(lease) = timeout(budget, search.claim_seo_sweep(generation))
         .await
@@ -58,7 +63,10 @@ pub(super) async fn advance(
     else {
         return Ok(None);
     };
-    let mut batch = ChapterBatch::default();
+    let mut batch = ChapterBatch {
+        throttled,
+        ..ChapterBatch::default()
+    };
     let mut window = lease.window();
     // Always advance one repair step, even during a flood of new releases.
     let first = refresh(search, reader, mode, origin, window, sources).await?;
@@ -67,9 +75,14 @@ pub(super) async fn advance(
     let mut scan = first.scan;
     let extra = Instant::now() + Duration::from_secs(6);
     let mut recent = None;
+    let mut pending = true;
+    let limit = if throttled { 1 } else { 4 };
     // Keep a slow or unavailable outbox from blocking cursor settlement.
     if let Ok(Ok(events)) = timeout(budget, search.seo_publications(lease)).await {
-        for event in events {
+        // Under contention keep both lanes moving, but take only one
+        // publication and one sweep step. Resume other hints next cycle.
+        pending = events.len() >= 4 || events.len() > limit;
+        for event in events.into_iter().take(limit) {
             if let Some(id) = event.chapter_id() {
                 let exact = SeoEvidenceWindow {
                     render_generation: generation,
@@ -80,6 +93,7 @@ pub(super) async fn advance(
                 match tokio::time::timeout_at(extra, attempt).await {
                     Ok(Ok(step)) => batch.record(step.outcome),
                     _ => {
+                        pending = true;
                         batch.retries += 1;
                         break;
                     }
@@ -101,7 +115,7 @@ pub(super) async fn advance(
     }
     // A cold catalog can advance up to four chapters per pause. Do not
     // skip a failed lookup or cross the fixed high-water mark.
-    while batch.sweep_steps < 4 && scan.next_after < window.through && Instant::now() < extra {
+    while batch.sweep_steps < limit && scan.next_after < window.through && Instant::now() < extra {
         window.after = scan.next_after;
         let attempt = refresh(search, reader, mode, origin, window, sources);
         match tokio::time::timeout_at(extra, attempt).await {
@@ -116,9 +130,20 @@ pub(super) async fn advance(
             }
         }
     }
-    let settle = search.settle_seo_batch(lease, scan, batch.publications == 4);
-    batch.lease_lost = !timeout(budget, settle)
+    let pace = if batch.retries > 0 {
+        SeoSweepPace::Retry
+    } else if throttled || batch.stored == 0 {
+        SeoSweepPace::Regular
+    } else {
+        SeoSweepPace::CatchUp(started.elapsed())
+    };
+    let settle = search.settle_seo_batch(lease, scan, pending, pace);
+    let delay = timeout(budget, settle)
         .await
         .map_err(|_| SearchError::Unavailable)??;
+    match delay {
+        Some(delay) => batch.next_delay = delay,
+        None => batch.lease_lost = true,
+    }
     Ok(Some(batch))
 }

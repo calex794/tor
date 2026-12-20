@@ -24,6 +24,8 @@ struct Counts {
     failures: u64,
     pruned: u64,
     publications: u64,
+    throttled: u64,
+    accelerated: u64,
 }
 
 /// A cancelled task leaves its durable lease to expire. No connection is
@@ -86,10 +88,14 @@ fn start_inner(
                     counts.stored += batch.stored;
                     counts.publications += batch.publications;
                     counts.retries += batch.retries + u64::from(batch.lease_lost);
-                    if batch.lease_lost || batch.retries > 0 {
+                    counts.throttled += u64::from(batch.throttled);
+                    if batch.lease_lost {
                         (Duration::from_secs(2), Outcome::Retry)
+                    } else if batch.retries > 0 {
+                        (batch.next_delay, Outcome::Retry)
                     } else {
-                        (Duration::from_secs(1), Outcome::Progress)
+                        counts.accelerated += u64::from(batch.next_delay < Duration::from_secs(1));
+                        (batch.next_delay, Outcome::Progress)
                     }
                 }
                 Ok(Ok(None)) => (Duration::from_secs(2), Outcome::Idle),
@@ -125,6 +131,8 @@ fn start_inner(
                     cycles = counts.cycles,
                     stored = counts.stored,
                     publications = counts.publications,
+                    throttled = counts.throttled,
+                    accelerated = counts.accelerated,
                     retries = counts.retries,
                     failures = counts.failures,
                     pruned = counts.pruned,
