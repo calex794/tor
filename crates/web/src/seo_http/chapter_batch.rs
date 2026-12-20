@@ -2,6 +2,7 @@
 //! One lease, sequential verification and a shared time budget. No new
 //! reader permissions, remote concurrency, source storage or fanout writes.
 use super::chapter_refresh::{refresh, RefreshOutcome, RefreshSources};
+use super::reader_activity::READERS;
 use std::time::Duration;
 use tokio::time::{timeout, Instant};
 use tor_reading::repositories::PgReader;
@@ -55,7 +56,7 @@ pub(super) async fn advance(
         return Err(SearchError::Invalid);
     }
     let started = Instant::now();
-    let throttled = !search.seo_sweep_has_capacity();
+    let throttled = !search.seo_sweep_has_capacity() || READERS.concurrent();
     let budget = Duration::from_secs(4);
     let Some(lease) = timeout(budget, search.claim_seo_sweep(generation))
         .await

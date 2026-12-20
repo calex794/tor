@@ -215,6 +215,7 @@ async fn grant(
         let Ok(_slot) = state.source_slots.try_acquire() else {
             return private_response(StatusCode::TOO_MANY_REQUESTS, &[]);
         };
+        let _reading = crate::seo_http::reader_activity::READERS.enter();
         // Optional encrypted SINGLE source shares the existing same-origin
         // origin, Range, speculation and concurrency gates. A selected
         // encrypted source error is terminal; only absence permits legacy.
