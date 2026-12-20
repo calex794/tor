@@ -2,8 +2,8 @@
 #![forbid(unsafe_code)]
 
 use crate::services::library::{
-    LibraryError, SavedBookPage, SavedFreeChapter, SavedFreeChapterLink, SavedFreeChapterPage,
-    MAX_LIBRARY_LIMIT,
+    LibraryError, SavedBook, SavedBookPage, SavedFreeChapter, SavedFreeChapterLink,
+    SavedFreeChapterPage, MAX_LIBRARY_LIMIT,
 };
 use crate::services::progress::ReadingPlace;
 use sqlx::{PgPool, Row};
