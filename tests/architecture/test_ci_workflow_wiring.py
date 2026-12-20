@@ -645,15 +645,14 @@ class WorkflowWiringTests(unittest.TestCase):
         self.assertEqual(len(pairs), 7)
         isolated = (ROOT / "tools/ci_prepare_isolated_pg.sh").read_text()
         self.assertEqual(isolated.count(command), 1)
-        # The migrations job intentionally retains its different apt verbosity.
+        # Native migrations use the preinstalled PG18 server and client.
+        # All other container lanes retain their existing apt fallback.
         for body in (integration["migrations"],
                      job_sections((WORKFLOWS / "postgres-migrations.yml").read_text())["migrations"]):
-            self.assertIn("command -v psql", body)
-            self.assertIn("command -v pg_isready", body)
-            self.assertIn("psql --version", body)
-            self.assertIn("Using preinstalled PostgreSQL client", body)
-            self.assertIn("sudo apt-get update\n", body)
-            self.assertIn("sudo apt-get install -y postgresql-client", body)
+            self.assertEqual(body.count("bash tools/ci_native_pg18.sh start"), 1)
+            self.assertNotIn(command, body)
+            self.assertNotIn("apt-get", body)
+            self.assertNotIn("services:", body)
 
     def test_pg_client_uses_existing_runner_binaries_with_safe_fallback(self):
         import tempfile
