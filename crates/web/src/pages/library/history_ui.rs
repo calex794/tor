@@ -11,12 +11,9 @@ pub(crate) fn history_cards(page: Option<&ReadingHistoryPage>) -> String {
         <div class="library-history-list">"#,
     );
     match page {
-        None => html.push_str(
-            r#"<p class="library-placeholder">История временно недоступна.</p>"#,
-        ),
-        Some(page) if page.items.is_empty() => html.push_str(
-            r#"<p class="library-placeholder">Подтверждённых завершений пока нет.</p>"#,
-        ),
+        None => html.push_str(r#"<p class="library-placeholder">История временно недоступна.</p>"#),
+        Some(page) if page.items.is_empty() => html
+            .push_str(r#"<p class="library-placeholder">Подтверждённых завершений пока нет.</p>"#),
         Some(page) => {
             for item in &page.items {
                 write!(

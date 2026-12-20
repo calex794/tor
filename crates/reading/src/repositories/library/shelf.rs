@@ -1,7 +1,9 @@
 //! Bounded private shelf projection and manual preferences; no chapter grants.
 use super::{LibraryError, PgLibrary, MAX_LIBRARY_LIMIT};
 use crate::services::library::{
-    shelf::{ShelfAge, ShelfFilter, ShelfOrder, ShelfPage, ShelfPreference, ShelfProgress, ShelfState},
+    shelf::{
+        ShelfAge, ShelfFilter, ShelfOrder, ShelfPage, ShelfPreference, ShelfProgress, ShelfState,
+    },
     SavedBook, SavedBookPage,
 };
 

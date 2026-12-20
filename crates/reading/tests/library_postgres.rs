@@ -181,9 +181,45 @@ async fn c_08_bookmarks_are_private_bounded_and_never_grant_paid_text() {
     .fetch_one(&pool)
     .await
     .unwrap();
-    let history = bookmarks.reading_history(92001, &digest, None).await.unwrap();
+    let history = bookmarks
+        .reading_history(92001, &digest, None)
+        .await
+        .unwrap();
     assert_eq!(history.items.len(), 1);
     assert_eq!(history.items[0].chapter_id, chapter);
+    let all = bookmarks
+        .all_library_books(92001, &digest, None)
+        .await
+        .unwrap();
+    assert_eq!(all.items.len(), 30);
+    assert!(all.next_before.is_some());
+    let mut ids = HashSet::new();
+    let mut cursor = None;
+    loop {
+        let page = bookmarks
+            .all_library_books(92001, &digest, cursor)
+            .await
+            .unwrap();
+        for item in &page.items {
+            assert!(ids.insert(item.book_id));
+            assert!(item.saved);
+            if item.book_id == 1 {
+                assert!(item.completed);
+            }
+        }
+        cursor = page.next_before;
+        if cursor.is_none() {
+            break;
+        }
+        assert!(ids.len() <= 106);
+    }
+    assert_eq!(ids.len(), 106);
+    assert!(bookmarks
+        .all_library_books(92002, &digest, None)
+        .await
+        .unwrap()
+        .items
+        .is_empty());
     assert!(bookmarks
         .reading_history(92002, &digest, None)
         .await

@@ -3,7 +3,9 @@ use super::{book_art, deletion_notice, escape_html};
 use crate::pages::public_catalog::encode_search_term;
 use std::{collections::HashMap, fmt::Write};
 use tor_reading::services::library::{
-    shelf::{ShelfAge, ShelfFilter, ShelfOrder, ShelfPage, ShelfPreference, ShelfProgress, ShelfState},
+    shelf::{
+        ShelfAge, ShelfFilter, ShelfOrder, ShelfPage, ShelfPreference, ShelfProgress, ShelfState,
+    },
     SavedBookPage,
 };
 use tor_search::domain::catalog_age::CatalogAgeAccess;

@@ -3,6 +3,7 @@
 
 use crate::services::progress::ReadingPlace;
 
+pub mod all_books;
 pub mod history;
 pub mod shelf;
 

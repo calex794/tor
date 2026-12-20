@@ -26,7 +26,9 @@ pub(super) async fn my_library(
     // Query-selected panels work with the strict script-src none CSP.
     // Preserve legacy cursors by deriving the panel when view is omitted.
     let view = query.view.as_deref().or_else(|| {
-        if query.history_before.is_some() {
+        if query.all_before.is_some() {
+            Some("all")
+        } else if query.history_before.is_some() {
             Some("history")
         } else if query.updates_after.is_some() {
             Some("updates")
@@ -41,6 +43,18 @@ pub(super) async fn my_library(
     if view == Some("history") && query.history_before.is_some_and(|id| id <= 0) {
         return deny(StatusCode::BAD_REQUEST);
     }
+    if view == Some("all") && query.all_before.is_some_and(|id| id <= 0) {
+        return deny(StatusCode::BAD_REQUEST);
+    }
+    let all_books = if view == Some("all") {
+        state
+            .bookmarks
+            .all_library_books(user_id, &digest, query.all_before)
+            .await
+            .ok()
+    } else {
+        None
+    };
     let history = if view == Some("history") {
         state
             .bookmarks
@@ -213,6 +227,12 @@ pub(super) async fn my_library(
             purchased_and_view,
         )
     };
+    if view == Some("all") {
+        page.0 = page.0.replace(
+            "<!--LIBRARY_ALL_BOOKS-->",
+            &pages::library::all_books_cards(all_books.as_ref()),
+        );
+    }
     if view == Some("history") {
         page.0 = page.0.replace(
             "<!--LIBRARY_READING_HISTORY-->",
@@ -241,6 +261,10 @@ pub(super) async fn my_library(
             write!(suffix, "&amp;after={after}").expect("write library cursor");
         }
         suffix
+    } else if view == Some("all") {
+        query
+            .all_before
+            .map_or_else(String::new, |id| format!("&amp;all_before={id}"))
     } else if view == Some("history") {
         query
             .history_before
@@ -357,6 +381,7 @@ fn apply_library_layout(html: &mut String, mode: &str, view: Option<&str>, suffi
         Some("updates") => "updates",
         Some("purchased") => "purchased",
         Some("history") => "history",
+        Some("all") => "all",
         _ => "reading",
     };
     let mut controls = String::from(
@@ -417,7 +442,7 @@ mod private_library_layout_tests {
     #[test]
     fn three_css_layouts_preserve_library_links_and_script_free_controls() {
         for mode in ["standard", "compact", "cards"] {
-            for tab in ["reading", "saved", "updates", "purchased", "history"] {
+            for tab in ["reading", "saved", "updates", "purchased", "history", "all"] {
                 let mut html = String::from(
                     "<html lang=\"ru\"><section class=\"section library-v2\">\
                      <nav class=\"library-tabs\"><a href=\"/me/library?view=saved\">Сохранено</a></nav>\

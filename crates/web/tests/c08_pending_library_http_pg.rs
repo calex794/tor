@@ -174,6 +174,13 @@ async fn c_08_pending_deletion_bookmark_survives_in_private_http_and_json() {
     );
     assert!(html.contains(&format!("action=\"/me/library/{book}/preferences\"")));
 
+    let all = call(&app, "GET", "/me/library?view=all", &cookie, "").await;
+    assert_eq!(all.status(), StatusCode::OK);
+    assert_eq!(all.headers()[header::CACHE_CONTROL], "no-store");
+    let all = body(all).await;
+    assert!(all.contains("Все книги библиотеки"));
+    assert!(all.contains("Архив &lt;script&gt;"));
+    assert!(all.contains(r#"view=all&amp;layout=compact"#));
     let history = call(&app, "GET", "/me/library?view=history", &cookie, "").await;
     assert_eq!(history.status(), StatusCode::OK);
     assert_eq!(history.headers()[header::CACHE_CONTROL], "no-store");
