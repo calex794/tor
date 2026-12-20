@@ -874,13 +874,26 @@ class WorkflowWiringTests(unittest.TestCase):
         self.assertIn("run: python3 tools/check_feature_layout.py", preflight)
         self.assertIn("run: cargo fmt --all -- --check", preflight)
         self.assertNotIn("cargo build", preflight)
-        self.assertNotIn("cargo test --workspace", preflight)
+        # A draft may run the exact non-ignored library test pack. Full
+        # integration and arbitrary workspace test invocations remain forbidden.
+        tests = re.findall(r"(?m)^\s*run: (cargo test [^\n]+)$", preflight)
+        self.assertEqual(tests, ["cargo test --workspace --lib --locked"])
+        self.assertIn(
+            "      - name: Fast Rust library tests for ordinary drafts\n"
+            "        if: ${{ steps.mode.outputs.mode == 'quick' && "
+            "(needs.select.result != 'success' || needs.select.outputs.mode != 'cheap') }}\n"
+            "        run: cargo test --workspace --lib --locked\n",
+            preflight,
+        )
+        self.assertNotIn("--ignored", preflight)
+        self.assertNotIn("services:", preflight)
         self.assertNotIn("postgres:18", preflight)
         for name in SUITE_JOB_IDS.values():
             with self.subTest(job=name):
                 job = sections[name]
                 self.assertIn("    needs: [select, preflight]", job)
                 self.assertIn("needs.preflight.result == 'success'", job)
+                self.assertIn("needs.preflight.outputs.mode == 'full'", job)
 
     def test_stable_required_ci_waits_for_all_suites(self):
         text = (WORKFLOWS / CI_WORKFLOW).read_text()
