@@ -236,57 +236,7 @@ fn my_library_inner(
             write!(cards, "<article class=\"library-reading-card\">{art}<div class=\"library-reading-card__copy\"><span class=\"library-status\">{mode}</span><h3>{book}</h3><p>Глава {}. {chapter}</p><p class=\"library-card__place\">{hint}</p></div><a class=\"button\" href=\"{target}\">Продолжить</a></article>", item.chapter_no).expect("write HTML");
         }
     }
-    let token = escape_html(csrf);
-    let mut saved_html = String::new();
-    if saved.items.is_empty() {
-        if filtered {
-            saved_html.push_str("<div class=\"library-placeholder\"><h2>Нет книг по заданным фильтрам</h2><p>Измените условия поиска или откройте все сохранённые книги.</p></div>");
-        } else {
-            saved_html.push_str("<div class=\"library-placeholder\"><h2>Пока нет сохранённых книг</h2><p>Добавьте книгу в личную библиотеку из каталога.</p><a class=\"button button--small\" href=\"/catalog\">Открыть каталог</a></div>");
-        }
-    } else {
-        for book in &saved.items {
-            let title = escape_html(&book.title);
-            // A saved Book is still present after ordinary deletion.
-            // Its public detail URL is gone; use only the private pinned reader.
-            let state = deletion_notice(book.ordinary_deleted, book.pending_deletion);
-            let title_view = if book.ordinary_deleted {
-                format!("<h3>{title}</h3>")
-            } else {
-                format!("<h3><a href=\"/books/{}\">{title}</a></h3>", book.book_id)
-            };
-            let art = book_art(
-                book.book_id,
-                !book.ordinary_deleted && !book.pending_deletion,
-                confirmed_covers,
-            );
-            let preferences = shelf.map_or_else(String::new, |shelf| {
-                shelf
-                    .page
-                    .preferences
-                    .get(&book.book_id)
-                    .map_or_else(String::new, |preference| {
-                        shelf_ui::preference_form(book.book_id, *preference, csrf)
-                    })
-            });
-            write!(
-                saved_html,
-                "<article class=\"library-shelf-card\">{art}<div class=\"library-shelf-card__body\">{title_view}{state}<a href=\"/me/library/{}/saved\">Сохранённые главы</a>{preferences}</div><form method=\"post\" action=\"/me/library/{}/remove\"><input type=\"hidden\" name=\"csrf_token\" value=\"{token}\"><button class=\"library-remove\" type=\"submit\">Убрать из библиотеки</button></form></article>",
-                book.book_id, book.book_id
-            )
-            .expect("writing saved book");
-        }
-    }
-    if let Some(after) = saved.next_cursor {
-        let suffix = shelf.map_or_else(String::new, |shelf| {
-            shelf_ui::filter_suffix(shelf.filter, shelf.limit)
-        });
-        write!(
-            saved_html,
-            "<p class=\"library-cursor\"><a href=\"/me/library?after={after}&amp;view=saved{suffix}\">Другие сохранённые книги</a></p>"
-        )
-        .expect("writing library cursor");
-    }
+    let saved_html = shelf_ui::saved_cards(saved, shelf, csrf, confirmed_covers);
     let no_content = items.is_empty()
         && saved.items.is_empty()
         && !has_updates

@@ -142,7 +142,7 @@ pub(super) async fn my_library(
     let updates_and_owned = (&updates, owned.as_slice());
     let purchased_and_view = (&purchase_books, view, Some(&confirmed_covers));
     let mut page = if view == Some("saved") {
-        pages::my_library_with_shelf(
+        pages::library::my_library_with_shelf(
             &books,
             (&shelf, &shelf_filter, shelf_limit),
             &csrf,
@@ -178,7 +178,7 @@ pub(super) async fn my_library(
         .or_else(|| library_layout_cookie(&headers))
         .unwrap_or("standard");
     let suffix = if view == Some("saved") {
-        let mut suffix = pages::library_shelf_filter_suffix(&shelf_filter, shelf_limit);
+        let mut suffix = pages::library::library_shelf_filter_suffix(&shelf_filter, shelf_limit);
         if let Some(after) = query.after {
             use std::fmt::Write;
             write!(suffix, "&amp;after={after}").expect("write library cursor");
