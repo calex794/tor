@@ -409,3 +409,25 @@ existing disposable operator GET layout capture and the real S039
 posting flow to check actual shared-control geometry. No new mutation,
 production credential, endpoint, dependency or workflow. Exact-head
 CI and new screenshot review remain required.
+
+## Notification preference form review
+
+Exact-head ffbb3f0d completed 25/25 Integration CI and all four workflows.
+From run 50808582865, inspected the actual 390px audience hourly table,
+system-mail form and payout captures after the previous fix. Their
+reviewed first screens now retain local horizontal table scrolling and
+readable native form controls. The private notification-settings capture
+in artifact 17442021311 exposed a different defect: general auth text
+input CSS stretched native radio controls and separated their labels.
+Scope the choice layout to this preference card, align each native radio
+with its label and preserve a 44px label target. Apply the same dimensions
+to the explicit email-consent checkbox, and remove negative help-text
+margins on this card only. Preserve every action, field name, value,
+checked state, consent condition and CSRF check. No change to external
+mail or saved preferences.
+
+Use the current disposable reader GET for four widths in both themes,
+checking the radio/label geometry, fieldset bounds, exact four values
+and one checked choice. Exercise ArrowDown/ArrowUp locally and restore
+the original choice without POST. Email proof transport remains untested
+by this visual slice. New screenshots and exact-head CI still required.

@@ -114,7 +114,38 @@ const requiredLayouts = new Map([
   ['existing-author /books/{id}/stats', 'stats'],
   ['existing-author /me/teams/{id}/analytics', 'analytics'],
   ['existing-admin /odmen/system-mail', 'system-mail'],
+  ['existing-reader /me/notification-settings', 'notification-settings'],
 ]);
+
+async function checkNotificationChoices(page, label) {
+  const form = page.locator('main form[action="/me/notification-settings"]');
+  assert.equal(await form.count(), 1, label + ': delivery preference form');
+  assert.equal(await form.locator('input[type="hidden"][name="csrf_token"]').count(), 1);
+  const choices = form.locator('.notification-delivery-choices > label');
+  assert.equal(await choices.count(), 4);
+  const geometry = await choices.evaluateAll(labels => {
+    const fieldset = labels[0].parentElement.getBoundingClientRect();
+    const rows = labels.map(label => {
+      const radio = label.querySelector('input[type="radio"]');
+      const text = label.querySelector('span');
+      if (!radio || !text) return false;
+      const l = label.getBoundingClientRect(), r = radio.getBoundingClientRect();
+      const t = text.getBoundingClientRect();
+      return l.height >= 44 && r.width >= 16 && r.width <= 22 &&
+        r.height >= 16 && r.height <= 22 && r.left >= l.left - 1 &&
+        r.right + 4 <= t.left && t.right <= l.right + 1 &&
+        Math.abs((r.top + r.bottom) / 2 - (t.top + t.bottom) / 2) <= 2 &&
+        l.left >= fieldset.left - 1 && l.right <= fieldset.right + 1;
+    });
+    return { fitted: rows.every(Boolean), height: fieldset.height };
+  });
+  assert.ok(geometry.fitted && geometry.height <= 270,
+    label + ': native choice geometry ' + JSON.stringify(geometry));
+  const radios = form.locator('input[type="radio"][name="delivery_mode"]');
+  assert.deepEqual(await radios.evaluateAll(nodes => nodes.map(n => n.value)),
+    ['immediate', 'smart_time', 'daily_digest', 'disabled']);
+  assert.equal(await form.locator('input[type="radio"]:checked').count(), 1);
+}
 
 async function checkLayout(page, kind, layout, width) {
   assert.equal(layout.viewport, width, kind + ': unexpected viewport');
@@ -133,6 +164,18 @@ async function checkLayout(page, kind, layout, width) {
       const rect = await control.boundingBox();
       assert.ok(rect && rect.width > 0 && rect.x >= 0 && rect.x + rect.width <= width + 1);
     }
+  } else if (kind === 'notification-settings') {
+    await checkNotificationChoices(page, kind + '-' + width);
+    // Browser-local selection only: no form submission, mail or setting write.
+    const radios = page.locator('main form[action="/me/notification-settings"] input[type="radio"]');
+    const before = await radios.evaluateAll(nodes => nodes.findIndex(n => n.checked));
+    assert.ok(before >= 0);
+    await radios.nth(before).focus();
+    await page.keyboard.press('ArrowDown');
+    assert.ok(await radios.nth((before + 1) % 4).isChecked());
+    await page.keyboard.press('ArrowUp');
+    assert.ok(await radios.nth(before).isChecked());
+    await radios.nth(before).evaluate(node => node.blur());
   } else if (kind === 'system-mail') {
     const forms = page.locator('main form[action^="/odmen/system-mail"]');
     assert.ok(await forms.count() >= 2, 'missing mail operator forms');
@@ -265,6 +308,12 @@ module.exports = async function captureAudit(context, base, out, name, width, he
           animations:'disabled',timeout:5000});
         console.log('ENOT_UI_CAPTURE ' + JSON.stringify({...record,http,result:'captured',filename,...layout}));
         if (required) await checkLayout(page, required, layout, width);
+        if (required === 'notification-settings') {
+          await reviewPrivateMatrix(page, {
+            surface:'notification-settings',variant:'delivery',width,out,
+            check:label => checkNotificationChoices(page, label)
+          });
+        }
         if (personal) {
           const headers = response.headers();
           assert.ok((headers['cache-control'] || '').includes('no-store'),
