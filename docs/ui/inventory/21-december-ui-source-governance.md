@@ -358,3 +358,15 @@ checks extend those earlier stages and run in the existing workflows.
   when hydrating the cached ranks.
 
 No production data, deployment or new background scan is required.
+
+## HOME review
+
+The 390px first screen from the public screenshot artifact 17404476146
+showed two adjacent GET searches for the same catalog. Keep a single
+native header form before the books. It submits q and sort=relevance,
+supports suggestions when JavaScript runs and still submits without it.
+Keep the main heading, genre links, promo insertion points and book order.
+Remove the extra form and its obsolete CSS. Require one search landmark
+in SSR and Chromium. Search by an actual public PostgreSQL book title
+at all four widths and in the no-JavaScript case, checking the result
+and draft exclusion. The catalog's separate filter form is unchanged.

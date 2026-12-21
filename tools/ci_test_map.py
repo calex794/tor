@@ -200,6 +200,7 @@ TEST_SUITES = {
     "tools/enot_import_overview.cjs": {"paid_e2e"},
     "tools/newboo_cover_visual_smoke.cjs": {"visual"},
     "tools/reader_visual_smoke.cjs": {"reader_browser"},
+    "tools/home_spotlight_visual_smoke.cjs": {"reader_browser"},
     "tools/ui_private_matrix.cjs": {"reader_browser"},
     "tools/client_perf_browser.cjs": {"reader_browser"},
     "tools/client_perf_metrics.cjs": {"reader_browser", "paid_e2e", "rec_browser", "cover_browser"},
