@@ -4,7 +4,9 @@ use hmac::{Hmac, Mac};
 use sha2::Sha256;
 use std::ops::Range;
 
+mod alignment;
 mod projection;
+pub use alignment::FragmentError;
 pub use projection::MarkedText;
 
 const MARK: char = '\u{200b}';

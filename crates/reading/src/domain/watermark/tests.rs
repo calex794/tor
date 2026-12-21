@@ -71,7 +71,10 @@ fn paired_full_corpus_restores_all_independent_bits_and_source() {
         for account_id in 1..=32 {
             let fp = Fingerprint::derive(
                 &TEST_KEY,
-                Scope { account_id, ..SCOPE },
+                Scope {
+                    account_id,
+                    ..SCOPE
+                },
                 Scheme::PairedV1,
             )
             .unwrap();
@@ -191,7 +194,9 @@ fn known_fragments_erase_outside_pairs_and_reject_edits() {
     assert_eq!(comparison.mismatching + comparison.conflicting, 0);
     assert!(comparison.erased > 0);
     assert!(layout.observe_aligned(0..end, "edited").is_err());
-    assert!(layout.observe_aligned(0..source.len() + 1, &source).is_err());
+    assert!(layout
+        .observe_aligned(0..source.len() + 1, &source)
+        .is_err());
     assert!(layout.observe(&format!("{source}{MARK}")).is_err());
 }
 
@@ -276,4 +281,101 @@ fn layout_uses_bounded_repetitions_and_account_independent_carriers() {
         .unwrap();
     assert_eq!(comparison.matching, CODE_BITS);
     assert_eq!(marked.as_str().len() - source.len(), MARK_BYTES * MAX_MARKS);
+}
+
+#[test]
+fn unknown_fragment_recovers_unique_alignment_and_preserved_bits() {
+    use std::fmt::Write;
+
+    let mut source = String::new();
+    for index in 0..400 {
+        write!(source, "word{index} ").unwrap();
+    }
+    let layout = Layout::new(&source, Scheme::PairedV1, Limits::READER).unwrap();
+    let fp = fingerprint(Scheme::PairedV1);
+    let marked = layout.encode(&fp).unwrap();
+    let start = source.find("word57 ").unwrap();
+    let end = source.find("word253 ").unwrap();
+    // The test fixture is ASCII, so canonical bytes equal UTF-16 offsets.
+    let display = |offset: usize| {
+        offset
+            + MARK_BYTES
+                * marked
+                    .positions()
+                    .iter()
+                    .enumerate()
+                    .filter(|&(i, &pos)| pos - i <= offset)
+                    .count()
+    };
+    let fragment = &marked.as_str()[display(start)..display(end)];
+    let (range, evidence) = layout.observe_fragment(fragment).unwrap();
+    assert_eq!(range, start..end);
+    let comparison = evidence.compare_pair(&fp).unwrap();
+    assert!(comparison.matching > 0);
+    assert_eq!(comparison.mismatching + comparison.conflicting, 0);
+    assert!(comparison.erased > 0);
+}
+
+#[test]
+fn unknown_fragment_rejects_repeated_overlapping_and_edited_text() {
+    let source = "aaa repeat repeat tail";
+    let layout = Layout::new(source, Scheme::PairedV1, Limits::READER).unwrap();
+    assert!(matches!(
+        layout.observe_fragment("aa"),
+        Err(FragmentError::Ambiguous)
+    ));
+    assert!(matches!(
+        layout.observe_fragment("repeat"),
+        Err(FragmentError::Ambiguous)
+    ));
+    assert!(matches!(
+        layout.observe_fragment("edited"),
+        Err(FragmentError::NotFound)
+    ));
+    assert!(matches!(
+        layout.observe_fragment("\u{200b}"),
+        Err(FragmentError::Empty)
+    ));
+    assert!(matches!(
+        layout.observe_fragment(&"x".repeat(100)),
+        Err(FragmentError::TooLarge)
+    ));
+}
+
+#[test]
+fn unknown_fragment_preserves_genuine_controls_and_unicode_boundaries() {
+    let source = "Начало 🙂 alpha x\u{200b}y beta gamma конец";
+    let layout = Layout::new(source, Scheme::PairedV1, Limits::READER).unwrap();
+    let fp = fingerprint(Scheme::PairedV1);
+    let marked = layout.encode(&fp).unwrap();
+    let (range, evidence) = layout.observe_fragment(marked.as_str()).unwrap();
+    assert_eq!(range, 0..source.len());
+    assert_eq!(
+        evidence.compare_pair(&fp).unwrap().matching,
+        layout.capacity().independent_bits
+    );
+    assert!(matches!(
+        layout.observe_fragment(&source.replace(MARK, "")),
+        Err(FragmentError::InvalidEvidence(Error::InvalidAlignment))
+    ));
+    assert!(matches!(
+        layout.observe_fragment("y beta"),
+        Err(FragmentError::Ambiguous)
+    ));
+    let (range, evidence) = layout.observe_fragment("🙂 alpha").unwrap();
+    assert_eq!(&source[range], "🙂 alpha");
+    assert_eq!(evidence.compare_pair(&fp).unwrap().matching, 0);
+}
+
+#[test]
+fn unknown_fragment_without_marks_is_not_positive_evidence() {
+    let source = "alpha unique beta gamma delta";
+    let layout = Layout::new(source, Scheme::PairedV1, Limits::READER).unwrap();
+    let fp = fingerprint(Scheme::PairedV1);
+    let (range, evidence) = layout.observe_fragment("unique beta gamma").unwrap();
+    assert_eq!(&source[range], "unique beta gamma");
+    let comparison = evidence.compare_pair(&fp).unwrap();
+    assert_eq!(comparison.matching, 0);
+    assert_eq!(comparison.mismatching + comparison.conflicting, 0);
+    assert_eq!(comparison.erased, layout.capacity().independent_bits);
 }
