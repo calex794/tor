@@ -2,7 +2,7 @@
 use std::hint::black_box;
 use std::path::Path;
 use std::time::Instant;
-use tor_reading::domain::watermark::{Fingerprint, Layout, Limits, Scheme, Scope};
+use tor_reading::domain::watermark::{Fingerprint, Layout, Limits, MarkedText, Scheme, Scope};
 
 const KEY: [u8; 32] = [42; 32];
 const SIZES: [usize; 6] = [1000, 5000, 10_000, 25_000, 50_000, 100_000];
@@ -34,10 +34,9 @@ fn source(size: usize) -> String {
     phrase.chars().cycle().take(size).collect()
 }
 
-fn marked(source: &str, account: u64, scheme: Scheme) -> String {
+fn marked(source: &str, account: u64, scheme: Scheme) -> MarkedText {
     let layout = Layout::new(source, scheme, Limits::LAB).unwrap();
-    let text = layout.encode(&fingerprint(account, scheme)).unwrap();
-    text.as_str().to_owned()
+    layout.encode(&fingerprint(account, scheme)).unwrap()
 }
 
 fn summary(values: &mut [u128]) -> [u128; 3] {
@@ -89,7 +88,7 @@ fn run(samples: usize, scheme: Scheme, dir: &Path) {
         std::fs::write(dir.join(format!("{size}-source.txt")), &source).unwrap();
         for account in 1..=32 {
             let text = marked(&source, account, scheme);
-            std::fs::write(dir.join(format!("{size}-marked-{account}.txt")), text).unwrap();
+            std::fs::write(dir.join(format!("{size}-marked-{account}.txt")), text.as_str()).unwrap();
         }
     }
 }
@@ -111,6 +110,32 @@ fn verify(scheme: Scheme, original: &str, observed: &str, account: u64) {
     }
 }
 
+fn encode_fixture(scheme: Scheme, original: &str, output: &str, account: u64) {
+    let source = std::fs::read_to_string(original).unwrap();
+    let text = marked(&source, account, scheme);
+    assert_eq!(text.restore(), source);
+    std::fs::write(output, text.as_str()).unwrap();
+}
+
+fn allocation_profile(scheme: Scheme, arm: &str, samples: usize, size: usize) {
+    assert!((1..=100_000).contains(&samples));
+    assert!(SIZES.contains(&size));
+    let source = source(size);
+    for account in 1..=samples as u64 {
+        match arm {
+            "control" => {
+                let text = black_box(source.as_str()).to_owned();
+                black_box(&text);
+            }
+            "marked" => {
+                let text = marked(black_box(&source), black_box(account), scheme);
+                black_box(&text);
+            }
+            _ => panic!("expected control or marked"),
+        }
+    }
+}
+
 fn main() {
     let args: Vec<_> = std::env::args().skip(1).collect();
     match args.as_slice() {
@@ -120,6 +145,17 @@ fn main() {
         [cmd, variant, source, observed, account] if cmd == "verify" => {
             verify(scheme(variant), source, observed, account.parse().unwrap());
         }
-        _ => panic!("bench single|paired samples output-dir; verify single|paired original observed account"),
+        [cmd, variant, source, output, account] if cmd == "encode" => {
+            encode_fixture(scheme(variant), source, output, account.parse().unwrap());
+        }
+        [cmd, variant, arm, samples, size] if cmd == "alloc" => {
+            allocation_profile(
+                scheme(variant),
+                arm,
+                samples.parse().unwrap(),
+                size.parse().unwrap(),
+            );
+        }
+        _ => panic!("bench/verify/encode/alloc: see content-protection-core-experiment-v1.md"),
     }
 }
