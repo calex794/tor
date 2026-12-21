@@ -1,7 +1,7 @@
 //! Best-effort admission for optional read fanout only. No pool checkout,
 //! SQL, waiting, global HTTP rejection or inference about another process.
-use sqlx::PgPool;
 use std::sync::atomic::{AtomicU64, Ordering};
+use tor_books::repositories::PgCatalog;
 
 static SKIPPED: AtomicU64 = AtomicU64::new(0);
 
@@ -19,7 +19,8 @@ impl PoolPressure {
     }
 }
 
-pub(crate) fn snapshot(pool: &PgPool) -> PoolPressure {
+pub(crate) fn snapshot(catalog: &PgCatalog) -> PoolPressure {
+    let pool = catalog.pool();
     PoolPressure {
         size: pool.size(),
         idle: pool.num_idle(),
@@ -28,11 +29,15 @@ pub(crate) fn snapshot(pool: &PgPool) -> PoolPressure {
     }
 }
 
-pub(super) fn skip_optional(pool: &PgPool) -> bool {
-    if !snapshot(pool).saturated() {
+pub(super) fn skip_optional(catalog: &PgCatalog) -> bool {
+    record_skip(snapshot(catalog), &SKIPPED)
+}
+
+fn record_skip(pressure: PoolPressure, skipped: &AtomicU64) -> bool {
+    if !pressure.saturated() {
         return false;
     }
-    let _ = SKIPPED.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| {
+    let _ = skipped.try_update(Ordering::Relaxed, Ordering::Relaxed, |n| {
         Some(n.saturating_add(1))
     });
     true
@@ -57,16 +62,85 @@ mod tests {
         assert!(!pressure(0, 0, 0).saturated());
     }
 
+    #[test]
+    fn cold_pool_does_not_count_a_skip_and_saturation_never_wraps() {
+        let cold = PoolPressure {
+            size: 0,
+            idle: 0,
+            maximum: 2,
+            skipped: 0,
+        };
+        let counter = AtomicU64::new(u64::MAX - 1);
+        assert!(!record_skip(cold, &counter));
+        assert_eq!(counter.load(Ordering::Relaxed), u64::MAX - 1);
+        let full = PoolPressure { size: 2, ..cold };
+        assert!(record_skip(full, &counter));
+        assert!(record_skip(full, &counter));
+        assert_eq!(counter.load(Ordering::Relaxed), u64::MAX);
+    }
+
     #[tokio::test]
-    async fn a_cold_lazy_pool_is_not_a_saturation_signal() {
-        let pool = sqlx::postgres::PgPoolOptions::new()
-            .max_connections(2)
-            .connect_lazy("postgres://unused@127.0.0.1:1/unused")
-            .unwrap();
-        assert!(!skip_optional(&pool));
-        let state = snapshot(&pool);
-        assert_eq!(state.maximum, 2);
-        assert_eq!(state.size, 0);
-        pool.close().await;
+    #[ignore = "requires disposable tor_ci PostgreSQL"]
+    async fn perf_01_optional_shelves_pg() {
+        use super::super::{configured, select, Period, Visibility};
+        use crate::AppState;
+        use std::{sync::Arc, time::Duration};
+        use tokio::time::{timeout, Instant};
+
+        let url = std::env::var("TEST_DATABASE_URL").unwrap();
+        assert!(url.ends_with("@127.0.0.1:5432/tor_ci"));
+        let catalog = PgCatalog::connect(&url).await.unwrap();
+        let state = AppState {
+            books: Arc::new(catalog.clone()),
+            postgres: Some(catalog.clone()),
+            reader: None,
+            search: None,
+            paid_batch_browser_enabled: false,
+            paid_reader_browser_enabled: false,
+            paid_checkout_browser: false,
+            private_admin_reader_enabled: false,
+            private_admin_sealed_reader_enabled: false,
+            follow_control: None,
+            covers: None,
+            editorial: None,
+            optional_home_shelves: configured(None),
+        };
+        let pool = catalog.pool();
+        let initial = snapshot(&catalog);
+        assert!(initial.maximum > 0);
+        let mut held = Vec::new();
+        for _ in 0..initial.maximum {
+            held.push(pool.acquire().await.unwrap());
+        }
+        assert!(snapshot(&catalog).saturated());
+        let start = Instant::now();
+        for _ in 0..32 {
+            // The real selector must finish in its first poll. A queue
+            // checkout or waiting for the fanout deadline would fail here.
+            let request = select(&state, None, Period::Week, Visibility::default());
+            let result = timeout(Duration::ZERO, request).await.unwrap();
+            assert!(result.groups.ids().is_empty());
+            assert!(result.completed.is_empty());
+            assert_eq!(result.selection_elapsed, Duration::ZERO);
+        }
+        let elapsed_us = start.elapsed().as_micros();
+        let busy = snapshot(&catalog);
+        assert_eq!(busy.skipped - initial.skipped, 32);
+        drop(held);
+        timeout(Duration::from_secs(3), async {
+            while snapshot(&catalog).idle == 0 {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
+        let resumed = select(&state, None, Period::Week, Visibility::default()).await;
+        assert!(resumed.selection_elapsed > Duration::ZERO);
+        assert_eq!(snapshot(&catalog).skipped, busy.skipped);
+        catalog.probe().await.unwrap();
+        println!(
+            "TOR_HOME_PRESSURE_OK maximum={} skips=32 elapsed_us={elapsed_us} resumed=true",
+            busy.maximum
+        );
     }
 }

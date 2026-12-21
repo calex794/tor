@@ -295,11 +295,8 @@ pub(super) async fn select(
     period: Period,
     visible: Visibility,
 ) -> Selection {
-    if state
-        .postgres
-        .as_ref()
-        .is_some_and(|catalog| admission::skip_optional(&catalog.pool()))
-    {
+    let postgres = state.postgres.as_ref();
+    if postgres.is_some_and(admission::skip_optional) {
         return Selection {
             day: Vec::new(),
             discovery: Vec::new(),

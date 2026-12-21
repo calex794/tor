@@ -55,9 +55,9 @@ async fn inspect(postgres: Option<tor_books::repositories::PgCatalog>) -> Overvi
     let mut state = Overview {
         pg: PgHealth::NotConfigured,
         flow: None,
-        pool_pressure: postgres.as_ref().map(|catalog| {
-            crate::homepage_updates::optional_shelves::pool_pressure(&catalog.pool())
-        }),
+        pool_pressure: postgres
+            .as_ref()
+            .map(crate::homepage_updates::optional_shelves::pool_pressure),
         flow_capture: ril::flow_capture_counters(),
         http: observability::http_summary(),
         login: observability::login_summary(),
