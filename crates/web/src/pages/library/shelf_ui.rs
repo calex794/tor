@@ -198,6 +198,11 @@ pub(super) fn saved_cards(
                 !book.ordinary_deleted && !book.pending_deletion,
                 confirmed_covers,
             );
+            let meta = super::card_metadata::marker(
+                book.book_id,
+                !book.ordinary_deleted && !book.pending_deletion,
+                shelf.is_some(),
+            );
             let progress = shelf
                 .and_then(|shelf| shelf.progress.get(&book.book_id))
                 .map_or_else(String::new, |progress| progress_markup(*progress));
@@ -212,7 +217,7 @@ pub(super) fn saved_cards(
             });
             write!(
                 saved_html,
-                "<article class=\"library-shelf-card\">{art}<div class=\"library-shelf-card__body\">{title_view}{state}{progress}<a href=\"/me/library/{}/saved\">Сохранённые главы</a>{preferences}</div><form method=\"post\" action=\"/me/library/{}/remove\"><input type=\"hidden\" name=\"csrf_token\" value=\"{token}\"><button class=\"library-remove\" type=\"submit\">Убрать из библиотеки</button></form></article>",
+                "<article class=\"library-shelf-card\">{art}<div class=\"library-shelf-card__body\">{title_view}{state}{meta}{progress}<a href=\"/me/library/{}/saved\">Сохранённые главы</a>{preferences}</div><form method=\"post\" action=\"/me/library/{}/remove\"><input type=\"hidden\" name=\"csrf_token\" value=\"{token}\"><button class=\"library-remove\" type=\"submit\">Убрать из библиотеки</button></form></article>",
                 book.book_id, book.book_id
             )
             .expect("writing saved book");

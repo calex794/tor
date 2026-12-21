@@ -160,6 +160,33 @@ async fn c_08_pending_deletion_bookmark_survives_in_private_http_and_json() {
     assert!(html.contains("Показано на странице: 1"));
     assert!(html.contains(r#"name="shelf_sort""#));
     assert!(html.contains(r#"name="shelf_age""#));
+    assert!(html.contains(&format!("data-library-card-meta=\"{book}\"")));
+    assert!(html.contains("Глав: 0"));
+    assert!(html.contains(&format!("action=\"/me/books/{book}/follow\"")));
+    let follow = format!("/me/books/{book}/follow");
+    let unfollow = format!("/me/books/{book}/unfollow");
+    let payload = format!("csrf_token={csrf}&return_to_library=1");
+    assert_eq!(
+        call(&app, "POST", &follow, &cookie, "return_to_library=1")
+            .await
+            .status(),
+        StatusCode::FORBIDDEN
+    );
+    let response = call(&app, "POST", &follow, &cookie, &payload).await;
+    assert_eq!(response.status(), StatusCode::SEE_OTHER);
+    assert_eq!(
+        response.headers()[header::LOCATION],
+        "/me/library?view=saved"
+    );
+    let followed = body(call(&app, "GET", "/me/library?view=saved", &cookie, "").await).await;
+    assert!(followed.contains(&format!("action=\"/me/books/{book}/unfollow\"")));
+    assert!(followed.contains("aria-pressed=\"true\""));
+    let response = call(&app, "POST", &unfollow, &cookie, &payload).await;
+    assert_eq!(response.status(), StatusCode::SEE_OTHER);
+    assert_eq!(
+        response.headers()[header::LOCATION],
+        "/me/library?view=saved"
+    );
     assert_eq!(
         call(
             &app,
@@ -320,6 +347,7 @@ async fn c_08_pending_deletion_bookmark_survives_in_private_http_and_json() {
     );
     let ineligible = body(call(&app, "GET", filter, &cookie, "").await).await;
     assert!(!ineligible.contains("Архив &lt;script&gt;"));
+    assert!(!ineligible.contains(&format!("data-library-card-meta=\"{book}\"")));
     assert_eq!(
         call(&app, "POST", &preference_path, &cookie, &preference)
             .await
@@ -352,6 +380,7 @@ async fn c_08_pending_deletion_bookmark_survives_in_private_http_and_json() {
     assert_eq!(after.status(), StatusCode::OK);
     let page = body(after).await;
     assert!(page.contains("Ожидает удаления"));
+    assert!(!page.contains(&format!("data-library-card-meta=\"{book}\"")));
     assert!(page.contains(&format!("href=\"/books/{book}\"")));
     assert!(page.contains("Архив &lt;script&gt;"));
     assert!(!page.contains("Архив <script>"));

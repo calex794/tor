@@ -116,18 +116,6 @@ pub(super) async fn my_library(
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
     };
     let saved = &shelf.books;
-    // Counts are optional and bounded to the returned page; a timeout must
-    // not hide the shelf or fabricate zero reading progress.
-    let shelf_progress = if view == Some("saved") {
-        let ids: Vec<_> = saved.items.iter().map(|book| book.book_id).collect();
-        state
-            .bookmarks
-            .shelf_progress(user_id, &digest, &ids)
-            .await
-            .unwrap_or_default()
-    } else {
-        Default::default()
-    };
     // A paid Book need not have a bookmark: purchases are independent facts.
     // Query the same live age, session, moderation and D purchase policies.
     let purchase_books = match state
@@ -156,6 +144,57 @@ pub(super) async fn my_library(
         Ok(owned) => owned,
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
     };
+    // Only the selected panel needs enriched metadata. Reuse its exact
+    // actor-local facts; do not hydrate cards from invisible panels.
+    let mut metadata_ids: Vec<i64> = match view {
+        Some("saved") => saved
+            .items
+            .iter()
+            .filter(|book| !book.ordinary_deleted && !book.pending_deletion)
+            .map(|book| book.book_id)
+            .collect(),
+        Some("all") => all_books
+            .iter()
+            .flat_map(|page| page.items.iter())
+            .filter(|book| !book.ordinary_deleted && !book.pending_deletion)
+            .map(|book| book.book_id)
+            .collect(),
+        Some("history") => history
+            .iter()
+            .flat_map(|page| page.items.iter().map(|item| item.book_id))
+            .collect(),
+        Some("purchased") => purchase_books
+            .items
+            .iter()
+            .filter(|book| !book.ordinary_deleted && !book.pending_deletion)
+            .map(|book| book.book_id)
+            .collect(),
+        Some("updates") => updates.items.iter().map(|release| release.book_id).collect(),
+        _ => books
+            .iter()
+            .filter(|book| !book.archived_saved)
+            .map(|book| book.book_id)
+            .collect(),
+    };
+    metadata_ids.sort_unstable();
+    metadata_ids.dedup();
+    let search = PgSearch::new(state.accounts.pool().clone()).with_session_digest(Some(digest));
+    let metadata = search
+        .library_card_metadata(&metadata_ids)
+        .await
+        .unwrap_or_default();
+    let shelf_progress = metadata
+        .iter()
+        .map(|(&id, row)| {
+            (
+                id,
+                tor_reading::services::library::shelf::ShelfProgress {
+                    published: row.published,
+                    completed: row.completed,
+                },
+            )
+        })
+        .collect();
     // Resolve only covers attached to currently public, approved BASIC books.
     // Missing or unavailable slots render the illustrated fallback, not a broken image.
     let mut cover_book_ids = books
@@ -256,6 +295,7 @@ pub(super) async fn my_library(
         "<!--RET_REVISION_CARDS-->",
         &pages::library_revision_cards(&revisions, &csrf),
     );
+    page.0 = pages::library::attach_card_metadata(page.0, &metadata, &csrf);
     // Browser preferences are an allowlisted, presentation-only cookie.
     // Keep private account CSP script-src 'none' unchanged.
     apply_private_library_theme(&mut page.0, &headers);

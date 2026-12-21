@@ -17,9 +17,10 @@ pub(crate) fn history_cards(page: Option<&ReadingHistoryPage>, covers: &HashSet<
         Some(page) => {
             for item in &page.items {
                 let art = book_art(item.book_id, true, Some(covers));
+                let meta = super::card_metadata::marker(item.book_id, true, false);
                 write!(
                     html,
-                    r#"<article class="library-history-card">{art}<div><h3><a href="/books/{}">{}</a></h3><p>Глава {}. {}</p></div><time>{}</time></article>"#,
+                    r#"<article class="library-history-card">{art}<div><h3><a href="/books/{}">{}</a></h3>{meta}<p>Глава {}. {}</p></div><time>{}</time></article>"#,
                     item.book_id,
                     escape_html(&item.book_title),
                     item.chapter_no,

@@ -40,9 +40,14 @@ pub(crate) fn all_books_cards(page: Option<&AllLibraryBookPage>, covers: &HashSe
                     !item.ordinary_deleted && !item.pending_deletion,
                     Some(covers),
                 );
+                let meta = super::card_metadata::marker(
+                    item.book_id,
+                    !item.ordinary_deleted && !item.pending_deletion,
+                    false,
+                );
                 write!(
                     html,
-                    r#"<article class="library-history-card">{art}<div><h3>{heading}</h3><p>{labels}</p></div></article>"#
+                    r#"<article class="library-history-card">{art}<div><h3>{heading}</h3>{meta}<p>{labels}</p></div></article>"#
                 )
                 .expect("write library book");
             }

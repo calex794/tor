@@ -3,7 +3,11 @@ use std::fmt::Write;
 use tor_reading::services::library::shelf::{ShelfFilter, ShelfState};
 
 fn link(html: &mut String, query: &str, label: &str, current: bool) {
-    let current = if current { " aria-current=\"page\"" } else { "" };
+    let current = if current {
+        " aria-current=\"page\""
+    } else {
+        ""
+    };
     write!(
         html,
         "<a class=\"library-tab\" href=\"/me/library?{query}\"{current}>{label}</a>"
@@ -49,7 +53,12 @@ pub(super) fn render(selected: &str, filter: Option<&ShelfFilter>) -> String {
     }
     html.push_str("</div>");
     group(&mut html, "Отслеживание");
-    link(&mut html, "view=updates", "Новые главы", selected == "updates");
+    link(
+        &mut html,
+        "view=updates",
+        "Новые главы",
+        selected == "updates",
+    );
     link(
         &mut html,
         "view=saved&amp;shelf_favorite=1",

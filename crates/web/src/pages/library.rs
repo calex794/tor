@@ -3,9 +3,11 @@ use super::{book_card_parts::library_cover_image, escape_html, private_account_l
 use axum::response::Html;
 use std::fmt::Write;
 mod all_books_ui;
+mod card_metadata;
 mod history_ui;
 mod navigation;
 pub(crate) use all_books_ui::all_books_cards;
+pub(crate) use card_metadata::attach as attach_card_metadata;
 mod shelf_ui;
 pub(crate) use history_ui::history_cards;
 pub(crate) use shelf_ui::{filter_suffix as library_shelf_filter_suffix, ShelfView};
@@ -169,6 +171,11 @@ fn purchase_only_book_cards(
     for book in &page.items {
         let title = escape_html(&book.title);
         let status = deletion_notice(book.ordinary_deleted, book.pending_deletion);
+        let meta = card_metadata::marker(
+            book.book_id,
+            !book.ordinary_deleted && !book.pending_deletion,
+            false,
+        );
         let navigation = if paid_reader_available {
             format!(
                 "<p><a href=\"/me/library/{}/saved\">Купленные главы</a></p>",
@@ -184,7 +191,7 @@ fn purchase_only_book_cards(
         );
         write!(
             cards,
-            "<article class=\"library-shelf-card\">{art}<div class=\"library-shelf-card__body\"><h3>{title}</h3>{status}{navigation}</div></article>"
+            "<article class=\"library-shelf-card\">{art}<div class=\"library-shelf-card__body\"><h3>{title}</h3>{status}{meta}{navigation}</div></article>"
         )
         .expect("write purchased-only book");
     }
@@ -240,7 +247,8 @@ fn my_library_inner(
                 "Продолжить чтение"
             };
             let art = book_art(item.book_id, !item.archived_saved, confirmed_covers);
-            write!(cards, "<article class=\"library-reading-card\">{art}<div class=\"library-reading-card__copy\"><span class=\"library-status\">{mode}</span><h3>{book}</h3><p>Глава {}. {chapter}</p><p class=\"library-card__place\">{hint}</p></div><a class=\"button\" href=\"{target}\">Продолжить</a></article>", item.chapter_no).expect("write HTML");
+            let meta = card_metadata::marker(item.book_id, !item.archived_saved, false);
+            write!(cards, "<article class=\"library-reading-card\">{art}<div class=\"library-reading-card__copy\"><span class=\"library-status\">{mode}</span><h3>{book}</h3>{meta}<p>Глава {}. {chapter}</p><p class=\"library-card__place\">{hint}</p></div><a class=\"button\" href=\"{target}\">Продолжить</a></article>", item.chapter_no).expect("write HTML");
         }
     }
     let saved_html = shelf_ui::saved_cards(saved, shelf, csrf, confirmed_covers);
@@ -386,9 +394,10 @@ fn update_cards(
                 escape_html(csrf),
             );
             let art = book_art(item.book_id, true, confirmed_covers);
+            let meta = card_metadata::marker(item.book_id, true, false);
             write!(
                 body,
-                "<article class=\"library-update-card\">{art}<div class=\"library-update-card__copy\"><span class=\"library-status\">{state} · {read_hint}</span><h3>{book}</h3><p>Глава {}. {chapter}</p></div><div class=\"library-card__actions\">{action}{read_control}</div></article>",
+                "<article class=\"library-update-card\">{art}<div class=\"library-update-card__copy\"><span class=\"library-status\">{state} · {read_hint}</span><h3>{book}</h3>{meta}<p>Глава {}. {chapter}</p></div><div class=\"library-card__actions\">{action}{read_control}</div></article>",
                 item.chapter_number,
             )
             .expect("writing safe HTML");

@@ -28,3 +28,21 @@ Remaining D2-01: compare populated cards and all read models to prototype,
 translator metadata and stable nickname geometry, progress and counters
 from real facts, favorite and subscription controls, query selection cost
 and exact history scope. Do not mark the entire package accepted.
+
+## Card enrichment and existing follow action
+
+Reused the same factual catalogue projection rules with a smaller library-only
+batch: live session even for BASIC, explicit age grants, current publication
+intersection, public owner membership and redacted public name/claimed handle,
+F-05 work-rating arithmetic, actor completions and book follows. One bounded
+read-only batch for the selected panel replaces the old shelf progress batch;
+no description/body, no N+1, no schema migration. The existing base panel
+queries have not yet been removed. Missing/failed metadata is omitted,
+not synthetic progress or rating. Archived/pending/held rows do not gain
+metadata or controls. Profile links use claimed handles only (legacy unclaimed
+names stay text). A bounded creator row prevents long names displacing counts.
+Saved shelf follow/unfollow uses the existing CSRF/Origin/actor-checked POSTs
+and an optional fixed return-to-library flag, never a user-controlled URL.
+No payment or entitlement change. State/favorite filters reset after follow.
+Extended C08 HTTP and S020 actor-catalog PG tests; renderer unit coverage.
+Exact-head compilation, browser geometry and PG acceptance remain pending.
