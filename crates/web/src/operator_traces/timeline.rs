@@ -102,7 +102,10 @@ mod tests {
             100,
             &[span(60, 80), span(10, 40), span(20, 50), span(45, 70)],
         );
-        assert_eq!(timeline.intervals, vec![(10, 40), (20, 50), (45, 70), (60, 80)]);
+        assert_eq!(
+            timeline.intervals,
+            vec![(10, 40), (20, 50), (45, 70), (60, 80)]
+        );
         assert_eq!(timeline.covered_us, 70);
         assert_eq!(timeline.rejected, 0);
     }

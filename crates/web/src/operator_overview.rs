@@ -255,7 +255,8 @@ fn render(snapshot: &Overview) -> Html<String> {
     // no global "healthy" verdict is inferred from a quiet or disabled component.
     let mut attention = String::new();
     if snapshot.pg == PgHealth::Unavailable {
-        attention.push_str("<li><a href=\"#pg\">PostgreSQL: проверка готовности не прошла</a></li>");
+        attention
+            .push_str("<li><a href=\"#pg\">PostgreSQL: проверка готовности не прошла</a></li>");
     }
     if pump_status.warning {
         attention.push_str("<li><a href=\"#jobs\">RIL: требуется проверка</a></li>");
@@ -271,8 +272,14 @@ fn render(snapshot: &Overview) -> Html<String> {
     }) {
         attention.push_str("<li><a href=\"#cdn\">CDN: просроченные операции или повторы</a></li>");
     }
-    if snapshot.trace_delivery.as_ref().is_some_and(|counts| counts.failed > 0 || counts.dropped > 0) {
-        attention.push_str("<li><a href=\"#trace\">Трассы: с запуска зафиксированы потери или ошибки</a></li>");
+    if snapshot
+        .trace_delivery
+        .as_ref()
+        .is_some_and(|counts| counts.failed > 0 || counts.dropped > 0)
+    {
+        attention.push_str(
+            "<li><a href=\"#trace\">Трассы: с запуска зафиксированы потери или ошибки</a></li>",
+        );
     }
     let attention = if attention.is_empty() {
         "<p>В этих измерениях нет выявленных предупреждений. Это не подтверждает доступность всех компонентов.</p>".to_owned()
@@ -290,7 +297,11 @@ fn render(snapshot: &Overview) -> Html<String> {
     .filter_map(|(name, absent)| absent.then_some(name))
     .collect::<Vec<_>>()
     .join(", ");
-    let missing = if missing.is_empty() { "нет" } else { &missing };
+    let missing = if missing.is_empty() {
+        "нет"
+    } else {
+        &missing
+    };
     let html = format!(
         "<section class=\"card\" aria-labelledby=\"attention\"><h2 id=\"attention\">Сигналы для проверки</h2>{attention}<p>Нет измерения: {missing}.</p><p><a href=\"#worker-readiness\">Готовность и циклы фоновых обработчиков</a></p></section><div class=\"grid\">
         <section class=\"card\" aria-labelledby=\"pg\"><h2 id=\"pg\">PostgreSQL</h2><p>{pg_text}</p><p class=\"muted\">Проверяется фактическая схема и доступность данных сайта. Это не измерение задержек всех запросов.</p></section>

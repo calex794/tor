@@ -506,12 +506,13 @@ async fn main() -> Result<(), Box<dyn Error>> {
     book_schedule_worker::record_startup(schedule_mode, pending_scheduled_release_worker.is_some());
     guest_prefix_bootstrap::record_startup(guest_prefix_mode, pending_guest_prefix.is_some());
     worker_runtime::record_chapter_seo_startup(seo_worker_requested, pending_seo_worker.is_some());
+    use Worker::{Achievements, SocialNotifications};
     worker_runtime::record_auxiliary_startup(
         [
             (Worker::Ranking, pending_ranking_consumer.is_some()),
-            (Worker::Achievements, pending_achievements_consumer.is_some()),
+            (Achievements, pending_achievements_consumer.is_some()),
             (Worker::Referral, pending_referral_consumer.is_some()),
-            (Worker::SocialNotifications, pending_social_notifications.is_some()),
+            (SocialNotifications, pending_social_notifications.is_some()),
             (Worker::SupportCleanup, pending_support_cleanup.is_some()),
             (Worker::ModerationBell, pending_overdue_bell.is_some()),
         ],
@@ -565,8 +566,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         pending_ranking_consumer.map(tor_web::ranking_consumer::start_rankings_consumer);
     let _achievements_consumer = pending_achievements_consumer
         .map(tor_web::achievement_consumer::start_achievements_consumer);
-    // Registrations and their outbox facts were committed atomically.
-    // Replay pending facts after restart; only the authenticated PG runtime runs this.
+    // Replay atomically committed registration outbox facts after restart.
     let _referral_consumer =
         pending_referral_consumer.map(tor_web::referral_consumer::start_referral_consumer);
     let _social_notification_consumer =

@@ -114,7 +114,13 @@ pub(super) fn render(snapshot: &Snapshot) -> String {
          <h2 id=\"worker-readiness\">Готовность фоновых обработчиков</h2>
          <p>Локальные наблюдения запуска и циклов. Не проверяют другие процессы или доступность S3.</p>",
     );
-    let count = |status| snapshot.runtime.iter().filter(|row| row.status == status).count();
+    let count = |status| {
+        snapshot
+            .runtime
+            .iter()
+            .filter(|row| row.status == status)
+            .count()
+    };
     write!(
         html,
         "<p>Реестр AVAIL: {}. Запуск отмечен: {}. Отключены: {}. Нет условий запуска: {}. Проверка не пройдена: {}. Готовы, запуск не подтверждён: {}. Нет свидетельства: {}.</p>",
