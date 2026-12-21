@@ -445,3 +445,17 @@
 .library-v2 .library-cover-action:focus-visible {
   outline: 2px solid var(--primary-color); outline-offset: -2px;
 }
+
+/* Exact actor-local sidebar totals; the same link labels remain keyboard targets. */
+.library-v2 .library-v10__sidebar .library-tab {
+  align-items: center; justify-content: space-between; gap: 5px;
+}
+.library-v2 .library-v10__nav-count {
+  flex: 0 1 auto; max-width: 100%; color: var(--text-muted);
+  font-size: 11px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere;
+}
+@media (max-width: 820px) {
+  .library-v2 .library-v10__sidebar .library-tab {
+    flex-direction: column; justify-content: center; gap: 3px;
+  }
+}

@@ -233,10 +233,17 @@ pub(super) async fn my_library(
     metadata_ids.sort_unstable();
     metadata_ids.dedup();
     let search = PgSearch::new(state.accounts.pool().clone()).with_session_digest(Some(digest));
-    let metadata = search
-        .library_card_metadata(&metadata_ids)
-        .await
-        .unwrap_or_default();
+    // The optional totals share the metadata wait instead of a second
+    // sequential round-trip. A slow account still gets its selected panel.
+    let (metadata, counts) = tokio::join!(
+        search.library_card_metadata(&metadata_ids),
+        tokio::time::timeout(
+            std::time::Duration::from_millis(200),
+            state.bookmarks.navigation_counts(user_id, &digest)
+        ),
+    );
+    let metadata = metadata.unwrap_or_default();
+    let counts = counts.ok().and_then(Result::ok).flatten();
     let shelf_progress = metadata
         .iter()
         .map(|(&id, row)| {
@@ -333,6 +340,7 @@ pub(super) async fn my_library(
         &pages::library_revision_cards(&revisions, &csrf),
     );
     page.0 = pages::library::attach_card_metadata(page.0, &metadata, &csrf);
+    page.0 = pages::library::attach_navigation_counts(page.0, counts.as_ref());
     // Browser preferences are an allowlisted, presentation-only cookie.
     // Keep private account CSP script-src 'none' unchanged.
     apply_private_library_theme(&mut page.0, &headers);
@@ -357,6 +365,14 @@ pub(super) async fn my_library(
         query
             .history_before
             .map_or_else(String::new, |id| format!("&amp;history_before={id}"))
+    } else if view == Some("purchased") {
+        query
+            .purchased_after
+            .map_or_else(String::new, |id| format!("&amp;purchased_after={id}"))
+    } else if view == Some("updates") {
+        cursor.map_or_else(String::new, |cursor| {
+            format!("&amp;updates_after={}", cursor.encode())
+        })
     } else {
         String::new()
     };

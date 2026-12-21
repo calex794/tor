@@ -158,6 +158,16 @@ async fn c_08_pending_deletion_bookmark_survives_in_private_http_and_json() {
     let html = body(first).await;
     assert!(!html.contains("Ожидает удаления"));
     assert!(html.contains("Показано на странице: 1"));
+    let counts = bookmarks
+        .navigation_counts(reader, &session_token_digest(&token))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(counts.saved, 1);
+    assert_eq!(counts.all_books, 1);
+    assert_eq!(counts.history, 0);
+    assert_eq!(counts.favorite, 0);
+    assert!(html.contains(r#"data-library-count="saved" aria-hidden="true" title="Всего">1</span>"#));
     assert!(html.contains(r#"name="shelf_sort""#));
     assert!(html.contains(r#"name="shelf_age""#));
     assert!(html.contains(&format!("data-library-card-meta=\"{book}\"")));
@@ -315,6 +325,15 @@ async fn c_08_pending_deletion_bookmark_survives_in_private_http_and_json() {
     .await;
     assert!(favorite_page.contains("shelf_favorite=1\" aria-current=\"page\""));
     assert!(favorite_page.contains("Архив &lt;script&gt;"));
+    let counts = bookmarks
+        .navigation_counts(reader, &session_token_digest(&token))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(counts.read, 1);
+    assert_eq!(counts.favorite, 1);
+    assert_eq!(counts.history, 0);
+    assert!(favorite_page.contains(r#"data-library-count="favorite" aria-hidden="true" title="Всего">1</span>"#));
     let status_page = body(
         call(
             &app,
@@ -363,6 +382,14 @@ async fn c_08_pending_deletion_bookmark_survives_in_private_http_and_json() {
     assert_eq!(stranger.status(), StatusCode::OK);
     let stranger = body(stranger).await;
     assert!(stranger.contains("Показано на странице: 0"));
+    assert!(stranger.contains(r#"data-library-count="saved" aria-hidden="true" title="Всего">0</span>"#));
+    assert_eq!(
+        bookmarks
+            .navigation_counts(reader, &session_token_digest(&stranger_token))
+            .await
+            .unwrap(),
+        None
+    );
     assert!(!stranger.contains("class=\"library-shelf-card\""));
     assert_public_fixture_absent_from_shelf(&stranger, book);
     // Re-adding a saved title must not reset its manual preferences.
@@ -378,6 +405,15 @@ async fn c_08_pending_deletion_bookmark_survives_in_private_http_and_json() {
     let ineligible = body(call(&app, "GET", filter, &cookie, "").await).await;
     assert!(!ineligible.contains("Архив &lt;script&gt;"));
     assert!(!ineligible.contains(&format!("data-library-card-meta=\"{book}\"")));
+    assert_eq!(
+        bookmarks
+            .navigation_counts(reader, &session_token_digest(&token))
+            .await
+            .unwrap()
+            .unwrap()
+            .saved,
+        0
+    );
     assert_eq!(
         call(&app, "POST", &preference_path, &cookie, &preference)
             .await
@@ -464,6 +500,15 @@ async fn c_08_pending_deletion_bookmark_survives_in_private_http_and_json() {
     let held = body(call(&app, "GET", "/me/library?view=saved", &cookie, "").await).await;
     assert!(!held.contains("Архив &lt;script&gt;"));
     assert_eq!(
+        bookmarks
+            .navigation_counts(reader, &session_token_digest(&token))
+            .await
+            .unwrap()
+            .unwrap()
+            .all_books,
+        0
+    );
+    assert_eq!(
         call(&app, "POST", &preference_path, &cookie, &preference)
             .await
             .status(),
@@ -503,6 +548,13 @@ async fn c_08_pending_deletion_bookmark_survives_in_private_http_and_json() {
     pg(
         &url,
         &format!("UPDATE sessions SET revoked_at=now() WHERE user_id={reader}"),
+    );
+    assert_eq!(
+        bookmarks
+            .navigation_counts(reader, &session_token_digest(&token))
+            .await
+            .unwrap(),
+        None
     );
     let revoked = bookmarks
         .set_shelf_preference(

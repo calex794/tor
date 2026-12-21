@@ -1,8 +1,8 @@
 //! V10 sidebar: direct links to existing actor-local saved shelf filters.
 use std::fmt::Write;
-use tor_reading::services::library::shelf::{ShelfFilter, ShelfState};
+use tor_reading::services::library::shelf::{LibraryNavigationCounts, ShelfFilter, ShelfState};
 
-fn link(html: &mut String, query: &str, label: &str, current: bool) {
+fn link(html: &mut String, query: &str, label: &str, key: &str, current: bool) {
     let current = if current {
         " aria-current=\"page\""
     } else {
@@ -10,7 +10,7 @@ fn link(html: &mut String, query: &str, label: &str, current: bool) {
     };
     write!(
         html,
-        "<a class=\"library-tab\" href=\"/me/library?{query}\"{current}>{label}</a>"
+        "<a class=\"library-tab\" href=\"/me/library?{query}\"{current} aria-describedby=\"library-nav-count-{key}\">{label}<!--LIBRARY_NAV_COUNT:{key}--></a>"
     )
     .expect("write library nav");
 }
@@ -29,17 +29,19 @@ pub(super) fn render(selected: &str, filter: Option<&ShelfFilter>) -> String {
     let favorite = filter.is_some_and(|filter| filter.favorite_only());
     let mut html = String::new();
     group(&mut html, "Библиотека");
-    link(&mut html, "view=all", "Все книги", selected == "all");
+    link(&mut html, "view=all", "Все книги", "all", selected == "all");
     link(
         &mut html,
         "view=reading",
         "Продолжить чтение",
+        "continue",
         selected == "reading",
     );
     link(
         &mut html,
         "view=saved",
         "Сохранено",
+        "saved",
         selected == "saved" && state.is_some() == favorite,
     );
     for choice in ShelfState::ALL {
@@ -48,6 +50,7 @@ pub(super) fn render(selected: &str, filter: Option<&ShelfFilter>) -> String {
             &mut html,
             &query,
             choice.label(),
+            choice.as_str(),
             state == Some(choice) && !favorite,
         );
     }
@@ -57,12 +60,14 @@ pub(super) fn render(selected: &str, filter: Option<&ShelfFilter>) -> String {
         &mut html,
         "view=updates",
         "Новые главы",
+        "updates",
         selected == "updates",
     );
     link(
         &mut html,
         "view=saved&amp;shelf_favorite=1",
         "Избранное",
+        "favorite",
         favorite && state.is_none(),
     );
     html.push_str("</div>");
@@ -71,21 +76,92 @@ pub(super) fn render(selected: &str, filter: Option<&ShelfFilter>) -> String {
         &mut html,
         "view=history",
         "История чтения",
+        "history",
         selected == "history",
     );
     link(
         &mut html,
         "view=purchased",
         "Приобретения",
+        "purchased",
         selected == "purchased",
     );
     html.push_str("</div>");
     html
 }
 
+/// Accessible descriptions preserve the original link names and native
+/// keyboard navigation. Unknown/unavailable counts remain empty, not zero.
+pub(crate) fn attach_counts(mut html: String, counts: Option<&LibraryNavigationCounts>) -> String {
+    let values = [
+        ("all", counts.map(|c| c.all_books)),
+        ("continue", counts.map(|c| c.continuable)),
+        ("saved", counts.map(|c| c.saved)),
+        ("reading", counts.map(|c| c.reading)),
+        ("planned", counts.map(|c| c.planned)),
+        ("read", counts.map(|c| c.read)),
+        ("paused", counts.map(|c| c.paused)),
+        ("dropped", counts.map(|c| c.dropped)),
+        ("updates", counts.map(|c| c.unread_updates)),
+        ("favorite", counts.map(|c| c.favorite)),
+        ("history", counts.map(|c| c.history)),
+        ("purchased", counts.map(|c| c.purchased)),
+    ];
+    for (key, value) in values {
+        let span = match value {
+            Some(value) => {
+                let displayed = if key == "updates" && value >= 100 {
+                    "99+".to_owned()
+                } else {
+                    value.to_string()
+                };
+                let title = if key == "updates" {
+                    "Непрочитанные главы"
+                } else if key == "history" {
+                    "Подтверждённые завершения"
+                } else {
+                    "Всего"
+                };
+                format!(
+                    r#"<span id="library-nav-count-{key}" class="library-v10__nav-count" data-library-count="{key}" aria-hidden="true" title="{title}">{displayed}</span>"#
+                )
+            }
+            None => format!(r#"<span id="library-nav-count-{key}" hidden></span>"#),
+        };
+        html = html.replace(&format!("<!--LIBRARY_NAV_COUNT:{key}-->"), &span);
+    }
+    html
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn navigation_totals_do_not_follow_the_page_cursor_or_invent_zero() {
+        let counts = LibraryNavigationCounts {
+            all_books: 40,
+            continuable: 4,
+            saved: 31,
+            reading: 4,
+            planned: 1,
+            read: 8,
+            paused: 1,
+            dropped: 0,
+            favorite: 3,
+            unread_updates: 100,
+            history: 78,
+            purchased: 5,
+        };
+        let html = attach_counts(render("saved", None), Some(&counts));
+        assert_eq!(html.matches("data-library-count=").count(), 12);
+        assert!(html.contains(r#"data-library-count="saved" aria-hidden="true" title="Всего">31</span>"#));
+        assert!(html.contains(r#"data-library-count="updates" aria-hidden="true" title="Непрочитанные главы">99+</span>"#));
+        assert!(!html.contains("<!--LIBRARY_NAV_COUNT:"));
+        let unavailable = attach_counts(render("saved", None), None);
+        assert!(!unavailable.contains("data-library-count="));
+        assert!(!unavailable.contains("<!--LIBRARY_NAV_COUNT:"));
+    }
 
     #[test]
     fn sidebar_selects_exactly_one_existing_projection() {

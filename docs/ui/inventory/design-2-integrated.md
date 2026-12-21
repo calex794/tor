@@ -28,3 +28,21 @@ rosters remain private). Do not count individual branch successes as acceptance
 of this new integrated tree. Do not start release before the outstanding
 product requirements are resolved and exact main SHA is separately approved
 for deployment.
+
+## Final library functional slice
+Integrated CI 50925984896 reached 23/25; the primary failure was the
+Rust route registry test still requiring 494 unique pairs. The exact
+expectation now matches the 495 classified pairs; no guard is disabled.
+
+One actor/session-bound optional sidebar summary supplies all 12
+navigation counts before pagination or search filters. Shared saved
+eligibility, readable-purchase function, distinct all-book union,
+resume predicates, current visible completion history and capped
+unread release indicator (100 means 99+) are used. Single statement,
+150ms database timeout, 200ms outer budget parallel to card metadata.
+No synthetic zeros on timeout or a revoked session. History explicitly
+describes first confirmed completions, not visits or repeated reading.
+Layout links retain valid purchase and update cursors.
+The C08 fixture asserts exact saved/all/favorite/read/empty values, no
+history from manual state, live age/hold and wrong/revoked-session gates.
+New exact-head CI and representative large-library timing remain pending.

@@ -7,7 +7,7 @@ pub(crate) fn history_cards(page: Option<&ReadingHistoryPage>, covers: &HashSet<
     let mut html = String::from(
         r#"<section class="library-pane" aria-labelledby="library-history-heading">
         <div class="library-pane-head"><h2 id="library-history-heading">История завершения глав</h2></div>
-        <p>Первые подтверждённые завершения доступных в каталоге глав. Время — МСК.</p>
+        <p>Первые подтверждённые завершения доступных в каталоге глав. Повторные чтения и открытия без завершения не учитываются. Время — МСК.</p>
         <div class="library-history-list">"#,
     );
     match page {

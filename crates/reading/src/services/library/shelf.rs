@@ -221,6 +221,24 @@ impl ShelfFilter {
     }
 }
 
+/// Actor-local totals before any page cursor or user-selected shelf filter.
+/// The updates indicator is deliberately capped at 100 (displayed as 99+).
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct LibraryNavigationCounts {
+    pub all_books: i64,
+    pub continuable: i64,
+    pub saved: i64,
+    pub reading: i64,
+    pub planned: i64,
+    pub read: i64,
+    pub paused: i64,
+    pub dropped: i64,
+    pub favorite: i64,
+    pub unread_updates: i64,
+    pub history: i64,
+    pub purchased: i64,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ShelfPage {
     pub books: SavedBookPage,

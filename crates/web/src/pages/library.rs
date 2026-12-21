@@ -6,6 +6,7 @@ mod all_books_ui;
 mod card_metadata;
 mod history_ui;
 mod navigation;
+pub(crate) use navigation::attach_counts as attach_navigation_counts;
 pub(crate) use all_books_ui::all_books_cards;
 pub(crate) use card_metadata::attach as attach_card_metadata;
 use card_metadata::book_art;
