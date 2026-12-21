@@ -25,10 +25,7 @@ fn without_marks(text: &str) -> Cow<'_, str> {
 /// Map an exact carrier-free range back to canonical UTF-8 bytes. Genuine
 /// source controls inside the range remain intact; ambiguous edge controls
 /// are not silently assigned to either side of the fragment.
-fn canonical_range(
-    source: &str,
-    normalized: Range<usize>,
-) -> Result<Range<usize>, FragmentError> {
+fn canonical_range(source: &str, normalized: Range<usize>) -> Result<Range<usize>, FragmentError> {
     if !source.contains(MARK) {
         return Ok(normalized);
     }

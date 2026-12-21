@@ -379,3 +379,70 @@ fn unknown_fragment_without_marks_is_not_positive_evidence() {
     assert_eq!(comparison.mismatching + comparison.conflicting, 0);
     assert_eq!(comparison.erased, layout.capacity().independent_bits);
 }
+
+#[test]
+fn shared_marks_across_multiple_copies_only_retain_unanimous_bits() {
+    let source = "alpha beta gamma delta ".repeat(300);
+    let layout = Layout::new(&source, Scheme::PairedV1, Limits::READER).unwrap();
+    let fps: Vec<_> = (1..=8)
+        .map(|account_id| {
+            Fingerprint::derive(
+                &TEST_KEY,
+                Scope {
+                    account_id,
+                    ..SCOPE
+                },
+                Scheme::PairedV1,
+            )
+            .unwrap()
+        })
+        .collect();
+    let outsider = fingerprint(Scheme::PairedV1);
+    for participants in [2, 4, 8] {
+        let group = &fps[..participants];
+        let mut shared = String::new();
+        let mut cursor = 0;
+        for slot in &layout.slots {
+            let bit = group[0].bit(slot.bit);
+            if group.iter().all(|fp| fp.bit(slot.bit) == bit) {
+                let carrier = if bit {
+                    slot.second.unwrap()
+                } else {
+                    slot.first
+                };
+                shared.push_str(&source[cursor..carrier.byte]);
+                shared.push(MARK);
+                cursor = carrier.byte;
+            }
+        }
+        shared.push_str(&source[cursor..]);
+        let evidence = layout.observe(&shared).unwrap();
+        let unanimous = (0..CODE_BITS)
+            .filter(|&bit| group.iter().all(|fp| fp.bit(bit) == group[0].bit(bit)))
+            .count();
+        for fp in group {
+            let comparison = evidence.compare_pair(fp).unwrap();
+            assert_eq!(comparison.matching, unanimous);
+            assert_eq!(comparison.erased, CODE_BITS - unanimous);
+            assert_eq!(comparison.mismatching + comparison.conflicting, 0);
+        }
+        let unrelated = evidence.compare_pair(&outsider).unwrap();
+        assert_eq!(unrelated.matching + unrelated.mismatching, unanimous);
+        assert_eq!(unrelated.erased, CODE_BITS - unanimous);
+        assert_eq!(unrelated.conflicting, 0);
+    }
+}
+
+#[test]
+fn complete_removal_is_an_erasure_not_an_account_match() {
+    let source = "alpha beta gamma delta ".repeat(300);
+    let layout = Layout::new(&source, Scheme::PairedV1, Limits::READER).unwrap();
+    let fp = fingerprint(Scheme::PairedV1);
+    let marked = layout.encode(&fp).unwrap();
+    let cleaned = marked.as_str().replace(MARK, "");
+    assert_eq!(cleaned, source);
+    let comparison = layout.observe(&cleaned).unwrap().compare_pair(&fp).unwrap();
+    assert_eq!(comparison.erased, CODE_BITS);
+    assert_eq!(comparison.matching + comparison.mismatching, 0);
+    assert_eq!(comparison.conflicting, 0);
+}
