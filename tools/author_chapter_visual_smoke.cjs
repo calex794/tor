@@ -10,6 +10,7 @@ const { reviewWithSupport } = require('./enot_registration_review.cjs');
 const { inspectChapterRelease } = require('./author_release_visual.cjs');
 const openingSettings = require('./author_opening_settings_visual.cjs');
 const { assertPinnedPublicCsp } = require('./flow_csp_fixture.cjs');
+const { reviewPrivateMatrix } = require('./ui_private_matrix.cjs');
 
 const base = 'http://127.0.0.1:3098';
 const out = process.env.TOR_AUTHOR_SHOTS || 'author-chapter-shots';
@@ -273,7 +274,7 @@ async function inspectAuthorEditor(page, viewport, width, height, kind) {
   assert(await page.locator('.dashboard-nav a[aria-current="page"]').count() === (creation ? 1 : 0),
     'author form has an incorrect current-page marker');
   const values = await form.evaluate(node => JSON.stringify([...new FormData(node)]));
-  for (const size of viewport === 'desktop' ? [1440, 1024, 768, 390] : [390]) {
+  for (const size of viewport === 'desktop' ? [1440, 1024, 768, 390] : [390, 320]) {
     await page.setViewportSize({ width: size, height: 844 });
     for (const colorScheme of ['light', 'dark']) {
       await page.emulateMedia({ colorScheme });
@@ -317,7 +318,7 @@ async function inspectBookIndex(page, viewport, width, height, count) {
     'every listed book should expose its current status');
   assert(await page.getByRole('link', {name:'Управлять книгой', exact:true}).count() === count,
     'every listed book should have one primary management link');
-  const widths = viewport === 'desktop' ? [1440, 1024, 768, 390] : [390];
+  const widths = viewport === 'desktop' ? [1440, 1024, 768, 390] : [390, 320];
   for (const size of widths) {
     await page.setViewportSize({ width: size, height: 844 });
     for (const colorScheme of ['light', 'dark']) {
@@ -334,6 +335,21 @@ async function inspectBookIndex(page, viewport, width, height, count) {
           assert(firstBook && firstBook.y < 844,
             'first owned book must start within the first mobile screen');
         }
+      }
+      // AUTHOR-V2: bound title geometry without truncating the accessible name.
+      const titles = await page.locator('.author-workspace__book-summary .author-book-link')
+        .evaluateAll(nodes => nodes.map(node => {
+          const css = getComputedStyle(node);
+          return { clamp: css.webkitLineClamp, height: node.getBoundingClientRect().height,
+            lineHeight: parseFloat(css.lineHeight), overflow: css.overflow,
+            textLength: node.textContent.length, clipped: node.scrollHeight > node.clientHeight + 1 };
+        }));
+      assert(titles.length === count, 'owned book title links missing');
+      for (const title of titles) {
+        assert(title.clamp === '2' && title.overflow === 'hidden' &&
+          title.height <= title.lineHeight * 2 + 1,
+          'author title exceeds two lines');
+        if (title.textLength > 120) assert(title.clipped, 'long book title not visually bounded');
       }
       await inspect(page, viewport + '-' + size + '-' + colorScheme, 'book-index-' + count);
     }
@@ -375,7 +391,7 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
   const chapters = await page.locator('#author-book-chapters').boundingBox();
   const settings = await page.locator('#author-book-settings').boundingBox();
   assert(chapters.y < settings.y, 'settings must follow the chapter workspace');
-  for (const size of viewport === 'desktop' ? [1440,1024,768,390] : [390]) {
+  for (const size of viewport === 'desktop' ? [1440,1024,768,390] : [390,320]) {
     await page.setViewportSize({width:size,height:844});
     for (const colorScheme of ['light','dark']) {
       await page.emulateMedia({colorScheme});
@@ -530,6 +546,12 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       await annotation.fill('Проверка отмены');
       await bookPanels.locator('form:has(#book-description) button[type=reset]').click();
       assert(await annotation.inputValue() === originalAnnotation, 'native reset lost annotation');
+      await reviewPrivateMatrix(page, { surface: 'author', variant: 'book-properties', width, out,
+        check: async label => {
+          assert(await page.locator('.bp-index a').count() === 7, label + ': property navigation missing');
+          assert(await annotation.inputValue() === originalAnnotation, label + ': annotation changed');
+        }
+      });
       await openingSettings.book(page, bookSettings, bookId);
       await inspect(page, viewport, 'book-paid-opening-settings');
       await page.goto(bookSettings);

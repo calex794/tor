@@ -2,6 +2,7 @@ const { chromium } = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
 const { assertSiteTheme, chooseSiteTheme, verifySiteThemeNavigation } = require('./site_theme_navigation.cjs');
+const { reviewPrivateMatrix } = require('./ui_private_matrix.cjs');
 
 const { performance } = require('node:perf_hooks');
 const timingScenario = 'tools/reader_visual_smoke.cjs';
@@ -633,6 +634,20 @@ async function inspect(page, name, where) {
         }));
         assert(widths.document <= widths.viewport + 1,
           name + ': library layout horizontal overflow ' + mode);
+        await reviewPrivateMatrix(page, { surface: 'library', variant: mode, width, out,
+          check: async (label, size) => {
+            const sidebar = await page.locator('.library-v10__sidebar').boundingBox();
+            const results = await page.locator('.library-v10__main').boundingBox();
+            assert(sidebar && results, label + ': library layout missing');
+            assert(size > 820 ? sidebar.x + sidebar.width <= results.x + 1 :
+              sidebar.y + sidebar.height <= results.y + 1, label + ': navigation overlaps results');
+            assert(await shelfCard.isVisible(), label + ': saved book disappeared');
+            assert(await page.locator('form[action="/me/library/1/remove"] input[name="csrf_token"]').count() === 1,
+              label + ': protected remove form missing');
+            assert(await layoutNav.locator('a[aria-current="true"]').count() === 1,
+              label + ': selected layout missing');
+          }
+        });
       }
       await timedGoto(page, base + '/me/library?view=saved');
       assert((await page.locator('section.library-v2')
@@ -844,6 +859,14 @@ async function inspect(page, name, where) {
       assert(await page.getByRole('heading', { name: 'Начало истории' }).isVisible(), name + ': private reader heading missing');
       assert(await page.getByRole('button', { name: 'Сохранить после фрагмента 1' }).isVisible(), name + ': save control missing');
       await inspect(page, name, 'private-reader');
+      await reviewPrivateMatrix(page, { surface: 'reader', variant: 'private-free', width, out,
+        check: async label => {
+          assert(await page.getByRole('heading', { name: 'Начало истории' }).isVisible(),
+            label + ': private chapter heading missing');
+          assert(await page.getByRole('button', { name: 'Сохранить после фрагмента 1' }).isVisible(),
+            label + ': save control missing');
+        }
+      });
       await page.getByRole('button', { name: 'Сохранить после фрагмента 1' }).click();
       await page.waitForURL('**/read/101#p-1');
       await timedGoto(page, base + '/me/library');

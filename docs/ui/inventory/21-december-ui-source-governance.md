@@ -87,3 +87,39 @@ appearance panel closed. It saves viewport screenshots in the existing
 artifact when enabled and restores previous settings. This is demo SSR
 coverage, not a substitute for real PostgreSQL roles, private forms or
 manual comparison to approved design references. No new browser job.
+
+## Fourth slice: real private surfaces and reviewed author title geometry
+
+The third slice passed 25/25 Integration CI and Repository rules on
+701e5d9a. All 48 public demo matrix cases passed; the CSS audit fell from
+103 overrides / 27 repeats to 97 / 25 with no syntax or exact duplicate
+findings.
+
+Reviewed first-view images from run 50701055829, artifact
+tor-real-pg-reader-desktop-mobile (17396622951): mobile and desktop
+library empty/resume, private free reader, author book index (two books),
+published workspace and project settings. Main actions and navigation
+are visible, but the deliberately long book title in the author index
+occupies many rows and stretches the card. The AUTHOR-V2 prototype
+contains an explicit two-line clamp on .aw-book-title. Apply that
+behavior to the current native author card link only: full escaped
+title, accessible name, href, publication status and management action
+remain unchanged. Existing long-title fixture now asserts computed
+two-line geometry and clipping of the intentionally long value.
+The title on the actual book/workspace page is not shortened.
+
+Reuse native library GET switches and existing real authenticated
+reader and author pages. The new in-place matrix covers 24 populated
+library states (3 layouts x 2 themes x 4 widths), 8 book-properties
+states and 8 private free-reader states. Assert actual system CSS
+palette, rendered landmarks/IDs, no document overflow, unchanged
+links/forms and existing actions. No extra navigation, session or POST.
+Extend the existing author form/list/workspace matrices to 320px.
+Extend the real purchased reader's existing two-width theme capture
+with 768/320 x 2 themes, mask decrypted text, and restore the original
+viewport and dark scheme. No additional purchase, grant, S3 retrieval
+or browser workflow is deliberately introduced.
+
+These are candidate changes, not a claim of new green CI or full manual
+parity. Only selected baseline screenshots were reviewed; all approved
+families and remaining routes still need evidence. VPS/main untouched.

@@ -54,7 +54,9 @@
 }
 .author-workspace__book-summary .book-mini-card__cover { width:100%; min-width:0; }
 .author-workspace__book-summary .author-book-link {
-  display:inline; padding:0; border:0; background:transparent; color:var(--text-main);
+  display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2;
+  overflow:hidden; overflow-wrap:anywhere; min-width:0;
+  padding:0; border:0; background:transparent; color:var(--text-main);
 }
 .author-workspace__book-summary .author-book-link:hover { background:transparent; color:var(--primary-color); }
 .author-workspace__book-summary .author-book-state { margin-top:var(--tor-space-2); }
