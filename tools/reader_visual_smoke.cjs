@@ -962,7 +962,7 @@ async function inspect(page, name, where) {
       await page.getByRole('button', { name: 'Сохранить после фрагмента 1' }).click();
       await page.waitForURL('**/read/101#p-1');
       await timedGoto(page, base + '/me/library');
-      assert(await page.getByRole('link', { name: 'Продолжить' }).isVisible(), name + ': resume card missing');
+      assert(await page.locator('#continue-reading').getByRole('link', { name: 'Продолжить', exact: true }).isVisible(), name + ': resume card missing');
       assert(await page.getByText('Фрагмент 1').isVisible(), name + ': saved anchor missing');
       // The fixture has no published cover slot: the server must not render an image.
       assert(await page.locator('.library-reading-card .library-book-art img').count() === 0,
@@ -971,7 +971,7 @@ async function inspect(page, name, where) {
         name + ': missing cover must preserve the illustrated fallback');
       await inspect(page, name, 'library-saved');
       checkpoint = reportPhase('private_library', name, checkpoint);
-      await page.getByRole('link', { name: 'Продолжить' }).click();
+      await page.locator('#continue-reading').getByRole('link', { name: 'Продолжить', exact: true }).click();
       await page.waitForURL('**/read/101#p-1');
       assert(await page.getByRole('link', { name: 'Перейти к сохранённому месту' }).isVisible(), name + ': resume target missing');
 

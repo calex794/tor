@@ -105,3 +105,9 @@ POST 303, no remaining card, and the correct tab-specific empty state.
 A unit test distinguishes the global and selected-panel empty states.
 No runtime bookmark or authorization logic has been changed in this repair.
 New exact-head acceptance is required.
+
+Integration 50903762762 passed the new removal checks and reached resume.
+The next failure was a non-exact Playwright locator: the sidebar 'Продолжить
+чтение' and the card 'Продолжить' both matched. Scope both resume assertions
+and clicks to the actual continue-reading panel and exact label. No runtime
+or authorization change. New browser result pending.
