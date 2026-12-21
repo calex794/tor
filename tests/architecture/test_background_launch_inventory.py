@@ -71,6 +71,19 @@ class BackgroundLaunchInventoryTests(unittest.TestCase):
         self.assertCountEqual(rendered, order)
         print(f"TOR_BACKGROUND_INVENTORY_OK launch_sites={total} avail_workers={len(order)}")
 
+    def test_remaining_cycles_have_actual_local_observation_sites(self):
+        manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
+        self.assertEqual(len(manifest["new_cycle_sources"]), 8)
+        for worker, path in manifest["new_cycle_sources"].items():
+            with self.subTest(worker=worker):
+                source = (ROOT / path).read_text(encoding="utf-8")
+                self.assertEqual(source.count(f"worker_runtime::started(Worker::{worker})"), 1)
+                self.assertEqual(source.count(f"worker_runtime::cycle(Worker::{worker})"), 1)
+        self.assertFalse(any(
+            item["coverage"] == "gap"
+            for items in manifest["sources"].values() for item in items.values()
+        ))
+
     def test_launch_inventory_reports_missing_extra_and_duplicate_sites(self):
         expected = Counter({"worker::start": 1})
         self.assertEqual(differences("worker::start();", expected), (Counter(), Counter()))

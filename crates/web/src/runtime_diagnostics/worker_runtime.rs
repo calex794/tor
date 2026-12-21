@@ -25,10 +25,18 @@ pub enum Worker {
     SocialNotifications,
     SupportCleanup,
     ModerationBell,
+    SeoAnalytics,
+    MailHandoff,
+    G09Schedule,
+    DropPack,
+    DropPlanner,
+    DropActivation,
+    FlowAggregate,
+    FlowPublicPages,
 }
 
 impl Worker {
-    pub(crate) const ALL: [Self; 17] = [
+    pub(crate) const ALL: [Self; 25] = [
         Self::Moderation,
         Self::Covers,
         Self::Import,
@@ -46,6 +54,14 @@ impl Worker {
         Self::SocialNotifications,
         Self::SupportCleanup,
         Self::ModerationBell,
+        Self::SeoAnalytics,
+        Self::MailHandoff,
+        Self::G09Schedule,
+        Self::DropPack,
+        Self::DropPlanner,
+        Self::DropActivation,
+        Self::FlowAggregate,
+        Self::FlowPublicPages,
     ];
 }
 
@@ -67,6 +83,38 @@ pub enum Outcome {
     Retry,
     Failure,
     Timeout,
+}
+
+impl Outcome {
+    // One outcome per polling round. Errors cannot be concealed by another
+    // successful operation in the same round. Pending alone proves no change.
+    pub fn merge(self, next: Self) -> Self {
+        fn priority(outcome: Outcome) -> u8 {
+            match outcome {
+                Outcome::Idle => 0,
+                Outcome::Pending => 1,
+                Outcome::Progress => 2,
+                Outcome::Retry => 3,
+                Outcome::Failure => 4,
+                Outcome::Timeout => 5,
+            }
+        }
+        if priority(next) > priority(self) {
+            next
+        } else {
+            self
+        }
+    }
+
+    pub(crate) fn from_check<T, E>(
+        result: Result<Result<T, E>, tokio::time::error::Elapsed>,
+    ) -> Self {
+        match result {
+            Ok(Ok(_)) => Self::Pending,
+            Ok(Err(_)) => Self::Failure,
+            Err(_) => Self::Timeout,
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -234,6 +282,27 @@ pub(crate) fn snapshot() -> [Observation; Worker::ALL.len()] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn multi_operation_round_keeps_the_most_conservative_outcome() {
+        let outcomes = [
+            Outcome::Idle,
+            Outcome::Pending,
+            Outcome::Progress,
+            Outcome::Retry,
+            Outcome::Failure,
+            Outcome::Timeout,
+        ];
+        for (i, left) in outcomes.iter().copied().enumerate() {
+            for (j, right) in outcomes.iter().copied().enumerate() {
+                assert_eq!(left.merge(right), outcomes[i.max(j)]);
+            }
+        }
+        let successful = Outcome::from_check::<(), ()>(Ok(Ok(())));
+        let failed = Outcome::from_check::<(), ()>(Ok(Err(())));
+        assert_eq!(successful, Outcome::Pending);
+        assert_eq!(failed, Outcome::Failure);
+    }
 
     #[test]
     fn registry_is_dense_and_unique() {

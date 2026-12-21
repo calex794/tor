@@ -104,8 +104,10 @@
       },
       "tor_web::seo_analytics_worker::start": {
         "count": 1,
-        "coverage": "gap",
-        "note": "SEO provider polling without unified local AVAIL counters"
+        "coverage": "avail",
+        "workers": [
+          "SeoAnalytics"
+        ]
       },
       "tor_web::flow_runtime::Backgrounds::start": {
         "count": 1,
@@ -161,8 +163,10 @@
       },
       "start_password_reset_handoff": {
         "count": 1,
-        "coverage": "gap",
-        "note": "No unified AVAIL cycle counter"
+        "coverage": "avail",
+        "workers": [
+          "MailHandoff"
+        ]
       },
       "ManagedMail::from_env": {
         "count": 1,
@@ -185,8 +189,10 @@
     "crates/web/src/g09_bootstrap.rs": {
       "schedule::start": {
         "count": 1,
-        "coverage": "gap",
-        "note": "Opt-in read-only reconciliation scheduler; no unified AVAIL counter"
+        "coverage": "avail",
+        "workers": [
+          "G09Schedule"
+        ]
       }
     },
     "crates/web/src/drop_pack_bootstrap.rs": {
@@ -206,18 +212,24 @@
       },
       "tor_web::free_pack_worker::runner::start_background": {
         "count": 1,
-        "coverage": "gap",
-        "note": "DROP pack runner; no unified AVAIL row"
+        "coverage": "avail",
+        "workers": [
+          "DropPack"
+        ]
       },
       "tor_web::free_pack_planner::start_background": {
         "count": 1,
-        "coverage": "gap",
-        "note": "DROP planner; no unified AVAIL row"
+        "coverage": "avail",
+        "workers": [
+          "DropPlanner"
+        ]
       },
       "tor_web::free_pack_worker::activation::start_background": {
         "count": 1,
-        "coverage": "gap",
-        "note": "DROP activation; no unified AVAIL row"
+        "coverage": "avail",
+        "workers": [
+          "DropActivation"
+        ]
       }
     },
     "crates/web/src/auth/security_retention.rs": {
@@ -234,8 +246,11 @@
     "crates/web/src/flow_signal_worker/mod.rs": {
       "tokio::spawn": {
         "count": 2,
-        "coverage": "gap",
-        "note": "Two FLOW aggregate/public-page loops; no unified AVAIL counter"
+        "coverage": "avail",
+        "workers": [
+          "FlowAggregate",
+          "FlowPublicPages"
+        ]
       }
     },
     "crates/web/src/flow_runtime/mail.rs": {
@@ -250,5 +265,15 @@
         "note": "Managed mail controls, not AVAIL"
       }
     }
+  },
+  "new_cycle_sources": {
+    "SeoAnalytics": "crates/web/src/seo_analytics_worker.rs",
+    "MailHandoff": "crates/web/src/auth/reset_queue.rs",
+    "G09Schedule": "crates/web/src/g09_bootstrap/schedule.rs",
+    "DropPack": "crates/web/src/free_pack_worker/runner.rs",
+    "DropPlanner": "crates/web/src/free_pack_planner.rs",
+    "DropActivation": "crates/web/src/free_pack_worker/activation.rs",
+    "FlowAggregate": "crates/web/src/flow_signal_worker/mod.rs",
+    "FlowPublicPages": "crates/web/src/flow_signal_worker/mod.rs"
   }
 }

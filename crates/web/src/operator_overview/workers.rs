@@ -271,6 +271,62 @@ pub(super) fn render(snapshot: &Snapshot) -> String {
                 "Только внутренние уведомления. Размер очереди не измеряется."
                     .to_owned(),
             ),
+            Worker::SeoAnalytics => (
+                "seo-analytics",
+                "Импорт поисковой аналитики",
+                "PostgreSQL, явное включение, настроенные провайдеры",
+                360,
+                "Завершение раунда не означает индексацию страниц.".to_owned(),
+            ),
+            Worker::MailHandoff => (
+                "mail-handoff",
+                "Подготовка почтовых заданий",
+                "Авторизация, PostgreSQL, действующая конфигурация очереди",
+                90,
+                "Передача ссылок на задания; не отправка писем и не подтверждение SMTP.".to_owned(),
+            ),
+            Worker::G09Schedule => (
+                "g09-schedule",
+                "Сверка приватного хранилища",
+                "Явное включение, PostgreSQL, приватный S3",
+                1650,
+                "Пауза 15 минут; до четырёх ограниченных проверок за раунд. Только LIST и HEAD.".to_owned(),
+            ),
+            Worker::DropPack => (
+                "drop-pack",
+                "Подготовка пакетов DROP",
+                "Явный или согласованный зависимый запуск, PostgreSQL, FREE S3",
+                360,
+                "Прогресс — готовый кандидат пакета, не переключение читалки.".to_owned(),
+            ),
+            Worker::DropPlanner => (
+                "drop-planner",
+                "Планировщик пакетов DROP",
+                "Явное включение, работающий PACK worker, PostgreSQL, FREE S3",
+                360,
+                "Прогресс — принятое задание, не публикация.".to_owned(),
+            ),
+            Worker::DropActivation => (
+                "drop-activation",
+                "Активация пакетов DROP",
+                "Явное включение, PACK reader, PostgreSQL, FREE S3",
+                360,
+                "Уже активный пакет не считается новой активацией.".to_owned(),
+            ),
+            Worker::FlowAggregate => (
+                "flow-aggregate",
+                "Агрегированные сигналы FLOW",
+                "PostgreSQL, ограниченные отчёты владельцев данных",
+                180,
+                "Записанный раунд может содержать недоступные измерения.".to_owned(),
+            ),
+            Worker::FlowPublicPages => (
+                "flow-public-pages",
+                "Проверки публичных страниц FLOW",
+                "PostgreSQL, при наличии настроенного origin — публичная проверка",
+                180,
+                "Запись наблюдения не подтверждает доступность всех проверенных страниц.".to_owned(),
+            ),
             Worker::ChapterSeo => (
                 "chapter-seo",
                 "Подготовка индексации глав",
@@ -352,7 +408,7 @@ mod tests {
         });
         assert!(text.contains("Готовность фоновых обработчиков"));
         assert_eq!(text.matches("data-worker=").count(), Worker::ALL.len());
-        assert!(text.contains("Нет свидетельства: 17"));
+        assert!(text.contains("Нет свидетельства: 25"));
         assert!(!text.contains("user_id"));
         assert!(text.contains("Нет локального свидетельства запуска"));
     }

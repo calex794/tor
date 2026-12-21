@@ -32,10 +32,12 @@ const { chromium } = require('playwright');
       const maintenance = ['security-cleanup', 'preference-cleanup', 'analytics-retirement', 'contextual-build'];
       const auxiliary = ['ranking', 'achievements', 'referral', 'social-notifications',
         'support-cleanup', 'moderation-bell'];
+      const remaining = ['seo-analytics', 'mail-handoff', 'g09-schedule',
+        'drop-pack', 'drop-planner', 'drop-activation', 'flow-aggregate', 'flow-public-pages'];
       assert.deepEqual(await workers.locator('[data-worker]').evaluateAll(
         rows => rows.map(row => row.getAttribute('data-worker')),
       ), ['moderation', 'covers', 'import', 'schedule', 'guest-prefix', 'chapter-seo',
-        'scheduled-tariff', ...maintenance, ...auxiliary]);
+        'scheduled-tariff', ...maintenance, ...auxiliary, ...remaining]);
       for (const key of auxiliary) {
         const row = workers.locator(`[data-worker="${key}"]`);
         assert.ok(await row.isVisible());
@@ -45,6 +47,24 @@ const { chromium } = require('playwright');
           text.includes('Отключён настройкой'), 'auxiliary startup evidence missing: ' + key);
         if (text.includes('Запущен в текущем процессе')) {
           assert.ok(text.includes('Завершено циклов'));
+        }
+      }
+      assert.ok((await workers.innerText()).includes('Реестр AVAIL: 25'));
+      for (const key of remaining) {
+        const row = workers.locator(`[data-worker="${key}"]`);
+        assert.ok(await row.isVisible());
+        const text = await row.innerText();
+        if (key.startsWith('flow-')) {
+          assert.ok(text.includes('Запущен в текущем процессе'), key);
+          assert.ok(text.includes('Завершено циклов'), key);
+        } else {
+          assert.ok(text.includes('Отключён настройкой') ||
+            text.includes('Не выполнены условия запуска') ||
+            text.includes('Проверка схемы или хранилища не пройдена') ||
+            text.includes('Запущен в текущем процессе'), key);
+          if (!text.includes('Запущен в текущем процессе')) {
+            assert.ok(!text.includes('Завершено циклов'), key + ': fabricated cycle');
+          }
         }
       }
       for (const key of maintenance) {

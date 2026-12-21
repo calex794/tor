@@ -220,3 +220,33 @@ checks the 17 rows and continues to exercise the stored traces.
 Exact-head CI and actual browser review remain required.
 
 Main/VPS untouched.
+
+## OPS second slice: remaining eight local cycles
+
+Extend AVAIL from 17 to 25 rows without changing any existing launch,
+SQL call, batch size, timer, S3 operation or retry policy. Record
+external SEO import, mail reference handoff, G-09 diagnostic scheduler,
+DROP runner/planner/activation, and the two FLOW signal loops. Each
+uses the current observation array and monotonic cycle clock. G-09
+keeps its 900s pause and four 150s budgets; its 1650s staleness signal
+allows a complete bounded round. DROP uses 360s, SEO import 360s,
+mail handoff 90s, FLOW 180s. These are diagnostic review thresholds.
+
+Known disabled selections are reported from the actual startup gates,
+not from HTTP environment reads. No successful startup is inferred
+from an enabled flag. On multi-operation rounds the most conservative
+outcome wins (timeout, failure, retry, progress, pending, idle).
+Successful checks returning no durable change proof are Pending.
+SEO sync true, new DROP candidate/activation/job, and recorded FLOW
+observations are distinct kinds of progress, not published chapters
+or proof of healthy remote dependencies.
+
+The existing 39 named launch expressions now have a disposition with
+no unassigned AVAIL gap in the reviewed eight startup roots. Separate
+collectors/managed mail and CDN queue evidence stay separate; the
+inventory is not a full call-graph or distributed health proof.
+Tests check actual started/cycle call sites for all eight additions,
+merge precedence, dense registry indices and all 25 rendered rows
+in the existing operator browser. No extra job or dependency. Queue
+depth/dead-letter evidence remains unmeasured for these additional
+workers; do not invent zero. Exact-head full CI pending.
