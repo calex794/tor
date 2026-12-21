@@ -94,3 +94,14 @@ the reading state; extended the existing real paid/free ordinary-deletion
 fixture to assert that a direct purchase remains visible in Acquisitions
 before and after saving the book, and not for a stranger. These are new
 assertions, not passed results. Await exact-head CI before further scope.
+
+## Full acceptance follow-up
+
+Integration 50896075043: 23/25 jobs passed. The reader-browser
+job stopped at the old global-empty heading after bookmark removal;
+the selected Saved panel intentionally uses its own empty heading.
+The assertion now checks the actor-scoped bookmark API before and after,
+POST 303, no remaining card, and the correct tab-specific empty state.
+A unit test distinguishes the global and selected-panel empty states.
+No runtime bookmark or authorization logic has been changed in this repair.
+New exact-head acceptance is required.

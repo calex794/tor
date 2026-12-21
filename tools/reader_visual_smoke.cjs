@@ -731,12 +731,27 @@ async function inspect(page, name, where) {
         .getAttribute('data-tor-library-layout')) === 'standard',
         name + ': library did not restore saved native layout');
       checkpoint = reportPhase('library_bookmark', name, checkpoint);
+      const beforeRemoval = await page.request.get(base + '/api/v1/me/library');
+      assert(beforeRemoval.status() === 200 &&
+        (await beforeRemoval.json()).items.some(item => item.book_id === '1'),
+        name + ': expected persisted bookmark before removal');
+      const removal = page.waitForResponse(response =>
+        response.url().endsWith('/me/library/1/remove') &&
+        response.request().method() === 'POST');
       await page.getByRole('button', { name: 'Убрать из библиотеки' }).click();
+      assert((await removal).status() === 303, name + ': removal POST did not redirect');
       await page.waitForURL('**/me/library');
-      await page.getByRole('link', { name: 'Сохранено' }).click();
+      await libraryTabs.getByRole('link', { name: 'Сохранено', exact: true }).click();
       await page.waitForURL('**/me/library?view=saved');
-      assert(await page.getByText('Ваша книжная полка пока пуста').isVisible(),
-        name + ': bookmark removal failed');
+      assert(await page.locator('#saved-books').getByRole('heading', {
+        name: 'Пока нет сохранённых книг', exact: true
+      }).isVisible(), name + ': saved-tab empty state missing');
+      assert(await page.locator('#saved-books .library-shelf-card').count() === 0,
+        name + ': removed card still visible');
+      const afterRemoval = await page.request.get(base + '/api/v1/me/library');
+      assert(afterRemoval.status() === 200 &&
+        !(await afterRemoval.json()).items.some(item => item.book_id === '1'),
+        name + ': bookmark still exists in actor-scoped API after removal');
       // H-05/S006: an authenticated reader uses the existing PostgreSQL CAS
       // cursor through the public, themed chapter view. A guest has no token.
       await timedGoto(page, base + '/reader/101', { waitUntil: 'load' });
