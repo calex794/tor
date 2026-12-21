@@ -57,6 +57,20 @@ class QualityGuardianTests(unittest.TestCase):
         self.assertEqual(guardian.parse("flow", output(rows)), rows)
 
     @patch.object(guardian.subprocess, "run")
+    def test_history_is_opt_in_serial_and_preserves_a_missing_verdict(self, run):
+        self.assertNotIn("history", guardian.STANDARD)
+        self.assertEqual(set(guardian.STANDARD), set(guardian.RULES) - {"history"})
+        run.return_value = subprocess.CompletedProcess(
+            [], 0, stdout=output(report("history")), stderr="")
+        self.assertEqual(guardian.run_group("history")["state"], "measured")
+        options = run.call_args.kwargs["env"]["PGOPTIONS"]
+        self.assertIn("max_parallel_workers_per_gather=0", options)
+        self.assertIn("statement_timeout=2000", options)
+        run.side_effect = subprocess.TimeoutExpired("psql", 7)
+        self.assertEqual(guardian.run_group("history"),
+                         {"group": "history", "state": "unavailable", "checks": []})
+
+    @patch.object(guardian.subprocess, "run")
     def test_real_command_has_bounded_read_only_snapshot(self, run):
         run.return_value = subprocess.CompletedProcess(
             [], 0, stdout=output(report("finance")), stderr="private connection details"

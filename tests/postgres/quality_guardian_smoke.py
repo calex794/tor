@@ -73,13 +73,34 @@ def main():
     assert finance["finance_wallet_tail"]["examined"] == 1, finance
     assert finance["finance_wallet_tail"]["findings"] == 1, finance
     assert finance["finance_wallet_without_witness"]["findings"] == 0, finance
+    # The tail matches, but an older transition outside the 512-row sample
+    # is off by one. Only the first balance has no known predecessor.
+    history = rows("history", """
+        WITH actor AS (
+            INSERT INTO public.users(email_normalized,display_name,password_hash)
+            VALUES ('history-guardian-ci@example.invalid','History Guardian Fixture',
+                    '$argon2id$ci-placeholder') RETURNING id
+        )
+        INSERT INTO public.reader_wallet_accounts(user_id,balance_minor)
+        SELECT id,601 FROM actor;
+        INSERT INTO public.reader_wallet_entries
+          (user_id,kind,delta_minor,balance_after_minor,reference)
+        SELECT a.user_id,'verified_funding',1,seq+(seq>=2)::int,
+               'quality-guardian-history-'||seq
+        FROM public.reader_wallet_accounts a CROSS JOIN generate_series(1,600) seq
+        ORDER BY seq;
+    """)
+    assert history["history_wallet_transitions"]["examined"] == 599, history
+    assert history["history_wallet_transitions"]["findings"] == 1, history
+    assert history["history_wallet_tails"]["examined"] == 1, history
+    assert history["history_wallet_tails"]["findings"] == 0, history
     # Repeat the production read-only interface after rollback; no negative
     # control may persist into the normal migration checks.
     for group in guardian.RULES:
         result = guardian.run_group(group)
         assert result["state"] == "measured", group
         assert all(not c["findings"] for c in result["checks"]), result
-    print("TOR_QUALITY_GUARDIAN_PG PASS scopes=3 rules=12 rollback_negative_controls=4")
+    print("TOR_QUALITY_GUARDIAN_PG PASS scopes=4 rules=17 rollback_negative_controls=5")
 
 
 if __name__ == "__main__":

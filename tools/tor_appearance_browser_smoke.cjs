@@ -47,6 +47,56 @@ async function closeAppearancePicker(page, label) {
     label + ": appearance overlay still obscures page content");
 }
 
+// The shared skip link was underneath the header, with light ink on a
+// white background in dark mode. Check actual hit testing and paint colors.
+async function reviewSkipLink(page, label, keyboard = false) {
+  const result = await page.evaluate(keyboard => {
+    const link = document.querySelector("body > a.skip-link[href='#main']");
+    if (!link || !document.querySelector("main#main")) return { missing: true };
+    const previous = document.activeElement;
+    if (!keyboard) link.focus({ preventScroll: true });
+    try {
+      const rect = link.getBoundingClientRect();
+      const css = getComputedStyle(link);
+      const luminance = value => {
+        if (!/^rgb\(\d+, \d+, \d+\)$/.test(value)) return NaN;
+        const [r, g, b] = value.match(/\d+/g).map(v => {
+          const s = Number(v) / 255;
+          return s <= .04045 ? s / 12.92 : ((s + .055) / 1.055) ** 2.4;
+        });
+        return .2126 * r + .7152 * g + .0722 * b;
+      };
+      const ink = luminance(css.color), paper = luminance(css.backgroundColor);
+      return {
+        focused: document.activeElement === link && !!link.textContent.trim(),
+        visible: rect.left >= 0 && rect.top >= 0 && rect.right <= innerWidth &&
+          rect.bottom <= innerHeight && rect.height > 0 && rect.width > 0 &&
+          document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2) === link,
+        contrast: (Math.max(ink, paper) + .05) / (Math.min(ink, paper) + .05),
+        ring: css.outlineStyle !== "none" && parseFloat(css.outlineWidth) >= 2
+      };
+    } finally {
+      if (!keyboard) {
+        link.blur();
+        previous?.focus({ preventScroll: true });
+      }
+    }
+  }, keyboard);
+  assert(result.focused && result.visible && result.contrast >= 4.5 && (!keyboard || result.ring),
+    label + ": skip link " + JSON.stringify(result));
+}
+
+async function keyboardEntry(page, width) {
+  await page.keyboard.press("Tab");
+  await reviewSkipLink(page, "home-" + width, true);
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(() => location.hash === "#main", null, { timeout: 3000 });
+  await page.keyboard.press("Tab");
+  assert(await page.evaluate(() => !!document.activeElement?.closest("main#main")),
+    width + ": keyboard focus did not skip navigation");
+  console.log("TOR_UI_KEYBOARD home-" + width + " PASS");
+}
+
 // UI-03/04: use the existing server and browser session, not a second fixture.
 // Capture the actual first viewport; full-page evidence is already collected
 // by the original smoke test. Keep presentation changes out of book links.
@@ -62,6 +112,7 @@ async function reviewMatrix(page, width, surface, setting, modes, restore) {
       const label = surface + "-" + mode + "-" + theme + "-" + width;
       await closeAppearancePicker(page, label);
       await noOverflow(page, label);
+      await reviewSkipLink(page, label);
       assert.deepEqual(await links(), baseline, label + ": presentation changed destinations");
       assert.equal(await page.locator("main#main").count(), 1, label + ": main landmark");
       assert.equal(await page.locator("main h1").count(), 1, label + ": page title");
@@ -96,6 +147,8 @@ async function reviewMatrix(page, width, surface, setting, modes, restore) {
       const page = await browser.newPage({
         viewport: { width, height: 900 }, deviceScaleFactor: 1, colorScheme: "dark"
       });
+      await open(page, "/");
+      await keyboardEntry(page, width);
       await open(page, "/");
       const picker = page.locator("[data-tor-appearance]");
       assert(await picker.isVisible(), width + ": switcher missing");

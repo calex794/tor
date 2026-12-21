@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
-from ui_css_audit import audit_sources
+from ui_css_audit import audit_sources, new_collisions
 
 
 class CssAuditTests(unittest.TestCase):
@@ -29,6 +29,18 @@ class CssAuditTests(unittest.TestCase):
         self.assertEqual(["override"], self.kinds(
             ("a.css", ".a { color:red }"), ("b.css", ".a { color:blue }")
         ))
+
+    def test_only_allow_existing_collisions_up_to_the_recorded_count(self):
+        baseline = ["override x.css .a:hover / color: x.css"]
+        css = ".a:hover { color:red } .a:hover { color:blue }"
+        moved = audit_sources([("x.css", "\n" + css)])
+        self.assertFalse(new_collisions(moved, baseline))
+        self.assertFalse(new_collisions([], baseline))
+        additional = audit_sources([("x.css", css + ".a:hover { color:green }")])
+        self.assertEqual(new_collisions(additional, baseline), {baseline[0]: 1})
+        for name, source in [("y.css", css), ("x.css", css.replace("color", "background")),
+                             ("x.css", css.replace(".a", ".b")), ("x.css", css.replace("blue", "red"))]:
+            self.assertTrue(new_collisions(audit_sources([(name, source)]), baseline))
 
     def test_contexts_are_independent(self):
         self.assertEqual([], self.kinds(("x.css", """

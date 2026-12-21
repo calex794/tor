@@ -326,3 +326,35 @@ distinct from process CPU and database server CPU.
 
 Exact-head QUALITY/PERF CI, measured load acceptance and full historical
 quality reconciliation are still open. No main merge or VPS change.
+
+## Combined acceptance of UI, QUALITY and PERF
+
+The sections above record the order of implementation. The following
+checks extend those earlier stages and run in the existing workflows.
+
+- UI-01 compares property collisions against the 94 overrides and 25
+  repeats observed on the previous tree. Each key records both files,
+  selector, property and kind. Deletions and line movement are allowed.
+  Review any added occurrence and reduce the baseline when cleaning up.
+  This check cannot prove the computed value or detect every change to
+  the enclosing media context.
+- UI-02/03/04 verify the shared shells' skip targets and accessible
+  references. Chromium exercises Tab, Enter and the next Tab on HOME at
+  four widths. The 48 HOME/catalog variants measure the focused link's
+  text contrast and verify it sits above other elements. Full visual
+  parity still requires individual review of the remaining surfaces.
+- QUALITY-02 adds five retained-history checks. Run explicitly with
+  `python3 tools/quality_guardian.py --scope history` and the existing
+  libpq environment on an approved read-only connection. The standard
+  set stays at 12 checks. A timeout is unavailable evidence. The
+  600-entry rollback fixture includes one early discrepancy even though
+  the final balance matches. No assumption of a zero opening balance.
+- PERF-01 exercises 32 selections with every PostgreSQL connection held,
+  then releases them and requires normal selection to resume. These
+  measurements describe the optional selector, not HTTP throughput.
+- PERF-02 checks 32 overlapping package entries map to 11 distinct lookup
+  keys, retaining each package's order. Two simultaneous rank refreshes
+  must share a single published generation. Live access checks still run
+  when hydrating the cached ranks.
+
+No production data, deployment or new background scan is required.

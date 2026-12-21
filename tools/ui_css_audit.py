@@ -129,6 +129,16 @@ def audit_sources(sources):
     return audit.findings
 
 
+def new_collisions(findings, baseline):
+    # Compare both source files, selector, property and collision type.
+    # Duplicates are significant, source line movement is not.
+    keys = Counter(
+        f"{f.kind} {f.file} {f.detail.rsplit(':', 1)[0]}"
+        for f in findings if f.kind in ("override", "repeated-property")
+    )
+    return keys - Counter(baseline)
+
+
 def main():
     manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
     # Both shared assets are delivered in this order; surprise CSS follows
@@ -143,10 +153,12 @@ def main():
           + " counts=" + json.dumps(counts, sort_keys=True))
     for item in findings:
         print(f"{item.kind} {item.file}:{item.line} {item.detail}")
-    # Exact same-block declarations and repeated blocks have zero existing
-    # occurrences. Require review of any reintroduction. Cross-rule property
-    # repetitions and overrides still need computed-cascade evidence.
-    return int(any(counts[kind] for kind in (
+    path = MANIFEST.with_name("css-cascade-baseline.json")
+    extra = new_collisions(findings, json.loads(path.read_text(encoding="utf-8")))
+    print(f"TOR_UI_CSS_NEW_COLLISIONS count={sum(extra.values())}")
+    for key, count in sorted(extra.items()):
+        print(f"review {count}x {key}")
+    return int(bool(extra) or any(counts[kind] for kind in (
         "syntax", "duplicate-declaration", "repeated-block"
     )))
 

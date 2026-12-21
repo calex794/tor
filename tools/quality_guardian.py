@@ -7,6 +7,7 @@ from pathlib import Path
 import subprocess
 
 SQL = Path(__file__).with_suffix("")
+STANDARD = ("flow", "finance", "storage")
 RULES = {
     "flow": {
         "flow_card_bounds", "flow_receipt_consistency", "flow_expired_work",
@@ -18,6 +19,10 @@ RULES = {
         "finance_unrevoked_purchase_pin", "finance_layer_wallet_evidence",
     },
     "storage": {"storage_encrypted_release_binding"},
+    "history": {
+        "history_wallet_transitions", "history_wallet_tails",
+        "history_wallet_without_witness", "history_sale_evidence", "history_creator_lines",
+    },
 }
 PSQL = ["psql", "-X", "-w", "-qAt", "-v", "ON_ERROR_STOP=1", "-f", "-"]
 
@@ -52,6 +57,8 @@ def run_group(group):
     env = dict(os.environ, PGCONNECT_TIMEOUT="3",
                PGOPTIONS="-c default_transaction_read_only=on -c statement_timeout=2000 "
                          "-c lock_timeout=250 -c search_path=pg_catalog,public")
+    if group == "history":
+        env["PGOPTIONS"] += " -c max_parallel_workers_per_gather=0 -c jit=off"
     script = "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;\n" + query(group) + "\nROLLBACK;\n"
     try:
         result = subprocess.run(PSQL, input=script, text=True, env=env,
@@ -66,11 +73,13 @@ def run_group(group):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--scope", choices=["all", *RULES], default="all")
+    parser.add_argument("--scope", choices=["all", *RULES], default="all",
+                        help="all runs bounded samples only. Select history explicitly for "
+                             "the retained wallet and posting scan within the same timeout.")
     args = parser.parse_args()
     if not all(os.environ.get(key) for key in ("PGHOST", "PGUSER", "PGDATABASE")):
         parser.error("set PGHOST, PGUSER and PGDATABASE explicitly (use libpq credentials)")
-    groups = list(RULES) if args.scope == "all" else [args.scope]
+    groups = STANDARD if args.scope == "all" else [args.scope]
     reports = [run_group(group) for group in groups]
     print(json.dumps({"schema": 1, "reports": reports}, ensure_ascii=False))
     incomplete = any(r["state"] == "unavailable" or any(

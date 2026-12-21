@@ -22,6 +22,9 @@ class TemplateAudit(HTMLParser):
         self.tags = Counter()
         self.ids = Counter()
         self.scripts = []
+        self.language = None
+        self.targets = []
+        self.first_control = None
         self.errors = []
         self.in_script = False
 
@@ -31,6 +34,15 @@ class TemplateAudit(HTMLParser):
         if any(n > 1 for n in names.values()):
             self.errors.append(f"duplicate attribute on {tag}")
         attr = dict(attrs)
+        if tag == "html":
+            self.language = attr.get("lang")
+        if self.first_control is None and (tag in {"button", "input", "select", "textarea"}
+                                           or tag == "a" and "href" in attr):
+            self.first_control = (tag, attr.get("href"))
+        for key in ("aria-controls", "aria-labelledby", "aria-describedby"):
+            self.targets.extend((attr.get(key) or "").split())
+        if tag == "label" and attr.get("for"):
+            self.targets.append(attr["for"])
         if any(key.startswith("on") for key in attr):
             self.errors.append(f"inline event attribute on {tag}")
         identifier = attr.get("id")
@@ -82,6 +94,9 @@ class UiTemplateTests(unittest.TestCase):
                 for tag in ("html", "head", "body", "main", "title"):
                     self.assertEqual(1, audit.tags[tag], tag)
                 self.assertEqual(1, audit.ids["main"])
+                self.assertEqual("ru", audit.language)
+                self.assertEqual(("a", "#main"), audit.first_control)
+                self.assertFalse(set(audit.targets) - set(audit.ids))
 
     def test_real_ids_are_distinct_from_data_attributes(self):
         audit = inspect('<div id="a" data-id="a"></div><p data-id="a"></p>')

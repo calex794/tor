@@ -59,15 +59,7 @@ pub(super) async fn select(
     };
     // Collection previews already apply live age and preference filters before
     // counting and selecting covers. The legacy package filter stays Basic-only.
-    let mut ids = result
-        .packages
-        .iter()
-        .flat_map(|package| package.book_ids.iter().copied())
-        .collect::<Vec<_>>();
-    // Deduplicate only the authorization lookup keys. The package's own
-    // order, composition and displayed count remain unchanged.
-    ids.sort_unstable();
-    ids.dedup();
+    let ids = package_keys(&result.packages);
     match PgShowcases::new(pool)
         .with_session_digest(digest)
         .home_preview_ids(&ids)
@@ -83,6 +75,18 @@ pub(super) async fn select(
         Err(_) => result.packages.clear(),
     }
     result
+}
+
+fn package_keys(packages: &[LayerHomePreview]) -> Vec<i64> {
+    let mut ids = packages
+        .iter()
+        .flat_map(|package| package.book_ids.iter().copied())
+        .collect::<Vec<_>>();
+    // Deduplicate only the authorization lookup keys. The package's own
+    // order, composition and displayed count remain unchanged.
+    ids.sort_unstable();
+    ids.dedup();
+    ids
 }
 
 fn previews(ids: &[i64], covers: &HashSet<u64>) -> String {
@@ -148,6 +152,26 @@ pub(super) fn collections(rows: &[CollectionHomePreview], covers: &HashSet<u64>)
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn overlapping_packages_share_lookup_keys_and_keep_display_order() {
+        let packages = (1..=8)
+            .map(|id| LayerHomePreview {
+                id,
+                title: String::new(),
+                owner_name: String::new(),
+                term_kind: "prepaid_30d".into(),
+                visible_count: 7,
+                book_ids: vec![30, 20, 10, id],
+            })
+            .collect::<Vec<_>>();
+        let keys = package_keys(&packages);
+        assert_eq!(keys, vec![1, 2, 3, 4, 5, 6, 7, 8, 10, 20, 30]);
+        for package in packages {
+            assert_eq!(package.book_ids, vec![30, 20, 10, package.id]);
+            assert_eq!(package.visible_count, 7);
+        }
+    }
 
     #[test]
     fn previews_are_escaped_group_links_not_book_observations() {
