@@ -39,11 +39,16 @@ module.exports = async function fixtureAudit(context, base, out, name, width, he
         check:async label => {
           const manage=page.locator('.tor-collection-manage');
           assert.ok(await manage.isVisible(),label+': owner management missing');
+          // A grid item blockifies inline-flex to flex. Closed details also
+          // hide the delete control; require shared classes on all actions
+          // and inspect computed geometry only on the visible buttons.
           const actions=await manage.locator('button[type="submit"]').evaluateAll(nodes =>
             nodes.map(node=>({shared:node.classList.contains('ui-button'),
+              visible:node.getClientRects().length>0,
               display:getComputedStyle(node).display})));
           assert.ok(actions.length >= 3 && actions.every(action=>action.shared &&
-            action.display==='inline-flex'),label+': unstyled management button');
+            (!action.visible || ['flex','inline-flex'].includes(action.display))),
+            label+': unstyled management button '+JSON.stringify(actions));
           for (const action of ['Сохранить','Найти']) {
             const button=manage.getByRole('button',{name:action,exact:true});
             const box=await button.boundingBox();
@@ -89,6 +94,7 @@ module.exports = async function fixtureAudit(context, base, out, name, width, he
         [personalScreens[0],book],[personalScreens[1],book+'/edit'],
         [personalScreens[2],book+'/chapters/new'],[personalScreens[3],chapter],
         [personalScreens[4],chapter+'/edit'],['/personal-books','/personal-books'],
+        ['/personal-books/new','/personal-books/new'],
       ],'private-reader-fixture');
     } catch (error) {
       missed(personalScreens,name,width,error);

@@ -4,6 +4,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
+const { reviewPrivateMatrix } = require('./ui_private_matrix.cjs');
 const readerTargets = [
   [
     "/collections",
@@ -94,6 +95,18 @@ const readerTargets = [
     "/me/library/1/saved"
   ]
 ];
+
+// All seven implemented personal-book routes already use this disposable
+// fixture. Extend their current captures in place, not via a second journey.
+const personalMatrices = new Map([
+  ['/personal-books', 'list'],
+  ['/personal-books/new', 'new-book'],
+  ['/personal-books/{id}', 'detail'],
+  ['/personal-books/{id}/edit', 'edit-book'],
+  ['/personal-books/{id}/chapters/new', 'new-chapter'],
+  ['/personal-books/{id}/chapters/{chapter_id}', 'read-chapter'],
+  ['/personal-books/{id}/chapters/{chapter_id}/edit', 'edit-chapter'],
+]);
 
 const requiredLayouts = new Map([
   ['private-reader-fixture /personal-books/{id}/chapters/{chapter_id}', 'chapter'],
@@ -189,17 +202,20 @@ module.exports = async function captureAudit(context, base, out, name, width, he
 
   await fs.mkdir(out,{recursive:true});
   const page = await context.newPage();
-  const deadline = Date.now() + 75000;
+  // The seven personal matrices add captures, not network journeys.
+  const deadline = Date.now() + (fixture === 'private-reader-fixture' &&
+    targets.some(([id]) => personalMatrices.has(id)) ? 120000 : 75000);
   try {
     await page.setViewportSize({width,height});
     await page.emulateMedia({colorScheme:'light'});
     for (const [id, route] of targets) {
       const required = requiredLayouts.get(fixture + ' ' + id);
+      const personal = fixture === 'private-reader-fixture' && personalMatrices.get(id);
       const record = {screen_id:'GET ' + id, width, height,
         fixture, preferred_theme:'light'};
       if (Date.now() > deadline) {
         console.log('ENOT_UI_CAPTURE ' + JSON.stringify({...record,result:'budget_exhausted'}));
-        if (required) assert.fail('Required layout timed out: ' + id);
+        if (required || personal) assert.fail('Required layout timed out: ' + id);
         continue;
       }
       try {
@@ -208,7 +224,7 @@ module.exports = async function captureAudit(context, base, out, name, width, he
         const exact = page.url() === base + route && !response?.request().redirectedFrom();
         if (http !== 200 || !exact || !response.headers()['content-type']?.includes('text/html')) {
           console.log('ENOT_UI_CAPTURE ' + JSON.stringify({...record,http,result:exact?'not_html_200':'redirected'}));
-          if (required) assert.fail('Required layout unavailable: ' + id);
+          if (required || personal) assert.fail('Required layout unavailable: ' + id);
           continue;
         }
         await page.evaluate(() => window.scrollTo(0,0));
@@ -226,9 +242,41 @@ module.exports = async function captureAudit(context, base, out, name, width, he
           animations:'disabled',timeout:5000});
         console.log('ENOT_UI_CAPTURE ' + JSON.stringify({...record,http,result:'captured',filename,...layout}));
         if (required) await checkLayout(page, required, layout, width);
+        if (personal) {
+          const headers = response.headers();
+          assert.ok((headers['cache-control'] || '').includes('no-store'),
+            personal + ': private page cache weakened');
+          assert.ok((headers['content-security-policy'] || '').includes("script-src 'none'"),
+            personal + ': private page CSP weakened');
+          await reviewPrivateMatrix(page, {
+            surface:'personal-books',variant:personal,width,out,
+            check:async label => {
+              if (personal.startsWith('new-') || personal.startsWith('edit-')) {
+                const form=page.locator('main form.tor-personal-form');
+                assert.equal(await form.count(),1,label+': private editor missing');
+                assert.equal(await form.locator('input[name="csrf_token"]').count(),1,
+                  label+': protected editor missing CSRF');
+                for (const control of [form.locator('input[name="title"]'),
+                  form.locator('textarea'),form.locator('button[type="submit"]')]) {
+                  const box=await control.boundingBox();
+                  assert.ok(box && box.width>0 && box.height>0 && box.x>=-1 &&
+                    box.x+box.width<=page.viewportSize().width+1,
+                    label+': editor control is missing or clipped');
+                }
+              }
+              if (personal==='read-chapter') {
+                const wrap=await page.locator('pre.reader-piece__text').evaluate(node=>{
+                  const css=getComputedStyle(node);
+                  return [css.whiteSpace,css.overflowWrap];
+                });
+                assert.deepEqual(wrap,['pre-wrap','anywhere'],label+': chapter wrapping');
+              }
+            }
+          });
+        }
       } catch (error) {
         console.log('ENOT_UI_CAPTURE ' + JSON.stringify({...record,result:'browser_error',error_type:error.name}));
-        if (required) throw error;
+        if (required || personal) throw error;
       }
     }
   } finally { await page.close(); }

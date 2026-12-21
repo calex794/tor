@@ -148,3 +148,29 @@ suite instead of being logged only. No new workflow or database change.
 
 This is a focused candidate; full visual parity of all inventory rows
 remains unverified. No main merge or VPS change.
+
+## Sixth slice: collection assertion and remaining native reader surfaces
+
+The fifth slice passed Repository rules, FALLBACK EDGE and the public
+browser job. Its reader-browser failure at collection-owner-light-1440
+was caused by a too-narrow display assertion: grid items blockify
+inline-flex to flex. Accept either computed flex display for visible
+shared buttons and still require the shared class on all submit buttons.
+Keep hidden deletion, CSRF, revision and geometry checks. No change to
+the new library or collection presentation in this slice. The existing
+24 shelf states still have to complete on the candidate.
+
+Reuse the seven already implemented owner-only personal book/chapter
+routes and the real mail fixtures. Extend each personal screen across
+four widths and both system themes (56 cases), with original private
+response headers, editor geometry/CSRF and reader wrapping. Require
+capture rather than just logging a missed personal screen. Extend
+the existing authenticated visitor profile, direct conversation and
+unread mail notification captures (24 cases). The existing data and
+permission journeys remain the authority; the additional matrices do
+not add users, mutations or a new workflow. All new screenshots contain
+only disposable fixture data.
+
+The 80 new states and the collection fix require exact-head CI.
+This does not certify every screen in the inventory or conclude UI-04.
+No production or main change.
