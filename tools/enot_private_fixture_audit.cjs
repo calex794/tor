@@ -3,6 +3,7 @@
 // No changes to the runtime, no public publications and no real account data.
 const assert = require('node:assert/strict');
 const capture = require('./enot_reader_audit.cjs');
+const { reviewPrivateMatrix } = require('./ui_private_matrix.cjs');
 
 const personalScreens = ["/personal-books/{id}","/personal-books/{id}/edit","/personal-books/{id}/chapters/new","/personal-books/{id}/chapters/{chapter_id}","/personal-books/{id}/chapters/{chapter_id}/edit"];
 const publicTargets = [["/books/{id}/like","/books/1/like"],["/books/{id}/report","/books/1/report"],["/books/{id}/room","/books/1/room"],["/books/{id}/share","/books/1/share"],["/me/books/{id}/rate","/me/books/1/rate"],["/reader/{id}/thanks","/reader/101/thanks"]];
@@ -32,10 +33,41 @@ module.exports = async function fixtureAudit(context, base, out, name, width, he
         form.locator('button[type=submit]').click()]);
       const collection = new URL(page.url()).pathname;
       assert.match(collection,/^\/collections\/[1-9][0-9]*$/);
+      await page.setViewportSize({width,height});
+      await reviewPrivateMatrix(page, {
+        surface:'collection', variant:'owner', width, out,
+        check:async label => {
+          const manage=page.locator('.tor-collection-manage');
+          assert.ok(await manage.isVisible(),label+': owner management missing');
+          const actions=await manage.locator('button[type="submit"]').evaluateAll(nodes =>
+            nodes.map(node=>({shared:node.classList.contains('ui-button'),
+              display:getComputedStyle(node).display})));
+          assert.ok(actions.length >= 3 && actions.every(action=>action.shared &&
+            action.display==='inline-flex'),label+': unstyled management button');
+          for (const action of ['Сохранить','Найти']) {
+            const button=manage.getByRole('button',{name:action,exact:true});
+            const box=await button.boundingBox();
+            assert.ok(box && box.width>0 && box.height>=36,label+': unusable '+action);
+          }
+          assert.equal(await manage.locator('form[method="post"]')
+            .filter({has:page.locator('input[name="csrf_token"]')}).count(),
+            await manage.locator('form[method="post"]').count(),
+            label+': protected forms missing CSRF');
+          assert.ok(await manage.locator('input[name="expected_revision"]').count()>=2,
+            label+': revision guards missing');
+          assert.ok(await manage.locator('input[name="title"].ui-input').isVisible(),
+            label+': title field missing');
+          assert.ok(await manage.locator('select[name="visibility"].ui-select').isVisible(),
+            label+': visibility field missing');
+        }
+      });
       await capture(context,base,out,name,width,height,[
         ['/collections/{id}',collection], ['/collections','/collections'],
       ],'private-reader-fixture');
-    } catch (error) { missed(['/collections/{id}'],name,width,error); }
+    } catch (error) {
+      missed(['/collections/{id}'],name,width,error);
+      throw error;
+    }
     try {
       assert.equal((await page.goto(base+'/personal-books/new')).status(),200);
       const form = page.locator('form[action="/personal-books/new"]');

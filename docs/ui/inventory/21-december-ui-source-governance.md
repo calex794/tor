@@ -123,3 +123,28 @@ or browser workflow is deliberately introduced.
 These are candidate changes, not a claim of new green CI or full manual
 parity. Only selected baseline screenshots were reviewed; all approved
 families and remaining routes still need evidence. VPS/main untouched.
+
+## Fifth slice: compact saved shelf and collection controls
+
+61ceaa8b passed Repository rules, FALLBACK EDGE and all 25 Integration
+jobs. The Purchased V1 Recovery retry resolved the external PostgreSQL
+ECR pull limit without a source change. All 92 matrix cases passed.
+
+Review of the actual 320px saved shelf (run 50703405761) showed
+unnecessarily tall stacked filters. Keep all four search/state/age/sort
+fields, favorites and native GET actions visible: consolidate the
+existing two-column desktop grid and retain it on narrow widths, with
+smaller gaps and bounded text. Remove obsolete grid overrides rather
+than adding another cascade layer. Browser checks extend the existing
+24 saved shelf cases with paired-field alignment and action visibility.
+
+The collection owner panel had plain submit buttons despite existing
+approved form components. Reuse shared ui-input/select/textarea/button
+classes, with ghost destructive actions, without altering methods,
+URLs, input names, CSRF, revision guards, rating stars or permissions.
+The existing synthetic collection fixture now runs eight theme/width
+states in the same authenticated session; failures block its browser
+suite instead of being logged only. No new workflow or database change.
+
+This is a focused candidate; full visual parity of all inventory rows
+remains unverified. No main merge or VPS change.
