@@ -190,7 +190,18 @@ pub(super) async fn verify(
         ),
     );
     let reviewer_cookie = reviewer_token.as_str();
+    // The acquired book must stay on the acquisition tab after bookmarking.
+    let acquisition_link = format!("href=\"/me/library/{book}/saved\"");
+    let before =
+        html_body(private_get(app, "/me/library?view=purchased", Some(buyer_cookie)).await).await;
+    assert!(before.contains(&acquisition_link));
     save_free_v1_before_removal(app, url, book, free_chapter, buyer_cookie, csrf).await;
+    let after =
+        html_body(private_get(app, "/me/library?view=purchased", Some(buyer_cookie)).await).await;
+    assert!(after.contains(&acquisition_link));
+    let stranger =
+        html_body(private_get(app, "/me/library?view=purchased", Some(stranger_cookie)).await).await;
+    assert!(!stranger.contains(&acquisition_link));
     // A separate active paid Layer CURRENT term is not a pinned direct V1.
     let active_layer = super::br060_layer_after_delete::before_deletion(
         app,

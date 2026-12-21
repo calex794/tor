@@ -35,7 +35,9 @@ pub(super) fn book_art_with_controls(
     } else {
         ""
     };
-    format!(r#"<div class="library-book-art"{hidden}><span class="library-book-art__spine" aria-hidden="true"></span><span class="library-book-art__glyph" aria-hidden="true">✦</span>{image}{controls}</div>"#)
+    format!(
+        r#"<div class="library-book-art"{hidden}><span class="library-book-art__spine" aria-hidden="true"></span><span class="library-book-art__glyph" aria-hidden="true">✦</span>{image}{controls}</div>"#
+    )
 }
 
 /// This heart is a private shelf favorite, not a public book reaction.

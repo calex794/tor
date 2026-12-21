@@ -76,3 +76,21 @@ Added C08 tests for one-field favorites, CSRF, other-actor denial and
 retention of the reading label; renderer tests for accessible overlay
 controls. Exact-head compilation, browser/PG acceptance and actual
 purchase-backed regression fixture remain pending. No VPS changes.
+
+## Verification repair
+
+The last candidate passed PERF-STATIC but the ordinary integration
+preflight stopped on one rustfmt difference. The RIL guard also rejected
+the shared preference update because it only recognized the former inline
+SQL. Keep its ownership, live-session, age and CSRF proof requirements:
+now require both exact actor-bound handler calls, both exact delegates
+with distinct state-update flags, and the same SQL eligibility, digest and
+bind checks in the shared mutation. Added negative tests for a wrong actor,
+wrong delegated digest and overwrite of the existing reading state.
+The route and policy registry are unchanged.
+
+Added native Chromium clicks for both cover controls and preservation of
+the reading state; extended the existing real paid/free ordinary-deletion
+fixture to assert that a direct purchase remains visible in Acquisitions
+before and after saving the book, and not for a stranger. These are new
+assertions, not passed results. Await exact-head CI before further scope.

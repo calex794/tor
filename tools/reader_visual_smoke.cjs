@@ -588,6 +588,28 @@ async function inspect(page, name, where) {
         name + ': explicit reading state not persisted');
       assert(await shelfCard.getByRole('checkbox', { name: 'Избранное' }).isChecked(),
         name + ': private favorite not persisted');
+      const cover = shelfCard.locator('.library-book-art');
+      const heartOff = cover.getByRole('button', { name: 'Убрать из избранного' });
+      assert(await heartOff.getAttribute('aria-pressed') === 'true',
+        name + ': saved cover heart must reflect the actual favorite');
+      await heartOff.click();
+      await page.waitForURL('**/me/library?view=saved');
+      assert(await shelfCard.locator('select[name="reading_state"]').inputValue() === 'planned',
+        name + ': favorite-only update changed reading state');
+      assert(!await shelfCard.locator('.library-v10__preferences').getByRole('checkbox', { name: 'Избранное' }).isChecked(),
+        name + ': favorite-only update not persisted');
+      await cover.getByRole('button', { name: 'Добавить в избранное' }).click();
+      await page.waitForURL('**/me/library?view=saved');
+      assert(await cover.getByRole('button', { name: 'Убрать из избранного' }).getAttribute('aria-pressed') === 'true',
+        name + ': favorite did not return');
+      await cover.getByRole('button', { name: 'Подписаться на обновления', exact: true }).click();
+      await page.waitForURL('**/me/library?view=saved');
+      assert(await cover.getByRole('button', { name: 'Отписаться от обновлений', exact: true }).getAttribute('aria-pressed') === 'true',
+        name + ': cover follow not persisted');
+      await cover.getByRole('button', { name: 'Отписаться от обновлений', exact: true }).click();
+      await page.waitForURL('**/me/library?view=saved');
+      assert(await cover.getByRole('button', { name: 'Подписаться на обновления', exact: true }).isVisible(),
+        name + ': cover unfollow not persisted');
       const shelfFilters = page.getByRole('form', { name: 'Фильтры сохранённых книг' });
       await libraryTabs.getByRole('link', { name: 'В планах', exact: true }).click();
       await page.waitForURL('**/me/library?view=saved&shelf_state=planned');
