@@ -1462,6 +1462,31 @@ class WorkflowWiringTests(unittest.TestCase):
             self.assertTrue((fixture / name).is_file())
         self.assertNotIn("flow-reading-session.yml", (WORKFLOWS / CI_WORKFLOW).read_text())
 
+    def test_protection_core_lab_is_scoped_read_only_and_full_on_review(self):
+        text = (WORKFLOWS / "protection-core-lab.yml").read_text()
+        self.assertEqual(set(job_sections(text)), {"compare"})
+        for required in (
+            "  workflow_dispatch:", "  pull_request:", "contents: read",
+            "types: [opened, synchronize, reopened, ready_for_review]",
+            "inputs.samples || (github.event.action == 'ready_for_review' && '100000') || '100'",
+            "github.event.pull_request.head.repo.full_name == github.repository",
+            "persist-credentials: false", "cargo fmt --all -- --check",
+            "cargo test --locked -p tor-reading --lib domain::watermark",
+            "cargo build --locked --release -p tor-reading --example watermark_lab",
+            "if: env.SAMPLES == '100000'", "watermark_compression_report.py",
+            "watermark_format_matrix.py", "heaptrack_print",
+            "always() && !cancelled()", "actions/upload-artifact@v4",
+        ):
+            self.assertIn(required, text)
+        for forbidden in (
+            "contents: write", "pull_request_target:", "secrets.",
+            "secrets:", "  push:", "ssh ", "BASE_URL", "DATABASE_URL",
+            "continue-on-error:", "sudo systemctl",
+        ):
+            self.assertNotIn(forbidden, text)
+        self.assertNotIn("protection-core-lab.yml",
+                         (WORKFLOWS / CI_WORKFLOW).read_text())
+
     def test_no_unknown_workflows_or_missing_harness(self):
         known = ({filename for filename, _ in SUITES.values()}
                  | {CI_WORKFLOW, "rules.yml", "ci-selection.yml", "tor-nightly.yml",
@@ -1469,7 +1494,7 @@ class WorkflowWiringTests(unittest.TestCase):
                     "perf-static-pack-cpu.yml", "rust-modernization-audit.yml",
                     "tor-rust-fuzz.yml", "tor-global-coverage.yml", "tor-fuzz-mutation.yml",
                     "flow-reading-mutations.yml", "flow-next-real-ttl.yml",
-                    "flow-reading-session.yml", "ci-closed-pr.yml"}
+                    "flow-reading-session.yml", "ci-closed-pr.yml", "protection-core-lab.yml"}
                  | MANUAL_WORKFLOWS | BUILD_ONLY_WORKFLOWS | PERFORMANCE_WORKFLOWS | ISOLATED_GATEWAY_WORKFLOWS | ACCEPTANCE_WORKFLOWS)
         self.assertEqual({p.name for p in WORKFLOWS.glob("*.yml")}, known)
         self.assertEqual(set(SUITES), set(SUITE_JOB_IDS))

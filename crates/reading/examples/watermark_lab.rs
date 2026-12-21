@@ -88,7 +88,11 @@ fn run(samples: usize, scheme: Scheme, dir: &Path) {
         std::fs::write(dir.join(format!("{size}-source.txt")), &source).unwrap();
         for account in 1..=32 {
             let text = marked(&source, account, scheme);
-            std::fs::write(dir.join(format!("{size}-marked-{account}.txt")), text.as_str()).unwrap();
+            std::fs::write(
+                dir.join(format!("{size}-marked-{account}.txt")),
+                text.as_str(),
+            )
+            .unwrap();
         }
     }
 }

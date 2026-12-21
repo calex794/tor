@@ -1,6 +1,7 @@
 name: PROTECTION CORE lab (advisory)
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - '.github/workflows/protection-core-lab.yml'
       - 'crates/reading/src/domain/watermark.rs'
@@ -28,7 +29,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
-      SAMPLES: ${{ inputs.samples || '100' }}
+      SAMPLES: ${{ inputs.samples || (github.event.action == 'ready_for_review' && '100000') || '100' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -37,6 +38,8 @@ jobs:
         with:
           toolchain: '1.100.1'
           components: rustfmt
+      - name: Rust formatting
+        run: cargo fmt --all -- --check
       - name: Install offline lab tools
         run: |
           sudo apt-get update
@@ -62,6 +65,8 @@ jobs:
             /usr/bin/time -v -o "$root/$variant-process.txt" \
               "$bin" bench "$variant" "$SAMPLES" "$root/$variant-fixtures" \
               | tee "$root/$variant-timing.csv"
+            cat "$root/$variant-process.txt"
+            echo "Compression medians: $variant"
             /usr/bin/python3 tools/watermark_compression_report.py "$root/$variant-fixtures" \
               > "$root/$variant-compression.csv"
           done
@@ -72,8 +77,8 @@ jobs:
           /usr/bin/python3 tools/watermark_format_matrix.py \
             target/release/examples/watermark_lab "$root/formats" \
             | tee "$root/format-matrix.csv"
-      - name: Allocation profiles (manual full run only)
-        if: github.event_name == 'workflow_dispatch' && inputs.samples == '100000'
+      - name: Allocation profiles (full acceptance only)
+        if: env.SAMPLES == '100000'
         run: |
           set -euo pipefail
           sudo apt-get install -y --no-install-recommends heaptrack
