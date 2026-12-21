@@ -431,3 +431,29 @@ checking the radio/label geometry, fieldset bounds, exact four values
 and one checked choice. Exercise ArrowDown/ArrowUp locally and restore
 the original choice without POST. Email proof transport remains untested
 by this visual slice. New screenshots and exact-head CI still required.
+
+## Final mobile first-screen review (legacy forms)
+
+The accepted run 50808582865 supplies both nonempty desktop/mobile PNG
+entries for all 166 registered screens, matched within individual archives
+across its ten relevant browser artifacts. Reviewed the first viewport of
+all 166 mobile captures as contact sheets. This is not a full-page,
+all-theme, desktop or approved-template parity certificate. Protected
+fixture regions deliberately masked by the test are not defects.
+
+Five observed legacy control groups remain after the separately submitted
+notification preference correction: book report, group invitation,
+related books, pending team invitation, and G-09 diagnostic controls.
+Use existing shared input/select/textarea/button and action-layout classes,
+preserving every POST destination, hidden CSRF, command key, value,
+membership rule and operator permission. The book report's labels now
+explicitly identify their controls. G-09 panels remain diagnostic-only;
+no extra S3 operations or repository reads are introduced. Reuse existing
+real fixture GETs at desktop/mobile widths to require shared classes,
+visible geometry and protected forms; no new POST is added. No acceptance
+claim before exact-head CI.
+
+Prior exact-head PG load evidence: the real optional selector had all three
+pool connections held, skipped 32 selections in 138 microseconds total,
+then resumed after release. This is not HTTP throughput evidence. The
+full isolated HTTP load workflow still requires a separate run. 

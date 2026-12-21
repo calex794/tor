@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { reviewPrivateMatrix } = require('./ui_private_matrix.cjs');
+const { assertStyledPostForms } = require('./enot_form_roles.cjs');
 const readerTargets = [
   [
     "/collections",
@@ -115,6 +116,9 @@ const requiredLayouts = new Map([
   ['existing-author /me/teams/{id}/analytics', 'analytics'],
   ['existing-admin /odmen/system-mail', 'system-mail'],
   ['existing-reader /me/notification-settings', 'notification-settings'],
+  ['existing-reader /books/{id}/report', 'book-report'],
+  ['existing-reader /mail/groups/{id}/invite', 'group-invite'],
+  ['existing-author /me/books/{id}/settings/related', 'related-books'],
 ]);
 
 async function checkNotificationChoices(page, label) {
@@ -151,7 +155,14 @@ async function checkLayout(page, kind, layout, width) {
   assert.equal(layout.viewport, width, kind + ': unexpected viewport');
   assert.ok(layout.scroll_width <= layout.viewport + 1,
     kind + ': page overflows ' + JSON.stringify(layout));
-  if (kind === 'chapter') {
+  const sharedForms = {
+    'book-report': 'main form[method="post"][action$="/report"]',
+    'group-invite': 'main form[method="post"][action*="/invite"]',
+    'related-books': 'main form[method="post"][action*="/settings/related/"]',
+  };
+  if (Object.hasOwn(sharedForms, kind)) {
+    await assertStyledPostForms(page, sharedForms[kind], kind + '-' + width);
+  } else if (kind === 'chapter') {
     const wrap = await page.locator('pre.reader-piece__text').evaluate(node => {
       const style = getComputedStyle(node);
       return [style.whiteSpace, style.overflowWrap];

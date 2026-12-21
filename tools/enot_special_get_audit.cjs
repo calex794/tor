@@ -4,6 +4,7 @@
 const assert=require('node:assert/strict');
 const fs=require('node:fs/promises');
 const path=require('node:path');
+const {assertStyledPostForms}=require('./enot_form_roles.cjs');
 const origin='http://127.0.0.1:3098';
 const allowed=new Set([
   '/odmen/storage/g09', '/odmen/storage/s3',
@@ -45,6 +46,9 @@ async function capturePage(page,id,actual,width,height){
   await page.setViewportSize({width,height});
   await page.emulateMedia({colorScheme:'light'});
   await page.evaluate(()=>window.scrollTo(0,0));
+  if(id==='/odmen/storage/g09'){
+    await assertStyledPostForms(page,'main form[method="post"][action^="/odmen/storage/g09/"]','g09-'+width);
+  }
   const out=process.env.TOR_ENOT_AUDIT_SHOTS;
   await fs.mkdir(out,{recursive:true});
   const slug=id.replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');

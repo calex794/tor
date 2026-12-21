@@ -106,9 +106,9 @@ fn action_button(
 ) {
     write!(
         body,
-        "<form method=\"post\" action=\"/odmen/storage/g09/{}/{}/{}\">
+        "<form method=\"post\" action=\"/odmen/storage/g09/{}/{}/{}\" class=\"author-editor__actions\">
         <input type=\"hidden\" name=\"csrf_token\" value=\"{}\">
-        <button type=\"submit\">{}</button></form>",
+        <button type=\"submit\" class=\"ui-button\">{}</button></form>",
         slug(direction),
         scope.kind(),
         action,
@@ -233,7 +233,7 @@ async fn page(State(state): State<OperatorState>, headers: HeaderMap) -> Respons
                     }
                 };
             write!(body,
-                "<section><h2>{} — {}</h2><p>{}</p><p>Цикл: {}; контрольная точка UTC: {}; аренда: {}</p>",
+                "<section class=\"me-now-card\"><h2>{} — {}</h2><p>{}</p><p>Цикл: {}; контрольная точка UTC: {}; аренда: {}</p>",
                 match direction { Direction::Forward => "S3 → PostgreSQL", Direction::Reverse => "PostgreSQL → S3", Direction::Body => "GET/SHA-256 шифротекста" },
                 if scope == PrivateScope::Chapter { "главы" } else { "изображения глав" },
                 description,
