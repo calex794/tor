@@ -164,6 +164,17 @@ pub(super) async fn my_library(
         .chain(saved.items.iter().map(|book| book.book_id))
         .chain(purchase_books.items.iter().map(|book| book.book_id))
         .chain(updates.items.iter().map(|release| release.book_id))
+        .chain(all_books.iter().flat_map(|page| {
+            page.items
+                .iter()
+                .filter(|book| !book.ordinary_deleted && !book.pending_deletion)
+                .map(|book| book.book_id)
+        }))
+        .chain(
+            history
+                .iter()
+                .flat_map(|page| page.items.iter().map(|item| item.book_id)),
+        )
         .filter_map(|id| u64::try_from(id).ok())
         .collect::<Vec<_>>();
     cover_book_ids.sort_unstable();
@@ -230,13 +241,13 @@ pub(super) async fn my_library(
     if view == Some("all") {
         page.0 = page.0.replace(
             "<!--LIBRARY_ALL_BOOKS-->",
-            &pages::library::all_books_cards(all_books.as_ref()),
+            &pages::library::all_books_cards(all_books.as_ref(), &confirmed_covers),
         );
     }
     if view == Some("history") {
         page.0 = page.0.replace(
             "<!--LIBRARY_READING_HISTORY-->",
-            &pages::library::history_cards(history.as_ref()),
+            &pages::library::history_cards(history.as_ref(), &confirmed_covers),
         );
     }
     // Per-version read receipts are held by E-08 and never overwrite

@@ -4,6 +4,7 @@ use axum::response::Html;
 use std::fmt::Write;
 mod all_books_ui;
 mod history_ui;
+mod navigation;
 pub(crate) use all_books_ui::all_books_cards;
 mod shelf_ui;
 pub(crate) use history_ui::history_cards;
@@ -256,44 +257,7 @@ fn my_library_inner(
         _ => "reading",
     };
     let selected = requested;
-    // V10 groups only the views that have a real actor-scoped projection.
-    // More reading states require their own persisted semantics; no demo counts.
-    let groups: [(&str, &[(&str, &str)]); 3] = [
-        (
-            "Библиотека",
-            &[
-                ("all", "Все книги"),
-                ("reading", "Читаю"),
-                ("saved", "Сохранено"),
-            ],
-        ),
-        (
-            "Отслеживание",
-            &[("updates", "Обновления"), ("history", "История")],
-        ),
-        ("Аккаунт", &[("purchased", "Куплено")]),
-    ];
-    let mut nav = String::new();
-    for (group, tabs) in groups {
-        write!(
-            nav,
-            "<div class=\"library-v10__nav-group\"><span class=\"library-v10__nav-label\">{group}</span>"
-        )
-        .expect("write library group");
-        for (key, label) in tabs {
-            let current = if *key == selected {
-                " aria-current=\"page\""
-            } else {
-                ""
-            };
-            write!(
-                nav,
-                "<a class=\"library-tab\" href=\"/me/library?view={key}\"{current}>{label}</a>"
-            )
-            .expect("write library nav");
-        }
-        nav.push_str("</div>");
-    }
+    let nav = navigation::render(selected, shelf.map(|view| view.filter));
     let shelf_controls = if selected == "saved" {
         shelf.map_or_else(String::new, shelf_ui::filter_form)
     } else {
@@ -318,7 +282,7 @@ fn my_library_inner(
         }
     };
     let purchased_link = if purchased_available {
-        "<a href=\"/me/purchases\">Мои купленные главы</a>"
+        "<a href=\"/me/purchases\">Мои приобретения</a>"
     } else {
         ""
     };

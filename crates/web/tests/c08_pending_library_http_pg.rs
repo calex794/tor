@@ -180,6 +180,8 @@ async fn c_08_pending_deletion_bookmark_survives_in_private_http_and_json() {
     let all = body(all).await;
     assert!(all.contains("Все книги библиотеки"));
     assert!(all.contains("Архив &lt;script&gt;"));
+    assert!(all.contains("library-history-card\"><div class=\"library-book-art"));
+    assert!(!all.contains(&format!("/covers/{book}/card.webp")));
     assert!(all.contains(r#"view=all&amp;layout=compact"#));
     let history = call(&app, "GET", "/me/library?view=history", &cookie, "").await;
     assert_eq!(history.status(), StatusCode::OK);
@@ -243,6 +245,32 @@ async fn c_08_pending_deletion_bookmark_survives_in_private_http_and_json() {
     assert!(html.contains("name=\"favorite\" value=\"1\" checked"));
     assert!(html.contains("&amp;shelf_state=read&amp;shelf_favorite=1"));
     assert!(html.contains(r#"value="title" selected"#));
+    let favorite_page = body(
+        call(
+            &app,
+            "GET",
+            "/me/library?view=saved&shelf_favorite=1",
+            &cookie,
+            "",
+        )
+        .await,
+    )
+    .await;
+    assert!(favorite_page.contains("shelf_favorite=1\" aria-current=\"page\""));
+    assert!(favorite_page.contains("Архив &lt;script&gt;"));
+    let status_page = body(
+        call(
+            &app,
+            "GET",
+            "/me/library?view=saved&shelf_state=read",
+            &cookie,
+            "",
+        )
+        .await,
+    )
+    .await;
+    assert!(status_page.contains("shelf_state=read\" aria-current=\"page\""));
+    assert!(status_page.contains("Архив &lt;script&gt;"));
     assert!(html.contains("&amp;shelf_age=basic&amp;shelf_sort=title"));
     let empty = body(
         call(

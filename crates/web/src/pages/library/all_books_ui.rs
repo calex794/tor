@@ -1,9 +1,9 @@
 //! Shared private library cards for the deduplicated direct-book projection.
-use super::escape_html;
-use std::fmt::Write;
+use super::{book_art, escape_html};
+use std::{collections::HashSet, fmt::Write};
 use tor_reading::services::library::all_books::AllLibraryBookPage;
 
-pub(crate) fn all_books_cards(page: Option<&AllLibraryBookPage>) -> String {
+pub(crate) fn all_books_cards(page: Option<&AllLibraryBookPage>, covers: &HashSet<u64>) -> String {
     let mut html = String::from(
         r#"<section class="library-pane" aria-labelledby="library-all-heading">
         <div class="library-pane-head"><h2 id="library-all-heading">Все книги библиотеки</h2></div>
@@ -35,9 +35,14 @@ pub(crate) fn all_books_cards(page: Option<&AllLibraryBookPage>) -> String {
                 .filter_map(|(present, label)| present.then_some(label))
                 .collect::<Vec<_>>()
                 .join(" · ");
+                let art = book_art(
+                    item.book_id,
+                    !item.ordinary_deleted && !item.pending_deletion,
+                    Some(covers),
+                );
                 write!(
                     html,
-                    r#"<article class="library-history-card"><div><h3>{heading}</h3><p>{labels}</p></div></article>"#
+                    r#"<article class="library-history-card">{art}<div><h3>{heading}</h3><p>{labels}</p></div></article>"#
                 )
                 .expect("write library book");
             }
@@ -74,12 +79,36 @@ mod tests {
             }],
             next_before: Some(7),
         };
-        let html = all_books_cards(Some(&page));
+        let html = all_books_cards(Some(&page), &HashSet::from([7]));
         assert!(html.contains("&lt;script&gt;"));
         assert!(!html.contains("<script>"));
         assert!(!html.contains("/books/7"));
         assert!(html.contains("all_before=7"));
         assert!(html.contains("Есть прочитанные главы"));
-        assert!(all_books_cards(None).contains("временно недоступен"));
+        assert!(!html.contains("/covers/7/card.webp"));
+        assert!(html.contains("library-book-art__glyph"));
+        assert!(all_books_cards(None, &HashSet::new()).contains("временно недоступен"));
+    }
+
+    #[test]
+    fn all_books_only_renders_confirmed_public_covers() {
+        let mut page = AllLibraryBookPage {
+            items: vec![AllLibraryBook {
+                book_id: 7,
+                title: "Книга".to_owned(),
+                saved: true,
+                positioned: false,
+                completed: false,
+                purchased: false,
+                pending_deletion: false,
+                ordinary_deleted: false,
+            }],
+            next_before: None,
+        };
+        let covers = HashSet::from([7]);
+        assert!(all_books_cards(Some(&page), &covers).contains("/covers/7/card.webp"));
+        assert!(!all_books_cards(Some(&page), &HashSet::new()).contains("/covers/7/card.webp"));
+        page.items[0].pending_deletion = true;
+        assert!(!all_books_cards(Some(&page), &covers).contains("/covers/7/card.webp"));
     }
 }

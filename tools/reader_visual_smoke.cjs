@@ -520,7 +520,7 @@ async function inspect(page, name, where) {
       checkpoint = reportPhase('site_theme_navigation', name, checkpoint);
       await page.locator('#main').getByRole('link', { name: 'Моя библиотека' }).click();
       await page.waitForURL('**/me/library');
-      // UI-13: at 320 and 390px all four native GET tabs must fit without
+      // UI-13: at 320 and 390px all native GET tabs must fit without
       // hidden horizontal scrolling or a script-dependent overflow menu.
       const libraryTabs = page.getByRole('navigation', { name: 'Разделы библиотеки' });
       for (const checkWidth of (name === 'mobile' ? [390, 320] : [1440])) {
@@ -541,7 +541,7 @@ async function inspect(page, name, where) {
         }
         assert(await page.locator('.library-v10__main > .library-display-controls').count() === 1,
           name + ': layout choices must be in the results toolbar');
-        for (const label of ['Читаю', 'Сохранено', 'Обновления', 'Куплено']) {
+        for (const label of ['Все книги', 'Продолжить чтение', 'Сохранено', 'Читаю', 'В планах', 'Прочитано', 'Отложено', 'Брошено', 'Новые главы', 'Избранное', 'История чтения', 'Приобретения']) {
           const tab = libraryTabs.getByRole('link', { name: label, exact: true });
           const box = await tab.boundingBox();
           assert(box && box.x >= navBox.x - 1 &&
@@ -589,6 +589,12 @@ async function inspect(page, name, where) {
       assert(await shelfCard.getByRole('checkbox', { name: 'Избранное' }).isChecked(),
         name + ': private favorite not persisted');
       const shelfFilters = page.getByRole('form', { name: 'Фильтры сохранённых книг' });
+      await libraryTabs.getByRole('link', { name: 'В планах', exact: true }).click();
+      await page.waitForURL('**/me/library?view=saved&shelf_state=planned');
+      assert(await shelfCard.isVisible() && await libraryTabs.getByRole('link', { name: 'В планах', exact: true }).getAttribute('aria-current') === 'page', name + ': state shortcut lost');
+      await libraryTabs.getByRole('link', { name: 'Избранное', exact: true }).click();
+      await page.waitForURL('**/me/library?view=saved&shelf_favorite=1');
+      assert(await shelfCard.isVisible() && await libraryTabs.getByRole('link', { name: 'Избранное', exact: true }).getAttribute('aria-current') === 'page', name + ': favorite shortcut lost');
       await shelfFilters.getByRole('searchbox').fill('браузерной');
       await shelfFilters.locator('select[name="shelf_state"]').selectOption('planned');
       await shelfFilters.getByRole('checkbox', { name: 'Только избранное' }).check();
