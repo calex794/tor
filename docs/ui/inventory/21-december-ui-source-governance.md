@@ -370,3 +370,14 @@ Remove the extra form and its obsolete CSS. Require one search landmark
 in SSR and Chromium. Search by an actual public PostgreSQL book title
 at all four widths and in the no-JavaScript case, checking the result
 and draft exclusion. The catalog's separate filter form is unchanged.
+
+## Saved shelf at 320px
+
+In artifact 17403914265, the 320px standard and cards screenshots show
+a title wrapped at one or two characters per line. The cover, title and
+remove form competed for the same row. The page itself did not overflow.
+Let the direct remove form occupy its own row at up to 360px. Preserve
+the nested preferences and existing protected form. Measure the fixture
+title in all 24 library states, requiring at least 120px and at most
+four lines for that title. Check that the action follows the body on
+the narrow screen. There is no height limit or title clipping in CSS.

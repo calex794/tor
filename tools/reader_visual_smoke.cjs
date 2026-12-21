@@ -668,6 +668,25 @@ async function inspect(page, name, where) {
               await shelfFilters.getByRole('link', { name: 'Сбросить' }).isVisible(),
               label + ': filter actions missing');
             assert(await shelfCard.isVisible(), label + ': saved book disappeared');
+            // Page-level overflow passes even when the title has only a
+            // single glyph per line. Measure this known fixture in all 24 states.
+            const cardLayout = await shelfCard.evaluate(card => {
+              const bounds = selector => card.querySelector(selector).getBoundingClientRect();
+              const title = bounds('h3');
+              const body = bounds('.library-shelf-card__body');
+              const action = bounds(':scope > form');
+              return {
+                titleWidth: title.width,
+                lines: title.height / parseFloat(getComputedStyle(card.querySelector('h3')).lineHeight),
+                actionBelow: action.top >= body.bottom - 1
+              };
+            });
+            assert(cardLayout.titleWidth >= 120 && cardLayout.lines <= 4.1,
+              label + ': unreadable title ' + JSON.stringify(cardLayout));
+            assert(size > 360 || cardLayout.actionBelow,
+              label + ': remove action must follow the book details');
+            console.log('TOR_UI_SHELF ' + label + ' width=' + Math.floor(cardLayout.titleWidth) +
+              ' lines=' + Math.round(cardLayout.lines) + ' below=' + cardLayout.actionBelow);
             assert(await page.locator('form[action="/me/library/1/remove"] input[name="csrf_token"]').count() === 1,
               label + ': protected remove form missing');
             assert(await layoutNav.locator('a[aria-current="true"]').count() === 1,

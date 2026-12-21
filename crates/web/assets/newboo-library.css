@@ -162,7 +162,10 @@
 }
 @media (max-width: 360px) {
   .library-v2 .library-books-grid { grid-template-columns: 1fr; }
-  .library-v2 .library-shelf-card { flex-direction: row; align-items: flex-start; }
+  .library-v2 .library-shelf-card { flex-flow: row wrap; align-items: flex-start; }
+  /* The remove action is a third sibling of the cover and title. Give it
+     a separate row instead of squeezing the title down to one character. */
+  .library-v2 .library-shelf-card > form { flex: 1 1 100%; margin: 0; }
   .library-v2 .library-shelf-card .library-book-art { width: 84px; flex: 0 0 84px; }
 }
 
@@ -223,7 +226,7 @@
 .library-v2[data-tor-library-layout="compact"] .library-shelf-card h3 {
   font-size: 14px;
 }
-.library-v2[data-tor-library-layout="compact"] .library-shelf-card form {
+.library-v2[data-tor-library-layout="compact"] .library-shelf-card > form {
   margin: 0 0 0 auto;
 }
 
@@ -253,7 +256,7 @@
   .library-v2[data-tor-library-layout="compact"] .library-shelf-card {
     flex-wrap: wrap;
   }
-  .library-v2[data-tor-library-layout="compact"] .library-shelf-card form {
+  .library-v2[data-tor-library-layout="compact"] .library-shelf-card > form {
     flex: 1 1 100%; margin: 0;
   }
   .library-v2[data-tor-library-layout="compact"] .library-reading-card .button {
