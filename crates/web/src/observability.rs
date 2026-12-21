@@ -165,6 +165,7 @@ fn authorized(headers: &HeaderMap, token: Option<&str>) -> bool {
 
 fn collected_metrics(metrics: &HttpMetrics) -> String {
     let mut text = metrics.prometheus();
+    crate::admission::append_metrics(&mut text);
     text.push_str(
         &LOGIN_METRICS
             .get_or_init(LoginMetrics::default)

@@ -113,6 +113,16 @@ stat() {
         return result
 
 
+    def test_admission_is_explicit_and_never_implicitly_trusts_proxy_headers(self):
+        for mode in ("off", "observe", "enforce"):
+            self.install(f"TOR_ADMISSION_MODE={mode}\n")
+            self.assertEqual(self.guard().returncode, 0)
+        self.install("TOR_ADMISSION_MODE=observe\nTOR_AUTH_TRUST_NGINX_REAL_IP=1\n")
+        self.assertEqual(self.guard().returncode, 0)
+        for setting in ("TOR_ADMISSION_MODE=yes", "TOR_AUTH_TRUST_NGINX_REAL_IP=2"):
+            self.install(setting + "\n")
+            self.assertNotEqual(self.guard().returncode, 0)
+
     def test_canonical_plan_is_read_only_and_preserves_full_managed_profile(self):
         values = {
             "TOR_SEO_MODE": "public",

@@ -112,7 +112,11 @@ pub(super) async fn revoke(
             .revoke_other_owned_sessions(user, &session_token_digest(&token), &expected)
             .await
         {
-            Ok(Some(_)) => private_response(Redirect::to("/me/security/sessions"), &[]),
+            Ok(Some(_)) => {
+                crate::admission::forget_account(user);
+                crate::admission::verified(session_token_digest(&token), Some(user));
+                private_response(Redirect::to("/me/security/sessions"), &[])
+            }
             Ok(None) => private_response(StatusCode::NOT_FOUND, &[]),
             Err(_) => private_response(StatusCode::SERVICE_UNAVAILABLE, &[]),
         };
@@ -127,10 +131,15 @@ pub(super) async fn revoke(
         )
         .await
     {
-        Ok(Some(true)) => {
-            private_response(Redirect::to("/login"), &state.cookies.cleared_cookies())
+        Ok(Some(current)) => {
+            crate::admission::forget_account(user);
+            if current {
+                private_response(Redirect::to("/login"), &state.cookies.cleared_cookies())
+            } else {
+                crate::admission::verified(session_token_digest(&token), Some(user));
+                private_response(Redirect::to("/me/security/sessions"), &[])
+            }
         }
-        Ok(Some(false)) => private_response(Redirect::to("/me/security/sessions"), &[]),
         Ok(None) => private_response(StatusCode::NOT_FOUND, &[]),
         Err(_) => private_response(StatusCode::SERVICE_UNAVAILABLE, &[]),
     }
@@ -165,6 +174,7 @@ pub(super) async fn logout(
         if state.accounts.revoke_session(&digest).await.is_err() {
             return super::deny(StatusCode::SERVICE_UNAVAILABLE);
         }
+        crate::admission::verified(digest, None);
     }
     private_response(Redirect::to("/login"), &state.cookies.cleared_cookies())
 }

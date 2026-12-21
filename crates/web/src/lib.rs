@@ -13,6 +13,7 @@ use tor_books::{
 };
 use tor_reading::{repositories::PgReader, services::ReadingError};
 pub mod achievement_consumer;
+pub mod admission;
 mod auth;
 pub use auth::security_retention::start as start_account_security_retention;
 mod auth_cookies;
