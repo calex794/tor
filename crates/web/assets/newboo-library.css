@@ -424,6 +424,24 @@
 .library-v2 .library-card-meta__creator a { color: var(--primary-color); }
 .library-v2 .library-card-meta__age { color: var(--tor-danger-ink); font-weight: 700; }
 .library-v2 .library-card-meta__new { color: var(--primary-color); }
-.library-v2 .library-card-meta__follow { margin: 0; min-width: 0; }
-.library-v2 .library-card-meta__follow .button { max-width: 100%; white-space: normal; overflow-wrap: anywhere; text-align: center; font-size: 12px; }
-.library-v2 .library-card-meta__follow button[aria-pressed="true"] { color: var(--primary-color); }
+/* Native accessible heart and bell, above the decorative cover image. */
+.library-v2 .library-book-art__controls {
+  position: absolute; z-index: 2; right: 4px; bottom: 4px;
+  display: flex; flex-direction: column; gap: 4px;
+}
+.library-v2 .library-shelf-card .library-book-art__controls form { margin: 0; }
+.library-v2 .library-cover-action {
+  display: grid; place-items: center; box-sizing: border-box;
+  width: 30px; height: 30px; padding: 4px; border-radius: 7px;
+  color: var(--text-main); background: var(--bg-surface);
+  border: 1px solid var(--border-color); cursor: pointer;
+}
+.library-v2 .library-cover-action svg {
+  width: 18px; height: 18px; fill: none; stroke: currentColor;
+  stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round;
+}
+.library-v2 .library-cover-action[aria-pressed="true"] { color: var(--primary-color); }
+.library-v2 .library-cover-action[aria-pressed="true"] svg { fill: currentColor; }
+.library-v2 .library-cover-action:focus-visible {
+  outline: 2px solid var(--primary-color); outline-offset: -2px;
+}

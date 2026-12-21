@@ -46,3 +46,33 @@ and an optional fixed return-to-library flag, never a user-controlled URL.
 No payment or entitlement change. State/favorite filters reset after follow.
 Extended C08 HTTP and S020 actor-catalog PG tests; renderer unit coverage.
 Exact-head compilation, browser geometry and PG acceptance remain pending.
+
+## Cover controls, acquisition scope and query selection
+
+Fixed the exact three Rustfmt differences from the previous CI. Saved
+book artwork now has native heart and bell POST controls. The heart
+changes only the private favorite bit; a stale cover form cannot overwrite
+the manual reading state. The existing preference endpoint rejects mixed
+or invalid fields and preserves the same live session and eligibility
+checks. The bell uses existing authenticated follow actions. No new route
+or script; no public reaction, payment or grant is changed. Pending and
+ordinary deleted rows retain their private metadata and old preference
+form but do not get the new overlay controls.
+
+The acquisition panel uses the same canonical purchase projection with
+the old exclusion of bookmarked books disabled. The older
+purchased_only_books API retains its semantics. All, History and nonempty
+Acquisitions now state the number of rows on the page, not an invented
+total. Sidebar-wide totals are not yet implemented.
+
+Explicit tabs load only their selected base panel, plus its bounded
+metadata and cover batch. The default reading pane preserves the global
+empty onboarding state by probing the saved, purchased and updates
+panels only while all earlier results are empty. Purchase-link hydration
+only runs for updates. No unused cover batch from hidden tabs.
+The reading onboarding probes are not claimed to be zero-cost.
+
+Added C08 tests for one-field favorites, CSRF, other-actor denial and
+retention of the reading label; renderer tests for accessible overlay
+controls. Exact-head compilation, browser/PG acceptance and actual
+purchase-backed regression fixture remain pending. No VPS changes.

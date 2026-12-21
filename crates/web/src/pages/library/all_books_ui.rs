@@ -16,6 +16,12 @@ pub(crate) fn all_books_cards(page: Option<&AllLibraryBookPage>, covers: &HashSe
             html.push_str(r#"<p class="library-placeholder">Книг пока нет.</p>"#)
         }
         Some(page) => {
+            write!(
+                html,
+                r#"<p class="library-v10__page-count">Показано на странице: {}</p>"#,
+                page.items.len()
+            )
+            .expect("write library count");
             for item in &page.items {
                 let title = escape_html(&item.title);
                 let heading = if item.ordinary_deleted {

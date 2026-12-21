@@ -186,8 +186,9 @@ pub(super) async fn browser_remove(
 #[derive(Deserialize)]
 pub(super) struct ShelfPreferenceForm {
     csrf_token: Option<String>,
-    reading_state: String,
+    reading_state: Option<String>,
     favorite: Option<String>,
+    set_favorite: Option<String>,
 }
 
 pub(super) async fn browser_preferences(
@@ -214,16 +215,34 @@ pub(super) async fn browser_preferences(
     let Ok(book_id) = i64::try_from(id) else {
         return deny(StatusCode::BAD_REQUEST);
     };
-    let preference = match ShelfPreference::parse(&form.reading_state, form.favorite.as_deref()) {
-        Ok(preference) => preference,
-        Err(error) => return deny(library_status(error)),
-    };
     let digest = session_token_digest(&token);
-    match state
-        .bookmarks
-        .set_shelf_preference(actor, &digest, book_id, preference)
-        .await
-    {
+    let result = if let Some(value) = form.set_favorite.as_deref() {
+        if form.reading_state.is_some() || form.favorite.is_some() {
+            return deny(StatusCode::BAD_REQUEST);
+        }
+        let favorite = match value {
+            "1" => true,
+            "0" => false,
+            _ => return deny(StatusCode::BAD_REQUEST),
+        };
+        state
+            .bookmarks
+            .set_shelf_favorite(actor, &digest, book_id, favorite)
+            .await
+    } else {
+        let Some(reading_state) = form.reading_state.as_deref() else {
+            return deny(StatusCode::UNPROCESSABLE_ENTITY);
+        };
+        let preference = match ShelfPreference::parse(reading_state, form.favorite.as_deref()) {
+            Ok(preference) => preference,
+            Err(error) => return deny(library_status(error)),
+        };
+        state
+            .bookmarks
+            .set_shelf_preference(actor, &digest, book_id, preference)
+            .await
+    };
+    match result {
         Ok(()) => private_response(Redirect::to("/me/library?view=saved"), &[]),
         Err(error) => deny(library_status(error)),
     }

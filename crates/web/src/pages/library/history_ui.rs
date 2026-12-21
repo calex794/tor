@@ -15,6 +15,12 @@ pub(crate) fn history_cards(page: Option<&ReadingHistoryPage>, covers: &HashSet<
         Some(page) if page.items.is_empty() => html
             .push_str(r#"<p class="library-placeholder">Подтверждённых завершений пока нет.</p>"#),
         Some(page) => {
+            write!(
+                html,
+                r#"<p class="library-v10__page-count">Показано на странице: {}</p>"#,
+                page.items.len()
+            )
+            .expect("write history count");
             for item in &page.items {
                 let art = book_art(item.book_id, true, Some(covers));
                 let meta = super::card_metadata::marker(item.book_id, true, false);

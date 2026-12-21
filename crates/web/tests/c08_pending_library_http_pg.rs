@@ -262,6 +262,36 @@ async fn c_08_pending_deletion_bookmark_survives_in_private_http_and_json() {
             .status(),
         StatusCode::SEE_OTHER
     );
+    let off = format!("csrf_token={csrf}&set_favorite=0");
+    let on = format!("csrf_token={csrf}&set_favorite=1");
+    assert_eq!(
+        call(&app, "POST", &preference_path, &other_cookie, &off)
+            .await
+            .status(),
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        call(&app, "POST", &preference_path, &cookie, "set_favorite=0")
+            .await
+            .status(),
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        call(&app, "POST", &preference_path, &cookie, &off)
+            .await
+            .status(),
+        StatusCode::SEE_OTHER
+    );
+    let updated = body(call(&app, "GET", "/me/library?view=saved", &cookie, "").await).await;
+    assert!(updated.contains("value=\"read\" selected"));
+    assert!(updated.contains("name=\"set_favorite\" value=\"1\""));
+    assert!(!updated.contains("name=\"favorite\" value=\"1\" checked"));
+    assert_eq!(
+        call(&app, "POST", &preference_path, &cookie, &on)
+            .await
+            .status(),
+        StatusCode::SEE_OTHER
+    );
     let filter = "/me/library?view=saved&shelf_q=%D0%90%D1%80%D1%85%D0%B8%D0%B2&shelf_state=read&shelf_favorite=1&shelf_age=basic&shelf_sort=title";
     let selected = call(&app, "GET", filter, &cookie, "").await;
     assert_eq!(selected.status(), StatusCode::OK);
@@ -381,6 +411,7 @@ async fn c_08_pending_deletion_bookmark_survives_in_private_http_and_json() {
     let page = body(after).await;
     assert!(page.contains("Ожидает удаления"));
     assert!(!page.contains(&format!("data-library-card-meta=\"{book}\"")));
+    assert!(!page.contains("library-book-art__controls"));
     assert!(page.contains(&format!("href=\"/books/{book}\"")));
     assert!(page.contains("Архив &lt;script&gt;"));
     assert!(!page.contains("Архив <script>"));

@@ -1,5 +1,5 @@
 //! Native controls for explicit private shelf labels; no independent SQL.
-use super::{book_art, deletion_notice, escape_html};
+use super::{card_metadata, deletion_notice, escape_html};
 use crate::pages::public_catalog::encode_search_term;
 use std::{collections::HashMap, fmt::Write};
 use tor_reading::services::library::{
@@ -193,12 +193,20 @@ pub(super) fn saved_cards(
             } else {
                 format!("<h3><a href=\"/books/{}\">{title}</a></h3>", book.book_id)
             };
-            let art = book_art(
+            let eligible = !book.ordinary_deleted && !book.pending_deletion;
+            let controls = shelf
+                .filter(|_| eligible)
+                .and_then(|shelf| shelf.page.preferences.get(&book.book_id))
+                .map_or_else(String::new, |preference| {
+                    card_metadata::cover_actions(book.book_id, preference.favorite, csrf)
+                });
+            let art = card_metadata::book_art_with_controls(
                 book.book_id,
-                !book.ordinary_deleted && !book.pending_deletion,
+                eligible,
                 confirmed_covers,
+                &controls,
             );
-            let meta = super::card_metadata::marker(
+            let meta = card_metadata::marker(
                 book.book_id,
                 !book.ordinary_deleted && !book.pending_deletion,
                 shelf.is_some(),

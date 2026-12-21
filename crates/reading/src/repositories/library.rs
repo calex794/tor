@@ -171,6 +171,30 @@ impl PgLibrary {
         limit: u16,
         after: Option<i64>,
     ) -> Result<crate::services::library::PurchasedOnlyBookPage, LibraryError> {
+        self.purchased_book_page(user_id, session_digest, limit, after, true)
+            .await
+    }
+
+    /// The acquisition tab includes bookmarked and unbookmarked purchases.
+    pub async fn purchased_books(
+        &self,
+        user_id: i64,
+        session_digest: &[u8; 32],
+        limit: u16,
+        after: Option<i64>,
+    ) -> Result<crate::services::library::PurchasedOnlyBookPage, LibraryError> {
+        self.purchased_book_page(user_id, session_digest, limit, after, false)
+            .await
+    }
+
+    async fn purchased_book_page(
+        &self,
+        user_id: i64,
+        session_digest: &[u8; 32],
+        limit: u16,
+        after: Option<i64>,
+        only_unbookmarked: bool,
+    ) -> Result<crate::services::library::PurchasedOnlyBookPage, LibraryError> {
         use crate::services::library::{PurchasedOnlyBook, PurchasedOnlyBookPage};
         if user_id <= 0
             || limit == 0
@@ -194,8 +218,8 @@ impl PgLibrary {
                AND active_session.token_hash=$2::bytea \
                AND active_session.revoked_at IS NULL AND active_session.expires_at>now() \
              WHERE l.user_id=$1 AND ($3::BIGINT IS NULL OR b.id<$3) \
-               AND NOT EXISTS (SELECT 1 FROM reader_library_items AS bookmark \
-                   WHERE bookmark.user_id=$1 AND bookmark.book_id=b.id) \
+               AND (NOT $5::boolean OR NOT EXISTS (SELECT 1 FROM reader_library_items AS bookmark \
+                   WHERE bookmark.user_id=$1 AND bookmark.book_id=b.id)) \
                AND (b.visibility='public' OR b.lifecycle_status='pending_deletion' \
                  OR (b.lifecycle_status='ordinary_deleted' AND b.ordinary_deleted_at IS NOT NULL)) \
                AND b.visibility_status='active' AND NOT b.admin_hold AND NOT b.is_deleted \
@@ -212,6 +236,7 @@ impl PgLibrary {
         .bind(session_digest.as_slice())
         .bind(after)
         .bind(i64::from(limit) + 1)
+        .bind(only_unbookmarked)
         .fetch_all(&self.pool)
         .await
         .map_err(|_| LibraryError::Unavailable)?;
