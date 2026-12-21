@@ -294,6 +294,10 @@ async fn d_05_newboo_layer_offer_form_ledger_and_private_library() {
     assert!(profile.contains("profile-packages"));
     assert!(profile.contains(&format!(r#"href="{path}""#)));
     assert!(profile.contains("Пакет &lt;b&gt;автора&lt;/b&gt;"));
+    assert!(profile.contains("data-profile-package="));
+    assert!(profile.contains("1,25 PC"));
+    assert!(profile.contains("Книг без пометки: 1"));
+    assert!(!profile.contains("Оценка пакета"));
     assert!(!profile.contains("SECRET-DRAFT-LAYER"));
     assert!(!profile.contains("SECRET-LAYER-CHAPTER-PLAIN-TEXT"));
 
@@ -342,6 +346,9 @@ async fn d_05_newboo_layer_offer_form_ledger_and_private_library() {
     );
     let rated = html(get(&app, &path, None).await).await;
     assert!(rated.contains("Оценка пакета 4.00 из 5"));
+    let rated_profile = html(get(&app, &format!("/users/{profile_name}"), None).await).await;
+    assert!(rated_profile.contains("Оценка пакета 4.00 из 5"));
+    assert!(rated_profile.contains("Оценок: 1"));
     let comment_key = input(&page, "request_key");
     let comment = format!(
         "csrf_token={csrf}&action=comment&request_key={comment_key}&body=%3Cscript%3Ed2%3C%2Fscript%3E"

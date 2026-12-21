@@ -520,7 +520,7 @@ async function inspect(page, name, where) {
       checkpoint = reportPhase('site_theme_navigation', name, checkpoint);
       await page.locator('#main').getByRole('link', { name: 'Моя библиотека' }).click();
       await page.waitForURL('**/me/library');
-      // UI-13: at 320 and 390px all four native GET tabs must fit without
+      // UI-13: at 320 and 390px all native GET tabs must fit without
       // hidden horizontal scrolling or a script-dependent overflow menu.
       const libraryTabs = page.getByRole('navigation', { name: 'Разделы библиотеки' });
       for (const checkWidth of (name === 'mobile' ? [390, 320] : [1440])) {
@@ -541,7 +541,7 @@ async function inspect(page, name, where) {
         }
         assert(await page.locator('.library-v10__main > .library-display-controls').count() === 1,
           name + ': layout choices must be in the results toolbar');
-        for (const label of ['Читаю', 'Сохранено', 'Обновления', 'Куплено']) {
+        for (const label of ['Все книги', 'Продолжить чтение', 'Сохранено', 'Читаю', 'В планах', 'Прочитано', 'Отложено', 'Брошено', 'Новые главы', 'Избранное', 'История чтения', 'Приобретения']) {
           const tab = libraryTabs.getByRole('link', { name: label, exact: true });
           const box = await tab.boundingBox();
           assert(box && box.x >= navBox.x - 1 &&
@@ -588,7 +588,35 @@ async function inspect(page, name, where) {
         name + ': explicit reading state not persisted');
       assert(await shelfCard.getByRole('checkbox', { name: 'Избранное' }).isChecked(),
         name + ': private favorite not persisted');
+      const cover = shelfCard.locator('.library-book-art');
+      const heartOff = cover.getByRole('button', { name: 'Убрать из избранного' });
+      assert(await heartOff.getAttribute('aria-pressed') === 'true',
+        name + ': saved cover heart must reflect the actual favorite');
+      await heartOff.click();
+      await page.waitForURL('**/me/library?view=saved');
+      assert(await shelfCard.locator('select[name="reading_state"]').inputValue() === 'planned',
+        name + ': favorite-only update changed reading state');
+      assert(!await shelfCard.locator('.library-v10__preferences').getByRole('checkbox', { name: 'Избранное' }).isChecked(),
+        name + ': favorite-only update not persisted');
+      await cover.getByRole('button', { name: 'Добавить в избранное' }).click();
+      await page.waitForURL('**/me/library?view=saved');
+      assert(await cover.getByRole('button', { name: 'Убрать из избранного' }).getAttribute('aria-pressed') === 'true',
+        name + ': favorite did not return');
+      await cover.getByRole('button', { name: 'Подписаться на обновления', exact: true }).click();
+      await page.waitForURL('**/me/library?view=saved');
+      assert(await cover.getByRole('button', { name: 'Отписаться от обновлений', exact: true }).getAttribute('aria-pressed') === 'true',
+        name + ': cover follow not persisted');
+      await cover.getByRole('button', { name: 'Отписаться от обновлений', exact: true }).click();
+      await page.waitForURL('**/me/library?view=saved');
+      assert(await cover.getByRole('button', { name: 'Подписаться на обновления', exact: true }).isVisible(),
+        name + ': cover unfollow not persisted');
       const shelfFilters = page.getByRole('form', { name: 'Фильтры сохранённых книг' });
+      await libraryTabs.getByRole('link', { name: 'В планах', exact: true }).click();
+      await page.waitForURL('**/me/library?view=saved&shelf_state=planned');
+      assert(await shelfCard.isVisible() && await libraryTabs.getByRole('link', { name: 'В планах', exact: true }).getAttribute('aria-current') === 'page', name + ': state shortcut lost');
+      await libraryTabs.getByRole('link', { name: 'Избранное', exact: true }).click();
+      await page.waitForURL('**/me/library?view=saved&shelf_favorite=1');
+      assert(await shelfCard.isVisible() && await libraryTabs.getByRole('link', { name: 'Избранное', exact: true }).getAttribute('aria-current') === 'page', name + ': favorite shortcut lost');
       await shelfFilters.getByRole('searchbox').fill('браузерной');
       await shelfFilters.locator('select[name="shelf_state"]').selectOption('planned');
       await shelfFilters.getByRole('checkbox', { name: 'Только избранное' }).check();
@@ -703,12 +731,27 @@ async function inspect(page, name, where) {
         .getAttribute('data-tor-library-layout')) === 'standard',
         name + ': library did not restore saved native layout');
       checkpoint = reportPhase('library_bookmark', name, checkpoint);
+      const beforeRemoval = await page.request.get(base + '/api/v1/me/library');
+      assert(beforeRemoval.status() === 200 &&
+        (await beforeRemoval.json()).items.some(item => item.book_id === '1'),
+        name + ': expected persisted bookmark before removal');
+      const removal = page.waitForResponse(response =>
+        response.url().endsWith('/me/library/1/remove') &&
+        response.request().method() === 'POST');
       await page.getByRole('button', { name: 'Убрать из библиотеки' }).click();
+      assert((await removal).status() === 303, name + ': removal POST did not redirect');
       await page.waitForURL('**/me/library');
-      await page.getByRole('link', { name: 'Сохранено' }).click();
+      await libraryTabs.getByRole('link', { name: 'Сохранено', exact: true }).click();
       await page.waitForURL('**/me/library?view=saved');
-      assert(await page.getByText('Ваша книжная полка пока пуста').isVisible(),
-        name + ': bookmark removal failed');
+      assert(await page.locator('#saved-books').getByRole('heading', {
+        name: 'Пока нет сохранённых книг', exact: true
+      }).isVisible(), name + ': saved-tab empty state missing');
+      assert(await page.locator('#saved-books .library-shelf-card').count() === 0,
+        name + ': removed card still visible');
+      const afterRemoval = await page.request.get(base + '/api/v1/me/library');
+      assert(afterRemoval.status() === 200 &&
+        !(await afterRemoval.json()).items.some(item => item.book_id === '1'),
+        name + ': bookmark still exists in actor-scoped API after removal');
       // H-05/S006: an authenticated reader uses the existing PostgreSQL CAS
       // cursor through the public, themed chapter view. A guest has no token.
       await timedGoto(page, base + '/reader/101', { waitUntil: 'load' });
@@ -919,7 +962,7 @@ async function inspect(page, name, where) {
       await page.getByRole('button', { name: 'Сохранить после фрагмента 1' }).click();
       await page.waitForURL('**/read/101#p-1');
       await timedGoto(page, base + '/me/library');
-      assert(await page.getByRole('link', { name: 'Продолжить' }).isVisible(), name + ': resume card missing');
+      assert(await page.locator('#continue-reading').getByRole('link', { name: 'Продолжить', exact: true }).isVisible(), name + ': resume card missing');
       assert(await page.getByText('Фрагмент 1').isVisible(), name + ': saved anchor missing');
       // The fixture has no published cover slot: the server must not render an image.
       assert(await page.locator('.library-reading-card .library-book-art img').count() === 0,
@@ -928,7 +971,7 @@ async function inspect(page, name, where) {
         name + ': missing cover must preserve the illustrated fallback');
       await inspect(page, name, 'library-saved');
       checkpoint = reportPhase('private_library', name, checkpoint);
-      await page.getByRole('link', { name: 'Продолжить' }).click();
+      await page.locator('#continue-reading').getByRole('link', { name: 'Продолжить', exact: true }).click();
       await page.waitForURL('**/read/101#p-1');
       assert(await page.getByRole('link', { name: 'Перейти к сохранённому месту' }).isVisible(), name + ': resume target missing');
 

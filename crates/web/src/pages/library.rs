@@ -1,10 +1,14 @@
 //! Signed-in reading library and book/creator-follow release feed.
-use super::{book_card_parts::library_cover_image, escape_html, private_account_layout as layout};
+use super::{escape_html, private_account_layout as layout};
 use axum::response::Html;
 use std::fmt::Write;
 mod all_books_ui;
+mod card_metadata;
 mod history_ui;
+mod navigation;
 pub(crate) use all_books_ui::all_books_cards;
+pub(crate) use card_metadata::attach as attach_card_metadata;
+use card_metadata::book_art;
 mod shelf_ui;
 pub(crate) use history_ui::history_cards;
 pub(crate) use shelf_ui::{filter_suffix as library_shelf_filter_suffix, ShelfView};
@@ -130,21 +134,6 @@ fn render_library(
 }
 
 /// Never request a missing cover. Private/withdrawn books must not expose a public image.
-fn book_art(
-    book_id: i64,
-    public_visible: bool,
-    confirmed_covers: Option<&std::collections::HashSet<u64>>,
-) -> String {
-    let confirmed =
-        confirmed_covers.is_none_or(|ids| u64::try_from(book_id).is_ok_and(|id| ids.contains(&id)));
-    let image = if public_visible && book_id > 0 && confirmed {
-        library_cover_image(book_id)
-    } else {
-        String::new()
-    };
-    format!("<div class=\"library-book-art\" aria-hidden=\"true\"><span class=\"library-book-art__spine\"></span><span class=\"library-book-art__glyph\">✦</span>{image}</div>")
-}
-
 /// Shared saved/purchased label; ordinary deletion has priority.
 fn deletion_notice(ordinary_deleted: bool, pending_deletion: bool) -> &'static str {
     if ordinary_deleted {
@@ -168,6 +157,11 @@ fn purchase_only_book_cards(
     for book in &page.items {
         let title = escape_html(&book.title);
         let status = deletion_notice(book.ordinary_deleted, book.pending_deletion);
+        let meta = card_metadata::marker(
+            book.book_id,
+            !book.ordinary_deleted && !book.pending_deletion,
+            false,
+        );
         let navigation = if paid_reader_available {
             format!(
                 "<p><a href=\"/me/library/{}/saved\">Купленные главы</a></p>",
@@ -183,10 +177,11 @@ fn purchase_only_book_cards(
         );
         write!(
             cards,
-            "<article class=\"library-shelf-card\">{art}<div class=\"library-shelf-card__body\"><h3>{title}</h3>{status}{navigation}</div></article>"
+            "<article class=\"library-shelf-card\">{art}<div class=\"library-shelf-card__body\"><h3>{title}</h3>{status}{meta}{navigation}</div></article>"
         )
         .expect("write purchased-only book");
     }
+    let count = page.items.len();
     let next = page
         .next_cursor
         .map(|id| {
@@ -199,6 +194,7 @@ fn purchase_only_book_cards(
         "<section class=\"section\" aria-label=\"Книги с покупками\">\
          <h2>Книги с покупками</h2>\
          <p>Ваши оплаченные главы остаются в библиотеке независимо от закладок.</p>\
+         <p class=\"library-v10__page-count\">Показано на странице: {count}</p>\
          <div class=\"library-books-grid\">{cards}</div>{next}</section>"
     )
 }
@@ -239,7 +235,8 @@ fn my_library_inner(
                 "Продолжить чтение"
             };
             let art = book_art(item.book_id, !item.archived_saved, confirmed_covers);
-            write!(cards, "<article class=\"library-reading-card\">{art}<div class=\"library-reading-card__copy\"><span class=\"library-status\">{mode}</span><h3>{book}</h3><p>Глава {}. {chapter}</p><p class=\"library-card__place\">{hint}</p></div><a class=\"button\" href=\"{target}\">Продолжить</a></article>", item.chapter_no).expect("write HTML");
+            let meta = card_metadata::marker(item.book_id, !item.archived_saved, false);
+            write!(cards, "<article class=\"library-reading-card\">{art}<div class=\"library-reading-card__copy\"><span class=\"library-status\">{mode}</span><h3>{book}</h3>{meta}<p>Глава {}. {chapter}</p><p class=\"library-card__place\">{hint}</p></div><a class=\"button\" href=\"{target}\">Продолжить</a></article>", item.chapter_no).expect("write HTML");
         }
     }
     let saved_html = shelf_ui::saved_cards(saved, shelf, csrf, confirmed_covers);
@@ -256,44 +253,7 @@ fn my_library_inner(
         _ => "reading",
     };
     let selected = requested;
-    // V10 groups only the views that have a real actor-scoped projection.
-    // More reading states require their own persisted semantics; no demo counts.
-    let groups: [(&str, &[(&str, &str)]); 3] = [
-        (
-            "Библиотека",
-            &[
-                ("all", "Все книги"),
-                ("reading", "Читаю"),
-                ("saved", "Сохранено"),
-            ],
-        ),
-        (
-            "Отслеживание",
-            &[("updates", "Обновления"), ("history", "История")],
-        ),
-        ("Аккаунт", &[("purchased", "Куплено")]),
-    ];
-    let mut nav = String::new();
-    for (group, tabs) in groups {
-        write!(
-            nav,
-            "<div class=\"library-v10__nav-group\"><span class=\"library-v10__nav-label\">{group}</span>"
-        )
-        .expect("write library group");
-        for (key, label) in tabs {
-            let current = if *key == selected {
-                " aria-current=\"page\""
-            } else {
-                ""
-            };
-            write!(
-                nav,
-                "<a class=\"library-tab\" href=\"/me/library?view={key}\"{current}>{label}</a>"
-            )
-            .expect("write library nav");
-        }
-        nav.push_str("</div>");
-    }
+    let nav = navigation::render(selected, shelf.map(|view| view.filter));
     let shelf_controls = if selected == "saved" {
         shelf.map_or_else(String::new, shelf_ui::filter_form)
     } else {
@@ -303,14 +263,14 @@ fn my_library_inner(
         "<!--LIBRARY_ALL_BOOKS-->".to_owned()
     } else if selected == "history" {
         "<!--LIBRARY_READING_HISTORY-->".to_owned()
-    } else if no_content && selected != "updates" && !filtered {
+    } else if no_content && selected == "reading" && !filtered {
         "<div class=\"library-onboarding\"><div class=\"library-onboarding__art\" aria-hidden=\"true\"><span></span><span></span><span></span></div><h2>Ваша книжная полка пока пуста</h2><p>Начните с интересной книги. Здесь будут сохранённые истории, новые главы и место, на котором вы остановились.</p><a class=\"button\" href=\"/catalog\">Найти книгу</a></div>".to_owned()
     } else {
         match selected {
             "saved" => format!("<div class=\"library-pane\" id=\"saved-books\"><div class=\"library-pane-head\"><h2>Сохранённые книги</h2></div><div class=\"library-books-grid\">{saved_html}</div></div>"),
             "updates" => updates_html.to_owned(),
             "purchased" => if purchased_only_html.is_empty() {
-                "<div class=\"library-placeholder\"><h2>Отдельных книг с покупками пока нет</h2><p>Книги, добавленные вручную, находятся на вкладке «Сохранено». История покупок доступна отдельно.</p></div>".to_owned()
+                "<div class=\"library-placeholder\"><h2>Книг с покупками пока нет</h2><p>Здесь появятся книги с доступными приобретёнными главами.</p></div>".to_owned()
             } else {
                 purchased_only_html.to_owned()
             },
@@ -318,7 +278,7 @@ fn my_library_inner(
         }
     };
     let purchased_link = if purchased_available {
-        "<a href=\"/me/purchases\">Мои купленные главы</a>"
+        "<a href=\"/me/purchases\">Мои приобретения</a>"
     } else {
         ""
     };
@@ -422,9 +382,10 @@ fn update_cards(
                 escape_html(csrf),
             );
             let art = book_art(item.book_id, true, confirmed_covers);
+            let meta = card_metadata::marker(item.book_id, true, false);
             write!(
                 body,
-                "<article class=\"library-update-card\">{art}<div class=\"library-update-card__copy\"><span class=\"library-status\">{state} · {read_hint}</span><h3>{book}</h3><p>Глава {}. {chapter}</p></div><div class=\"library-card__actions\">{action}{read_control}</div></article>",
+                "<article class=\"library-update-card\">{art}<div class=\"library-update-card__copy\"><span class=\"library-status\">{state} · {read_hint}</span><h3>{book}</h3>{meta}<p>Глава {}. {chapter}</p></div><div class=\"library-card__actions\">{action}{read_control}</div></article>",
                 item.chapter_number,
             )
             .expect("writing safe HTML");

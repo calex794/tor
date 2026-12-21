@@ -1,9 +1,9 @@
 //! Render completion facts in the existing private library workspace.
-use super::escape_html;
-use std::fmt::Write;
+use super::{book_art, escape_html};
+use std::{collections::HashSet, fmt::Write};
 use tor_reading::services::library::history::ReadingHistoryPage;
 
-pub(crate) fn history_cards(page: Option<&ReadingHistoryPage>) -> String {
+pub(crate) fn history_cards(page: Option<&ReadingHistoryPage>, covers: &HashSet<u64>) -> String {
     let mut html = String::from(
         r#"<section class="library-pane" aria-labelledby="library-history-heading">
         <div class="library-pane-head"><h2 id="library-history-heading">История завершения глав</h2></div>
@@ -15,10 +15,18 @@ pub(crate) fn history_cards(page: Option<&ReadingHistoryPage>) -> String {
         Some(page) if page.items.is_empty() => html
             .push_str(r#"<p class="library-placeholder">Подтверждённых завершений пока нет.</p>"#),
         Some(page) => {
+            write!(
+                html,
+                r#"<p class="library-v10__page-count">Показано на странице: {}</p>"#,
+                page.items.len()
+            )
+            .expect("write history count");
             for item in &page.items {
+                let art = book_art(item.book_id, true, Some(covers));
+                let meta = super::card_metadata::marker(item.book_id, true, false);
                 write!(
                     html,
-                    r#"<article class="library-history-card"><div><h3><a href="/books/{}">{}</a></h3><p>Глава {}. {}</p></div><time>{}</time></article>"#,
+                    r#"<article class="library-history-card">{art}<div><h3><a href="/books/{}">{}</a></h3>{meta}<p>Глава {}. {}</p></div><time>{}</time></article>"#,
                     item.book_id,
                     escape_html(&item.book_title),
                     item.chapter_no,
@@ -58,13 +66,15 @@ mod tests {
             }],
             next_before: Some(19),
         };
-        let html = history_cards(Some(&page));
+        let html = history_cards(Some(&page), &HashSet::from([7]));
         assert!(html.contains("&lt;script&gt;"));
         assert!(html.contains("A&amp;B"));
         assert!(html.contains("history_before=19"));
         assert!(html.contains(r#"href="/books/7""#));
         assert!(!html.contains("<script>"));
         assert!(!html.contains("/read/"));
-        assert!(history_cards(None).contains("временно недоступна"));
+        assert!(html.contains("/covers/7/card.webp"));
+        assert!(!history_cards(Some(&page), &HashSet::new()).contains("/covers/7/card.webp"));
+        assert!(history_cards(None, &HashSet::new()).contains("временно недоступна"));
     }
 }

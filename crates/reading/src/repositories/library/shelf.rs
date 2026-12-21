@@ -251,11 +251,44 @@ impl PgLibrary {
         book_id: i64,
         preference: ShelfPreference,
     ) -> Result<(), LibraryError> {
+        self.set_shelf_fields(user_id, session_digest, book_id, preference, true)
+            .await
+    }
+
+    pub async fn set_shelf_favorite(
+        &self,
+        user_id: i64,
+        session_digest: &[u8; 32],
+        book_id: i64,
+        favorite: bool,
+    ) -> Result<(), LibraryError> {
+        self.set_shelf_fields(
+            user_id,
+            session_digest,
+            book_id,
+            ShelfPreference {
+                state: None,
+                favorite,
+            },
+            false,
+        )
+        .await
+    }
+
+    async fn set_shelf_fields(
+        &self,
+        user_id: i64,
+        session_digest: &[u8; 32],
+        book_id: i64,
+        preference: ShelfPreference,
+        update_state: bool,
+    ) -> Result<(), LibraryError> {
         if user_id <= 0 || book_id <= 0 {
             return Err(LibraryError::Invalid);
         }
         let statement = concat!(
-            "UPDATE reader_library_items li SET reading_state=$4,favorite=$5
+            "UPDATE reader_library_items li
+             SET reading_state=CASE WHEN $6 THEN $4 ELSE li.reading_state END,favorite=$5
              FROM books b, users u
              WHERE li.user_id=$1 AND li.book_id=$2 AND b.id=li.book_id
                AND u.id=li.user_id AND u.account_state='active'
@@ -273,6 +306,7 @@ impl PgLibrary {
             .bind(session_digest.as_slice())
             .bind(preference.state.map(ShelfState::as_str))
             .bind(preference.favorite)
+            .bind(update_state)
             .fetch_optional(&self.pool)
             .await
             .map_err(|_| LibraryError::Unavailable)?;

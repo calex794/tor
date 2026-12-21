@@ -40,13 +40,11 @@ async fn d_05_layer_feedback_has_own_rating_replay_cap_and_moderation() {
     assert_eq!(initial.rating_count, 0);
     assert_eq!(initial.average_rating, None);
     assert!(!initial.can_post);
-    assert!(
-        feedback
-            .public_basic_summaries(&[layer])
-            .await
-            .unwrap()
-            .is_empty()
-    );
+    assert!(feedback
+        .public_basic_summaries(&[layer])
+        .await
+        .unwrap()
+        .is_empty());
     assert_eq!(
         feedback.public_basic_summaries(&[layer; 13]).await,
         Err(FeedbackError::Invalid)
@@ -211,13 +209,11 @@ async fn d_05_layer_feedback_requires_live_package_and_age_rights() {
         feedback.save_rating(reader, &token, layer, 5).await,
         Err(FeedbackError::NotFound)
     );
-    assert!(
-        feedback
-            .public_basic_summaries(&[layer])
-            .await
-            .unwrap()
-            .is_empty()
-    );
+    assert!(feedback
+        .public_basic_summaries(&[layer])
+        .await
+        .unwrap()
+        .is_empty());
     sqlx::query("UPDATE commerce_layers SET status='active' WHERE id=$1")
         .bind(layer)
         .execute(&pool)
@@ -236,13 +232,11 @@ async fn d_05_layer_feedback_requires_live_package_and_age_rights() {
         feedback.read_public(layer, Some(&token)).await,
         Err(FeedbackError::NotFound)
     );
-    assert!(
-        feedback
-            .public_basic_summaries(&[layer])
-            .await
-            .unwrap()
-            .is_empty()
-    );
+    assert!(feedback
+        .public_basic_summaries(&[layer])
+        .await
+        .unwrap()
+        .is_empty());
     sqlx::query("UPDATE users SET adult_enabled=TRUE WHERE id=$1")
         .bind(reader)
         .execute(&pool)

@@ -1,6 +1,6 @@
 //! E-07 / S009: collections and their membership never grant paid or private Book access.
 mod book_page;
-pub use book_page::{BookCollectionPreview, CollectionPresentation};
+pub use book_page::{BookCollectionPreview, CollectionPresentation, ProfileCollectionCard};
 use sqlx::{PgPool, Row};
 
 #[derive(Clone)]

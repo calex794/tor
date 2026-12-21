@@ -2738,25 +2738,41 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
             # Bind the actual session, actor, bookmark, and eligibility predicate.
             repo = _production((root / "crates/reading/src/repositories/library/shelf.rs")
                                .read_text(encoding="utf-8"))
-            # _functions recognizes free functions at column zero. Normalize
-            # this reviewed impl declaration only, not the method's body.
+            # Both preference variants delegate to the same guarded UPDATE.
+            # Resolve only these reviewed impl methods, not arbitrary delegates.
             repo = _strip_comments(repo)
             method_source = re.sub(
-                r"(?m)^    (?=pub async fn set_shelf_preference\s*\()",
+                r"(?m)^    (?=(?:pub )?async fn (?:set_shelf_preference|set_shelf_favorite|set_shelf_fields)\s*\()",
                 "", repo,
             )
-            mutation = _functions(method_source).get("set_shelf_preference", "")
+            methods = _functions(method_source)
+            preference_write = methods.get("set_shelf_preference", "")
+            favorite_write = methods.get("set_shelf_favorite", "")
+            mutation = methods.get("set_shelf_fields", "")
             scoped = (
                 policy == "scoped"
                 and _contains_scoped_call(body, {"set_shelf_preference"})
+                and _contains_scoped_call(body, {"set_shelf_favorite"})
                 and all(marker in body for marker in (
                     "session_user(&state, &headers).await",
                     "state.cookies.session_token(&headers)",
                     "session_token_digest(&token)",
                     ".set_shelf_preference(actor, &digest, book_id, preference)",
+                    ".set_shelf_favorite(actor, &digest, book_id, favorite)",
                 ))
+                and re.search(
+                    r"self\.set_shelf_fields\(\s*user_id,\s*session_digest,\s*book_id,\s*preference,\s*true\s*,?\s*\)\s*\.await",
+                    preference_write,
+                ) is not None
+                and re.search(
+                    r"self\.set_shelf_fields\(\s*user_id,\s*session_digest,\s*book_id,\s*ShelfPreference\s*\{\s*state:\s*None,\s*favorite,\s*\},\s*false\s*,?\s*\)\s*\.await",
+                    favorite_write,
+                ) is not None
                 and all(marker in mutation for marker in (
-                    "UPDATE reader_library_items li SET reading_state=$4,favorite=$5",
+                    "UPDATE reader_library_items li",
+                    "SET reading_state=CASE WHEN $6 THEN $4 ELSE li.reading_state END,favorite=$5",
+                    ".bind(preference.state.map(ShelfState::as_str))",
+                    ".bind(preference.favorite)", ".bind(update_state)",
                     "WHERE li.user_id=$1 AND li.book_id=$2 AND b.id=li.book_id",
                     "u.id=li.user_id AND u.account_state='active'",
                     "shelf_eligibility!()",
