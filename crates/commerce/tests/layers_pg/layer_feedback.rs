@@ -42,15 +42,11 @@ async fn d_05_layer_feedback_has_own_rating_replay_cap_and_moderation() {
     assert!(!initial.can_post);
 
     assert_eq!(
-        feedback
-            .save_rating(reader, &other_token, layer, 5)
-            .await,
+        feedback.save_rating(reader, &other_token, layer, 5).await,
         Err(FeedbackError::NotFound)
     );
     assert_eq!(
-        feedback
-            .save_rating(reader, &reader_token, layer, 6)
-            .await,
+        feedback.save_rating(reader, &reader_token, layer, 6).await,
         Err(FeedbackError::Invalid)
     );
     feedback
@@ -65,12 +61,22 @@ async fn d_05_layer_feedback_has_own_rating_replay_cap_and_moderation() {
         .save_rating(outsider, &other_token, layer, 4)
         .await
         .unwrap();
-    let rated = feedback.read_public(layer, Some(&reader_token)).await.unwrap();
+    let rated = feedback
+        .read_public(layer, Some(&reader_token))
+        .await
+        .unwrap();
     assert_eq!(rated.rating_count, 2);
     assert_eq!(rated.average_rating, Some(3.5));
     assert_eq!(rated.viewer_rating, Some(3));
     assert!(rated.can_post);
-    assert_eq!(feedback.read_public(layer, None).await.unwrap().viewer_rating, None);
+    assert_eq!(
+        feedback
+            .read_public(layer, None)
+            .await
+            .unwrap()
+            .viewer_rating,
+        None
+    );
 
     let comment = feedback
         .add_comment(reader, &reader_token, layer, "  Review  ", &key('A'))
@@ -98,13 +104,21 @@ async fn d_05_layer_feedback_has_own_rating_replay_cap_and_moderation() {
             .await,
         Err(FeedbackError::NotFound)
     );
-    let own = feedback.read_public(layer, Some(&reader_token)).await.unwrap();
+    let own = feedback
+        .read_public(layer, Some(&reader_token))
+        .await
+        .unwrap();
     assert!(own.comments[0].can_delete);
     feedback
         .delete_comment(owner, &owner_token, layer, comment)
         .await
         .unwrap();
-    assert!(feedback.read_public(layer, None).await.unwrap().comments.is_empty());
+    assert!(feedback
+        .read_public(layer, None)
+        .await
+        .unwrap()
+        .comments
+        .is_empty());
     assert_eq!(
         feedback
             .add_comment(reader, &reader_token, layer, "Review", &key('A'))
@@ -112,7 +126,10 @@ async fn d_05_layer_feedback_has_own_rating_replay_cap_and_moderation() {
         Err(FeedbackError::Conflict)
     );
     for letter in ['B', 'C', 'D', 'E'] {
-        feedback.add_comment(reader, &reader_token, layer, "Another", &key(letter)).await.unwrap();
+        feedback
+            .add_comment(reader, &reader_token, layer, "Another", &key(letter))
+            .await
+            .unwrap();
     }
     assert_eq!(
         feedback
@@ -126,21 +143,19 @@ async fn d_05_layer_feedback_has_own_rating_replay_cap_and_moderation() {
             .await,
         Ok(feedback.read_public(layer, None).await.unwrap().comments[3].id)
     );
-    let balance: i64 = sqlx::query_scalar(
-        "SELECT balance_minor FROM reader_wallet_accounts WHERE user_id=$1",
-    )
-    .bind(reader)
-    .fetch_one(&pool)
-    .await
-    .unwrap();
+    let balance: i64 =
+        sqlx::query_scalar("SELECT balance_minor FROM reader_wallet_accounts WHERE user_id=$1")
+            .bind(reader)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
     assert_eq!(balance, 1500);
-    let terms: i64 = sqlx::query_scalar(
-        "SELECT count(*)::bigint FROM commerce_layer_terms WHERE layer_id=$1",
-    )
-    .bind(layer)
-    .fetch_one(&pool)
-    .await
-    .unwrap();
+    let terms: i64 =
+        sqlx::query_scalar("SELECT count(*)::bigint FROM commerce_layer_terms WHERE layer_id=$1")
+            .bind(layer)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
     assert_eq!(terms, 0);
     let entries: i64 = sqlx::query_scalar(
         "SELECT count(*)::bigint FROM reader_wallet_entries
@@ -170,11 +185,12 @@ async fn d_05_layer_feedback_requires_live_package_and_age_rights() {
         .execute(&pool)
         .await
         .unwrap();
-    assert_eq!(feedback.read_public(layer, None).await, Err(FeedbackError::NotFound));
     assert_eq!(
-        feedback
-            .save_rating(reader, &token, layer, 5)
-            .await,
+        feedback.read_public(layer, None).await,
+        Err(FeedbackError::NotFound)
+    );
+    assert_eq!(
+        feedback.save_rating(reader, &token, layer, 5).await,
         Err(FeedbackError::NotFound)
     );
     sqlx::query("UPDATE commerce_layers SET status='active' WHERE id=$1")
@@ -187,7 +203,10 @@ async fn d_05_layer_feedback_requires_live_package_and_age_rights() {
         .execute(&pool)
         .await
         .unwrap();
-    assert_eq!(feedback.read_public(layer, None).await, Err(FeedbackError::NotFound));
+    assert_eq!(
+        feedback.read_public(layer, None).await,
+        Err(FeedbackError::NotFound)
+    );
     assert_eq!(
         feedback.read_public(layer, Some(&token)).await,
         Err(FeedbackError::NotFound)
@@ -198,7 +217,11 @@ async fn d_05_layer_feedback_requires_live_package_and_age_rights() {
         .await
         .unwrap();
     assert_eq!(
-        feedback.read_public(layer, Some(&token)).await.unwrap().viewer_rating,
+        feedback
+            .read_public(layer, Some(&token))
+            .await
+            .unwrap()
+            .viewer_rating,
         Some(4)
     );
     sqlx::query("UPDATE books SET access_level='pro_adult' WHERE id=$1")
@@ -207,9 +230,7 @@ async fn d_05_layer_feedback_requires_live_package_and_age_rights() {
         .await
         .unwrap();
     assert_eq!(
-        feedback
-            .save_rating(reader, &token, layer, 5)
-            .await,
+        feedback.save_rating(reader, &token, layer, 5).await,
         Err(FeedbackError::NotFound)
     );
     sqlx::query(

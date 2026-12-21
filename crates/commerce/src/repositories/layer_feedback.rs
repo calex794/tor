@@ -174,9 +174,8 @@ impl PgLayerFeedback {
         if live.is_none() {
             return Err(FeedbackError::NotFound);
         }
-        let statement = format!(
-            "{VIEWER} SELECT l.owner_user_id {VISIBLE} AND v.id=$3 FOR SHARE OF l"
-        );
+        let statement =
+            format!("{VIEWER} SELECT l.owner_user_id {VISIBLE} AND v.id=$3 FOR SHARE OF l");
         let owner: Option<i64> = sqlx::query_scalar(&statement)
             .bind(layer)
             .bind(digest.as_slice())

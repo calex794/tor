@@ -323,6 +323,7 @@ POST	/collections/{id}/rate	crates/web/src/auth/collections.rs	rate	action_revie
 POST	/confirm-email	crates/web/src/auth/settings_routes.rs	email_confirmation::confirm	action_review	
 POST	/forgot-password	crates/web/src/auth/settings_routes.rs	password_reset::request	action_review	
 POST	/internal/mail/postbox-feedback	crates/web/src/auth/postbox_feedback.rs	receive	service	
+POST	/layers/{layer_id}/feedback	crates/web/src/auth/layer_storefront.rs	feedback_form	action_review	
 POST	/layers/{layer_id}/purchase	crates/web/src/auth/layer_storefront.rs	buy_form	action_review	
 POST	/library/shared/{share_id}/action	crates/web/src/auth/book_shares.rs	receiver_action	action_review	
 POST	/login	crates/web/src/auth/account_form_http.rs	login	action_review	

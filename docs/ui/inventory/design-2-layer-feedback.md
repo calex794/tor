@@ -32,3 +32,20 @@ Remaining: exact-head CI and migration validation, then H/I native forms,
 body caps, CSRF/Origin, route registry and EDGE, actual PG/HTTP and Chromium
 click tests, independent package rating on profile/home cards, moderation
 UI. No production activation before full integrated acceptance.
+
+## H/I candidate: native package feedback page
+Applied 13 observed Rustfmt hunks from the previous preflight. Existing
+storefront GET reads feedback independently; failure does not fabricate a
+zero score. A separate POST /layers/{layer_id}/feedback supports exactly
+rate, comment or delete with strict fields, bounded form body, live session,
+Origin and CSRF; the same scoped repository verifies visibility and actor.
+No checkout flag dependency and no financial or entitlement mutation.
+Server-rendered star radio inputs, comment text and author names escaped,
+native owner/author moderation, guest read-only surface. Route 494 added
+without renumbering existing passports; RIL policy, negative guard tests,
+UI route inventory and exact Nginx allowlist shape updated together. The
+existing disposable D-05 storefront HTTP fixture now exercises actual
+rating and comment POST, missing Origin denial, escaping, non-owner denial,
+deletion; repository tests remain the deeper session/age and cap evidence.
+Exact-head formatting, compilation, PG, EDGE and Chromium still required.
+Package rating propagation to profile and home cards remains open.

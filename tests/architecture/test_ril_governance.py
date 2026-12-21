@@ -651,6 +651,32 @@ class RilGovernanceTests(unittest.TestCase):
         )
         self.assert_detected("missing actor-bound scoped repository call")
 
+    def test_layer_feedback_rejects_unbound_actor(self):
+        self.mutate(
+            "crates/web/src/auth/layer_storefront.rs",
+            ".save_rating(actor, &digest, layer.get(), score)",
+            ".save_rating(7, &digest, layer.get(), score)",
+            start="pub(super) async fn feedback_form(",
+        )
+        self.assert_detected("missing actor-bound scoped repository call")
+
+    def test_layer_feedback_rejects_unbound_digest(self):
+        self.mutate(
+            "crates/web/src/auth/layer_storefront.rs",
+            ".add_comment(actor, &digest, layer.get(), body, key)",
+            ".add_comment(actor, &[0; 32], layer.get(), body, key)",
+            start="pub(super) async fn feedback_form(",
+        )
+        self.assert_detected("missing actor-bound scoped repository call")
+
+    def test_layer_feedback_rejects_unscoped_moderation(self):
+        self.mutate(
+            "crates/commerce/src/repositories/layer_feedback.rs",
+            "AND (author_user_id=$3 OR $3=$4)",
+            "AND TRUE",
+        )
+        self.assert_detected("missing actor-bound scoped repository call")
+
     def test_layer_json_api_must_charge_authenticated_actor(self):
         self.mutate(
             "crates/web/src/auth/layer_checkout_api.rs",

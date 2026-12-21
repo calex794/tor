@@ -2426,7 +2426,44 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
                 r"\bcharge\s*\(\s*&state\s*,\s*actor\s*,",
         }
         layer_pattern = layer_delegates.get(admin_key)
-        if collection_detail:
+        if admin_key == ("POST", "/layers/{layer_id}/feedback", "feedback_form"):
+            # Feedback is not a payment or a verified-buyer grant. Require
+            # all three mutations to bind the same authenticated session
+            # and prove the reviewed guarded repository, not a policy label.
+            feedback_repo = _strip_comments(_production(
+                (root / "crates/commerce/src/repositories/layer_feedback.rs")
+                .read_text(encoding="utf-8")))
+            compact_body = re.sub(r"\s+", "", body)
+            compact_repo = re.sub(r"\s+", "", feedback_repo)
+            scoped = (
+                entry["source"] == "crates/web/src/auth/layer_storefront.rs"
+                and policy == "scoped"
+                and all(marker in compact_body for marker in (
+                    "session_user(&state,&headers).await",
+                    "state.cookies.session_token(&headers)",
+                    "session_token_digest(&token)",
+                    "PgLayerFeedback::new(state.accounts.pool().clone())",
+                    ".save_rating(actor,&digest,layer.get(),score).await",
+                    ".add_comment(actor,&digest,layer.get(),body,key).await",
+                    ".delete_comment(actor,&digest,layer.get(),comment).await",
+                ))
+                and compact_repo.count("self.guard(actor,digest,layer).await?") == 3
+                and all(marker in feedback_repo for marker in (
+                    "u.id=$1 AND s.token_hash=$2::bytea AND u.account_state='active'",
+                    "s.revoked_at IS NULL AND s.expires_at>now()",
+                    "FOR UPDATE OF u FOR SHARE OF s",
+                    ".bind(actor)",
+                    ".bind(digest.as_slice())",
+                    "l.status='active'",
+                    "b.visibility='public' AND b.visibility_status='active'",
+                    "NOT b.admin_hold AND NOT b.is_deleted",
+                    "user_level_grants",
+                    "g.is_active",
+                    "AND v.id=$3 FOR SHARE OF l",
+                    "AND (author_user_id=$3 OR $3=$4)",
+                ))
+            )
+        elif collection_detail:
             scoped = collection_detail_guarded
         elif _layer_asset_binding(entry):
             reader = functions.get("read", "")
