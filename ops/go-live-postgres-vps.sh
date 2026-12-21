@@ -99,7 +99,7 @@ chapter_seo_generation = "TOR_CHAPTER_SEO_RENDER_GENERATION"
 guest_reading_pilot = "TOR_GUEST_READING_PILOT_BOOK_ID"
 allowed = flags | buckets | origins | keyring | {
     seo_mode, seo_ready, chapter_seo_worker, chapter_seo_ready, chapter_seo_generation,
-    guest_reading_pilot, "TOR_ADMISSION_MODE",
+    guest_reading_pilot, "TOR_ADMISSION_MODE", "TOR_METRICS_TOKEN",
 } | {
     "AWS_REGION", "AWS_ENDPOINT_URL_S3", "AWS_ACCESS_KEY_ID",
     "AWS_SECRET_ACCESS_KEY", "TOR_S3_ADMIN_MASTER_KEY",
@@ -226,6 +226,9 @@ def validate(values, locations):
             setting(value in {"0", "1"}, name, "expected-boolean-01")
         elif name == "TOR_ADMISSION_MODE":
             setting(value in {"off", "observe", "enforce"}, name, "invalid-admission-mode")
+        elif name == "TOR_METRICS_TOKEN":
+            setting(re.fullmatch(r"[A-Za-z0-9_-]{32,256}", value),
+                    name, "invalid-metrics-token")
         elif name == chapter_seo_generation:
             setting(re.fullmatch(r"[1-9][0-9]{0,18}", value)
                     and int(value) <= 9223372036854775807,
