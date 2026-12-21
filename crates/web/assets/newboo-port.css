@@ -884,9 +884,7 @@ body {
     color: var(--text-main);
   }
   .auth-form label,
-  .reader-private__content,
-  .reader-piece__text,
-  .chapter-toc__item {
+  .reader-piece__text {
     color: var(--text-main);
   }
   .auth-form input,
@@ -897,7 +895,6 @@ body {
     color: var(--text-main);
   }
   .auth-card__footer,
-  .auth-card__footer a,
   .auth-form__help,
   .account-profile__hint,
   .library-heading > p:last-child,
@@ -910,7 +907,6 @@ body {
   }
   .auth-card__footer a,
   .account-error__catalog,
-  .reader-save-button,
   .reader-resume__link,
   .chapter-toc__item a {
     color: var(--primary-color);
@@ -1488,10 +1484,11 @@ img.home-spotlight-card__cover {
 :where(.site-header:has(.site-header-search)) .site-header__auth > .site-header__login {
   grid-column: 2; grid-row: 1;
   width: 124px; min-width: 0; max-width: 124px;
-  display: inline-flex; align-items: center; justify-content: flex-start;
+  display: inline-flex; align-items: center;
   gap: 7px; padding: 5px 7px; overflow: hidden;
   transition: none;
 }
+:where(.site-header:has(.site-header-search)) .site-header__auth > .site-header__profile { justify-content: flex-start; }
 :where(.site-header:has(.site-header-search)) .site-header__auth > .site-header__login { justify-content: center; }
 .site-header__avatar {
   display: grid; place-items: center; flex: 0 0 27px; width: 27px; height: 27px;

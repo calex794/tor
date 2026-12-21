@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read-only CSS source diagnostics. Syntax errors fail; cascade findings need review."""
+"""CSS syntax and exact-duplicate gate; cascade findings need review."""
 from collections import Counter
 from dataclasses import dataclass
 import json
@@ -143,9 +143,12 @@ def main():
           + " counts=" + json.dumps(counts, sort_keys=True))
     for item in findings:
         print(f"{item.kind} {item.file}:{item.line} {item.detail}")
-    # Repeated declarations/blocks and overrides are evidence, not proof
-    # that removing a rule is safe. Only structural parse errors block here.
-    return int(bool(counts["syntax"]))
+    # Exact same-block declarations and repeated blocks have zero existing
+    # occurrences. Require review of any reintroduction. Cross-rule property
+    # repetitions and overrides still need computed-cascade evidence.
+    return int(any(counts[kind] for kind in (
+        "syntax", "duplicate-declaration", "repeated-block"
+    )))
 
 
 if __name__ == "__main__":

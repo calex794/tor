@@ -47,6 +47,48 @@ async function closeAppearancePicker(page, label) {
     label + ": appearance overlay still obscures page content");
 }
 
+// UI-03/04: use the existing server and browser session, not a second fixture.
+// Capture the actual first viewport; full-page evidence is already collected
+// by the original smoke test. Keep presentation changes out of book links.
+async function reviewMatrix(page, width, surface, setting, modes, restore) {
+  const links = () => page.locator("main a[href^='/books/']").evaluateAll(
+    nodes => nodes.map(node => node.getAttribute("href")).sort());
+  const baseline = await links();
+  assert(baseline.length > 0, surface + ": missing book links");
+  for (const mode of modes) {
+    await select(page, setting, mode);
+    for (const theme of ["light", "dark"]) {
+      await select(page, "theme", theme);
+      const label = surface + "-" + mode + "-" + theme + "-" + width;
+      await closeAppearancePicker(page, label);
+      await noOverflow(page, label);
+      assert.deepEqual(await links(), baseline, label + ": presentation changed destinations");
+      assert.equal(await page.locator("main#main").count(), 1, label + ": main landmark");
+      assert.equal(await page.locator("main h1").count(), 1, label + ": page title");
+      const duplicates = await page.evaluate(() => {
+        const seen = new Set(), duplicate = new Set();
+        for (const node of document.querySelectorAll("[id]")) {
+          if (!node.id) continue;
+          if (seen.has(node.id)) duplicate.add(node.id);
+          seen.add(node.id);
+        }
+        return [...duplicate].sort();
+      });
+      assert.deepEqual(duplicates, [], label + ": duplicate rendered IDs");
+      if (out) {
+        await page.screenshot({
+          path: path.join(out, "tor-ui-matrix-" + label + ".png"),
+          fullPage: false, animations: "disabled"
+        });
+      }
+      console.log("TOR_UI_MATRIX " + label + " PASS");
+    }
+  }
+  await select(page, setting, restore.mode);
+  await select(page, "theme", restore.theme);
+  await closeAppearancePicker(page, surface + " restore");
+}
+
 (async () => {
   const browser = await chromium.launch({ headless: true });
   try {
@@ -86,6 +128,8 @@ async function closeAppearancePicker(page, label) {
         await page.screenshot({ path: path.join(out, "tor-ui-minimal-" + width + ".png"),
           fullPage: true });
       }
+      await reviewMatrix(page, width, "home", "style", ["showcase", "library", "minimal"],
+        { mode: "minimal", theme: "light" });
       await page.reload({ waitUntil: "networkidle" });
       assert.equal(await page.locator("html").getAttribute("data-tor-style"), "minimal",
         width + ": appearance not restored after reload");
@@ -133,6 +177,9 @@ async function closeAppearancePicker(page, label) {
       assert.equal((await page.context().cookies(base))
         .filter(c => c.name === "tor-ui-theme-v1").length, 0,
       width + ": restoring system theme must clear appearance cookie");
+
+      await reviewMatrix(page, width, "catalog", "catalog", ["grid", "covers", "list"],
+        { mode: "list", theme: "system" });
 
       // BOOK-V14: one canonical book layout, independent of global style.
       // Preserve every server-owned action/link when switching the composition.

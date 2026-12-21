@@ -59,3 +59,31 @@ still require Chromium evidence. No CSS or HTML runtime changes yet.
 
 Wheel metadata: https://pypi.org/pypi/tinycss2/1.5.1/json and
 https://pypi.org/pypi/webencodings/0.5.1/json.
+
+## Third slice: reviewed adjacent rules and browser matrix
+
+The second slice passed 25/25 Integration CI and Repository rules (1,316
+architecture tests and 8 CSS parser tests). Its source audit reported no
+structural syntax errors, no identical declaration within a block and no
+repeated complete block; 27 repeated properties and 103 changed-value
+overrides across matching selectors remained as diagnostic candidates.
+
+Exact duplicates now fail the parser gate. The first CSS cleanup removes
+seven narrowly reviewed same-context selector/property collisions from
+adjacent rules: dark reader/card text (two identical declarations), footer
+link and reader-save colors, header login justification, continue-card
+font size, book column gap, and property-index link color. There are eight
+individual findings in those groups (two repeated, six overridden).
+Specificity, selector membership for other properties and final values are
+preserved. No unrelated shorthand, media or state override is removed.
+Browser regression is required; this is not a complete cascade cleanup.
+
+The existing appearance smoke extends its live server session with home
+style (showcase/library/minimal) and catalog mode (grid/covers/list)
+matrices: 4 widths x 2 themes x 3 modes for each page, 48 cases total.
+It asserts unchanged book destinations, one main landmark and H1, no
+duplicate rendered IDs and no horizontal document overflow, with the
+appearance panel closed. It saves viewport screenshots in the existing
+artifact when enabled and restores previous settings. This is demo SSR
+coverage, not a substitute for real PostgreSQL roles, private forms or
+manual comparison to approved design references. No new browser job.
