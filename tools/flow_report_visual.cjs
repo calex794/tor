@@ -42,6 +42,21 @@ async function inspectReport(context, base, out, book = null) {
         const table = page.getByTestId(id);
         await assertAdminTable(table);
         assert.equal(await table.locator('tbody th:not([scope="row"])').count(), 0);
+        // The scroll container can fit while a single word wraps inside the
+        // first column. Measure the rendered words of these short fixtures.
+        const wordsFit = await table.locator('tbody th[scope="row"]').evaluateAll(cells => {
+          const range = document.createRange();
+          return cells.length > 0 && cells.every(cell => {
+            const text = cell.firstChild;
+            const words = [...text.data.matchAll(/\S+/gu)];
+            return words.length > 0 && words.every(word => {
+              range.setStart(text, word.index);
+              range.setEnd(text, word.index + word[0].length);
+              return range.getClientRects().length === 1;
+            });
+          });
+        });
+        assert.ok(wordsFit, id + ': split row label at ' + width);
       }
       await page.evaluate(() => {
         document.activeElement?.blur();

@@ -99,7 +99,10 @@
 .admin-shell .admin-table-scroll a { text-underline-offset:3px; }
 /* Keep report columns legible on mobile. Only the focusable table region scrolls. */
 .admin-table-scroll .admin-table--flow { min-width:38rem; }
-.admin-table-scroll .admin-table--flow th[scope="col"] { overflow-wrap:normal; }
+.admin-table-scroll .admin-table--flow th[scope="col"],
+.admin-table-scroll .admin-table--flow td { overflow-wrap:normal; }
+/* Allow long chapter names to wrap, but leave room for ordinary words and periods. */
+.admin-table-scroll .admin-table--flow th[scope="row"] { min-width:11em; }
 .flow-reading-report { overflow-wrap:anywhere; }
 .flow-reading-report nav { display:flex; flex-wrap:wrap; gap:var(--tor-space-2); }
 .admin-shell .admin-table--continuations { min-width:38rem; }
