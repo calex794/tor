@@ -1,4 +1,5 @@
 //! Staged reset request ingress and durable reference handoff; no email I/O.
+use crate::worker_runtime::{self, Outcome, Worker};
 use std::{ffi::OsStr, net::IpAddr, sync::Arc, time::Duration};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tor_accounts::{domain::email::delivery_address, repositories::PgAccounts};
@@ -132,49 +133,63 @@ async fn handoff_once(accounts: &PgAccounts, queue: &PgMailQueue) -> Result<(), 
 /// No transport, quota reservation, proof issuance or automatic retry of SMTP.
 pub fn start_handoff(accounts: Option<PgAccounts>) -> Option<tokio::task::JoinHandle<()>> {
     if std::env::var("TOR_AUTH_ENABLED").as_deref() != Ok("1") {
+        worker_runtime::record_startup(Worker::MailHandoff, false, false, false);
         return None;
     }
-    let accounts = accounts?;
-    ResetQueue::from_env()?;
+    let Some(accounts) = accounts else {
+        worker_runtime::record_startup(Worker::MailHandoff, false, false, false);
+        return None;
+    };
+    if ResetQueue::from_env().is_none() {
+        let (suppressed, selected) = queue_selection_from_env();
+        let requested = suppressed || selected;
+        worker_runtime::record_startup(Worker::MailHandoff, !requested, requested, false);
+        return None;
+    }
     let queue = PgMailQueue::new(accounts.pool().clone());
     let registration_enabled = registration::selected();
     let support_enabled = support_reply::selected();
     let support = tor_support::repositories::postgres::PgSupport::new(accounts.pool().clone());
+    worker_runtime::started(Worker::MailHandoff);
     Some(tokio::spawn(async move {
         let mut timer = tokio::time::interval(Duration::from_secs(5));
         timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         loop {
             timer.tick().await;
-            if !matches!(
+            let cycle = worker_runtime::cycle(Worker::MailHandoff);
+            let mut outcome = Outcome::from_check(
                 tokio::time::timeout(DATABASE_BUDGET, handoff_once(&accounts, &queue)).await,
-                Ok(Ok(()))
-            ) {
+            );
+            if outcome != Outcome::Pending {
                 eprintln!("TOR_RESET_HANDOFF_UNAVAILABLE");
             }
-            if registration_enabled
-                && !matches!(
+            if registration_enabled {
+                let observed = Outcome::from_check(
                     tokio::time::timeout(
                         DATABASE_BUDGET,
                         registration::handoff_once(&accounts, &queue),
                     )
                     .await,
-                    Ok(Ok(()))
-                )
-            {
-                eprintln!("TOR_REGISTRATION_MAIL_HANDOFF_UNAVAILABLE");
+                );
+                if observed != Outcome::Pending {
+                    eprintln!("TOR_REGISTRATION_MAIL_HANDOFF_UNAVAILABLE");
+                }
+                outcome = outcome.merge(observed);
             }
-            if support_enabled
-                && !matches!(
+            if support_enabled {
+                let observed = Outcome::from_check(
                     tokio::time::timeout(
                         DATABASE_BUDGET,
                         support_reply::handoff_once(&support, &queue),
                     )
                     .await,
-                    Ok(Ok(()))
-                )
-            {
-                eprintln!("TOR_SUPPORT_MAIL_HANDOFF_UNAVAILABLE");
+                );
+                if observed != Outcome::Pending {
+                    eprintln!("TOR_SUPPORT_MAIL_HANDOFF_UNAVAILABLE");
+                }
+                outcome = outcome.merge(observed);
             }
+            cycle.finish(outcome);
         }
     }))
 }

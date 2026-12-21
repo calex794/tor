@@ -12,6 +12,9 @@ jobs:
     with:
       caller: backup_recovery
   sealed-remote-copy:
+    permissions:
+      contents: read
+      actions: read
     needs: select
     if: ${{ !cancelled() && (needs.select.result != 'success' || fromJSON(needs.select.outputs.suites || '{"backup_recovery":true}').backup_recovery) }}
     runs-on: ubuntu-24.04
@@ -56,6 +59,9 @@ jobs:
           bash -n tools/tor_dr_s3_backup_smoke.sh
           node --check tools/tor_dr_archive_crypto.cjs
       - name: Start pinned MinIO backup vault on loopback with verified SHA-256
+        shell: python3 tools/ci_smart_abort.py bash -e {0}
+        env:
+          TOR_CI_SMART_ABORT_TOKEN: ${{ github.event_name == 'pull_request' && github.token || '' }}
         run: |
           set -euo pipefail
           release=minio.linux-amd64.RELEASE.2025-09-07T16-13-09Z
@@ -86,6 +92,9 @@ jobs:
             exit 1
           fi
       - name: Create disposable PostgreSQL roles, database and SQLx schema
+        shell: python3 tools/ci_smart_abort.py bash -e {0}
+        env:
+          TOR_CI_SMART_ABORT_TOKEN: ${{ github.event_name == 'pull_request' && github.token || '' }}
         run: |
           set -euo pipefail
           bash tools/ci_prepare_pg_client.sh
@@ -106,8 +115,14 @@ jobs:
           SQL
           DATABASE_URL="$MIGRATOR_URL" cargo run -p tor-migrations --bin tor-migrate
       - name: Build real TOR binary off VPS
+        shell: python3 tools/ci_smart_abort.py bash -e {0}
+        env:
+          TOR_CI_SMART_ABORT_TOKEN: ${{ github.event_name == 'pull_request' && github.token || '' }}
         run: cargo build -p tor-web
       - name: Encrypted archive to independent MinIO, destroy local copy and restore
+        shell: python3 tools/ci_smart_abort.py bash -e {0}
+        env:
+          TOR_CI_SMART_ABORT_TOKEN: ${{ github.event_name == 'pull_request' && github.token || '' }}
         id: foundation
         run: |
           set -euo pipefail

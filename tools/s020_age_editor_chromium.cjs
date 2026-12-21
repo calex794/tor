@@ -73,7 +73,7 @@ async function submitTier(page, expected, next) {
     // Search through the actual catalogue form before changing the Book.
     await guestPage.goto(base + '/catalog');
     await guestPage.getByLabel('Название или автор').fill(catalogQuery);
-    await guestPage.getByRole('button',{name:'Найти'}).click();
+    await guestPage.getByRole('button',{name:'Найти',exact:true}).click();
     await guestPage.waitForURL(u => new URL(u).pathname === '/catalog'
       && new URL(u).searchParams.get('q') === catalogQuery);
     assert.ok((await guestPage.locator(catalogLink).count()) > 0,

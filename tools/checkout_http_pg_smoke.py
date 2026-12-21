@@ -445,7 +445,7 @@ def enabled() -> None:
     expect(buyer.call("POST", form_path, choose_one, origin=BASE), 422,
            "S035 cannot confirm one chapter as a batch")
     status, _, confirmation = buyer.call("POST", form_path, choose, origin=BASE)
-    require(status == 200 and "Итого: 1,25 ₽" in confirmation
+    require(status == 200 and "Итого: 1,25 PC" in confirmation
             and "Подтвердить покупку" in confirmation,
             "S035 native confirmation must show full amount before debit")
     def hidden(name: str) -> str:
@@ -470,7 +470,7 @@ def enabled() -> None:
     send_form = urllib.parse.urlencode(fields).encode()
     status, _, receipt_page = buyer.call("POST", form_path, send_form, origin=BASE)
     require(status == 200 and "Покупка завершена" in receipt_page
-            and "Из внутреннего кошелька списано 1,25 ₽" in receipt_page
+            and "Из внутреннего кошелька списано 1,25 PC" in receipt_page
             and 'href="/me/library"' in receipt_page,
             "S035 successful browser response must link to buyer's library")
     status, _, replay_page = buyer.call("POST", form_path, send_form, origin=BASE)

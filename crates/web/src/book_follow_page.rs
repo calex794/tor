@@ -133,7 +133,7 @@ fn personalize_book_detail(
              <a class=\"ui-button ui-button--small\" href=\"/me/books/{book_id}/chapters/new\">Добавить главу</a>\
              <a class=\"ui-button ui-button--ghost ui-button--small\" href=\"/me/books/{book_id}/chapters/import\">Импорт глав</a>\
              <a class=\"ui-button ui-button--ghost ui-button--small\" href=\"/me/books/{book_id}/description\">Аннотация</a>\
-             <a class=\"ui-button ui-button--ghost ui-button--small\" href=\"/me/books/{book_id}/settings\">Настройки книги</a>\
+             <a class=\"ui-button ui-button--ghost ui-button--small\" href=\"/me/books/{book_id}/settings\">Свойства книги</a>\
              <a class=\"ui-button ui-button--ghost ui-button--small\" href=\"/me/books/{book_id}\">Управление книгой</a>\
              </nav>"
         )
@@ -191,6 +191,7 @@ pub(super) async fn attach(
     book_id: u64,
     html: axum::response::Html<String>,
     query: &super::TocQuery,
+    read_state: &super::book_detail_toc::BookReadState,
 ) -> axum::response::Response {
     use axum::response::IntoResponse;
     let Some(control) = control else {
@@ -202,7 +203,10 @@ pub(super) async fn attach(
         Ok((action, cookies, owner)) => {
             let body = match owner {
                 Some(actor) => {
-                    match owner_toc::decorate(control, headers, book_id, actor, query, html.0).await
+                    match owner_toc::decorate(
+                        control, headers, book_id, actor, query, html.0, read_state,
+                    )
+                    .await
                     {
                         Ok(body) => body,
                         Err(status) => return crate::auth_cookies::private_response(status, &[]),

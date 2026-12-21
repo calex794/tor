@@ -28,7 +28,7 @@ mod quiescent;
 mod reach_candidate;
 mod reading;
 pub use reading::{
-    DurationCounts, DurationFilter, DurationItem, DurationReport, DurationView,
+    BookReadingReport, DurationCounts, DurationFilter, DurationItem, DurationReport, DurationView,
     ReadingCatalogueSnapshot, ReadingPresence, ReadingSessionDay, ReadingSessionReport,
 };
 mod retention;

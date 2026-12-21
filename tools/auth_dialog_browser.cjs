@@ -38,12 +38,14 @@ async function assertMobileHeader(page, member, label) {
       r.left >= metrics.container.left - 1 && r.right <= metrics.container.right + 1),
       m + ' logo and controls touch or overflow');
     assert.ok(metrics.container.right <= metrics.viewport + 1, m + ' header outside viewport');
-    assert.equal(await page.locator('.site-header__auth a[href="/me/books"]').isVisible(), member);
-    if (member) {
-      assert.equal(await page.locator('.site-header__auth form[action="/logout"] button').isVisible(), true);
-    }
+    // The shared header keeps a compact profile slot; full member actions
+    // remain accessible in the native mobile disclosure.
+    assert.equal(await page.locator('.site-header__auth a.site-header__profile[href="/me"]').isVisible(), member);
+    assert.equal(await page.locator('.site-header__auth > a[href="/me/books"]').isVisible(), false);
+    assert.equal(await page.locator('.site-header__auth > form[action="/logout"]').isVisible(), false);
     const trigger = page.locator('.site-mobile-menu__trigger');
     await trigger.click();
+    assert.equal(await page.locator('.site-mobile-nav a[href="/me/books"]').isVisible(), member);
     assert.equal(await page.locator('.site-mobile-nav a[href="/me/books/new"]').isVisible(), member);
     assert.equal(await page.locator('.site-mobile-nav form[action="/logout"] button').isVisible(), member);
     assert.equal(await page.locator('.site-mobile-nav a[href="/login"]').isVisible(), !member);
@@ -82,7 +84,7 @@ async function openDialog(page, mobile = false) {
     });
     const destination = base + '/books/1?dialog-test=1#main';
     const bookResponse = await desktop.goto(destination);
-    const integrity = await desktop.locator('script[src^="/assets/tor-auth-dialog.js"]').getAttribute('integrity');
+    const integrity = await desktop.locator('script[src^="/assets/auth-dialog.js"]').getAttribute('integrity');
     assert.match(integrity, /^sha256-[A-Za-z0-9+/]{43}=$/);
     await assertPinnedPublicCsp(bookResponse, [integrity], 'guest book');
     assert.ok(bookResponse.headers()['content-security-policy'].includes("connect-src 'self';"));
@@ -158,7 +160,13 @@ async function openDialog(page, mobile = false) {
     const registration = desktop.waitForResponse(r => r.url() === base + '/register' && r.request().method() === 'POST');
     await dialog.getByRole('button', { name: 'Создать учётную запись' }).click();
     assert.equal((await registration).status(), 204);
+    // BOOK-V14 moves the signed-in actions into an accessible disclosure.
+    const accountMenu = desktop.locator('.book-v14-account > summary');
+    await accountMenu.waitFor({ state: 'visible' });
+    await accountMenu.click();
     await desktop.locator('.site-header__auth a[href="/me"]').waitFor();
+    await desktop.locator('.book-v14-account form[action="/logout"] button').waitFor();
+    await accountMenu.click();
     assert.equal(desktop.url(), destination);
     assert.equal(await desktop.locator('#tor-auth-dialog').count(), 0);
     const signedBook = await desktop.reload();

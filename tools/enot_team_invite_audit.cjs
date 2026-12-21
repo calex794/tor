@@ -3,6 +3,7 @@
 // Never accept an invite or publish a credential, URL or bearer in the log.
 const assert=require('node:assert/strict');
 const observed=require('./enot_observed_audit.cjs');
+const {assertStyledPostForms}=require('./enot_form_roles.cjs');
 module.exports=async function teamInviteAudit(owner,recipient,base,out,teamPath,email){
   if(process.env.GITHUB_ACTIONS!=='true')return;
   assert.equal(base,'http://127.0.0.1:3098');
@@ -28,8 +29,11 @@ module.exports=async function teamInviteAudit(owner,recipient,base,out,teamPath,
     for(const [name,width,height] of [['desktop',1440,900],['mobile',390,844]]){
       await observed(a,receipt,'POST /me/teams/{id}/invites',out,name,width,height);
       await observed(b,invite,'GET /me/teams/invites/{token}',out,name,width,height);
+      assert.equal(await b.locator('main form[method="post"][action*="/me/teams/invites/"]').count(),2);
+      await assertStyledPostForms(b,'main form[method="post"][action*="/me/teams/invites/"]','team-invite-'+width);
     }
   }catch(error){
     console.log('ENOT_UI_FIXTURE '+JSON.stringify({fixture:'team-invite',result:'fixture_error',error_type:error.name}));
+    throw new Error('Required team invitation fixture or shared control contract failed');
   }finally{await a.close();await b.close();}
 };

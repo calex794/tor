@@ -460,7 +460,7 @@ async fn s034_paid_minio_actual_signed_get_from_postgres_purchase() {
     )
     .await;
     s034_live_chromium::verify_new_buyers(
-        &app,
+        (&app, &short_store, &kek),
         &accounts,
         &url,
         book,
@@ -590,8 +590,7 @@ async fn s034_paid_minio_actual_signed_get_from_postgres_purchase() {
         )
         .await
         .unwrap();
-    // S065/C-12: real MinIO+Chromium switches current sealed V2 to
-    // historical sealed V1 and decrypts its attached PNG, without a purchase.
+    // S065/C-12: switch sealed V2 to V1 and decrypt its PNG without a purchase.
     s065_admin_browser::verify(&app, &accounts, &url, chapter, v2, v1, &stranger_cookie).await;
     let visible_page = paid_page(&app, chapter, purchase_id, &buyer_cookie).await;
     assert_eq!(visible_page.status(), StatusCode::OK);
@@ -608,7 +607,8 @@ async fn s034_paid_minio_actual_signed_get_from_postgres_purchase() {
     assert!(visible_html.contains(&format!(
         "href=\"/read/paid/{chapter_two}?purchase_id={purchase_two_id}\""
     )));
-    assert!(visible_html.contains("1,75 ₽"));
+    assert!(visible_html.contains("1,75 PC"));
+    assert!(!visible_html.contains("1,75 ₽"));
     assert!(!visible_html.contains(&format!("href=\"/reader/{locked_chapter}\"")));
     assert!(!visible_html.contains("Unpurchased body never in TOC"));
     assert!(!visible_html.contains("SECRET_DRAFT_CHAPTER"));
@@ -893,67 +893,15 @@ async fn s034_paid_minio_actual_signed_get_from_postgres_purchase() {
         &csrf,
     )
     .await;
-    pg(
+    s034_live_chromium::verify_primary_revocation(
+        (&app, &short_store, &kek),
+        &accounts,
         &url,
-        &format!("UPDATE books SET admin_hold=true WHERE id={book}"),
-    );
-    assert_eq!(
-        paid_page(&app, chapter, purchase_id, &buyer_cookie)
-            .await
-            .status(),
-        StatusCode::FORBIDDEN,
-    );
-    let held_list = private_get(&app, "/me/purchases", Some(&buyer_cookie)).await;
-    assert!(!html_body(held_list)
-        .await
-        .contains(&format!("purchase_id={purchase_id}")));
-    assert_eq!(
-        post_grant(
-            &app,
-            chapter,
-            Some(&buyer_cookie),
-            Some(&csrf),
-            ORIGIN,
-            "{}"
-        )
-        .await
-        .status(),
-        StatusCode::FORBIDDEN
-    );
-    pg(
-        &url,
-        &format!("UPDATE books SET admin_hold=false WHERE id={book}"),
-    );
-    pg(
-        &url,
-        &format!(
-            "INSERT INTO chapter_purchase_revocations(purchase_id,reversal_reference,reason) \
-             VALUES({purchase_id},'ci:s034-minio-refund','refund')"
-        ),
-    );
-    assert_eq!(
-        paid_page(&app, chapter, purchase_id, &buyer_cookie)
-            .await
-            .status(),
-        StatusCode::FORBIDDEN,
-    );
-    let refunded_list = private_get(&app, "/me/purchases", Some(&buyer_cookie)).await;
-    assert!(!html_body(refunded_list)
-        .await
-        .contains(&format!("purchase_id={purchase_id}")));
-    assert_eq!(
-        post_grant(
-            &app,
-            chapter,
-            Some(&buyer_cookie),
-            Some(&csrf),
-            ORIGIN,
-            "{}"
-        )
-        .await
-        .status(),
-        StatusCode::FORBIDDEN
-    );
+        book,
+        (chapter, purchase_id, v1),
+        (&buyer_cookie, &csrf),
+    )
+    .await;
     let revoked_finish = request_completion(
         &app,
         "POST",

@@ -1,5 +1,6 @@
 //! DROP-R4b3: opt-in, lease-fenced offline PACK candidate worker.
 //! No HTTP route or live reader cutover. Errors never delete source SINGLEs.
+use crate::worker_runtime::{self, Outcome, Worker};
 use std::{sync::Arc, time::Duration};
 
 use tokio::{
@@ -219,20 +220,37 @@ pub fn worker_opt_in(
 pub fn start_background<S: FreeChapterStore + 'static>(
     worker: DropPackWorker<S>,
 ) -> JoinHandle<()> {
+    worker_runtime::started(Worker::DropPack);
     tokio::spawn(async move {
         let mut ticker = tokio::time::interval(Duration::from_secs(5));
         ticker.set_missed_tick_behavior(MissedTickBehavior::Delay);
         loop {
             ticker.tick().await;
+            let cycle = worker_runtime::cycle(Worker::DropPack);
             // Cancelling an in-flight operation may leave an orphan PACK, but
             // never changes the active reader: only B's fenced commit can attach.
             let completed = tokio::time::timeout(Duration::from_secs(300), worker.run_one()).await;
-            match completed {
-                Ok(Ok(PackWorkerResult::Idle | PackWorkerResult::Completed(_))) => (),
-                Ok(Ok(other)) => tracing::warn!(?other, "DROP PACK worker attempt not completed"),
-                Ok(Err(error)) => tracing::warn!(?error, "DROP PACK worker PG unavailable"),
-                Err(_) => tracing::warn!("DROP PACK worker attempt timed out"),
-            }
+            let outcome = match completed {
+                Ok(Ok(PackWorkerResult::Idle)) => Outcome::Idle,
+                Ok(Ok(PackWorkerResult::Completed(_))) => Outcome::Progress,
+                Ok(Ok(other)) => {
+                    tracing::warn!(?other, "DROP PACK worker attempt not completed");
+                    match other {
+                        PackWorkerResult::Retried => Outcome::Retry,
+                        PackWorkerResult::Stale => Outcome::Pending,
+                        _ => Outcome::Failure,
+                    }
+                }
+                Ok(Err(error)) => {
+                    tracing::warn!(?error, "DROP PACK worker PG unavailable");
+                    Outcome::Failure
+                }
+                Err(_) => {
+                    tracing::warn!("DROP PACK worker attempt timed out");
+                    Outcome::Timeout
+                }
+            };
+            cycle.finish(outcome);
         }
     })
 }

@@ -256,8 +256,8 @@ impl PgAccounts {
         )))
     }
 
-    pub(super) async fn prune_registration_resend_requests(&self) -> Result<(), sqlx::Error> {
-        sqlx::query(
+    pub(super) async fn prune_registration_resend_requests(&self) -> Result<u64, sqlx::Error> {
+        let result = sqlx::query(
             "WITH batch AS (SELECT id FROM account_registration_resend_requests
                 WHERE created_at<=clock_timestamp()-interval '10 minutes'
                 ORDER BY created_at,id LIMIT 1000 FOR UPDATE SKIP LOCKED)
@@ -265,6 +265,6 @@ impl PgAccounts {
         )
         .execute(self.pool())
         .await?;
-        Ok(())
+        Ok(result.rows_affected())
     }
 }

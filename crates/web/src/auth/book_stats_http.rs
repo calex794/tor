@@ -28,18 +28,19 @@ fn parse_after(input: Option<&str>) -> Result<Option<(i32, i64)>, StatusCode> {
     Ok(Some((no, id)))
 }
 
-async fn load(
+pub(super) async fn participant(
     state: &AuthState,
     headers: &HeaderMap,
     id: i64,
-    query: &StatsQuery,
-) -> Result<BookStatsReport, Box<Response>> {
+) -> Result<i64, Box<Response>> {
+    let _auth = crate::flow_navigation::admit_auth()
+        .await
+        .ok_or_else(|| Box::new(deny(StatusCode::SERVICE_UNAVAILABLE)))?;
     let actor = match session_user(state, headers).await {
         Ok(Some(actor)) => actor,
         Ok(None) => return Err(Box::new(private_response(Redirect::to("/login"), &[]))),
         Err(code) => return Err(Box::new(deny(code))),
     };
-    let after = parse_after(query.after.as_deref()).map_err(|code| Box::new(deny(code)))?;
     let member = PgBookMembers::new(state.accounts.pool().clone())
         .active_role(actor, id)
         .await
@@ -47,15 +48,36 @@ async fn load(
     if member.is_none() {
         return Err(Box::new(deny(StatusCode::NOT_FOUND)));
     }
-    PgBookStats::new(state.accounts.pool().clone())
-        .report(id, after)
-        .await
-        .map_err(|_| Box::new(deny(StatusCode::SERVICE_UNAVAILABLE)))?
-        .ok_or_else(|| Box::new(deny(StatusCode::NOT_FOUND)))
+    Ok(actor)
+}
+
+async fn load(
+    state: &AuthState,
+    headers: &HeaderMap,
+    id: i64,
+    query: &StatsQuery,
+) -> Result<BookStatsReport, Box<Response>> {
+    tokio::time::timeout(std::time::Duration::from_millis(950), async {
+        let actor = participant(state, headers, id).await?;
+        let after = parse_after(query.after.as_deref()).map_err(|code| Box::new(deny(code)))?;
+        let _report = crate::flow_navigation::admit()
+            .ok_or_else(|| Box::new(deny(StatusCode::SERVICE_UNAVAILABLE)))?;
+        let data = PgBookStats::new(state.accounts.pool().clone())
+            .report(id, after)
+            .await
+            .map_err(|_| Box::new(deny(StatusCode::SERVICE_UNAVAILABLE)))?
+            .ok_or_else(|| Box::new(deny(StatusCode::NOT_FOUND)))?;
+        if participant(state, headers, id).await? != actor {
+            return Err(Box::new(deny(StatusCode::NOT_FOUND)));
+        }
+        Ok(data)
+    })
+    .await
+    .map_err(|_| Box::new(deny(StatusCode::SERVICE_UNAVAILABLE)))?
 }
 
 fn money(value: i64) -> String {
-    format!("{}.{:02}", value / 100, value.rem_euclid(100))
+    crate::pc_amount::amount(value)
 }
 
 pub(super) async fn page(
@@ -72,15 +94,16 @@ pub(super) async fn page(
         "<section class=\"section\"><div class=\"container\"><h1>Статистика книги: {}</h1>\
          <p>Открытия глав: {} · Анонимные: {} · Авторизованные: {} · Уникальные \
          зарегистрированные читатели: {} · Повторные открытия: {}</p>\
-         <p>Покупки: {} · Оборот прямых покупок: {} ₽ · Завершено глав: {} · Благодарностей: {}</p>\
+         <p>Покупки: {} · Оборот прямых покупок: {} PC · Завершено глав: {} · Благодарностей: {}</p>\
          <p>Закладок: {} · Отметок «Нравится»: {} · Оценка произведения: {} (голосов: {}) · Оценка перевода: {} (голосов: {})</p>\
+         <p><a href=\"/books/{id}/stats/reading?days=7\">Время чтения, возвраты и продажи FLOW</a></p>\
          <p>Открытие страницы не доказывает прочтение. Авторские выплаты и комиссия здесь не рассчитаны.</p>\
          <p>Скачивание CSV соответствует выбранной странице глав.</p>\
          <p class=\"author-report-help\" id=\"report-scroll-help\">Прокрутите таблицу вправо, чтобы увидеть остальные показатели. Можно использовать клавиши со стрелками.</p>\
          <h2>Главы</h2><div class=\"audience-hours-scroll\" role=\"region\" tabindex=\"0\" aria-label=\"Статистика по главам\" aria-describedby=\"report-scroll-help\">\
          <table class=\"audience-hours-table author-report-table\"><thead><tr><th scope=\"col\">Глава</th><th scope=\"col\">Открытия</th>\
          <th scope=\"col\">Уникальные зарегистрированные</th><th scope=\"col\">Повторы</th><th scope=\"col\">Покупки</th>\
-         <th scope=\"col\">Оборот, ₽</th><th scope=\"col\">Завершения</th><th scope=\"col\">Спасибо</th></tr></thead><tbody>",
+         <th scope=\"col\">Оборот, PC</th><th scope=\"col\">Завершения</th><th scope=\"col\">Спасибо</th></tr></thead><tbody>",
         pages::escape_html(&data.title), data.opens, data.anonymous_opens,
         data.authenticated_opens, data.unique_registered, data.repeat_authenticated,
         data.purchases, money(data.purchase_minor), data.completed, data.thanks,
@@ -132,7 +155,7 @@ pub(super) async fn page(
         "<h2>Динамика за 30 дней</h2><div class=\"audience-hours-scroll\" role=\"region\" tabindex=\"0\" aria-label=\"Динамика за 30 дней\" aria-describedby=\"report-scroll-help\">\
          <table class=\"audience-hours-table author-report-table\"><thead><tr><th scope=\"col\">День (UTC)</th>\
         <th scope=\"col\">Открытия</th><th scope=\"col\">Первые открытия глав</th><th scope=\"col\">Покупки</th>\
-        <th scope=\"col\">Оборот, ₽</th><th scope=\"col\">Спасибо</th></tr></thead><tbody>",
+        <th scope=\"col\">Оборот, PC</th><th scope=\"col\">Спасибо</th></tr></thead><tbody>",
     );
     for row in &data.daily {
         let _ = write!(

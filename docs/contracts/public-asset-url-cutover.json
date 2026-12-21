@@ -1,0 +1,20 @@
+{
+  "/assets/newboo-archive-progress.js": "/assets/archive-progress.js",
+  "/assets/newboo-chapter-import.js": "/assets/chapter-import.js",
+  "/assets/newboo-cover-picker.js": "/assets/cover-picker.js",
+  "/assets/newboo-free-progress-s3.js": "/assets/free-progress-s3.js",
+  "/assets/newboo-free-reader.js": "/assets/free-reader.js",
+  "/assets/newboo-free-s3-reader.js": "/assets/free-s3-reader.js",
+  "/assets/newboo-layer-free-reader.mjs": "/assets/layer-free-reader.mjs",
+  "/assets/newboo-layer-reader.mjs": "/assets/layer-reader.mjs",
+  "/assets/newboo-odmen-reader.mjs": "/assets/odmen-reader.mjs",
+  "/assets/newboo-odmen-support.js": "/assets/odmen-support.js",
+  "/assets/newboo-paid-comments.mjs": "/assets/paid-comments.mjs",
+  "/assets/newboo-paid-reader.mjs": "/assets/paid-reader.mjs",
+  "/assets/newboo-support-widget.js": "/assets/support-widget.js",
+  "/assets/newboo-text-issues.js": "/assets/text-issues.js",
+  "/assets/newboo.css": "/assets/site-ui.css",
+  "/assets/tor-appearance.js": "/assets/appearance.js",
+  "/assets/tor-auth-dialog.js": "/assets/auth-dialog.js",
+  "/assets/tor-home-order.js": "/assets/home-order.js"
+}

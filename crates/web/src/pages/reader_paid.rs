@@ -75,7 +75,7 @@ fn paid_book_toc_for(edition: &ReadablePurchase, toc: &MixedBookToc, bottom: boo
             }
             MixedTocAccess::Locked { price_minor } => {
                 let price = price_minor.map_or_else(String::new, |minor| {
-                    format!(" · {},{:02} ₽", minor / 100, minor % 100)
+                    format!(" · {} PC", crate::pc_amount::amount(minor))
                 });
                 write!(
                     entries,
@@ -305,7 +305,7 @@ pub fn paid_reader_shell(
              {bottom_nav}
              <p class="reader-page__return"><a class="text-link" href="/me/purchases">К купленным главам</a></p>
            </div>
-           <script type="module" src="/assets/newboo-paid-reader.mjs"></script>
+           <script type="module" src="/assets/paid-reader.mjs"></script>
          </section>"#,
         chapter_id = edition.chapter_id,
         purchase_id = edition.purchase_id,
@@ -471,7 +471,7 @@ mod tests {
         assert!(!html.contains("href=\"/read/paid/25"));
         assert!(!html.contains("href=\"/reader/25\""));
         assert!(!html.contains("href=\"/read/paid/23?purchase_id=31\""));
-        assert!(html.contains("1,75 ₽"));
+        assert!(html.contains("1,75 PC"));
         assert!(html.contains("Бесплатно"));
         assert!(html.contains("Куплено"));
         assert!(html.contains("Не куплено"));
@@ -552,10 +552,10 @@ mod tests {
         assert!(!body.contains("class=\"site-footer\""));
         assert!(!body.contains("class=\"site-logo\""));
         assert!(body.contains("<link rel=\"stylesheet\" href=\"/assets/site.css\">"));
-        assert!(body.contains("<link rel=\"stylesheet\" href=\"/assets/newboo.css\">"));
+        assert!(body.contains("<link rel=\"stylesheet\" href=\"/assets/site-ui.css\">"));
 
         assert!(body.contains("data-paid-chapter-reader"));
-        assert!(body.contains("newboo-paid-reader.mjs"));
+        assert!(body.contains("/assets/paid-reader.mjs"));
         assert!(body.contains("data-purchase-id=\"31\""));
         assert!(body.contains("data-chapter-id=\"23\""));
         assert!(body.contains("Купленная редакция 1"));

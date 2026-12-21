@@ -1,6 +1,9 @@
 use sqlx::postgres::PgPoolOptions;
 use std::time::Duration;
-use tor_recommendations::{domain::feedback::FeedbackError, repositories::PgRecommendations};
+use tor_recommendations::{
+    domain::feedback::FeedbackError,
+    repositories::{feedback::MaintenanceError, PgRecommendations},
+};
 
 #[tokio::test]
 #[ignore = "requires the installed retirement migration on disposable tor_ci"]
@@ -62,6 +65,8 @@ async fn retirement_adapter_bounds_transactions_and_does_not_wait_for_a_busy_gat
         .await
         .expect("the wrapper sets timeouts before entering the SQL function");
     assert_eq!(timed_out, Err(FeedbackError::Unavailable));
+    let detail = store.maintenance().retire_analytics_batch(256).await;
+    assert_eq!(detail, Err(MaintenanceError::LockTimeout));
     held_table.rollback().await.unwrap();
     let after: (String, String) = sqlx::query_as(
         "SELECT current_setting('lock_timeout'),current_setting('statement_timeout')",

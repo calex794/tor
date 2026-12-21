@@ -1,3 +1,6 @@
+pub mod catalog_age;
+pub mod catalog_card;
+pub mod catalog_extra;
 pub mod public_pages;
 pub mod seo;
 pub mod seo_analytics;
@@ -25,6 +28,7 @@ pub enum CatalogSort {
     Newest,
     Title,
     Author,
+    Relevance,
 }
 
 impl CatalogSort {
@@ -34,6 +38,7 @@ impl CatalogSort {
             Some("newest") => Ok(Self::Newest),
             Some("title") => Ok(Self::Title),
             Some("author") => Ok(Self::Author),
+            Some("relevance") => Ok(Self::Relevance),
             _ => Err(SearchError::Invalid),
         }
     }
@@ -43,6 +48,7 @@ impl CatalogSort {
             Self::Newest => "newest",
             Self::Title => "title",
             Self::Author => "author",
+            Self::Relevance => "relevance",
         }
     }
 }
@@ -198,13 +204,14 @@ mod tests {
 
     #[test]
     fn catalog_sort_labels_are_const_and_stable() {
-        const LABELS: [&str; 4] = [
+        const LABELS: [&str; 5] = [
             CatalogSort::Oldest.as_str(),
             CatalogSort::Newest.as_str(),
             CatalogSort::Title.as_str(),
             CatalogSort::Author.as_str(),
+            CatalogSort::Relevance.as_str(),
         ];
-        assert_eq!(LABELS, ["oldest", "newest", "title", "author"]);
+        assert_eq!(LABELS, ["oldest", "newest", "title", "author", "relevance"]);
     }
 
     #[test]
@@ -214,6 +221,10 @@ mod tests {
         assert_eq!(CatalogSort::parse(Some("newest")), Ok(CatalogSort::Newest));
         assert_eq!(CatalogSort::parse(Some("title")), Ok(CatalogSort::Title));
         assert_eq!(CatalogSort::parse(Some("author")), Ok(CatalogSort::Author));
+        assert_eq!(
+            CatalogSort::parse(Some("relevance")),
+            Ok(CatalogSort::Relevance)
+        );
         for invalid in ["", "latest", "newest;drop", "NEWEST"] {
             assert_eq!(CatalogSort::parse(Some(invalid)), Err(SearchError::Invalid));
         }

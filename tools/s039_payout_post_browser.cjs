@@ -57,7 +57,9 @@ function reserved(owner) {
 }
 async function reserve(page, owner, amount, minor) {
   await page.goto(base + '/me/finance');
-  await page.getByLabel('Сумма резерва, RUB (например, 100.50)').fill(amount);
+  assert.equal(await page.locator('.finance-totals dd strong').count(), 3);
+  assert.equal(await page.locator('.finance-totals dd strong').filter({ hasText: 'PC' }).count(), 3);
+  await page.getByLabel('Сумма резерва (PC)').fill(amount);
   const response = page.waitForResponse(r =>
     r.url() === base + '/me/finance' && r.request().method() === 'POST');
   await page.getByRole('button', { name: 'Создать заявку на резерв' }).click();
@@ -79,7 +81,7 @@ async function device(browser, label, width, height) {
       "VALUES('ci:s039:browser:" + label + ':' + stamp + "','ru','S039 test book','public'," + owner + ')');
     pg("INSERT INTO reader_wallet_accounts(user_id,balance_minor,currency) VALUES(" + owner + ",1000,'RUB')");
     pg("INSERT INTO account_roles(user_id,role,is_active) VALUES(" + admin + ",'administrator',true)");
-    const first = await reserve(authorPage, owner, '6.00', 600);
+    const first = await reserve(authorPage, owner, '6,00', 600);
     const second = await reserve(authorPage, owner, '3.00', 300);
     assert.notEqual(first, second);
     assert.equal(balance(owner), '1000', 'a pending request must not debit the wallet');
@@ -98,7 +100,24 @@ async function device(browser, label, width, height) {
     const action = '/odmen/finance/payouts/' + first + '/post';
     const form = adminPage.locator('form[action="' + action + '"]');
     assert.equal(await form.count(), 1);
-    assert.equal(await form.locator('[name="amount_minor"], [name="amount_rub"]').count(), 0);
+    const formGeometry = await form.evaluate(node => {
+      const box = node.getBoundingClientRect();
+      const controls = [...node.querySelectorAll('textarea,input[type="password"],button[type="submit"]')];
+      return {
+        grid: getComputedStyle(node).display === 'grid',
+        controls: controls.length,
+        fitted: controls.every(control => {
+          const rect = control.getBoundingClientRect();
+          const style = control.matches('textarea') ? 'ui-textarea' :
+            control.matches('button') ? 'ui-button' : 'ui-input';
+          return control.classList.contains(style) && rect.height >= 36 &&
+            rect.width > 0 && rect.left >= box.left - 1 && rect.right <= box.right + 1;
+        }),
+      };
+    });
+    assert.ok(formGeometry.grid && formGeometry.controls === 3 && formGeometry.fitted,
+      label + ': payout form geometry ' + JSON.stringify(formGeometry));
+    assert.equal(await form.locator('[name="amount_minor"], [name="amount_rub"], [name="amount_pc"]').count(), 0);
     await form.getByLabel('Основание внутреннего списания').fill('S039 browser internal ' + label);
     const data = await form.evaluate(element => Object.fromEntries(new FormData(element)));
     data.current_password = password;
@@ -162,6 +181,15 @@ async function device(browser, label, width, height) {
     assert.equal(await authorPage.locator('form[action="/me/finance"]').count(), 0);
     assert.ok(await authorPage.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
     assert((await authorPage.locator('main').innerText()).includes('банковский перевод не подтверждён'));
+    const number = authorPage.locator('#finance-number');
+    await number.fill(String(first));
+    await authorPage.locator('.finance-search button').click();
+    await authorPage.waitForURL('**/me/finance?tab=payouts&number=' + first);
+    assert.ok((await authorPage.locator('.finance-operations').innerText()).includes('Заявка №' + first));
+    await number.fill('9223372036854775807');
+    await authorPage.locator('.finance-search button').click();
+    await authorPage.getByText('В последних операциях такого номера нет.').waitFor();
+    assert.equal(await authorPage.locator('.finance-totals dd strong').count(), 3);
     pg("UPDATE account_roles SET is_active=false WHERE user_id=" + admin + " AND role='administrator'");
     assert.equal((await post(data)).status(), 404, 'revoked administrator must lose access');
     assert.equal(balance(owner), '400');

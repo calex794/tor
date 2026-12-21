@@ -7,7 +7,9 @@ from functools import partial
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
-from ci_test_map import PAID_E2E_LANES, SUITE_JOB_IDS, acceptance_event
+from ci_test_map import (
+    PAID_E2E_LANES, SUITE_JOB_IDS, acceptance_event, integration_mode,
+)
 from verify_ci_gate import FOUNDATION_MARKERS, GateError, verify as verify_gate, verify_foundation_log
 
 SHA = "a" * 40
@@ -41,6 +43,37 @@ def evidence(selected=None, selector_result="success", event_name="push"):
 
 
 class CIRequiredGateTests(unittest.TestCase):
+    def test_draft_quick_mode_is_not_merge_acceptance(self):
+        for mode in ("quick", "", "unexpected"):
+            with self.subTest(mode=mode), self.assertRaises(GateError):
+                verify("pull_request", evidence(event_name="pull_request"), mode=mode)
+
+    def test_ready_requires_all_suites_even_with_valid_partial_selector(self):
+        with self.assertRaisesRegex(GateError, "ready PR requires every"):
+            verify("pull_request", evidence({"rust"}), require_full=True)
+        self.assertEqual(
+            verify("pull_request", evidence(event_name="pull_request"),
+                   require_full=True)["verified"], len(SUITE_JOB_IDS))
+
+    def test_quick_mode_requires_explicit_ordinary_draft(self):
+        draft = {"pull_request": {"draft": True}}
+        ready = {"pull_request": {"draft": False}}
+        self.assertEqual(integration_mode("pull_request", "ui/library", draft), "quick")
+        for event, ref, payload in (
+            ("pull_request", "ui/library", ready),
+            ("pull_request", "ui/library", {}),
+            ("pull_request", "ui/library", {"pull_request": {"draft": "true"}}),
+            ("pull_request", "", draft),
+            ("pull_request", "fix/100k", draft),
+            ("pull_request", "test/benchmark", draft),
+            ("pull_request", "fix/test-coverage-01", draft),
+            ("pull_request", "fix/drop-u-scale-million-01", draft),
+            ("push", "ui/library", draft),
+            ("workflow_dispatch", "ui/library", draft),
+        ):
+            with self.subTest(event=event, ref=ref, payload=payload):
+                self.assertEqual(integration_mode(event, ref, payload), "full")
+
     def test_main_and_manual_require_complete_pack(self):
         for event in ("push", "workflow_dispatch", "schedule"):
             with self.subTest(event=event):
@@ -159,6 +192,29 @@ class CIRequiredGateTests(unittest.TestCase):
                     verify(event, pr)
         with self.assertRaisesRegex(GateError, "paid-private-e2e: missing or mismatched"):
             verify("pull_request", evidence())
+
+    def test_quick_paid_receipt_requires_successful_ordinary_pr_profile(self):
+        data = evidence(event_name="pull_request")
+        data["select"]["outputs"]["paid_profile"] = "quick"
+        data["paid-private-e2e"]["outputs"]["paid_evidence"] += ":quick"
+        self.assertEqual(verify("pull_request", data)["verified"], len(SUITE_JOB_IDS))
+        data["select"]["result"] = "failure"
+        with self.assertRaisesRegex(GateError, "missing or mismatched paid lane"):
+            verify("pull_request", data)
+        data["select"]["result"] = "success"
+        data["select"]["outputs"]["paid_profile"] = "full"
+        with self.assertRaisesRegex(GateError, "missing or mismatched paid lane"):
+            verify("pull_request", data)
+        for event in ("push", "workflow_dispatch", "schedule", "pull_request_full"):
+            full = evidence()
+            full["select"]["outputs"]["paid_profile"] = "quick"
+            full["paid-private-e2e"]["outputs"]["paid_evidence"] += ":quick"
+            with self.assertRaisesRegex(GateError, "missing or mismatched paid lane"):
+                verify(event, full)
+        data = evidence(event_name="pull_request")
+        data["select"]["outputs"]["paid_profile"] = "quick"
+        with self.assertRaisesRegex(GateError, "missing or mismatched paid lane"):
+            verify("pull_request", data)
 
     def test_selected_pr_checks_only_foundation_jobs_that_ran(self):
         data = evidence({"backup_recovery"})

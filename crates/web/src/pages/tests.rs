@@ -70,8 +70,8 @@ fn catalog_metadata_must_be_escaped_in_cards() {
     )
     .0;
     assert!(html.contains("Найдено книг: 1"));
-    assert!(html.contains("&lt;img"));
-    assert!(!html.contains("фэнтези&lt;script&gt;"));
+    assert!(!html.contains("&lt;img"));
+    assert!(html.contains("фэнтези&lt;script&gt;"));
     assert!(!html.contains("<img src"));
     assert!(!html.contains("<script>"));
     assert!(!html.contains("Жанры:"));
@@ -186,12 +186,12 @@ fn ne_wboo_public_shell_and_catalog_reuse_source_components() {
     }])
     .0;
     assert!(html.contains("site-logo"));
-    assert!(html.contains("href=\"/assets/newboo.css\""));
+    assert!(html.contains("href=\"/assets/site-ui.css\""));
     assert!(html.contains("book-mini-card book-mini-card--compact"));
     assert!(html.contains("Старый &lt;каталог&gt;"));
     assert!(!html.contains("Старый <каталог>"));
     assert!(html.contains("href=\"/books/4\""));
-    assert!(html.contains("<div class=\"book-mini-card__meta\">Автор</div>"));
+    assert!(html.contains("<div class=\"book-mini-card__meta\">Фэнтези</div>"));
     assert!(!html.contains("Жанры: Фэнтези"));
     assert!(!html.contains("Язык: ru"));
     assert!(html.contains("Нижняя навигация"));
@@ -262,7 +262,7 @@ fn s005_paywall_escapes_public_metadata_and_never_fakes_checkout() {
     assert!(page.contains("&lt;script&gt;Книга&lt;/script&gt;"));
     assert!(page.contains("Глава &quot;&lt;script&gt;&quot;"));
     assert!(!page.contains("<script>Книга</script>"));
-    assert!(page.contains("12,34 ₽"));
+    assert!(page.contains("12,34 PC"));
     assert!(page.contains("href=\"/login\""));
     assert!(page.contains("href=\"/books/99#chapters\""));
     assert!(!page.contains("api/v1/purchases"));
@@ -306,7 +306,7 @@ fn s034_purchase_form_escapes_metadata_and_has_exact_terms() {
     assert!(html.contains("name=\"expected_price_minor\" value=\"175\""));
     assert!(html.contains("name=\"csrf_token\" value=\"csrf-abc\""));
     assert!(html.contains("name=\"command_key\" value=\"command-key\""));
-    assert!(html.contains("1,75 ₽"));
+    assert!(html.contains("1,75 PC"));
     assert!(!html.contains("external-payment"));
 }
 
@@ -324,7 +324,7 @@ fn ne_wboo_reader_shell_uses_live_chapter_data_and_free_preferences() {
     assert!(template.contains("href=\"/books/<!--BOOK_ID-->\""));
     assert!(template.contains("data-free-theme-cycle"));
     assert!(template.contains("data-free-settings-open"));
-    assert!(template.contains("/assets/newboo-free-reader.js"));
+    assert!(template.contains("/assets/free-reader.js"));
     assert!(!template.contains("Сохранение прогресса появится"));
     assert!(include_str!("../../assets/newboo-reader.css").contains(".reader-topbar__back"));
 }
@@ -518,14 +518,14 @@ fn s019_guest_header_hides_book_registration_on_desktop_and_mobile() {
 #[test]
 fn ui_01_appearance_picker_is_progressive_and_does_not_change_reader_shell() {
     let html = layout("Каталог", "Описание", "<p>Текст</p>").0;
-    assert!(html.contains("src=\"/assets/tor-appearance.js\""));
+    assert!(html.contains("src=\"/assets/appearance.js\""));
     assert!(html.contains("data-tor-appearance hidden"));
     assert!(html.contains("data-tor-setting=\"style\""));
     assert!(html.contains("data-tor-setting=\"catalog\""));
-    assert!(html.contains("href=\"/assets/newboo.css\""));
+    assert!(html.contains("href=\"/assets/site-ui.css\""));
     assert!(html.contains("<p>Текст</p>"));
     let reader_shell = include_str!("../../templates/reader_layout.html");
-    assert!(!reader_shell.contains("tor-appearance.js"));
+    assert!(!reader_shell.contains("/assets/appearance.js"));
     assert!(!reader_shell.contains("data-tor-appearance"));
     let styles = include_str!("../../assets/tor-appearance.css");
     assert!(styles.contains(":root[data-tor-theme=\"light\"]"));

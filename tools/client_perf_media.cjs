@@ -41,7 +41,7 @@ const fixtures=[
 ];
 const markup='<!doctype html><html lang="ru"><head><meta charset="utf-8">'+
   '<meta name="viewport" content="width=device-width, initial-scale=1">'+
-  '<link rel="stylesheet" href="/assets/site.css"><link rel="stylesheet" href="/assets/newboo.css">'+
+  '<link rel="stylesheet" href="/assets/site.css"><link rel="stylesheet" href="/assets/site-ui.css">'+
   '<style>body{margin:0} #media-root{max-width:760px;margin:auto} '+
   '#media-root .reader-paid__image-block{margin-block:900px}</style></head>'+
   '<body><main id="media-root" class="reader-paid"><article id="media-article"></article></main></body></html>';
@@ -109,7 +109,7 @@ async function scenario(browser,session,f) {
     assert.equal(response.status(),200);
     const initial=await probe.snapshot('before-images');
     await page.evaluate(async ({ids,transport,chapter,version,purchase,csrf,s3})=>{
-      const module=await import('/assets/newboo-paid-reader.mjs');
+      const module=await import('/assets/paid-reader.mjs');
       const root=document.querySelector('#media-root');
       if(transport==='verified')root.dataset.paidVerifiedAssets='same-origin-v1';
       const load=module.privateImageLoader(root,chapter,version,purchase,csrf,s3);

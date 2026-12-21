@@ -26,7 +26,7 @@ fn registry_is_finite_and_classifies_each_declared_method() {
     // AUTH-UI-01 adds the integrity-pinned dialog asset; MAIL-01 adds four routes.
     // AUTH-PROFILE-04a plus two reviewed mail activation routes.
     // Includes guest preference, mail resend, administrator traffic and refund rejection routes.
-    assert_eq!(unique.len(), 487); // Includes the GET/POST home policy administrator routes.
+    assert_eq!(unique.len(), 494); // S060 controls and library preferences.
 }
 #[path = "tests/route_guardrails.rs"]
 mod route_guardrails;
@@ -38,11 +38,11 @@ fn public_private_and_write_routes_are_distinct() {
     );
     let organic_post = classify(Some("/api/v1/discovery/activate"), "POST");
     let organic_asset = classify(Some("/assets/organic_discovery.js"), "GET");
-    let free_reader_asset = classify(Some("/assets/newboo-free-reader.js"), "GET");
+    let free_reader_asset = classify(Some("/assets/free-reader.js"), "GET");
     assert!(free_reader_asset.route_known);
     assert_eq!(free_reader_asset.traffic_surface, TrafficSurface::Static);
     assert_eq!(free_reader_asset.cost_class, CostClass::Free);
-    assert!(!classify(Some("/assets/newboo-free-reader.js"), "POST").route_known);
+    assert!(!classify(Some("/assets/free-reader.js"), "POST").route_known);
     assert!(organic_post.route_known && organic_asset.route_known);
     assert_eq!(organic_post.cost_class, CostClass::Write);
     assert_eq!(organic_post.product_area, ProductArea::Recommendations);

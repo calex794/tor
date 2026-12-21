@@ -38,8 +38,8 @@ async function register(page, email) {
   await page.getByRole('button', {name:'Создать учётную запись'}).click();
   await page.waitForURL('**/me');
 }
-async function privateResponse(response, status) {
-  assert.equal(response.status(), status);
+async function privateResponse(response, status, label='private response') {
+  assert.equal(response.status(), status, label);
   const headers = await response.allHeaders();
   assert.equal(headers['cache-control'], 'no-store');
   assert.match(headers['x-robots-tag'], /noindex/);
@@ -225,7 +225,8 @@ async function periodBoundaries(page, days) {
       assert.equal(readingUrl.searchParams.get('time_zone'), 'Europe/Moscow');
     }
     for (const days of [1,90]) {
-      await privateResponse(await adminPage.goto(base+`/odmen/audience?days=${days}`), 200);
+      await privateResponse(await adminPage.goto(base+`/odmen/audience?days=${days}`), 200,
+        'audience overview period '+days);
       await periodBoundaries(adminPage, days);
       assert.equal(await adminPage.locator('select[name="days"]').inputValue(), String(days));
     }
@@ -352,7 +353,11 @@ async function periodBoundaries(page, days) {
       assert.match(await filtered.innerText(),/Показы HOME, 24 ч\./);
       assert.ok(await adminPage.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
     }
+    await require('./flow_report_visual.cjs').inspectReport(adminContext, base, shots);
     sql(`UPDATE account_roles SET is_active=false WHERE user_id=${administrator} AND role='administrator'`);
+    await privateResponse(await adminPage.goto(base+'/odmen/audience/commerce?days=7'),403);
+    assert.equal(await adminPage.getByTestId('flow-book-sales').count(),0);
+    assert.equal(await adminPage.getByTestId('flow-layer-sales').count(),0);
     await privateResponse(await adminPage.goto(quality),403);
     assert.equal(await adminPage.getByTestId('flow-quality').count(),0);
     console.log('FLOW_QUALITY_BROWSER_OK widths=390,1440 chapters=2 revoked=403');

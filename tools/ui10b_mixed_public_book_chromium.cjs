@@ -46,7 +46,7 @@ fs.mkdirSync(out, { recursive: true });
             assert(csp.includes("script-src '" + integrity + "';") &&
               csp.includes("connect-src 'self';") &&
               !csp.includes("script-src 'self'") && !csp.includes("unsafe-inline"));
-            assert.equal(await page.locator('script[src^="/assets/tor-auth-dialog.js"]').getAttribute('integrity'), integrity);
+            assert.equal(await page.locator('script[src^="/assets/auth-dialog.js"]').getAttribute('integrity'), integrity);
             assert.equal(await page.locator("html").getAttribute("data-tor-style"), style);
             assert.equal(await page.locator("html").getAttribute("data-tor-theme"), theme);
             assert.equal(await page.locator("h1#book-title").count(), 1);

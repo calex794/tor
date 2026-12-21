@@ -741,7 +741,7 @@ async fn c_08_saved_free_v1_is_private_after_v2_and_pending_deletion() {
     assert!(fresh_read.contains("href=\"#saved-resume\""));
     assert!(fresh_read.contains("data-free-progress-archive=\"1\""));
     assert!(fresh_read.contains("data-free-progress-version=\""));
-    assert!(fresh_read.contains("/assets/newboo-archive-progress.js"));
+    assert!(fresh_read.contains("/assets/archive-progress.js"));
     assert!(!fresh_read.contains("Current V2 should stay outside private V1 pin"));
 
     // After a real second login, the user can advance the old V1 position.

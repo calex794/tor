@@ -775,7 +775,7 @@ export function installPaidReaderSettings(root) {
   selectFont("serif");
 }
 
-import {installPaidComments} from "./newboo-paid-comments.mjs";
+import {installPaidComments} from "./paid-comments.mjs";
 
 // E-12 paid: only after a D-verified S3 grant has decrypted its B-pinned
 // edition. The user explicitly sends a bounded quote; no full body, S3 key

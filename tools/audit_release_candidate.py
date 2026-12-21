@@ -50,6 +50,23 @@ def workflow_names(root: Path = ROOT) -> dict[str, str]:
     return names
 
 
+# I-12: path-filtered push workflow. It cannot replace either mandatory
+# workflow. A run with a lookalike title, different path or new identity
+# remains an unknown workflow until its registration is reviewed.
+FUZZ_TITLE = "TOR Rust fuzz smoke"
+FUZZ_WORKFLOW = "tor-rust-fuzz.yml"
+FUZZ_WORKFLOW_ID = 448639519  # calex794/tor
+
+
+def candidate_workflows(latest: dict[str, dict], mandatory: dict[str, str]) -> dict[str, str]:
+    run = latest.get(FUZZ_TITLE)
+    if (run is not None and run.get("head_branch") == "main"
+            and run.get("path") == f".github/workflows/{FUZZ_WORKFLOW}"
+            and run.get("workflow_id") == FUZZ_WORKFLOW_ID):
+        return {**mandatory, FUZZ_TITLE: FUZZ_WORKFLOW}
+    return mandatory
+
+
 def latest_push_runs(runs: list[dict], sha: str) -> dict[str, dict]:
     """Use the latest retry only, filtering to the exact push SHA."""
     result: dict[str, dict] = {}
@@ -105,6 +122,7 @@ def evaluate_ci(
             or set(all_suite_jobs) & {"select", "select / select", "preflight", CI_REQUIRED_JOB}):
         raise EvidenceError("duplicate, empty or conflicting suite API job registry")
     current = latest_push_runs(runs, sha)
+    expected = candidate_workflows(current, expected)
     blockers: list[str] = []
     verified: list[str] = []
     checks: dict[str, dict] = {}
@@ -142,6 +160,8 @@ def evaluate_ci(
         by_name = dict(zip(names, jobs))
         if filename == "rules.yml":
             required = {"rules"}
+        elif filename == FUZZ_WORKFLOW:
+            required = {"fuzz", "coverage"}
         else:
             selectors = {name for name in names if is_selector({"name": name})}
             if len(selectors) != 1 or not selectors <= {"select", "select / select"}:
@@ -269,8 +289,9 @@ def collect(api: GitHub, sha: str, root: Path = ROOT, *, pinned_main=False) -> d
         raise EvidenceError("pinned release requires main push workflow evidence")
     expected = workflow_names(root)
     latest = latest_push_runs(runs, sha)
+    registered = candidate_workflows(latest, expected)
     jobs: dict[int, list[dict]] = {}
-    for title in set(latest) & set(expected):
+    for title in set(latest) & set(registered):
         record = latest[title]
         if record.get("status") != "completed" or record.get("conclusion") != "success":
             continue

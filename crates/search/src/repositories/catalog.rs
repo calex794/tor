@@ -1,6 +1,7 @@
 //! F-02: PostgreSQL keyset catalog. All predicates precede pagination.
 //! Oldest and newest use fixed SQL, never a client-provided ORDER BY fragment.
-use super::CatalogFacets;
+use super::discovery_match::discovery_match;
+use super::{catalog_age::CatalogScope, CatalogFacets};
 use crate::domain::{CatalogSort, SearchBook, SearchError, SearchPage};
 use sqlx::{PgPool, Row};
 use std::borrow::Cow;
@@ -32,31 +33,38 @@ pub(super) fn scoped_sql(
     Cow::Owned(sql.replacen("access_level='basic'", &gate, 1))
 }
 
-const ASCENDING: &str = "
+const ASCENDING: &str = concat!(
+    "
 SELECT id,title,target_language,author_name,genres,tags,fandoms FROM books
 WHERE visibility='public' AND visibility_status='active' AND access_level='basic' AND lifecycle_status<>'pending_deletion' AND NOT admin_hold AND NOT is_deleted
   AND ($1::text = '' OR
-       (to_tsvector('simple'::regconfig, translate(lower(normalize(title, NFKC)), 'ё', 'е')) || to_tsvector('simple'::regconfig, translate(lower(normalize(author_name, NFKC)), 'ё', 'е')))
-           @@ plainto_tsquery('simple'::regconfig, translate(lower(normalize($1::text, NFKC)), 'ё', 'е')))
+       ",
+    discovery_match!(),
+    ")
   AND id > $2
   AND ($4::text IS NULL OR target_language = $4)
   AND ($5::text IS NULL OR genres @> ARRAY[$5::text])
   AND ($6::text IS NULL OR tags @> ARRAY[$6::text])
   AND ($7::text IS NULL OR fandoms @> ARRAY[$7::text])
-ORDER BY id ASC LIMIT $3";
+ORDER BY id ASC LIMIT $3"
+);
 
-const DESCENDING: &str = "
+// Keep the newest keyset identity near the SQL prefix for pg_stat_activity.
+const DESCENDING: &str = concat!(
+    "
 SELECT id,title,target_language,author_name,genres,tags,fandoms FROM books
 WHERE visibility='public' AND visibility_status='active' AND access_level='basic' AND lifecycle_status<>'pending_deletion' AND NOT admin_hold AND NOT is_deleted
-  AND ($1::text = '' OR
-       (to_tsvector('simple'::regconfig, translate(lower(normalize(title, NFKC)), 'ё', 'е')) || to_tsvector('simple'::regconfig, translate(lower(normalize(author_name, NFKC)), 'ё', 'е')))
-           @@ plainto_tsquery('simple'::regconfig, translate(lower(normalize($1::text, NFKC)), 'ё', 'е')))
   AND ($2::bigint = 0 OR id < $2)
+  AND ($1::text = '' OR
+       ",
+    discovery_match!(),
+    ")
   AND ($4::text IS NULL OR target_language = $4)
   AND ($5::text IS NULL OR genres @> ARRAY[$5::text])
   AND ($6::text IS NULL OR tags @> ARRAY[$6::text])
   AND ($7::text IS NULL OR fandoms @> ARRAY[$7::text])
-ORDER BY id DESC LIMIT $3";
+ORDER BY id DESC LIMIT $3"
+);
 
 pub(super) async fn read_page(
     pool: &PgPool,
@@ -64,14 +72,15 @@ pub(super) async fn read_page(
     after: i64,
     limit: usize,
     sort: CatalogSort,
-    digest: Option<&[u8; 32]>,
+    scope: CatalogScope<'_>,
 ) -> Result<SearchPage, SearchError> {
+    let digest = scope.digest;
     let base = match sort {
         CatalogSort::Oldest => ASCENDING,
         CatalogSort::Newest => DESCENDING,
         _ => return Err(SearchError::Invalid),
     };
-    let sql = scoped_sql(base, digest, 8);
+    let sql = scope.sql(base, 8);
     // scoped_sql combines static SQL with a fixed bind index; values stay bound.
     let mut query = sqlx::query(sqlx::AssertSqlSafe(sql.into_owned()))
         .bind(filters.term.trim())
@@ -84,9 +93,10 @@ pub(super) async fn read_page(
     if let Some(digest) = digest {
         query = query.bind(digest.as_slice());
     }
-    let rows = query
-        .fetch_all(pool)
-        .await
+    if let Some(extra) = scope.extra_json {
+        query = query.bind(extra);
+    }
+    let rows = super::catalog_age::catalog_fetch!(scope, pool, query, fetch_all)
         .map_err(|_| SearchError::Unavailable)?;
 
     let mut items = rows
@@ -123,16 +133,19 @@ pub(super) async fn read_page(
 
 /// Exact count of the same public, non-held, non-deleted search projection.
 /// This query is separate from the hot keyset path and must be opt-in.
-const FILTERED_TOTAL: &str = "
+const FILTERED_TOTAL: &str = concat!(
+    "
 SELECT COUNT(*) FROM books
 WHERE visibility='public' AND visibility_status='active' AND access_level='basic' AND lifecycle_status<>'pending_deletion' AND NOT admin_hold AND NOT is_deleted
   AND ($1::text = '' OR
-       (to_tsvector('simple'::regconfig, translate(lower(normalize(title, NFKC)), 'ё', 'е')) || to_tsvector('simple'::regconfig, translate(lower(normalize(author_name, NFKC)), 'ё', 'е')))
-           @@ plainto_tsquery('simple'::regconfig, translate(lower(normalize($1::text, NFKC)), 'ё', 'е')))
+       ",
+    discovery_match!(),
+    ")
   AND ($2::text IS NULL OR target_language = $2)
   AND ($3::text IS NULL OR genres @> ARRAY[$3::text])
   AND ($4::text IS NULL OR tags @> ARRAY[$4::text])
-  AND ($5::text IS NULL OR fandoms @> ARRAY[$5::text])";
+  AND ($5::text IS NULL OR fandoms @> ARRAY[$5::text])"
+);
 
 pub(super) async fn count_filtered(
     pool: &PgPool,
@@ -141,11 +154,14 @@ pub(super) async fn count_filtered(
     genre: Option<&str>,
     tag: Option<&str>,
     fandom: Option<&str>,
-    digest: Option<&[u8; 32]>,
-) -> Result<u64, SearchError> {
+    scope: CatalogScope<'_>,
+) -> Result<Option<u64>, SearchError> {
+    let digest = scope.digest;
     // Exact, transactionally maintained public total for unfiltered pages.
     // Filtered totals still use the original SQL predicates, never estimates.
     if digest.is_none()
+        && scope.age.is_none()
+        && scope.extra_json.is_none()
         && term.trim().is_empty()
         && language.is_none()
         && genre.is_none()
@@ -158,9 +174,11 @@ pub(super) async fn count_filtered(
         .fetch_one(pool)
         .await
         .map_err(|_| SearchError::Unavailable)?;
-        return u64::try_from(count).map_err(|_| SearchError::Unavailable);
+        return u64::try_from(count)
+            .map(Some)
+            .map_err(|_| SearchError::Unavailable);
     }
-    let sql = scoped_sql(FILTERED_TOTAL, digest, 6);
+    let sql = scope.sql(FILTERED_TOTAL, 6);
     // scoped_sql combines static SQL with a fixed bind index; values stay bound.
     let mut query = sqlx::query_scalar(sqlx::AssertSqlSafe(sql.into_owned()))
         .bind(term.trim())
@@ -171,40 +189,62 @@ pub(super) async fn count_filtered(
     if let Some(digest) = digest {
         query = query.bind(digest.as_slice());
     }
-    let total: i64 = query
-        .fetch_one(pool)
-        .await
-        .map_err(|_| SearchError::Unavailable)?;
-    u64::try_from(total).map_err(|_| SearchError::Unavailable)
+    if let Some(extra) = scope.extra_json {
+        query = query.bind(extra);
+    }
+    let total: i64 = match super::catalog_age::catalog_fetch!(scope, pool, query, fetch_one) {
+        Ok(total) => total,
+        Err(error)
+            if scope.extra_json.is_some()
+                && error
+                    .as_database_error()
+                    .and_then(|db| db.code())
+                    .as_deref()
+                    == Some("57014") =>
+        {
+            // An optional exact count must not destroy an otherwise useful page.
+            return Ok(None);
+        }
+        Err(_) => return Err(SearchError::Unavailable),
+    };
+    u64::try_from(total)
+        .map(Some)
+        .map_err(|_| SearchError::Unavailable)
 }
 
 // F-02 parity with the NEwBOO catalogue: title/author use composite keysets.
 // The extra id is the stable tie breaker for duplicate names.
-const TITLE_ORDER: &str = "
+const TITLE_ORDER: &str = concat!(
+    "
 SELECT id,title,target_language,author_name,genres,tags,fandoms,lower(title) AS sort_key FROM books
 WHERE visibility='public' AND visibility_status='active' AND access_level='basic' AND lifecycle_status<>'pending_deletion' AND NOT admin_hold AND NOT is_deleted
   AND ($1::text = '' OR
-       (to_tsvector('simple'::regconfig, translate(lower(normalize(title, NFKC)), 'ё', 'е')) || to_tsvector('simple'::regconfig, translate(lower(normalize(author_name, NFKC)), 'ё', 'е')))
-           @@ plainto_tsquery('simple'::regconfig, translate(lower(normalize($1::text, NFKC)), 'ё', 'е')))
+       ",
+    discovery_match!(),
+    ")
   AND ($2::text IS NULL OR (lower(title),id) > ($2::text,$3::bigint))
   AND ($5::text IS NULL OR target_language=$5)
   AND ($6::text IS NULL OR genres @> ARRAY[$6::text])
   AND ($7::text IS NULL OR tags @> ARRAY[$7::text])
   AND ($8::text IS NULL OR fandoms @> ARRAY[$8::text])
-ORDER BY lower(title) ASC,id ASC LIMIT $4";
+ORDER BY lower(title) ASC,id ASC LIMIT $4"
+);
 
-const AUTHOR_ORDER: &str = "
+const AUTHOR_ORDER: &str = concat!(
+    "
 SELECT id,title,target_language,author_name,genres,tags,fandoms,lower(author_name) AS sort_key FROM books
 WHERE visibility='public' AND visibility_status='active' AND access_level='basic' AND lifecycle_status<>'pending_deletion' AND NOT admin_hold AND NOT is_deleted
   AND ($1::text = '' OR
-       (to_tsvector('simple'::regconfig, translate(lower(normalize(title, NFKC)), 'ё', 'е')) || to_tsvector('simple'::regconfig, translate(lower(normalize(author_name, NFKC)), 'ё', 'е')))
-           @@ plainto_tsquery('simple'::regconfig, translate(lower(normalize($1::text, NFKC)), 'ё', 'е')))
+       ",
+    discovery_match!(),
+    ")
   AND ($2::text IS NULL OR (lower(author_name),id) > ($2::text,$3::bigint))
   AND ($5::text IS NULL OR target_language=$5)
   AND ($6::text IS NULL OR genres @> ARRAY[$6::text])
   AND ($7::text IS NULL OR tags @> ARRAY[$7::text])
   AND ($8::text IS NULL OR fandoms @> ARRAY[$8::text])
-ORDER BY lower(author_name) ASC,id ASC LIMIT $4";
+ORDER BY lower(author_name) ASC,id ASC LIMIT $4"
+);
 
 const fn hex_nibble(byte: u8) -> Result<u8, SearchError> {
     match byte {
@@ -275,14 +315,16 @@ pub(super) async fn read_lexical_page(
     after: Option<&str>,
     limit: usize,
     sort: CatalogSort,
-    digest: Option<&[u8; 32]>,
+    scope: CatalogScope<'_>,
 ) -> Result<SearchPage, SearchError> {
+    let digest = scope.digest;
     let base = match sort {
         CatalogSort::Title => TITLE_ORDER,
         CatalogSort::Author => AUTHOR_ORDER,
+        CatalogSort::Relevance => super::discovery_match::RELEVANCE_FORWARD,
         _ => return Err(SearchError::Invalid),
     };
-    let sql = scoped_sql(base, digest, 9);
+    let sql = scope.sql(base, 9);
     let (cursor_key, cursor_id) = decode_lexical_cursor(after, sort)?;
     // scoped_sql combines static SQL with a fixed bind index; values stay bound.
     let mut query = sqlx::query(sqlx::AssertSqlSafe(sql.into_owned()))
@@ -297,9 +339,10 @@ pub(super) async fn read_lexical_page(
     if let Some(digest) = digest {
         query = query.bind(digest.as_slice());
     }
-    let rows = query
-        .fetch_all(pool)
-        .await
+    if let Some(extra) = scope.extra_json {
+        query = query.bind(extra);
+    }
+    let rows = super::catalog_age::catalog_fetch!(scope, pool, query, fetch_all)
         .map_err(|_| SearchError::Unavailable)?;
     let mut entries = rows
         .into_iter()

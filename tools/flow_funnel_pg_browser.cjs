@@ -224,7 +224,7 @@ async function assertReport(page,days) {
     }
     for (const width of [390,1440]) {
       await adminPage.setViewportSize({width,height:900});
-      await adminPage.goto(base+'/odmen/audience/funnel?days=90');
+      await privateResponse(await adminPage.goto(base+'/odmen/audience/funnel?days=90'));
       assert.ok(await adminPage.getByRole('heading',{name:'Путь от визита к чтению',exact:true}).isVisible());
       assert.ok(await adminPage.locator('[data-current-measurement="unavailable"]').isVisible());
       assert.equal(await adminPage.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);

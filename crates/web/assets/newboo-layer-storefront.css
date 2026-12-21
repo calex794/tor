@@ -11,7 +11,7 @@
 .layer-storefront-book__cover { display: flex; width: 40px; height: 52px; justify-content: center; align-items: center; overflow: hidden; border: 1px solid var(--border-color); border-radius: 8px; background: var(--bg-surface); color: var(--text-muted); font-weight: 900; }
 .layer-storefront-book__cover img { width: 100%; height: 100%; object-fit: cover; }
 .layer-storefront-book__title { min-width: 0; overflow: hidden; color: var(--text-main); font-size: 14px; font-weight: 850; text-overflow: ellipsis; white-space: nowrap; }
-.layer-storefront-offer { position: sticky; top: 92px; }
+.layer-storefront-offer { position: sticky; top: 92px; scroll-margin-top: 100px; }
 .layer-offer { display: grid; gap: 10px; margin-bottom: 16px; }
 .layer-offer__box { display: grid; gap: 8px; width: 100%; min-height: 120px; padding: 18px; border: 1px solid color-mix(in srgb, var(--primary-color) 28%, var(--border-color)); border-radius: var(--radius-lg); background: linear-gradient(135deg, color-mix(in srgb, var(--bg-surface) 88%, var(--primary-color)), var(--bg-surface)); color: inherit; text-align: left; text-decoration: none; }
 .layer-offer__box--button { min-height: 52px; cursor: pointer; font: inherit; font-weight: 850; transition: border-color .18s ease, box-shadow .18s ease, transform .18s ease; }

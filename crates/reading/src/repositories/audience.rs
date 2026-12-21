@@ -3,8 +3,10 @@
 mod book_evidence;
 mod canonical;
 mod closed;
+mod continuation;
 mod intent;
 mod p10;
+mod publication_trends;
 mod reading_episodes;
 mod retained_returns;
 mod time;
@@ -13,7 +15,9 @@ mod transaction;
 use crate::services::audience::{
     validate_period, AudienceCounts, AudienceError, AudiencePeriod, AudienceReport,
 };
+pub use continuation::{ChapterContinuationCounts, ChapterContinuationReport};
 pub use p10::{P10PeriodEstimate, P10ShadowReport, ReachPeriodEstimate, ReachShadowReport};
+pub use publication_trends::{PublicationPeriod, PublicationTrends};
 pub use reading_episodes::{ReadingEpisodeCounts, ReadingEpisodePeriod, ReadingEpisodeReport};
 pub use retained_returns::{CompletionCohort, CompletionCohortCounts, CompletionReturnReport};
 use sqlx::{postgres::PgRow, PgPool, Row};

@@ -22,11 +22,13 @@ class SharedCoverBrowserActionTests(unittest.TestCase):
                                text.split("\n  author-cover:\n", 1)[1],
                                maxsplit=1)[0]
                 self.assertEqual(job.count(COVER_ACTION_CALL), 1)
+                self.assertNotIn("services:", job)
+                self.assertLess(job.index("ci_native_pg18.sh start"), job.index(COVER_ACTION_CALL))
+                self.assertGreater(job.index("ci_native_pg18.sh stop"), job.index(COVER_ACTION_CALL))
                 for required in (
-                    "    runs-on: ubuntu-24.04", "    timeout-minutes: 40",
-                    ("image: public.ecr.aws/docker/library/postgres:18"
-                              if filename == "tor-integration.yml" else "image: postgres:18"), "persist-credentials: false",
-                    "node-version: '22'", "PGHOST: 127.0.0.1",
+                    "    runs-on: ubuntu-26.04", "    timeout-minutes: 40",
+                    "run: bash tools/ci_native_pg18.sh start", "persist-credentials: false",
+                    "node-version: '22'", "PGHOST: 127.0.0.1", "key: native-pg18-ubuntu26-v1",
                     "TOR_TEST_S3_ENDPOINT: http://127.0.0.1:9000",
                 ):
                     self.assertIn(required, job)

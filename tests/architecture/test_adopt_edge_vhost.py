@@ -106,7 +106,7 @@ class AdoptionTests(unittest.TestCase):
             path.write_bytes(("fixture " + name).encode())
         (self.repo / bundle.EDGE["fallback-config.example.json"]).write_text('{"telegram_url":null}')
         (self.repo / bundle.EDGE["nginx-server.conf"]).write_text("\n".join(
-            f"location = /_tor-fallback/{name} {{\n    alias /var/lib/tor-fallback/{name};\n}}"
+            f"location = /_fallback/{name} {{\n    alias /var/lib/tor-fallback/{name};\n}}"
             for name in (*edge.ASSETS, "config.json")) + "\n")
         key = self.root / "key"
         self.signers = self.root / "allowed_signers"

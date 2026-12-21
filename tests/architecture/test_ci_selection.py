@@ -222,9 +222,10 @@ class SelectionTests(unittest.TestCase):
                             "--path", "README.md\nsuites={}"], check=True, capture_output=True,
                            env={**os.environ, "GITHUB_OUTPUT": str(output), "GITHUB_STEP_SUMMARY": str(summary)})
             lines = output.read_text().splitlines()
-            self.assertEqual(len(lines), 2)
+            self.assertEqual(len(lines), 3)
             self.assertEqual(json.loads(lines[0].removeprefix("suites=")), dict.fromkeys(SUITES, True))
             self.assertEqual(lines[1], "mode=full")
+            self.assertEqual(lines[2], "paid_profile=full")
 
 
 class GitHistoryTests(unittest.TestCase):

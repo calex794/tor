@@ -96,26 +96,41 @@ def summarize(lines, *, now: datetime, minutes: int = 15, show_full_ip: bool = F
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--file", type=Path,
-                        default=Path("/var/log/nginx/tor-security.log"))
+    parser.add_argument("--file", type=Path)
+    parser.add_argument("--edge", action="store_true", help="read the address-free tor_edge_v1 JSON log")
     parser.add_argument("--minutes", type=int, default=15)
     parser.add_argument("--show-full-ip", action="store_true",
                         help="Sensitive: reveal exact source IPs to the local operator.")
     args = parser.parse_args()
+    if args.edge and args.show_full_ip:
+        parser.error("--edge has no IP data")
+    if args.file is None:
+        args.file = Path("/var/log/nginx/tor-edge.log" if args.edge else "/var/log/nginx/tor-security.log")
     if not 1 <= args.minutes <= 1440:
         print("TOR_SECURITY_REPORT_INVALID_WINDOW", file=sys.stderr)
         return 2
     try:
         with args.file.open(encoding="utf-8", errors="replace") as stream:
-            snapshot = list(deque(stream, maxlen=MAX_LINES))
+            if args.edge:
+                from edge_log_window import MAX_LINE, summarize_edge
+                # Discard oversized records before retaining the tail.
+                snapshot = deque((row if len(row) <= MAX_LINE else "" for row in stream),
+                                 maxlen=MAX_LINES)
+            else:
+                snapshot = list(deque(stream, maxlen=MAX_LINES))
     except OSError:
         print("TOR_SECURITY_REPORT_CANNOT_READ_LOG", file=sys.stderr)
         return 2
-    result = summarize(snapshot, now=datetime.now(timezone.utc),
-                       minutes=args.minutes, show_full_ip=args.show_full_ip)
+    now = datetime.now(timezone.utc)
+    if args.edge:
+        result = summarize_edge(snapshot, now=now, minutes=args.minutes)
+    else:
+        result = summarize(snapshot, now=now, minutes=args.minutes, show_full_ip=args.show_full_ip)
     result["max_examined_lines"] = MAX_LINES
     json.dump(result, sys.stdout, ensure_ascii=False, indent=2)
     sys.stdout.write("\n")
+    if args.edge and (result["invalid_lines"] or result["forwarded_denials"]):
+        return 1
     return 0
 
 

@@ -166,6 +166,21 @@ async fn release_projection_preserves_order_caps_and_live_authority() {
     let pg = PgShowcases::new(pool.clone());
     let latest_id = u64::try_from(books[1]).unwrap();
     assert_eq!(check(&pg, &url, 1).await[0], latest_id);
+    let detailed = pg.recent_free_release_rows(1).await.unwrap();
+    assert_eq!(detailed[0].book.id, latest_id);
+    let release = detailed[0].chapter.as_ref().unwrap();
+    assert_eq!(release.chapter_id, u64::try_from(chapters[3]).unwrap());
+    assert_eq!(release.chapter_no, "2");
+    assert_eq!(release.chapter_title, "Home release R3 chapter");
+    let expected_time = pg_sql(
+        &url,
+        &format!(
+            "SELECT to_char(released_at AT TIME ZONE 'UTC','DD.MM.YYYY HH24:MI')
+             FROM public.home_release_facts WHERE chapter_id={}",
+            chapters[3]
+        ),
+    );
+    assert_eq!(release.released_utc, expected_time);
     check(&pg, &url, 12).await;
     // Exclusions must precede both R5 limits. A skipped newest book must
     // backfill from the next eligible release, including a multi-chapter book.
@@ -244,6 +259,12 @@ async fn release_projection_preserves_order_caps_and_live_authority() {
         &format!("UPDATE chapters SET admin_hold=true WHERE id={last}"),
     );
     assert!(check(&pg, &url, 24).await.contains(&latest_id));
+    let detail = pg.recent_free_release_rows(24).await.unwrap();
+    let restored = detail.iter().find(|row| row.book.id == latest_id).unwrap();
+    assert_eq!(
+        restored.chapter.as_ref().unwrap().chapter_id,
+        u64::try_from(chapters[2]).unwrap()
+    );
     pg_sql(
         &url,
         &format!("UPDATE chapters SET admin_hold=false WHERE id={last}"),

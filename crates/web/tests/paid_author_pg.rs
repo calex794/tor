@@ -266,9 +266,7 @@ async fn paid_author_post_creates_only_verified_v2_and_replays_without_second_re
     .await;
     assert_eq!(status, StatusCode::OK);
     assert!(page.contains("<option value=\"paid\">"));
-    assert!(
-        page.contains("<option value=\"paid_default\">Платная по настройке (100 коп.)</option>")
-    );
+    assert!(page.contains("<option value=\"paid_default\">Платная по настройке (1 PC)</option>"));
     assert_eq!(
         send(&app, book, &owner_session, &csrf, &command, false, "Paid").await,
         StatusCode::FORBIDDEN
@@ -397,7 +395,7 @@ async fn paid_author_post_creates_only_verified_v2_and_replays_without_second_re
         ("command_key", illustrated_key.as_str()),
         ("number", "2"),
         ("title", "Illustrated chapter"),
-        ("price_amount", "125"),
+        ("price_pc", "1,25"),
         ("body", "Оплаченная глава с PNG"),
     ] {
         payload.extend_from_slice(
@@ -455,7 +453,7 @@ async fn paid_author_post_creates_only_verified_v2_and_replays_without_second_re
     let published: String = pg(
         &url,
         &format!(
-            "SELECT v.id || '|' || v.body_markdown || '|' || a.storage_object_id::text
+            "SELECT v.id || '|' || v.body_markdown || '|' || a.storage_object_id::text || '|' || c.price_amount
              FROM chapters c JOIN chapter_publications p ON p.chapter_id=c.id
              JOIN chapter_versions v ON v.id=p.version_id
              JOIN chapter_version_assets a ON a.chapter_id=c.id AND a.version_id=v.id
@@ -463,7 +461,8 @@ async fn paid_author_post_creates_only_verified_v2_and_replays_without_second_re
         ),
     );
     let parts = published.split('|').collect::<Vec<_>>();
-    assert_eq!(parts.len(), 3);
+    assert_eq!(parts.len(), 4);
+    assert_eq!(parts[3], "125");
     let illustrated_version: i64 = parts[0].parse().unwrap();
     assert!(
         parts[1].contains(&format!("![Иллюстрация](asset:{})", parts[2])),
@@ -813,7 +812,7 @@ async fn paid_author_post_creates_only_verified_v2_and_replays_without_second_re
     assert!(owner_form.contains("Paid text V2 after edit"));
     assert!(owner_form.contains("name=\"expected_revision\" value=\"2\""));
     assert!(owner_form.contains("readonly"));
-    assert!(owner_form.contains("100 копеек"));
+    assert!(owner_form.contains("Цена неизменна: 1 PC"));
     assert!(owner_form.contains("Старая купленная редакция"));
     let (status, _) = browse(&app, &route, &other_session, &csrf).await;
     assert_eq!(status, StatusCode::NOT_FOUND);

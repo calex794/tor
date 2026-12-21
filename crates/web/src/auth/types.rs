@@ -75,6 +75,13 @@ pub(super) struct LibraryQuery {
     pub(super) view: Option<String>,
     pub(super) layout: Option<String>,
     pub(super) limit: Option<u16>,
+    pub(super) shelf_q: Option<String>,
+    pub(super) shelf_state: Option<String>,
+    pub(super) shelf_favorite: Option<String>,
+    pub(super) shelf_age: Option<String>,
+    pub(super) shelf_sort: Option<String>,
+    pub(super) history_before: Option<i64>,
+    pub(super) all_before: Option<i64>,
 }
 
 #[derive(Deserialize)]
@@ -93,6 +100,7 @@ pub(super) struct NewBookForm {
     pub(super) project_comment: Option<String>,
     pub(super) related_book_ids: Option<String>,
     pub(super) chapter_price_override_minor: Option<String>,
+    pub(super) chapter_price_override_pc: Option<String>,
     pub(super) batch_discount_override_percent: Option<String>,
     pub(super) catalog_section: Option<String>,
     pub(super) alt_title_1: Option<String>,

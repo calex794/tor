@@ -66,6 +66,7 @@ if [[ "$CI_PG_SHARD" == "foundation" ]]; then
   ci_pg_phase_done "traffic_storage_catalog"
 fi
 if [[ "$CI_PG_SHARD" == "foundation" ]]; then
+  cargo test -p tor-web --features test-mail-loopback --lib perf_01_optional_shelves_pg -- --ignored --test-threads=1 --show-output
   cargo test -p tor-search --test search_pg -- --ignored
   cargo test -p tor-web --test homepage_release_r3_pg -- --ignored --test-threads=1
   cargo test -p tor-search --test f04_rising_pg -- --ignored --test-threads=1

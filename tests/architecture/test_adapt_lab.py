@@ -41,8 +41,19 @@ class LimitInventory(unittest.TestCase):
         self.assertEqual(result["candidate_count"], sum(result["by_scope"].values()))
         self.assertGreater(result["scanned_by_extension"][".rs"], 0)
         self.assertGreater(result["scanned_by_extension"][".sql"], 0)
-        self.assertTrue(any(c["path"] == "crates/web/src/recommendation_worker.rs"
-                            and c["rule"] == "duration" for c in result["candidates"]))
+        # WORKER-02 moved the actual timers to the shared maintenance loop.
+        # Require the contextual deadline and both bounds, not unrelated timers.
+        path = "crates/web/src/runtime_diagnostics/worker_runtime/maintenance.rs"
+        lines = (ROOT / path).read_text(encoding="utf-8").splitlines()
+        start = lines.index("pub(crate) const CONTEXTUAL: Schedule = Schedule {")
+        end = lines.index("};", start)
+        found = {c["line"] for c in result["candidates"]
+                 if c["path"] == path and c["rule"] == "duration"}
+        for field in ("deadline", "progress", "max_idle"):
+            self.assertTrue(any(n + 1 in found and lines[n].strip().startswith(field + ":")
+                                for n in range(start, end)), field)
+        worker = (ROOT / "crates/web/src/recommendation_worker.rs").read_text(encoding="utf-8")
+        self.assertRegex(worker, r"CONTEXTUAL\s*\.run\(")
         print("ADAPT_INVENTORY " + json.dumps(inventory.summary(result), sort_keys=True), flush=True)
 
 

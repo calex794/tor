@@ -64,6 +64,18 @@ class WorkflowWiringTests(unittest.TestCase):
         self.assertEqual(text.count("    uses: ./.github/workflows/ci-selection.yml\n"), 1)
         self.assertIn("      caller: all\n", sections["select"])
         self.assertNotIn("pull_request_target:", text)
+        self.assertIn("ready_for_review, converted_to_draft", events)
+        preflight = sections["preflight"]
+        self.assertIn("mode: ${{ steps.mode.outputs.mode }}", preflight)
+        self.assertIn("needs: select", preflight)
+        self.assertIn("cargo check --workspace --all-targets --locked", preflight)
+        self.assertIn("cargo check -p tor-web --all-targets", preflight)
+        self.assertIn("steps.mode.outputs.mode == 'quick'", preflight)
+        self.assertIn("cargo test --workspace --lib --locked", preflight)
+        self.assertLess(preflight.index("cargo fmt --all -- --check"),
+                        preflight.index("cargo check --workspace"))
+        self.assertIn("check_ril_governance.py", preflight)
+        self.assertIn("test_ui_inventory.py", preflight)
         for suite, (filename, _) in SUITES.items():
             with self.subTest(suite=suite):
                 old = (WORKFLOWS / filename).read_text()
@@ -71,7 +83,8 @@ class WorkflowWiringTests(unittest.TestCase):
                 job_id = SUITE_JOB_IDS[suite]
                 gate = workflow_gate(suite).replace(
                     "!cancelled() && ",
-                    "!cancelled() && needs.preflight.result == 'success' && ",
+                    "!cancelled() && needs.preflight.result == 'success' && "
+                    "needs.preflight.outputs.mode == 'full' && ",
                     1,
                 )
                 self.assertIn("    needs: [select, preflight]\n    if: " + gate + "\n",
@@ -88,8 +101,12 @@ class WorkflowWiringTests(unittest.TestCase):
                     "        image: postgres:18\n",
                     "        image: public.ecr.aws/docker/library/postgres:18\n",
                 )
+                expected = expected.replace(
+                    "image: ${{ matrix.shard == 'foundation' && 'postgres:18' || '' }}",
+                    "image: ${{ matrix.shard == 'foundation' && 'public.ecr.aws/docker/library/postgres:18' || '' }}",
+                )
                 self.assertNotEqual(manual, expected)
-                self.assertEqual(sections[job_id], expected)
+                self.assertEqual(sections[job_id].rstrip("\n"), expected.rstrip("\n"))
 
     def test_rec13_matrix_preserves_current_history_and_scale(self):
         script_path = ROOT / "tools/rec13_browser_acceptance.sh"
@@ -132,8 +149,8 @@ class WorkflowWiringTests(unittest.TestCase):
                 body = job_sections((WORKFLOWS / workflow).read_text())["pg-rec-browser"]
                 self.assertIn("lane: [current, historical]", body)
                 self.assertIn("fail-fast: false", body)
-                self.assertIn(("image: public.ecr.aws/docker/library/postgres:18"
-                              if workflow == "tor-integration.yml" else "image: postgres:18"), body)
+                self.assertIn("run: bash tools/ci_native_pg18.sh start", body)
+                self.assertNotIn("services:", body)
                 self.assertIn("TOR_REC13_LANE: ${{ matrix.lane }}", body)
                 self.assertIn("run: bash tools/rec13_browser_acceptance.sh", body)
                 self.assertIn(
@@ -193,9 +210,9 @@ class WorkflowWiringTests(unittest.TestCase):
         self.assertEqual(len(READING_ANALYTICS_TEST_FILES), 36)
         required = job_sections((WORKFLOWS / CI_WORKFLOW).read_text())
         manual = job_sections((WORKFLOWS / "tor-pg-reading-analytics.yml").read_text())
-        for body, image in ((required["pg-reading-analytics"], "public.ecr.aws/docker/library/postgres:18"),
-                            (manual["pg-reading-analytics"], "postgres:18")):
-            self.assertIn("image: " + image, body)
+        for body in (required["pg-reading-analytics"], manual["pg-reading-analytics"]):
+            self.assertIn("run: bash tools/ci_native_pg18.sh start", body)
+            self.assertNotIn("services:", body)
             self.assertIn("LEGACY_ANALYTICS_DATABASE_URL:", body)
             self.assertIn("LEGACY_ANALYTICS_MIGRATOR_URL:", body)
             self.assertIn("COLLECTION_RETIREMENT_UPGRADE_DATABASE_URL:", body)
@@ -317,21 +334,25 @@ class WorkflowWiringTests(unittest.TestCase):
 
         script = ROOT / "tools/ci_prepare_chromium.sh"
         code = script.read_text()
-        self.assertEqual(code.count("npm install --no-save playwright@1.56.1"), 1)
+        self.assertEqual(code.count('npm install --no-save "playwright@$version"'), 1)
+        self.assertIn('version="${TOR_CI_PLAYWRIGHT_VERSION:-1.56.1}"', code)
+        self.assertIn("1.56.1|1.61.0)", code)
         self.assertEqual(code.count("npx playwright install --only-shell chromium"), 1)
         self.assertEqual(code.count("chromium.launch({headless:true})"), 1)
         self.assertNotIn("--with-deps", code)
         subprocess.run(["bash", "-n", str(script)], check=True)
-        for args, fail, expected, exit_code in (
-            (["install"], "", ["npm", "npx"], 0),
-            (["install-and-probe"], "", ["npm", "npx", "node"], 0),
-            ([], "", [], 2),
-            (["invalid"], "", [], 2),
-            (["install-and-probe"], "npm", ["npm"], 9),
-            (["install-and-probe"], "npx", ["npm", "npx"], 9),
-            (["install-and-probe"], "node", ["npm", "npx", "node"], 9),
+        for args, fail, expected, exit_code, version in (
+            (["install"], "", ["npm", "npx"], 0, ""),
+            (["install-and-probe"], "", ["npm", "npx", "node"], 0, "1.56.1"),
+            (["install-and-probe"], "", ["npm", "npx", "node"], 0, "1.61.0"),
+            ([], "", [], 2, ""),
+            (["invalid"], "", [], 2, ""),
+            (["install"], "", [], 2, "latest"),
+            (["install-and-probe"], "npm", ["npm"], 9, ""),
+            (["install-and-probe"], "npx", ["npm", "npx"], 9, "1.61.0"),
+            (["install-and-probe"], "node", ["npm", "npx", "node"], 9, "1.61.0"),
         ):
-            with self.subTest(args=args, fail=fail):
+            with self.subTest(args=args, fail=fail, version=version):
                 with tempfile.TemporaryDirectory() as tmp:
                     root = Path(tmp)
                     trace = root / "trace"
@@ -345,14 +366,15 @@ class WorkflowWiringTests(unittest.TestCase):
                         exe.chmod(0o700)
                     result = subprocess.run(
                         ["/bin/bash", str(script), *args],
-                        env={"PATH": tmp, "TRACE": str(trace), "FAIL": fail},
+                        env={"PATH": tmp, "TRACE": str(trace), "FAIL": fail,
+                             **({"TOR_CI_PLAYWRIGHT_VERSION": version} if version else {})},
                         capture_output=True, text=True, check=False,
                     )
                     commands = trace.read_text().splitlines() if trace.exists() else []
                     self.assertEqual([c.split()[0] for c in commands], expected)
                     self.assertEqual(result.returncode, exit_code)
                     if "npm" in expected:
-                        self.assertEqual(commands[0], "npm install --no-save playwright@1.56.1")
+                        self.assertEqual(commands[0], "npm install --no-save playwright@" + (version or "1.56.1"))
                     if "npx" in expected:
                         self.assertEqual(commands[1], "npx playwright install --only-shell chromium")
                     if "node" in expected:
@@ -394,7 +416,10 @@ class WorkflowWiringTests(unittest.TestCase):
         self.assertIn("npm install --prefix", script)
         self.assertIn("install --only-shell chromium", script)
         self.assertNotIn("install --with-deps chromium", script)
-        self.assertIn("require('playwright/package.json').version !== '1.56.1'", script)
+        self.assertIn("require('playwright/package.json').version !== process.argv[1]", script)
+        self.assertIn('ci_playwright_version="${TOR_CI_PLAYWRIGHT_VERSION:-1.56.1}"', script)
+        self.assertIn('playwright@$ci_playwright_version', script)
+        self.assertIn("1.56.1|1.61.0)", script)
         self.assertIn("p.chromium.launch({headless:true}).then(b=>b.close())", script)
         self.assertNotIn("p.chromium.executablePath()", script)
         self.assertIn('NODE_PATH="$node_path"', script)
@@ -404,8 +429,8 @@ class WorkflowWiringTests(unittest.TestCase):
             self.assertNotIn("bash tools/rec13_browser_acceptance.sh", core)
         for filename in (CI_WORKFLOW, "tor-pg-rec-browser.yml"):
             browser = job_sections((WORKFLOWS / filename).read_text())["pg-rec-browser"]
-            self.assertIn(("image: public.ecr.aws/docker/library/postgres:18"
-                              if filename == "tor-integration.yml" else "image: postgres:18"), browser)
+            self.assertIn("run: bash tools/ci_native_pg18.sh start", browser)
+            self.assertNotIn("services:", browser)
             self.assertIn("TEST_DATABASE_URL: postgresql://tor_app:", browser)
             self.assertIn("LEGACY_ANALYTICS_DATABASE_URL:", browser)
             self.assertIn("COLLECTION_RETIREMENT_APP_DATABASE_URL:", browser)
@@ -454,7 +479,7 @@ class WorkflowWiringTests(unittest.TestCase):
                 self.assertIn("          bash tools/ci_prepare_chromium.sh install\n", step)
                 self.assertIn("npx playwright install --with-deps --only-shell chromium", step)
                 self.assertIn('p.chromium.launch({headless:true})', step)
-                self.assertIn('version !== "1.56.1"', step)
+                self.assertIn('version !== (process.env.TOR_CI_PLAYWRIGHT_VERSION || "1.56.1")', step)
                 self.assertIn("if ! chromium_probe; then", step)
                 self.assertEqual(step.count("          chromium_probe\n"), 1)
                 self.assertLess(
@@ -645,15 +670,14 @@ class WorkflowWiringTests(unittest.TestCase):
         self.assertEqual(len(pairs), 7)
         isolated = (ROOT / "tools/ci_prepare_isolated_pg.sh").read_text()
         self.assertEqual(isolated.count(command), 1)
-        # The migrations job intentionally retains its different apt verbosity.
+        # Native migrations use the preinstalled PG18 server and client.
+        # All other container lanes retain their existing apt fallback.
         for body in (integration["migrations"],
                      job_sections((WORKFLOWS / "postgres-migrations.yml").read_text())["migrations"]):
-            self.assertIn("command -v psql", body)
-            self.assertIn("command -v pg_isready", body)
-            self.assertIn("psql --version", body)
-            self.assertIn("Using preinstalled PostgreSQL client", body)
-            self.assertIn("sudo apt-get update\n", body)
-            self.assertIn("sudo apt-get install -y postgresql-client", body)
+            self.assertEqual(body.count("bash tools/ci_native_pg18.sh start"), 1)
+            self.assertNotIn(command, body)
+            self.assertNotIn("apt-get", body)
+            self.assertNotIn("services:", body)
 
     def test_pg_client_uses_existing_runner_binaries_with_safe_fallback(self):
         import tempfile
@@ -846,13 +870,122 @@ class WorkflowWiringTests(unittest.TestCase):
         sections = job_sections((WORKFLOWS / CI_WORKFLOW).read_text())
         images = re.findall(r"(?m)^\s+image:\s+(\S*postgres:18)\s*$",
                             (WORKFLOWS / CI_WORKFLOW).read_text())
-        self.assertEqual(images, ["public.ecr.aws/docker/library/postgres:18"] * 11)
-        self.assertIn("image: public.ecr.aws/docker/library/postgres:18", sections["postgres-runtime"])
+        # Four unconditional service definitions plus the conditional foundation
+        # service; the paid matrix adds two more instances, for seven total.
+        self.assertEqual(images, ["public.ecr.aws/docker/library/postgres:18"] * 4)
+        self.assertIn(
+            "image: ${{ matrix.shard == 'foundation' && 'public.ecr.aws/docker/library/postgres:18' || '' }}",
+            sections["postgres-runtime"],
+        )
         scan = (WORKFLOWS / "perf-static-pilot.yml").read_text()
         self.assertIn("docker pull public.ecr.aws/docker/library/ubuntu:24.04", scan)
-        self.assertIn("--entrypoint /tools/cargo-perf public.ecr.aws/docker/library/ubuntu:24.04", scan)
-        self.assertIn("--entrypoint /tools/ast-grep public.ecr.aws/docker/library/ubuntu:24.04", scan)
+        self.assertIn("image=public.ecr.aws/docker/library/ubuntu:24.04", scan)
+        self.assertIn("image=mirror.gcr.io/library/ubuntu:24.04", scan)
+        self.assertIn('grep -Eiq \'toomanyrequests|rate exceeded|429 Too Many Requests\' "$root/pull.log" || exit 1', scan)
+        self.assertIn('[[ "$image_id" =~ ^sha256:[a-f0-9]{64}$ ]]', scan)
+        self.assertIn('echo "PERF_IMAGE_ID=$image_id" >> "$GITHUB_ENV"', scan)
+        self.assertIn('--entrypoint /tools/cargo-perf "$PERF_IMAGE_ID"', scan)
+        self.assertIn('--entrypoint /tools/ast-grep "$PERF_IMAGE_ID"', scan)
         self.assertNotIn("docker pull ubuntu:24.04", scan)
+
+    def test_native_pg18_pilot_preserves_migration_contract(self):
+        for filename in (CI_WORKFLOW, "postgres-migrations.yml"):
+            with self.subTest(workflow=filename):
+                body = job_sections((WORKFLOWS / filename).read_text())["migrations"]
+                self.assertIn("runs-on: ubuntu-26.04", body)
+                self.assertNotIn("services:", body)
+                self.assertNotIn("image:", body)
+                self.assertIn("PGHOST: 127.0.0.1", body)
+                self.assertIn("PGPORT: 5432", body)
+                self.assertIn("PGPASSWORD: tor-disposable-ci-only", body)
+                start = body.index("run: bash tools/ci_native_pg18.sh start")
+                proof = body.index("run: bash tests/postgres/verify-migrations.sh")
+                stop = body.index("run: bash tools/ci_native_pg18.sh stop")
+                self.assertLess(start, proof)
+                self.assertLess(proof, stop)
+                self.assertIn("if: always()", body[proof:stop])
+        script = ROOT / "tools/ci_native_pg18.sh"
+        subprocess.run(["bash", "-n", str(script)], check=True)
+        for args in (["start"], ["stop"]):
+            result = subprocess.run(
+                ["bash", str(script), *args],
+                env={"PATH": "/usr/bin:/bin"},
+                capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(result.returncode, 2)
+            self.assertIn("Refusing non-disposable", result.stderr)
+        source = script.read_text()
+        for expected in (
+            "github-hosted", "127.0.0.1", "/usr/lib/postgresql/18/bin",
+            "--auth=scram-sha-256", "--locale-provider=libc",
+            "TOR_CI_NATIVE_PG_READY", "docker_pulls=0",
+        ):
+            self.assertIn(expected, source)
+        self.assertNotRegex(source, r"(?m)^\s*(sudo|docker)\s+")
+
+    def test_native_pg18_expansion_keeps_exact_job_matrix_and_production_profile(self):
+        names = {
+            "postgres-runtime": "tor-pg-runtime.yml",
+            "pg-rec-browser": "tor-pg-rec-browser.yml",
+            "pg-reading-analytics": "tor-pg-reading-analytics.yml",
+            "migrations": "postgres-migrations.yml",
+            "reader-browser": "tor-reader-visual.yml",
+            "author-cover": "tor-cover-browser.yml",
+            "f02-100k": "tor-f02-load.yml",
+        }
+        required = job_sections((WORKFLOWS / CI_WORKFLOW).read_text())
+        self.assertEqual(
+            {name for name, body in required.items()
+             if "run: bash tools/ci_native_pg18.sh start" in body},
+            set(names),
+        )
+        for name, filename in names.items():
+            manual = job_sections((WORKFLOWS / filename).read_text())[name]
+            for body in (required[name], manual):
+                with self.subTest(job=name):
+                    self.assertIn("PGHOST: 127.0.0.1", body)
+                    self.assertIn("PGPORT: 5432", body)
+                    self.assertEqual(body.count("run: bash tools/ci_native_pg18.sh start"), 1)
+                    self.assertEqual(body.count("run: bash tools/ci_native_pg18.sh stop"), 1)
+                    self.assertLess(body.index("persist-credentials: false"),
+                                    body.index("ci_native_pg18.sh start"))
+                    self.assertLess(body.index("ci_native_pg18.sh start"),
+                                    body.index("ci_native_pg18.sh stop"))
+                    self.assertNotIn("continue-on-error:", body)
+                    if name == "postgres-runtime":
+                        self.assertIn("shard: [foundation, reading, commerce]", body)
+                        self.assertIn("matrix.shard == 'foundation' && 'ubuntu-24.04' || 'ubuntu-26.04'", body)
+                        self.assertIn("if: ${{ matrix.shard != 'foundation' }}", body)
+                        self.assertIn("if: ${{ always() && matrix.shard != 'foundation' }}", body)
+                        self.assertIn("postgres-runtime-no-debug-v1-ubuntu26-pg18", body)
+                    else:
+                        self.assertIn("runs-on: ubuntu-26.04", body)
+                        self.assertNotIn("services:", body)
+                        self.assertIn("if: always()", body[body.index("Stop disposable native PostgreSQL"):])
+                        if name != "migrations":
+                            self.assertTrue("ubuntu26-pg18" in body or "native-pg18-ubuntu26-v1" in body)
+        self.assertIn("lane: [current, historical]", required["pg-rec-browser"])
+        self.assertIn("lane: [paid, free, import]", required["paid-private-e2e"])
+        for name in ("pg-rec-browser", "reader-browser", "author-cover"):
+            self.assertIn("TOR_CI_PLAYWRIGHT_VERSION: '1.61.0'", required[name])
+            self.assertIn("TOR_CI_PLAYWRIGHT_VERSION: '1.61.0'",
+                          job_sections((WORKFLOWS / names[name]).read_text())[name])
+        self.assertIn("matrix.shard == 'foundation' && '1.56.1' || '1.61.0'",
+                      required["postgres-runtime"])
+        for name in ("visual", "paid-private-e2e", "s3-cover-build"):
+            self.assertNotIn("TOR_CI_PLAYWRIGHT_VERSION:", required[name])
+        for name in ("s3-cover-build", "paid-private-e2e", "sealed-remote-copy", "purchased-v1-recovery"):
+            self.assertIn("runs-on: ubuntu-24.04", required[name])
+            self.assertIn("image: public.ecr.aws/docker/library/postgres:18", required[name])
+            self.assertNotIn("ci_native_pg18.sh", required[name])
+        for command in ("bash tools/build_tor_production_web.sh", "bash tools/test_tor_production_web_startup.sh"):
+            self.assertIn(command, required["s3-cover-build"])
+        mirror = (ROOT / "tools/ci_prepare_ubuntu_mirror.sh").read_text()
+        self.assertIn("24.04) flow_ci_codename=noble", mirror)
+        self.assertIn("26.04) flow_ci_codename=resolute", mirror)
+        self.assertIn('gpgv --keyring "$flow_ci_keyring" "$flow_ci_dir/metadata"', mirror)
+        self.assertIn('"$flow_ci_codename-security"', mirror)
+        subprocess.run(["bash", "-n", str(ROOT / "tools/ci_prepare_ubuntu_mirror.sh")], check=True)
 
     def test_preflight_is_fast_and_all_expensive_jobs_depend_on_it(self):
         sections = job_sections((WORKFLOWS / CI_WORKFLOW).read_text())
@@ -861,13 +994,26 @@ class WorkflowWiringTests(unittest.TestCase):
         self.assertIn("run: python3 tools/check_feature_layout.py", preflight)
         self.assertIn("run: cargo fmt --all -- --check", preflight)
         self.assertNotIn("cargo build", preflight)
-        self.assertNotIn("cargo test --workspace", preflight)
+        # A draft may run the exact non-ignored library test pack. Full
+        # integration and arbitrary workspace test invocations remain forbidden.
+        tests = re.findall(r"(?m)^\s*run: (cargo test [^\n]+)$", preflight)
+        self.assertEqual(tests, ["cargo test --workspace --lib --locked"])
+        self.assertIn(
+            "      - name: Fast Rust library tests for ordinary drafts\n"
+            "        if: ${{ steps.mode.outputs.mode == 'quick' && "
+            "(needs.select.result != 'success' || needs.select.outputs.mode != 'cheap') }}\n"
+            "        run: cargo test --workspace --lib --locked\n",
+            preflight,
+        )
+        self.assertNotIn("--ignored", preflight)
+        self.assertNotIn("services:", preflight)
         self.assertNotIn("postgres:18", preflight)
         for name in SUITE_JOB_IDS.values():
             with self.subTest(job=name):
                 job = sections[name]
                 self.assertIn("    needs: [select, preflight]", job)
                 self.assertIn("needs.preflight.result == 'success'", job)
+                self.assertIn("needs.preflight.outputs.mode == 'full'", job)
 
     def test_stable_required_ci_waits_for_all_suites(self):
         text = (WORKFLOWS / CI_WORKFLOW).read_text()
@@ -889,7 +1035,7 @@ class WorkflowWiringTests(unittest.TestCase):
             "  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}\n"
             "  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\n"
         )
-        for filename in (CI_WORKFLOW, "rules.yml"):
+        for filename in (CI_WORKFLOW, "rules.yml", "flow-reading-mutations.yml", "reuse-audit.yml"):
             with self.subTest(workflow=filename):
                 text = (WORKFLOWS / filename).read_text()
                 self.assertIn(expected, text)
@@ -1323,7 +1469,7 @@ class WorkflowWiringTests(unittest.TestCase):
                     "perf-static-pack-cpu.yml", "rust-modernization-audit.yml",
                     "tor-rust-fuzz.yml", "tor-global-coverage.yml", "tor-fuzz-mutation.yml",
                     "flow-reading-mutations.yml", "flow-next-real-ttl.yml",
-                    "flow-reading-session.yml"}
+                    "flow-reading-session.yml", "ci-closed-pr.yml"}
                  | MANUAL_WORKFLOWS | BUILD_ONLY_WORKFLOWS | PERFORMANCE_WORKFLOWS | ISOLATED_GATEWAY_WORKFLOWS | ACCEPTANCE_WORKFLOWS)
         self.assertEqual({p.name for p in WORKFLOWS.glob("*.yml")}, known)
         self.assertEqual(set(SUITES), set(SUITE_JOB_IDS))

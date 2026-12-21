@@ -2,20 +2,14 @@
 <!--HOME_PROMO_STRIP-->
 <section class="home-hero">
   <div class="container">
-    <div class="home-entry">
-      <h1 class="home-page__title visually-hidden">Книги и переводы онлайн</h1>
-      <form class="home-search" action="/catalog" method="get" role="search" aria-label="Поиск книг">
-        <label class="visually-hidden" for="home-search-query">Найти книгу или автора</label>
-        <div class="home-search__controls">
-          <input class="ui-input" id="home-search-query" type="search" name="q" placeholder="Найти книгу или автора" maxlength="80">
-          <button class="ui-button" type="submit">Найти</button>
-        </div>
-      </form>
-    </div>
+    <h1 class="home-page__title visually-hidden">Книги и переводы онлайн</h1>
     <!--HOME_GENRE_NAV-->
   </div>
 </section>
 <div data-tor-home-blocks>
+<div data-tor-home-block="continue"><!--HOME_CONTINUE--></div>
+<div data-tor-home-block="recommendations"><!--HOME_RECOMMENDATIONS--></div>
+<div data-tor-home-block="day"></div>
 <section class="section" data-tor-home-block="latest" aria-labelledby="top-books">
   <div class="container">
     <div class="home-section-header-row">
@@ -25,10 +19,12 @@
     <!--PUBLIC_BOOKS-->
   </div>
 </section>
-<div data-tor-home-block="releases"><!--RECENT_RELEASES--></div>
+<div data-tor-home-block="packages"><!--HOME_PACKAGES--></div>
+<div data-tor-home-block="releases" class="home-v10-main-grid"><div class="home-v10-updates"><!--RECENT_RELEASES--></div><div class="home-v10-side"><!--HOME_RANK_PANEL--><!--HOME_ACTIVE--></div></div>
 <div data-tor-home-block="editorial"><!--EDITORIAL_PROMOTION--></div>
 <div data-tor-home-block="rising"><!--RISING_READERS--></div>
 <div data-tor-home-block="genres"><!--GENRE_SHELVES--></div>
-<div data-tor-home-block="day"></div>
 <div data-tor-home-block="discovery"></div>
+<div data-tor-home-block="completed"><!--HOME_COMPLETED--></div>
+<div data-tor-home-block="collections"><!--HOME_COLLECTIONS--></div>
 </div>

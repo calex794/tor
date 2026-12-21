@@ -2,10 +2,12 @@
 //! No tracking identifier, collection switch, SQL or operator-password fallback.
 mod books;
 mod canonical;
+mod commerce;
 mod duration;
 mod funnel;
 mod groups;
 mod public_pages;
+mod publications;
 mod quality;
 mod reading_episodes;
 mod reading_hours;
@@ -59,6 +61,7 @@ enum AudienceView {
     Overview,
     ReadingHours,
     ReadingEpisodes,
+    PublicationTrends,
 }
 
 #[derive(Default, Deserialize)]
@@ -102,6 +105,7 @@ pub(crate) fn routes(accounts: PgAccounts, cookies: CookiePolicy) -> Router {
             axum::routing::post(seo::refresh).layer(axum::extract::DefaultBodyLimit::max(4096)),
         )
         .route("/odmen/audience/books", get(books::page))
+        .route("/odmen/audience/commerce", get(commerce::page))
         .route("/odmen/audience/reading", get(canonical::page))
         .route("/odmen/audience/groups", get(groups::page))
         .route("/odmen/audience/returns", get(returns::page))
@@ -153,19 +157,50 @@ async fn administrator(state: &AudienceState, headers: &HeaderMap) -> Result<(),
     Ok(())
 }
 
+// Debug-build diagnostics contain only fixed phase names, outcomes and elapsed
+// times. Never emit account identity, report contents, SQL or a database URL.
+fn overview_stage<T, E>(
+    started: Instant,
+    result: &Result<Result<T, E>, tokio::time::error::Elapsed>,
+) -> (&'static str, u128) {
+    let outcome = match result {
+        Ok(Ok(_)) => "ok",
+        Ok(Err(_)) => "repository_error",
+        Err(_) => "deadline",
+    };
+    (outcome, started.elapsed().as_millis())
+}
+
 async fn page(
     State(state): State<AudienceState>,
     headers: HeaderMap,
     query: Result<Query<AudienceQuery>, QueryRejection>,
 ) -> Response {
     // One deadline covers fresh authorization and all independent aggregate reads.
-    let deadline = Instant::now() + Duration::from_millis(950);
+    let started = Instant::now();
+    let deadline = started + Duration::from_millis(950);
     match timeout_at(deadline, administrator(&state, &headers)).await {
         Ok(Ok(())) => {}
-        Ok(Err(status)) => return secure(status),
-        Err(_) => return secure(StatusCode::SERVICE_UNAVAILABLE),
+        Ok(Err(status)) => {
+            if cfg!(debug_assertions) && status == StatusCode::SERVICE_UNAVAILABLE {
+                eprintln!(
+                    "TOR_AUDIENCE_OVERVIEW_UNAVAILABLE stage=authorization outcome=unavailable"
+                );
+            }
+            return secure(status);
+        }
+        Err(_) => {
+            if cfg!(debug_assertions) {
+                eprintln!("TOR_AUDIENCE_OVERVIEW_UNAVAILABLE stage=authorization outcome=deadline");
+            }
+            return secure(StatusCode::SERVICE_UNAVAILABLE);
+        }
     }
+    let auth_ms = started.elapsed().as_millis();
     let Some(_report) = crate::flow_navigation::admit() else {
+        if cfg!(debug_assertions) {
+            eprintln!("TOR_AUDIENCE_OVERVIEW_UNAVAILABLE stage=admission outcome=busy");
+        }
         return secure(StatusCode::SERVICE_UNAVAILABLE);
     };
     // Carry extractor errors through authorization, and secure error responses too.
@@ -182,6 +217,12 @@ async fn page(
             Ok(selection) => selection,
             Err(status) => return secure(status),
         };
+    if view == AudienceView::PublicationTrends {
+        if zone != "UTC" {
+            return secure(StatusCode::BAD_REQUEST);
+        }
+        return publications::page(&state, &headers, days, deadline).await;
+    }
     if view == AudienceView::ReadingEpisodes {
         if zone != "UTC" {
             return secure(StatusCode::BAD_REQUEST);
@@ -194,14 +235,25 @@ async fn page(
     let hours_supported = matches!(days, 1 | 7);
     // Each adapter owns its SQL transaction. Do not fan one request
     // out to five simultaneous connections in the shared application pool.
+    let phase_started = Instant::now();
     let reading = timeout_at(deadline, state.store.report(days)).await;
+    let reading_trace = overview_stage(phase_started, &reading);
+    let phase_started = Instant::now();
     let intents = timeout_at(deadline, state.store.intent_report(days)).await;
+    let intents_trace = overview_stage(phase_started, &intents);
+    let phase_started = Instant::now();
     let sources = timeout_at(deadline, state.discovery.report(days)).await;
+    let sources_trace = overview_stage(phase_started, &sources);
+    let phase_started = Instant::now();
     let observed = timeout_at(deadline, state.traffic.observed_health_report(days, zone)).await;
-    let hours = if hours_supported {
-        timeout_at(deadline, state.traffic.report(days)).await.ok()
+    let observed_trace = overview_stage(phase_started, &observed);
+    let (hours, hours_trace) = if hours_supported {
+        let phase_started = Instant::now();
+        let result = timeout_at(deadline, state.traffic.report(days)).await;
+        let trace = overview_stage(phase_started, &result);
+        (result.ok(), trace)
     } else {
-        None
+        (None, ("not_required", 0))
     };
     if matches!(reading, Ok(Err(AudienceError::Invalid)))
         || matches!(intents, Ok(Err(AudienceError::Invalid)))
@@ -242,6 +294,12 @@ async fn page(
     } else {
         StatusCode::SERVICE_UNAVAILABLE
     };
+    if cfg!(debug_assertions) && status == StatusCode::SERVICE_UNAVAILABLE {
+        eprintln!(
+            "TOR_AUDIENCE_OVERVIEW_UNAVAILABLE days={days} elapsed_ms={} auth_ms={auth_ms} reading={reading_trace:?} intents={intents_trace:?} sources={sources_trace:?} observed={observed_trace:?} hours={hours_trace:?}",
+            started.elapsed().as_millis()
+        );
+    }
     secure((
         status,
         render::page(
@@ -264,6 +322,17 @@ async fn page(
 mod tests {
     use super::*;
     use axum::http::{header, Uri};
+
+    #[tokio::test]
+    async fn overview_diagnostic_classifies_without_exposing_errors() {
+        let started = Instant::now();
+        let ok: Result<Result<(), ()>, tokio::time::error::Elapsed> = Ok(Ok(()));
+        let error: Result<Result<(), ()>, tokio::time::error::Elapsed> = Ok(Err(()));
+        assert_eq!(overview_stage(started, &ok).0, "ok");
+        assert_eq!(overview_stage(started, &error).0, "repository_error");
+        let expired = timeout_at(Instant::now(), std::future::pending::<Result<(), ()>>()).await;
+        assert_eq!(overview_stage(started, &expired).0, "deadline");
+    }
 
     #[test]
     fn only_bounded_periods_are_accepted() {
@@ -297,6 +366,7 @@ mod tests {
             ("overview", AudienceView::Overview),
             ("reading_hours", AudienceView::ReadingHours),
             ("reading_episodes", AudienceView::ReadingEpisodes),
+            ("publication_trends", AudienceView::PublicationTrends),
         ] {
             let uri: Uri = format!("/odmen/audience?view={value}").parse().unwrap();
             let query = Query::<AudienceQuery>::try_from_uri(&uri).unwrap();

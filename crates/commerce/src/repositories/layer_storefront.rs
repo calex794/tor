@@ -461,3 +461,107 @@ pub async fn purchased_terms(actor: i64, pool: &PgPool) -> Result<Vec<LayerTermC
     }
     Ok(terms)
 }
+
+/// Public, non-purchasing homepage projection. Only basic public metadata.
+/// Preview images do not constitute a reading grant; prices/ratings require
+/// their own accepted public contract.
+#[derive(Clone, Debug)]
+pub struct LayerHomePreview {
+    pub id: i64,
+    pub title: String,
+    pub owner_name: String,
+    pub term_kind: String,
+    pub visible_count: i64,
+    pub book_ids: Vec<i64>,
+}
+
+pub async fn home_previews(pool: &PgPool) -> Result<Vec<LayerHomePreview>, LayerError> {
+    let mut tx = pool.begin().await.map_err(|_| LayerError::Unavailable)?;
+    sqlx::query("SET LOCAL statement_timeout='100ms'")
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| LayerError::Unavailable)?;
+    let rows = sqlx::query(
+        "WITH heads AS MATERIALIZED (
+           SELECT l.id,l.title,u.display_name AS owner_name,o.term_kind,l.current_version_id
+           FROM commerce_layers l
+           JOIN commerce_layer_offers o ON o.id=l.current_offer_id AND o.layer_id=l.id
+           JOIN users u ON u.id=l.owner_user_id AND u.account_state='active'
+           WHERE l.status='active' AND l.current_version_id IS NOT NULL
+           ORDER BY l.id DESC LIMIT 24
+         )
+         SELECT h.id,h.title,h.owner_name,h.term_kind,p.visible_count,p.book_ids
+         FROM heads h CROSS JOIN LATERAL (
+           SELECT max(x.total_visible) AS visible_count,array_agg(x.id ORDER BY x.id) AS book_ids
+           FROM (
+             SELECT b.id,count(*) OVER() AS total_visible
+             FROM commerce_layer_version_books vb JOIN books b ON b.id=vb.book_id
+             WHERE vb.layer_version_id=h.current_version_id
+               AND b.visibility='public' AND b.visibility_status='active'
+               AND b.access_level='basic'
+               AND b.lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')
+               AND NOT b.admin_hold AND NOT b.is_deleted
+             ORDER BY b.id LIMIT 4
+           ) x
+         ) p
+         WHERE p.visible_count>0 ORDER BY h.id DESC LIMIT 8",
+    )
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(|_| LayerError::Unavailable)?;
+    tx.commit().await.map_err(|_| LayerError::Unavailable)?;
+    rows.into_iter()
+        .map(|r| {
+            Ok(LayerHomePreview {
+                id: r.try_get("id").map_err(|_| LayerError::Unavailable)?,
+                title: r.try_get("title").map_err(|_| LayerError::Unavailable)?,
+                owner_name: r
+                    .try_get("owner_name")
+                    .map_err(|_| LayerError::Unavailable)?,
+                term_kind: r
+                    .try_get("term_kind")
+                    .map_err(|_| LayerError::Unavailable)?,
+                visible_count: r
+                    .try_get("visible_count")
+                    .map_err(|_| LayerError::Unavailable)?,
+                book_ids: r.try_get("book_ids").map_err(|_| LayerError::Unavailable)?,
+            })
+        })
+        .collect()
+}
+
+/// Profile storefront uses the same conservative basic public-book rule as
+/// homepage previews. It grants no entitlement and excludes unpublished offers.
+pub async fn public_creator_packages(
+    pool: &PgPool,
+    creator: i64,
+) -> Result<Vec<(i64, String)>, LayerError> {
+    if creator <= 0 {
+        return Err(LayerError::Invalid);
+    }
+    let mut tx = pool.begin().await.map_err(|_| LayerError::Unavailable)?;
+    sqlx::query("SET LOCAL statement_timeout='750ms'")
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| LayerError::Unavailable)?;
+    let rows = sqlx::query_as::<_, (i64, String)>(
+        "SELECT l.id,l.title FROM commerce_layers l
+         JOIN users u ON u.id=l.owner_user_id AND u.account_state='active'
+         JOIN commerce_layer_offers o ON o.id=l.current_offer_id AND o.layer_id=l.id
+         WHERE l.owner_user_id=$1 AND l.status='active' AND l.current_version_id IS NOT NULL
+           AND EXISTS (
+             SELECT 1 FROM commerce_layer_version_books vb JOIN books b ON b.id=vb.book_id
+             WHERE vb.layer_version_id=l.current_version_id
+               AND b.visibility='public' AND b.visibility_status='active'
+               AND b.access_level='basic' AND NOT b.admin_hold AND NOT b.is_deleted
+               AND b.lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')
+           )
+         ORDER BY l.id DESC LIMIT 12",
+    )
+    .bind(creator)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(|_| LayerError::Unavailable)?;
+    tx.commit().await.map_err(|_| LayerError::Unavailable)?;
+    Ok(rows)
+}

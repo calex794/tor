@@ -187,7 +187,7 @@ pub(super) fn chat(
     )
     .expect("support refresh");
     if admin {
-        body.push_str(r#"</div><script src="/assets/newboo-odmen-support.js" defer></script>"#);
+        body.push_str(r#"</div><script src="/assets/odmen-support.js" defer></script>"#);
     }
     body.push_str("</div></section>");
     if admin {

@@ -267,8 +267,9 @@ fn creation_settings(form: &NewBookForm) -> Result<CreationSettings, AuthorError
         schedule,
         guest_reading,
         related_book_ids: parse_related_book_ids(form.related_book_ids.as_deref().unwrap_or(""))?,
-        chapter_price_override_minor: tor_books::services::chapter_price_defaults::parse_override(
-            form.chapter_price_override_minor.as_deref().unwrap_or(""),
+        chapter_price_override_minor: crate::pc_amount::optional_override(
+            form.chapter_price_override_minor.as_deref(),
+            form.chapter_price_override_pc.as_deref(),
         )?,
         project: ProjectDetails::parse(
             form.project_vk_url.as_deref().unwrap_or(""),

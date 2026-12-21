@@ -280,12 +280,12 @@ async fn invite_page(
     let (csrf, cookies) = s.cookies.csrf_for_page(&headers);
     let content = if invite.state == "pending" {
         format!(
-            "<form method=\"post\" action=\"/me/teams/invites/{}/accept\">\
+            "<form method=\"post\" action=\"/me/teams/invites/{}/accept\" class=\"author-editor__actions\">\
              <input type=\"hidden\" name=\"csrf_token\" value=\"{}\">\
-             <button type=\"submit\">Принять</button></form>\
-             <form method=\"post\" action=\"/me/teams/invites/{}/decline\">\
+             <button type=\"submit\" class=\"ui-button\">Принять</button></form>\
+             <form method=\"post\" action=\"/me/teams/invites/{}/decline\" class=\"author-editor__actions\">\
              <input type=\"hidden\" name=\"csrf_token\" value=\"{}\">\
-             <button type=\"submit\">Отклонить</button></form>",
+             <button type=\"submit\" class=\"ui-button ui-button--ghost\">Отклонить</button></form>",
             token,
             escape_html(&csrf),
             token,

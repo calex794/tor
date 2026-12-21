@@ -1,4 +1,6 @@
 """I-07: existing CI suites and their Cargo entry points (no test replacement)."""
+import json
+from pathlib import Path
 
 def acceptance_event(event_name: str, head_ref: str = "") -> str:
     """A PR with a dedicated '100k' branch-name segment requests full CI.
@@ -10,6 +12,38 @@ def acceptance_event(event_name: str, head_ref: str = "") -> str:
     if event_name == "pull_request" and "100k" in segments:
         return "pull_request_full"
     return event_name
+
+
+def read_ci_event(env):
+    """Missing or malformed event metadata must never enable draft shortcuts."""
+    try:
+        event = json.loads(Path(env["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
+    except (OSError, KeyError, TypeError, ValueError):
+        return {}
+    return event if isinstance(event, dict) else {}
+
+
+def is_draft_pr(event_name, event):
+    request = event.get("pull_request") if isinstance(event, dict) else None
+    return (event_name == "pull_request" and isinstance(request, dict)
+            and request.get("draft") is True)
+
+
+def integration_mode(event_name, head_ref, event):
+    """Ordinary drafts get fast feedback, never acceptance evidence."""
+    if not is_draft_pr(event_name, event) or not head_ref:
+        return "full"
+    segments = "-" + head_ref.replace("/", "-") + "-"
+    # Keep explicitly requested benchmark, coverage and diagnostics jobs.
+    if (acceptance_event(event_name, head_ref) != "pull_request"
+            or head_ref.startswith("test/")
+            or any(marker in segments for marker in (
+                "-test-coverage-", "-drop-u-scale-reader-",
+                "-drop-u-scale-million-", "-ci-diagnostics-",
+                "-paid-e2e-benchmark-",
+            ))):
+        return "full"
+    return "quick"
 
 
 # A suite consumes its roots plus their transitive local Cargo dependencies.
@@ -114,6 +148,8 @@ KNOWN_PACKAGES = CRITICAL_PACKAGES | {
 TEST_SUITES = {
     "tools/rec13_browser_acceptance.sh": {"rec_browser"},
     "tools/rec13_browser.cjs": {"rec_browser"},
+    "tools/audience_pg_browser.cjs": {"rec_browser"},
+    "tools/flow_report_visual.cjs": {"reader_browser", "rec_browser"},
     "tools/rec_shares_admin_pg_browser.cjs": {"rec_browser"},
     "crates/recommendations/tests/catalog_feed_pg.rs": {"rust", "postgres", "rec_browser"},
     "crates/recommendations/tests/catalog_feed_pg/contextual_scale.rs": {"rust", "rec_browser"},
@@ -154,12 +190,20 @@ TEST_SUITES = {
     "crates/observability/tests/store_sqlite.rs": {"rust"},
     "crates/observability/tests/trace_store_daemon.rs": {"rust"},
     "tools/visual-smoke.cjs": {"visual"},
+    "tools/tor_appearance_browser_smoke.cjs": {"visual"},
     "tools/operator_trace_visual_smoke.cjs": {"visual"},
     "tools/operator_trace_pg_smoke.py": {"reader_browser"},
+    "tools/quality_guardian.py": {"migrations"},
+    "tools/quality_guardian/flow.sql": {"migrations"},
+    "tools/quality_guardian/finance.sql": {"migrations"},
+    "tools/quality_guardian/history.sql": {"migrations"},
+    "tools/quality_guardian/storage.sql": {"migrations"},
     "tools/operator_trace_pg_browser.cjs": {"reader_browser"},
     "tools/enot_import_overview.cjs": {"paid_e2e"},
     "tools/newboo_cover_visual_smoke.cjs": {"visual"},
     "tools/reader_visual_smoke.cjs": {"reader_browser"},
+    "tools/home_spotlight_visual_smoke.cjs": {"reader_browser"},
+    "tools/ui_private_matrix.cjs": {"reader_browser"},
     "tools/client_perf_browser.cjs": {"reader_browser"},
     "tools/client_perf_metrics.cjs": {"reader_browser", "paid_e2e", "rec_browser", "cover_browser"},
     "tools/client_perf_home.cjs": {"rec_browser", "cover_browser"},

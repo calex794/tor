@@ -38,6 +38,7 @@ mod admin_mail_routes;
 mod admin_refund_review;
 #[cfg(feature = "s3-free")]
 mod admin_s3;
+mod admin_seo;
 mod admin_traffic;
 mod audience_http;
 pub(crate) mod auth_observation;
@@ -56,6 +57,7 @@ mod book_ordinary_deletion;
 mod book_origin_metadata;
 mod book_ownership_finance;
 mod book_project_status;
+mod book_reading_stats;
 mod book_registration_http;
 mod book_related;
 mod book_rooms;
@@ -283,6 +285,7 @@ fn router_inner(
         .route("/users/{target_user_id}/block", post(friendship::block))
         .merge(admin_mail_routes::router())
         .merge(admin_jobs::router())
+        .merge(admin_seo::router())
         .merge(admin_traffic::router())
         .merge(admin_refund_review::router())
         .merge(admin_creator_payouts::router())
@@ -379,6 +382,10 @@ fn router_inner(
             "/me/library/{id}/remove",
             post(library_actions::browser_remove),
         )
+        .route(
+            "/me/library/{id}/preferences",
+            post(library_actions::browser_preferences),
+        )
         .route("/api/v1/me/library", get(library_actions::api_list))
         .route(
             "/api/v1/me/library/{id}",
@@ -407,6 +414,7 @@ fn router_inner(
         )
         .route("/me/books/{id}/preview", get(mail_book_previews::page))
         .route("/books/{id}/stats", get(book_stats_http::page))
+        .route("/books/{id}/stats/reading", get(book_reading_stats::page))
         .route("/books/{id}/stats/export.csv", get(book_stats_http::export))
         .route(
             "/me/books/{id}/description",

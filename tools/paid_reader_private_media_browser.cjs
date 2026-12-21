@@ -78,7 +78,7 @@ function envelope(objectId, kind, plaintext) {
   };
 }
 const script = fs.readFileSync("crates/web/assets/newboo-paid-reader.mjs", "utf8");
-const paidCommentScript = fs.readFileSync("crates/web/assets/newboo-paid-comments.mjs", "utf8");
+const paidCommentScript = fs.readFileSync("crates/web/assets/paid-comments.mjs", "utf8");
 const pageMarkup = '<!doctype html><html lang="ru"><head>' +
   '<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
   '</head><body><section data-paid-chapter-reader ' +
@@ -87,7 +87,7 @@ const pageMarkup = '<!doctype html><html lang="ru"><head>' +
   '<p data-paid-status role="status"></p><div data-paid-resume></div>' +
   '<div data-paid-completion hidden></div>' +
   '<article data-paid-content aria-label="Текст главы"></article></section>' +
-  '<script type="module" src="/assets/newboo-paid-reader.mjs"></script></body></html>';
+  '<script type="module" src="/assets/paid-reader.mjs"></script></body></html>';
 
 async function caseInBrowser(browser, { mode, viewport }) {
   const page = await browser.newPage({ viewport });
@@ -126,12 +126,12 @@ async function caseInBrowser(browser, { mode, viewport }) {
     },
     body: pageMarkup,
   }));
-  await page.route("**/assets/newboo-paid-reader.mjs", route => route.fulfill({
+  await page.route("**/assets/paid-reader.mjs", route => route.fulfill({
     status: 200, contentType: "application/javascript", body: script,
   }));
   // Only a static, authorized comment listing for this private-media rendering
   // fixture. Actual D/A grants and authorizations are tested against PG/MinIO.
-  await page.route("**/assets/newboo-paid-comments.mjs", route => route.fulfill({
+  await page.route("**/assets/paid-comments.mjs", route => route.fulfill({
     status: 200, contentType: "application/javascript", body: paidCommentScript,
   }));
   await page.route("**/api/v1/reader/chapters/103/paid-comments?*", route => {

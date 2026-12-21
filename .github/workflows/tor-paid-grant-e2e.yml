@@ -23,6 +23,9 @@ jobs:
     with:
       caller: paid_e2e
   paid-private-e2e:
+    permissions:
+      contents: read
+      actions: read
     needs: select
     if: ${{ !cancelled() && (needs.select.result != 'success' || fromJSON(needs.select.outputs.suites || '{"paid_e2e":true}').paid_e2e) }}
     runs-on: ubuntu-24.04
@@ -108,9 +111,11 @@ jobs:
           TOR_TEST_S3_ACCESS_KEY: tor-chapter-ci-user
           TOR_TEST_S3_SECRET_KEY: tor-chapter-ci-secret-only
           TOR_PAID_E2E_LANE: ${{ matrix.lane }}
+          TOR_CI_PAID_E2E_PROFILE: ${{ needs.select.result == 'success' && needs.select.outputs.paid_profile || 'full' }}
           TOR_CI_PG_CONTAINER_ID: ${{ job.services.postgres.id }}
           TOR_CI_DROP_U_READER_LOAD: ${{ (matrix.lane == 'paid' && github.event_name == 'workflow_dispatch' && inputs.drop_u_reader_load) && '1' || '0' }}
           TOR_PAID_READER_SHOTS: ${{ runner.temp }}/tor-paid-reader-visual
+          TOR_CI_SMART_ABORT_TOKEN: ${{ matrix.lane == 'paid' && github.event_name == 'pull_request' && github.token || '' }}
         run: bash tools/ci_paid_e2e_acceptance.sh
       - name: Collect coverage after successful runtime acceptance
         if: ${{ success() && ((github.event_name == 'workflow_dispatch' && inputs.collect_coverage) || (github.event_name == 'pull_request' && contains(format('-{0}-', github.head_ref), '-test-coverage-'))) }}

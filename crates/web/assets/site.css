@@ -42,10 +42,13 @@ button:disabled, input:disabled { cursor: not-allowed; }
 :focus-visible { outline: 3px solid var(--primary-color, #4f46e5); outline-offset: 3px; }
 .container { width: min(1120px, calc(100% - 44px)); margin-inline: auto; }
 .skip-link {
-  position: absolute; top: -60px; left: 12px; z-index: 100;
-  padding: 10px 16px; background: #fff; border-radius: 10px;
+  position: fixed; top: 12px; left: 12px; z-index: 1001;
+  max-width: calc(100% - 24px); overflow-wrap: anywhere;
+  transform: translateY(calc(-100% - 24px));
+  padding: 10px 16px; border-radius: 10px;
+  color: var(--text-main, #111827); background: var(--bg-surface, #fff);
 }
-.skip-link:focus { top: 12px; }
+.skip-link:focus { transform: none; }
 .site-header {
   position: relative;
   border-bottom: 1px solid #e3e9e0;

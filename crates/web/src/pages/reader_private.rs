@@ -178,7 +178,7 @@ pub(crate) fn private_reader_with_transport(
         } else {
             "free-grant?format=source"
         };
-        sections=format!("<p role=\"status\">Загружаем текст главы…</p><noscript><a href=\"/api/v1/chapters/{chapter_id}/{source}\">Открыть текст без JavaScript</a></noscript><script defer src=\"/assets/newboo-free-s3-reader.js\"></script>");
+        sections=format!("<p role=\"status\">Загружаем текст главы…</p><noscript><a href=\"/api/v1/chapters/{chapter_id}/{source}\">Открыть текст без JavaScript</a></noscript><script defer src=\"/assets/free-s3-reader.js\"></script>");
         let pack_attr = if pack_reader {
             " data-free-pack-reader=\"1\""
         } else {
@@ -267,7 +267,7 @@ pub(crate) fn private_reader_with_transport(
                     </select></label>
                     <button type="submit">Отправить автору</button>
                   </form>
-                  <script defer src="/assets/newboo-text-issues.js"></script>
+                  <script defer src="/assets/text-issues.js"></script>
                 </section>
                 {complete_form}
                 {book_finished_notice}

@@ -5,7 +5,8 @@ import unittest
 
 from ci_workflow_sources import (
     S3_COVER_ACTION_CALL, S3_COVER_ACTION_PATH, S3_COVER_ACTION_REF,
-    S3_COVER_STEP_NAMES, SHELL, expand_s3_cover, s3_cover_steps,
+    S3_COVER_STEP_NAMES, S3_COVER_SHELL, S3_COVER_JOB_SHELL,
+    S3_COVER_TOKEN_ENV, expand_s3_cover, s3_cover_steps,
 )
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -23,6 +24,7 @@ class SharedS3CoverActionTests(unittest.TestCase):
                                maxsplit=1)[0]
                 for required in (
                     "    runs-on: ubuntu-24.04", "    timeout-minutes: 55",
+                    "    permissions:\n      contents: read\n      actions: read\n",
                     ("image: public.ecr.aws/docker/library/postgres:18"
                               if filename == "tor-integration.yml" else "image: postgres:18"), "persist-credentials: false",
                     "PGHOST: 127.0.0.1", "TEST_DATABASE_URL:",
@@ -35,10 +37,13 @@ class SharedS3CoverActionTests(unittest.TestCase):
                     self.assertLess(job.index(before), job.index(S3_COVER_ACTION_CALL))
                 lint = "      - name: Combined S3 feature Clippy (paired Rust and PostgreSQL)\n"
                 production = ("      - name: Build the exact production profile and prove actual startup with S3 configured\n"
-                              "        run: |\n"
+                              + S3_COVER_JOB_SHELL + S3_COVER_TOKEN_ENV
+                              + "        run: |\n"
                               "          bash tools/build_tor_production_web.sh\n"
                               "          bash tools/test_tor_production_web_startup.sh\n")
                 self.assertIn(production, job)
+                self.assertIn(lint + S3_COVER_JOB_SHELL + S3_COVER_TOKEN_ENV, job)
+                self.assertEqual(job.count(S3_COVER_TOKEN_ENV), 3)
                 self.assertLess(job.index(S3_COVER_ACTION_CALL), job.index(lint))
                 self.assertLess(job.index(lint), job.index(production))
                 self.assertLess(job.index(production), job.index("MinIO diagnostics on failure"))
@@ -50,7 +55,7 @@ class SharedS3CoverActionTests(unittest.TestCase):
     def test_private_storage_readonly_and_integrity_checks_are_preserved(self):
         action = S3_COVER_ACTION_PATH.read_text()
         expanded = s3_cover_steps(action)
-        self.assertEqual(action.count(SHELL), len(S3_COVER_STEP_NAMES))
+        self.assertEqual(action.count(S3_COVER_SHELL), len(S3_COVER_STEP_NAMES))
         self.assertEqual(expanded.count("      - name: "), len(S3_COVER_STEP_NAMES))
         for required in (
             "cargo check -p tor-web --features s3-covers",
@@ -82,8 +87,9 @@ class SharedS3CoverActionTests(unittest.TestCase):
     def test_changed_shell_or_privileged_environment_is_rejected(self):
         action = S3_COVER_ACTION_PATH.read_text()
         for changed in (
-            action.replace(SHELL, "      shell: bash\n", 1),
-            action.replace(SHELL, SHELL + "      if: false\n", 1),
+            action.replace(S3_COVER_SHELL, "      shell: bash\n", 1),
+            action.replace(S3_COVER_SHELL, "      shell: bash -e {0}\n", 1),
+            action.replace(S3_COVER_SHELL, S3_COVER_SHELL + "      if: false\n", 1),
             action.replace("PGUSER: tor_app", "PGUSER: postgres", 1),
             action.replace("PGDATABASE: tor_ci", "PGDATABASE: postgres", 1),
             action.replace("TOR_TEST_S3_ENDPOINT: http://127.0.0.1:9000",
