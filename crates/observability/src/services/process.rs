@@ -1,12 +1,12 @@
 //! Read-only Linux process metrics; no host-wide CPU claims and no PII.
+#[cfg(any(target_os = "linux", test))]
+use std::time::Duration;
 #[cfg(target_os = "linux")]
 use std::{
     fs,
     sync::{Mutex, OnceLock},
     time::Instant,
 };
-#[cfg(any(target_os = "linux", test))]
-use std::time::Duration;
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct ProcessSnapshot {
