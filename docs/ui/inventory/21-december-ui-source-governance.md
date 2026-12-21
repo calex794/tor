@@ -250,3 +250,40 @@ merge precedence, dense registry indices and all 25 rendered rows
 in the existing operator browser. No extra job or dependency. Queue
 depth/dead-letter evidence remains unmeasured for these additional
 workers; do not invent zero. Exact-head full CI pending.
+
+## QUALITY first slice: bounded read-only data evidence
+
+Implement an explicit operator CLI (`tools/quality_guardian.py --scope all`),
+using an explicitly selected libpq connection (PGHOST, PGUSER, PGDATABASE).
+Three independent repeatable-read, read-only snapshots, 2 s statement
+timeout, 250 ms lock timeout, 7 s process timeout; no server route,
+migration, recurring scan, database write, new dependency or S3 request.
+
+FLOW checks: closed-hour compact card bounds (clicks cannot exceed rendered
+cards; clicks need not imply the separate one-second view), live page vs
+retained receipt counts, expired unprojected work, exact seven-day direct
+commerce aggregate vs canonical postings. The latter follows the purchase
+day used by the current projector, refuses comparison during backfill or
+pending keys and refuses a partial source beyond 4096 facts. A legitimate
+anonymous purchase without a tracked click is not fraud. The operator
+overview also exposes actual classifier misses with and without a matched
+Axum template, without raw routes or identifiers; the legacy 15-code
+Unknown family is not evidence of an unregistered route.
+
+Finance checks: sale / platform / creator / buyer-debit linkage, refund
+and reversal evidence, wallet tail, positive balances without journal
+witness (attention only), creator wallet credits, unrevoked purchase pins,
+and the existing Layer term evidence contract. Storage checks the historical
+encrypted-release binding and bodyless edition digest; existing G-09
+continues to own actual object LIST/HEAD/body verification. These are
+metadata checks, not an external cash settlement or storage-availability
+certification. Most checks sample at most 512 rows; report the cap and
+scope, not a global clean bill. Pending, unavailable and incomplete are
+not zero. Results contain counts only. Findings exit 1, incomplete exit
+2. No changes to application rights, accounting, publication or repair.
+
+The existing disposable migration job now runs the same queries and
+rollback-only negative controls for partial receipt work, an extra
+commerce aggregate, and a wallet/journal mismatch. Exact-head tests pending.
+Broader source-to-aggregate reconciliation, full-history/line-level
+financial checks, and remote storage evidence remain separate limitations.

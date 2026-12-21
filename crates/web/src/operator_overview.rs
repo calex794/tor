@@ -39,6 +39,7 @@ struct Overview {
     login: LoginSnapshot,
     process: ProcessSnapshot,
     ril_dropped: Option<(u64, u64)>,
+    ril_unclassified: Option<(u64, u64)>,
     trace_store_configured: bool,
     trace_delivery: Option<PublisherCounts>,
     ril_queue: Option<RilQueueCounts>,
@@ -58,6 +59,7 @@ async fn inspect(postgres: Option<tor_books::repositories::PgCatalog>) -> Overvi
         login: observability::login_summary(),
         process: process::capture(),
         ril_dropped: ril::dropped_telemetry_counters(),
+        ril_unclassified: ril::unclassified_counts(),
         trace_store_configured: std::env::var_os("TOR_TRACE_STORE_SOCKET")
             .is_some_and(|value| std::path::Path::new(&value).is_absolute()),
         trace_delivery: observability::trace_delivery_counts(),
@@ -217,6 +219,19 @@ fn render(snapshot: &Overview) -> Html<String> {
             "<dl><dt>Потеряно технических событий</dt><dd>{ordinary}</dd><dt>Потеряно событий путей</dt><dd>{path}</dd></dl>"
         ))
         .unwrap_or_else(|| format!("<p>{}</p>", unmeasured()));
+    let unclassified = snapshot.ril_unclassified.map_or_else(
+        || "<p>Классификация запросов: нет измерения.</p>".to_owned(),
+        |(matched, unmatched)| {
+            let alert = if matched > 0 {
+                "<p role=\"alert\">Есть запросы с сопоставленным шаблоном без классификации; проверьте реестр и методы.</p>"
+            } else {
+                ""
+            };
+            format!(
+                "<dl><dt>Шаблон сопоставлен, классификации нет</dt><dd>{matched}</dd><dt>Шаблон не сопоставлен</dt><dd>{unmatched}</dd></dl>{alert}<p>С запуска процесса. Несопоставленный URL не доказывает дефект маршрута.</p>"
+            )
+        },
+    );
     let mut login_rows = String::from("<dl>");
     for outcome in LoginOutcome::ALL {
         write!(
@@ -308,7 +323,7 @@ fn render(snapshot: &Overview) -> Html<String> {
         <section class=\"card\" aria-labelledby=\"system\"><h2 id=\"system\">Ресурсы процесса TOR</h2><dl><dt>Оперативная память (RSS)</dt><dd>{resident}</dd><dt>Накопленное время CPU</dt><dd>{cpu}</dd><dt>Загрузка CPU между просмотрами</dt><dd>{cpu_share}</dd></dl><p class=\"muted\">Только процесс сайта, не весь сервер. На системах без /proc данные недоступны; 100% означает одно полностью занятое ядро.</p></section>
         <section class=\"card\" aria-labelledby=\"http\"><h2 id=\"http\">HTTP с запуска процесса</h2><dl><dt>Завершено запросов</dt><dd>{}</dd><dt>Ответы 4xx</dt><dd>{}</dd><dt>Ответы 5xx</dt><dd>{}</dd><dt>Медленнее одной секунды</dt><dd>{}</dd></dl><p class=\"muted\">Коды 4xx могут быть обычными отказами доступа; это не обязательно ошибка сервера.</p></section>
         <section class=\"card\" aria-labelledby=\"auth\"><h2 id=\"auth\">Вход: причины ответов</h2><p>Всего попыток с запуска: {login_total}</p>{login_rows}<p class=\"muted\">Только агрегированные исходы POST /login без адресов почты, IP, идентификаторов пользователей или текстов ошибок базы. Счётчики сбрасываются при перезапуске; это не текущий статус каждой учётной записи.</p></section>
-        <section class=\"card\" aria-labelledby=\"ril\"><h2 id=\"ril\">RIL: маршруты и потери</h2><dl><dt>Известных методов маршрутов</dt><dd>{}</dd><dt>Версия классификации</dt><dd>{}</dd></dl>{ril_telemetry}<p class=\"muted\">RIL классифицирует маршруты, но не выдаёт права доступа. Потери событий не означают потерю HTTP-запросов.</p></section>
+        <section class=\"card\" aria-labelledby=\"ril\"><h2 id=\"ril\">RIL: маршруты и потери</h2><dl><dt>Известных методов маршрутов</dt><dd>{}</dd><dt>Версия классификации</dt><dd>{}</dd></dl>{ril_telemetry}{unclassified}<p class=\"muted\">RIL классифицирует маршруты, но не выдаёт права доступа. Потери событий не означают потерю HTTP-запросов.</p></section>
         <section class=\"card\" aria-labelledby=\"jobs\"><h2 id=\"jobs\">Очередь аналитики RIL</h2><p role=\"{pump_role}\">{pump_text}</p>{pump_metrics}{ril_queue}<p class=\"muted\">Нет завершённого цикла 90 секунд — возможная остановка. Просрочка очереди: больше 5 минут после поступления и наступления срока запуска. Активность сборщика относится только к этому веб-процессу.</p></section>
         <section class=\"card\" aria-labelledby=\"images\"><h2 id=\"images\">Очередь обработки обложек</h2><p role=\"{cover_role}\">{cover_text}</p>{cover_metrics}{covers}<p class=\"muted\">Показатели исполнителя относятся только к процессу TOR. Просроченная аренда не доказывает остановку другого процесса.</p></section>
         <section class=\"card\" aria-labelledby=\"cdn\"><h2 id=\"cdn\">CDN: публикации и отзыв обложек</h2>{cdn_status}<p class=\"muted\">Только агрегаты PostgreSQL после авторизации оператора. Purged означает подтверждение операции Yandex, но не доказательство очистки браузерного кеша или каждого edge. Отсутствующее измерение не равно нулю.</p></section>
@@ -411,6 +426,7 @@ mod tests {
             login: logins.snapshot(),
             process: ProcessSnapshot::default(),
             ril_dropped: Some((0, 0)),
+            ril_unclassified: Some((2, 7)),
             trace_store_configured: false,
             trace_delivery: None,
             ril_queue: None,
@@ -448,6 +464,8 @@ mod tests {
         assert!(!text.contains("cdn.example"));
         assert!(text.contains("В работе</dt><dd>2"));
         assert!(text.contains("HTTP с запуска процесса"));
+        assert!(text.contains("Шаблон сопоставлен, классификации нет</dt><dd>2"));
+        assert!(text.contains("Шаблон не сопоставлен</dt><dd>7"));
         assert!(text.contains("Вход: причины ответов"));
         assert!(text.contains("Сбой поиска учётной записи</dt><dd>1"));
         assert!(text.contains("Нет измерения"));
