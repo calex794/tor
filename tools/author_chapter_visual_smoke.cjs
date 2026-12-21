@@ -805,6 +805,10 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       assert(await page.locator('.author-release__status').filter({ hasText: 'Ожидает выпуска' }).isVisible(),
         viewport + ': scheduled release not shown as pending');
       await inspect(page, viewport, 's058-scheduled');
+      // A single report permit is shared by the two concurrent owner journeys.
+      if (viewport === 'desktop') {
+        await require('./flow_report_visual.cjs').inspectReport(context, base, out, bookId);
+      }
       await require('./author_shared_toc_visual.cjs').verifyOwnerToc(page, base, bookId, scheduledDraftId, scheduledUtc, viewport, inspect);
       const rescheduledUtc = new Date(Date.now() + 2 * 60 * 60 * 1000)
         .toISOString().slice(0, 16);

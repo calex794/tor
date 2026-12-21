@@ -148,6 +148,8 @@ KNOWN_PACKAGES = CRITICAL_PACKAGES | {
 TEST_SUITES = {
     "tools/rec13_browser_acceptance.sh": {"rec_browser"},
     "tools/rec13_browser.cjs": {"rec_browser"},
+    "tools/audience_pg_browser.cjs": {"rec_browser"},
+    "tools/flow_report_visual.cjs": {"reader_browser", "rec_browser"},
     "tools/rec_shares_admin_pg_browser.cjs": {"rec_browser"},
     "crates/recommendations/tests/catalog_feed_pg.rs": {"rust", "postgres", "rec_browser"},
     "crates/recommendations/tests/catalog_feed_pg/contextual_scale.rs": {"rust", "rec_browser"},
