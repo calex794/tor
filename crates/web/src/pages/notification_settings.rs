@@ -99,7 +99,11 @@ mod tests {
         let html =
             delivery_preferences_page(DeliveryMode::DailyDigest, "<bad>", None, false, false).0;
         assert!(html.contains("value=\"daily_digest\" checked"));
-        assert_eq!(html.matches("type=\"radio\" name=\"delivery_mode\"").count(), 4);
+        assert_eq!(
+            html.matches("type=\"radio\" name=\"delivery_mode\"")
+                .count(),
+            4
+        );
         assert!(html.contains("notification-preferences-card"));
         assert!(html.contains("<span>Ежедневная сводка</span>"));
         assert!(!html.contains("value=\"immediate\" checked"));
