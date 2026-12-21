@@ -4,7 +4,6 @@
 //! tick. PG checkpoint age + lease/fencing coordinate multiple TOR replicas.
 use std::time::Duration;
 use tor_accounts::repositories::PgAccounts;
-use tor_web::worker_runtime::{self, Outcome, Worker};
 use tor_storage::{
     repositories::{
         reconciliation::{InventoryError, PgPrivateInventory},
@@ -14,6 +13,7 @@ use tor_storage::{
     },
     services::reconciliation::{PrivateInventoryLister, PrivateScope},
 };
+use tor_web::worker_runtime::{self, Outcome, Worker};
 
 const PERIOD: Duration = Duration::from_secs(15 * 60);
 // Shorter than the repositories' 180-second lease; cancelled requests retain
