@@ -328,9 +328,16 @@ async fn d_05_newboo_layer_offer_form_ledger_and_private_library() {
         StatusCode::FORBIDDEN
     );
     assert_eq!(
-        form(&app, &feedback_path, &rate, &buyer_token, &csrf, Some(ORIGIN))
-            .await
-            .status(),
+        form(
+            &app,
+            &feedback_path,
+            &rate,
+            &buyer_token,
+            &csrf,
+            Some(ORIGIN)
+        )
+        .await
+        .status(),
         StatusCode::SEE_OTHER
     );
     let rated = html(get(&app, &path, None).await).await;

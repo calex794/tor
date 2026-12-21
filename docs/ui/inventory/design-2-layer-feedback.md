@@ -49,3 +49,13 @@ rating and comment POST, missing Origin denial, escaping, non-owner denial,
 deletion; repository tests remain the deeper session/age and cap evidence.
 Exact-head formatting, compilation, PG, EDGE and Chromium still required.
 Package rating propagation to profile and home cards remains open.
+
+## SQLx / feature-boundary repair
+Initial integrated candidate 88b594cd passed standalone EDGE and PERF-STATIC.
+Disposable VM build exposed two SQLx 0.9 E0277 errors for runtime-built
+statements. Both statements now use shared literal-only compile-time
+concatenation; user input remains bound parameters. No AssertSqlSafe
+exception, no SQLx or feature-boundary guard weakened. Feedback read
+values moved from the repository into commerce domain DTOs; HTML rendering
+depends on domain data, not a repository. Applied all observed Rustfmt
+hunks. Compilation, full PG/HTTP and browser acceptance remain pending.

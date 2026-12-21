@@ -4,9 +4,9 @@ mod feedback;
 use super::{escape_html, layout};
 use axum::response::Html;
 use std::fmt::Write;
-use tor_commerce::repositories::{
-    layer_feedback::LayerFeedback,
-    layer_storefront::{ArchivedLayerReader, LayerStorefront, LayerTermCard},
+use tor_commerce::{
+    domain::layer_feedback::LayerFeedback,
+    repositories::layer_storefront::{ArchivedLayerReader, LayerStorefront, LayerTermCard},
 };
 
 fn pc_price(minor: i64) -> String {
@@ -346,7 +346,16 @@ mod tests {
             has_access: false,
             has_lifetime_access: false,
         };
-        let page = offer_page(&offer, Some(40), Some("csrf"), Some("key"), false, true, None).0;
+        let page = offer_page(
+            &offer,
+            Some(40),
+            Some("csrf"),
+            Some("key"),
+            false,
+            true,
+            None,
+        )
+        .0;
         assert!(page.contains("layers-public-layout"));
         assert!(page.contains("layer-storefront-books"));
         assert!(page.contains(r##"href="#layer-purchase">К условиям покупки</a>"##));
@@ -449,12 +458,30 @@ mod tests {
             has_access: true,
             has_lifetime_access: true,
         };
-        let html = offer_page(&offer, Some(12), Some("csrf"), Some("key"), true, true, None).0;
+        let html = offer_page(
+            &offer,
+            Some(12),
+            Some("csrf"),
+            Some("key"),
+            true,
+            true,
+            None,
+        )
+        .0;
         assert!(html.contains("Этот пакет уже доступен"));
         assert!(!html.contains("layer-purchase-form"));
         offer.has_access = false;
         offer.public_book_count = 0;
-        let html = offer_page(&offer, Some(12), Some("csrf"), Some("key"), false, true, None).0;
+        let html = offer_page(
+            &offer,
+            Some(12),
+            Some("csrf"),
+            Some("key"),
+            false,
+            true,
+            None,
+        )
+        .0;
         assert!(!html.contains("layer-purchase-form"));
     }
     #[test]
@@ -478,14 +505,32 @@ mod tests {
             has_access: true,
             has_lifetime_access: false,
         };
-        let upgrade = offer_page(&offer, Some(12), Some("csrf"), Some("key"), false, true, None).0;
+        let upgrade = offer_page(
+            &offer,
+            Some(12),
+            Some("csrf"),
+            Some("key"),
+            false,
+            true,
+            None,
+        )
+        .0;
         assert!(upgrade.contains("layer-purchase-form"));
         assert!(upgrade.contains("Подписаться бессрочно"));
         assert!(!upgrade.contains("Этот пакет уже доступен"));
 
         // Once the lifetime term is paid, all further checkout paths are hidden.
         offer.has_lifetime_access = true;
-        let already_owned = offer_page(&offer, Some(12), Some("csrf"), Some("key"), false, true, None).0;
+        let already_owned = offer_page(
+            &offer,
+            Some(12),
+            Some("csrf"),
+            Some("key"),
+            false,
+            true,
+            None,
+        )
+        .0;
         assert!(already_owned.contains("Этот пакет уже доступен"));
         assert!(!already_owned.contains("layer-purchase-form"));
     }

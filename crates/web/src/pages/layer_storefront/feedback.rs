@@ -1,7 +1,7 @@
 //! Script-free public feedback on the package, separate from checkout.
 use crate::pages::escape_html;
 use std::fmt::Write;
-use tor_commerce::repositories::layer_feedback::LayerFeedback;
+use tor_commerce::domain::layer_feedback::LayerFeedback;
 
 pub(super) fn section(
     layer: i64,
@@ -82,7 +82,7 @@ pub(super) fn section(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tor_commerce::repositories::layer_feedback::LayerComment;
+    use tor_commerce::domain::layer_feedback::LayerComment;
 
     #[test]
     fn guest_and_actor_controls_are_scoped_and_escaped() {

@@ -1,5 +1,6 @@
 //! Independent public Layer feedback. Does not read or modify paid terms,
 //! balances, ledger rows, purchase facts, chapter bodies or entitlements.
+use crate::domain::layer_feedback::{LayerComment, LayerFeedback};
 use sqlx::{PgPool, Postgres, Row, Transaction};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -17,23 +18,6 @@ impl From<sqlx::Error> for FeedbackError {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct LayerComment {
-    pub id: i64,
-    pub author_name: String,
-    pub body: String,
-    pub can_delete: bool,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct LayerFeedback {
-    pub rating_count: i64,
-    pub average_rating: Option<f64>,
-    pub viewer_rating: Option<i16>,
-    pub can_post: bool,
-    pub comments: Vec<LayerComment>,
-}
-
 #[derive(Clone)]
 pub struct PgLayerFeedback {
     pool: PgPool,
@@ -42,13 +26,19 @@ pub struct PgLayerFeedback {
 // These are static SQL fragments, never interpolated from request values.
 // An invalid or expired session may read only the same BASIC public surface
 // as a guest. Mutation methods separately require the exact actor/session.
-const VIEWER: &str = "WITH viewer AS MATERIALIZED (
+macro_rules! viewer_sql {
+    () => {
+        "WITH viewer AS MATERIALIZED (
     SELECT u.id,u.adult_enabled FROM sessions s
     JOIN users u ON u.id=s.user_id AND u.account_state='active'
     WHERE s.token_hash=$2::bytea AND s.revoked_at IS NULL AND s.expires_at>now()
-)";
+)"
+    };
+}
 
-const VISIBLE: &str = "FROM commerce_layers l
+macro_rules! visible_sql {
+    () => {
+        "FROM commerce_layers l
     JOIN users owner ON owner.id=l.owner_user_id AND owner.account_state='active'
     JOIN commerce_layer_offers o ON o.id=l.current_offer_id AND o.layer_id=l.id
     LEFT JOIN viewer v ON TRUE
@@ -63,7 +53,9 @@ const VISIBLE: &str = "FROM commerce_layers l
                  OR (b.access_level='pro_adult' AND EXISTS (
                      SELECT 1 FROM user_level_grants g WHERE g.user_id=v.id
                        AND g.level='pro_adult' AND g.is_active)))
-      )";
+      )"
+    };
+}
 
 impl PgLayerFeedback {
     pub fn new(pool: PgPool) -> Self {
@@ -92,9 +84,12 @@ impl PgLayerFeedback {
             return Err(FeedbackError::Invalid);
         }
         let mut tx = self.transaction().await?;
-        let statement = format!(
-            "{VIEWER}, visible AS MATERIALIZED (
-                SELECT l.id,l.owner_user_id,v.id AS viewer_id {VISIBLE}
+        let statement = concat!(
+            viewer_sql!(),
+            ", visible AS MATERIALIZED (
+                SELECT l.id,l.owner_user_id,v.id AS viewer_id ",
+            visible_sql!(),
+            "
              )
              SELECT p.viewer_id IS NOT NULL AS can_post,
                     ratings.rating_count,ratings.average_rating,
@@ -121,7 +116,7 @@ impl PgLayerFeedback {
              ) comments ON TRUE
              ORDER BY comments.id DESC NULLS LAST"
         );
-        let rows = sqlx::query(&statement)
+        let rows = sqlx::query(statement)
             .bind(layer)
             .bind(digest.map(|value| value.as_slice()))
             .fetch_all(&mut *tx)
@@ -174,9 +169,13 @@ impl PgLayerFeedback {
         if live.is_none() {
             return Err(FeedbackError::NotFound);
         }
-        let statement =
-            format!("{VIEWER} SELECT l.owner_user_id {VISIBLE} AND v.id=$3 FOR SHARE OF l");
-        let owner: Option<i64> = sqlx::query_scalar(&statement)
+        let statement = concat!(
+            viewer_sql!(),
+            " SELECT l.owner_user_id ",
+            visible_sql!(),
+            " AND v.id=$3 FOR SHARE OF l"
+        );
+        let owner: Option<i64> = sqlx::query_scalar(statement)
             .bind(layer)
             .bind(digest.as_slice())
             .bind(actor)

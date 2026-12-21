@@ -288,7 +288,8 @@ pub(super) async fn feedback_form(
             .await
             .map(|_| ()),
         ("delete", None, None, None, Some(comment)) => {
-            repo.delete_comment(actor, &digest, layer.get(), comment).await
+            repo.delete_comment(actor, &digest, layer.get(), comment)
+                .await
         }
         _ => Err(FeedbackError::Invalid),
     };
