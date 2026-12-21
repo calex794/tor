@@ -673,16 +673,20 @@ async function inspect(page, name, where) {
             const cardLayout = await shelfCard.evaluate(card => {
               const bounds = selector => card.querySelector(selector).getBoundingClientRect();
               const title = bounds('h3');
+              const cover = bounds('.library-book-art');
               const body = bounds('.library-shelf-card__body');
               const action = bounds(':scope > form');
               return {
                 titleWidth: title.width,
                 lines: title.height / parseFloat(getComputedStyle(card.querySelector('h3')).lineHeight),
+                besideCover: body.left >= cover.right - 1 && body.top < cover.bottom,
                 actionBelow: action.top >= body.bottom - 1
               };
             });
             assert(cardLayout.titleWidth >= 120 && cardLayout.lines <= 4.1,
               label + ': unreadable title ' + JSON.stringify(cardLayout));
+            assert((size > 360 && mode !== 'compact') || cardLayout.besideCover,
+              label + ': title must share the cover row');
             assert(size > 360 || cardLayout.actionBelow,
               label + ': remove action must follow the book details');
             console.log('TOR_UI_SHELF ' + label + ' width=' + Math.floor(cardLayout.titleWidth) +

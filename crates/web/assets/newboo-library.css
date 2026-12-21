@@ -220,9 +220,6 @@
 .library-v2[data-tor-library-layout="compact"] .library-shelf-card .library-book-art {
   width: 54px; max-width: 54px; flex: 0 0 54px;
 }
-.library-v2[data-tor-library-layout="compact"] .library-shelf-card__body {
-  flex: 1 1 auto; min-width: 0;
-}
 .library-v2[data-tor-library-layout="compact"] .library-shelf-card h3 {
   font-size: 14px;
 }

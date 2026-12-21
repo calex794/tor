@@ -50,7 +50,7 @@ async function noOverflow(page, description) {
       assert(await page.getByText('Рекомендации для вас', { exact: true }).count() === 0,
         name + ': fake personalized recommendations');
 
-      assert.equal(await page.getByRole('search').count(), 1, name + ': duplicate search');
+      assert(await page.getByRole('search').count() === 1, name + ': expected one search');
       const search = page.getByRole('search', { name: 'Быстрый поиск книг', exact: true });
       const input = search.getByLabel('Поиск книг в шапке', { exact: true });
       assert(await input.count() === 1, name + ': accessible real GET search missing');
