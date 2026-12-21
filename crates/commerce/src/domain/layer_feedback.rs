@@ -15,3 +15,10 @@ pub struct LayerFeedback {
     pub can_post: bool,
     pub comments: Vec<LayerComment>,
 }
+
+/// Independent package score, never a book rating or a purchase fact.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LayerRatingSummary {
+    pub count: i64,
+    pub average: f64,
+}

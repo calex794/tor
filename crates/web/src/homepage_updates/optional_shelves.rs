@@ -457,7 +457,7 @@ pub(super) async fn attach(
     let remaining_budget = TOTAL_BUDGET.saturating_sub(selection_elapsed);
     let started = Instant::now();
     let cover_budget = remaining_budget.min(Duration::from_millis(30));
-    let covers = tokio::time::timeout(cover_budget, async {
+    let cover_work = tokio::time::timeout(cover_budget, async {
         let Some(delivery) = state.covers.as_ref() else {
             return Ok(HashSet::new());
         };
@@ -468,11 +468,14 @@ pub(super) async fn attach(
             ids.extend(delivery.available_card_ids(rest).await?);
         }
         Ok::<_, tor_ingest::domain::cover::CoverError>(ids)
-    })
-    .await
-    .ok()
-    .and_then(Result::ok)
-    .unwrap_or_default();
+    });
+    let rating_work = tokio::time::timeout(
+        cover_budget,
+        groups::package_ratings(state, &groups.packages),
+    );
+    let (covers, ratings) = tokio::join!(cover_work, rating_work);
+    let covers = covers.ok().and_then(Result::ok).unwrap_or_default();
+    let ratings = ratings.unwrap_or_default();
     let html = insert_shelves(html, &day, &discovery, &covers, issuer);
     let html = Html(html.0.replacen(
         rank_panel::MARKER,
@@ -489,7 +492,7 @@ pub(super) async fn attach(
         html.0
             .replacen(
                 "<!--HOME_PACKAGES-->",
-                &groups::packages(&groups.packages, &covers),
+                &groups::packages(&groups.packages, &covers, &ratings),
                 1,
             )
             .replacen(

@@ -59,3 +59,24 @@ exception, no SQLx or feature-boundary guard weakened. Feedback read
 values moved from the repository into commerce domain DTOs; HTML rendering
 depends on domain data, not a repository. Applied all observed Rustfmt
 hunks. Compilation, full PG/HTTP and browser acceptance remain pending.
+
+## Public card rating and route fingerprint repair
+The last candidate passed actual Rust production build and standalone EDGE;
+the RIL/EDGE count assertions still expected the old 494 pairs, 497 bindings,
+490 admitted. The registry now has 495 / 498 / 491, with the same 65
+families. Update only those exact counts, preserving mutation checks.
+The disposable VM refused first start because an existing web listener was
+present. Do not bypass the clean-host check or claim recovery acceptance.
+A fresh VM on the next candidate must pass the unchanged deployment checks.
+
+Homepage cards obtain independent rating summaries only for the already
+selected, viewer-filtered package IDs (at most eight, reusable cap 12).
+One optional read-only SQL batch repeats the BASIC public storefront gate;
+no N+1, no change to package ordering, book access or title selection.
+The batch runs concurrently with the cover lookup under the same existing
+optional-work deadline (at most 30ms), not after it. Missing votes,
+unavailable feedback schema or timeout leave the base card intact, without
+a synthetic zero score. Existing D-05 tests now check empty/duplicate/cap,
+real average, hidden package and age exclusion; unit tests check rated and
+unrated card rendering. Profile ratings can reuse this bounded projection
+after integration with #2017. Exact-head tests not yet confirmed.

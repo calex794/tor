@@ -1,6 +1,7 @@
 //! Independent public Layer feedback. Does not read or modify paid terms,
 //! balances, ledger rows, purchase facts, chapter bodies or entitlements.
-use crate::domain::layer_feedback::{LayerComment, LayerFeedback};
+use crate::domain::layer_feedback::{LayerComment, LayerFeedback, LayerRatingSummary};
+use std::collections::BTreeMap;
 use sqlx::{PgPool, Postgres, Row, Transaction};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -141,6 +142,60 @@ impl PgLayerFeedback {
             }
         }
         Ok(feedback)
+    }
+
+    /// One optional batch for at most 12 already selected public BASIC
+    /// package cards. Missing votes have no row, not a synthetic zero.
+    /// The caller retains its base cards if the optional query times out.
+    pub async fn public_basic_summaries(
+        &self,
+        ids: &[i64],
+    ) -> Result<BTreeMap<i64, LayerRatingSummary>, FeedbackError> {
+        if ids.len() > 12 || ids.iter().any(|&id| id <= 0) {
+            return Err(FeedbackError::Invalid);
+        }
+        if ids.is_empty() {
+            return Ok(BTreeMap::new());
+        }
+        let mut tx = self.pool.begin().await?;
+        sqlx::query("SET LOCAL statement_timeout = '30ms'")
+            .execute(&mut *tx)
+            .await?;
+        let rows = sqlx::query(
+            "WITH visible AS MATERIALIZED (
+                 SELECT l.id FROM commerce_layers l
+                 JOIN users u ON u.id=l.owner_user_id AND u.account_state='active'
+                 JOIN commerce_layer_offers o ON o.id=l.current_offer_id AND o.layer_id=l.id
+                 WHERE l.id=ANY($1::bigint[]) AND l.status='active'
+                   AND EXISTS (
+                       SELECT 1 FROM commerce_layer_version_books vb
+                       JOIN books b ON b.id=vb.book_id
+                       WHERE vb.layer_version_id=l.current_version_id
+                         AND b.visibility='public' AND b.visibility_status='active'
+                         AND b.access_level='basic' AND NOT b.admin_hold AND NOT b.is_deleted
+                         AND b.lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')
+                   )
+             )
+             SELECT r.layer_id,count(*)::bigint AS rating_count,avg(r.score::float8) AS average_rating
+             FROM visible l JOIN commerce_layer_ratings r ON r.layer_id=l.id
+             GROUP BY r.layer_id",
+        )
+        .bind(ids)
+        .fetch_all(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        rows.into_iter()
+            .map(|row| {
+                Ok((
+                    row.try_get("layer_id")?,
+                    LayerRatingSummary {
+                        count: row.try_get("rating_count")?,
+                        average: row.try_get("average_rating")?,
+                    },
+                ))
+            })
+            .collect::<Result<_, sqlx::Error>>()
+            .map_err(FeedbackError::from)
     }
 
     // Lock the active actor (serializes per-account comment cap), live
