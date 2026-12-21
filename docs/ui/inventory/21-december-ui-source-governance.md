@@ -457,3 +457,23 @@ Prior exact-head PG load evidence: the real optional selector had all three
 pool connections held, skipped 32 selections in 138 microseconds total,
 then resumed after release. This is not HTTP throughput evidence. The
 full isolated HTTP load workflow still requires a separate run. 
+
+## Final isolated HTTP acceptance
+
+Exact head bfdc4995 completed all four workflows, with 25/25 Integration
+jobs successful and all eight notification-settings viewport/theme
+checks passing. The five reviewed legacy form changes are its direct
+descendant (6d5be9d0). Promote that candidate only after confirming the
+previous result.
+
+Include the three exact HOME fanout/admission/package selection source
+paths in the existing isolated HTTP load workflow's PR path filter.
+These changes affect the actual HTTP request workload. Keep selection
+policy, unrelated CSS, templates and the rest of the web crate outside
+this trigger. Do not duplicate the load job or change the established
+k6 rates, thresholds, authentication fixtures or diagnostic stages.
+The path-filter contract now checks this scope. The same candidate
+must provide both the functional gate and actual localhost HTTP
+evidence. The previous optional-selector microbenchmark is not a
+substitute for the load results. High-rate failures must remain visible;
+no capacity claim about the VPS follows from the shared CI runner.
