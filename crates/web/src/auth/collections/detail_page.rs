@@ -100,13 +100,13 @@ pub(super) fn detail_html(
             html,
             r#"<h2>Изменить подборку</h2>
             <form method="post" action="/collections/{}/edit">
-            <label>Название<input name="title" required maxlength="160" value="{}"></label>
-            <label>Видимость<select name="visibility">
+            <label>Название<input class="ui-input" name="title" required maxlength="160" value="{}"></label>
+            <label>Видимость<select class="ui-select" name="visibility">
               <option value="private" {}>Личная</option>
               <option value="public" {}>Публичная</option></select></label>
             <input type="hidden" name="expected_revision" value="{}">
             <input type="hidden" name="csrf_token" value="{}">
-            <button type="submit">Сохранить</button></form>"#,
+            <button class="ui-button" type="submit">Сохранить</button></form>"#,
             c.id,
             escape_html(&c.title),
             private_selected,
@@ -118,15 +118,15 @@ pub(super) fn detail_html(
         write!(
             html,
             r#"<h2>Найти книгу</h2><form method="get" action="/collections/{}">
-            <label>Название книги<input name="q" value="{}" minlength="2" maxlength="80" required></label>
-            <button type="submit">Найти</button></form>"#,
+            <label>Название книги<input class="ui-input" name="q" value="{}" minlength="2" maxlength="80" required></label>
+            <button class="ui-button" type="submit">Найти</button></form>"#,
             c.id, escape_html(q)
         ).expect("HTML");
         if !candidates.is_empty() {
             write!(
                 html,
                 r#"<form method="post" action="/collections/{}/books">
-                <label>Книга<select name="book_id" required>"#,
+                <label>Книга<select class="ui-select" name="book_id" required>"#,
                 c.id
             )
             .expect("HTML");
@@ -144,7 +144,7 @@ pub(super) fn detail_html(
                 r#"</select></label>
                 <input type="hidden" name="expected_revision" value="{}">
                 <input type="hidden" name="csrf_token" value="{}">
-                <button type="submit">Добавить</button></form>"#,
+                <button class="ui-button" type="submit">Добавить</button></form>"#,
                 c.revision,
                 escape_html(csrf)
             )
@@ -154,7 +154,7 @@ pub(super) fn detail_html(
         }
         html.push_str(r#"<details class="tor-collection-delete"><summary>Удалить коллекцию</summary><p>Коллекция будет скрыта. Сами книги и приобретённые главы не удаляются.</p>"#);
         write!(html,
-            "<form method=\"post\" action=\"/collections/{}/delete\">             <input type=\"hidden\" name=\"expected_revision\" value=\"{}\">             <input type=\"hidden\" name=\"csrf_token\" value=\"{}\">             <button type=\"submit\">Удалить подборку</button></form>",
+            "<form method=\"post\" action=\"/collections/{}/delete\">             <input type=\"hidden\" name=\"expected_revision\" value=\"{}\">             <input type=\"hidden\" name=\"csrf_token\" value=\"{}\">             <button class=\"ui-button ui-button--ghost\" type=\"submit\">Удалить подборку</button></form>",
             c.id,c.revision,escape_html(csrf)
         ).expect("HTML");
         html.push_str("</details></details>");
@@ -194,10 +194,10 @@ pub(super) fn detail_html(
                 html,
                 r#"</form>
                 <form method="post" action="/collections/{}/comments">
-                <label>Комментарий<textarea name="body" maxlength="2000" required></textarea></label>
+                <label>Комментарий<textarea class="ui-textarea" name="body" maxlength="2000" required></textarea></label>
                 <input type="hidden" name="request_key" value="{}">
                 <input type="hidden" name="csrf_token" value="{}">
-                <button type="submit">Отправить комментарий</button></form>"#,
+                <button class="ui-button" type="submit">Отправить комментарий</button></form>"#,
                 c.id,
                 generate_session_token(),
                 escape_html(csrf)
@@ -222,7 +222,7 @@ pub(super) fn detail_html(
                     html,
                     r#"<form method="post" action="/collections/{}/comments/{}/delete">
                     <input type="hidden" name="csrf_token" value="{}">
-                    <button type="submit">Удалить комментарий</button></form>"#,
+                    <button class="ui-button ui-button--ghost" type="submit">Удалить комментарий</button></form>"#,
                     c.id,
                     comment.id,
                     escape_html(csrf)

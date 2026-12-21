@@ -149,7 +149,7 @@ fn render(
 ) -> String {
     let id = report.book.id;
     let mut body = format!(
-        r#"<section class="section"><div class="container audience-books-width">
+        r#"<section class="section"><div class="container audience-books-width flow-reading-report">
         <h1>Чтение и продажи: {}</h1>
         <p><a href="/me/books">Мои книги</a> · <a href="/books/{id}/stats">Все показатели и CSV</a> · <a href="/me/finance">Личные начисления</a></p>
         <nav aria-label="Период">"#,
@@ -171,13 +171,13 @@ fn render(
     if report.pending {
         body.push_str("<p role=\"status\">Книжный агрегат ожидает обновления.</p>");
     }
-    body.push_str(r#"<div class="admin-table-scroll" role="region" tabindex="0" aria-label="Время чтения"><table data-testid="author-flow-reading"><thead><tr><th>Книга / глава</th><th>Видимое время</th><th>Активность (оценка)</th><th>Из него у гостей (видимое)</th><th>Предыдущий период</th></tr></thead><tbody><tr><th>Вся книга</th>"#);
+    body.push_str(r#"<div class="admin-table-scroll" role="region" tabindex="0" aria-label="Время чтения"><table class="admin-table--flow" data-testid="author-flow-reading"><thead><tr><th scope="col">Книга / глава</th><th scope="col">Видимое время</th><th scope="col">Активность (оценка)</th><th scope="col">Из него у гостей (видимое)</th><th scope="col">Предыдущий период</th></tr></thead><tbody><tr><th scope="row">Вся книга</th>"#);
     duration_cells(&mut body, &report.book);
     body.push_str("</tr>");
     for chapter in &report.chapters {
         write!(
             body,
-            "<tr><th>{}. {}</th>",
+            "<tr><th scope=\"row\">{}. {}</th>",
             chapter.id,
             pages::escape_html(&chapter.title)
         )
@@ -252,7 +252,7 @@ fn money(n: i64) -> String {
 }
 
 fn sales_row(body: &mut String, label: &str, data: Option<SalesPeriod>, admin: bool) {
-    write!(body, "<tr><th>{label}</th>").expect("String");
+    write!(body, "<tr><th scope=\"row\">{label}</th>").expect("String");
     let values = data.map(|s| {
         let mut cells = vec![
             s.purchases.to_string(),
@@ -280,11 +280,12 @@ fn sales_row(body: &mut String, label: &str, data: Option<SalesPeriod>, admin: b
 }
 
 pub(super) fn sales_section(body: &mut String, report: Option<&BookSalesReport>, admin: bool) {
-    body.push_str(r#"<h2>Прямые продажи глав</h2><p>Только проведённые финансовые записи D, по дате продажи UTC. Возвраты и обмены отнесены к исходной покупке на момент отчёта. Это нетто оборот когорты продаж, а не движение денег за день. Layer здесь не включён.</p><div class="admin-table-scroll" role="region" tabindex="0" aria-label="Продажи"><table data-testid="flow-book-sales"><thead><tr><th>Период</th><th>Покупки</th><th>Оборот</th><th>Возвраты, число / сумма</th><th>Обмены, число / сумма</th><th>Нетто оборот</th>"#);
+    body.push_str(r#"<h2>Прямые продажи глав</h2><p>Только проведённые финансовые записи D, по дате продажи UTC. Возвраты и обмены отнесены к исходной покупке на момент отчёта. Это нетто оборот когорты продаж, а не движение денег за день. Layer здесь не включён.</p><div class="admin-table-scroll" role="region" tabindex="0" aria-label="Продажи"><table class="admin-table--flow" data-testid="flow-book-sales"><thead><tr><th scope="col">Период</th><th scope="col">Покупки</th><th scope="col">Оборот</th><th scope="col">Возвраты, число / сумма</th><th scope="col">Обмены, число / сумма</th><th scope="col">Нетто оборот</th>"#);
     if admin {
-        body.push_str("<th>Нетто комиссия</th><th>Нетто авторский пул</th>");
+        body.push_str(r#"<th scope="col">Нетто комиссия</th>"#);
+        body.push_str(r#"<th scope="col">Нетто авторский пул</th>"#);
     } else {
-        body.push_str("<th>Ваши нетто начисления</th>");
+        body.push_str("<th scope=\"col\">Ваши нетто начисления</th>");
     }
     body.push_str("</tr></thead><tbody>");
     sales_row(body, "Текущий", report.and_then(|r| r.current), admin);
@@ -293,7 +294,7 @@ pub(super) fn sales_section(body: &mut String, report: Option<&BookSalesReport>,
 }
 
 pub(super) fn publication_section(body: &mut String, report: Option<&PublicationTrends>) {
-    body.push_str(r#"<h2>Публикации и запросы продолжения</h2><p>Два равных периода завершённых суток UTC. Первые выпуски глав и сохранённые явные запросы продолжения, не просмотры и не переходы. Удалённые исходные записи не восстанавливаются. Прочерк — нет полной сводки либо превышен лимит.</p><div class="admin-table-scroll" role="region" tabindex="0" aria-label="Динамика публикаций"><table data-testid="flow-publication-trends"><thead><tr><th>Период</th><th>Первые выпуски глав</th><th>Запросы продолжения</th></tr></thead><tbody>"#);
+    body.push_str(r#"<h2>Публикации и запросы продолжения</h2><p>Два равных периода завершённых суток UTC. Первые выпуски глав и сохранённые явные запросы продолжения, не просмотры и не переходы. Удалённые исходные записи не восстанавливаются. Прочерк — нет полной сводки либо превышен лимит.</p><div class="admin-table-scroll" role="region" tabindex="0" aria-label="Динамика публикаций"><table class="admin-table--flow" data-testid="flow-publication-trends"><thead><tr><th scope="col">Период</th><th scope="col">Первые выпуски глав</th><th scope="col">Запросы продолжения</th></tr></thead><tbody>"#);
     for (label, period) in [
         ("Текущий", report.map(|r| &r.current)),
         ("Предыдущий", report.map(|r| &r.previous)),
@@ -301,7 +302,7 @@ pub(super) fn publication_section(body: &mut String, report: Option<&Publication
         let value = |n: Option<i64>| n.map_or_else(|| "—".into(), |n| n.to_string());
         write!(
             body,
-            "<tr><th>{label}</th><td>{}</td><td>{}</td></tr>",
+            "<tr><th scope=\"row\">{label}</th><td>{}</td><td>{}</td></tr>",
             value(period.and_then(|p| p.releases)),
             value(period.and_then(|p| p.requests))
         )

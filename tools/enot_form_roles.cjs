@@ -29,4 +29,33 @@ async function assertFormPanel(page,selector,label){
   });
   assert.ok(values.every(v=>v>=16&&v<=24),label+': inconsistent panel padding '+JSON.stringify(values));
 }
-module.exports={assertFormControl,assertFormPanel};
+// Inspect existing protected forms without reading their values or submitting.
+async function assertStyledPostForms(page, selector, label) {
+  const forms = page.locator(selector);
+  assert.ok(await forms.count() > 0, label + ': required forms missing');
+  for (const form of await forms.all()) {
+    assert.equal(await form.locator('input[type="hidden"][name="csrf_token"]').count(), 1,
+      label + ': missing CSRF');
+    const metrics = await form.evaluate(node => {
+      const controls = [...node.querySelectorAll('input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]), select, textarea, button[type="submit"]')];
+      const width = document.documentElement.clientWidth;
+      const visible = controls.filter(control => control.getClientRects().length > 0);
+      return {
+        count: controls.length,
+        visible: visible.length,
+        shared: controls.every(control => control.classList.contains(
+          control.matches('select') ? 'ui-select' : control.matches('textarea') ? 'ui-textarea' :
+          control.matches('button') ? 'ui-button' : 'ui-input')),
+        fitted: visible.every(control => {
+          const box = control.getBoundingClientRect();
+          return box.height >= 36 && box.width > 0 && box.left >= -1 && box.right <= width + 1 &&
+            (!control.matches('button') || ['flex', 'inline-flex'].includes(getComputedStyle(control).display));
+        })
+      };
+    });
+    assert.ok(metrics.count > 0 && metrics.visible > 0 && metrics.shared && metrics.fitted,
+      label + ': shared form geometry ' + JSON.stringify(metrics));
+  }
+  console.log('TOR_UI_SHARED_FORM ' + label + ' PASS');
+}
+module.exports={assertFormControl,assertFormPanel,assertStyledPostForms};

@@ -50,8 +50,9 @@ async function noOverflow(page, description) {
       assert(await page.getByText('Рекомендации для вас', { exact: true }).count() === 0,
         name + ': fake personalized recommendations');
 
-      const search = page.getByRole('search', { name: 'Поиск книг', exact: true });
-      const input = search.getByLabel('Найти книгу или автора');
+      assert(await page.getByRole('search').count() === 1, name + ': expected one search');
+      const search = page.getByRole('search', { name: 'Быстрый поиск книг', exact: true });
+      const input = search.getByLabel('Поиск книг в шапке', { exact: true });
       assert(await input.count() === 1, name + ': accessible real GET search missing');
       const inputBox = await input.boundingBox();
       const cardBox = await cards.first().boundingBox();
@@ -109,9 +110,9 @@ async function noOverflow(page, description) {
       const title = await cards.first().locator('h3').innerText();
       const href = await cards.first().getAttribute('href');
       await input.fill(title);
-      await search.getByRole('button', { name: 'Найти', exact: true }).click();
+      await search.getByRole('button', { name: 'Найти книги', exact: true }).click();
       await page.waitForURL(url => url.pathname === '/catalog' &&
-        url.searchParams.get('q') === title);
+        url.searchParams.get('q') === title && url.searchParams.get('sort') === 'relevance');
       assert(await page.locator('.book-mini-card a.book-mini-card__link[href="' + href + '"]').count() === 1,
         name + ': GET search failed to find public PostgreSQL book');
       assert(await page.locator('.book-mini-card a[href="/books/2"]').count() === 0,
@@ -128,8 +129,8 @@ async function noOverflow(page, description) {
     assert(response && response.status() === 200, 'no-JS homepage unavailable');
     assert(await fallback.locator('[data-tor-home-block="latest"] .book-mini-card__link').count() >= 2,
       'no-JS fallback lost public book cards');
-    assert(await fallback.getByRole('search', { name: 'Поиск книг', exact: true }).count() === 1,
-      'no-JS fallback lost GET search');
+    assert(await fallback.getByRole('search').count() === 1,
+      'no-JS fallback requires exactly one GET search');
     await noOverflow(fallback, 'no-JS public home');
     const nativeHeader = fallback.getByRole('search', { name: 'Быстрый поиск книг', exact: true });
     assert(await nativeHeader.count() === 1, 'no-JS header search missing');
@@ -139,7 +140,7 @@ async function noOverflow(page, description) {
     await nativeHeader.getByLabel('Поиск книг в шапке', { exact: true }).fill(nativeTitle);
     await nativeHeader.getByRole('button', { name: 'Найти книги', exact: true }).click();
     await fallback.waitForURL(url => url.pathname === '/catalog' &&
-      url.searchParams.get('q') === nativeTitle);
+      url.searchParams.get('q') === nativeTitle && url.searchParams.get('sort') === 'relevance');
     assert(await fallback.locator('.book-mini-card a[href="' + nativeHref + '"]').count() >= 1,
       'native header GET search lost its public result');
     assert(await fallback.locator('.book-mini-card a[href="/books/2"]').count() === 0,

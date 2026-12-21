@@ -240,10 +240,10 @@ img.book-cover-xl { display: block; height: auto; object-fit: cover; }
 .book-detail-v14 .breadcrumbs a { color: var(--text-muted); }
 .book-detail-v14 .breadcrumbs__current { min-width: 0; overflow-wrap: anywhere; }
 .book-detail-v14__left, .book-detail-v14__center, .book-detail-v14__right {
-  min-width: 0; display: flex; flex-direction: column; gap: 12px;
+  min-width: 0; display: flex; flex-direction: column;
 }
-.book-detail-v14__left { grid-area: left; }
-.book-detail-v14__center { grid-area: center; }
+.book-detail-v14__left { grid-area: left; gap: 12px; }
+.book-detail-v14__center { grid-area: center; gap: 12px; }
 .book-detail-v14__right { grid-area: right; gap: 14px; }
 .book-detail-v14__right:not(:has(> section)), .book-detail-v14__ratings:not(:has(> section)) { display: none; }
 .book-detail-v14 .book-hero-card:not(:has(.book-detail-v14__right > section)) {

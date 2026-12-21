@@ -387,9 +387,10 @@ mod home_tests {
     #[test]
     fn recent_home_puts_real_books_directly_after_search_without_duplicate_carousel() {
         let html = home_recent(&[book(8, "Последняя книга"), book(3, "Ранняя")]).0;
-        let search = html.find("id=\"home-search-query\"").expect("search");
+        let search = html.find("id=\"tor-header-search\"").expect("search");
         let first_book = html.find("href=\"/books/8\"").expect("book");
         assert!(search < first_book);
+        assert_eq!(html.matches("role=\"search\"").count(), 1);
         assert_eq!(html.matches("href=\"/books/8\"").count(), 1);
         assert!(html.contains("Недавно добавленные"));
         assert!(html.contains("Ранняя"));

@@ -150,6 +150,28 @@ function publicCounts(from) {
     GROUP BY s.surface) r`).map(row => row.count);
 }
 
+async function checkSeriesLayout(table, width) {
+  await require('./enot_admin_table.cjs').assertAdminTable(table);
+  const metrics = await table.evaluate(node => {
+    const region = node.closest('.audience-hours-scroll');
+    const cells = [...node.querySelectorAll('thead th, tbody tr:first-child > *')];
+    return {
+      width: region.clientWidth, scroll: region.scrollWidth,
+      cells: cells.length,
+      unbroken: cells.every(cell => {
+        const css = getComputedStyle(cell);
+        return css.whiteSpace === 'nowrap' && css.overflowWrap === 'normal' &&
+          css.wordBreak === 'normal' && cell.scrollWidth <= cell.clientWidth + 1;
+      }),
+    };
+  });
+  assert.ok(metrics.cells > 0 && metrics.unbroken,
+    'hourly table contains clipped or broken labels: ' + JSON.stringify(metrics));
+  if (width <= 390) assert.ok(metrics.scroll > metrics.width + 1,
+    'narrow hourly table must scroll locally instead of compressing its labels');
+  console.log('TOR_UI_HOUR_SERIES ' + width + ' ' + JSON.stringify(metrics));
+}
+
 (async () => {
   const run = Date.now()+'-'+randomBytes(4).toString('hex');
   const adminEmail = `flow-hours-admin-${run}@tor-ci.example`;
@@ -194,7 +216,7 @@ function publicCounts(from) {
       assert.equal((await current.nth(2).innerText()).trim(),'0');
       assert.ok(!/^\d+$/.test((await current.nth(3).innerText()).trim()));
       assert.ok(await adminPage.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
-      await require('./enot_admin_table.cjs').assertAdminTable(adminPage.getByTestId('audience-observed-table'));
+      await checkSeriesLayout(adminPage.getByTestId('audience-observed-table'), width);
       await adminPage.getByTestId('audience-observed-table').scrollIntoViewIfNeeded();
       await adminPage.screenshot({path:path.join(shots,`audience-observed-table-${width}.png`)});
       await hours.scrollIntoViewIfNeeded();
@@ -203,9 +225,19 @@ function publicCounts(from) {
       assert.ok(await adminPage.getByTestId('audience-hours-table').isVisible());
       await checkFixtureCells(adminPage,history);
       assert.ok(await adminPage.evaluate(() => document.documentElement.scrollWidth<=innerWidth+1), 'hour table must scroll inside its own container');
-      await require('./enot_admin_table.cjs').assertAdminTable(adminPage.getByTestId('audience-hours-table'));
+      await checkSeriesLayout(adminPage.getByTestId('audience-hours-table'), width);
       await adminPage.getByTestId('audience-hours-table').scrollIntoViewIfNeeded();
       await adminPage.screenshot({path:path.join(shots,`audience-hours-table-${width}.png`)});
+      await checkSeriesLayout(adminPage.getByTestId('audience-observed-week'), width);
+      if (width === 390) {
+        for (const extra of [320,768]) {
+          await adminPage.setViewportSize({width:extra,height:844});
+          for (const name of ['audience-hours-table','audience-observed-table','audience-observed-week']) {
+            await checkSeriesLayout(adminPage.getByTestId(name), extra);
+          }
+        }
+        await adminPage.setViewportSize({width,height:844});
+      }
     }
     for (const days of [1,30,90]) {
       await adminPage.locator('select[name="days"]').selectOption(String(days));

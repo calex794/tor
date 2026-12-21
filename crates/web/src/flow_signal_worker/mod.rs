@@ -1,4 +1,5 @@
 //! Bounded background composition of aggregate owner reports. GET only reads the journal.
+use crate::worker_runtime::{self, Outcome, Worker};
 use std::time::Duration;
 use tokio::task::JoinHandle;
 use tor_accounts::repositories::PgAccounts;
@@ -157,6 +158,9 @@ impl SignalWorker {
 
 pub fn start(accounts: Option<PgAccounts>) -> Vec<JoinHandle<()>> {
     let Some(accounts) = accounts else {
+        for worker in [Worker::FlowAggregate, Worker::FlowPublicPages] {
+            worker_runtime::record_startup(worker, false, false, false);
+        }
         return Vec::new();
     };
     let sources = SignalSources::from_environment();
@@ -166,32 +170,53 @@ pub fn start(accounts: Option<PgAccounts>) -> Vec<JoinHandle<()>> {
         .and_then(|origin| PublicPageProbe::new(origin).ok());
     let worker = SignalWorker::new(&accounts, sources);
     let signals = worker.clone();
+    worker_runtime::started(Worker::FlowAggregate);
     let aggregate = tokio::spawn(async move {
         let mut interval = tokio::time::interval(Duration::from_secs(30));
         interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         let mut index = 0usize;
         loop {
             interval.tick().await;
-            if signals.run_once([1, 7, 30, 90][index]).await.is_err() {
-                tracing::warn!("FLOW aggregate signal round unavailable");
-            }
+            let cycle = worker_runtime::cycle(Worker::FlowAggregate);
+            let mut outcome = match signals.run_once([1, 7, 30, 90][index]).await {
+                Ok(true) => Outcome::Progress,
+                Ok(false) => Outcome::Idle,
+                Err(_) => {
+                    tracing::warn!("FLOW aggregate signal round unavailable");
+                    Outcome::Failure
+                }
+            };
             index = (index + 1) % 4;
-            if index == 0 {
-                let _ = signals.journal.prune().await;
+            if index == 0 && signals.journal.prune().await.is_err() {
+                outcome = outcome.merge(Outcome::Failure);
             }
+            cycle.finish(outcome);
         }
     });
+    worker_runtime::started(Worker::FlowPublicPages);
     let pages = tokio::spawn(async move {
         let mut interval = tokio::time::interval(Duration::from_secs(60));
         interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         loop {
             interval.tick().await;
+            let cycle = worker_runtime::cycle(Worker::FlowPublicPages);
+            let mut outcome = Outcome::Idle;
             if let Some(probe) = &probe {
-                let _ = probe.check_once(&worker.pages).await;
+                outcome = match probe.check_once(&worker.pages).await {
+                    Ok(true) => Outcome::Progress,
+                    Ok(false) => Outcome::Idle,
+                    Err(_) => Outcome::Failure,
+                };
             }
-            if worker.pages_once(probe.as_ref()).await.is_err() {
-                tracing::warn!("FLOW public-page signal round unavailable");
-            }
+            let recorded = match worker.pages_once(probe.as_ref()).await {
+                Ok(true) => Outcome::Progress,
+                Ok(false) => Outcome::Idle,
+                Err(_) => {
+                    tracing::warn!("FLOW public-page signal round unavailable");
+                    Outcome::Failure
+                }
+            };
+            cycle.finish(outcome.merge(recorded));
         }
     });
     vec![aggregate, pages]

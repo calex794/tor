@@ -2,6 +2,7 @@ const { chromium } = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
 const { assertSiteTheme, chooseSiteTheme, verifySiteThemeNavigation } = require('./site_theme_navigation.cjs');
+const { reviewPrivateMatrix } = require('./ui_private_matrix.cjs');
 
 const { performance } = require('node:perf_hooks');
 const timingScenario = 'tools/reader_visual_smoke.cjs';
@@ -633,6 +634,69 @@ async function inspect(page, name, where) {
         }));
         assert(widths.document <= widths.viewport + 1,
           name + ': library layout horizontal overflow ' + mode);
+        await reviewPrivateMatrix(page, { surface: 'library', variant: mode, width, out,
+          check: async (label, size) => {
+            const sidebar = await page.locator('.library-v10__sidebar').boundingBox();
+            const results = await page.locator('.library-v10__main').boundingBox();
+            assert(sidebar && results, label + ': library layout missing');
+            assert(size > 820 ? sidebar.x + sidebar.width <= results.x + 1 :
+              sidebar.y + sidebar.height <= results.y + 1, label + ': navigation overlaps results');
+            const filterGeometry = await shelfFilters.evaluate(form => {
+              const bounds = node => {
+                const { left, right, bottom } = node.getBoundingClientRect();
+                return { left, right, bottom };
+              };
+              return {
+                box: bounds(form),
+                fields: ['shelf_q', 'shelf_state', 'shelf_age', 'shelf_sort']
+                  .map(key => bounds(form.elements.namedItem(key))),
+                columns: getComputedStyle(form).gridTemplateColumns.split(/\s+/).length
+              };
+            });
+            assert(filterGeometry.columns === 2, label + ': filter grid must keep two columns');
+            const fields = filterGeometry.fields;
+            for (const [left, right] of [[fields[0], fields[1]], [fields[2], fields[3]]]) {
+              assert(left.right <= right.left + 1 &&
+                Math.abs(left.bottom - right.bottom) <= 1 &&
+                left.left >= filterGeometry.box.left - 1 &&
+                right.right <= filterGeometry.box.right + 1,
+                label + ': filter fields not aligned within the same row');
+            }
+            assert(await shelfFilters.getByRole('checkbox', { name: 'Только избранное' }).isVisible(),
+              label + ': favorite filter missing');
+            assert(await shelfFilters.getByRole('button', { name: 'Найти' }).isVisible() &&
+              await shelfFilters.getByRole('link', { name: 'Сбросить' }).isVisible(),
+              label + ': filter actions missing');
+            assert(await shelfCard.isVisible(), label + ': saved book disappeared');
+            // Page-level overflow passes even when the title has only a
+            // single glyph per line. Measure this known fixture in all 24 states.
+            const cardLayout = await shelfCard.evaluate(card => {
+              const bounds = selector => card.querySelector(selector).getBoundingClientRect();
+              const title = bounds('h3');
+              const cover = bounds('.library-book-art');
+              const body = bounds('.library-shelf-card__body');
+              const action = bounds(':scope > form');
+              return {
+                titleWidth: title.width,
+                lines: title.height / parseFloat(getComputedStyle(card.querySelector('h3')).lineHeight),
+                besideCover: body.left >= cover.right - 1 && body.top < cover.bottom,
+                actionBelow: action.top >= body.bottom - 1
+              };
+            });
+            assert(cardLayout.titleWidth >= 120 && cardLayout.lines <= 4.1,
+              label + ': unreadable title ' + JSON.stringify(cardLayout));
+            assert((size > 360 && mode !== 'compact') || cardLayout.besideCover,
+              label + ': title must share the cover row');
+            assert(size > 360 || cardLayout.actionBelow,
+              label + ': remove action must follow the book details');
+            console.log('TOR_UI_SHELF ' + label + ' width=' + Math.floor(cardLayout.titleWidth) +
+              ' lines=' + Math.round(cardLayout.lines) + ' below=' + cardLayout.actionBelow);
+            assert(await page.locator('form[action="/me/library/1/remove"] input[name="csrf_token"]').count() === 1,
+              label + ': protected remove form missing');
+            assert(await layoutNav.locator('a[aria-current="true"]').count() === 1,
+              label + ': selected layout missing');
+          }
+        });
       }
       await timedGoto(page, base + '/me/library?view=saved');
       assert((await page.locator('section.library-v2')
@@ -844,6 +908,14 @@ async function inspect(page, name, where) {
       assert(await page.getByRole('heading', { name: 'Начало истории' }).isVisible(), name + ': private reader heading missing');
       assert(await page.getByRole('button', { name: 'Сохранить после фрагмента 1' }).isVisible(), name + ': save control missing');
       await inspect(page, name, 'private-reader');
+      await reviewPrivateMatrix(page, { surface: 'reader', variant: 'private-free', width, out,
+        check: async label => {
+          assert(await page.getByRole('heading', { name: 'Начало истории' }).isVisible(),
+            label + ': private chapter heading missing');
+          assert(await page.getByRole('button', { name: 'Сохранить после фрагмента 1' }).isVisible(),
+            label + ': save control missing');
+        }
+      });
       await page.getByRole('button', { name: 'Сохранить после фрагмента 1' }).click();
       await page.waitForURL('**/read/101#p-1');
       await timedGoto(page, base + '/me/library');

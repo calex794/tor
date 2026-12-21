@@ -151,7 +151,15 @@ test("UI-06: real books appear immediately after compact search; promo and home 
   assert(home.includes("<!--HOME_PROMO_STRIP-->"));
   assert(home.includes("<!--EDITORIAL_PROMOTION-->"));
   assert(home.includes('data-tor-home-blocks'));
-  assert(home.indexOf("home-search-query") < home.indexOf('data-tor-home-block="latest"'));
+  const layout = fs.readFileSync(
+    path.join(__dirname, "../crates/web/templates/layout.html"), "utf8"
+  );
+  assert.equal((layout.match(/role="search"/g) || []).length, 1);
+  assert(layout.includes('id="tor-header-search"'));
+  assert(layout.indexOf('id="tor-header-search"') < layout.indexOf("<!--PAGE_CONTENT-->"));
+  assert(!home.includes('role="search"'));
+  assert(!css.includes(".home-search"));
+  assert(home.includes('data-tor-home-block="latest"'));
   assert(!home.includes("HOME_SPOTLIGHT"));
   assert(!home.includes('class="home-special"'));
   assert(!rust.includes("home_spotlight::render_observed"));

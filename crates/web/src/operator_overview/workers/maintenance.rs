@@ -23,17 +23,28 @@ fn description(outcome: Outcome, cause: Option<MaintenanceError>) -> &'static st
 }
 
 pub(super) fn render(html: &mut String, row: &Observation) {
-    if let (Some(outcome), Some(elapsed), Some(delay)) = (row.outcome, row.duration, row.delay) {
+    if let (Some(outcome), Some(elapsed)) = (row.outcome, row.duration) {
+        let result = if outcome == Outcome::Pending && row.delay.is_none() {
+            "Цикл завершён, продвижение не подтверждено"
+        } else {
+            description(outcome, row.cause)
+        };
         write!(
             html,
-            "<dl><dt>Результат последнего цикла</dt><dd>{}</dd>
-             <dt>Время выполнения</dt><dd>{} мс</dd>
-             <dt>Пауза после цикла</dt><dd>{} мс</dd></dl>",
-            description(outcome, row.cause),
+            "<dl><dt>Результат последнего цикла</dt><dd>{result}</dd>
+             <dt>Время выполнения</dt><dd>{} мс</dd>",
             elapsed.as_millis(),
-            delay.as_millis(),
         )
         .expect("write String");
+        if let Some(delay) = row.delay {
+            write!(
+                html,
+                "<dt>Пауза после цикла</dt><dd>{} мс</dd>",
+                delay.as_millis(),
+            )
+            .expect("write String");
+        }
+        html.push_str("</dl>");
     }
 }
 
@@ -41,6 +52,21 @@ pub(super) fn render(html: &mut String, row: &Observation) {
 mod tests {
     use super::*;
     use std::time::Duration;
+
+    #[test]
+    fn ordinary_cycle_has_result_without_invented_delay() {
+        let row = Observation {
+            outcome: Some(Outcome::Pending),
+            duration: Some(Duration::from_millis(12)),
+            ..Observation::EMPTY
+        };
+        let mut html = String::new();
+        render(&mut html, &row);
+        assert!(html.contains("продвижение не подтверждено"));
+        assert!(html.contains("12 мс"));
+        assert!(!html.contains("Пауза после цикла"));
+        assert!(!html.contains("удалённых строк"));
+    }
 
     #[test]
     fn distinguishes_pool_lock_and_process_deadlines_without_raw_errors() {

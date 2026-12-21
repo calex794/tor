@@ -19,10 +19,24 @@ pub enum Worker {
     PreferenceCleanup,
     AnalyticsRetirement,
     ContextualBuild,
+    Ranking,
+    Achievements,
+    Referral,
+    SocialNotifications,
+    SupportCleanup,
+    ModerationBell,
+    SeoAnalytics,
+    MailHandoff,
+    G09Schedule,
+    DropPack,
+    DropPlanner,
+    DropActivation,
+    FlowAggregate,
+    FlowPublicPages,
 }
 
 impl Worker {
-    pub(crate) const ALL: [Self; 11] = [
+    pub(crate) const ALL: [Self; 25] = [
         Self::Moderation,
         Self::Covers,
         Self::Import,
@@ -34,6 +48,20 @@ impl Worker {
         Self::PreferenceCleanup,
         Self::AnalyticsRetirement,
         Self::ContextualBuild,
+        Self::Ranking,
+        Self::Achievements,
+        Self::Referral,
+        Self::SocialNotifications,
+        Self::SupportCleanup,
+        Self::ModerationBell,
+        Self::SeoAnalytics,
+        Self::MailHandoff,
+        Self::G09Schedule,
+        Self::DropPack,
+        Self::DropPlanner,
+        Self::DropActivation,
+        Self::FlowAggregate,
+        Self::FlowPublicPages,
     ];
 }
 
@@ -55,6 +83,38 @@ pub enum Outcome {
     Retry,
     Failure,
     Timeout,
+}
+
+impl Outcome {
+    // One outcome per polling round. Errors cannot be concealed by another
+    // successful operation in the same round. Pending alone proves no change.
+    pub fn merge(self, next: Self) -> Self {
+        fn priority(outcome: Outcome) -> u8 {
+            match outcome {
+                Outcome::Idle => 0,
+                Outcome::Pending => 1,
+                Outcome::Progress => 2,
+                Outcome::Retry => 3,
+                Outcome::Failure => 4,
+                Outcome::Timeout => 5,
+            }
+        }
+        if priority(next) > priority(self) {
+            next
+        } else {
+            self
+        }
+    }
+
+    pub(crate) fn from_check<T, E>(
+        result: Result<Result<T, E>, tokio::time::error::Elapsed>,
+    ) -> Self {
+        match result {
+            Ok(Ok(_)) => Self::Pending,
+            Ok(Err(_)) => Self::Failure,
+            Err(_) => Self::Timeout,
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -158,6 +218,19 @@ pub fn record_startup(worker: Worker, stopped: bool, requested: bool, ready: boo
     });
 }
 
+/// Startup evidence for the authenticated auxiliary consumers. The caller
+/// supplies actual prepared repositories, not a second configuration read.
+pub fn record_auxiliary_startup(states: [(Worker, bool); 6], bell_requested: bool) {
+    for (worker, ready) in states {
+        let (stopped, requested) = if worker == Worker::ModerationBell {
+            (!bell_requested, bell_requested)
+        } else {
+            (false, ready)
+        };
+        record_startup(worker, stopped, requested, ready);
+    }
+}
+
 pub fn record_chapter_seo_startup(requested: bool, ready: bool) {
     record_startup(Worker::ChapterSeo, !requested, requested, ready);
 }
@@ -209,6 +282,34 @@ pub(crate) fn snapshot() -> [Observation; Worker::ALL.len()] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn multi_operation_round_keeps_the_most_conservative_outcome() {
+        let outcomes = [
+            Outcome::Idle,
+            Outcome::Pending,
+            Outcome::Progress,
+            Outcome::Retry,
+            Outcome::Failure,
+            Outcome::Timeout,
+        ];
+        for (i, left) in outcomes.iter().copied().enumerate() {
+            for (j, right) in outcomes.iter().copied().enumerate() {
+                assert_eq!(left.merge(right), outcomes[i.max(j)]);
+            }
+        }
+        let successful = Outcome::from_check::<(), ()>(Ok(Ok(())));
+        let failed = Outcome::from_check::<(), ()>(Ok(Err(())));
+        assert_eq!(successful, Outcome::Pending);
+        assert_eq!(failed, Outcome::Failure);
+    }
+
+    #[test]
+    fn registry_is_dense_and_unique() {
+        for (index, worker) in Worker::ALL.iter().enumerate() {
+            assert_eq!(*worker as usize, index);
+        }
+    }
 
     #[test]
     fn startup_does_not_invent_running_worker() {

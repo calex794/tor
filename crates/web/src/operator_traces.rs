@@ -6,6 +6,8 @@ use axum::{
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use std::{fmt::Write, path::PathBuf};
 #[cfg(unix)]
+mod timeline;
+#[cfg(unix)]
 use tor_observability::services::{
     lookup::{self, LookupResult},
     trace::background::lookup::{self as background_lookup, BackgroundPage},
@@ -136,25 +138,7 @@ fn trace_details(result: &LookupResult) -> String {
                 sql.uncaptured_spans,
             )
             .expect("write String");
-            if !sql.spans.is_empty() {
-                details.push_str("<ol aria-label=\"Числовые SQLx-операции\">");
-                for span in &sql.spans {
-                    write!(
-                        details,
-                        "<li>Завершена через {:.2} мс от начала HTTP; длительность {:.2} мс.</li>",
-                        span.completed_at_us as f64 / 1000.0,
-                        span.elapsed_us as f64 / 1000.0
-                    )
-                    .expect("write String");
-                }
-                details.push_str("</ol>");
-            }
-            if sql.uncaptured_spans > 0 {
-                details.push_str("<p>Часть SQLx-операций не вошла в подробную запись; сумма времени учитывает их.</p>");
-            }
-            if sql.observed_elapsed_us >= trace.duration_us / 2 {
-                details.push_str("<p><strong>Возможное узкое место:</strong> обращения SQLx занимают значительное время. Это клиентские измерения, а не время выполнения SQL внутри PostgreSQL; параллельные операции могут перекрываться.</p>");
-            }
+            details.push_str(&timeline::render(trace));
         }
     }
     if trace.duration_us >= 1_000_000 {
@@ -462,6 +446,9 @@ mod tests {
         assert!(html.contains("150"));
         assert!(html.contains("PostgreSQL (SQLx)"));
         assert!(html.contains("175.00 мс"));
+        assert!(html.contains("Временная шкала SQLx"));
+        assert!(html.contains("175.00 мс из 240.00 мс"));
+        assert!(html.contains("trace-interval"));
         assert!(html.contains("Фоновые этапы"));
         assert!(html.contains("Попытка 2"));
         assert!(html.contains("340.00 мс"));

@@ -1,4 +1,7 @@
 //! Two opt-in shelves share one deadline, one cover lookup and existing SSR authority.
+mod admission;
+pub(crate) use admission::{snapshot as pool_pressure, PoolPressure};
+
 use crate::{cover_http, pages, AppState};
 use axum::response::Html;
 use std::{collections::HashSet, sync::Arc, time::Duration};
@@ -292,6 +295,21 @@ pub(super) async fn select(
     period: Period,
     visible: Visibility,
 ) -> Selection {
+    let postgres = state.postgres.as_ref();
+    if postgres.is_some_and(admission::skip_optional) {
+        return Selection {
+            day: Vec::new(),
+            discovery: Vec::new(),
+            rank: Vec::new(),
+            rising: Vec::new(),
+            completed: Vec::new(),
+            active: Vec::new(),
+            groups: groups::Groups::default(),
+            period,
+            rank_ready: false,
+            selection_elapsed: Duration::ZERO,
+        };
+    }
     let day_enabled = state.optional_home_shelves.day.is_some() && visible.shows("day");
     let discovery_enabled = state.optional_home_shelves.discovery.is_some()
         && digest.is_some()

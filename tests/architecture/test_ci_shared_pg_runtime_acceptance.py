@@ -128,7 +128,7 @@ class SharedPgRuntimeAcceptanceTests(unittest.TestCase):
 
     def test_all_three_shards_keep_counts_order_timing_and_feature_flags(self):
         cases = (
-            ("foundation", 61, 61, "ril_rollups_pg", "paid_assets_pg",
+            ("foundation", 62, 62, "ril_rollups_pg", "paid_assets_pg",
              ("traffic_storage_catalog", "books_import_authoring")),
             ("reading", 57, 57, "postgres_reading", "book_comments_http_pg",
              ("reading_library", "referrals_recommendations_social")),
@@ -160,6 +160,8 @@ class SharedPgRuntimeAcceptanceTests(unittest.TestCase):
                     position = next(i for i, row in enumerate(rows) if row[0] == rank)
                     self.assertIn("--test batch_checkout_pg d_s035_", rows[position - 1][0])
                     self.assertIn("--test s020_age_checkout_http_pg ", rows[position + 1][0])
+                self.assertEqual(sum("--lib perf_01_optional_shelves_pg " in row[0] for row in rows),
+                                 int(shard == "foundation"))
                 release = "test -p tor-web --test homepage_release_r3_pg -- --ignored --test-threads=1"
                 self.assertEqual(sum(row[0] == release for row in rows), int(shard == "foundation"))
                 if shard == "foundation":
@@ -222,7 +224,7 @@ class SharedPgRuntimeAcceptanceTests(unittest.TestCase):
                     self.assertEqual(tuple(actual[-len(commands):]), commands)
                     self.assertIn("test -p tor-discussions --test text_issues_pg", actual[-len(commands) - 1])
         self.assertEqual(sum(len(self.invoke(shard)[1])
-                             for shard in ("foundation", "reading", "commerce")), 177)
+                             for shard in ("foundation", "reading", "commerce")), 178)
 
     def test_failed_command_stops_each_path_and_invalid_shard_runs_nothing(self):
         for shard, match in (("foundation", "ril_rollups_pg"),

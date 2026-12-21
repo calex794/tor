@@ -4,6 +4,8 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
+const { reviewPrivateMatrix } = require('./ui_private_matrix.cjs');
+const { assertStyledPostForms } = require('./enot_form_roles.cjs');
 const readerTargets = [
   [
     "/collections",
@@ -95,18 +97,72 @@ const readerTargets = [
   ]
 ];
 
+// All seven implemented personal-book routes already use this disposable
+// fixture. Extend their current captures in place, not via a second journey.
+const personalMatrices = new Map([
+  ['/personal-books', 'list'],
+  ['/personal-books/new', 'new-book'],
+  ['/personal-books/{id}', 'detail'],
+  ['/personal-books/{id}/edit', 'edit-book'],
+  ['/personal-books/{id}/chapters/new', 'new-chapter'],
+  ['/personal-books/{id}/chapters/{chapter_id}', 'read-chapter'],
+  ['/personal-books/{id}/chapters/{chapter_id}/edit', 'edit-chapter'],
+]);
+
 const requiredLayouts = new Map([
   ['private-reader-fixture /personal-books/{id}/chapters/{chapter_id}', 'chapter'],
   ['existing-author /me/books/{id}/recommendations', 'recommendations'],
   ['existing-author /books/{id}/stats', 'stats'],
   ['existing-author /me/teams/{id}/analytics', 'analytics'],
+  ['existing-admin /odmen/system-mail', 'system-mail'],
+  ['existing-reader /me/notification-settings', 'notification-settings'],
+  ['existing-reader /books/{id}/report', 'book-report'],
+  ['existing-reader /mail/groups/{id}/invite', 'group-invite'],
+  ['existing-author /me/books/{id}/settings/related', 'related-books'],
 ]);
+
+async function checkNotificationChoices(page, label) {
+  const form = page.locator('main form[action="/me/notification-settings"]');
+  assert.equal(await form.count(), 1, label + ': delivery preference form');
+  assert.equal(await form.locator('input[type="hidden"][name="csrf_token"]').count(), 1);
+  const choices = form.locator('.notification-delivery-choices > label');
+  assert.equal(await choices.count(), 4);
+  const geometry = await choices.evaluateAll(labels => {
+    const fieldset = labels[0].parentElement.getBoundingClientRect();
+    const rows = labels.map(label => {
+      const radio = label.querySelector('input[type="radio"]');
+      const text = label.querySelector('span');
+      if (!radio || !text) return false;
+      const l = label.getBoundingClientRect(), r = radio.getBoundingClientRect();
+      const t = text.getBoundingClientRect();
+      return l.height >= 44 && r.width >= 16 && r.width <= 22 &&
+        r.height >= 16 && r.height <= 22 && r.left >= l.left - 1 &&
+        r.right + 4 <= t.left && t.right <= l.right + 1 &&
+        Math.abs((r.top + r.bottom) / 2 - (t.top + t.bottom) / 2) <= 2 &&
+        l.left >= fieldset.left - 1 && l.right <= fieldset.right + 1;
+    });
+    return { fitted: rows.every(Boolean), height: fieldset.height };
+  });
+  assert.ok(geometry.fitted && geometry.height <= 270,
+    label + ': native choice geometry ' + JSON.stringify(geometry));
+  const radios = form.locator('input[type="radio"][name="delivery_mode"]');
+  assert.deepEqual(await radios.evaluateAll(nodes => nodes.map(n => n.value)),
+    ['immediate', 'smart_time', 'daily_digest', 'disabled']);
+  assert.equal(await form.locator('input[type="radio"]:checked').count(), 1);
+}
 
 async function checkLayout(page, kind, layout, width) {
   assert.equal(layout.viewport, width, kind + ': unexpected viewport');
   assert.ok(layout.scroll_width <= layout.viewport + 1,
     kind + ': page overflows ' + JSON.stringify(layout));
-  if (kind === 'chapter') {
+  const sharedForms = {
+    'book-report': 'main form[method="post"][action$="/report"]',
+    'group-invite': 'main form[method="post"][action*="/invite"]',
+    'related-books': 'main form[method="post"][action*="/settings/related/"]',
+  };
+  if (Object.hasOwn(sharedForms, kind)) {
+    await assertStyledPostForms(page, sharedForms[kind], kind + '-' + width);
+  } else if (kind === 'chapter') {
     const wrap = await page.locator('pre.reader-piece__text').evaluate(node => {
       const style = getComputedStyle(node);
       return [style.whiteSpace, style.overflowWrap];
@@ -118,6 +174,40 @@ async function checkLayout(page, kind, layout, width) {
     for (const control of await controls.all()) {
       const rect = await control.boundingBox();
       assert.ok(rect && rect.width > 0 && rect.x >= 0 && rect.x + rect.width <= width + 1);
+    }
+  } else if (kind === 'notification-settings') {
+    await checkNotificationChoices(page, kind + '-' + width);
+    // Browser-local selection only: no form submission, mail or setting write.
+    const radios = page.locator('main form[action="/me/notification-settings"] input[type="radio"]');
+    const before = await radios.evaluateAll(nodes => nodes.findIndex(n => n.checked));
+    assert.ok(before >= 0);
+    await radios.nth(before).focus();
+    await page.keyboard.press('ArrowDown');
+    assert.ok(await radios.nth((before + 1) % 4).isChecked());
+    await page.keyboard.press('ArrowUp');
+    assert.ok(await radios.nth(before).isChecked());
+    await radios.nth(before).evaluate(node => node.blur());
+  } else if (kind === 'system-mail') {
+    const forms = page.locator('main form[action^="/odmen/system-mail"]');
+    assert.ok(await forms.count() >= 2, 'missing mail operator forms');
+    for (const form of await forms.all()) {
+      assert.equal(await form.locator('input[name="csrf_token"][type="hidden"]').count(), 1);
+      const geometry = await form.evaluate(node => {
+        const box = node.getBoundingClientRect();
+        const controls = [...node.querySelectorAll('input:not([type="hidden"]):not([type="checkbox"]),button[type="submit"]')];
+        return {
+          grid: getComputedStyle(node).display === 'grid',
+          controls: controls.length,
+          fitted: controls.every(control => {
+            const rect = control.getBoundingClientRect();
+            const style = control.matches('button') ? 'ui-button' : 'ui-input';
+            return control.classList.contains(style) && rect.height >= 36 &&
+              rect.width > 0 && rect.left >= box.left - 1 && rect.right <= box.right + 1;
+          }),
+        };
+      });
+      assert.ok(geometry.grid && geometry.controls > 0 && geometry.fitted,
+        'system mail form geometry: ' + JSON.stringify(geometry));
     }
   } else {
     const regions = page.locator('.audience-hours-scroll[role="region"][tabindex="0"][aria-label]');
@@ -189,17 +279,20 @@ module.exports = async function captureAudit(context, base, out, name, width, he
 
   await fs.mkdir(out,{recursive:true});
   const page = await context.newPage();
-  const deadline = Date.now() + 75000;
+  // The seven personal matrices add captures, not network journeys.
+  const deadline = Date.now() + (fixture === 'private-reader-fixture' &&
+    targets.some(([id]) => personalMatrices.has(id)) ? 120000 : 75000);
   try {
     await page.setViewportSize({width,height});
     await page.emulateMedia({colorScheme:'light'});
     for (const [id, route] of targets) {
       const required = requiredLayouts.get(fixture + ' ' + id);
+      const personal = fixture === 'private-reader-fixture' && personalMatrices.get(id);
       const record = {screen_id:'GET ' + id, width, height,
         fixture, preferred_theme:'light'};
       if (Date.now() > deadline) {
         console.log('ENOT_UI_CAPTURE ' + JSON.stringify({...record,result:'budget_exhausted'}));
-        if (required) assert.fail('Required layout timed out: ' + id);
+        if (required || personal) assert.fail('Required layout timed out: ' + id);
         continue;
       }
       try {
@@ -208,7 +301,7 @@ module.exports = async function captureAudit(context, base, out, name, width, he
         const exact = page.url() === base + route && !response?.request().redirectedFrom();
         if (http !== 200 || !exact || !response.headers()['content-type']?.includes('text/html')) {
           console.log('ENOT_UI_CAPTURE ' + JSON.stringify({...record,http,result:exact?'not_html_200':'redirected'}));
-          if (required) assert.fail('Required layout unavailable: ' + id);
+          if (required || personal) assert.fail('Required layout unavailable: ' + id);
           continue;
         }
         await page.evaluate(() => window.scrollTo(0,0));
@@ -226,9 +319,47 @@ module.exports = async function captureAudit(context, base, out, name, width, he
           animations:'disabled',timeout:5000});
         console.log('ENOT_UI_CAPTURE ' + JSON.stringify({...record,http,result:'captured',filename,...layout}));
         if (required) await checkLayout(page, required, layout, width);
+        if (required === 'notification-settings') {
+          await reviewPrivateMatrix(page, {
+            surface:'notification-settings',variant:'delivery',width,out,
+            check:label => checkNotificationChoices(page, label)
+          });
+        }
+        if (personal) {
+          const headers = response.headers();
+          assert.ok((headers['cache-control'] || '').includes('no-store'),
+            personal + ': private page cache weakened');
+          assert.ok((headers['content-security-policy'] || '').includes("script-src 'none'"),
+            personal + ': private page CSP weakened');
+          await reviewPrivateMatrix(page, {
+            surface:'personal-books',variant:personal,width,out,
+            check:async label => {
+              if (personal.startsWith('new-') || personal.startsWith('edit-')) {
+                const form=page.locator('main form.tor-personal-form');
+                assert.equal(await form.count(),1,label+': private editor missing');
+                assert.equal(await form.locator('input[name="csrf_token"]').count(),1,
+                  label+': protected editor missing CSRF');
+                for (const control of [form.locator('input[name="title"]'),
+                  form.locator('textarea'),form.locator('button[type="submit"]')]) {
+                  const box=await control.boundingBox();
+                  assert.ok(box && box.width>0 && box.height>0 && box.x>=-1 &&
+                    box.x+box.width<=page.viewportSize().width+1,
+                    label+': editor control is missing or clipped');
+                }
+              }
+              if (personal==='read-chapter') {
+                const wrap=await page.locator('pre.reader-piece__text').evaluate(node=>{
+                  const css=getComputedStyle(node);
+                  return [css.whiteSpace,css.overflowWrap];
+                });
+                assert.deepEqual(wrap,['pre-wrap','anywhere'],label+': chapter wrapping');
+              }
+            }
+          });
+        }
       } catch (error) {
         console.log('ENOT_UI_CAPTURE ' + JSON.stringify({...record,result:'browser_error',error_type:error.name}));
-        if (required) throw error;
+        if (required || personal) throw error;
       }
     }
   } finally { await page.close(); }

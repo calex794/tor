@@ -1,4 +1,5 @@
 //! Operator-enabled, fixed-provider imports. Secrets never enter SQL or HTTP pages.
+use crate::worker_runtime::{self, Outcome, Worker};
 use std::{path::PathBuf, time::Duration};
 use tor_accounts::repositories::PgAccounts;
 use tor_search::{
@@ -69,29 +70,40 @@ async fn token(path: PathBuf) -> Option<String> {
 /// Configuration errors do not break ordinary reading or invent an empty source.
 pub fn start(accounts: Option<PgAccounts>) -> Option<tokio::task::JoinHandle<()>> {
     if std::env::var("TOR_FLOW_SEO_IMPORT").as_deref() != Ok("1") {
+        worker_runtime::record_startup(Worker::SeoAnalytics, true, false, false);
         return None;
     }
-    let store = PgSeoAnalytics::new(accounts?.pool().clone());
+    let Some(accounts) = accounts else {
+        worker_runtime::record_startup(Worker::SeoAnalytics, false, false, false);
+        return None;
+    };
+    let store = PgSeoAnalytics::new(accounts.pool().clone());
     let configs: Vec<_> = [Provider::Google, Provider::Yandex]
         .into_iter()
         .filter_map(config)
         .collect();
     if configs.is_empty() {
         eprintln!("TOR_FLOW_SEO_CONFIG_UNAVAILABLE");
+        worker_runtime::record_startup(Worker::SeoAnalytics, false, true, false);
         return None;
     }
+    worker_runtime::started(Worker::SeoAnalytics);
     Some(tokio::spawn(async move {
         let mut last_refresh = tokio::time::Instant::now() - Duration::from_secs(3600);
         let mut sources: Vec<Option<Source>> = vec![None; configs.len()];
         loop {
+            let cycle = worker_runtime::cycle(Worker::SeoAnalytics);
+            let mut outcome = Outcome::Idle;
             let refresh = last_refresh.elapsed() >= Duration::from_secs(3600);
             for (index, c) in configs.iter().enumerate() {
                 let Some(secret) = token(c.token.clone()).await else {
                     eprintln!("TOR_FLOW_SEO_CREDENTIAL_UNAVAILABLE");
+                    outcome = outcome.merge(Outcome::Failure);
                     continue;
                 };
                 let Ok(client) = ProviderClient::new(c.key.clone(), &secret, c.user) else {
                     eprintln!("TOR_FLOW_SEO_CREDENTIAL_INVALID");
+                    outcome = outcome.merge(Outcome::Failure);
                     continue;
                 };
                 if sources[index].is_none() {
@@ -100,16 +112,22 @@ pub fn start(accounts: Option<PgAccounts>) -> Option<tokio::task::JoinHandle<()>
                         store.configure(c.key.clone()),
                     )
                     .await;
-                    let Ok(Ok(source)) = configured else {
-                        eprintln!("TOR_FLOW_SEO_DATABASE_UNAVAILABLE");
-                        continue;
+                    let source = match configured {
+                        Ok(Ok(source)) => source,
+                        error => {
+                            eprintln!("TOR_FLOW_SEO_DATABASE_UNAVAILABLE");
+                            outcome = outcome.merge(Outcome::from_check(error));
+                            continue;
+                        }
                     };
                     let queued = tokio::time::timeout(
                         Duration::from_secs(4),
                         store.request_backfill(&source),
                     )
                     .await;
-                    if !matches!(queued, Ok(Ok(_))) {
+                    let queued = Outcome::from_check(queued);
+                    outcome = outcome.merge(queued);
+                    if queued != Outcome::Pending {
                         eprintln!("TOR_FLOW_SEO_DATABASE_UNAVAILABLE");
                         continue;
                     }
@@ -117,24 +135,40 @@ pub fn start(accounts: Option<PgAccounts>) -> Option<tokio::task::JoinHandle<()>
                 }
                 let source = sources[index].as_ref().expect("configured source");
                 if refresh {
-                    let _ = tokio::time::timeout(
-                        Duration::from_secs(4),
-                        store.request_refresh(c.key.provider),
-                    )
-                    .await;
+                    let observed = Outcome::from_check(
+                        tokio::time::timeout(
+                            Duration::from_secs(4),
+                            store.request_refresh(c.key.provider),
+                        )
+                        .await,
+                    );
+                    outcome = outcome.merge(observed);
                 }
                 // Provider work owns no database connection. The durable epoch fences late results.
-                if tokio::time::timeout(Duration::from_secs(110), sync_one(&store, &client, source))
-                    .await
-                    .is_err()
+                let observed = match tokio::time::timeout(
+                    Duration::from_secs(110),
+                    sync_one(&store, &client, source),
+                )
+                .await
                 {
-                    eprintln!("TOR_FLOW_SEO_IMPORT_TIMEOUT");
-                }
+                    Ok(Ok(true)) => Outcome::Progress,
+                    Ok(Ok(false)) => Outcome::Idle,
+                    Ok(Err(_)) => Outcome::Failure,
+                    Err(_) => {
+                        eprintln!("TOR_FLOW_SEO_IMPORT_TIMEOUT");
+                        Outcome::Timeout
+                    }
+                };
+                outcome = outcome.merge(observed);
             }
             if refresh {
                 last_refresh = tokio::time::Instant::now();
-                let _ = tokio::time::timeout(Duration::from_secs(4), store.prune_one()).await;
+                let observed = Outcome::from_check(
+                    tokio::time::timeout(Duration::from_secs(4), store.prune_one()).await,
+                );
+                outcome = outcome.merge(observed);
             }
+            cycle.finish(outcome);
             tokio::time::sleep(Duration::from_secs(15)).await;
         }
     }))

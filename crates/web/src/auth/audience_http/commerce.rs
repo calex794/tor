@@ -46,9 +46,10 @@ pub(super) async fn page(
     let id = query.book_id.map_or_else(String::new, |id| id.to_string());
     let mut body = format!(
         r#"<section class="section"><div class="container"><h1>Продажи и возвраты</h1>{}
-        <form method="get" action="/odmen/audience/commerce"><label for="sales-book">ID книги</label>
-        <input id="sales-book" name="book_id" type="number" min="1" value="{id}" required>
-        <label for="sales-days">Период</label><select id="sales-days" name="days">"#,
+        <form class="admin-report-filters" method="get" action="/odmen/audience/commerce">
+        <div class="admin-report-field"><label for="sales-book">ID книги</label>
+        <input class="ui-input" id="sales-book" name="book_id" type="number" min="1" value="{id}" required></div>
+        <div class="admin-report-field"><label for="sales-days">Период</label><select class="ui-input" id="sales-days" name="days">"#,
         crate::flow_navigation::links(days)
     );
     for period in [1, 7, 30, 90] {
@@ -60,7 +61,7 @@ pub(super) async fn page(
         .expect("String");
     }
     body.push_str(
-        "</select><button class=\"button\" type=\"submit\">Показать книгу</button></form>",
+        "</select></div><button class=\"ui-button\" type=\"submit\">Показать книгу</button></form>",
     );
     write!(
         body,

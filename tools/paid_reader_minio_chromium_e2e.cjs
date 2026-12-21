@@ -697,6 +697,36 @@ async function run() {
           path: path.join(screenshotRoot, "s034-" + device + "-dark.png"),
           fullPage: true, mask, maskColor: "#e5e7eb",
         });
+        // Add the missing narrow phone / tablet first-view evidence on the
+        // existing purchased chapter, without another grant or purchase.
+        const extraWidth = device === "desktop" ? 768 : 320;
+        await page.setViewportSize({ width: extraWidth, height });
+        for (const scheme of ["light", "dark"]) {
+          await page.emulateMedia({ colorScheme: scheme });
+          await page.evaluate(() => {
+            window.scrollTo({ top: 0, left: 0, behavior: "instant" });
+            return new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+          });
+          const dimensions = await page.evaluate(() => ({
+            viewport: document.documentElement.clientWidth,
+            document: document.documentElement.scrollWidth,
+            body: document.body.scrollWidth,
+            background: getComputedStyle(document.body).backgroundColor
+          }));
+          assert(dimensions.document <= dimensions.viewport + 1 &&
+            dimensions.body <= dimensions.viewport + 1, "paid reader overflow at " + extraWidth);
+          assert.equal(dimensions.background, scheme === "dark" ? darkBackground : metrics.background,
+            "paid reader palette changed at " + extraWidth);
+          assert(await page.locator("[data-paid-content] .reader-piece__text").count() > 0,
+            "resizing lost decrypted chapter");
+          await page.screenshot({
+            path: path.join(screenshotRoot, "tor-ui-paid-" + extraWidth + "-" + scheme + ".png"),
+            fullPage: false, mask, maskColor: "#e5e7eb", animations: "disabled"
+          });
+          console.log("TOR_UI_PAID_MATRIX " + extraWidth + "-" + scheme + " PASS");
+        }
+        await page.setViewportSize({ width, height });
+        await page.emulateMedia({ colorScheme: "dark" });
         // Controls must be real interactions, not decorative buttons. No
         // browser storage is used for paid text, keys or preferences.
         const panel = page.locator("#paid-reader-settings");
