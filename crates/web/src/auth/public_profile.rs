@@ -9,9 +9,9 @@ use axum::{
 use std::{collections::HashSet, fmt::Write as _, time::Duration};
 use tor_accounts::services::security::session_token_digest;
 use tor_books::repositories::cover_slots::PgCoverSlots;
-use tor_commerce::repositories::layer_storefront;
+use tor_commerce::repositories::layer_storefront::{self, ProfilePackageCard};
 use tor_search::repositories::PgSearch;
-use tor_social::repositories::book_collections::PgBookCollections;
+use tor_social::repositories::book_collections::{PgBookCollections, ProfileCollectionCard};
 
 pub(super) async fn page(
     State(state): State<AuthState>,
@@ -149,17 +149,33 @@ async fn render_profile(
         ),
         tokio::time::timeout(
             Duration::from_secs(1),
-            collections.public_by_owner(recipient)
+            collections.public_profile_cards(recipient, digest.as_ref())
         ),
         profile_packages(&state, recipient),
     );
     let books = books.ok().and_then(Result::ok);
     let collections = collections.ok().and_then(Result::ok);
-    let ids: Vec<u64> = books
+    // One bounded cover batch for all three shelves (24 + 24 + 24).
+    let mut ids: Vec<u64> = books
         .iter()
         .flatten()
-        .filter_map(|(id, _)| u64::try_from(*id).ok())
+        .map(|(id, _)| *id)
+        .chain(
+            collections
+                .iter()
+                .flatten()
+                .flat_map(|row| row.book_ids.iter().copied()),
+        )
+        .chain(
+            packages
+                .iter()
+                .flatten()
+                .flat_map(|row| row.book_ids.iter().copied()),
+        )
+        .filter_map(|id| u64::try_from(id).ok())
         .collect();
+    ids.sort_unstable();
+    ids.dedup();
     let covers = PgCoverSlots::new(state.accounts.pool().clone());
     let covers = tokio::time::timeout(Duration::from_millis(150), covers.public_card_ids(&ids))
         .await
@@ -179,13 +195,13 @@ async fn render_profile(
     private_response(html, &cookies)
 }
 
-async fn profile_packages(state: &AuthState, recipient: i64) -> Option<Vec<(i64, String)>> {
+async fn profile_packages(state: &AuthState, recipient: i64) -> Option<Vec<ProfilePackageCard>> {
     if !state.layer_pages_enabled {
         return None;
     }
     tokio::time::timeout(
         Duration::from_secs(1),
-        layer_storefront::public_creator_packages(state.accounts.pool(), recipient),
+        layer_storefront::public_creator_package_cards(state.accounts.pool(), recipient),
     )
     .await
     .ok()
@@ -198,8 +214,8 @@ fn profile_content(
     action: &str,
     books: Option<&[(i64, String)]>,
     covers: &HashSet<u64>,
-    collections: Option<&[tor_social::repositories::book_collections::BookCollection]>,
-    packages: Option<&[(i64, String)]>,
+    collections: Option<&[ProfileCollectionCard]>,
+    packages: Option<&[ProfilePackageCard]>,
 ) -> String {
     let avatar = pages::escape_html(&name.chars().next().unwrap_or('?').to_string());
     let name = pages::escape_html(name);
@@ -240,13 +256,7 @@ fn profile_content(
         Some([]) => html.push_str(r#"<p class="ui-empty-state">Публичных коллекций пока нет.</p>"#),
         Some(collections) => {
             for collection in collections {
-                write!(
-                    html,
-                    r#"<article class="tor-collection-tile"><h3><a href="/collections/{}">{}</a></h3></article>"#,
-                    collection.id,
-                    pages::escape_html(&collection.title)
-                )
-                .expect("String");
+                render_collection_card(&mut html, collection, covers);
             }
         }
     }
@@ -256,18 +266,69 @@ fn profile_content(
             r#"<section class="tor-public-panel" aria-labelledby="profile-packages">
             <h2 id="profile-packages">Пакеты книг</h2><div class="tor-collection-list">"#,
         );
-        for (id, title) in packages {
-            write!(
-                html,
-                r#"<article class="tor-collection-tile"><h3><a href="/layers/{id}">{}</a></h3></article>"#,
-                pages::escape_html(title)
-            )
-            .expect("String");
+        for package in packages {
+            render_package_card(&mut html, package, covers);
         }
         html.push_str("</div></section>");
     }
     html.push_str("</div></section>");
     html
+}
+
+/// Representative miniatures are decorative, not official package covers.
+fn profile_fan(ids: &[i64], covers: &HashSet<u64>) -> String {
+    let mut html = String::new();
+    for &id in ids.iter().take(2) {
+        let cover = pages::book_card_parts::mini_cover(
+            id,
+            u64::try_from(id).is_ok_and(|id| covers.contains(&id)),
+        );
+        write!(
+            html,
+            r#"<span class="tor-profile-card__cover">{cover}</span>"#
+        )
+        .expect("String");
+    }
+    if html.is_empty() {
+        html.push_str(r#"<span class="tor-profile-card__empty-cover">Книги</span>"#);
+    }
+    format!(r#"<div class="tor-profile-card__fan" aria-hidden="true">{html}</div>"#)
+}
+
+fn render_collection_card(html: &mut String, row: &ProfileCollectionCard, covers: &HashSet<u64>) {
+    let fan = profile_fan(&row.book_ids, covers);
+    let title = pages::escape_html(&row.title);
+    let rating = if let Some(average) = row.average_rating.filter(|_| row.rating_count > 0) {
+        format!(
+            r#"<span class="tor-public-rating" aria-label="Оценка коллекции {average:.1} из 5" title="Оценок: {}">★ {average:.1}</span>"#,
+            row.rating_count
+        )
+    } else {
+        String::new()
+    };
+    write!(
+        html,
+        r#"<article class="tor-collection-tile tor-profile-card" data-profile-collection="{}">{fan}<div class="tor-profile-card__copy"><h3><a href="/collections/{}">{title}</a></h3><div class="tor-public-meta-row"><span>Книг: {}</span>{rating}</div></div></article>"#,
+        row.id, row.id, row.visible_books
+    )
+    .expect("String");
+}
+
+fn render_package_card(html: &mut String, row: &ProfilePackageCard, covers: &HashSet<u64>) {
+    let fan = profile_fan(&row.book_ids, covers);
+    let title = pages::escape_html(&row.title);
+    let price = crate::pc_amount::amount(row.price_minor);
+    let term = if row.term_kind == "lifetime" {
+        "Бессрочно"
+    } else {
+        "30 дней"
+    };
+    write!(
+        html,
+        r#"<article class="tor-collection-tile tor-profile-card" data-profile-package="{}">{fan}<div class="tor-profile-card__copy"><h3><a href="/layers/{}">{title}</a></h3><div class="tor-public-meta-row"><span>Книг без пометки: {}</span><strong>{price} PC</strong><span>{term}</span></div></div></article>"#,
+        row.id, row.id, row.basic_book_count
+    )
+    .expect("String");
 }
 
 #[cfg(test)]
@@ -277,7 +338,14 @@ mod tests {
     #[test]
     fn public_profile_escapes_identity_and_distinguishes_unavailable_from_empty() {
         let books = vec![(7, "<script>".to_owned())];
-        let packages = vec![(3, "Пакет <b>".to_owned())];
+        let packages = vec![ProfilePackageCard {
+            id: 3,
+            title: "Пакет <b>".to_owned(),
+            price_minor: 125,
+            term_kind: "lifetime".to_owned(),
+            basic_book_count: 2,
+            book_ids: vec![7, 8],
+        }];
         let html = profile_content(
             "A&B",
             "",
@@ -295,9 +363,39 @@ mod tests {
         assert!(!html.contains("/covers/7/card.webp"));
         assert!(html.contains("Пакет &lt;b&gt;"));
         assert!(html.contains(r#"href="/layers/3""#));
+        assert!(html.contains("Книг без пометки: 2"));
+        assert!(html.contains("1,25 PC"));
+        assert!(html.contains("Бессрочно"));
+        assert!(!html.contains("★"));
         let empty = profile_content("A", "", "", Some(&[]), &HashSet::new(), Some(&[]), None);
         assert!(!empty.contains("profile-packages"));
         assert!(empty.contains("Публичных книг пока нет"));
         assert!(empty.contains("Публичных коллекций пока нет"));
+    }
+
+    #[test]
+    fn collection_card_uses_only_confirmed_covers_and_real_rating() {
+        let mut row = ProfileCollectionCard {
+            id: 11,
+            title: "Сборник <script>".into(),
+            visible_books: 3,
+            book_ids: vec![7, 8],
+            rating_count: 2,
+            average_rating: Some(4.5),
+        };
+        let mut html = String::new();
+        render_collection_card(&mut html, &row, &HashSet::from([7]));
+        assert!(html.contains("Книг: 3"));
+        assert!(html.contains("★ 4.5"));
+        assert!(html.contains("Сборник &lt;script&gt;"));
+        assert!(html.contains("/covers/7/card.webp"));
+        assert!(!html.contains("/covers/8/card.webp"));
+        assert!(!html.contains("<script>"));
+        row.rating_count = 0;
+        row.average_rating = None;
+        html.clear();
+        render_collection_card(&mut html, &row, &HashSet::new());
+        assert!(!html.contains("★"));
+        assert!(!html.contains("<img"));
     }
 }

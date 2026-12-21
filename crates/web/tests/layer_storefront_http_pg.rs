@@ -294,6 +294,9 @@ async fn d_05_newboo_layer_offer_form_ledger_and_private_library() {
     assert!(profile.contains("profile-packages"));
     assert!(profile.contains(&format!(r#"href="{path}""#)));
     assert!(profile.contains("Пакет &lt;b&gt;автора&lt;/b&gt;"));
+    assert!(profile.contains("data-profile-package="));
+    assert!(profile.contains("1,25 PC"));
+    assert!(profile.contains("Книг без пометки: 1"));
     assert!(!profile.contains("SECRET-DRAFT-LAYER"));
     assert!(!profile.contains("SECRET-LAYER-CHAPTER-PLAIN-TEXT"));
 
