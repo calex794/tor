@@ -71,24 +71,26 @@ pub(super) async fn form(
         ""
     };
     let body = format!(
-        r#"<section class="section"><div class="container">
+        r#"<section class="section auth-section"><div class="container"><div class="auth-card">
         <h1>Пожаловаться на книгу или комментарий</h1><p>{}</p>
         <p>Обращение рассматривает администратор сайта. Отправка ничего не скрывает автоматически.</p>
         {sent}
-        <form method="post" action="/books/{id}/report">
-        <label>Причина <select name="reason" required>
+        <form class="auth-form" method="post" action="/books/{id}/report">
+        <div class="ui-form-field"><label for="report-reason">Причина</label>
+        <select class="ui-select" id="report-reason" name="reason" required>
         <option value="spam">Спам</option>
         <option value="abuse">Оскорбления или угрозы</option>
         <option value="misleading">Недостоверное описание</option>
         <option value="other">Другое</option>
-        </select></label>
-        <label>Подробности <textarea name="details" maxlength="500"></textarea></label>
+        </select></div>
+        <div class="ui-form-field"><label for="report-details">Подробности</label>
+        <textarea class="ui-textarea" id="report-details" name="details" maxlength="500" rows="5"></textarea></div>
         {}
         <input type="hidden" name="command_key" value="{}">
         <input type="hidden" name="csrf_token" value="{}">
-        <button type="submit">Отправить жалобу</button></form>
-        <p><a href="/books/{id}">Вернуться к книге</a></p>
-        </div></section>"#,
+        <button class="ui-button" type="submit">Отправить жалобу</button></form>
+        <p class="auth-card__footer"><a href="/books/{id}">Вернуться к книге</a></p>
+        </div></div></section>"#,
         super::escape_html(&title),
         query
             .comment_id

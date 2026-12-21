@@ -114,6 +114,10 @@ const requiredLayouts = new Map([
   ['existing-author /books/{id}/stats', 'stats'],
   ['existing-author /me/teams/{id}/analytics', 'analytics'],
   ['existing-admin /odmen/system-mail', 'system-mail'],
+  ['existing-author /me/books/{id}/settings/related', 'related-books'],
+  ['existing-reader /books/{id}/report', 'book-report'],
+  ['existing-reader /mail/groups/{id}/invite', 'group-invite'],
+  ['existing-reader /me/notification-settings', 'notification-settings'],
 ]);
 
 async function checkLayout(page, kind, layout, width) {
@@ -132,6 +136,60 @@ async function checkLayout(page, kind, layout, width) {
     for (const control of await controls.all()) {
       const rect = await control.boundingBox();
       assert.ok(rect && rect.width > 0 && rect.x >= 0 && rect.x + rect.width <= width + 1);
+    }
+  } else if (kind === 'notification-settings') {
+    const fieldset = page.locator('.notification-delivery-choices');
+    assert.equal(await fieldset.count(), 1);
+    const metrics = await fieldset.evaluate(node => {
+      const labels = [...node.querySelectorAll('label')];
+      const box = node.getBoundingClientRect();
+      return {
+        labels: labels.length,
+        selected: node.querySelectorAll('input[type="radio"]:checked').length,
+        fitted: labels.every(label => {
+          const input = label.querySelector('input[type="radio"]');
+          const text = label.querySelector('span');
+          const row = label.getBoundingClientRect();
+          const control = input.getBoundingClientRect();
+          const caption = text.getBoundingClientRect();
+          return getComputedStyle(label).display === 'flex' &&
+            row.height >= 36 && control.width >= 16 && control.width <= 24 &&
+            control.height >= 16 && control.height <= 24 &&
+            caption.left >= control.right - 1 &&
+            row.left >= box.left - 1 && row.right <= box.right + 1 &&
+            caption.right <= row.right + 1;
+        }),
+      };
+    });
+    assert.ok(metrics.labels === 4 && metrics.selected === 1 && metrics.fitted,
+      'notification choice geometry: ' + JSON.stringify(metrics));
+    assert.equal(await page.locator('form[action="/me/notification-settings"] input[name="csrf_token"]').count(), 1);
+  } else if (['related-books','book-report','group-invite'].includes(kind)) {
+    const selector = {
+      'related-books': 'main form[action*="/settings/related/"]',
+      'book-report': 'main form[action$="/report"]',
+      'group-invite': 'main form[action$="/invite"]',
+    }[kind];
+    const forms = page.locator(selector);
+    assert.ok(await forms.count() >= 1, 'missing protected form: ' + kind);
+    for (const form of await forms.all()) {
+      assert.equal(await form.locator('input[name="csrf_token"][type="hidden"]').count(), 1);
+      const geometry = await form.evaluate(node => {
+        const controls = [...node.querySelectorAll('input:not([type="hidden"]),select,textarea,button[type="submit"]')];
+        return {
+          controls: controls.length,
+          fitted: controls.every(control => {
+            const rect = control.getBoundingClientRect();
+            const style = control.matches('button') ? 'ui-button' :
+              control.matches('select') ? 'ui-select' :
+              control.matches('textarea') ? 'ui-textarea' : 'ui-input';
+            return control.classList.contains(style) && rect.height >= 36 &&
+              rect.width > 0 && rect.left >= -1 && rect.right <= innerWidth + 1;
+          }),
+        };
+      });
+      assert.ok(geometry.controls > 0 && geometry.fitted,
+        kind + ': shared form geometry: ' + JSON.stringify(geometry));
     }
   } else if (kind === 'system-mail') {
     const forms = page.locator('main form[action^="/odmen/system-mail"]');

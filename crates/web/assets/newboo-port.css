@@ -1378,6 +1378,28 @@ img.home-spotlight-card__cover {
   .admin-form .ui-button { width:100%; justify-self:stretch; }
 }
 
+/* Native choices stay compact inside text-input-oriented account forms. */
+.notification-delivery-choices {
+  display:grid; gap:var(--tor-space-1); min-inline-size:0; margin:0;
+  padding:var(--tor-space-3); border:1px solid var(--border-color);
+  border-radius:var(--radius-sm);
+}
+.notification-delivery-choices legend {
+  padding-inline:var(--tor-space-1); color:var(--text-main);
+  font-size:var(--tor-type-label); font-weight:650;
+}
+.auth-form :is(.notification-delivery-choices label,.notification-email-consent) {
+  display:flex; align-items:center; gap:var(--tor-space-2);
+  min-height:var(--tor-control-height); cursor:pointer;
+}
+.auth-form :is(.notification-delivery-choices label,.notification-email-consent) > span {
+  min-width:0; overflow-wrap:anywhere;
+}
+.auth-form :is(.notification-delivery-choices input[type=radio],.notification-email-consent input[type=checkbox]) {
+  flex:0 0 20px; width:20px; height:20px; min-height:0;
+  margin:0; padding:0; accent-color:var(--primary-color);
+}
+
 /* MATCH-05: bounded, real queue summary before the working directions. */
 .admin-dashboard-attention { margin-block:var(--tor-space-5); min-width:0; }
 .admin-dashboard-attention h2,.admin-dashboard-sections-title { font-size:var(--tor-type-section); margin:0 0 var(--tor-space-3); }

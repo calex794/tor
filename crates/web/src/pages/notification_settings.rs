@@ -42,7 +42,7 @@ pub fn delivery_preferences_page(
 <form method="post" action="/me/notification-email/confirm" class="auth-form">
 <input type="hidden" name="csrf_token" value="{0}">
 <label>Код из письма <input type="text" name="proof_code" minlength="43" maxlength="43" required autocomplete="off" spellcheck="false"></label>
-<label><input type="checkbox" name="email_opt_in" value="on" required> Я согласен получать email-уведомления о новых главах.</label>
+<label class="notification-email-consent"><input type="checkbox" name="email_opt_in" value="on" required> <span>Я согласен получать email-уведомления о новых главах.</span></label>
 <button class="button" type="submit">Подтвердить email и согласие</button>
 </form>"#,
             escape_html(csrf)
@@ -61,10 +61,10 @@ pub fn delivery_preferences_page(
 <input type="hidden" name="csrf_token" value="{csrf}">
 <fieldset class="notification-delivery-choices">
 <legend>Будущая внешняя доставка</legend>
-<label><input type="radio" name="delivery_mode" value="immediate"{immediate}> Сразу после выхода главы</label>
-<label><input type="radio" name="delivery_mode" value="smart_time"{smart}> В удобное время</label>
-<label><input type="radio" name="delivery_mode" value="daily_digest"{daily}> Ежедневная сводка</label>
-<label><input type="radio" name="delivery_mode" value="disabled"{disabled}> Отключено</label>
+<label><input type="radio" name="delivery_mode" value="immediate"{immediate}> <span>Сразу после выхода главы</span></label>
+<label><input type="radio" name="delivery_mode" value="smart_time"{smart}> <span>В удобное время</span></label>
+<label><input type="radio" name="delivery_mode" value="daily_digest"{daily}> <span>Ежедневная сводка</span></label>
+<label><input type="radio" name="delivery_mode" value="disabled"{disabled}> <span>Отключено</span></label>
 </fieldset>
 {smart_estimate}
 <p class="auth-form__help">Внешняя рассылка пока не подключена: уведомления о книгах не отправляются. Выбор сохраняется для будущей доставки и не заменяет разрешение на конкретный канал.</p>
@@ -137,6 +137,7 @@ mod tests {
         let proof = delivery_preferences_page(DeliveryMode::Disabled, "csrf", None, false, true).0;
         assert!(proof.contains("/me/notification-email/confirm"));
         assert!(proof.contains("name=\"email_opt_in\" value=\"on\" required"));
+        assert!(proof.contains("class=\"notification-email-consent\""));
         let trusted = r#"<script src="/assets/appearance.js"></script>"#;
         assert_eq!(proof.matches(trusted).count(), 1);
         assert!(!proof.replacen(trusted, "", 1).contains("<script"));

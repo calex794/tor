@@ -72,7 +72,7 @@ async fn inbox(State(state): State<AuthState>, headers: HeaderMap) -> Response {
     for invite in &invites {
         write!(
             body,
-            r#"<article class="me-now-card"><h2>{}</h2><p>Приглашает: {}</p><p>Доступ к сообщениям появится только после принятия.</p><form method="post" action="/mail/group-invitations/{}/accept"><input type="hidden" name="csrf_token" value="{}"><button type="submit">Принять</button></form><form method="post" action="/mail/group-invitations/{}/decline"><input type="hidden" name="csrf_token" value="{}"><button type="submit">Отклонить</button></form></article>"#,
+            r#"<article class="me-now-card"><h2>{}</h2><p>Приглашает: {}</p><p>Доступ к сообщениям появится только после принятия.</p><form method="post" action="/mail/group-invitations/{}/accept"><input type="hidden" name="csrf_token" value="{}"><button class="ui-button" type="submit">Принять</button></form><form method="post" action="/mail/group-invitations/{}/decline"><input type="hidden" name="csrf_token" value="{}"><button class="ui-button ui-button--ghost" type="submit">Отклонить</button></form></article>"#,
             escape_html(&invite.title),
             escape_html(&invite.inviter_name),
             invite.id,
@@ -121,7 +121,7 @@ async fn invite_page(
     let (csrf_token, cookies) = state.cookies.csrf_for_page(&headers);
     let csrf_token = escape_html(&csrf_token);
     let mut body = format!(
-        r#"<header class="ui-page-header"><h1>Пригласить в {}</h1><a href="/mail/groups/{id}">К переписке</a></header><p>Приглашение действует 7 дней. До подтверждения пользователь не получает доступ к сообщениям.</p><form method="post" action="/mail/groups/{id}/invite"><label for="group-invite-user">Получатель</label><select id="group-invite-user" name="invited_user_id" required><option value="">Выберите собеседника</option>"#,
+        r#"<header class="ui-page-header"><h1>Пригласить в {}</h1><a href="/mail/groups/{id}">К переписке</a></header><p>Приглашение действует 7 дней. До подтверждения пользователь не получает доступ к сообщениям.</p><form class="admin-form" method="post" action="/mail/groups/{id}/invite"><label for="group-invite-user">Получатель</label><select class="ui-select" id="group-invite-user" name="invited_user_id" required><option value="">Выберите собеседника</option>"#,
         escape_html(&group.title),
     );
     let former = match store.former_members(actor, id).await {
@@ -167,7 +167,7 @@ async fn invite_page(
     }
     write!(
         body,
-        r#"</select><input type="hidden" name="csrf_token" value="{csrf_token}"><button type="submit">Отправить приглашение</button></form>"#,
+        r#"</select><input type="hidden" name="csrf_token" value="{csrf_token}"><button class="ui-button" type="submit">Отправить приглашение</button></form>"#,
     )
     .expect("invite form");
     if choices == 0 {
@@ -180,7 +180,7 @@ async fn invite_page(
         for (invitation_id, name) in sent {
             write!(
                 body,
-                r#"<article class="me-now-card"><strong>{}</strong><form method="post" action="/mail/groups/{id}/invite/{invitation_id}/revoke"><input type="hidden" name="csrf_token" value="{csrf_token}"><button type="submit">Отозвать</button></form></article>"#,
+                r#"<article class="me-now-card"><strong>{}</strong><form method="post" action="/mail/groups/{id}/invite/{invitation_id}/revoke"><input type="hidden" name="csrf_token" value="{csrf_token}"><button class="ui-button ui-button--ghost" type="submit">Отозвать</button></form></article>"#,
                 escape_html(&name),
             )
             .expect("revoke form");

@@ -409,3 +409,24 @@ existing disposable operator GET layout capture and the real S039
 posting flow to check actual shared-control geometry. No new mutation,
 production credential, endpoint, dependency or workflow. Exact-head
 CI and new screenshot review remain required.
+
+## Secondary reader and author controls
+
+Reviewed another 73 paired desktop/mobile captures from the exact successful
+50801507776 artifacts. These are capture pairs, including alternate empty
+and populated fixture states, not 73 distinct fully accepted inventory routes.
+The review found native unstyled actions on related-book management, book
+complaints and group invitations. Notification delivery choices inherited
+the full-width text-input geometry, separating radio inputs from their labels.
+
+Apply existing controls, and the same book complaint card pattern used by
+chapter complaints. Keep protected field names, action URLs, submit values,
+CSRF and command semantics unchanged. Related removal remains a secondary
+action; group acceptance is not implicit. Use compact native radio and
+checkbox controls within their original labels, with full-height clickable
+label rows. No notification delivery policy or consent state is changed.
+
+Extend the existing two-width disposable GET capture to fail on missing
+shared form styling, out-of-viewport controls, missing CSRF, or incorrect
+radio geometry. No new database fixture, POST, route or workflow. Full
+approved-design parity and exact-head browser acceptance remain separate.
