@@ -287,3 +287,42 @@ rollback-only negative controls for partial receipt work, an extra
 commerce aggregate, and a wallet/journal mismatch. Exact-head tests pending.
 Broader source-to-aggregate reconciliation, full-history/line-level
 financial checks, and remote storage evidence remain separate limitations.
+
+## PERF first slice: protect optional fanout and correct resource evidence
+
+OPS exact head 3030e12c completed 25/25 Integration after rerunning only
+the failed ECR PostgreSQL pull and dependent required gate. All four
+workflows succeeded. Promote the prepared QUALITY candidate as its direct
+descendant and run one combined candidate, without a new workflow.
+
+PERF-01: an advisory load-shedding pilot uses the existing local SQLx
+pool's size, idle count and configured maximum. Only when the pool is
+already full and no connection is idle, skip optional HOME shelf
+selection before its parallel queries start. Keep base page, resume,
+editorial, all authorization and commerce paths unchanged. Do not
+return 429/503, change pool sizes, acquire a connection for measurement
+or add a wait. The snapshot can race with a release; this is a
+best-effort local pressure signal, not a hard admission limit. The
+existing operator page exposes size/max/idle and a cumulative skip
+counter, without a query or a new metric label. The actual savings and
+degradation under load must be tested before a capacity claim.
+
+PERF-02: preserve the existing generation/refresh singleflight and
+live per-reader filtering. Deduplicate package preview authorization
+lookup keys before the existing bounded batch (membership-only result),
+without changing package order, contents or displayed counts. No
+authorized HTML or personal state is shared. Broader micro-batching
+is not claimed complete.
+
+PERF-03: /proc/self/schedstat only measures the calling/main task, not
+whole web process CPU. Use whole-thread-group user+system accounting
+from /proc/self/stat and the actual AT_CLKTCK conversion from the
+process auxiliary vector. Exclude child process CPU, retain no other
+auxiliary fields, no new dependencies. Preserve missing data as unknown
+and keep the previous sample on sub-250ms refreshes. Multicore percent
+can exceed 100. Add parser and boundary tests. No host-wide or
+monetary-cost claim. RIL's existing request/SQLx cost reports remain
+distinct from process CPU and database server CPU.
+
+Exact-head QUALITY/PERF CI, measured load acceptance and full historical
+quality reconciliation are still open. No main merge or VPS change.

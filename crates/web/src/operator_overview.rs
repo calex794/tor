@@ -34,6 +34,7 @@ enum PgHealth {
 struct Overview {
     pg: PgHealth,
     flow: Option<Vec<tor_traffic_behavior::domain::FlowHourlyCount>>,
+    pool_pressure: Option<crate::homepage_updates::optional_shelves::PoolPressure>,
     flow_capture: Option<(u64, u64)>,
     http: HttpSummary,
     login: LoginSnapshot,
@@ -54,6 +55,9 @@ async fn inspect(postgres: Option<tor_books::repositories::PgCatalog>) -> Overvi
     let mut state = Overview {
         pg: PgHealth::NotConfigured,
         flow: None,
+        pool_pressure: postgres.as_ref().map(|catalog| {
+            crate::homepage_updates::optional_shelves::pool_pressure(&catalog.pool())
+        }),
         flow_capture: ril::flow_capture_counters(),
         http: observability::http_summary(),
         login: observability::login_summary(),
@@ -264,6 +268,15 @@ fn render(snapshot: &Overview) -> Html<String> {
         write!(exporters, "<p>{}</p>", unmeasured()).expect("write String");
     }
 
+    let pool = snapshot.pool_pressure.map_or_else(
+        || "<p>Состояние пула: нет измерения.</p>".to_owned(),
+        |pressure| {
+            format!(
+                "<dl><dt>Соединений в пуле</dt><dd>{} / {}</dd><dt>Свободных соединений</dt><dd>{}</dd><dt>Пропущено необязательных выборок главной с запуска</dt><dd>{}</dd></dl><p>Мгновенный снимок локального пула, не измерение длины очереди. При полном пуле без свободных соединений необязательные витрины пропускаются. Чтение и финансовые операции не блокируются этим механизмом.</p>",
+                pressure.size, pressure.maximum, pressure.idle, pressure.skipped,
+            )
+        },
+    );
     let flow = flow::render(snapshot.flow.as_deref(), snapshot.flow_capture);
     let workers = workers::render(&snapshot.workers);
     // Only observed warnings are promoted. Missing evidence is listed separately;
@@ -319,7 +332,7 @@ fn render(snapshot: &Overview) -> Html<String> {
     };
     let html = format!(
         "<section class=\"card\" aria-labelledby=\"attention\"><h2 id=\"attention\">Сигналы для проверки</h2>{attention}<p>Нет измерения: {missing}.</p><p><a href=\"#worker-readiness\">Готовность и циклы фоновых обработчиков</a></p></section><div class=\"grid\">
-        <section class=\"card\" aria-labelledby=\"pg\"><h2 id=\"pg\">PostgreSQL</h2><p>{pg_text}</p><p class=\"muted\">Проверяется фактическая схема и доступность данных сайта. Это не измерение задержек всех запросов.</p></section>
+        <section class=\"card\" aria-labelledby=\"pg\"><h2 id=\"pg\">PostgreSQL</h2><p>{pg_text}</p>{pool}<p class=\"muted\">Проверяется фактическая схема и доступность данных сайта. Это не измерение задержек всех запросов.</p></section>
         <section class=\"card\" aria-labelledby=\"system\"><h2 id=\"system\">Ресурсы процесса TOR</h2><dl><dt>Оперативная память (RSS)</dt><dd>{resident}</dd><dt>Накопленное время CPU</dt><dd>{cpu}</dd><dt>Загрузка CPU между просмотрами</dt><dd>{cpu_share}</dd></dl><p class=\"muted\">Только процесс сайта, не весь сервер. На системах без /proc данные недоступны; 100% означает одно полностью занятое ядро.</p></section>
         <section class=\"card\" aria-labelledby=\"http\"><h2 id=\"http\">HTTP с запуска процесса</h2><dl><dt>Завершено запросов</dt><dd>{}</dd><dt>Ответы 4xx</dt><dd>{}</dd><dt>Ответы 5xx</dt><dd>{}</dd><dt>Медленнее одной секунды</dt><dd>{}</dd></dl><p class=\"muted\">Коды 4xx могут быть обычными отказами доступа; это не обязательно ошибка сервера.</p></section>
         <section class=\"card\" aria-labelledby=\"auth\"><h2 id=\"auth\">Вход: причины ответов</h2><p>Всего попыток с запуска: {login_total}</p>{login_rows}<p class=\"muted\">Только агрегированные исходы POST /login без адресов почты, IP, идентификаторов пользователей или текстов ошибок базы. Счётчики сбрасываются при перезапуске; это не текущий статус каждой учётной записи.</p></section>
@@ -416,6 +429,12 @@ mod tests {
         let data = Overview {
             pg: PgHealth::Unavailable,
             flow: None,
+            pool_pressure: Some(crate::homepage_updates::optional_shelves::PoolPressure {
+                size: 12,
+                idle: 0,
+                maximum: 12,
+                skipped: 7,
+            }),
             flow_capture: None,
             http: HttpSummary {
                 requests: 13,
@@ -464,6 +483,8 @@ mod tests {
         assert!(!text.contains("cdn.example"));
         assert!(text.contains("В работе</dt><dd>2"));
         assert!(text.contains("HTTP с запуска процесса"));
+        assert!(text.contains("Соединений в пуле</dt><dd>12 / 12"));
+        assert!(text.contains("Пропущено необязательных выборок главной с запуска</dt><dd>7"));
         assert!(text.contains("Шаблон сопоставлен, классификации нет</dt><dd>2"));
         assert!(text.contains("Шаблон не сопоставлен</dt><dd>7"));
         assert!(text.contains("Вход: причины ответов"));

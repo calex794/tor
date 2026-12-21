@@ -59,11 +59,15 @@ pub(super) async fn select(
     };
     // Collection previews already apply live age and preference filters before
     // counting and selecting covers. The legacy package filter stays Basic-only.
-    let ids = result
+    let mut ids = result
         .packages
         .iter()
         .flat_map(|package| package.book_ids.iter().copied())
         .collect::<Vec<_>>();
+    // Deduplicate only the authorization lookup keys. The package's own
+    // order, composition and displayed count remain unchanged.
+    ids.sort_unstable();
+    ids.dedup();
     match PgShowcases::new(pool)
         .with_session_digest(digest)
         .home_preview_ids(&ids)
