@@ -100,6 +100,23 @@ async function device(browser, label, width, height) {
     const action = '/odmen/finance/payouts/' + first + '/post';
     const form = adminPage.locator('form[action="' + action + '"]');
     assert.equal(await form.count(), 1);
+    const formGeometry = await form.evaluate(node => {
+      const box = node.getBoundingClientRect();
+      const controls = [...node.querySelectorAll('textarea,input[type="password"],button[type="submit"]')];
+      return {
+        grid: getComputedStyle(node).display === 'grid',
+        controls: controls.length,
+        fitted: controls.every(control => {
+          const rect = control.getBoundingClientRect();
+          const style = control.matches('textarea') ? 'ui-textarea' :
+            control.matches('button') ? 'ui-button' : 'ui-input';
+          return control.classList.contains(style) && rect.height >= 36 &&
+            rect.width > 0 && rect.left >= box.left - 1 && rect.right <= box.right + 1;
+        }),
+      };
+    });
+    assert.ok(formGeometry.grid && formGeometry.controls === 3 && formGeometry.fitted,
+      label + ': payout form geometry ' + JSON.stringify(formGeometry));
     assert.equal(await form.locator('[name="amount_minor"], [name="amount_rub"], [name="amount_pc"]').count(), 0);
     await form.getByLabel('Основание внутреннего списания').fill('S039 browser internal ' + label);
     const data = await form.evaluate(element => Object.fromEntries(new FormData(element)));

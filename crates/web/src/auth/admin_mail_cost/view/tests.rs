@@ -33,6 +33,9 @@ fn shows_estimate_and_stop_without_activation_or_secret_fields() {
     assert!(!html.contains("name=\"enabled\""));
     assert!(!html.contains("type=\"password\""));
     assert!(html.contains("/odmen/system-mail/reconcile"));
+    assert_eq!(html.matches("class=\"admin-form\"").count(), 3);
+    assert_eq!(html.matches("class=\"ui-input\"").count(), 10);
+    assert_eq!(html.matches("class=\"ui-button").count(), 3);
     assert!(html.contains("name=\"free_allowance\" min=\"0\" max=\"2000\" value=\"2000\""));
     let mut unavailable = view;
     unavailable.snapshot.usage = None;

@@ -113,6 +113,7 @@ const requiredLayouts = new Map([
   ['existing-author /me/books/{id}/recommendations', 'recommendations'],
   ['existing-author /books/{id}/stats', 'stats'],
   ['existing-author /me/teams/{id}/analytics', 'analytics'],
+  ['existing-admin /odmen/system-mail', 'system-mail'],
 ]);
 
 async function checkLayout(page, kind, layout, width) {
@@ -131,6 +132,28 @@ async function checkLayout(page, kind, layout, width) {
     for (const control of await controls.all()) {
       const rect = await control.boundingBox();
       assert.ok(rect && rect.width > 0 && rect.x >= 0 && rect.x + rect.width <= width + 1);
+    }
+  } else if (kind === 'system-mail') {
+    const forms = page.locator('main form[action^="/odmen/system-mail"]');
+    assert.ok(await forms.count() >= 2, 'missing mail operator forms');
+    for (const form of await forms.all()) {
+      assert.equal(await form.locator('input[name="csrf_token"][type="hidden"]').count(), 1);
+      const geometry = await form.evaluate(node => {
+        const box = node.getBoundingClientRect();
+        const controls = [...node.querySelectorAll('input:not([type="hidden"]):not([type="checkbox"]),button[type="submit"]')];
+        return {
+          grid: getComputedStyle(node).display === 'grid',
+          controls: controls.length,
+          fitted: controls.every(control => {
+            const rect = control.getBoundingClientRect();
+            const style = control.matches('button') ? 'ui-button' : 'ui-input';
+            return control.classList.contains(style) && rect.height >= 36 &&
+              rect.width > 0 && rect.left >= box.left - 1 && rect.right <= box.right + 1;
+          }),
+        };
+      });
+      assert.ok(geometry.grid && geometry.controls > 0 && geometry.fitted,
+        'system mail form geometry: ' + JSON.stringify(geometry));
     }
   } else {
     const regions = page.locator('.audience-hours-scroll[role="region"][tabindex="0"][aria-label]');

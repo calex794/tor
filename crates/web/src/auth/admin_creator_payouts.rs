@@ -117,12 +117,12 @@ fn render_request(
         write!(
             html,
             r#"<form method="post" action="/odmen/finance/payouts/{}/reject"
-                autocomplete="off">
+                class="admin-form" autocomplete="off">
               <input type="hidden" name="csrf_token" value="{}">
               <label>Мотивировка отклонения
-                <textarea name="reason" maxlength="500" required></textarea>
+                <textarea class="ui-textarea" name="reason" maxlength="500" required></textarea>
               </label>
-              <button type="submit">Отклонить и освободить резерв</button>
+              <button type="submit" class="ui-button ui-button--ghost">Отклонить и освободить резерв</button>
               </form>"#,
             row.id,
             pages::escape_html(csrf),
@@ -133,18 +133,18 @@ fn render_request(
         write!(
             html,
             r#"<form method="post" action="/odmen/finance/payouts/{}/post"
-                autocomplete="off">
+                class="admin-form" autocomplete="off">
               <input type="hidden" name="csrf_token" value="{}">
               <label>Основание внутреннего списания
-                <textarea name="reason" maxlength="500" required></textarea>
+                <textarea class="ui-textarea" name="reason" maxlength="500" required></textarea>
               </label>
               <label>Текущий пароль администратора
-                <input type="password" name="current_password"
+                <input class="ui-input" type="password" name="current_password"
                        autocomplete="current-password" required>
               </label>
               <p>Действие создаёт внутреннюю проводку и списывает средства
               из единого кошелька. Банковский перевод не выполняется.</p>
-              <button type="submit">Создать внутреннюю проводку</button>
+              <button type="submit" class="ui-button">Создать внутреннюю проводку</button>
               </form>"#,
             row.id,
             pages::escape_html(csrf),
@@ -332,6 +332,10 @@ mod tests {
         let post_form = render_request(&row, "csrf", false, true);
         assert!(post_form.contains("action=\"/odmen/finance/payouts/9/post\""));
         assert!(post_form.contains("name=\"current_password\""));
+        assert!(post_form.contains("class=\"admin-form\""));
+        assert!(post_form.contains("class=\"ui-textarea\""));
+        assert!(post_form.contains("class=\"ui-input\""));
+        assert!(post_form.contains("class=\"ui-button\""));
         assert!(post_form.contains("name=\"csrf_token\""));
         assert!(!post_form.contains("name=\"amount_minor\""));
         assert!(post_form.contains("Банковский перевод не выполняется"));

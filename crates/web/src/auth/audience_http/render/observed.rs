@@ -90,7 +90,7 @@ pub(super) fn section(
     body.push_str(
         "<p>Таблица: последние 168 часов. Сводка и дни недели охватывают весь период.</p>",
     );
-    body.push_str("<details class=\"book-section-card\"><summary>Последние 168 часов по времени просмотра</summary><p>При переходе на зимнее время повторяющиеся местные часы сохраняются отдельными строками с разным сдвигом к UTC.</p><div class=\"audience-hours-scroll\" tabindex=\"0\" role=\"region\" aria-label=\"Просмотры по времени ответа сервера\"><table class=\"audience-hours-table\" data-testid=\"audience-observed-table\"><thead><tr><th scope=\"col\">Начало часа</th><th scope=\"col\">Сдвиг к UTC</th>");
+    body.push_str("<details class=\"book-section-card\"><summary>Последние 168 часов по времени просмотра</summary><p>При переходе на зимнее время повторяющиеся местные часы сохраняются отдельными строками с разным сдвигом к UTC.</p><div class=\"audience-hours-scroll\" tabindex=\"0\" role=\"region\" aria-label=\"Просмотры по времени ответа сервера\"><table class=\"audience-hours-table audience-hours-table--series\" data-testid=\"audience-observed-table\"><thead><tr><th scope=\"col\">Начало часа</th><th scope=\"col\">Сдвиг к UTC</th>");
     for label in SURFACES {
         write!(body, "<th scope=\"col\">{label}</th>").expect("String");
     }
@@ -143,7 +143,7 @@ fn period(body: &mut String, key: &str, title: &str, value: &ObservedPeriod, com
 }
 
 fn heatmap(body: &mut String, period: &ObservedPeriod, complete: bool) {
-    body.push_str("<h3>Дни недели и часы</h3><p>Сохраненные просмотры; часы с записями / часы в интервале. Полноту сбора это не доказывает.</p><div class=\"audience-hours-scroll\" tabindex=\"0\" role=\"region\" aria-label=\"Дни недели и часы\"><table class=\"audience-hours-table\" data-testid=\"audience-observed-week\"><thead><tr><th scope=\"col\">Дни недели и часы</th>");
+    body.push_str("<h3>Дни недели и часы</h3><p>Сохраненные просмотры; часы с записями / часы в интервале. Полноту сбора это не доказывает.</p><div class=\"audience-hours-scroll\" tabindex=\"0\" role=\"region\" aria-label=\"Дни недели и часы\"><table class=\"audience-hours-table audience-hours-table--series\" data-testid=\"audience-observed-week\"><thead><tr><th scope=\"col\">Дни недели и часы</th>");
     for hour in 0..24 {
         write!(body, "<th scope=\"col\">{hour:02}:00</th>").expect("String");
     }

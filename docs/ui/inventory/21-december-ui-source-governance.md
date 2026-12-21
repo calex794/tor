@@ -381,3 +381,31 @@ the nested preferences and existing protected form. Measure the fixture
 title in all 24 library states, requiring at least 120px and at most
 four lines for that title. Check that the action follows the body on
 the narrow screen. There is no height limit or title clipping in CSS.
+
+## Administrative mobile review
+
+Exact-head 9d41c3c passed 25/25 Integration CI and all four workflows.
+Reviewed 48 mobile captures from the current real PostgreSQL reader,
+recommendation and special-route artifacts of run 50801507776, including
+the detailed audience table captures. This is a focused review, not
+manual acceptance of all 166 pairs.
+
+Confirmed defects in the 390px images: hourly/current-previous and
+weekday report headers collapse into letter-by-letter columns;
+system-mail limits and reconciliation use unstyled inline fields;
+the pending payout form has unstyled reason/password/submit controls.
+Use a dedicated hourly-series modifier for only the three actual
+audience tables. Whole labels and values keep their intrinsic width,
+while the existing focusable scroll region contains overflow. Extend
+the existing real report fixture across 320/390/768/1440 without new
+database reads at the two extra widths. Verify computed wrapping,
+cell fit, page overflow and local keyboard-accessible scrolling.
+
+Use existing admin-form, ui-input, ui-textarea and ui-button classes
+for system-mail and payout forms. Keep all existing form methods,
+actions, field names, limits, labels, CSRF, revision and authorization
+checks. The reviewed checkbox remains a native input. Extend the
+existing disposable operator GET layout capture and the real S039
+posting flow to check actual shared-control geometry. No new mutation,
+production credential, endpoint, dependency or workflow. Exact-head
+CI and new screenshot review remain required.

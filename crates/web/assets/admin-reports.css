@@ -97,6 +97,12 @@
 }
 :is(.admin-shell,.flow-reading-report) .admin-table-scroll :is(th,td) { text-align:start; overflow-wrap:anywhere; }
 .admin-shell .admin-table-scroll a { text-underline-offset:3px; }
+/* Hourly and weekday series have fixed semantic columns, not card text.
+   Preserve whole labels and numbers; their existing region owns overflow. */
+.audience-hours-table--series { min-width:max-content; }
+.audience-hours-table--series :is(th,td) {
+  white-space:nowrap; overflow-wrap:normal; word-break:normal;
+}
 /* Keep report columns legible on mobile. Only the focusable table region scrolls. */
 .admin-table-scroll .admin-table--flow { min-width:38rem; }
 .admin-table-scroll .admin-table--flow th[scope="col"],
