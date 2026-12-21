@@ -174,3 +174,49 @@ only disposable fixture data.
 The 80 new states and the collection fix require exact-head CI.
 This does not certify every screen in the inventory or conclude UI-04.
 No production or main change.
+
+## OPS first slice: existing diagnostics, no duplicate runtime
+
+The UI candidate 3edb5cde passed all 25 Integration jobs and all four
+workflows (180/180 matrix states: public 48, existing private 40,
+paid reader 4, collections 8, personal books and communication 80).
+This does not certify all 166 inventory routes: optional diagnostic
+captures still include unavailable routes.
+
+OPS-01/03: the existing AVAIL array expands from 11 to 17 with actual
+startup and cycle observations for ranking, achievements, referrals,
+social notifications, support cleanup, and moderation-overdue bells.
+Reuse the existing pool, poll intervals, per-pass limits and operator
+authorization; do not add repository queries. Only actual changed-row
+or newly projected results count as progress. Successful scans whose
+return value does not prove a mutation use Pending, not a fictional
+success count. A failed operation is not hidden by another successful
+operation in the same round. Support cleanup uses a 3900s staleness
+signal (hourly interval plus 300s margin); the other five use 180s.
+These are review signals, not hard deadlines. Display last outcome,
+duration, current cycle age and startup counts. The overview's attention
+section promotes measured warnings and names missing measurements;
+it never claims globally healthy status.
+
+The new JSON launch inventory checks 39 named launch expressions in
+eight reviewed startup roots and their relationship to the exhaustive
+17-row AVAIL registry. Alternative launchers and wrappers are not unique
+workers. Seven gap expressions (including the two FLOW signal loops)
+are explicit; separate diagnostics are not falsely classified as local
+heartbeats. This is a scoped lexical guard, not a proof of all async
+work across the Rust call graph. Extra or missing named launch sites
+and absent/duplicate AVAIL renderer rows fail architecture tests.
+Queue estimates/dead letters for the additional workers and broader
+launch coverage remain open.
+
+OPS-02: the existing anonymous trace detail gains a bounded chronological
+SQLx timeline, with interval union rather than sum as the observed HTTP
+wall-time lower bound. Overlap, gaps, unmeasured spans, out-of-root
+intervals and zero-duration roots are handled without fabricating a
+database execution attribution. The archive, 128-trace ring, 8-span
+limit, authentication and retention remain unchanged. No new tracing
+or frontend dependency. Existing real PG operator browser acceptance
+checks the 17 rows and continues to exercise the stored traces.
+Exact-head CI and actual browser review remain required.
+
+Main/VPS untouched.

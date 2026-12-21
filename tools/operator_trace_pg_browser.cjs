@@ -30,9 +30,23 @@ const { chromium } = require('playwright');
       const workers = page.locator('section[aria-labelledby="worker-readiness"]');
       assert.ok(await workers.isVisible());
       const maintenance = ['security-cleanup', 'preference-cleanup', 'analytics-retirement', 'contextual-build'];
+      const auxiliary = ['ranking', 'achievements', 'referral', 'social-notifications',
+        'support-cleanup', 'moderation-bell'];
       assert.deepEqual(await workers.locator('[data-worker]').evaluateAll(
         rows => rows.map(row => row.getAttribute('data-worker')),
-      ), ['moderation', 'covers', 'import', 'schedule', 'guest-prefix', 'chapter-seo', 'scheduled-tariff', ...maintenance]);
+      ), ['moderation', 'covers', 'import', 'schedule', 'guest-prefix', 'chapter-seo',
+        'scheduled-tariff', ...maintenance, ...auxiliary]);
+      for (const key of auxiliary) {
+        const row = workers.locator(`[data-worker="${key}"]`);
+        assert.ok(await row.isVisible());
+        const text = await row.innerText();
+        assert.ok(text.includes('Запущен в текущем процессе') ||
+          text.includes('Не выполнены условия запуска') ||
+          text.includes('Отключён настройкой'), 'auxiliary startup evidence missing: ' + key);
+        if (text.includes('Запущен в текущем процессе')) {
+          assert.ok(text.includes('Завершено циклов'));
+        }
+      }
       for (const key of maintenance) {
         const row = workers.locator(`[data-worker="${key}"]`);
         assert.ok((await row.innerText()).includes('Запущен в текущем процессе'));

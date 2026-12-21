@@ -506,6 +506,17 @@ async fn main() -> Result<(), Box<dyn Error>> {
     book_schedule_worker::record_startup(schedule_mode, pending_scheduled_release_worker.is_some());
     guest_prefix_bootstrap::record_startup(guest_prefix_mode, pending_guest_prefix.is_some());
     worker_runtime::record_chapter_seo_startup(seo_worker_requested, pending_seo_worker.is_some());
+    worker_runtime::record_auxiliary_startup(
+        [
+            (Worker::Ranking, pending_ranking_consumer.is_some()),
+            (Worker::Achievements, pending_achievements_consumer.is_some()),
+            (Worker::Referral, pending_referral_consumer.is_some()),
+            (Worker::SocialNotifications, pending_social_notifications.is_some()),
+            (Worker::SupportCleanup, pending_support_cleanup.is_some()),
+            (Worker::ModerationBell, pending_overdue_bell.is_some()),
+        ],
+        bell_delivery_enabled,
+    );
     let listener = tokio::net::TcpListener::bind(address).await?;
     // Bounded background task, fenced by PostgreSQL SKIP LOCKED and lease_epoch.
     let _cover_worker = if let Some((catalog, storage)) = pending_cover_worker {
@@ -549,8 +560,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
             tor_web::chapter_import_worker::start_chapter_import_worker_background(catalog, storage)
         }
     });
-    // C completion events remain durable if the server restarts.
-    // Only the authenticated PostgreSQL runtime consumes them.
+    // Only authenticated PostgreSQL consumes durable completion events.
     let _ranking_consumer =
         pending_ranking_consumer.map(tor_web::ranking_consumer::start_rankings_consumer);
     let _achievements_consumer = pending_achievements_consumer

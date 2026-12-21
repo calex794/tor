@@ -19,10 +19,16 @@ pub enum Worker {
     PreferenceCleanup,
     AnalyticsRetirement,
     ContextualBuild,
+    Ranking,
+    Achievements,
+    Referral,
+    SocialNotifications,
+    SupportCleanup,
+    ModerationBell,
 }
 
 impl Worker {
-    pub(crate) const ALL: [Self; 11] = [
+    pub(crate) const ALL: [Self; 17] = [
         Self::Moderation,
         Self::Covers,
         Self::Import,
@@ -34,6 +40,12 @@ impl Worker {
         Self::PreferenceCleanup,
         Self::AnalyticsRetirement,
         Self::ContextualBuild,
+        Self::Ranking,
+        Self::Achievements,
+        Self::Referral,
+        Self::SocialNotifications,
+        Self::SupportCleanup,
+        Self::ModerationBell,
     ];
 }
 
@@ -158,6 +170,19 @@ pub fn record_startup(worker: Worker, stopped: bool, requested: bool, ready: boo
     });
 }
 
+/// Startup evidence for the authenticated auxiliary consumers. The caller
+/// supplies actual prepared repositories, not a second configuration read.
+pub fn record_auxiliary_startup(states: [(Worker, bool); 6], bell_requested: bool) {
+    for (worker, ready) in states {
+        let (stopped, requested) = if worker == Worker::ModerationBell {
+            (!bell_requested, bell_requested)
+        } else {
+            (false, ready)
+        };
+        record_startup(worker, stopped, requested, ready);
+    }
+}
+
 pub fn record_chapter_seo_startup(requested: bool, ready: bool) {
     record_startup(Worker::ChapterSeo, !requested, requested, ready);
 }
@@ -209,6 +234,13 @@ pub(crate) fn snapshot() -> [Observation; Worker::ALL.len()] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn registry_is_dense_and_unique() {
+        for (index, worker) in Worker::ALL.iter().enumerate() {
+            assert_eq!(*worker as usize, index);
+        }
+    }
 
     #[test]
     fn startup_does_not_invent_running_worker() {

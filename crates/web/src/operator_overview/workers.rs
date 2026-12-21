@@ -114,6 +114,19 @@ pub(super) fn render(snapshot: &Snapshot) -> String {
          <h2 id=\"worker-readiness\">Готовность фоновых обработчиков</h2>
          <p>Локальные наблюдения запуска и циклов. Не проверяют другие процессы или доступность S3.</p>",
     );
+    let count = |status| snapshot.runtime.iter().filter(|row| row.status == status).count();
+    write!(
+        html,
+        "<p>Реестр AVAIL: {}. Запуск отмечен: {}. Отключены: {}. Нет условий запуска: {}. Проверка не пройдена: {}. Готовы, запуск не подтверждён: {}. Нет свидетельства: {}.</p>",
+        Worker::ALL.len(),
+        count(Status::Started),
+        count(Status::StoppedByConfig),
+        count(Status::DependenciesMissing),
+        count(Status::ReadinessUnavailable),
+        count(Status::Ready),
+        count(Status::Unknown),
+    )
+    .expect("write String");
     for worker in Worker::ALL {
         let row = &snapshot.runtime[worker as usize];
         let (key, name, dependencies, limit, queue) = match worker {
@@ -206,6 +219,52 @@ pub(super) fn render(snapshot: &Snapshot) -> String {
                 "Локальные циклы; число открытых глав и лимиты определяются PostgreSQL."
                     .to_owned(),
             ),
+            Worker::Ranking => (
+                "ranking",
+                "Доставка событий рейтинга",
+                "Авторизация, PostgreSQL, подтверждённые завершения глав",
+                180,
+                "Размер очереди не измеряется; успешный проход не равен новому рейтингу."
+                    .to_owned(),
+            ),
+            Worker::Achievements => (
+                "achievements",
+                "Доставка достижений",
+                "Авторизация, PostgreSQL, журнал завершений",
+                180,
+                "Размер очереди не измеряется в этом разделе.".to_owned(),
+            ),
+            Worker::Referral => (
+                "referral",
+                "Восстановление реферальных регистраций",
+                "Авторизация, PostgreSQL, журнал регистраций",
+                180,
+                "Размер очереди не измеряется; выбранные события не равны новым зачислениям."
+                    .to_owned(),
+            ),
+            Worker::SocialNotifications => (
+                "social-notifications",
+                "Доставка уведомлений сайта",
+                "Авторизация, PostgreSQL, события и квитанции доставки",
+                180,
+                "Размер очереди не измеряется; подтверждение чтения не проверяется."
+                    .to_owned(),
+            ),
+            Worker::SupportCleanup => (
+                "support-cleanup",
+                "Очистка просроченных обращений поддержки",
+                "Авторизация, PostgreSQL",
+                3900,
+                "Период один час, до 200 записей за проход.".to_owned(),
+            ),
+            Worker::ModerationBell => (
+                "moderation-bell",
+                "Уведомления о просроченной модерации",
+                "Явное включение, авторизация, PostgreSQL, журнал наблюдений",
+                180,
+                "Только внутренние уведомления. Размер очереди не измеряется."
+                    .to_owned(),
+            ),
             Worker::ChapterSeo => (
                 "chapter-seo",
                 "Подготовка индексации глав",
@@ -237,6 +296,14 @@ pub(super) fn render(snapshot: &Snapshot) -> String {
         }
         maintenance::render(&mut html, row);
         let warning = stale(now, row, limit) || row.consecutive_errors >= 3;
+        if let Some(active) = row.active {
+            write!(
+                html,
+                "<p>Текущий цикл начат: {}</p>",
+                age(now, Some(active)),
+            )
+            .expect("write String");
+        }
         if warning {
             html.push_str("<p role=\"alert\">Длительное отсутствие завершения цикла или повторные ошибки; требуется проверка.</p>");
         }
@@ -278,6 +345,8 @@ mod tests {
             queues: Queues::default(),
         });
         assert!(text.contains("Готовность фоновых обработчиков"));
+        assert_eq!(text.matches("data-worker=").count(), Worker::ALL.len());
+        assert!(text.contains("Нет свидетельства: 17"));
         assert!(!text.contains("user_id"));
         assert!(text.contains("Нет локального свидетельства запуска"));
     }

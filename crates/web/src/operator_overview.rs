@@ -251,8 +251,48 @@ fn render(snapshot: &Overview) -> Html<String> {
 
     let flow = flow::render(snapshot.flow.as_deref(), snapshot.flow_capture);
     let workers = workers::render(&snapshot.workers);
+    // Only observed warnings are promoted. Missing evidence is listed separately;
+    // no global "healthy" verdict is inferred from a quiet or disabled component.
+    let mut attention = String::new();
+    if snapshot.pg == PgHealth::Unavailable {
+        attention.push_str("<li><a href=\"#pg\">PostgreSQL: проверка готовности не прошла</a></li>");
+    }
+    if pump_status.warning {
+        attention.push_str("<li><a href=\"#jobs\">RIL: требуется проверка</a></li>");
+    }
+    if cover_status.warning {
+        attention.push_str("<li><a href=\"#images\">Обложки: требуется проверка</a></li>");
+    }
+    if snapshot.cdn_queue.as_ref().is_some_and(|queue| {
+        queue.stale_reserved > 0
+            || queue.overdue_removal > 0
+            || queue.overdue_purge > 0
+            || queue.repeated_attempts > 0
+    }) {
+        attention.push_str("<li><a href=\"#cdn\">CDN: просроченные операции или повторы</a></li>");
+    }
+    if snapshot.trace_delivery.as_ref().is_some_and(|counts| counts.failed > 0 || counts.dropped > 0) {
+        attention.push_str("<li><a href=\"#trace\">Трассы: с запуска зафиксированы потери или ошибки</a></li>");
+    }
+    let attention = if attention.is_empty() {
+        "<p>В этих измерениях нет выявленных предупреждений. Это не подтверждает доступность всех компонентов.</p>".to_owned()
+    } else {
+        format!("<ul>{attention}</ul>")
+    };
+    let missing = [
+        ("Очередь RIL", snapshot.ril_queue.is_none()),
+        ("Очередь обложек", snapshot.cover_queue.is_none()),
+        ("Очередь CDN", snapshot.cdn_queue.is_none()),
+        ("FLOW", snapshot.flow.is_none()),
+        ("Доставка трасс", snapshot.trace_delivery.is_none()),
+    ]
+    .into_iter()
+    .filter_map(|(name, absent)| absent.then_some(name))
+    .collect::<Vec<_>>()
+    .join(", ");
+    let missing = if missing.is_empty() { "нет" } else { &missing };
     let html = format!(
-        "<div class=\"grid\">
+        "<section class=\"card\" aria-labelledby=\"attention\"><h2 id=\"attention\">Сигналы для проверки</h2>{attention}<p>Нет измерения: {missing}.</p><p><a href=\"#worker-readiness\">Готовность и циклы фоновых обработчиков</a></p></section><div class=\"grid\">
         <section class=\"card\" aria-labelledby=\"pg\"><h2 id=\"pg\">PostgreSQL</h2><p>{pg_text}</p><p class=\"muted\">Проверяется фактическая схема и доступность данных сайта. Это не измерение задержек всех запросов.</p></section>
         <section class=\"card\" aria-labelledby=\"system\"><h2 id=\"system\">Ресурсы процесса TOR</h2><dl><dt>Оперативная память (RSS)</dt><dd>{resident}</dd><dt>Накопленное время CPU</dt><dd>{cpu}</dd><dt>Загрузка CPU между просмотрами</dt><dd>{cpu_share}</dd></dl><p class=\"muted\">Только процесс сайта, не весь сервер. На системах без /proc данные недоступны; 100% означает одно полностью занятое ядро.</p></section>
         <section class=\"card\" aria-labelledby=\"http\"><h2 id=\"http\">HTTP с запуска процесса</h2><dl><dt>Завершено запросов</dt><dd>{}</dd><dt>Ответы 4xx</dt><dd>{}</dd><dt>Ответы 5xx</dt><dd>{}</dd><dt>Медленнее одной секунды</dt><dd>{}</dd></dl><p class=\"muted\">Коды 4xx могут быть обычными отказами доступа; это не обязательно ошибка сервера.</p></section>
