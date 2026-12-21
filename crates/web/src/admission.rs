@@ -63,12 +63,19 @@ impl Gate {
     }
 }
 
-pub fn from_environment(router: Router) -> Result<Router, &'static str> {
+pub fn from_environment(
+    router: Router,
+    backgrounds: &mut crate::flow_runtime::Backgrounds,
+) -> Result<Router, &'static str> {
     let mode = match std::env::var("TOR_ADMISSION_MODE") {
         Ok(value) => Mode::parse(&value)?,
         Err(std::env::VarError::NotPresent) => Mode::Off,
         Err(_) => return Err("Invalid TOR_ADMISSION_MODE"),
     };
+    counters::set_startup_mode(mode);
+    if mode == Mode::Observe {
+        backgrounds.extend([tokio::spawn(counters::report_windows())]);
+    }
     let secure = std::env::var("TOR_PUBLIC_ORIGIN").is_ok_and(|s| s.starts_with("https://"));
     Ok(Gate::default().attach(router, mode, secure))
 }

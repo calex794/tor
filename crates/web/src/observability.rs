@@ -320,6 +320,9 @@ mod tests {
         let response = endpoint(headers(&secret), Some(&secret), &metrics);
         let body = to_bytes(response.into_body(), 100_000).await.unwrap();
         let text = String::from_utf8(body.to_vec()).unwrap();
+        assert!(text.contains("tor_admission_observe "));
+        assert_eq!(text.matches("tor_admission_total{").count(), 20);
+        assert!(!text.contains(&secret));
         assert!(text.contains("tor_auth_login_outcomes_total{outcome=\"lookup_unavailable\"}"));
         assert!(text.contains("tor_auth_login_outcomes_total{outcome=\"rate_limited\"}"));
         for forbidden in ["email=", "user_id", "cookie=", "request_id", "sql_text"] {

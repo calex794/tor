@@ -592,7 +592,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
             .flatten(),
     );
     // Current VPS releases replace the TOR binary, not Nginx configuration.
-    let app = tor_web::admission::from_environment(app)?;
+    let app = tor_web::admission::from_environment(app, &mut backgrounds)?;
     // Apply the cheap scanner guard after all routes and FLOW wrappers merge.
     let app = tor_web::flow_runtime::scanner_guard::protect(app);
     tor_web::flow_runtime::serve(listener, app, html_collector, observations, backgrounds).await?;
