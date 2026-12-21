@@ -642,7 +642,10 @@ async fn a_03_admission_prioritizes_verified_session_but_checks_revocation_http_
     assert!(accounts.revoke_session(&digest).await.unwrap());
     let revoked = send(&app, library(&jar)).await;
     assert_eq!(revoked.status(), StatusCode::SEE_OTHER);
-    assert_eq!(revoked.headers()[header::LOCATION], "/login?next=/me/library");
+    assert_eq!(
+        revoked.headers()[header::LOCATION],
+        "/login?next=/me/library"
+    );
     let cold = send(&app, library(&jar)).await;
     assert_eq!(cold.status(), StatusCode::SERVICE_UNAVAILABLE);
     for task in busy {
