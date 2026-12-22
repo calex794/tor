@@ -1,9 +1,9 @@
 //! Explicit opt-in. Never log key bytes or parse them on request paths.
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use std::env::VarError;
-use tor_recommendations::domain::flow_engine::witness::{Key, Keyring};
+use tor_recommendations::domain::flow_engine::{audience::AccountReachKey, witness::{Key, Keyring}};
 
-fn key(value: &str) -> Option<Key> {
+fn material(value: &str) -> Option<(u32, [u8; 32])> {
     let (id, encoded) = value.split_once(':')?;
     if encoded.len() != 43 {
         return None;
@@ -12,7 +12,33 @@ fn key(value: &str) -> Option<Key> {
     if URL_SAFE_NO_PAD.encode(&bytes) != encoded {
         return None;
     }
-    Key::new(id.parse().ok()?, bytes.try_into().ok()?)
+    Some((id.parse().ok()?, bytes.try_into().ok()?))
+}
+
+fn key(value: &str) -> Option<Key> {
+    let (version, secret) = material(value)?;
+    Key::new(version, secret)
+}
+
+fn separate_key(value: &str, active: &str, previous: Option<&str>) -> Option<AccountReachKey> {
+    let (version, secret) = material(value)?;
+    for witness in [Some(active), previous].into_iter().flatten() {
+        if material(witness)?.1 == secret {
+            return None;
+        }
+    }
+    AccountReachKey::new(version, secret)
+}
+
+pub(super) fn reach_key() -> Option<AccountReachKey> {
+    if std::env::var("TOR_FLOW_REACH_ENABLED").as_deref() != Ok("1") {
+        return None;
+    }
+    separate_key(
+        &std::env::var("TOR_FLOW_REACH_ACTIVE_KEY").ok()?,
+        &std::env::var("TOR_FLOW_COMPACT_ACTIVE_KEY").ok()?,
+        std::env::var("TOR_FLOW_COMPACT_PREVIOUS_KEY").ok().as_deref(),
+    )
 }
 
 fn settings(active: &str, previous: Option<&str>) -> Option<Keyring> {
@@ -81,6 +107,17 @@ pub(super) fn reading_keys() -> Option<Keyring> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reach_secret_must_differ_from_both_witness_keys() {
+        let reach = format!("3:{}", URL_SAFE_NO_PAD.encode([3; 32]));
+        let active = format!("1:{}", URL_SAFE_NO_PAD.encode([1; 32]));
+        let reused = format!("2:{}", URL_SAFE_NO_PAD.encode([3; 32]));
+        assert!(separate_key(&reach, &active, None).is_some());
+        assert!(separate_key(&reach, &reused, None).is_none());
+        assert!(separate_key(&reach, &active, Some(&reused)).is_none());
+        assert!(separate_key("", &active, None).is_none());
+    }
 
     #[test]
     fn explicit_mode_overrides_old_shadow_switch_and_rejects_unknown() {

@@ -152,6 +152,14 @@ async fn run(
             ) {
                 tracing::warn!("FLOW compact hourly cleanup incomplete");
             }
+            if !matches!(
+                tokio::time::timeout(STEP_LIMIT, async {
+                    store.refresh_reach().await?;
+                    store.prune_reach().await
+                }).await, Ok(Ok(_))
+            ) {
+                tracing::warn!("FLOW account reach maintenance incomplete");
+            }
             next_prune = tokio::time::Instant::now() + PRUNE_PERIOD;
         }
     }

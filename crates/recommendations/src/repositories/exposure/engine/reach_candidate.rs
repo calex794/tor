@@ -1,4 +1,4 @@
-//! Candidate grouped storage for account reach; no installed schema or live caller.
+//! One grouped writer for the isolated fixture and installed account reach.
 //! The caller owns receipt idempotency, exact counters and rollback.
 use super::*;
 use crate::domain::{
@@ -85,7 +85,26 @@ impl PgFlowEngine {
         tx: &mut Transaction<'_, Postgres>,
         pages: &[AccountReachProjection],
     ) -> Result<usize, ExposureError> {
-        let groups = coalesce(pages)?;
+        Self::write_reach(tx, pages, false).await
+    }
+
+    pub(super) async fn write_reach(
+        tx: &mut Transaction<'_, Postgres>,
+        pages: &[AccountReachProjection],
+        installed: bool,
+    ) -> Result<usize, ExposureError> {
+        let mut groups = coalesce(pages)?;
+        if installed && !groups.is_empty() {
+            // Invalidated generations cannot come back after a delayed replay.
+            let floor: i64 = sqlx::query_scalar(
+                "SELECT GREATEST(valid_from_ms,
+                 (floor(extract(epoch FROM now())/86400)::bigint+1-keep_days)*86400000)
+                 FROM public.flow_reach_policy WHERE singleton",
+            ).fetch_one(&mut **tx).await?;
+            groups.retain(|(day, _, _), _| *day >= floor);
+        }
+        let prefix = if installed { "public.flow_reach_" } else { "flow_reach_candidate." };
+        let touched = if installed { ",updated_at=clock_timestamp()" } else { "" };
         if groups.is_empty() {
             return Ok(0);
         }
@@ -96,12 +115,12 @@ impl PgFlowEngine {
 
         // All writers serialize first on the same ordered coverage keys.
         // This also fences concurrent creation of previously absent sketches.
-        let coverage = sqlx::query(
-            "INSERT INTO flow_reach_candidate.coverage(day_ms,scope,domain,covered_views)
+        let coverage = sqlx::query(sqlx::AssertSqlSafe(format!(
+            "INSERT INTO {prefix}coverage AS coverage(day_ms,scope,domain,covered_views)
              SELECT * FROM unnest($1::bigint[],$2::bigint[],$3::bigint[],$4::bigint[])
              ORDER BY 1,2,3 ON CONFLICT(day_ms,scope,domain) DO UPDATE
-             SET covered_views=coverage.covered_views+excluded.covered_views",
-        )
+             SET covered_views=coverage.covered_views+excluded.covered_views{touched}",
+        )))
         .bind(&incoming.days)
         .bind(&incoming.scopes)
         .bind(&incoming.domains)
@@ -111,11 +130,11 @@ impl PgFlowEngine {
         if coverage.rows_affected() != groups.len() as u64 {
             return Err(ExposureError::Unavailable);
         }
-        let inserted = sqlx::query(
-            "INSERT INTO flow_reach_candidate.sketch(day_ms,scope,domain,bytes)
+        let inserted = sqlx::query(sqlx::AssertSqlSafe(format!(
+            "INSERT INTO {prefix}sketch(day_ms,scope,domain,bytes)
              SELECT * FROM unnest($1::bigint[],$2::bigint[],$3::bigint[],$4::bytea[])
              ORDER BY 1,2,3 ON CONFLICT DO NOTHING",
-        )
+        )))
         .bind(&incoming.days)
         .bind(&incoming.scopes)
         .bind(&incoming.domains)
@@ -127,12 +146,12 @@ impl PgFlowEngine {
             return Ok(inserted);
         }
 
-        let rows: Vec<(i64, i64, i64, Vec<u8>)> = sqlx::query_as(
+        let rows: Vec<(i64, i64, i64, Vec<u8>)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "SELECT s.day_ms,s.scope,s.domain,s.bytes
-             FROM flow_reach_candidate.sketch s
+             FROM {prefix}sketch s
              JOIN unnest($1::bigint[],$2::bigint[],$3::bigint[]) k(day_ms,scope,domain)
              USING(day_ms,scope,domain) ORDER BY s.day_ms,s.scope,s.domain FOR UPDATE OF s",
-        )
+        )))
         .bind(&incoming.days)
         .bind(&incoming.scopes)
         .bind(&incoming.domains)
@@ -154,12 +173,12 @@ impl PgFlowEngine {
             }
         }
         if !changed.days.is_empty() {
-            let updated = sqlx::query(
-                "UPDATE flow_reach_candidate.sketch s SET bytes=k.bytes
+            let updated = sqlx::query(sqlx::AssertSqlSafe(format!(
+                "UPDATE {prefix}sketch s SET bytes=k.bytes
                  FROM unnest($1::bigint[],$2::bigint[],$3::bigint[],$4::bytea[])
                  k(day_ms,scope,domain,bytes)
                  WHERE (s.day_ms,s.scope,s.domain)=(k.day_ms,k.scope,k.domain)",
-            )
+            )))
             .bind(&changed.days)
             .bind(&changed.scopes)
             .bind(&changed.domains)

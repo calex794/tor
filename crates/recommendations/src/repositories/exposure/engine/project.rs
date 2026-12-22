@@ -1,4 +1,5 @@
 use super::*;
+use crate::domain::{flow_engine::audience::project_admitted, reach_sketch::ReachSketch};
 use std::collections::BTreeMap;
 
 impl PgFlowEngine {
@@ -59,10 +60,10 @@ impl PgFlowEngine {
         // Page locks already fence admission. Keep the original eight-receipt
         // per-page bound, and retain admission order inside each page.
         let rows = sqlx::query(
-            "SELECT d.digest,r.sequence,r.rendered,r.viewed,r.clicked
+            "SELECT d.digest,r.sequence,r.rendered,r.viewed,r.clicked,r.reach_claim
              FROM unnest($1::bytea[]) AS d(digest)
              CROSS JOIN LATERAL (
-                 SELECT sequence,rendered,viewed,clicked,ordinal
+                 SELECT sequence,rendered,viewed,clicked,ordinal,reach_claim
                  FROM public.flow_engine_receipts
                  WHERE page=d.digest AND NOT applied ORDER BY ordinal LIMIT 8 FOR UPDATE
              ) r ORDER BY d.digest,r.ordinal",
@@ -75,6 +76,7 @@ impl PgFlowEngine {
             by_page.entry(fixed(&row, "digest")?).or_default().push(row);
         }
         let mut rollups: BTreeMap<i64, (Vec<CardObservation>, Vec<Counts>)> = BTreeMap::new();
+        let mut reach = Vec::new();
         let mut receipt_pages = Vec::new();
         let mut sequences = Vec::new();
         let mut applied_counts = Vec::new();
@@ -91,7 +93,27 @@ impl PgFlowEngine {
             if applied != page.pending.min(8) {
                 return Err(ExposureError::Unavailable);
             }
-            let result = projection::project(page.cards, page.masks, !page.registered, &receipts)?;
+            let mut identified = false;
+            for row in &rows {
+                identified |= row.try_get::<Option<&[u8]>, _>("reach_claim")?.is_some();
+            }
+            let result = if identified {
+                let mut admitted = Vec::with_capacity(rows.len());
+                for (row, mask) in rows.iter().zip(receipts) {
+                    let claim = row.try_get::<Option<&[u8]>, _>("reach_claim")?
+                        .map(ReachSketch::decode).transpose().map_err(|_| ExposureError::Unavailable)?;
+                    admitted.push((mask, claim));
+                }
+                let mut projected = project_admitted(page.witness.issued_ms, &cards, page.masks, !page.registered, &admitted)?;
+                let result = projection::Projection {
+                    masks: projected.exact.masks,
+                    deltas: std::mem::take(&mut projected.exact.deltas),
+                };
+                reach.push(projected);
+                result
+            } else {
+                projection::project(page.cards, page.masks, !page.registered, &receipts)?
+            };
             let bucket = page.witness.issued_ms - page.witness.issued_ms % 3_600_000;
             let (batch_cards, batch_deltas) = rollups.entry(bucket).or_default();
             batch_cards.extend(cards);
@@ -116,9 +138,12 @@ impl PgFlowEngine {
         for (bucket, (cards, deltas)) in rollups {
             rollup::apply(tx, bucket, &cards, &deltas).await?;
         }
+        if !reach.is_empty() {
+            Self::write_reach(tx, &reach, true).await?;
+        }
         if !sequences.is_empty() {
             let updated = sqlx::query(
-                "UPDATE public.flow_engine_receipts r SET applied=true
+                "UPDATE public.flow_engine_receipts r SET applied=true,reach_claim=NULL
                  FROM unnest($1::bytea[],$2::smallint[]) x(page,sequence)
                  WHERE (r.page,r.sequence)=(x.page,x.sequence) AND NOT r.applied",
             )
