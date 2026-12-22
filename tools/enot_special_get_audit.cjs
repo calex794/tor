@@ -1,4 +1,5 @@
 'use strict';
+const { manualVisualReviewEnabled } = require('./manual_visual_review.cjs');
 // Visual evidence only, from real disposable PG HTTP fixtures.
 // Credentials remain in the child process; no URLs, cookie values, or HTML in logs.
 const assert=require('node:assert/strict');
@@ -53,10 +54,10 @@ async function capturePage(page,id,actual,width,height){
   await fs.mkdir(out,{recursive:true});
   const slug=id.replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
   const filename='enot-special-'+(width===1440?'desktop':'mobile')+'-'+slug+'.png';
-  await page.screenshot({path:path.join(out,filename),fullPage:false,
+  if (manualVisualReviewEnabled()) await page.screenshot({path:path.join(out,filename),fullPage:false,
     mask:[page.locator('input[type=password]')],animations:'disabled',timeout:5000});
   // stderr: the S037 test consumes stdout as the exact confirmation form.
-  console.error('ENOT_UI_SPECIAL '+JSON.stringify({screen_id:'GET '+id,width,height,filename,result:'captured'}));
+  console.error('ENOT_UI_SPECIAL '+JSON.stringify({screen_id:'GET '+id,width,height,...(manualVisualReviewEnabled()?{filename}:{}),result:manualVisualReviewEnabled()?'captured':'layout_checked'}));
 }
 async function assertSharedStyles(page){
   const found=await page.evaluate(()=>{

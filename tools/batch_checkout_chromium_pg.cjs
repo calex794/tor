@@ -1,3 +1,4 @@
+const { manualVisualReviewEnabled } = require('./manual_visual_review.cjs');
 // S035: real Chromium native forms and disposable PostgreSQL 18 checkout.
 const { setFixtureDisplayName } = require('./browser_profile_fixture.cjs');
 // Only tor_ci on loopback is permitted. No external funding or real purchases.
@@ -121,7 +122,7 @@ async function device(browser, seller, name, width, height) {
     for (const { chapter } of chapters) {
       await page.locator('input[name="chapter_' + chapter + '"]').check();
     }
-    await page.screenshot({
+    if (manualVisualReviewEnabled()) await page.screenshot({
       path: path.join(shots, 's035-' + name + '-select.png'), fullPage: true
     });
     const select = page.waitForResponse(r =>
@@ -142,7 +143,7 @@ async function device(browser, seller, name, width, height) {
       name + ': confirmation overflows viewport');
     const form = await page.locator('form[action$="/buy-chapters"]')
       .evaluate(element => Object.fromEntries(new FormData(element)));
-    await page.screenshot({
+    if (manualVisualReviewEnabled()) await page.screenshot({
       path: path.join(shots, 's035-' + name + '-confirm.png'), fullPage: true
     });
     const buy = page.waitForResponse(r =>
