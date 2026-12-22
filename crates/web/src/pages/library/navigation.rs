@@ -155,7 +155,8 @@ mod tests {
         };
         let html = attach_counts(render("saved", None), Some(&counts));
         assert_eq!(html.matches("data-library-count=").count(), 12);
-        assert!(html.contains(r#"data-library-count="saved" aria-hidden="true" title="Всего">31</span>"#));
+        assert!(html
+            .contains(r#"data-library-count="saved" aria-hidden="true" title="Всего">31</span>"#));
         assert!(html.contains(r#"data-library-count="updates" aria-hidden="true" title="Непрочитанные главы">99+</span>"#));
         assert!(!html.contains("<!--LIBRARY_NAV_COUNT:"));
         let unavailable = attach_counts(render("saved", None), None);

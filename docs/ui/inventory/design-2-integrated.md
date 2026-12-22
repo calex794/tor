@@ -46,3 +46,25 @@ Layout links retain valid purchase and update cursors.
 The C08 fixture asserts exact saved/all/favorite/read/empty values, no
 history from manual state, live age/hold and wrong/revoked-session gates.
 New exact-head CI and representative large-library timing remain pending.
+
+## Final public Team attribution slice
+The reviewed S028 public book-to-book shelf already exposes eligible
+associated published books; the new named profile association does not
+change that existing behavior. Private roster, invitations, descriptions
+and analytics remain private. Additive migration 202999219561 makes
+named publication default off and per-Book credit default absent.
+A Team owner explicitly publishes only the name; each current Book owner
+independently authorizes the named association of their own linked book.
+Detach/re-attach and owner transfer clear stale credit via DB triggers.
+Live actor/session, team membership, active canonical Book-owner role,
+and locks are checked on each write. Existing Book ACL and monetary
+facts are unchanged. One private POST on the existing Team-books
+screen, RIL/EDGE registration and counts synchronized. Public profiles
+show at most 12 named teams and six eligible credited books each, no
+roster and no new public route. Member affiliation without a visible
+approved credit is not shown. This conservative publication policy is
+the implementation of the explicit-permission requirement, not a grant
+of publicity to all historical teams. Existing S028 disposable tests
+exercise actual owner/member consent, unauthorized writes, age exclusion,
+unpublish and detach; exact-head CI still required.
+Applied the five observed library Rustfmt hunks in the same candidate.

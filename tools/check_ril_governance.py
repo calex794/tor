@@ -2630,6 +2630,37 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
                 and "session_token_digest(&token)" in evidence
                 and "session_actor(&digest)" in evidence
             )
+        elif (entry["source"] == "crates/web/src/auth/teams.rs"
+              and entry["handler"] == "publication::save"
+              and entry["template"] == "/me/teams/{id}/publication"):
+            publication_repo = _strip_comments(_production(
+                (root / "crates/books/src/repositories/translation_team_publication.rs")
+                .read_text(encoding="utf-8")))
+            compact_body = re.sub(r"\s+", "", body)
+            compact_repo = re.sub(r"\s+", "", publication_repo)
+            scoped = (
+                policy == "scoped" and entry["method"] == "POST"
+                and all(marker in compact_body for marker in (
+                    "s.cookies.session_token(&headers)",
+                    "session_token_digest(&token)",
+                    "s.accounts.active_session_user(&digest).await",
+                    ".set_team_public(actor,&digest,team_id,public).await",
+                    ".set_book_credit(actor,&digest,team_id,book,public).await",
+                ))
+                and compact_repo.count("self.live_transaction(actor,digest).await?") == 2
+                and all(marker in publication_repo for marker in (
+                    "u.id=$1 AND u.account_state='active' AND s.token_hash=$2::bytea",
+                    "s.revoked_at IS NULL AND s.expires_at>now() FOR SHARE OF u,s",
+                    "WHERE id=$2 AND owner_user_id=$1",
+                    "m.team_id=t.id AND m.user_id=$1",
+                    "WHERE b.id=$2 AND b.owner_user_id=$1",
+                    "m.user_id=$1 AND m.role='owner' AND m.is_active",
+                    "FOR UPDATE OF b",
+                    "WHERE team_id=$2 AND book_id=$3 AND is_active",
+                    ".bind(actor)",
+                    ".bind(digest.as_slice())",
+                ))
+            )
         elif entry["source"] == "crates/web/src/auth/teams.rs":
             # A-04: the verified session actor is bound to one Team service.
             # Check the reviewed service source as well as each HTTP caller:

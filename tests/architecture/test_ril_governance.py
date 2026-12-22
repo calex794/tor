@@ -670,6 +670,22 @@ class RilGovernanceTests(unittest.TestCase):
         )
         self.assert_detected("missing actor-bound scoped repository call")
 
+    def test_team_publication_requires_actor_bound_owner(self):
+        self.mutate(
+            "crates/web/src/auth/teams/publication.rs",
+            ".set_team_public(actor, &digest, team_id, public)",
+            ".set_team_public(7, &digest, team_id, public)",
+        )
+        self.assert_detected("missing actor-bound scoped repository call")
+
+    def test_team_publication_requires_book_owner(self):
+        self.mutate(
+            "crates/books/src/repositories/translation_team_publication.rs",
+            "WHERE b.id=$2 AND b.owner_user_id=$1",
+            "WHERE b.id=$2",
+        )
+        self.assert_detected("missing actor-bound scoped repository call")
+
     def test_layer_feedback_rejects_unbound_actor(self):
         self.mutate(
             "crates/web/src/auth/layer_storefront.rs",

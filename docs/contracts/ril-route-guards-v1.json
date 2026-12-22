@@ -2398,6 +2398,13 @@
     },
     {
       "method": "POST",
+      "template": "/me/teams/{id}/publication",
+      "source": "crates/web/src/auth/teams.rs",
+      "handler": "publication::save",
+      "policy": "scoped"
+    },
+    {
+      "method": "POST",
       "template": "/me/teams/{id}/books/{book_id}/remove",
       "source": "crates/web/src/auth/teams.rs",
       "handler": "remove_book",

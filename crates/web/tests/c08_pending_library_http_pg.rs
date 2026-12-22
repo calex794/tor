@@ -167,7 +167,9 @@ async fn c_08_pending_deletion_bookmark_survives_in_private_http_and_json() {
     assert_eq!(counts.all_books, 1);
     assert_eq!(counts.history, 0);
     assert_eq!(counts.favorite, 0);
-    assert!(html.contains(r#"data-library-count="saved" aria-hidden="true" title="Всего">1</span>"#));
+    assert!(
+        html.contains(r#"data-library-count="saved" aria-hidden="true" title="Всего">1</span>"#)
+    );
     assert!(html.contains(r#"name="shelf_sort""#));
     assert!(html.contains(r#"name="shelf_age""#));
     assert!(html.contains(&format!("data-library-card-meta=\"{book}\"")));
@@ -333,7 +335,8 @@ async fn c_08_pending_deletion_bookmark_survives_in_private_http_and_json() {
     assert_eq!(counts.read, 1);
     assert_eq!(counts.favorite, 1);
     assert_eq!(counts.history, 0);
-    assert!(favorite_page.contains(r#"data-library-count="favorite" aria-hidden="true" title="Всего">1</span>"#));
+    assert!(favorite_page
+        .contains(r#"data-library-count="favorite" aria-hidden="true" title="Всего">1</span>"#));
     let status_page = body(
         call(
             &app,
@@ -382,7 +385,8 @@ async fn c_08_pending_deletion_bookmark_survives_in_private_http_and_json() {
     assert_eq!(stranger.status(), StatusCode::OK);
     let stranger = body(stranger).await;
     assert!(stranger.contains("Показано на странице: 0"));
-    assert!(stranger.contains(r#"data-library-count="saved" aria-hidden="true" title="Всего">0</span>"#));
+    assert!(stranger
+        .contains(r#"data-library-count="saved" aria-hidden="true" title="Всего">0</span>"#));
     assert_eq!(
         bookmarks
             .navigation_counts(reader, &session_token_digest(&stranger_token))

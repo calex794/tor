@@ -8,7 +8,10 @@ use axum::{
 };
 use std::{collections::HashSet, fmt::Write as _, time::Duration};
 use tor_accounts::services::security::session_token_digest;
-use tor_books::repositories::cover_slots::PgCoverSlots;
+use tor_books::repositories::{
+    cover_slots::PgCoverSlots,
+    translation_team_publication::{PgTeamPublication, PublicTeamCard},
+};
 use tor_commerce::repositories::{
     layer_feedback::PgLayerFeedback,
     layer_storefront::{self, ProfilePackageCard},
@@ -145,7 +148,8 @@ async fn render_profile(
         .map(|token| session_token_digest(&token));
     let search = PgSearch::new(state.accounts.pool().clone()).with_session_digest(digest);
     let collections = PgBookCollections::new(state.accounts.pool().clone());
-    let (books, collections, mut packages) = tokio::join!(
+    let team_publication = PgTeamPublication::new(state.accounts.pool().clone());
+    let (books, collections, mut packages, teams) = tokio::join!(
         tokio::time::timeout(
             Duration::from_secs(1),
             search.public_creator_books(recipient)
@@ -155,7 +159,12 @@ async fn render_profile(
             collections.public_profile_cards(recipient, digest.as_ref())
         ),
         profile_packages(&state, recipient),
+        tokio::time::timeout(
+            Duration::from_secs(1),
+            team_publication.public_profile_cards(recipient, digest.as_ref())
+        ),
     );
+    let teams = teams.ok().and_then(Result::ok).unwrap_or_default();
     let books = books.ok().and_then(Result::ok);
     let collections = collections.ok().and_then(Result::ok);
     // One bounded cover batch for all three shelves (24 + 24 + 24).
@@ -207,7 +216,8 @@ async fn render_profile(
         &covers,
         collections.as_deref(),
         packages.as_deref(),
-    );
+    )
+    .replacen("<!--PUBLIC_PROFILE_TEAMS-->", &public_team_cards(&teams), 1);
     let html = pages::layout("Публичный профиль", "Профиль участника.", &content);
     private_response(html, &cookies)
 }
@@ -287,6 +297,39 @@ fn profile_content(
             render_package_card(&mut html, package, covers);
         }
         html.push_str("</div></section>");
+    }
+    html.push_str("<!--PUBLIC_PROFILE_TEAMS--></div></section>");
+    html
+}
+
+fn public_team_cards(teams: &[PublicTeamCard]) -> String {
+    if teams.is_empty() {
+        return String::new();
+    }
+    let mut html = String::from(
+        r#"<section class="tor-public-panel" aria-labelledby="profile-teams"><h2 id="profile-teams">Команды и совместные проекты</h2><div class="tor-collection-list">"#,
+    );
+    for team in teams {
+        write!(
+            html,
+            r#"<article class="tor-collection-tile" data-public-team="{}"><h3>{}</h3>"#,
+            team.id,
+            pages::escape_html(&team.name)
+        )
+        .expect("String");
+        if !team.projects.is_empty() {
+            html.push_str("<ul>");
+            for (id, title) in &team.projects {
+                write!(
+                    html,
+                    r#"<li data-public-team-project="{id}"><a href="/books/{id}">{}</a></li>"#,
+                    pages::escape_html(title)
+                )
+                .expect("String");
+            }
+            html.push_str("</ul>");
+        }
+        html.push_str("</article>");
     }
     html.push_str("</div></section>");
     html
@@ -408,6 +451,21 @@ mod tests {
         assert!(!empty.contains("profile-packages"));
         assert!(empty.contains("Публичных книг пока нет"));
         assert!(empty.contains("Публичных коллекций пока нет"));
+    }
+
+    #[test]
+    fn named_team_projects_are_escaped_public_links_only() {
+        let html = public_team_cards(&[PublicTeamCard {
+            id: 8,
+            name: "Team <script>".into(),
+            projects: vec![(7, "Book <b>".into())],
+        }]);
+        assert!(html.contains("Team &lt;script&gt;"));
+        assert!(html.contains("Book &lt;b&gt;"));
+        assert!(html.contains(r#"href="/books/7""#));
+        assert!(!html.contains("<script>"));
+        assert!(!html.contains("/me/teams/"));
+        assert!(public_team_cards(&[]).is_empty());
     }
 
     #[test]

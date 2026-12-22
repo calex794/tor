@@ -422,6 +422,7 @@ POST	/me/teams/{id}/books	crates/web/src/auth/teams.rs	add_book	action_review
 POST	/me/teams/{id}/books/{book_id}/remove	crates/web/src/auth/teams.rs	remove_book	action_review	
 POST	/me/teams/{id}/invites	crates/web/src/auth/teams.rs	invite	screen	POST /me/teams/{id}/invites
 POST	/me/teams/{id}/members/{member_id}/remove	crates/web/src/auth/teams.rs	remove_member	action_review	
+POST	/me/teams/{id}/publication	crates/web/src/auth/teams.rs	publication::save	action_review	
 POST	/me/updates/{id}/read-state	crates/web/src/auth.rs	follow_read_state::submit	action_review	
 POST	/moderation/books/{id}/cover-withdraw	crates/web/src/auth/moderation_covers.rs	submit_withdrawal	action_review	
 POST	/moderation/books/{id}/deletion	crates/web/src/auth/moderation_books.rs	review_deletion	action_review	

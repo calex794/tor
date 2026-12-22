@@ -507,6 +507,7 @@ pub fn classify(matched_template: Option<&str>, method: &str) -> RoutePassport {
         (Some("/api/v1/odmen/seo-generations/{id}/rollback"), "POST") => Some(492),
         (Some("/me/library/{id}/preferences"), "POST") => Some(493),
         (Some("/layers/{layer_id}/feedback"), "POST") => Some(494),
+        (Some("/me/teams/{id}/publication"), "POST") => Some(495),
         _ => None,
     };
     index.map_or_else(RoutePassport::unknown, |i| {
