@@ -453,7 +453,9 @@ pub(super) async fn submit(
                         }
                     }
                     let reader_note = if state.paid_reader_available {
-                        format!("<ol>{links}</ol><p><a href=\"/me/purchases\">Мои приобретения</a></p>")
+                        format!(
+                            "<ol>{links}</ol><p><a href=\"/me/purchases\">Мои приобретения</a></p>"
+                        )
                     } else {
                         "<p>Чтение купленных редакций доступно при включённой защищённой читалке.</p>".to_owned()
                     };
