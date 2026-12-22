@@ -80,3 +80,22 @@ baseline exception. New main 8bb3f18bcfffd1673cab4f6e0b2052ce00d57639 (#1919 HLL
 32 changed paths relative to the original base, no overlaps with this
 design tree. Preserve those exact blobs and add current main as second
 parent, without mixing any other open PR. Full exact-head CI still required.
+
+## D2-03 — observed mobile first-viewport repair
+Integration 50934406903 on the synchronized 774f7f67 candidate produced
+artifact 17496355749 (86 responsive PNG) and artifact 17496835282
+(646 real-PG reader/desktop/mobile PNG). Reviewed the 48 home/catalog
+matrix views, 24 library views, eight signed-in visitor profile views,
+and ten author package/team views. These are first-viewport observations,
+not a completed 166-prototype comparison. Home/catalog fixture has two
+uncovered books; visitor profile fixture is empty and author packages are
+drafts. New counts render in the actual library. At 320x844 the first
+saved book is below the viewport because default filters occupy the full
+panel. Use one native details disclosure, default collapsed on desktop
+as well as mobile, open for an active filter or non-default sort.
+The current-page count remains visible. Existing GET parameters, filters,
+archive rights and script-free CSP are unchanged. Unit assertions and
+reader-browser first-card geometry at 320/390, native expand/collapse,
+active-filter and reset behavior added. Fresh exact-head screenshots and
+CI are required. No new features. Remaining filled public package/profile
+visual proof is not supplied by the existing empty/draft snapshots.

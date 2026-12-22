@@ -577,6 +577,29 @@ async function inspect(page, name, where) {
       const shelfCard = page.locator('#saved-books .library-shelf-card').filter({
         has: page.getByRole('link', { name: 'Книга для браузерной приёмки', exact: true })
       });
+      const filterPanel = page.locator('details.library-v10__filter-panel');
+      const filterSummary = filterPanel.locator('summary');
+      assert(await filterPanel.count() === 1 && await filterPanel.getAttribute('open') === null,
+        name + ': default shelf filters must be collapsed');
+      assert(await filterSummary.isVisible(), name + ': native filter summary missing');
+      if (name === 'mobile') {
+        for (const checkWidth of [320, 390]) {
+          await page.setViewportSize({ width: checkWidth, height });
+          await page.evaluate(() => window.scrollTo(0, 0));
+          const box = await shelfCard.boundingBox();
+          assert(box && box.y < height - 20,
+            name + '/' + checkWidth + ': first saved card is pushed below the viewport');
+          await inspectLibraryNoOverflow(page, name + '/' + checkWidth + '/collapsed-filter');
+        }
+        await page.setViewportSize({ width, height });
+      }
+      await filterSummary.click();
+      assert(await filterPanel.getAttribute('open') !== null &&
+        await filterPanel.getByRole('form', { name: 'Фильтры сохранённых книг' }).isVisible(),
+        name + ': native filter disclosure did not open');
+      await inspectLibraryNoOverflow(page, name + '/expanded-filter');
+      await filterSummary.click();
+      assert(await filterPanel.getAttribute('open') === null, name + ': filters did not collapse');
       const preferences = shelfCard.locator('.library-v10__preferences');
       assert(await preferences.locator('select[name="reading_state"]').inputValue() === '',
         name + ': legacy/new bookmark was assigned an invented reading state');
@@ -616,6 +639,8 @@ async function inspect(page, name, where) {
       assert(await shelfCard.isVisible() && await libraryTabs.getByRole('link', { name: 'В планах', exact: true }).getAttribute('aria-current') === 'page', name + ': state shortcut lost');
       await libraryTabs.getByRole('link', { name: 'Избранное', exact: true }).click();
       await page.waitForURL('**/me/library?view=saved&shelf_favorite=1');
+      assert(await filterPanel.getAttribute('open') !== null && await shelfFilters.isVisible(),
+        name + ': active filters must remain expanded');
       assert(await shelfCard.isVisible() && await libraryTabs.getByRole('link', { name: 'Избранное', exact: true }).getAttribute('aria-current') === 'page', name + ': favorite shortcut lost');
       await shelfFilters.getByRole('searchbox').fill('браузерной');
       await shelfFilters.locator('select[name="shelf_state"]').selectOption('planned');
@@ -628,6 +653,8 @@ async function inspect(page, name, where) {
       await inspectLibraryNoOverflow(page, name + '/filtered-shelf');
       await shelfFilters.getByRole('link', { name: 'Сбросить' }).click();
       await page.waitForURL('**/me/library?view=saved');
+      assert(await filterPanel.getAttribute('open') === null,
+        name + ': reset must restore compact filter state');
       await inspect(page, name, 'bookmarked');
       // UI-04: authenticated, script-free library layouts use a native GET
       // selector. Verify the same real bookmark and protected remove form.

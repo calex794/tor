@@ -128,8 +128,17 @@ pub(super) fn filter_form(shelf: ShelfView<'_>) -> String {
             shelf.limit
         )
     };
+    // Native disclosure works with the private script-src 'none' policy.
+    // Keep active search, age, status and non-default sort visible.
+    let open = if shelf.filter.is_active() || shelf.filter.order() != ShelfOrder::Newest {
+        " open"
+    } else {
+        ""
+    };
     format!(
-        r#"<form class="library-v10__shelf-filter" method="get" action="/me/library" aria-label="Фильтры сохранённых книг">
+        r#"<details class="library-v10__filter-panel"{open}>
+        <summary>Поиск и фильтры <span class="library-v10__page-count">Показано на странице: {count}{more}</span></summary>
+        <form class="library-v10__shelf-filter" method="get" action="/me/library" aria-label="Фильтры сохранённых книг">
         <input type="hidden" name="view" value="saved">{limit}
         <label>Поиск в библиотеке<input type="search" name="shelf_q" maxlength="80" value="{query}" placeholder="Название книги"></label>
         <label>Личный статус<select name="shelf_state">{options}</select></label>
@@ -137,7 +146,7 @@ pub(super) fn filter_form(shelf: ShelfView<'_>) -> String {
         <label>Сортировка<select name="shelf_sort">{orders}</select></label>
         <label class="library-v10__check"><input type="checkbox" name="shelf_favorite" value="1"{checked}> Только избранное</label>
         <div class="library-v10__filter-actions"><button class="button button--small" type="submit">Найти</button><a href="/me/library?view=saved">Сбросить</a></div>
-        <p class="library-v10__page-count">Показано на странице: {count}{more}</p></form>"#
+        </form></details>"#
     )
 }
 
@@ -273,6 +282,19 @@ mod tests {
         assert!(html.contains("value=\"paused\" selected"));
         assert!(html.contains("name=\"shelf_favorite\" value=\"1\" checked"));
         assert!(html.contains("Показано на странице: 0"));
+        assert!(html.contains(r#"<details class="library-v10__filter-panel" open>"#));
+        let default_filter = ShelfFilter::parse(None, None, None).unwrap();
+        let collapsed = filter_form(ShelfView {
+            page: &page,
+            filter: &default_filter,
+            limit: 30,
+            age_access: CatalogAgeAccess::default(),
+            progress: &HashMap::new(),
+        });
+        assert!(collapsed.contains(r#"<details class="library-v10__filter-panel">"#));
+        assert!(collapsed.contains("Поиск и фильтры"));
+        assert!(collapsed.contains("Показано на странице: 0"));
+        assert!(!collapsed.contains(r#"<details class="library-v10__filter-panel" open>"#));
         assert!(!html.contains(r#"value="adult""#));
         assert!(!html.contains(r#"value="pro_adult""#));
         let filter = filter.with_options(Some("adult"), Some("title")).unwrap();
