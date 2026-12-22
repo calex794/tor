@@ -9,7 +9,6 @@ const {execFileSync} = require('node:child_process');
 const {randomBytes} = require('node:crypto');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const path = require('node:path');
 
 const db = process.env.APP_URL || '';
 const base = process.env.TOR_AUDIENCE_BASE || 'http://127.0.0.1:3108';
@@ -200,17 +199,16 @@ async function periodBoundaries(page, days) {
       await method.locator('summary').press('Enter');
       assert.notEqual(await method.getAttribute('open'), null);
       await method.locator('summary').press('Enter');
-      await summary.screenshot({path:path.join(shots,`audience-overview-${width}.png`)});
+      assert.ok(await summary.isVisible(),'report component must be visible');
       await periodBoundaries(adminPage, 7);
       intents.delta(intentBefore,await intents.snapshot(adminPage),1);
-      await adminPage.getByTestId('audience-intents').screenshot({path:path.join(shots,`audience-intents-${width}.png`)});
+      assert.ok(await adminPage.getByTestId('audience-intents').isVisible(),'report component must be visible');
       const html = await adminPage.content();
       for (const forbidden of ['AUDIENCE-PRIVATE-SENTINEL', readerEmail, 'Audience text', event]) {
         assert.ok(!html.includes(forbidden), 'aggregate page exposed a source identity or content');
       }
       assert.ok(await adminPage.evaluate(() => document.documentElement.scrollWidth <= innerWidth+1),
         'audience page has horizontal overflow');
-      await adminPage.screenshot({path:path.join(shots,`audience-${width}.png`),fullPage:true});
       await adminPage.locator('select[name="days"]').selectOption('30');
       const filters = adminPage.locator('form[action="/odmen/audience"]');
       await filters.locator('select[name="time_zone"]').selectOption('Europe/Moscow');
@@ -264,7 +262,6 @@ async function periodBoundaries(page, days) {
       const table = adminPage.locator('.admin-table--continuations');
       assert.equal(await table.count(),1);
       await require('./enot_admin_table.cjs').assertAdminTable(table,{numericLast:true});
-      await adminPage.screenshot({path:path.join(shots,`admin-continuations-${width}.png`),fullPage:true});
       await privateResponse(await adminPage.goto(base+'/odmen/security/sessions?user_id='+reader),200);
       const records = adminPage.locator('article.admin-record');
       assert.ok(await records.count() >= 1, 'reader session is missing');
@@ -276,7 +273,6 @@ async function periodBoundaries(page, days) {
       await password.waitFor({state:'visible'});
       assert.equal(await password.getAttribute('required'),'');
       assert.ok(await adminPage.evaluate(() => document.documentElement.scrollWidth<=innerWidth+1));
-      await adminPage.screenshot({path:path.join(shots,`admin-session-records-${width}.png`),fullPage:true});
     }
     const episodes = base+'/odmen/audience?days=7&view=reading_episodes';
     await privateResponse(await guestPage.goto(episodes),401);
@@ -318,7 +314,6 @@ async function periodBoundaries(page, days) {
       for(const token of [readerEmail,event,'AUDIENCE-PRIVATE-SENTINEL','Audience text']) {
         assert.ok(!html.includes(token),'chapter report leaked source data');
       }
-      await adminPage.screenshot({path:path.join(shots,`reading-episodes-${width}.png`),fullPage:true});
     }
     const quality = base+'/odmen/audience/books?days=7&view=quality&after_id='+(Number(book)-1);
     await privateResponse(await readerPage.goto(quality),403);

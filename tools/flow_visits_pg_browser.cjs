@@ -5,23 +5,18 @@ const {chromium} = require('playwright');
 const {execFileSync} = require('node:child_process');
 const {randomBytes} = require('node:crypto');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
 
 const db = process.env.APP_URL || '';
 const base = process.env.TOR_AUDIENCE_BASE || 'http://127.0.0.1:3108';
-const shots = process.env.TOR_AUDIENCE_SHOTS || '/tmp/audience-browser-shots';
 const parsed = new URL(db);
 if (parsed.protocol !== 'postgresql:' || parsed.hostname !== '127.0.0.1'
     || parsed.port !== '5432' || parsed.pathname !== '/tor_ci'
     || !/^http:\/\/127\.0\.0\.1:\d+$/.test(base)) {
   throw new Error('FLOW visit acceptance requires disposable loopback tor_ci');
 }
-fs.mkdirSync(shots, {recursive:true});
 const ordinaryUA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/132.0.0.0 Safari/537.36';
 const {assertCurrentSchema,optionalSnapshot,assertNoControls,retiredConsent} =
   require('./collection_retirement_fixtures.cjs')(sql);
-const preview = require('./ci_browser_preview.cjs');
 
 function sql(statement) {
   return execFileSync('psql', ['-X','-A','-t','-q','-v','ON_ERROR_STOP=1',
@@ -191,8 +186,6 @@ async function assertReport(page, days) {
       await adminPage.goto(base+'/odmen/audience/visits?days=7');
       assert.ok(await adminPage.getByRole('heading',{name:'Визиты и входы',exact:true}).isVisible());
       assert.equal(await adminPage.evaluate(() => document.documentElement.scrollWidth <= innerWidth+1),true);
-      await adminPage.screenshot({path:path.join(shots,`flow-visits-${width}.png`),fullPage:true});
-      await preview(adminPage,`flow-visits-${width}`);
     }
     await readerPage.goto(base+'/me/recommendations');
     for (const endpoint of ['/me/recommendations/consent','/me/recommendations/flow-consent']) {

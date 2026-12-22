@@ -3,7 +3,6 @@
 const {chromium}=require('playwright');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
-const path=require('node:path');
 const {Fixture,sql,scoped,scalar,clock,owner,schema,base,writer,shots,FALL,SPRING}=require('./reading_time_pg_fixture.cjs');
 fs.mkdirSync(shots,{recursive:true});
 const route=base+'/odmen/audience?view=reading_hours&days=1&time_zone=UTC';
@@ -56,17 +55,10 @@ async function submit(page,expected){
   await privateResponse(response);
   for(const [key,value] of Object.entries(expected))assert.equal(new URL(page.url()).searchParams.get(key),String(value));
 }
-async function snapshot(page,name,target){
+async function checkLayout(page,target){
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'no horizontal page overflow');
   if(target)await target.scrollIntoViewIfNeeded();
-  const bytes=target?await target.screenshot({path:path.join(shots,name),animations:'disabled'}):
-    await page.screenshot({path:path.join(shots,name),animations:'disabled'});
-  if(process.env.TOR_BROWSER_PROOF_IMAGES==='1'){
-    console.log('FLOW_VISUAL_BEGIN '+JSON.stringify({path:name,mime:'image/png',bytes:bytes.length}));
-    const encoded=bytes.toString('base64');
-    for(let at=0;at<encoded.length;at+=3000)console.log('FLOW_VISUAL_DATA '+encoded.slice(at,at+3000));
-    console.log('FLOW_VISUAL_END');
-  }
+  if(target)assert.ok(await target.isVisible(),'report section must be visible');
 }
 (async()=>{
   let browser,f;
@@ -141,13 +133,13 @@ async function snapshot(page,name,target){
     for(const width of [390,1440]){
       await page.setViewportSize({width,height:width===390?844:900});
       await privateResponse(await page.goto(base+'/odmen/audience?view=reading_hours&days=1&time_zone=Europe%2FAmsterdam'));
-      await snapshot(page,'reading-time-form-'+width+'.png');
-      await snapshot(page,'reading-time-hours-'+width+'.png',page.getByTestId('reading-time-hour-profile').locator('xpath=ancestor::section[1]'));
-      await snapshot(page,'reading-time-weekdays-'+width+'.png',page.getByTestId('reading-time-weekday-profile').locator('xpath=ancestor::section[1]'));
+      await checkLayout(page);
+      await checkLayout(page,page.getByTestId('reading-time-hour-profile').locator('xpath=ancestor::section[1]'));
+      await checkLayout(page,page.getByTestId('reading-time-weekday-profile').locator('xpath=ancestor::section[1]'));
       const details=page.getByTestId('reading-time-current-details');
       await details.locator('summary').click();
       await details.locator('tr').filter({hasText:'2026-10-25 02:00'}).first().scrollIntoViewIfNeeded();
-      await snapshot(page,'reading-time-dst-'+width+'.png',details);
+      await checkLayout(page,details);
     }
     assert.equal(f.reportFingerprint(),reportBefore,'report GET must be readonly');
     assert.equal(f.publicFingerprint(),source);

@@ -6,14 +6,10 @@ const {chromium}=require('playwright');
 const {execFileSync}=require('node:child_process');
 const {createHash}=require('node:crypto');
 const assert=require('node:assert/strict');
-const fs=require('node:fs');
-const path=require('node:path');
 const db=process.env.APP_URL||'';
 const base=process.env.TOR_EXPOSURE_BASE||process.env.TOR_REC_BASE||'http://127.0.0.1:3109';
-const shots=process.env.TOR_EXPOSURE_SHOTS||process.env.TOR_REC_SHOTS||'/tmp/exposure-shots';
 const parsed=new URL(db);
 assert.equal(parsed.hostname,'127.0.0.1');assert.equal(parsed.port,'5432');assert.equal(parsed.pathname,'/tor_ci');assert.equal(parsed.protocol,'postgresql:');
-assert.match(base,/^http:\/\/127\.0\.0\.1:\d+$/);fs.mkdirSync(shots,{recursive:true});
 function sql(statement){return execFileSync('psql',['-XAtq','-v','ON_ERROR_STOP=1','--dbname',db,'-c',statement],{encoding:'utf8',env:{...process.env,PGOPTIONS:'-c statement_timeout=5000 -c lock_timeout=2000'}}).trim();}
 function num(statement){const value=Number(sql(statement));assert.ok(Number.isSafeInteger(value));return value;}
 const pause=ms=>new Promise(r=>setTimeout(r,ms));
@@ -45,7 +41,8 @@ async function position(card,left){await card.evaluate((element,x)=>{Object.assi
     for(const width of [390,1440]){
       const visual=await browser.newContext({viewport:{width,height:900},storageState:await admin.storageState()});const page=await visual.newPage();
       await privateResponse(await page.goto(base+`/odmen/audience/exposure?group=genre&label=${label}`));assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
-      await page.screenshot({path:path.join(shots,`exposure-report-${width}.png`),fullPage:true,animations:'disabled'});await page.locator(`[data-book-id="${book}"]`).screenshot({path:path.join(shots,`exposure-row-${width}.png`)});await visual.close();
+      assert.ok(await page.locator(`[data-book-id="${book}"]`).isVisible(),'exposure row must be visible');
+      await visual.close();
     }
     const observed=await browser.newContext({viewport:{width:1440,height:900}});const page=await observed.newPage();const payloads=[];
     page.on('request',request=>{if(request.url()===base+'/api/v1/flow/observations')payloads.push(request.postDataJSON());});
