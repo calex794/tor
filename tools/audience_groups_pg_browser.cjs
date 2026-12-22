@@ -146,7 +146,6 @@ async function detail(page, kind, label, days) {
     await adminPage.waitForURL(url => url.pathname === '/odmen/audience/groups');
     await select(adminPage,'genres',7); await periods(adminPage,7);
     await retired.marked(adminPage,['audience-groups-current','audience-groups-previous']);
-    if (kind==='genres') await captureManualReview(adminPage, process.env.TOR_AUDIENCE_SHOTS || '/tmp/audience-browser-shots', `audience-groups-${kind}-${width}.png`, {fullPage:true});
     const baseline = {};
     for (const [kind,labels] of [['genres',[genreA,genreB,'']],['tags',[tagA,tagB,'']]]) {
       await select(adminPage,kind,7);
@@ -174,6 +173,7 @@ async function detail(page, kind, label, days) {
         for (const forbidden of [secret,'HIDDEN-GROUP-SENTINEL','Readable text',...emails,...legacyTokens]) assert.ok(!html.includes(forbidden),'no private metadata or identity');
         assert.ok(await adminPage.evaluate(() => document.documentElement.scrollWidth <= innerWidth+1),'groups fit viewport');
         await retired.marked(adminPage,['audience-groups-current','audience-groups-previous']);
+        if (kind==='genres') await captureManualReview(adminPage, process.env.TOR_AUDIENCE_SHOTS || '/tmp/audience-browser-shots', `audience-groups-${kind}-${width}.png`, {fullPage:true});
         for (const label of labels) {
           const groupsUrl=adminPage.url();
           assert.deepEqual(await values(group(adminPage,label).locator('[data-period="current"]')),baseline[kind][label],'repeat comparison is read-only');

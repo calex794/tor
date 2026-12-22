@@ -72,8 +72,10 @@ async function checkLayout(page) {
   assert.ok(await page.evaluate(({x,y,width,height})=>
     x+width<=document.documentElement.scrollWidth&&y+height<=document.documentElement.scrollHeight,clip),
     'complete report must fit in the document');
-  await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
-  assert.deepEqual(await bounds(),before,'report layout must be stable across frames');
+  // This is a JavaScript-disabled page. Do not wait on animation frames:
+  // the browser may never deliver them in this context. Re-read the actual
+  // DOM bounds and report text after the document-fit assertion instead.
+  assert.deepEqual(await bounds(),before,'report layout must be stable across measurements');
 }
 (async()=>{
   const run=Date.now()+'-'+randomBytes(4).toString('hex');

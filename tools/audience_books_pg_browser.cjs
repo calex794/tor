@@ -134,7 +134,6 @@ async function periods(page, days) {
     await filter(adminPage,7,genre,tag);
     await periods(adminPage,7);
     await retired.marked(adminPage,['audience-books-current','audience-books-previous']);
-    await captureManualReview(adminPage, process.env.TOR_AUDIENCE_SHOTS || '/tmp/audience-browser-shots', `audience-books-${width}.png`, {fullPage:true});
     const reportUrl = adminPage.url();
     const baseline = {};
     for (const item of fixtures.filter(item => item.key !== 'hidden')) {
@@ -174,6 +173,7 @@ async function periods(page, days) {
       assert.ok(await adminPage.evaluate(() => document.documentElement.scrollWidth <= innerWidth+1),
         'book report must fit the viewport');
       await retired.marked(adminPage,['audience-books-current','audience-books-previous']);
+      await captureManualReview(adminPage, process.env.TOR_AUDIENCE_SHOTS || '/tmp/audience-browser-shots', `audience-books-${width}.png`, {fullPage:true});
     }
     for (const days of [1,30,90]) {
       await filter(adminPage,days,genre,tag);

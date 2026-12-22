@@ -210,7 +210,7 @@ async function periodBoundaries(page, days) {
       }
       assert.ok(await adminPage.evaluate(() => document.documentElement.scrollWidth <= innerWidth+1),
         'audience page has horizontal overflow');
-        await captureManualReview(adminPage, process.env.TOR_AUDIENCE_SHOTS || '/tmp/audience-browser-shots', `audience-${width}.png`, {fullPage:true});
+      await captureManualReview(adminPage, process.env.TOR_AUDIENCE_SHOTS || '/tmp/audience-browser-shots', `audience-${width}.png`, {fullPage:true});
       await adminPage.locator('select[name="days"]').selectOption('30');
       const filters = adminPage.locator('form[action="/odmen/audience"]');
       await filters.locator('select[name="time_zone"]').selectOption('Europe/Moscow');
