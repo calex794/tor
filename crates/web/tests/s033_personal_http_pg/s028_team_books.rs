@@ -392,9 +392,7 @@ async fn s028_team_book_association_requires_two_owners_and_member_removal_never
         .status(),
         StatusCode::NOT_FOUND
     );
-    let credit = format!(
-        "csrf_token={member_token}&action=credit_public&book_id={member_book_id}"
-    );
+    let credit = format!("csrf_token={member_token}&action=credit_public&book_id={member_book_id}");
     assert_eq!(
         send(&app, "POST", &publish_path, &member_cookies, &credit)
             .await

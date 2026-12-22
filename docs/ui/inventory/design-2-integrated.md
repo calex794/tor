@@ -68,3 +68,15 @@ of publicity to all historical teams. Existing S028 disposable tests
 exercise actual owner/member consent, unauthorized writes, age exclusion,
 unpublish and detach; exact-head CI still required.
 Applied the five observed library Rustfmt hunks in the same candidate.
+
+## Scope freeze: formatting and cascade repair, current main synchronization
+On 6a2325f9, VM 50930937437, EDGE 50930937559, isolated HTTP load
+50930937508 and PERF-STATIC 50930937430 passed. Integration 50930937493
+stopped at two exact Rustfmt hunks; Repository rules 50930937839 identified
+one new repeated mobile sidebar justify-content declaration. Both format
+hunks are applied; sidebar properties are consolidated in the existing
+desktop and mobile rules, with the same intended layout and no collision
+baseline exception. New main 8bb3f18bcfffd1673cab4f6e0b2052ce00d57639 (#1919 HLL) has
+32 changed paths relative to the original base, no overlaps with this
+design tree. Preserve those exact blobs and add current main as second
+parent, without mixing any other open PR. Full exact-head CI still required.

@@ -201,7 +201,10 @@ impl PgTeamPublication {
             credits: Vec::new(),
         };
         for row in rows {
-            if let Some(book) = row.try_get::<Option<i64>, _>("book_id").map_err(unavailable)? {
+            if let Some(book) = row
+                .try_get::<Option<i64>, _>("book_id")
+                .map_err(unavailable)?
+            {
                 result.credits.push((
                     book,
                     row.try_get("title").map_err(unavailable)?,
