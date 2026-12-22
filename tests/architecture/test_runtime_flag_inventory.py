@@ -11,7 +11,9 @@ from audit_runtime_flags import catalog, parse_matches, report
 class RuntimeFlagInventoryTests(unittest.TestCase):
     def test_guard_boolean_names_have_explicit_dispositions(self):
         data = catalog(ROOT)
-        self.assertEqual(len(data["boolean"]), 28)
+        self.assertEqual(len(data["boolean"]), 29)
+        self.assertIn("TOR_AUTH_TRUST_NGINX_REAL_IP", data["boolean"])
+        self.assertEqual(data["modes"]["TOR_ADMISSION_MODE"], ["off", "observe", "enforce"])
         self.assertEqual(
             {name for name, item in data["boolean"].items()
              if item["disposition"] == "legacy_alias"},
@@ -51,7 +53,7 @@ class RuntimeFlagInventoryTests(unittest.TestCase):
 
     def test_real_repository_inventory_is_reviewable_in_ci(self):
         data = report(ROOT)
-        self.assertEqual(data["canonical_booleans_excluding_legacy_aliases"], 22)
+        self.assertEqual(data["canonical_booleans_excluding_legacy_aliases"], 23)
         self.assertFalse(set(data["retired_runtime_switches"])
                          & set(data["additional_rust_switch_shaped_names"]))
         self.assertIn("rust_source", data["references"]["TOR_MAIL_DISPATCH_WORKER_ENABLED"])

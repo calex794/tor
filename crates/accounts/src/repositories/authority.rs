@@ -25,6 +25,7 @@ impl PgAccounts {
         )
         .await
         .map_err(|_| sqlx::Error::PoolTimedOut)?
+        .inspect(|id| crate::services::admission::verified(*digest, *id))
     }
 
     async fn read_active_session_user(
@@ -63,6 +64,7 @@ impl PgAccounts {
         )
         .await
         .map_err(|_| sqlx::Error::PoolTimedOut)?
+        .inspect(|id| crate::services::admission::verified(*digest, id.as_ref().map(|row| row.0)))
     }
 
     async fn read_active_session_header(
@@ -102,6 +104,10 @@ impl PgAccounts {
         tokio::time::timeout(Duration::from_millis(300), self.read_session_actor(digest))
             .await
             .map_err(|_| sqlx::Error::PoolTimedOut)?
+            .inspect(|id| {
+                let user = id.as_ref().map(|row| row.actor.user_id.get());
+                crate::services::admission::verified(*digest, user);
+            })
     }
 
     async fn read_session_actor(

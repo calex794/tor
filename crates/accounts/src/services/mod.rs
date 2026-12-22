@@ -1,4 +1,5 @@
 pub mod active_sessions;
+pub mod admission;
 pub mod auth_observation;
 pub mod login_identity;
 pub mod profile;

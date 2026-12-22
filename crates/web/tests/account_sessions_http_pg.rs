@@ -583,3 +583,75 @@ async fn a_03_rolling_session_browser_navigation_pg() {
     assert_eq!(denied.status(), StatusCode::SEE_OTHER);
     assert!(!has_session_cookie(&denied));
 }
+
+#[tokio::test]
+#[ignore = "Requires isolated TEST_DATABASE_URL PostgreSQL tor_ci"]
+async fn a_03_admission_prioritizes_verified_session_but_checks_revocation_http_pg() {
+    use std::{sync::Arc, time::Duration};
+    use tokio::sync::Semaphore;
+    use tor_web::admission::{Gate, Mode};
+
+    let url = std::env::var("TEST_DATABASE_URL").unwrap();
+    assert!(url.ends_with("/tor_ci"));
+    let catalog = PgCatalog::connect(&url).await.unwrap();
+    let accounts = PgAccounts::from_pool(catalog.pool());
+    let router = tor_web::router_with_postgres_reading_auth(
+        catalog.clone(),
+        PgReader::new(catalog.pool()),
+        accounts.clone(),
+        false,
+        ORIGIN.to_owned(),
+    );
+    let gate = Gate::default();
+    let app = gate.attach(router, Mode::Enforce, false);
+    let nonce = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let email = format!("admit-{nonce}%40example.invalid");
+    let jar = register(&app, &email, "AdmissionReader").await;
+    let digest = session_token_digest(jar.split_once('=').unwrap().1);
+    // Saturate only the ordinary HTTP budget. This test never starves the PG pool.
+    let entered = Arc::new(Semaphore::new(0));
+    let signal = entered.clone();
+    let blocker = Router::new().route(
+        "/catalog",
+        axum::routing::get(move || async move {
+            signal.add_permits(1);
+            std::future::pending::<StatusCode>().await
+        }),
+    );
+    let blocker = gate.attach(blocker, Mode::Enforce, false);
+    let mut busy = Vec::new();
+    for _ in 0..12 {
+        let app = blocker.clone();
+        busy.push(tokio::spawn(async move {
+            send(&app, request("GET", "/catalog", "", "", ORIGIN)).await
+        }));
+    }
+    tokio::time::timeout(Duration::from_secs(5), entered.acquire_many(12))
+        .await
+        .unwrap()
+        .unwrap()
+        .forget();
+    let library = |cookies| request("GET", "/me/library", "", cookies, ORIGIN);
+    let unknown = send(&app, library("")).await;
+    assert_eq!(unknown.status(), StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(send(&app, library(&jar)).await.status(), StatusCode::OK);
+    // Simulate revocation by a different process. The hint cannot authorize.
+    assert!(accounts.revoke_session(&digest).await.unwrap());
+    let revoked = send(&app, library(&jar)).await;
+    assert_eq!(revoked.status(), StatusCode::SEE_OTHER);
+    assert_eq!(
+        revoked.headers()[header::LOCATION],
+        "/login?next=/me/library"
+    );
+    let cold = send(&app, library(&jar)).await;
+    assert_eq!(cold.status(), StatusCode::SERVICE_UNAVAILABLE);
+    for task in busy {
+        task.abort();
+        assert!(task.await.unwrap_err().is_cancelled());
+    }
+    let recovered = send(&app, library("")).await;
+    assert_eq!(recovered.status(), StatusCode::SEE_OTHER);
+}
