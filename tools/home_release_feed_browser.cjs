@@ -64,7 +64,7 @@ const fixtureRow=(page,id)=>page.locator(`[data-home-feed-book="${id}"]`);
     const otherUser=await register(other,'home-feed-b-'+run+'@tor-ci.example');
     for (const n of [1,2]) {
       books.push(number(sql(`INSERT INTO books(source_identity,target_language,title,visibility,access_level,owner_user_id)
-        VALUES('ci:home-feed:${run}:${n}','ru','Home feed ${n} '||repeat('Длинное название ',10),
+        VALUES('ci:home-feed:${run}:${n}','ru',btrim(left('Home feed ${n} '||repeat('Длинное название ',20),200)),
           'public','basic',${user}) RETURNING id`)));
     }
     const [reading,saved]=books;
@@ -73,7 +73,7 @@ const fixtureRow=(page,id)=>page.locator(`[data-home-feed-book="${id}"]`);
     // releases are ineligible: current chapter hold and future availability.
     sql(`BEGIN;
       INSERT INTO chapters(book_id,chapter_no,title,visibility,access_level,price_amount)
-        SELECT b.id,n,'Глава '||n||' '||repeat('длинное название ',10),'public','free',0
+        SELECT b.id,n,btrim(left('Глава '||n||' '||repeat('длинное название ',20),200)),'public','free',0
         FROM books b CROSS JOIN LATERAL generate_series(1,CASE WHEN b.id=${reading} THEN 26 ELSE 2 END) n
         WHERE b.id IN(${books.join(',')});
       INSERT INTO chapter_versions(chapter_id,version_no,body_markdown)
