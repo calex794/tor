@@ -2,10 +2,13 @@
 use super::{LibraryError, PgLibrary, MAX_LIBRARY_LIMIT};
 use crate::services::library::{
     shelf::{
-        ShelfAge, ShelfFilter, ShelfOrder, ShelfPage, ShelfPreference, ShelfProgress, ShelfState,
+        LibraryNavigationCounts, ShelfAge, ShelfFilter, ShelfOrder, ShelfPage, ShelfPreference,
+        ShelfProgress, ShelfState,
     },
     SavedBook, SavedBookPage,
 };
+
+use sqlx::Row;
 
 type ShelfRow = (i64, i64, String, bool, bool, Option<String>, bool);
 
@@ -172,6 +175,152 @@ impl PgLibrary {
         })
     }
 
+    /// One optional, actor-scoped summary for the sidebar. Reuse the shelf
+    /// eligibility and canonical readable-purchase function; the remaining
+    /// facts match all_library_books, reading_history and continue_reading.
+    /// No row for a revoked session, no fake zero after a timeout.
+    pub async fn navigation_counts(
+        &self,
+        user_id: i64,
+        digest: &[u8; 32],
+    ) -> Result<Option<LibraryNavigationCounts>, LibraryError> {
+        if user_id <= 0 {
+            return Err(LibraryError::Invalid);
+        }
+        let statement = concat!(
+            "WITH actor AS MATERIALIZED (
+                 SELECT u.id,u.adult_enabled FROM users u JOIN sessions s ON s.user_id=u.id
+                 WHERE u.id=$1 AND u.account_state='active'
+                   AND s.token_hash=$2::bytea AND s.revoked_at IS NULL AND s.expires_at>now()
+             ), saved AS MATERIALIZED (
+                 SELECT li.book_id,li.reading_state,li.favorite
+                 FROM reader_library_items li JOIN actor u ON u.id=li.user_id
+                 JOIN books b ON b.id=li.book_id WHERE TRUE ",
+            shelf_eligibility!(),
+            "
+             ), positioned AS MATERIALIZED (
+                 SELECT pos.book_id,pos.chapter_id,pos.version_id,c.access_level
+                 FROM reader_book_positions pos JOIN actor u ON u.id=pos.user_id
+                 JOIN chapters c ON c.id=pos.chapter_id AND c.book_id=pos.book_id
+                 WHERE c.visibility='public' AND NOT c.admin_hold AND NOT c.is_deleted
+                   AND (c.reader_released_at IS NULL OR c.reader_released_at<=now())
+             ), completed AS MATERIALIZED (
+                 SELECT done.book_id,done.chapter_id FROM reader_chapter_completions done
+                 JOIN actor u ON u.id=done.user_id
+                 JOIN chapters c ON c.id=done.chapter_id AND c.book_id=done.book_id
+                 WHERE c.visibility='public' AND NOT c.admin_hold AND NOT c.is_deleted
+                   AND (c.reader_released_at IS NULL OR c.reader_released_at<=now())
+             ), purchased AS MATERIALIZED (
+                 SELECT DISTINCT b.id AS book_id
+                 FROM library_purchased_chapters l JOIN actor u ON u.id=l.user_id
+                 JOIN chapter_purchase_facts p ON p.id=l.purchase_id AND p.user_id=l.user_id
+                   AND p.chapter_id=l.chapter_id AND p.version_id=l.active_version_id
+                 JOIN chapters c ON c.id=l.chapter_id JOIN books b ON b.id=c.book_id
+                 WHERE tor_purchase_version_readable($1,p.id,p.chapter_id,p.version_id) ",
+            shelf_eligibility!(),
+            "
+             ), facts AS (
+                 SELECT book_id,TRUE AS archive_allowed FROM saved
+                 UNION ALL SELECT book_id,FALSE FROM positioned
+                 UNION ALL SELECT book_id,FALSE FROM completed GROUP BY book_id
+                 UNION ALL SELECT book_id,TRUE FROM purchased
+             ), grouped AS (
+                 SELECT book_id,bool_or(archive_allowed) AS archive_allowed
+                 FROM facts GROUP BY book_id
+             ), all_visible AS (
+                 SELECT b.id FROM grouped g JOIN books b ON b.id=g.book_id CROSS JOIN actor u
+                 WHERE ((b.visibility='public' AND b.lifecycle_status NOT IN
+                         ('pending_deletion','ordinary_deleted'))
+                     OR (g.archive_allowed AND (b.lifecycle_status='pending_deletion'
+                         OR (b.lifecycle_status='ordinary_deleted'
+                             AND b.ordinary_deleted_at IS NOT NULL)))) ",
+            shelf_eligibility!(),
+            "
+             ), continuable AS (
+                 SELECT pos.book_id FROM positioned pos CROSS JOIN actor u
+                 JOIN books b ON b.id=pos.book_id
+                 LEFT JOIN chapter_publications publication ON publication.chapter_id=pos.chapter_id
+                 LEFT JOIN reader_saved_free_chapters pin ON pin.user_id=u.id
+                   AND pin.chapter_id=pos.chapter_id AND pin.version_id=pos.version_id
+                 JOIN chapter_versions edition ON edition.id=pos.version_id
+                   AND edition.chapter_id=pos.chapter_id
+                 WHERE pos.access_level='free'
+                   AND ((b.visibility='public' AND b.lifecycle_status<>'ordinary_deleted'
+                         AND publication.version_id IS NOT NULL)
+                       OR (b.lifecycle_status='ordinary_deleted' AND b.ordinary_deleted_at IS NOT NULL
+                           AND pin.version_id IS NOT NULL)) ",
+            shelf_eligibility!(),
+            "
+             ), history AS (
+                 SELECT done.chapter_id FROM completed done CROSS JOIN actor u
+                 JOIN books b ON b.id=done.book_id
+                 JOIN chapter_publications p ON p.chapter_id=done.chapter_id
+                 JOIN chapter_versions v ON v.id=p.version_id AND v.chapter_id=done.chapter_id
+                 WHERE b.visibility='public'
+                   AND b.lifecycle_status NOT IN ('pending_deletion','ordinary_deleted') ",
+            shelf_eligibility!(),
+            "
+             ), shelf_counts AS (
+                 SELECT count(*)::bigint AS saved,
+                     count(*) FILTER (WHERE reading_state='reading') AS reading,
+                     count(*) FILTER (WHERE reading_state='planned') AS planned,
+                     count(*) FILTER (WHERE reading_state='read') AS read,
+                     count(*) FILTER (WHERE reading_state='paused') AS paused,
+                     count(*) FILTER (WHERE reading_state='dropped') AS dropped,
+                     count(*) FILTER (WHERE favorite) AS favorite FROM saved
+             ), unread AS (
+                 SELECT 1 FROM reader_followed_release_candidates release JOIN actor u ON u.id=release.user_id
+                 WHERE NOT EXISTS (SELECT 1 FROM reader_follow_notification_reads reads
+                     WHERE reads.user_id=release.user_id AND reads.chapter_id=release.chapter_id)
+                 LIMIT 100
+             )
+             SELECT (SELECT count(*) FROM all_visible) AS all_books,
+                    (SELECT count(*) FROM continuable) AS continuable,
+                    shelf_counts.*,
+                    (SELECT count(*) FROM unread) AS unread_updates,
+                    (SELECT count(*) FROM history) AS history,
+                    (SELECT count(*) FROM purchased) AS purchased
+             FROM actor CROSS JOIN shelf_counts"
+        );
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|_| LibraryError::Unavailable)?;
+        sqlx::query("SET LOCAL statement_timeout = '150ms'")
+            .execute(&mut *tx)
+            .await
+            .map_err(|_| LibraryError::Unavailable)?;
+        let row = sqlx::query(statement)
+            .bind(user_id)
+            .bind(digest.as_slice())
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(|_| LibraryError::Unavailable)?;
+        tx.commit().await.map_err(|_| LibraryError::Unavailable)?;
+        row.map(|row| {
+            let count = |key: &str| {
+                row.try_get::<i64, _>(key)
+                    .map_err(|_| LibraryError::Unavailable)
+            };
+            Ok(LibraryNavigationCounts {
+                all_books: count("all_books")?,
+                continuable: count("continuable")?,
+                saved: count("saved")?,
+                reading: count("reading")?,
+                planned: count("planned")?,
+                read: count("read")?,
+                paused: count("paused")?,
+                dropped: count("dropped")?,
+                favorite: count("favorite")?,
+                unread_updates: count("unread_updates")?,
+                history: count("history")?,
+                purchased: count("purchased")?,
+            })
+        })
+        .transpose()
+    }
+
     /// Current-page progress only, with the same live shelf and session gates.
     /// No historical/withdrawn chapter counts or chapter bodies are returned.
     pub async fn shelf_progress(
@@ -251,11 +400,44 @@ impl PgLibrary {
         book_id: i64,
         preference: ShelfPreference,
     ) -> Result<(), LibraryError> {
+        self.set_shelf_fields(user_id, session_digest, book_id, preference, true)
+            .await
+    }
+
+    pub async fn set_shelf_favorite(
+        &self,
+        user_id: i64,
+        session_digest: &[u8; 32],
+        book_id: i64,
+        favorite: bool,
+    ) -> Result<(), LibraryError> {
+        self.set_shelf_fields(
+            user_id,
+            session_digest,
+            book_id,
+            ShelfPreference {
+                state: None,
+                favorite,
+            },
+            false,
+        )
+        .await
+    }
+
+    async fn set_shelf_fields(
+        &self,
+        user_id: i64,
+        session_digest: &[u8; 32],
+        book_id: i64,
+        preference: ShelfPreference,
+        update_state: bool,
+    ) -> Result<(), LibraryError> {
         if user_id <= 0 || book_id <= 0 {
             return Err(LibraryError::Invalid);
         }
         let statement = concat!(
-            "UPDATE reader_library_items li SET reading_state=$4,favorite=$5
+            "UPDATE reader_library_items li
+             SET reading_state=CASE WHEN $6 THEN $4 ELSE li.reading_state END,favorite=$5
              FROM books b, users u
              WHERE li.user_id=$1 AND li.book_id=$2 AND b.id=li.book_id
                AND u.id=li.user_id AND u.account_state='active'
@@ -273,6 +455,7 @@ impl PgLibrary {
             .bind(session_digest.as_slice())
             .bind(preference.state.map(ShelfState::as_str))
             .bind(preference.favorite)
+            .bind(update_state)
             .fetch_optional(&self.pool)
             .await
             .map_err(|_| LibraryError::Unavailable)?;

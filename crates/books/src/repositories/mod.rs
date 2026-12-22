@@ -25,6 +25,7 @@ pub mod recommendation_policy;
 pub mod translation_team_analytics;
 pub mod translation_team_books;
 pub mod translation_team_invites;
+pub mod translation_team_publication;
 pub mod translation_teams;
 pub(crate) mod version_shape;
 // S030: only PgOwnerTransfer is public; sealed permit remains crate-private.

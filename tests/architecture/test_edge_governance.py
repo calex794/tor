@@ -24,8 +24,8 @@ class Dispatch(unittest.TestCase):
     def test_candidate_tracks_real_bindings_and_families(self):
         report = snapshot(candidate())
         self.assertEqual(report["findings"], [])
-        self.assertEqual((report["pairs"], report["bindings"], report["admitted"]), (494, 497, 490))
-        self.assertEqual(sum(report["costs"].values()), 494)
+        self.assertEqual((report["pairs"], report["bindings"], report["admitted"]), (496, 499, 492))
+        self.assertEqual(sum(report["costs"].values()), 496)
         self.assertEqual(report["families"], 65)
         self.assertNotIn("/books/", json.dumps(report))
         self.assertNotIn("ssl_certificate", json.dumps(report))

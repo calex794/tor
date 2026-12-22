@@ -1211,6 +1211,11 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
           }
           await inspect(page,viewport,name);
         }
+        // Reuse the already approved solo-owned book, Team, owner and
+        // distinct reader, only after all existing author fixture checks.
+        await require('./d2_public_matrix.cjs')({
+          owner: page, reader, guest, base, out, viewport, width, bookId, teamId,
+        });
       } finally {
         await guestContext.close();
         await readerContext.close();

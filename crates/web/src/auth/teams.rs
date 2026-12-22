@@ -26,6 +26,7 @@ use tor_books::{
 };
 
 mod analytics;
+mod publication;
 mod views;
 
 #[derive(Clone)]
@@ -78,6 +79,7 @@ pub(super) fn router(accounts: PgAccounts, cookies: CookiePolicy) -> Router {
         .route("/me/teams/{id}/analytics", get(analytics::page))
         .route("/me/teams/{id}/analytics.csv", get(analytics::export))
         .route("/me/teams/{id}/books", get(books_page).post(add_book))
+        .route("/me/teams/{id}/publication", post(publication::save))
         .route("/me/teams/{id}/books/{book_id}/remove", post(remove_book))
         .route(
             "/me/teams/{id}/members/{member_id}/remove",
@@ -428,6 +430,7 @@ async fn books_page(
         .expect("HTML");
     }
     html.push_str("</section>");
+    html.push_str(&publication::controls(&s, actor, team_id, &headers, &csrf).await);
     let content = views::shell(&format!("/me/teams/{team_id}/books"), &csrf, &html);
     page("Книги команды", &content, &cookies)
 }

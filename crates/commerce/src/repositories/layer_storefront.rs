@@ -1,7 +1,9 @@
 //! D-05 storefront read models. No money mutations or delivery grants.
 //! Public reads include only visible Book metadata; paid terms are actor-scoped.
 mod archive;
+mod profile_cards;
 use crate::domain::layers::LayerError;
+pub use profile_cards::{public_creator_package_cards, ProfilePackageCard};
 use sqlx::{PgPool, Row};
 
 #[derive(Clone, Debug)]

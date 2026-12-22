@@ -111,6 +111,27 @@ async fn s020_actor_catalog_age_is_live_scoped_and_cursors_remain_exact() {
     assert_eq!(found(&viewer, facets).await, vec![id("basic")]);
     assert_eq!(viewer.count_catalog(facets).await, Ok(1));
 
+    let library_ids: Vec<i64> = ids
+        .iter()
+        .map(|(_, id)| i64::try_from(*id).unwrap())
+        .collect();
+    assert!(public.library_card_metadata(&library_ids).await.is_err());
+    assert!(invalid
+        .library_card_metadata(&library_ids)
+        .await
+        .unwrap()
+        .is_empty());
+    let card_meta = viewer.library_card_metadata(&library_ids).await.unwrap();
+    assert_eq!(
+        card_meta.keys().copied().collect::<Vec<_>>(),
+        vec![i64::try_from(id("basic")).unwrap()]
+    );
+    let basic = &card_meta[&i64::try_from(id("basic")).unwrap()];
+    assert_eq!(basic.published, 0);
+    assert_eq!(basic.completed, 0);
+    assert!(!basic.following);
+    assert!(basic.work_rating().is_none());
+
     sqlx::query("UPDATE users SET adult_enabled=TRUE WHERE id=$1")
         .bind(user)
         .execute(&pool)
@@ -131,6 +152,13 @@ async fn s020_actor_catalog_age_is_live_scoped_and_cursors_remain_exact() {
         vec![id("basic"), id("adult"), id("pro")]
     );
     assert_eq!(viewer.count_catalog(facets).await, Ok(3));
+    let card_meta = viewer.library_card_metadata(&library_ids).await.unwrap();
+    assert_eq!(
+        card_meta.keys().copied().collect::<Vec<_>>(),
+        ["basic", "adult", "pro"]
+            .map(|name| i64::try_from(id(name)).unwrap())
+            .to_vec()
+    );
     // F-04 uses the same anonymous indexability contract as F-02.
     let showcased = PgShowcases::new(pool.clone())
         .latest_public(Some(&genre), 24)
@@ -210,6 +238,11 @@ async fn s020_actor_catalog_age_is_live_scoped_and_cursors_remain_exact() {
         .await
         .unwrap();
     assert_eq!(found(&viewer, facets).await, vec![id("basic")]);
+    assert!(viewer
+        .library_card_metadata(&library_ids)
+        .await
+        .unwrap()
+        .is_empty());
     sqlx::query("DELETE FROM user_level_grants WHERE user_id=$1")
         .bind(user)
         .execute(&pool)
