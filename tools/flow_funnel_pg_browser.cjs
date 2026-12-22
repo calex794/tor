@@ -1,4 +1,5 @@
 'use strict';
+const { captureManualReview } = require('./manual_visual_review.cjs');
 // FLOW-03 retirement: actual C reading/save/follow remains, individual linking stops.
 // Historical report rows are explicit old-installation fixtures, separate from C commands.
 const {chromium} = require('playwright');
@@ -224,6 +225,7 @@ async function assertReport(page,days) {
       assert.ok(await adminPage.getByRole('heading',{name:'Путь от визита к чтению',exact:true}).isVisible());
       assert.ok(await adminPage.locator('[data-current-measurement="unavailable"]').isVisible());
       assert.equal(await adminPage.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
+      await captureManualReview(adminPage, process.env.TOR_AUDIENCE_SHOTS || '/tmp/audience-browser-shots', `flow-funnel-${width}.png`, {fullPage:true});
     }
     await readerPage.goto(base+'/me/recommendations');
     await assertNoControls(readerPage);

@@ -1,4 +1,5 @@
 'use strict';
+const { captureManualReview } = require('./manual_visual_review.cjs');
 // Real HTML, production worker, actual Chromium viewport geometry and native forms.
 // Hidden-tab reset is separately exercised by exposure_client.test.cjs because
 // Chromium headless-shell keeps all tabs visible even after bringToFront().
@@ -43,6 +44,7 @@ async function position(card,left){await card.evaluate((element,x)=>{Object.assi
       const visual=await browser.newContext({viewport:{width,height:900},storageState:await admin.storageState()});const page=await visual.newPage();
       await privateResponse(await page.goto(base+`/odmen/audience/exposure?group=genre&label=${label}`));assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
       assert.ok(await page.locator(`[data-book-id="${book}"]`).isVisible(),'exposure row must be visible');
+      await captureManualReview(page, process.env.TOR_EXPOSURE_SHOTS || process.env.TOR_REC_SHOTS || '/tmp/exposure-shots', `exposure-report-${width}.png`, {fullPage:true,animations:'disabled'});
       await visual.close();
     }
     const observed=await browser.newContext({viewport:{width:1440,height:900}});const page=await observed.newPage();const payloads=[];

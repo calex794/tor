@@ -1,4 +1,5 @@
 'use strict';
+const { captureManualReview } = require('./manual_visual_review.cjs');
 // Actual no-JS browser acceptance for REC/ATTN share controls and rollback.
 // Strictly isolated loopback tor_ci, no private-data export or live deployment.
 const {chromium} = require('playwright');
@@ -234,6 +235,7 @@ async function submit(page, button) {
     for (const width of [390, 1440]) {
       await page.setViewportSize({width, height: 900});
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+      await captureManualReview(page, process.env.TOR_REC_SHOTS || '/tmp/rec-shares-admin-shots', `rec-share-admin-${width}.png`, {fullPage:true,animations:'disabled'});
     }
     const enhanced = await browser.newContext({storageState:await ctx.storageState(),viewport:{width:390,height:900}});
     try {

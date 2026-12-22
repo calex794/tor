@@ -1,4 +1,5 @@
 "use strict";
+const { captureManualReview } = require('./manual_visual_review.cjs');
 // Real native forms, production background builder, live F/B/A gates and no analytics.
 const {chromium}=require('playwright');
 const {execFileSync}=require('node:child_process');
@@ -108,6 +109,7 @@ async function feed(context,seed){const response=await context.request.get(base+
    const hold=await vp.locator('[data-action="hold"] button').boundingBox();
    assert.ok(refresh && hold && refresh.height>=44 && hold.height>=44);
    assert.ok(hold.y-(refresh.y+refresh.height)>=8,'contextual actions need a visible gap');
+   await captureManualReview(vp, process.env.TOR_REC_SHOTS || '/tmp/contextual-shots', `contextual-admin-${width}.png`, {fullPage:true,animations:'disabled'});
    assert.ok(await vp.locator(`[data-generation="${first}"]`).isVisible(),'component must be visible');
    await vp.goto(base+`/books/${seed}`);await assertNoControls(vp);
    const block=vp.locator('[data-rec-panel]');assert.equal(await block.count(),1);

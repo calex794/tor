@@ -1,4 +1,5 @@
 'use strict';
+const { captureManualReview } = require('./manual_visual_review.cjs');
 // P2a: explicit hide/restore survives retirement of individual REC/FLOW collection.
 // This script exercises real HTML forms, A sessions, F storage and PostgreSQL.
 const {chromium} = require('playwright');
@@ -105,6 +106,7 @@ async function evidence(page,width) {
   await assertNoControls(page);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
   assert.ok(await page.getByRole('heading',{name:'Скрытые книги',exact:true}).isVisible());
+  await captureManualReview(page, process.env.TOR_REC_SHOTS || '/tmp/rec-preferences-shots', `recommendation-preferences-${width}.png`, {fullPage:true,animations:'disabled'});
 }
 
 (async()=>{

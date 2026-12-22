@@ -1,4 +1,5 @@
 'use strict';
+const { captureManualReview } = require('./manual_visual_review.cjs');
 // Reuses the parent real C progress journey; no new browser/runtime event collector.
 const assert=require('node:assert/strict');
 async function count(page,key){return Number(await page.locator(`[data-testid="canonical-totals"] [data-metric="${key}"]`).textContent());}
@@ -33,6 +34,7 @@ async function check({adminPage,readerPage,guestPage,base,book,run,sql,privateRe
       assert.ok(await adminPage.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
       assert.ok(await adminPage.getByTestId('canonical-totals').isVisible(),'report component must be visible');
       assert.ok(await adminPage.getByTestId('canonical-row').first().isVisible(),'report component must be visible');
+      await captureManualReview(adminPage, process.env.TOR_AUDIENCE_SHOTS || '/tmp/audience-browser-shots', `audience-canonical-reading-${width}.png`);
       await adminPage.getByTestId('canonical-next').click();
       await adminPage.waitForURL(url=>url.searchParams.has('after_id'));
       assert.equal(await adminPage.getByTestId('canonical-row').count(),3);

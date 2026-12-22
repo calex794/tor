@@ -1,4 +1,5 @@
 "use strict";
+const { captureManualReview } = require('./manual_visual_review.cjs');
 const assert=require('node:assert/strict');
 async function count(page,key){return (await page.locator(`[data-testid="seo-current"] [data-metric="${key}"]`).textContent()).trim();}
 async function check({adminPage,readerPage,guestPage,base,book,run,sql,privateResponse}) {
@@ -31,6 +32,7 @@ async function check({adminPage,readerPage,guestPage,base,book,run,sql,privateRe
       assert.ok(await adminPage.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
       assert.ok(await adminPage.getByTestId('seo-current').isVisible(),'report component must be visible');
       assert.ok(await adminPage.getByTestId('seo-page').first().isVisible(),'report component must be visible');
+      await captureManualReview(adminPage, process.env.TOR_AUDIENCE_SHOTS || '/tmp/audience-browser-shots', `audience-seo-${width}.png`);
       await adminPage.getByTestId('seo-next').click();await adminPage.waitForURL(u=>u.searchParams.has('after'));
       assert.equal(await adminPage.getByTestId('seo-page').count(),3);assert.equal(await count(adminPage,'clicks'),'300');
     }

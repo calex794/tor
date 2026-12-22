@@ -1,4 +1,5 @@
 'use strict';
+const { captureManualReview } = require('./manual_visual_review.cjs');
 // Retained genre/tag aggregates and drill-downs are explicitly historical.
 // Real ordinary navigation and C progress must not create new optional observations.
 const {chromium} = require('playwright');
@@ -145,6 +146,7 @@ async function detail(page, kind, label, days) {
     await adminPage.waitForURL(url => url.pathname === '/odmen/audience/groups');
     await select(adminPage,'genres',7); await periods(adminPage,7);
     await retired.marked(adminPage,['audience-groups-current','audience-groups-previous']);
+    if (kind==='genres') await captureManualReview(adminPage, process.env.TOR_AUDIENCE_SHOTS || '/tmp/audience-browser-shots', `audience-groups-${kind}-${width}.png`, {fullPage:true});
     const baseline = {};
     for (const [kind,labels] of [['genres',[genreA,genreB,'']],['tags',[tagA,tagB,'']]]) {
       await select(adminPage,kind,7);

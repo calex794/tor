@@ -1,4 +1,5 @@
 "use strict";
+const { captureManualReview } = require('./manual_visual_review.cjs');
 // Native administration, four live editorial slots, and shared observation integration.
 const {chromium}=require('playwright');
 const {execFileSync}=require('node:child_process');
@@ -235,6 +236,7 @@ async function observedCard(page,card,campaign,before,response,events){
   for(const width of [390,1440]){
    const visual=await browser.newContext({viewport:{width,height:900},storageState:await admin.storageState()});await watchSecurity(visual);const vp=await visual.newPage();const privateEvents=observationResponses(vp);
    await privateResponse(await vp.goto(base+PAGE));assert.equal(await vp.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+   await captureManualReview(vp, process.env.TOR_EDITORIAL_SHOTS || '/tmp/editorial-shots', `editorial-admin-${width}.png`, {fullPage:true,animations:'disabled'});
     assert.equal(await vp.locator('.admin-shell__nav [aria-current]').getAttribute('href'),PAGE);
    const privateBefore=expectObservations?sums(campaigns[2])[2]:0;
    await vp.bringToFront();const privatePageResponse=await vp.goto(base+`/read/${chapter}`);assert.equal(privatePageResponse.status(),200);

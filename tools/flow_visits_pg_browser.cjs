@@ -1,4 +1,5 @@
 'use strict';
+const { captureManualReview } = require('./manual_visual_review.cjs');
 // FLOW-02 retirement: native navigation stays usable, historical reports stay labeled.
 // Current migration-193 HTML creates no visits or behavioral identities.
 const {chromium} = require('playwright');
@@ -186,6 +187,7 @@ async function assertReport(page, days) {
       await adminPage.goto(base+'/odmen/audience/visits?days=7');
       assert.ok(await adminPage.getByRole('heading',{name:'Визиты и входы',exact:true}).isVisible());
       assert.equal(await adminPage.evaluate(() => document.documentElement.scrollWidth <= innerWidth+1),true);
+      await captureManualReview(adminPage, process.env.TOR_AUDIENCE_SHOTS || '/tmp/audience-browser-shots', `flow-visits-${width}.png`, {fullPage:true});
     }
     await readerPage.goto(base+'/me/recommendations');
     for (const endpoint of ['/me/recommendations/consent','/me/recommendations/flow-consent']) {

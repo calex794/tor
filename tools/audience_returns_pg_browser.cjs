@@ -1,4 +1,5 @@
 'use strict';
+const { captureManualReview } = require('./manual_visual_review.cjs');
 // FLOW retirement: real reading must not extend enabled legacy return tracking.
 // Explicit historical fixtures test the labelled report separately from live C progress.
 const {chromium} = require('playwright');
@@ -176,6 +177,7 @@ async function periods(page,days) {
         assert.ok(!html.includes(forbidden),'no identities, text or book metadata');
       }
       assert.ok(await adminPage.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'report fits viewport');
+      await captureManualReview(adminPage, process.env.TOR_AUDIENCE_SHOTS || '/tmp/audience-browser-shots', `audience-returns-pending-${width}.png`, {fullPage:true});
     }
     for (const days of [1,7,30,90]) {
       await select(adminPage,days); await periods(adminPage,days);

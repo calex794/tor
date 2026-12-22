@@ -1,4 +1,5 @@
 'use strict';
+const { captureManualReview } = require('./manual_visual_review.cjs');
 // Saved journal/probe UI acceptance, not a replacement for evaluator or real HEAD tests.
 // Only a disposable loopback tor_ci is accepted. Background leases are fenced while
 // deterministic journal facts are shown; GET must leave those facts unchanged.
@@ -86,10 +87,11 @@ async function readonlyGet(page, route) {
   await response(await page.goto(base + route));
   assert.equal(fingerprint(), before, 'administrative GET must not evaluate, probe, or change stored evidence');
 }
-async function checkLayout(page) {
+async function checkLayout(page, name) {
   for (const width of [390, 1440]) {
     await page.setViewportSize({width, height: 900});
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+    await captureManualReview(page, process.env.TOR_SIGNALS_SHOTS || '/tmp/flow-signals-shots', name + '-' + width + '.png', {fullPage:name !== 'signals-review',animations:'disabled'});
   }
 }
 const eligible = "b.visibility='public' AND b.visibility_status='active' AND NOT b.admin_hold " +
@@ -185,7 +187,7 @@ function savedPages() {
     assert.equal(await genre.getAttribute('data-state'), 'unknown');
     assert.equal(await genre.locator('[data-testid="signal-open-episode"]').count(), 1);
     assert.equal(await page.locator('[data-testid="signal-event"][data-kind="recovered"]').count(), 0);
-    await checkLayout(page);
+    await checkLayout(page, 'signals-review');
     const healthy = {...active, status: 'healthy', reason: 'within_threshold', current_value: 0,
       checked_at_ms: now(), unknown_entities: 0, episode_reason: null, episode_opened_ms: null, episode_emitted: false};
     save([healthy]); event(healthy, 'recovered');
@@ -236,7 +238,7 @@ function savedPages() {
     await readonlyGet(page, '/odmen/audience/pages');
     assert.equal(await page.locator('[data-testid="public-page-state"][data-state="healthy"]').count(), 4);
     assert.ok((await page.locator('[data-testid="pages-current-healthy"]').innerText()).includes(disclaimer));
-    await checkLayout(page);
+    await checkLayout(page, 'public-pages-current-sample');
     sql('UPDATE flow_public_page_results SET http_status=503 WHERE slot=3');
     await readonlyGet(page, '/odmen/audience/pages');
     assert.equal(await page.locator('[data-testid="pages-loss"]').count(), 1);

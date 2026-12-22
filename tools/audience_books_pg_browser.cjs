@@ -1,4 +1,5 @@
 'use strict';
+const { captureManualReview } = require('./manual_visual_review.cjs');
 // Historical book report fixtures, with real ordinary navigation and C progress.
 // Current activity must not populate the retired consent-based measurements.
 const {chromium} = require('playwright');
@@ -133,6 +134,7 @@ async function periods(page, days) {
     await filter(adminPage,7,genre,tag);
     await periods(adminPage,7);
     await retired.marked(adminPage,['audience-books-current','audience-books-previous']);
+    await captureManualReview(adminPage, process.env.TOR_AUDIENCE_SHOTS || '/tmp/audience-browser-shots', `audience-books-${width}.png`, {fullPage:true});
     const reportUrl = adminPage.url();
     const baseline = {};
     for (const item of fixtures.filter(item => item.key !== 'hidden')) {

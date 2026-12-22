@@ -1,4 +1,5 @@
 'use strict';
+const { captureManualReview } = require('./manual_visual_review.cjs');
 const intents = require('./audience_intent_pg_helpers.cjs');
 const canonical = require('./audience_canonical_pg_helpers.cjs');
 const seo = require('./audience_seo_pg_helpers.cjs');
@@ -209,6 +210,7 @@ async function periodBoundaries(page, days) {
       }
       assert.ok(await adminPage.evaluate(() => document.documentElement.scrollWidth <= innerWidth+1),
         'audience page has horizontal overflow');
+        await captureManualReview(adminPage, process.env.TOR_AUDIENCE_SHOTS || '/tmp/audience-browser-shots', `audience-${width}.png`, {fullPage:true});
       await adminPage.locator('select[name="days"]').selectOption('30');
       const filters = adminPage.locator('form[action="/odmen/audience"]');
       await filters.locator('select[name="time_zone"]').selectOption('Europe/Moscow');
