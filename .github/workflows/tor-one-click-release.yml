@@ -1,6 +1,6 @@
-name: "TOR — Обновить сайт"
+name: "TOR — Движок выпуска (служебный)"
 on:
-  workflow_dispatch:
+  workflow_call:
     inputs:
       release_sha:
         description: "Полный SHA проверенного выпуска из main (40 строчных шестнадцатеричных символов)"
@@ -28,12 +28,14 @@ concurrency:
 jobs:
   release:
     name: "Проверить, сохранить копию и обновить сайт"
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.repository == 'calex794/tor'
     environment: tor-staging
     runs-on: ubuntu-24.04
     timeout-minutes: 80
     env:
       TARGET_SHA: ${{ inputs.release_sha }}
+      DISPATCH_SHA: ${{ github.sha }}
+      CALLER_WORKFLOW: ${{ github.workflow_ref }}
       STAGE_ONLY: ${{ inputs.stage_only }}
       PREPARE_V2: ${{ inputs.prepare_v2 }}
       EXPORT_V2: ${{ inputs.export_v2 }}
@@ -49,6 +51,19 @@ jobs:
           case "$STAGE_ONLY:$PREPARE_V2:$EXPORT_V2" in
             false:false:false|true:false:false|false:true:false|false:false:true) ;;
             *) echo "Choose only one preparation/export mode" >&2; exit 1;;
+          esac
+          # Ordinary update is bound to the immutable main dispatch commit.
+          # Maintenance never reaches privileged activation, even for an invalid API choice.
+          case "$CALLER_WORKFLOW" in
+            "$GITHUB_REPOSITORY/.github/workflows/tor-update-site.yml@refs/heads/main")
+              [[ "$TARGET_SHA" == "$DISPATCH_SHA" && "$STAGE_ONLY:$PREPARE_V2:$EXPORT_V2" == false:false:false ]] || {
+                echo "TOR_RELEASE_REFUSED: update must use the dispatch SHA and no maintenance mode" >&2; exit 1;
+              } ;;
+            "$GITHUB_REPOSITORY/.github/workflows/tor-release-maintenance.yml@refs/heads/main")
+              [[ "$STAGE_ONLY:$PREPARE_V2:$EXPORT_V2" != false:false:false ]] || {
+                echo "TOR_RELEASE_REFUSED: maintenance cannot activate a release" >&2; exit 1;
+              } ;;
+            *) echo "TOR_RELEASE_REFUSED: unexpected caller workflow" >&2; exit 1;;
           esac
           if [[ "$EXPORT_V2" == true ]]; then
             echo "TOR_RELEASE_PROTOCOL=v2" >> "$GITHUB_ENV"
