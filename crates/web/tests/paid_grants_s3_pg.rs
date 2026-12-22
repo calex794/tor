@@ -136,9 +136,15 @@ fn scalar(url: &str, sql: &str) -> i64 {
     pg(url, sql).parse().expect("one integer PG result")
 }
 
+// Shared only by this disposable PostgreSQL test process and its private browser fixture.
+fn fixture_password() -> &'static str {
+    static PASSWORD: std::sync::LazyLock<String> = std::sync::LazyLock::new(generate_session_token);
+    PASSWORD.as_str()
+}
+
 async fn user(accounts: &PgAccounts, email: &str) -> (i64, String) {
     let token = generate_session_token();
-    let password = hash_password("S034RealStorageE2EPassword2026").unwrap();
+    let password = hash_password(fixture_password()).unwrap();
     let id = accounts
         .register_with_session(
             email,
