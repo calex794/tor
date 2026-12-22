@@ -88,6 +88,9 @@ module.exports = async function publicReview({
     await offer.locator('select[name="term_kind"]').selectOption('prepaid_30d');
     await offer.locator('input[name="confirm_pricing"]').check();
     await submit(owner, offer.getByRole('button', { name: 'Опубликовать условия' }), base, offerPath);
+    await get(owner, base + books);
+    const tariff = owner.locator('.package-hero__copy > strong');
+    assert.equal(await tariff.textContent(), '1,25 PC · 30 дней без автопродления');
     await get(guest, base + publicPath);
     assert.equal(await guest.locator('#layer-feedback').count(), 1);
     assert.equal(await guest.locator('#layer-feedback form').count(), 0);
