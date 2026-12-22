@@ -21,6 +21,11 @@ for (const event of ['push','pull_request','schedule','workflow_call']) {
 assert.equal(enabled({GITHUB_ACTIONS:'true',GITHUB_EVENT_NAME:'workflow_dispatch'}), false);
 assert.equal(enabled({TOR_VISUAL_REVIEW:'1',GITHUB_ACTIONS:'true',
   GITHUB_EVENT_NAME:'workflow_dispatch'}), true);
+const {captureManualReview} = require('./tools/manual_visual_review.cjs');
+delete process.env.TOR_VISUAL_REVIEW;
+captureManualReview({screenshot(){throw new Error('automatic capture attempted');}},
+  '/not-used', 'disabled.png').then(result => assert.equal(result,false))
+  .catch(error => { console.error(error); process.exitCode = 1; });
 """], cwd=ROOT, check=True)
 
     def test_direct_capture_requires_an_explicit_purpose(self):
@@ -44,6 +49,9 @@ assert.equal(enabled({TOR_VISUAL_REVIEW:'1',GITHUB_ACTIONS:'true',
                     elif relative == "tools/surprise_pg_browser.cjs":
                         self.assertIn("surprise-missing-icon.png", line)
                         self.assertIn(".catch(", line)
+                    elif relative == "tools/manual_visual_review.cjs":
+                        self.assertLess(source.index("if (!manualVisualReviewEnabled()) return false;"),
+                                        source.index("await page.screenshot("))
                     elif relative == "tools/reader_visual_smoke.cjs":
                         self.assertIn("if (manualVisualReviewEnabled()) {\n"
                                       "    const screenshotStarted", source)
@@ -64,6 +72,18 @@ assert.equal(enabled({TOR_VISUAL_REVIEW:'1',GITHUB_ACTIONS:'true',
                 self.assertNotIn("  push:", source)
         for name in approved:
             self.assertIn("TOR_VISUAL_REVIEW: '1'", (workflows / name).read_text())
+        opt_in = {"tor-integration.yml", "tor-pg-rec-browser.yml", "tor-pg-runtime.yml"}
+        guard = "TOR_VISUAL_REVIEW: ${{ github.event_name == 'workflow_dispatch' && inputs.visual_review && '1' || '0' }}"
+        for file in workflows.glob("*.yml"):
+            source = file.read_text(encoding="utf-8")
+            if file.name in opt_in:
+                self.assertIn(guard, source)
+                self.assertIn("      visual_review:\n", source)
+                mode = source.split("      visual_review:\n", 1)[1].split("permissions:", 1)[0]
+                self.assertIn("        type: boolean\n", mode)
+                self.assertIn("        default: false\n", mode)
+            elif file.name not in approved:
+                self.assertNotRegex(source, r"(?m)^\s*TOR_VISUAL_REVIEW:")
 
 
 if __name__ == "__main__":

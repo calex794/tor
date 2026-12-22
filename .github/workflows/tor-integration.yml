@@ -7,6 +7,11 @@ on:
   workflow_call:
   workflow_dispatch:
     inputs:
+      visual_review:
+        description: 'Capture registered desktop/mobile images for explicit design review'
+        type: boolean
+        required: false
+        default: false
       drop_u_reader_load:
         description: 'Opt in to the disposable DROP-U reader and scheduled opening load witness'
         required: false
@@ -26,6 +31,8 @@ on:
         description: 'Optional previous TOR SHA for the populated-schema upgrade and rollback drill'
         required: false
         type: string
+env:
+  TOR_VISUAL_REVIEW: ${{ github.event_name == 'workflow_dispatch' && inputs.visual_review && '1' || '0' }}
 permissions:
   contents: read
 concurrency:
