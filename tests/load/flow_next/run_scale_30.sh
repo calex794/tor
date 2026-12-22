@@ -46,10 +46,14 @@ start_server() {
   curl -fsS "$base/readyz" >/dev/null || return 1
 }
 run_stage() {
-  local stage="$1" seconds="$2" url="$TEST_DATABASE_URL" blocked=0 p1 p2 p3 before
+  local stage="$1" seconds="$2" url="$TEST_DATABASE_URL" blocked=0 p1 p2 p3 before db=tor_ci
+  if [[ "$stage" == reach-* ]]; then
+    db=tor_reach_probe
+    url="${TEST_DATABASE_URL%/*}/$db"
+  fi
   local out="$root/$stage" digests="$root/$stage/registered-digests.txt"
   mkdir -p "$out"
-  [[ "$(psql_app "$url" -c 'SELECT current_database(),current_user')" == 'tor_ci|tor_app' ]] || return 2
+  [[ "$(psql_app "$url" -c 'SELECT current_database(),current_user')" == "$db|tor_app" ]] || return 2
   [[ "$(legacy_empty "$url")" == t ]] || return 2
   [[ "$(psql_app "$url" -c 'SELECT NOT (EXISTS(SELECT 1 FROM flow_engine_hourly) OR EXISTS(SELECT 1 FROM flow_engine_pages) OR EXISTS(SELECT 1 FROM flow_engine_receipts))')" == t ]] || return 2
   start_server "$url" "$out/server.log" || { stop_server; return 2; }
@@ -121,6 +125,28 @@ assert.equal(legacyEmpty, true);
 assert.deepEqual(actual, browser.expected.totals);
 console.log('FLOW_STANDARD_INDEPENDENT_ORACLE_OK');
 NODE
+  if [[ "$db" == tor_reach_probe ]]; then
+    psql_app "$url" -c "SELECT json_build_object(
+      'covered', (SELECT coalesce(sum(covered_views),0) FROM flow_reach_coverage WHERE scope=0),
+      'book_views', (SELECT coalesce(sum(covered_views),0) FROM flow_reach_coverage WHERE scope>0),
+      'pending_claims', (SELECT count(*) FROM flow_engine_receipts WHERE reach_claim IS NOT NULL),
+      'orphaned', (SELECT count(*) FROM flow_reach_coverage LEFT JOIN flow_reach_sketch USING(day_ms,scope,domain) WHERE bytes IS NULL),
+      'bytes', pg_total_relation_size('flow_reach_coverage')+pg_total_relation_size('flow_reach_sketch'))" >"$out/reach.json" || blocked=1
+    node - "$out" <<'NODE' || blocked=1
+const assert = require('node:assert/strict');
+const out = process.argv[2];
+const {covered, book_views, pending_claims, orphaned, bytes} = require(out+'/reach.json');
+const {expected} = require(out+'/browser.json');
+assert.ok(covered > 0 && bytes > 0);
+assert.equal(covered, expected.totals.views);
+assert.equal(book_views, covered);
+assert.equal(pending_claims, 0);
+assert.equal(orphaned, 0);
+console.log('FLOW_HLL_LIVE_PARITY_OK', {covered, bytes});
+NODE
+  else
+    [[ "$(psql_app "$url" -c 'SELECT NOT EXISTS(SELECT 1 FROM flow_reach_coverage) AND NOT EXISTS(SELECT 1 FROM flow_engine_pages WHERE reach_binding IS NOT NULL)')" == t ]] || blocked=1
+  fi
   snapshot "$url" >"$out/after-projection.json" || blocked=1
   if [[ "$seconds" == 1800 ]]; then
     # Observe the real TTL tail; no extra browser traffic after the 30-minute window.
@@ -153,11 +179,31 @@ run_recovery() {
   [[ "$(legacy_empty "$url")" == t ]] || blocked=1
   return "$blocked"
 }
+# Separate disposable copy of the exact same seeded million-book catalogue.
+# The standard stage retains its unchanged anonymous workload and assertions.
+run_reach() (
+  [[ "$PGHOST" == 127.0.0.1 && "$PGDATABASE" == postgres && "$PGUSER" == postgres ]] || exit 2
+  [[ "$MIGRATOR_URL" =~ ^postgresql://tor_migrator:[a-zA-Z0-9._-]+@127\.0\.0\.1:5432/tor_ci$ ]] || exit 2
+  [[ "$(psql_app "$TEST_DATABASE_URL" -c "SELECT current_setting('tor.flow_scale_ci',true)")" == disposable ]] || exit 2
+  psql -X -v ON_ERROR_STOP=1 -c 'CREATE DATABASE tor_reach_probe TEMPLATE tor_scale_probe OWNER tor_migrator' || exit 2
+  psql -X -v ON_ERROR_STOP=1 -c 'REVOKE ALL ON DATABASE tor_reach_probe FROM PUBLIC; GRANT CONNECT ON DATABASE tor_reach_probe TO tor_app' || exit 2
+  psql_app "${MIGRATOR_URL%/*}/tor_reach_probe" -c "INSERT INTO flow_reach_policy(singleton,enabled,keep_days,min_accounts,max_bytes,valid_from_ms,invalidate_on_delete) VALUES(true,true,7,2,268435456,0,true)" || exit 2
+  export TOR_FLOW_REACH_ENABLED=1
+  TOR_FLOW_REACH_ACTIVE_KEY="1:$(node -e 'process.stdout.write(require("node:crypto").randomBytes(32).toString("base64url"))')" || exit 2
+  export TOR_FLOW_REACH_ACTIVE_KEY
+  trap stop_server EXIT
+  if [[ "${TOR_SCALE_FINAL:-0}" == 1 ]]; then
+    run_stage reach-30 1800
+  else
+    run_stage reach-diagnostic 180
+  fi
+)
 deny=0
 if [[ "${TOR_SCALE_FINAL:-0}" == 1 ]]; then
   run_stage standard-30 1800 || deny=1
 else
   run_stage standard-diagnostic 180 || deny=1
 fi
+run_reach || deny=1
 run_recovery || deny=1
 exit "$deny"

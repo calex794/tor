@@ -1,7 +1,10 @@
 //! Explicit opt-in. Never log key bytes or parse them on request paths.
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use std::env::VarError;
-use tor_recommendations::domain::flow_engine::{audience::AccountReachKey, witness::{Key, Keyring}};
+use tor_recommendations::domain::flow_engine::{
+    audience::AccountReachKey,
+    witness::{Key, Keyring},
+};
 
 fn material(value: &str) -> Option<(u32, [u8; 32])> {
     let (id, encoded) = value.split_once(':')?;
@@ -37,7 +40,9 @@ pub(super) fn reach_key() -> Option<AccountReachKey> {
     separate_key(
         &std::env::var("TOR_FLOW_REACH_ACTIVE_KEY").ok()?,
         &std::env::var("TOR_FLOW_COMPACT_ACTIVE_KEY").ok()?,
-        std::env::var("TOR_FLOW_COMPACT_PREVIOUS_KEY").ok().as_deref(),
+        std::env::var("TOR_FLOW_COMPACT_PREVIOUS_KEY")
+            .ok()
+            .as_deref(),
     )
 }
 

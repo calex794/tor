@@ -25,7 +25,9 @@ fn private_binding_requires_same_page_actor_key_and_live_session() {
     assert!(wrong_key.admit(page, &binding, Some(11)).is_none());
     assert!(key.contribution(page, binding.tag(), Some(12)).is_none());
     assert!(key.contribution(page, binding.tag(), None).is_none());
-    assert!(wrong_key.contribution(page, binding.tag(), Some(11)).is_none());
+    assert!(wrong_key
+        .contribution(page, binding.tag(), Some(11))
+        .is_none());
     let bytes = key.contribution(page, binding.tag(), Some(11)).unwrap();
     assert_eq!(bytes.len(), 15);
     let singleton = ReachSketch::decode(&bytes).unwrap();

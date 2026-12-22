@@ -39,6 +39,10 @@ CREATE TABLE public.flow_reach_policy (
     valid_from_ms bigint NOT NULL CHECK (valid_from_ms>=0 AND valid_from_ms%86400000=0),
     invalidate_on_delete boolean NOT NULL CHECK (invalidate_on_delete)
 );
+-- Bootstrap can re-apply broad DML grants. Keep the application role
+-- read-only even after such a grant. Only the owner writes the policy.
+ALTER TABLE public.flow_reach_policy ENABLE ROW LEVEL SECURITY;
+CREATE POLICY flow_reach_read_policy ON public.flow_reach_policy FOR SELECT USING (true);
 CREATE TABLE public.flow_reach_coverage (
     day_ms bigint NOT NULL CHECK(day_ms>=0 AND day_ms%86400000=0),
     scope bigint NOT NULL CHECK(scope>=0),
@@ -57,6 +61,25 @@ CREATE TABLE public.flow_reach_sketch (
     FOREIGN KEY(day_ms,scope,domain)
         REFERENCES public.flow_reach_coverage(day_ms,scope,domain) ON DELETE CASCADE
 );
+
+CREATE FUNCTION public.flow_reach_floor_guard() RETURNS trigger
+    LANGUAGE plpgsql SET search_path = pg_catalog AS $$
+BEGIN
+    IF TG_OP='DELETE' THEN
+        IF OLD.enabled OR EXISTS(SELECT 1 FROM public.flow_reach_coverage)
+           OR EXISTS(SELECT 1 FROM public.flow_engine_pages WHERE reach_binding IS NOT NULL)
+           OR EXISTS(SELECT 1 FROM public.flow_engine_receipts WHERE reach_claim IS NOT NULL) THEN
+            RAISE EXCEPTION 'disable and drain reach first' USING ERRCODE='23514';
+        END IF;
+        RETURN OLD;
+    END IF;
+    IF NEW.valid_from_ms<OLD.valid_from_ms THEN
+        RAISE EXCEPTION 'erasure floor cannot decrease' USING ERRCODE='23514';
+    END IF;
+    RETURN NEW;
+END $$;
+CREATE TRIGGER flow_reach_guard BEFORE UPDATE OR DELETE ON public.flow_reach_policy
+    FOR EACH ROW EXECUTE FUNCTION public.flow_reach_floor_guard();
 
 CREATE FUNCTION public.flow_reach_invalidate() RETURNS trigger
     LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $$

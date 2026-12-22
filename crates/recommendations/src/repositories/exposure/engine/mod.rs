@@ -27,6 +27,8 @@ mod project;
 mod quiescent;
 mod reach;
 mod reach_candidate;
+mod reach_report;
+pub use reach_report::AccountReachReport;
 mod reading;
 pub use reading::{
     BookReadingReport, DurationCounts, DurationFilter, DurationItem, DurationReport, DurationView,

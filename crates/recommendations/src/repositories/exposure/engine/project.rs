@@ -100,11 +100,20 @@ impl PgFlowEngine {
             let result = if identified {
                 let mut admitted = Vec::with_capacity(rows.len());
                 for (row, mask) in rows.iter().zip(receipts) {
-                    let claim = row.try_get::<Option<&[u8]>, _>("reach_claim")?
-                        .map(ReachSketch::decode).transpose().map_err(|_| ExposureError::Unavailable)?;
+                    let claim = row
+                        .try_get::<Option<&[u8]>, _>("reach_claim")?
+                        .map(ReachSketch::decode)
+                        .transpose()
+                        .map_err(|_| ExposureError::Unavailable)?;
                     admitted.push((mask, claim));
                 }
-                let mut projected = project_admitted(page.witness.issued_ms, &cards, page.masks, !page.registered, &admitted)?;
+                let mut projected = project_admitted(
+                    page.witness.issued_ms,
+                    &cards,
+                    page.masks,
+                    !page.registered,
+                    &admitted,
+                )?;
                 let result = projection::Projection {
                     masks: projected.exact.masks,
                     deltas: std::mem::take(&mut projected.exact.deltas),

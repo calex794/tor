@@ -31,6 +31,7 @@ pub use compact_worker::CompactWorker;
 pub use control::ObservationCollector;
 use gate::Gate;
 pub use gate::QueueProbe;
+mod reach_report;
 mod reading;
 pub(crate) use reading::{
     delivered, ReadingDelivery, ReadingPage, ReadingSource, ScopedReading, ScopedReadingDelivery,

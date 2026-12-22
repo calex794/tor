@@ -50,7 +50,11 @@ impl AccountReachKey {
         mac.update(&version.to_be_bytes());
         let bytes = mac.finalize().into_bytes();
         let domain = u64::from_be_bytes(bytes[..8].try_into().ok()?) >> 1;
-        (domain != 0).then_some(Self { version, secret, domain })
+        (domain != 0).then_some(Self {
+            version,
+            secret,
+            domain,
+        })
     }
 
     fn mac(&self, domain: &[u8], actor: Option<i64>) -> Option<HmacSha256> {
@@ -106,8 +110,14 @@ impl AccountReachKey {
         tag: &[u8],
         actor: Option<i64>,
     ) -> Option<Vec<u8>> {
-        let binding = PageBinding { version: self.version, tag: tag.try_into().ok()? };
-        self.admit(page, &binding, actor)?.singleton().ok().map(|one| one.encode())
+        let binding = PageBinding {
+            version: self.version,
+            tag: tag.try_into().ok()?,
+        };
+        self.admit(page, &binding, actor)?
+            .singleton()
+            .ok()
+            .map(|one| one.encode())
     }
 }
 
@@ -176,7 +186,10 @@ pub fn project_account_reach(
     }
     let mut admitted = Vec::with_capacity(receipts.len());
     for (masks, account) in receipts {
-        let sketch = account.filter(|a| a.page == page).map(EligibleAccount::singleton).transpose()?;
+        let sketch = account
+            .filter(|a| a.page == page)
+            .map(EligibleAccount::singleton)
+            .transpose()?;
         admitted.push((*masks, sketch));
     }
     project_admitted(issued_ms, cards, prior, register, &admitted)

@@ -13,14 +13,19 @@ pub(super) struct Admission {
 impl PgFlowEngine {
     #[must_use]
     pub fn with_account_reach(mut self, key: AccountReachKey) -> Self {
-        self.reach = Some(Arc::new(Admission { key, until: RwLock::new(None) }));
+        self.reach = Some(Arc::new(Admission {
+            key,
+            until: RwLock::new(None),
+        }));
         self
     }
 
     pub(super) fn reach_key(&self) -> Option<&AccountReachKey> {
         let state = self.reach.as_ref()?;
         let lease = state.until.read().ok()?;
-        lease.is_some_and(|end| end > Instant::now()).then_some(&state.key)
+        lease
+            .is_some_and(|end| end > Instant::now())
+            .then_some(&state.key)
     }
 
     pub fn reach_enabled(&self) -> bool {
@@ -30,7 +35,9 @@ impl PgFlowEngine {
     /// Cached only for page admission. Fail closed if maintenance stops,
     /// storage reaches its configured high-water mark or policy is missing.
     pub async fn refresh_reach(&self) -> Result<(), ExposureError> {
-        let Some(state) = &self.reach else { return Ok(()) };
+        let Some(state) = &self.reach else {
+            return Ok(());
+        };
         let enabled = sqlx::query_scalar::<_, bool>(
             "SELECT EXISTS(SELECT 1 FROM public.flow_reach_policy
              WHERE singleton AND enabled AND valid_from_ms<=extract(epoch FROM now())*1000
@@ -39,7 +46,10 @@ impl PgFlowEngine {
         )
         .fetch_one(&self.pool)
         .await;
-        let mut lease = state.until.write().map_err(|_| ExposureError::Unavailable)?;
+        let mut lease = state
+            .until
+            .write()
+            .map_err(|_| ExposureError::Unavailable)?;
         *lease = None;
         if enabled? {
             *lease = Some(Instant::now() + Duration::from_secs(90));

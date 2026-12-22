@@ -100,11 +100,21 @@ impl PgFlowEngine {
                 "SELECT GREATEST(valid_from_ms,
                  (floor(extract(epoch FROM now())/86400)::bigint+1-keep_days)*86400000)
                  FROM public.flow_reach_policy WHERE singleton",
-            ).fetch_one(&mut **tx).await?;
+            )
+            .fetch_one(&mut **tx)
+            .await?;
             groups.retain(|(day, _, _), _| *day >= floor);
         }
-        let prefix = if installed { "public.flow_reach_" } else { "flow_reach_candidate." };
-        let touched = if installed { ",updated_at=clock_timestamp()" } else { "" };
+        let prefix = if installed {
+            "public.flow_reach_"
+        } else {
+            "flow_reach_candidate."
+        };
+        let touched = if installed {
+            ",updated_at=clock_timestamp()"
+        } else {
+            ""
+        };
         if groups.is_empty() {
             return Ok(0);
         }

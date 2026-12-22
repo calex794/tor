@@ -10,7 +10,8 @@ impl PgFlowEngine {
         cards: &[CardObservation],
         epoch: i64,
     ) -> Result<Tag, ExposureError> {
-        self.register(keys, cards, epoch, false, None, (None, None)).await
+        self.register(keys, cards, epoch, false, None, (None, None))
+            .await
     }
 
     /// Register trusted render occurrences, including current editorial placements.
@@ -20,7 +21,8 @@ impl PgFlowEngine {
         cards: &[CardObservation],
         epoch: i64,
     ) -> Result<Tag, ExposureError> {
-        self.register(keys, cards, epoch, true, None, (None, None)).await
+        self.register(keys, cards, epoch, true, None, (None, None))
+            .await
     }
 
     /// Shadow-only ephemeral correlation to the trusted renderer's legacy proofs.
@@ -45,7 +47,8 @@ impl PgFlowEngine {
         mixed: bool,
         probe: Option<&RegistrationProbe>,
     ) -> Result<Tag, ExposureError> {
-        self.register(keys, cards, epoch, mixed, None, (probe, None)).await
+        self.register(keys, cards, epoch, mixed, None, (probe, None))
+            .await
     }
 
     pub async fn register_linked_probed(
@@ -74,7 +77,8 @@ impl PgFlowEngine {
         probe: Option<&RegistrationProbe>,
         actor: i64,
     ) -> Result<Tag, ExposureError> {
-        self.register(keys, cards, epoch, mixed, None, (probe, Some(actor))).await
+        self.register(keys, cards, epoch, mixed, None, (probe, Some(actor)))
+            .await
     }
 
     async fn register(
@@ -279,7 +283,8 @@ impl PgFlowEngine {
         // A replay returned before this point. Only an accepted view on a
         // bound page can carry one register. The exact mask is independent.
         let mut claim = None;
-        if accepted[1] != 0 && let Some(key) = self.reach_key()
+        if accepted[1] != 0
+            && let Some(key) = self.reach_key()
             && let Some(binding) = row.try_get::<Option<Vec<u8>>, _>("reach_binding")?
         {
             claim = key.contribution(digest, &binding, actor);

@@ -75,7 +75,9 @@ async fn start_inner(
                 );
                 if store.available().await {
                     runtime = runtime.with_compact_policy(keys, crate::editorial_http::enabled());
-                    if mode == Mode::Compact && let Some(key) = super::compact_config::reach_key() {
+                    if mode == Mode::Compact
+                        && let Some(key) = super::compact_config::reach_key()
+                    {
                         runtime = runtime.with_account_reach(key).await;
                     }
                     if (mode == Mode::Compact

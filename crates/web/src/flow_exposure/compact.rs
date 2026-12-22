@@ -15,7 +15,8 @@ use tor_recommendations::{
     domain::{
         exposure::ExposureError,
         flow_engine::{
-            audience::AccountReachKey, heartbeat,
+            audience::AccountReachKey,
+            heartbeat,
             reading_session::{grant::GrantKeyring, transport as reading_transport},
             wire::MAX_FRAME_BYTES,
             witness::{Keyring, Tag},
@@ -87,7 +88,14 @@ impl Collector {
         let result = match (legacy, actor) {
             (None, Some(actor)) => {
                 self.store
-                    .register_account_page(&self.keys, cards, epoch, self.editorial_enabled, probe, actor)
+                    .register_account_page(
+                        &self.keys,
+                        cards,
+                        epoch,
+                        self.editorial_enabled,
+                        probe,
+                        actor,
+                    )
                     .await
             }
             (Some(legacy), _) => {
