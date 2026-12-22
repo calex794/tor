@@ -58,6 +58,8 @@
 @media(min-width:821px) {
   .catalog-v5__layout:has(> .catalog-filters) {
     grid-template-columns:minmax(180px,224px) minmax(0,1fr);
+    /* A tall sidebar must leave the toolbar at its intrinsic height. */
+    grid-template-rows:max-content minmax(0,1fr);
     grid-template-areas:"filters toolbar" "filters results";
   }
   .catalog-v5__layout:has(> .catalog-filters) > .catalog-filters { grid-area:filters; }

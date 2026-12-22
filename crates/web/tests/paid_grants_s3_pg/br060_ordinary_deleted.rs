@@ -139,9 +139,8 @@ async fn fresh_buyer_login(app: &Router) -> FreshBuyerLogin {
         .next()
         .expect("login CSRF value");
     let email_form = BR060_BUYER_EMAIL.replace('@', "%40");
-    let body = format!(
-        "email={email_form}&password=S034RealStorageE2EPassword2026&csrf_token={form_csrf}"
-    );
+    let password = fixture_password();
+    let body = format!("email={email_form}&password={password}&csrf_token={form_csrf}");
     let mut request = Request::builder()
         .method("POST")
         .uri("/login")
@@ -219,6 +218,7 @@ pub(super) async fn verify(
     assert_eq!(owner_page.status(), StatusCode::OK);
     let owner_html = html_body(owner_page).await;
     assert!(owner_html.contains(r#"value="start""#));
+    let password = fixture_password();
     let owner_revision: i64 = owner_html
         .split(r#"name="expected_revision" value=""#)
         .nth(1)
@@ -232,7 +232,7 @@ pub(super) async fn verify(
         author_cookie,
         csrf,
         &format!(
-            "csrf_token={csrf}&action=start&expected_revision={owner_revision}&account_password=S034RealStorageE2EPassword2026"
+            "csrf_token={csrf}&action=start&expected_revision={owner_revision}&account_password={password}"
         ),
     )
     .await;
@@ -259,7 +259,7 @@ pub(super) async fn verify(
             author_cookie,
             csrf,
             &format!(
-                "csrf_token={csrf}&action=complete&expected_revision={owner_revision}&account_password=S034RealStorageE2EPassword2026"
+                "csrf_token={csrf}&action=complete&expected_revision={owner_revision}&account_password={password}"
             ),
         )
         .await

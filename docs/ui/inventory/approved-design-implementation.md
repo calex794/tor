@@ -1,5 +1,45 @@
 # Approved TOR designs: implementation ledger
 
+## D2 review on 22 December 2026
+
+The [implementation table](approved-design-implementation.tsv) records the first
+viewport review at [6eec0d15](https://github.com/calex794/tor/commit/6eec0d151f26ac6543fc17628f03eb41abe3a3dc)
+following #2019 and #2021. Join it to [the capture index](viewport-captures.tsv)
+by `screen_id` for the two PNG names. Each artifact link points to a single
+archive from [Integration CI](https://github.com/calex794/tor/actions/runs/51041794032).
+The historical `inventory_status` in [screens.tsv](screens.tsv) stays unchanged.
+
+- `inspected_first_viewport` records a visual check of the first screen on
+  desktop and mobile. The review used contact sheets after archive digest
+  verification and PNG decoding. The 166 pairs span nine archives.
+- `reference` names the design family or shared shell for the route. Some
+  captures show empty lists, synthetic covers or masked private fields.
+  Below-the-fold content, every role and exact pixel parity remain outside
+  this evidence. GitHub retains the captures for a limited time.
+- `finding` and `change` identify the targeted corrections. A dash means
+  this pass did not select a correction for that screen. Receipt findings
+  also use the Rust handlers and browser journeys after the form submission.
+  The linked screenshots predate these corrections.
+
+### Catalog, reading and checkout verification
+
+On the 1440 px catalog, the filter sidebar expanded the toolbar row,
+leaving a 576 px gap before a single result. The desktop grid now sizes
+the toolbar row to its content. The F-02 Chromium path measures the gap
+after filtering, including with JavaScript disabled. The narrow layout
+keeps its existing filter disclosure.
+
+The library uses **Мои приобретения** consistently. S034 checks the price
+with its PC unit, cancellation back to the chapter, unchanged wallet and
+purchase count before confirmation, and denial after revocation. S035 checks
+the receipt, the actual library route, accessible edition links and both
+immutable purchase IDs. The browser captures `d2-acquisitions-{width}.png`
+at 320, 390, 768 and 1440 pixels before exercising long titles in the DOM.
+The swap receipt has one return link. Use the PR's paid Chromium and
+PostgreSQL jobs for these results. The browser fixtures use disposable data.
+
+## Historical baseline
+
 Base: d8008d85d6a53845c803888b9b46376e5d017aa8. All sixteen design families are agreed. The separate TSV maps every one of the 166 inventory rows to a work package; it does not mark untested screens accepted.
 
 - P1 public: collection detail and package presentation in this commit. Collection index/pickers, full card metadata, profile shelves, public teams and real package rating/comments still need work. Do not expose private teams without a public visibility policy.

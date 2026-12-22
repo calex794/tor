@@ -1,11 +1,14 @@
 //! H/S034: NEwBOO-inspired paid-reader shell. No paid body in HTML or DOM
 //! before A/D/B/G grants and browser WebCrypto authentication.
-use super::{escape_html, layout};
+use super::escape_html;
 use axum::response::Html;
 use std::fmt::Write;
 use tor_commerce::services::reader_views::{
-    MixedBookToc, MixedTocAccess, MixedTocChapter, ReadablePurchase, ReadablePurchasesPage,
+    MixedBookToc, MixedTocAccess, MixedTocChapter, ReadablePurchase,
 };
+
+mod acquisitions;
+pub use acquisitions::{purchased_chapters_page, purchased_chapters_page_with_reader};
 
 /// The paid shell keeps the reader topbar, never global site navigation.
 fn reader_layout(title: &str, description: &str, content: &str) -> Html<String> {
@@ -90,7 +93,7 @@ fn paid_book_toc_for(edition: &ReadablePurchase, toc: &MixedBookToc, bottom: boo
         }
     }
     let overflow = if toc.truncated {
-        "<p class=\"reader-paid__toc-more\">Показаны 100 ближайших глав. Остальные — в <a href=\"/me/purchases\">моих покупках</a> и каталоге.</p>"
+        "<p class=\"reader-paid__toc-more\">Показаны 100 ближайших глав. Другие главы ищите в разделе <a href=\"/me/purchases\">«Мои приобретения»</a> и в каталоге.</p>"
     } else {
         ""
     };
@@ -232,7 +235,7 @@ pub fn paid_reader_shell(
              data-chapter-id="{chapter_id}" data-purchase-id="{purchase_id}" data-csrf-token="{csrf}"
              data-s3-origin="{s3_origin}" data-toc-revision="{display_revision}" aria-labelledby="reader-title">
            <header class="reader-topbar" aria-label="Панель чтения">
-               <a class="reader-topbar__back" href="/me/purchases" aria-label="К купленным главам"><span aria-hidden="true">←</span><span class="reader-topbar__back-label">К купленным главам</span></a>
+               <a class="reader-topbar__back" href="/me/purchases" aria-label="К приобретениям"><span aria-hidden="true">←</span><span class="reader-topbar__back-label">К приобретениям</span></a>
                <div class="reader-topbar__title">
                  <span class="reader-topbar__book" title="{book}">{book}</span>
                  <span class="reader-topbar__chapter" title="{chapter_label}">{chapter_label}</span>
@@ -303,7 +306,7 @@ pub fn paid_reader_shell(
              <div class="reader-resume reader-paid__completion" data-paid-completion
                   aria-live="polite" hidden></div>
              {bottom_nav}
-             <p class="reader-page__return"><a class="text-link" href="/me/purchases">К купленным главам</a></p>
+             <p class="reader-page__return"><a class="text-link" href="/me/purchases">К приобретениям</a></p>
            </div>
            <script type="module" src="/assets/paid-reader.mjs"></script>
          </section>"#,
@@ -325,88 +328,9 @@ pub fn paid_reader_shell(
     )
 }
 
-/// Paid library rows contain only metadata already authorized by D.
-pub fn purchased_chapters_page(page: &ReadablePurchasesPage) -> Html<String> {
-    purchased_chapters_page_with_reader(page, true)
-}
-
-pub fn purchased_chapters_page_with_reader(
-    page: &ReadablePurchasesPage,
-    reader_available: bool,
-) -> Html<String> {
-    let mut cards = String::new();
-    if page.items.is_empty() {
-        cards.push_str("<div class=\"library-empty\"><h2>Доступных покупок пока нет</h2><p>Здесь появятся купленные главы, на которые сохраняется право чтения.</p><a class=\"button\" href=\"/catalog\">К каталогу</a></div>");
-    }
-    for item in &page.items {
-        let book = escape_html(&item.book_title);
-        let chapter = escape_html(&item.chapter_title);
-        let action = if reader_available {
-            format!(
-                "<a class=\"button\" href=\"/read/paid/{}?purchase_id={}\">Читать купленную редакцию</a>",
-                item.chapter_id, item.purchase_id
-            )
-        } else {
-            "<span class=\"paid-library__unavailable\">Чтение временно недоступно</span>".to_owned()
-        };
-        write!(
-            cards,
-            "<article class=\"library-card paid-library__item\" data-chapter-id=\"{chapter_id}\" data-purchase-id=\"{purchase_id}\"><div><p class=\"eyebrow\">Купленная редакция {version_no}</p><h2>{book}</h2><p>Глава {chapter_no}. {chapter}</p></div>{action}</article>",
-            version_no = item.version_no,
-            chapter_no = item.chapter_no,
-            chapter_id = item.chapter_id,
-            purchase_id = item.purchase_id,
-        )
-        .expect("write purchased library card");
-    }
-    let next = page.next_after.map_or_else(String::new, |cursor| {
-        format!("<nav class=\"chapter-toc__more\" aria-label=\"Страницы покупок\"><a class=\"button button--small\" href=\"/me/purchases?after={cursor}\">Следующие покупки</a></nav>")
-    });
-    let body = format!(
-        "<section class=\"section library-page paid-library\"><div class=\"container\"><nav class=\"breadcrumbs\" aria-label=\"Навигационная цепочка\"><a href=\"/me\">Мой кабинет</a><span aria-hidden=\"true\">/</span><a href=\"/me/library\">Библиотека</a><span aria-hidden=\"true\">/</span><span aria-current=\"page\">Купленные главы</span></nav><div class=\"library-heading\"><p class=\"eyebrow\">Моё чтение</p><h1>Купленные главы</h1><p>Здесь находятся доступные редакции, закреплённые за вашей покупкой. Новая редакция не заменяет ранее купленную.</p></div><div class=\"library-grid\">{cards}</div>{next}</div></section>"
-    );
-    layout(
-        "Купленные главы",
-        "Личный список доступных купленных редакций.",
-        &body,
-    )
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn paid_library_links_to_exact_purchased_edition_and_escapes_titles() {
-        use tor_commerce::services::reader_views::ReadablePurchase;
-        let page = ReadablePurchasesPage {
-            items: vec![ReadablePurchase {
-                book_id: 7,
-                purchase_id: 31,
-                chapter_id: 23,
-                version_id: 40,
-                version_no: 1,
-                chapter_no: 2,
-                book_title: "Книга <script>опасно</script>".to_owned(),
-                chapter_title: "Глава \"вторая\"".to_owned(),
-            }],
-            next_after: Some(31),
-        };
-        let html = purchased_chapters_page(&page).0;
-        assert!(html.contains("href=\"/read/paid/23?purchase_id=31\""));
-        assert!(html.contains("href=\"/me/purchases?after=31\""));
-        assert!(html.contains("&lt;script&gt;опасно&lt;/script&gt;"));
-        assert!(html.contains("&quot;вторая&quot;"));
-        assert!(!html.contains("<script>опасно</script>"));
-        assert!(!html.contains("dek_b64u"));
-        assert!(!html.contains("ciphertext_url"));
-
-        let checkout_only = purchased_chapters_page_with_reader(&page, false).0;
-        assert!(checkout_only.contains("data-chapter-id=\"23\" data-purchase-id=\"31\""));
-        assert!(checkout_only.contains("Чтение временно недоступно"));
-        assert!(!checkout_only.contains("href=\"/read/paid/23?purchase_id=31\""));
-        assert!(!checkout_only.contains("ciphertext_url"));
-    }
 
     #[test]
     fn mixed_book_toc_displays_nevboo_states_without_granting_closed_pages() {
@@ -559,6 +483,7 @@ mod tests {
         assert!(body.contains("data-purchase-id=\"31\""));
         assert!(body.contains("data-chapter-id=\"23\""));
         assert!(body.contains("Купленная редакция 1"));
+        assert!(body.contains("aria-label=\"К приобретениям\""));
         assert!(body.contains("data-paid-toc"));
         assert!(body.contains("Оглавление книги"));
         assert_eq!(body.matches("data-paid-chapter-nav").count(), 2);

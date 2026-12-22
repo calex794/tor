@@ -54,6 +54,7 @@
 }
 .library-v2 .library-reading-card--featured { padding: 23px; background: var(--bg-surface); }
 .library-v2 .library-reading-card__copy { flex: 1; min-width: 0; }
+.library-v2 .paid-library__item h2,
 .library-v2 .library-reading-card h3, .library-v2 .library-shelf-card h3,
 .library-v2 .library-update-card h3 { margin: 7px 0 8px; font-size: 18px; line-height: 1.35; overflow-wrap: anywhere; }
 .library-v2 .library-reading-card--featured h3 { font-size: var(--tor-type-section); }
@@ -62,6 +63,19 @@
 .library-v2 .library-reading-card .button { flex: 0 0 auto; align-self: center; white-space: nowrap; }
 .library-v2 .library-status { display: inline-block; color: var(--primary-color); font-size: 12px; font-weight: 750; }
 .library-v2 .library-status--muted { color: var(--text-muted); }
+.library-v2.paid-library .library-reading-list { grid-template-columns: minmax(0, 1fr); }
+.library-v2.paid-library .paid-library__item,
+.library-v2.paid-library .paid-library__unavailable { min-width: 0; overflow-wrap: anywhere; }
+.library-v2.paid-library .button { min-height: 44px; max-width: 100%; }
+.auth-card.reader-access-page { overflow-wrap: anywhere; line-height: 1.5; }
+.reader-access-page .purchase-amount {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 12px; padding-block: 14px; border-block: 1px solid var(--border-color);
+}
+.reader-access-page .purchase-price { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.reader-access-page .purchase-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.reader-access-page .purchase-actions .button { flex: 1 1 auto; min-height: 44px; max-width: 100%; }
+.reader-access-page .purchase-note { font-size: 13px; color: var(--text-muted); }
 .library-v2 .library-book-art {
   position: relative; display: grid; place-items: center; flex: 0 0 93px;
   width: 93px; aspect-ratio: 2 / 3; overflow: hidden; border-radius: 9px;

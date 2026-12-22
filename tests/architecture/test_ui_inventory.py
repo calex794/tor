@@ -72,6 +72,20 @@ class UiInventoryTests(unittest.TestCase):
     def test_viewport_manifest_covers_all_registered_screens(self):
         self.assertEqual(len(self.screens), len(manifest()))
 
+    def test_design_review_tracks_capture_pairs_and_pins_reviewed_evidence(self):
+        reviews = read_tsv("approved-design-implementation.tsv")
+        self.assertCountEqual([row["screen_id"] for row in reviews],
+                              [row["screen_id"] for row in manifest()])
+        for row in reviews:
+            with self.subTest(screen=row["screen_id"]):
+                if row["visual_acceptance"] == "not_reverified":
+                    self.assertFalse(row.get("evidence_sha") or row.get("artifact_url"))
+                    continue
+                self.assertEqual(row["visual_acceptance"], "inspected_first_viewport")
+                self.assertRegex(row["evidence_sha"], r"^[0-9a-f]{40}$")
+                self.assertRegex(row["artifact_url"],
+                                 r"^https://github\.com/calex794/tor/actions/runs/[1-9]\d*/artifacts/[1-9]\d*$")
+
     def test_viewport_index_requires_both_nonempty_entries_in_one_archive(self):
         row = manifest()[0]
         with TemporaryDirectory() as folder:

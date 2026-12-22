@@ -453,7 +453,9 @@ pub(super) async fn submit(
                         }
                     }
                     let reader_note = if state.paid_reader_available {
-                        format!("<ol>{links}</ol><p><a href=\"/me/purchases\">Мои покупки</a></p>")
+                        format!(
+                            "<ol>{links}</ol><p><a href=\"/me/purchases\">Мои приобретения</a></p>"
+                        )
                     } else {
                         "<p>Чтение купленных редакций доступно при включённой защищённой читалке.</p>".to_owned()
                     };
@@ -462,7 +464,7 @@ pub(super) async fn submit(
                             "Покупка завершена",
                             book_id,
                             &format!(
-                                "<p role=\"status\">{} глав куплено одним действием. Из внутреннего кошелька списано {}.</p>
+                                "<p role=\"status\">Приобретено глав — {}. Из внутреннего кошелька списано {}.</p>
                                  <p>Остаток: {}. {}</p>{reader_note}
                                  <p><a href=\"/me/library\">Перейти в библиотеку</a></p>",
                                 receipt.purchases.len(),
