@@ -1,0 +1,28 @@
+name: "TOR — Обслуживание VPS"
+on:
+  workflow_dispatch:
+    inputs:
+      release_sha:
+        description: "Полный SHA проверенного выпуска из main"
+        required: true
+        type: string
+      mode:
+        description: "Служебная операция без установки"
+        required: true
+        type: choice
+        options:
+          - stage
+          - prepare-v2
+          - export-v2
+permissions:
+  contents: read
+  actions: read
+jobs:
+  release:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.repository == 'calex794/tor'
+    uses: ./.github/workflows/tor-one-click-release.yml
+    with:
+      release_sha: ${{ inputs.release_sha }}
+      stage_only: ${{ inputs.mode == 'stage' }}
+      prepare_v2: ${{ inputs.mode == 'prepare-v2' }}
+      export_v2: ${{ inputs.mode == 'export-v2' }}
