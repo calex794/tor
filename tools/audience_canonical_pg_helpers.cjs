@@ -1,9 +1,8 @@
 'use strict';
 // Reuses the parent real C progress journey; no new browser/runtime event collector.
 const assert=require('node:assert/strict');
-const path=require('node:path');
 async function count(page,key){return Number(await page.locator(`[data-testid="canonical-totals"] [data-metric="${key}"]`).textContent());}
-async function check({adminPage,readerPage,guestPage,base,shots,book,run,sql,privateResponse,event}){
+async function check({adminPage,readerPage,guestPage,base,book,run,sql,privateResponse,event}){
   const tag='c-browser-'+run;
   let extras=[];
   try {
@@ -32,9 +31,8 @@ async function check({adminPage,readerPage,guestPage,base,shots,book,run,sql,pri
       assert.equal(await adminPage.getByTestId('canonical-delta').count(),0);
       assert.ok(!(await adminPage.content()).includes(event));
       assert.ok(await adminPage.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
-      await adminPage.screenshot({path:path.join(shots,`audience-canonical-reading-${width}.png`)});
-      await adminPage.getByTestId('canonical-totals').screenshot({path:path.join(shots,`audience-canonical-totals-${width}.png`)});
-      await adminPage.getByTestId('canonical-row').first().screenshot({path:path.join(shots,`audience-canonical-row-${width}.png`)});
+      assert.ok(await adminPage.getByTestId('canonical-totals').isVisible(),'report component must be visible');
+      assert.ok(await adminPage.getByTestId('canonical-row').first().isVisible(),'report component must be visible');
       await adminPage.getByTestId('canonical-next').click();
       await adminPage.waitForURL(url=>url.searchParams.has('after_id'));
       assert.equal(await adminPage.getByTestId('canonical-row').count(),3);

@@ -322,7 +322,6 @@ jobs:
         env:
           TOR_AUDIENCE_SHOTS: ${{ runner.temp }}/rec13-browser/shots
           TOR_HTML_HEALTH_LOG: ${{ runner.temp }}/rec13-browser/server-html-health.log
-          TOR_FLOW_EMIT_SCREENSHOTS: '1'
         run: |
           mkdir -p "$RUNNER_TEMP/rec13-browser"
           cargo build -p tor-web
@@ -888,7 +887,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
       - name: Preserve screenshots for visual review
-        if: always()
+        if: always() && env.TOR_VISUAL_REVIEW == '1' && github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4
         with:
           name: tor-real-pg-reader-desktop-mobile
@@ -948,7 +947,7 @@ jobs:
           TOR_SCREENSHOT_DIR="$RUNNER_TEMP/tor-shots" node tools/operator_trace_visual_smoke.cjs
           TOR_SCREENSHOT_DIR="$RUNNER_TEMP/tor-shots" node tools/newboo_cover_visual_smoke.cjs
       - name: Upload browser proof
-        if: always()
+        if: always() && env.TOR_VISUAL_REVIEW == '1' && github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4
         with:
           name: tor-responsive-screenshots
@@ -997,7 +996,7 @@ jobs:
           tail -n 140 "$RUNNER_TEMP/minio.log" 2>/dev/null || true
           tail -n 140 "$RUNNER_TEMP/cover-web.log" 2>/dev/null || true
       - name: Save real browser screenshots
-        if: always()
+        if: always() && env.TOR_VISUAL_REVIEW == '1' && github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4
         with:
           name: tor-owner-cover-real-pg-s3-390-1440
@@ -1434,7 +1433,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Save masked real NEwBOO reader screenshots (1440/390, light/dark)
-        if: always()
+        if: always() && env.TOR_VISUAL_REVIEW == '1' && github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.lane == 'paid' && 'tor-s034-real-rust-reader-newboo-1440-390' || format('tor-paid-e2e-{0}-visual', matrix.lane) }}

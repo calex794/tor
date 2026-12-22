@@ -35,7 +35,6 @@ on:
       - 'tools/recommendation_preferences_pg_browser.cjs'
       - 'tools/audience_retirement_fixtures.cjs'
       - 'tools/audience_retired_pg_helpers.cjs'
-      - 'tools/ci_browser_preview.cjs'
   push:
     branches: ['feat/f/rec-feedback-system-20261031']
 permissions:
@@ -146,7 +145,6 @@ jobs:
         env:
           TOR_AUDIENCE_SHOTS: ${{ runner.temp }}/rec13-browser/shots
           TOR_HTML_HEALTH_LOG: ${{ runner.temp }}/rec13-browser/server-html-health.log
-          TOR_FLOW_EMIT_SCREENSHOTS: '1'
         run: |
           mkdir -p "$RUNNER_TEMP/rec13-browser"
           cargo build -p tor-web

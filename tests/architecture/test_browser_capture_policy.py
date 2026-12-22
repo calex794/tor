@@ -1,0 +1,70 @@
+"""Guard the automatic browser gate against unassessed raster output."""
+from pathlib import Path
+import re
+import subprocess
+import unittest
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+class BrowserCapturePolicy(unittest.TestCase):
+    def test_explicit_visual_review_only(self):
+        subprocess.run(["node", "-e", """
+const assert = require('node:assert/strict');
+const {manualVisualReviewEnabled: enabled} = require('./tools/manual_visual_review.cjs');
+assert.equal(enabled({}), false);
+assert.equal(enabled({TOR_VISUAL_REVIEW:'1'}), true);
+for (const event of ['push','pull_request','schedule','workflow_call']) {
+  assert.equal(enabled({TOR_VISUAL_REVIEW:'1',GITHUB_ACTIONS:'true',
+    GITHUB_EVENT_NAME:event}), false);
+}
+assert.equal(enabled({GITHUB_ACTIONS:'true',GITHUB_EVENT_NAME:'workflow_dispatch'}), false);
+assert.equal(enabled({TOR_VISUAL_REVIEW:'1',GITHUB_ACTIONS:'true',
+  GITHUB_EVENT_NAME:'workflow_dispatch'}), true);
+"""], cwd=ROOT, check=True)
+
+    def test_direct_capture_requires_an_explicit_purpose(self):
+        # The one raster comparison uses the image bytes, not an output file.
+        ab = (ROOT / "tools/client_perf_assets_ab.cjs").read_text()
+        self.assertIn("viewportSha256: hash(image)", ab)
+        self.assertIn("viewportMatch: state.viewportSha256 === next.viewportSha256", ab)
+        for directory in ("tools", "tests", "scripts"):
+            for file in (ROOT / directory).rglob("*"):
+                if not file.is_file() or file.suffix not in {".js", ".cjs", ".mjs", ".ts"}:
+                    continue
+                source = file.read_text(encoding="utf-8")
+                relative = file.relative_to(ROOT).as_posix()
+                self.assertNotIn("ci_browser_preview.cjs", source, relative)
+                self.assertNotIn("TOR_BROWSER_PROOF_IMAGES", source, relative)
+                for number, line in enumerate(source.splitlines(), 1):
+                    if not re.search(r"\.screenshot\s*\(", line):
+                        continue
+                    if relative == "tools/client_perf_assets_ab.cjs":
+                        self.assertIn("const image = await page.screenshot(", line)
+                    elif relative == "tools/surprise_pg_browser.cjs":
+                        self.assertIn("surprise-missing-icon.png", line)
+                        self.assertIn(".catch(", line)
+                    elif relative == "tools/reader_visual_smoke.cjs":
+                        self.assertIn("if (manualVisualReviewEnabled()) {\n"
+                                      "    const screenshotStarted", source)
+                        self.assertEqual(source.count("await page.screenshot("), 1)
+                    else:
+                        self.assertIn("manualVisualReviewEnabled()", line,
+                                      f"{relative}:{number}: unassessed capture")
+
+    def test_automatic_workflows_do_not_enable_manual_capture(self):
+        workflows = ROOT / ".github/workflows"
+        approved = {"visual-smoke.yml", "tor-reader-visual.yml", "tor-cover-browser.yml"}
+        for file in workflows.glob("*.yml"):
+            source = file.read_text(encoding="utf-8")
+            if re.search(r"(?m)^\s*TOR_VISUAL_REVIEW:\s*['\"]?1", source):
+                self.assertIn(file.name, approved)
+                self.assertIn("  workflow_dispatch:", source)
+                self.assertNotIn("  pull_request:", source)
+                self.assertNotIn("  push:", source)
+        for name in approved:
+            self.assertIn("TOR_VISUAL_REVIEW: '1'", (workflows / name).read_text())
+
+
+if __name__ == "__main__":
+    unittest.main()
