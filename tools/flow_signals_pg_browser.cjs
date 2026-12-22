@@ -6,12 +6,9 @@ const {chromium} = require('playwright');
 const {execFileSync} = require('node:child_process');
 const {createHash} = require('node:crypto');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
 
 const db = process.env.APP_URL || '';
 const base = process.env.TOR_SIGNALS_BASE || 'http://127.0.0.1:3114';
-const shots = process.env.TOR_SIGNALS_SHOTS || '/tmp/flow-signals-shots';
 const parsed = new URL(db);
 const port = process.env.FLOW_TEST_PG_PORT || '5432';
 assert.match(port, /^[1-9][0-9]{0,4}$/);
@@ -22,7 +19,6 @@ assert.equal(parsed.port, port);
 assert.equal(parsed.pathname, '/tor_ci');
 assert.equal(parsed.username, 'tor_app');
 assert.match(base, /^http:\/\/127\.0\.0\.1:\d+$/);
-fs.mkdirSync(shots, {recursive: true});
 const rules = ['html_quality', 'html_change', 'reading_starts', 'reading_completions',
   'google_quality', 'google_clicks', 'yandex_quality', 'yandex_clicks',
   'exposure_quality', 'exposure_change', 'underexposed_books', 'underexposed_genres', 'public_page_loss'];
@@ -90,14 +86,10 @@ async function readonlyGet(page, route) {
   await response(await page.goto(base + route));
   assert.equal(fingerprint(), before, 'administrative GET must not evaluate, probe, or change stored evidence');
 }
-async function screenshots(page, name) {
+async function checkLayout(page) {
   for (const width of [390, 1440]) {
     await page.setViewportSize({width, height: 900});
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
-    await page.screenshot({path: path.join(shots, name + '-' + width + '.png'), fullPage: true, animations: 'disabled'});
-    if (name === 'signals-unknown-open') {
-      await page.screenshot({path: path.join(shots, 'signals-review-' + width + '.png'), fullPage: false, animations: 'disabled'});
-    }
   }
 }
 const eligible = "b.visibility='public' AND b.visibility_status='active' AND NOT b.admin_hold " +
@@ -193,7 +185,7 @@ function savedPages() {
     assert.equal(await genre.getAttribute('data-state'), 'unknown');
     assert.equal(await genre.locator('[data-testid="signal-open-episode"]').count(), 1);
     assert.equal(await page.locator('[data-testid="signal-event"][data-kind="recovered"]').count(), 0);
-    await screenshots(page, 'signals-unknown-open');
+    await checkLayout(page);
     const healthy = {...active, status: 'healthy', reason: 'within_threshold', current_value: 0,
       checked_at_ms: now(), unknown_entities: 0, episode_reason: null, episode_opened_ms: null, episode_emitted: false};
     save([healthy]); event(healthy, 'recovered');
@@ -244,7 +236,7 @@ function savedPages() {
     await readonlyGet(page, '/odmen/audience/pages');
     assert.equal(await page.locator('[data-testid="public-page-state"][data-state="healthy"]').count(), 4);
     assert.ok((await page.locator('[data-testid="pages-current-healthy"]').innerText()).includes(disclaimer));
-    await screenshots(page, 'public-pages-current-sample');
+    await checkLayout(page);
     sql('UPDATE flow_public_page_results SET http_status=503 WHERE slot=3');
     await readonlyGet(page, '/odmen/audience/pages');
     assert.equal(await page.locator('[data-testid="pages-loss"]').count(), 1);

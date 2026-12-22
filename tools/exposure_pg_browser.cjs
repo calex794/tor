@@ -10,6 +10,7 @@ const db=process.env.APP_URL||'';
 const base=process.env.TOR_EXPOSURE_BASE||process.env.TOR_REC_BASE||'http://127.0.0.1:3109';
 const parsed=new URL(db);
 assert.equal(parsed.hostname,'127.0.0.1');assert.equal(parsed.port,'5432');assert.equal(parsed.pathname,'/tor_ci');assert.equal(parsed.protocol,'postgresql:');
+assert.match(base,/^http:\/\/127\.0\.0\.1:\d+$/);
 function sql(statement){return execFileSync('psql',['-XAtq','-v','ON_ERROR_STOP=1','--dbname',db,'-c',statement],{encoding:'utf8',env:{...process.env,PGOPTIONS:'-c statement_timeout=5000 -c lock_timeout=2000'}}).trim();}
 function num(statement){const value=Number(sql(statement));assert.ok(Number.isSafeInteger(value));return value;}
 const pause=ms=>new Promise(r=>setTimeout(r,ms));

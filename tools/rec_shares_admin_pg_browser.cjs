@@ -4,11 +4,8 @@
 const {chromium} = require('playwright');
 const {execFileSync} = require('node:child_process');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
 const db = process.env.APP_URL || '';
 const base = process.env.TOR_REC_BASE || 'http://127.0.0.1:3108';
-const shots = process.env.TOR_REC_SHOTS || '/tmp/rec-shares-admin-shots';
 const parsed = new URL(db);
 assert.equal(parsed.protocol, 'postgresql:');
 assert.equal(parsed.username, 'tor_app');
@@ -16,7 +13,6 @@ assert.equal(parsed.hostname, '127.0.0.1');
 assert.equal(parsed.port, '5432');
 assert.equal(parsed.pathname, '/tor_ci');
 assert.match(base, /^http:\/\/127\.0\.0\.1:\d+$/);
-fs.mkdirSync(shots, {recursive: true});
 const PAGE = '/odmen/recommendations';
 
 function sql(query) {
@@ -161,7 +157,6 @@ async function submit(page, button) {
             assert.ok(await nav.isHidden(), 'keyboard cannot close admin navigation');
             await page.evaluate(() => window.scrollTo(0,0));
           }
-          await page.screenshot({path: path.join(shots, 'admin-shell-' + name + '-' + width + '-' + scheme + '.png'), animations: 'disabled', fullPage: true});
         }
       }
     }
@@ -196,7 +191,6 @@ async function submit(page, button) {
           } else {
             assert.equal(await page.locator('form[action$="/visibility"]:not(.admin-record form)').count(),0);
           }
-          await page.screenshot({path:path.join(shots,'moderation-'+name+'-'+width+'-'+scheme+'.png'),animations:'disabled'});
         }
       }
     }
@@ -224,7 +218,6 @@ async function submit(page, button) {
           await page.emulateMedia({colorScheme:scheme});
           assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),name+' overflow');
           assert.ok(await workspace.locator('.moderation-queues a').evaluateAll(nodes=>nodes.every(node=>node.getBoundingClientRect().height>=43.9)));
-          await page.screenshot({path:path.join(shots,'moderation-'+name+'-'+width+'-'+scheme+'.png'),animations:'disabled'});
         }
       }
     }
@@ -241,7 +234,6 @@ async function submit(page, button) {
     for (const width of [390, 1440]) {
       await page.setViewportSize({width, height: 900});
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
-      await page.screenshot({path: path.join(shots, 'rec-share-admin-' + width + '.png'), animations: 'disabled', fullPage: true});
     }
     const enhanced = await browser.newContext({storageState:await ctx.storageState(),viewport:{width:390,height:900}});
     try {
