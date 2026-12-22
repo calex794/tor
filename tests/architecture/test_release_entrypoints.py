@@ -24,9 +24,13 @@ class ReleaseEntrypoints(unittest.TestCase):
             self.assertNotIn("\n  pull_request:", caller)
             self.assertNotIn("    runs-on:", caller)
             self.assertNotIn("    steps:", caller)
-            self.assertNotIn("secrets: inherit", caller)
+            self.assertNotIn("secrets:", caller)
+            self.assertNotIn("secrets.", caller)
         self.assertIn("github.repository == 'calex794/tor'", ENGINE)
         self.assertIn("environment: tor-staging", ENGINE)
+        self.assertNotIn("    secrets:", ENGINE)
+        self.assertIn("TOR_DEPLOY_SSH_KEY: ${{ secrets.TOR_DEPLOY_SSH_KEY }}", ENGINE)
+        self.assertIn("TOR_DEPLOY_KNOWN_HOSTS: ${{ secrets.TOR_DEPLOY_KNOWN_HOSTS }}", ENGINE)
 
     def test_only_update_has_no_inputs_and_activates(self):
         self.assertNotIn("    inputs:", UPDATE)

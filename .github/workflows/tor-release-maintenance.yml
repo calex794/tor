@@ -26,6 +26,3 @@ jobs:
       stage_only: ${{ inputs.mode == 'stage' }}
       prepare_v2: ${{ inputs.mode == 'prepare-v2' }}
       export_v2: ${{ inputs.mode == 'export-v2' }}
-    secrets:
-      TOR_DEPLOY_SSH_KEY: ${{ secrets.TOR_DEPLOY_SSH_KEY }}
-      TOR_DEPLOY_KNOWN_HOSTS: ${{ secrets.TOR_DEPLOY_KNOWN_HOSTS }}
