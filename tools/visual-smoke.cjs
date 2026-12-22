@@ -1,3 +1,4 @@
+const { manualVisualReviewEnabled } = require('./manual_visual_review.cjs');
 const { chromium } = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -19,7 +20,7 @@ const path = require('node:path');
           viewport: document.documentElement.clientWidth,
         }));
         if (dims.scroll > dims.viewport + 1) throw new Error(name + ': ' + url + ' horizontal overflow: ' + JSON.stringify(dims));
-        await page.screenshot({ path: path.join(out, name + '-' + label + '.png'), fullPage: true });
+        if (manualVisualReviewEnabled()) await page.screenshot({ path: path.join(out, name + '-' + label + '.png'), fullPage: true });
       }
       if (name === 'mobile') {
         await page.goto('http://127.0.0.1:3099/catalog');
@@ -50,7 +51,7 @@ const path = require('node:path');
       { stdio: 'inherit', env: process.env });
     if (result.error) throw result.error;
     if (result.status !== 0) throw new Error('UI-01 Chromium appearance acceptance failed');
-    console.log('Visual smoke PASS: desktop + mobile, 8 screenshots, no horizontal overflow');
+    console.log('Visual smoke PASS: desktop + mobile, no horizontal overflow');
   } finally {
     await browser.close();
   }

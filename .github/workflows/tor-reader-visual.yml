@@ -11,6 +11,9 @@ on:
           - headed-smoke
           - headed-30m
           - headed-60m
+env:
+  # This dedicated manual workflow is an explicit design review.
+  TOR_VISUAL_REVIEW: '1'
 permissions:
   contents: read
 concurrency:

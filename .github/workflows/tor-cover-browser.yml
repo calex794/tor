@@ -1,6 +1,9 @@
 name: TOR author cover real browser
 on:
   workflow_dispatch:
+env:
+  # This dedicated manual workflow is an explicit design review.
+  TOR_VISUAL_REVIEW: '1'
 permissions:
   contents: read
 concurrency:

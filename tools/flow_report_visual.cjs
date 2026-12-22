@@ -1,4 +1,5 @@
 'use strict';
+const { manualVisualReviewEnabled } = require('./manual_visual_review.cjs');
 // UI-02/03/04. Reuse an authenticated disposable session. Resize the same
 // private GET, so capturing the second width never repeats the report query.
 const assert = require('node:assert/strict');
@@ -63,7 +64,7 @@ async function inspectReport(context, base, out, book = null) {
         window.scrollTo({top: 0, left: 0, behavior: 'instant'});
       });
       const filename = 'flow-' + label + '-' + width + '.png';
-      await page.screenshot({path: path.join(out, filename), fullPage: true, animations: 'disabled'});
+      if (manualVisualReviewEnabled()) await page.screenshot({path: path.join(out, filename), fullPage: true, animations: 'disabled'});
       console.log('TOR_UI_REPORT ' + label + ' width=' + width + ' tables=' + ids.length + ' PASS');
     }
   } finally {
