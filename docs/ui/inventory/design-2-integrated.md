@@ -124,3 +124,14 @@ moderation and hiding the disposable offer and Team are tested afterward.
 No payment submitted, no purchase or grant created, no production data.
 All prior private matrix assertions remain. Test-only changes; exact-head
 execution and visual review of new captures remain required.
+
+## Release polish: author package currency label
+Design #2019 merged at 811ffe4923e70c143d4d2195d5e5244a51f0e3c7. Integration 50948403809 passed
+all 25 jobs on that exact main SHA; Repository rules and Rust fuzz also
+passed. The reviewed author package hero still had a legacy ruble
+suffix. Replace the duplicate formatter with the existing integer-minor-unit
+PC presentation helper. The value, storage, offer terms, purchase paths
+and rights are unchanged. The real disposable D2 browser journey now
+checks the exact published owner tariff for its existing 125-minor-unit
+30-day offer, without a new purchase or fixture. Exact-head and post-merge
+CI required for this polish; no deployment. No further feature scope.
