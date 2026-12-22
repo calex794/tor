@@ -72,7 +72,8 @@ captureManualReview({screenshot(){throw new Error('automatic capture attempted')
                 self.assertNotIn("  push:", source)
         for name in approved:
             self.assertIn("TOR_VISUAL_REVIEW: '1'", (workflows / name).read_text())
-        opt_in = {"tor-integration.yml", "tor-pg-rec-browser.yml", "tor-pg-runtime.yml"}
+        opt_in = {"tor-integration.yml", "tor-pg-rec-browser.yml", "tor-pg-runtime.yml",
+                  "tor-paid-grant-e2e.yml"}
         guard = "TOR_VISUAL_REVIEW: ${{ github.event_name == 'workflow_dispatch' && inputs.visual_review && '1' || '0' }}"
         for file in workflows.glob("*.yml"):
             source = file.read_text(encoding="utf-8")

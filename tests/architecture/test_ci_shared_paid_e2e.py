@@ -289,6 +289,10 @@ class SharedPaidE2EAcceptanceTests(unittest.TestCase):
                 self.assertLess(job.index("        id: foundation"), job.index(PAID_E2E_SCRIPTS[2]))
                 self.assertLess(job.index(PAID_E2E_SCRIPTS[2]), job.index("Save masked real NEwBOO"))
                 self.assertIn("        if: always()\n        uses: actions/upload-artifact@v4", job)
+                self.assertIn("      - name: Save masked real NEwBOO reader screenshots (1440/390, light/dark)\n"
+                              "        if: always() && env.TOR_VISUAL_REVIEW == '1' && "
+                              "github.event_name == 'workflow_dispatch'\n"
+                              "        uses: actions/upload-artifact@v4", job)
                 self.assertIn("path: ${{ runner.temp }}/tor-paid-reader-visual/*.png", job)
                 self.assertIn("        if: failure()\n        run: tail -n 80", job)
                 self.assertNotIn("continue-on-error:", job)
