@@ -1,3 +1,4 @@
+const { manualVisualReviewEnabled } = require('./manual_visual_review.cjs');
 // Real loopback Rust/PG/MinIO: paywall -> explicit single purchase -> private
 // reader -> canonical revocation -> denial. Never print credentials or text.
 "use strict";
@@ -340,7 +341,7 @@ async function verify(browser, buyer, viewport) {
     assert(shots && path.resolve(shots).startsWith(path.resolve(temp) + path.sep));
     fs.mkdirSync(shots, {recursive:true});
     // Capture only the synthetic discussion, never decrypted paid text.
-    await comments.screenshot({
+    if (manualVisualReviewEnabled()) await comments.screenshot({
       path:path.join(shots, "s013-paid-spoilers-" + buyerLabel + ".png"),
     });
     console.log("S013 paid spoilers Chromium PASS: " + buyerLabel);

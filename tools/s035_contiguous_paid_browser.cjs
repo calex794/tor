@@ -1,3 +1,4 @@
+const { manualVisualReviewEnabled } = require('./manual_visual_review.cjs');
 // S035: one real Chromium context per viewport, from native batch purchase
 // through the owned library to BOTH decrypted private MinIO chapter editions.
 // This runs ONLY with disposable local tor_ci, test sessions and loopback S3.
@@ -67,7 +68,7 @@ async function checkAcquisitions(page, viewport) {
     const shots = process.env.TOR_PAID_READER_SHOTS;
     if (shots) {
       fs.mkdirSync(shots, { recursive: true });
-      await shelf.screenshot({ path: path.join(shots, "d2-acquisitions-" + width + ".png") });
+      if (manualVisualReviewEnabled()) await shelf.screenshot({ path: path.join(shots, "d2-acquisitions-" + width + ".png") });
     }
     await titles.evaluateAll(nodes => nodes.forEach(node => { node.textContent = "Ж".repeat(90); }));
     const fits = await cards.evaluateAll(items => items.every(card => {
