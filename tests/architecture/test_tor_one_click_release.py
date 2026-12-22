@@ -13,6 +13,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 WORKFLOW = (ROOT / ".github/workflows/tor-one-click-release.yml").read_text(encoding="utf-8")
+UPDATE = (ROOT / ".github/workflows/tor-update-site.yml").read_text(encoding="utf-8")
 HELPER = (ROOT / "ops/one-click-release-vps.sh").read_text(encoding="utf-8")
 BOOTSTRAP = (ROOT / "ops/bootstrap-one-click-release-vps.sh").read_text(encoding="utf-8")
 GO_LIVE = (ROOT / "ops/go-live-postgres-vps.sh").read_text(encoding="utf-8")
@@ -87,8 +88,10 @@ def run(name, status="completed", conclusion="success", sha=SHA, run_id=10):
 
 class OneClickReleaseTests(unittest.TestCase):
     def test_only_manual_main_run_can_contact_vps(self):
-        self.assertIn('name: "TOR — Обновить сайт"', WORKFLOW)
-        self.assertIn("on:\n  workflow_dispatch:\n", WORKFLOW)
+        self.assertIn('name: "TOR — Обновить сайт"', UPDATE)
+        self.assertIn("on:\n  workflow_dispatch:\n", UPDATE)
+        self.assertIn("on:\n  workflow_call:\n", WORKFLOW)
+        self.assertNotIn("  workflow_dispatch:", WORKFLOW)
         self.assertNotIn("\n  push:", WORKFLOW)
         self.assertNotIn("\n  pull_request:", WORKFLOW)
         self.assertIn("github.ref == 'refs/heads/main'", WORKFLOW)
@@ -112,14 +115,16 @@ class OneClickReleaseTests(unittest.TestCase):
         self.assertIn("TARGET_SHA: ${{ inputs.release_sha }}", WORKFLOW)
         self.assertIn('--sha "$TARGET_SHA"', WORKFLOW)
 
-    def test_dispatch_cannot_default_or_switch_to_new_main(self):
+    def test_dispatch_pins_main_and_cannot_switch_to_new_main(self):
+        self.assertNotIn("    inputs:", UPDATE)
+        self.assertIn("release_sha: ${{ github.sha }}", UPDATE)
         self.assertIn('      release_sha:\n', WORKFLOW)
         sha_input = WORKFLOW.split("      release_sha:\n", 1)[1].split("      stage_only:", 1)[0]
         self.assertIn("required: true", sha_input)
         self.assertIn("type: string", sha_input)
         self.assertNotIn("default:", sha_input)
         self.assertIn('[[ "$TARGET_SHA" =~ ^[0-9a-f]{40}$ ]]', WORKFLOW)
-        self.assertEqual(WORKFLOW.count("github.sha"), 1)
+        self.assertEqual(WORKFLOW.count("ref: ${{ github.sha }}"), 1)
         self.assertLess(WORKFLOW.index("ref: ${{ github.sha }}"),
                         WORKFLOW.index("git archive HEAD"))
         self.assertLess(WORKFLOW.index("git archive HEAD"),

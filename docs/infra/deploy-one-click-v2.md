@@ -1,20 +1,25 @@
 # DEPLOY-05b — переход одной кнопки на v2
 
-Same manual main-only GitHub Actions workflow, existing protected
-environment and pinned-main exact-SHA CI gate. A root-owned readable marker
+The ordinary manual main-only **TOR — Обновить сайт** workflow has no
+inputs: it pins the main commit at dispatch and waits for that exact SHA to
+pass CI. **TOR — Обслуживание VPS** accepts an explicit reviewed main SHA and
+one preparation mode. Both call the same release engine from the caller
+commit, with the existing protected environment and exact-SHA CI gates.
+Neither an invalid maintenance mode nor a different caller can activate a release. A root-owned readable marker
 /var/lib/tor-release/release-format with content 2 selects the signed
 v2 protocol. Missing marker selects legacy v1 during migration only;
 set environment/repository variable TOR_REQUIRE_RELEASE_V2=1 to fail
 closed if the marker is absent. Invalid marker/SSH output refuses release.
 
-New prepare_v2 input is false by default. True signs and transfers v2
+The maintenance mode `prepare-v2` signs and transfers v2
 to /opt/tor/incoming/v2/<sha>, but never invokes the sudo executor,
 performs migrations or checks a newly installed release. It is for
 one-time operator bootstrap. Both protocols use the exact reviewed production capability profile from
 tools/build_tor_production_web.sh, accepted by main PR #1261. Compiled S3
 capabilities do not authorize a provider, data migration or runtime flags.
-Existing stage_only remains available for the selected installed protocol.
-The explicit prepare_v2, export_v2 and stage_only inputs are mutually exclusive.
+The maintenance modes `stage` and `export-v2` prepare the installed protocol
+or export the signed v2 bundle. Exactly one maintenance mode is required.
+None of them invokes the activation executor.
 
 Both protocols use the shared forward-only Git ancestry and exact-SHA CI gates.
 V2 signs every file using the distinct namespace, verifies before
@@ -32,7 +37,8 @@ No VPS update is triggered by this PR.
 
 ## One-time operator procedure (after acceptance and merge)
 
-1. Run the existing button on main with prepare_v2=true. No activation.
+1. Run **TOR — Обслуживание VPS** on main with the reviewed release SHA and
+   mode `prepare-v2`. No activation.
 2. Root inspects the real vhost and independently approves its SHA-256.
 3. Root obtains the reviewed bootstrap script from the exact approved main
    commit and runs it with APPROVED_MAIN_SHA, canonical VHOST and approved

@@ -1,0 +1,18 @@
+name: "TOR — Обновить сайт"
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  release:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.repository == 'calex794/tor'
+    uses: ./.github/workflows/tor-one-click-release.yml
+    with:
+      release_sha: ${{ github.sha }}
+      stage_only: false
+      prepare_v2: false
+      export_v2: false
+    secrets:
+      TOR_DEPLOY_SSH_KEY: ${{ secrets.TOR_DEPLOY_SSH_KEY }}
+      TOR_DEPLOY_KNOWN_HOSTS: ${{ secrets.TOR_DEPLOY_KNOWN_HOSTS }}

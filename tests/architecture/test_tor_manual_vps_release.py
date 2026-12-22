@@ -71,7 +71,7 @@ class ManualVpsReleaseTests(unittest.TestCase):
         self.assertEqual(job_keys, ["stage"])
         self.assertEqual(WORKFLOW.count("    if: ${{ false }}"), 1)
 
-    def test_only_expected_two_workflows_reference_deploy_secrets(self):
+    def test_only_expected_release_workflows_reference_deploy_secrets(self):
         workflows = ROOT / ".github/workflows"
         candidates = {
             path.name for path in workflows.glob("*.yml")
@@ -83,7 +83,16 @@ class ManualVpsReleaseTests(unittest.TestCase):
         self.assertEqual(candidates, {
             "tor-one-click-release.yml",
             "tor-vps-staging.yml",
+            "tor-update-site.yml",
+            "tor-release-maintenance.yml",
         })
+        for name in ("tor-update-site.yml", "tor-release-maintenance.yml"):
+            caller = (workflows / name).read_text(encoding="utf-8")
+            self.assertIn("uses: ./.github/workflows/tor-one-click-release.yml", caller)
+            self.assertNotIn("environment: tor-staging", caller)
+            self.assertNotIn("    runs-on:", caller)
+            self.assertNotIn("    steps:", caller)
+            self.assertNotIn("secrets: inherit", caller)
         active = (workflows / "tor-one-click-release.yml").read_text(encoding="utf-8")
         self.assertIn("check_one_click_release_ci.py", active)
         self.assertIn("sudo -n /usr/local/sbin/tor-one-click-release", active)
