@@ -3,10 +3,10 @@
 mod active_reading;
 mod continuation;
 mod groups;
-mod release_feed;
 pub(crate) mod metadata;
 pub(super) mod optional_shelves;
 mod rank_panel;
+mod release_feed;
 mod releases_markup;
 mod shelf_allocation;
 pub(crate) mod visibility;
@@ -293,11 +293,10 @@ async fn homepage_with_session(
         &release_details,
         &states.unwrap_or_default(),
     );
-    let html = Html(html.0.replacen(
-        "<!--HOME_RELEASE_FEED_LINK-->",
-        release_feed::HOME_LINK,
-        1,
-    ));
+    let html = Html(
+        html.0
+            .replacen("<!--HOME_RELEASE_FEED_LINK-->", release_feed::HOME_LINK, 1),
+    );
     let html = html.0.replacen(
         "<!--HOME_CONTINUE-->",
         &resume_markup.unwrap_or_default(),

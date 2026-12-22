@@ -134,7 +134,11 @@ impl PgShowcases {
         filter: ReleaseFeedFilter,
         before: Option<ReleaseFeedCursor>,
     ) -> Result<ReleaseFeedPage, SearchError> {
-        let mut tx = self.pool.begin().await.map_err(|_| SearchError::Unavailable)?;
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|_| SearchError::Unavailable)?;
         sqlx::query("SET LOCAL statement_timeout='300ms'")
             .execute(&mut *tx)
             .await
@@ -172,18 +176,28 @@ impl PgShowcases {
                 break;
             }
             let book_id = row.try_get("id").map_err(|_| SearchError::Unavailable)?;
-            let micros = row.try_get("micros").map_err(|_| SearchError::Unavailable)?;
+            let micros = row
+                .try_get("micros")
+                .map_err(|_| SearchError::Unavailable)?;
             last = Some(
                 ReleaseFeedCursor::new(micros, book_id, chapter_id)
                     .ok_or(SearchError::Unavailable)?,
             );
             let chapter = ReleaseDetails {
                 chapter_id: u64::try_from(chapter_id).map_err(|_| SearchError::Unavailable)?,
-                chapter_no: row.try_get("chapter_no").map_err(|_| SearchError::Unavailable)?,
-                chapter_title: row.try_get("chapter_title").map_err(|_| SearchError::Unavailable)?,
-                released_utc: row.try_get("released_utc").map_err(|_| SearchError::Unavailable)?,
+                chapter_no: row
+                    .try_get("chapter_no")
+                    .map_err(|_| SearchError::Unavailable)?,
+                chapter_title: row
+                    .try_get("chapter_title")
+                    .map_err(|_| SearchError::Unavailable)?,
+                released_utc: row
+                    .try_get("released_utc")
+                    .map_err(|_| SearchError::Unavailable)?,
             };
-            let reading = row.try_get("reading").map_err(|_| SearchError::Unavailable)?;
+            let reading = row
+                .try_get("reading")
+                .map_err(|_| SearchError::Unavailable)?;
             let saved = row.try_get("saved").map_err(|_| SearchError::Unavailable)?;
             facts.push(ReleaseFeedFact {
                 book: decode_book(row)?,
@@ -208,7 +222,15 @@ mod tests {
     fn cursor_is_bounded_and_round_trips_microseconds() {
         let cursor = ReleaseFeedCursor::parse("1797955200123456.7.42").unwrap();
         assert_eq!(cursor.token(), "1797955200123456.7.42");
-        for bad in ["", "1.2", "1.2.3.4", "-1.2.3", "1.0.3", "1.2.0", "9000000000000001.2.3"] {
+        for bad in [
+            "",
+            "1.2",
+            "1.2.3.4",
+            "-1.2.3",
+            "1.0.3",
+            "1.2.0",
+            "9000000000000001.2.3",
+        ] {
             assert!(ReleaseFeedCursor::parse(bad).is_none());
         }
     }

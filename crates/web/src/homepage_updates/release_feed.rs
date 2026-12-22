@@ -53,7 +53,10 @@ struct Group {
 fn groups(feed: &ReleaseFeedPage) -> Vec<Group> {
     let mut result: Vec<Group> = Vec::new();
     for fact in &feed.facts {
-        if let Some(group) = result.iter_mut().find(|group| group.book.id == fact.book.id) {
+        if let Some(group) = result
+            .iter_mut()
+            .find(|group| group.book.id == fact.book.id)
+        {
             group.chapters.push(fact.chapter.clone());
         } else {
             result.push(Group {
@@ -72,7 +75,10 @@ pub(super) async fn page(
     digest: Option<[u8; 32]>,
     request: Request,
 ) -> Result<Response, StatusCode> {
-    let catalog = state.postgres.as_ref().ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
+    let catalog = state
+        .postgres
+        .as_ref()
+        .ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
     let repo = PgShowcases::new(catalog.pool()).with_session_digest(digest);
     let feed = tokio::time::timeout(
         Duration::from_millis(750),
@@ -82,7 +88,10 @@ pub(super) async fn page(
     .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
     .map_err(super::status)?;
     let groups = groups(&feed);
-    let cards = groups.iter().map(|group| group.book.clone()).collect::<Vec<_>>();
+    let cards = groups
+        .iter()
+        .map(|group| group.book.clone())
+        .collect::<Vec<_>>();
     let covers = tokio::time::timeout(
         Duration::from_millis(150),
         cover_http::cover_card_ids(state.covers.as_ref(), &cards),
@@ -97,7 +106,9 @@ pub(super) async fn page(
         &render(request, &feed, &groups, &covers),
     )
     .into_response();
-    response.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    response
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     Ok(response)
 }
 
@@ -118,7 +129,11 @@ fn render(
             (ReleaseFeedFilter::Reading, "Читаю"),
         ] {
             let key = filter.key();
-            let current = if filter == request.filter { r#" aria-current="page""# } else { "" };
+            let current = if filter == request.filter {
+                r#" aria-current="page""#
+            } else {
+                ""
+            };
             write!(html, r#"<a href="/?updates={key}"{current}>{label}</a>"#).expect("write link");
         }
         html.push_str("</nav>");
@@ -142,7 +157,8 @@ fn render(
             };
             write!(html, r#"<article class="home-v10-update-row" data-home-feed-book="{id}" data-library-state="{kind}"><a class="home-update-book" href="/books/{id}" aria-label="{title}"><span class="home-update-cover">{cover}</span><strong class="home-update-title">{title}</strong></a><div class="home-update-copy">"#).expect("write book");
             if !label.is_empty() {
-                write!(html, r#"<span class="home-update-state">{label}</span>"#).expect("write state");
+                write!(html, r#"<span class="home-update-state">{label}</span>"#)
+                    .expect("write state");
             }
             for chapter in &group.chapters {
                 let chapter_id = chapter.chapter_id;
@@ -158,10 +174,19 @@ fn render(
     let key = request.filter.key();
     html.push_str(r#"<nav class="home-v10-rank-periods" aria-label="Страницы обновлений">"#);
     if request.before.is_some() {
-        write!(html, r#"<a href="/?updates={key}">К последним обновлениям</a>"#).expect("write latest");
+        write!(
+            html,
+            r#"<a href="/?updates={key}">К последним обновлениям</a>"#
+        )
+        .expect("write latest");
     }
     if let Some(cursor) = feed.next {
-        write!(html, r#"<a href="/?updates={key}&amp;before={}">Ранее</a>"#, cursor.token()).expect("write cursor");
+        write!(
+            html,
+            r#"<a href="/?updates={key}&amp;before={}">Ранее</a>"#,
+            cursor.token()
+        )
+        .expect("write cursor");
     }
     html.push_str("</nav></div></section>");
     html
@@ -176,8 +201,14 @@ mod tests {
     fn request_does_not_change_ordinary_home() {
         assert!(request(Some("rank=week")).unwrap().is_none());
         assert!(request(Some("updates=all")).unwrap().is_some());
-        assert!(request(Some("updates=reading&before=42.3.4")).unwrap().is_some());
-        for bad in ["updates=other", "updates=all&updates=saved", "updates=all&before=bad"] {
+        assert!(request(Some("updates=reading&before=42.3.4"))
+            .unwrap()
+            .is_some());
+        for bad in [
+            "updates=other",
+            "updates=all&updates=saved",
+            "updates=all&before=bad",
+        ] {
             assert!(request(Some(bad)).is_err());
         }
     }
