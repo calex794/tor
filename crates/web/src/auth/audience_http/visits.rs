@@ -18,18 +18,8 @@ pub(super) async fn page(
     let deadline = started + Duration::from_millis(950);
     match timeout_at(deadline, administrator(&state, &headers)).await {
         Ok(Ok(())) => {}
-        Ok(Err(status)) => {
-            if cfg!(debug_assertions) && status == StatusCode::SERVICE_UNAVAILABLE {
-                eprintln!("TOR_AUDIENCE_VISITS_UNAVAILABLE stage=authorization outcome=unavailable");
-            }
-            return secure(status);
-        }
-        Err(_) => {
-            if cfg!(debug_assertions) {
-                eprintln!("TOR_AUDIENCE_VISITS_UNAVAILABLE stage=authorization outcome=deadline");
-            }
-            return secure(StatusCode::SERVICE_UNAVAILABLE);
-        }
+        Ok(Err(status)) => return secure(status),
+        Err(_) => return secure(StatusCode::SERVICE_UNAVAILABLE),
     }
     let auth_ms = started.elapsed().as_millis();
     let Some(_report) = crate::flow_navigation::admit() else {

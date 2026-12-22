@@ -143,13 +143,23 @@ async fn administrator(state: &AudienceState, headers: &HeaderMap) -> Result<(),
         .ok_or(StatusCode::UNAUTHORIZED)?;
     let _auth = crate::flow_navigation::admit_auth()
         .await
-        .ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
+        .ok_or_else(|| {
+            if cfg!(debug_assertions) {
+                eprintln!("TOR_AUDIENCE_AUTH_UNAVAILABLE stage=admission outcome=busy");
+            }
+            StatusCode::SERVICE_UNAVAILABLE
+        })?;
     let digest = session_token_digest(&token);
     let actor = state
         .accounts
         .session_actor(&digest)
         .await
-        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
+        .map_err(|_| {
+            if cfg!(debug_assertions) {
+                eprintln!("TOR_AUDIENCE_AUTH_UNAVAILABLE stage=session outcome=repository_error");
+            }
+            StatusCode::SERVICE_UNAVAILABLE
+        })?
         .ok_or(StatusCode::UNAUTHORIZED)?;
     if !actor.administrator {
         return Err(StatusCode::FORBIDDEN);

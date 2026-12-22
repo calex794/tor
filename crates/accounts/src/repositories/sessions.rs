@@ -8,7 +8,11 @@ fn renewal_error_kind(error: &sqlx::Error) -> &'static str {
     match error {
         sqlx::Error::PoolTimedOut => "pool_timeout",
         sqlx::Error::PoolClosed => "pool_closed",
-        _ => match error.as_database_error().and_then(|db| db.code()).as_deref() {
+        _ => match error
+            .as_database_error()
+            .and_then(|db| db.code())
+            .as_deref()
+        {
             Some("55P03") => "lock_timeout",
             Some("57014") => "statement_cancelled",
             Some("40P01") => "deadlock",
