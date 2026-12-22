@@ -99,3 +99,28 @@ reader-browser first-card geometry at 320/390, native expand/collapse,
 active-filter and reset behavior added. Fresh exact-head screenshots and
 CI are required. No new features. Remaining filled public package/profile
 visual proof is not supplied by the existing empty/draft snapshots.
+
+## D2-03 — final filled public-browser evidence and disclosure regression
+Exact head 31a52b57 passed six companion workflows, including clean VM
+install and recovery, EDGE, load, rules and fuzz. Integration 50937027235
+passed 23/25; reader-browser stopped in the old 24-state library matrix:
+a role-based locator cannot evaluate a hidden form inside closed details.
+The matrix now explicitly opens the real disclosure for all original
+two-column/control geometry assertions, then closes it and resets scroll
+before the default screenshot. First-card viewport assertions retained
+and extended across the existing mobile layout matrix. No runtime/CSP
+or permissions change.
+
+The existing disposable author-browser journey now reuses its already
+site-approved solo-owned Book, private Team, owner, reader and guest.
+Native forms explicitly publish the Team name and separately authorize
+the Book attribution, create a Layer, review its composition and publish
+a 30-day 1.25 PC offer. A distinct reader submits an actual rating and
+escaped comment. Both guest and signed-in reader receive full-page
+screenshots of the filled public profile and storefront in light/dark
+at 320/390/768/1440 (32 total states). Verify the actual persisted
+rating, comment, credit and permission-dependent controls; owner
+moderation and hiding the disposable offer and Team are tested afterward.
+No payment submitted, no purchase or grant created, no production data.
+All prior private matrix assertions remain. Test-only changes; exact-head
+execution and visual review of new captures remain required.

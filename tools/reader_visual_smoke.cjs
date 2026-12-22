@@ -696,32 +696,50 @@ async function inspect(page, name, where) {
             assert(sidebar && results, label + ': library layout missing');
             assert(size > 820 ? sidebar.x + sidebar.width <= results.x + 1 :
               sidebar.y + sidebar.height <= results.y + 1, label + ': navigation overlaps results');
-            const filterGeometry = await shelfFilters.evaluate(form => {
-              const bounds = node => {
-                const { left, right, bottom } = node.getBoundingClientRect();
-                return { left, right, bottom };
-              };
-              return {
-                box: bounds(form),
-                fields: ['shelf_q', 'shelf_state', 'shelf_age', 'shelf_sort']
-                  .map(key => bounds(form.elements.namedItem(key))),
-                columns: getComputedStyle(form).gridTemplateColumns.split(/\s+/).length
-              };
-            });
-            assert(filterGeometry.columns === 2, label + ': filter grid must keep two columns');
-            const fields = filterGeometry.fields;
-            for (const [left, right] of [[fields[0], fields[1]], [fields[2], fields[3]]]) {
-              assert(left.right <= right.left + 1 &&
-                Math.abs(left.bottom - right.bottom) <= 1 &&
-                left.left >= filterGeometry.box.left - 1 &&
-                right.right <= filterGeometry.box.right + 1,
-                label + ': filter fields not aligned within the same row');
+            assert(await filterPanel.getAttribute('open') === null,
+              label + ': default filters must remain collapsed');
+            const first = await shelfCard.boundingBox();
+            assert(first && (size > 390 || first.y < height - 20),
+              label + ': first saved card below viewport');
+            await filterSummary.click();
+            try {
+              assert(await filterPanel.getAttribute('open') !== null &&
+                await shelfFilters.isVisible(), label + ': expanded filters missing');
+              const filterGeometry = await shelfFilters.evaluate(form => {
+                const bounds = node => {
+                  const { left, right, bottom } = node.getBoundingClientRect();
+                  return { left, right, bottom };
+                };
+                return {
+                  box: bounds(form),
+                  fields: ['shelf_q', 'shelf_state', 'shelf_age', 'shelf_sort']
+                    .map(key => bounds(form.elements.namedItem(key))),
+                  columns: getComputedStyle(form).gridTemplateColumns.split(/\s+/).length
+                };
+              });
+              assert(filterGeometry.columns === 2, label + ': filter grid must keep two columns');
+              const fields = filterGeometry.fields;
+              for (const [left, right] of [[fields[0], fields[1]], [fields[2], fields[3]]]) {
+                assert(left.right <= right.left + 1 &&
+                  Math.abs(left.bottom - right.bottom) <= 1 &&
+                  left.left >= filterGeometry.box.left - 1 &&
+                  right.right <= filterGeometry.box.right + 1,
+                  label + ': filter fields not aligned within the same row');
+              }
+              assert(await shelfFilters.getByRole('checkbox', { name: 'Только избранное' }).isVisible(),
+                label + ': favorite filter missing');
+              assert(await shelfFilters.getByRole('button', { name: 'Найти' }).isVisible() &&
+                await shelfFilters.getByRole('link', { name: 'Сбросить' }).isVisible(),
+                label + ': filter actions missing');
+            } finally {
+              if (await filterPanel.getAttribute('open') !== null) await filterSummary.click();
+              await page.evaluate(() => {
+                window.scrollTo({top: 0, left: 0, behavior: 'instant'});
+                return new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+              });
             }
-            assert(await shelfFilters.getByRole('checkbox', { name: 'Только избранное' }).isVisible(),
-              label + ': favorite filter missing');
-            assert(await shelfFilters.getByRole('button', { name: 'Найти' }).isVisible() &&
-              await shelfFilters.getByRole('link', { name: 'Сбросить' }).isVisible(),
-              label + ': filter actions missing');
+            assert(await filterPanel.getAttribute('open') === null,
+              label + ': matrix must capture the default collapsed state');
             assert(await shelfCard.isVisible(), label + ': saved book disappeared');
             // Page-level overflow passes even when the title has only a
             // single glyph per line. Measure this known fixture in all 24 states.
