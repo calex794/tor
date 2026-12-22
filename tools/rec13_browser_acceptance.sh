@@ -301,6 +301,11 @@ NODE_PATH="$node_path" TEST_DATABASE_URL="$TEST_DATABASE_URL" \
   TOR_SURPRISE_BASE=http://127.0.0.1:3108 TOR_SURPRISE_SHOTS="$root/shots" \
   node tools/surprise_pg_browser.cjs
 ci_rec_step_done "surprise_chromium_acceptance"
+# End-of-lane HOME-FEED witness uses the existing real browser/server and
+# disposable database. No screenshots or additional build/runner.
+NODE_PATH="$node_path" APP_URL="$TEST_DATABASE_URL" \
+  TOR_REC_BASE=http://127.0.0.1:3108 node tools/home_release_feed_browser.cjs
+ci_rec_step_done "home_release_feed_browser_acceptance"
 stop_server
 fi
 if [[ "$rec_lane" != current ]]; then
