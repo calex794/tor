@@ -3,6 +3,7 @@
 mod active_reading;
 mod continuation;
 mod groups;
+mod release_feed;
 pub(crate) mod metadata;
 pub(super) mod optional_shelves;
 mod rank_panel;
@@ -30,6 +31,9 @@ pub(super) async fn page(
         .as_ref()
         .and_then(|control| control.browser_context().1.session_token(&headers))
         .map(|token| tor_accounts::services::security::session_token_digest(&token));
+    if let Some(request) = release_feed::request(uri.query())? {
+        return release_feed::page(&state, session_digest, request).await;
+    }
     let issuer = observation.as_ref().map(|value| value.0.clone());
     let period = rank_panel::Period::from_query(uri.query());
     let (html, occupied) =
@@ -289,6 +293,11 @@ async fn homepage_with_session(
         &release_details,
         &states.unwrap_or_default(),
     );
+    let html = Html(html.0.replacen(
+        "<!--HOME_RELEASE_FEED_LINK-->",
+        release_feed::HOME_LINK,
+        1,
+    ));
     let html = html.0.replacen(
         "<!--HOME_CONTINUE-->",
         &resume_markup.unwrap_or_default(),

@@ -181,6 +181,15 @@ async fn release_projection_preserves_order_caps_and_live_authority() {
         ),
     );
     assert_eq!(release.released_utc, expected_time);
+    use tor_search::repositories::showcases::ReleaseFeedFilter;
+    let feed = pg.release_feed(ReleaseFeedFilter::All, None).await.unwrap();
+    assert!(!feed.authenticated);
+    assert_eq!(
+        feed.facts.iter().take(2).map(|row| row.chapter.chapter_id).collect::<Vec<_>>(),
+        vec![u64::try_from(chapters[3]).unwrap(), u64::try_from(chapters[2]).unwrap()]
+    );
+    assert!(feed.facts.iter().all(|row| !row.saved && !row.reading));
+    assert!(pg.release_feed(ReleaseFeedFilter::Saved, None).await.unwrap().facts.is_empty());
     check(&pg, &url, 12).await;
     // Exclusions must precede both R5 limits. A skipped newest book must
     // backfill from the next eligible release, including a multi-chapter book.
@@ -198,6 +207,15 @@ async fn release_projection_preserves_order_caps_and_live_authority() {
     );
     let reader =
         PgShowcases::new(pool.clone()).with_session_digest(Some(digest.try_into().unwrap()));
+    pg_sql(&url, &format!(
+        "INSERT INTO reader_library_items(user_id,book_id) VALUES({owner},{})",
+        books[0]
+    ));
+    let saved = reader.release_feed(ReleaseFeedFilter::Saved, None).await.unwrap();
+    assert!(saved.authenticated);
+    assert_eq!(saved.facts.len(), 2);
+    assert!(saved.facts.iter().all(|row| row.book.id == books[0] as u64 && row.saved));
+    assert!(reader.release_feed(ReleaseFeedFilter::Reading, None).await.unwrap().facts.is_empty());
     let releases = ReleaseShowcases::new(&reader)
         .recent_free_releases(1)
         .await
@@ -354,6 +372,29 @@ async fn release_projection_preserves_order_caps_and_live_authority() {
         );
     }
     check(&pg, &url, 24).await;
+
+    // A real batch of first publications spans the exact cursor boundary.
+    for number in 4..=29 {
+        let key = generate_session_token();
+        let request = save_chapter(SaveChapterRequest {
+            book_id: books[1] as u64,
+            chapter_id: None,
+            number,
+            expected_revision: 0,
+            title: "Paged release",
+            body: "Isolated publication",
+            access: "free",
+            price_amount: 0,
+            command_key: &key,
+        }).unwrap();
+        author.create_published_free_chapter(owner, &request).await.unwrap();
+    }
+    let first = pg.release_feed(ReleaseFeedFilter::All, None).await.unwrap();
+    assert_eq!(first.facts.len(), 24);
+    let next = pg.release_feed(ReleaseFeedFilter::All, first.next).await.unwrap();
+    assert!(first.next.is_some());
+    assert!(!next.facts.is_empty());
+    assert!(next.facts.iter().all(|row| first.facts.iter().all(|prior| prior.chapter.chapter_id != row.chapter.chapter_id)));
 
     // Fact identity stays immutable across authority changes.
     assert_eq!(
