@@ -165,8 +165,11 @@ pub(super) async fn submit(
     headers: HeaderMap,
     form: Result<Form<CommandForm>, FormRejection>,
 ) -> Response {
+    let started = std::time::Instant::now();
+    let mut phase = "authorization";
     let operation = async {
         let actor = administrator(&state, &headers).await?;
+        phase = "validation";
         let Form(form) = form.map_err(|error| error.status())?;
         if !state.cookies.same_origin(&headers)
             || !state.cookies.valid_csrf(&headers, &form.csrf_token)
@@ -174,6 +177,7 @@ pub(super) async fn submit(
             return Err(StatusCode::FORBIDDEN);
         }
         let command = form.command()?;
+        phase = "mutation";
         let receipt = Editorial::new(&state.store)
             .execute(&actor, &form.command_key, &command)
             .await
@@ -185,8 +189,24 @@ pub(super) async fn submit(
     };
     match tokio::time::timeout(Duration::from_millis(950), operation).await {
         Ok(Ok(response)) => response,
-        Ok(Err(code)) => secure(code, &[]),
-        Err(_) => secure(StatusCode::SERVICE_UNAVAILABLE, &[]),
+        Ok(Err(code)) => {
+            if cfg!(debug_assertions) && code == StatusCode::SERVICE_UNAVAILABLE {
+                eprintln!(
+                    "TOR_EDITORIAL_SUBMIT_UNAVAILABLE stage={phase} outcome=unavailable elapsed_ms={}",
+                    started.elapsed().as_millis()
+                );
+            }
+            secure(code, &[])
+        }
+        Err(_) => {
+            if cfg!(debug_assertions) {
+                eprintln!(
+                    "TOR_EDITORIAL_SUBMIT_UNAVAILABLE stage={phase} outcome=deadline elapsed_ms={}",
+                    started.elapsed().as_millis()
+                );
+            }
+            secure(StatusCode::SERVICE_UNAVAILABLE, &[])
+        }
     }
 }
 

@@ -2,7 +2,21 @@
 use super::PgAccounts;
 pub use crate::services::active_sessions::ActiveSession;
 use crate::services::security::{SESSION_AGE_SECONDS, SESSION_RENEWAL_INTERVAL_SECONDS};
-use std::time::Duration;
+use std::time::{Duration, Instant};
+
+fn renewal_error_kind(error: &sqlx::Error) -> &'static str {
+    match error {
+        sqlx::Error::PoolTimedOut => "pool_timeout",
+        sqlx::Error::PoolClosed => "pool_closed",
+        _ => match error.as_database_error().and_then(|db| db.code()).as_deref() {
+            Some("55P03") => "lock_timeout",
+            Some("57014") => "statement_cancelled",
+            Some("40P01") => "deadlock",
+            Some(_) => "database_error",
+            None => "other",
+        },
+    }
+}
 
 impl PgAccounts {
     /// Extend only a still-live session following accepted browser activity.
@@ -12,17 +26,42 @@ impl PgAccounts {
         &self,
         digest: &[u8; 32],
     ) -> Result<Option<u32>, sqlx::Error> {
-        tokio::time::timeout(Duration::from_millis(300), self.renew_session_inner(digest))
-            .await
-            .map_err(|_| sqlx::Error::PoolTimedOut)?
+        let started = Instant::now();
+        let mut phase = "begin";
+        let (outcome, error) = match tokio::time::timeout(
+            Duration::from_millis(300),
+            self.renew_session_inner(digest, &mut phase),
+        )
+        .await
+        {
+            Ok(Ok(value)) => return Ok(value),
+            Ok(Err(error)) => (renewal_error_kind(&error), error),
+            Err(_) => ("deadline", sqlx::Error::PoolTimedOut),
+        };
+        // Debug acceptance only; fixed labels, never tokens, identities or SQL.
+        if cfg!(debug_assertions) {
+            eprintln!(
+                "TOR_SESSION_RENEWAL_UNAVAILABLE stage={phase} outcome={outcome} elapsed_ms={} pool_size={} pool_idle={}",
+                started.elapsed().as_millis(),
+                self.pool().size(),
+                self.pool().num_idle()
+            );
+        }
+        Err(error)
     }
 
-    async fn renew_session_inner(&self, digest: &[u8; 32]) -> Result<Option<u32>, sqlx::Error> {
+    async fn renew_session_inner(
+        &self,
+        digest: &[u8; 32],
+        phase: &mut &'static str,
+    ) -> Result<Option<u32>, sqlx::Error> {
         let mut tx = self.pool().begin().await?;
+        *phase = "configure";
         sqlx::query("SELECT set_config('statement_timeout','200ms',true),set_config('lock_timeout','25ms',true)")
             .execute(&mut *tx).await?;
         // No row is changed until at least one day has elapsed since the last
         // full TTL. A live legacy seven-day session is eligible immediately.
+        *phase = "update";
         sqlx::query(
             "UPDATE sessions s
              SET expires_at=now()+($2::double precision * INTERVAL '1 second')
@@ -39,6 +78,7 @@ impl PgAccounts {
         .await?;
         // A separate read-committed statement sees a concurrent renewal rather
         // than returning the old expiry from the UPDATE statement's snapshot.
+        *phase = "read";
         let seconds: Option<i64> = sqlx::query_scalar(
             "SELECT floor(extract(epoch FROM (s.expires_at-now())))::bigint
              FROM sessions s JOIN users u ON u.id=s.user_id
@@ -48,6 +88,7 @@ impl PgAccounts {
         .bind(digest.as_slice())
         .fetch_optional(&mut *tx)
         .await?;
+        *phase = "commit";
         tx.commit().await?;
         Ok(seconds
             .and_then(|value| u32::try_from(value).ok())
@@ -196,5 +237,23 @@ impl PgAccounts {
         .await?;
         tx.commit().await?;
         Ok(revoked)
+    }
+}
+
+#[cfg(test)]
+mod renewal_diagnostics_tests {
+    use super::*;
+
+    #[test]
+    fn renewal_error_labels_do_not_expose_raw_details() {
+        assert_eq!(
+            renewal_error_kind(&sqlx::Error::PoolTimedOut),
+            "pool_timeout"
+        );
+        assert_eq!(renewal_error_kind(&sqlx::Error::PoolClosed), "pool_closed");
+        assert_eq!(
+            renewal_error_kind(&sqlx::Error::Protocol("fixture detail".into())),
+            "other"
+        );
     }
 }
