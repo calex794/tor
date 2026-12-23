@@ -396,7 +396,10 @@ fn router_inner(
             "/odmen/audience/continuations",
             get(continuation_stats::administrator),
         )
-        .route("/me/books", get(layer_routes::author_books).post(create_book))
+        .route(
+            "/me/books",
+            get(layer_routes::author_books).post(create_book),
+        )
         .route("/me/books/new", get(book_registration_http::new_page))
         .route(
             "/me/books/title-suggestions",
