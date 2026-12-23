@@ -86,13 +86,66 @@ def directives(entries, name):
             for e in entries if e.opening is None and e.words[0] == name]
 
 
+def diagnostic_insertions(server):
+    """Keep local release probes reachable without any public proxy bypass."""
+    expected = [
+        ("allow", "127.0.0.1"), ("deny", "all"),
+        ("proxy_pass", "http://127.0.0.1:3000"),
+        ("proxy_set_header", "Host", HOST),
+    ]
+    seen = set()
+    for entry in server.children:
+        if entry.words[0] != "location":
+            if entry.words[0] in {"proxy_pass", "satisfy", "rewrite", "try_files"}:
+                raise edge.EdgeError("server-level routing requires review")
+            continue
+        spec = tuple(value(token) for token in entry.words[1:])
+        if spec in seen:
+            raise edge.EdgeError("duplicate location requires review")
+        seen.add(spec)
+        if spec == ("/",):
+            continue
+        if spec in {("=", "/readyz"), ("=", "/healthz")}:
+            required = expected
+        elif spec in {("=", "/metrics"), ("=", "/internal/metrics"), ("~", r"/\.")}:
+            required = [("return", "404")]
+        else:
+            raise edge.EdgeError("alternate location requires review")
+        if (any(child.opening is not None for child in entry.children)
+                or [tuple(value(token) for token in child.words)
+                    for child in entry.children] != required):
+            raise edge.EdgeError("private diagnostic or denial requires review")
+    missing = ""
+    for path in ("/readyz", "/healthz"):
+        if ("=", path) not in seen:
+            missing += (f"\n    location = {path} {{\n"
+                        "        allow 127.0.0.1;\n"
+                        "        deny all;\n"
+                        "        proxy_pass http://127.0.0.1:3000;\n"
+                        "        proxy_set_header Host pandaolate.ru;\n"
+                        "    }")
+    return missing
+
+
+def inherited_access_logs(server, location):
+    """Keep an explicitly configured site access log alongside the new EDGE log."""
+    existing = directives(location.children, "access_log")
+    if ("off",) in existing:
+        raise edge.EdgeError("disabled proxy access log requires review")
+    if existing:
+        return ""
+    return "".join("\n        " + " ".join(entry.words) + ";"
+                   for entry in server.children
+                   if entry.opening is None and entry.words[0] == "access_log"
+                   and tuple(value(token) for token in entry.words[1:]) != ("off",))
+
+
 def render(original: bytes, root: Path) -> bytes:
     if b"\x00" in original or b"\r" in original:
         raise edge.EdgeError("unsupported vhost encoding or line endings")
     text = original.decode("utf-8")
-    if "tor-edge/current/" in text or any(
-        prefix + "/" in text for prefix in edge.FALLBACK_PREFIXES
-    ):
+    if ("tor-edge/current/" in text or "tor-perimeter/" in text
+            or any(prefix + "/" in text for prefix in edge.FALLBACK_PREFIXES)):
         raise edge.EdgeError("existing managed or conflicting fallback configuration")
     if not edge.PATH.fullmatch(str(root)):
         raise edge.EdgeError("unsafe managed include path")
@@ -127,11 +180,16 @@ def render(original: bytes, root: Path) -> bytes:
         raise edge.EdgeError("existing proxy_intercept_errors requires review")
     if any(row != ("off",) for row in directives(server.children, "proxy_intercept_errors")):
         raise edge.EdgeError("existing proxy interception requires review")
+    if any(entry.opening is not None or entry.words[0] in {"include", "rewrite", "try_files"}
+           for entry in location.children):
+        raise edge.EdgeError("unreviewed public proxy routing")
+    diagnostics = diagnostic_insertions(server)
+    logging = inherited_access_logs(server, location)
     prefix = str(root / "current")
     insertions = {
         server.start: f"include {prefix}/nginx-http.conf;\n\n",
-        server.opening: f"\n    include {prefix}/nginx-server.conf;",
-        location.opening: f"\n        include {prefix}/nginx-proxy.conf;",
+        server.opening: f"\n    include {prefix}/nginx-server.conf;" + diagnostics,
+        location.opening: f"\n        include {prefix}/nginx-proxy.conf;" + logging,
     }
     for index, insertion in sorted(insertions.items(), reverse=True):
         text = text[:index] + insertion + text[index:]
@@ -288,7 +346,8 @@ class ProductionAdoption(edge.ProductionNginx):
         active = "\n".join(line for line in config.splitlines()
                            if not line.lstrip().startswith("#"))
         if (any(prefix + "/" in active for prefix in edge.FALLBACK_PREFIXES)
-                or "tor-edge/current/" in active
+                or "tor-edge/current/" in active or "tor-perimeter/" in active
+                or re.search(r"\btor_edge_[A-Za-z0-9_]+\b", active)
                 or re.search(r"\berror_page\s", active)
                 or re.search(r"\bproxy_intercept_errors\s+on\s*;", active)):
             raise edge.EdgeError("existing active error handling requires review")

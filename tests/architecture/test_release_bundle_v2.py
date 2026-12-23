@@ -26,7 +26,7 @@ class ReleaseBundleTests(unittest.TestCase):
         self.bin.mkdir()
         for name in bundle.BINARIES:
             (self.bin / name).write_bytes(("test executable " + name).encode())
-        for name, rel in bundle.CONFIGS.items():
+        for name, rel in (*bundle.CONFIGS.items(), *bundle.PERIMETER.items()):
             path = self.repo / rel
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(("test asset " + name).encode())
@@ -78,6 +78,27 @@ class ReleaseBundleTests(unittest.TestCase):
             self.assertEqual((target / name).stat().st_mode & 0o777, 0o644)
         shutil.rmtree(self.inbox)
         bundle.verify(target, SHA, self.signers)
+
+    def test_perimeter_is_signed_before_fallback_in_same_v2_entries(self):
+        target = self.stage()
+        for name, relative in bundle.PERIMETER.items():
+            expected = ((self.repo / relative).read_bytes() + b"\n"
+                        + (self.repo / bundle.CONFIGS[name]).read_bytes())
+            self.assertEqual((target / name).read_bytes(), expected)
+        self.assertEqual(set(p.name for p in target.iterdir()), bundle.FILES)
+
+    def test_missing_perimeter_source_leaves_no_partial_bundle(self):
+        (self.repo / bundle.PERIMETER["nginx-proxy.conf"]).unlink()
+        dest = self.root / "missing-perimeter"
+        with self.assertRaises(OSError):
+            bundle.build(self.repo, self.bin, dest, SHA)
+        self.assertFalse(dest.exists())
+        self.assertFalse(list(self.root.glob(".tor-bundle-*")))
+
+    def test_tampering_with_signed_perimeter_is_refused(self):
+        with (self.inbox / "nginx-proxy.conf").open("ab") as output:
+            output.write(b"\n# changed perimeter\n")
+        self.assert_refused()
 
     def test_manifest_is_deterministic_for_same_checkout_and_sha(self):
         another = self.root / "another"
