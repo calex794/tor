@@ -43,7 +43,11 @@ async function checkTraffic(admin, other, base, out, name, width) {
     assert.equal((await other.request.get(base + route)).status(), 403);
     await page.goto(base + '/odmen/support');
     const link = page.locator('.admin-shell__nav a[href="' + route + '"]');
-    if (!await link.isVisible()) await page.locator('#admin-workspace-nav-toggle').press('Space');
+    const nav = page.locator('.admin-shell__nav');
+    if (!await nav.isVisible()) await page.locator('#admin-workspace-nav-toggle').press('Space');
+    const group = nav.locator('details.admin-shell__nav-group').filter({has:page.locator('a[href="' + route + '"]')});
+    assert.equal(await group.count(),1);
+    if (!await group.evaluate(node=>node.open)) await group.locator('summary').press('Enter');
     await link.waitFor({state:'visible'});
     const [response] = await Promise.all([
       page.waitForResponse(r => r.url() === base + route && r.request().isNavigationRequest()),

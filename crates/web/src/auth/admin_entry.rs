@@ -18,11 +18,11 @@ pub(super) fn routes() -> Router<AuthState> {
     storage_routes().merge(sessions::router())
 }
 
-fn body(pending_covers: Option<i64>) -> Html<String> {
+fn body(counts: pages::admin_shell::AttentionCounts) -> Html<String> {
     pages::layout(
         "Администрирование",
         "Доступ к административным разделам TOR.",
-        &pages::admin_shell::landing(pending_covers),
+        &pages::admin_shell::landing(counts),
     )
 }
 
@@ -41,17 +41,30 @@ pub(super) async fn page(State(state): State<AuthState>, headers: HeaderMap) -> 
     if !verified.administrator {
         return deny(StatusCode::NOT_FOUND);
     }
-    // The existing pending-cover count uses a partial queue index. Never
-    // count the catalog or wait indefinitely to render an overview.
-    let pool = state.accounts.pool().clone();
-    let covers = tor_books::repositories::cover_review::PgCoverReview::new(pool);
-    let pending_covers = tokio::time::timeout(
-        std::time::Duration::from_millis(250),
-        covers.pending_count(&digest),
-    )
-    .await
-    .ok()
-    .and_then(Result::ok);
+    // Reuse the private moderation counters with live reviewer eligibility.
+    // Each optional read is independently bounded; an unavailable source
+    // is not an empty queue.
+    let covers =
+        tor_books::repositories::cover_review::PgCoverReview::new(state.accounts.pool().clone());
+    let budget = std::time::Duration::from_millis(250);
+    let (covers, registrations, deletions) = tokio::join!(
+        tokio::time::timeout(budget, covers.pending_count(&digest)),
+        tokio::time::timeout(
+            budget,
+            state
+                .accounts
+                .moderation_registration_pending_count(&digest)
+        ),
+        tokio::time::timeout(
+            budget,
+            state.accounts.moderation_pending_deletion_count(&digest)
+        )
+    );
+    let counts = pages::admin_shell::AttentionCounts {
+        covers: covers.ok().and_then(Result::ok),
+        registrations: registrations.ok().and_then(Result::ok),
+        deletions: deletions.ok().and_then(Result::ok),
+    };
     // Revalidate after the optional data read; a revoked role cannot receive
     // either the navigation or a queue count.
     match state.accounts.session_actor(&digest).await {
@@ -59,7 +72,7 @@ pub(super) async fn page(State(state): State<AuthState>, headers: HeaderMap) -> 
         Ok(_) => return deny(StatusCode::NOT_FOUND),
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
     }
-    let mut response = private_response(body(pending_covers), &[]);
+    let mut response = private_response(body(counts), &[]);
     response.headers_mut().insert(
         "x-robots-tag",
         HeaderValue::from_static("noindex, nofollow"),
@@ -75,7 +88,7 @@ mod tests {
 
     #[test]
     fn landing_contains_only_known_server_side_tools() {
-        let html = body(None).0;
+        let html = body(pages::admin_shell::AttentionCounts::default()).0;
         assert!(html.contains("Администрирование TOR"));
         assert!(html.contains(r#"class="admin-shell admin-shell--landing""#));
         assert!(html.contains(r#"href="/odmen/audience""#));

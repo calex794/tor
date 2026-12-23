@@ -1008,17 +1008,27 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
             "Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE)",
             "if !verified.administrator",
             "return deny(StatusCode::NOT_FOUND)",
-            "let mut response = private_response(body(pending_covers), &[])",
+            "let mut response = private_response(body(counts), &[])",
             "covers.pending_count(&digest)",
+            ".moderation_registration_pending_count(&digest)",
+            ".moderation_pending_deletion_count(&digest)",
             "Ok(Some(actor)) if actor.administrator => {}",
             '"x-robots-tag"',
             "noindex, nofollow",
         ))
         and body.index("session_actor(&digest)") < body.index("if !verified.administrator")
-        < body.index("covers.pending_count(&digest)")
-        < body.rindex("session_actor(&digest)")
+        < min(body.index(token) for token in (
+            "covers.pending_count(&digest)",
+            ".moderation_registration_pending_count(&digest)",
+            ".moderation_pending_deletion_count(&digest)",
+        ))
+        and max(body.index(token) for token in (
+            "covers.pending_count(&digest)",
+            ".moderation_registration_pending_count(&digest)",
+            ".moderation_pending_deletion_count(&digest)",
+        )) < body.rindex("session_actor(&digest)")
         < body.index("Ok(Some(actor)) if actor.administrator => {}")
-        < body.index("private_response(body(pending_covers), &[])")
+        < body.index("private_response(body(counts), &[])")
     )
     contextual = (entry["source"] == "crates/web/src/recommendation_http/mod.rs"
                   and entry["handler"] in {"admin::contextual::page", "admin::contextual::status",

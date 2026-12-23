@@ -78,11 +78,8 @@ pub(super) fn render_deletion_queue(
         )
         .expect("String");
     }
-    pages::layout(
-        "Модерация удаления книг",
-        "Одобрение заявок на обычное удаление книги.",
-        &format!(
-            r#"<section class="me-page moderation-workspace"><div class="container">
+    format!(
+        r#"<section class="me-page moderation-workspace"><div class="container">
                <h1>Кабинет модератора</h1>
                <nav class="moderation-queues" aria-label="Очереди модератора">
                  <a href="/moderation/books/registrations">Регистрация ({registration_count})</a>
@@ -122,7 +119,5 @@ pub(super) fn render_deletion_queue(
                   Купленные и сохранённые главы остаются в личных библиотеках.</p>
                {cards}<p><a href="/moderation/books/control">Контроль и удержания книг</a></p>
                </div></section>"#
-        ),
     )
-    .0
 }
