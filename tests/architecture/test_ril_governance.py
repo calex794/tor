@@ -1270,6 +1270,28 @@ class RilGovernanceTests(unittest.TestCase):
         path.write_text(json.dumps(data), encoding="utf-8")
         self.assert_detected("operator-only read-only traffic aggregates lack live guard")
 
+    def test_admin_overview_requires_live_initial_role(self):
+        self.mutate(
+            "crates/web/src/auth/admin_entry.rs",
+            "if !verified.administrator", "if false",
+        )
+        self.assert_detected("missing independent administrator role guard")
+
+    def test_admin_overview_requires_live_role_after_queue_counts(self):
+        self.mutate(
+            "crates/web/src/auth/admin_entry.rs",
+            "Ok(Some(actor)) if actor.administrator => {}",
+            "Ok(Some(_)) => {}",
+        )
+        self.assert_detected("missing independent administrator role guard")
+
+    def test_package_cover_queue_requires_live_moderator_role(self):
+        self.mutate(
+            "crates/web/src/auth/package_covers.rs",
+            "if !(actor.moderator || actor.administrator)", "if false",
+        )
+        self.assert_detected("moderator route lacks live A role guard")
+
     def test_admin_sessions_require_live_role(self):
         self.mutate(
             "crates/web/src/auth/admin_entry/sessions.rs",

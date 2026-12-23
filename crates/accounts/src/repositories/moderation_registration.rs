@@ -150,9 +150,9 @@ impl PgAccounts {
             "SELECT set_config('statement_timeout','200ms',true),
                     set_config('lock_timeout','25ms',true)",
         )
-            .execute(&mut *tx)
-            .await
-            .map_err(|_| ModerationBooksError::Unavailable)?;
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| ModerationBooksError::Unavailable)?;
         current_moderator(&mut tx, session).await?;
         let count: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM books

@@ -44,15 +44,16 @@ pub(super) async fn page(State(state): State<AuthState>, headers: HeaderMap) -> 
     // Reuse the private moderation counters, including the reviewer's
     // own-book exclusion on deletion. Each optional read is independently
     // bounded; an unavailable source is not an empty queue.
-    let covers = tor_books::repositories::cover_review::PgCoverReview::new(
-        state.accounts.pool().clone(),
-    );
+    let covers =
+        tor_books::repositories::cover_review::PgCoverReview::new(state.accounts.pool().clone());
     let budget = std::time::Duration::from_millis(250);
     let (covers, registrations, deletions) = tokio::join!(
         tokio::time::timeout(budget, covers.pending_count(&digest)),
         tokio::time::timeout(
             budget,
-            state.accounts.moderation_registration_pending_count(&digest)
+            state
+                .accounts
+                .moderation_registration_pending_count(&digest)
         ),
         tokio::time::timeout(
             budget,

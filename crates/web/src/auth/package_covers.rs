@@ -40,11 +40,7 @@ fn repository(state: &AuthState) -> PgLayerCovers {
     PgLayerCovers::new(state.accounts.pool().clone())
 }
 
-async fn actor(state: &AuthState, headers: &HeaderMap) -> Result<PositiveId, StatusCode> {
-    actor_with_role(state, headers).await.map(|(user, _)| user)
-}
-
-async fn actor_with_role(
+async fn actor(
     state: &AuthState,
     headers: &HeaderMap,
 ) -> Result<(PositiveId, bool), StatusCode> {
@@ -192,7 +188,7 @@ async fn owner_preview(
 }
 
 async fn queue(State(state): State<AuthState>, headers: HeaderMap) -> Response {
-    let (_, administrator) = match actor_with_role(&state, &headers).await {
+    let (_, administrator) = match actor(&state, &headers).await {
         Ok(value) => value,
         Err(status) => return deny(status),
     };
@@ -294,7 +290,7 @@ async fn decide(
         return deny(StatusCode::FORBIDDEN);
     }
     let reviewer = match actor(&state, &headers).await {
-        Ok(reviewer) => reviewer,
+        Ok((reviewer, _)) => reviewer,
         Err(error) => return deny(error),
     };
     let Ok(candidate) = PositiveId::new(raw_candidate) else {

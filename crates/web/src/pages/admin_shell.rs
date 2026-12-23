@@ -269,7 +269,10 @@ mod tests {
         assert!(unknown.contains(r#"data-attention-known="false">Нет данных</p>"#));
         assert!(known.contains(r#"data-attention-known="true">4</p>"#));
         assert!(known.contains(r#"data-attention-known="true">2</p>"#));
-        assert_eq!(unknown.matches(r#"data-attention-known="false""#).count(), 3);
+        assert_eq!(
+            unknown.matches(r#"data-attention-known="false""#).count(),
+            3
+        );
         let nonzero = landing(AttentionCounts {
             covers: Some(17),
             ..AttentionCounts::default()
