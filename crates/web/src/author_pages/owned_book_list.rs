@@ -2,7 +2,7 @@
 use crate::pages::{escape_html, private_account_layout as layout};
 use axum::response::Html;
 use std::{collections::HashSet, fmt::Write};
-use tor_books::repositories::postgres::owned_book_pages::OwnedBooksPage;
+use tor_books::services::owned_book_list::OwnedBooksPage;
 use tor_commerce::domain::layers::OwnedLayerSummary;
 
 pub fn index(page: &OwnedBooksPage, covers: &HashSet<u64>, csrf: &str) -> Html<String> {
@@ -149,7 +149,11 @@ fn owned_book_filters(page: &OwnedBooksPage) -> String {
         ("moderation", "На модерации"),
         ("unpublished", "Не опубликованы"),
     ] {
-        let selected = if page.filter == value { " selected" } else { "" };
+        let selected = if page.filter == value {
+            " selected"
+        } else {
+            ""
+        };
         write!(
             options,
             r#"<option value="{value}"{selected}>{label}</option>"#
