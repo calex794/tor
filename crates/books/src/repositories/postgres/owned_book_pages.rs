@@ -106,9 +106,13 @@ impl PgAuthoring {
                     id: r.try_get("id").map_err(|_| AuthorError::Unavailable)?,
                     title: r.try_get("title").map_err(|_| AuthorError::Unavailable)?,
                     state: r.try_get("state").map_err(|_| AuthorError::Unavailable)?,
-                    chapter_count: r.try_get("chapter_count").map_err(|_| AuthorError::Unavailable)?,
+                    chapter_count: r
+                        .try_get("chapter_count")
+                        .map_err(|_| AuthorError::Unavailable)?,
                     paid_count: r.try_get("paid_count").map_err(|_| AuthorError::Unavailable)?,
-                    last_release_date: r.try_get("last_release_date").map_err(|_| AuthorError::Unavailable)?,
+                    last_release_date: r
+                        .try_get("last_release_date")
+                        .map_err(|_| AuthorError::Unavailable)?,
                 })
             })
             .collect::<Result<_, AuthorError>>()?;
