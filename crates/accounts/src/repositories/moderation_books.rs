@@ -77,7 +77,6 @@ pub(super) async fn current_site_reviewer(
     .ok_or(ModerationBooksError::Denied)
 }
 
-
 impl PgAccounts {
     /// Bounded private metadata queue. No chapter text, purchase, or media is
     /// read; role and session remain locked until the query finishes.
