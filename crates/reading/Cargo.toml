@@ -12,6 +12,7 @@ sqlx.workspace = true
 tor-contracts = { path = "../contracts", version = "=0.1.0" }
 base64 = "0.22"
 hex = "0.4"
+hmac = "=0.12.1"
 sha2 = "0.10"
 time = { version = "0.3", features = ["formatting", "parsing"] }
 
