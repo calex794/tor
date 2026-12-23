@@ -337,34 +337,36 @@ pub(super) async fn published_catalog_card(app: &Router, book_id: i64) {
 /// A real owner with >100 books: no silent truncation, no cross-owner search.
 pub(super) async fn owner_index_pagination(
     app: &Router,
-    pool: &sqlx::PgPool,
     session: &str,
     book_id: i64,
 ) {
     use std::collections::HashSet;
+    use super::b06_cases::fixture_sql;
     use tor_books::repositories::postgres::PgAuthoring;
-    let owner: i64 = sqlx::query_scalar("SELECT owner_user_id FROM books WHERE id=$1")
-        .bind(book_id)
-        .fetch_one(pool)
+    let catalog = PgCatalog::connect(&std::env::var("TEST_DATABASE_URL").unwrap())
         .await
         .unwrap();
-    let mut ids: Vec<i64> = sqlx::query_scalar(
+    let repo = PgAuthoring::new(catalog.pool().clone());
+    let owner: i64 = fixture_sql(&format!(
+        "SELECT owner_user_id FROM books WHERE id={book_id}"
+    ))
+    .parse()
+    .unwrap();
+    let mut ids: Vec<i64> = fixture_sql(&format!(
         "INSERT INTO books
           (source_identity,target_language,title,visibility,visibility_status,
            registration_requires_review,owner_user_id,access_level)
-         SELECT 'ci:owner-list:' || $1::text || ':' || n,'ru',
-                'Owner list fixture ' || $1::text || ':' || n,
-                'draft','pending_moderation',true,$2,'basic'
-         FROM generate_series(1,105) n RETURNING id",
-    )
-    .bind(book_id)
-    .bind(owner)
-    .fetch_all(pool)
-    .await
-    .unwrap();
+         SELECT 'ci:owner-list:{book_id}:' || n,'ru',
+                'Owner list fixture {book_id}:' || n,
+                'draft','pending_moderation',true,{owner},'basic'
+         FROM generate_series(1,105) n RETURNING id"
+    ))
+    .lines()
+    .map(|line| line.parse().unwrap())
+    .collect();
     ids.sort_unstable();
+    assert_eq!(ids.len(), 105);
     let oldest = ids[0];
-    let repo = PgAuthoring::new(pool.clone());
     let mut before = None;
     let mut seen = HashSet::new();
     loop {
@@ -390,22 +392,26 @@ pub(super) async fn owner_index_pagination(
     let found = send(app, request("GET", &path, "", session, ORIGIN)).await;
     assert_eq!(found.status(), StatusCode::OK);
     let html = body_of(found).await;
-    assert!(html.contains(&format!(r#"class="author-book-link" href="/me/books/{oldest}""#)));
+    assert!(html.contains(&format!(
+        r#"class="author-book-link" href="/me/books/{oldest}""#
+    )));
     assert!(html.contains("На модерации"));
     assert!(!html.contains("Черновик"));
     assert_eq!(html.matches(r#"class="author-workspace__book""#).count(), 1);
-    let other: i64 = sqlx::query_scalar(
-        "SELECT id FROM books WHERE owner_user_id IS DISTINCT FROM $1 AND NOT is_deleted
-         ORDER BY id LIMIT 1",
-    )
-    .bind(owner)
-    .fetch_one(pool)
-    .await
+    let other: i64 = fixture_sql(&format!(
+        "SELECT id FROM books WHERE owner_user_id IS DISTINCT FROM {owner} AND NOT is_deleted
+         ORDER BY id LIMIT 1"
+    ))
+    .parse()
     .unwrap();
     let foreign = format!("/me/books?q={other}");
     let html = body_of(send(app, request("GET", &foreign, "", session, ORIGIN)).await).await;
-    assert!(!html.contains(&format!(r#"class="author-book-link" href="/me/books/{other}""#)));
-    assert!(!html.contains(&format!(r#"class="author-book-link" href="/books/{other}""#)));
+    assert!(!html.contains(&format!(
+        r#"class="author-book-link" href="/me/books/{other}""#
+    )));
+    assert!(!html.contains(&format!(
+        r#"class="author-book-link" href="/books/{other}""#
+    )));
     assert!(html.contains("Нет подходящих книг"));
     for path in ["/me/books?before=0", "/me/books?status=draft"] {
         assert_eq!(
@@ -423,7 +429,10 @@ pub(super) async fn owner_index_pagination(
         .await,
     )
     .await;
-    assert_eq!(first.matches(r#"class="author-workspace__book""#).count(), 30);
+    assert_eq!(
+        first.matches(r#"class="author-workspace__book""#).count(),
+        30
+    );
     assert!(first.contains(r#"name="before""#));
     println!("H_OWNER_BOOK_INDEX_105_KEYSET_SEARCH_SCOPE_OK");
 }
