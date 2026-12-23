@@ -48,6 +48,8 @@ runs:
       shell: bash -e {0}
       run: cargo test -p tor-migrations --test collection_retirement_installed_upgrade_pg -- --ignored --test-threads=1 --nocapture
     - name: Reader audience, FLOW and SEO PostgreSQL acceptance
+      env:
+        TOR_FLOW_SCALE_DIAGNOSTIC_LOG: '1'
       shell: bash -e {0}
       run: |
         set -euo pipefail

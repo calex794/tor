@@ -80,17 +80,17 @@ jobs:
 
       - name: "Проверить наличие секретов выпуска"
         env:
-          TOR_DEPLOY_SSH_KEY: ${{ secrets.TOR_DEPLOY_SSH_KEY }}
-          TOR_DEPLOY_KNOWN_HOSTS: ${{ secrets.TOR_DEPLOY_KNOWN_HOSTS }}
+          HAS_RELEASE_SSH_KEY: ${{ secrets.TOR_DEPLOY_SSH_KEY != '' }}
+          HAS_RELEASE_KNOWN_HOSTS: ${{ secrets.TOR_DEPLOY_KNOWN_HOSTS != '' }}
         shell: bash
         run: |
           set -euo pipefail
           missing=0
-          if [[ -z "$TOR_DEPLOY_SSH_KEY" ]]; then
+          if [[ "$HAS_RELEASE_SSH_KEY" != true ]]; then
             echo "::error::Missing required release secret TOR_DEPLOY_SSH_KEY"
             missing=1
           fi
-          if [[ "$EXPORT_V2" != true && -z "$TOR_DEPLOY_KNOWN_HOSTS" ]]; then
+          if [[ "$EXPORT_V2" != true && "$HAS_RELEASE_KNOWN_HOSTS" != true ]]; then
             echo "::error::Missing required release secret TOR_DEPLOY_KNOWN_HOSTS"
             missing=1
           fi

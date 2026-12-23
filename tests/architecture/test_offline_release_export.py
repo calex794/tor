@@ -123,7 +123,18 @@ class WorkflowTests(unittest.TestCase):
         self.assertNotIn("secrets.TOR_DEPLOY_", job_env)
         for block in WORKFLOW.split("      - name: ")[1:]:
             if "secrets.TOR_DEPLOY_SSH_KEY" in block:
-                self.assertIn("trap 'rm -f", block)
+                if block.startswith('"Проверить наличие секретов выпуска"\n'):
+                    # Presence-only booleans: never inject key bytes into this step.
+                    refs = [line.strip() for line in block.splitlines() if "secrets." in line]
+                    self.assertEqual(refs, [
+                        "HAS_RELEASE_SSH_KEY: ${{ secrets.TOR_DEPLOY_SSH_KEY != '' }}",
+                        "HAS_RELEASE_KNOWN_HOSTS: ${{ secrets.TOR_DEPLOY_KNOWN_HOSTS != '' }}",
+                    ])
+                    for forbidden in ("$TOR_DEPLOY_SSH_KEY", "$TOR_DEPLOY_KNOWN_HOSTS",
+                                      "tor_id_ed25519", "tor_known_hosts"):
+                        self.assertNotIn(forbidden, block)
+                else:
+                    self.assertIn("trap 'rm -f", block)
             if "cargo build" in block or "unshare --net" in block:
                 self.assertNotIn("TOR_DEPLOY_SSH_KEY", block)
 
