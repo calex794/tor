@@ -117,7 +117,11 @@ const fixtureRow=(page,id)=>page.locator(`[data-home-feed-book="${id}"]`);
     const absolute=await times.first().textContent();
     assert.match(absolute,/^\d{2}\.\d{2}\.\d{4} \d{2}:\d{2} UTC$/);
     assert.equal(await times.first().getAttribute('title'),absolute);
-    await plain.getByRole('link',{name:'Ранее',exact:true}).click();
+    const next=plain.getByRole('link',{name:'Ранее',exact:true});
+    const expectedCursor=sql(`SELECT (extract(epoch FROM released_at)*1000000)::bigint::text
+      ||'.'||book_id||'.'||chapter_id FROM home_release_facts WHERE chapter_id=${expected[23]}`);
+    assert.equal(new URL(await next.getAttribute('href'),base).searchParams.get('before'),expectedCursor);
+    await next.click();
     await plain.waitForURL(/updates=all&before=/);
     const second=await chapterLinks(plain);
     assert.ok(second.includes(expected[24]) && second.includes(expected[25]));
@@ -188,6 +192,20 @@ const fixtureRow=(page,id)=>page.locator(`[data-home-feed-book="${id}"]`);
         }
       }
     }
+
+    // A personal filter isolates precisely the 26 fixture facts from the
+    // older shared-lane fixtures. The common pager must not advertise a
+    // third page when only two eligible facts remain.
+    sql(`INSERT INTO reader_library_items(user_id,book_id) VALUES(${user},${reading})`);
+    await feed(reader,'/?updates=saved');
+    assert.deepEqual(new Set(await chapterLinks(reader)),new Set(expected.slice(0,24)));
+    const personalNext=reader.getByRole('link',{name:'Ранее',exact:true});
+    assert.equal(new URL(await personalNext.getAttribute('href'),base).searchParams.get('before'),expectedCursor);
+    await personalNext.click();
+    await reader.waitForURL(/updates=saved&before=/);
+    assert.deepEqual(new Set(await chapterLinks(reader)),new Set(expected.slice(24)));
+    assert.equal(await reader.getByRole('link',{name:'Ранее',exact:true}).count(),0);
+    sql(`DELETE FROM reader_library_items WHERE user_id=${user} AND book_id=${reading}`);
 
     sql(`DELETE FROM reader_library_items WHERE user_id=${user} AND book_id=${saved}`);
     await feed(reader,'/?updates=saved');
