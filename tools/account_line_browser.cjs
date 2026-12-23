@@ -145,7 +145,10 @@ async function inspectTeamWorkspace(page, outsider, width, teamName) {
       const header=alice.page.locator('.site-header__auth');
       assert.equal(await header.locator('a[href="/login"], a[href="/register"]').count(),0,
         url+': private page must not show guest authentication');
-      assert.equal(await header.locator('a[href="/me"]').count(),1);
+      assert.equal(await header.locator('.site-account-menu__trigger').count(),1);
+      const accountMenu=header.locator('#tor-account-menu');
+      assert.equal(await accountMenu.locator('a[href="/me"]').count(),1);
+      assert(await accountMenu.isHidden(), url+': account menu must start closed');
       assert.equal(await alice.page.locator('.site-mobile-nav a[href="/register"]').count(),0);
     }
     const returning=await browser.newContext({viewport:{width:390,height:844}});
@@ -158,9 +161,13 @@ async function inspectTeamWorkspace(page, outsider, width, teamName) {
           await visitor.setViewportSize({width,height:width===390?844:1000});
           await visitor.goto(base+'/');
           const header=visitor.locator('.site-header');
+          const accountMenu=header.locator('#tor-account-menu');
+          assert.equal(await accountMenu.count(),signedIn?1:0);
           for (const href of ['/me/books/new','/me/library','/me','/me/books']) {
-            assert.equal(await header.locator(`a[href="${href}"]`).count(),signedIn?2:0,
-              `header ${href}: session=${signedIn}, viewport=${width}`);
+            assert.equal(await accountMenu.locator(`a[href="${href}"]`).count(),signedIn?1:0,
+              `account menu ${href}: session=${signedIn}, viewport=${width}`);
+            assert.equal(await header.locator(`.site-mobile-nav a[href="${href}"]`).count(),signedIn?1:0);
+            if(!signedIn)assert.equal(await header.locator(`a[href="${href}"]`).count(),0);
           }
           const mobile=width===390;
           if(mobile)await visitor.locator('summary.site-mobile-menu__trigger').click();
@@ -171,6 +178,13 @@ async function inspectTeamWorkspace(page, outsider, width, teamName) {
             assert(await nav.locator('a[href="/me/library"]').isVisible());
           }
           if(mobile)await visitor.locator('summary.site-mobile-menu__trigger').click();
+          if(signedIn) {
+            await header.locator('.site-account-menu__trigger').click();
+            assert(await accountMenu.locator('a[href="/me/books/new"]').isVisible());
+            assert(await accountMenu.locator('form[action="/logout"] button').isVisible());
+            await visitor.keyboard.press('Escape');
+            assert(await accountMenu.isHidden());
+          }
         }
       }
       await page.goto(base+'/me/library');
