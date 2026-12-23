@@ -51,23 +51,32 @@ pub(super) async fn current_moderator(
     tx: &mut Transaction<'_, Postgres>,
     session: &[u8; 32],
 ) -> Result<i64, ModerationBooksError> {
-    let actor: Option<i64> = sqlx::query_scalar(
-        "SELECT u.id FROM users u
+    Ok(current_site_reviewer(tx, session).await?.0)
+}
+
+// A live administrator may review their own Book; a moderator may not.
+// Lock the live role together with the user/session until the decision commits.
+pub(super) async fn current_site_reviewer(
+    tx: &mut Transaction<'_, Postgres>,
+    session: &[u8; 32],
+) -> Result<(i64, bool), ModerationBooksError> {
+    sqlx::query_as(
+        "SELECT u.id, r.role='administrator' FROM users u
          JOIN sessions s ON s.user_id=u.id
-           AND s.token_hash=$1 AND s.revoked_at IS NULL
-           AND s.expires_at > now()
+           AND s.token_hash=$1 AND s.revoked_at IS NULL AND s.expires_at > now()
          JOIN account_roles r ON r.user_id=u.id
            AND r.role IN ('moderator','administrator') AND r.is_active
          WHERE u.account_state='active'
-         ORDER BY r.role LIMIT 1
+         ORDER BY (r.role='administrator') DESC LIMIT 1
          FOR SHARE OF u,s,r",
     )
     .bind(session.as_slice())
     .fetch_optional(&mut **tx)
     .await
-    .map_err(|_| ModerationBooksError::Unavailable)?;
-    actor.ok_or(ModerationBooksError::Denied)
+    .map_err(|_| ModerationBooksError::Unavailable)?
+    .ok_or(ModerationBooksError::Denied)
 }
+
 
 impl PgAccounts {
     /// Bounded private metadata queue. No chapter text, purchase, or media is
@@ -335,7 +344,7 @@ impl PgAccounts {
             .begin()
             .await
             .map_err(|_| ModerationBooksError::Unavailable)?;
-        let reviewer = current_moderator(&mut tx, session).await?;
+        let (reviewer, administrator) = current_site_reviewer(&mut tx, session).await?;
         let rows: Vec<(i64, String, i64, i64)> = sqlx::query_as(
             "SELECT r.book_id,b.title,r.owner_user_id,r.request_revision
              FROM book_ordinary_deletion_requests r
@@ -343,7 +352,7 @@ impl PgAccounts {
              WHERE b.lifecycle_status='pending_deletion'
                AND b.lifecycle_revision=r.request_revision
                AND NOT b.is_deleted
-               AND r.owner_user_id<>$1
+               AND ($1::bigint IS NULL OR r.owner_user_id<>$1)
                AND ($2::bigint IS NULL OR r.book_id<$2)
                AND ($3::text IS NULL OR r.book_id::text=$3
                     OR position(lower($3) in lower(b.title))>0)
@@ -359,7 +368,7 @@ impl PgAccounts {
                )
              ORDER BY r.book_id DESC LIMIT 40",
         )
-        .bind(reviewer)
+        .bind((!administrator).then_some(reviewer))
         .bind(before)
         .bind(search)
         .bind(access_level)
@@ -383,8 +392,8 @@ impl PgAccounts {
             .collect())
     }
 
-    /// Exact private counter for the current reviewer: never includes their
-    /// own Book and never reveals pending requests to public endpoints.
+    /// Private actionable count: own requests are included only for administrators.
+    /// Never reveals pending requests to public endpoints.
     pub async fn moderation_pending_deletion_count(
         &self,
         session: &[u8; 32],
@@ -394,19 +403,19 @@ impl PgAccounts {
             .begin()
             .await
             .map_err(|_| ModerationBooksError::Unavailable)?;
-        let reviewer = current_moderator(&mut tx, session).await?;
+        let (reviewer, administrator) = current_site_reviewer(&mut tx, session).await?;
         let count: i64 = sqlx::query_scalar(
             "SELECT COUNT(*) FROM book_ordinary_deletion_requests r
              JOIN books b ON b.id=r.book_id
              WHERE b.lifecycle_status='pending_deletion'
                AND b.lifecycle_revision=r.request_revision
-               AND NOT b.is_deleted AND r.owner_user_id<>$1
+               AND NOT b.is_deleted AND ($1::bigint IS NULL OR r.owner_user_id<>$1)
                AND NOT EXISTS (
                  SELECT 1 FROM book_ordinary_deletion_decisions d
                  WHERE d.book_id=r.book_id AND d.request_revision=r.request_revision
                )",
         )
-        .bind(reviewer)
+        .bind((!administrator).then_some(reviewer))
         .fetch_one(&mut *tx)
         .await
         .map_err(|_| ModerationBooksError::Unavailable)?;
@@ -416,7 +425,7 @@ impl PgAccounts {
         Ok(count)
     }
 
-    /// Independent, single-decision approval or rejection for one exact
+    /// Audited single-decision approval or rejection for one exact
     /// pending owner request. Reject restores the pre-request lifecycle and
     /// publication flag, while keeping all Book, chapters and purchases.
     pub async fn moderate_ordinary_deletion(
@@ -441,7 +450,7 @@ impl PgAccounts {
             .begin()
             .await
             .map_err(|_| ModerationBooksError::Unavailable)?;
-        let reviewer = current_moderator(&mut tx, session).await?;
+        let (reviewer, administrator) = current_site_reviewer(&mut tx, session).await?;
         // Recheck and lock the *current* active owner, not just historical request data.
         let row: Option<ModerationDeletionReviewRow> = sqlx::query_as(
             "SELECT b.lifecycle_status,b.lifecycle_revision,r.owner_user_id,
@@ -470,7 +479,7 @@ impl PgAccounts {
             admin_hold,
             visibility_status,
         ) = row.ok_or(ModerationBooksError::Missing)?;
-        if reviewer == request_owner {
+        if !administrator && reviewer == request_owner {
             return Err(ModerationBooksError::Denied);
         }
         if status != "pending_deletion"
