@@ -84,8 +84,7 @@ async function assertAccountDropdown(page, label) {
   await menu.waitFor({state:'hidden'});
   await trigger.click();
   await menu.waitFor({state:'visible'});
-  await page.locator('.site-logo').click({position:{x:1,y:1}, trial:true});
-  // A real click outside, without following a link.
+  // A real click on the document's outside gutter, without following a link.
   await page.mouse.click(1, Math.max(1, Math.floor(bounds.y - 2)));
   await menu.waitFor({state:'hidden'});
   await trigger.focus();

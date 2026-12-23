@@ -633,7 +633,8 @@ module.exports = async (browser, base, out) => {
       // E-08: the actual recipient must discover and open the proposal through
       // the in-app notification, rather than knowing the transfer URL already.
       // The group title and private transcript must not enter the bell payload.
-      await c.page.locator('a[href="/notifications"]').first().click();
+      await c.page.locator('.site-account-menu__trigger').click();
+      await c.page.locator('#tor-account-menu a[href="/notifications"]').click();
       await c.page.waitForURL('**/notifications');
       const transferAlert = c.page.locator('[data-notification-kind="mail"]')
         .filter({ hasText: 'Предложение управлять группой' });

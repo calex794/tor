@@ -72,10 +72,14 @@ async function inspectCompactAuthorNav(page, label) {
     label + ': decorative author nav heading still consumes space');
   assert(await nav.locator('.account-sidebar__logout').isHidden(),
     label + ': redundant logout still consumes author nav space');
-  const desktopLogout = page.locator('.site-header__auth form[action="/logout"] button');
-  if (await desktopLogout.isVisible()) {
-    assert(await desktopLogout.getByText('Выйти', { exact:true }).count() === 1 ||
-      await desktopLogout.textContent() === 'Выйти', label + ': desktop logout label missing');
+  const accountTrigger = page.locator('.site-account-menu__trigger');
+  if (await accountTrigger.isVisible()) {
+    await accountTrigger.click();
+    const logout = page.locator('#tor-account-menu form[action="/logout"] button');
+    assert(await logout.isVisible(), label + ': account menu lost accessible logout');
+    assert(await logout.textContent() === 'Выйти', label + ': logout label missing');
+    await page.keyboard.press('Escape');
+    assert(await page.locator('#tor-account-menu').isHidden());
   } else {
     const menu = page.locator('.site-mobile-menu > summary');
     assert(await menu.isVisible(), label + ': no accessible global navigation');

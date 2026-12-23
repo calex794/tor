@@ -807,13 +807,35 @@ pub(super) async fn assert_session_navigation(app: &Router, session: &str) {
         assert!(header.contains("action=\"/logout\""), "{path}");
         assert!(!header.contains("href=\"/login\""), "{path}");
         assert!(!header.contains("href=\"/register\""), "{path}");
+        let menu = header
+            .split("id=\"tor-account-menu\"")
+            .nth(1)
+            .expect("verified account menu")
+            .split("</nav>")
+            .next()
+            .unwrap();
+        let mobile = header
+            .split("class=\"site-mobile-nav\"")
+            .nth(1)
+            .expect("mobile navigation")
+            .split("</nav>")
+            .next()
+            .unwrap();
         for target in ["/me/books/new", "/me/library", "/me", "/me/books"] {
+            let href = format!("href=\"{target}\"");
             assert_eq!(
-                header.matches(&format!("href=\"{target}\"")).count(),
-                2,
-                "{path}: {target} must occur in desktop and mobile navigation"
+                menu.matches(&href).count(),
+                1,
+                "{path}: account menu {target}"
+            );
+            assert_eq!(
+                mobile.matches(&href).count(),
+                1,
+                "{path}: mobile menu {target}"
             );
         }
+        assert!(menu.contains("method=\"post\" action=\"/logout\""));
+        assert!(menu.contains("popover=\"auto\""));
     }
     let forged = format!("tor-dev-session={}", "A".repeat(43));
     for cookies in ["", forged.as_str()] {
