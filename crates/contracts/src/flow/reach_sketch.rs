@@ -195,6 +195,14 @@ impl ReachSketch {
         Ok(changed)
     }
 
+    /// Each occupied register requires at least one distinct input.
+    /// Use this conservative lower bound for small-cell suppression.
+    pub fn occupied_registers(&self) -> u16 {
+        let mut count = 0;
+        self.for_each_nonzero(|_, _| count += 1);
+        count
+    }
+
     /// Ertl histogram estimator. None denotes saturation/unavailable, not zero.
     pub fn estimate(&self) -> Option<f64> {
         let m = f64::from(1u16 << self.precision);

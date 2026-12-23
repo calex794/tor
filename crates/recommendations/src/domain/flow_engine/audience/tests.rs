@@ -23,6 +23,18 @@ fn private_binding_requires_same_page_actor_key_and_live_session() {
     assert!(other_key.admit(page, &binding, Some(11)).is_none());
     let wrong_key = AccountReachKey::new(1, [8; 32]).unwrap();
     assert!(wrong_key.admit(page, &binding, Some(11)).is_none());
+    assert!(key.contribution(page, binding.tag(), Some(12)).is_none());
+    assert!(key.contribution(page, binding.tag(), None).is_none());
+    assert!(wrong_key
+        .contribution(page, binding.tag(), Some(11))
+        .is_none());
+    let bytes = key.contribution(page, binding.tag(), Some(11)).unwrap();
+    assert_eq!(bytes.len(), 15);
+    let singleton = ReachSketch::decode(&bytes).unwrap();
+    assert_eq!(first.singleton().unwrap(), singleton);
+    let other_binding = wrong_key.bind(page, Some(11)).unwrap();
+    let other = wrong_key.admit(page, &other_binding, Some(11)).unwrap();
+    assert_ne!(other.domain, first.domain);
     let other_page = [2; 32];
     let other_binding = key.bind(other_page, Some(11)).unwrap();
     let second = key.admit(other_page, &other_binding, Some(11)).unwrap();

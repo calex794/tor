@@ -15,6 +15,7 @@ use tor_recommendations::{
     domain::{
         exposure::ExposureError,
         flow_engine::{
+            audience::AccountReachKey,
             heartbeat,
             reading_session::{grant::GrantKeyring, transport as reading_transport},
             wire::MAX_FRAME_BYTES,
@@ -49,6 +50,13 @@ impl Collector {
         }
     }
 
+    pub(super) async fn configure_reach(&mut self, key: AccountReachKey) {
+        self.store = self.store.clone().with_account_reach(key);
+        if self.store.refresh_reach().await.is_err() {
+            tracing::warn!("FLOW account reach unavailable");
+        }
+    }
+
     pub(super) fn enable_heartbeat(&mut self) {
         self.heartbeat_enabled = true;
     }
@@ -73,11 +81,24 @@ impl Collector {
         &self,
         cards: &[CardObservation],
         legacy: Option<&[Tag]>,
+        actor: Option<i64>,
         epoch: i64,
         probe: Option<&RegistrationProbe>,
     ) -> Result<Tag, ExposureError> {
-        let result = match legacy {
-            Some(legacy) => {
+        let result = match (legacy, actor) {
+            (None, Some(actor)) => {
+                self.store
+                    .register_account_page(
+                        &self.keys,
+                        cards,
+                        epoch,
+                        self.editorial_enabled,
+                        probe,
+                        actor,
+                    )
+                    .await
+            }
+            (Some(legacy), _) => {
                 self.store
                     .register_linked_probed(
                         &self.keys,
@@ -89,7 +110,7 @@ impl Collector {
                     )
                     .await
             }
-            None => {
+            (None, None) => {
                 self.store
                     .register_unlinked_probed(
                         &self.keys,

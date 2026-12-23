@@ -25,7 +25,10 @@ mod editorial;
 mod heartbeat;
 mod project;
 mod quiescent;
+mod reach;
 mod reach_candidate;
+mod reach_report;
+pub use reach_report::AccountReachReport;
 mod reading;
 pub use reading::{
     BookReadingReport, DurationCounts, DurationFilter, DurationItem, DurationReport, DurationView,
@@ -66,6 +69,7 @@ impl RegistrationProbe {
 #[derive(Clone)]
 pub struct PgFlowEngine {
     pool: PgPool,
+    reach: Option<std::sync::Arc<reach::Admission>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -90,7 +94,7 @@ const PAGE_COLUMNS: &str = "digest,key_id,nonce,issued_ms,expires_ms,manifest,ca
 
 impl PgFlowEngine {
     pub fn new(pool: PgPool) -> Self {
-        Self { pool }
+        Self { pool, reach: None }
     }
 
     async fn transaction(&self) -> Result<Transaction<'_, Postgres>, ExposureError> {

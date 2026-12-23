@@ -1,5 +1,4 @@
-//! Candidate account-only binding and projection over admitted FLOW masks.
-//! No runtime caller, persistence, browser identity or collection authority.
+//! Account-only reach over accepted card views. No browser identity.
 use super::{manifest::MAX_CARDS, projection, witness::Tag};
 use crate::domain::{
     exposure::ExposureError,
@@ -13,7 +12,7 @@ use tor_contracts::exposure::CardObservation;
 type HmacSha256 = Hmac<Sha256>;
 const BIND_DOMAIN: &[u8] = b"tor.flow.reach.account.page.v1\0";
 const HASH_DOMAIN: &[u8] = b"tor.flow.reach.account.card-view.v1\0";
-const SKETCH_DOMAIN: u64 = 0x4652_4101_0000_0000;
+const FORMAT: &[u8] = b"tor.flow.reach.account.p8.v1\0";
 const DAY_MS: i64 = 86_400_000;
 
 /// A separately managed server key, never the browser witness key.
@@ -21,6 +20,7 @@ const DAY_MS: i64 = 86_400_000;
 pub struct AccountReachKey {
     version: u32,
     secret: [u8; 32],
+    domain: u64,
 }
 
 /// Private page-specific binding. No raw account or stable public identifier.
@@ -40,7 +40,21 @@ pub struct EligibleAccount {
 
 impl AccountReachKey {
     pub fn new(version: u32, secret: [u8; 32]) -> Option<Self> {
-        (version != 0 && secret != [0; 32]).then_some(Self { version, secret })
+        if version == 0 || secret == [0; 32] {
+            return None;
+        }
+        // Key material as well as its generation scopes unions. An accidental
+        // change under the same version must not silently double count.
+        let mut mac = HmacSha256::new_from_slice(&secret).ok()?;
+        mac.update(FORMAT);
+        mac.update(&version.to_be_bytes());
+        let bytes = mac.finalize().into_bytes();
+        let domain = u64::from_be_bytes(bytes[..8].try_into().ok()?) >> 1;
+        (domain != 0).then_some(Self {
+            version,
+            secret,
+            domain,
+        })
     }
 
     fn mac(&self, domain: &[u8], actor: Option<i64>) -> Option<HmacSha256> {
@@ -77,9 +91,42 @@ impl AccountReachKey {
         let hash = self.mac(HASH_DOMAIN, actor)?.finalize().into_bytes();
         Some(EligibleAccount {
             page,
-            domain: SKETCH_DOMAIN | u64::from(self.version),
+            domain: self.domain,
             hash: u64::from_be_bytes(hash[..8].try_into().ok()?),
         })
+    }
+}
+
+impl PageBinding {
+    pub(crate) fn tag(&self) -> &[u8] {
+        &self.tag
+    }
+}
+
+impl AccountReachKey {
+    pub(crate) fn contribution(
+        &self,
+        page: Tag,
+        tag: &[u8],
+        actor: Option<i64>,
+    ) -> Option<Vec<u8>> {
+        let binding = PageBinding {
+            version: self.version,
+            tag: tag.try_into().ok()?,
+        };
+        self.admit(page, &binding, actor)?
+            .singleton()
+            .ok()
+            .map(|one| one.encode())
+    }
+}
+
+impl EligibleAccount {
+    fn singleton(self) -> Result<ReachSketch, ExposureError> {
+        let mut result = ReachSketch::new(DEFAULT_REACH_PRECISION, self.domain)
+            .map_err(|_| ExposureError::Unavailable)?;
+        result.insert_hash(self.hash);
+        Ok(result)
     }
 }
 
@@ -105,22 +152,20 @@ pub struct AccountReachProjection {
 fn add(
     scopes: &mut BTreeMap<ReachScope, ReachDelta>,
     scope: ReachScope,
-    account: EligibleAccount,
+    account: &ReachSketch,
 ) -> Result<(), ExposureError> {
     use std::collections::btree_map::Entry;
     let delta = match scopes.entry(scope) {
         Entry::Occupied(entry) => entry.into_mut(),
         Entry::Vacant(entry) => entry.insert(ReachDelta {
             covered_views: 0,
-            sketch: ReachSketch::new(DEFAULT_REACH_PRECISION, account.domain)
-                .map_err(|_| ExposureError::Unavailable)?,
+            sketch: account.clone(),
         }),
     };
-    if delta.sketch.domain() != account.domain {
+    if delta.sketch != *account {
         return Err(ExposureError::Unavailable);
     }
     delta.covered_views += 1;
-    delta.sketch.insert_hash(account.hash);
     Ok(())
 }
 
@@ -136,6 +181,29 @@ pub fn project_account_reach(
     register: bool,
     receipts: &[(projection::Masks, Option<EligibleAccount>)],
 ) -> Result<AccountReachProjection, ExposureError> {
+    if receipts.len() > 8 {
+        return Err(ExposureError::Invalid);
+    }
+    let mut admitted = Vec::with_capacity(receipts.len());
+    for (masks, account) in receipts {
+        let sketch = account
+            .filter(|a| a.page == page)
+            .map(EligibleAccount::singleton)
+            .transpose()?;
+        admitted.push((*masks, sketch));
+    }
+    project_admitted(issued_ms, cards, prior, register, &admitted)
+}
+
+/// Only the single p8 register is carried across a restart. No account,
+/// stable hash, session or key is needed when projecting accepted receipts.
+pub(crate) fn project_admitted(
+    issued_ms: i64,
+    cards: &[CardObservation],
+    prior: projection::Masks,
+    register: bool,
+    receipts: &[(projection::Masks, Option<ReachSketch>)],
+) -> Result<AccountReachProjection, ExposureError> {
     if issued_ms < 0
         || !(1..=MAX_CARDS).contains(&cards.len())
         || cards.iter().any(|card| !card.valid())
@@ -147,21 +215,18 @@ pub fn project_account_reach(
     let exact = projection::project(cards.len(), prior, register, &masks)?;
     let mut scopes = BTreeMap::new();
     let mut seen = prior[1];
-    let mut identity = None;
     for (masks, account) in receipts {
         let fresh = masks[1] & !seen;
         seen |= masks[1];
-        let Some(account) = account.filter(|account| account.page == page) else {
+        let Some(account) = account else {
             continue;
         };
         if fresh == 0 {
             continue;
         }
-        let pair = (account.domain, account.hash);
-        if identity.is_some_and(|known| known != pair) {
+        if account.precision() != DEFAULT_REACH_PRECISION || account.encoded_len() != 15 {
             return Err(ExposureError::Unavailable);
         }
-        identity = Some(pair);
         for (index, card) in cards.iter().enumerate() {
             if fresh & (1_u128 << index) != 0 {
                 add(&mut scopes, ReachScope::Site, account)?;

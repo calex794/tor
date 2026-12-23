@@ -21,6 +21,8 @@ const REGISTRATION_DEADLINE: Duration = Duration::from_millis(180);
 const STANDALONE_REGISTRATION_DEADLINE: Duration = Duration::from_millis(350);
 
 pub(super) struct Roster {
+    // Request-local lookup only. Never written to the journal or HTML.
+    session: Option<[u8; 32]>,
     legacy: Option<Arc<dyn ObservationIssuer>>,
     surfaces: &'static [ExposureSurface],
     cards: Mutex<Vec<(String, CardObservation)>>,
@@ -78,7 +80,16 @@ pub(super) fn begin(state: &Runtime, request: &mut Request) -> Option<Arc<Roster
                 .cloned()?,
         )
     };
+    let session = if state.compact_only && state.compact.as_ref()?.store().reach_enabled() {
+        state
+            .cookies
+            .session_token(request.headers())
+            .map(|token| tor_accounts::services::security::session_token_digest(&token))
+    } else {
+        None
+    };
     let roster = Arc::new(Roster {
+        session,
         legacy,
         surfaces,
         cards: Mutex::default(),
@@ -127,10 +138,23 @@ pub(super) async fn signed_marker(state: &Runtime, roster: &Roster, html: &str) 
     } else {
         REGISTRATION_DEADLINE
     };
-    let tag = match tokio::time::timeout(
-        deadline,
-        source.register(&cards, legacy.as_deref(), epoch, probe.as_ref()),
-    )
+    let tag = match tokio::time::timeout(deadline, async {
+        // Optional identity never consumes the whole registration budget.
+        let actor = match &roster.session {
+            Some(digest) => tokio::time::timeout(
+                Duration::from_millis(40),
+                state.accounts.active_session_user(digest),
+            )
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .flatten(),
+            None => None,
+        };
+        source
+            .register(&cards, legacy.as_deref(), actor, epoch, probe.as_ref())
+            .await
+    })
     .await
     {
         Ok(Ok(tag)) => tag,

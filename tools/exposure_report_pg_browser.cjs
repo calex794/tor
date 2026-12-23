@@ -58,6 +58,8 @@ async function privateResponse(response, expected = 200) {
     browser = await chromium.launch({headless: true});
     const context = await browser.newContext({javaScriptEnabled: false, viewport: {width: 1440, height: 900}});
     const page = await context.newPage();
+    const reach = base + '/odmen/audience/exposure?view=account-reach&days=7';
+    await privateResponse(await page.goto(reach), 401);
     await privateResponse(await page.goto(base + '/odmen/audience/exposure?window=closed'), 401);
     await page.goto(base + '/register');
     const email = 'flow-report-' + stamp + '@tor-ci.example';
@@ -67,7 +69,19 @@ async function privateResponse(response, expected = 200) {
     await page.waitForURL('**/me');
     actor = Number(sql("SELECT id FROM users WHERE email_normalized='" + email + "'"));
     await privateResponse(await page.goto(base + '/odmen/audience/exposure?window=closed'), 403);
+    await privateResponse(await page.goto(reach), 403);
     sql("INSERT INTO account_roles(user_id,role) VALUES(" + actor + ",'administrator')");
+    // No policy in this fixture. A missing cohort must never look like zero.
+    await privateResponse(await page.goto(reach));
+    assert.equal(await page.getByTestId('account-reach').count(), 1);
+    assert.equal(await page.getByTestId('reach-unknown').count(), 1);
+    await privateResponse(await page.goto(reach + '&book=' + first));
+    assert.equal(await page.getByRole('heading', {name: 'Подтверждённое чтение', exact: true}).count(), 1);
+    await page.getByRole('link', {name: 'Охват по сайту', exact: true}).click();
+    await page.waitForURL(reach);
+    assert.equal(await page.getByTestId('reach-unknown').count(), 1);
+    await privateResponse(await page.goto(reach + '&book=0'), 400);
+    console.log('FLOW_REACH_BROWSER_OK: guest, member, administrator, book, suppression, invalid scope');
     await privateResponse(await page.goto(base + '/odmen/audience/exposure?group=tag&label=' + encodeURIComponent(label)));
     assert.equal(await page.locator('[data-testid="exposure-health"]').count(), 0);
     await page.getByLabel('Граница периода').selectOption('closed');
