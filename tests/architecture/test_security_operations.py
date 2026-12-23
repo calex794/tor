@@ -200,5 +200,98 @@ if [ "$1" = "+%s" ]; then echo 1800000001; else exec /bin/date "$@"; fi
         self.assertTrue((self.output / "daily-edge.json").exists())
 
 
+
+class SecurityRelease(unittest.TestCase):
+    def setUp(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(
+            "security_release", OPS / "install-release.py")
+        self.module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.module)
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.key = self.root / "key"
+        subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "",
+                        "-f", str(self.key)], check=True, capture_output=True)
+        self.signers = self.root / "signers"
+        public = (self.root / "key.pub").read_text().split()
+        self.signers.write_text("tor-release " + " ".join(public[:2]) + "\n")
+        self.sha = "a" * 40
+
+    def bundle(self, stage, *, sha=None, extra=None, wrong_namespace=False):
+        import io
+        import tarfile
+        stage.mkdir()
+        archive = stage / "bundle.tar"
+        with tarfile.open(archive, "w", format=tarfile.USTAR_FORMAT) as tar:
+            for name in list(self.module.FILES) + ([extra] if extra else []):
+                content = ((sha or self.sha) + "\n").encode() if name == "release-sha" else b"fixture"
+                member = tarfile.TarInfo(name)
+                member.size = len(content)
+                tar.addfile(member, io.BytesIO(content))
+        subprocess.run(["ssh-keygen", "-Y", "sign", "-f", str(self.key),
+                        "-n", "tor-release" if wrong_namespace else self.module.NAMESPACE,
+                        str(archive)], capture_output=True, check=True)
+        (stage / "bundle.tar.sig").rename(stage / "signature")
+
+    def test_signed_exact_active_release(self):
+        stage = self.root / "good"
+        self.bundle(stage)
+        extracted = self.module.verify_bundle(stage, self.signers, self.sha)
+        self.assertEqual((extracted / "tor-security").read_bytes(), b"fixture")
+        for name, kwargs in (("other", {"sha": "b" * 40}),
+                             ("extra", {"extra": "../bad"}),
+                             ("namespace", {"wrong_namespace": True})):
+            with self.subTest(name=name):
+                stage = self.root / name
+                self.bundle(stage, **kwargs)
+                with self.assertRaises(self.module.Refused):
+                    self.module.verify_bundle(stage, self.signers, self.sha)
+        stage = self.root / "altered"
+        self.bundle(stage)
+        with (stage / "bundle.tar").open("ab") as out:
+            out.write(b"altered")
+        with self.assertRaises(self.module.Refused):
+            self.module.verify_bundle(stage, self.signers, self.sha)
+
+    def test_bounded_stdin_and_secret_separation(self):
+        import io
+        stage = self.root / "input"
+        stage.mkdir()
+        self.assertEqual(self.module.receive(io.BytesIO(b"test-token\n3\nsigarchive"), stage),
+                         b"test-token")
+        self.assertEqual((stage / "signature").read_bytes(), b"sig")
+        self.assertEqual((stage / "bundle.tar").read_bytes(), b"archive")
+        for data in (b"bad token\n3\nsigarchive", b"x" * 129 + b"\n3\nsigarchive",
+                     b"token\n8193\n", b"token\n3\nx", b"token\n1\nx"):
+            with self.subTest(data=data[:16]), tempfile.TemporaryDirectory() as temp:
+                with self.assertRaises(self.module.Refused):
+                    self.module.receive(io.BytesIO(data), Path(temp))
+        with tempfile.TemporaryDirectory() as temp:
+            self.assertEqual(self.module.receive(io.BytesIO(b"\n1\nxarchive"), Path(temp)), b"")
+
+    def test_optional_secret_only_in_real_update(self):
+        workflow = (ROOT / ".github/workflows/tor-one-click-release.yml").read_text()
+        update = (ROOT / ".github/workflows/tor-update-site.yml").read_text()
+        maintenance = (ROOT / ".github/workflows/tor-release-maintenance.yml").read_text()
+        self.assertIn("IPINFO_TOKEN:", update)
+        self.assertNotIn("IPINFO_TOKEN", maintenance)
+        self.assertIn("IPINFO_TOKEN:\n        required: false", workflow)
+        block = workflow.split('name: "Обновить автономную аналитику и IPinfo Lite"', 1)[1]
+        block = block.split('      - name:', 1)[0]
+        self.assertIn("inputs.prepare_v2 == false && inputs.export_v2 == false && inputs.stage_only == false", block)
+        self.assertIn("continue-on-error: true", block)
+        self.assertIn("unset IPINFO_TOKEN", block)
+        self.assertIn("StrictHostKeyChecking=yes", block)
+        self.assertIn("sudo -n /usr/local/sbin/tor-security-install", block)
+        self.assertLess(workflow.index("TOR_DEPLOYED_OK"), workflow.index("id: security_bundle"))
+        artifacts = workflow.split('name: "Сохранить контрольные суммы выпуска"', 1)[1]
+        self.assertNotIn("tor-security.tar", artifacts)
+        bootstrap = (OPS / "bootstrap-release.sh").read_text()
+        self.assertIn('NOLOG_INPUT: NOLOG_OUTPUT: /usr/local/sbin/tor-security-install ""', bootstrap)
+        subprocess.run(["bash", "-n", str(OPS / "bootstrap-release.sh")], check=True)
+
+
 if __name__ == "__main__":
     unittest.main()
