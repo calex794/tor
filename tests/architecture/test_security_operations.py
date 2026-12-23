@@ -54,7 +54,10 @@ assert a[0] in ('report', 'edge')
 assert '--json' in a
 assert '--db' in a if a[0] == 'report' else '--db' not in a
 assert Path(a[a.index('--file') + 1]).is_file()
-print(json.dumps({'command': a[0], 'hours': a[a.index('--hours') + 1],
+if os.environ.get('TEST_EMPTY_WARNING') == a[0]:
+    sys.exit(1)
+unit = '--hours' if '--hours' in a else '--minutes'
+print(json.dumps({'command': a[0], 'unit': unit, 'length': a[a.index(unit) + 1],
                   'end': a[a.index('--at') + 1], 'args': a}))
 sys.exit(int(os.environ.get('TEST_REPORT_WARNING') == a[0]))
 """)
@@ -122,6 +125,10 @@ Path(a[a.index('--output') + 1]).write_bytes(Path(os.environ['TEST_CANDIDATE']).
         )
         self.assertEqual(self.active.read_text(), "101:second")
         self.active.write_text("corrupt")
+        for value in ("99:old", "100:different", "99999999999:future"):
+            self.assertNotEqual(self.refresh(value).returncode, 0)
+            self.assertEqual(self.previous.read_text(), "100:first")
+            self.assertEqual(self.active.read_text(), "corrupt")
         self.assertEqual(self.refresh("103:recovery").returncode, 0)
         self.assertEqual(self.active.read_text(), "103:recovery")
         self.assertEqual(self.previous.read_text(), "100:first")
@@ -130,12 +137,15 @@ Path(a[a.index('--output') + 1]).write_bytes(Path(os.environ['TEST_CANDIDATE']).
         result = self.run_script("report.sh", self.binary, self.logs, self.output, self.active)
         self.assertEqual(result.returncode, 0, result.stderr)
         ends = set()
-        for period, hours in (("daily", "24"), ("weekly", "168")):
+        for period, unit, length in (("15min", "--minutes", "15"), ("hourly", "--hours", "1"),
+                                     ("daily", "--hours", "24"), ("weekly", "--hours", "168")):
             for command, stem in (("report", "tor-security.log"), ("edge", "tor-edge.log")):
                 path = self.output / f"{period}-{command}.json"
                 report = json.loads(path.read_text())
                 self.assertEqual(report["command"], command)
-                self.assertEqual(report["hours"], hours)
+                self.assertEqual(report["unit"], unit)
+                self.assertEqual(report["length"], length)
+                self.assertEqual(path.stat().st_mode & 0o777, 0o600)
                 args = report["args"]
                 rotations = [args[i + 1] for i, value in enumerate(args) if value == "--previous"]
                 self.assertEqual(rotations, [
@@ -155,6 +165,31 @@ Path(a[a.index('--output') + 1]).write_bytes(Path(os.environ['TEST_CANDIDATE']).
                                  TEST_REPORT_WARNING="report")
         self.assertEqual(result.returncode, 1)
         self.assertEqual(json.loads(path.read_text())["command"], "report")
+
+    def test_scheduled_windows_are_independent(self):
+        # A fixed UTC time avoids depending on crossing an hour boundary.
+        self.executable("date", """#!/bin/sh
+if [ "$1" = "+%s" ]; then echo 1800000001; else exec /bin/date "$@"; fi
+""")
+        args = ("report.sh", self.binary, self.logs, self.output, self.active, "--scheduled")
+        result = self.run_script(*args)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(len(list(self.output.glob("*.json"))), 8)
+        for path in self.output.glob("*.json"):
+            report = json.loads(path.read_text())
+            self.assertEqual(report["args"].count("--previous"), 2 if "weekly" in path.name else 1)
+            path.write_text("prior")
+            os.utime(path, (1800000000, 1800000000))
+        (self.output / "hourly-edge.json").unlink()
+        result = self.run_script(*args)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for path in self.output.glob("*.json"):
+            updated = path.name.startswith("15min") or path.name == "hourly-edge.json"
+            self.assertEqual(path.read_text() != "prior", updated)
+        before = (self.output / "15min-report.json").read_bytes()
+        result = self.run_script(*args, TEST_EMPTY_WARNING="report")
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual((self.output / "15min-report.json").read_bytes(), before)
 
     def test_duplicate_rotation_refused(self):
         (self.logs / "tor-security.log.1.gz").write_text("duplicate")

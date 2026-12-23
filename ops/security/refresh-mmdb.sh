@@ -35,6 +35,16 @@ epoch() {
     printf '%s\n' "$value"
 }
 candidate=$(epoch "$stage/new") || fail verification
+if (( candidate > $(date +%s) + 86400 )); then fail future_epoch; fi
+# A broken active file must not allow a downgrade past the last known good copy.
+saved=0
+if [[ -f "$previous" ]] && backup_epoch=$(epoch "$previous"); then
+    saved=$backup_epoch
+    if (( candidate < saved )); then fail older; fi
+    if (( candidate == saved )); then
+        cmp -s -- "$stage/new" "$previous" || fail same_epoch_changed
+    fi
+fi
 if [[ -f "$active" ]]; then
     if old=$(epoch "$active"); then
         if (( candidate < old )); then fail older; fi
@@ -46,8 +56,10 @@ if [[ -f "$active" ]]; then
         # Both renames stay on the same filesystem. The old active remains
         # readable until the final rename. Never replace a good backup with
         # an invalid active database.
-        ln -- "$active" "$stage/backup" || fail backup
-        mv -fT -- "$stage/backup" "$previous" || fail backup
+        if (( old > saved )); then
+            ln -- "$active" "$stage/backup" || fail backup
+            mv -fT -- "$stage/backup" "$previous" || fail backup
+        fi
     fi
 fi
 # A valid newer file can also recover a missing or invalid active database.

@@ -5,7 +5,7 @@ Linux only. Synthetic logs stay in a private temporary directory. Uses a fixed
 timestamp so even partial minute buckets are comparable byte for field.
 """
 import argparse
-from datetime import datetime
+from datetime import datetime, timedelta
 import gzip
 import json
 from pathlib import Path
@@ -132,10 +132,35 @@ def compare(binary, directory, mode, size):
           flush=True)
 
 
+def stress_report(binary, directory):
+    """Exercise all week buckets and a million distinct IPv6 sources without GeoIP."""
+    current, output = directory / "many", directory / "aggregate"
+    minutes = 7 * 24 * 60
+    end = datetime.fromisoformat(AT)
+    stamps = [(end - timedelta(minutes=m, seconds=1)).isoformat() for m in range(minutes)]
+    rows = 1_000_000
+    with current.open("wb") as stream:
+        for i in range(rows):
+            stream.write((f"ts={stamps[i % minutes]} ip=2001:db8::{i >> 16:x}:{i & 65535:x} "
+                          "method=GET status=404 route=reading limiter=- rt=0.010\n").encode())
+    result = run([binary, "report", "--days", "7", "--at", AT, "--db", directory / "missing",
+                  "--file", current, "--json"], output)
+    data = json.loads(output.read_bytes())
+    if (result[0] or data["requests"] != rows or data["invalid_lines"] or
+            len(data["per_minute"]) != minutes or data["distinct_sources"] is not None or
+            data["tracked_sources"] != 4096 or data["untracked_source_requests"] != rows - 4096 or
+            data["by_activity"]["UNKNOWN"]["requests"] != rows or
+            data["by_country"]["UNKNOWN"]["requests"] != rows or b"2001:db8" in output.read_bytes()):
+        raise SystemExit("weekly aggregate failed under source pressure")
+    print(json.dumps(dict(mode="weekly_ipv6_no_geo", rows=rows, rust_s=result[1],
+                          rust_peak_kib=result[2], tracked_sources=data["tracked_sources"])), flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
     parser.add_argument("--rows", type=int, default=0, help="additional benchmark per schema, multiple of 10")
+    parser.add_argument("--stress", action="store_true", help="weekly report with one million IPv6 addresses")
     args = parser.parse_args()
     if args.rows < 0 or args.rows % 10:
         parser.error("--rows must be a nonnegative multiple of 10")
@@ -145,6 +170,8 @@ def main():
         if args.rows:
             for mode in ["security", "edge"]:
                 compare(args.binary.resolve(), Path(tmp), mode, args.rows)
+        if args.stress:
+            stress_report(args.binary.resolve(), Path(tmp))
 
 
 if __name__ == "__main__":

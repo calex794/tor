@@ -1,9 +1,9 @@
 [Unit]
-Description=Daily TOR security report and optional GeoIP refresh
+Description=TOR offline security reports
 
 [Timer]
-OnCalendar=daily
-RandomizedDelaySec=15min
+OnCalendar=*-*-* *:00/15:00 UTC
+AccuracySec=30s
 Persistent=true
 Unit=tor-security-report.service
 

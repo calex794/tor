@@ -1,6 +1,5 @@
 [Unit]
 Description=TOR offline security reports
-Wants=tor-security-geo.service
 After=tor-security-geo.service
 
 [Service]
@@ -10,7 +9,7 @@ Group=tor-security
 SupplementaryGroups=adm
 StateDirectory=tor-security-reports
 StateDirectoryMode=0700
-ExecStart=/usr/local/libexec/tor-security/report.sh /usr/local/bin/tor-security /var/log/nginx /var/lib/tor-security-reports /var/lib/tor-security-geo/ipinfo_lite.mmdb
+ExecStart=/usr/local/libexec/tor-security/report.sh /usr/local/bin/tor-security /var/log/nginx /var/lib/tor-security-reports /var/lib/tor-security-geo/ipinfo_lite.mmdb --scheduled
 UMask=0077
 NoNewPrivileges=yes
 ProtectSystem=strict
