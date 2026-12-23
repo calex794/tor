@@ -276,11 +276,30 @@ async fn d_05_newboo_layer_offer_form_ledger_and_private_library() {
     assert_eq!(public.headers()[header::CACHE_CONTROL], "no-store");
     let public = html(public).await;
     assert!(public.contains("layers-public-layout"));
+    assert!(public.contains("tor-package-hero"));
     assert!(public.contains("&lt;script&gt;alert(1)&lt;/script&gt;"));
     assert!(public.contains("Пакет &lt;b&gt;автора&lt;/b&gt;"));
     assert!(!public.contains("SECRET-DRAFT-LAYER"));
     assert!(!public.contains("layer-purchase-form"));
-    assert!(public.contains("Войти и приобрести доступ"));
+    assert!(public.contains("Войти и подписаться"));
+
+    let profile_name = format!("D05Creator{author}");
+    pg(
+        &url,
+        &format!("UPDATE users SET display_name='{profile_name}' WHERE id={author} RETURNING id"),
+    );
+    let profile = get(&app, &format!("/users/{profile_name}"), None).await;
+    assert_eq!(profile.status(), StatusCode::OK);
+    let profile = html(profile).await;
+    assert!(profile.contains("profile-packages"));
+    assert!(profile.contains(&format!(r#"href="{path}""#)));
+    assert!(profile.contains("Пакет &lt;b&gt;автора&lt;/b&gt;"));
+    assert!(profile.contains("data-profile-package="));
+    assert!(profile.contains("1,25 PC"));
+    assert!(profile.contains("Книг без пометки: 1"));
+    assert!(!profile.contains("Оценка пакета"));
+    assert!(!profile.contains("SECRET-DRAFT-LAYER"));
+    assert!(!profile.contains("SECRET-LAYER-CHAPTER-PLAIN-TEXT"));
 
     let buyer_page = get(&app, &path, Some(&buyer_token)).await;
     assert_eq!(buyer_page.status(), StatusCode::OK);
@@ -299,6 +318,86 @@ async fn d_05_newboo_layer_offer_form_ledger_and_private_library() {
     assert_eq!(csrf, csrf_cookie);
     let key = input(&page, "idempotency_key");
     assert_eq!(key.len(), 43);
+    // Feedback forms are independent from checkout. No purchase is needed
+    // and the rating is the package's own value, not a book rating.
+    assert!(public.contains("Оценок пока нет"));
+    assert!(!public.contains("aria-label=\"Оценить пакет\""));
+    assert!(page.contains("aria-label=\"Оценить пакет\""));
+    let feedback_path = format!("{path}/feedback");
+    let rate = format!("csrf_token={csrf}&action=rate&score=4");
+    assert_eq!(
+        form(&app, &feedback_path, &rate, &buyer_token, &csrf, None)
+            .await
+            .status(),
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        form(
+            &app,
+            &feedback_path,
+            &rate,
+            &buyer_token,
+            &csrf,
+            Some(ORIGIN)
+        )
+        .await
+        .status(),
+        StatusCode::SEE_OTHER
+    );
+    let rated = html(get(&app, &path, None).await).await;
+    assert!(rated.contains("Оценка пакета 4.00 из 5"));
+    let rated_profile = html(get(&app, &format!("/users/{profile_name}"), None).await).await;
+    assert!(rated_profile.contains("Оценка пакета 4.00 из 5"));
+    assert!(rated_profile.contains("Оценок: 1"));
+    let comment_key = input(&page, "request_key");
+    let comment = format!(
+        "csrf_token={csrf}&action=comment&request_key={comment_key}&body=%3Cscript%3Ed2%3C%2Fscript%3E"
+    );
+    let reply = form(
+        &app,
+        &feedback_path,
+        &comment,
+        &buyer_token,
+        &csrf,
+        Some(ORIGIN),
+    )
+    .await;
+    assert_eq!(reply.status(), StatusCode::SEE_OTHER);
+    let guest = html(get(&app, &path, None).await).await;
+    assert!(guest.contains("&lt;script&gt;d2&lt;/script&gt;"));
+    assert!(!guest.contains("<script>d2</script>"));
+    assert!(!guest.contains("Удалить комментарий"));
+    let buyer_feedback = html(get(&app, &path, Some(&buyer_token)).await).await;
+    let comment_id = input(&buyer_feedback, "comment_id");
+    let remove = format!("csrf_token={csrf}&action=delete&comment_id={comment_id}");
+    assert_eq!(
+        form(
+            &app,
+            &feedback_path,
+            &remove,
+            &stranger_token,
+            &csrf,
+            Some(ORIGIN),
+        )
+        .await
+        .status(),
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        form(
+            &app,
+            &feedback_path,
+            &remove,
+            &buyer_token,
+            &csrf,
+            Some(ORIGIN),
+        )
+        .await
+        .status(),
+        StatusCode::SEE_OTHER
+    );
+    let deleted = html(get(&app, &path, None).await).await;
+    assert!(!deleted.contains("&lt;script&gt;d2&lt;/script&gt;"));
     let form_body = format!(
         "csrf_token={csrf}&idempotency_key={key}&expected_offer_id={offer}&expected_version_id={current}&expected_price_minor=125&confirm=1"
     );
@@ -493,7 +592,7 @@ async fn d_05_newboo_layer_offer_form_ledger_and_private_library() {
         })
         .expect("lifetime upgrade must receive CSRF cookie");
     let upgrade_page = html(upgrade_reply).await;
-    assert!(upgrade_page.contains("Купить бессрочный доступ"));
+    assert!(upgrade_page.contains("Подписаться бессрочно"));
     assert!(upgrade_page.contains("layer-purchase-form"));
     let upgrade_csrf = input(&upgrade_page, "csrf_token");
     assert_eq!(upgrade_csrf, upgrade_cookie);

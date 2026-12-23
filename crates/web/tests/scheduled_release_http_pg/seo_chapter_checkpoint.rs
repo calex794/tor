@@ -134,3 +134,94 @@ async fn auth_read_seo_sweep_recovers_and_fences_old_workers() {
         ),
     );
 }
+
+#[tokio::test]
+#[ignore = "requires disposable TEST_DATABASE_URL ending in /tor_ci"]
+async fn seo_sweep_yields_to_readers_and_resumes_both_cursors() {
+    use std::time::Duration;
+    use tor_web::seo_http::chapter_batch::advance_pg as batch;
+
+    let (url, catalog, owner, book) = fixture().await;
+    let pool = catalog.pool();
+    let author = PgAuthoring::new(pool.clone());
+    let search = PgSearch::new(pool.clone());
+    let reader = PgReader::new(pool.clone());
+    let origin = TrustedSeoOrigin::from_config("https://pandaolate.ru").unwrap();
+    let mut ids = Vec::new();
+    for (number, key) in (1..=8).zip('A'..='H') {
+        let saved = publish(&author, owner, book, number, key, "SEO pacing.").await;
+        ids.push(saved.chapter_id);
+    }
+    let generation = ids[0];
+    let through = ids[5];
+    pg(
+        &url,
+        &format!(
+            "INSERT INTO seo_chapter_sweep_checkpoint
+             (render_generation,after_chapter_id,through_chapter_id,lease_epoch,
+              publication_at,publication_id)
+             SELECT {generation},{generation}-1,{through},1,created_at,id FROM outbox_events
+             WHERE event_type='ChapterPublished' AND aggregate_id={through}"
+        ),
+    );
+    let advance = || batch(&search, &reader, SeoMode::Public, &origin, generation);
+    // Two of the three slots are occupied by other requests. Only one
+    // regular chapter and one newer publication may use the remaining slot.
+    let a = pool.acquire().await.unwrap();
+    let b = pool.acquire().await.unwrap();
+    let busy = advance().await.unwrap().unwrap();
+    assert!(busy.throttled);
+    assert_eq!(busy.sweep_steps, 1);
+    assert_eq!((busy.publications, busy.stored), (1, 2));
+    assert_eq!(busy.next_delay, Duration::from_secs(1));
+    assert!(search.claim_seo_sweep(generation).await.unwrap().is_none());
+    drop((a, b));
+    tokio::time::timeout(Duration::from_secs(3), async {
+        while !search.seo_sweep_has_capacity() {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    let due = || {
+        pg(
+            &url,
+            &format!(
+                "UPDATE seo_chapter_sweep_checkpoint SET next_step_at=clock_timestamp()
+                 WHERE render_generation={generation}"
+            ),
+        );
+    };
+    due();
+    let fast = advance().await.unwrap().unwrap();
+    assert!(!fast.throttled);
+    assert_eq!(fast.sweep_steps, 4);
+    assert_eq!((fast.publications, fast.stored), (1, 5));
+    assert!((Duration::from_millis(150)..=Duration::from_secs(1)).contains(&fast.next_delay));
+    due();
+    let last = advance().await.unwrap().unwrap();
+    assert_eq!(last.sweep_steps, 1);
+    assert_eq!((last.publications, last.stored), (0, 1));
+    assert_eq!(last.next_delay, Duration::from_secs(60));
+    assert!(search.claim_seo_sweep(generation).await.unwrap().is_none());
+    let rows = pg(
+        &url,
+        &format!(
+            "SELECT chapter_id FROM seo_chapter_delivery_evidence
+             WHERE render_generation={generation} ORDER BY chapter_id"
+        ),
+    );
+    let actual: Vec<i64> = rows.lines().map(|line| line.parse().unwrap()).collect();
+    assert_eq!(actual, ids);
+    pg(
+        &url,
+        &format!(
+            "DELETE FROM seo_chapter_sweep_checkpoint WHERE render_generation={generation};
+             DELETE FROM seo_chapter_delivery_evidence WHERE render_generation={generation};
+             UPDATE books SET admin_hold=true WHERE id={book};
+             UPDATE outbox_events SET dead_at=clock_timestamp()
+             WHERE event_type='GuestPrefixPrepare' AND delivered_at IS NULL AND dead_at IS NULL
+               AND aggregate_id IN (SELECT id FROM chapters WHERE book_id={book})"
+        ),
+    );
+}

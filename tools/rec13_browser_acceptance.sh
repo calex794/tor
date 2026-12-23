@@ -13,8 +13,6 @@ case "$rec_lane" in
   all|current|historical) ;;
   *) echo "Invalid TOR_REC13_LANE: $rec_lane" >&2; exit 2 ;;
 esac
-# Bounded screenshots from the actual CI checkout supplement the full PNG artifacts.
-export TOR_BROWSER_PROOF_IMAGES=1
 root="${RUNNER_TEMP:-/tmp}/rec13-browser"
 mkdir -p "$root/shots" "$root/node"
 exec > >(tee "$root/browser.log") 2>&1
@@ -25,6 +23,12 @@ ci_rec_step_done() {
   echo "CI_REC13_STEP_SECONDS stage=$stage seconds=$((SECONDS-ci_rec_started))"
   ci_rec_started=$SECONDS
 }
+# Match the pinned browser version of this runner, including explicit reuse.
+ci_playwright_version="${TOR_CI_PLAYWRIGHT_VERSION:-1.56.1}"
+case "$ci_playwright_version" in
+  1.56.1|1.61.0) ;;
+  *) echo 'Unsupported CI Playwright version' >&2; exit 2 ;;
+esac
 test_build_sha=$(git rev-parse --verify HEAD)
 TOR_BUILD_SHA="$test_build_sha" cargo build -p tor-web
 ci_rec_step_done "cargo_build"
@@ -35,10 +39,10 @@ if [[ "${TOR_REC_REUSE_PLAYWRIGHT:-0}" == 1 ]]; then
   # Playwright's executablePath() points to *headed* Chromium, which is
   # intentionally absent in --only-shell mode. Launch the real headless shell
   # instead, so missing browser dependencies fail before starting the test.
-  node -e "const p=require('playwright'); if (require('playwright/package.json').version !== '1.56.1') process.exit(1); p.chromium.launch({headless:true}).then(b=>b.close()).catch(e=>{console.error(e);process.exit(1)})"
+  node -e "const p=require('playwright'); if (require('playwright/package.json').version !== process.argv[1]) process.exit(1); p.chromium.launch({headless:true}).then(b=>b.close()).catch(e=>{console.error(e);process.exit(1)})" "$ci_playwright_version"
   node_path="$PWD/node_modules"
 else
-  npm install --prefix "$root/node" --no-save playwright@1.56.1
+  npm install --prefix "$root/node" --no-save "playwright@$ci_playwright_version"
   # Standalone REC acceptance uses the same real headless Chromium as the
   # mandatory PG job. Avoid optional Ubuntu fonts downloaded via apt mirrors.
   "$root/node/node_modules/.bin/playwright" install --only-shell chromium
@@ -186,7 +190,7 @@ NODE_PATH="$node_path" APP_URL="$TEST_DATABASE_URL" \
 ci_rec_step_done "flow_funnel_browser_acceptance"
 NODE_PATH="$node_path" APP_URL="$TEST_DATABASE_URL" \
   TOR_REC_BASE=http://127.0.0.1:3108 TOR_REC_SHOTS="$root/shots" \
-  TOR_PREFERENCES_PROOF_IMAGES=1 node tools/recommendation_preferences_pg_browser.cjs
+  node tools/recommendation_preferences_pg_browser.cjs
 ci_rec_step_done "recommendation_preferences_browser_acceptance"
 NODE_PATH="$node_path" APP_URL="$TEST_DATABASE_URL" \
   TOR_REC_BASE=http://127.0.0.1:3108 TOR_REC_SHOTS="$root/shots" \

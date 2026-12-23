@@ -1,14 +1,16 @@
 //! S031: NEwBOO-inspired public Layer offer and private purchased-term pages.
 //! All names are escaped; no plaintext paid chapter, S3 token or buyer ID.
+mod feedback;
 use super::{escape_html, layout};
 use axum::response::Html;
 use std::fmt::Write;
-use tor_commerce::repositories::layer_storefront::{
-    ArchivedLayerReader, LayerStorefront, LayerTermCard,
+use tor_commerce::{
+    domain::layer_feedback::LayerFeedback,
+    repositories::layer_storefront::{ArchivedLayerReader, LayerStorefront, LayerTermCard},
 };
 
-fn rubles(minor: i64) -> String {
-    format!("{},{:02} ₽", minor / 100, minor % 100)
+fn pc_price(minor: i64) -> String {
+    format!("{} PC", crate::pc_amount::amount(minor))
 }
 
 fn kind_label(kind: &str) -> &'static str {
@@ -26,6 +28,7 @@ pub fn offer_page(
     key: Option<&str>,
     purchased: bool,
     checkout_enabled: bool,
+    feedback: Option<(&LayerFeedback, &str)>,
 ) -> Html<String> {
     let title = escape_html(&offer.title);
     let package_cover = if let Some(book) = offer.selected_book_cover_id {
@@ -74,7 +77,7 @@ pub fn offer_page(
             list.push_str("<p class=\"layer-note\">Показаны первые 40 опубликованных книг.</p>");
         }
     }
-    let price = rubles(offer.price_minor);
+    let price = pc_price(offer.price_minor);
     let kind = kind_label(&offer.term_kind);
     let price_card = format!(
         "<span class=\"layer-offer__label\">{kind}</span>
@@ -109,16 +112,16 @@ pub fn offer_page(
         write!(
             action,
             "<div class=\"layer-offer\"><a class=\"layer-offer__box layer-offer__box--button\" href=\"/login\">{price_card}
-             <span class=\"layer-offer__meta\">Войти и приобрести доступ</span></a></div>"
+             <span class=\"layer-offer__meta\">Войти и подписаться</span></a></div>"
         )
         .expect("String");
     } else if let (Some(csrf), Some(key)) = (csrf, key) {
         let button = if offer.has_access && offer.term_kind == "lifetime" {
-            "Купить бессрочный доступ"
+            "Подписаться бессрочно"
         } else if offer.has_access {
             "Продлить ещё на 30 дней"
         } else {
-            "Приобрести пакет"
+            "Подписаться"
         };
         write!(
             action,
@@ -155,14 +158,21 @@ pub fn offer_page(
     } else {
         ""
     };
+    let package_cover = if package_cover.is_empty() {
+        r#"<div class="layer-cover__placeholder" aria-hidden="true">Пакет</div>"#.to_owned()
+    } else {
+        package_cover
+    };
+    let feedback_html = feedback.map_or_else(String::new, |(row, key)| {
+        feedback::section(offer.id, row, csrf, key)
+    });
     let content = format!(
-        "<section class=\"layers-page\"><div class=\"container\">
-         <header class=\"ui-page-header ui-page-header--stackable\"><div class=\"ui-page-header__content\"><p class=\"ui-page-header__kicker\">Пакет доступа</p>
+        "<section class=\"layers-page tor-public-surface\"><div class=\"container\">
+         <header class=\"ui-page-header ui-page-header--stackable tor-package-hero\"><div class=\"tor-package-hero__cover\">{package_cover}</div><div class=\"ui-page-header__content\"><p class=\"ui-page-header__kicker\">Пакет доступа</p>
          <h1 class=\"ui-page-header__title\">{title}</h1>
          <p class=\"ui-page-header__text\">Книги автора в одном пакете. Условия доступа указаны до оплаты.</p></div>
          <a class=\"ui-button ui-button--ghost\" href=\"#layer-purchase\">К условиям покупки</a></header>
          {notice}
-         {package_cover}
          <div class=\"layers-public-layout\">
            <section class=\"layer-panel\" aria-labelledby=\"layer-books-title\">
              <h2 id=\"layer-books-title\">Состав пакета</h2>
@@ -176,6 +186,7 @@ pub fn offer_page(
              <p class=\"layer-note\">Оплата только из внутреннего кошелька.</p>
            </aside>
          </div>
+         {feedback_html}
          <p class=\"layer-back\"><a href=\"/catalog\">В каталог</a> · <a href=\"/me/library/layers\">Мои пакеты</a></p>
          </div></section>",
         offer.public_book_count
@@ -287,7 +298,7 @@ pub fn purchased_page(
              {archived_books}
              </article>",
             term.term_id,
-            rubles(term.price_minor),
+            pc_price(term.price_minor),
             term.layer_id
         )
         .expect("write purchased Layer");
@@ -335,13 +346,22 @@ mod tests {
             has_access: false,
             has_lifetime_access: false,
         };
-        let page = offer_page(&offer, Some(40), Some("csrf"), Some("key"), false, true).0;
+        let page = offer_page(
+            &offer,
+            Some(40),
+            Some("csrf"),
+            Some("key"),
+            false,
+            true,
+            None,
+        )
+        .0;
         assert!(page.contains("layers-public-layout"));
         assert!(page.contains("layer-storefront-books"));
         assert!(page.contains(r##"href="#layer-purchase">К условиям покупки</a>"##));
         assert!(page.contains(r#"id="layer-purchase" tabindex="-1""#));
         assert!(page.contains("href=\"/books/33\""));
-        assert!(page.contains("12,34 ₽"));
+        assert!(page.contains("12,34 PC"));
         assert_eq!(page.matches("class=\"layer-offer__box").count(), 1);
         assert!(page.contains("Подтверждаю разовую покупку"));
         assert!(page.contains("30 дней без автоматического продления"));
@@ -349,22 +369,22 @@ mod tests {
         assert!(page.contains("&lt;img src=x&gt;"));
         assert!(!page.contains("<script>alert"));
         assert!(!page.contains("<img src=x>"));
-        let guest = offer_page(&offer, None, None, None, false, true).0;
-        assert!(guest.contains("Войти и приобрести доступ"));
+        let guest = offer_page(&offer, None, None, None, false, true, None).0;
+        assert!(guest.contains("Войти и подписаться"));
         assert_eq!(guest.matches("class=\"layer-offer__box").count(), 1);
         assert!(!guest.contains("csrf_token"));
-        let without_cover = offer_page(&offer, None, None, None, false, false).0;
+        let without_cover = offer_page(&offer, None, None, None, false, false, None).0;
         assert!(!without_cover.contains("/layers/8/cover/main.webp"));
         offer.has_package_cover = true;
-        let approved_cover = offer_page(&offer, None, None, None, false, false).0;
+        let approved_cover = offer_page(&offer, None, None, None, false, false, None).0;
         assert!(approved_cover.contains("/layers/8/cover/main.webp"));
         offer.selected_book_cover_id = Some(33);
-        let selected = offer_page(&offer, None, None, None, false, false).0;
+        let selected = offer_page(&offer, None, None, None, false, false, None).0;
         assert!(selected.contains("/covers/33/card.webp"));
         assert!(!selected.contains("/layers/8/cover/main.webp"));
-        let disabled_guest = offer_page(&offer, None, None, None, false, false).0;
+        let disabled_guest = offer_page(&offer, None, None, None, false, false, None).0;
         assert!(disabled_guest.contains("Покупка временно отключена"));
-        assert!(!disabled_guest.contains("Войти и приобрести доступ"));
+        assert!(!disabled_guest.contains("Войти и подписаться"));
     }
 
     #[test]
@@ -438,12 +458,30 @@ mod tests {
             has_access: true,
             has_lifetime_access: true,
         };
-        let html = offer_page(&offer, Some(12), Some("csrf"), Some("key"), true, true).0;
+        let html = offer_page(
+            &offer,
+            Some(12),
+            Some("csrf"),
+            Some("key"),
+            true,
+            true,
+            None,
+        )
+        .0;
         assert!(html.contains("Этот пакет уже доступен"));
         assert!(!html.contains("layer-purchase-form"));
         offer.has_access = false;
         offer.public_book_count = 0;
-        let html = offer_page(&offer, Some(12), Some("csrf"), Some("key"), false, true).0;
+        let html = offer_page(
+            &offer,
+            Some(12),
+            Some("csrf"),
+            Some("key"),
+            false,
+            true,
+            None,
+        )
+        .0;
         assert!(!html.contains("layer-purchase-form"));
     }
     #[test]
@@ -467,14 +505,32 @@ mod tests {
             has_access: true,
             has_lifetime_access: false,
         };
-        let upgrade = offer_page(&offer, Some(12), Some("csrf"), Some("key"), false, true).0;
+        let upgrade = offer_page(
+            &offer,
+            Some(12),
+            Some("csrf"),
+            Some("key"),
+            false,
+            true,
+            None,
+        )
+        .0;
         assert!(upgrade.contains("layer-purchase-form"));
-        assert!(upgrade.contains("Купить бессрочный доступ"));
+        assert!(upgrade.contains("Подписаться бессрочно"));
         assert!(!upgrade.contains("Этот пакет уже доступен"));
 
         // Once the lifetime term is paid, all further checkout paths are hidden.
         offer.has_lifetime_access = true;
-        let already_owned = offer_page(&offer, Some(12), Some("csrf"), Some("key"), false, true).0;
+        let already_owned = offer_page(
+            &offer,
+            Some(12),
+            Some("csrf"),
+            Some("key"),
+            false,
+            true,
+            None,
+        )
+        .0;
         assert!(already_owned.contains("Этот пакет уже доступен"));
         assert!(!already_owned.contains("layer-purchase-form"));
     }

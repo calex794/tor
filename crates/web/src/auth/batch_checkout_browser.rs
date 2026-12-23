@@ -22,7 +22,7 @@ use tor_contracts::paid_delivery::{ChapterVersionRef, PositiveId};
 mod volume;
 
 fn money(amount: i64) -> String {
-    format!("{},{:02} ₽", amount / 100, amount % 100)
+    format!("{} PC", crate::pc_amount::amount(amount))
 }
 
 fn shell(title: &str, book_id: i64, contents: &str) -> axum::response::Html<String> {
@@ -453,7 +453,9 @@ pub(super) async fn submit(
                         }
                     }
                     let reader_note = if state.paid_reader_available {
-                        format!("<ol>{links}</ol><p><a href=\"/me/purchases\">Мои покупки</a></p>")
+                        format!(
+                            "<ol>{links}</ol><p><a href=\"/me/purchases\">Мои приобретения</a></p>"
+                        )
                     } else {
                         "<p>Чтение купленных редакций доступно при включённой защищённой читалке.</p>".to_owned()
                     };
@@ -462,7 +464,7 @@ pub(super) async fn submit(
                             "Покупка завершена",
                             book_id,
                             &format!(
-                                "<p role=\"status\">{} глав куплено одним действием. Из внутреннего кошелька списано {}.</p>
+                                "<p role=\"status\">Приобретено глав — {}. Из внутреннего кошелька списано {}.</p>
                                  <p>Остаток: {}. {}</p>{reader_note}
                                  <p><a href=\"/me/library\">Перейти в библиотеку</a></p>",
                                 receipt.purchases.len(),
@@ -549,7 +551,7 @@ mod tests {
         assert!(!html.contains("<script>bad</script>"));
         assert!(!html.contains("name=\"version_ids\""));
         let confirmation = confirm_page(3, "Книга", "csrf", &offers).unwrap().0;
-        assert!(confirmation.contains("Итого: 3,50 ₽"));
+        assert!(confirmation.contains("Итого: 3,50 PC"));
         assert!(confirmation.contains("Подтвердить покупку"));
         assert!(confirmation.contains("name=\"prices\" value=\"125,225\""));
     }

@@ -208,7 +208,7 @@ async function openLayerFree(root) {
   status.textContent = "Архивная редакция · защищённое чтение";
   // Analytics is optional. Its unavailable script must not destroy text.
   if (/^[A-Za-z0-9_-]{75}$/.test(readingOffer)) {
-    void import("/assets/newboo-paid-reader.mjs").then(({startFlowReading}) =>
+    void import("/assets/paid-reader.mjs").then(({startFlowReading}) =>
       startFlowReading(article, csrf, readingOffer)).catch(() => {});
   }
 }

@@ -99,6 +99,31 @@ def metrics_rows(data, source):
     return rows
 
 
+def geiger_gaps(files, stderr, source, target, registry):
+    """Distinguish dep-info inputs from Rust units and retain coverage gaps."""
+    counts = dict(non_rust_inputs=0, generated_rust=0, dependency_rust=0,
+                  workspace_rust=0, unknown_inputs=0, parser_failures=0)
+    for name in files:
+        if not isinstance(name, str) or not name:
+            raise ValueError("Invalid Geiger input")
+        path = Path(name)
+        if not path.is_absolute() or ".." in path.parts:
+            raise ValueError("Unexpected Geiger input path")
+        if not any(path.is_relative_to(root) for root in (source, target, registry)):
+            counts["unknown_inputs"] += 1
+        elif path.suffix not in (".rs", ".expr"):
+            counts["non_rust_inputs"] += 1
+        elif path.is_relative_to(source):
+            counts["workspace_rust"] += 1
+        elif path.is_relative_to(target):
+            counts["generated_rust"] += 1
+        else:
+            counts["dependency_rust"] += 1
+    counts["parser_failures"] = sum(line.startswith("Failed to parse file:")
+                                    for line in stderr.splitlines())
+    return counts
+
+
 class Audit:
     def __init__(self, tool, work):
         self.tool = tool
@@ -357,7 +382,7 @@ class Audit:
         packages = data["packages"]
         without = data["packages_without_metrics"]
         files = data["used_but_not_scanned_files"]
-        if not isinstance(packages, (dict, list)) or not packages:
+        if not isinstance(packages, list) or not packages:
             raise ValueError("Missing Geiger packages")
         if not isinstance(without, list) or not isinstance(files, list):
             raise ValueError("Invalid Geiger coverage")
@@ -366,8 +391,19 @@ class Audit:
                             used_but_not_scanned_files=len(files),
                             coverage="host target, all features, build/dev dependencies and tests",
                             scan_exit=code)
-        if without or files:
+        if not any(pkg["package"]["id"]["name"] == "tor-web" for pkg in packages):
+            raise ValueError("Missing Geiger composition root")
+        if any(not isinstance(pkg.get("unsafety"), dict) or
+               not isinstance(pkg["unsafety"].get("used"), dict) for pkg in packages):
+            raise ValueError("Missing package usage counters")
+        cargo_home = Path(self.env.get("CARGO_HOME", Path.home() / ".cargo"))
+        gaps = geiger_gaps(files, (self.report / "scan.stderr").read_text(),
+                           self.src, self.work / "target", cargo_home / "registry")
+        self.summary["geiger_gaps"] = gaps
+        if without or code or gaps["workspace_rust"] or gaps["unknown_inputs"]:
             raise ValueError("Incomplete Geiger metrics")
+        if gaps["generated_rust"] or gaps["dependency_rust"] or gaps["parser_failures"]:
+            print("::warning::Geiger has partial Rust coverage. See geiger_gaps in the summary.")
 
     def execute(self):
         try:
@@ -381,7 +417,9 @@ class Audit:
                 if digest(self.src / path) != sha:
                     raise RuntimeError("Snapshot changed: " + path)
             subprocess.run(["git", "diff", "--exit-code"], check=True)
-            self.summary["status"] = "complete"
+            gaps = self.summary.get("geiger_gaps", {})
+            partial = any(value for key, value in gaps.items() if key != "non_rust_inputs")
+            self.summary["status"] = "partial" if partial else "complete"
         except Exception as exc:
             self.summary["error"] = str(exc)
             raise

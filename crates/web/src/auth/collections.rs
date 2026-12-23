@@ -11,15 +11,17 @@ use axum::{
     Router,
 };
 use serde::Deserialize;
-use std::fmt::Write;
 use tor_accounts::{
     repositories::PgAccounts,
     services::security::{generate_session_token, session_token_digest},
 };
 use tor_social::repositories::{
-    book_collections::{CollectionBook, CollectionDetail, CollectionError, PgBookCollections},
-    collection_feedback::{CollectionFeedback, PgCollectionFeedback},
+    book_collections::{CollectionError, PgBookCollections},
+    collection_feedback::PgCollectionFeedback,
 };
+
+mod book_page;
+mod detail_page;
 
 #[derive(Clone)]
 struct CollectionState {
@@ -31,6 +33,7 @@ struct CollectionState {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct CreateForm {
+    book_id: Option<i64>,
     title: String,
     visibility: String,
     request_key: String,
@@ -152,45 +155,19 @@ fn page(title: &str, body: &str, cookies: &[String]) -> Response {
 fn form_allowed(s: &CollectionState, h: &HeaderMap, csrf: &str) -> bool {
     s.cookies.same_origin(h) && s.cookies.valid_csrf(h, csrf)
 }
-async fn index(State(s): State<CollectionState>, h: HeaderMap) -> Response {
+async fn index(
+    State(s): State<CollectionState>,
+    Query(query): Query<book_page::IndexQuery>,
+    h: HeaderMap,
+) -> Response {
     let viewer = match viewer(&s, &h).await {
         Ok(v) => v,
         Err(code) => return denied(code),
     };
-    let collections = match s.collections.list(viewer).await {
-        Ok(v) => v,
-        Err(e) => return failed(e),
-    };
-    let (csrf, cookies) = s.cookies.csrf_for_page(&h);
-    let mut html=String::from(
-        "<section class=\"section\"><div class=\"container\"><h1>Подборки книг</h1>         <p>Подборка не открывает доступ к платным главам.</p><ul>"
-    );
-    for c in &collections {
-        let visibility = if c.visibility == "private" {
-            "Личная"
-        } else {
-            "Публичная"
-        };
-        write!(
-            html,
-            "<li><a href=\"/collections/{}\">{}</a> — {}</li>",
-            c.id,
-            escape_html(&c.title),
-            visibility
-        )
-        .expect("HTML");
+    if let Some(book) = query.book_id {
+        return book_page::filtered(&s, &h, viewer, book, query).await;
     }
-    html.push_str("</ul>");
-    if viewer.is_some() {
-        write!(html,
-            "<h2>Новая подборка</h2><form action=\"/collections\" method=\"post\">             <label>Название<input name=\"title\" required maxlength=\"160\"></label>             <label>Видимость<select name=\"visibility\">             <option value=\"private\">Личная</option>             <option value=\"public\">Публичная</option></select></label>             <input type=\"hidden\" name=\"request_key\" value=\"{}\">             <input type=\"hidden\" name=\"csrf_token\" value=\"{}\">             <button type=\"submit\">Создать</button></form>",
-            generate_session_token(),escape_html(&csrf)
-        ).expect("HTML");
-    } else {
-        html.push_str("<p><a href=\"/login\">Войти для создания</a></p>");
-    }
-    html.push_str("</div></section>");
-    page("Подборки книг", &html, &cookies)
+    book_page::general(&s, &h, viewer).await
 }
 async fn detail(
     State(s): State<CollectionState>,
@@ -227,190 +204,25 @@ async fn detail(
     } else {
         None
     };
+    let book_ids: Vec<i64> = detail.books.iter().map(|book| book.id).collect();
+    let appearance = match s.collections.presentation(id, viewer, &book_ids).await {
+        Ok(value) => value,
+        Err(error) => return failed(error),
+    };
     let (csrf, cookies) = s.cookies.csrf_for_page(&h);
     page(
         "Подборка книг",
-        &detail_html(&detail, &csrf, q, &candidates, viewer, feedback.as_ref()),
+        &detail_page::detail_html(
+            &detail,
+            &appearance,
+            &csrf,
+            q,
+            &candidates,
+            viewer,
+            feedback.as_ref(),
+        ),
         &cookies,
     )
-}
-fn detail_html(
-    data: &CollectionDetail,
-    csrf: &str,
-    q: &str,
-    candidates: &[CollectionBook],
-    viewer: Option<i64>,
-    feedback: Option<&CollectionFeedback>,
-) -> String {
-    let c = &data.collection;
-    let mut html=format!(
-        "<section class=\"section\"><div class=\"container\"><h1>{}</h1>         <p>{}</p><p>{}</p><ul>",
-        escape_html(&c.title),escape_html(&c.description),
-        if c.visibility=="private" {"Личная подборка"} else {"Публичная подборка"}
-    );
-    for b in &data.books {
-        write!(
-            html,
-            "<li><a href=\"/books/{}\">{}</a></li>",
-            b.id,
-            escape_html(&b.title)
-        )
-        .expect("HTML");
-    }
-    html.push_str("</ul>");
-    if data.viewer_is_owner {
-        let private_selected = if c.visibility == "private" {
-            "selected"
-        } else {
-            ""
-        };
-        let public_selected = if c.visibility == "public" {
-            "selected"
-        } else {
-            ""
-        };
-        write!(
-            html,
-            r#"<h2>Изменить подборку</h2>
-            <form method="post" action="/collections/{}/edit">
-            <label>Название<input name="title" required maxlength="160" value="{}"></label>
-            <label>Видимость<select name="visibility">
-              <option value="private" {}>Личная</option>
-              <option value="public" {}>Публичная</option></select></label>
-            <input type="hidden" name="expected_revision" value="{}">
-            <input type="hidden" name="csrf_token" value="{}">
-            <button type="submit">Сохранить</button></form>"#,
-            c.id,
-            escape_html(&c.title),
-            private_selected,
-            public_selected,
-            c.revision,
-            escape_html(csrf)
-        )
-        .expect("HTML");
-        write!(
-            html,
-            r#"<h2>Найти книгу</h2><form method="get" action="/collections/{}">
-            <label>Название книги<input name="q" value="{}" minlength="2" maxlength="80" required></label>
-            <button type="submit">Найти</button></form>"#,
-            c.id, escape_html(q)
-        ).expect("HTML");
-        if !candidates.is_empty() {
-            write!(
-                html,
-                r#"<form method="post" action="/collections/{}/books">
-                <label>Книга<select name="book_id" required>"#,
-                c.id
-            )
-            .expect("HTML");
-            for book in candidates {
-                write!(
-                    html,
-                    r#"<option value="{}">{}</option>"#,
-                    book.id,
-                    escape_html(&book.title)
-                )
-                .expect("HTML");
-            }
-            write!(
-                html,
-                r#"</select></label>
-                <input type="hidden" name="expected_revision" value="{}">
-                <input type="hidden" name="csrf_token" value="{}">
-                <button type="submit">Добавить</button></form>"#,
-                c.revision,
-                escape_html(csrf)
-            )
-            .expect("HTML");
-        } else if !q.is_empty() {
-            html.push_str("<p>По запросу не найдено доступных книг.</p>");
-        }
-        for book in &data.books {
-            write!(html,
-                "<form method=\"post\" action=\"/collections/{}/books/{}/remove\">                 <input type=\"hidden\" name=\"expected_revision\" value=\"{}\">                 <input type=\"hidden\" name=\"csrf_token\" value=\"{}\">                 <button type=\"submit\">Убрать {}</button></form>",
-                 c.id,book.id,c.revision,escape_html(csrf),escape_html(&book.title)
-            ).expect("HTML");
-        }
-        write!(html,
-            "<form method=\"post\" action=\"/collections/{}/delete\">             <input type=\"hidden\" name=\"expected_revision\" value=\"{}\">             <input type=\"hidden\" name=\"csrf_token\" value=\"{}\">             <button type=\"submit\">Удалить подборку</button></form>",
-            c.id,c.revision,escape_html(csrf)
-        ).expect("HTML");
-    }
-    if let Some(feedback) = feedback {
-        html.push_str(r#"<section id="collection-feedback"><h2>Оценки и обсуждение</h2>"#);
-        let average = feedback
-            .average_rating
-            .map(|avg| format!("{avg:.1} из 5"))
-            .unwrap_or_else(|| "Нет оценок".to_owned());
-        write!(
-            html,
-            "<p>{} (оценок: {})</p>",
-            escape_html(&average),
-            feedback.rating_count
-        )
-        .expect("HTML");
-        if viewer.is_some() {
-            write!(
-                html,
-                r#"<form method="post" action="/collections/{}/rate">
-                <label>Ваша оценка<select name="rating">"#,
-                c.id
-            )
-            .expect("HTML");
-            for score in 1..=5 {
-                let selected = if feedback.viewer_rating == Some(score) {
-                    "selected"
-                } else {
-                    ""
-                };
-                write!(
-                    html,
-                    r#"<option value="{score}" {selected}>{score}</option>"#
-                )
-                .expect("HTML");
-            }
-            write!(
-                html,
-                r#"</select></label><input type="hidden" name="csrf_token" value="{}">
-                <button type="submit">Оценить подборку</button></form>
-                <form method="post" action="/collections/{}/comments">
-                <label>Комментарий<textarea name="body" maxlength="2000" required></textarea></label>
-                <input type="hidden" name="request_key" value="{}">
-                <input type="hidden" name="csrf_token" value="{}">
-                <button type="submit">Отправить комментарий</button></form>"#,
-                escape_html(csrf),
-                c.id,
-                generate_session_token(),
-                escape_html(csrf)
-            )
-            .expect("HTML");
-        }
-        html.push_str(r#"<ul class="collection-comments">"#);
-        for comment in &feedback.comments {
-            write!(
-                html,
-                "<li><strong>{}</strong>: {}</li>",
-                escape_html(&comment.author_name),
-                escape_html(&comment.body)
-            )
-            .expect("HTML");
-            if viewer == Some(comment.author_user_id) || viewer == Some(c.owner_user_id) {
-                write!(
-                    html,
-                    r#"<form method="post" action="/collections/{}/comments/{}/delete">
-                    <input type="hidden" name="csrf_token" value="{}">
-                    <button type="submit">Удалить комментарий</button></form>"#,
-                    c.id,
-                    comment.id,
-                    escape_html(csrf)
-                )
-                .expect("HTML");
-            }
-        }
-        html.push_str("</ul></section>");
-    }
-    html.push_str("<a href=\"/collections\">Все подборки</a></div></section>");
-    html
 }
 async fn create(
     State(s): State<CollectionState>,
@@ -424,11 +236,16 @@ async fn create(
         Ok(actor) => actor,
         Err(e) => return denied(e),
     };
-    match s
-        .collections
-        .create(actor, &f.title, &f.visibility, &f.request_key)
-        .await
-    {
+    let result = if let Some(book) = f.book_id {
+        s.collections
+            .create_for_book(actor, &f.title, &f.visibility, &f.request_key, book)
+            .await
+    } else {
+        s.collections
+            .create(actor, &f.title, &f.visibility, &f.request_key)
+            .await
+    };
+    match result {
         Ok(c) => private_response(Redirect::to(&format!("/collections/{}", c.id)), &[]),
         Err(e) => failed(e),
     }

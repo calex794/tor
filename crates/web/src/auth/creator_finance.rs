@@ -22,6 +22,7 @@ use tor_commerce::{
 #[derive(Deserialize, Default)]
 struct FinanceQuery {
     tab: Option<String>,
+    number: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -29,6 +30,23 @@ enum FinanceTab {
     Stats,
     Refunds,
     Payouts,
+}
+
+impl FinanceQuery {
+    fn number(&self) -> Result<Option<i64>, StatusCode> {
+        let input = self.number.as_deref().map(str::trim);
+        let Some(raw) = input.filter(|v| !v.is_empty()) else {
+            return Ok(None);
+        };
+        if raw.len() > 19 || !raw.bytes().all(|b| b.is_ascii_digit()) {
+            return Err(StatusCode::BAD_REQUEST);
+        }
+        let number = raw.parse::<i64>().map_err(|_| StatusCode::BAD_REQUEST)?;
+        if number <= 0 {
+            return Err(StatusCode::BAD_REQUEST);
+        }
+        Ok(Some(number))
+    }
 }
 
 impl FinanceTab {
@@ -46,7 +64,8 @@ impl FinanceTab {
 struct RequestForm {
     csrf_token: String,
     intent_key: String,
-    amount_rub: String,
+    amount_rub: Option<String>,
+    amount_pc: Option<String>,
 }
 
 pub(super) fn router() -> Router<AuthState> {
@@ -62,36 +81,28 @@ fn reservations_enabled() -> bool {
     std::env::var("TOR_CREATOR_PAYOUT_REQUESTS_ENABLED").as_deref() == Ok("1")
 }
 
-fn rub(minor: i64) -> String {
-    format!("{}.{:02} RUB", minor / 100, minor % 100)
+fn pc(minor: i64) -> String {
+    format!("{} PC", crate::pc_amount::amount(minor))
 }
 
-fn rub_to_minor(input: &str) -> Option<i64> {
+fn reserve_minor(input: &str) -> Option<i64> {
     let trimmed = input.trim();
     if trimmed.is_empty() || trimmed.len() > 16 {
         return None;
     }
-    let (whole, fraction) = match trimmed.split_once(['.', ',']) {
-        Some((whole, fraction)) => (whole, fraction),
-        None => (trimmed, "00"),
-    };
-    if whole.is_empty()
-        || whole.len() > 12
-        || !whole.bytes().all(|b| b.is_ascii_digit())
-        || fraction.is_empty()
-        || fraction.len() > 2
-        || !fraction.bytes().all(|b| b.is_ascii_digit())
-    {
+    let whole = trimmed.split(['.', ',']).next().unwrap_or("");
+    if whole.len() > 12 {
         return None;
     }
-    let whole: i64 = whole.parse().ok()?;
-    let fraction: i64 = if fraction.len() == 1 {
-        fraction.parse::<i64>().ok()?.checked_mul(10)?
-    } else {
-        fraction.parse().ok()?
-    };
-    let minor = whole.checked_mul(100)?.checked_add(fraction)?;
+    let minor = crate::pc_amount::parse_pc(trimmed).ok()?;
     (1..=1_000_000_000_000).contains(&minor).then_some(minor)
+}
+
+fn submitted_reserve(legacy: Option<&str>, pc: Option<&str>) -> Option<i64> {
+    match (legacy, pc) {
+        (Some(value), None) | (None, Some(value)) => reserve_minor(value),
+        _ => None,
+    }
 }
 
 fn noindex(mut response: Response) -> Response {
@@ -111,10 +122,13 @@ fn render(
     history: &[CreatorPayoutRequest],
     csrf: &str,
     allow_requests: bool,
-    tab: FinanceTab,
+    selection: (FinanceTab, Option<i64>),
 ) -> Html<String> {
+    let (tab, number) = selection;
+    let matched = |id: i64| number.is_none_or(|value| value == id);
+    let no_match = "<li>В последних операциях такого номера нет.</li>";
     let mut rows = String::new();
-    for row in history {
+    for row in history.iter().filter(|row| matched(row.id)) {
         let state = match row.state.as_str() {
             "pending" => "Ожидает решения — деньги не перечислены",
             "rejected" => "Отклонена — резерв освобождён",
@@ -126,12 +140,16 @@ fn render(
             "<li class=\"book-section-card\">Заявка №{} от {} UTC: {} — {state}</li>",
             row.id,
             pages::escape_html(&row.created_utc),
-            rub(row.amount_minor)
+            pc(row.amount_minor)
         )
         .expect("bounded history");
     }
     if rows.is_empty() {
-        rows.push_str("<li>Заявок пока нет.</li>");
+        rows.push_str(if number.is_some() {
+            no_match
+        } else {
+            "<li>Заявок пока нет.</li>"
+        });
     }
     // In NEwBOO the finance area has three tabs. Render only the actor-bound,
     // bounded read model selected by the visitor. Neither a book title nor
@@ -147,7 +165,9 @@ fn render(
             )
             .expect("String");
             details.push_str("<h2>Последние начисления</h2><ul class=\"me-block-grid\">");
-            for line in earnings {
+            let mut found = false;
+            for line in earnings.iter().filter(|line| matched(line.purchase_id)) {
+                found = true;
                 let status = match line.status.as_str() {
                     "mature" => "Созрело",
                     "immature" => "Удержание до созревания",
@@ -162,31 +182,41 @@ fn render(
                      · {} UTC · {status}</li>",
                     line.purchase_id,
                     line.share_percent,
-                    rub(line.amount_minor),
-                    rub(line.reversed_minor),
+                    pc(line.amount_minor),
+                    pc(line.reversed_minor),
                     pages::escape_html(&line.earned_utc),
                 )
                 .expect("bounded earning rows");
             }
-            if earnings.is_empty() {
-                details.push_str("<li>Подтверждённых начислений пока нет.</li>");
+            if !found {
+                details.push_str(if number.is_some() {
+                    no_match
+                } else {
+                    "<li>Подтверждённых начислений пока нет.</li>"
+                });
             }
             details.push_str("</ul><p>Показаны последние 50 начислений.</p>");
         }
         FinanceTab::Refunds => {
             details.push_str("<h2>Возвраты авторских начислений</h2><ul class=\"me-block-grid\">");
-            for line in refunds {
+            let mut found = false;
+            for line in refunds.iter().filter(|line| matched(line.purchase_id)) {
+                found = true;
                 write!(
                     details,
                     "<li class=\"book-section-card\">Покупка №{} · удержано {} · {} UTC</li>",
                     line.purchase_id,
-                    rub(line.amount_minor),
+                    pc(line.amount_minor),
                     pages::escape_html(&line.reversed_utc)
                 )
                 .expect("bounded refund rows");
             }
-            if refunds.is_empty() {
-                details.push_str("<li>Подтверждённых возвратов пока нет.</li>");
+            if !found {
+                details.push_str(if number.is_some() {
+                    no_match
+                } else {
+                    "<li>Подтверждённых возвратов пока нет.</li>"
+                });
             }
             details.push_str("</ul><p>Показаны последние 50 возвратов.</p>");
         }
@@ -199,7 +229,7 @@ fn render(
             .expect("String");
         }
     }
-    statement::page(totals, csrf, tab, &details)
+    statement::page(totals, csrf, tab, number, &details)
 }
 
 fn request_error(error: CreatorFinanceError) -> StatusCode {
@@ -221,6 +251,10 @@ async fn page(
     let actor = match session_user(&state, &headers).await {
         Ok(Some(id)) => id,
         Ok(None) => return noindex(private_response(Redirect::to("/login"), &[])),
+        Err(status) => return deny(status),
+    };
+    let number = match query.number() {
+        Ok(value) => value,
         Err(status) => return deny(status),
     };
     let repo = PgCreatorFinance::new(state.accounts.pool().clone());
@@ -262,7 +296,7 @@ async fn page(
             &history,
             &csrf,
             reservations_enabled(),
-            tab,
+            (tab, number),
         ),
         &cookies,
     ))
@@ -285,7 +319,9 @@ async fn submit(
         Ok(None) => return deny(StatusCode::UNAUTHORIZED),
         Err(status) => return deny(status),
     };
-    let Some(amount_minor) = rub_to_minor(&form.amount_rub) else {
+    let Some(amount_minor) =
+        submitted_reserve(form.amount_rub.as_deref(), form.amount_pc.as_deref())
+    else {
         return deny(StatusCode::UNPROCESSABLE_ENTITY);
     };
     let Ok(key) = IdempotencyKey::parse(&form.intent_key) else {
@@ -303,17 +339,39 @@ async fn submit(
 #[cfg(test)]
 mod tests {
     use super::{
-        render, rub_to_minor, CreatorEarningLine, CreatorFinanceTotals, CreatorPayoutRequest,
-        CreatorRefundLine, FinanceTab,
+        render, reserve_minor, submitted_reserve, CreatorEarningLine, CreatorFinanceTotals,
+        CreatorPayoutRequest, CreatorRefundLine, FinanceTab,
     };
 
     #[test]
+    fn statement_rejects_bad_numbers_and_keeps_empty_search() {
+        let parse = |value: &str| {
+            super::FinanceQuery {
+                tab: None,
+                number: Some(value.to_owned()),
+            }
+            .number()
+        };
+        assert_eq!(parse(""), Ok(None));
+        assert_eq!(parse("38"), Ok(Some(38)));
+        for value in ["-3", "0", "1.25", "9223372036854775808", "a"] {
+            assert!(parse(value).is_err());
+        }
+    }
+
+    #[test]
     fn s038_strict_minor_units_without_floating_rounding() {
-        assert_eq!(rub_to_minor("10"), Some(1000));
-        assert_eq!(rub_to_minor("10.01"), Some(1001));
-        assert_eq!(rub_to_minor("10,5"), Some(1050));
+        assert_eq!(reserve_minor("10"), Some(1000));
+        assert_eq!(reserve_minor("10.01"), Some(1001));
+        assert_eq!(reserve_minor("10,5"), Some(1050));
+        assert_eq!(submitted_reserve(None, Some("10,5")), Some(1050));
+        assert_eq!(submitted_reserve(Some("10,5"), None), Some(1050));
+        assert_eq!(submitted_reserve(Some("10"), Some("10")), None);
+        assert_eq!(submitted_reserve(None, None), None);
+        assert_eq!(reserve_minor("10000000000"), Some(1_000_000_000_000));
+        assert_eq!(reserve_minor("10000000000.01"), None);
         for raw in ["0", "-1", "1e2", "1.009", "1..00", "", "NaN"] {
-            assert_eq!(rub_to_minor(raw), None);
+            assert_eq!(reserve_minor(raw), None);
         }
     }
 
@@ -350,7 +408,7 @@ mod tests {
             &[],
             "csrf",
             false,
-            FinanceTab::Stats,
+            (FinanceTab::Stats, None),
         )
         .0;
         assert!(stats.contains("Покупка №38"));
@@ -371,31 +429,54 @@ mod tests {
             &[],
             "csrf",
             false,
-            FinanceTab::Stats,
+            (FinanceTab::Stats, None),
         )
         .0;
         assert!(swap_html.contains("Начисление отменено обменом главы"));
         assert!(stats.contains("Баланс кошелька"));
         assert!(stats.contains(r#"href="/me/finance?tab=stats" aria-current="page""#));
         assert!(stats.contains("Приём заявок на резервирование сейчас выключен"));
-        let enabled = render(&totals, &[], &[], &[], "csrf", true, FinanceTab::Stats).0;
+        let enabled = render(
+            &totals,
+            &[],
+            &[],
+            &[],
+            "csrf",
+            true,
+            (FinanceTab::Stats, None),
+        )
+        .0;
         assert!(enabled.contains(r#"name="intent_key""#));
-        assert!(enabled.contains(r#"id="payout-rub""#));
+        assert!(enabled.contains(r#"id="payout-pc" name="amount_pc""#));
+        assert!(!enabled.contains(r#"id="payout-rub""#));
         assert!(stats.contains("Общий расчётный баланс"));
         assert!(stats.contains("href=\"/me/finance?tab=refunds\""));
         assert!(!stats.contains("username"));
         let refunds = render(
             &totals,
             &[],
+            std::slice::from_ref(&refund),
+            &[],
+            "csrf",
+            false,
+            (FinanceTab::Refunds, None),
+        )
+        .0;
+        assert!(refunds.contains("Покупка №38 · удержано 0,50 PC"));
+        assert!(!refunds.contains("доля 60%"));
+        let filtered = render(
+            &totals,
+            &[],
             &[refund],
             &[],
             "csrf",
             false,
-            FinanceTab::Refunds,
+            (FinanceTab::Refunds, Some(99)),
         )
         .0;
-        assert!(refunds.contains("Покупка №38 · удержано 0.50 RUB"));
-        assert!(!refunds.contains("доля 60%"));
+        assert!(!filtered.contains("Покупка №38"));
+        assert!(filtered.contains("В последних операциях такого номера нет"));
+        assert!(filtered.contains("Общий расчётный баланс"));
         assert!(!refunds.contains("name=\"intent_key\""));
     }
 
@@ -412,13 +493,31 @@ mod tests {
             reserved_minor: 0,
             available_minor: 0,
         };
-        let html = render(&totals, &[], &[], &[], "csrf", false, FinanceTab::Stats).0;
+        let html = render(
+            &totals,
+            &[],
+            &[],
+            &[],
+            "csrf",
+            false,
+            (FinanceTab::Stats, None),
+        )
+        .0;
         assert!(html.contains("платёжного провайдера"));
         assert!(!html.contains("Создать заявку на резерв</button>"));
         assert!(!html.contains("name=\"intent_key\""));
-        assert!(html.contains("0.00 RUB"));
+        assert!(html.contains("0 PC"));
         assert!(!html.contains("выплата выполнена"));
-        let empty = render(&totals, &[], &[], &[], "csrf", true, FinanceTab::Stats).0;
+        let empty = render(
+            &totals,
+            &[],
+            &[],
+            &[],
+            "csrf",
+            true,
+            (FinanceTab::Stats, None),
+        )
+        .0;
         assert!(empty.contains("Сейчас нет доступной суммы для резерва"));
         assert!(!empty.contains("Приём заявок на резервирование сейчас выключен"));
         assert!(!empty.contains(r#"name="intent_key""#));
@@ -435,7 +534,7 @@ mod tests {
             &[posted],
             "csrf",
             false,
-            FinanceTab::Payouts,
+            (FinanceTab::Payouts, None),
         )
         .0;
         assert!(posted_html.contains("Внутренняя проводка создана"));

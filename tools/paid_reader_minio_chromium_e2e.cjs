@@ -1,3 +1,4 @@
+const { manualVisualReviewEnabled } = require('./manual_visual_review.cjs');
 // H/S034: actual Chromium, server-generated paid shell and real private MinIO GET.
 // The A/D/B/G HTTP contract is tested in Rust before this ephemeral fixture.
 // No grant, signed link, scoped DEK, cookie or plaintext is logged or archived.
@@ -25,7 +26,7 @@ const csp = fixture.reader_csp;
 assert(typeof fixture.reader_script === "string" && fixture.reader_script.length > 0,
   "missing actual Rust paid reader script");
 const script = Buffer.from(fixture.reader_script, "utf8");
-const paidCommentScript = fs.readFileSync("crates/web/assets/newboo-paid-comments.mjs");
+const paidCommentScript = fs.readFileSync("crates/web/assets/paid-comments.mjs");
 // Serve the EXACT two stylesheets used by pages::layout and
 // pages::newboo_stylesheet, not reader-only CSS as both URLs.
 const siteCss = fs.readFileSync("crates/web/assets/site.css");
@@ -45,6 +46,8 @@ const orderedNewbooFiles = [
   "tor-appearance.css",
   "tor-auth-dialog.css",
   "admin-reports.css",
+  "tor-catalog-v5.css",
+  "author-properties.css",
 ];
 // Extract the actual Rust handler's include_str! order, so future changes
 // cannot silently turn this Chromium smoke into a stale visual fixture.
@@ -77,7 +80,7 @@ assert(data.includes('<html lang="ru">') &&
   data.includes('<body class="reader-standalone">') &&
   data.includes('<main id="main" class="reader-standalone__main">') &&
   data.includes('<link rel="stylesheet" href="/assets/site.css">') &&
-  data.includes('<link rel="stylesheet" href="/assets/newboo.css">') &&
+  data.includes('<link rel="stylesheet" href="/assets/site-ui.css">') &&
   data.includes("data-paid-chapter-reader") &&
   !data.includes('class="site-header"') &&
   !data.includes('class="site-footer"') &&
@@ -125,10 +128,10 @@ const server = http.createServer(async (req, reply) => {
       assert.equal(uri.searchParams.get("purchase_id"), purchase);
       send(reply, 200, data, "text/html; charset=utf-8",
         { "content-security-policy": csp });
-    } else if (req.method === "GET" && uri.pathname === "/assets/newboo-paid-reader.mjs") {
+    } else if (req.method === "GET" && uri.pathname === "/assets/paid-reader.mjs") {
       send(reply, 200, script, "application/javascript; charset=utf-8",
         { "cache-control": "public, max-age=3600" });
-    } else if (req.method === "GET" && uri.pathname === "/assets/newboo-paid-comments.mjs") {
+    } else if (req.method === "GET" && uri.pathname === "/assets/paid-comments.mjs") {
       send(reply, 200, paidCommentScript, "application/javascript; charset=utf-8",
         { "cache-control": "public, max-age=3600" });
     } else if (req.method === "GET" &&
@@ -141,7 +144,7 @@ const server = http.createServer(async (req, reply) => {
     } else if (req.method === "GET" && uri.pathname === "/assets/site.css") {
       send(reply, 200, siteCss, "text/css; charset=utf-8",
         { "cache-control": "public, max-age=3600" });
-    } else if (req.method === "GET" && uri.pathname === "/assets/newboo.css") {
+    } else if (req.method === "GET" && uri.pathname === "/assets/site-ui.css") {
       send(reply, 200, newbooCss, "text/css; charset=utf-8",
         { "cache-control": "public, max-age=3600" });
     } else if (req.method === "GET" && uri.pathname === "/assets/brand/pandaolate-header.png") {
@@ -331,7 +334,7 @@ async function run() {
         assert(initial.barTop >= -1 && initial.barTop < 8 &&
           initial.headingTop >= initial.barBottom - 2 && !initial.overflow,
           device + ": first-screen NEwBOO reader header overlaps chapter title");
-        await page.screenshot({
+        if (manualVisualReviewEnabled()) await page.screenshot({
           path: path.join(screenshotRoot, "s065-reader-first-screen-" + device + ".png"),
           fullPage: false, mask: [page.locator("[data-paid-content] .reader-piece__text")],
           maskColor: "#e5e7eb",
@@ -440,7 +443,7 @@ async function run() {
           device + ": modal close control must be accessible without the trigger");
         assert(footerGeometry.top >= -1,
           device + ": footer menu begins outside the visible viewport");
-        await page.screenshot({
+        if (manualVisualReviewEnabled()) await page.screenshot({
           path: path.join(screenshotRoot, "s065-reader-bottom-toc-" + device + ".png"),
           fullPage: true, mask: [page.locator("[data-paid-content] .reader-piece__text")],
           maskColor: "#e5e7eb",
@@ -494,7 +497,7 @@ async function run() {
           navStyles.gap >= 8 && navStyles.gap <= 12 &&
           navStyles.nameClamp === "2",
           device + ": NEwBOO previous/next card design regression");
-        await page.screenshot({
+        if (manualVisualReviewEnabled()) await page.screenshot({
           path: path.join(screenshotRoot, "s065-reader-prev-next-" + device + ".png"),
           fullPage: true, mask: [page.locator("[data-paid-content] .reader-piece__text")],
           maskColor: "#e5e7eb",
@@ -530,7 +533,7 @@ async function run() {
           device + ": closed chapter must be visibly disabled");
         assert.equal(await locked.locator("a").count(), 0,
           device + ": inaccessible chapter has a clickable link");
-        assert((await locked.textContent()).includes("1,75 ₽"),
+        assert((await locked.textContent()).includes("1,75 PC"),
           device + ": real price in kopecks was not formatted in RUB");
         assert.equal(await toc.locator('[data-toc-state="owned"]').count(), 1,
           device + ": paid chapters not visually distinguished");
@@ -560,7 +563,7 @@ async function run() {
           visuals.freeBg !== visuals.closedBg &&
           visuals.menuWidth <= width + 1,
           device + ": mixed TOC styles diverge from NEwBOO reading hierarchy");
-        await page.screenshot({
+        if (manualVisualReviewEnabled()) await page.screenshot({
           path: path.join(screenshotRoot, "s065-mixed-toc-" + device + ".png"),
           fullPage: true,
           mask: [page.locator("[data-paid-content] .reader-piece__text")],
@@ -573,7 +576,7 @@ async function run() {
         // An isolated TOC screenshot reveals every badge on mobile without
         // the masked encrypted-text layer crossing the menu. The fixture is
         // synthetic; only server-authorized metadata enters this crop.
-        await toc.locator(".reader-paid__toc-menu").screenshot({
+        if (manualVisualReviewEnabled()) await toc.locator(".reader-paid__toc-menu").screenshot({
           path: path.join(screenshotRoot, "s065-mixed-toc-menu-" + device + ".png"),
         });
         await toc.locator("[data-paid-toc-close]").click();
@@ -590,7 +593,7 @@ async function run() {
         assert(!state.overflow && !state.xss && !state.local &&
           !state.caches && !state.indexed, device + ": unsafe reader state");
 
-        for (const resource of ["/assets/site.css", "/assets/newboo.css"]) {
+        for (const resource of ["/assets/site.css", "/assets/site-ui.css"]) {
           assert(loadedAssets.has(resource), device + ": missing reader stylesheet " + resource);
         }
         assert.equal(await page.locator(".site-header, .site-footer, .site-logo").count(), 0,
@@ -618,7 +621,7 @@ async function run() {
         assert(topLayout.barBottom <= topLayout.headingTop + 1 &&
           topLayout.barWidth <= topLayout.viewport + 1,
           device + ": NEwBOO sticky toolbar overlaps reader title at page start");
-        await page.screenshot({
+        if (manualVisualReviewEnabled()) await page.screenshot({
           path: path.join(screenshotRoot, "s065-reader-viewport-top-" + device + ".png"),
           fullPage: false,
           mask: [page.locator("[data-paid-content] .reader-piece__text")],
@@ -682,7 +685,7 @@ async function run() {
         // Render the real Rust HTML + exact production CSS on two viewports.
         // Mask decrypted synthetic text so CI artifacts never contain paid content.
         const mask = [page.locator("[data-paid-content] .reader-piece__text")];
-        await page.screenshot({
+        if (manualVisualReviewEnabled()) await page.screenshot({
           path: path.join(screenshotRoot, "s034-" + device + "-light.png"),
           fullPage: true, mask, maskColor: "#e5e7eb",
         });
@@ -691,10 +694,40 @@ async function run() {
           getComputedStyle(document.body).backgroundColor);
         assert.notEqual(darkBackground, metrics.background,
           device + ": real NEwBOO dark tokens not applied");
-        await page.screenshot({
+        if (manualVisualReviewEnabled()) await page.screenshot({
           path: path.join(screenshotRoot, "s034-" + device + "-dark.png"),
           fullPage: true, mask, maskColor: "#e5e7eb",
         });
+        // Add the missing narrow phone / tablet first-view evidence on the
+        // existing purchased chapter, without another grant or purchase.
+        const extraWidth = device === "desktop" ? 768 : 320;
+        await page.setViewportSize({ width: extraWidth, height });
+        for (const scheme of ["light", "dark"]) {
+          await page.emulateMedia({ colorScheme: scheme });
+          await page.evaluate(() => {
+            window.scrollTo({ top: 0, left: 0, behavior: "instant" });
+            return new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+          });
+          const dimensions = await page.evaluate(() => ({
+            viewport: document.documentElement.clientWidth,
+            document: document.documentElement.scrollWidth,
+            body: document.body.scrollWidth,
+            background: getComputedStyle(document.body).backgroundColor
+          }));
+          assert(dimensions.document <= dimensions.viewport + 1 &&
+            dimensions.body <= dimensions.viewport + 1, "paid reader overflow at " + extraWidth);
+          assert.equal(dimensions.background, scheme === "dark" ? darkBackground : metrics.background,
+            "paid reader palette changed at " + extraWidth);
+          assert(await page.locator("[data-paid-content] .reader-piece__text").count() > 0,
+            "resizing lost decrypted chapter");
+          if (manualVisualReviewEnabled()) await page.screenshot({
+            path: path.join(screenshotRoot, "tor-ui-paid-" + extraWidth + "-" + scheme + ".png"),
+            fullPage: false, mask, maskColor: "#e5e7eb", animations: "disabled"
+          });
+          console.log("TOR_UI_PAID_MATRIX " + extraWidth + "-" + scheme + " PASS");
+        }
+        await page.setViewportSize({ width, height });
+        await page.emulateMedia({ colorScheme: "dark" });
         // Controls must be real interactions, not decorative buttons. No
         // browser storage is used for paid text, keys or preferences.
         const panel = page.locator("#paid-reader-settings");
@@ -806,7 +839,7 @@ async function run() {
         assert.notEqual(sepiaBackground, darkBackground, device + ": sepia theme ignored");
         assert.equal(await page.locator('[data-paid-theme="sepia"]')
           .getAttribute("aria-pressed"), "true");
-        await page.screenshot({
+        if (manualVisualReviewEnabled()) await page.screenshot({
           path: path.join(screenshotRoot, "s065-reader-settings-" + device + ".png"),
           fullPage: true, mask, maskColor: "#e5e7eb",
         });
@@ -911,7 +944,7 @@ async function run() {
             compact.buttons.length === 3 &&
             compact.buttons.every((button) => button.width >= 44 && button.height >= 44),
             "320px topbar overlaps, overflows or hides a touch target");
-          await page.screenshot({
+          if (manualVisualReviewEnabled()) await page.screenshot({
             path: path.join(screenshotRoot, "s065-reader-quick-theme-320.png"),
             fullPage: true, mask, maskColor: "#e5e7eb",
           });
@@ -921,7 +954,7 @@ async function run() {
             narrowDialog.x + narrowDialog.width <= 321 &&
             narrowDialog.height <= 720,
             "320px modal clips outside safe viewport");
-          await page.screenshot({
+          if (manualVisualReviewEnabled()) await page.screenshot({
             path: path.join(screenshotRoot, "s065-reader-modal-320.png"),
             fullPage: true, mask, maskColor: "#e5e7eb",
           });
@@ -930,7 +963,7 @@ async function run() {
           for (const width of [390, 1440]) {
             const height = width === 390 ? 844 : 900;
             await page.setViewportSize({ width, height });
-            await page.screenshot({
+            if (manualVisualReviewEnabled()) await page.screenshot({
               path: path.join(screenshotRoot, `s065-reader-quick-theme-${width}.png`),
               fullPage: true, mask, maskColor: "#e5e7eb",
             });
@@ -938,7 +971,7 @@ async function run() {
             const bounds = await dialog.boundingBox();
             assert(bounds && bounds.x >= 0 && bounds.x + bounds.width <= width + 1 &&
               bounds.height <= height, `${width}px settings extend outside the viewport`);
-            await page.screenshot({
+            if (manualVisualReviewEnabled()) await page.screenshot({
               path: path.join(screenshotRoot, `s065-reader-modal-${width}.png`),
               fullPage: true, mask, maskColor: "#e5e7eb",
             });

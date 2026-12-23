@@ -6,6 +6,7 @@
     "TOR_DEMO_MODE": "0"
   },
   "modes": {
+    "TOR_ADMISSION_MODE": ["off", "observe", "enforce"],
     "TOR_SEO_MODE": [
       "disabled",
       "pilot",
@@ -17,6 +18,10 @@
     ]
   },
   "boolean": {
+    "TOR_AUTH_TRUST_NGINX_REAL_IP": {
+      "disposition": "retain",
+      "reason": "Opt in only behind a verified loopback proxy which overwrites X-Real-IP. Independent of admission mode."
+    },
     "TOR_PAID_GRANTS_ENABLED": {
       "disposition": "retain",
       "reason": "Purchased-content delivery/readiness; never equate stopping sales with revoking existing entitlements."

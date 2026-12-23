@@ -1,3 +1,4 @@
+const { manualVisualReviewEnabled } = require('./manual_visual_review.cjs');
 // Visual checks run on the live, owner-only chapter release confirmation.
 const path = require('node:path');
 function assert(ok, reason) { if (!ok) throw new Error(reason); }
@@ -46,7 +47,7 @@ async function inspectChapterRelease(page, viewport, width, height, out) {
       if (size === 390) {
         assert(layout.titleBottom <= 844, kind + ': mobile title pushed below first screen');
       }
-      await page.screenshot({
+      if (manualVisualReviewEnabled()) await page.screenshot({
         path: path.join(out, 'author-' + viewport + '-' + size + '-' + colorScheme + '-' + kind + '.png'),
         fullPage: true,
       });

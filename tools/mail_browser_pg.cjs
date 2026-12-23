@@ -1,3 +1,4 @@
+const { manualVisualReviewEnabled } = require('./manual_visual_review.cjs');
 // E-08/S057: three real accounts, private mail, polling and blocking.
 const { randomBytes } = require('node:crypto');
 const { setFixtureDisplayName } = require('./browser_profile_fixture.cjs');
@@ -5,6 +6,7 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const { performance } = require('node:perf_hooks');
 const { openAccountNavigation } = require('./workspace_navigation.cjs');
+const { reviewPrivateMatrix } = require('./ui_private_matrix.cjs');
 
 async function assertMessageLayout(page, width, own, route) {
   const thread = page.locator('#mail-messages,#group-messages');
@@ -148,6 +150,15 @@ module.exports = async (browser, base, out) => {
       checkpoint = reportMailPhase(name, 'finance_and_access', checkpoint);
       // E2E profile entry: no fixture POST or invented recipient picker.
       await a.page.goto(base + '/users/' + encodeURIComponent('Почта ' + name + ' b'));
+      await reviewPrivateMatrix(a.page, {surface:'profile',variant:'signed-in-visitor',width,out,
+        check:async label=>{
+          assert.equal(await a.page.locator('.tor-profile-hero').count(),1,label+': profile header missing');
+          assert.ok(await a.page.getByRole('button',{name:'Почта',exact:true}).isVisible(),
+            label+': authorized mail action missing');
+          assert.equal(await a.page.locator('form[action^="/mail/start/"] input[name="csrf_token"]').count(),
+            1,label+': profile action missing CSRF');
+        }
+      });
       await a.page.getByRole('button', { name: 'Почта', exact: true }).click();
       await a.page.waitForURL('**/mail/*');
       const conversation = new URL(a.page.url()).pathname;
@@ -176,6 +187,15 @@ module.exports = async (browser, base, out) => {
       assert.equal(await b.page.locator('[data-message-id]').count(), 1, 'polling and retry deliver one canonical message');
       await assertMessageLayout(a.page, width, true, conversation);
       await assertMessageLayout(b.page, width, false, conversation);
+      await reviewPrivateMatrix(a.page, {surface:'mail',variant:'direct-thread',width,out,
+        check:async (label,size)=>{
+          await assertMessageLayout(a.page,size,true,conversation);
+          assert.ok(await a.page.getByLabel('Ваше сообщение',{exact:true}).isVisible(),
+            label+': composer missing');
+          assert.equal(await a.page.locator('form[data-mail-compose] input[name="csrf_token"]').count(),
+            1,label+': composer missing CSRF');
+        }
+      });
       checkpoint = reportMailPhase(name, 'mail_send_and_replay', checkpoint);
       // An actual browser recipient gets one in-app notification. This is
       // separate from the NEwBOO mail read state; retries create no duplicates.
@@ -196,6 +216,16 @@ module.exports = async (browser, base, out) => {
       assert(!notificationText.includes(marker), 'notification must never disclose the message body');
       const notificationId = await notification.getAttribute('data-notification-id');
       assert(/^\d+$/.test(notificationId), 'notification id');
+      await reviewPrivateMatrix(b.page, {surface:'notifications',variant:'unread-mail',width,out,
+        check:async label=>{
+          assert.equal(await b.page.locator('[data-notification-kind="mail"]').count(),1,
+            label+': notification missing or duplicated');
+          assert.ok(await notification.getByRole('button',{name:'Открыть',exact:true}).isVisible(),
+            label+': notification action missing');
+          assert.ok(!(await notification.innerText()).includes(marker),
+            label+': notification exposed the message body');
+        }
+      });
       await c.page.goto(base + '/notifications');
       assert.equal(await c.page.locator('[data-notification-kind="mail"]').count(), 0,
         'unrelated account has no access to the recipient feed');
@@ -450,13 +480,13 @@ module.exports = async (browser, base, out) => {
       assert.equal(await a.page.getByRole('button', { name: /Добавить в друзья|Принять в друзья|Отменить заявку|Отклонить заявку|Удалить из друзей/ }).count(), 0, 'blocked account has no friendship controls');
       assert.equal(await a.page.locator('[data-message-id]').count(), 50, 'blocked participants retain the latest history page');
       await a.page.locator('.mail-secondary-actions > summary').click();
-      await a.page.screenshot({ path: path.join(out, `mail-blocked-${name}.png`), fullPage: true });
+      if (manualVisualReviewEnabled()) await a.page.screenshot({ path: path.join(out, `mail-blocked-${name}.png`), fullPage: true });
       await openThreadActions(b.page);
       await b.page.getByRole('button', { name: 'Снять мою блокировку', exact: true }).click();
       await b.page.waitForURL(base + conversation);
       await a.page.reload();
       assert.equal(await a.page.getByLabel('Ваше сообщение', { exact: true }).count(), 1);
-      await a.page.screenshot({ path: path.join(out, `mail-conversation-${name}.png`), fullPage: true });
+      if (manualVisualReviewEnabled()) await a.page.screenshot({ path: path.join(out, `mail-conversation-${name}.png`), fullPage: true });
       const sizes = await a.page.evaluate(() => [document.documentElement.scrollWidth, innerWidth]);
       assert(sizes[0] <= sizes[1] + 1, 'mail page has no horizontal overflow');
       checkpoint = reportMailPhase(name, 'friendship_blocking', checkpoint);
@@ -554,7 +584,7 @@ module.exports = async (browser, base, out) => {
       assert.equal(await b.page.locator('.mail-message-body img').count(), 0,
         'HTML in group message never becomes an element');
       assert((await b.page.locator('.mail-message-body').innerText()).includes('<img src=x onerror=alert(1)>'));
-      await a.page.screenshot({ path: path.join(out, 'mail-group-' + name + '.png'), fullPage: true });
+      if (manualVisualReviewEnabled()) await a.page.screenshot({ path: path.join(out, 'mail-group-' + name + '.png'), fullPage: true });
       const groupSizes = await a.page.evaluate(() => [document.documentElement.scrollWidth, innerWidth]);
       assert(groupSizes[0] <= groupSizes[1] + 1, 'group page has no horizontal overflow');
 
@@ -627,7 +657,7 @@ module.exports = async (browser, base, out) => {
         'notification cannot expose the private transcript');
       const transferAlertId = await transferAlert.getAttribute('data-notification-id');
       assert.match(transferAlertId, /^[1-9][0-9]*$/, 'transfer notification has a stable ID');
-      await c.page.screenshot({ path: path.join(out, 'mail-transfer-notification-' + name + '.png'),
+      if (manualVisualReviewEnabled()) await c.page.screenshot({ path: path.join(out, 'mail-transfer-notification-' + name + '.png'),
         fullPage: true });
       await a.page.goto(base + '/notifications');
       assert.equal(await a.page.locator('[data-notification-kind="mail"]')

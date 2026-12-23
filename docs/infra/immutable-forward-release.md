@@ -1,7 +1,10 @@
 # Immutable forward-only one-click release
 
-The manual main workflow pins the dispatch SHA. A fast-forward of main during
-CI, packaging, transfer, SQLx or activation must not invalidate that release.
+**TOR — Обновить сайт** pins the exact `main` SHA at manual dispatch, with
+no input fields. A fast-forward of main during CI, packaging, transfer, SQLx
+or activation must not invalidate that release. There is no automatic choice
+of an older green commit. **TOR — Обслуживание VPS** accepts an explicit SHA
+only for non-activating preparation or export.
 
 ## Contract
 
@@ -23,7 +26,8 @@ CI, packaging, transfer, SQLx or activation must not invalidate that release.
   Ordinary manual go-live and standalone evidence audit retain their
   strict exact-main behavior. The forward mode is explicit and root-only.
 * The deploy workflow is still manual-only, single-flight and main-only.
-  Stage-only mode still performs no activation.
+  Maintenance modes still perform no activation. The shared release engine
+  accepts only the two reviewed main-only dispatch callers.
 
 ## One-time upgrade (operator as root)
 
@@ -43,7 +47,7 @@ bash /root/tor-bootstrap-forward.sh "$sha"
 
 Require `TOR_ONE_CLICK_BOOTSTRAPPED` and `TOR_RELEASE_ANCESTRY_OK`.
 Do not run the bootstrap during a release. Subsequent releases use the
-same GitHub Actions button with stage_only off. The SSH deploy user
+same input-free GitHub Actions update button. The SSH deploy user
 cannot modify the verifier or request a backward release. Public GitHub
 ancestry API outages/rate limits remain fail-closed; retry after recovery.
 
@@ -53,3 +57,12 @@ Test equal and advanced main, old-candidate replay, diverged history, malformed
 API evidence, missing CI and non-main runs, failed network, unchanged signature
 and recovery contracts. Test the real updated root helper on the VPS with an
 ordinary release before claiming production rollout complete.
+
+## Operator rollback boundary
+
+The existing automatic rollback of a failed installation remains unchanged.
+There is no general backward-release dispatch: the VPS ancestry guard rejects
+an older SHA, even if it is green. After a successful but defective release,
+prepare and review a forward revert/fix PR and deploy its new green main SHA.
+For incompatible schema or an outage, use the separate root-only recovery
+procedure. Do not silently restore PostgreSQL data or bypass ancestry.

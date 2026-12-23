@@ -17,9 +17,13 @@ METRICS = {
 }
 
 
+class ReportError(ValueError):
+    """Only fixed validation messages may enter CI output."""
+
+
 def require(condition, reason):
     if not condition:
-        raise ValueError(reason)
+        raise ReportError(reason)
 
 
 def severity(rule):
@@ -55,7 +59,7 @@ def summarize(document):
     driver = tool["driver"]
     require(driver["name"] in ("CodeQL", "CodeQL command-line toolchain"),
             "Unexpected SARIF driver")
-    version = driver["version"]
+    version = driver.get("semanticVersion") or driver.get("version")
     require(isinstance(version, str) and VERSION.fullmatch(version),
             "Invalid CodeQL version")
     rules = {}
@@ -78,7 +82,11 @@ def summarize(document):
     suppressed = 0
     nonfinding = 0
     for result in results:
-        rid = safe_rule_id(result.get("ruleId"))
+        rule_id = result.get("ruleId")
+        reference = result.get("rule", {}).get("id")
+        require(reference is None or rule_id is None or reference == rule_id,
+                "Conflicting result rule identifiers")
+        rid = safe_rule_id(reference if rule_id is None else rule_id)
         require(rid in rules, "Result references an unknown rule")
         # A SARIF result is a raw report entry, not a deduplicated GitHub alert.
         # Do not silently drop suppressed or informational entries from totals.
@@ -222,6 +230,8 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except (ValueError, KeyError, TypeError, OSError):
+    except ReportError as exc:
+        raise SystemExit(f"CodeQL aggregate incomplete: {exc}") from None
+    except (ValueError, KeyError, TypeError, OSError, AttributeError) as exc:
         # Even parsing exceptions can include untrusted source data.
-        raise SystemExit("CodeQL aggregate incomplete: invalid or missing report") from None
+        raise SystemExit(f"CodeQL aggregate incomplete: {type(exc).__name__}") from None

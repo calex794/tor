@@ -1,12 +1,25 @@
 """Reject misleading empty, partial or malformed analyzer results."""
+from pathlib import Path
 import unittest
 
 from quality_audit import (
-    check_squawk_index_control, machete_count, metrics_rows, squawk_count,
+    geiger_gaps, check_squawk_index_control, machete_count, metrics_rows, squawk_count,
 )
 
 
 class QualityAuditTests(unittest.TestCase):
+    def test_geiger_separates_inputs_and_does_not_hide_rust_gaps(self):
+        roots = (Path("/src"), Path("/target"), Path("/cargo/registry"))
+        paths = ["/src/read.sql", "/src/page.html", "/target/build/out.rs",
+                 "/cargo/registry/lib.rs", "/src/crates/a.rs", "/other/mod.rs"]
+        gaps = geiger_gaps(paths, "Failed to parse file: fragment.rs", *roots)
+        self.assertEqual(gaps, dict(non_rust_inputs=2, generated_rust=1,
+                                    dependency_rust=1, workspace_rust=1,
+                                    unknown_inputs=1, parser_failures=1))
+        for bad in ["", "relative.rs", "/target/../src/a.rs", 12]:
+            with self.assertRaises(ValueError):
+                geiger_gaps([bad], "", *roots)
+
     def test_machete_exit_contract(self):
         data = {"crates": [{"manifest_path": "crates/a/Cargo.toml", "unused": ["serde"]}]}
         self.assertEqual(machete_count(data, 1), 1)

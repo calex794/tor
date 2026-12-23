@@ -1,6 +1,9 @@
 name: TOR author cover real browser
 on:
   workflow_dispatch:
+env:
+  # This dedicated manual workflow is an explicit design review.
+  TOR_VISUAL_REVIEW: '1'
 permissions:
   contents: read
 concurrency:
@@ -14,23 +17,12 @@ jobs:
   author-cover:
     needs: select
     if: ${{ !cancelled() && (needs.select.result != 'success' || fromJSON(needs.select.outputs.suites || '{"cover_browser":true}').cover_browser) }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 40
-    services:
-      postgres:
-        image: postgres:18
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: tor-cover-browser-ci-superuser
-          POSTGRES_DB: postgres
-        ports: ['5432:5432']
-        options: >-
-          --health-cmd "pg_isready -U postgres"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 12
     env:
       PGHOST: 127.0.0.1
+      PGPORT: 5432
+      TOR_CI_PLAYWRIGHT_VERSION: '1.61.0'
       PGUSER: postgres
       PGDATABASE: postgres
       PGPASSWORD: tor-cover-browser-ci-superuser
@@ -43,12 +35,16 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Start clean preinstalled PostgreSQL 18
+        run: bash tools/ci_native_pg18.sh start
       - name: Prepare authenticated Ubuntu mirror fallback
         run: bash tools/ci_prepare_ubuntu_mirror.sh
       - uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: '1.100.1'
       - uses: Swatinem/rust-cache@v2
+        with:
+          key: native-pg18-ubuntu26-v1
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -60,7 +56,7 @@ jobs:
           tail -n 140 "$RUNNER_TEMP/minio.log" 2>/dev/null || true
           tail -n 140 "$RUNNER_TEMP/cover-web.log" 2>/dev/null || true
       - name: Save real browser screenshots
-        if: always()
+        if: always() && env.TOR_VISUAL_REVIEW == '1' && github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4
         with:
           name: tor-owner-cover-real-pg-s3-390-1440
@@ -75,3 +71,6 @@ jobs:
           path: ${{ runner.temp }}/cover-browser-shots/client-perf-home-*.json
           if-no-files-found: warn
           retention-days: 14
+      - name: Stop disposable native PostgreSQL
+        if: always()
+        run: bash tools/ci_native_pg18.sh stop

@@ -53,6 +53,20 @@ class CodeQLQualitySummaryTests(unittest.TestCase):
         self.assertEqual(data["notification_levels"], {"error": 1})
         self.assertNotIn("PRIVATE", json.dumps(data))
 
+    def test_semantic_version_and_rule_reference(self):
+        doc = fixture()
+        run = doc["runs"][0]
+        driver = run["tool"]["driver"]
+        driver["semanticVersion"] = driver.pop("version")
+        result = run["results"][0]
+        result["rule"] = {"id": result.pop("ruleId")}
+        data = summarize(doc)
+        self.assertEqual(data["codeql_version"], "2.27.7")
+        self.assertEqual(data["raw_results"], 3)
+        result["ruleId"] = "rust/xss"
+        with self.assertRaises(ValueError):
+            summarize(doc)
+
     def test_zero_is_not_missing(self):
         doc = fixture()
         doc["runs"][0]["results"] = []

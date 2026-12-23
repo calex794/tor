@@ -1,4 +1,5 @@
 "use strict";
+const { manualVisualReviewEnabled } = require('./manual_visual_review.cjs');
 // Real PG+MinIO book, real Axum response, only public numeric IDs.
 const { chromium } = require("playwright");
 const assert = require("node:assert/strict");
@@ -46,7 +47,7 @@ fs.mkdirSync(out, { recursive: true });
             assert(csp.includes("script-src '" + integrity + "';") &&
               csp.includes("connect-src 'self';") &&
               !csp.includes("script-src 'self'") && !csp.includes("unsafe-inline"));
-            assert.equal(await page.locator('script[src^="/assets/tor-auth-dialog.js"]').getAttribute('integrity'), integrity);
+            assert.equal(await page.locator('script[src^="/assets/auth-dialog.js"]').getAttribute('integrity'), integrity);
             assert.equal(await page.locator("html").getAttribute("data-tor-style"), style);
             assert.equal(await page.locator("html").getAttribute("data-tor-theme"), theme);
             assert.equal(await page.locator("h1#book-title").count(), 1);
@@ -87,7 +88,7 @@ fs.mkdirSync(out, { recursive: true });
               return c.gridTemplateAreas + "|" + c.gridTemplateColumns + "|" + c.borderTopWidth;
             });
             if (theme === "light") shapes.push(shape);
-            await page.screenshot({
+            if (manualVisualReviewEnabled()) await page.screenshot({
               path: path.join(out, "ui10b-mixed-" + width + "-" + style + "-" + theme + ".png"),
               fullPage: true
             });

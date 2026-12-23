@@ -71,3 +71,13 @@ The two extraction metrics are decoded from existing CodeQL BQRS results
 when retained; missing metrics are unknown, never zero. Notification levels
 and diagnostic IDs are counted without text or file paths. No full SARIF,
 locations, source fragments, flows, fingerprints or CodeQL DB are published.
+
+## Reading the coverage report
+
+Cargo dep-info includes templates, SQL, and other data. The Geiger report
+keeps their count separate from unscanned Rust. Missing package metrics,
+unknown paths, failed scans, and missing used workspace Rust units fail
+the job. Generated or dependency Rust gaps and parser failures leave the
+report explicitly partial and produce a workflow warning. Review the
+retained logs before drawing conclusions about the affected files.
+A completed analyzer job alone cannot establish complete coverage.

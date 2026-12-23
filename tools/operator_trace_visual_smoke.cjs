@@ -1,4 +1,5 @@
 'use strict';
+const { manualVisualReviewEnabled } = require('./manual_visual_review.cjs');
 const { chromium } = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -57,7 +58,7 @@ if (!password || password.length < 32) throw new Error('missing test-only operat
       const overflow = await page.evaluate(() =>
         document.documentElement.scrollWidth > document.documentElement.clientWidth + 1);
       if (overflow) throw new Error(label + ': overview horizontally overflows');
-      await page.screenshot({ path: path.join(output, label + '-operator-overview.png'), fullPage: true });
+      if (manualVisualReviewEnabled()) await page.screenshot({ path: path.join(output, label + '-operator-overview.png'), fullPage: true });
     }
     await page.setViewportSize({ width: 1280, height: 900 });
     response = await page.goto(origin + '/ops/traces');
@@ -105,7 +106,7 @@ if (!password || password.length < 32) throw new Error('missing test-only operat
       const overflow = await page.evaluate(() =>
         document.documentElement.scrollWidth > document.documentElement.clientWidth + 1);
       if (overflow) throw new Error(name + ': diagnostics page overflows horizontally');
-      await page.screenshot({ path: path.join(output, name + '-operator-trace.png'), fullPage: true });
+      if (manualVisualReviewEnabled()) await page.screenshot({ path: path.join(output, name + '-operator-trace.png'), fullPage: true });
     }
 
     response = await page.goto(origin + '/ops/traces?id=ffffffffffffffffffffffffffffffff');

@@ -8,6 +8,9 @@ use crate::services::library::{
 use crate::services::progress::ReadingPlace;
 use sqlx::{PgPool, Row};
 mod add_book;
+mod all_books;
+mod history;
+mod shelf;
 mod toc_window;
 
 #[derive(Clone)]
@@ -74,6 +77,9 @@ impl PgLibrary {
         Ok(())
     }
 
+    // Keep the original bookmark-only projection independent of additive
+    // preference fields. Historical FLOW acceptance and the existing JSON
+    // API rely on this contract; the native V10 shelf has its own projection.
     pub async fn list_books(
         &self,
         user_id: i64,
@@ -165,6 +171,30 @@ impl PgLibrary {
         limit: u16,
         after: Option<i64>,
     ) -> Result<crate::services::library::PurchasedOnlyBookPage, LibraryError> {
+        self.purchased_book_page(user_id, session_digest, limit, after, true)
+            .await
+    }
+
+    /// The acquisition tab includes bookmarked and unbookmarked purchases.
+    pub async fn purchased_books(
+        &self,
+        user_id: i64,
+        session_digest: &[u8; 32],
+        limit: u16,
+        after: Option<i64>,
+    ) -> Result<crate::services::library::PurchasedOnlyBookPage, LibraryError> {
+        self.purchased_book_page(user_id, session_digest, limit, after, false)
+            .await
+    }
+
+    async fn purchased_book_page(
+        &self,
+        user_id: i64,
+        session_digest: &[u8; 32],
+        limit: u16,
+        after: Option<i64>,
+        only_unbookmarked: bool,
+    ) -> Result<crate::services::library::PurchasedOnlyBookPage, LibraryError> {
         use crate::services::library::{PurchasedOnlyBook, PurchasedOnlyBookPage};
         if user_id <= 0
             || limit == 0
@@ -188,8 +218,8 @@ impl PgLibrary {
                AND active_session.token_hash=$2::bytea \
                AND active_session.revoked_at IS NULL AND active_session.expires_at>now() \
              WHERE l.user_id=$1 AND ($3::BIGINT IS NULL OR b.id<$3) \
-               AND NOT EXISTS (SELECT 1 FROM reader_library_items AS bookmark \
-                   WHERE bookmark.user_id=$1 AND bookmark.book_id=b.id) \
+               AND (NOT $5::boolean OR NOT EXISTS (SELECT 1 FROM reader_library_items AS bookmark \
+                   WHERE bookmark.user_id=$1 AND bookmark.book_id=b.id)) \
                AND (b.visibility='public' OR b.lifecycle_status='pending_deletion' \
                  OR (b.lifecycle_status='ordinary_deleted' AND b.ordinary_deleted_at IS NOT NULL)) \
                AND b.visibility_status='active' AND NOT b.admin_hold AND NOT b.is_deleted \
@@ -206,6 +236,7 @@ impl PgLibrary {
         .bind(session_digest.as_slice())
         .bind(after)
         .bind(i64::from(limit) + 1)
+        .bind(only_unbookmarked)
         .fetch_all(&self.pool)
         .await
         .map_err(|_| LibraryError::Unavailable)?;
@@ -522,5 +553,41 @@ impl PgLibrary {
             .then(|| items.last().map(|c| i64::from(c.chapter_no)))
             .flatten();
         Ok(SavedFreeChapterPage { items, next_cursor })
+    }
+}
+
+/// The homepage needs only boolean states of its already authorized release
+/// cards. Resolve the active account from the same statement as these private
+/// reads, not from an untrusted browser-supplied account ID.
+impl PgLibrary {
+    pub async fn home_update_states(
+        &self,
+        digest: &[u8; 32],
+        book_ids: &[i64],
+    ) -> Result<Vec<(i64, bool, bool)>, LibraryError> {
+        if book_ids.len() > 12 || book_ids.iter().any(|id| *id <= 0) {
+            return Err(LibraryError::Invalid);
+        }
+        if book_ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        sqlx::query_as(
+            "WITH actor AS MATERIALIZED (
+               SELECT u.id FROM sessions s JOIN users u ON u.id=s.user_id
+               WHERE s.token_hash=$2::bytea AND s.revoked_at IS NULL AND s.expires_at>now()
+                 AND u.account_state='active'
+             )
+             SELECT scope.id,
+               EXISTS(SELECT 1 FROM reader_book_positions p
+                      WHERE p.user_id=actor.id AND p.book_id=scope.id),
+               EXISTS(SELECT 1 FROM reader_library_items l
+                      WHERE l.user_id=actor.id AND l.book_id=scope.id)
+             FROM unnest($1::bigint[]) AS scope(id) CROSS JOIN actor",
+        )
+        .bind(book_ids)
+        .bind(digest.as_slice())
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|_| LibraryError::Unavailable)
     }
 }

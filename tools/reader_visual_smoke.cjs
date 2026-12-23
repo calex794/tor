@@ -1,7 +1,9 @@
+const { manualVisualReviewEnabled } = require('./manual_visual_review.cjs');
 const { chromium } = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
 const { assertSiteTheme, chooseSiteTheme, verifySiteThemeNavigation } = require('./site_theme_navigation.cjs');
+const { reviewPrivateMatrix } = require('./ui_private_matrix.cjs');
 
 const { performance } = require('node:perf_hooks');
 const timingScenario = 'tools/reader_visual_smoke.cjs';
@@ -96,7 +98,24 @@ async function inspect(page, name, where) {
     catalog:['compact'], toc:['book','compact'], book:['book','compact'],
     me:['page'], library:['page'], bookmarked:['page'], 'library-saved':['page'],
   };
-  if (headingRoles[where]) {
+  if (where === 'catalog' && await page.locator('.catalog-v5').count() === 1) {
+    // The approved V5 catalogue deliberately has no visible title row.
+    // Keep an accessible, named heading and verify its visually hidden geometry.
+    const heading = page.getByRole('heading', { level: 1, name: 'Каталог', exact: true });
+    assert(await heading.count() === 1, name + ': catalogue heading missing or duplicated');
+    assert(await page.locator('.catalog-v5').getAttribute('aria-labelledby') === 'catalog-title',
+      name + ': catalogue accessible name is not wired');
+    assert(await heading.getAttribute('id') === 'catalog-title', name + ': catalogue heading ID changed');
+    const hidden = await heading.evaluate(node => {
+      const css = getComputedStyle(node);
+      const rect = node.getBoundingClientRect();
+      return { position: css.position, overflow: css.overflow,
+        clipPath: css.clipPath, width: rect.width, height: rect.height };
+    });
+    assert(hidden.position === 'absolute' && hidden.overflow === 'hidden' &&
+      hidden.clipPath === 'inset(50%)' && hidden.width === 1 && hidden.height === 1,
+      name + ': catalogue accessible heading is not visually hidden ' + JSON.stringify(hidden));
+  } else if (headingRoles[where]) {
     const {assertHeadingRole}=require('./enot_typography_roles.cjs');
     await assertHeadingRole(page.locator('h1'),headingRoles[where],name+'/'+where);
     if(where==='me') {
@@ -104,12 +123,14 @@ async function inspect(page, name, where) {
       await assertHeadingRole(page.locator('#me-work-title'),['section'],name+'/dashboard-work');
     }
   }
-  const screenshotStarted = performance.now();
-  try {
-    await page.screenshot({ path: path.join(out, name + '-' + where + '.png'), fullPage: true });
-  } finally {
-    ioTotals.screenshot.count += 1;
-    ioTotals.screenshot.elapsedMs += performance.now() - screenshotStarted;
+  if (manualVisualReviewEnabled()) {
+    const screenshotStarted = performance.now();
+    try {
+      await page.screenshot({ path: path.join(out, name + '-' + where + '.png'), fullPage: true });
+    } finally {
+      ioTotals.screenshot.count += 1;
+      ioTotals.screenshot.elapsedMs += performance.now() - screenshotStarted;
+    }
   }
 }
 
@@ -502,14 +523,28 @@ async function inspect(page, name, where) {
       checkpoint = reportPhase('site_theme_navigation', name, checkpoint);
       await page.locator('#main').getByRole('link', { name: 'Моя библиотека' }).click();
       await page.waitForURL('**/me/library');
-      // UI-13: at 320 and 390px all four native GET tabs must fit without
+      // UI-13: at 320 and 390px all native GET tabs must fit without
       // hidden horizontal scrolling or a script-dependent overflow menu.
       const libraryTabs = page.getByRole('navigation', { name: 'Разделы библиотеки' });
       for (const checkWidth of (name === 'mobile' ? [390, 320] : [1440])) {
         await page.setViewportSize({ width: checkWidth, height });
         const navBox = await libraryTabs.boundingBox();
         assert(navBox, name + ': missing private library tabs');
-        for (const label of ['Читаю', 'Сохранено', 'Обновления', 'Куплено']) {
+        const sidebar = await page.locator('.library-v10__sidebar').boundingBox();
+        const results = await page.locator('.library-v10__main').boundingBox();
+        assert(sidebar && results, name + ': V10 library workspace missing');
+        assert(await libraryTabs.locator('.library-v10__nav-group').count() === 3,
+          name + ': library navigation groups missing');
+        if (checkWidth > 820) {
+          assert(sidebar.x + sidebar.width <= results.x + 1,
+            name + ': library desktop sidebar overlaps results');
+        } else {
+          assert(sidebar.y + sidebar.height <= results.y + 1,
+            name + ': library mobile navigation overlaps results');
+        }
+        assert(await page.locator('.library-v10__main > .library-display-controls').count() === 1,
+          name + ': layout choices must be in the results toolbar');
+        for (const label of ['Все книги', 'Продолжить чтение', 'Сохранено', 'Читаю', 'В планах', 'Прочитано', 'Отложено', 'Брошено', 'Новые главы', 'Избранное', 'История чтения', 'Приобретения']) {
           const tab = libraryTabs.getByRole('link', { name: label, exact: true });
           const box = await tab.boundingBox();
           assert(box && box.x >= navBox.x - 1 &&
@@ -542,6 +577,87 @@ async function inspect(page, name, where) {
       await page.waitForURL('**/me/library?view=saved');
       assert(await page.locator('#saved-books').getByRole('link', { name: 'Книга для браузерной приёмки', exact: true }).isVisible(),
         name + ': personal bookmark missing');
+      const shelfCard = page.locator('#saved-books .library-shelf-card').filter({
+        has: page.getByRole('link', { name: 'Книга для браузерной приёмки', exact: true })
+      });
+      const filterPanel = page.locator('details.library-v10__filter-panel');
+      const filterSummary = filterPanel.locator('summary');
+      assert(await filterPanel.count() === 1 && await filterPanel.getAttribute('open') === null,
+        name + ': default shelf filters must be collapsed');
+      assert(await filterSummary.isVisible(), name + ': native filter summary missing');
+      if (name === 'mobile') {
+        for (const checkWidth of [320, 390]) {
+          await page.setViewportSize({ width: checkWidth, height });
+          await page.evaluate(() => window.scrollTo(0, 0));
+          const box = await shelfCard.boundingBox();
+          assert(box && box.y < height - 20,
+            name + '/' + checkWidth + ': first saved card is pushed below the viewport');
+          await inspectLibraryNoOverflow(page, name + '/' + checkWidth + '/collapsed-filter');
+        }
+        await page.setViewportSize({ width, height });
+      }
+      await filterSummary.click();
+      assert(await filterPanel.getAttribute('open') !== null &&
+        await filterPanel.getByRole('form', { name: 'Фильтры сохранённых книг' }).isVisible(),
+        name + ': native filter disclosure did not open');
+      await inspectLibraryNoOverflow(page, name + '/expanded-filter');
+      await filterSummary.click();
+      assert(await filterPanel.getAttribute('open') === null, name + ': filters did not collapse');
+      const preferences = shelfCard.locator('.library-v10__preferences');
+      assert(await preferences.locator('select[name="reading_state"]').inputValue() === '',
+        name + ': legacy/new bookmark was assigned an invented reading state');
+      await preferences.locator('select[name="reading_state"]').selectOption('planned');
+      await preferences.getByRole('checkbox', { name: 'Избранное' }).check();
+      await preferences.getByRole('button', { name: 'Сохранить статус' }).click();
+      await page.waitForURL('**/me/library?view=saved');
+      assert(await shelfCard.locator('select[name="reading_state"]').inputValue() === 'planned',
+        name + ': explicit reading state not persisted');
+      assert(await shelfCard.getByRole('checkbox', { name: 'Избранное' }).isChecked(),
+        name + ': private favorite not persisted');
+      const cover = shelfCard.locator('.library-book-art');
+      const heartOff = cover.getByRole('button', { name: 'Убрать из избранного' });
+      assert(await heartOff.getAttribute('aria-pressed') === 'true',
+        name + ': saved cover heart must reflect the actual favorite');
+      await heartOff.click();
+      await page.waitForURL('**/me/library?view=saved');
+      assert(await shelfCard.locator('select[name="reading_state"]').inputValue() === 'planned',
+        name + ': favorite-only update changed reading state');
+      assert(!await shelfCard.locator('.library-v10__preferences').getByRole('checkbox', { name: 'Избранное' }).isChecked(),
+        name + ': favorite-only update not persisted');
+      await cover.getByRole('button', { name: 'Добавить в избранное' }).click();
+      await page.waitForURL('**/me/library?view=saved');
+      assert(await cover.getByRole('button', { name: 'Убрать из избранного' }).getAttribute('aria-pressed') === 'true',
+        name + ': favorite did not return');
+      await cover.getByRole('button', { name: 'Подписаться на обновления', exact: true }).click();
+      await page.waitForURL('**/me/library?view=saved');
+      assert(await cover.getByRole('button', { name: 'Отписаться от обновлений', exact: true }).getAttribute('aria-pressed') === 'true',
+        name + ': cover follow not persisted');
+      await cover.getByRole('button', { name: 'Отписаться от обновлений', exact: true }).click();
+      await page.waitForURL('**/me/library?view=saved');
+      assert(await cover.getByRole('button', { name: 'Подписаться на обновления', exact: true }).isVisible(),
+        name + ': cover unfollow not persisted');
+      const shelfFilters = page.getByRole('form', { name: 'Фильтры сохранённых книг' });
+      await libraryTabs.getByRole('link', { name: 'В планах', exact: true }).click();
+      await page.waitForURL('**/me/library?view=saved&shelf_state=planned');
+      assert(await shelfCard.isVisible() && await libraryTabs.getByRole('link', { name: 'В планах', exact: true }).getAttribute('aria-current') === 'page', name + ': state shortcut lost');
+      await libraryTabs.getByRole('link', { name: 'Избранное', exact: true }).click();
+      await page.waitForURL('**/me/library?view=saved&shelf_favorite=1');
+      assert(await filterPanel.getAttribute('open') !== null && await shelfFilters.isVisible(),
+        name + ': active filters must remain expanded');
+      assert(await shelfCard.isVisible() && await libraryTabs.getByRole('link', { name: 'Избранное', exact: true }).getAttribute('aria-current') === 'page', name + ': favorite shortcut lost');
+      await shelfFilters.getByRole('searchbox').fill('браузерной');
+      await shelfFilters.locator('select[name="shelf_state"]').selectOption('planned');
+      await shelfFilters.getByRole('checkbox', { name: 'Только избранное' }).check();
+      await Promise.all([
+        page.waitForResponse(r => r.url().includes('shelf_state=planned') && r.status() === 200),
+        shelfFilters.getByRole('button', { name: 'Найти' }).click()
+      ]);
+      assert(await shelfCard.isVisible(), name + ': filtered bookmark missing');
+      await inspectLibraryNoOverflow(page, name + '/filtered-shelf');
+      await shelfFilters.getByRole('link', { name: 'Сбросить' }).click();
+      await page.waitForURL('**/me/library?view=saved');
+      assert(await filterPanel.getAttribute('open') === null,
+        name + ': reset must restore compact filter state');
       await inspect(page, name, 'bookmarked');
       // UI-04: authenticated, script-free library layouts use a native GET
       // selector. Verify the same real bookmark and protected remove form.
@@ -576,18 +692,114 @@ async function inspect(page, name, where) {
         }));
         assert(widths.document <= widths.viewport + 1,
           name + ': library layout horizontal overflow ' + mode);
+        await reviewPrivateMatrix(page, { surface: 'library', variant: mode, width, out,
+          check: async (label, size) => {
+            const sidebar = await page.locator('.library-v10__sidebar').boundingBox();
+            const results = await page.locator('.library-v10__main').boundingBox();
+            assert(sidebar && results, label + ': library layout missing');
+            assert(size > 820 ? sidebar.x + sidebar.width <= results.x + 1 :
+              sidebar.y + sidebar.height <= results.y + 1, label + ': navigation overlaps results');
+            assert(await filterPanel.getAttribute('open') === null,
+              label + ': default filters must remain collapsed');
+            const first = await shelfCard.boundingBox();
+            assert(first && (size > 390 || first.y < height - 20),
+              label + ': first saved card below viewport');
+            await filterSummary.click();
+            try {
+              assert(await filterPanel.getAttribute('open') !== null &&
+                await shelfFilters.isVisible(), label + ': expanded filters missing');
+              const filterGeometry = await shelfFilters.evaluate(form => {
+                const bounds = node => {
+                  const { left, right, bottom } = node.getBoundingClientRect();
+                  return { left, right, bottom };
+                };
+                return {
+                  box: bounds(form),
+                  fields: ['shelf_q', 'shelf_state', 'shelf_age', 'shelf_sort']
+                    .map(key => bounds(form.elements.namedItem(key))),
+                  columns: getComputedStyle(form).gridTemplateColumns.split(/\s+/).length
+                };
+              });
+              assert(filterGeometry.columns === 2, label + ': filter grid must keep two columns');
+              const fields = filterGeometry.fields;
+              for (const [left, right] of [[fields[0], fields[1]], [fields[2], fields[3]]]) {
+                assert(left.right <= right.left + 1 &&
+                  Math.abs(left.bottom - right.bottom) <= 1 &&
+                  left.left >= filterGeometry.box.left - 1 &&
+                  right.right <= filterGeometry.box.right + 1,
+                  label + ': filter fields not aligned within the same row');
+              }
+              assert(await shelfFilters.getByRole('checkbox', { name: 'Только избранное' }).isVisible(),
+                label + ': favorite filter missing');
+              assert(await shelfFilters.getByRole('button', { name: 'Найти' }).isVisible() &&
+                await shelfFilters.getByRole('link', { name: 'Сбросить' }).isVisible(),
+                label + ': filter actions missing');
+            } finally {
+              if (await filterPanel.getAttribute('open') !== null) await filterSummary.click();
+              await page.evaluate(() => {
+                window.scrollTo({top: 0, left: 0, behavior: 'instant'});
+                return new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+              });
+            }
+            assert(await filterPanel.getAttribute('open') === null,
+              label + ': matrix must capture the default collapsed state');
+            assert(await shelfCard.isVisible(), label + ': saved book disappeared');
+            // Page-level overflow passes even when the title has only a
+            // single glyph per line. Measure this known fixture in all 24 states.
+            const cardLayout = await shelfCard.evaluate(card => {
+              const bounds = selector => card.querySelector(selector).getBoundingClientRect();
+              const title = bounds('h3');
+              const cover = bounds('.library-book-art');
+              const body = bounds('.library-shelf-card__body');
+              const action = bounds(':scope > form');
+              return {
+                titleWidth: title.width,
+                lines: title.height / parseFloat(getComputedStyle(card.querySelector('h3')).lineHeight),
+                besideCover: body.left >= cover.right - 1 && body.top < cover.bottom,
+                actionBelow: action.top >= body.bottom - 1
+              };
+            });
+            assert(cardLayout.titleWidth >= 120 && cardLayout.lines <= 4.1,
+              label + ': unreadable title ' + JSON.stringify(cardLayout));
+            assert((size > 360 && mode !== 'compact') || cardLayout.besideCover,
+              label + ': title must share the cover row');
+            assert(size > 360 || cardLayout.actionBelow,
+              label + ': remove action must follow the book details');
+            console.log('TOR_UI_SHELF ' + label + ' width=' + Math.floor(cardLayout.titleWidth) +
+              ' lines=' + Math.round(cardLayout.lines) + ' below=' + cardLayout.actionBelow);
+            assert(await page.locator('form[action="/me/library/1/remove"] input[name="csrf_token"]').count() === 1,
+              label + ': protected remove form missing');
+            assert(await layoutNav.locator('a[aria-current="true"]').count() === 1,
+              label + ': selected layout missing');
+          }
+        });
       }
       await timedGoto(page, base + '/me/library?view=saved');
       assert((await page.locator('section.library-v2')
         .getAttribute('data-tor-library-layout')) === 'standard',
         name + ': library did not restore saved native layout');
       checkpoint = reportPhase('library_bookmark', name, checkpoint);
+      const beforeRemoval = await page.request.get(base + '/api/v1/me/library');
+      assert(beforeRemoval.status() === 200 &&
+        (await beforeRemoval.json()).items.some(item => item.book_id === '1'),
+        name + ': expected persisted bookmark before removal');
+      const removal = page.waitForResponse(response =>
+        response.url().endsWith('/me/library/1/remove') &&
+        response.request().method() === 'POST');
       await page.getByRole('button', { name: 'Убрать из библиотеки' }).click();
+      assert((await removal).status() === 303, name + ': removal POST did not redirect');
       await page.waitForURL('**/me/library');
-      await page.getByRole('link', { name: 'Сохранено' }).click();
+      await libraryTabs.getByRole('link', { name: 'Сохранено', exact: true }).click();
       await page.waitForURL('**/me/library?view=saved');
-      assert(await page.getByText('Ваша книжная полка пока пуста').isVisible(),
-        name + ': bookmark removal failed');
+      assert(await page.locator('#saved-books').getByRole('heading', {
+        name: 'Пока нет сохранённых книг', exact: true
+      }).isVisible(), name + ': saved-tab empty state missing');
+      assert(await page.locator('#saved-books .library-shelf-card').count() === 0,
+        name + ': removed card still visible');
+      const afterRemoval = await page.request.get(base + '/api/v1/me/library');
+      assert(afterRemoval.status() === 200 &&
+        !(await afterRemoval.json()).items.some(item => item.book_id === '1'),
+        name + ': bookmark still exists in actor-scoped API after removal');
       // H-05/S006: an authenticated reader uses the existing PostgreSQL CAS
       // cursor through the public, themed chapter view. A guest has no token.
       await timedGoto(page, base + '/reader/101', { waitUntil: 'load' });
@@ -787,10 +999,18 @@ async function inspect(page, name, where) {
       assert(await page.getByRole('heading', { name: 'Начало истории' }).isVisible(), name + ': private reader heading missing');
       assert(await page.getByRole('button', { name: 'Сохранить после фрагмента 1' }).isVisible(), name + ': save control missing');
       await inspect(page, name, 'private-reader');
+      await reviewPrivateMatrix(page, { surface: 'reader', variant: 'private-free', width, out,
+        check: async label => {
+          assert(await page.getByRole('heading', { name: 'Начало истории' }).isVisible(),
+            label + ': private chapter heading missing');
+          assert(await page.getByRole('button', { name: 'Сохранить после фрагмента 1' }).isVisible(),
+            label + ': save control missing');
+        }
+      });
       await page.getByRole('button', { name: 'Сохранить после фрагмента 1' }).click();
       await page.waitForURL('**/read/101#p-1');
       await timedGoto(page, base + '/me/library');
-      assert(await page.getByRole('link', { name: 'Продолжить' }).isVisible(), name + ': resume card missing');
+      assert(await page.locator('#continue-reading').getByRole('link', { name: 'Продолжить', exact: true }).isVisible(), name + ': resume card missing');
       assert(await page.getByText('Фрагмент 1').isVisible(), name + ': saved anchor missing');
       // The fixture has no published cover slot: the server must not render an image.
       assert(await page.locator('.library-reading-card .library-book-art img').count() === 0,
@@ -799,7 +1019,7 @@ async function inspect(page, name, where) {
         name + ': missing cover must preserve the illustrated fallback');
       await inspect(page, name, 'library-saved');
       checkpoint = reportPhase('private_library', name, checkpoint);
-      await page.getByRole('link', { name: 'Продолжить' }).click();
+      await page.locator('#continue-reading').getByRole('link', { name: 'Продолжить', exact: true }).click();
       await page.waitForURL('**/read/101#p-1');
       assert(await page.getByRole('link', { name: 'Перейти к сохранённому месту' }).isVisible(), name + ': resume target missing');
 

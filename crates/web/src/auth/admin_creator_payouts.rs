@@ -106,23 +106,23 @@ fn render_request(
     let mut html = format!(
         r#"<article class="me-now-card">
         <h2>Заявка №{} — {}</h2>
-        <p>Получатель №{} · {} коп. · UTC {}</p>"#,
+        <p>Получатель №{} · {} PC · UTC {}</p>"#,
         row.id,
         label,
         row.user_id,
-        row.amount_minor,
+        crate::pc_amount::amount(row.amount_minor),
         pages::escape_html(&row.created_utc),
     );
     if allow_reject && row.state == "pending" {
         write!(
             html,
             r#"<form method="post" action="/odmen/finance/payouts/{}/reject"
-                autocomplete="off">
+                class="admin-form" autocomplete="off">
               <input type="hidden" name="csrf_token" value="{}">
               <label>Мотивировка отклонения
-                <textarea name="reason" maxlength="500" required></textarea>
+                <textarea class="ui-textarea" name="reason" maxlength="500" required></textarea>
               </label>
-              <button type="submit">Отклонить и освободить резерв</button>
+              <button type="submit" class="ui-button ui-button--ghost">Отклонить и освободить резерв</button>
               </form>"#,
             row.id,
             pages::escape_html(csrf),
@@ -133,18 +133,18 @@ fn render_request(
         write!(
             html,
             r#"<form method="post" action="/odmen/finance/payouts/{}/post"
-                autocomplete="off">
+                class="admin-form" autocomplete="off">
               <input type="hidden" name="csrf_token" value="{}">
               <label>Основание внутреннего списания
-                <textarea name="reason" maxlength="500" required></textarea>
+                <textarea class="ui-textarea" name="reason" maxlength="500" required></textarea>
               </label>
               <label>Текущий пароль администратора
-                <input type="password" name="current_password"
+                <input class="ui-input" type="password" name="current_password"
                        autocomplete="current-password" required>
               </label>
               <p>Действие создаёт внутреннюю проводку и списывает средства
               из единого кошелька. Банковский перевод не выполняется.</p>
-              <button type="submit">Создать внутреннюю проводку</button>
+              <button type="submit" class="ui-button">Создать внутреннюю проводку</button>
               </form>"#,
             row.id,
             pages::escape_html(csrf),
@@ -248,9 +248,9 @@ async fn quote(
     let body = format!(
         r#"<article class="me-now-card">
         <h2>Проверка заявки №{}</h2>
-        <p>Получатель №{} · сумма: {} коп.</p>
-        <p>Резерв других заявок: {} коп.</p>
-        <p>Доступно без резерва этой заявки: {} коп.</p>
+        <p>Получатель №{} · сумма: {} PC</p>
+        <p>Резерв других заявок: {} PC</p>
+        <p>Доступно без резерва этой заявки: {} PC</p>
         <p><strong>{verdict}</strong></p>
         <p>Предварительный расчёт, не подтверждение, списание или банковский
         перевод. При финансовом решении сервер обязан повторить проверку
@@ -259,9 +259,9 @@ async fn quote(
         <p><a href="/odmen/finance/payouts">К очереди заявок</a></p>"#,
         q.request_id,
         q.user_id,
-        q.amount_minor,
-        q.other_reserved_minor,
-        q.available_excluding_own_minor,
+        crate::pc_amount::amount(q.amount_minor),
+        crate::pc_amount::amount(q.other_reserved_minor),
+        crate::pc_amount::amount(q.available_excluding_own_minor),
     );
     shell(&body, &[])
 }
@@ -332,6 +332,10 @@ mod tests {
         let post_form = render_request(&row, "csrf", false, true);
         assert!(post_form.contains("action=\"/odmen/finance/payouts/9/post\""));
         assert!(post_form.contains("name=\"current_password\""));
+        assert!(post_form.contains("class=\"admin-form\""));
+        assert!(post_form.contains("class=\"ui-textarea\""));
+        assert!(post_form.contains("class=\"ui-input\""));
+        assert!(post_form.contains("class=\"ui-button\""));
         assert!(post_form.contains("name=\"csrf_token\""));
         assert!(!post_form.contains("name=\"amount_minor\""));
         assert!(post_form.contains("Банковский перевод не выполняется"));

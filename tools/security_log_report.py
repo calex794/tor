@@ -3,21 +3,26 @@
 from __future__ import annotations
 
 import argparse
-from collections import Counter, deque
-from datetime import datetime, timedelta, timezone
+from collections import Counter
+from datetime import datetime, timezone
+import gzip
 import ipaddress
 import json
 import math
 from pathlib import Path
 import sys
 
+from edge_log_window import MAX_LINE, MinuteWindow, summarize_edge
+
 FIELDS = {"ts", "ip", "method", "status", "route", "limiter", "rt"}
 ROUTES = {"other", "auth", "trap", "admin", "account", "reading", "discovery", "static"}
 METHODS = {"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "other"}
-MAX_LINES = 100_000
+MAX_SOURCES = 4096
 
 
 def parse_line(line: str) -> dict | None:
+    if len(line) > MAX_LINE:
+        return None
     parts = line.rstrip("\n").split(" ")
     if len(parts) != len(FIELDS):
         return None
@@ -31,6 +36,8 @@ def parse_line(line: str) -> dict | None:
         return None
     try:
         stamp = datetime.fromisoformat(fields["ts"])
+        if "%" in fields["ip"]:
+            return None
         ip = ipaddress.ip_address(fields["ip"])
         status = int(fields["status"])
         duration = float(fields["rt"])
@@ -58,16 +65,14 @@ def source_label(ip: ipaddress.IPv4Address | ipaddress.IPv6Address, *, full: boo
 
 
 def summarize(lines, *, now: datetime, minutes: int = 15, show_full_ip: bool = False) -> dict:
-    if now.tzinfo is None or not 1 <= minutes <= 24 * 60:
-        raise ValueError("Need an aware time and a window of 1..1440 minutes.")
-    lower = now - timedelta(minutes=minutes)
+    window = MinuteWindow(now, minutes)
     statuses, routes, limiter = Counter(), Counter(), Counter()
     suspects = Counter()
-    events = excluded = 0
+    events = untracked = 0
     for raw in lines:
         row = parse_line(raw)
-        if row is None or not lower <= row["ts"] <= now:
-            excluded += 1
+        minute = window.accept(row)
+        if minute is None:
             continue
         events += 1
         statuses[str(row["status"])] += 1
@@ -76,7 +81,12 @@ def summarize(lines, *, now: datetime, minutes: int = 15, show_full_ip: bool = F
         if (row["status"] in {403, 404, 429, 444}
                 or row["route"] == "trap"
                 or "REJECTED" in row["limiter"]):
-            suspects[source_label(row["ip"], full=show_full_ip)] += 1
+            minute["signals"] += 1
+            source = source_label(row["ip"], full=show_full_ip)
+            if source in suspects or len(suspects) < MAX_SOURCES:
+                suspects[source] += 1
+            else:
+                untracked += 1
     return {
         "schema": "tor.nginx_security_window.v1",
         "minutes": minutes,
@@ -88,34 +98,69 @@ def summarize(lines, *, now: datetime, minutes: int = 15, show_full_ip: bool = F
             {"source": key, "signals": hits}
             for key, hits in sorted(suspects.items(), key=lambda item: (-item[1], item[0]))[:10]
         ],
-        "outside_window_or_invalid_lines": excluded,
+        "outside_window_or_invalid_lines": window.invalid + window.outside,
+        "untracked_source_signals": untracked,
+        "candidate_ranking_complete": untracked == 0,
+        **window.report(),
         "note": "Signals are requests, not unique bots or proof of an attack.",
         "privacy": "Exact IPs shown only on explicit --show-full-ip.",
     }
 
 
+def log_lines(stream):
+    """Bound reads in bytes. Discard one entire overstated or torn record."""
+    while chunk := stream.readline(MAX_LINE + 1):
+        if len(chunk) > MAX_LINE or not chunk.endswith(b"\n"):
+            while chunk and not chunk.endswith(b"\n"):
+                chunk = stream.readline(MAX_LINE + 1)
+            yield ""
+        else:
+            yield chunk.decode("utf-8", errors="replace")
+
+
+def read_files(paths):
+    for path in paths:
+        opener = gzip.open if path.suffix == ".gz" else open
+        with opener(path, "rb") as stream:
+            yield from log_lines(stream)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--file", type=Path,
-                        default=Path("/var/log/nginx/tor-security.log"))
+    parser.add_argument("--file", type=Path)
+    parser.add_argument("--previous", type=Path, help="preceding, non-overlapping rotation (.gz allowed)")
+    parser.add_argument("--edge", action="store_true", help="read the address-free tor_edge_v1 JSON log")
     parser.add_argument("--minutes", type=int, default=15)
     parser.add_argument("--show-full-ip", action="store_true",
                         help="Sensitive: reveal exact source IPs to the local operator.")
     args = parser.parse_args()
+    if args.edge and args.show_full_ip:
+        parser.error("--edge has no IP data")
+    if args.file is None:
+        args.file = Path("/var/log/nginx/tor-edge.log" if args.edge else "/var/log/nginx/tor-security.log")
     if not 1 <= args.minutes <= 1440:
         print("TOR_SECURITY_REPORT_INVALID_WINDOW", file=sys.stderr)
         return 2
+    now = datetime.now(timezone.utc)
+    paths = [args.file]
     try:
-        with args.file.open(encoding="utf-8", errors="replace") as stream:
-            snapshot = list(deque(stream, maxlen=MAX_LINES))
-    except OSError:
+        if args.previous:
+            if args.previous.samefile(args.file):
+                parser.error("log inputs must be distinct")
+            paths.insert(0, args.previous)
+        lines = read_files(paths)
+        if args.edge:
+            result = summarize_edge(lines, now=now, minutes=args.minutes)
+        else:
+            result = summarize(lines, now=now, minutes=args.minutes, show_full_ip=args.show_full_ip)
+    except (OSError, EOFError):
         print("TOR_SECURITY_REPORT_CANNOT_READ_LOG", file=sys.stderr)
         return 2
-    result = summarize(snapshot, now=datetime.now(timezone.utc),
-                       minutes=args.minutes, show_full_ip=args.show_full_ip)
-    result["max_examined_lines"] = MAX_LINES
+    result["coverage"]["input_files"] = len(paths)
     json.dump(result, sys.stdout, ensure_ascii=False, indent=2)
     sys.stdout.write("\n")
+    if result["invalid_lines"] or result.get("forwarded_denials"):
+        return 1
     return 0
 
 

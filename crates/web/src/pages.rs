@@ -51,9 +51,10 @@ mod public_catalog;
 pub(crate) mod reader_toc_assets;
 mod seo_head;
 pub use public_catalog::{
-    catalog, catalog_search_observed, home, home_observed, CatalogPageQuery, PublicBookCard,
+    catalog, catalog_search_observed, home, home_observed, CatalogDisplay, CatalogPageQuery,
+    PublicBookCard,
 };
-pub(crate) use public_catalog::{day_popularity_section, low_exposure_section};
+pub(crate) use public_catalog::{completed_section, day_popularity_section, low_exposure_section};
 pub fn escape_html(value: &str) -> String {
     let mut escaped = String::with_capacity(value.len());
     for ch in value.chars() {
@@ -80,7 +81,7 @@ pub(super) fn layout_with_support_widget(
     let html = layout(title, description, content);
     Html(html.0.replace(
         "</body>",
-        "<script src=\"/assets/newboo-support-widget.js\" defer></script>\n</body>",
+        "<script src=\"/assets/support-widget.js\" defer></script>\n</body>",
     ))
 }
 fn layout_with_seo(
@@ -427,7 +428,7 @@ pub fn bookmark_prompt(book: &tor_reading::services::PublicBookPage, csrf: &str)
     )
 }
 
-mod library;
+pub(crate) mod library;
 pub use library::library_revision_cards;
 pub use library::my_library_with_updates_and_layers_and_purchased_only_selected;
 mod library_saved_free;
@@ -530,7 +531,7 @@ pub async fn paid_comments_script() -> impl IntoResponse {
             ),
             (header::CACHE_CONTROL, "public, max-age=3600"),
         ],
-        include_str!("../assets/newboo-paid-comments.mjs"),
+        include_str!("../assets/paid-comments.mjs"),
     )
 }
 

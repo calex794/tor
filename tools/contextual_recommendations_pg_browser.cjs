@@ -1,19 +1,16 @@
 "use strict";
+const { captureManualReview } = require('./manual_visual_review.cjs');
 // Real native forms, production background builder, live F/B/A gates and no analytics.
 const {chromium}=require('playwright');
 const {execFileSync}=require('node:child_process');
 const assert=require('node:assert/strict');
-const fs=require('node:fs');
-const path=require('node:path');
 const {performance}=require('node:perf_hooks');
 const db=process.env.APP_URL||'';
 const base=process.env.TOR_REC_BASE||'http://127.0.0.1:3108';
-const shots=process.env.TOR_REC_SHOTS||'/tmp/contextual-shots';
 const parsed=new URL(db);
 assert.equal(parsed.hostname,'127.0.0.1');assert.equal(parsed.port,'5432');
 assert.equal(parsed.pathname,'/tor_ci');assert.equal(parsed.protocol,'postgresql:');
 assert.match(base,/^http:\/\/127\.0\.0\.1:\d+$/);
-fs.mkdirSync(shots,{recursive:true});
 function sql(statement){return execFileSync('psql',['-XAtq','-v','ON_ERROR_STOP=1','--dbname',db,'-c',statement],{encoding:'utf8',env:{...process.env,PGOPTIONS:'-c statement_timeout=5000 -c lock_timeout=2000'}}).trim();}
 function number(statement){const value=Number(sql(statement));assert.ok(Number.isSafeInteger(value));return value;}
 const {optionalSnapshot,assertNoControls}=require('./collection_retirement_fixtures.cjs')(sql);
@@ -22,7 +19,7 @@ async function privateResponse(response,status=200){assert.equal(response.status
 async function submit(page,form){const [response]=await Promise.all([page.waitForResponse(r=>r.url()===base+PAGE&&r.request().method()==='POST'),form.getByRole('button').click()]);await privateResponse(response,303);await page.waitForURL(base+PAGE);}
 async function poll(page,id,seeds){
  // The production limit is per seed, whereas this waits for the entire catalogue.
- // Include its 2s page deadline, 250ms inter-page delay and 5s idle wake-up without
+ // Include its 2s page deadline, 250ms inter-page delay and up to 10s idle wait without
  // altering any runtime limit. A stalled cursor fails well before the hard ceiling.
  const budget=Math.min(600000,15000+(seeds+1)*2250);
  const started=performance.now();let progressed=started,cursor=-1n;
@@ -112,17 +109,22 @@ async function feed(context,seed){const response=await context.request.get(base+
    const hold=await vp.locator('[data-action="hold"] button').boundingBox();
    assert.ok(refresh && hold && refresh.height>=44 && hold.height>=44);
    assert.ok(hold.y-(refresh.y+refresh.height)>=8,'contextual actions need a visible gap');
-   await vp.screenshot({path:path.join(shots,`contextual-admin-${width}.png`),fullPage:true,animations:'disabled'});
-   await vp.locator(`[data-generation="${first}"]`).screenshot({path:path.join(shots,`contextual-version-${width}.png`)});
+   await captureManualReview(vp, process.env.TOR_REC_SHOTS || '/tmp/contextual-shots', `contextual-admin-${width}.png`, {fullPage:true,animations:'disabled'});
+   assert.ok(await vp.locator(`[data-generation="${first}"]`).isVisible(),'component must be visible');
    await vp.goto(base+`/books/${seed}`);await assertNoControls(vp);
    const block=vp.locator('[data-rec-panel]');assert.equal(await block.count(),1);
-   await block.screenshot({path:path.join(shots,`contextual-feed-${width}.png`)});
+   assert.ok(await block.isVisible(),'component must be visible');
    await visual.close();
   }
   // Real explicit user choice still filters only its own list.
   await page.goto(base+`/books/${seed}`);
   const card=page.locator('[data-rec-card]').filter({has:page.locator(`a[href="/books/${manual}"]`)});
-  await card.locator('form').getByRole('button').click();await page.waitForURL('**/me/recommendations');
+  assert.equal(await card.count(),1,'manual relation must survive thematic shelf rendering');
+  const controls=page.locator('[data-rec-panel] .book-detail-rec-preferences');
+  await controls.locator('summary').click();
+  const choice=controls.locator('form').filter({has:page.locator(`input[name="book_id"][value="${manual}"]`)});
+  assert.equal(await choice.count(),1,'manual recommendation must have an exact feedback command');
+  await choice.getByRole('button').click();await page.waitForURL('**/me/recommendations');
   assert.ok(!(await feed(admin,seed)).items.some(i=>Number(i.book_id)===manual));
   assert.ok((await feed(anonymous,seed)).items.some(i=>Number(i.book_id)===manual));
   // Removing a manual link is live; content may still qualify, but never with a stale manual reason.

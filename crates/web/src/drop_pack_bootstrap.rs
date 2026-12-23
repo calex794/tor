@@ -4,6 +4,7 @@ use super::auth_startup::FreeS3Startup;
 use std::env;
 #[cfg(feature = "s3-free")]
 use std::error::Error;
+use tor_web::worker_runtime::{self, Worker};
 
 /// Return the requested worker mode and whether the operator explicitly
 /// requested it. PACK-direct selection is still validated separately.
@@ -124,7 +125,7 @@ pub fn enabled(demo: bool) -> Result<bool, &'static str> {
         env::var("TOR_DROP_PACK_CUTOVER_ENABLED").as_deref() == Ok("1"),
     );
     #[cfg(feature = "s3-free")]
-    {
+    let result = {
         tor_web::free_pack_worker::runner::worker_opt_in(
             setting,
             demo,
@@ -132,16 +133,20 @@ pub fn enabled(demo: bool) -> Result<bool, &'static str> {
             env::var("TOR_AUTH_ENABLED").as_deref() == Ok("1"),
             env::var_os("TOR_FREE_S3_BUCKET").is_some(),
         )
-    }
+    };
     #[cfg(not(feature = "s3-free"))]
-    {
+    let result = {
         let _ = demo;
         match setting {
             None | Some("0") => Ok(false),
             Some("1") => Err("DROP worker requires --features s3-free"),
             Some(_) => Err("TOR_DROP_PACK_WORKER_ENABLED must be 0 or 1"),
         }
+    };
+    if result == Ok(false) {
+        worker_runtime::record_startup(Worker::DropPack, true, false, false);
     }
+    result
 }
 
 #[cfg(feature = "s3-free")]
@@ -183,12 +188,16 @@ pub fn planner_enabled(demo: bool, worker_enabled: bool) -> Result<bool, &'stati
         Err(env::VarError::NotPresent) => None,
         Err(_) => return Err("Invalid DROP planner setting"),
     };
-    match setting.as_deref() {
+    let result = match setting.as_deref() {
         None | Some("0") => Ok(false),
         Some("1") if !demo && worker_enabled => Ok(true),
         Some("1") => Err("DROP planner requires the authenticated private PACK worker"),
         Some(_) => Err("TOR_DROP_PACK_PLANNER_ENABLED must be 0 or 1"),
+    };
+    if result == Ok(false) {
+        worker_runtime::record_startup(Worker::DropPlanner, true, false, false);
     }
+    result
 }
 
 #[cfg(feature = "s3-free")]
@@ -231,7 +240,7 @@ pub fn cutover_enabled(demo: bool, worker_enabled: bool) -> Result<bool, &'stati
         Err(_) => return Err("Invalid DROP cutover setting"),
     };
     #[cfg(feature = "s3-free")]
-    {
+    let result = {
         tor_web::free_pack_worker::activation::cutover_opt_in(
             setting.as_deref(),
             demo,
@@ -241,16 +250,20 @@ pub fn cutover_enabled(demo: bool, worker_enabled: bool) -> Result<bool, &'stati
             env::var("TOR_FREE_PACK_READER_ENABLED").as_deref() == Ok("1"),
             worker_enabled,
         )
-    }
+    };
     #[cfg(not(feature = "s3-free"))]
-    {
+    let result = {
         let _ = (demo, worker_enabled);
         match setting.as_deref() {
             None | Some("0") => Ok(false),
             Some("1") => Err("DROP cutover requires --features s3-free"),
             Some(_) => Err("TOR_DROP_PACK_CUTOVER_ENABLED must be 0 or 1"),
         }
+    };
+    if result == Ok(false) {
+        worker_runtime::record_startup(Worker::DropActivation, true, false, false);
     }
+    result
 }
 
 /// Only when separately opted in. Do not apply database migrations at startup.

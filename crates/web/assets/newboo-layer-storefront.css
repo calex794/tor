@@ -11,7 +11,7 @@
 .layer-storefront-book__cover { display: flex; width: 40px; height: 52px; justify-content: center; align-items: center; overflow: hidden; border: 1px solid var(--border-color); border-radius: 8px; background: var(--bg-surface); color: var(--text-muted); font-weight: 900; }
 .layer-storefront-book__cover img { width: 100%; height: 100%; object-fit: cover; }
 .layer-storefront-book__title { min-width: 0; overflow: hidden; color: var(--text-main); font-size: 14px; font-weight: 850; text-overflow: ellipsis; white-space: nowrap; }
-.layer-storefront-offer { position: sticky; top: 92px; }
+.layer-storefront-offer { position: sticky; top: 92px; scroll-margin-top: 100px; }
 .layer-offer { display: grid; gap: 10px; margin-bottom: 16px; }
 .layer-offer__box { display: grid; gap: 8px; width: 100%; min-height: 120px; padding: 18px; border: 1px solid color-mix(in srgb, var(--primary-color) 28%, var(--border-color)); border-radius: var(--radius-lg); background: linear-gradient(135deg, color-mix(in srgb, var(--bg-surface) 88%, var(--primary-color)), var(--bg-surface)); color: inherit; text-align: left; text-decoration: none; }
 .layer-offer__box--button { min-height: 52px; cursor: pointer; font: inherit; font-weight: 850; transition: border-color .18s ease, box-shadow .18s ease, transform .18s ease; }
@@ -49,3 +49,17 @@
 .layer-cover__image { display:block; width:min(190px,100%); height:auto; aspect-ratio:2/3;
   object-fit:cover; border-radius:var(--radius-md); border:1px solid var(--border-color);
   margin:0 0 22px; box-shadow:0 8px 24px rgba(15,23,42,.12); }
+
+/* D2-02: package feedback is visually and semantically separate from payment. */
+.layer-feedback { margin-top: 20px; min-width: 0; }
+.layer-feedback__rating { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.layer-feedback__rating strong { color: var(--primary-color); font-size: 20px; font-variant-numeric: tabular-nums; }
+.layer-feedback__form { display: grid; justify-items: start; gap: 10px; margin: 16px 0; min-width: 0; }
+.layer-feedback__stars { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px; border: 1px solid var(--border-color); border-radius: 8px; min-width: 0; }
+.layer-feedback__stars label { display: inline-flex; align-items: center; gap: 4px; padding: 6px; cursor: pointer; }
+.layer-feedback__stars input { accent-color: var(--primary-color); }
+.layer-feedback__stars input:checked + span { color: var(--primary-color); }
+.layer-feedback__form textarea { box-sizing: border-box; width: 100%; max-width: 100%; resize: vertical; overflow-wrap: anywhere; }
+.layer-feedback__comment { border-top: 1px solid var(--border-color); padding: 12px 0; min-width: 0; }
+.layer-feedback__comment h3 { margin: 0 0 6px; overflow-wrap: anywhere; }
+.layer-feedback__comment p { white-space: pre-wrap; overflow-wrap: anywhere; }

@@ -40,7 +40,8 @@ class FlowExplicitChoices(unittest.TestCase):
         browser = read("tools/audience_pg_browser.cjs")
         self.assertIn("audience_intent_pg_helpers.cjs", browser)
         self.assertIn("intents.choices(readerPage,book,csrf,true)", browser)
-        self.assertIn("audience-intents-${width}.png", browser)
+        self.assertIn("intents.delta(intentBefore,await intents.snapshot(adminPage),1)", browser)
+        self.assertIn("getByTestId('audience-intents').isVisible()", browser)
         commands = (
             "cargo test -p tor-reading --test audience_pg",
             "cargo test -p tor-web --test audience_http_pg",

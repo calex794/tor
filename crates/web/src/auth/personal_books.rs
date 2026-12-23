@@ -132,14 +132,20 @@ fn page_form(
         "description"
     };
     let limit = if chapter { 500000 } else { 10000 };
+    let rows = if chapter { 18 } else { 5 };
     format!(
-        "<section class=\"section auth-section\"><div class=\"container\"><h1>{}</h1>\
-         <form method=\"post\" action=\"{}\">\
-         <label>Название<input name=\"title\" maxlength=\"200\" required value=\"{}\"></label>\
-         <label>{label}<textarea name=\"{field}\" maxlength=\"{limit}\">{}</textarea></label>\
-         <input type=\"hidden\" name=\"csrf_token\" value=\"{}\">\
-         <button class=\"button\" type=\"submit\">Сохранить</button></form>\
-         <p><a href=\"/personal-books\">Личные книги</a></p></div></section>",
+        r#"<section class="section tor-public-surface tor-personal"><div class="container">
+        <nav class="tor-public-breadcrumbs"><a href="/personal-books">Личные книги</a></nav>
+        <header class="ui-page-header"><div class="ui-page-header__content">
+        <h1 class="ui-page-header__title">{}</h1>
+        <p class="ui-page-header__text">Доступ только владельцу.</p></div></header>
+        <section class="tor-public-panel"><form class="auth-form tor-personal-form" method="post" action="{}">
+        <label>Название<input class="ui-input" name="title" maxlength="200" required value="{}"></label>
+        <label>{label}<textarea class="ui-textarea" name="{field}" maxlength="{limit}" rows="{rows}">{}</textarea></label>
+        <input type="hidden" name="csrf_token" value="{}">
+        <div class="ui-form-actions"><button class="ui-button ui-button--primary" type="submit">Сохранить</button>
+        <a class="ui-button ui-button--ghost" href="/personal-books">Личные книги</a></div>
+        </form></section></div></section>"#,
         escape_html(title),
         escape_html(action),
         escape_html(name),
@@ -147,29 +153,44 @@ fn page_form(
         escape_html(csrf)
     )
 }
+
 fn book_list(books: &[PersonalBook]) -> String {
     let mut out = String::from(
-        "<section class=\"section\"><div class=\"container\"><h1>Личные книги</h1>\
-         <p>Доступны только вам. Не публикуются в каталоге.</p>\
-         <p><a class=\"button\" href=\"/personal-books/new\">Создать личную книгу</a></p><ul>",
+        r#"<section class="section tor-public-surface tor-personal"><div class="container">
+        <nav class="tor-public-breadcrumbs"><a href="/me">Мой кабинет</a></nav>
+        <header class="ui-page-header"><div class="ui-page-header__content">
+        <h1 class="ui-page-header__title">Личные книги</h1>
+        <p class="ui-page-header__text">Доступны только вам. Не публикуются в каталоге.</p></div>
+        <a class="ui-button ui-button--primary" href="/personal-books/new">Создать личную книгу</a>
+        </header><div class="tor-collection-list">"#,
     );
+    if books.is_empty() {
+        out.push_str(r#"<p class="ui-empty-state">У вас пока нет личных книг.</p>"#);
+    }
     for book in books {
         write!(
             out,
-            "<li><a href=\"/personal-books/{}\">{}</a></li>",
+            r#"<article class="tor-collection-tile"><p class="tor-public-kicker">Личная книга</p>
+            <h2><a href="/personal-books/{}">{}</a></h2></article>"#,
             book.id,
             escape_html(&book.title)
         )
         .expect("HTML output");
     }
-    out.push_str("</ul><a href=\"/me\">Мой кабинет</a></div></section>");
+    out.push_str("</div></div></section>");
     out
 }
+
 fn book_details(book: &PersonalBook, chapters: &[PersonalChapterSummary]) -> String {
     let mut out = format!(
-        "<section class=\"section\"><div class=\"container\"><h1>{}</h1><p>{}</p>\
-         <p><a href=\"/personal-books/{}/edit\">Изменить книгу</a> · \
-         <a href=\"/personal-books/{}/chapters/new\">Добавить главу</a></p><ol>",
+        r#"<section class="section tor-public-surface tor-personal"><div class="container">
+        <nav class="tor-public-breadcrumbs"><a href="/personal-books">Все личные книги</a></nav>
+        <header class="tor-public-hero tor-personal-hero">
+        <div class="tor-public-heading"><p class="tor-public-kicker">Доступ только вам</p>
+        <h1>{}</h1><p class="tor-public-description">{}</p></div>
+        <div class="ui-form-actions"><a class="ui-button ui-button--ghost" href="/personal-books/{}/edit">Изменить книгу</a>
+        <a class="ui-button ui-button--primary" href="/personal-books/{}/chapters/new">Добавить главу</a></div>
+        </header><section class="tor-public-panel"><h2>Оглавление</h2><ol class="tor-personal-chapters">"#,
         escape_html(&book.title),
         escape_html(&book.description),
         book.id,
@@ -178,7 +199,7 @@ fn book_details(book: &PersonalBook, chapters: &[PersonalChapterSummary]) -> Str
     for chapter in chapters {
         write!(
             out,
-            "<li><a href=\"/personal-books/{}/chapters/{}\">{}. {}</a></li>",
+            r#"<li><a href="/personal-books/{}/chapters/{}">{}. {}</a></li>"#,
             book.id,
             chapter.id,
             chapter.chapter_no,
@@ -186,20 +207,27 @@ fn book_details(book: &PersonalBook, chapters: &[PersonalChapterSummary]) -> Str
         )
         .expect("HTML output");
     }
-    out.push_str("</ol><a href=\"/personal-books\">Все личные книги</a></div></section>");
+    out.push_str("</ol>");
+    if chapters.is_empty() {
+        out.push_str(r#"<p class="ui-empty-state">В книге пока нет глав.</p>"#);
+    }
+    out.push_str("</section></div></section>");
     out
 }
+
 fn chapter_detail(chapter: &PersonalChapter) -> String {
     format!(
-        "<section class=\"section\"><div class=\"container\"><h1>{}</h1>\
-         <pre class=\"reader-piece__text\">{}</pre>\
-         <p><a href=\"/personal-books/{}/chapters/{}/edit\">Редактировать главу</a> · \
-         <a href=\"/personal-books/{}\">Оглавление</a></p></div></section>",
+        r#"<section class="section tor-public-surface tor-personal tor-personal-reader"><div class="container reader-width">
+        <header class="ui-page-header"><div class="ui-page-header__content">
+        <p class="tor-public-kicker">Личная глава</p><h1 class="ui-page-header__title">{}</h1></div>
+        <div class="ui-form-actions"><a class="ui-button ui-button--ghost" href="/personal-books/{}/chapters/{}/edit">Редактировать главу</a>
+        <a class="ui-button ui-button--ghost" href="/personal-books/{}">Оглавление</a></div></header>
+        <article class="tor-public-panel"><pre class="reader-piece__text">{}</pre></article></div></section>"#,
         escape_html(&chapter.title),
-        escape_html(&chapter.content_markdown),
         chapter.book_id,
         chapter.id,
-        chapter.book_id
+        chapter.book_id,
+        escape_html(&chapter.content_markdown),
     )
 }
 async fn index(State(s): State<PersonalState>, headers: HeaderMap) -> Response {

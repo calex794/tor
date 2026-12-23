@@ -22,11 +22,13 @@ class SharedCoverBrowserActionTests(unittest.TestCase):
                                text.split("\n  author-cover:\n", 1)[1],
                                maxsplit=1)[0]
                 self.assertEqual(job.count(COVER_ACTION_CALL), 1)
+                self.assertNotIn("services:", job)
+                self.assertLess(job.index("ci_native_pg18.sh start"), job.index(COVER_ACTION_CALL))
+                self.assertGreater(job.index("ci_native_pg18.sh stop"), job.index(COVER_ACTION_CALL))
                 for required in (
-                    "    runs-on: ubuntu-24.04", "    timeout-minutes: 40",
-                    ("image: public.ecr.aws/docker/library/postgres:18"
-                              if filename == "tor-integration.yml" else "image: postgres:18"), "persist-credentials: false",
-                    "node-version: '22'", "PGHOST: 127.0.0.1",
+                    "    runs-on: ubuntu-26.04", "    timeout-minutes: 40",
+                    "run: bash tools/ci_native_pg18.sh start", "persist-credentials: false",
+                    "node-version: '22'", "PGHOST: 127.0.0.1", "key: native-pg18-ubuntu26-v1",
                     "TOR_TEST_S3_ENDPOINT: http://127.0.0.1:9000",
                 ):
                     self.assertIn(required, job)
@@ -38,6 +40,10 @@ class SharedCoverBrowserActionTests(unittest.TestCase):
                                 job.index("Diagnostic logs if the browser journey fails"))
                 self.assertIn("        if: failure()\n        run: |", job)
                 self.assertIn("        if: always()\n        uses: actions/upload-artifact@v4", job)
+                self.assertIn("      - name: Save real browser screenshots\n"
+                              "        if: always() && env.TOR_VISUAL_REVIEW == '1' && "
+                              "github.event_name == 'workflow_dispatch'\n"
+                              "        uses: actions/upload-artifact@v4", job)
                 self.assertIn("name: tor-owner-cover-real-pg-s3-390-1440", job)
                 self.assertIn("path: ${{ runner.temp }}/cover-browser-shots/*.png", job)
                 self.assertIn("retention-days: 14", job)

@@ -1,0 +1,118 @@
+{
+  "bundles": [
+    {
+      "route": "/assets/site.css",
+      "renderer": "crates/web/src/pages.rs",
+      "members": [
+        {
+          "file": "site.css",
+          "owner": "base layout and legacy shared components"
+        }
+      ]
+    },
+    {
+      "route": "/assets/site-ui.css",
+      "renderer": "crates/web/src/pages/appearance.rs",
+      "members": [
+        {
+          "file": "newboo-port.css",
+          "owner": "shared design tokens, navigation and site components"
+        },
+        {
+          "file": "newboo-home-carousel.css",
+          "owner": "homepage shelves and carousel interaction"
+        },
+        {
+          "file": "newboo-book-detail.css",
+          "owner": "book detail and table of contents"
+        },
+        {
+          "file": "newboo-comments.css",
+          "owner": "comments and discussions"
+        },
+        {
+          "file": "newboo-support-widget.css",
+          "owner": "support widget"
+        },
+        {
+          "file": "newboo-reader.css",
+          "owner": "reader presentation and controls"
+        },
+        {
+          "file": "newboo-archive-toc.css",
+          "owner": "archived reader table of contents"
+        },
+        {
+          "file": "newboo-layer-storefront.css",
+          "owner": "package storefront"
+        },
+        {
+          "file": "newboo-cover-picker.css",
+          "owner": "cover selection"
+        },
+        {
+          "file": "account-ui.css",
+          "owner": "account and author workspace"
+        },
+        {
+          "file": "author-layers.css",
+          "owner": "author package management"
+        },
+        {
+          "file": "newboo-library.css",
+          "owner": "reader library"
+        },
+        {
+          "file": "tor-appearance.css",
+          "owner": "site appearance modes and theme overrides"
+        },
+        {
+          "file": "tor-auth-dialog.css",
+          "owner": "authentication dialog"
+        },
+        {
+          "file": "admin-reports.css",
+          "owner": "administrator reporting"
+        },
+        {
+          "file": "tor-catalog-v5.css",
+          "owner": "catalogue"
+        },
+        {
+          "file": "author-properties.css",
+          "owner": "book property forms"
+        }
+      ]
+    },
+    {
+      "route": "/assets/surprise.css",
+      "renderer": "crates/web/src/auth/surprise_http.rs",
+      "members": [
+        {
+          "file": "surprise.css",
+          "owner": "optional surprise experience"
+        }
+      ]
+    }
+  ],
+  "existing_important": {
+    "newboo-home-carousel.css": [
+      "scroll-snap-type:none",
+      "display:none"
+    ],
+    "newboo-reader.css": [
+      "display:none",
+      "display:none"
+    ],
+    "site.css": [
+      "scroll-behavior:auto",
+      "transition:none",
+      "animation:none",
+      "margin-top:8px",
+      "color:#337150"
+    ],
+    "tor-appearance.css": [
+      "display:none"
+    ]
+  }
+}

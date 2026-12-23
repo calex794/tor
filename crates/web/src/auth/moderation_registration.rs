@@ -141,7 +141,7 @@ fn render(
             cards,
             r#"<details class="moderation-review-confirm" open>
             <summary>Проверить заявку на регистрацию книги #{book}</summary>
-            <p>Проверьте название и ревизию. Одобрение не публикует авторский черновик.</p>
+            <p>Сверьте название и ревизию. При отказе укажите, что нужно исправить. Одобрение не публикует авторский черновик.</p>
             <form method="post" action="/moderation/books/{book}/registration" class="admin-form">
               <input type="hidden" name="csrf_token" value="{token}">
               <input type="hidden" name="expected_revision" value="{rev}">
@@ -186,8 +186,11 @@ fn render(
               <a href="/moderation/books/deletions">Удаление ({deletions_count})</a>
               <a href="/moderation/books/control">Контроль</a>
             </nav>
-              <p><a href="/moderation/books/reviews">Журнал рассмотренных заявок</a>
-                · <a href="/moderation/books/alerts">Сигналы ожидания</a></p>
+              <nav class="mod-tools" aria-label="Дополнительные разделы модерации">
+                <a href="/moderation/books/reviews">Журнал рассмотренных заявок</a>
+                <a href="/moderation/books/alerts">Сигналы ожидания</a>
+                <a href="/moderation/layers/covers">Обложки пакетов</a>
+              </nav>
             {age_summary}
             <form method="get" action="/moderation/books/registrations" class="admin-report-filters">
               <div class="admin-report-field"><label for="registration-search">Поиск по названию или ID книги</label>
@@ -443,6 +446,9 @@ mod tests {
         assert!(!body.contains("<script>"));
         assert!(body.contains("Регистрация (1)"));
         assert!(body.contains("moderation-review-confirm"));
+        assert_eq!(body.matches("class=\"mod-tools\"").count(), 1);
+        assert!(body.contains("/moderation/books/alerts"));
+        assert!(body.contains("/moderation/layers/covers"));
         assert!(body.contains("name=\"q\""));
         assert!(body.contains("name=\"level\""));
         assert!(body.contains("name=\"wait\""));

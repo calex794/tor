@@ -83,7 +83,7 @@ pub fn layer_reader_shell(
                  <a class="text-link" href="/me/library">К библиотеке</a>
                </p>
              </div>
-             <script type="module" src="/assets/newboo-layer-reader.mjs"></script>
+             <script type="module" src="/assets/layer-reader.mjs"></script>
            </section>"#,
         csrf = escape_html(csrf),
         s3_origin = escape_html(s3_origin),
@@ -120,7 +120,7 @@ mod tests {
         assert!(html.contains("data-layer-toc-modal"));
         assert!(html.contains("data-layer-toc-close"));
         assert!(html.contains("data-toc-no=\"28\""));
-        assert!(html.contains("newboo-layer-reader.mjs"));
+        assert!(html.contains("/assets/layer-reader.mjs"));
         assert!(html.contains("https://private.example.test"));
         assert!(html.contains("&lt;script&gt;alert(1)&lt;/script&gt;"));
         assert!(!html.contains("<script>alert(1)</script>"));

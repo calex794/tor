@@ -1,3 +1,4 @@
+const { manualVisualReviewEnabled } = require('./manual_visual_review.cjs');
 // F-09/S052: Chromium proof of first-touch referral link, signup and private UI.
 const { setFixtureDisplayName } = require('./browser_profile_fixture.cjs');
 const { chromium } = require('playwright');
@@ -102,7 +103,7 @@ async function referralStats(page) {
       form: { csrf_token: 'invalid' },
     });
     assert(invalid.status() === 403, 'CSRF bypassed for referral creation');
-    await first.screenshot({
+    if (manualVisualReviewEnabled()) await first.screenshot({
       path: path.join(out, 'referrals-owner-desktop.png'), fullPage: true,
     });
 
@@ -215,7 +216,7 @@ async function referralStats(page) {
     }));
     assert(sizes.content <= sizes.viewport + 1 && sizes.body <= sizes.viewport + 1,
       'referral dashboard overflows mobile viewport: ' + JSON.stringify(sizes));
-    await first.screenshot({
+    if (manualVisualReviewEnabled()) await first.screenshot({
       path: path.join(out, 'referrals-owner-mobile.png'), fullPage: true,
     });
     console.log('F-09/S052 Chromium direct, public-book ?ref, first-touch and dashboard: PASS');

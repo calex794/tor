@@ -1,7 +1,7 @@
 // D-05/H: Layer CURRENT edition, using the same verified ciphertext +
 // browser WebCrypto implementation as pinned direct purchases. No purchase
 // progress, entitlement cache, signed URL or DEK is persisted.
-import * as paidReader from "/assets/newboo-paid-reader.mjs";
+import * as paidReader from "/assets/paid-reader.mjs";
 const { loadLegacyPaidText, loadSelectedPaidText, readerBlocks, startFlowReading } = paidReader;
 
 function requireValue(ok) {

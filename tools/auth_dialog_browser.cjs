@@ -1,3 +1,4 @@
+const { manualVisualReviewEnabled } = require('./manual_visual_review.cjs');
 // Real Chromium + PostgreSQL, using the ordinary account routes.
 const { chromium } = require('playwright');
 const assert = require('node:assert/strict');
@@ -38,19 +39,21 @@ async function assertMobileHeader(page, member, label) {
       r.left >= metrics.container.left - 1 && r.right <= metrics.container.right + 1),
       m + ' logo and controls touch or overflow');
     assert.ok(metrics.container.right <= metrics.viewport + 1, m + ' header outside viewport');
-    assert.equal(await page.locator('.site-header__auth a[href="/me/books"]').isVisible(), member);
-    if (member) {
-      assert.equal(await page.locator('.site-header__auth form[action="/logout"] button').isVisible(), true);
-    }
+    // The shared header keeps a compact profile slot; full member actions
+    // remain accessible in the native mobile disclosure.
+    assert.equal(await page.locator('.site-header__auth a.site-header__profile[href="/me"]').isVisible(), member);
+    assert.equal(await page.locator('.site-header__auth > a[href="/me/books"]').isVisible(), false);
+    assert.equal(await page.locator('.site-header__auth > form[action="/logout"]').isVisible(), false);
     const trigger = page.locator('.site-mobile-menu__trigger');
     await trigger.click();
+    assert.equal(await page.locator('.site-mobile-nav a[href="/me/books"]').isVisible(), member);
     assert.equal(await page.locator('.site-mobile-nav a[href="/me/books/new"]').isVisible(), member);
     assert.equal(await page.locator('.site-mobile-nav form[action="/logout"] button').isVisible(), member);
     assert.equal(await page.locator('.site-mobile-nav a[href="/login"]').isVisible(), !member);
     await trigger.click();
     assert.equal(await page.locator('.site-mobile-menu__panel').isVisible(), false);
     console.log('TOR_UI_MOBILE_HEADER ' + m);
-    if (shots) await page.screenshot({path: path.join(shots, 'mobile-header-' + label + '-' + width + '.png')});
+    if (manualVisualReviewEnabled() && (shots)) await page.screenshot({path: path.join(shots, 'mobile-header-' + label + '-' + width + '.png')});
   }
   await page.setViewportSize(initial);
 }
@@ -82,7 +85,7 @@ async function openDialog(page, mobile = false) {
     });
     const destination = base + '/books/1?dialog-test=1#main';
     const bookResponse = await desktop.goto(destination);
-    const integrity = await desktop.locator('script[src^="/assets/tor-auth-dialog.js"]').getAttribute('integrity');
+    const integrity = await desktop.locator('script[src^="/assets/auth-dialog.js"]').getAttribute('integrity');
     assert.match(integrity, /^sha256-[A-Za-z0-9+/]{43}=$/);
     await assertPinnedPublicCsp(bookResponse, [integrity], 'guest book');
     assert.ok(bookResponse.headers()['content-security-policy'].includes("connect-src 'self';"));
@@ -135,7 +138,7 @@ async function openDialog(page, mobile = false) {
     assert.equal(await dialog.locator('[data-auth-error]').isVisible(), false);
     assert.ok(await dialog.locator('input[name="csrf_token"]').inputValue() === csrf,
       'reopening modal invalidated an existing CSRF token');
-    if (shots) await desktop.screenshot({ path: path.join(shots, 'auth-dialog-desktop.png') });
+    if (manualVisualReviewEnabled() && (shots)) await desktop.screenshot({ path: path.join(shots, 'auth-dialog-desktop.png') });
     await dialog.getByRole('button', { name: 'Регистрация', exact: true }).click();
     await dialog.locator('form[action="/register"]').waitFor();
     assert.ok(await dialog.locator('input[name="csrf_token"]').inputValue() === csrf,
@@ -158,7 +161,13 @@ async function openDialog(page, mobile = false) {
     const registration = desktop.waitForResponse(r => r.url() === base + '/register' && r.request().method() === 'POST');
     await dialog.getByRole('button', { name: 'Создать учётную запись' }).click();
     assert.equal((await registration).status(), 204);
+    // BOOK-V14 moves the signed-in actions into an accessible disclosure.
+    const accountMenu = desktop.locator('.book-v14-account > summary');
+    await accountMenu.waitFor({ state: 'visible' });
+    await accountMenu.click();
     await desktop.locator('.site-header__auth a[href="/me"]').waitFor();
+    await desktop.locator('.book-v14-account form[action="/logout"] button').waitFor();
+    await accountMenu.click();
     assert.equal(desktop.url(), destination);
     assert.equal(await desktop.locator('#tor-auth-dialog').count(), 0);
     const signedBook = await desktop.reload();
@@ -205,7 +214,7 @@ async function openDialog(page, mobile = false) {
       return { width: bounds.width, height: bounds.height, viewport: innerWidth, screen: innerHeight };
     });
     assert.ok(dimensions.width <= dimensions.viewport && dimensions.height <= dimensions.screen);
-    if (shots) await mobile.screenshot({ path: path.join(shots, 'auth-dialog-mobile.png') });
+    if (manualVisualReviewEnabled() && (shots)) await mobile.screenshot({ path: path.join(shots, 'auth-dialog-mobile.png') });
     await login.getByLabel('Логин или электронная почта', { exact: true }).fill(email);
     await login.getByLabel('Пароль', { exact: true }).fill('wrong-password');
     const bad = mobile.waitForResponse(r => r.url() === base + '/login' && r.request().method() === 'POST');

@@ -1,3 +1,4 @@
+const { manualVisualReviewEnabled } = require('./manual_visual_review.cjs');
 // E-04/S013: real registration -> POST -> PostgreSQL -> reload -> keyboard reveal.
 // Runs after reader smoke's empty-discussion assertions, against its isolated tor_ci.
 const path = require('node:path');
@@ -39,7 +40,7 @@ module.exports = async function checkSpoilers(browser, base, out) {
       assert((await card.innerText()).includes('||незакрытый'), 'source unclosed-pair policy');
       await page.keyboard.press('Space');
       assert.equal(await secret.isVisible(), false, 'keyboard hide');
-      await page.screenshot({ path: path.join(out, `spoiler-${name}.png`), fullPage: true });
+      if (manualVisualReviewEnabled()) await page.screenshot({ path: path.join(out, `spoiler-${name}.png`), fullPage: true });
       const sizes = await page.evaluate(() => [document.documentElement.scrollWidth, innerWidth]);
       assert(sizes[0] <= sizes[1] + 1, 'no horizontal overflow');
       // No JavaScript required: guest can reveal the persisted public discussion.
@@ -76,7 +77,7 @@ module.exports = async function checkSpoilers(browser, base, out) {
         assert.equal(await reply.count(), 1);
         assert((await reply.innerText()).includes(`Ответ на комментарий №${parentId}`));
         assert.equal(await reply.locator('.comment-spoiler__content').isVisible(), false);
-        await replyPage.screenshot({ path: path.join(out, `reply-${name}.png`), fullPage: true });
+        if (manualVisualReviewEnabled()) await replyPage.screenshot({ path: path.join(out, `reply-${name}.png`), fullPage: true });
         const sizes = await replyPage.evaluate(() => [document.documentElement.scrollWidth, innerWidth]);
         assert(sizes[0] <= sizes[1] + 1, 'reply page no horizontal overflow');
         const replyId = (await reply.getAttribute('id')).replace('comment-', '');
@@ -85,7 +86,7 @@ module.exports = async function checkSpoilers(browser, base, out) {
         const link = inbox.locator(`a[href$="#comment-${replyId}"]`);
         assert.equal(await link.count(), 1, 'only parent author receives reply');
         assert(!(await inbox.innerText()).includes('скрытый ответ'), 'no spoiler copy in dashboard');
-        await page.screenshot({ path: path.join(out, `received-replies-${name}.png`), fullPage: true });
+        if (manualVisualReviewEnabled()) await page.screenshot({ path: path.join(out, `received-replies-${name}.png`), fullPage: true });
         await link.click();
         await page.waitForURL(`**#comment-${replyId}`);
         assert.equal(await page.locator(`#comment-${replyId}`).count(), 1);
@@ -142,7 +143,7 @@ module.exports = async function checkSpoilers(browser, base, out) {
           'answered item should already be read');
         await page.goto(base + '/me/inbox?filter=read');
         assert.equal(await page.locator(`a[href$="#comment-${replyId}"]`).count(), 1);
-        await page.screenshot({ path: path.join(out, `inbox-inline-${name}.png`), fullPage: true });
+        if (manualVisualReviewEnabled()) await page.screenshot({ path: path.join(out, `inbox-inline-${name}.png`), fullPage: true });
         const inboxSizes = await page.evaluate(() => [document.documentElement.scrollWidth, innerWidth]);
         assert(inboxSizes[0] <= inboxSizes[1] + 1, 'Inbox no horizontal overflow');
         await entry.getByRole('button', { name: 'Отметить непрочитанным', exact: true }).click();

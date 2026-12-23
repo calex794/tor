@@ -1,6 +1,7 @@
 //! DROP-05b: bounded, recoverable offline activation worker.
 //! An R4a candidate is already physically committed before this job begins.
 //! Only B's all-member activation CAS may mark the activation succeeded.
+use crate::worker_runtime::{self, Outcome, Worker};
 use std::time::Duration;
 
 use tokio::{
@@ -166,22 +167,36 @@ pub fn cutover_opt_in(
 pub fn start_background<S: FreeChapterStore + 'static>(
     worker: DropPackActivationWorker<S>,
 ) -> JoinHandle<()> {
+    worker_runtime::started(Worker::DropActivation);
     tokio::spawn(async move {
         let mut ticker = tokio::time::interval(Duration::from_secs(5));
         ticker.set_missed_tick_behavior(MissedTickBehavior::Delay);
         loop {
             ticker.tick().await;
+            let cycle = worker_runtime::cycle(Worker::DropActivation);
             let activated = tokio::time::timeout(Duration::from_secs(300), worker.run_one()).await;
-            match activated {
-                Ok(Ok(
-                    ActivationWorkerResult::Idle
-                    | ActivationWorkerResult::Activated
-                    | ActivationWorkerResult::AlreadyActive,
-                )) => (),
-                Ok(Ok(other)) => tracing::warn!(?other, "DROP activation attempt not completed"),
-                Ok(Err(error)) => tracing::warn!(?error, "DROP activation worker PG unavailable"),
-                Err(_) => tracing::warn!("DROP activation proof timed out; lease retry pending"),
-            }
+            let outcome = match activated {
+                Ok(Ok(ActivationWorkerResult::Idle)) => Outcome::Idle,
+                Ok(Ok(ActivationWorkerResult::Activated)) => Outcome::Progress,
+                Ok(Ok(ActivationWorkerResult::AlreadyActive)) => Outcome::Pending,
+                Ok(Ok(other)) => {
+                    tracing::warn!(?other, "DROP activation attempt not completed");
+                    match other {
+                        ActivationWorkerResult::Retried => Outcome::Retry,
+                        ActivationWorkerResult::Stale => Outcome::Pending,
+                        _ => Outcome::Failure,
+                    }
+                }
+                Ok(Err(error)) => {
+                    tracing::warn!(?error, "DROP activation worker PG unavailable");
+                    Outcome::Failure
+                }
+                Err(_) => {
+                    tracing::warn!("DROP activation proof timed out; lease retry pending");
+                    Outcome::Timeout
+                }
+            };
+            cycle.finish(outcome);
         }
     })
 }

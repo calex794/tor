@@ -113,6 +113,31 @@ stat() {
         return result
 
 
+    def test_admission_is_explicit_and_never_implicitly_trusts_proxy_headers(self):
+        for mode in ("off", "observe", "enforce"):
+            self.install(f"TOR_ADMISSION_MODE={mode}\n")
+            self.assertEqual(self.guard().returncode, 0)
+        self.install("TOR_ADMISSION_MODE=observe\nTOR_AUTH_TRUST_NGINX_REAL_IP=1\n")
+        self.assertEqual(self.guard().returncode, 0)
+        for setting in ("TOR_ADMISSION_MODE=yes", "TOR_AUTH_TRUST_NGINX_REAL_IP=2"):
+            self.install(setting + "\n")
+            self.assertNotEqual(self.guard().returncode, 0)
+
+    def test_private_admission_metrics_never_echo_bearer_in_diagnostics(self):
+        for token in ("t-" * 16, "r_" * 128, "x" * 31, "y" * 257, "x:" * 25):
+            valid = 32 <= len(token) <= 256 and ":" not in token
+            self.install(f"TOR_ADMISSION_MODE=observe\nTOR_METRICS_TOKEN={token}\n")
+            for mode in (False, True, "canonical"):
+                result = self.guard(diagnostic=mode)
+                self.assertNotIn(token, result.stdout + result.stderr)
+                self.assertEqual(result.returncode == 0, valid)
+        self.db.write_text(DB_LINE + "\nTOR_METRICS_TOKEN=" + "a" * 64 + "\n")
+        self.install("TOR_METRICS_TOKEN=" + "b" * 64 + "\n")
+        result = self.guard(diagnostic=True)
+        self.assertIn("duplicate-across-files", result.stderr)
+        for value in ("a" * 64, "b" * 64):
+            self.assertNotIn(value, result.stdout + result.stderr)
+
     def test_canonical_plan_is_read_only_and_preserves_full_managed_profile(self):
         values = {
             "TOR_SEO_MODE": "public",

@@ -2,6 +2,11 @@ name: TOR paid S3 grant end-to-end
 on:
   workflow_dispatch:
     inputs:
+      visual_review:
+        description: 'Capture masked reader screenshots for explicit design review'
+        type: boolean
+        required: false
+        default: false
       drop_u_reader_load:
         description: 'Opt in to the disposable DROP-U reader and scheduled opening load witness'
         required: false
@@ -12,6 +17,8 @@ on:
         required: false
         type: boolean
         default: false
+env:
+  TOR_VISUAL_REVIEW: ${{ github.event_name == 'workflow_dispatch' && inputs.visual_review && '1' || '0' }}
 permissions:
   contents: read
 concurrency:
@@ -23,6 +30,9 @@ jobs:
     with:
       caller: paid_e2e
   paid-private-e2e:
+    permissions:
+      contents: read
+      actions: read
     needs: select
     if: ${{ !cancelled() && (needs.select.result != 'success' || fromJSON(needs.select.outputs.suites || '{"paid_e2e":true}').paid_e2e) }}
     runs-on: ubuntu-24.04
@@ -108,9 +118,11 @@ jobs:
           TOR_TEST_S3_ACCESS_KEY: tor-chapter-ci-user
           TOR_TEST_S3_SECRET_KEY: tor-chapter-ci-secret-only
           TOR_PAID_E2E_LANE: ${{ matrix.lane }}
+          TOR_CI_PAID_E2E_PROFILE: ${{ needs.select.result == 'success' && needs.select.outputs.paid_profile || 'full' }}
           TOR_CI_PG_CONTAINER_ID: ${{ job.services.postgres.id }}
           TOR_CI_DROP_U_READER_LOAD: ${{ (matrix.lane == 'paid' && github.event_name == 'workflow_dispatch' && inputs.drop_u_reader_load) && '1' || '0' }}
           TOR_PAID_READER_SHOTS: ${{ runner.temp }}/tor-paid-reader-visual
+          TOR_CI_SMART_ABORT_TOKEN: ${{ matrix.lane == 'paid' && github.event_name == 'pull_request' && github.token || '' }}
         run: bash tools/ci_paid_e2e_acceptance.sh
       - name: Collect coverage after successful runtime acceptance
         if: ${{ success() && ((github.event_name == 'workflow_dispatch' && inputs.collect_coverage) || (github.event_name == 'pull_request' && contains(format('-{0}-', github.head_ref), '-test-coverage-'))) }}
@@ -128,7 +140,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Save masked real NEwBOO reader screenshots (1440/390, light/dark)
-        if: always()
+        if: always() && env.TOR_VISUAL_REVIEW == '1' && github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.lane == 'paid' && 'tor-s034-real-rust-reader-newboo-1440-390' || format('tor-paid-e2e-{0}-visual', matrix.lane) }}

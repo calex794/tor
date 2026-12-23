@@ -1,9 +1,11 @@
 'use strict';
+const { manualVisualReviewEnabled } = require('./manual_visual_review.cjs');
 // Visual evidence only, from real disposable PG HTTP fixtures.
 // Credentials remain in the child process; no URLs, cookie values, or HTML in logs.
 const assert=require('node:assert/strict');
 const fs=require('node:fs/promises');
 const path=require('node:path');
+const {assertStyledPostForms}=require('./enot_form_roles.cjs');
 const origin='http://127.0.0.1:3098';
 const allowed=new Set([
   '/odmen/storage/g09', '/odmen/storage/s3',
@@ -45,21 +47,24 @@ async function capturePage(page,id,actual,width,height){
   await page.setViewportSize({width,height});
   await page.emulateMedia({colorScheme:'light'});
   await page.evaluate(()=>window.scrollTo(0,0));
+  if(id==='/odmen/storage/g09'){
+    await assertStyledPostForms(page,'main form[method="post"][action^="/odmen/storage/g09/"]','g09-'+width);
+  }
   const out=process.env.TOR_ENOT_AUDIT_SHOTS;
   await fs.mkdir(out,{recursive:true});
   const slug=id.replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
   const filename='enot-special-'+(width===1440?'desktop':'mobile')+'-'+slug+'.png';
-  await page.screenshot({path:path.join(out,filename),fullPage:false,
+  if (manualVisualReviewEnabled()) await page.screenshot({path:path.join(out,filename),fullPage:false,
     mask:[page.locator('input[type=password]')],animations:'disabled',timeout:5000});
   // stderr: the S037 test consumes stdout as the exact confirmation form.
-  console.error('ENOT_UI_SPECIAL '+JSON.stringify({screen_id:'GET '+id,width,height,filename,result:'captured'}));
+  console.error('ENOT_UI_SPECIAL '+JSON.stringify({screen_id:'GET '+id,width,height,...(manualVisualReviewEnabled()?{filename}:{}),result:manualVisualReviewEnabled()?'captured':'layout_checked'}));
 }
 async function assertSharedStyles(page){
   const found=await page.evaluate(()=>{
     const links=[...document.querySelectorAll('link[rel=stylesheet]')];
     const loaded=links.filter(link=>link.sheet!==null).map(link=>new URL(link.href).pathname);
     return links.length===loaded.length
-      && ['/assets/site.css','/assets/newboo.css'].every(path=>loaded.includes(path));
+      && ['/assets/site.css','/assets/site-ui.css'].every(path=>loaded.includes(path));
   });
   assert.equal(found,true,'audit requires the loaded shared stylesheets');
 }

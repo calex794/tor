@@ -100,7 +100,7 @@ fn table(body: &mut String, report: &FlowHourlyReport) {
          <p>В каждой паре сначала текущий период, затем предыдущий. \
          На узком экране таблицу можно прокрутить по горизонтали.</p>\
          <div class=\"audience-hours-scroll\" tabindex=\"0\" role=\"region\" aria-label=\"Просмотры по каждому часу\">\
-         <table class=\"audience-hours-table\" data-testid=\"audience-hours-table\">\
+         <table class=\"audience-hours-table audience-hours-table--series\" data-testid=\"audience-hours-table\">\
          <caption>Сохранённые просмотры. «—» означает отсутствие сохранённого измерения, а не ноль.</caption>\
          <thead><tr><th rowspan=\"2\" scope=\"col\">Начало часа UTC<br>Текущий / предыдущий</th>",
     );

@@ -1,4 +1,5 @@
 'use strict';
+const { manualVisualReviewEnabled } = require('./manual_visual_review.cjs');
 const { setFixtureDisplayName } = require('./browser_profile_fixture.cjs');
 // BR-060: actual Chromium + Rust HTTP + disposable PostgreSQL, no route mocks.
 // Owner submits one password-confirmed deletion request; an independent site
@@ -492,7 +493,7 @@ async function checkViewport(page, screen) {
   const root = process.env.TOR_READER_SHOTS;
   if (root) {
     await fs.mkdir(root, { recursive: true });
-    await page.screenshot({
+    if (manualVisualReviewEnabled()) await page.screenshot({
       path: path.join(root, 'br060-archived-v1-' + screen + '.png'),
       fullPage: true,
     });

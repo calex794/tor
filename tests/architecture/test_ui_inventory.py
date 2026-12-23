@@ -2,12 +2,17 @@
 import csv
 import json
 import re
+import sys
 import unittest
 from collections import Counter
 from pathlib import Path
+from tempfile import TemporaryDirectory
+from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[2]
 INVENTORY = ROOT / "docs/ui/inventory"
+sys.path.insert(0, str(ROOT / "tools"))
+from ui_viewport_coverage import manifest, missing_pairs
 KINDS = {"api", "asset", "data", "image", "redirect", "service", "screen", "action_review"}
 STATUSES = {"not_reviewed", "static_review", "gap", "visual_review", "visual_gap"}
 KEYS = ("method", "template", "source", "handler")
@@ -63,6 +68,37 @@ class UiInventoryTests(unittest.TestCase):
                               .read_text(encoding="utf-8"))["routes"]
         self.routes = read_tsv("routes.tsv")
         self.screens = read_tsv("screens.tsv")
+
+    def test_viewport_manifest_covers_all_registered_screens(self):
+        self.assertEqual(len(self.screens), len(manifest()))
+
+    def test_design_review_tracks_capture_pairs_and_pins_reviewed_evidence(self):
+        reviews = read_tsv("approved-design-implementation.tsv")
+        self.assertCountEqual([row["screen_id"] for row in reviews],
+                              [row["screen_id"] for row in manifest()])
+        for row in reviews:
+            with self.subTest(screen=row["screen_id"]):
+                if row["visual_acceptance"] == "not_reverified":
+                    self.assertFalse(row.get("evidence_sha") or row.get("artifact_url"))
+                    continue
+                self.assertEqual(row["visual_acceptance"], "inspected_first_viewport")
+                self.assertRegex(row["evidence_sha"], r"^[0-9a-f]{40}$")
+                self.assertRegex(row["artifact_url"],
+                                 r"^https://github\.com/calex794/tor/actions/runs/[1-9]\d*/artifacts/[1-9]\d*$")
+
+    def test_viewport_index_requires_both_nonempty_entries_in_one_archive(self):
+        row = manifest()[0]
+        with TemporaryDirectory() as folder:
+            left, right = (Path(folder) / name for name in ("left.zip", "right.zip"))
+            with ZipFile(left, "w") as archive:
+                archive.writestr(row["desktop_png"], b"desktop")
+                archive.writestr(row["mobile_png"], b"")
+            with ZipFile(right, "w") as archive:
+                archive.writestr("shots/" + row["mobile_png"], b"mobile")
+            self.assertEqual(missing_pairs([row], [left, right]), [row["screen_id"]])
+            with ZipFile(right, "a") as archive:
+                archive.writestr("shots/" + row["desktop_png"], b"desktop")
+            self.assertEqual(missing_pairs([row], [left, right]), [])
 
     def test_registered_bindings_and_screen_records(self):
         self.assertEqual([], validate(self.ril, self.routes, self.screens))

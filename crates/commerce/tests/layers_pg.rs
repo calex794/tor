@@ -1,4 +1,6 @@
 //! D-05: real PostgreSQL contract; isolated tor_ci database only.
+#[path = "layers_pg/flow_sales.rs"]
+mod flow_sales;
 #[path = "layers_pg/layer_allocation.rs"]
 mod layer_allocation;
 #[path = "layers_pg/layer_commit_failure.rs"]
@@ -15,6 +17,8 @@ mod layer_create;
 mod layer_deleted_checkout;
 #[path = "layers_pg/layer_delivery.rs"]
 mod layer_delivery;
+#[path = "layers_pg/layer_feedback.rs"]
+mod layer_feedback;
 #[path = "layers_pg/layer_free_archive.rs"]
 mod layer_free_archive;
 #[path = "layers_pg/layer_full_archive_matrix.rs"]
@@ -179,6 +183,16 @@ async fn d_05_purchase_replay_and_next_term_do_not_double_charge() {
     .unwrap();
     assert_eq!(ledger_count, 2);
     assert!(repo.can_read_book(id(buyer), id(book)).await.unwrap());
+    flow_sales::assert_sales(
+        &pool,
+        layer,
+        tor_commerce::repositories::book_sales::LayerSalesPeriod {
+            prepaid: 2,
+            prepaid_minor: 500,
+            ..Default::default()
+        },
+    )
+    .await;
 }
 #[tokio::test]
 #[ignore = "requires disposable tor_ci PostgreSQL"]
@@ -370,6 +384,17 @@ async fn d_05_removed_books_are_accumulated_across_continuous_renewals() {
     assert!(term2_exists && term2_not_revoked);
     // P2 is paid but starts only when the P1 period would have ended.
     assert!(!repo.can_read_book(id(buyer), id(book)).await.unwrap());
+    flow_sales::assert_sales(
+        &pool,
+        layer,
+        tor_commerce::repositories::book_sales::LayerSalesPeriod {
+            prepaid: 2,
+            prepaid_minor: 400,
+            refund_revocations: 1,
+            ..Default::default()
+        },
+    )
+    .await;
 }
 #[tokio::test]
 #[ignore = "requires disposable tor_ci PostgreSQL"]
@@ -407,6 +432,16 @@ async fn d_05_lifetime_retains_future_versions_after_removal() {
             .await
             .unwrap();
     assert_eq!(term_kind, "lifetime");
+    flow_sales::assert_sales(
+        &pool,
+        layer,
+        tor_commerce::repositories::book_sales::LayerSalesPeriod {
+            lifetime: 1,
+            lifetime_minor: 200,
+            ..Default::default()
+        },
+    )
+    .await;
 }
 #[tokio::test]
 #[ignore = "requires disposable tor_ci PostgreSQL"]

@@ -1,0 +1,42 @@
+name: Cancel obsolete TOR PR checks
+on:
+  pull_request:
+    types: [closed]
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+
+permissions: {}
+concurrency:
+  # A newer full sweep also covers any pending sweep it replaces.
+  group: tor-closed-pr-${{ (github.event.pull_request.merged && github.ref == 'refs/heads/main' && 'sweep') || github.event.number || 'sweep' }}
+  cancel-in-progress: false
+
+jobs:
+  cleanup:
+    # Fork and Dependabot tokens cannot cancel runs. Leave those to the sweep.
+    if: >-
+      github.repository == 'calex794/tor' &&
+      (github.event_name == 'schedule' ||
+       (github.event.action == 'closed' &&
+        github.event.pull_request.head.repo.full_name == github.repository &&
+        github.actor != 'dependabot[bot]' &&
+        github.event.pull_request.user.login != 'dependabot[bot]'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: read
+      pull-requests: read
+    steps:
+      # Privileged metadata job. Never check out a PR ref, load a cache or run PR code.
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: refs/heads/main
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: /tools/ci_closed_pr.py
+      - name: Cancel only verified closed-PR checks
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          CLOSED_PR: ${{ github.event.number }}
+        run: python3 -I tools/ci_closed_pr.py --apply

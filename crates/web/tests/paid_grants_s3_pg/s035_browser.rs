@@ -67,7 +67,7 @@ pub(super) async fn checkout_and_verify(
     let quote = native_batch_post(app, book, buyer_cookie, csrf, &choose).await;
     assert_eq!(quote.status(), StatusCode::OK);
     let quote_html = html_body(quote).await;
-    assert!(quote_html.contains("Итого: 3,50 ₽"));
+    assert!(quote_html.contains("Итого: 3,50 PC"));
     assert!(quote_html.contains("Подтвердить покупку"));
     assert_eq!(
         scalar(
@@ -87,7 +87,8 @@ pub(super) async fn checkout_and_verify(
     assert_eq!(purchased.status(), StatusCode::OK);
     let receipt_html = html_body(purchased).await;
     assert!(receipt_html.contains("Покупка завершена"));
-    assert!(receipt_html.contains("2 глав куплено"));
+    assert!(receipt_html.contains("Приобретено глав — 2."));
+    assert!(receipt_html.contains("href=\"/me/purchases\">Мои приобретения</a>"));
     assert!(!receipt_html.contains(paid_marker));
     let purchase_id = scalar(
         url,

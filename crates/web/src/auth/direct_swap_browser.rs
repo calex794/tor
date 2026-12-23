@@ -19,12 +19,12 @@ use tor_commerce::{
     },
 };
 
-fn rub(minor: i64) -> String {
-    format!("{},{:02} ₽", minor / 100, minor % 100)
+fn pc_price(minor: i64) -> String {
+    format!("{} PC", crate::pc_amount::amount(minor))
 }
 fn shell(content: &str) -> axum::response::Html<String> {
     pages::layout("Обмен платных глав","Обмен неоткрытой купленной главы на другую главу того же автора.",
-        &format!("<section class=\"section auth-section\"><div class=\"container\"><div class=\"auth-card\"><p class=\"eyebrow\">Кабинет читателя</p><h1>Обмен главы</h1>{content}<p class=\"auth-card__footer\"><a href=\"/me/purchases\">Мои покупки</a></p></div></div></section>"))
+        &format!("<section class=\"section auth-section\"><div class=\"container\"><div class=\"auth-card\"><p class=\"eyebrow\">Кабинет читателя</p><h1>Обмен главы</h1>{content}<p class=\"auth-card__footer\"><a href=\"/me/purchases\">Мои приобретения</a></p></div></div></section>"))
 }
 fn error(status: StatusCode, message: &str) -> Response {
     private_response(
@@ -136,9 +136,9 @@ pub(super) async fn page(State(state): State<AuthState>, headers: HeaderMap) -> 
             pages::escape_html(&row.target_chapter)
         );
         let difference = if row.delta_minor >= 0 {
-            format!("доплата {}", rub(row.delta_minor))
+            format!("доплата {}", pc_price(row.delta_minor))
         } else {
-            format!("возврат разницы {}", rub(-row.delta_minor))
+            format!("возврат разницы {}", pc_price(-row.delta_minor))
         };
         write!(
             options,
@@ -202,11 +202,11 @@ pub(super) async fn submit(
             }
         };
         let delta = if quote.delta_minor > 0 {
-            format!("Доплата {}", rub(quote.delta_minor))
+            format!("Доплата {}", pc_price(quote.delta_minor))
         } else if quote.delta_minor < 0 {
             format!(
                 "На ваш внутренний счёт вернётся {}",
-                rub(-quote.delta_minor)
+                pc_price(-quote.delta_minor)
             )
         } else {
             "Без доплаты".to_owned()
@@ -220,7 +220,7 @@ pub(super) async fn submit(
           <input type=\"hidden\" name=\"source_price\" value=\"{}\"><input type=\"hidden\" name=\"target_price\" value=\"{}\">
           <input type=\"hidden\" name=\"command_key\" value=\"{}\">
           <button class=\"ui-button\" type=\"submit\">Подтвердить обмен</button></form><p><a href=\"/me/refunds/swap\">Отменить</a></p>",
-          rub(quote.source_price_minor),rub(quote.target_price_minor),
+          pc_price(quote.source_price_minor),pc_price(quote.target_price_minor),
           pages::escape_html(form.get("csrf_token").map(String::as_str).unwrap_or_default()),
           quote.source_purchase_id,quote.target_chapter_id,quote.target_version_id,
           quote.source_price_minor,quote.target_price_minor,generate_session_token());
@@ -249,18 +249,17 @@ pub(super) async fn submit(
         }
     };
     let detail = if receipt.delta_minor > 0 {
-        format!("Доплачено {}.", rub(receipt.delta_minor))
+        format!("Доплачено {}.", pc_price(receipt.delta_minor))
     } else if receipt.delta_minor < 0 {
-        format!("Возвращено {}.", rub(-receipt.delta_minor))
+        format!("Возвращено {}.", pc_price(-receipt.delta_minor))
     } else {
         "Обмен без доплаты.".to_owned()
     };
     let html = format!(
-        "<p role=\"status\">Глава обменена. {detail} Остаток на внутреннем счёте: {}.</p>
-        <p>{}</p><p><a class=\"ui-button\" href=\"/me/purchases\">Перейти к купленным главам</a></p>",
-        rub(receipt.balance_after),
+        "<p role=\"status\">Глава обменена. {detail} Остаток на внутреннем счёте: {}.</p>{}",
+        pc_price(receipt.balance_after),
         if receipt.replayed {
-            "Повторный запрос не списал деньги."
+            "<p>Повторный запрос не списал деньги.</p>"
         } else {
             ""
         }

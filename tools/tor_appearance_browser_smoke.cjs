@@ -1,3 +1,4 @@
+const { manualVisualReviewEnabled } = require('./manual_visual_review.cjs');
 // UI-01: exercise real server-rendered pages and appearance controls in Chromium.
 // Read-only presentation tests: never write a user account or open paid content.
 const { chromium } = require("playwright");
@@ -47,6 +48,99 @@ async function closeAppearancePicker(page, label) {
     label + ": appearance overlay still obscures page content");
 }
 
+// The shared skip link was underneath the header, with light ink on a
+// white background in dark mode. Check actual hit testing and paint colors.
+async function reviewSkipLink(page, label, keyboard = false) {
+  const result = await page.evaluate(keyboard => {
+    const link = document.querySelector("body > a.skip-link[href='#main']");
+    if (!link || !document.querySelector("main#main")) return { missing: true };
+    const previous = document.activeElement;
+    if (!keyboard) link.focus({ preventScroll: true });
+    try {
+      const rect = link.getBoundingClientRect();
+      const css = getComputedStyle(link);
+      const luminance = value => {
+        if (!/^rgb\(\d+, \d+, \d+\)$/.test(value)) return NaN;
+        const [r, g, b] = value.match(/\d+/g).map(v => {
+          const s = Number(v) / 255;
+          return s <= .04045 ? s / 12.92 : ((s + .055) / 1.055) ** 2.4;
+        });
+        return .2126 * r + .7152 * g + .0722 * b;
+      };
+      const ink = luminance(css.color), paper = luminance(css.backgroundColor);
+      return {
+        focused: document.activeElement === link && !!link.textContent.trim(),
+        visible: rect.left >= 0 && rect.top >= 0 && rect.right <= innerWidth &&
+          rect.bottom <= innerHeight && rect.height > 0 && rect.width > 0 &&
+          document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2) === link,
+        contrast: (Math.max(ink, paper) + .05) / (Math.min(ink, paper) + .05),
+        ring: css.outlineStyle !== "none" && parseFloat(css.outlineWidth) >= 2
+      };
+    } finally {
+      if (!keyboard) {
+        link.blur();
+        previous?.focus({ preventScroll: true });
+      }
+    }
+  }, keyboard);
+  assert(result.focused && result.visible && result.contrast >= 4.5 && (!keyboard || result.ring),
+    label + ": skip link " + JSON.stringify(result));
+}
+
+async function keyboardEntry(page, width) {
+  await page.keyboard.press("Tab");
+  await reviewSkipLink(page, "home-" + width, true);
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(() => location.hash === "#main", null, { timeout: 3000 });
+  await page.keyboard.press("Tab");
+  assert(await page.evaluate(() => !!document.activeElement?.closest("main#main")),
+    width + ": keyboard focus did not skip navigation");
+  console.log("TOR_UI_KEYBOARD home-" + width + " PASS");
+}
+
+// UI-03/04: use the existing server and browser session, not a second fixture.
+// Capture the actual first viewport; full-page evidence is already collected
+// by the original smoke test. Keep presentation changes out of book links.
+async function reviewMatrix(page, width, surface, setting, modes, restore) {
+  const links = () => page.locator("main a[href^='/books/']").evaluateAll(
+    nodes => nodes.map(node => node.getAttribute("href")).sort());
+  const baseline = await links();
+  assert(baseline.length > 0, surface + ": missing book links");
+  for (const mode of modes) {
+    await select(page, setting, mode);
+    for (const theme of ["light", "dark"]) {
+      await select(page, "theme", theme);
+      const label = surface + "-" + mode + "-" + theme + "-" + width;
+      await closeAppearancePicker(page, label);
+      await noOverflow(page, label);
+      await reviewSkipLink(page, label);
+      assert.deepEqual(await links(), baseline, label + ": presentation changed destinations");
+      assert.equal(await page.locator("main#main").count(), 1, label + ": main landmark");
+      assert.equal(await page.locator("main h1").count(), 1, label + ": page title");
+      const duplicates = await page.evaluate(() => {
+        const seen = new Set(), duplicate = new Set();
+        for (const node of document.querySelectorAll("[id]")) {
+          if (!node.id) continue;
+          if (seen.has(node.id)) duplicate.add(node.id);
+          seen.add(node.id);
+        }
+        return [...duplicate].sort();
+      });
+      assert.deepEqual(duplicates, [], label + ": duplicate rendered IDs");
+      if (out) {
+        if (manualVisualReviewEnabled()) await page.screenshot({
+          path: path.join(out, "tor-ui-matrix-" + label + ".png"),
+          fullPage: false, animations: "disabled"
+        });
+      }
+      console.log("TOR_UI_MATRIX " + label + " PASS");
+    }
+  }
+  await select(page, setting, restore.mode);
+  await select(page, "theme", restore.theme);
+  await closeAppearancePicker(page, surface + " restore");
+}
+
 (async () => {
   const browser = await chromium.launch({ headless: true });
   try {
@@ -54,6 +148,8 @@ async function closeAppearancePicker(page, label) {
       const page = await browser.newPage({
         viewport: { width, height: 900 }, deviceScaleFactor: 1, colorScheme: "dark"
       });
+      await open(page, "/");
+      await keyboardEntry(page, width);
       await open(page, "/");
       const picker = page.locator("[data-tor-appearance]");
       assert(await picker.isVisible(), width + ": switcher missing");
@@ -83,9 +179,11 @@ async function closeAppearancePicker(page, label) {
       await noOverflow(page, width + ": home minimal");
       if (out && (width === 390 || width === 1440)) {
         await closeAppearancePicker(page, width + ": home screenshot");
-        await page.screenshot({ path: path.join(out, "tor-ui-minimal-" + width + ".png"),
+        if (manualVisualReviewEnabled()) await page.screenshot({ path: path.join(out, "tor-ui-minimal-" + width + ".png"),
           fullPage: true });
       }
+      await reviewMatrix(page, width, "home", "style", ["showcase", "library", "minimal"],
+        { mode: "minimal", theme: "light" });
       await page.reload({ waitUntil: "networkidle" });
       assert.equal(await page.locator("html").getAttribute("data-tor-style"), "minimal",
         width + ": appearance not restored after reload");
@@ -126,13 +224,16 @@ async function closeAppearancePicker(page, label) {
       assert((await page.locator("[data-tor-appearance]").getAttribute("open")) === null,
         width + ": Escape must close picker");
       if (out && (width === 390 || width === 1440)) {
-        await page.screenshot({ path: path.join(out, "tor-ui-catalog-" + width + ".png"),
+        if (manualVisualReviewEnabled()) await page.screenshot({ path: path.join(out, "tor-ui-catalog-" + width + ".png"),
           fullPage: true });
       }
       await select(page, "theme", "system");
       assert.equal((await page.context().cookies(base))
         .filter(c => c.name === "tor-ui-theme-v1").length, 0,
       width + ": restoring system theme must clear appearance cookie");
+
+      await reviewMatrix(page, width, "catalog", "catalog", ["grid", "covers", "list"],
+        { mode: "list", theme: "system" });
 
       // BOOK-V14: one canonical book layout, independent of global style.
       // Preserve every server-owned action/link when switching the composition.
@@ -149,7 +250,10 @@ async function closeAppearancePicker(page, label) {
         .evaluateAll(nodes => nodes.map(node => node.getAttribute("href")));
       const compositions = [];
       for (const style of ["showcase", "library", "minimal"]) {
+        // Global style is configured on the catalog, not on the canonical book.
+        await open(page, "/catalog");
         await select(page, "style", style);
+        await open(page, detailHref);
         // A real first-screen capture must not have the appearance menu covering
         // the book. The earlier CI screenshots accidentally kept it open.
         await page.keyboard.press("Escape");
@@ -174,7 +278,7 @@ async function closeAppearancePicker(page, label) {
         await noOverflow(page, width + ": book " + style);
         if (out && (width === 390 || width === 1440)) {
           await closeAppearancePicker(page, width + "/" + style + ": book screenshot");
-          await page.screenshot({
+          if (manualVisualReviewEnabled()) await page.screenshot({
             path: path.join(out, "tor-ui-book-" + style + "-" + width + ".png"),
             fullPage: true
           });
@@ -182,6 +286,25 @@ async function closeAppearancePicker(page, label) {
       }
       assert.equal(new Set(compositions).size, 1,
         width + ": v14 book layout must remain the same for every site style");
+      const searchBox = await page.locator(".book-v14-header-search").boundingBox();
+      assert(searchBox && searchBox.width > 0, width + ": canonical header search missing");
+      assert.equal(await page.locator(".book-v14-header-search").getAttribute("action"), "/catalog");
+      assert.equal(await page.locator(".book-v14-footer__grid > *").count(), 3);
+      assert(!(await page.locator("[data-tor-appearance]").isVisible()),
+        width + ": global layout picker must not cover the canonical book");
+      const themeMenu = page.locator(".book-v14-theme");
+      assert(await themeMenu.locator("summary").isVisible(), width + ": native theme control missing");
+      for (const [label, value] of [["Светлая", "light"], ["Тёмная", "dark"], ["Системная", "system"]]) {
+        await themeMenu.locator("summary").click();
+        await themeMenu.getByRole("link", { name: label, exact: true }).click();
+        await page.waitForURL(base + detailHref);
+        assert.equal(await page.locator("html").getAttribute("data-tor-theme"), value,
+          width + ": native theme did not persist across reload");
+        const box = await page.locator(".book-v14-header-search").boundingBox();
+        assert(box && Math.abs(box.x - searchBox.x) < 1 && Math.abs(box.width - searchBox.width) < 1,
+          width + ": search moved when changing theme");
+        await noOverflow(page, width + ": native book theme " + value);
+      }
       await page.close();
     }
 

@@ -13,6 +13,7 @@ use tor_books::{
 };
 use tor_reading::{repositories::PgReader, services::ReadingError};
 pub mod achievement_consumer;
+pub mod admission;
 mod auth;
 pub use auth::security_retention::start as start_account_security_retention;
 mod auth_cookies;
@@ -21,7 +22,10 @@ mod author_chapter_images;
 mod author_chapter_pages;
 mod author_cover_http;
 mod author_pages;
+mod book_detail_collections;
 mod book_detail_http;
+mod book_detail_shell;
+mod book_detail_shelves;
 mod book_detail_toc;
 mod book_error_pages;
 mod book_follow_page;
@@ -49,6 +53,7 @@ pub mod flow_signal_worker;
 pub mod guest_prefix_worker;
 pub mod guest_reading_pilot;
 mod header_nav;
+mod header_search;
 mod homepage_updates;
 mod layer_reader_assets;
 mod layer_reader_pages;
@@ -90,6 +95,7 @@ mod pages;
 pub mod paid_author_assets;
 #[cfg(feature = "s3-paid")]
 pub mod paid_author_publish;
+mod pc_amount;
 pub mod release_version;
 #[cfg(feature = "s3-free")]
 pub use free_s3_router::router_with_postgres_reading_auth_free_s3;
@@ -385,6 +391,10 @@ fn make_router_with_paid_checkout(
     let public_pages = Router::new()
         .route("/", get(homepage_updates::page))
         .route("/catalog", get(catalog_http::catalog))
+        .route(
+            "/api/v1/search/suggestions",
+            get(header_search::suggestions),
+        )
         .route("/robots.txt", get(seo_http::robots_txt))
         .route("/sitemap.xml", get(seo_http::sitemap_xml))
         .route("/sitemaps/books/{bucket}", get(seo_http::sitemap_books))
@@ -407,11 +417,8 @@ fn make_router_with_paid_checkout(
             get(toc_window_http::book_toc_window),
         )
         .route("/api/v1/chapters/{id}/read", get(denied_reader_api))
-        .route("/assets/newboo-text-issues.js", get(text_issue_script))
-        .route(
-            "/assets/newboo-free-reader.js",
-            get(pages::free_reader_script),
-        )
+        .route("/assets/text-issues.js", get(text_issue_script))
+        .route("/assets/free-reader.js", get(pages::free_reader_script))
         .route("/favicon.ico", get(site_icons::favicon_ico))
         .route("/favicon.svg", get(site_icons::favicon_svg))
         .route("/favicon-32x32.png", get(site_icons::favicon_png))
@@ -419,35 +426,26 @@ fn make_router_with_paid_checkout(
         .route("/icon-192.png", get(site_icons::android_icon))
         .route("/site.webmanifest", get(site_icons::manifest))
         .route(
-            "/assets/newboo-free-s3-reader.js",
+            "/assets/free-s3-reader.js",
             get(pages::free_s3_reader_script),
         )
         .route(
-            "/assets/newboo-free-progress-s3.js",
+            "/assets/free-progress-s3.js",
             get(pages::free_s3_progress_script),
         )
         .route("/assets/site.css", get(pages::stylesheet))
-        .route("/assets/tor-appearance.js", get(pages::appearance_script))
-        .route("/assets/tor-home-order.js", get(pages::home_order_script))
-        .route("/assets/newboo.css", get(pages::newboo_stylesheet))
+        .route("/assets/appearance.js", get(pages::appearance_script))
+        .route("/assets/home-order.js", get(pages::home_order_script))
+        .route("/assets/site-ui.css", get(pages::newboo_stylesheet))
+        .route("/assets/paid-reader.mjs", get(pages::paid_reader_script))
         .route(
-            "/assets/newboo-paid-reader.mjs",
-            get(pages::paid_reader_script),
-        )
-        .route(
-            "/assets/newboo-paid-comments.mjs",
+            "/assets/paid-comments.mjs",
             get(pages::paid_comments_script),
         )
+        .route("/assets/layer-reader.mjs", get(layer_reader_assets::script))
+        .route("/assets/cover-picker.js", get(pages::cover_picker_script))
         .route(
-            "/assets/newboo-layer-reader.mjs",
-            get(layer_reader_assets::script),
-        )
-        .route(
-            "/assets/newboo-cover-picker.js",
-            get(pages::cover_picker_script),
-        )
-        .route(
-            "/assets/newboo-chapter-import.js",
+            "/assets/chapter-import.js",
             get(chapter_import_assets::script),
         )
         .route(
@@ -482,6 +480,7 @@ fn make_router_with_paid_checkout(
     let rec_runtime = follow_control.as_ref().map(|control| {
         let (accounts, cookies) = control.browser_context();
         recommendation_http::Runtime::new(accounts.clone(), cookies.clone())
+            .with_covers(covers.clone())
     });
     let editorial = editorial_http::display::configured(postgres.as_ref(), follow_control.as_ref());
     let optional_home_shelves = homepage_updates::optional_shelves::configured(postgres.as_ref());

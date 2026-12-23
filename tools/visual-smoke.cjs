@@ -1,3 +1,4 @@
+const { manualVisualReviewEnabled } = require('./manual_visual_review.cjs');
 const { chromium } = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -13,13 +14,13 @@ const path = require('node:path');
         if (!response || response.status() !== 200) throw new Error(name + ': ' + url + ' HTTP != 200');
         if (!(await page.locator('h1').isVisible())) throw new Error(name + ': ' + url + ' missing visible h1');
         if (!(await page.locator('.site-logo').isVisible())) throw new Error(name + ': missing NEwBOO brand logo');
-        if (!(await page.locator('link[href="/assets/newboo.css"]').count())) throw new Error(name + ': missing NEwBOO design CSS');
+        if (!(await page.locator('link[href="/assets/site-ui.css"]').count())) throw new Error(name + ': missing NEwBOO design CSS');
         const dims = await page.evaluate(() => ({
           scroll: document.documentElement.scrollWidth,
           viewport: document.documentElement.clientWidth,
         }));
         if (dims.scroll > dims.viewport + 1) throw new Error(name + ': ' + url + ' horizontal overflow: ' + JSON.stringify(dims));
-        await page.screenshot({ path: path.join(out, name + '-' + label + '.png'), fullPage: true });
+        if (manualVisualReviewEnabled()) await page.screenshot({ path: path.join(out, name + '-' + label + '.png'), fullPage: true });
       }
       if (name === 'mobile') {
         await page.goto('http://127.0.0.1:3099/catalog');
@@ -31,7 +32,7 @@ const path = require('node:path');
       await page.close();
     }
     const page = await browser.newPage();
-    const css = await page.request.get('http://127.0.0.1:3099/assets/newboo.css');
+    const css = await page.request.get('http://127.0.0.1:3099/assets/site-ui.css');
     if (!css.ok() || !(await css.text()).includes('--primary-color: #4f46e5'))
       throw new Error('NEwBOO design tokens not served');
     const logo = await page.request.get('http://127.0.0.1:3099/assets/brand/pandaolate-header.png');
@@ -50,7 +51,7 @@ const path = require('node:path');
       { stdio: 'inherit', env: process.env });
     if (result.error) throw result.error;
     if (result.status !== 0) throw new Error('UI-01 Chromium appearance acceptance failed');
-    console.log('Visual smoke PASS: desktop + mobile, 8 screenshots, no horizontal overflow');
+    console.log('Visual smoke PASS: desktop + mobile, no horizontal overflow');
   } finally {
     await browser.close();
   }

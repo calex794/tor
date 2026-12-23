@@ -15,3 +15,29 @@ Fixture-specific fourth pass (candidate): 18 previously unreviewed GET screens t
 Fifth capture pass (candidate): 10 remaining types using the existing disposable author/reader fixtures. Four owner package pages use an unpublished draft only. S034 captures the real checkout GET before confirmation; S048 samples the illustrated chapter form on its paid author server; D05 samples the real loaded FREE and PAID historical Layer readers with protected body masked. Team creation uses the already registered synthetic recipient; one invitation is created, captured at 1440/390 and left pending, no accept or external delivery. The observed capture validates exact GET/POST response and route and never logs token URLs. No new runtime changes, no offers or real payments. Other special routes (package storefront, swap, admin detail pages, storage, comment report, mail activation) still require their own fixture evidence.
 
 Sixth capture pass (candidate): eight remaining GET types: actual public storefront, S037 swap form, S036 buyer refund details, four E08 admin-mail details, and S049 free-comment report. The existing PostgreSQL fixtures serve the exact live router over loopback. The admin-mail capture performs one authenticated read per route and resizes the same page twice; assertions explicitly account for two additional append-only audit rows before role/session revocation. Screenshots are saved in a dedicated per-shard artifact, with password inputs masked; no submitted forms, new money movement, credentials or URLs in capture logs. The original security and money assertions remain. Storage and mail activation require separate real feature/loopback transport fixtures. CI pending.
+
+## 21 DECEMBER viewport evidence
+
+`viewport-captures.tsv` pairs each registered screen with desktop and mobile
+PNG names from the existing browser journeys. Check a single Integration CI
+run with `python3 tools/ui_viewport_coverage.py /path/to/one-run/*.zip`.
+Use the reader, public, cover, operator, paid/free, both REC browser lanes
+and both ENOT special screen archives together. Only the ZIP directories
+are inspected. Both nonempty entries must occur together in an archive.
+This measures screenshot availability. It does not certify pixels, roles,
+error cases, theme parity or the estimates in `screens.tsv`.
+
+For the chapter order GET use the light chapter actions images captured
+before the preview POST. Reading and commerce reports each reuse one
+authorized response resized to both widths. Their table headers, keyboard
+focus, scroll containment and differences between owner and administrator
+columns are checked in Chromium, including denial after administrator
+revocation. No account or role is added for these checks.
+
+## On-demand visual evidence
+
+The viewport capture registry records screenshots used for deliberate design review.
+Ordinary push/PR checks no longer produce these artifacts. For a fresh inventory,
+manually dispatch TOR integration CI with `visual_review=true`; alternatively
+run the appropriate dedicated manual visual suite. This is separate from release
+acceptance and does not deploy to the VPS. See [browser capture policy](../../infra/browser-capture-policy.md).
