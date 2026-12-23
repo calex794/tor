@@ -120,7 +120,7 @@ function exactSql() {
 
 function explain(db, sql, query, actor, id, filter, boundary, phase, depth) {
   const digest = sql("SELECT encode(token_hash,'hex') FROM sessions WHERE user_id="+id+
-    ' AND revoked_at IS NULL ORDER BY id DESC LIMIT 1;');
+    ' AND revoked_at IS NULL AND expires_at>now() ORDER BY expires_at DESC LIMIT 1;');
   assert.match(digest,/^[0-9a-f]{64}$/,'synthetic session missing');
   const args = ["decode('"+digest+"','hex')", boundary || 'NULL',
     '9223372036854775807','9223372036854775807',"'"+filter+"'"].join(',');
