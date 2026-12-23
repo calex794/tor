@@ -80,6 +80,22 @@ async function assertAccountDropdown(page, label) {
     label + ': popover outside viewport ' + JSON.stringify(bounds));
   assert.ok(Math.abs(bounds.x + bounds.width - (button.x + button.width)) <= 2,
     label + ': popover not aligned to trigger');
+  const spacing = await menu.evaluate(node => {
+    const panel = node.getBoundingClientRect();
+    const textRects = Array.from(node.querySelectorAll('.site-account-menu__item'), item => {
+      const range = document.createRange();
+      range.selectNodeContents(item);
+      return range.getBoundingClientRect();
+    });
+    return {
+      rightGap: panel.right - Math.max(...textRects.map(rect => rect.right)),
+      overflow: node.scrollWidth - node.clientWidth,
+    };
+  });
+  // Allow the existing row/panel padding and a native vertical scrollbar,
+  // but no large unused column beyond the longest menu label.
+  assert.ok(spacing.rightGap >= 8 && spacing.rightGap <= 36 && spacing.overflow <= 1,
+    label + ': account menu is not fitted to its labels ' + JSON.stringify(spacing));
   await page.keyboard.press('Escape');
   await menu.waitFor({state:'hidden'});
   await trigger.click();
