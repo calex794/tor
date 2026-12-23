@@ -68,6 +68,27 @@ fn local_v4_v6_version_integrity_and_schema() {
         assert_eq!(loc.country_code.as_deref(), Some("ZZ"));
         assert_eq!(loc.organization.as_deref(), Some("Fixture"));
     }
+    // The full aggregate uses the same local lookup for IPv4 and IPv6.
+    use tor_security::{
+        domain::{Network, Networks},
+        services::{intelligence::Intelligence, logs::timestamp, window::Window},
+    };
+    let networks = Networks::parse(r#"{"64512":"HOSTING"}"#).unwrap();
+    let window = Window::new(timestamp("2026-12-20T12:00:00Z").unwrap(), 1440, 1).unwrap();
+    let mut report = Intelligence::new(window, Some(&geo), &networks);
+    for address in ["192.0.2.1", "2001:db8::1"] {
+        report.ingest(&format!(
+            "ts=2026-12-20T11:59:30Z ip={address} method=GET status=200 route=reading limiter=- rt=0.07\n"
+        ));
+    }
+    let report = report.finish();
+    assert_eq!(report.db_epoch, Some(42));
+    assert_eq!(report.breakdown.by_country["ZZ"].requests, 2);
+    assert_eq!(report.breakdown.by_network[&Network::Hosting].requests, 2);
+    let asn = &report.breakdown.by_asn["AS64512"];
+    assert_eq!(asn.organization.as_deref(), Some("Fixture"));
+    assert_eq!(asn.totals.requests, 2);
+    assert_eq!(report.distinct_sources, Some(2));
     for bad in [
         mmdb("wrong", true),
         mmdb("ipinfo test lite", false),

@@ -13,6 +13,7 @@ use tor_security::{
     domain::{Geo, Networks},
     services::{
         input,
+        intelligence::Intelligence,
         logs::timestamp,
         report::{Edge, Security},
         window::Window,
@@ -20,6 +21,8 @@ use tor_security::{
 };
 
 const HELP:&str="tor-security legacy [--edge | --show-full-ip] [--file FILE] [--previous FILE] [--minutes N] [--at RFC3339]
+tor-security report [--file FILE] [--previous FILE] [--minutes N | --hours N | --days N] [--at RFC3339] [--db PATH] [--asn-map PATH] [--json]
+tor-security edge [--file FILE] [--previous FILE] [--minutes N | --hours N | --days N] [--at RFC3339] [--json]
 tor-security lookup IP [--db PATH] [--asn-map PATH]
 tor-security verify-db --db PATH
 Exit 1: malformed rows or forwarded denials. Exit 2: invalid arguments or unreadable input.";
@@ -52,7 +55,7 @@ fn parse() -> Result<Options> {
     } else {
         None
     };
-    let mut edge = false;
+    let mut edge = command == "edge";
     let mut full = false;
     let mut db = None;
     let mut network = None;
@@ -61,7 +64,10 @@ fn parse() -> Result<Options> {
     let mut minutes = None;
     let mut end = None;
     let legacy = command == "legacy";
-    if !matches!(command.as_str(), "legacy" | "lookup" | "verify-db") {
+    let report = command == "report";
+    let extended = report || command == "edge";
+    let log_command = legacy || extended;
+    if !log_command && !matches!(command.as_str(), "lookup" | "verify-db") {
         return Err(INVALID);
     }
     while let Some(flag) = args.next() {
@@ -69,18 +75,30 @@ fn parse() -> Result<Options> {
         match flag.as_str() {
             "--edge" if legacy => edge = true,
             "--show-full-ip" if legacy => full = true,
-            "--file" if legacy && file.is_none() => file = Some(PathBuf::from(next()?)),
-            "--previous" if legacy && paths.len() < 31 => paths.push(PathBuf::from(next()?)),
-            "--at" if legacy && end.is_none() => end = Some(timestamp(&next()?).ok_or(WINDOW)?),
-            "--minutes" if legacy && minutes.is_none() => {
+            "--file" if log_command && file.is_none() => file = Some(PathBuf::from(next()?)),
+            "--previous" if log_command && paths.len() < 31 => paths.push(PathBuf::from(next()?)),
+            "--at" if log_command && end.is_none() => {
+                end = Some(timestamp(&next()?).ok_or(WINDOW)?)
+            }
+            "--minutes" | "--hours" | "--days"
+                if log_command && minutes.is_none() && (extended || flag == "--minutes") =>
+            {
+                let factor = match flag.as_str() {
+                    "--hours" => 60,
+                    "--days" => 1440,
+                    _ => 1,
+                };
                 let n = next()?.parse::<u32>().map_err(|_| WINDOW)?;
-                if !(1..=1440).contains(&n) {
+                let n = n.checked_mul(factor).ok_or(WINDOW)?;
+                let maximum = if extended { 10080 } else { 1440 };
+                if !(1..=maximum).contains(&n) {
                     return Err(WINDOW);
                 }
                 minutes = Some(n);
             }
-            "--db" if !legacy && db.is_none() => db = Some(PathBuf::from(next()?)),
-            "--asn-map" if ip.is_some() && network.is_none() => {
+            "--json" if extended => {}
+            "--db" if (report || !log_command) && db.is_none() => db = Some(PathBuf::from(next()?)),
+            "--asn-map" if (report || ip.is_some()) && network.is_none() => {
                 network = Some(PathBuf::from(next()?))
             }
             _ => return Err(INVALID),
@@ -89,7 +107,7 @@ fn parse() -> Result<Options> {
     if edge && full || command == "verify-db" && db.is_none() {
         return Err(INVALID);
     }
-    if legacy {
+    if log_command {
         paths.push(file.unwrap_or_else(|| {
             PathBuf::from(if edge {
                 "/var/log/nginx/tor-edge.log"
@@ -110,7 +128,7 @@ fn parse() -> Result<Options> {
             let now = OffsetDateTime::now_utc();
             now.replace_microsecond(now.microsecond()).unwrap_or(now)
         }),
-        minutes: minutes.unwrap_or(15),
+        minutes: minutes.unwrap_or(if extended { 1440 } else { 15 }),
     })
 }
 fn emit(value: &impl Serialize, warn: bool) -> Result<bool> {
@@ -149,7 +167,14 @@ fn run(o: Options) -> Result<bool> {
         );
     }
     let window = Window::new(o.end, o.minutes, o.paths.len()).ok_or(WINDOW)?;
-    if o.edge {
+    if o.command == "report" {
+        let geo = Geo::open(&o.db).ok();
+        let networks = networks(&o)?;
+        let mut report = Intelligence::new(window, geo.as_ref(), &networks);
+        input::files(&o.paths, |line| report.ingest(line)).map_err(|_| READ)?;
+        let result = report.finish();
+        emit(&result, result.summary.invalid_lines > 0)
+    } else if o.edge {
         let mut edge = Edge::new(window);
         input::files(&o.paths, |line| edge.ingest(line)).map_err(|_| READ)?;
         let result = edge.finish();
