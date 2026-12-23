@@ -4,7 +4,7 @@ use crate::{auth_cookies::private_response, pages};
 use axum::{
     extract::{Form, Path, Query, State},
     http::{HeaderMap, HeaderValue, StatusCode},
-    response::{Html, Redirect, Response},
+    response::{Redirect, Response},
     routing::{get, post},
     Router,
 };
@@ -463,7 +463,7 @@ mod tests {
         assert!(body.contains("Удаление (3)"));
         assert!(body.contains("/moderation/books/51/registration"));
         assert!(!body.contains("reviewer_user_id"));
-        let response = private_response(Html(body), &[]);
+        let response = private_response(axum::response::Html(body), &[]);
         assert_eq!(
             response.headers()[axum::http::header::CONTENT_TYPE],
             "text/html; charset=utf-8",

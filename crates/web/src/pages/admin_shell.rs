@@ -341,6 +341,11 @@ mod tests {
             cfg!(feature = "s3-free")
         );
         assert!(!html.contains("<script"));
-        assert_eq!(landing(AttentionCounts::default()).matches("aria-current=").count(), 1);
+        assert_eq!(
+            landing(AttentionCounts::default())
+                .matches("aria-current=")
+                .count(),
+            1
+        );
     }
 }

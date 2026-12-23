@@ -5,7 +5,7 @@ use crate::{auth_cookies::private_response, pages};
 use axum::{
     extract::{Form, Path, Query, State},
     http::{HeaderMap, HeaderValue, StatusCode},
-    response::{Html, Redirect, Response},
+    response::{Redirect, Response},
     routing::{get, post},
     Router,
 };
@@ -543,7 +543,7 @@ mod deletion_queue_tests {
         assert!(page.contains("name=\"wait\""));
         assert!(page.contains("value=\"reject\""));
         assert!(page.contains("name=\"request_revision\" value=\"2\""));
-        let response = private_response(Html(page), &[]);
+        let response = private_response(axum::response::Html(page), &[]);
         assert_eq!(
             response.headers()[axum::http::header::CONTENT_TYPE],
             "text/html; charset=utf-8",

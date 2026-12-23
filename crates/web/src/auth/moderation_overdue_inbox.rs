@@ -5,7 +5,7 @@ use crate::{auth_cookies::private_response, pages};
 use axum::{
     extract::{Query, State},
     http::{HeaderMap, HeaderValue, StatusCode},
-    response::{Response},
+    response::Response,
     routing::get,
     Router,
 };

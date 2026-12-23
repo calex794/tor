@@ -5,7 +5,7 @@ use crate::{auth_cookies::private_response, pages};
 use axum::{
     extract::{DefaultBodyLimit, Form, Path, Query, State},
     http::{header, HeaderMap, HeaderValue, StatusCode},
-    response::{Html, Redirect, Response},
+    response::{Redirect, Response},
     routing::{get, post},
     Router,
 };
@@ -583,7 +583,7 @@ mod tests {
         assert!(html.contains("Регистрация (2)"));
         assert!(html.contains("Удаление (3)"));
         assert!(!html.contains("staging/covers/"));
-        let response = private_response(Html(html), &[]);
+        let response = private_response(axum::response::Html(html), &[]);
         assert_eq!(
             response.headers()[axum::http::header::CONTENT_TYPE],
             "text/html; charset=utf-8",
