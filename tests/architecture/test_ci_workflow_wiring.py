@@ -1481,6 +1481,7 @@ class WorkflowWiringTests(unittest.TestCase):
                     "tor-rust-fuzz.yml", "tor-global-coverage.yml", "tor-fuzz-mutation.yml",
                     "flow-reading-mutations.yml", "flow-next-real-ttl.yml",
                     "flow-reading-session.yml", "ci-closed-pr.yml"}
+                 | {"tor-quality-audit.yml"}
                  | MANUAL_WORKFLOWS | RELEASE_ENGINE_WORKFLOWS | BUILD_ONLY_WORKFLOWS | PERFORMANCE_WORKFLOWS | ISOLATED_GATEWAY_WORKFLOWS | ACCEPTANCE_WORKFLOWS)
         self.assertEqual({p.name for p in WORKFLOWS.glob("*.yml")}, known)
         self.assertEqual(set(SUITES), set(SUITE_JOB_IDS))
