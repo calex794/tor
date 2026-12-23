@@ -110,6 +110,13 @@ const fixtureRow=(page,id)=>page.locator(`[data-home-feed-book="${id}"]`);
     assert.equal(first.length,24);
     assert.deepEqual(new Set(first),new Set(expected.slice(0,24)));
     assert.deepEqual(await rows(plain),[saved,reading]);
+    const times=plain.locator('[data-release-feed] time.home-update-time');
+    assert.equal(await times.count(),24);
+    const stamp=await times.first().getAttribute('datetime');
+    assert.match(stamp,/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
+    const absolute=await times.first().textContent();
+    assert.match(absolute,/^\d{2}\.\d{2}\.\d{4} \d{2}:\d{2} UTC$/);
+    assert.equal(await times.first().getAttribute('title'),absolute);
     await plain.getByRole('link',{name:'Ранее',exact:true}).click();
     await plain.waitForURL(/updates=all&before=/);
     const second=await chapterLinks(plain);
@@ -124,6 +131,30 @@ const fixtureRow=(page,id)=>page.locator(`[data-home-feed-book="${id}"]`);
     assert.equal((await rows(plain)).length,0);
     assert.ok(await plain.locator('a[href="/login"]').count());
     await guest.close();
+
+    // Reopen the same feed with a different locale and zone. Display remains
+    // Russian; the ISO timestamp is UTC and identical to the no-JS response.
+    const dated=await browser.newContext({locale:'en-US',timezoneId:'America/New_York'});
+    const clockPage=await dated.newPage();
+    await clockPage.clock.install({time:new Date(Date.parse(stamp)+20*60000+1000)});
+    await feed(clockPage,'/?updates=all');
+    const relative=clockPage.locator('[data-release-feed] time.home-update-time').first();
+    await relative.scrollIntoViewIfNeeded();
+    await clockPage.waitForFunction(()=>document.querySelector('[data-release-feed] time.home-update-time')
+      ?.textContent==='20 минут назад');
+    assert.equal(await relative.getAttribute('datetime'),stamp);
+    assert.equal(await relative.getAttribute('title'),absolute);
+    const timedRequests=[];
+    clockPage.on('request',request=>timedRequests.push(request.url()));
+    await clockPage.clock.fastForward(60000);
+    assert.equal(await relative.textContent(),'21 минуту назад');
+    assert.deepEqual(timedRequests,[],'relative time must not poll');
+    // A future clock must show the exact fallback; use a time more than
+    // one minute in the future so advancing the timer cannot cross it.
+    await clockPage.clock.setSystemTime(new Date(Date.parse(stamp)-5*60000));
+    await clockPage.clock.fastForward(60000);
+    assert.equal(await relative.textContent(),absolute);
+    await dated.close();
 
     await feed(reader,'/?updates=all');
     assert.equal(await fixtureRow(reader,saved).getAttribute('data-library-state'),'saved');

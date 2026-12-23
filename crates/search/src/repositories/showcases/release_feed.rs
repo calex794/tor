@@ -73,6 +73,7 @@ impl ReleaseFeedCursor {
 pub struct ReleaseFeedFact {
     pub book: SearchBook,
     pub chapter: ReleaseDetails,
+    pub released_at_micros: i64,
     pub reading: bool,
     pub saved: bool,
 }
@@ -202,6 +203,7 @@ impl PgShowcases {
             facts.push(ReleaseFeedFact {
                 book: decode_book(row)?,
                 chapter,
+                released_at_micros: micros,
                 reading,
                 saved,
             });
