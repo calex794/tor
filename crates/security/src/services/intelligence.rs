@@ -1,7 +1,7 @@
 //! Offline aggregate report. An address is a network source, never a person.
 use super::{
     logs::{self, Source},
-    window::{Summary, Window, add},
+    window::{add, Summary, Window},
 };
 use crate::domain::{Activity, Evidence, Geo, Network, Networks};
 use serde::Serialize;
@@ -82,12 +82,16 @@ impl Breakdown {
             .entry(country.into())
             .or_default()
             .record(evidence, tracked);
-        let asn = class.asn.map_or_else(|| UNKNOWN.into(), |n| format!("AS{n}"));
+        let asn = class
+            .asn
+            .map_or_else(|| UNKNOWN.into(), |n| format!("AS{n}"));
         // UNKNOWN and OTHER are reserved, so real ASN cardinality has a hard bound.
         let overflow = class.asn.is_some()
             && !self.by_asn.contains_key(&asn)
-            && self.by_asn.len() - usize::from(self.by_asn.contains_key(UNKNOWN))
-                - usize::from(self.by_asn.contains_key(OTHER)) >= MAX_ASNS;
+            && self.by_asn.len()
+                - usize::from(self.by_asn.contains_key(UNKNOWN))
+                - usize::from(self.by_asn.contains_key(OTHER))
+                >= MAX_ASNS;
         let key = if overflow { OTHER.into() } else { asn };
         let group = self.by_asn.entry(key).or_default();
         if overflow {
@@ -157,7 +161,9 @@ impl<'a> Intelligence<'a> {
             return;
         }
         let Some(row) = row else { return };
-        let Source::Security(ip) = row.source else { return };
+        let Source::Security(ip) = row.source else {
+            return;
+        };
         let ip = ip.to_canonical();
         let trap = row.route == "trap";
         if let Some(evidence) = self.sources.get_mut(&ip) {
@@ -250,31 +256,48 @@ mod tests {
         assert_eq!(out.distinct_sources, None);
         assert_eq!(out.tracked_sources, MAX_SOURCES);
         assert_eq!(out.untracked_source_requests, 2);
-        assert_eq!(out.breakdown.by_country[UNKNOWN].requests, (MAX_SOURCES + 2) as u64);
+        assert_eq!(
+            out.breakdown.by_country[UNKNOWN].requests,
+            (MAX_SOURCES + 2) as u64
+        );
         assert_eq!(out.summary.requests, (MAX_SOURCES + 2) as u64);
-        assert_eq!(out.breakdown.by_activity[&Activity::Unknown].requests, out.summary.requests);
+        assert_eq!(
+            out.breakdown.by_activity[&Activity::Unknown].requests,
+            out.summary.requests
+        );
     }
 
     #[test]
     fn asn_overflow_preserves_unknown_and_counts() {
         let mut breakdown = Breakdown::default();
-        let evidence = Evidence { requests: 2, ..Evidence::default() };
+        let evidence = Evidence {
+            requests: 2,
+            ..Evidence::default()
+        };
         for n in 1..=MAX_ASNS + 1 {
-            breakdown.record(Classification {
-                country: Some("ZZ".into()),
-                asn: Some(n as u32),
-                organization: Some("Synthetic".into()),
-                network: Network::Unknown,
-                failed: false,
-            }, &evidence, true);
+            breakdown.record(
+                Classification {
+                    country: Some("ZZ".into()),
+                    asn: Some(n as u32),
+                    organization: Some("Synthetic".into()),
+                    network: Network::Unknown,
+                    failed: false,
+                },
+                &evidence,
+                true,
+            );
         }
-        breakdown.record(Classification {
-            country: None,
-            asn: None,
-            organization: None,
-            network: Network::Unknown,
-            failed: true,
-        }, &evidence, false);
+        breakdown.record(
+            Classification {
+                country: None,
+                asn: None,
+                organization: None,
+                network: Network::Unknown,
+                failed: true,
+            },
+            &evidence,
+            false,
+        );
         assert_eq!(breakdown.by_asn.len(), MAX_ASNS + 2);
         assert_eq!(breakdown.by_asn[OTHER].totals.requests, 2);
         assert_eq!(breakdown.by_asn[UNKNOWN].totals.requests, 2);

@@ -3,10 +3,7 @@ use std::{fs, process::Command};
 
 #[test]
 fn cli_reports_have_explicit_windows_and_no_raw_ip() {
-    let dir = std::env::temp_dir().join(format!(
-        "tor-security-report-cli-{}",
-        std::process::id()
-    ));
+    let dir = std::env::temp_dir().join(format!("tor-security-report-cli-{}", std::process::id()));
     fs::create_dir(&dir).unwrap();
     let file = dir.join("security.log");
     let missing = dir.join("missing.mmdb");

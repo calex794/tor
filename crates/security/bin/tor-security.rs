@@ -77,7 +77,9 @@ fn parse() -> Result<Options> {
             "--show-full-ip" if legacy => full = true,
             "--file" if log_command && file.is_none() => file = Some(PathBuf::from(next()?)),
             "--previous" if log_command && paths.len() < 31 => paths.push(PathBuf::from(next()?)),
-            "--at" if log_command && end.is_none() => end = Some(timestamp(&next()?).ok_or(WINDOW)?),
+            "--at" if log_command && end.is_none() => {
+                end = Some(timestamp(&next()?).ok_or(WINDOW)?)
+            }
             "--minutes" | "--hours" | "--days"
                 if log_command && minutes.is_none() && (extended || flag == "--minutes") =>
             {
