@@ -160,11 +160,8 @@ fn queue_body(
         )
         .expect("String");
     }
-    pages::layout(
-        "Модерация обложек",
-        "Закрытая очередь первой обложки и замен.",
-        &format!(
-            r#"<section class="me-page moderation-workspace"><div class="container">
+    format!(
+        r#"<section class="me-page moderation-workspace"><div class="container">
               <h1>Модерация книг</h1>
               <nav class="moderation-queues" aria-label="Очереди модератора">
                 <a href="/moderation/books/registrations">Регистрация ({registration_count})</a>
@@ -206,9 +203,7 @@ fn queue_body(
               </form>
               <p>Обработанное изображение не становится публичным без отдельного решения.</p>
               {cards}</div></section>"#
-        ),
     )
-    .0
 }
 
 pub(super) async fn page(
@@ -219,12 +214,12 @@ pub(super) async fn page(
     let Some(digest) = session(&state, &headers) else {
         return deny(StatusCode::UNAUTHORIZED);
     };
-    match state.accounts.session_actor(&digest).await {
-        Ok(Some(actor)) if actor.moderator || actor.administrator => {}
+    let administrator = match state.accounts.session_actor(&digest).await {
+        Ok(Some(actor)) if actor.moderator || actor.administrator => actor.administrator,
         Ok(Some(_)) => return deny(StatusCode::FORBIDDEN),
         Ok(None) => return deny(StatusCode::UNAUTHORIZED),
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
-    }
+    };
     let repo = PgCoverReview::new(state.accounts.pool().clone());
     let count = match repo.pending_count(&digest).await {
         Ok(count) => count,
@@ -261,20 +256,27 @@ pub(super) async fn page(
         Err(error) => return deny(error_code(error)),
     };
     let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
+    let content = queue_body(
+        &items,
+        count,
+        &pages::escape_html(&csrf),
+        registration_count,
+        deletion_count,
+        CoverQueueFilters {
+            search: query.q.as_deref(),
+            kind: query.kind.as_deref(),
+            level: query.level.as_deref(),
+            wait: query.wait.as_deref(),
+        },
+    );
     let mut response = private_response(
-        Html(queue_body(
-            &items,
-            count,
-            &pages::escape_html(&csrf),
-            registration_count,
-            deletion_count,
-            CoverQueueFilters {
-                search: query.q.as_deref(),
-                kind: query.kind.as_deref(),
-                level: query.level.as_deref(),
-                wait: query.wait.as_deref(),
-            },
-        )),
+        pages::admin_shell::moderation_layout(
+            administrator,
+            "/moderation/covers",
+            "Модерация обложек",
+            "Закрытая очередь первой обложки и замен.",
+            &content,
+        ),
         &cookies,
     );
     response.headers_mut().insert(
@@ -483,12 +485,12 @@ pub(super) async fn history(
     let Some(digest) = session(&state, &headers) else {
         return deny(StatusCode::UNAUTHORIZED);
     };
-    match state.accounts.session_actor(&digest).await {
-        Ok(Some(actor)) if actor.moderator || actor.administrator => {}
+    let administrator = match state.accounts.session_actor(&digest).await {
+        Ok(Some(actor)) if actor.moderator || actor.administrator => actor.administrator,
         Ok(Some(_)) => return deny(StatusCode::FORBIDDEN),
         Ok(None) => return deny(StatusCode::UNAUTHORIZED),
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
-    }
+    };
     let repo = PgCoverReview::new(state.accounts.pool().clone());
     let rows = match repo.private_history(&digest, book_id).await {
         Ok(rows) => rows,
@@ -529,7 +531,9 @@ pub(super) async fn history(
         )
         .expect("String");
     }
-    let html = pages::layout(
+    let html = pages::admin_shell::moderation_layout(
+        administrator,
+        "/moderation/covers",
         "История обложек",
         "Доступно только модерации сайта.",
         &format!(

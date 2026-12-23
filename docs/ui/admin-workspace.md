@@ -17,9 +17,14 @@ four queue actions remain, with shortcuts to existing diagnostics. No new
 client script, permissions, routes, or data sources are introduced. The
 payout queue and quote reuse the shell after their existing guards.
 
-Moderator-only workspaces and specialized pages that do not yet call the
-shared shell remain separate. Their authorization and navigation are not
-changed by this first pass. Do not claim all admin surfaces migrated.
+The seven principal moderation pages and the book decision history views
+select the administrative shell only for an administrator flag obtained from
+the existing verified session. The standalone moderator workspace, original
+queue counters, filters and forms remain intact for moderators. Package cover
+moderation retains its existing private account layout. Browser acceptance
+revokes only the administrator grant and proves a moderator still has queue
+access without administrative navigation. Specialized tools that have not
+yet adopted the shared shell remain separate.
 
 Acceptance uses real Chromium (JS disabled, light/dark, 320/390/768/1440),
 checks one active route, all category disclosures, no horizontal overflow,

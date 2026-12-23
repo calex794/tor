@@ -210,6 +210,22 @@ fn render_shell(active: &str, content: &str, landing: bool) -> String {
     )
 }
 
+/// The caller must pass the administrator flag from the verified session,
+/// never from a URL, form field, or the presence of a moderator role.
+pub(crate) fn moderation_layout(
+    administrator: bool,
+    active: &str,
+    title: &str,
+    description: &str,
+    content: &str,
+) -> axum::response::Html<String> {
+    if administrator {
+        super::layout(title, description, &render(active, content))
+    } else {
+        super::layout(title, description, content)
+    }
+}
+
 /// Shared layout for authorized audience and exposure reports.
 pub(crate) fn audience_layout(
     title: &str,
@@ -296,6 +312,16 @@ mod tests {
                 assert!(current.contains(&format!(r#"{destination} aria-current="location""#)));
             }
         }
+    }
+
+    #[test]
+    fn moderator_layout_does_not_expose_administrator_navigation() {
+        let route = "/moderation/books/registrations";
+        let moderator = moderation_layout(false, route, "Test", "Test", "<h1>Queue</h1>").0;
+        assert!(!moderator.contains("admin-workspace-nav"));
+        let admin = moderation_layout(true, route, "Test", "Test", "<h1>Queue</h1>").0;
+        assert!(admin.contains(r#"href="/moderation/books/registrations" aria-current="location""#));
+        assert!(admin.contains("admin-workspace-nav"));
     }
 
     #[test]

@@ -202,6 +202,9 @@ async function submit(page, button) {
       const target = route + (name === 'control' ? '' : '?q=missing-review-' + stamp + '&level=basic&wait=lt24');
       await privateResponse(await page.goto(base + target));
       const nav = page.locator('.moderation-queues');
+      const adminNav = page.locator('.admin-shell__nav');
+      assert.equal(await adminNav.count(),1);
+      assert.equal(await adminNav.locator('[aria-current]').getAttribute('href'),route);
       assert.equal(await nav.locator('[aria-current="page"]').getAttribute('href'), route);
       for (const width of [390,1440]) {
         await page.setViewportSize({width,height:900});
@@ -236,6 +239,7 @@ async function submit(page, button) {
       assert.equal((await response.allHeaders())['cache-control'],'no-store');
       const workspace = page.locator('.moderation-workspace');
       assert.equal(await workspace.count(),1);
+      assert.equal(await page.locator('.admin-shell__nav [aria-current]').getAttribute('href'),route.split('?')[0]);
       const current = workspace.locator('.moderation-queues [aria-current="page"]');
       assert.equal(await current.count(),1);
       assert.equal(await current.getAttribute('href'),route.split('?')[0]);
@@ -324,6 +328,17 @@ async function submit(page, button) {
     assert.equal(sql('SELECT count(*) FROM rec_shelf_share_policy_audit WHERE revision IN (' +
       (initial.revision + 1) + ',' + (initial.revision + 2) + ',' + (initial.revision + 3) + ')'), '3');
 
+    // A real moderator keeps moderation rights but must lose the admin shell
+    // and all administrative links after only the administrator grant is revoked.
+    sql("DELETE FROM account_roles WHERE user_id=" + actor + " AND role='administrator'");
+    for (const route of ['/moderation/books/registrations','/moderation/covers',
+      '/moderation/books/deletions','/moderation/books/control','/moderation/books/reviews',
+      '/moderation/books/alerts','/moderation/layers/covers']) {
+      assert.equal((await page.goto(base+route)).status(),200);
+      assert.equal(await page.locator('.moderation-workspace').count(),1);
+      assert.equal(await page.locator('.admin-shell__nav').count(),0);
+    }
+    assert.equal((await page.goto(base+'/odmen')).status(),404);
     sql("DELETE FROM account_roles WHERE user_id=" + actor);
     await privateResponse(await page.goto(base + PAGE), 403);
     const moderationDenied = await page.goto(base + '/moderation/books/registrations');
