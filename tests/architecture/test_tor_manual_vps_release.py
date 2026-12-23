@@ -94,10 +94,17 @@ class ManualVpsReleaseTests(unittest.TestCase):
             self.assertNotIn("    steps:", caller)
             self.assertNotIn("secrets: inherit", caller)
             secret_block = caller.split("    secrets:\n", 1)[1].split("    with:\n", 1)[0]
-            self.assertEqual(secret_block, (
+            expected = (
                 "      TOR_DEPLOY_SSH_KEY: ${{ secrets.TOR_DEPLOY_SSH_KEY }}\n"
                 "      TOR_DEPLOY_KNOWN_HOSTS: ${{ secrets.TOR_DEPLOY_KNOWN_HOSTS }}\n"
-            ))
+            )
+            if name == "tor-update-site.yml":
+                expected += "      IPINFO_TOKEN: ${{ secrets.IPINFO_TOKEN }}\n"
+            self.assertEqual(secret_block, expected)
+        self.assertEqual({
+            path.name for path in workflows.glob("*.yml")
+            if "IPINFO_TOKEN" in path.read_text(encoding="utf-8")
+        }, {"tor-update-site.yml", "tor-one-click-release.yml"})
         active = (workflows / "tor-one-click-release.yml").read_text(encoding="utf-8")
         self.assertIn("check_one_click_release_ci.py", active)
         self.assertIn("sudo -n /usr/local/sbin/tor-one-click-release", active)

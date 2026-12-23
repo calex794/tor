@@ -26,10 +26,14 @@ class ReleaseEntrypoints(unittest.TestCase):
             self.assertNotIn("    steps:", caller)
             self.assertNotIn("secrets: inherit", caller)
             secret_block = caller.split("    secrets:\n", 1)[1].split("    with:\n", 1)[0]
-            self.assertEqual(secret_block, (
+            expected = (
                 "      TOR_DEPLOY_SSH_KEY: ${{ secrets.TOR_DEPLOY_SSH_KEY }}\n"
                 "      TOR_DEPLOY_KNOWN_HOSTS: ${{ secrets.TOR_DEPLOY_KNOWN_HOSTS }}\n"
-            ))
+            )
+            if caller == UPDATE:
+                expected += "      IPINFO_TOKEN: ${{ secrets.IPINFO_TOKEN }}\n"
+            self.assertEqual(secret_block, expected)
+        self.assertIn("      IPINFO_TOKEN:\n        required: false\n", ENGINE)
         self.assertIn("github.repository == 'calex794/tor'", ENGINE)
         self.assertIn("environment: tor-staging", ENGINE)
         self.assertIn("  workflow_call:\n    secrets:\n", ENGINE)

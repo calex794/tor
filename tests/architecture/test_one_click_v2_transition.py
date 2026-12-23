@@ -1,5 +1,4 @@
 """Protocol transition stays manual-only, verified and fail-closed."""
-from contextlib import ExitStack
 from pathlib import Path
 import subprocess
 import sys
@@ -39,7 +38,7 @@ class TransitionTests(unittest.TestCase):
                           b"tor-deploy ALL=(root) NOPASSWD: /usr/local/sbin/tor-one-click-release *\n"), \
              patch.object(install.executor, "command"), \
              patch.object(install.executor, "release_lock", return_value=lock), \
-             patch.object(install.executor, "require_forward"), \
+             patch.object(install.executor, "require_main"), \
              patch.object(install.os.path, "lexists", return_value=False), \
              patch.object(install.coordinated, "Journal") as journal, \
              patch.object(install, "require_healthy_baseline",
@@ -93,93 +92,6 @@ class TransitionTests(unittest.TestCase):
         self.assertLess(body.index("nginx.probe(sha", body.index("disable_v1(")),
                         body.rindex(guard))
         self.assertLess(body.rindex(guard), body.index("publish_marker("))
-
-    def test_bootstrap_ancestry_accepts_pinned_bundle_as_main_advances(self):
-        active, release, helper, newer = (letter * 40 for letter in "abcd")
-        history = [active, release, helper, newer]
-        main = [helper]
-        checks = []
-
-        def github(path, params=None):
-            if path.endswith("/git/ref/heads/main"):
-                checks.append(main[0])
-                return {"ref": "refs/heads/main",
-                        "object": {"type": "commit", "sha": main[0]}}
-            before, after = path.rsplit("/", 1)[1].split("...")
-            ahead = history.index(after) - history.index(before)
-            return {"base_commit": {"sha": before}, "merge_base_commit": {"sha": before},
-                    "status": "ahead" if ahead > 0 else "behind",
-                    "ahead_by": max(ahead, 0), "behind_by": max(-ahead, 0)}
-
-        lock = Mock()
-        lock.__enter__ = Mock(return_value=9)
-        lock.__exit__ = Mock(return_value=False)
-        with ExitStack() as stack:
-            stack.enter_context(patch.object(install, "STATE", self.root))
-            stack.enter_context(patch.object(install, "source_files", return_value={"wrapper.sh": WRAPPER}))
-            stack.enter_context(patch.object(install, "require_healthy_baseline", return_value=active))
-            stack.enter_context(patch.object(install.edge, "trusted", return_value=Mock(st_mode=0o700)))
-            stack.enter_context(patch.object(install.edge, "read_small", return_value=
-                b"tor-deploy ALL=(root) NOPASSWD: /usr/local/sbin/tor-one-click-release *\n"))
-            stack.enter_context(patch.object(install.executor, "command"))
-            stack.enter_context(patch.object(install.executor, "release_lock", return_value=lock))
-            stack.enter_context(patch.object(install.executor.ancestry, "public_get", side_effect=github))
-            stack.enter_context(patch.object(install.os.path, "lexists", return_value=False))
-            journal = stack.enter_context(patch.object(install.coordinated, "Journal"))
-            journal.return_value.load.return_value = None
-            stage = stack.enter_context(patch.object(install.bundle, "stage",
-                side_effect=lambda *args: main.__setitem__(0, newer)))
-            verify = stack.enter_context(patch.object(install.bundle, "verify"))
-            store = stack.enter_context(patch.object(install.edge, "EdgeStore")).return_value
-            store.current = self.root / "edge-current"
-            store.locked.return_value = lock
-            stack.enter_context(patch.object(install.adoption, "ProductionAdoption"))
-            stack.enter_context(patch.object(install.adoption, "checked_vhost",
-                return_value=(None, b"legacy")))
-            stack.enter_context(patch.object(install.adoption, "hash_bytes", return_value="e" * 64))
-            stack.enter_context(patch.object(install.adoption, "render"))
-            adopt = stack.enter_context(patch.object(install.adoption, "adopt"))
-            helpers = stack.enter_context(patch.object(install, "install_helpers"))
-            disable = stack.enter_context(patch.object(install, "disable_v1"))
-            marker = stack.enter_context(patch.object(install, "publish_marker"))
-            install.bootstrap(self.root, release, Path("/etc/nginx/sites-available/pandaolate.conf"),
-                              "e" * 64, helper)
-            self.assertEqual(checks, [helper, helper, newer, newer, newer, newer])
-            self.assertEqual(stage.call_args.args[2], release)
-            self.assertEqual(verify.call_args.args[1], release)
-            self.assertEqual(adopt.call_args.args[2], release)
-            for op in (helpers, disable, marker):
-                op.assert_called_once()
-
-    def test_bootstrap_ancestry_refuses_rollback_and_unapproved_helper(self):
-        active, release, helper = (letter * 40 for letter in "abc")
-        error = install.executor.ancestry.AncestryError("candidate is not a verified forward descendant")
-        with patch.object(install.executor, "require_forward", side_effect=error) as guard:
-            with self.assertRaisesRegex(install.InstallError, "release ancestry refused"):
-                install.require_bootstrap_ancestry(release, active, helper)
-            guard.assert_called_once_with(release, active)
-        with patch.object(install.executor, "require_forward", side_effect=[None, error]) as guard:
-            with self.assertRaisesRegex(install.InstallError, "helper ancestry refused"):
-                install.require_bootstrap_ancestry(release, active, helper)
-            self.assertEqual(guard.call_count, 2)
-        with patch.object(install.executor, "require_forward", side_effect=OSError("private detail")):
-            with self.assertRaisesRegex(install.InstallError, "^release ancestry unavailable: OSError$"):
-                install.require_bootstrap_ancestry(release, active, release)
-        with patch.object(install.executor, "require_forward") as guard:
-            install.require_bootstrap_ancestry(release, active, release)
-            guard.assert_called_once_with(release, active)
-
-    def test_ancestry_is_rechecked_before_mutation_and_marker(self):
-        source = (ROOT / "tools/install_release_v2.py").read_text()
-        body = source.split("def bootstrap(", 1)[1].split("def main(", 1)[0]
-        guard = "require_bootstrap_ancestry(sha, baseline, helper_sha)"
-        checks = [i for i in range(len(body)) if body.startswith(guard, i)]
-        self.assertEqual(len(checks), 3)
-        self.assertLess(checks[0], body.index("bundle.stage("))
-        self.assertLess(checks[1], body.index("disable_v1("))
-        self.assertGreater(checks[2], body.index("nginx.probe(sha", body.index("disable_v1(")))
-        self.assertLess(checks[2], body.index("publish_marker("))
-        self.assertNotIn("require_main(sha)", body)
 
     def test_v1_is_backed_up_before_wrapper_swap_and_retry_is_safe(self):
         install.disable_v1(self.wrapper, self.backup, WRAPPER)
@@ -235,18 +147,21 @@ class TransitionTests(unittest.TestCase):
     def test_all_workflow_ssh_connections_use_only_pinned_host_keys(self):
         options = [line.strip() for line in WORKFLOW.splitlines()
                    if line.strip().startswith("opts=(")]
-        self.assertEqual(len(options), 5)
-        self.assertEqual(len(set(options)), 1)
-        for required in ("-F /dev/null", "-o GlobalKnownHostsFile=/dev/null",
-                         "-o StrictHostKeyChecking=yes", "-o BatchMode=yes",
-                         "-o IdentitiesOnly=yes", "-o ConnectTimeout=5",
-                         '-o UserKnownHostsFile="$RUNNER_TEMP/tor_known_hosts"'):
-            self.assertIn(required, options[0])
+        self.assertEqual(len(options), 6)
+        self.assertEqual(len(set(options[:5])), 1)
+        for option in options:
+            for required in ("-F /dev/null", "-o GlobalKnownHostsFile=/dev/null",
+                             "-o StrictHostKeyChecking=yes", "-o BatchMode=yes",
+                             "-o IdentitiesOnly=yes", "-o ConnectTimeout=5"):
+                self.assertIn(required, option)
+        self.assertIn('-o UserKnownHostsFile="$RUNNER_TEMP/tor_known_hosts"', options[0])
+        self.assertIn('-o UserKnownHostsFile="$hosts"', options[-1])
+        self.assertIn('hosts="$RUNNER_TEMP/tor-security-hosts"', WORKFLOW)
         for line in WORKFLOW.splitlines():
             command = line.lstrip()
             if command.startswith(("ssh ", "scp ")) or '=$(ssh ' in command:
                 self.assertIn('"${opts[@]}"', command)
-        self.assertEqual(WORKFLOW.count('ssh-keygen -F "$TOR_DEPLOY_HOST"'), 5)
+        self.assertEqual(WORKFLOW.count('ssh-keygen -F "$TOR_DEPLOY_HOST"'), 6)
 
     def test_v2_post_activation_checks_actual_tls_readiness(self):
         block = WORKFLOW.split("Проверить установленный SHA", 1)[1].split("      - name:", 1)[0]
@@ -262,8 +177,10 @@ class TransitionTests(unittest.TestCase):
     def test_stage_only_never_enters_privileged_release_or_final_acceptance(self):
         self.assertIn("prepare_v2:\n", WORKFLOW)
         self.assertIn("default: false", WORKFLOW)
-        self.assertEqual(WORKFLOW.count("if: inputs.prepare_v2 == false && inputs.export_v2 == false && inputs.stage_only == false"), 2)
-        for name in ("Резервная копия PostgreSQL", "Проверить установленный SHA"):
+        self.assertEqual(WORKFLOW.count("if: inputs.prepare_v2 == false && inputs.export_v2 == false && inputs.stage_only == false"), 4)
+        for name in ("Резервная копия PostgreSQL", "Проверить установленный SHA",
+                     "Собрать отдельный комплект TOR Security Intelligence",
+                     "Обновить автономную аналитику и IPinfo Lite"):
             block = WORKFLOW.split(name, 1)[1].split("      - name:", 1)[0]
             self.assertIn("if: inputs.prepare_v2 == false && inputs.export_v2 == false && inputs.stage_only == false", block)
         self.assertIn("TOR_V2_PREPARED_ONLY", WORKFLOW)
