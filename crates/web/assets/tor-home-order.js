@@ -54,7 +54,9 @@
       (window.location.protocol === 'https:' ? '; Secure' : '');
   }
   function initReleaseTimes() {
-    const times = document.querySelectorAll('[data-release-feed] time.home-update-time[datetime]');
+    const feed = document.querySelector('[data-release-feed]');
+    if (!feed) return;
+    const times = feed.querySelectorAll('time.home-update-time[datetime]');
     if (!times.length || typeof Intl.RelativeTimeFormat !== 'function') return;
     const relative = new Intl.RelativeTimeFormat('ru', { numeric: 'always' });
     const dates = new Map(Array.from(times, node => [node, Date.parse(node.dateTime)]));
