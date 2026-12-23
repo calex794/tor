@@ -210,21 +210,51 @@ fn guest_and_verified_headers_are_mutually_exclusive() {
     assert!(signed_in.contains("name=\"csrf_token\" value=\"csrf-token\""));
     assert!(signed_in.contains("action=\"/logout\""));
     let signed_in_header = signed_in.split("</header>").next().unwrap();
+    assert_eq!(signed_in_header.matches("id=\"tor-account-menu\"").count(), 1);
+    assert_eq!(signed_in_header.matches("popovertarget=\"tor-account-menu\"").count(), 1);
+    assert!(!guest_header.contains("tor-account-menu"));
+    let menu = signed_in_header
+        .split("id=\"tor-account-menu\"")
+        .nth(1)
+        .unwrap()
+        .split("</nav>")
+        .next()
+        .unwrap();
     for path in [
         "/me/books/new",
         "/me/library",
         "/me",
         "/me/books",
-        "/catalog",
+        "/me/library?view=saved",
+        "/me/library?view=purchased",
+        "/me/creators",
+        "/notifications",
+        "/me/settings",
+        "/support",
     ] {
-        assert_eq!(
-            signed_in_header
-                .matches(&format!("href=\"{path}\""))
-                .count(),
-            2,
-            "{path}: exactly one link in each navigation"
-        );
+        assert_eq!(menu.matches(&format!("href=\"{path}\"")).count(), 1, "{path}");
     }
+    assert!(menu.contains("method=\"post\" action=\"/logout\""));
+    assert!(menu.contains("popover=\"auto\""));
+    assert_eq!(signed_in_header.matches("href=\"/catalog\"").count(), 2);
     assert!(!signed_in.contains("<!--HEADER_"));
     assert!(!guest.contains("<!--HEADER_"));
+}
+
+#[test]
+fn book_header_reuses_the_account_popover_without_nested_disclosures() {
+    let template = include_str!("../../templates/layout.html");
+    let html = render_for(
+        template.replace("<body>", "<body class=\"book-detail-page book-detail-v14\">"),
+        &Visitor {
+            authenticated: true,
+            display_name: Some("Читатель".to_owned()),
+            csrf: Some("csrf-token".to_owned()),
+            ..Visitor::default()
+        },
+    );
+    assert!(html.contains("class=\"site-account-menu book-v14-account\""));
+    assert_eq!(html.matches("id=\"tor-account-menu\"").count(), 1);
+    assert!(!html.contains("<details class=\"book-v14-account\""));
+    assert_eq!(html.matches("action=\"/logout\"").count(), 2);
 }

@@ -143,7 +143,7 @@ async function verifyHeaderGeometry(page, viewport) {
     if (!nick) throw new Error('verified profile nickname missing');
     const selectors = [
       '.site-header-search', '.site-header__profile',
-      '.site-appearance__trigger', '.site-header__logout',
+      '.site-appearance__trigger', '.site-account-menu',
     ];
     const bounds = () => selectors.map(selector => {
       const rect = document.querySelector(selector)?.getBoundingClientRect();
