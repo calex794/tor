@@ -1,6 +1,11 @@
 name: "TOR — Движок выпуска (служебный)"
 on:
   workflow_call:
+    secrets:
+      TOR_DEPLOY_SSH_KEY:
+        required: true
+      TOR_DEPLOY_KNOWN_HOSTS:
+        required: true
     inputs:
       release_sha:
         description: "Полный SHA проверенного выпуска из main (40 строчных шестнадцатеричных символов)"
@@ -72,6 +77,24 @@ jobs:
             [[ "$TOR_DEPLOY_USER" == tor-deploy ]]
           fi
           echo "TOR_RELEASE_SHA $TARGET_SHA"
+
+      - name: "Проверить наличие секретов выпуска"
+        env:
+          TOR_DEPLOY_SSH_KEY: ${{ secrets.TOR_DEPLOY_SSH_KEY }}
+          TOR_DEPLOY_KNOWN_HOSTS: ${{ secrets.TOR_DEPLOY_KNOWN_HOSTS }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          missing=0
+          if [[ -z "$TOR_DEPLOY_SSH_KEY" ]]; then
+            echo "::error::Missing required release secret TOR_DEPLOY_SSH_KEY"
+            missing=1
+          fi
+          if [[ "$EXPORT_V2" != true && -z "$TOR_DEPLOY_KNOWN_HOSTS" ]]; then
+            echo "::error::Missing required release secret TOR_DEPLOY_KNOWN_HOSTS"
+            missing=1
+          fi
+          [[ "$missing" == 0 ]]
 
       - name: "Получить доверенные проверки с main на момент запуска"
         uses: actions/checkout@v4

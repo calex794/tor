@@ -6,8 +6,12 @@ pass CI. **TOR — Обслуживание VPS** accepts an explicit reviewed m
 one preparation mode. Both call the same release engine from the caller
 commit, with the existing protected environment and exact-SHA CI gates.
 Neither an invalid maintenance mode nor a different caller can activate a release.
-The protected job obtains its existing environment secrets directly;
-callers neither declare nor forward deployment credentials. A root-owned readable marker
+Both manual callers explicitly forward only the two existing named release
+secrets. The protected job retains `environment: tor-staging`; environment
+secrets take precedence. No broad secret inheritance, new keys or VPS changes
+are required. The job checks presence before CI waiting or SSH, reporting only
+missing secret names. Offline export requires the signing key but not SSH known
+hosts. A root-owned readable marker
 /var/lib/tor-release/release-format with content 2 selects the signed
 v2 protocol. Missing marker selects legacy v1 during migration only;
 set environment/repository variable TOR_REQUIRE_RELEASE_V2=1 to fail

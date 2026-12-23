@@ -21,6 +21,9 @@ jobs:
   release:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.repository == 'calex794/tor'
     uses: ./.github/workflows/tor-one-click-release.yml
+    secrets:
+      TOR_DEPLOY_SSH_KEY: ${{ secrets.TOR_DEPLOY_SSH_KEY }}
+      TOR_DEPLOY_KNOWN_HOSTS: ${{ secrets.TOR_DEPLOY_KNOWN_HOSTS }}
     with:
       release_sha: ${{ inputs.release_sha }}
       stage_only: ${{ inputs.mode == 'stage' }}
