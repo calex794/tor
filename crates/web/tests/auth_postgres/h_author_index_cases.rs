@@ -335,13 +335,9 @@ pub(super) async fn published_catalog_card(app: &Router, book_id: i64) {
 }
 
 /// A real owner with >100 books: no silent truncation, no cross-owner search.
-pub(super) async fn owner_index_pagination(
-    app: &Router,
-    session: &str,
-    book_id: i64,
-) {
-    use std::collections::HashSet;
+pub(super) async fn owner_index_pagination(app: &Router, session: &str, book_id: i64) {
     use super::b06_cases::fixture_sql;
+    use std::collections::HashSet;
     use tor_books::repositories::postgres::PgAuthoring;
     let catalog = PgCatalog::connect(&std::env::var("TEST_DATABASE_URL").unwrap())
         .await
