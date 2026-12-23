@@ -115,14 +115,16 @@ async function submit(page, button) {
         ]) {
           assert.equal(await page.getByRole('link',{name:label,exact:true}).getAttribute('href'),href);
         }
-        assert.equal(await nav.getByRole('heading',{name:'Инфраструктура и безопасность'}).count(),1);
+        assert.equal(await nav.locator('summary').filter({hasText:'Инфраструктура и безопасность'}).count(),1);
+        assert.equal(await page.getByText('Рабочие направления',{exact:true}).count(),0);
+        assert.equal(await page.locator('.admin-dashboard-shortcuts a').count(),3);
       }
       for (const width of [320, 390, 768, 1440]) {
         await page.setViewportSize({width, height: 900});
         for (const scheme of ['light', 'dark']) {
           await page.emulateMedia({colorScheme: scheme});
           const toggle = page.locator('#admin-workspace-nav-toggle');
-          const compact = width <= 800 && name !== 'landing';
+          const compact = width <= 800;
           if (compact) {
             const label = page.locator('label[for="admin-workspace-nav-toggle"]');
             assert.ok(await nav.isHidden(), 'mobile admin menu must start collapsed');
@@ -135,6 +137,16 @@ async function submit(page, button) {
           } else {
             assert.ok(await nav.isVisible(), 'desktop/landing navigation hidden');
           }
+          const groups = nav.locator('details.admin-shell__nav-group');
+          assert.equal(await groups.count(),6);
+          const initiallyOpen = [];
+          for (let i=0; i<await groups.count(); i++) {
+            const group=groups.nth(i);
+            const open=await group.evaluate(node => node.open);
+            initiallyOpen.push(open);
+            if (!open) await group.locator('summary').click();
+            assert.ok(await group.locator('a').first().isVisible(), name + ': collapsed section cannot open');
+          }
           const metrics = await nav.evaluate(node => {
             const box = node.getBoundingClientRect();
             const links = [...node.querySelectorAll('a')].map(a => a.getBoundingClientRect());
@@ -145,6 +157,8 @@ async function submit(page, button) {
               allLinksInNav: links.every(r => r.left >= box.left - 1 && r.right <= box.right + 1),
               activeInNav: active.left >= box.left - 1 && active.right <= box.right + 1,
               linkHeights: links.map(r => r.height),
+              contentLeft: document.querySelector('.admin-shell__content').getBoundingClientRect().left,
+              navRight: box.right,
             };
           });
           assert.ok(metrics.doc <= metrics.viewport + 1, name + ': overflow ' + JSON.stringify(metrics));
@@ -152,6 +166,14 @@ async function submit(page, button) {
           assert.ok(metrics.linkHeights.every(h => h >= 43.9), name + ': undersized navigation link');
           assert.ok(metrics.navOverflow <= 1 && metrics.allLinksInNav && metrics.activeInNav,
             name + '/' + width + ': hidden navigation destination ' + JSON.stringify(metrics));
+          if (!compact) {
+            assert.ok(metrics.navWidth <= 250 && metrics.contentLeft >= metrics.navRight + 8,
+              name + ': desktop sidebar overlaps the work area ' + JSON.stringify(metrics));
+          }
+          for (let i=0; i<initiallyOpen.length; i++) {
+            if (!initiallyOpen[i]) await groups.nth(i).locator('summary').click();
+          }
+          assert.ok(await nav.locator('[aria-current]').isVisible(), name + ': active destination must stay visible');
           if (compact) {
             await toggle.focus();
             await page.keyboard.press('Space');
