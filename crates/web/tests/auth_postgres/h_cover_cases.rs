@@ -620,14 +620,16 @@ pub(super) async fn upload_and_show(
         .unwrap();
     assert_eq!(all_reviews.len(), 2);
     assert!(all_reviews.iter().any(|item| item.outcome == "approved"));
-    assert!(all_reviews.iter().any(|item| {
-        item.outcome == "withdrawn" && item.reviewer_user_id == owner
-    }));
-    sqlx::query("UPDATE account_roles SET is_active=false WHERE user_id=$1 AND role='administrator'")
-        .bind(owner)
-        .execute(&pool)
-        .await
-        .unwrap();
+    assert!(all_reviews
+        .iter()
+        .any(|item| { item.outcome == "withdrawn" && item.reviewer_user_id == owner }));
+    sqlx::query(
+        "UPDATE account_roles SET is_active=false WHERE user_id=$1 AND role='administrator'",
+    )
+    .bind(owner)
+    .execute(&pool)
+    .await
+    .unwrap();
     // A fresh reviewed replacement must recover from withdrawal. Without
     // resetting is_withdrawn on approval, the slot advances but remains hidden.
     let replacement = DynamicImage::ImageRgb8(RgbImage::from_pixel(80, 120, Rgb([90, 30, 160])));
@@ -670,33 +672,51 @@ pub(super) async fn upload_and_show(
     let replacement_review = replacement_review.expect("replacement cover pending review");
     let own_cover_path = format!("/moderation/covers/{}/decision", replacement_review.id);
     let queue_path = format!("/moderation/covers?q={book_id}");
-    let moderator_queue = body_of(send(app, request("GET", &queue_path, "", cookies, ORIGIN)).await).await;
+    let moderator_queue =
+        body_of(send(app, request("GET", &queue_path, "", cookies, ORIGIN)).await).await;
     assert!(!moderator_queue.contains(&own_cover_path));
     assert!(moderator_queue.contains("Её должен рассмотреть другой модератор"));
-    let decision_body = format!("csrf_token={csrf}&expected_slot_revision=2&action=approve&confirmed=yes");
+    let decision_body =
+        format!("csrf_token={csrf}&expected_slot_revision=2&action=approve&confirmed=yes");
     assert_eq!(
-        send(app, request("POST", &own_cover_path, &decision_body, cookies, ORIGIN))
-            .await
-            .status(),
+        send(
+            app,
+            request("POST", &own_cover_path, &decision_body, cookies, ORIGIN)
+        )
+        .await
+        .status(),
         StatusCode::FORBIDDEN
     );
-    assert_eq!(slots.current_slot(book_id).await.unwrap(), Some((candidate.job_id, 2)));
-    sqlx::query("UPDATE account_roles SET is_active=true WHERE user_id=$1 AND role='administrator'")
-        .bind(owner)
-        .execute(&pool)
-        .await
-        .unwrap();
-    let admin_queue = body_of(send(app, request("GET", &queue_path, "", cookies, ORIGIN)).await).await;
+    assert_eq!(
+        slots.current_slot(book_id).await.unwrap(),
+        Some((candidate.job_id, 2))
+    );
+    sqlx::query(
+        "UPDATE account_roles SET is_active=true WHERE user_id=$1 AND role='administrator'",
+    )
+    .bind(owner)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let admin_queue =
+        body_of(send(app, request("GET", &queue_path, "", cookies, ORIGIN)).await).await;
     assert!(admin_queue.contains(&own_cover_path));
     assert_eq!(
-        send(app, request("POST", &own_cover_path, &decision_body, cookies, ORIGIN))
-            .await
-            .status(),
+        send(
+            app,
+            request("POST", &own_cover_path, &decision_body, cookies, ORIGIN)
+        )
+        .await
+        .status(),
         StatusCode::SEE_OTHER
     );
-    let history = reviews.private_history(&reviewer_digest, book_id).await.unwrap();
+    let history = reviews
+        .private_history(&reviewer_digest, book_id)
+        .await
+        .unwrap();
     assert!(history.iter().any(|item| {
-        item.outcome == "approved" && item.job_id == replacement_review.job_id
+        item.outcome == "approved"
+            && item.job_id == replacement_review.job_id
             && item.reviewer_user_id == owner
     }));
     sqlx::query("UPDATE account_roles SET is_active=false WHERE user_id=$1 AND role IN ('administrator','moderator')")
