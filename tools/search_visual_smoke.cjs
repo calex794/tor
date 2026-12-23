@@ -1,3 +1,4 @@
+const { manualVisualReviewEnabled } = require('./manual_visual_review.cjs');
 // F-03: real Chromium owner publication -> anonymous search -> PG revocation.
 // This script intentionally refuses to modify anything except disposable tor_ci.
 const { chromium } = require('playwright');
@@ -115,7 +116,7 @@ async function snapshot(page, name) {
     name + ': horizontal overflow ' + JSON.stringify(x));
   assert(await page.getByRole('heading', { name: 'Каталог', exact: true }).isVisible(),
     name + ': missing catalog heading');
-  await page.screenshot({ path: path.join(shots, 'search-' + name + '.png'), fullPage: true });
+  if (manualVisualReviewEnabled()) await page.screenshot({ path: path.join(shots, 'search-' + name + '.png'), fullPage: true });
 }
 // SEARCH-V2.1: verify the approved shared shell on the actual SSR page.
 async function assertHeaderContrast(page, viewport) {
@@ -202,7 +203,7 @@ async function verifyQuickSearch(page, id, viewport, expected) {
     await input.press('ArrowDown');
     assert(await panel.locator('[aria-selected="true"]').count() === 1,
       viewport + ': quick keyboard selection missing');
-    await page.screenshot({ path: path.join(shots, 'search-quick-' + viewport + '.png') });
+    if (manualVisualReviewEnabled()) await page.screenshot({ path: path.join(shots, 'search-quick-' + viewport + '.png') });
   }
   await input.press('Escape');
   assert(await panel.isHidden(), viewport + ': Escape did not dismiss suggestions');
@@ -255,7 +256,7 @@ async function verifyOriginalBookCard(page, id, viewport) {
   assert(dimensions.container.right <= dimensions.viewport + 1,
     viewport + ': BookCard extends outside viewport');
 
-  await page.screenshot({
+  if (manualVisualReviewEnabled()) await page.screenshot({
     path: path.join(shots, 'newboo-book-card-' + viewport + '-light.png'),
     fullPage: true,
   });
@@ -267,7 +268,7 @@ async function verifyOriginalBookCard(page, id, viewport) {
   });
   assert(dark !== dimensions.coverColor,
     viewport + ': NEwBOO BookCard dark background tokens not applied');
-  await page.screenshot({
+  if (manualVisualReviewEnabled()) await page.screenshot({
     path: path.join(shots, 'newboo-book-card-' + viewport + '-dark.png'),
     fullPage: true,
   });
@@ -303,7 +304,7 @@ async function discoveryToMeaningfulRead(browser, viewport, width, height, bookI
       viewport + ': anonymous sample must not create trusted completion');
     assert(pg('SELECT count(*) FROM reader_chapter_completions WHERE chapter_id=' + chapterId) === '0',
       viewport + ': chapter GET was misclassified as meaningful reading');
-    await reader.screenshot({
+    if (manualVisualReviewEnabled()) await reader.screenshot({
       path: path.join(shots, 'loop-02-' + viewport + '-public-sample.png'),
       fullPage: true,
     });

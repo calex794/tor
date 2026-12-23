@@ -2,12 +2,10 @@
 // Native recommendations, real C progress and independent choices after runtime retirement.
 const {chromium} = require('playwright');
 const {assertCurrentSchema,optionalSnapshot,assertNoControls,retiredConsent} = require('./collection_retirement_fixtures.cjs')(sql);
-const preview = require('./ci_browser_preview.cjs');
 const {benchmarkOrganicActivation} = require('./rec13_organic_load.cjs');
 const {execFileSync} = require('node:child_process');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const path = require('node:path');
 const {attachPageProbe}=require('./client_perf_metrics.cjs');
 const {captureHome,reportHome}=require('./client_perf_home.cjs');
 const db = process.env.APP_URL || '';
@@ -301,8 +299,6 @@ async function completeFreeChapter(page, chapter, version) {
     assert.match(href,/^\/books\/\d+$/);
     assert.equal(links.filter(link=>link===href).length,1);
     await page.locator('[data-rec-panel]').scrollIntoViewIfNeeded();
-    await page.screenshot({path:path.join(shots,'rec13-desktop.png'),fullPage:true});
-    await preview(page,'rec13-desktop','[data-rec-panel]');
 
     const native=await browser.newContext({javaScriptEnabled:false,viewport:{width:1440,height:900}});
     await native.addCookies(await desktop.cookies());
@@ -352,8 +348,6 @@ async function completeFreeChapter(page, chapter, version) {
       'homepage exclusion leaked to another actor');
     await mobilePage.locator('[data-rec-panel]').scrollIntoViewIfNeeded();
     assert.ok(await mobilePage.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
-    await mobilePage.screenshot({path:path.join(shots,'rec13-mobile.png'),fullPage:true});
-    await preview(mobilePage,'rec13-mobile','[data-rec-panel]');
     await mobile.close();
 
     await page.goto(base+'/me/recommendations');

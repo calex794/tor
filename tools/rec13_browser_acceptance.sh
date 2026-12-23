@@ -13,8 +13,6 @@ case "$rec_lane" in
   all|current|historical) ;;
   *) echo "Invalid TOR_REC13_LANE: $rec_lane" >&2; exit 2 ;;
 esac
-# Bounded screenshots from the actual CI checkout supplement the full PNG artifacts.
-export TOR_BROWSER_PROOF_IMAGES=1
 root="${RUNNER_TEMP:-/tmp}/rec13-browser"
 mkdir -p "$root/shots" "$root/node"
 exec > >(tee "$root/browser.log") 2>&1
@@ -192,7 +190,7 @@ NODE_PATH="$node_path" APP_URL="$TEST_DATABASE_URL" \
 ci_rec_step_done "flow_funnel_browser_acceptance"
 NODE_PATH="$node_path" APP_URL="$TEST_DATABASE_URL" \
   TOR_REC_BASE=http://127.0.0.1:3108 TOR_REC_SHOTS="$root/shots" \
-  TOR_PREFERENCES_PROOF_IMAGES=1 node tools/recommendation_preferences_pg_browser.cjs
+  node tools/recommendation_preferences_pg_browser.cjs
 ci_rec_step_done "recommendation_preferences_browser_acceptance"
 NODE_PATH="$node_path" APP_URL="$TEST_DATABASE_URL" \
   TOR_REC_BASE=http://127.0.0.1:3108 TOR_REC_SHOTS="$root/shots" \

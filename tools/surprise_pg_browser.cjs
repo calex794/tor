@@ -97,7 +97,7 @@ async function activateIcon(page, user, plan) {
     const saved=sql(`SELECT state FROM surprise_daily_decisions
       WHERE user_id=${user} AND utc_day=${plan.utc_day}`);
     console.error('TOR_SURPRISE_DIAGNOSTIC '+JSON.stringify({plan,context,saved}));
-    await page.screenshot({path:path.join(shots,'surprise-missing-icon.png')});
+    await page.screenshot({path:path.join(shots,'surprise-missing-icon.png')}).catch(error=>console.warn('SURPRISE_DIAGNOSTIC_IMAGE_UNAVAILABLE',error.message));
   }
   await trigger.waitFor({state:'visible',timeout:10000});
   assert.equal(await trigger.count(),1,'only one visible icon per page');
@@ -185,7 +185,6 @@ async function openKeyboard(page,trigger,expectedTitle,book) {
      for(const width of [390,1440]){
        await admin.setViewportSize({width,height:900});
        assert.ok(await admin.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
-       await admin.screenshot({path:path.join(shots,'surprise-admin-'+width+'.png'),fullPage:true,animations:'disabled'});
      }
      if(adminSize)await admin.setViewportSize(adminSize);
     assert.equal(await admin.locator('head > link[href="/assets/surprise.css"]').count(),1);
@@ -247,9 +246,7 @@ async function openKeyboard(page,trigger,expectedTitle,book) {
     assert.equal(plan.utc_day,plan2.utc_day);
     assert.equal(plan.active_after_seconds,plan2.active_after_seconds,'reload/tabs cannot reroll');
     const trigger=await activateIcon(desktop,ids.users[1],plan);
-    await desktop.screenshot({path:path.join(shots,'surprise-desktop-icon.png'),animations:'disabled'});
     const card=await openKeyboard(desktop,trigger,title,ids.book);
-    await desktop.screenshot({path:path.join(shots,'surprise-desktop-open.png'),animations:'disabled'});
     assert.equal(one('surprise_daily_decisions','user_id',ids.users[1]),1);
     assert.equal(sql(`SELECT state FROM surprise_daily_decisions WHERE user_id=${ids.users[1]}`),'opened');
     const siblingClaim=await sibling.evaluate(async input=>{
@@ -279,9 +276,7 @@ async function openKeyboard(page,trigger,expectedTitle,book) {
     const mobileIcon=await activateIcon(mobile,ids.users[2],mobilePlan);
     assert.ok((await mobile.locator('.tor-surprise').getAttribute('class')).includes('--inline'),
       'narrow viewport must not overlay book text');
-    await mobile.screenshot({path:path.join(shots,'surprise-mobile-icon.png'),animations:'disabled'});
     await openKeyboard(mobile,mobileIcon,title,ids.book);
-    await mobile.screenshot({path:path.join(shots,'surprise-mobile-open.png'),animations:'disabled'});
     await assertNoUnexpectedErrors(mobile,mobileErrors);
 
     const noJs=await browser.newContext({viewport:{width:390,height:844},javaScriptEnabled:false});

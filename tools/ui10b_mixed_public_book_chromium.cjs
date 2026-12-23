@@ -1,4 +1,5 @@
 "use strict";
+const { manualVisualReviewEnabled } = require('./manual_visual_review.cjs');
 // Real PG+MinIO book, real Axum response, only public numeric IDs.
 const { chromium } = require("playwright");
 const assert = require("node:assert/strict");
@@ -87,7 +88,7 @@ fs.mkdirSync(out, { recursive: true });
               return c.gridTemplateAreas + "|" + c.gridTemplateColumns + "|" + c.borderTopWidth;
             });
             if (theme === "light") shapes.push(shape);
-            await page.screenshot({
+            if (manualVisualReviewEnabled()) await page.screenshot({
               path: path.join(out, "ui10b-mixed-" + width + "-" + style + "-" + theme + ".png"),
               fullPage: true
             });

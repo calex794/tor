@@ -1,3 +1,4 @@
+const { manualVisualReviewEnabled } = require('./manual_visual_review.cjs');
 // Visual contract only: renders the exact production cover settings template
 // inside the real TOR page shell, with no authentication/S3 test backdoors.
 // The PostgreSQL owner/CSRF/worker integration is checked separately.
@@ -67,7 +68,7 @@ async function checkLayout(page, label) {
         await page.addScriptTag({ url: base + '/assets/cover-picker.js' });
         const key = mode + '-' + scheme;
         await checkLayout(page, key);
-        await page.screenshot({
+        if (manualVisualReviewEnabled()) await page.screenshot({
           path: path.join(out, 'newboo-cover-fixture-' + key + '-empty.png'),
           fullPage: true,
         });
@@ -85,7 +86,7 @@ async function checkLayout(page, label) {
         const caption = await page.locator('[data-cover-picker-filename]').innerText();
         assert(caption === 'ci-cover.png', key + ': original picker preview is inactive');
         await checkLayout(page, key + '/selected');
-        await page.screenshot({
+        if (manualVisualReviewEnabled()) await page.screenshot({
           path: path.join(out, 'newboo-cover-fixture-' + key + '-selected.png'),
           fullPage: true,
         });

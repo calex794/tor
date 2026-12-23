@@ -1,3 +1,4 @@
+const { manualVisualReviewEnabled } = require('./manual_visual_review.cjs');
 const { chromium } = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -122,12 +123,14 @@ async function inspect(page, name, where) {
       await assertHeadingRole(page.locator('#me-work-title'),['section'],name+'/dashboard-work');
     }
   }
-  const screenshotStarted = performance.now();
-  try {
-    await page.screenshot({ path: path.join(out, name + '-' + where + '.png'), fullPage: true });
-  } finally {
-    ioTotals.screenshot.count += 1;
-    ioTotals.screenshot.elapsedMs += performance.now() - screenshotStarted;
+  if (manualVisualReviewEnabled()) {
+    const screenshotStarted = performance.now();
+    try {
+      await page.screenshot({ path: path.join(out, name + '-' + where + '.png'), fullPage: true });
+    } finally {
+      ioTotals.screenshot.count += 1;
+      ioTotals.screenshot.elapsedMs += performance.now() - screenshotStarted;
+    }
   }
 }
 

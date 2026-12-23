@@ -1,3 +1,4 @@
+const { manualVisualReviewEnabled } = require('./manual_visual_review.cjs');
 // UI-01: exercise real server-rendered pages and appearance controls in Chromium.
 // Read-only presentation tests: never write a user account or open paid content.
 const { chromium } = require("playwright");
@@ -127,7 +128,7 @@ async function reviewMatrix(page, width, surface, setting, modes, restore) {
       });
       assert.deepEqual(duplicates, [], label + ": duplicate rendered IDs");
       if (out) {
-        await page.screenshot({
+        if (manualVisualReviewEnabled()) await page.screenshot({
           path: path.join(out, "tor-ui-matrix-" + label + ".png"),
           fullPage: false, animations: "disabled"
         });
@@ -178,7 +179,7 @@ async function reviewMatrix(page, width, surface, setting, modes, restore) {
       await noOverflow(page, width + ": home minimal");
       if (out && (width === 390 || width === 1440)) {
         await closeAppearancePicker(page, width + ": home screenshot");
-        await page.screenshot({ path: path.join(out, "tor-ui-minimal-" + width + ".png"),
+        if (manualVisualReviewEnabled()) await page.screenshot({ path: path.join(out, "tor-ui-minimal-" + width + ".png"),
           fullPage: true });
       }
       await reviewMatrix(page, width, "home", "style", ["showcase", "library", "minimal"],
@@ -223,7 +224,7 @@ async function reviewMatrix(page, width, surface, setting, modes, restore) {
       assert((await page.locator("[data-tor-appearance]").getAttribute("open")) === null,
         width + ": Escape must close picker");
       if (out && (width === 390 || width === 1440)) {
-        await page.screenshot({ path: path.join(out, "tor-ui-catalog-" + width + ".png"),
+        if (manualVisualReviewEnabled()) await page.screenshot({ path: path.join(out, "tor-ui-catalog-" + width + ".png"),
           fullPage: true });
       }
       await select(page, "theme", "system");
@@ -277,7 +278,7 @@ async function reviewMatrix(page, width, surface, setting, modes, restore) {
         await noOverflow(page, width + ": book " + style);
         if (out && (width === 390 || width === 1440)) {
           await closeAppearancePicker(page, width + "/" + style + ": book screenshot");
-          await page.screenshot({
+          if (manualVisualReviewEnabled()) await page.screenshot({
             path: path.join(out, "tor-ui-book-" + style + "-" + width + ".png"),
             fullPage: true
           });

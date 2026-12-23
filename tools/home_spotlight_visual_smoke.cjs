@@ -1,3 +1,4 @@
+const { manualVisualReviewEnabled } = require('./manual_visual_review.cjs');
 // UI-06 / H-10: real PostgreSQL homepage, content first. The former
 // non-advertising spotlight duplicated these books and has been retired.
 // This test deliberately keeps the same CI entrypoint for browser acceptance.
@@ -97,7 +98,7 @@ async function noOverflow(page, description) {
             }
           }
           if (theme === 'light' && (width === 390 || width === 1440)) {
-            await page.screenshot({
+            if (manualVisualReviewEnabled()) await page.screenshot({
               path: path.join(shots, 'home-content-first-' + style + '-' + name + '.png'),
               fullPage: true,
             });

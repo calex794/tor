@@ -2,6 +2,11 @@ name: TOR PostgreSQL runtime
 on:
   workflow_dispatch:
     inputs:
+      visual_review:
+        description: 'Capture registered desktop/mobile images for explicit design review'
+        type: boolean
+        required: false
+        default: false
       collect_coverage:
         description: 'Measure Rust source coverage for the existing disposable PostgreSQL shards'
         required: false
@@ -16,6 +21,8 @@ on:
         description: 'Optional previous TOR SHA for the populated-schema upgrade and rollback drill'
         required: false
         type: string
+env:
+  TOR_VISUAL_REVIEW: ${{ github.event_name == 'workflow_dispatch' && inputs.visual_review && '1' || '0' }}
 permissions:
   contents: read
 concurrency:
@@ -173,7 +180,6 @@ jobs:
         env:
           TOR_AUDIENCE_SHOTS: ${{ runner.temp }}/rec13-browser/shots
           TOR_HTML_HEALTH_LOG: ${{ runner.temp }}/rec13-browser/server-html-health.log
-          TOR_FLOW_EMIT_SCREENSHOTS: '1'
         run: |
           mkdir -p "$RUNNER_TEMP/rec13-browser"
           cargo build -p tor-web

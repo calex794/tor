@@ -1,27 +1,24 @@
 'use strict';
+const { captureManualReview } = require('./manual_visual_review.cjs');
 // FLOW-03 retirement: actual C reading/save/follow remains, individual linking stops.
 // Historical report rows are explicit old-installation fixtures, separate from C commands.
 const {chromium} = require('playwright');
 const {execFileSync} = require('node:child_process');
 const {randomBytes} = require('node:crypto');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
 const path = require('node:path');
 
 const db = process.env.APP_URL || '';
 const base = process.env.TOR_AUDIENCE_BASE || 'http://127.0.0.1:3108';
-const shots = process.env.TOR_AUDIENCE_SHOTS || '/tmp/audience-browser-shots';
 const parsed = new URL(db);
 if (parsed.protocol !== 'postgresql:' || parsed.hostname !== '127.0.0.1'
     || parsed.port !== '5432' || parsed.pathname !== '/tor_ci'
     || !/^http:\/\/127\.0\.0\.1:\d+$/.test(base)) {
   throw new Error('FLOW visit acceptance requires disposable loopback tor_ci');
 }
-fs.mkdirSync(shots, {recursive:true});
 const ordinaryUA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/132.0.0.0 Safari/537.36';
 const {assertCurrentSchema,optionalSnapshot,assertNoControls,retiredConsent} =
   require('./collection_retirement_fixtures.cjs')(sql);
-const preview = require('./ci_browser_preview.cjs');
 
 function sql(statement) {
   return execFileSync('psql', ['-X','-A','-t','-q','-v','ON_ERROR_STOP=1',
@@ -228,8 +225,7 @@ async function assertReport(page,days) {
       assert.ok(await adminPage.getByRole('heading',{name:'Путь от визита к чтению',exact:true}).isVisible());
       assert.ok(await adminPage.locator('[data-current-measurement="unavailable"]').isVisible());
       assert.equal(await adminPage.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
-      await adminPage.screenshot({path:path.join(shots,`flow-funnel-${width}.png`),fullPage:true});
-      await preview(adminPage,`flow-funnel-${width}`);
+      await captureManualReview(adminPage, process.env.TOR_AUDIENCE_SHOTS || '/tmp/audience-browser-shots', `flow-funnel-${width}.png`, {fullPage:true});
     }
     await readerPage.goto(base+'/me/recommendations');
     await assertNoControls(readerPage);

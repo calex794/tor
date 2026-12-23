@@ -1,3 +1,4 @@
+const { manualVisualReviewEnabled } = require('./manual_visual_review.cjs');
 // H/S034: real Chromium WebCrypto/DOM/CSRF acceptance.
 // UI mock isolates the browser; S034 Node suite separately covers real PG/MinIO.
 const { chromium } = require("playwright");
@@ -259,7 +260,7 @@ async function testDevice(browser, name, width, height, tamper) {
       }
       if (process.env.TOR_PAID_READER_SHOTS) {
         fs.mkdirSync(process.env.TOR_PAID_READER_SHOTS, { recursive: true });
-        await page.screenshot({
+        if (manualVisualReviewEnabled()) await page.screenshot({
           path: path.join(process.env.TOR_PAID_READER_SHOTS, "paid-" + name + ".png"),
           fullPage: true,
         });

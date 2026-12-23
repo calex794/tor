@@ -11,6 +11,9 @@ on:
           - headed-smoke
           - headed-30m
           - headed-60m
+env:
+  # This dedicated manual workflow is an explicit design review.
+  TOR_VISUAL_REVIEW: '1'
 permissions:
   contents: read
 concurrency:
@@ -213,7 +216,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
       - name: Preserve screenshots for visual review
-        if: always()
+        if: always() && env.TOR_VISUAL_REVIEW == '1' && github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4
         with:
           name: tor-real-pg-reader-desktop-mobile
