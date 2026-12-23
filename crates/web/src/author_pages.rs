@@ -211,7 +211,7 @@ pub fn create_conflict() -> Html<String> {
 mod tests {
     use super::*;
     use std::collections::HashSet;
-    use tor_books::repositories::postgres::owned_book_pages::{OwnedBookListRow, OwnedBooksPage};
+    use tor_books::services::owned_book_list::{OwnedBookListRow, OwnedBooksPage};
 
     #[test]
     fn new_book_selects_creation_and_reuses_escaped_csrf_for_both_forms() {
@@ -372,7 +372,8 @@ mod tests {
             metadata_revision: 1,
             published_terms: None,
         }];
-        let visible = index_with_layers(&OwnedBooksPage::default(), &HashSet::new(), &layers, "csrf").0;
+        let visible =
+            index_with_layers(&OwnedBooksPage::default(), &HashSet::new(), &layers, "csrf").0;
         assert!(visible.contains("/me/layers/91/books"));
         assert!(visible.contains("/me/layers/new"));
         assert!(visible.contains("href=\"/me/layers\""));
