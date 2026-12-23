@@ -167,15 +167,18 @@ macro_rules! release_sql {
 
 // R5 walks ordered release facts. Keep the same live chapter, book and
 // session predicates before LIMIT in the initial and recursive branches.
-macro_rules! authorized_release {
-    ($filter:expr) => {
-        concat!(
-            "FROM public.home_release_facts f
-JOIN books b ON b.id=f.book_id AND b.visibility='public' AND b.visibility_status='active'
+macro_rules! authorized_release_book {
+    () => {
+        "b.id=f.book_id AND b.visibility='public' AND b.visibility_status='active'
                AND b.access_level='basic'
                AND b.lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')
-               AND NOT b.admin_hold AND NOT b.is_deleted
-JOIN LATERAL (
+               AND NOT b.admin_hold AND NOT b.is_deleted"
+    };
+}
+
+macro_rules! authorized_release_live {
+    () => {
+        "JOIN LATERAL (
  SELECT 1 AS authorized FROM chapters c
         JOIN chapter_publications p ON p.chapter_id=c.id
         JOIN chapter_versions v ON v.id=p.version_id AND v.chapter_id=c.id
@@ -183,7 +186,20 @@ JOIN LATERAL (
                AND NOT c.admin_hold AND NOT c.is_deleted
                AND (c.reader_released_at IS NULL OR c.reader_released_at<=now())
  OFFSET 0
-) live ON true
+) live ON true"
+    };
+}
+
+macro_rules! authorized_release {
+    ($filter:expr) => {
+        concat!(
+            "FROM public.home_release_facts f
+JOIN books b ON ",
+            authorized_release_book!(),
+            "
+",
+            authorized_release_live!(),
+            "
 WHERE true ",
             $filter
         )

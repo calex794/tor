@@ -88,10 +88,43 @@ pub struct ReleaseFeedPage {
 // The established ordered projection and live publication predicate are shared
 // with R5. The personal filters precede LIMIT and resolve the actor within
 // the same statement. No bodies, private IDs or entitlements are returned.
-// All has a distinct prepared statement so the planner need not estimate the
-// optional saved/reading branches for a request that does not use them.
+// Keep the chronological stream outermost for All; the correlated live
+// check is evaluated before LIMIT, not on a pre-limited candidate set.
+macro_rules! feed_bounds {
+    () => {
+        " AND f.released_at<=now()
+              AND (f.released_at,f.book_id,f.chapter_id) <
+                  (COALESCE(to_timestamp(($2::bigint / 1000000)::double precision)
+                     + ($2::bigint % 1000000)::double precision * interval '1 microsecond',
+                     'infinity'::timestamptz),$3::bigint,$4::bigint)
+"
+    };
+}
+
+macro_rules! all_release_source {
+    () => {
+        concat!(
+            "FROM (SELECT f.book_id,f.chapter_id,f.released_at FROM public.home_release_facts f WHERE true",
+            feed_bounds!(),
+            " ORDER BY f.released_at DESC,f.book_id DESC,f.chapter_id DESC OFFSET 0) f
+JOIN LATERAL (SELECT 1 FROM books b ",
+            authorized_release_live!(),
+            " WHERE ",
+            authorized_release_book!(),
+            reader_filter!("$1"),
+            " OFFSET 0) eligible ON true "
+        )
+    };
+}
+
+macro_rules! personal_release_source {
+    () => {
+        concat!(authorized_release!(reader_filter!("$1")), feed_bounds!())
+    };
+}
+
 macro_rules! feed_sql {
-    ($personal:literal) => {
+    ($source:expr, $personal:literal) => {
         concat!(
             "WITH actor AS MATERIALIZED (
                SELECT u.id FROM sessions s JOIN users u ON u.id=s.user_id
@@ -99,13 +132,7 @@ macro_rules! feed_sql {
                  AND u.account_state='active'
              ), chosen AS MATERIALIZED (
                SELECT f.book_id,f.chapter_id,f.released_at ",
-            authorized_release!(reader_filter!("$1")),
-            " AND f.released_at<=now()
-              AND (f.released_at,f.book_id,f.chapter_id) <
-                  (COALESCE(to_timestamp(($2::bigint / 1000000)::double precision)
-                     + ($2::bigint % 1000000)::double precision * interval '1 microsecond',
-                     'infinity'::timestamptz),$3::bigint,$4::bigint)
-",
+            $source,
             $personal,
             "
               ORDER BY f.released_at DESC,f.book_id DESC,f.chapter_id DESC LIMIT 25
@@ -128,8 +155,9 @@ macro_rules! feed_sql {
     };
 }
 
-const ALL_FEED_SQL: &str = feed_sql!("");
+const ALL_FEED_SQL: &str = feed_sql!(all_release_source!(), "");
 const PERSONAL_FEED_SQL: &str = feed_sql!(
+    personal_release_source!(),
     "AND ($5::text='all'
         OR ($5='saved' AND EXISTS (
           SELECT 1 FROM reader_library_items l JOIN actor a ON a.id=l.user_id

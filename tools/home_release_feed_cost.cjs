@@ -108,13 +108,13 @@ function exactSql() {
   const repo = path.join(__dirname, '../crates/search/src/repositories');
   const macros = fs.readFileSync(path.join(repo,'showcases.rs'),'utf8');
   const source = fs.readFileSync(path.join(repo,'showcases/release_feed.rs'),'utf8');
-  const defs = ['reader_id','reader_filter','authorized_release'].map(name => {
+  const defs = ['reader_id','reader_filter','authorized_release_book','authorized_release_live','authorized_release'].map(name => {
     const start = macros.indexOf('macro_rules! ' + name + ' {');
     const end = macros.indexOf('\n}',start);
     assert.ok(start >= 0 && end > start, 'cannot find canonical SQL macro '+name);
     return macros.slice(start,end+2);
   });
-  const start = source.indexOf('macro_rules! feed_sql {');
+  const start = source.indexOf('macro_rules! feed_bounds {');
   const end = source.indexOf('\nimpl PgShowcases {',start);
   assert.ok(start >= 0 && end > start, 'cannot find exact feed SQL');
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(),'tor-home-feed-cost-'));
