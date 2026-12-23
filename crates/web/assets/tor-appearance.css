@@ -346,8 +346,22 @@
 }
 :root .author-books-page .author-workspace__list-heading { margin-bottom: 10px; }
 :root .author-books-page .author-workspace__list-heading h2 { font-size: 16px; }
-:root .author-books-page .author-workspace__books { gap: 12px; }
-:root .author-books-page .author-workspace__book { gap: 10px; padding: 16px; }
+:root .author-books-page .author-workspace__books { grid-template-columns: minmax(0,1fr); gap: 8px; }
+:root .author-books-page .author-workspace__book-summary { grid-template-columns: 3.25rem minmax(0,1fr); align-items: start; }
+:root .author-books-page .owner-book-copy { min-width: 0; }
+:root .author-books-page .owner-book-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; color: var(--text-muted); font-size: var(--tor-type-hint); }
+:root .author-books-page .owner-book-meta .author-book-state { margin: 0; }
+:root .author-books-page .owner-book-bottom { display: flex; flex-wrap: wrap; align-items: end; gap: 0 12px; }
+:root .author-books-page .author-workspace__actions { gap: 0 12px; }
+:root .author-books-page .owner-book-date { margin-left: auto; font-size: var(--tor-type-hint); color: var(--text-muted); white-space: nowrap; padding-block: 4px; }
+:root .author-books-page .author-workspace__more { border: 0; padding: 0; }
+:root .author-books-page .author-workspace__more summary { width: fit-content; min-height: 32px; gap: 6px; }
+:root .author-books-page .owner-book-filters { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; align-items: center; }
+:root .author-books-page .owner-book-filters input { flex: 1 1 10rem; min-width: 0; max-width: 100%; }
+:root .author-books-page .owner-book-filters select { max-width: 100%; }
+:root .author-books-page .owner-book-filters input, :root .author-books-page .owner-book-filters select { font: inherit; min-height: 44px; padding: 8px; background: var(--bg-surface); color: var(--text-main); border: 1px solid var(--border-color); border-radius: var(--radius-md); }
+:root .author-books-page .owner-book-pagination { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+:root .author-books-page .author-workspace__book { gap: 6px; padding: 12px; }
 :root .author-books-page .author-workspace__book h3 {
   font-size: 17px; line-height: 1.32;
 }
