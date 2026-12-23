@@ -210,8 +210,16 @@ fn guest_and_verified_headers_are_mutually_exclusive() {
     assert!(signed_in.contains("name=\"csrf_token\" value=\"csrf-token\""));
     assert!(signed_in.contains("action=\"/logout\""));
     let signed_in_header = signed_in.split("</header>").next().unwrap();
-    assert_eq!(signed_in_header.matches("id=\"tor-account-menu\"").count(), 1);
-    assert_eq!(signed_in_header.matches("popovertarget=\"tor-account-menu\"").count(), 1);
+    assert_eq!(
+        signed_in_header.matches("id=\"tor-account-menu\"").count(),
+        1
+    );
+    assert_eq!(
+        signed_in_header
+            .matches("popovertarget=\"tor-account-menu\"")
+            .count(),
+        1
+    );
     assert!(!guest_header.contains("tor-account-menu"));
     let menu = signed_in_header
         .split("id=\"tor-account-menu\"")
@@ -232,7 +240,11 @@ fn guest_and_verified_headers_are_mutually_exclusive() {
         "/me/settings",
         "/support",
     ] {
-        assert_eq!(menu.matches(&format!("href=\"{path}\"")).count(), 1, "{path}");
+        assert_eq!(
+            menu.matches(&format!("href=\"{path}\"")).count(),
+            1,
+            "{path}"
+        );
     }
     assert!(menu.contains("method=\"post\" action=\"/logout\""));
     assert!(menu.contains("popover=\"auto\""));
@@ -245,7 +257,10 @@ fn guest_and_verified_headers_are_mutually_exclusive() {
 fn book_header_reuses_the_account_popover_without_nested_disclosures() {
     let template = include_str!("../../templates/layout.html");
     let html = render_for(
-        template.replace("<body>", "<body class=\"book-detail-page book-detail-v14\">"),
+        template.replace(
+            "<body>",
+            "<body class=\"book-detail-page book-detail-v14\">",
+        ),
         &Visitor {
             authenticated: true,
             display_name: Some("Читатель".to_owned()),
