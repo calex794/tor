@@ -1,0 +1,26 @@
+[Unit]
+Description=TOR local GeoIP database refresh
+ConditionPathExists=/etc/tor-security/ipinfo.token
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=tor-security
+Group=tor-security
+StateDirectory=tor-security-geo
+StateDirectoryMode=0700
+LoadCredential=ipinfo.token:/etc/tor-security/ipinfo.token
+ExecStart=/usr/local/libexec/tor-security/refresh-mmdb.sh /usr/local/bin/tor-security /var/lib/tor-security-geo %d/ipinfo.token
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+Nice=10
+IOSchedulingClass=idle
+MemoryMax=256M
+LimitFSIZE=100663296
+TimeoutStartSec=10min
