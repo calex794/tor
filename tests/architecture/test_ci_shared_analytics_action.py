@@ -42,6 +42,9 @@ class SharedAnalyticsActionTests(unittest.TestCase):
         self.assertNotIn("continue-on-error:", action)
         self.assertNotIn("secrets.", action)
         self.assertIn("CI_PG_ANALYTICS_TEST_SECONDS", expanded)
+        self.assertIn("export TOR_FLOW_SCALE_DIAGNOSTIC_LOG=1", expanded)
+        self.assertLess(expanded.index("export TOR_FLOW_SCALE_DIAGNOSTIC_LOG=1"),
+                        expanded.index("cargo test -p tor-web --test exposure_http_pg"))
 
     def test_expansion_rejects_invalid_shell_conditional_and_duplicate_call(self):
         action = ACTION_PATH.read_text()

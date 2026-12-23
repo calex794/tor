@@ -48,11 +48,10 @@ runs:
       shell: bash -e {0}
       run: cargo test -p tor-migrations --test collection_retirement_installed_upgrade_pg -- --ignored --test-threads=1 --nocapture
     - name: Reader audience, FLOW and SEO PostgreSQL acceptance
-      env:
-        TOR_FLOW_SCALE_DIAGNOSTIC_LOG: '1'
       shell: bash -e {0}
       run: |
         set -euo pipefail
+        export TOR_FLOW_SCALE_DIAGNOSTIC_LOG=1
         started=$SECONDS
         cargo test -p tor-reading --lib reuse16a_pg_profiles_and_pool_recovery -- --ignored --test-threads=1
         cargo test -p tor-reading --test audience_pg -- --ignored --test-threads=1
