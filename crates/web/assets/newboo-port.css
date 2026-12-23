@@ -1727,7 +1727,7 @@ img.home-spotlight-card__cover {
 .site-account-menu__panel {
   display: none; box-sizing: border-box; position: fixed; inset: auto;
   top: 76px; right: 12px; margin: 0;
-  width: min(244px, calc(100vw - 24px));
+  width: max-content; max-width: min(244px, calc(100vw - 24px));
   max-height: min(560px, calc(100dvh - 88px)); overflow: auto; overscroll-behavior: contain;
   padding: 6px; border: 1px solid var(--border-color); border-radius: 12px;
   background: var(--bg-surface); color: var(--text-main);

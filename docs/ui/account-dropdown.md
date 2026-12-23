@@ -14,5 +14,6 @@ stay separate, including the native Book V14 theme control.
 
 Acceptance: real Chromium with authenticated, guest and JavaScript-disabled
 sessions; 320/390/640/1440 viewports; bounded menu, keyboard and light-dismiss,
-no header layout shift, guest isolation, no CSRF disclosure on admin reports.
+no header layout shift, content-fitted width (no unused horizontal column),
+guest isolation, no CSRF disclosure on admin reports.
 No unconditional screenshot output.
