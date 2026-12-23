@@ -84,10 +84,17 @@ fn local_v4_v6_version_integrity_and_schema() {
     let report = report.finish();
     assert_eq!(report.db_epoch, Some(42));
     assert_eq!(report.breakdown.by_country["ZZ"].requests, 2);
+    assert_eq!(
+        report.breakdown.by_continent["EU"].request_percent,
+        Some(100.0)
+    );
     assert_eq!(report.breakdown.by_network[&Network::Hosting].requests, 2);
     let asn = &report.breakdown.by_asn["AS64512"];
     assert_eq!(asn.organization.as_deref(), Some("Fixture"));
     assert_eq!(asn.totals.requests, 2);
+    assert_eq!(asn.totals.request_percent, Some(100.0));
+    assert_eq!(report.breakdown.top_asns, ["AS64512"]);
+    assert_eq!(report.breakdown.scanner_source_request_percent, Some(0.0));
     assert_eq!(report.distinct_sources, Some(2));
     for bad in [
         mmdb("wrong", true),
@@ -124,4 +131,33 @@ fn vendor_sample_schema() {
         Geo::open(std::path::Path::new(&path)).is_err(),
         "sample must not replace the active database"
     );
+}
+
+#[test]
+fn fallback_is_explicit_and_never_used_for_candidate_verification() {
+    let dir = std::env::temp_dir().join(format!("tor-security-backup-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let current = dir.join("ipinfo_lite.mmdb");
+    fs::write(&current, b"broken").unwrap();
+    fs::write(
+        dir.join("ipinfo_lite.previous.mmdb"),
+        mmdb("ipinfo test lite", true),
+    )
+    .unwrap();
+    let bin = env!("CARGO_BIN_EXE_tor-security");
+    let run = |args: &[&str]| {
+        std::process::Command::new(bin)
+            .args(args)
+            .arg("--db")
+            .arg(&current)
+            .output()
+            .unwrap()
+    };
+    let output = run(&["lookup", "192.0.2.1"]);
+    assert!(output.status.success());
+    let data: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(data["geo_state"], "previous");
+    assert_eq!(data["db_epoch"], 42);
+    assert_eq!(run(&["verify-db"]).status.code(), Some(2));
+    fs::remove_dir_all(dir).unwrap();
 }

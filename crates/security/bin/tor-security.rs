@@ -4,133 +4,36 @@ use serde_json::json;
 use std::{
     env, fs,
     io::{self, Write},
-    net::IpAddr,
-    path::PathBuf,
+    path::Path,
     process::ExitCode,
 };
-use time::OffsetDateTime;
+
 use tor_security::{
     domain::{Geo, Networks},
     services::{
         input,
-        intelligence::Intelligence,
-        logs::timestamp,
         report::{Edge, Security},
         window::Window,
     },
 };
 
-const HELP:&str="tor-security legacy [--edge | --show-full-ip] [--file FILE] [--previous FILE] [--minutes N] [--at RFC3339]
-tor-security report [--file FILE] [--previous FILE] [--minutes N | --hours N | --days N] [--at RFC3339] [--db PATH] [--asn-map PATH] [--json]
-tor-security edge [--file FILE] [--previous FILE] [--minutes N | --hours N | --days N] [--at RFC3339] [--json]
-tor-security lookup IP [--db PATH] [--asn-map PATH]
-tor-security verify-db --db PATH
-Exit 1: malformed rows or forwarded denials. Exit 2: invalid arguments or unreadable input.";
+mod display;
+mod options;
+use options::{parse, Options, HELP};
+use tor_security::{
+    domain::Evidence,
+    services::{
+        history::History,
+        intelligence::{percent, Intelligence},
+        selected::Selected,
+    },
+};
+
 const INVALID: &str = "TOR_SECURITY_REPORT_INVALID_ARGUMENT";
 const WINDOW: &str = "TOR_SECURITY_REPORT_INVALID_WINDOW";
 const READ: &str = "TOR_SECURITY_REPORT_CANNOT_READ_LOG";
-const DEFAULT_DB: &str = "/var/lib/tor-security-geo/ipinfo_lite.mmdb";
 type Result<T> = std::result::Result<T, &'static str>;
 
-struct Options {
-    command: String,
-    edge: bool,
-    full: bool,
-    db: PathBuf,
-    network: Option<PathBuf>,
-    ip: Option<IpAddr>,
-    paths: Vec<PathBuf>,
-    end: OffsetDateTime,
-    minutes: u32,
-}
-fn parse() -> Result<Options> {
-    let mut args = env::args().skip(1).peekable();
-    let command = if args.peek().is_some_and(|s| !s.starts_with('-')) {
-        args.next().ok_or(INVALID)?
-    } else {
-        "legacy".to_owned()
-    };
-    let ip = if command == "lookup" {
-        Some(args.next().ok_or(INVALID)?.parse().map_err(|_| INVALID)?)
-    } else {
-        None
-    };
-    let mut edge = command == "edge";
-    let mut full = false;
-    let mut db = None;
-    let mut network = None;
-    let mut file = None;
-    let mut paths = Vec::new();
-    let mut minutes = None;
-    let mut end = None;
-    let legacy = command == "legacy";
-    let report = command == "report";
-    let extended = report || command == "edge";
-    let log_command = legacy || extended;
-    if !log_command && !matches!(command.as_str(), "lookup" | "verify-db") {
-        return Err(INVALID);
-    }
-    while let Some(flag) = args.next() {
-        let mut next = || args.next().ok_or(INVALID);
-        match flag.as_str() {
-            "--edge" if legacy => edge = true,
-            "--show-full-ip" if legacy => full = true,
-            "--file" if log_command && file.is_none() => file = Some(PathBuf::from(next()?)),
-            "--previous" if log_command && paths.len() < 31 => paths.push(PathBuf::from(next()?)),
-            "--at" if log_command && end.is_none() => {
-                end = Some(timestamp(&next()?).ok_or(WINDOW)?)
-            }
-            "--minutes" | "--hours" | "--days"
-                if log_command && minutes.is_none() && (extended || flag == "--minutes") =>
-            {
-                let factor = match flag.as_str() {
-                    "--hours" => 60,
-                    "--days" => 1440,
-                    _ => 1,
-                };
-                let n = next()?.parse::<u32>().map_err(|_| WINDOW)?;
-                let n = n.checked_mul(factor).ok_or(WINDOW)?;
-                let maximum = if extended { 10080 } else { 1440 };
-                if !(1..=maximum).contains(&n) {
-                    return Err(WINDOW);
-                }
-                minutes = Some(n);
-            }
-            "--json" if extended => {}
-            "--db" if (report || !log_command) && db.is_none() => db = Some(PathBuf::from(next()?)),
-            "--asn-map" if (report || ip.is_some()) && network.is_none() => {
-                network = Some(PathBuf::from(next()?))
-            }
-            _ => return Err(INVALID),
-        }
-    }
-    if edge && full || command == "verify-db" && db.is_none() {
-        return Err(INVALID);
-    }
-    if log_command {
-        paths.push(file.unwrap_or_else(|| {
-            PathBuf::from(if edge {
-                "/var/log/nginx/tor-edge.log"
-            } else {
-                "/var/log/nginx/tor-security.log"
-            })
-        }));
-    }
-    Ok(Options {
-        command,
-        edge,
-        full,
-        db: db.unwrap_or_else(|| DEFAULT_DB.into()),
-        network,
-        ip,
-        paths,
-        end: end.unwrap_or_else(|| {
-            let now = OffsetDateTime::now_utc();
-            now.replace_microsecond(now.microsecond()).unwrap_or(now)
-        }),
-        minutes: minutes.unwrap_or(if extended { 1440 } else { 15 }),
-    })
-}
 fn emit(value: &impl Serialize, warn: bool) -> Result<bool> {
     let mut writer = io::BufWriter::new(io::stdout().lock());
     serde_json::to_writer_pretty(&mut writer, value).map_err(|_| "TOR_SECURITY_WRITE_FAILED")?;
@@ -156,32 +59,23 @@ fn run(o: Options) -> Result<bool> {
         db.verify()?;
         return emit(&db.version(), false);
     }
-    if let Some(ip) = o.ip {
-        let db = Geo::open(&o.db).ok();
-        let loc = db.as_ref().map(|g| g.lookup(ip)).transpose()?.flatten();
-        let network = networks(&o)?.classify(loc.as_ref().and_then(|l| l.asn));
-        return emit(
-            &json!({"geo":loc,"db_epoch":db.as_ref().map(Geo::version),
-            "network_estimate":network,"source":"https://ipinfo.io"}),
-            false,
-        );
+    if o.command == "history" || o.command == "lookup" || o.command == "report" {
+        return analyze(&o);
     }
     let window = Window::new(o.end, o.minutes, o.paths.len()).ok_or(WINDOW)?;
-    if o.command == "report" {
-        let geo = Geo::open(&o.db).ok();
-        let networks = networks(&o)?;
-        let mut report = Intelligence::new(window, geo.as_ref(), &networks);
-        input::files(&o.paths, |line| report.ingest(line)).map_err(|_| READ)?;
-        let result = report.finish();
-        emit(&result, result.summary.invalid_lines > 0)
-    } else if o.edge {
+    if o.edge {
         let mut edge = Edge::new(window);
+        if o.command == "edge" {
+            edge = edge.with_effect();
+        }
         input::files(&o.paths, |line| edge.ingest(line)).map_err(|_| READ)?;
         let result = edge.finish();
-        emit(
-            &result,
-            result.summary.invalid_lines > 0 || result.forwarded_denials > 0,
-        )
+        let warn = result.summary.invalid_lines > 0 || result.forwarded_denials > 0;
+        if o.json {
+            emit(&result, warn)
+        } else {
+            display::edge(&result, warn)
+        }
     } else {
         let mut security = Security::new(window, o.full);
         input::files(&o.paths, |line| security.ingest(line)).map_err(|_| READ)?;
@@ -204,5 +98,80 @@ fn main() -> ExitCode {
             eprintln!("{err}");
             ExitCode::from(2)
         }
+    }
+}
+
+fn analyze(o: &Options) -> Result<bool> {
+    let mut db = Geo::open(&o.db).ok();
+    let mut previous = false;
+    if db.is_none() && o.db.file_name() == Path::new("ipinfo_lite.mmdb").file_name() {
+        db = Geo::open(&o.db.with_file_name("ipinfo_lite.previous.mmdb")).ok();
+        previous = db.is_some();
+    }
+    let networks = networks(o)?;
+    let detail = |evidence: Option<Evidence>| {
+        let lookup =
+            o.ip.zip(db.as_ref())
+                .map(|(ip, db)| db.lookup(ip))
+                .transpose();
+        let state = if db.is_none() {
+            "unavailable"
+        } else if lookup.is_err() {
+            "lookup_error"
+        } else if previous {
+            "previous"
+        } else {
+            "available"
+        };
+        let location = lookup.ok().flatten().flatten();
+        let network = networks.classify(location.as_ref().and_then(|l| l.asn));
+        json!({
+            "geo":location,"geo_state":state,"db_epoch":db.as_ref().map(Geo::version),
+            "network_estimate":network,"source":"https://ipinfo.io",
+            "observed":evidence,"behavior":evidence.unwrap_or_default().classify(),
+            "http_404_percent":evidence.and_then(|e|percent(e.http_404,e.requests))
+        })
+    };
+    if o.command == "history" {
+        let mut history = History::new(o.https);
+        input::files(&o.paths, |line| history.ingest(line)).map_err(|_| READ)?;
+        let selected = o.ip.and_then(|ip| history.get(ip));
+        let mut result = history
+            .finish(db.as_ref(), &networks)
+            .ok_or("TOR_SECURITY_INVALID_HISTORY")?;
+        if previous {
+            result.geo_state = "previous";
+        }
+        let warn = result.unparsed.unwrap_or_default() > 0;
+        if o.ip.is_some() {
+            return emit(&detail(selected), warn);
+        }
+        return emit(&result, warn);
+    }
+    if o.paths.is_empty() {
+        return emit(&detail(None), false);
+    }
+    let window = Window::new(o.end, o.minutes, o.paths.len()).ok_or(WINDOW)?;
+    if let Some(ip) = o.ip {
+        let mut selected = Selected::new(window, ip);
+        input::files(&o.paths, |line| selected.ingest(line)).map_err(|_| READ)?;
+        let (evidence, summary) = selected.finish();
+        let data = detail(Some(evidence));
+        return emit(
+            &json!({"selected":data,"window_all_sources":summary}),
+            summary.invalid_lines > 0,
+        );
+    }
+    let mut analysis = Intelligence::new(window, db.as_ref(), &networks);
+    input::files(&o.paths, |line| analysis.ingest(line)).map_err(|_| READ)?;
+    let mut report = analysis.finish();
+    if previous {
+        report.geo_state = "previous";
+    }
+    let warn = report.summary.invalid_lines > 0;
+    if o.json {
+        emit(&report, warn)
+    } else {
+        display::report(&report, warn)
     }
 }

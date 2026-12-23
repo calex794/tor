@@ -1,3 +1,4 @@
+use super::effect::Effect;
 use super::logs::{self, Source};
 use super::window::{add, count, Counts, Latency, Summary, Timing, Window};
 use serde::Serialize;
@@ -125,11 +126,14 @@ pub struct EdgeReport {
     pub summary: Summary,
     pub forwarded_denials: u64,
     pub classes: BTreeMap<String, Class>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub effectiveness: Option<Effect>,
 }
 pub struct Edge {
     window: Window,
     forwarded: u64,
     samples: BTreeMap<String, Sample>,
+    effect: Option<Effect>,
 }
 impl Edge {
     pub fn new(window: Window) -> Self {
@@ -137,7 +141,12 @@ impl Edge {
             window,
             forwarded: 0,
             samples: BTreeMap::new(),
+            effect: None,
         }
+    }
+    pub fn with_effect(mut self) -> Self {
+        self.effect = Some(Effect::default());
+        self
     }
     pub fn ingest(&mut self, line: &str) {
         let row = logs::edge(line);
@@ -147,6 +156,9 @@ impl Edge {
         let Some(row) = row else {
             return;
         };
+        if let Some(effect) = &mut self.effect {
+            effect.observe(&row);
+        }
         let Source::Edge {
             class,
             blocked,
@@ -195,9 +207,17 @@ impl Edge {
                 )
             })
             .collect();
+        let summary = self.window.finish();
+        let schema = if self.effect.is_some() {
+            "tor.edge_report.v2"
+        } else {
+            "tor.edge_window.v1"
+        };
+        let effectiveness = self.effect.map(|e| e.finish(summary.requests));
         EdgeReport {
-            schema: "tor.edge_window.v1",
-            summary: self.window.finish(),
+            schema,
+            summary,
+            effectiveness,
             forwarded_denials: self.forwarded,
             classes,
         }

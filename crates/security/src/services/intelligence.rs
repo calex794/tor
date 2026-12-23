@@ -1,13 +1,17 @@
 //! Offline aggregate report. An address is a network source, never a person.
 use super::{
     logs::{self, Source},
-    window::{add, Summary, Window},
+    window::{add, Latency, Summary, Timing, Window},
 };
 use crate::domain::{Activity, Evidence, Geo, Network, Networks};
 use serde::Serialize;
 use std::{collections::BTreeMap, net::IpAddr};
 
-const MAX_SOURCES: usize = 4096;
+pub fn percent(n: u64, d: u64) -> Option<f64> {
+    (d != 0).then(|| (10_000.0 * n as f64 / d as f64).round() / 100.0)
+}
+
+pub(super) const MAX_SOURCES: usize = 4096;
 const MAX_ASNS: usize = 4096;
 const UNKNOWN: &str = "UNKNOWN";
 const OTHER: &str = "OTHER";
@@ -16,12 +20,17 @@ const OTHER: &str = "OTHER";
 pub struct Group {
     pub requests: u64,
     pub tracked_sources: u64,
+    pub request_percent: Option<f64>,
+    pub scanner_source_requests: u64,
     pub http_404: u64,
     pub trap_hits: u64,
 }
 impl Group {
     fn record(&mut self, evidence: &Evidence, tracked: bool) {
         add(&mut self.requests, evidence.requests);
+        if tracked && evidence.classify() == Activity::Scanner {
+            add(&mut self.scanner_source_requests, evidence.requests);
+        }
         add(&mut self.tracked_sources, u64::from(tracked));
         add(&mut self.http_404, evidence.http_404);
         add(&mut self.trap_hits, evidence.probes);
@@ -37,6 +46,7 @@ pub struct AsnGroup {
 
 struct Classification {
     country: Option<String>,
+    continent: Option<String>,
     asn: Option<u32>,
     organization: Option<String>,
     network: Network,
@@ -48,16 +58,21 @@ impl Classification {
         let failed = result.is_err();
         let loc = result.ok().flatten().flatten();
         let asn = loc.as_ref().and_then(|l| l.asn);
+        let code = |v: &String| v.len() == 2 && v.bytes().all(|b| b.is_ascii_uppercase());
         let country = loc
             .as_ref()
-            .and_then(|l| l.country_code.as_ref())
-            .filter(|s| s.len() == 2 && s.bytes().all(|b| b.is_ascii_uppercase()))
-            .cloned();
+            .and_then(|l| l.country_code.clone())
+            .filter(code);
+        let continent = loc
+            .as_ref()
+            .and_then(|l| l.continent_code.clone())
+            .filter(code);
         let organization = loc
             .and_then(|l| l.organization)
             .filter(|s| !s.is_empty() && s.len() <= 256 && !s.chars().any(char::is_control));
         Self {
             country,
+            continent,
             asn,
             organization,
             network: networks.classify(asn),
@@ -68,7 +83,10 @@ impl Classification {
 
 #[derive(Default, Serialize)]
 pub struct Breakdown {
+    pub top_asns: Vec<String>,
+    pub scanner_source_request_percent: Option<f64>,
     pub by_country: BTreeMap<String, Group>,
+    pub by_continent: BTreeMap<String, Group>,
     pub by_asn: BTreeMap<String, AsnGroup>,
     pub by_network: BTreeMap<Network, Group>,
     pub by_activity: BTreeMap<Activity, Group>,
@@ -76,10 +94,73 @@ pub struct Breakdown {
     pub asn_overflow_requests: u64,
 }
 impl Breakdown {
+    pub(super) fn profile(
+        &mut self,
+        ip: IpAddr,
+        geo: Option<&Geo>,
+        networks: &Networks,
+        evidence: &Evidence,
+    ) {
+        self.record(Classification::lookup(geo, networks, ip), evidence, true);
+    }
+    pub(super) fn unprofiled(&mut self, requests: u64) {
+        if requests > 0 {
+            self.record(
+                Classification {
+                    country: None,
+                    continent: None,
+                    asn: None,
+                    organization: None,
+                    network: Network::Unknown,
+                    failed: false,
+                },
+                &Evidence {
+                    requests,
+                    ..Default::default()
+                },
+                false,
+            );
+        }
+    }
+    pub(super) fn finish(mut self, requests: u64) -> Self {
+        for g in self
+            .by_country
+            .values_mut()
+            .chain(self.by_continent.values_mut())
+            .chain(self.by_network.values_mut())
+            .chain(self.by_activity.values_mut())
+            .chain(self.by_asn.values_mut().map(|a| &mut a.totals))
+        {
+            g.request_percent = percent(g.requests, requests);
+        }
+        let mut ranked: Vec<_> = self
+            .by_asn
+            .iter()
+            .filter(|(key, _)| key.starts_with("AS"))
+            .map(|(key, group)| (std::cmp::Reverse(group.totals.requests), key))
+            .collect();
+        ranked.sort_unstable();
+        self.top_asns = ranked
+            .into_iter()
+            .take(10)
+            .map(|(_, key)| key.clone())
+            .collect();
+        let scanned = self
+            .by_activity
+            .get(&Activity::Scanner)
+            .map_or(0, |g| g.requests);
+        self.scanner_source_request_percent = percent(scanned, requests);
+        self
+    }
+
     fn record(&mut self, class: Classification, evidence: &Evidence, tracked: bool) {
         let country = class.country.as_deref().unwrap_or(UNKNOWN);
         self.by_country
             .entry(country.into())
+            .or_default()
+            .record(evidence, tracked);
+        self.by_continent
+            .entry(class.continent.unwrap_or_else(|| UNKNOWN.into()))
             .or_default()
             .record(evidence, tracked);
         let asn = class
@@ -124,6 +205,7 @@ pub struct IntelligenceReport {
     pub schema: &'static str,
     #[serde(flatten)]
     pub summary: Summary,
+    pub request_time: Option<Timing>,
     pub db_epoch: Option<u64>,
     pub geo_state: &'static str,
     pub source: &'static str,
@@ -141,6 +223,7 @@ pub struct Intelligence<'a> {
     geo: Option<&'a Geo>,
     networks: &'a Networks,
     sources: BTreeMap<IpAddr, Evidence>,
+    latency: Latency,
     untracked: u64,
     breakdown: Breakdown,
 }
@@ -151,6 +234,7 @@ impl<'a> Intelligence<'a> {
             geo,
             networks,
             sources: BTreeMap::new(),
+            latency: Latency::default(),
             untracked: 0,
             breakdown: Breakdown::default(),
         }
@@ -164,6 +248,7 @@ impl<'a> Intelligence<'a> {
         let Source::Security(ip) = row.source else {
             return;
         };
+        self.latency.record(row.ms);
         let ip = ip.to_canonical();
         let trap = row.route == "trap";
         if let Some(evidence) = self.sources.get_mut(&ip) {
@@ -185,12 +270,15 @@ impl<'a> Intelligence<'a> {
     pub fn finish(mut self) -> IntelligenceReport {
         let tracked_sources = self.sources.len();
         for (ip, evidence) in self.sources {
-            let class = Classification::lookup(self.geo, self.networks, ip);
-            self.breakdown.record(class, &evidence, true);
+            self.breakdown
+                .profile(ip, self.geo, self.networks, &evidence);
         }
+        let summary = self.window.finish();
         IntelligenceReport {
             schema: "tor.security_intelligence.v1",
-            summary: self.window.finish(),
+            request_time: self.latency.finish(),
+            breakdown:self.breakdown.finish(summary.requests),
+            summary,
             db_epoch: self.geo.map(Geo::version),
             geo_state: if self.geo.is_some() {
                 "available"
@@ -201,9 +289,8 @@ impl<'a> Intelligence<'a> {
             distinct_sources: (self.untracked == 0).then_some(tracked_sources),
             tracked_sources,
             untracked_source_requests: self.untracked,
-            breakdown: self.breakdown,
             activity_note: "Source-level estimates. Trap repetition is a signal, not proof. No verified reader or crawler identity in this log. Untracked sources are UNKNOWN.",
-            privacy: "No addresses or session identifiers; SECURITY and EDGE totals may overlap.",
+            privacy: "Aggregate only. SECURITY and EDGE totals may overlap.",
         }
     }
 }
@@ -278,6 +365,7 @@ mod tests {
             breakdown.record(
                 Classification {
                     country: Some("ZZ".into()),
+                    continent: None,
                     asn: Some(n as u32),
                     organization: Some("Synthetic".into()),
                     network: Network::Unknown,
@@ -290,6 +378,7 @@ mod tests {
         breakdown.record(
             Classification {
                 country: None,
+                continent: None,
                 asn: None,
                 organization: None,
                 network: Network::Unknown,
