@@ -302,7 +302,7 @@ ci_rec_step_done "surprise_chromium_acceptance"
 # End-of-lane HOME-FEED witness uses the existing real browser/server and
 # disposable database. No screenshots or additional build/runner.
 NODE_PATH="$node_path" APP_URL="$TEST_DATABASE_URL" \
-  TOR_REC_BASE=http://127.0.0.1:3108 node tools/home_release_feed_browser.cjs
+  TOR_REC_BASE=http://127.0.0.1:3108 TOR_HOME_FEED_COST=1 node tools/home_release_feed_browser.cjs
 ci_rec_step_done "home_release_feed_browser_acceptance"
 stop_server
 fi

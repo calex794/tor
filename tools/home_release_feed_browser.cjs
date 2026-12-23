@@ -203,6 +203,9 @@ const fixtureRow=(page,id)=>page.locator(`[data-home-feed-book="${id}"]`);
     assert.equal((await rows(other)).length,0);
 
     console.log('HOME_FEED_BROWSER_PASS: guest/no-JS, grouped ties, cursor, links, two accounts, saved/reading, remove/hold/revoke, 12 layout/theme combinations, no-store');
+    if (process.env.TOR_HOME_FEED_COST === '1') {
+      await require('./home_release_feed_cost.cjs')({browser, base, db, sql, register});
+    }
   } finally {
     await browser.close();
     if(books.length) sql(`UPDATE books SET admin_hold=true WHERE id IN(${books.join(',')})`);
