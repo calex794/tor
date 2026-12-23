@@ -68,6 +68,15 @@ is required and its log is retained. A pending wrapper without marker blocks
 ordinary releases; a v2 marker without the matching wrapper also refuses.
 A v2 invocation must report the expected exact-SHA v2 success marker.
 
+For releases containing EDGE-01–05, the signed v2 Nginx http/proxy
+includes contain the route perimeter followed by FALLBACK. Both use the
+same managed release pointer and rollback. Do not add a second manual
+perimeter include. The initial adoption preserves TLS and the existing
+explicit site access log, and ensures exact loopback-only readiness and
+health routes. Alternate public locations or unsafe diagnostics refuse
+adoption. Rate limits remain in observation mode. The production v1-to-v2
+bootstrap and approved vhost hash are still required once.
+
 Ordinary updates in either protocol prove candidate ancestry on current main
 and from the active release using the shared #1292 release_ancestry module.
 V2 installs its own private root-owned copy of this module; the signed

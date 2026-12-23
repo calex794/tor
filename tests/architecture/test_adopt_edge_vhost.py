@@ -100,7 +100,7 @@ class AdoptionTests(unittest.TestCase):
         self.bin.mkdir()
         for name in bundle.BINARIES:
             (self.bin / name).write_bytes(b"fixture binary")
-        for name, rel in bundle.CONFIGS.items():
+        for name, rel in (*bundle.CONFIGS.items(), *bundle.PERIMETER.items()):
             path = self.repo / rel
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(("fixture " + name).encode())
@@ -126,13 +126,39 @@ class AdoptionTests(unittest.TestCase):
             return adoption.adopt(self.store, self.source, SHA, self.signers,
                                   self.vhost, approved or adoption.hash_bytes(VHOST), nginx)
 
-    def test_inserts_only_three_includes(self):
+    def test_inserts_three_includes_and_local_diagnostics(self):
         candidate = adoption.render(VHOST, self.store.root)
         expected = VHOST.replace(b"server {\n    listen 443 ssl;",
             f"include {self.store.root}/current/nginx-http.conf;\n\nserver {{\n    include {self.store.root}/current/nginx-server.conf;\n    listen 443 ssl;".encode())
         expected = expected.replace(b"location / {",
             f"location / {{\n        include {self.store.root}/current/nginx-proxy.conf;".encode())
+        for route in (b"/readyz", b"/healthz"):
+            block = (b"\n    location = " + route + b" {\n"
+                     b"        allow 127.0.0.1;\n"
+                     b"        deny all;\n"
+                     b"        proxy_pass http://127.0.0.1:3000;\n"
+                     b"        proxy_set_header Host pandaolate.ru;\n"
+                     b"    }")
+            expected = expected.replace(b"\n    listen 443 ssl;", block + b"\n    listen 443 ssl;", 1)
         self.assertEqual(candidate, expected)
+
+    def test_preserves_existing_site_access_log_in_public_location(self):
+        source = VHOST.replace(b"    location / {",
+                               b"    access_log /var/log/nginx/pandaolate.ru.access.log;\n    location / {")
+        candidate = adoption.render(source, self.store.root)
+        self.assertEqual(candidate.count(b"access_log /var/log/nginx/pandaolate.ru.access.log;"), 2)
+        self.assertIn(b"location / {\n        include ", candidate)
+
+    def test_refuses_alternate_public_proxy_and_unprotected_readiness(self):
+        for extra in (
+            b"location /assets/ { proxy_pass http://127.0.0.1:3000; }",
+            b"location = /readyz { proxy_pass http://127.0.0.1:3000; }",
+            b"location = /metrics { return 200; }",
+            b"satisfy any;",
+        ):
+            with self.subTest(extra=extra), self.assertRaises(edge.EdgeError):
+                adoption.render(VHOST.replace(b"location / {", extra + b"\n    location / {"),
+                                self.store.root)
 
     def test_success_while_backend_is_down_preserves_tls_and_hsts(self):
         nginx = NginxFixture(self.vhost, self.store)

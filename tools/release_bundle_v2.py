@@ -31,6 +31,13 @@ EDGE = {
     "nginx-server.conf": "ops/fallback/nginx-server.conf",
     "nginx-proxy.conf": "ops/fallback/nginx-proxy.conf",
 }
+# Compose the perimeter before FALLBACK in the existing signed v2 names.
+# Keeping the payload/manifest layout unchanged preserves verification and
+# rollback of previously signed bundles and installed v2 helpers.
+PERIMETER = {
+    "nginx-http.conf": "ops/edge/nginx-http.conf",
+    "nginx-proxy.conf": "ops/edge/nginx-proxy.conf",
+}
 SYSTEMD = {"systemd-web-release.conf": "ops/systemd/40-tor-release.conf"}
 SCRIPTS = {
     "go-live-postgres-vps.sh": "ops/go-live-postgres-vps.sh",
@@ -109,6 +116,22 @@ def copy_entry(src_fd: int, source: str, dest: Path, limit: int, mode: int):
         os.fsync(output.fileno())
 
 
+def copy_nginx_config(repo: Path, name: str, destination: Path):
+    """Sign both fixed source fragments as one immutable managed include."""
+    with destination.open("xb") as output:
+        for index, relative in enumerate((PERIMETER[name], CONFIGS[name])):
+            source = repo / relative
+            if index:
+                output.write(b"\n")
+            with open_directory(source.parent) as fd:
+                consume(fd, source.name, LIMITS[name], output)
+            if output.tell() > LIMITS[name]:
+                raise BundleError("composed Nginx configuration exceeds limit")
+        os.fchmod(output.fileno(), 0o644)
+        output.flush()
+        os.fsync(output.fileno())
+
+
 def manifest_bytes(sha: str, hashes: dict[str, str]) -> bytes:
     validate_sha(sha)
     if set(hashes) != set(PAYLOAD) or any(
@@ -159,6 +182,9 @@ def build(repo: Path, binaries: Path, destination: Path, sha: str) -> None:
     validate_sha(sha)
     with candidate(destination) as temporary:
         for name in (*BINARIES, *CONFIGS):
+            if name in PERIMETER:
+                copy_nginx_config(repo, name, temporary / name)
+                continue
             source = binaries / name if name in BINARIES else repo / CONFIGS[name]
             with open_directory(source.parent) as fd:
                 copy_entry(fd, source.name, temporary / name, LIMITS[name],
