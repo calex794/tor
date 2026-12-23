@@ -24,6 +24,22 @@ class DeploymentVMTests(unittest.TestCase):
                           "continue-on-error:", "contents: write"):
             self.assertNotIn(forbidden, workflow)
 
+    def test_security_companion_fixture_has_no_vendor_or_production_access(self):
+        workflow = (ROOT / ".github/workflows/tor-deploy-vm.yml").read_text()
+        lab = (ROOT / "tests/deploy/hosted_vm_acceptance.py").read_text()
+        path = ROOT / "tests/deploy/security_companion_vm.py"
+        fixture = path.read_text()
+        compile(fixture, str(path), "exec")
+        self.assertIn("TOR_SECURITY_VM_ACCEPTANCE_OK", workflow)
+        self.assertIn('accept_security(transport, key, shas["H"])', lab)
+        for witness in ('PrivateNetwork=yes', 'fixture-only-token',
+                        'verify-db', 'sudo -n ', 'body + b"tampered"',
+                        'active_db.read_bytes() == mmdb()',
+                        'executor.service_pid() == pid'):
+            self.assertIn(witness, fixture)
+        self.assertNotIn("secrets.", fixture)
+        self.assertNotIn("IPINFO_TOKEN", fixture)
+
     def test_pg_setup_checks_real_parser_before_unit_start(self):
         setup = (ROOT / "tests/deploy/hosted_vm_setup.sh").read_text()
         block = setup.split("<<'TOR_VM_PG_CONFIG'\n", 1)[1].split("\nTOR_VM_PG_CONFIG\n", 1)[0]

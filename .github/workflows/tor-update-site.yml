@@ -11,6 +11,7 @@ jobs:
     secrets:
       TOR_DEPLOY_SSH_KEY: ${{ secrets.TOR_DEPLOY_SSH_KEY }}
       TOR_DEPLOY_KNOWN_HOSTS: ${{ secrets.TOR_DEPLOY_KNOWN_HOSTS }}
+      IPINFO_TOKEN: ${{ secrets.IPINFO_TOKEN }}
     with:
       release_sha: ${{ github.sha }}
       stage_only: false

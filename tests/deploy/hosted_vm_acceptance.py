@@ -1050,6 +1050,8 @@ def run():
     try:
         with patch.object(executor.ancestry, "Request", vm_authenticated_request), lab_ssh(key) as transport:
             real_outage_acceptance(source, shas, db, credentials, book, key, signers, transport)
+            from security_companion_vm import accept as accept_security
+            accept_security(transport, key, shas["H"])
     finally:
         key.unlink(missing_ok=True)
         key.with_suffix(".pub").unlink(missing_ok=True)
