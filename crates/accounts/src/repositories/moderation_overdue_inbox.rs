@@ -1,7 +1,7 @@
 //! Site-private pending overdue observations, not delivered user notifications.
 //! Every request rechecks the live session/site role and the source request.
 use super::{
-    moderation_books::{current_moderator, ModerationBooksError},
+    moderation_books::{current_site_reviewer, ModerationBooksError},
     PgAccounts,
 };
 
@@ -33,7 +33,7 @@ impl PgAccounts {
             .begin()
             .await
             .map_err(|_| ModerationBooksError::Unavailable)?;
-        let reviewer = current_moderator(&mut tx, session).await?;
+        let (reviewer, administrator) = current_site_reviewer(&mut tx, session).await?;
         type InboxRow = (i64, String, i64, i64, i16, String);
         let rows: Vec<InboxRow> = sqlx::query_as(
             "SELECT s.id,s.request_kind,s.source_id,s.source_revision,
@@ -80,7 +80,7 @@ impl PgAccounts {
                     SELECT 1 FROM book_ordinary_deletion_requests r
                     JOIN books b ON b.id=r.book_id
                     WHERE r.book_id=s.source_id AND r.request_revision=s.source_revision
-                      AND r.owner_user_id<>$2 AND NOT b.is_deleted
+                      AND ($2::bigint IS NULL OR r.owner_user_id<>$2) AND NOT b.is_deleted
                       AND b.lifecycle_status='pending_deletion'
                       AND b.lifecycle_revision=r.request_revision
                       AND r.requested_at <= now()-make_interval(hours=>s.threshold_hours::integer)
@@ -93,7 +93,7 @@ impl PgAccounts {
              ORDER BY s.id DESC LIMIT 40",
         )
         .bind(before)
-        .bind(reviewer)
+        .bind((!administrator).then_some(reviewer))
         .fetch_all(&mut *tx)
         .await
         .map_err(|_| ModerationBooksError::Unavailable)?;

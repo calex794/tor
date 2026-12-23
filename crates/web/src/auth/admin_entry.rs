@@ -41,9 +41,9 @@ pub(super) async fn page(State(state): State<AuthState>, headers: HeaderMap) -> 
     if !verified.administrator {
         return deny(StatusCode::NOT_FOUND);
     }
-    // Reuse the private moderation counters, including the reviewer's
-    // own-book exclusion on deletion. Each optional read is independently
-    // bounded; an unavailable source is not an empty queue.
+    // Reuse the private moderation counters with live reviewer eligibility.
+    // Each optional read is independently bounded; an unavailable source
+    // is not an empty queue.
     let covers =
         tor_books::repositories::cover_review::PgCoverReview::new(state.accounts.pool().clone());
     let budget = std::time::Duration::from_millis(250);

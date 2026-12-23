@@ -205,8 +205,17 @@ test("UI-08: compact author surfaces keep all server actions and safeguards", ()
   assert(books.includes('class="me-page author-workspace author-books-page"'));
   assert(!books.includes('ui-page-header__kicker'));
   assert(!books.includes("Главы, настройки и публикация ваших книг."));
-  for (const slot of ["<!--ACCOUNT_NAVIGATION-->", "<!--BOOK_COUNT-->",
-    "<!--BOOK_LIST-->", "<!--LAYER_SECTION-->"]) assert(books.includes(slot));
+  for (const slot of ["<!--ACCOUNT_NAVIGATION-->", "<!--BOOK_FILTERS-->",
+    "<!--BOOK_LIST-->", "<!--BOOK_PAGINATION-->", "<!--LAYER_SECTION-->"])
+    assert(books.includes(slot));
+  assert(!books.includes("<!--BOOK_COUNT-->"));
+  const ownerList = fs.readFileSync(path.join(__dirname,
+    "../crates/web/src/author_pages/owned_book_list.rs"), "utf8");
+  for (const marker of ['name="q"', 'name="status"', 'name="before"',
+    'owner-book-date', '/chapters/new', '/chapters/import', '/settings/delete',
+    '/registration-status', 'escape_html(&book.title)', 'escape_html(&page.search)'])
+    assert(ownerList.includes(marker), "missing owner list contract: " + marker);
+  assert(!ownerList.includes("Управлять книгой"));
   assert(books.includes('href="/me/books/new"'));
   assert(!workspace.includes("Кабинет автора · управление книгой"));
   assert(!workspace.includes("Дополнительные возможности"));

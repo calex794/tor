@@ -9,7 +9,8 @@ checkbox disclosure, including on the landing. The sidebar can scroll
 independently on desktop; the work area remains fluid.
 
 The overview uses the existing private counters for covers, registration
-and deletion (excluding the reviewer's own deletion requests). Each read
+and deletion (including own requests for administrators, excluding them for
+moderators). Each read
 has a 250ms caller budget; registration and deletion also have database
 statement and lock timeouts. Zero and unavailable remain distinct. The
 support card remains a link, not an invented count. The release SHA and

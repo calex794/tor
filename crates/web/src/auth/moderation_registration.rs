@@ -84,7 +84,7 @@ fn render_age_summary(summary: &ModerationQueueAgeSummary) -> String {
           <li>Удаление:
             <a href="/moderation/books/deletions?wait=gte24">от 24 ч: {deletions_24}</a>,
             <a href="/moderation/books/deletions?wait=gte72">от 72 ч: {deletions_72}</a>
-            (без заявок на собственные книги)</li>
+            (собственные заявки доступны только администраторам)</li>
         </ul></details>"#
     )
 }

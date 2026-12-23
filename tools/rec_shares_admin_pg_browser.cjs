@@ -109,7 +109,7 @@ async function submit(page, button) {
         assert.equal(await count.innerText(), pending, 'landing must show the real pending count');
         for (const [testId, expected] of [
           ['admin-attention-registrations', sql("SELECT count(*) FROM books WHERE registration_requires_review AND visibility_status='pending_moderation' AND registration_approval_decision_id IS NULL AND NOT is_deleted")],
-          ['admin-attention-deletions', sql("SELECT count(*) FROM book_ordinary_deletion_requests r JOIN books b ON b.id=r.book_id WHERE b.lifecycle_status='pending_deletion' AND b.lifecycle_revision=r.request_revision AND NOT b.is_deleted AND r.owner_user_id<>"+actor+" AND NOT EXISTS (SELECT 1 FROM book_ordinary_deletion_decisions d WHERE d.book_id=r.book_id AND d.request_revision=r.request_revision)")],
+          ['admin-attention-deletions', sql("SELECT count(*) FROM book_ordinary_deletion_requests r JOIN books b ON b.id=r.book_id WHERE b.lifecycle_status='pending_deletion' AND b.lifecycle_revision=r.request_revision AND NOT b.is_deleted AND NOT EXISTS (SELECT 1 FROM book_ordinary_deletion_decisions d WHERE d.book_id=r.book_id AND d.request_revision=r.request_revision)")],
         ]) {
           const value = page.getByTestId(testId).locator('[data-attention-known]');
           assert.equal(await value.getAttribute('data-attention-known'), 'true');

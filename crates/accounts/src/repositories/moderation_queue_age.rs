@@ -1,7 +1,7 @@
 //! Site-private, read-only operational age counters for the three real queues.
 //! These are on-screen triage signals, not notifications or an accepted SLA.
 use super::{
-    moderation_books::{current_moderator, ModerationBooksError},
+    moderation_books::{current_site_reviewer, ModerationBooksError},
     PgAccounts,
 };
 
@@ -22,7 +22,7 @@ impl PgAccounts {
     /// The reviewer must hold a live site role for the entire read transaction.
     /// Registration uses initial Book creation only; it cannot represent the
     /// submission timestamp of the most recent registration attempt.
-    /// Deletion omits requests owned by the reviewer, just like their queue.
+    /// Deletion omits own requests for moderator-only reviewers, like their queue.
     pub async fn moderation_queue_age_summary(
         &self,
         session: &[u8; 32],
@@ -32,7 +32,7 @@ impl PgAccounts {
             .begin()
             .await
             .map_err(|_| ModerationBooksError::Unavailable)?;
-        let reviewer = current_moderator(&mut tx, session).await?;
+        let (reviewer, administrator) = current_site_reviewer(&mut tx, session).await?;
         let counts: (i64, i64, i64, i64, i64, i64) = sqlx::query_as(
             "WITH pending(kind, submitted_at) AS (
                 SELECT 'registration'::text, COALESCE(b.registration_resubmitted_at,b.created_at)
@@ -52,7 +52,7 @@ impl PgAccounts {
                 WHERE b.lifecycle_status='pending_deletion'
                   AND b.lifecycle_revision=r.request_revision
                   AND NOT b.is_deleted
-                  AND r.owner_user_id<>$1
+                  AND ($1::bigint IS NULL OR r.owner_user_id<>$1)
                   AND NOT EXISTS (
                       SELECT 1 FROM book_ordinary_deletion_decisions d
                       WHERE d.book_id=r.book_id AND d.request_revision=r.request_revision
@@ -73,7 +73,7 @@ impl PgAccounts {
                 WHERE kind='deletion' AND submitted_at<=now()-interval '72 hours')
             FROM pending",
         )
-        .bind(reviewer)
+        .bind((!administrator).then_some(reviewer))
         .fetch_one(&mut *tx)
         .await
         .map_err(|_| ModerationBooksError::Unavailable)?;

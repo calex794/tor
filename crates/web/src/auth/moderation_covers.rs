@@ -110,6 +110,15 @@ fn queue_body(
             "Замена обложки"
         };
         let title = pages::escape_html(&item.title);
+        if !item.can_review {
+            write!(
+                cards,
+                r#"<article class="admin-record"><h2>{title}</h2><p>Книга #{} · {label} · Кандидат #{}</p><p>Это ваша заявка. Её должен рассмотреть другой модератор.</p></article>"#,
+                item.book_id, item.id
+            )
+            .expect("String");
+            continue;
+        }
         write!(
             cards,
             r#"<article class="admin-record"><h2>{title}</h2>
@@ -558,6 +567,7 @@ mod tests {
             job_id: 38,
             submitted_by_user_id: 13,
             expected_slot_revision: 0,
+            can_review: true,
         }];
         let html = queue_body(
             &rows,

@@ -958,6 +958,7 @@ async fn registration_login_logout_origin_csrf_and_private_profile_impl() {
 
     h_author_index_cases::creation_related_selection(&app, &session, &second_session, book_id)
         .await;
+    h_author_index_cases::owner_index_pagination(&app, &session, book_id).await;
     let logout_csrf = csrf_token(&private_html);
     let combined_cookies = format!("{session}; {new_csrf_cookie}");
     let logout = format!("csrf_token={logout_csrf}");

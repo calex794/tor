@@ -337,10 +337,21 @@ async function inspectBookIndex(page, viewport, width, height, count) {
     'author list must have exactly one current navigation item');
   assert(await page.locator('.author-workspace__book').count() === count,
     'owner list leaked another account or lost an owned book');
-  assert(await page.locator('.author-workspace__book .author-book-state').count() === count,
-    'every listed book should expose its current status');
-  assert(await page.getByRole('link', {name:'Управлять книгой', exact:true}).count() === count,
-    'every listed book should have one primary management link');
+  assert(await page.locator('.author-workspace__book .author-book-link').count() === count,
+    'each owned book title must be its management link');
+  assert(await page.getByRole('link', {name:'Управлять книгой', exact:true}).count() === 0,
+    'duplicate management buttons must not return');
+  for (const row of await page.locator('.author-workspace__book').all()) {
+    const href = await row.locator('.author-book-link').getAttribute('href');
+    assert(await row.locator('.author-book-state').count() === (href.startsWith('/books/') ? 0 : 1),
+      'only exceptional book states should be visible');
+    assert(!(await row.innerText()).includes('Черновик'), 'technical draft state leaked into owner list');
+    for (const label of ['+ Глава', 'Импорт', 'Свойства', 'Статистика']) {
+      assert(await row.getByRole('link', {name:label, exact:true}).isVisible(),
+        'missing direct owner action: ' + label);
+    }
+  }
+  assert(await page.locator('.owner-book-filters [name=q]').isVisible(), 'owner search missing');
   const widths = viewport === 'desktop' ? [1440, 1024, 768, 390] : [390, 320];
   for (const size of widths) {
     await page.setViewportSize({ width: size, height: 844 });
@@ -646,6 +657,16 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       assert(await page.getByRole('link', { name: longTitle, exact: true }).count() === 1,
         'long title must remain complete and escaped');
       assert(await page.evaluate(() => window.authorTitleInjected === undefined), 'title executed as HTML');
+      const query = page.locator('.owner-book-filters [name=q]');
+      await query.fill(longTitle.slice(0, 35));
+      await Promise.all([
+        page.waitForURL(url => url.pathname === '/me/books' && url.searchParams.has('q')),
+        page.locator('.owner-book-filters button[type=submit]').click(),
+      ]);
+      assert(await page.locator('.author-workspace__book').count() === 1,
+        'owner search must filter server-side');
+      assert(await page.getByRole('link', {name:longTitle,exact:true}).count() === 1);
+      await page.goto(base + '/me/books');
       await inspectBookIndex(page, viewport, width, height, 2);
       await page.goto(base + '/me/books/' + bookId);
       assert(await page.getByRole('link', { name: 'Добавить главу' }).isVisible(),
