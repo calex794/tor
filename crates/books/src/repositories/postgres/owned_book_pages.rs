@@ -66,7 +66,68 @@ impl PgAuthoring {
                    END AS state
                  FROM books b
                  WHERE b.owner_user_id=$1 AND NOT b.is_deleted AND NOT b.admin_hold
-                   AND ($2::text='' OR b.id::text=$2 OR position(lower($2) in lower(b.title))>0)
+                   AND ($2::text='' OR CASE WHEN $2 ~ '^[0-9]+
+                   AND ($4::bigint IS NULL OR b.id<$4)
+             ), page AS MATERIALIZED (
+                 SELECT id,title,state FROM candidates
+                 WHERE ($3::text='all' OR state=$3)
+                 ORDER BY id DESC LIMIT $5
+             )
+             SELECT b.id,b.title,b.state,c.chapter_count,c.paid_count,
+                    to_char(c.last_release AT TIME ZONE 'UTC','DD.MM.YYYY') AS last_release_date
+             FROM page b
+             CROSS JOIN LATERAL (
+                 SELECT count(*) AS chapter_count,
+                        count(*) FILTER (WHERE c.access_level='paid') AS paid_count,
+                        max(e.created_at) FILTER (WHERE c.visibility='public'
+                          AND (c.reader_released_at IS NULL OR c.reader_released_at<=now())
+                          AND e.created_at<=now()) AS last_release
+                 FROM chapters c
+                 LEFT JOIN chapter_first_release_events e ON e.chapter_id=c.id
+                 WHERE c.book_id=b.id AND NOT c.is_deleted AND NOT c.admin_hold
+                   AND c.author_draft_archived_at IS NULL
+             ) c
+             ORDER BY b.id DESC",
+        )
+        .bind(user_id)
+        .bind(search)
+        .bind(filter)
+        .bind(before)
+        .bind((PAGE_SIZE + 1) as i64)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|_| AuthorError::Unavailable)?;
+        let more = rows.len() > PAGE_SIZE;
+        let books: Vec<OwnedBookListRow> = rows
+            .into_iter()
+            .take(PAGE_SIZE)
+            .map(|r| {
+                Ok(OwnedBookListRow {
+                    id: r.try_get("id").map_err(|_| AuthorError::Unavailable)?,
+                    title: r.try_get("title").map_err(|_| AuthorError::Unavailable)?,
+                    state: r.try_get("state").map_err(|_| AuthorError::Unavailable)?,
+                    chapter_count: r
+                        .try_get("chapter_count")
+                        .map_err(|_| AuthorError::Unavailable)?,
+                    paid_count: r.try_get("paid_count").map_err(|_| AuthorError::Unavailable)?,
+                    last_release_date: r
+                        .try_get("last_release_date")
+                        .map_err(|_| AuthorError::Unavailable)?,
+                })
+            })
+            .collect::<Result<_, AuthorError>>()?;
+        let next = if more { books.last().map(|b| b.id) } else { None };
+        Ok(OwnedBooksPage {
+            books,
+            search: search.to_owned(),
+            filter: filter.to_owned(),
+            before,
+            next,
+        })
+    }
+}
+ THEN b.id::text=$2
+                        ELSE position(lower($2) in lower(b.title))>0 END)
                    AND ($4::bigint IS NULL OR b.id<$4)
              ), page AS MATERIALIZED (
                  SELECT id,title,state FROM candidates
