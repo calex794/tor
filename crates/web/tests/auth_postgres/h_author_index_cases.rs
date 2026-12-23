@@ -333,3 +333,97 @@ pub(super) async fn published_catalog_card(app: &Router, book_id: i64) {
     assert_eq!(by_author.status(), StatusCode::OK);
     assert!(body_of(by_author).await.contains(&href));
 }
+
+/// A real owner with >100 books: no silent truncation, no cross-owner search.
+pub(super) async fn owner_index_pagination(
+    app: &Router,
+    pool: &sqlx::PgPool,
+    session: &str,
+    book_id: i64,
+) {
+    use std::collections::HashSet;
+    use tor_books::repositories::postgres::PgAuthoring;
+    let owner: i64 = sqlx::query_scalar("SELECT owner_user_id FROM books WHERE id=$1")
+        .bind(book_id)
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    let mut ids: Vec<i64> = sqlx::query_scalar(
+        "INSERT INTO books
+          (source_identity,target_language,title,visibility,visibility_status,
+           registration_requires_review,owner_user_id,access_level)
+         SELECT 'ci:owner-list:' || $1::text || ':' || n,'ru',
+                'Owner list fixture ' || $1::text || ':' || n,
+                'draft','pending_moderation',true,$2,'basic'
+         FROM generate_series(1,105) n RETURNING id",
+    )
+    .bind(book_id)
+    .bind(owner)
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    ids.sort_unstable();
+    let oldest = ids[0];
+    let repo = PgAuthoring::new(pool.clone());
+    let mut before = None;
+    let mut seen = HashSet::new();
+    loop {
+        let page = repo
+            .list_owned_books_page(owner, None, Some("moderation"), before)
+            .await
+            .unwrap();
+        assert!(page.books.len() <= 30);
+        for b in &page.books {
+            assert_eq!(b.state, "moderation");
+            assert!(seen.insert(b.id), "duplicate keyset row");
+            if ids.contains(&b.id) {
+                assert_eq!((b.chapter_count, b.paid_count), (0, 0));
+                assert!(b.last_release_date.is_none());
+            }
+        }
+        let Some(next) = page.next else { break };
+        assert!(before.is_none_or(|previous| next < previous));
+        before = Some(next);
+    }
+    assert!(ids.iter().all(|id| seen.contains(id)));
+    let path = format!("/me/books?q={oldest}&status=moderation");
+    let found = send(app, request("GET", &path, "", session, ORIGIN)).await;
+    assert_eq!(found.status(), StatusCode::OK);
+    let html = body_of(found).await;
+    assert!(html.contains(&format!(r#"class="author-book-link" href="/me/books/{oldest}""#)));
+    assert!(html.contains("На модерации"));
+    assert!(!html.contains("Черновик"));
+    assert_eq!(html.matches(r#"class="author-workspace__book""#).count(), 1);
+    let other: i64 = sqlx::query_scalar(
+        "SELECT id FROM books WHERE owner_user_id IS DISTINCT FROM $1 AND NOT is_deleted
+         ORDER BY id LIMIT 1",
+    )
+    .bind(owner)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    let foreign = format!("/me/books?q={other}");
+    let html = body_of(send(app, request("GET", &foreign, "", session, ORIGIN)).await).await;
+    assert!(!html.contains(&format!(r#"class="author-book-link" href="/me/books/{other}""#)));
+    assert!(!html.contains(&format!(r#"class="author-book-link" href="/books/{other}""#)));
+    assert!(html.contains("Нет подходящих книг"));
+    for path in ["/me/books?before=0", "/me/books?status=draft"] {
+        assert_eq!(
+            send(app, request("GET", path, "", session, ORIGIN))
+                .await
+                .status(),
+            StatusCode::BAD_REQUEST
+        );
+    }
+    let first = body_of(
+        send(
+            app,
+            request("GET", "/me/books?status=moderation", "", session, ORIGIN),
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(first.matches(r#"class="author-workspace__book""#).count(), 30);
+    assert!(first.contains(r#"name="before""#));
+    println!("H_OWNER_BOOK_INDEX_105_KEYSET_SEARCH_SCOPE_OK");
+}
