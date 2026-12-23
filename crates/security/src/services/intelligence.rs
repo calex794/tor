@@ -1,0 +1,284 @@
+//! Offline aggregate report. An address is a network source, never a person.
+use super::{
+    logs::{self, Source},
+    window::{Summary, Window, add},
+};
+use crate::domain::{Activity, Evidence, Geo, Network, Networks};
+use serde::Serialize;
+use std::{collections::BTreeMap, net::IpAddr};
+
+const MAX_SOURCES: usize = 4096;
+const MAX_ASNS: usize = 4096;
+const UNKNOWN: &str = "UNKNOWN";
+const OTHER: &str = "OTHER";
+
+#[derive(Default, Debug, Serialize)]
+pub struct Group {
+    pub requests: u64,
+    pub tracked_sources: u64,
+    pub http_404: u64,
+    pub trap_hits: u64,
+}
+impl Group {
+    fn record(&mut self, evidence: &Evidence, tracked: bool) {
+        add(&mut self.requests, evidence.requests);
+        add(&mut self.tracked_sources, u64::from(tracked));
+        add(&mut self.http_404, evidence.http_404);
+        add(&mut self.trap_hits, evidence.probes);
+    }
+}
+
+#[derive(Default, Serialize)]
+pub struct AsnGroup {
+    pub organization: Option<String>,
+    #[serde(flatten)]
+    pub totals: Group,
+}
+
+struct Classification {
+    country: Option<String>,
+    asn: Option<u32>,
+    organization: Option<String>,
+    network: Network,
+    failed: bool,
+}
+impl Classification {
+    fn lookup(geo: Option<&Geo>, networks: &Networks, ip: IpAddr) -> Self {
+        let result = geo.map(|db| db.lookup(ip)).transpose();
+        let failed = result.is_err();
+        let loc = result.ok().flatten().flatten();
+        let asn = loc.as_ref().and_then(|l| l.asn);
+        let country = loc
+            .as_ref()
+            .and_then(|l| l.country_code.as_ref())
+            .filter(|s| s.len() == 2 && s.bytes().all(|b| b.is_ascii_uppercase()))
+            .cloned();
+        let organization = loc
+            .and_then(|l| l.organization)
+            .filter(|s| !s.is_empty() && s.len() <= 256 && !s.chars().any(char::is_control));
+        Self {
+            country,
+            asn,
+            organization,
+            network: networks.classify(asn),
+            failed,
+        }
+    }
+}
+
+#[derive(Default, Serialize)]
+pub struct Breakdown {
+    pub by_country: BTreeMap<String, Group>,
+    pub by_asn: BTreeMap<String, AsnGroup>,
+    pub by_network: BTreeMap<Network, Group>,
+    pub by_activity: BTreeMap<Activity, Group>,
+    pub geo_lookup_error_requests: u64,
+    pub asn_overflow_requests: u64,
+}
+impl Breakdown {
+    fn record(&mut self, class: Classification, evidence: &Evidence, tracked: bool) {
+        let country = class.country.as_deref().unwrap_or(UNKNOWN);
+        self.by_country
+            .entry(country.into())
+            .or_default()
+            .record(evidence, tracked);
+        let asn = class.asn.map_or_else(|| UNKNOWN.into(), |n| format!("AS{n}"));
+        // UNKNOWN and OTHER are reserved, so real ASN cardinality has a hard bound.
+        let overflow = class.asn.is_some()
+            && !self.by_asn.contains_key(&asn)
+            && self.by_asn.len() - usize::from(self.by_asn.contains_key(UNKNOWN))
+                - usize::from(self.by_asn.contains_key(OTHER)) >= MAX_ASNS;
+        let key = if overflow { OTHER.into() } else { asn };
+        let group = self.by_asn.entry(key).or_default();
+        if overflow {
+            add(&mut self.asn_overflow_requests, evidence.requests);
+        } else if group.organization.is_none() {
+            group.organization = class.organization;
+        }
+        group.totals.record(evidence, tracked);
+        self.by_network
+            .entry(class.network)
+            .or_default()
+            .record(evidence, tracked);
+        let activity = if tracked {
+            evidence.classify()
+        } else {
+            Activity::Unknown
+        };
+        self.by_activity
+            .entry(activity)
+            .or_default()
+            .record(evidence, tracked);
+        if class.failed {
+            add(&mut self.geo_lookup_error_requests, evidence.requests);
+        }
+    }
+}
+
+#[derive(Serialize)]
+pub struct IntelligenceReport {
+    pub schema: &'static str,
+    #[serde(flatten)]
+    pub summary: Summary,
+    pub db_epoch: Option<u64>,
+    pub geo_state: &'static str,
+    pub source: &'static str,
+    pub distinct_sources: Option<usize>,
+    pub tracked_sources: usize,
+    pub untracked_source_requests: u64,
+    #[serde(flatten)]
+    pub breakdown: Breakdown,
+    pub activity_note: &'static str,
+    pub privacy: &'static str,
+}
+
+pub struct Intelligence<'a> {
+    window: Window,
+    geo: Option<&'a Geo>,
+    networks: &'a Networks,
+    sources: BTreeMap<IpAddr, Evidence>,
+    untracked: u64,
+    breakdown: Breakdown,
+}
+impl<'a> Intelligence<'a> {
+    pub fn new(window: Window, geo: Option<&'a Geo>, networks: &'a Networks) -> Self {
+        Self {
+            window,
+            geo,
+            networks,
+            sources: BTreeMap::new(),
+            untracked: 0,
+            breakdown: Breakdown::default(),
+        }
+    }
+    pub fn ingest(&mut self, line: &str) {
+        let row = logs::security(line);
+        if self.window.accept(row.as_ref()).is_none() {
+            return;
+        }
+        let Some(row) = row else { return };
+        let Source::Security(ip) = row.source else { return };
+        let ip = ip.to_canonical();
+        let trap = row.route == "trap";
+        if let Some(evidence) = self.sources.get_mut(&ip) {
+            evidence.observe(row.status, trap);
+        } else if self.sources.len() < MAX_SOURCES {
+            let mut evidence = Evidence::default();
+            evidence.observe(row.status, trap);
+            self.sources.insert(ip, evidence);
+        } else {
+            // Preserve request totals and geography even when source tracking fills.
+            // No claim about the number or behavior of untracked addresses.
+            add(&mut self.untracked, 1);
+            let mut evidence = Evidence::default();
+            evidence.observe(row.status, trap);
+            let class = Classification::lookup(self.geo, self.networks, ip);
+            self.breakdown.record(class, &evidence, false);
+        }
+    }
+    pub fn finish(mut self) -> IntelligenceReport {
+        let tracked_sources = self.sources.len();
+        for (ip, evidence) in self.sources {
+            let class = Classification::lookup(self.geo, self.networks, ip);
+            self.breakdown.record(class, &evidence, true);
+        }
+        IntelligenceReport {
+            schema: "tor.security_intelligence.v1",
+            summary: self.window.finish(),
+            db_epoch: self.geo.map(Geo::version),
+            geo_state: if self.geo.is_some() {
+                "available"
+            } else {
+                "unavailable"
+            },
+            source: "https://ipinfo.io",
+            distinct_sources: (self.untracked == 0).then_some(tracked_sources),
+            tracked_sources,
+            untracked_source_requests: self.untracked,
+            breakdown: self.breakdown,
+            activity_note: "Source-level estimates. Trap repetition is a signal, not proof. No verified reader or crawler identity in this log. Untracked sources are UNKNOWN.",
+            privacy: "No addresses or session identifiers; SECURITY and EDGE totals may overlap.",
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::services::logs::timestamp;
+
+    fn window() -> Window {
+        Window::new(timestamp("2026-12-20T12:00:00Z").unwrap(), 10080, 1).unwrap()
+    }
+    fn line(ip: &str, route: &str) -> String {
+        format!("ts=2026-12-20T11:59:30Z ip={ip} method=GET status=404 route={route} limiter=- rt=0.07\n")
+    }
+
+    #[test]
+    fn missing_geo_preserves_totals_without_inventing_identity() {
+        let networks = Networks::default();
+        let mut report = Intelligence::new(window(), None, &networks);
+        for _ in 0..8 {
+            report.ingest(&line("192.0.2.1", "trap"));
+        }
+        for _ in 0..100 {
+            report.ingest(&line("2001:db8::1", "reading"));
+        }
+        report.ingest(&line("::ffff:192.0.2.1", "trap"));
+        report.ingest("torn");
+        let out = report.finish();
+        assert_eq!(out.summary.requests, 109);
+        assert_eq!(out.summary.invalid_lines, 1);
+        assert_eq!(out.distinct_sources, Some(2));
+        assert_eq!(out.breakdown.by_country[UNKNOWN].requests, 109);
+        assert_eq!(out.breakdown.by_activity[&Activity::Scanner].requests, 9);
+        assert_eq!(out.breakdown.by_activity[&Activity::Unknown].requests, 100);
+        assert_eq!(out.breakdown.by_network[&Network::Unknown].requests, 109);
+        let json = serde_json::to_string(&out).unwrap();
+        assert!(!json.contains("192.0.2.1") && !json.contains("2001:db8::1"));
+    }
+
+    #[test]
+    fn source_overflow_is_explicit_and_never_loses_request_totals() {
+        let networks = Networks::default();
+        let mut report = Intelligence::new(window(), None, &networks);
+        for n in 1..=MAX_SOURCES + 1 {
+            report.ingest(&line(&format!("2001:db8::{n:x}"), "reading"));
+        }
+        report.ingest(&line("2001:db8::1001", "trap"));
+        let out = report.finish();
+        assert_eq!(out.distinct_sources, None);
+        assert_eq!(out.tracked_sources, MAX_SOURCES);
+        assert_eq!(out.untracked_source_requests, 2);
+        assert_eq!(out.breakdown.by_country[UNKNOWN].requests, (MAX_SOURCES + 2) as u64);
+        assert_eq!(out.summary.requests, (MAX_SOURCES + 2) as u64);
+        assert_eq!(out.breakdown.by_activity[&Activity::Unknown].requests, out.summary.requests);
+    }
+
+    #[test]
+    fn asn_overflow_preserves_unknown_and_counts() {
+        let mut breakdown = Breakdown::default();
+        let evidence = Evidence { requests: 2, ..Evidence::default() };
+        for n in 1..=MAX_ASNS + 1 {
+            breakdown.record(Classification {
+                country: Some("ZZ".into()),
+                asn: Some(n as u32),
+                organization: Some("Synthetic".into()),
+                network: Network::Unknown,
+                failed: false,
+            }, &evidence, true);
+        }
+        breakdown.record(Classification {
+            country: None,
+            asn: None,
+            organization: None,
+            network: Network::Unknown,
+            failed: true,
+        }, &evidence, false);
+        assert_eq!(breakdown.by_asn.len(), MAX_ASNS + 2);
+        assert_eq!(breakdown.by_asn[OTHER].totals.requests, 2);
+        assert_eq!(breakdown.by_asn[UNKNOWN].totals.requests, 2);
+        assert_eq!(breakdown.asn_overflow_requests, 2);
+        assert_eq!(breakdown.geo_lookup_error_requests, 2);
+    }
+}
