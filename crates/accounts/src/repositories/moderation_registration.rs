@@ -1,33 +1,10 @@
 //! MOD-REG-01: registration approval is not a generic visibility edit.
 //! Audit and the first approver stay server-private, never in public Book DTOs.
 use super::{
-    moderation_books::{current_moderator, ModerationBooksError},
+    moderation_books::{current_moderator, current_site_reviewer, ModerationBooksError},
     PgAccounts,
 };
-use sqlx::{Postgres, Row, Transaction};
-
-// Registration alone permits an administrator to review their own Book.
-// Lock the live role together with the user/session until the decision commits.
-async fn registration_reviewer(
-    tx: &mut Transaction<'_, Postgres>,
-    session: &[u8; 32],
-) -> Result<(i64, bool), ModerationBooksError> {
-    sqlx::query_as(
-        "SELECT u.id, r.role='administrator' FROM users u
-         JOIN sessions s ON s.user_id=u.id
-           AND s.token_hash=$1 AND s.revoked_at IS NULL AND s.expires_at > now()
-         JOIN account_roles r ON r.user_id=u.id
-           AND r.role IN ('moderator','administrator') AND r.is_active
-         WHERE u.account_state='active'
-         ORDER BY (r.role='administrator') DESC LIMIT 1
-         FOR SHARE OF u,s,r",
-    )
-    .bind(session.as_slice())
-    .fetch_optional(&mut **tx)
-    .await
-    .map_err(|_| ModerationBooksError::Unavailable)?
-    .ok_or(ModerationBooksError::Denied)
-}
+use sqlx::Row;
 
 fn can_review_registration(owner: Option<i64>, reviewer: i64, administrator: bool) -> bool {
     administrator || owner != Some(reviewer)
@@ -115,7 +92,7 @@ impl PgAccounts {
             .begin()
             .await
             .map_err(|_| ModerationBooksError::Unavailable)?;
-        let (reviewer, administrator) = registration_reviewer(&mut tx, session).await?;
+        let (reviewer, administrator) = current_site_reviewer(&mut tx, session).await?;
         let rows = sqlx::query(
             "SELECT id,title,owner_user_id,visibility_status_revision
              FROM books
@@ -212,7 +189,7 @@ impl PgAccounts {
             .begin()
             .await
             .map_err(|_| ModerationBooksError::Unavailable)?;
-        let (reviewer, administrator) = registration_reviewer(&mut tx, session).await?;
+        let (reviewer, administrator) = current_site_reviewer(&mut tx, session).await?;
         let row = sqlx::query(
             "SELECT owner_user_id,visibility_status,visibility_status_revision,
                     registration_requires_review,registration_approval_decision_id,
