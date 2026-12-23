@@ -145,7 +145,7 @@ CRITICAL_PACKAGES = {
 }
 KNOWN_PACKAGES = CRITICAL_PACKAGES | {
     "tor-web", "tor-search", "tor-recommendations", "tor-observability",
-    "tor-discussions",
+    "tor-discussions", "tor-security",
 }
 
 # Standalone test/harness edits do not change the library consumed by other suites.

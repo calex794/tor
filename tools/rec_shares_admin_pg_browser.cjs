@@ -330,13 +330,14 @@ async function submit(page, button) {
 
     // A real moderator keeps moderation rights but must lose the admin shell
     // and all administrative links after only the administrator grant is revoked.
+    sql("INSERT INTO account_roles(user_id,role) VALUES(" + actor + ",'moderator')");
     sql("DELETE FROM account_roles WHERE user_id=" + actor + " AND role='administrator'");
     for (const route of ['/moderation/books/registrations','/moderation/covers',
       '/moderation/books/deletions','/moderation/books/control','/moderation/books/reviews',
       '/moderation/books/alerts','/moderation/layers/covers']) {
-      assert.equal((await page.goto(base+route)).status(),200);
+      assert.equal((await page.goto(base+route)).status(),200,route+': remaining moderator role must retain access');
       assert.equal(await page.locator('.moderation-workspace').count(),1);
-      assert.equal(await page.locator('.admin-shell__nav').count(),0);
+      assert.equal(await page.locator('.admin-shell__nav').count(),0,route+': admin-only navigation must disappear');
     }
     assert.equal((await page.goto(base+'/odmen')).status(),404);
     sql("DELETE FROM account_roles WHERE user_id=" + actor);
