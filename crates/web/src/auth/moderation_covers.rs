@@ -113,13 +113,8 @@ fn queue_body(
         if !item.can_review {
             write!(
                 cards,
-                r#"<article class="admin-record"><h2>{title}</h2>
-                <p>Книга #{book} · {label} · Кандидат #{review}</p>
-                <p>Это ваша заявка. Её должен рассмотреть другой модератор.</p>
-                <p><a href="/moderation/books/{book}/cover-history">История решений по обложке</a></p>
-                </article>"#,
-                book = item.book_id,
-                review = item.id,
+                r#"<article class="admin-record"><h2>{title}</h2><p>Книга #{} · {label} · Кандидат #{}</p><p>Это ваша заявка. Её должен рассмотреть другой модератор.</p></article>"#,
+                item.book_id, item.id
             )
             .expect("String");
             continue;
