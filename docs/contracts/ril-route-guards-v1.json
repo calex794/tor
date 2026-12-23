@@ -370,7 +370,7 @@
       "method": "GET",
       "template": "/me/books",
       "source": "crates/web/src/auth.rs",
-      "handler": "author_books",
+      "handler": "layer_routes::author_books",
       "policy": "owner"
     },
     {
