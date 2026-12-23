@@ -1,3 +1,4 @@
+const { manualVisualReviewEnabled } = require('./manual_visual_review.cjs');
 // Real loopback Rust/PG/MinIO: paywall -> explicit single purchase -> private
 // reader -> canonical revocation -> denial. Never print credentials or text.
 "use strict";
@@ -67,6 +68,19 @@ async function verify(browser, buyer, viewport) {
     const paywall = await page.goto(SITE + "/reader/" + chapter.id);
     assert.equal(paywall.status(), 200);
     assert(!(await paywall.text()).includes("Оплаченная V1: кириллица"));
+    await page.getByRole("link", { name: "Купить главу", exact: true }).click();
+    await page.waitForURL("**/buy");
+    const acquisitions = page.locator('.reader-access-page a[href="/me/purchases"]');
+    assert.equal(await acquisitions.innerText(), "Мои приобретения");
+    const prices = page.locator(".reader-access-page .purchase-price");
+    assert.equal(await prices.count(), 2);
+    for (const width of [320, viewport.width]) {
+      await page.setViewportSize({ width, height: viewport.height });
+      assert(await prices.evaluateAll(nodes => nodes.every(node =>
+        node.getClientRects().length === 1 && node.getBoundingClientRect().right <= innerWidth)));
+    }
+    await page.getByRole("link", { name: "Отмена", exact: true }).click();
+    await page.waitForURL(SITE + "/reader/" + chapter.id);
     await page.getByRole("link", { name: "Купить главу", exact: true }).click();
     await page.waitForURL("**/buy");
     if (process.env.TOR_PAID_READER_SHOTS) await require('./enot_reader_audit.cjs')(context,SITE,process.env.TOR_PAID_READER_SHOTS,viewport.width===1440?'desktop':'mobile',viewport.width,viewport.height,[['/me/chapters/{id}/buy','/me/chapters/'+chapter.id+'/buy']],'existing-reader');
@@ -327,7 +341,7 @@ async function verify(browser, buyer, viewport) {
     assert(shots && path.resolve(shots).startsWith(path.resolve(temp) + path.sep));
     fs.mkdirSync(shots, {recursive:true});
     // Capture only the synthetic discussion, never decrypted paid text.
-    await comments.screenshot({
+    if (manualVisualReviewEnabled()) await comments.screenshot({
       path:path.join(shots, "s013-paid-spoilers-" + buyerLabel + ".png"),
     });
     console.log("S013 paid spoilers Chromium PASS: " + buyerLabel);
@@ -382,7 +396,7 @@ async function verify(browser, buyer, viewport) {
         assert.equal(foreignLibrary.status(), 200);
         assert.equal(foreignLibrary.headers()["cache-control"], "no-store");
         const html = await foreignLibrary.text();
-        assert(html.includes("Доступных покупок пока нет"));
+        assert(html.includes("Доступных глав пока нет"));
         assert(!html.includes('href="' + purchasedHref + '"'));
       }
       const progress = SITE + "/api/v1/me/progress/purchased?purchase_id=" +
@@ -558,7 +572,7 @@ async function verify(browser, buyer, viewport) {
     assert.equal(revokedLibrary.status(), 200);
     assert.equal(revokedLibrary.headers()["cache-control"], "no-store");
     const revokedHtml = await revokedLibrary.text();
-    assert(revokedHtml.includes("Доступных покупок пока нет"));
+    assert(revokedHtml.includes("Доступных глав пока нет"));
     assert(!revokedHtml.includes('href="' + purchasedHref + '"'));
     // RET-02: the same revoked D entitlement must disappear from private Home.
     // A stale purchased-only shortcut would contradict Library's live D resolver.

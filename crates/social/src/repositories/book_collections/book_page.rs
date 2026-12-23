@@ -11,6 +11,17 @@ pub struct BookCollectionPreview {
     pub cover_book_ids: Vec<i64>,
 }
 
+/// Public collection preview, scoped to the visitor's live catalogue tier.
+#[derive(Debug, Clone)]
+pub struct ProfileCollectionCard {
+    pub id: i64,
+    pub title: String,
+    pub visible_books: i64,
+    pub book_ids: Vec<i64>,
+    pub rating_count: i64,
+    pub average_rating: Option<f64>,
+}
+
 /// Bounded, viewer-authorized cover metadata for a collection detail.
 #[derive(Debug)]
 pub struct CollectionPresentation {
@@ -229,5 +240,75 @@ impl PgBookCollections {
         .await?;
         tx.commit().await?;
         rows.into_iter().map(row_collection).collect()
+    }
+}
+
+impl PgBookCollections {
+    /// At most 12 explicitly public collections and two representative books
+    /// each. Absent/revoked sessions see BASIC only; no private fallback.
+    pub async fn public_profile_cards(
+        &self,
+        owner: i64,
+        digest: Option<&[u8; 32]>,
+    ) -> Result<Vec<ProfileCollectionCard>, CollectionError> {
+        if owner <= 0 {
+            return Err(CollectionError::Invalid);
+        }
+        let mut tx = self.pool.begin().await?;
+        sqlx::query("SET LOCAL statement_timeout = '750ms'")
+            .execute(&mut *tx)
+            .await?;
+        let rows = sqlx::query(
+            "WITH selected AS MATERIALIZED (
+                 SELECT c.id,c.title FROM social_book_collections c
+                 JOIN users u ON u.id=c.owner_user_id AND u.account_state='active'
+                 WHERE c.owner_user_id=$1 AND c.visibility='public' AND c.deleted_at IS NULL
+                 ORDER BY c.id DESC LIMIT 12
+             ), viewer AS MATERIALIZED (
+                 SELECT u.id,u.adult_enabled FROM sessions s
+                 JOIN users u ON u.id=s.user_id AND u.account_state='active'
+                 WHERE s.token_hash=$2::bytea AND s.revoked_at IS NULL AND s.expires_at>now()
+             )
+             SELECT c.id,c.title,visible.visible_books,
+                    COALESCE(visible.book_ids,ARRAY[]::bigint[]) AS book_ids,
+                    ratings.rating_count,ratings.average_rating
+             FROM selected c LEFT JOIN viewer v ON TRUE
+             CROSS JOIN LATERAL (
+                 SELECT count(*)::bigint AS visible_books,
+                        (array_agg(b.id ORDER BY i.added_at DESC,b.id DESC))[1:2] AS book_ids
+                 FROM social_book_collection_items i JOIN books b ON b.id=i.book_id
+                 WHERE i.collection_id=c.id AND b.visibility='public'
+                   AND b.visibility_status='active'
+                   AND b.lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')
+                   AND NOT b.is_deleted AND NOT b.admin_hold
+                   AND (b.access_level='basic' OR (b.access_level='adult' AND v.adult_enabled)
+                        OR (b.access_level='pro_adult' AND EXISTS (
+                            SELECT 1 FROM user_level_grants g WHERE g.user_id=v.id
+                              AND g.level='pro_adult' AND g.is_active)))
+             ) visible
+             CROSS JOIN LATERAL (
+                 SELECT count(*)::bigint AS rating_count,avg(r.score::float8) AS average_rating
+                 FROM social_book_collection_ratings r WHERE r.collection_id=c.id
+             ) ratings
+             ORDER BY c.id DESC",
+        )
+        .bind(owner)
+        .bind(digest.map(|value| value.as_slice()))
+        .fetch_all(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        rows.into_iter()
+            .map(|r| {
+                Ok(ProfileCollectionCard {
+                    id: r.try_get("id")?,
+                    title: r.try_get("title")?,
+                    visible_books: r.try_get("visible_books")?,
+                    book_ids: r.try_get("book_ids")?,
+                    rating_count: r.try_get("rating_count")?,
+                    average_rating: r.try_get("average_rating")?,
+                })
+            })
+            .collect::<Result<Vec<_>, sqlx::Error>>()
+            .map_err(CollectionError::from)
     }
 }

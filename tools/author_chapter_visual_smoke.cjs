@@ -1,3 +1,4 @@
+const { manualVisualReviewEnabled } = require('./manual_visual_review.cjs');
 // Real desktop/mobile acceptance: draft-book release and immediate public free Save.
 const { randomBytes } = require('node:crypto');
 const { setFixtureDisplayName } = require('./browser_profile_fixture.cjs');
@@ -53,7 +54,7 @@ async function inspect(page, viewport, name) {
     name.startsWith('book-workspace-')?'book':null;
   if(role) await require('./enot_typography_roles.cjs').assertHeadingRole(
     page.locator('h1'),[role],viewport+'/'+name);
-  await page.screenshot({
+  if (manualVisualReviewEnabled()) await page.screenshot({
     path: path.join(out, 'author-' + viewport + '-' + name + '.png'),
     fullPage: true,
   });
@@ -239,7 +240,7 @@ async function inspectRealBookAppearances(page, viewport, bookId, secondChapterH
         return css.gridTemplateAreas + '|' + css.gridTemplateColumns + '|' + css.borderTopWidth;
       });
       if (theme === 'light') compositions.push(signature);
-      await page.screenshot({
+      if (manualVisualReviewEnabled()) await page.screenshot({
         path: path.join(out, 'ui10a-' + viewport + '-' + style + '-' + theme + '.png'),
         fullPage: true,
       });
@@ -1211,6 +1212,11 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
           }
           await inspect(page,viewport,name);
         }
+        // Reuse the already approved solo-owned book, Team, owner and
+        // distinct reader, only after all existing author fixture checks.
+        await require('./d2_public_matrix.cjs')({
+          owner: page, reader, guest, base, out, viewport, width, bookId, teamId,
+        });
       } finally {
         await guestContext.close();
         await readerContext.close();

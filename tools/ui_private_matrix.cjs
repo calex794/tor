@@ -1,3 +1,4 @@
+const { manualVisualReviewEnabled } = require('./manual_visual_review.cjs');
 // UI-03/04: inspect already authenticated, disposable SSR pages in place.
 // No navigation, fixture duplication, account writes or network interception.
 const assert = require('node:assert/strict');
@@ -21,7 +22,7 @@ async function structure(page) {
   }));
 }
 
-async function reviewPrivateMatrix(page, { surface, variant, width, out, check }) {
+async function reviewPrivateMatrix(page, { surface, variant, width, out, check, fullPage = false }) {
   const original = page.viewportSize();
   assert.equal(original.width, width);
   const old = await page.evaluate(() => ({
@@ -62,9 +63,9 @@ async function reviewPrivateMatrix(page, { surface, variant, width, out, check }
         assert(JSON.stringify(await structure(page)) === baseline,
           label + ': links or form structure changed');
         if (check) await check(label, size);
-        await page.screenshot({
+        if (manualVisualReviewEnabled()) await page.screenshot({
           path: path.join(out, 'tor-ui-private-' + label + '.png'),
-          fullPage: false, animations: 'disabled'
+          fullPage, animations: 'disabled'
         });
         console.log('TOR_UI_PRIVATE_MATRIX ' + label + ' PASS');
       }

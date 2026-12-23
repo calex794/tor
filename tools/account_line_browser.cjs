@@ -1,3 +1,4 @@
+const { manualVisualReviewEnabled } = require('./manual_visual_review.cjs');
 // Active A acceptance on the real Rust server and disposable PostgreSQL.
 const {chromium}=require('playwright');
 const assert=require('node:assert/strict');
@@ -20,7 +21,7 @@ async function captureAccountState(page, name) {
     await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
     const fits = await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1);
     assert(fits, name + ' overflows at ' + width + 'px');
-    await page.screenshot({path:path.join(shots, name + '-' + width + '.png'),fullPage:true});
+    if (manualVisualReviewEnabled()) await page.screenshot({path:path.join(shots, name + '-' + width + '.png'),fullPage:true});
   }
   await page.setViewportSize(original);
 }
@@ -93,7 +94,7 @@ async function inspectTeamWorkspace(page, outsider, width, teamName) {
     'description must be below the name field');
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),
     'team index overflows at '+width);
-  await page.screenshot({path:path.join(shots,'teams-index-'+width+'.png'),fullPage:true});
+  if (manualVisualReviewEnabled()) await page.screenshot({path:path.join(shots,'teams-index-'+width+'.png'),fullPage:true});
   if(width===1440) {
     await name.fill(teamName);
     await description.fill('Browser acceptance: shared projects');
@@ -122,7 +123,7 @@ async function inspectTeamWorkspace(page, outsider, width, teamName) {
   assert(await page.getByLabel('Электронная почта',{exact:true}).isVisible());
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),
     'team detail overflows at '+width);
-  await page.screenshot({path:path.join(shots,'teams-detail-'+width+'.png'),fullPage:true});
+  if (manualVisualReviewEnabled()) await page.screenshot({path:path.join(shots,'teams-detail-'+width+'.png'),fullPage:true});
 }
 
 (async()=>{
@@ -212,7 +213,7 @@ async function inspectTeamWorkspace(page, outsider, width, teamName) {
       assert.equal(await achievementCards.locator('progress').count(),await achievementCards.count());
       assert(await alice.page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'account overflows at '+width);
       await inspectAccountNavigation(alice.page,width);
-      await alice.page.screenshot({path:path.join(shots,'account-overview-'+width+'.png'),fullPage:true});
+      if (manualVisualReviewEnabled()) await alice.page.screenshot({path:path.join(shots,'account-overview-'+width+'.png'),fullPage:true});
       await alice.page.goto(base+'/notifications');
       assert.equal(await alice.page.locator('.account-sidebar').count(),1);
       assert.equal(await alice.page.locator('nav.dashboard-nav a[aria-current="page"]').getAttribute('href'),'/notifications');
@@ -221,7 +222,7 @@ async function inspectTeamWorkspace(page, outsider, width, teamName) {
       assert(await preferences.locator('.notifications-switch').count()>=1,'preferences rendered');
       assert.equal(await preferences.locator('.notifications-switch').first().evaluate(el=>getComputedStyle(el).display),'flex');
       assert(await alice.page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'notifications overflow at '+width);
-      await alice.page.screenshot({path:path.join(shots,'notifications-preferences-'+width+'.png'),fullPage:true});
+      if (manualVisualReviewEnabled()) await alice.page.screenshot({path:path.join(shots,'notifications-preferences-'+width+'.png'),fullPage:true});
     }
     for (const width of [1440,390]) {
       await inspectTeamWorkspace(alice.page,bob.context,width,`Browser team ${nonce}`);
@@ -281,7 +282,7 @@ async function inspectTeamWorkspace(page, outsider, width, teamName) {
     for(const width of [1440,390]) {
       await alice.page.setViewportSize({width,height:1000});
       assert(await alice.page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
-      await alice.page.screenshot({path:path.join(shots,`account-settings-${width}.png`),fullPage:true});
+      if (manualVisualReviewEnabled()) await alice.page.screenshot({path:path.join(shots,`account-settings-${width}.png`),fullPage:true});
     }
     await alice.page.goto(`${base}/me/notification-settings`);
     await alice.page.locator('[name=delivery_mode][value=daily_digest]').check();
@@ -310,7 +311,7 @@ async function inspectTeamWorkspace(page, outsider, width, teamName) {
       assert(cards.length > 0 && cards.every(Boolean), 'session password field leaves the card at ' + width + 'px');
     }
     await alice.page.setViewportSize(sessionViewport);
-    await alice.page.screenshot({path:path.join(shots,'account-active-sessions.png'),fullPage:true});
+    if (manualVisualReviewEnabled()) await alice.page.screenshot({path:path.join(shots,'account-active-sessions.png'),fullPage:true});
     await captureAccountState(alice.page, 'account-active-sessions');
     await alice.page.goto(`${base}/forgot-password`);
     const csrf=await alice.page.locator('#main [name=csrf_token]').inputValue();
@@ -343,7 +344,7 @@ async function inspectTeamWorkspace(page, outsider, width, teamName) {
     assert.equal(replay.status(),422);
     const fresh=await login(browser,email,replacement);
     assert.equal((await (await fresh.context.request.get(`${base}/api/v1/me`)).json()).display_name,'Updated A reader');
-    await fresh.page.screenshot({path:path.join(shots,'account-reset-complete.png'),fullPage:true});
+    if (manualVisualReviewEnabled()) await fresh.page.screenshot({path:path.join(shots,'account-reset-complete.png'),fullPage:true});
     await captureAccountState(fresh.page, 'account-reset-complete');
     // Blank auth forms only; no mail proof, password or reset fragment is captured.
     for (const width of [1440,390]) {

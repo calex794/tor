@@ -1,3 +1,4 @@
+const { manualVisualReviewEnabled } = require('./manual_visual_review.cjs');
 // Real Chromium + PostgreSQL, using the ordinary account routes.
 const { chromium } = require('playwright');
 const assert = require('node:assert/strict');
@@ -52,7 +53,7 @@ async function assertMobileHeader(page, member, label) {
     await trigger.click();
     assert.equal(await page.locator('.site-mobile-menu__panel').isVisible(), false);
     console.log('TOR_UI_MOBILE_HEADER ' + m);
-    if (shots) await page.screenshot({path: path.join(shots, 'mobile-header-' + label + '-' + width + '.png')});
+    if (manualVisualReviewEnabled() && (shots)) await page.screenshot({path: path.join(shots, 'mobile-header-' + label + '-' + width + '.png')});
   }
   await page.setViewportSize(initial);
 }
@@ -137,7 +138,7 @@ async function openDialog(page, mobile = false) {
     assert.equal(await dialog.locator('[data-auth-error]').isVisible(), false);
     assert.ok(await dialog.locator('input[name="csrf_token"]').inputValue() === csrf,
       'reopening modal invalidated an existing CSRF token');
-    if (shots) await desktop.screenshot({ path: path.join(shots, 'auth-dialog-desktop.png') });
+    if (manualVisualReviewEnabled() && (shots)) await desktop.screenshot({ path: path.join(shots, 'auth-dialog-desktop.png') });
     await dialog.getByRole('button', { name: 'Регистрация', exact: true }).click();
     await dialog.locator('form[action="/register"]').waitFor();
     assert.ok(await dialog.locator('input[name="csrf_token"]').inputValue() === csrf,
@@ -213,7 +214,7 @@ async function openDialog(page, mobile = false) {
       return { width: bounds.width, height: bounds.height, viewport: innerWidth, screen: innerHeight };
     });
     assert.ok(dimensions.width <= dimensions.viewport && dimensions.height <= dimensions.screen);
-    if (shots) await mobile.screenshot({ path: path.join(shots, 'auth-dialog-mobile.png') });
+    if (manualVisualReviewEnabled() && (shots)) await mobile.screenshot({ path: path.join(shots, 'auth-dialog-mobile.png') });
     await login.getByLabel('Логин или электронная почта', { exact: true }).fill(email);
     await login.getByLabel('Пароль', { exact: true }).fill('wrong-password');
     const bad = mobile.waitForResponse(r => r.url() === base + '/login' && r.request().method() === 'POST');

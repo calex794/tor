@@ -1,3 +1,4 @@
+const { manualVisualReviewEnabled } = require('./manual_visual_review.cjs');
 // E-08/S057: three real accounts, private mail, polling and blocking.
 const { randomBytes } = require('node:crypto');
 const { setFixtureDisplayName } = require('./browser_profile_fixture.cjs');
@@ -479,13 +480,13 @@ module.exports = async (browser, base, out) => {
       assert.equal(await a.page.getByRole('button', { name: /Добавить в друзья|Принять в друзья|Отменить заявку|Отклонить заявку|Удалить из друзей/ }).count(), 0, 'blocked account has no friendship controls');
       assert.equal(await a.page.locator('[data-message-id]').count(), 50, 'blocked participants retain the latest history page');
       await a.page.locator('.mail-secondary-actions > summary').click();
-      await a.page.screenshot({ path: path.join(out, `mail-blocked-${name}.png`), fullPage: true });
+      if (manualVisualReviewEnabled()) await a.page.screenshot({ path: path.join(out, `mail-blocked-${name}.png`), fullPage: true });
       await openThreadActions(b.page);
       await b.page.getByRole('button', { name: 'Снять мою блокировку', exact: true }).click();
       await b.page.waitForURL(base + conversation);
       await a.page.reload();
       assert.equal(await a.page.getByLabel('Ваше сообщение', { exact: true }).count(), 1);
-      await a.page.screenshot({ path: path.join(out, `mail-conversation-${name}.png`), fullPage: true });
+      if (manualVisualReviewEnabled()) await a.page.screenshot({ path: path.join(out, `mail-conversation-${name}.png`), fullPage: true });
       const sizes = await a.page.evaluate(() => [document.documentElement.scrollWidth, innerWidth]);
       assert(sizes[0] <= sizes[1] + 1, 'mail page has no horizontal overflow');
       checkpoint = reportMailPhase(name, 'friendship_blocking', checkpoint);
@@ -583,7 +584,7 @@ module.exports = async (browser, base, out) => {
       assert.equal(await b.page.locator('.mail-message-body img').count(), 0,
         'HTML in group message never becomes an element');
       assert((await b.page.locator('.mail-message-body').innerText()).includes('<img src=x onerror=alert(1)>'));
-      await a.page.screenshot({ path: path.join(out, 'mail-group-' + name + '.png'), fullPage: true });
+      if (manualVisualReviewEnabled()) await a.page.screenshot({ path: path.join(out, 'mail-group-' + name + '.png'), fullPage: true });
       const groupSizes = await a.page.evaluate(() => [document.documentElement.scrollWidth, innerWidth]);
       assert(groupSizes[0] <= groupSizes[1] + 1, 'group page has no horizontal overflow');
 
@@ -656,7 +657,7 @@ module.exports = async (browser, base, out) => {
         'notification cannot expose the private transcript');
       const transferAlertId = await transferAlert.getAttribute('data-notification-id');
       assert.match(transferAlertId, /^[1-9][0-9]*$/, 'transfer notification has a stable ID');
-      await c.page.screenshot({ path: path.join(out, 'mail-transfer-notification-' + name + '.png'),
+      if (manualVisualReviewEnabled()) await c.page.screenshot({ path: path.join(out, 'mail-transfer-notification-' + name + '.png'),
         fullPage: true });
       await a.page.goto(base + '/notifications');
       assert.equal(await a.page.locator('[data-notification-kind="mail"]')

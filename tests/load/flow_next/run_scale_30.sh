@@ -57,6 +57,26 @@ run_stage() {
   [[ "$(legacy_empty "$url")" == t ]] || return 2
   [[ "$(psql_app "$url" -c 'SELECT NOT (EXISTS(SELECT 1 FROM flow_engine_hourly) OR EXISTS(SELECT 1 FROM flow_engine_pages) OR EXISTS(SELECT 1 FROM flow_engine_receipts))')" == t ]] || return 2
   start_server "$url" "$out/server.log" || { stop_server; return 2; }
+  if [[ "$db" == tor_reach_probe ]]; then
+    # Authenticated requests use the full visibility predicate. Preload the
+    # shared ranked generation with HEAD (no compact GET registration).
+    # All measured requests must still render the strip and match the ledger.
+    local warm=false attempt
+    for attempt in {1..30}; do
+      curl -fsSI --max-time 4 "$base/" >/dev/null || { stop_server; return 2; }
+      if grep -Eq 'TOR_HOME_REFRESH_SAMPLE .*route=full rows=[1-9][0-9]* stage=done success=true ' "$out/server.log"; then
+        warm=true
+        break
+      fi
+      sleep 1
+    done
+    if [[ "$warm" != true ]] || [[ "$(psql_app "$url" -c 'SELECT count(*) FROM flow_engine_pages')" != 0 ]]; then
+      echo 'Reach fixture needs a ready HOME index and an empty FLOW journal' >&2
+      stop_server
+      return 2
+    fi
+    echo FLOW_REACH_RANKED_HOME_READY
+  fi
   before="$(psql_app "$url" -c 'SELECT pg_current_wal_insert_lsn()::text')" || { stop_server; return 2; }
   [[ "$before" =~ ^[0-9A-F]+/[0-9A-F]+$ ]] || { stop_server; return 2; }
   snapshot "$url" >"$out/before.json" || { stop_server; return 2; }
@@ -188,7 +208,7 @@ run_reach() (
   psql -X -v ON_ERROR_STOP=1 -c 'CREATE DATABASE tor_reach_probe TEMPLATE tor_scale_probe OWNER tor_migrator' || exit 2
   psql -X -v ON_ERROR_STOP=1 -c 'REVOKE ALL ON DATABASE tor_reach_probe FROM PUBLIC; GRANT CONNECT ON DATABASE tor_reach_probe TO tor_app' || exit 2
   psql_app "${MIGRATOR_URL%/*}/tor_reach_probe" -c "INSERT INTO flow_reach_policy(singleton,enabled,keep_days,min_accounts,max_bytes,valid_from_ms,invalidate_on_delete) VALUES(true,true,7,2,268435456,0,true)" || exit 2
-  export TOR_FLOW_REACH_ENABLED=1
+  export TOR_FLOW_REACH_ENABLED=1 TOR_HOME_RANKED_ENABLED=1 TOR_CI_PERF02_POOL_TIMING=1
   TOR_FLOW_REACH_ACTIVE_KEY="1:$(node -e 'process.stdout.write(require("node:crypto").randomBytes(32).toString("base64url"))')" || exit 2
   export TOR_FLOW_REACH_ACTIVE_KEY
   trap stop_server EXIT

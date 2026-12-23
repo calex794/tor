@@ -209,3 +209,109 @@ impl PgSearch {
         Ok(rows)
     }
 }
+
+impl PgSearch {
+    /// Metadata for a bounded, already selected private library page. The
+    /// session is mandatory even for BASIC. This read-only projection uses
+    /// the same owner, publication, completion and rating facts as catalogue
+    /// cards, but does not select descriptions, taxonomy or chapter bodies.
+    pub async fn library_card_metadata(
+        &self,
+        ids: &[i64],
+    ) -> Result<BTreeMap<i64, crate::domain::catalog_card::LibraryCardMeta>, SearchError> {
+        use crate::domain::catalog_card::LibraryCardMeta;
+
+        let digest = self.viewer_digest.as_ref().ok_or(SearchError::Invalid)?;
+        if ids.len() > 100 || ids.iter().any(|id| *id <= 0) {
+            return Err(SearchError::Invalid);
+        }
+        if ids.is_empty() {
+            return Ok(BTreeMap::new());
+        }
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|_| SearchError::Unavailable)?;
+        sqlx::query("SET LOCAL statement_timeout = '750ms'")
+            .execute(&mut *tx)
+            .await
+            .map_err(|_| SearchError::Unavailable)?;
+        let rows = sqlx::query(
+            "WITH actor AS MATERIALIZED (
+                 SELECT u.id,u.adult_enabled FROM sessions s JOIN users u ON u.id=s.user_id
+                 WHERE s.token_hash=$2::bytea AND s.revoked_at IS NULL
+                   AND s.expires_at>now() AND u.account_state='active'
+             )
+             SELECT b.id,creator.public_name,creator.handle,b.catalog_section,
+                    b.project_status,b.access_level,ch.published,ch.completed,ch.new_chapters,
+                    ratings.work_sum,ratings.work_votes,
+                    EXISTS (SELECT 1 FROM reader_book_follows f
+                            WHERE f.user_id=a.id AND f.book_id=b.id) AS following
+             FROM books b CROSS JOIN actor a
+             LEFT JOIN LATERAL (
+                 SELECT CASE WHEN strpos(lower(u.display_name),u.email_normalized)=0
+                             THEN NULLIF(u.display_name,'') END AS public_name,s.handle
+                 FROM users u LEFT JOIN account_settings s ON s.user_id=u.id
+                 WHERE u.id=b.owner_user_id AND u.account_state='active'
+                   AND EXISTS (SELECT 1 FROM book_members m WHERE m.book_id=b.id
+                         AND m.user_id=u.id AND m.role='owner' AND m.is_active)
+             ) creator ON TRUE
+             LEFT JOIN reader_book_positions progress
+               ON progress.user_id=a.id AND progress.book_id=b.id
+             CROSS JOIN LATERAL (
+                 SELECT count(*)::bigint AS published,count(done.chapter_id)::bigint AS completed,
+                        count(*) FILTER (WHERE done.chapter_id IS NULL AND
+                          COALESCE(f.created_at,c.reader_released_at)>progress.updated_at)::bigint AS new_chapters
+                 FROM chapters c
+                 JOIN chapter_publications p ON p.chapter_id=c.id
+                 JOIN chapter_versions v ON v.id=p.version_id AND v.chapter_id=c.id
+                 LEFT JOIN reader_chapter_completions done
+                   ON done.user_id=a.id AND done.book_id=b.id AND done.chapter_id=c.id
+                 LEFT JOIN chapter_first_release_events f ON f.chapter_id=c.id
+                 WHERE c.book_id=b.id AND c.visibility='public' AND NOT c.admin_hold
+                   AND NOT c.is_deleted AND (c.reader_released_at IS NULL OR c.reader_released_at<=now())
+             ) ch
+             CROSS JOIN LATERAL (
+                 SELECT coalesce(sum(rating::bigint),0)::bigint AS work_sum,
+                        count(*)::bigint AS work_votes FROM user_book_star_ratings r
+                 WHERE r.book_id=b.id AND r.rating_kind='work'
+             ) ratings
+             WHERE b.id=ANY($1::bigint[]) AND b.visibility='public'
+               AND b.visibility_status='active' AND NOT b.admin_hold AND NOT b.is_deleted
+               AND b.lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')
+               AND (b.access_level='basic' OR (b.access_level='adult' AND a.adult_enabled)
+                    OR (b.access_level='pro_adult' AND EXISTS (
+                        SELECT 1 FROM user_level_grants g WHERE g.user_id=a.id
+                          AND g.level='pro_adult' AND g.is_active)))",
+        )
+        .bind(ids)
+        .bind(digest.as_slice())
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(|_| SearchError::Unavailable)?;
+        tx.commit().await.map_err(|_| SearchError::Unavailable)?;
+        rows.into_iter()
+            .map(|row| {
+                let read = || -> Result<LibraryCardMeta, sqlx::Error> {
+                    Ok(LibraryCardMeta {
+                        book_id: row.try_get("id")?,
+                        creator_name: row.try_get("public_name")?,
+                        creator_handle: row.try_get("handle")?,
+                        catalog_section: row.try_get("catalog_section")?,
+                        project_status: row.try_get("project_status")?,
+                        age: row.try_get("access_level")?,
+                        published: row.try_get("published")?,
+                        completed: row.try_get("completed")?,
+                        new_chapters: row.try_get("new_chapters")?,
+                        following: row.try_get("following")?,
+                        work_sum: row.try_get("work_sum")?,
+                        work_votes: row.try_get("work_votes")?,
+                    })
+                };
+                let metadata = read().map_err(|_| SearchError::Unavailable)?;
+                Ok((metadata.book_id, metadata))
+            })
+            .collect()
+    }
+}

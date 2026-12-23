@@ -49,3 +49,17 @@
 .layer-cover__image { display:block; width:min(190px,100%); height:auto; aspect-ratio:2/3;
   object-fit:cover; border-radius:var(--radius-md); border:1px solid var(--border-color);
   margin:0 0 22px; box-shadow:0 8px 24px rgba(15,23,42,.12); }
+
+/* D2-02: package feedback is visually and semantically separate from payment. */
+.layer-feedback { margin-top: 20px; min-width: 0; }
+.layer-feedback__rating { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.layer-feedback__rating strong { color: var(--primary-color); font-size: 20px; font-variant-numeric: tabular-nums; }
+.layer-feedback__form { display: grid; justify-items: start; gap: 10px; margin: 16px 0; min-width: 0; }
+.layer-feedback__stars { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px; border: 1px solid var(--border-color); border-radius: 8px; min-width: 0; }
+.layer-feedback__stars label { display: inline-flex; align-items: center; gap: 4px; padding: 6px; cursor: pointer; }
+.layer-feedback__stars input { accent-color: var(--primary-color); }
+.layer-feedback__stars input:checked + span { color: var(--primary-color); }
+.layer-feedback__form textarea { box-sizing: border-box; width: 100%; max-width: 100%; resize: vertical; overflow-wrap: anywhere; }
+.layer-feedback__comment { border-top: 1px solid var(--border-color); padding: 12px 0; min-width: 0; }
+.layer-feedback__comment h3 { margin: 0 0 6px; overflow-wrap: anywhere; }
+.layer-feedback__comment p { white-space: pre-wrap; overflow-wrap: anywhere; }

@@ -24,7 +24,7 @@ fn pc_price(minor: i64) -> String {
 }
 fn shell(content: &str) -> axum::response::Html<String> {
     pages::layout("Обмен платных глав","Обмен неоткрытой купленной главы на другую главу того же автора.",
-        &format!("<section class=\"section auth-section\"><div class=\"container\"><div class=\"auth-card\"><p class=\"eyebrow\">Кабинет читателя</p><h1>Обмен главы</h1>{content}<p class=\"auth-card__footer\"><a href=\"/me/purchases\">Мои покупки</a></p></div></div></section>"))
+        &format!("<section class=\"section auth-section\"><div class=\"container\"><div class=\"auth-card\"><p class=\"eyebrow\">Кабинет читателя</p><h1>Обмен главы</h1>{content}<p class=\"auth-card__footer\"><a href=\"/me/purchases\">Мои приобретения</a></p></div></div></section>"))
 }
 fn error(status: StatusCode, message: &str) -> Response {
     private_response(
@@ -256,11 +256,10 @@ pub(super) async fn submit(
         "Обмен без доплаты.".to_owned()
     };
     let html = format!(
-        "<p role=\"status\">Глава обменена. {detail} Остаток на внутреннем счёте: {}.</p>
-        <p>{}</p><p><a class=\"ui-button\" href=\"/me/purchases\">Перейти к купленным главам</a></p>",
+        "<p role=\"status\">Глава обменена. {detail} Остаток на внутреннем счёте: {}.</p>{}",
         pc_price(receipt.balance_after),
         if receipt.replayed {
-            "Повторный запрос не списал деньги."
+            "<p>Повторный запрос не списал деньги.</p>"
         } else {
             ""
         }

@@ -1,27 +1,20 @@
 'use strict';
+const { captureManualReview } = require('./manual_visual_review.cjs');
 // P2a: explicit hide/restore survives retirement of individual REC/FLOW collection.
 // This script exercises real HTML forms, A sessions, F storage and PostgreSQL.
 const {chromium} = require('playwright');
 const {execFileSync} = require('node:child_process');
 const {createHash, randomBytes} = require('node:crypto');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
 
 const db = process.env.APP_URL || '';
 const base = process.env.TOR_REC_BASE || 'http://127.0.0.1:3108';
-const shots = process.env.TOR_REC_SHOTS || '/tmp/rec-preferences-shots';
 const parsed = new URL(db);
 if (parsed.protocol !== 'postgresql:' || parsed.hostname !== '127.0.0.1'
     || parsed.port !== '5432' || parsed.pathname !== '/tor_ci'
     || !/^http:\/\/127\.0\.0\.1:\d+$/.test(base)) {
   throw new Error('Preference acceptance requires disposable loopback tor_ci');
 }
-const proofImages = process.env.TOR_PREFERENCES_PROOF_IMAGES === '1';
-if (proofImages && process.env.GITHUB_ACTIONS !== 'true') {
-  throw new Error('Inline fixture previews are a CI-only evidence option');
-}
-fs.mkdirSync(shots, {recursive:true});
 const ordinaryUA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/132.0.0.0 Safari/537.36';
 const {assertCurrentSchema,optionalSnapshot,assertNoControls,retiredConsent} =
   require('./collection_retirement_fixtures.cjs')(sql);
@@ -112,29 +105,8 @@ async function evidence(page,width) {
   await privateResponse(await page.goto(base+'/me/recommendations'));
   await assertNoControls(page);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
-  const name='recommendation-preferences-'+width;
-  await page.screenshot({path:path.join(shots,name+'.png'),fullPage:true,animations:'disabled'});
-  if (!proofImages) return;
-  // The actual JPEG viewport is captured directly by Chromium, not generated.
-  // Keep the original full-page PNG in the normal artifact.
-  await page.getByRole('heading',{name:'Скрытые книги',exact:true}).scrollIntoViewIfNeeded();
-  let bytes,quality;
-  for (quality of [55,45,35,25]) {
-    bytes=await page.screenshot({type:'jpeg',quality,fullPage:false,animations:'disabled'});
-    if (bytes.length<=96*1024) break;
-  }
-  assert.ok(bytes.length<=96*1024,'fixture preview exceeds 96 KiB');
-  const head=execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim();
-  assert.match(head,/^[0-9a-f]{40}$/);
-  const encoded=bytes.toString('base64');
-  const chunks=[];
-  for (let offset=0;offset<encoded.length;offset+=8192) chunks.push(encoded.slice(offset,offset+8192));
-  console.log('TOR_PREF_IMAGE_META '+JSON.stringify({
-    name,head,mime:'image/jpeg',width,height:900,quality,bytes:bytes.length,
-    sha256:createHash('sha256').update(bytes).digest('hex'),chunks:chunks.length,
-  }));
-  chunks.forEach((chunk,index)=>console.log(`TOR_PREF_IMAGE_CHUNK ${name} ${index+1}/${chunks.length} ${chunk}`));
-  console.log('TOR_PREF_IMAGE_END '+name);
+  assert.ok(await page.getByRole('heading',{name:'Скрытые книги',exact:true}).isVisible());
+  await captureManualReview(page, process.env.TOR_REC_SHOTS || '/tmp/rec-preferences-shots', `recommendation-preferences-${width}.png`, {fullPage:true,animations:'disabled'});
 }
 
 (async()=>{

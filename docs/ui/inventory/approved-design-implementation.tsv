@@ -1,167 +1,167 @@
-screen_id	title	section	inventory_status	work_package	visual_acceptance
-GET /	Главная	site	visual_review	P2-site-account	not_reverified
-GET /books/{id}	Карточка книги	site	visual_review	P2-site-account	not_reverified
-GET /books/{id}/comments	Комментарии к книге	site	visual_review	P2-site-account	not_reverified
-GET /books/{id}/like	Оценка нравится	site	visual_review	P2-site-account	not_reverified
-GET /books/{id}/report	Жалоба на книгу	site	visual_gap	P3-communication	not_reverified
-GET /books/{id}/room	Комната книги	site	visual_gap	P3-communication	not_reverified
-GET /books/{id}/share	Поделиться книгой	site	visual_gap	P3-communication	not_reverified
-GET /books/{id}/stats	Статистика книги	site	visual_gap	P2-translator	not_reverified
-GET /catalog	Каталог	site	visual_review	P2-site-account	not_reverified
-GET /collections	Подборки	site	visual_gap	P1-public	not_reverified
-GET /collections/{id}	Просмотр и редактирование подборки	site	visual_gap	P1-public	not_reverified
-GET /confirm-email	Подтверждение электронной почты	site	visual_review	P3-auth	not_reverified
-GET /forgot-password	Восстановление пароля	site	visual_review	P3-auth	not_reverified
-GET /layers/{layer_id}	Карточка пакета	site	visual_review	P1-public	not_reverified
-GET /library/shared	Полученные рекомендации друзей	site	visual_gap	P3-communication	not_reverified
-GET /login	Вход	site	visual_review	P3-auth	not_reverified
-GET /mail	Личная почта	mail	visual_gap	P3-communication	not_reverified
-GET /mail/{id}	Личная переписка	mail	visual_gap	P3-communication	not_reverified
-GET /mail/group-invitations	Входящие приглашения в группы	mail	visual_gap	P3-communication	not_reverified
-GET /mail/group-transfers	Передача управления группой	mail	visual_gap	P3-communication	not_reverified
-GET /mail/groups	Групповая почта	mail	visual_gap	P3-communication	not_reverified
-GET /mail/groups/{id}	Групповая переписка	mail	visual_gap	P3-communication	not_reverified
-GET /mail/groups/{id}/invite	Приглашение в почтовую группу	mail	visual_gap	P3-communication	not_reverified
-GET /me	Обзор кабинета	account	visual_review	P2-site-account	not_reverified
-GET /me/books	Мои книги	account	visual_review	P2-translator	not_reverified
-GET /me/books/{id}	Рабочее пространство книги	account	visual_review	P2-translator	not_reverified
-GET /me/books/{id}/buy-chapters	Покупка нескольких глав	account	visual_review	P3-commerce	not_reverified
-GET /me/books/{id}/chapters/{chapter_id}/edit	Редактирование главы	account	visual_review	P2-translator	not_reverified
-GET /me/books/{id}/chapters/{chapter_id}/release	Подтверждение выпуска главы	account	visual_review	P2-translator	not_reverified
-GET /me/books/{id}/chapters/illustrated	Иллюстрированная глава	account	visual_review	P2-translator	not_reverified
-GET /me/books/{id}/chapters/import	Импорт глав	account	visual_gap	P2-translator	not_reverified
-GET /me/books/{id}/chapters/new	Создание главы	account	visual_review	P2-translator	not_reverified
-GET /me/books/{id}/description	Описание книги	account	visual_gap	P2-translator	not_reverified
-GET /me/books/{id}/issues	Ошибки текста	account	visual_gap	P2-translator	not_reverified
-GET /me/books/{id}/preview	Предпросмотр книги	account	visual_gap	P2-translator	not_reverified
-GET /me/books/{id}/rate	Оценка книги	account	visual_review	P2-translator	not_reverified
-GET /me/books/{id}/recommendations	Рекомендации автора книги	account	visual_gap	P2-translator	not_reverified
-GET /me/books/{id}/registration-status	Результат регистрации книги	account	visual_review	P2-translator	not_reverified
-GET /me/books/{id}/settings	Настройки книги	account	visual_gap	P2-translator	not_reverified
-GET /me/books/{id}/settings/access-level	Доступ к книге	account	visual_review	P2-translator	not_reverified
-GET /me/books/{id}/settings/covers	Обложки книги	account	visual_gap	P2-translator	not_reverified
-GET /me/books/{id}/settings/chapter-order	Порядок глав	account	not_reviewed	P2-translator	not_reverified
-GET /me/books/{id}/settings/delayed-publication	Отложенная публикация	account	visual_review	P2-translator	not_reverified
-GET /me/books/{id}/settings/delete	Удаление книги	account	visual_gap	P2-translator	not_reverified
-GET /me/books/{id}/settings/lifecycle	Жизненный цикл книги	account	visual_review	P2-translator	not_reverified
-GET /me/books/{id}/settings/origin	Сведения об оригинале	account	visual_gap	P2-translator	not_reverified
-GET /me/books/{id}/settings/ownership	Владение книгой и доли	account	visual_gap	P2-translator	not_reverified
-GET /me/books/{id}/settings/project-status	Состояние проекта	account	visual_review	P2-translator	not_reverified
-GET /me/books/{id}/settings/related	Связанные произведения	account	visual_gap	P2-translator	not_reverified
-GET /me/books/{id}/settings/sources	Источники книги	account	visual_review	P2-translator	not_reverified
-GET /me/books/{id}/settings/titles	Названия книги	account	visual_review	P2-translator	not_reverified
-GET /me/books/new	Создание книги	account	visual_review	P2-translator	not_reverified
-GET /me/chapters/{id}/buy	Покупка главы	account	visual_review	P3-commerce	not_reverified
-GET /me/comment-appeals	Апелляции по комментариям к книгам	account	visual_gap	P2-site-account	not_reverified
-GET /me/creators	Подписки на авторов	account	visual_gap	P3-commerce	not_reverified
-GET /me/finance	Финансы автора	account	visual_gap	P3-commerce	not_reverified
-GET /me/free-comment-appeals	Апелляции по бесплатным комментариям	account	visual_gap	P2-site-account	not_reverified
-GET /me/inbox	Обсуждения	account	visual_gap	P3-communication	not_reverified
-GET /me/layers	Мои пакеты	account	visual_gap	P2-translator	not_reverified
-GET /me/layers/{layer_id}/books	Состав пакета	account	visual_review	P1-public	not_reverified
-GET /me/layers/{layer_id}/sales	Продажи пакета	account	visual_gap	P1-public	not_reverified
-GET /me/layers/new	Создание пакета	account	visual_gap	P2-translator	not_reverified
-GET /me/library	Библиотека	account	visual_review	P2-site-account	not_reverified
-GET /me/library/{id}/saved	Сохранённые главы	account	visual_gap	P2-site-account	not_reverified
-GET /me/library/add/{id}	Добавление книги в библиотеку	account	visual_review	P2-site-account	not_reverified
-GET /me/library/layers	Купленные пакеты	account	visual_review	P2-site-account	not_reverified
-GET /me/library/saved/{id}	Чтение сохранённой главы	account	visual_gap	P2-reader	not_reverified
-GET /me/notification-settings	Настройки уведомлений	account	visual_gap	P2-site-account	not_reverified
-GET /me/paid-comment-appeals	Апелляции по платным комментариям	account	visual_gap	P2-site-account	not_reverified
-GET /me/purchases	Покупки	account	visual_review	P3-commerce	not_reverified
-GET /me/rankings	Мой рейтинг	account	visual_gap	P2-site-account	not_reverified
-GET /me/recommendations	Рекомендации	account	visual_gap	P2-site-account	not_reverified
-GET /me/referrals	Приглашения	account	visual_gap	P2-site-account	not_reverified
-GET /me/refunds/swap	Обмен или возврат	account	visual_gap	P3-commerce	not_reverified
-GET /me/security/sessions	Устройства и сеансы	account	visual_gap	P2-site-account	not_reverified
-GET /me/settings	Настройки профиля	account	visual_gap	P2-site-account	not_reverified
-GET /me/settings/password	Смена пароля	account	visual_review	P3-auth	not_reverified
-GET /me/stats/continuations	Статистика продолжений	account	visual_gap	P2-site-account	not_reverified
-GET /me/teams	Мои команды	account	visual_review	P2-translator	not_reverified
-GET /me/teams/{id}	Карточка команды и участники	account	visual_review	P2-translator	not_reverified
-GET /me/teams/{id}/analytics	Аналитика команды	account	visual_gap	P2-translator	not_reverified
-GET /me/teams/{id}/books	Книги команды	account	visual_gap	P2-translator	not_reverified
-GET /me/teams/invites/{token}	Принятие приглашения в команду	account	visual_gap	P2-translator	not_reverified
-GET /moderation/books/{id}/cover-history	История обложек	moderation	visual_gap	P4-moderation	not_reverified
-GET /moderation/books/{id}/history	История решений по книге	moderation	visual_gap	P4-moderation	not_reverified
-GET /moderation/books/{id}/registration-history	История регистрации книги	moderation	visual_gap	P4-moderation	not_reverified
-GET /moderation/books/alerts	Просроченные заявки	moderation	visual_gap	P4-moderation	not_reverified
-GET /moderation/books/control	Управление видимостью и блокировками	moderation	visual_gap	P4-moderation	not_reverified
-GET /moderation/books/deletions	Заявки на удаление	moderation	visual_gap	P4-moderation	not_reverified
-GET /moderation/books/registrations	Заявки на регистрацию книг	moderation	visual_gap	P4-moderation	not_reverified
-GET /moderation/books/reviews	История рассмотрений	moderation	visual_gap	P4-moderation	not_reverified
-GET /moderation/covers	Модерация обложек	moderation	visual_gap	P4-moderation	not_reverified
-GET /moderation/layers/covers	Модерация обложек пакетов	moderation	visual_gap	P4-moderation	not_reverified
-GET /notifications	Уведомления	site	visual_review	P3-communication	not_reverified
-GET /odmen	Административная панель	admin	visual_gap	P4-admin	not_reverified
-GET /odmen/audience	Обзор аудитории	admin	visual_gap	P4-admin	not_reverified
-GET /odmen/audience/books	Аудитория книг	admin	visual_gap	P4-admin	not_reverified
-GET /odmen/audience/continuations	Продолжения по площадке	admin	visual_gap	P4-admin	not_reverified
-GET /odmen/audience/exposure	Показы	admin	visual_gap	P4-admin	not_reverified
-GET /odmen/audience/funnel	Воронка	admin	visual_gap	P4-admin	not_reverified
-GET /odmen/audience/groups	Группы аудитории	admin	visual_gap	P4-admin	not_reverified
-GET /odmen/audience/pages	Статистика публичных страниц	admin	visual_gap	P4-admin	not_reverified
-GET /odmen/audience/reading	Статистика чтения	admin	visual_gap	P4-admin	not_reverified
-GET /odmen/audience/returns	Возвращаемость аудитории	admin	visual_gap	P4-admin	not_reverified
-GET /odmen/audience/seo	Аналитика SEO	admin	visual_gap	P4-admin	not_reverified
-GET /odmen/audience/signals	Сигналы аудитории	admin	visual_gap	P4-admin	not_reverified
-GET /odmen/audience/visits	Посещения	admin	visual_gap	P4-admin	not_reverified
-GET /odmen/book-comment-appeals	Апелляции по комментариям к книгам	admin	visual_gap	P4-admin	not_reverified
-GET /odmen/book-reports	Жалобы на книги	admin	visual_gap	P4-admin	not_reverified
-GET /odmen/finance/payouts	Очередь выплат	admin	visual_gap	P4-admin	not_reverified
-GET /odmen/finance/payouts/{id}/quote	Предварительная проверка выплаты	admin	visual_gap	P4-admin	not_reverified
-GET /odmen/finance/refunds	Очередь возвратов	admin	visual_gap	P4-admin	not_reverified
-GET /odmen/finance/refunds/user/{id}	Возвраты покупателя	admin	visual_gap	P4-admin	not_reverified
-GET /odmen/free-comment-appeals	Апелляции по бесплатным комментариям	admin	visual_gap	P4-admin	not_reverified
-GET /odmen/free-comment-reports	Жалобы на бесплатные комментарии	admin	visual_gap	P4-admin	not_reverified
-GET /odmen/mail	Административная почта	admin	visual_gap	P4-admin	not_reverified
-GET /odmen/mail/{id}	Просмотр переписки администратором	admin	visual_gap	P4-admin	not_reverified
-GET /odmen/mail/book-rooms	Комнаты книг	admin	visual_gap	P4-admin	not_reverified
-GET /odmen/mail/book-rooms/{id}	Просмотр комнаты книги	admin	visual_gap	P4-admin	not_reverified
-GET /odmen/mail/groups	Группы почты	admin	visual_gap	P4-admin	not_reverified
-GET /odmen/mail/groups/{id}	Просмотр группы	admin	visual_gap	P4-admin	not_reverified
-GET /odmen/mail/users/{user_id}	Почта пользователя	admin	visual_gap	P4-admin	not_reverified
-GET /odmen/paid-comment-appeals	Апелляции по платным комментариям	admin	visual_gap	P4-admin	not_reverified
-GET /odmen/paid-comment-reports	Жалобы на платные комментарии	admin	visual_gap	P4-admin	not_reverified
-GET /odmen/promotion/editorial	Редакционное продвижение	admin	visual_gap	P4-admin	not_reverified
-GET /odmen/promotion/home	Настройки книжной витрины	admin	not_reviewed	P4-admin	not_reverified
-GET /odmen/recommendation-reports	Жалобы на рекомендации друзей	admin	visual_gap	P4-admin	not_reverified
-GET /odmen/recommendations	Рекомендации и жалобы	admin	visual_gap	P4-admin	not_reverified
-GET /odmen/recommendations/contextual	Контекстная модель рекомендаций	admin	visual_gap	P4-admin	not_reverified
-GET /odmen/recommendations/manage	Управление рекомендациями	admin	visual_gap	P4-admin	not_reverified
-GET /odmen/recommendations/shelf-preview	Предпросмотр полок рекомендаций	admin	visual_gap	P4-admin	not_reverified
-GET /odmen/security/sessions	Управление сессиями пользователей	admin	visual_gap	P4-admin	not_reverified
-GET /odmen/security/traffic	Активность запросов	admin	not_reviewed	P4-admin	not_reverified
-GET /odmen/storage/g09	Диагностика резервного хранения	admin	visual_gap	P4-admin	not_reverified
-GET /odmen/storage/s3	Настройки S3	admin	visual_gap	P4-admin	not_reverified
-GET /odmen/support	Очередь поддержки	admin	visual_gap	P4-admin	not_reverified
-GET /odmen/support/{id}	Обращение в поддержку	admin	visual_gap	P4-admin	not_reverified
-GET /odmen/surprises	Управление сюрпризами	admin	visual_gap	P4-admin	not_reverified
-GET /odmen/system-mail	Системная почта	admin	visual_gap	P4-admin	not_reverified
-GET /ops/overview	Состояние площадки	operator	visual_gap	P4-operator	not_reverified
-GET /ops/traces	Диагностика запросов	operator	visual_review	P4-operator	not_reverified
-GET /personal-books	Личные книги	personal_books	visual_gap	P3-personal-books	not_reverified
-GET /personal-books/{id}	Карточка личной книги	personal_books	visual_gap	P3-personal-books	not_reverified
-GET /personal-books/{id}/chapters/{chapter_id}	Чтение личной главы	personal_books	visual_gap	P3-personal-books	not_reverified
-GET /personal-books/{id}/chapters/{chapter_id}/edit	Редактирование личной главы	personal_books	visual_gap	P3-personal-books	not_reverified
-GET /personal-books/{id}/chapters/new	Создание личной главы	personal_books	visual_gap	P3-personal-books	not_reverified
-GET /personal-books/{id}/edit	Редактирование личной книги	personal_books	visual_gap	P3-personal-books	not_reverified
-GET /personal-books/new	Создание личной книги	personal_books	visual_gap	P3-personal-books	not_reverified
-GET /read/{id}	Чтение закрытой главы	site	visual_gap	P2-reader	not_reverified
-GET /read/layer/{chapter_id}	Чтение главы из пакета	site	visual_gap	P2-reader	not_reverified
-GET /read/layer/free/{id}	Чтение сохранённой бесплатной главы пакета	site	visual_gap	P2-reader	not_reverified
-GET /read/odmen/{chapter_id}	Административное чтение	site	visual_gap	P2-reader	not_reverified
-GET /read/paid/{chapter_id}	Чтение платной главы	site	visual_review	P2-reader	not_reverified
-GET /reader/{chapter_id}/comments/{comment_id}/report	Жалоба на комментарий к главе	site	visual_gap	P2-reader	not_reverified
-GET /reader/{id}	Чтение главы	site	visual_review	P2-reader	not_reverified
-GET /reader/{id}/thanks	Благодарность за главу	site	visual_review	P2-reader	not_reverified
-GET /register	Регистрация	site	visual_review	P3-auth	not_reverified
-GET /reset-password	Установка нового пароля	site	visual_review	P3-auth	not_reverified
-GET /support	Поддержка	site	visual_gap	P3-communication	not_reverified
-GET /users/{display_name}	Публичный профиль	site	visual_gap	P1-public	not_reverified
-POST /me/teams/{id}/invites	Результат создания приглашения в команду	account	visual_gap	P2-translator	not_reverified
-POST /odmen/finance/payouts/{id}/post	Результат внутреннего списания по заявке на выплату	admin	visual_gap	P4-admin	not_reverified
-POST /odmen/system-mail/activation/confirm	Результат тестовой отправки почты	admin	visual_gap	P4-admin	not_reverified
-POST /odmen/system-mail/activation/review	Подтверждение активации системной почты	admin	visual_gap	P4-admin	not_reverified
-GET /books/{id}/stats/reading	Чтение и продажи книги	site	not_reviewed	P2-translator	not_reverified
-GET /odmen/audience/commerce	Продажи глав и пакетов	admin	not_reviewed	P4-admin	not_reverified
+screen_id	title	section	inventory_status	work_package	visual_acceptance	reference	evidence_sha	artifact_url	finding	change
+GET /	Главная	site	visual_review	P2-site-account	inspected_first_viewport	Home V9	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17541077366	—	—
+GET /books/{id}	Карточка книги	site	visual_review	P2-site-account	inspected_first_viewport	Book V14	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17541940881	—	—
+GET /books/{id}/comments	Комментарии к книге	site	visual_review	P2-site-account	inspected_first_viewport	Book V14	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17541077366	—	—
+GET /books/{id}/like	Оценка нравится	site	visual_review	P2-site-account	inspected_first_viewport	Book V14	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17541077366	—	—
+GET /books/{id}/report	Жалоба на книгу	site	visual_gap	P3-communication	inspected_first_viewport	Book V14	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17541077366	—	—
+GET /books/{id}/room	Комната книги	site	visual_gap	P3-communication	inspected_first_viewport	Book V14	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17541077366	—	—
+GET /books/{id}/share	Поделиться книгой	site	visual_gap	P3-communication	inspected_first_viewport	Book V14	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17541077366	—	—
+GET /books/{id}/stats	Статистика книги	site	visual_gap	P2-translator	inspected_first_viewport	Author workspace V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17541077366	—	—
+GET /catalog	Каталог	site	visual_review	P2-site-account	inspected_first_viewport	Catalog V5 / Search V2.1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17541077366	576 px gap between toolbar and single result on desktop	Size the toolbar row to its content and check filtered results
+GET /collections	Подборки	site	visual_gap	P1-public	inspected_first_viewport	Collection V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17541077366	—	—
+GET /collections/{id}	Просмотр и редактирование подборки	site	visual_gap	P1-public	inspected_first_viewport	Collection V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17541077366	—	—
+GET /confirm-email	Подтверждение электронной почты	site	visual_review	P3-auth	inspected_first_viewport	Shared auth form	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17540851389	—	—
+GET /forgot-password	Восстановление пароля	site	visual_review	P3-auth	inspected_first_viewport	Shared auth form	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17540851389	—	—
+GET /layers/{layer_id}	Карточка пакета	site	visual_review	P1-public	inspected_first_viewport	Package V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17539453890	—	—
+GET /library/shared	Полученные рекомендации друзей	site	visual_gap	P3-communication	inspected_first_viewport	Library V10 / V11	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17541077366	—	—
+GET /login	Вход	site	visual_review	P3-auth	inspected_first_viewport	Shared auth form	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17541077366	—	—
+GET /mail	Личная почта	mail	visual_gap	P3-communication	inspected_first_viewport	Shared communication form	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17541077366	—	—
+GET /mail/{id}	Личная переписка	mail	visual_gap	P3-communication	inspected_first_viewport	Shared communication form	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17541077366	—	—
+GET /mail/group-invitations	Входящие приглашения в группы	mail	visual_gap	P3-communication	inspected_first_viewport	Shared communication form	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17541077366	—	—
+GET /mail/group-transfers	Передача управления группой	mail	visual_gap	P3-communication	inspected_first_viewport	Shared communication form	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17541077366	—	—
+GET /mail/groups	Групповая почта	mail	visual_gap	P3-communication	inspected_first_viewport	Shared communication form	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17541077366	—	—
+GET /mail/groups/{id}	Групповая переписка	mail	visual_gap	P3-communication	inspected_first_viewport	Shared communication form	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17541077366	—	—
+GET /mail/groups/{id}/invite	Приглашение в почтовую группу	mail	visual_gap	P3-communication	inspected_first_viewport	Shared communication form	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17541077366	—	—
+GET /me	Обзор кабинета	account	visual_review	P2-site-account	inspected_first_viewport	Cabinet V5	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17540851389	—	—
+GET /me/books	Мои книги	account	visual_review	P2-translator	inspected_first_viewport	Author workspace V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17541077366	—	—
+GET /me/books/{id}	Рабочее пространство книги	account	visual_review	P2-translator	inspected_first_viewport	Author workspace V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17541077366	—	—
+GET /me/books/{id}/buy-chapters	Покупка нескольких глав	account	visual_review	P3-commerce	inspected_first_viewport	Paid chapter PC	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17541077366	Old receipt link and incorrect chapter count wording	Use a fixed count label and link to Мои приобретения
+GET /me/books/{id}/chapters/{chapter_id}/edit	Редактирование главы	account	visual_review	P2-translator	inspected_first_viewport	Author workspace V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17541077366	—	—
+GET /me/books/{id}/chapters/{chapter_id}/release	Подтверждение выпуска главы	account	visual_review	P2-translator	inspected_first_viewport	Author workspace V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17541077366	—	—
+GET /me/books/{id}/chapters/illustrated	Иллюстрированная глава	account	visual_review	P2-translator	inspected_first_viewport	Author workspace V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17541940881	—	—
+GET /me/books/{id}/chapters/import	Импорт глав	account	visual_gap	P2-translator	inspected_first_viewport	Author workspace V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17541077366	—	—
+GET /me/books/{id}/chapters/new	Создание главы	account	visual_review	P2-translator	inspected_first_viewport	Author workspace V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17541077366	—	—
+GET /me/books/{id}/description	Описание книги	account	visual_gap	P2-translator	inspected_first_viewport	Author workspace V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17541077366	—	—
+GET /me/books/{id}/issues	Ошибки текста	account	visual_gap	P2-translator	inspected_first_viewport	Author workspace V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17541077366	—	—
+GET /me/books/{id}/preview	Предпросмотр книги	account	visual_gap	P2-translator	inspected_first_viewport	Author workspace V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17541077366	—	—
+GET /me/books/{id}/rate	Оценка книги	account	visual_review	P2-translator	inspected_first_viewport	Author workspace V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17541077366	—	—
+GET /me/books/{id}/recommendations	Рекомендации автора книги	account	visual_gap	P2-translator	inspected_first_viewport	Author workspace V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17541077366	—	—
+GET /me/books/{id}/registration-status	Результат регистрации книги	account	visual_review	P2-translator	inspected_first_viewport	Author workspace V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17541077366	—	—
+GET /me/books/{id}/settings	Настройки книги	account	visual_gap	P2-translator	inspected_first_viewport	Book properties V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17541077366	—	—
+GET /me/books/{id}/settings/access-level	Доступ к книге	account	visual_review	P2-translator	inspected_first_viewport	Book properties V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17541077366	—	—
+GET /me/books/{id}/settings/covers	Обложки книги	account	visual_gap	P2-translator	inspected_first_viewport	Book properties V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17540851389	—	—
+GET /me/books/{id}/settings/chapter-order	Порядок глав	account	not_reviewed	P2-translator	inspected_first_viewport	Book properties V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17541077366	—	—
+GET /me/books/{id}/settings/delayed-publication	Отложенная публикация	account	visual_review	P2-translator	inspected_first_viewport	Book properties V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17541077366	—	—
+GET /me/books/{id}/settings/delete	Удаление книги	account	visual_gap	P2-translator	inspected_first_viewport	Book properties V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17541077366	—	—
+GET /me/books/{id}/settings/lifecycle	Жизненный цикл книги	account	visual_review	P2-translator	inspected_first_viewport	Book properties V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17541077366	—	—
+GET /me/books/{id}/settings/origin	Сведения об оригинале	account	visual_gap	P2-translator	inspected_first_viewport	Book properties V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17541077366	—	—
+GET /me/books/{id}/settings/ownership	Владение книгой и доли	account	visual_gap	P2-translator	inspected_first_viewport	Book properties V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17541077366	—	—
+GET /me/books/{id}/settings/project-status	Состояние проекта	account	visual_review	P2-translator	inspected_first_viewport	Book properties V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17541077366	—	—
+GET /me/books/{id}/settings/related	Связанные произведения	account	visual_gap	P2-translator	inspected_first_viewport	Book properties V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17541077366	—	—
+GET /me/books/{id}/settings/sources	Источники книги	account	visual_review	P2-translator	inspected_first_viewport	Book properties V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17541077366	—	—
+GET /me/books/{id}/settings/titles	Названия книги	account	visual_review	P2-translator	inspected_first_viewport	Book properties V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17541077366	—	—
+GET /me/books/new	Создание книги	account	visual_review	P2-translator	inspected_first_viewport	Author workspace V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17541077366	—	—
+GET /me/chapters/{id}/buy	Покупка главы	account	visual_review	P3-commerce	inspected_first_viewport	Paid chapter PC	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17541940881	Amount separated from PC at 390px and no cancel control	Keep price together and offer a GET back to the paywall
+GET /me/comment-appeals	Апелляции по комментариям к книгам	account	visual_gap	P2-site-account	inspected_first_viewport	Cabinet V5	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17541077366	—	—
+GET /me/creators	Подписки на авторов	account	visual_gap	P3-commerce	inspected_first_viewport	Finance V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17541077366	—	—
+GET /me/finance	Финансы автора	account	visual_gap	P3-commerce	inspected_first_viewport	Finance V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17541077366	—	—
+GET /me/free-comment-appeals	Апелляции по бесплатным комментариям	account	visual_gap	P2-site-account	inspected_first_viewport	Cabinet V5	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17541077366	—	—
+GET /me/inbox	Обсуждения	account	visual_gap	P3-communication	inspected_first_viewport	Shared communication form	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17541077366	—	—
+GET /me/layers	Мои пакеты	account	visual_gap	P2-translator	inspected_first_viewport	Author workspace V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17541077366	—	—
+GET /me/layers/{layer_id}/books	Состав пакета	account	visual_review	P1-public	inspected_first_viewport	Package V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17541077366	—	—
+GET /me/layers/{layer_id}/sales	Продажи пакета	account	visual_gap	P1-public	inspected_first_viewport	Package V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17541077366	—	—
+GET /me/layers/new	Создание пакета	account	visual_gap	P2-translator	inspected_first_viewport	Author workspace V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17541077366	—	—
+GET /me/library	Библиотека	account	visual_review	P2-site-account	inspected_first_viewport	Library V10 / V11	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17541077366	—	—
+GET /me/library/{id}/saved	Сохранённые главы	account	visual_gap	P2-site-account	inspected_first_viewport	Library V10 / V11	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17541077366	—	—
+GET /me/library/add/{id}	Добавление книги в библиотеку	account	visual_review	P2-site-account	inspected_first_viewport	Library V10 / V11	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17541077366	—	—
+GET /me/library/layers	Купленные пакеты	account	visual_review	P2-site-account	inspected_first_viewport	Library V10 / V11	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17541077366	—	—
+GET /me/library/saved/{id}	Чтение сохранённой главы	account	visual_gap	P2-reader	inspected_first_viewport	Reader V3	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17541077366	—	—
+GET /me/notification-settings	Настройки уведомлений	account	visual_gap	P2-site-account	inspected_first_viewport	Cabinet V5	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17541077366	—	—
+GET /me/paid-comment-appeals	Апелляции по платным комментариям	account	visual_gap	P2-site-account	inspected_first_viewport	Cabinet V5	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17541077366	—	—
+GET /me/purchases	Мои приобретения	account	visual_review	P3-commerce	inspected_first_viewport	Library V10 / V11	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17541077366	Legacy heading and cards outside the library layout	Reuse the library shell and show the acquired edition with a reading action
+GET /me/rankings	Мой рейтинг	account	visual_gap	P2-site-account	inspected_first_viewport	Cabinet V5	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17541077366	—	—
+GET /me/recommendations	Рекомендации	account	visual_gap	P2-site-account	inspected_first_viewport	Cabinet V5	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17540107537	—	—
+GET /me/referrals	Приглашения	account	visual_gap	P2-site-account	inspected_first_viewport	Cabinet V5	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17541077366	—	—
+GET /me/refunds/swap	Обмен или возврат	account	visual_gap	P3-commerce	inspected_first_viewport	Finance V1 / Library V11	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17539453890	Old section name and two links in the receipt	Keep a single link to Мои приобретения
+GET /me/security/sessions	Устройства и сеансы	account	visual_gap	P2-site-account	inspected_first_viewport	Cabinet V5	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17540851389	—	—
+GET /me/settings	Настройки профиля	account	visual_gap	P2-site-account	inspected_first_viewport	Cabinet V5	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17540851389	—	—
+GET /me/settings/password	Смена пароля	account	visual_review	P3-auth	inspected_first_viewport	Shared auth form	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17541077366	—	—
+GET /me/stats/continuations	Статистика продолжений	account	visual_gap	P2-site-account	inspected_first_viewport	Cabinet V5	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17541077366	—	—
+GET /me/teams	Мои команды	account	visual_review	P2-translator	inspected_first_viewport	Author workspace V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17540851389	—	—
+GET /me/teams/{id}	Карточка команды и участники	account	visual_review	P2-translator	inspected_first_viewport	Author workspace V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17540851389	—	—
+GET /me/teams/{id}/analytics	Аналитика команды	account	visual_gap	P2-translator	inspected_first_viewport	Author workspace V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17541077366	—	—
+GET /me/teams/{id}/books	Книги команды	account	visual_gap	P2-translator	inspected_first_viewport	Author workspace V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17541077366	—	—
+GET /me/teams/invites/{token}	Принятие приглашения в команду	account	visual_gap	P2-translator	inspected_first_viewport	Author workspace V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17540851389	—	—
+GET /moderation/books/{id}/cover-history	История обложек	moderation	visual_gap	P4-moderation	inspected_first_viewport	Moderation V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17540851389	—	—
+GET /moderation/books/{id}/history	История решений по книге	moderation	visual_gap	P4-moderation	inspected_first_viewport	Moderation V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17540851389	—	—
+GET /moderation/books/{id}/registration-history	История регистрации книги	moderation	visual_gap	P4-moderation	inspected_first_viewport	Moderation V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17540851389	—	—
+GET /moderation/books/alerts	Просроченные заявки	moderation	visual_gap	P4-moderation	inspected_first_viewport	Moderation V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17540851389	—	—
+GET /moderation/books/control	Управление видимостью и блокировками	moderation	visual_gap	P4-moderation	inspected_first_viewport	Moderation V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17540851389	—	—
+GET /moderation/books/deletions	Заявки на удаление	moderation	visual_gap	P4-moderation	inspected_first_viewport	Moderation V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17540851389	—	—
+GET /moderation/books/registrations	Заявки на регистрацию книг	moderation	visual_gap	P4-moderation	inspected_first_viewport	Moderation V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17540851389	—	—
+GET /moderation/books/reviews	История рассмотрений	moderation	visual_gap	P4-moderation	inspected_first_viewport	Moderation V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17540851389	—	—
+GET /moderation/covers	Модерация обложек	moderation	visual_gap	P4-moderation	inspected_first_viewport	Moderation V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17540851389	—	—
+GET /moderation/layers/covers	Модерация обложек пакетов	moderation	visual_gap	P4-moderation	inspected_first_viewport	Moderation V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17540851389	—	—
+GET /notifications	Уведомления	site	visual_review	P3-communication	inspected_first_viewport	Shared communication form	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17541077366	—	—
+GET /odmen	Административная панель	admin	visual_gap	P4-admin	inspected_first_viewport	Admin V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17540107537	—	—
+GET /odmen/audience	Обзор аудитории	admin	visual_gap	P4-admin	inspected_first_viewport	Admin V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17540107537	—	—
+GET /odmen/audience/books	Аудитория книг	admin	visual_gap	P4-admin	inspected_first_viewport	Admin V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17540840865	—	—
+GET /odmen/audience/continuations	Продолжения по площадке	admin	visual_gap	P4-admin	inspected_first_viewport	Admin V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17540107537	—	—
+GET /odmen/audience/exposure	Показы	admin	visual_gap	P4-admin	inspected_first_viewport	Admin V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17540107537	—	—
+GET /odmen/audience/funnel	Воронка	admin	visual_gap	P4-admin	inspected_first_viewport	Admin V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17540107537	—	—
+GET /odmen/audience/groups	Группы аудитории	admin	visual_gap	P4-admin	inspected_first_viewport	Admin V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17540840865	—	—
+GET /odmen/audience/pages	Статистика публичных страниц	admin	visual_gap	P4-admin	inspected_first_viewport	Admin V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17540107537	—	—
+GET /odmen/audience/reading	Статистика чтения	admin	visual_gap	P4-admin	inspected_first_viewport	Admin V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17540107537	—	—
+GET /odmen/audience/returns	Возвращаемость аудитории	admin	visual_gap	P4-admin	inspected_first_viewport	Admin V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17540840865	—	—
+GET /odmen/audience/seo	Аналитика SEO	admin	visual_gap	P4-admin	inspected_first_viewport	Admin V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17540107537	—	—
+GET /odmen/audience/signals	Сигналы аудитории	admin	visual_gap	P4-admin	inspected_first_viewport	Admin V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17540107537	—	—
+GET /odmen/audience/visits	Посещения	admin	visual_gap	P4-admin	inspected_first_viewport	Admin V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17540107537	—	—
+GET /odmen/book-comment-appeals	Апелляции по комментариям к книгам	admin	visual_gap	P4-admin	inspected_first_viewport	Admin V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17540107537	—	—
+GET /odmen/book-reports	Жалобы на книги	admin	visual_gap	P4-admin	inspected_first_viewport	Admin V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17540107537	—	—
+GET /odmen/finance/payouts	Очередь выплат	admin	visual_gap	P4-admin	inspected_first_viewport	Admin V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17541077366	—	—
+GET /odmen/finance/payouts/{id}/quote	Предварительная проверка выплаты	admin	visual_gap	P4-admin	inspected_first_viewport	Admin V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17541077366	—	—
+GET /odmen/finance/refunds	Очередь возвратов	admin	visual_gap	P4-admin	inspected_first_viewport	Admin V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17540107537	—	—
+GET /odmen/finance/refunds/user/{id}	Возвраты покупателя	admin	visual_gap	P4-admin	inspected_first_viewport	Admin V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17539453890	—	—
+GET /odmen/free-comment-appeals	Апелляции по бесплатным комментариям	admin	visual_gap	P4-admin	inspected_first_viewport	Admin V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17540107537	—	—
+GET /odmen/free-comment-reports	Жалобы на бесплатные комментарии	admin	visual_gap	P4-admin	inspected_first_viewport	Admin V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17540107537	—	—
+GET /odmen/mail	Административная почта	admin	visual_gap	P4-admin	inspected_first_viewport	Admin V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17540107537	—	—
+GET /odmen/mail/{id}	Просмотр переписки администратором	admin	visual_gap	P4-admin	inspected_first_viewport	Admin V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17540597186	—	—
+GET /odmen/mail/book-rooms	Комнаты книг	admin	visual_gap	P4-admin	inspected_first_viewport	Admin V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17540107537	—	—
+GET /odmen/mail/book-rooms/{id}	Просмотр комнаты книги	admin	visual_gap	P4-admin	inspected_first_viewport	Admin V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17540597186	—	—
+GET /odmen/mail/groups	Группы почты	admin	visual_gap	P4-admin	inspected_first_viewport	Admin V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17540107537	—	—
+GET /odmen/mail/groups/{id}	Просмотр группы	admin	visual_gap	P4-admin	inspected_first_viewport	Admin V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17540597186	—	—
+GET /odmen/mail/users/{user_id}	Почта пользователя	admin	visual_gap	P4-admin	inspected_first_viewport	Admin V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17540597186	—	—
+GET /odmen/paid-comment-appeals	Апелляции по платным комментариям	admin	visual_gap	P4-admin	inspected_first_viewport	Admin V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17540107537	—	—
+GET /odmen/paid-comment-reports	Жалобы на платные комментарии	admin	visual_gap	P4-admin	inspected_first_viewport	Admin V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17540107537	—	—
+GET /odmen/promotion/editorial	Редакционное продвижение	admin	visual_gap	P4-admin	inspected_first_viewport	Admin V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17541077366	—	—
+GET /odmen/promotion/home	Настройки книжной витрины	admin	not_reviewed	P4-admin	inspected_first_viewport	Admin V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17541077366	—	—
+GET /odmen/recommendation-reports	Жалобы на рекомендации друзей	admin	visual_gap	P4-admin	inspected_first_viewport	Admin V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17540107537	—	—
+GET /odmen/recommendations	Рекомендации и жалобы	admin	visual_gap	P4-admin	inspected_first_viewport	Admin V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17540107537	—	—
+GET /odmen/recommendations/contextual	Контекстная модель рекомендаций	admin	visual_gap	P4-admin	inspected_first_viewport	Admin V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17540107537	—	—
+GET /odmen/recommendations/manage	Управление рекомендациями	admin	visual_gap	P4-admin	inspected_first_viewport	Admin V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17540107537	—	—
+GET /odmen/recommendations/shelf-preview	Предпросмотр полок рекомендаций	admin	visual_gap	P4-admin	inspected_first_viewport	Admin V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17540107537	—	—
+GET /odmen/security/sessions	Управление сессиями пользователей	admin	visual_gap	P4-admin	inspected_first_viewport	Admin V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17540107537	—	—
+GET /odmen/security/traffic	Активность запросов	admin	not_reviewed	P4-admin	inspected_first_viewport	Admin V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17541077366	—	—
+GET /odmen/storage/g09	Диагностика резервного хранения	admin	visual_gap	P4-admin	inspected_first_viewport	Admin V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17541940881	—	—
+GET /odmen/storage/s3	Настройки S3	admin	visual_gap	P4-admin	inspected_first_viewport	Admin V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17540139045	—	—
+GET /odmen/support	Очередь поддержки	admin	visual_gap	P4-admin	inspected_first_viewport	Admin V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17540107537	—	—
+GET /odmen/support/{id}	Обращение в поддержку	admin	visual_gap	P4-admin	inspected_first_viewport	Admin V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17541077366	—	—
+GET /odmen/surprises	Управление сюрпризами	admin	visual_gap	P4-admin	inspected_first_viewport	Admin V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17540107537	—	—
+GET /odmen/system-mail	Системная почта	admin	visual_gap	P4-admin	inspected_first_viewport	Admin V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17540107537	—	—
+GET /ops/overview	Состояние площадки	operator	visual_gap	P4-operator	inspected_first_viewport	Operator shell	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17540677015	—	—
+GET /ops/traces	Диагностика запросов	operator	visual_review	P4-operator	inspected_first_viewport	Operator shell	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17540677015	—	—
+GET /personal-books	Личные книги	personal_books	visual_gap	P3-personal-books	inspected_first_viewport	Shared private book	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17541077366	—	—
+GET /personal-books/{id}	Карточка личной книги	personal_books	visual_gap	P3-personal-books	inspected_first_viewport	Shared private book	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17541077366	—	—
+GET /personal-books/{id}/chapters/{chapter_id}	Чтение личной главы	personal_books	visual_gap	P3-personal-books	inspected_first_viewport	Reader V3 / private book	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17541077366	—	—
+GET /personal-books/{id}/chapters/{chapter_id}/edit	Редактирование личной главы	personal_books	visual_gap	P3-personal-books	inspected_first_viewport	Shared private book	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17541077366	—	—
+GET /personal-books/{id}/chapters/new	Создание личной главы	personal_books	visual_gap	P3-personal-books	inspected_first_viewport	Shared private book	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17541077366	—	—
+GET /personal-books/{id}/edit	Редактирование личной книги	personal_books	visual_gap	P3-personal-books	inspected_first_viewport	Shared private book	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17541077366	—	—
+GET /personal-books/new	Создание личной книги	personal_books	visual_gap	P3-personal-books	inspected_first_viewport	Shared private book	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17541077366	—	—
+GET /read/{id}	Чтение закрытой главы	site	visual_gap	P2-reader	inspected_first_viewport	Reader V3	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17541077366	—	—
+GET /read/layer/{chapter_id}	Чтение главы из пакета	site	visual_gap	P2-reader	inspected_first_viewport	Reader V3	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17540139045	—	—
+GET /read/layer/free/{id}	Чтение сохранённой бесплатной главы пакета	site	visual_gap	P2-reader	inspected_first_viewport	Reader V3	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17540139045	—	—
+GET /read/odmen/{chapter_id}	Административное чтение	site	visual_gap	P2-reader	inspected_first_viewport	Reader V3	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17540139045	—	—
+GET /read/paid/{chapter_id}	Чтение платной главы	site	visual_review	P2-reader	inspected_first_viewport	Paid chapter PC	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17541940881	Back link used a different name for the same destination	Label both links К приобретениям
+GET /reader/{chapter_id}/comments/{comment_id}/report	Жалоба на комментарий к главе	site	visual_gap	P2-reader	inspected_first_viewport	Reader V3	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17539453890	—	—
+GET /reader/{id}	Чтение главы	site	visual_review	P2-reader	inspected_first_viewport	Reader V3	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17541077366	—	—
+GET /reader/{id}/thanks	Благодарность за главу	site	visual_review	P2-reader	inspected_first_viewport	Reader V3	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17541077366	—	—
+GET /register	Регистрация	site	visual_review	P3-auth	inspected_first_viewport	Shared auth form	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17541077366	—	—
+GET /reset-password	Установка нового пароля	site	visual_review	P3-auth	inspected_first_viewport	Shared auth form	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17540851389	—	—
+GET /support	Поддержка	site	visual_gap	P3-communication	inspected_first_viewport	Shared communication form	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17541077366	—	—
+GET /users/{display_name}	Публичный профиль	site	visual_gap	P1-public	inspected_first_viewport	Public profile V2	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17540851389	—	—
+POST /me/teams/{id}/invites	Результат создания приглашения в команду	account	visual_gap	P2-translator	inspected_first_viewport	Author workspace V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17540851389	—	—
+POST /odmen/finance/payouts/{id}/post	Результат внутреннего списания по заявке на выплату	admin	visual_gap	P4-admin	inspected_first_viewport	Admin V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17541077366	—	—
+POST /odmen/system-mail/activation/confirm	Результат тестовой отправки почты	admin	visual_gap	P4-admin	inspected_first_viewport	Admin V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17540597186	—	—
+POST /odmen/system-mail/activation/review	Подтверждение активации системной почты	admin	visual_gap	P4-admin	inspected_first_viewport	Admin V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17540597186	—	—
+GET /books/{id}/stats/reading	Чтение и продажи книги	site	not_reviewed	P2-translator	inspected_first_viewport	Author workspace V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17541077366	—	—
+GET /odmen/audience/commerce	Продажи глав и пакетов	admin	not_reviewed	P4-admin	inspected_first_viewport	Admin V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17540107537	—	—

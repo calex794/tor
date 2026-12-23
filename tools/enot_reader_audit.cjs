@@ -1,4 +1,5 @@
 'use strict';
+const { manualVisualReviewEnabled } = require('./manual_visual_review.cjs');
 // ENOT-00 diagnostic capture only: reuse the already authenticated disposable
 // reader-browser fixture. No forms, credentials, role changes or production URLs.
 const assert = require('node:assert/strict');
@@ -315,9 +316,9 @@ module.exports = async function captureAudit(context, base, out, name, width, he
         }));
         const slug = id.replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
         const filename = 'enot-' + fixture.replace(/^existing-/, '') + '-audit-' + name + '-' + slug + '.png';
-        await page.screenshot({path:path.join(out,filename),fullPage:false,
+        if (manualVisualReviewEnabled()) await page.screenshot({path:path.join(out,filename),fullPage:false,
           animations:'disabled',timeout:5000});
-        console.log('ENOT_UI_CAPTURE ' + JSON.stringify({...record,http,result:'captured',filename,...layout}));
+        console.log('ENOT_UI_CAPTURE ' + JSON.stringify({...record,http,result:manualVisualReviewEnabled()?'captured':'layout_checked',...(manualVisualReviewEnabled()?{filename}:{}),...layout}));
         if (required) await checkLayout(page, required, layout, width);
         if (required === 'notification-settings') {
           await reviewPrivateMatrix(page, {

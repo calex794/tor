@@ -2,10 +2,7 @@
 // Actual server, native no-JS reports, real C progress; synthetic historical placement only.
 const {chromium} = require('playwright');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
-const {Fixture, sql, scalar, owner, base, shots} = require('./catalog_interest_pg_fixture.cjs');
-fs.mkdirSync(shots, {recursive: true});
+const {Fixture, sql, scalar, owner, base} = require('./catalog_interest_pg_fixture.cjs');
 async function privateResponse(response, expected = 200) {
   assert.equal(response.status(), expected);
   const headers = await response.allHeaders();
@@ -62,18 +59,11 @@ async function submit(page, action, predicate) {
   await page.locator('form[action="' + action + '"]').getByRole('button', {name: 'Показать', exact: true}).click();
   await page.waitForURL(predicate);
 }
-async function snapshot(page, name, target) {
+async function checkLayout(page, target) {
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
     'no horizontal overflow');
   if (target) await target.scrollIntoViewIfNeeded();
-  const bytes = target ? await target.screenshot({path: path.join(shots, name), animations: 'disabled'}) :
-    await page.screenshot({path: path.join(shots, name), animations: 'disabled'});
-  if (process.env.TOR_BROWSER_PROOF_IMAGES === '1') {
-    console.log('FLOW_VISUAL_BEGIN ' + JSON.stringify({path: name, mime: 'image/png', bytes: bytes.length}));
-    const encoded = bytes.toString('base64');
-    for (let offset = 0; offset < encoded.length; offset += 3000) console.log('FLOW_VISUAL_DATA ' + encoded.slice(offset, offset + 3000));
-    console.log('FLOW_VISUAL_END');
-  }
+  if (target) assert.ok(await target.isVisible(), 'report section must be visible');
 }
 (async () => {
   let browser, f;
@@ -140,8 +130,8 @@ async function snapshot(page, name, target) {
     for (const width of [390, 1440]) {
       await page.setViewportSize({width, height: width === 390 ? 844 : 900});
       await privateResponse(await page.goto(ranked));
-      await snapshot(page, 'catalog-ranking-form-' + width + '.png');
-      await snapshot(page, 'catalog-ranking-row-' + width + '.png', page.getByTestId('canonical-rank-row').first());
+      await checkLayout(page);
+      await checkLayout(page, page.getByTestId('canonical-rank-row').first());
     }
     for (const days of [1, 30, 90]) {
       await page.getByLabel('Дней в периоде', {exact: true}).selectOption(String(days));
@@ -187,8 +177,8 @@ async function snapshot(page, name, target) {
     for (const width of [390, 1440]) {
       await page.setViewportSize({width, height: width === 390 ? 844 : 900});
       await privateResponse(await page.goto(closed));
-      await snapshot(page, 'catalog-reading-badge-' + width + '.png', bookRow(page, f.books[1]));
-      await snapshot(page, 'catalog-reading-health-' + width + '.png', page.getByTestId('exposure-health'));
+      await checkLayout(page, bookRow(page, f.books[1]));
+      await checkLayout(page, page.getByTestId('exposure-health'));
     }
     await page.getByTestId('exposure-next').click();
     await page.waitForURL(url => url.searchParams.get('after') === String(f.books[49]));

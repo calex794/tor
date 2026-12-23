@@ -91,7 +91,7 @@ mod layer_routes;
 mod layer_storefront;
 mod library_actions;
 mod library_page;
-mod login_limiter;
+pub(crate) mod login_limiter;
 mod mail;
 mod mail_api;
 mod mail_book_previews;

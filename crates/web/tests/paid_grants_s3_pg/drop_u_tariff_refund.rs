@@ -156,8 +156,7 @@ impl Fixture<'_> {
             self.url,
             &format!("SELECT password_hash FROM users WHERE id={}", self.admin),
         );
-        let password =
-            verify_password_for_step_up("S034RealStorageE2EPassword2026", &hash).unwrap();
+        let password = verify_password_for_step_up(crate::fixture_password(), &hash).unwrap();
         let intent = approval_step_up_payload_digest(self.admin, request, 1, REASON);
         self.accounts
             .issue_administrator_refund_step_up(

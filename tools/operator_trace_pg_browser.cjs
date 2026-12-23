@@ -1,4 +1,5 @@
 'use strict';
+const { manualVisualReviewEnabled } = require('./manual_visual_review.cjs');
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const { chromium } = require('playwright');
@@ -96,7 +97,7 @@ const { chromium } = require('playwright');
       assert.ok(flowText.includes('не равны уникальным людям'));
       assert.ok(!flowText.includes('недоступны'));
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false);
-      await page.screenshot({ path: path.join(process.env.TOR_S059_OUTPUT, `${label}-flow.png`), fullPage: true });
+      if (manualVisualReviewEnabled()) await page.screenshot({ path: path.join(process.env.TOR_S059_OUTPUT, `${label}-flow.png`), fullPage: true });
       const response = await page.goto(`${origin}/ops/traces`);
       assert.equal(response.status(), 200);
       await page.locator('input[name="id"]').fill(id);
@@ -111,7 +112,7 @@ const { chromium } = require('playwright');
       for (const secret of [password, 'SELECT ', 'S059 dataset', 'CLIENT-SUPPLIED-TRACE', 'PRIVATE-PAID-MARKER'])
         assert.ok(!text.includes(secret), 'diagnostics leaked content');
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false);
-      await page.screenshot({ path: path.join(process.env.TOR_S059_OUTPUT, `${label}.png`), fullPage: true });
+      if (manualVisualReviewEnabled()) await page.screenshot({ path: path.join(process.env.TOR_S059_OUTPUT, `${label}.png`), fullPage: true });
     }
     await context.close();
     console.log('S059 real PostgreSQL operator browser PASS (desktop/mobile)');

@@ -1,6 +1,9 @@
 name: TOR author cover real browser
 on:
   workflow_dispatch:
+env:
+  # This dedicated manual workflow is an explicit design review.
+  TOR_VISUAL_REVIEW: '1'
 permissions:
   contents: read
 concurrency:
@@ -53,7 +56,7 @@ jobs:
           tail -n 140 "$RUNNER_TEMP/minio.log" 2>/dev/null || true
           tail -n 140 "$RUNNER_TEMP/cover-web.log" 2>/dev/null || true
       - name: Save real browser screenshots
-        if: always()
+        if: always() && env.TOR_VISUAL_REVIEW == '1' && github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4
         with:
           name: tor-owner-cover-real-pg-s3-390-1440

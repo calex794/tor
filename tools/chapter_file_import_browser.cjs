@@ -1,3 +1,4 @@
+const { manualVisualReviewEnabled } = require('./manual_visual_review.cjs');
 // H-09/S023: actual desktop+mobile owner file -> preview -> PG draft import.
 const { chromium } = require('playwright');
 const fs = require('node:fs');
@@ -59,7 +60,7 @@ async function inspectImportWorkspace(page, name, width, height) {
       await assertFormPanel(page,'section[aria-labelledby="author-import-file-heading"]',formLabel+'/file-panel');
       await assertFormPanel(page,'.author-import-page__confirm',formLabel+'/confirm-panel');
       if (size === 1440 || size === 390) {
-        await page.screenshot({
+        if (manualVisualReviewEnabled()) await page.screenshot({
           path: path.join(out, 'chapter-import-' + name + '-' + size + '-' + scheme + '.png'),
           fullPage: true,
         });
@@ -229,7 +230,7 @@ function makeDocxXml(xml) {
           name + ': preview lost chapters');
         assert(await page.evaluate(() => window.importX === undefined),
           name + ': imported title executed as HTML');
-        await page.screenshot({
+        if (manualVisualReviewEnabled()) await page.screenshot({
           path: path.join(out, 'chapter-import-' + name + '-preview.png'),
           fullPage: true,
         });
@@ -247,7 +248,7 @@ function makeDocxXml(xml) {
           name + ': chapter two missing after import');
         assert(await page.getByRole('link', { name: 'Редактировать', exact: true }).count() === 2,
           name + ': imported draft chapters cannot be edited');
-        await page.screenshot({
+        if (manualVisualReviewEnabled()) await page.screenshot({
           path: path.join(out, 'chapter-import-' + name + '-saved.png'),
           fullPage: true,
         });
@@ -467,7 +468,7 @@ function makeDocxXml(xml) {
           await publicPage.waitForURL(base + readHref);
           assert(await publicPage.getByText('Первый', { exact: false }).isVisible(),
             name + ': imported TXT chapter body missing from public reader');
-          await publicPage.screenshot({
+          if (manualVisualReviewEnabled()) await publicPage.screenshot({
             path: path.join(out, 'chapter-import-' + name + '-public-reader.png'),
             fullPage: true,
           });

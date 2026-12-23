@@ -1,3 +1,4 @@
+const { manualVisualReviewEnabled } = require('./manual_visual_review.cjs');
 // H-web-11: actual Chromium owner journey. No HTML fixture, bypassCSP or fake S3.
 const { randomBytes } = require('node:crypto');
 const { setFixtureDisplayName } = require('./browser_profile_fixture.cjs');
@@ -51,7 +52,7 @@ async function shot(page, viewport, scheme, state) {
   const {assertFormControl,assertFormPanel}=require('./enot_form_roles.cjs');
   await assertFormPanel(page,'.book-covers-form',viewport+'/cover/'+scheme+'/panel');
   await assertFormControl(page,'.book-covers-actions button[type="submit"]',null,viewport+'/cover/'+scheme+'/upload');
-  await page.screenshot({
+  if (manualVisualReviewEnabled()) await page.screenshot({
     path: path.join(output, ['cover-owner', viewport, scheme, state].join('-') + '.png'),
     fullPage: true,
   });
@@ -119,7 +120,7 @@ async function verifyModeratorWorkbench(reviewer, owner, viewport, scheme, width
     }));
     assert(metrics.doc <= metrics.width + 1 && metrics.body <= metrics.width + 1,
       viewport + '/' + scheme + ': moderator queue overflows: ' + JSON.stringify(metrics));
-    await reviewer.screenshot({
+    if (manualVisualReviewEnabled()) await reviewer.screenshot({
       path: path.join(output, ['moderator-workbench', viewport, scheme,
         url.split('/').pop()].join('-') + '.png'),
       fullPage: false,

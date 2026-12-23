@@ -1,3 +1,4 @@
+const { manualVisualReviewEnabled } = require('./manual_visual_review.cjs');
 // F-05: actual Chromium + disposable PostgreSQL.
 // S008 browser acceptance: only actual C-owned chapter completion may make
 // a book eligible for ranking. Never seed private ranking tables from SQL.
@@ -32,7 +33,7 @@ async function screenshot(page, name) {
   }));
   assert(size.content <= size.viewport + 1 && size.body <= size.viewport + 1,
     name + ': mobile horizontal overflow ' + JSON.stringify(size));
-  await page.screenshot({ path: path.join(shots, 'ranking-' + name + '.png'), fullPage: true });
+  if (manualVisualReviewEnabled()) await page.screenshot({ path: path.join(shots, 'ranking-' + name + '.png'), fullPage: true });
 }
 
 (async () => {

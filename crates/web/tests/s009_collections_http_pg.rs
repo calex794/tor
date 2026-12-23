@@ -381,7 +381,44 @@ async fn s009_collections_real_http_create_select_hide_publish_replay_and_delete
     );
     let profile = html(send(&app, "GET", &profile_path, "", "").await).await;
     assert!(profile.contains("PublicShelves"));
+    assert!(profile.contains("data-profile-collection="));
+    assert!(profile.contains("Книг: 1"));
     assert!(!profile.contains("PrivateFromBook"));
+    assert!(!profile.contains("Оценка коллекции"));
+    let team = pg(&format!(
+        "INSERT INTO translation_teams(owner_user_id,name,description)
+         VALUES({owner_id},'PrivateTeam{unique}','Internal roster') RETURNING id"
+    ));
+    pg(&format!(
+        "INSERT INTO translation_team_books(team_id,book_id,added_by_user_id)
+         VALUES({team},{book},{owner_id})"
+    ));
+    let profile = html(send(&app, "GET", &profile_path, "", "").await).await;
+    assert!(!profile.contains(&format!("PrivateTeam{unique}")));
+    assert!(!profile.contains("Internal roster"));
+    // Disposable fixture: a restricted member of a public collection is
+    // counted only for a currently eligible visitor.
+    let public_id: i64 = path.trim_start_matches("/collections/").parse().unwrap();
+    pg(&format!(
+        "INSERT INTO social_book_collection_items(collection_id,book_id)
+         VALUES({public_id},{restricted});
+         UPDATE users SET adult_enabled=TRUE WHERE id={owner_id}"
+    ));
+    let adult_profile = html(send(&app, "GET", &profile_path, &cookies, "").await).await;
+    assert!(adult_profile.contains("Книг: 2"));
+    let guest_profile = html(send(&app, "GET", &profile_path, "", "").await).await;
+    assert!(guest_profile.contains("Книг: 1"));
+    assert!(!guest_profile.contains("Книг: 2"));
+    pg(&format!(
+        "UPDATE users SET adult_enabled=FALSE WHERE id={owner_id}"
+    ));
+    let revoked = html(send(&app, "GET", &profile_path, &cookies, "").await).await;
+    assert!(revoked.contains("Книг: 1"));
+    assert!(!revoked.contains("Книг: 2"));
+    pg(&format!(
+        "DELETE FROM social_book_collection_items
+         WHERE collection_id={public_id} AND book_id={restricted}"
+    ));
     let public_html = html(send(&app, "GET", &path, "", "").await).await;
     assert!(public_html.contains("PublicShelves"));
     assert!(public_html.contains("tor-public-hero"));
@@ -430,6 +467,9 @@ async fn s009_collections_real_http_create_select_hide_publish_replay_and_delete
     assert!(html(send(&app, "GET", &path, "", "").await)
         .await
         .contains("5.0 из 5"));
+    let rated_profile = html(send(&app, "GET", &profile_path, "", "").await).await;
+    assert!(rated_profile.contains("Оценка коллекции 5.0 из 5"));
+    assert!(rated_profile.contains("Оценок: 1"));
 
     let comment = format!(
         "body=%3Cscript%3Ealert%281%29%3C%2Fscript%3E&request_key={other_key}&csrf_token={other_csrf}"
@@ -532,6 +572,9 @@ async fn s009_collections_real_http_create_select_hide_publish_replay_and_delete
     assert!(!html(send(&app, "GET", &path, "", "").await)
         .await
         .contains(&title));
+    let hidden_book_profile = html(send(&app, "GET", &profile_path, "", "").await).await;
+    assert!(hidden_book_profile.contains("Книг: 0"));
+    assert!(!hidden_book_profile.contains(&title));
     let delete = format!("expected_revision=3&csrf_token={csrf}");
     assert_eq!(
         send(&app, "POST", &format!("{path}/delete"), &cookies, &delete)
@@ -546,4 +589,6 @@ async fn s009_collections_real_http_create_select_hide_publish_replay_and_delete
     assert!(!html(send(&app, "GET", "/collections", "", "").await)
         .await
         .contains("PublicShelves"));
+    let deleted_profile = html(send(&app, "GET", &profile_path, "", "").await).await;
+    assert!(!deleted_profile.contains("PublicShelves"));
 }

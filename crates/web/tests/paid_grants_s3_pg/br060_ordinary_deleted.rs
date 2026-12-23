@@ -139,9 +139,8 @@ async fn fresh_buyer_login(app: &Router) -> FreshBuyerLogin {
         .next()
         .expect("login CSRF value");
     let email_form = BR060_BUYER_EMAIL.replace('@', "%40");
-    let body = format!(
-        "email={email_form}&password=S034RealStorageE2EPassword2026&csrf_token={form_csrf}"
-    );
+    let password = fixture_password();
+    let body = format!("email={email_form}&password={password}&csrf_token={form_csrf}");
     let mut request = Request::builder()
         .method("POST")
         .uri("/login")
@@ -190,7 +189,19 @@ pub(super) async fn verify(
         ),
     );
     let reviewer_cookie = reviewer_token.as_str();
+    // The acquired book must stay on the acquisition tab after bookmarking.
+    let acquisition_link = format!("href=\"/me/library/{book}/saved\"");
+    let before =
+        html_body(private_get(app, "/me/library?view=purchased", Some(buyer_cookie)).await).await;
+    assert!(before.contains(&acquisition_link));
     save_free_v1_before_removal(app, url, book, free_chapter, buyer_cookie, csrf).await;
+    let after =
+        html_body(private_get(app, "/me/library?view=purchased", Some(buyer_cookie)).await).await;
+    assert!(after.contains(&acquisition_link));
+    let stranger =
+        html_body(private_get(app, "/me/library?view=purchased", Some(stranger_cookie)).await)
+            .await;
+    assert!(!stranger.contains(&acquisition_link));
     // A separate active paid Layer CURRENT term is not a pinned direct V1.
     let active_layer = super::br060_layer_after_delete::before_deletion(
         app,
@@ -207,6 +218,7 @@ pub(super) async fn verify(
     assert_eq!(owner_page.status(), StatusCode::OK);
     let owner_html = html_body(owner_page).await;
     assert!(owner_html.contains(r#"value="start""#));
+    let password = fixture_password();
     let owner_revision: i64 = owner_html
         .split(r#"name="expected_revision" value=""#)
         .nth(1)
@@ -220,7 +232,7 @@ pub(super) async fn verify(
         author_cookie,
         csrf,
         &format!(
-            "csrf_token={csrf}&action=start&expected_revision={owner_revision}&account_password=S034RealStorageE2EPassword2026"
+            "csrf_token={csrf}&action=start&expected_revision={owner_revision}&account_password={password}"
         ),
     )
     .await;
@@ -247,7 +259,7 @@ pub(super) async fn verify(
             author_cookie,
             csrf,
             &format!(
-                "csrf_token={csrf}&action=complete&expected_revision={owner_revision}&account_password=S034RealStorageE2EPassword2026"
+                "csrf_token={csrf}&action=complete&expected_revision={owner_revision}&account_password={password}"
             ),
         )
         .await

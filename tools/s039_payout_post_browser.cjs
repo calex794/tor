@@ -1,3 +1,4 @@
+const { manualVisualReviewEnabled } = require('./manual_visual_review.cjs');
 // S039: native author/admin forms against the real Axum server and disposable PG18.
 // Internal wallet posting only; no provider, retained database or real funds.
 const { chromium } = require('playwright');
@@ -172,7 +173,7 @@ async function device(browser, label, width, height) {
       viewport: document.documentElement.clientWidth,
     }));
     assert(geometry.document <= geometry.viewport + 1, label + ': receipt overflows viewport');
-    await adminPage.locator('main').screenshot({
+    if (manualVisualReviewEnabled()) await adminPage.locator('main').screenshot({
       path: path.join(shots, 's039-internal-post-' + label + '.png'),
     });
     await authorPage.goto(base + '/me/finance?tab=payouts');

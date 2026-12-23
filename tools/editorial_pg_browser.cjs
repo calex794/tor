@@ -1,13 +1,11 @@
 "use strict";
+const { captureManualReview } = require('./manual_visual_review.cjs');
 // Native administration, four live editorial slots, and shared observation integration.
 const {chromium}=require('playwright');
 const {execFileSync}=require('node:child_process');
 const assert=require('node:assert/strict');
-const fs=require('node:fs');
-const path=require('node:path');
 const db=process.env.APP_URL||'';
 const base=process.env.TOR_EDITORIAL_BASE||'http://127.0.0.1:3108';
-const shots=process.env.TOR_EDITORIAL_SHOTS||'/tmp/editorial-shots';
 const expectObservations=process.env.TOR_EDITORIAL_EXPECT_OBSERVATIONS==='1';
 const expectCompact=process.env.TOR_EDITORIAL_EXPECT_COMPACT==='1';
 const {createHash}=require('node:crypto');
@@ -16,7 +14,6 @@ const parsed=new URL(db);
 assert.equal(parsed.protocol,'postgresql:');assert.equal(parsed.hostname,'127.0.0.1');
 assert.equal(parsed.port,'5432');assert.equal(parsed.pathname,'/tor_ci');
 assert.match(base,/^http:\/\/127\.0\.0\.1:\d+$/);
-fs.mkdirSync(shots,{recursive:true});
 function sql(query){return execFileSync('psql',['-XAtq','-v','ON_ERROR_STOP=1','--dbname',db,'-c',query],{encoding:'utf8',env:{...process.env,PGOPTIONS:'-c statement_timeout=5000 -c lock_timeout=2000'}}).trim();}
 function id(query){const result=Number(sql(query));assert.ok(Number.isSafeInteger(result)&&result>0);return result;}
 function sums(campaign){return sql(`SELECT coalesce(sum(opportunities),0)||'|'||coalesce(sum(rendered),0)||'|'||coalesce(sum(views),0)||'|'||coalesce(sum(clicks),0) FROM flow_observation_hourly WHERE campaign_id=${campaign}`).split('|').map(Number);}
@@ -77,7 +74,6 @@ async function homePolicyVisual(browser,storageState) {
     assert.ok(await form.getByRole('button',{name:'Сохранить новую ревизию'}).isVisible());
     assert.ok(await page.getByRole('heading',{name:'История ревизий',exact:true}).isVisible());
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
-    await page.screenshot({path:path.join(shots,'home-policy-admin-'+width+'-'+colorScheme+'.png'),fullPage:true,animations:'disabled'});
    }finally{await context.close();}
   }
  }
@@ -240,7 +236,7 @@ async function observedCard(page,card,campaign,before,response,events){
   for(const width of [390,1440]){
    const visual=await browser.newContext({viewport:{width,height:900},storageState:await admin.storageState()});await watchSecurity(visual);const vp=await visual.newPage();const privateEvents=observationResponses(vp);
    await privateResponse(await vp.goto(base+PAGE));assert.equal(await vp.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
-   await vp.screenshot({path:path.join(shots,`editorial-admin-${width}.png`),fullPage:true,animations:'disabled'});
+   await captureManualReview(vp, process.env.TOR_EDITORIAL_SHOTS || '/tmp/editorial-shots', `editorial-admin-${width}.png`, {fullPage:true,animations:'disabled'});
     assert.equal(await vp.locator('.admin-shell__nav [aria-current]').getAttribute('href'),PAGE);
    const privateBefore=expectObservations?sums(campaigns[2])[2]:0;
    await vp.bringToFront();const privatePageResponse=await vp.goto(base+`/read/${chapter}`);assert.equal(privatePageResponse.status(),200);
@@ -251,7 +247,7 @@ async function observedCard(page,card,campaign,before,response,events){
    assert.match(await vp.locator('.reader-private__content').innerText(),/EDITORIAL FREE CHAPTER TEXT/);
    assert.equal(await vp.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
    if(expectObservations)await observedCard(vp,privateCard,campaigns[2],privateBefore,privatePageResponse,privateEvents);
-   await privateCard.screenshot({path:path.join(shots,`editorial-free-account-${width}.png`)});
+   assert.ok(await privateCard.isVisible(),'component must be visible');
    await visual.close();await publicPage.bringToFront();await publicPage.setViewportSize({width,height:900});
    for(const [route,campaign] of slots){
     const before=expectObservations?sums(campaign)[2]:0;
@@ -264,7 +260,7 @@ async function observedCard(page,card,campaign,before,response,events){
      assert.equal(await publicPage.evaluate(()=>Boolean(document.getElementById('chapter-text').compareDocumentPosition(document.querySelector('.editorial-promotion'))&Node.DOCUMENT_POSITION_FOLLOWING)),true);
     }
     if(expectObservations)await observedCard(publicPage,card,campaign,before,publicResponse,publicEvents);
-    await card.screenshot({path:path.join(shots,`editorial-${campaign}-${width}.png`)});
+    assert.ok(await card.isVisible(),'component must be visible');
    }
   }
   // UI-05: verify moving the actual observed node retains its proof and URL.
@@ -419,10 +415,10 @@ async function observedCard(page,card,campaign,before,response,events){
       await first.scrollIntoViewIfNeeded();
       await observedCard(publicPage,first,stripCampaign,beforeView,response,publicEvents);
     }
-    await strip.screenshot({path:path.join(shots,`editorial-home-strip-${width}.png`)});
+    assert.ok(await strip.isVisible(),'component must be visible');
     for(const colorScheme of ['light','dark']){
       await publicPage.emulateMedia({colorScheme});
-      await publicPage.screenshot({path:path.join(shots,`home-unified-${width}-${colorScheme}.png`),fullPage:true,animations:'disabled'});
+      assert.ok(await publicPage.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'home must fit viewport in each theme');
     }
     await publicPage.emulateMedia({colorScheme:'light'});
   }

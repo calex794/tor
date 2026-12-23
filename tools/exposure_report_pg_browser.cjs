@@ -3,11 +3,8 @@
 const {chromium} = require('playwright');
 const {execFileSync} = require('node:child_process');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
 const db = process.env.APP_URL || '';
 const base = process.env.TOR_EXPOSURE_BASE || 'http://127.0.0.1:3113';
-const shots = process.env.TOR_EXPOSURE_SHOTS || '/tmp/exposure-report-shots';
 const parsed = new URL(db);
 const port = process.env.FLOW_TEST_PG_PORT || '5432';
 assert.match(port, /^[1-9][0-9]{0,4}$/);
@@ -18,7 +15,6 @@ assert.equal(parsed.port, port);
 assert.equal(parsed.pathname, '/tor_ci');
 assert.equal(parsed.username, 'tor_app');
 assert.match(base, /^http:\/\/127\.0\.0\.1:\d+$/);
-fs.mkdirSync(shots, {recursive: true});
 function sql(statement) {
   return execFileSync('psql', ['-XAtq', '-v', 'ON_ERROR_STOP=1', '--dbname', db, '-c', statement],
     {encoding: 'utf8', env: {...process.env, PGOPTIONS: '-c statement_timeout=5000 -c lock_timeout=2000'}}).trim();
@@ -62,6 +58,8 @@ async function privateResponse(response, expected = 200) {
     browser = await chromium.launch({headless: true});
     const context = await browser.newContext({javaScriptEnabled: false, viewport: {width: 1440, height: 900}});
     const page = await context.newPage();
+    const reach = base + '/odmen/audience/exposure?view=account-reach&days=7';
+    await privateResponse(await page.goto(reach), 401);
     await privateResponse(await page.goto(base + '/odmen/audience/exposure?window=closed'), 401);
     await page.goto(base + '/register');
     const email = 'flow-report-' + stamp + '@tor-ci.example';
@@ -71,7 +69,19 @@ async function privateResponse(response, expected = 200) {
     await page.waitForURL('**/me');
     actor = Number(sql("SELECT id FROM users WHERE email_normalized='" + email + "'"));
     await privateResponse(await page.goto(base + '/odmen/audience/exposure?window=closed'), 403);
+    await privateResponse(await page.goto(reach), 403);
     sql("INSERT INTO account_roles(user_id,role) VALUES(" + actor + ",'administrator')");
+    // No policy in this fixture. A missing cohort must never look like zero.
+    await privateResponse(await page.goto(reach));
+    assert.equal(await page.getByTestId('account-reach').count(), 1);
+    assert.equal(await page.getByTestId('reach-unknown').count(), 1);
+    await privateResponse(await page.goto(reach + '&book=' + first));
+    assert.equal(await page.getByRole('heading', {name: 'Подтверждённое чтение', exact: true}).count(), 1);
+    await page.getByRole('link', {name: 'Охват по сайту', exact: true}).click();
+    await page.waitForURL(reach);
+    assert.equal(await page.getByTestId('reach-unknown').count(), 1);
+    await privateResponse(await page.goto(reach + '&book=0'), 400);
+    console.log('FLOW_REACH_BROWSER_OK: guest, member, administrator, book, suppression, invalid scope');
     await privateResponse(await page.goto(base + '/odmen/audience/exposure?group=tag&label=' + encodeURIComponent(label)));
     assert.equal(await page.locator('[data-testid="exposure-health"]').count(), 0);
     await page.getByLabel('Граница периода').selectOption('closed');
@@ -113,15 +123,7 @@ async function privateResponse(response, expected = 200) {
     for (const width of [390, 1440]) {
       await page.setViewportSize({width, height: 900});
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
-      await page.screenshot({path: path.join(shots, 'exposure-closed-genres-' + width + '.png'), fullPage: true, animations: 'disabled'});
-      const previewName = 'exposure-closed-review-' + width + '.png';
-      const preview = await page.screenshot({path: path.join(shots, previewName), fullPage: false, animations: 'disabled'});
-      if (process.env.TOR_BROWSER_PROOF_IMAGES === '1') {
-        console.log('FLOW_VISUAL_BEGIN ' + JSON.stringify({path: previewName, mime: 'image/png', bytes: preview.length, width, height: 900}));
-        const encoded = preview.toString('base64');
-        for (let offset = 0; offset < encoded.length; offset += 3000) console.log('FLOW_VISUAL_DATA ' + encoded.slice(offset, offset + 3000));
-        console.log('FLOW_VISUAL_END');
-      }
+      assert.ok(await page.getByTestId('exposure-row').isVisible(),'report row must be visible');
     }
     sql('UPDATE books SET admin_hold=true WHERE id=' + lowBook);
     await privateResponse(await page.reload());
