@@ -40,10 +40,7 @@ fn repository(state: &AuthState) -> PgLayerCovers {
     PgLayerCovers::new(state.accounts.pool().clone())
 }
 
-async fn actor(
-    state: &AuthState,
-    headers: &HeaderMap,
-) -> Result<(PositiveId, bool), StatusCode> {
+async fn actor(state: &AuthState, headers: &HeaderMap) -> Result<(PositiveId, bool), StatusCode> {
     let token = state
         .cookies
         .session_token(headers)
