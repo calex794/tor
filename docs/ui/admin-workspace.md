@@ -8,11 +8,14 @@ groups are native details. Compact widths use the existing accessible
 checkbox disclosure, including on the landing. The sidebar can scroll
 independently on desktop; the work area remains fluid.
 
-The overview preserves the real pending-cover count and explicit unavailable
-state, the release SHA, the four existing queue actions, and adds shortcuts
-to existing diagnostics. It does not claim health or invent counts. No new
-queries, client script, permissions, routes, or data sources are introduced.
-The payout queue and quote reuse the shell after their existing guards.
+The overview uses the existing private counters for covers, registration
+and deletion (excluding the reviewer's own deletion requests). Each read
+has a 250ms caller budget; registration and deletion also have database
+statement and lock timeouts. Zero and unavailable remain distinct. The
+support card remains a link, not an invented count. The release SHA and
+four queue actions remain, with shortcuts to existing diagnostics. No new
+client script, permissions, routes, or data sources are introduced. The
+payout queue and quote reuse the shell after their existing guards.
 
 Moderator-only workspaces and specialized pages that do not yet call the
 shared shell remain separate. Their authorization and navigation are not
@@ -20,5 +23,5 @@ changed by this first pass. Do not claim all admin surfaces migrated.
 
 Acceptance uses real Chromium (JS disabled, light/dark, 320/390/768/1440),
 checks one active route, all category disclosures, no horizontal overflow,
-desktop separation, compact keyboard navigation, the actual cover count,
+desktop separation, compact keyboard navigation, the actual three moderation counts,
 guest/reader denial and role revocation. No unconditional screenshots.

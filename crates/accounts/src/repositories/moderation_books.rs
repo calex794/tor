@@ -394,6 +394,13 @@ impl PgAccounts {
             .begin()
             .await
             .map_err(|_| ModerationBooksError::Unavailable)?;
+        sqlx::query(
+            "SELECT set_config('statement_timeout','200ms',true),
+                    set_config('lock_timeout','25ms',true)",
+        )
+            .execute(&mut *tx)
+            .await
+            .map_err(|_| ModerationBooksError::Unavailable)?;
         let reviewer = current_moderator(&mut tx, session).await?;
         let count: i64 = sqlx::query_scalar(
             "SELECT COUNT(*) FROM book_ordinary_deletion_requests r

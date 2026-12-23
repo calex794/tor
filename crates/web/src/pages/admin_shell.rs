@@ -140,9 +140,26 @@ fn version_markup(sha: Option<&str>) -> String {
     }
 }
 
-pub(crate) fn landing(pending_covers: Option<i64>) -> String {
+#[derive(Default)]
+pub(crate) struct AttentionCounts {
+    pub covers: Option<i64>,
+    pub registrations: Option<i64>,
+    pub deletions: Option<i64>,
+}
+
+fn count_markup(value: Option<i64>) -> String {
+    let count = value.map_or_else(|| "Нет данных".to_owned(), |count| count.to_string());
+    format!(
+        r#"<p class="admin-dashboard-count" data-attention-known="{}">{count}</p>"#,
+        value.is_some()
+    )
+}
+
+pub(crate) fn landing(counts: AttentionCounts) -> String {
     let version = version_markup(crate::release_version::git_sha());
-    let covers = pending_covers.map_or_else(|| "Нет данных".to_owned(), |count| count.to_string());
+    let covers = count_markup(counts.covers);
+    let registrations = count_markup(counts.registrations);
+    let deletions = count_markup(counts.deletions);
     let content = format!(
         r#"<header class="ui-page-header admin-dashboard-header"><div class="ui-page-header__content">
         <h1 class="ui-page-header__title">Администрирование TOR</h1>
@@ -151,10 +168,10 @@ pub(crate) fn landing(pending_covers: Option<i64>) -> String {
         <h2>Требует внимания</h2>
         <div class="admin-dashboard-attention__grid">
         <article class="book-section-card" data-testid="admin-attention-covers">
-        <h3>Обложки на проверке</h3><p class="admin-dashboard-count" data-attention-known="{}">{covers}</p>
+        <h3>Обложки на проверке</h3>{covers}
         <a class="ui-button" href="/moderation/covers">Открыть очередь обложек</a></article>
-        <article class="book-section-card"><h3>Новые книги</h3><p>Список заявок в очереди</p><a class="ui-button" href="/moderation/books/registrations">Рассмотреть заявки</a></article>
-        <article class="book-section-card"><h3>Удаление книг</h3><p>Проверка ожидающих решений</p><a class="ui-button" href="/moderation/books/deletions">Проверить заявки на удаление</a></article>
+        <article class="book-section-card" data-testid="admin-attention-registrations"><h3>Новые книги</h3>{registrations}<a class="ui-button" href="/moderation/books/registrations">Рассмотреть заявки</a></article>
+        <article class="book-section-card" data-testid="admin-attention-deletions"><h3>Удаление книг</h3>{deletions}<a class="ui-button" href="/moderation/books/deletions">Проверить заявки на удаление</a></article>
         <article class="book-section-card"><h3>Обращения</h3><p>Статусы в списке поддержки</p><a class="ui-button" href="/odmen/support">Перейти к обращениям</a></article>
         </div></section>
         <section class="admin-dashboard-attention" aria-label="Диагностика">
@@ -163,8 +180,7 @@ pub(crate) fn landing(pending_covers: Option<i64>) -> String {
         <a href="/odmen/security/traffic">Активность запросов <span>Счётчики процесса</span></a>
         <a href="/odmen/system-mail">Системная почта <span>Доставка и настройки</span></a>
         <a href="/odmen/security/sessions">Сеансы пользователей <span>Проверка и отзыв</span></a>
-        </div></section>"#,
-        pending_covers.is_some()
+        </div></section>"#
     );
     render_shell("/odmen", &content, true)
 }
@@ -220,16 +236,28 @@ mod tests {
         let unknown = version_markup(None);
         assert!(unknown.contains("сборка не определена"));
         assert!(!unknown.contains("data-build-sha"));
-        assert!(landing(None).contains("data-testid=\"admin-release-version\""));
+        assert!(
+            landing(AttentionCounts::default()).contains("data-testid=\"admin-release-version\"")
+        );
     }
 
     #[test]
     fn landing_distinguishes_known_zero_from_unavailable() {
-        let known = landing(Some(0));
+        let known = landing(AttentionCounts {
+            covers: Some(0),
+            registrations: Some(4),
+            deletions: Some(2),
+        });
         assert!(known.contains(r#"data-attention-known="true">0</p>"#));
-        let unknown = landing(None);
+        let unknown = landing(AttentionCounts::default());
         assert!(unknown.contains(r#"data-attention-known="false">Нет данных</p>"#));
-        let nonzero = landing(Some(17));
+        assert!(known.contains(r#"data-attention-known="true">4</p>"#));
+        assert!(known.contains(r#"data-attention-known="true">2</p>"#));
+        assert_eq!(unknown.matches(r#"data-attention-known="false""#).count(), 3);
+        let nonzero = landing(AttentionCounts {
+            covers: Some(17),
+            ..AttentionCounts::default()
+        });
         assert!(nonzero.contains(r#"data-attention-known="true">17</p>"#));
         assert!(unknown.contains("Требует внимания"));
         assert!(unknown.contains("/odmen/finance/payouts"));
@@ -242,7 +270,7 @@ mod tests {
         let html = render("/odmen/security/traffic", "<h1>Fixture</h1>");
         assert_eq!(html.matches("aria-current=").count(), 1);
         assert!(html.contains(r#"href="/odmen/security/traffic" aria-current="location""#));
-        assert!(landing(None).contains(r#"href="/odmen/security/traffic""#));
+        assert!(landing(AttentionCounts::default()).contains(r#"href="/odmen/security/traffic""#));
     }
 
     #[test]
@@ -260,7 +288,9 @@ mod tests {
                 let current = navigation(route);
                 assert_eq!(current.matches("aria-current=").count(), 1);
                 assert_eq!(
-                    current.matches(r#"class="admin-shell__nav-group" open"#).count(),
+                    current
+                        .matches(r#"class="admin-shell__nav-group" open"#)
+                        .count(),
                     1
                 );
                 assert!(current.contains(&format!(r#"{destination} aria-current="location""#)));
@@ -277,14 +307,14 @@ mod tests {
         assert!(html.contains("<h1>Fixture</h1>"));
         assert!(html.contains(r#"aria-controls="admin-workspace-nav""#));
         assert!(html.contains(r#"class="workspace-nav-toggle__current">Личные сообщения"#));
-        assert!(landing(None).contains("workspace-nav-toggle__input"));
-        assert!(!landing(None).contains("Рабочие направления"));
+        assert!(landing(AttentionCounts::default()).contains("workspace-nav-toggle__input"));
+        assert!(!landing(AttentionCounts::default()).contains("Рабочие направления"));
         assert!(html.contains(r#"<details class="admin-shell__nav-group" open>"#));
         assert_eq!(
             html.contains(r#"href="/odmen/storage/s3""#),
             cfg!(feature = "s3-free")
         );
         assert!(!html.contains("<script"));
-        assert_eq!(landing(None).matches("aria-current=").count(), 1);
+        assert_eq!(landing(AttentionCounts::default()).matches("aria-current=").count(), 1);
     }
 }
