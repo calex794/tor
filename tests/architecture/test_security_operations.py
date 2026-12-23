@@ -1,0 +1,204 @@
+"""Exercise the actual security ops scripts with local synthetic inputs.
+
+No real credentials, network requests, systemd activation or production logs.
+"""
+import json
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[2]
+OPS = ROOT / "ops" / "security"
+
+
+class SecurityOperations(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.tools = self.root / "bin"
+        self.tools.mkdir()
+        self.state = self.root / "state"
+        self.state.mkdir()
+        self.logs = self.root / "logs"
+        self.logs.mkdir()
+        self.output = self.root / "reports"
+        self.output.mkdir()
+        self.token = self.root / "credential"
+        self.token.write_text("test-only-token\n")
+        self.candidate = self.root / "candidate"
+        self.active = self.state / "ipinfo_lite.mmdb"
+        self.previous = self.state / "ipinfo_lite.previous.mmdb"
+        self.env = {
+            **os.environ,
+            "PATH": str(self.tools) + os.pathsep + os.environ["PATH"],
+            "TEST_CANDIDATE": str(self.candidate),
+        }
+        self.binary = self.executable("tor-security", """#!/usr/bin/env python3
+import json
+import os
+from pathlib import Path
+import sys
+a = sys.argv[1:]
+if a[0] == 'verify-db':
+    value = Path(a[2]).read_text().split(':')[0]
+    if not value.isdecimal():
+        sys.exit(2)
+    print(value)
+    sys.exit(0)
+if os.environ.get('TEST_REPORT_FAILURE') == a[0]:
+    sys.exit(2)
+assert a[0] in ('report', 'edge')
+assert '--json' in a
+assert '--db' in a if a[0] == 'report' else '--db' not in a
+assert Path(a[a.index('--file') + 1]).is_file()
+if os.environ.get('TEST_EMPTY_WARNING') == a[0]:
+    sys.exit(1)
+unit = '--hours' if '--hours' in a else '--minutes'
+print(json.dumps({'command': a[0], 'unit': unit, 'length': a[a.index(unit) + 1],
+                  'end': a[a.index('--at') + 1], 'args': a}))
+sys.exit(int(os.environ.get('TEST_REPORT_WARNING') == a[0]))
+""")
+        self.executable("curl", """#!/usr/bin/env python3
+import os
+from pathlib import Path
+import sys
+a = sys.argv[1:]
+assert a[0] == '--disable'
+assert a[a.index('--config') + 1] == '-'
+assert 'test-only-token' not in ' '.join(a)
+assert sys.stdin.read() == 'url = "https://ipinfo.io/data/ipinfo_lite.mmdb?token=test-only-token"\\n'
+assert a[a.index('--proto') + 1] == '=https'
+assert a[a.index('--proto-redir') + 1] == '=https'
+if os.environ.get('TEST_DOWNLOAD_FAILURE'):
+    sys.exit(22)
+Path(a[a.index('--output') + 1]).write_bytes(Path(os.environ['TEST_CANDIDATE']).read_bytes())
+""")
+        for stem in ("tor-security.log", "tor-edge.log"):
+            for name in (stem, stem + ".1", stem + ".2.gz"):
+                (self.logs / name).write_text("synthetic")
+
+    def executable(self, name, content):
+        path = self.tools / name
+        path.write_text(content)
+        path.chmod(0o700)
+        return path
+
+    def run_script(self, name, *args, **env):
+        return subprocess.run(
+            ["bash", str(OPS / name), *map(str, args)],
+            env={**self.env, **env},
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+
+    def refresh(self, candidate, **env):
+        self.candidate.write_text(candidate)
+        result = self.run_script(
+            "refresh-mmdb.sh", self.binary, self.state, self.token, **env
+        )
+        self.assertNotIn("test-only-token", result.stdout + result.stderr)
+        self.assertEqual(sorted(p.name for p in self.state.glob(".refresh.*")), [".refresh.lock"])
+        return result
+
+    def test_scripts_parse(self):
+        for name in ("refresh-mmdb.sh", "report.sh"):
+            subprocess.run(["bash", "-n", str(OPS / name)], check=True)
+
+    def test_refresh_validates_before_replacing(self):
+        self.assertEqual(self.refresh("100:first").returncode, 0)
+        self.assertEqual(self.active.read_text(), "100:first")
+        self.assertFalse(self.previous.exists())
+        self.assertEqual(self.refresh("101:second").returncode, 0)
+        self.assertEqual(self.previous.read_text(), "100:first")
+        self.assertEqual(self.active.read_text(), "101:second")
+        self.assertIn("UNCHANGED", self.refresh("101:second").stdout)
+        for candidate in ("corrupt", "99:older", "101:changed"):
+            self.assertNotEqual(self.refresh(candidate).returncode, 0)
+            self.assertEqual(self.active.read_text(), "101:second")
+            self.assertEqual(self.previous.read_text(), "100:first")
+        self.assertNotEqual(
+            self.refresh("102:new", TEST_DOWNLOAD_FAILURE="1").returncode, 0
+        )
+        self.assertEqual(self.active.read_text(), "101:second")
+        self.active.write_text("corrupt")
+        for value in ("99:old", "100:different", "99999999999:future"):
+            self.assertNotEqual(self.refresh(value).returncode, 0)
+            self.assertEqual(self.previous.read_text(), "100:first")
+            self.assertEqual(self.active.read_text(), "corrupt")
+        self.assertEqual(self.refresh("103:recovery").returncode, 0)
+        self.assertEqual(self.active.read_text(), "103:recovery")
+        self.assertEqual(self.previous.read_text(), "100:first")
+
+    def test_reports_use_one_window_and_keep_schemas_separate(self):
+        result = self.run_script("report.sh", self.binary, self.logs, self.output, self.active)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        ends = set()
+        for period, unit, length in (("15min", "--minutes", "15"), ("hourly", "--hours", "1"),
+                                     ("daily", "--hours", "24"), ("weekly", "--hours", "168")):
+            for command, stem in (("report", "tor-security.log"), ("edge", "tor-edge.log")):
+                path = self.output / f"{period}-{command}.json"
+                report = json.loads(path.read_text())
+                self.assertEqual(report["command"], command)
+                self.assertEqual(report["unit"], unit)
+                self.assertEqual(report["length"], length)
+                self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+                args = report["args"]
+                rotations = [args[i + 1] for i, value in enumerate(args) if value == "--previous"]
+                self.assertEqual(rotations, [
+                    str(self.logs / (stem + ".2.gz")),
+                    str(self.logs / (stem + ".1")),
+                ])
+                self.assertEqual(args[args.index("--file") + 1], str(self.logs / stem))
+                ends.add(report["end"])
+        self.assertEqual(len(ends), 1)
+        path = self.output / "daily-report.json"
+        path.write_text("last-success")
+        result = self.run_script("report.sh", self.binary, self.logs, self.output, self.active,
+                                 TEST_REPORT_FAILURE="report")
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(path.read_text(), "last-success")
+        result = self.run_script("report.sh", self.binary, self.logs, self.output, self.active,
+                                 TEST_REPORT_WARNING="report")
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(json.loads(path.read_text())["command"], "report")
+
+    def test_scheduled_windows_are_independent(self):
+        # A fixed UTC time avoids depending on crossing an hour boundary.
+        self.executable("date", """#!/bin/sh
+if [ "$1" = "+%s" ]; then echo 1800000001; else exec /bin/date "$@"; fi
+""")
+        args = ("report.sh", self.binary, self.logs, self.output, self.active, "--scheduled")
+        result = self.run_script(*args)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(len(list(self.output.glob("*.json"))), 8)
+        for path in self.output.glob("*.json"):
+            report = json.loads(path.read_text())
+            self.assertEqual(report["args"].count("--previous"), 2 if "weekly" in path.name else 1)
+            path.write_text("prior")
+            os.utime(path, (1800000000, 1800000000))
+        (self.output / "hourly-edge.json").unlink()
+        result = self.run_script(*args)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for path in self.output.glob("*.json"):
+            updated = path.name.startswith("15min") or path.name == "hourly-edge.json"
+            self.assertEqual(path.read_text() != "prior", updated)
+        before = (self.output / "15min-report.json").read_bytes()
+        result = self.run_script(*args, TEST_EMPTY_WARNING="report")
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual((self.output / "15min-report.json").read_bytes(), before)
+
+    def test_duplicate_rotation_refused(self):
+        (self.logs / "tor-security.log.1.gz").write_text("duplicate")
+        result = self.run_script("report.sh", self.binary, self.logs, self.output, self.active)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("AMBIGUOUS_ROTATION", result.stderr)
+        self.assertFalse((self.output / "daily-report.json").exists())
+        self.assertTrue((self.output / "daily-edge.json").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

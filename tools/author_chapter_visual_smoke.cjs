@@ -292,6 +292,24 @@ async function inspectAuthorEditor(page, viewport, width, height, kind) {
       if (size === 390) await inspectCompactAuthorNav(page, 'author form');
       const title = form.locator('input[name="title"]');
       assert((await title.boundingBox()).height >= 44, 'author title control is too small');
+      if (creation) {
+        const accents = {
+          'rgb(128, 148, 187)': ['names', 'description', 'catalog', 'source'],
+          'rgb(193, 160, 107)': ['price'],
+          'rgb(151, 132, 188)': ['project'],
+          'rgb(127, 169, 155)': ['opening', 'schedule', 'guest-reading'],
+        };
+        for (const [color, panels] of Object.entries(accents)) {
+          for (const panel of panels) {
+            const border = await form.locator('#book-' + panel + '-panel').evaluate(node => {
+              const style = getComputedStyle(node);
+              return [style.borderLeftColor, style.borderLeftWidth, style.borderTopWidth];
+            });
+            assert(border[0] === color && border[1] === '3px' && border[2] === '1px',
+              'unexpected new-book panel accent: ' + panel + '/' + colorScheme);
+          }
+        }
+      }
       if (creation && size === 390) {
         const box = await title.boundingBox();
         assert(box.y >= 0 && box.y + box.height <= 844, 'book title is outside the first mobile screen');
