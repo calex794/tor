@@ -359,6 +359,9 @@ macro_rules! verified_free_reader_source {
     };
 }
 
+mod release_feed;
+pub use release_feed::{ReleaseFeedCursor, ReleaseFeedFact, ReleaseFeedFilter, ReleaseFeedPage};
+
 mod co_read;
 pub use co_read::CoReadCache;
 mod home_extras;

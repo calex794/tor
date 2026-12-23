@@ -1,0 +1,179 @@
+'use strict';
+// HOME-FEED: real HTTP, native navigation and actor isolation on disposable PG18.
+// Runs last in the current REC browser lane; retains immutable fixture releases.
+const {chromium}=require('playwright');
+const {execFileSync}=require('node:child_process');
+const assert=require('node:assert/strict');
+
+const db=process.env.APP_URL || '';
+const base=process.env.TOR_REC_BASE || '';
+const database=new URL(db);
+assert.equal(process.env.GITHUB_ACTIONS,'true');
+assert.equal(database.protocol,'postgresql:');
+assert.equal(database.hostname,'127.0.0.1');
+assert.equal(database.port,'5432');
+assert.equal(database.pathname,'/tor_ci');
+assert.match(base,/^http:\/\/127\.0\.0\.1:\d+$/);
+
+function sql(statement) {
+  return execFileSync('psql',['-X','-A','-t','-q','-v','ON_ERROR_STOP=1',
+    '--dbname',db,'--command',statement],{encoding:'utf8'}).trim();
+}
+
+function number(value) {
+  const id=Number(value);
+  assert.ok(Number.isSafeInteger(id) && id>0,'invalid fixture identity');
+  return id;
+}
+
+async function register(page,email) {
+  assert.equal((await page.goto(base+'/register')).status(),200);
+  await page.getByLabel('Электронная почта').fill(email);
+  await page.getByLabel('Пароль (12–128 символов)').fill('HomeFeedBrowserSafe2026Password');
+  await page.getByRole('button',{name:'Создать учётную запись'}).click();
+  await page.waitForURL('**/me');
+  return number(sql(`SELECT id FROM users WHERE email_normalized='${email}'`));
+}
+
+async function feed(page,path) {
+  const response=await page.goto(base+path);
+  assert.equal(response.status(),200,path);
+  assert.match(response.headers()['cache-control']||'',/no-store/);
+  assert.match(await page.locator('meta[name=robots]').getAttribute('content'),/noindex/);
+  assert.equal(await page.locator('#home-feed-title').count(),1);
+  assert.equal(await page.locator('[data-rec-panel]').count(),0);
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'feed overflow');
+}
+
+const rows=page=>page.locator('[data-home-feed-book]').evaluateAll(nodes=>
+  nodes.map(node=>Number(node.dataset.homeFeedBook)));
+const chapterLinks=page=>page.locator('[data-release-feed] a[href^="/reader/"]').evaluateAll(nodes=>
+  nodes.map(node=>Number(node.getAttribute('href').split('/').pop())));
+const fixtureRow=(page,id)=>page.locator(`[data-home-feed-book="${id}"]`);
+
+(async()=>{
+  const browser=await chromium.launch({headless:true});
+  const books=[];
+  try {
+    const run=Date.now().toString();
+    const desktop=await browser.newContext({viewport:{width:1440,height:900}});
+    const reader=await desktop.newPage();
+    const user=await register(reader,'home-feed-a-'+run+'@tor-ci.example');
+    const mobile=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+    const other=await mobile.newPage();
+    const otherUser=await register(other,'home-feed-b-'+run+'@tor-ci.example');
+    for (const n of [1,2]) {
+      books.push(number(sql(`INSERT INTO books(source_identity,target_language,title,visibility,access_level,owner_user_id)
+        VALUES('ci:home-feed:${run}:${n}','ru',btrim(left('Home feed ${n} '||repeat('Длинное название ',20),200)),
+          'public','basic',${user}) RETURNING id`)));
+    }
+    const [reading,saved]=books;
+    // Equal timestamps exercise the exact (time,book,chapter) tie-break.
+    // 26 visible releases cross the 24-fact page boundary. Two additional
+    // releases are ineligible: current chapter hold and future availability.
+    sql(`BEGIN;
+      INSERT INTO chapters(book_id,chapter_no,title,visibility,access_level,price_amount)
+        SELECT b.id,n,btrim(left('Глава '||n||' '||repeat('длинное название ',20),200)),'public','free',0
+        FROM books b CROSS JOIN LATERAL generate_series(1,CASE WHEN b.id=${reading} THEN 26 ELSE 2 END) n
+        WHERE b.id IN(${books.join(',')});
+      INSERT INTO chapter_versions(chapter_id,version_no,body_markdown)
+        SELECT id,1,'Readable fixture text' FROM chapters WHERE book_id IN(${books.join(',')});
+      INSERT INTO chapter_publications(chapter_id,version_id)
+        SELECT c.id,v.id FROM chapters c JOIN chapter_versions v ON v.chapter_id=c.id
+        WHERE c.book_id IN(${books.join(',')});
+      INSERT INTO chapter_first_release_events(chapter_id,version_id,creator_user_id,created_at)
+        SELECT c.id,p.version_id,${user},transaction_timestamp()
+        FROM chapters c JOIN chapter_publications p ON p.chapter_id=c.id
+        WHERE c.book_id IN(${books.join(',')});
+      UPDATE chapters SET admin_hold=true WHERE book_id=${reading} AND chapter_no=26;
+      UPDATE chapters SET reader_released_at=now()+interval '1 day' WHERE book_id=${reading} AND chapter_no=25;
+      INSERT INTO reader_library_items(user_id,book_id) VALUES(${user},${saved}),(${otherUser},${reading});
+      INSERT INTO reader_book_positions(user_id,book_id,chapter_id,chapter_no,chapter_revision,version_id,block_index)
+        SELECT ${user},c.book_id,c.id,c.chapter_no,0,p.version_id,1
+        FROM chapters c JOIN chapter_publications p ON p.chapter_id=c.id
+        WHERE c.book_id=${reading} AND c.chapter_no=1;
+      COMMIT;`);
+    const expected=sql(`SELECT c.id FROM chapters c JOIN chapter_first_release_events e ON e.chapter_id=c.id
+      WHERE c.book_id IN(${books.join(',')}) AND NOT c.admin_hold
+        AND (c.reader_released_at IS NULL OR c.reader_released_at<=now())
+      ORDER BY e.created_at DESC,c.book_id DESC,c.id DESC`).split('\n').map(number);
+    assert.equal(expected.length,26);
+
+    const guest=await browser.newContext({javaScriptEnabled:false,viewport:{width:390,height:844}});
+    const plain=await guest.newPage();
+    assert.equal((await plain.goto(base+'/')).status(),200);
+    await plain.getByRole('link',{name:'Все обновления',exact:true}).click();
+    await plain.waitForURL(base+'/?updates=all');
+    assert.equal(await plain.locator('[aria-label="Фильтр обновлений"]').count(),0);
+    assert.equal(await plain.locator('[data-home-feed-book] .home-update-state').count(),0);
+    const first=await chapterLinks(plain);
+    assert.equal(first.length,24);
+    assert.deepEqual(new Set(first),new Set(expected.slice(0,24)));
+    assert.deepEqual(await rows(plain),[saved,reading]);
+    await plain.getByRole('link',{name:'Ранее',exact:true}).click();
+    await plain.waitForURL(/updates=all&before=/);
+    const second=await chapterLinks(plain);
+    assert.ok(second.includes(expected[24]) && second.includes(expected[25]));
+    assert.ok(second.every(id=>!first.includes(id)));
+    await plain.getByRole('link',{name:'К последним обновлениям',exact:true}).click();
+    await plain.waitForURL(base+'/?updates=all');
+    assert.deepEqual(await chapterLinks(plain),first);
+    await plain.locator(`a[href="/reader/${expected[0]}"]`).click();
+    await plain.waitForURL(base+'/reader/'+expected[0]);
+    await feed(plain,'/?updates=saved');
+    assert.equal((await rows(plain)).length,0);
+    assert.ok(await plain.locator('a[href="/login"]').count());
+    await guest.close();
+
+    await feed(reader,'/?updates=all');
+    assert.equal(await fixtureRow(reader,saved).getAttribute('data-library-state'),'saved');
+    assert.equal(await fixtureRow(reader,reading).getAttribute('data-library-state'),'reading');
+    const filters=reader.getByRole('navigation',{name:'Фильтр обновлений',exact:true});
+    await filters.getByRole('link',{name:'Мои книги',exact:true}).click();
+    await reader.waitForURL(base+'/?updates=saved');
+    assert.deepEqual(await rows(reader),[saved]);
+    assert.match(await fixtureRow(reader,saved).locator('.home-update-state').textContent(),/В закладках/);
+    await filters.getByRole('link',{name:'Читаю',exact:true}).click();
+    await reader.waitForURL(base+'/?updates=reading');
+    assert.deepEqual(await rows(reader),[reading]);
+    assert.match(await fixtureRow(reader,reading).locator('.home-update-state').textContent(),/Читаю/);
+    await feed(other,'/?updates=saved');
+    assert.deepEqual(await rows(other),[reading]);
+    assert.equal(await fixtureRow(other,reading).getAttribute('data-library-state'),'saved');
+    await feed(other,'/?updates=reading');
+    assert.equal((await rows(other)).length,0);
+
+    // Check layout using actual browser preferences; no screenshot artifacts.
+    for (const page of [reader,other]) {
+      for (const style of ['showcase','library','minimal']) {
+        for (const theme of ['light','dark']) {
+          await page.context().addCookies([{name:'tor-ui-theme-v1',value:theme,url:base}]);
+          await page.evaluate(({style,theme})=>localStorage.setItem('torAppearance.v1',
+            JSON.stringify({style,theme,density:'normal',catalog:'grid'})),{style,theme});
+          await feed(page,'/?updates=all');
+          assert.equal(await page.locator('html').getAttribute('data-tor-style'),style);
+          assert.equal(await page.locator('html').getAttribute('data-tor-theme'),theme);
+          assert.ok(await fixtureRow(page,saved).locator('.home-update-title').isVisible());
+        }
+      }
+    }
+
+    sql(`DELETE FROM reader_library_items WHERE user_id=${user} AND book_id=${saved}`);
+    await feed(reader,'/?updates=saved');
+    assert.equal((await rows(reader)).length,0);
+    sql(`UPDATE books SET admin_hold=true WHERE id=${reading}`);
+    await feed(reader,'/?updates=reading');
+    assert.equal((await rows(reader)).length,0);
+    await feed(other,'/?updates=saved');
+    assert.equal((await rows(other)).length,0);
+    sql(`UPDATE sessions SET revoked_at=now() WHERE user_id=${otherUser} AND revoked_at IS NULL`);
+    await feed(other,'/?updates=saved');
+    assert.equal(await other.locator('[aria-label="Фильтр обновлений"]').count(),0);
+    assert.equal((await rows(other)).length,0);
+
+    console.log('HOME_FEED_BROWSER_PASS: guest/no-JS, grouped ties, cursor, links, two accounts, saved/reading, remove/hold/revoke, 12 layout/theme combinations, no-store');
+  } finally {
+    await browser.close();
+    if(books.length) sql(`UPDATE books SET admin_hold=true WHERE id IN(${books.join(',')})`);
+  }
+})().catch(error=>{console.error(error);process.exitCode=1;});
