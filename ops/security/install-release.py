@@ -43,9 +43,9 @@ class Refused(Exception):
     pass
 
 
-def require(condition):
+def require(condition, code="invalid"):
     if not condition:
-        raise Refused()
+        raise Refused(code)
 
 
 def run(args, *, stdin=None, timeout=30):
@@ -58,10 +58,13 @@ def run(args, *, stdin=None, timeout=30):
 
 def trusted(path, directory=False):
     info = path.lstat()
+    # Only callers' fixed paths enter this helper, never an archive name.
     require(path.resolve(strict=True) == path and info.st_uid == 0
-            and info.st_gid == 0 and not info.st_mode & 0o022)
+            and info.st_gid == 0 and not info.st_mode & 0o022,
+            "unsafe_owner_mode")
     require(stat.S_ISDIR(info.st_mode) if directory else
-            stat.S_ISREG(info.st_mode) and info.st_nlink == 1)
+            stat.S_ISREG(info.st_mode) and info.st_nlink == 1,
+            "unsafe_file_type")
     return info
 
 
@@ -97,7 +100,7 @@ def verify_bundle(stage, signers, active_sha):
     with archive.open("rb") as data:
         require(run(["/usr/bin/ssh-keygen", "-Y", "verify", "-f",
                      str(signers), "-I", "tor-release", "-n", NAMESPACE,
-                     "-s", str(stage / "signature")], stdin=data))
+                     "-s", str(stage / "signature")], stdin=data), "signature")
     extracted = stage / "files"
     extracted.mkdir(mode=0o700)
     seen = set()
@@ -112,7 +115,8 @@ def verify_bundle(stage, signers, active_sha):
                 shutil.copyfileobj(source, target, 65536)
         require(seen == set(FILES))
     sha = (extracted / "release-sha").read_bytes()
-    require(SHA.fullmatch(sha) and sha == active_sha.encode("ascii") + b"\n")
+    require(SHA.fullmatch(sha) and sha == active_sha.encode("ascii") + b"\n",
+            "active_sha_mismatch")
     return extracted
 
 
@@ -124,7 +128,8 @@ def root_dir(path, mode=0o755):
         # be able to traverse the public, immutable executable directories.
         path.chmod(mode)
     info = trusted(path, directory=True)
-    require(not mode & 0o001 or bool(info.st_mode & 0o001))
+    require(not mode & 0o001 or bool(info.st_mode & 0o001),
+            "directory_not_traversable")
 
 
 def atomic_write(path, data, mode):
@@ -174,10 +179,11 @@ def install(files, token):
     except KeyError:
         require(run(["/usr/sbin/useradd", "--system", "--user-group",
                      "--no-create-home", "--shell", "/usr/sbin/nologin",
-                     "tor-security"]))
+                     "tor-security"]), "create_account")
         account = pwd.getpwnam("tor-security")
     group = grp.getgrnam("tor-security")
-    require(account.pw_uid != 0 and account.pw_gid == group.gr_gid and group.gr_gid != 0)
+    require(account.pw_uid != 0 and account.pw_gid == group.gr_gid and group.gr_gid != 0,
+            "account_identity")
     grp.getgrnam("adm")
     config = Path("/etc/tor-security")
     root_dir(config, 0o700)
@@ -185,6 +191,11 @@ def install(files, token):
     credential = config / "ipinfo.token"
     if os.path.lexists(credential):
         require(stat.S_IMODE(trusted(credential).st_mode) == 0o600)
+    # The binary and units are privileged installation destinations. A
+    # writable ancestor could invalidate trust in a root-owned leaf.
+    for parent in (Path("/usr"), Path("/usr/local"), Path("/etc"),
+                   Path("/etc/systemd")):
+        trusted(parent, directory=True)
     root_dir(Path("/usr/local/bin"))
     root_dir(Path("/usr/local/libexec"))
     scripts = Path("/usr/local/libexec/tor-security")
@@ -197,15 +208,17 @@ def install(files, token):
     services = ("tor-security-geo.service", "tor-security-report.service")
     for name in timers + services:
         if os.path.lexists(units / name):
-            require(run(["/usr/bin/systemctl", "stop", name], timeout=60))
+            require(run(["/usr/bin/systemctl", "stop", name], timeout=60),
+                    "stop_companion")
     atomic_copy(files / "tor-security", Path("/usr/local/bin/tor-security"), 0o755)
     for name in ("refresh-mmdb.sh", "report.sh"):
         atomic_copy(files / name, scripts / name, 0o755)
     for name in timers + services:
         atomic_copy(files / name, units / name, 0o644)
     require(run(["/usr/bin/systemd-analyze", "verify",
-                 *(str(units / name) for name in timers + services)]))
-    require(run(["/usr/bin/systemctl", "daemon-reload"]))
+                 *(str(units / name) for name in timers + services)]),
+            "verify_units")
+    require(run(["/usr/bin/systemctl", "daemon-reload"]), "daemon_reload")
 
     if token:
         import io
@@ -232,37 +245,53 @@ def timeout_handler(_signum, _frame):
 
 
 def main():
+    phase = "entry"
     try:
-        require(os.geteuid() == 0 and len(sys.argv) == 1)
+        require(os.geteuid() == 0 and len(sys.argv) == 1, "root_no_arguments")
         os.umask(0o077)
+        phase = "signers"
         trusted(SIGNERS)
         # Match the existing release lock; never race the web activation.
+        phase = "release_lock"
         fd = os.open(LOCK, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
         try:
             info = os.fstat(fd)
             require(stat.S_ISREG(info.st_mode) and info.st_uid == 0
                     and info.st_nlink == 1 and not info.st_mode & 0o077)
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            phase = "active_release"
             active = active_release()
             with tempfile.TemporaryDirectory(prefix=".tor-security-", dir="/root") as temp:
                 stage = Path(temp)
                 signal.signal(signal.SIGALRM, timeout_handler)
                 signal.alarm(180)
+                phase = "receive"
                 try:
                     token = receive(sys.stdin.buffer, stage)
                 finally:
                     signal.alarm(0)
+                phase = "verify_bundle"
                 files = verify_bundle(stage, SIGNERS, active)
+                phase = "active_recheck"
                 require(active_release() == active)
+                phase = "install_companion"
                 ok = install(files, token)
             print("TOR_SECURITY_RELEASE_OK" if ok else "TOR_SECURITY_RELEASE_DEGRADED")
             return 0 if ok else 1
         finally:
             os.close(fd)
     except (Refused, OSError, ValueError, KeyError, tarfile.TarError,
-            subprocess.SubprocessError):
-        # Never print an exception containing credential data or input bytes.
-        print("TOR_SECURITY_RELEASE_REFUSED", file=sys.stderr)
+            subprocess.SubprocessError) as exc:
+        # Only constant phase names and explicit, fixed refusal codes. Never
+        # print an OS error, subprocess output, credential or input bytes.
+        code = exc.args[0] if isinstance(exc, Refused) and exc.args else "operation"
+        allowed = {"invalid", "unsafe_owner_mode", "unsafe_file_type", "signature",
+                   "active_sha_mismatch", "directory_not_traversable", "create_account",
+                   "account_identity", "stop_companion", "verify_units", "daemon_reload",
+                   "root_no_arguments", "operation"}
+        if not isinstance(code, str) or code not in allowed:
+            code = "operation"
+        print(f"TOR_SECURITY_RELEASE_REFUSED phase={phase} code={code}", file=sys.stderr)
         return 2
 
 

@@ -90,6 +90,23 @@ def accept(transport, key, active):
                  Path("/var/lib/tor-security-reports")):
         need(not os.path.lexists(path), "unexpected existing security fixture path")
     pid = executor.service_pid()
+    # Hosted images may provision /usr/local directories writable, like /opt.
+    # This is fixture-only: production still refuses untrusted destinations.
+    for directory in (Path("/usr/local"), Path("/usr/local/bin"),
+                      Path("/usr/local/sbin"), Path("/usr/local/libexec")):
+        if not os.path.lexists(directory):
+            continue
+        info = directory.lstat()
+        mode = stat.S_IMODE(info.st_mode)
+        print(f"TOR_SECURITY_VM_PARENT {directory} uid={info.st_uid} gid={info.st_gid} mode={mode:o}",
+              flush=True)
+        need(directory.resolve(strict=True) == directory and stat.S_ISDIR(info.st_mode)
+             and info.st_uid == 0 and info.st_gid == 0,
+             "unexpected hosted executable directory ownership")
+        if mode in (0o775, 0o777):
+            directory.chmod(0o755)
+            print(f"TOR_SECURITY_VM_PARENT_NORMALIZED {directory}", flush=True)
+        need(not directory.stat().st_mode & 0o022, "unsafe hosted executable directory")
     # Install the reviewed helper as root, not via a writable deployment inbox.
     # Bootstrap's live main ancestry proof cannot authorize a PR test checkout.
     helper = "/usr/local/sbin/tor-security-install"
@@ -163,6 +180,8 @@ Path(a[a.index("--output") + 1]).write_bytes(Path("/usr/local/libexec/tor-securi
                        input=token + b"\n" + str(len(signature)).encode() + b"\n" + signature + data,
                        timeout=240)
 
+    need(transport.run("sudo -n -l " + helper).returncode == 0,
+         "workflow sudo preflight does not authorize the fixed helper")
     need(transport.run("sudo -n " + helper + " extra").returncode != 0,
          "helper sudo rule accepted arbitrary arguments")
     refused = deliver(TOKEN, body + b"tampered")
@@ -172,11 +191,29 @@ Path(a[a.index("--output") + 1]).write_bytes(Path("/usr/local/libexec/tor-securi
     # First start without token still enables offline reporting; subsequent
     # release can deliver the credential without a manual copy.
     first = deliver(b"")
+    if first.returncode != 0:
+        # The tokenless attempt cannot disclose a credential. Emit the fixed
+        # receiver diagnostics; expose unit verification only on this VM.
+        print(f"TOR_SECURITY_VM_TOKENLESS_EXIT {first.returncode}", flush=True)
+        for line in (first.stdout + first.stderr).splitlines():
+            if line.startswith((b"TOR_SECURITY_", b"sudo: ", b"ssh: ")):
+                print(line.decode("ascii", "replace"), flush=True)
+        if Path("/etc/systemd/system/tor-security-report.service").is_file():
+            checked = command("systemd-analyze", "verify",
+                              "/etc/systemd/system/tor-security-report.service",
+                              "/etc/systemd/system/tor-security-geo.service")
+            print("TOR_SECURITY_VM_UNIT_VERIFY", checked.returncode,
+                  checked.stderr.decode("utf-8", "replace")[:2000], flush=True)
     need(first.returncode == 0 and b"TOR_SECURITY_GEO_NO_CREDENTIAL" in first.stdout,
          "tokenless security deployment failed")
     need(not Path("/etc/tor-security/ipinfo.token").exists(),
          "tokenless install created credential")
     second = deliver(TOKEN)
+    if second.returncode != 0:
+        print(f"TOR_SECURITY_VM_CREDENTIAL_EXIT {second.returncode}", flush=True)
+        for line in (second.stdout + second.stderr).splitlines():
+            if line.startswith(b"TOR_SECURITY_") and TOKEN not in line:
+                print(line.decode("ascii", "replace"), flush=True)
     need(second.returncode == 0 and b"TOR_SECURITY_RELEASE_OK" in second.stdout
          and TOKEN not in second.stdout + second.stderr, "signed security update failed")
     credential = Path("/etc/tor-security/ipinfo.token")
