@@ -6,6 +6,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW = (ROOT / ".github/workflows/tor-s3-candidate-build.yml").read_text()
 PRODUCTION = (ROOT / ".github/workflows/tor-one-click-release.yml").read_text()
+UPDATE = (ROOT / ".github/workflows/tor-update-site.yml").read_text()
 RUNBOOK = (ROOT / "docs/infra/tor-s3-existing-tore-activation.md").read_text()
 
 
@@ -47,7 +48,11 @@ class S3CandidateBuildTests(unittest.TestCase):
 
     def test_production_release_is_manual_and_uses_reviewed_complete_profile(self):
         self.assertIn("environment: tor-staging", PRODUCTION)
-        self.assertIn("  workflow_dispatch:", PRODUCTION)
+        self.assertIn("  workflow_call:", PRODUCTION)
+        self.assertNotIn("  workflow_dispatch:", PRODUCTION)
+        self.assertIn("  workflow_dispatch:", UPDATE)
+        self.assertIn("uses: ./.github/workflows/tor-one-click-release.yml", UPDATE)
+        self.assertIn("github.ref == 'refs/heads/main'", UPDATE)
         self.assertIn("bash tools/build_tor_production_web.sh", PRODUCTION)
         profile = (ROOT / "tools/build_tor_production_web.sh").read_text()
         self.assertIn("--features 's3-covers,s3-free,s3-paid,s3-chapter-import'", profile)

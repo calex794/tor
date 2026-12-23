@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 from ci_test_map import (
     ACCEPTANCE_WORKFLOWS, BUILD_ONLY_WORKFLOWS, CI_REQUIRED_JOB, CI_WORKFLOW, ISOLATED_GATEWAY_WORKFLOWS, MANUAL_WORKFLOWS, PERFORMANCE_WORKFLOWS, POSTGRES_RUNTIME_ONLY_TEST_FILES, READING_ANALYTICS_TEST_FILES, SUITES,
-    SUITE_JOB_IDS, TEST_SUITES, workflow_gate,
+    RELEASE_ENGINE_WORKFLOWS, SUITE_JOB_IDS, TEST_SUITES, workflow_gate,
 )
 WORKFLOWS = ROOT / ".github" / "workflows"
 
@@ -1067,6 +1067,17 @@ class WorkflowWiringTests(unittest.TestCase):
                 self.assertNotIn("  pull_request:\n", deploy)
                 self.assertNotIn("  workflow_run:\n", deploy)
                 self.assertIn("  workflow_dispatch:\n", deploy)
+        for filename in RELEASE_ENGINE_WORKFLOWS:
+            with self.subTest(workflow=filename):
+                engine = (WORKFLOWS / filename).read_text()
+                self.assertIn("  workflow_call:\n", engine)
+                for trigger in ("workflow_dispatch", "push", "pull_request",
+                                "pull_request_target", "workflow_run",
+                                "repository_dispatch", "schedule"):
+                    self.assertNotIn(f"  {trigger}:", engine)
+                self.assertNotIn("ci-selection", engine)
+                self.assertIn("github.event_name == 'workflow_dispatch'", engine)
+                self.assertIn("github.ref == 'refs/heads/main'", engine)
 
     def test_isolated_performance_workflow_does_not_contact_live_hosts(self):
         for filename in PERFORMANCE_WORKFLOWS:
@@ -1489,13 +1500,14 @@ class WorkflowWiringTests(unittest.TestCase):
 
     def test_no_unknown_workflows_or_missing_harness(self):
         known = ({filename for filename, _ in SUITES.values()}
+                 | {"protection-core-lab.yml"}
                  | {CI_WORKFLOW, "rules.yml", "ci-selection.yml", "tor-nightly.yml",
                     "reuse-audit.yml", "rustsec.yml", "perf-static-pilot.yml",
                     "perf-static-pack-cpu.yml", "rust-modernization-audit.yml",
                     "tor-rust-fuzz.yml", "tor-global-coverage.yml", "tor-fuzz-mutation.yml",
                     "flow-reading-mutations.yml", "flow-next-real-ttl.yml",
-                    "flow-reading-session.yml", "ci-closed-pr.yml", "protection-core-lab.yml"}
-                 | MANUAL_WORKFLOWS | BUILD_ONLY_WORKFLOWS | PERFORMANCE_WORKFLOWS | ISOLATED_GATEWAY_WORKFLOWS | ACCEPTANCE_WORKFLOWS)
+                    "flow-reading-session.yml", "ci-closed-pr.yml"}
+                 | MANUAL_WORKFLOWS | RELEASE_ENGINE_WORKFLOWS | BUILD_ONLY_WORKFLOWS | PERFORMANCE_WORKFLOWS | ISOLATED_GATEWAY_WORKFLOWS | ACCEPTANCE_WORKFLOWS)
         self.assertEqual({p.name for p in WORKFLOWS.glob("*.yml")}, known)
         self.assertEqual(set(SUITES), set(SUITE_JOB_IDS))
         self.assertEqual(len(set(SUITE_JOB_IDS.values())), len(SUITES))

@@ -1,23 +1,19 @@
 'use strict';
+const { captureManualReview } = require('./manual_visual_review.cjs');
 // Historical book report fixtures, with real ordinary navigation and C progress.
 // Current activity must not populate the retired consent-based measurements.
 const {chromium} = require('playwright');
 const {randomBytes} = require('node:crypto');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
-const preview = require('./ci_browser_preview.cjs');
 
 const db = require('./legacy_analytics_fixture.cjs')();
 const base = process.env.TOR_AUDIENCE_BASE || 'http://127.0.0.1:3108';
-const shots = process.env.TOR_AUDIENCE_SHOTS || '/tmp/audience-browser-shots';
 const parsed = new URL(db);
 if (parsed.protocol !== 'postgresql:' || parsed.hostname !== '127.0.0.1'
     || parsed.port !== '5432' || parsed.pathname !== '/tor_ci_legacy_analytics'
     || !/^http:\/\/127\.0\.0\.1:\d+$/.test(base)) {
   throw new Error('Book-report acceptance requires disposable loopback legacy analytics baseline 191');
 }
-fs.mkdirSync(shots, {recursive:true});
 const metrics = ['issued', 'impressions', 'clicks', 'book-opens', 'starts'];
 
 const {sql,scalar,csrf,privateResponse,chapter,read} = require('./audience_report_pg_helpers.cjs')({db,base});
@@ -177,8 +173,7 @@ async function periods(page, days) {
       assert.ok(await adminPage.evaluate(() => document.documentElement.scrollWidth <= innerWidth+1),
         'book report must fit the viewport');
       await retired.marked(adminPage,['audience-books-current','audience-books-previous']);
-      await adminPage.screenshot({path:path.join(shots,`audience-books-${width}.png`),fullPage:true});
-      await preview(adminPage,`audience-books-${width}`);
+      await captureManualReview(adminPage, process.env.TOR_AUDIENCE_SHOTS || '/tmp/audience-browser-shots', `audience-books-${width}.png`, {fullPage:true});
     }
     for (const days of [1,30,90]) {
       await filter(adminPage,days,genre,tag);

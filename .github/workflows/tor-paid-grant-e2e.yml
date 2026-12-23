@@ -2,6 +2,11 @@ name: TOR paid S3 grant end-to-end
 on:
   workflow_dispatch:
     inputs:
+      visual_review:
+        description: 'Capture masked reader screenshots for explicit design review'
+        type: boolean
+        required: false
+        default: false
       drop_u_reader_load:
         description: 'Opt in to the disposable DROP-U reader and scheduled opening load witness'
         required: false
@@ -12,6 +17,8 @@ on:
         required: false
         type: boolean
         default: false
+env:
+  TOR_VISUAL_REVIEW: ${{ github.event_name == 'workflow_dispatch' && inputs.visual_review && '1' || '0' }}
 permissions:
   contents: read
 concurrency:
@@ -133,7 +140,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Save masked real NEwBOO reader screenshots (1440/390, light/dark)
-        if: always()
+        if: always() && env.TOR_VISUAL_REVIEW == '1' && github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.lane == 'paid' && 'tor-s034-real-rust-reader-newboo-1440-390' || format('tor-paid-e2e-{0}-visual', matrix.lane) }}

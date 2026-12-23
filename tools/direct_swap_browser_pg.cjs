@@ -77,6 +77,9 @@ const { openAccountNavigation } = require('./workspace_navigation.cjs');
     assert.equal(response.status(), 200);
     assert.equal(response.headers()['cache-control'], 'no-store');
     await page.getByText(/Глава обменена/).waitFor();
+    const library = page.locator('.auth-card a[href="/me/purchases"]');
+    assert.equal(await library.count(), 1);
+    assert.equal(await library.innerText(), 'Мои приобретения');
     assert.match(await page.getByRole('status').innerText(), /5,50/);
     assert.ok(!(await page.content()).includes('Закрытая глава'), 'no paid text in receipt');
     // stdout is consumed by Rust for the exact replay; never log session cookies.

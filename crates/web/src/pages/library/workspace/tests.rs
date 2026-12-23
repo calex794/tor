@@ -50,6 +50,25 @@ fn empty_library_has_one_onboarding_state_and_csp_safe_navigation() {
 }
 
 #[test]
+fn explicit_empty_saved_tab_does_not_claim_entire_library_is_empty() {
+    let updates = blank_updates();
+    let purchases = blank_purchased();
+    let html = my_library_with_updates_and_layers_and_purchased_only_selected(
+        &[],
+        &blank_saved(),
+        "csrf",
+        (false, false),
+        false,
+        (&updates, &[]),
+        (&purchases, Some("saved"), None),
+    )
+    .0;
+    assert!(html.contains("Пока нет сохранённых книг"));
+    assert!(html.contains("id=\"saved-books\""));
+    assert!(!html.contains("Ваша книжная полка пока пуста"));
+}
+
+#[test]
 fn selected_panels_preserve_private_archive_link_and_cover_boundary() {
     let updates = blank_updates();
     let purchases = blank_purchased();

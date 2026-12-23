@@ -69,16 +69,35 @@ class RilGovernanceTests(unittest.TestCase):
                     ".set_shelf_preference(1, &digest, book_id, preference)")
         self.assert_detected("POST /me/library/{id}/preferences [library_actions::browser_preferences]: missing actor-bound scoped repository call")
 
+    def test_library_favorite_requires_actor_bound_call(self):
+        self.mutate("crates/web/src/auth/library_actions.rs",
+                    ".set_shelf_favorite(actor, &digest, book_id, favorite)",
+                    ".set_shelf_favorite(1, &digest, book_id, favorite)")
+        self.assert_detected("POST /me/library/{id}/preferences [library_actions::browser_preferences]: missing actor-bound scoped repository call")
+
+    def test_library_favorite_cannot_overwrite_reading_state(self):
+        self.mutate("crates/reading/src/repositories/library/shelf.rs",
+                    "ELSE li.reading_state END", "ELSE NULL END",
+                    start="async fn set_shelf_fields(")
+        self.assert_detected("POST /me/library/{id}/preferences [library_actions::browser_preferences]: missing actor-bound scoped repository call")
+
+    def test_library_favorite_requires_session_bound_delegate(self):
+        self.mutate("crates/reading/src/repositories/library/shelf.rs",
+                    "session_digest,\n            book_id,",
+                    "&[0; 32],\n            book_id,",
+                    start="pub async fn set_shelf_favorite(")
+        self.assert_detected("POST /me/library/{id}/preferences [library_actions::browser_preferences]: missing actor-bound scoped repository call")
+
     def test_library_preferences_require_live_session(self):
         self.mutate("crates/reading/src/repositories/library/shelf.rs",
                     "sess.revoked_at IS NULL", "TRUE",
-                    start="pub async fn set_shelf_preference(")
+                    start="async fn set_shelf_fields(")
         self.assert_detected("POST /me/library/{id}/preferences [library_actions::browser_preferences]: missing actor-bound scoped repository call")
 
     def test_library_preferences_require_eligibility(self):
         self.mutate("crates/reading/src/repositories/library/shelf.rs",
                     "shelf_eligibility!()", '"AND TRUE"',
-                    start="pub async fn set_shelf_preference(")
+                    start="async fn set_shelf_fields(")
         self.assert_detected("POST /me/library/{id}/preferences [library_actions::browser_preferences]: missing actor-bound scoped repository call")
 
     def test_refund_rejection_requires_live_role(self):
@@ -648,6 +667,48 @@ class RilGovernanceTests(unittest.TestCase):
             "layer_checkout_api::charge(\n        &state,\n        actor,",
             "layer_checkout_api::charge(\n        &state,\n        7,",
             start="pub(super) async fn buy_form(",
+        )
+        self.assert_detected("missing actor-bound scoped repository call")
+
+    def test_team_publication_requires_actor_bound_owner(self):
+        self.mutate(
+            "crates/web/src/auth/teams/publication.rs",
+            ".set_team_public(actor, &digest, team_id, public)",
+            ".set_team_public(7, &digest, team_id, public)",
+        )
+        self.assert_detected("missing actor-bound scoped repository call")
+
+    def test_team_publication_requires_book_owner(self):
+        self.mutate(
+            "crates/books/src/repositories/translation_team_publication.rs",
+            "WHERE b.id=$2 AND b.owner_user_id=$1",
+            "WHERE b.id=$2",
+        )
+        self.assert_detected("missing actor-bound scoped repository call")
+
+    def test_layer_feedback_rejects_unbound_actor(self):
+        self.mutate(
+            "crates/web/src/auth/layer_storefront.rs",
+            ".save_rating(actor, &digest, layer.get(), score)",
+            ".save_rating(7, &digest, layer.get(), score)",
+            start="pub(super) async fn feedback_form(",
+        )
+        self.assert_detected("missing actor-bound scoped repository call")
+
+    def test_layer_feedback_rejects_unbound_digest(self):
+        self.mutate(
+            "crates/web/src/auth/layer_storefront.rs",
+            ".add_comment(actor, &digest, layer.get(), body, key)",
+            ".add_comment(actor, &[0; 32], layer.get(), body, key)",
+            start="pub(super) async fn feedback_form(",
+        )
+        self.assert_detected("missing actor-bound scoped repository call")
+
+    def test_layer_feedback_rejects_unscoped_moderation(self):
+        self.mutate(
+            "crates/commerce/src/repositories/layer_feedback.rs",
+            "AND (author_user_id=$3 OR $3=$4)",
+            "AND TRUE",
         )
         self.assert_detected("missing actor-bound scoped repository call")
 

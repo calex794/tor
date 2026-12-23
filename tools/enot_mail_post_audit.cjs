@@ -1,4 +1,5 @@
 'use strict';
+const { manualVisualReviewEnabled } = require('./manual_visual_review.cjs');
 // Visual replay of HTML already returned by two successful loopback fixture POSTs.
 // No HTML, credentials, or form values are printed or written as artifacts.
 const assert=require('node:assert/strict');
@@ -57,7 +58,7 @@ async function main(){
           });
           assert.ok(fits,'mail activation must fit the viewport at '+width);
           const filename='enot-success-post-'+kind+routePath.replaceAll('/','-')+'.png';
-          await page.screenshot({path:path.join(out,filename),fullPage:false,
+          if (manualVisualReviewEnabled()) await page.screenshot({path:path.join(out,filename),fullPage:false,
             mask:[page.locator('input:not([type=hidden])')],animations:'disabled',timeout:5000});
         }
       }finally{await page.close();}

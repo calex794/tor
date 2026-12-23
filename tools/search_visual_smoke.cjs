@@ -1,8 +1,10 @@
+const { manualVisualReviewEnabled } = require('./manual_visual_review.cjs');
 // F-03: real Chromium owner publication -> anonymous search -> PG revocation.
 // This script intentionally refuses to modify anything except disposable tor_ci.
 const { chromium } = require('playwright');
 const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
+const { randomBytes } = require('node:crypto');
 const path = require('node:path');
 const { approvePendingBookForIsolatedCi } = require('./site_moderation_ci.cjs');
 const base = 'http://127.0.0.1:3098';
@@ -97,6 +99,12 @@ async function search(page, { q = '', genre = '', language = '', tag = '', fando
     assert(direct && direct.status() === 200, 'direct catalog filter HTTP failed');
   }
   assert(new URL(page.url()).pathname === '/catalog', 'search navigation failed');
+  if (page.viewportSize().width >= 821) {
+    const gap = await page.locator('.catalog-v5__layout').evaluate(layout =>
+      layout.querySelector('.catalog-v5__results').getBoundingClientRect().top -
+      layout.querySelector('.catalog-v5__toolbar').getBoundingClientRect().bottom);
+    assert(gap >= -1 && gap <= 16, 'V5 gap between search and filtered results: ' + gap);
+  }
 }
 async function snapshot(page, name) {
   const x = await page.evaluate(() => ({
@@ -108,7 +116,7 @@ async function snapshot(page, name) {
     name + ': horizontal overflow ' + JSON.stringify(x));
   assert(await page.getByRole('heading', { name: 'Каталог', exact: true }).isVisible(),
     name + ': missing catalog heading');
-  await page.screenshot({ path: path.join(shots, 'search-' + name + '.png'), fullPage: true });
+  if (manualVisualReviewEnabled()) await page.screenshot({ path: path.join(shots, 'search-' + name + '.png'), fullPage: true });
 }
 // SEARCH-V2.1: verify the approved shared shell on the actual SSR page.
 async function assertHeaderContrast(page, viewport) {
@@ -195,7 +203,7 @@ async function verifyQuickSearch(page, id, viewport, expected) {
     await input.press('ArrowDown');
     assert(await panel.locator('[aria-selected="true"]').count() === 1,
       viewport + ': quick keyboard selection missing');
-    await page.screenshot({ path: path.join(shots, 'search-quick-' + viewport + '.png') });
+    if (manualVisualReviewEnabled()) await page.screenshot({ path: path.join(shots, 'search-quick-' + viewport + '.png') });
   }
   await input.press('Escape');
   assert(await panel.isHidden(), viewport + ': Escape did not dismiss suggestions');
@@ -248,7 +256,7 @@ async function verifyOriginalBookCard(page, id, viewport) {
   assert(dimensions.container.right <= dimensions.viewport + 1,
     viewport + ': BookCard extends outside viewport');
 
-  await page.screenshot({
+  if (manualVisualReviewEnabled()) await page.screenshot({
     path: path.join(shots, 'newboo-book-card-' + viewport + '-light.png'),
     fullPage: true,
   });
@@ -260,7 +268,7 @@ async function verifyOriginalBookCard(page, id, viewport) {
   });
   assert(dark !== dimensions.coverColor,
     viewport + ': NEwBOO BookCard dark background tokens not applied');
-  await page.screenshot({
+  if (manualVisualReviewEnabled()) await page.screenshot({
     path: path.join(shots, 'newboo-book-card-' + viewport + '-dark.png'),
     fullPage: true,
   });
@@ -296,7 +304,7 @@ async function discoveryToMeaningfulRead(browser, viewport, width, height, bookI
       viewport + ': anonymous sample must not create trusted completion');
     assert(pg('SELECT count(*) FROM reader_chapter_completions WHERE chapter_id=' + chapterId) === '0',
       viewport + ': chapter GET was misclassified as meaningful reading');
-    await reader.screenshot({
+    if (manualVisualReviewEnabled()) await reader.screenshot({
       path: path.join(shots, 'loop-02-' + viewport + '-public-sample.png'),
       fullPage: true,
     });
@@ -322,7 +330,7 @@ async function discoveryToMeaningfulRead(browser, viewport, width, height, bookI
         current.searchParams.get('next') === privatePath;
     });
     const email = 'loop2.reader.' + viewport + '.' + Date.now() + '@example.test';
-    const password = 'DiscoveryReader2026Pass';
+    const password = randomBytes(24).toString('base64url');
     await reader.getByLabel('Электронная почта').fill(email);
     await reader.getByLabel('Пароль (12–128 символов)').fill(password);
     await reader.getByRole('button', { name: 'Создать учётную запись' }).click();
@@ -389,7 +397,7 @@ async function draftBook(page, viewport) {
   const title = 'Книга поиска F03 ' + viewport;
   await page.goto(base + '/register');
   await page.getByLabel('Электронная почта').fill('f03.browser.' + viewport + '@example.test');
-  await page.getByLabel('Пароль (12–128 символов)').fill('SearchBrowserPassword2026');
+  await page.getByLabel('Пароль (12–128 символов)').fill(randomBytes(24).toString('base64url'));
   await page.getByRole('button', { name: 'Создать учётную запись' }).click();
   await page.waitForURL('**/me');
 

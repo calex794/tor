@@ -4,13 +4,9 @@ const {chromium} = require('playwright');
 const {execFileSync} = require('node:child_process');
 const {randomBytes} = require('node:crypto');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
-const preview = require('./ci_browser_preview.cjs');
 
 const db = process.env.COLLECTION_RETIREMENT_APP_DATABASE_URL;
 const base = process.env.TOR_AUDIENCE_BASE || 'http://127.0.0.1:3108';
-const shots = process.env.TOR_AUDIENCE_SHOTS || '/tmp/audience-browser-shots';
 assert.match(base, /^http:\/\/127\.0\.0\.1:\d+$/);
 function sql(statement) {
   return execFileSync('psql', ['-X','-A','-t','-q','-v','ON_ERROR_STOP=1',
@@ -35,7 +31,6 @@ const booksPath = '/odmen/audience/books?days=7&genre='+encodeURIComponent(commo
 const groupsPath = '/odmen/audience/groups?days=7&kind=genres';
 const email = 'retirement-browser-'+randomBytes(8).toString('hex')+'@example.invalid';
 let browser, user;
-fs.mkdirSync(shots, {recursive:true});
 
 async function privateResponse(response, status=200) {
   assert.equal(response.status(), status);
@@ -80,8 +75,6 @@ async function proof(page, name, target) {
   assert.ok(!html.includes(email));
   assert.ok(!html.includes('subject_id'));
   assert.ok(!html.includes('session_digest'));
-  await page.screenshot({path:path.join(shots,name+'.png'),fullPage:true,animations:'disabled'});
-  await preview(page,name);
 }
 async function denied(page, status) {
   for (const route of paths) {

@@ -2426,7 +2426,44 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
                 r"\bcharge\s*\(\s*&state\s*,\s*actor\s*,",
         }
         layer_pattern = layer_delegates.get(admin_key)
-        if collection_detail:
+        if admin_key == ("POST", "/layers/{layer_id}/feedback", "feedback_form"):
+            # Feedback is not a payment or a verified-buyer grant. Require
+            # all three mutations to bind the same authenticated session
+            # and prove the reviewed guarded repository, not a policy label.
+            feedback_repo = _strip_comments(_production(
+                (root / "crates/commerce/src/repositories/layer_feedback.rs")
+                .read_text(encoding="utf-8")))
+            compact_body = re.sub(r"\s+", "", body)
+            compact_repo = re.sub(r"\s+", "", feedback_repo)
+            scoped = (
+                entry["source"] == "crates/web/src/auth/layer_storefront.rs"
+                and policy == "scoped"
+                and all(marker in compact_body for marker in (
+                    "session_user(&state,&headers).await",
+                    "state.cookies.session_token(&headers)",
+                    "session_token_digest(&token)",
+                    "PgLayerFeedback::new(state.accounts.pool().clone())",
+                    ".save_rating(actor,&digest,layer.get(),score).await",
+                    ".add_comment(actor,&digest,layer.get(),body,key).await",
+                    ".delete_comment(actor,&digest,layer.get(),comment).await",
+                ))
+                and compact_repo.count("self.guard(actor,digest,layer).await?") == 3
+                and all(marker in feedback_repo for marker in (
+                    "u.id=$1 AND s.token_hash=$2::bytea AND u.account_state='active'",
+                    "s.revoked_at IS NULL AND s.expires_at>now()",
+                    "FOR UPDATE OF u FOR SHARE OF s",
+                    ".bind(actor)",
+                    ".bind(digest.as_slice())",
+                    "l.status='active'",
+                    "b.visibility='public' AND b.visibility_status='active'",
+                    "NOT b.admin_hold AND NOT b.is_deleted",
+                    "user_level_grants",
+                    "g.is_active",
+                    "AND v.id=$3 FOR SHARE OF l",
+                    "AND (author_user_id=$3 OR $3=$4)",
+                ))
+            )
+        elif collection_detail:
             scoped = collection_detail_guarded
         elif _layer_asset_binding(entry):
             reader = functions.get("read", "")
@@ -2593,6 +2630,37 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
                 and "session_token_digest(&token)" in evidence
                 and "session_actor(&digest)" in evidence
             )
+        elif (entry["source"] == "crates/web/src/auth/teams.rs"
+              and entry["handler"] == "publication::save"
+              and entry["template"] == "/me/teams/{id}/publication"):
+            publication_repo = _strip_comments(_production(
+                (root / "crates/books/src/repositories/translation_team_publication.rs")
+                .read_text(encoding="utf-8")))
+            compact_body = re.sub(r"\s+", "", body)
+            compact_repo = re.sub(r"\s+", "", publication_repo)
+            scoped = (
+                policy == "scoped" and entry["method"] == "POST"
+                and all(marker in compact_body for marker in (
+                    "s.cookies.session_token(&headers)",
+                    "session_token_digest(&token)",
+                    "s.accounts.active_session_user(&digest).await",
+                    ".set_team_public(actor,&digest,team_id,public).await",
+                    ".set_book_credit(actor,&digest,team_id,book,public).await",
+                ))
+                and compact_repo.count("self.live_transaction(actor,digest).await?") == 2
+                and all(marker in publication_repo for marker in (
+                    "u.id=$1 AND u.account_state='active' AND s.token_hash=$2::bytea",
+                    "s.revoked_at IS NULL AND s.expires_at>now() FOR SHARE OF u,s",
+                    "WHERE id=$2 AND owner_user_id=$1",
+                    "m.team_id=t.id AND m.user_id=$1",
+                    "WHERE b.id=$2 AND b.owner_user_id=$1",
+                    "m.user_id=$1 AND m.role='owner' AND m.is_active",
+                    "FOR UPDATE OF b",
+                    "WHERE team_id=$2 AND book_id=$3 AND is_active",
+                    ".bind(actor)",
+                    ".bind(digest.as_slice())",
+                ))
+            )
         elif entry["source"] == "crates/web/src/auth/teams.rs":
             # A-04: the verified session actor is bound to one Team service.
             # Check the reviewed service source as well as each HTTP caller:
@@ -2701,25 +2769,41 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
             # Bind the actual session, actor, bookmark, and eligibility predicate.
             repo = _production((root / "crates/reading/src/repositories/library/shelf.rs")
                                .read_text(encoding="utf-8"))
-            # _functions recognizes free functions at column zero. Normalize
-            # this reviewed impl declaration only, not the method's body.
+            # Both preference variants delegate to the same guarded UPDATE.
+            # Resolve only these reviewed impl methods, not arbitrary delegates.
             repo = _strip_comments(repo)
             method_source = re.sub(
-                r"(?m)^    (?=pub async fn set_shelf_preference\s*\()",
+                r"(?m)^    (?=(?:pub )?async fn (?:set_shelf_preference|set_shelf_favorite|set_shelf_fields)\s*\()",
                 "", repo,
             )
-            mutation = _functions(method_source).get("set_shelf_preference", "")
+            methods = _functions(method_source)
+            preference_write = methods.get("set_shelf_preference", "")
+            favorite_write = methods.get("set_shelf_favorite", "")
+            mutation = methods.get("set_shelf_fields", "")
             scoped = (
                 policy == "scoped"
                 and _contains_scoped_call(body, {"set_shelf_preference"})
+                and _contains_scoped_call(body, {"set_shelf_favorite"})
                 and all(marker in body for marker in (
                     "session_user(&state, &headers).await",
                     "state.cookies.session_token(&headers)",
                     "session_token_digest(&token)",
                     ".set_shelf_preference(actor, &digest, book_id, preference)",
+                    ".set_shelf_favorite(actor, &digest, book_id, favorite)",
                 ))
+                and re.search(
+                    r"self\.set_shelf_fields\(\s*user_id,\s*session_digest,\s*book_id,\s*preference,\s*true\s*,?\s*\)\s*\.await",
+                    preference_write,
+                ) is not None
+                and re.search(
+                    r"self\.set_shelf_fields\(\s*user_id,\s*session_digest,\s*book_id,\s*ShelfPreference\s*\{\s*state:\s*None,\s*favorite,\s*\},\s*false\s*,?\s*\)\s*\.await",
+                    favorite_write,
+                ) is not None
                 and all(marker in mutation for marker in (
-                    "UPDATE reader_library_items li SET reading_state=$4,favorite=$5",
+                    "UPDATE reader_library_items li",
+                    "SET reading_state=CASE WHEN $6 THEN $4 ELSE li.reading_state END,favorite=$5",
+                    ".bind(preference.state.map(ShelfState::as_str))",
+                    ".bind(preference.favorite)", ".bind(update_state)",
                     "WHERE li.user_id=$1 AND li.book_id=$2 AND b.id=li.book_id",
                     "u.id=li.user_id AND u.account_state='active'",
                     "shelf_eligibility!()",

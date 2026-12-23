@@ -1678,6 +1678,16 @@ img.home-spotlight-card__cover {
 .tor-collection-tile :is(h2,h3) a { color: var(--text-main); text-decoration: none; }
 .tor-collection-tile p { margin: 8px 0 0; white-space: pre-wrap; color: var(--text-muted); }
 .tor-collection-tile .ui-button { max-width: 100%; white-space: normal; }
+.tor-profile .tor-profile-card { display: grid; grid-template-columns: 90px minmax(0,1fr); align-items: center; gap: 12px; }
+.tor-profile-card__fan { display: flex; align-items: center; min-width: 0; min-height: 84px; padding: 3px; }
+.tor-profile-card__cover { flex: 0 0 52px; width: 52px; margin-left: -17px; transform: rotate(4deg); }
+.tor-profile-card__cover:first-child { margin-left: 0; transform: rotate(-4deg); }
+.tor-profile-card__cover .book-mini-card__cover { width: 100%; box-shadow: 0 3px 8px rgba(0,0,0,.12); }
+.tor-profile-card__cover .book-mini-card__cover span { font-size: 9px; }
+.tor-profile-card__empty-cover { display: grid; place-items: center; width: 58px; height: 82px; border: 1px solid var(--border-color); border-radius: 6px; background: var(--bg-secondary); font-size: 11px; color: var(--text-muted); }
+.tor-profile-card__copy { min-width: 0; }
+.tor-profile-card__copy h3 { overflow-wrap: anywhere; }
+.tor-profile-card__copy .tor-public-meta-row { flex-wrap: wrap; font-size: 12px; font-variant-numeric: tabular-nums; }
 .tor-collection-index .tor-collection-list { margin: 12px 0 18px; }
 @media (max-width: 600px) {
   .tor-public-surface .tor-profile-hero { grid-template-columns: 68px minmax(0,1fr); }

@@ -1,5 +1,5 @@
 //! Native controls for explicit private shelf labels; no independent SQL.
-use super::{book_art, deletion_notice, escape_html};
+use super::{card_metadata, deletion_notice, escape_html};
 use crate::pages::public_catalog::encode_search_term;
 use std::{collections::HashMap, fmt::Write};
 use tor_reading::services::library::{
@@ -128,8 +128,17 @@ pub(super) fn filter_form(shelf: ShelfView<'_>) -> String {
             shelf.limit
         )
     };
+    // Native disclosure works with the private script-src 'none' policy.
+    // Keep active search, age, status and non-default sort visible.
+    let open = if shelf.filter.is_active() || shelf.filter.order() != ShelfOrder::Newest {
+        " open"
+    } else {
+        ""
+    };
     format!(
-        r#"<form class="library-v10__shelf-filter" method="get" action="/me/library" aria-label="Фильтры сохранённых книг">
+        r#"<details class="library-v10__filter-panel"{open}>
+        <summary>Поиск и фильтры <span class="library-v10__page-count">Показано на странице: {count}{more}</span></summary>
+        <form class="library-v10__shelf-filter" method="get" action="/me/library" aria-label="Фильтры сохранённых книг">
         <input type="hidden" name="view" value="saved">{limit}
         <label>Поиск в библиотеке<input type="search" name="shelf_q" maxlength="80" value="{query}" placeholder="Название книги"></label>
         <label>Личный статус<select name="shelf_state">{options}</select></label>
@@ -137,7 +146,7 @@ pub(super) fn filter_form(shelf: ShelfView<'_>) -> String {
         <label>Сортировка<select name="shelf_sort">{orders}</select></label>
         <label class="library-v10__check"><input type="checkbox" name="shelf_favorite" value="1"{checked}> Только избранное</label>
         <div class="library-v10__filter-actions"><button class="button button--small" type="submit">Найти</button><a href="/me/library?view=saved">Сбросить</a></div>
-        <p class="library-v10__page-count">Показано на странице: {count}{more}</p></form>"#
+        </form></details>"#
     )
 }
 
@@ -193,10 +202,23 @@ pub(super) fn saved_cards(
             } else {
                 format!("<h3><a href=\"/books/{}\">{title}</a></h3>", book.book_id)
             };
-            let art = book_art(
+            let eligible = !book.ordinary_deleted && !book.pending_deletion;
+            let controls = shelf
+                .filter(|_| eligible)
+                .and_then(|shelf| shelf.page.preferences.get(&book.book_id))
+                .map_or_else(String::new, |preference| {
+                    card_metadata::cover_actions(book.book_id, preference.favorite, csrf)
+                });
+            let art = card_metadata::book_art_with_controls(
+                book.book_id,
+                eligible,
+                confirmed_covers,
+                &controls,
+            );
+            let meta = card_metadata::marker(
                 book.book_id,
                 !book.ordinary_deleted && !book.pending_deletion,
-                confirmed_covers,
+                shelf.is_some(),
             );
             let progress = shelf
                 .and_then(|shelf| shelf.progress.get(&book.book_id))
@@ -212,7 +234,7 @@ pub(super) fn saved_cards(
             });
             write!(
                 saved_html,
-                "<article class=\"library-shelf-card\">{art}<div class=\"library-shelf-card__body\">{title_view}{state}{progress}<a href=\"/me/library/{}/saved\">Сохранённые главы</a>{preferences}</div><form method=\"post\" action=\"/me/library/{}/remove\"><input type=\"hidden\" name=\"csrf_token\" value=\"{token}\"><button class=\"library-remove\" type=\"submit\">Убрать из библиотеки</button></form></article>",
+                "<article class=\"library-shelf-card\">{art}<div class=\"library-shelf-card__body\">{title_view}{state}{meta}{progress}<a href=\"/me/library/{}/saved\">Сохранённые главы</a>{preferences}</div><form method=\"post\" action=\"/me/library/{}/remove\"><input type=\"hidden\" name=\"csrf_token\" value=\"{token}\"><button class=\"library-remove\" type=\"submit\">Убрать из библиотеки</button></form></article>",
                 book.book_id, book.book_id
             )
             .expect("writing saved book");
@@ -260,6 +282,19 @@ mod tests {
         assert!(html.contains("value=\"paused\" selected"));
         assert!(html.contains("name=\"shelf_favorite\" value=\"1\" checked"));
         assert!(html.contains("Показано на странице: 0"));
+        assert!(html.contains(r#"<details class="library-v10__filter-panel" open>"#));
+        let default_filter = ShelfFilter::parse(None, None, None).unwrap();
+        let collapsed = filter_form(ShelfView {
+            page: &page,
+            filter: &default_filter,
+            limit: 30,
+            age_access: CatalogAgeAccess::default(),
+            progress: &HashMap::new(),
+        });
+        assert!(collapsed.contains(r#"<details class="library-v10__filter-panel">"#));
+        assert!(collapsed.contains("Поиск и фильтры"));
+        assert!(collapsed.contains("Показано на странице: 0"));
+        assert!(!collapsed.contains(r#"<details class="library-v10__filter-panel" open>"#));
         assert!(!html.contains(r#"value="adult""#));
         assert!(!html.contains(r#"value="pro_adult""#));
         let filter = filter.with_options(Some("adult"), Some("title")).unwrap();

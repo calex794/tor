@@ -49,7 +49,7 @@ fn taxonomy(out: &mut String, label: &str, values: &[String]) {
     out.push_str("</div>");
 }
 
-fn public_handle(handle: &str) -> bool {
+pub(super) fn public_handle(handle: &str) -> bool {
     (3..=32).contains(&handle.len())
         && handle
             .bytes()

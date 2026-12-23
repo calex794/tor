@@ -209,7 +209,6 @@ async function checkSeriesLayout(table, width) {
       assert.match(await hours.innerText(), /час.*сохран|сохран.*час/);
       assert.ok(!(await hours.innerText()).includes('999999'), 'private-page category excluded');
       await adminPage.getByTestId('audience-observed').scrollIntoViewIfNeeded();
-      await adminPage.screenshot({path:path.join(shots,`audience-observed-${width}.png`)});
       await adminPage.getByTestId('audience-observed-table').locator('xpath=ancestor::details').locator('summary').click();
       const current=adminPage.locator(`[data-observed-hour="${observedHistory.current}"] td`);
       assert.equal((await current.nth(1).innerText()).trim(),'5');
@@ -218,16 +217,13 @@ async function checkSeriesLayout(table, width) {
       assert.ok(await adminPage.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
       await checkSeriesLayout(adminPage.getByTestId('audience-observed-table'), width);
       await adminPage.getByTestId('audience-observed-table').scrollIntoViewIfNeeded();
-      await adminPage.screenshot({path:path.join(shots,`audience-observed-table-${width}.png`)});
       await hours.scrollIntoViewIfNeeded();
-      await adminPage.screenshot({path:path.join(shots,`audience-hours-${width}.png`)});
       await hours.getByText('Все часы и категории',{exact:true}).click();
       assert.ok(await adminPage.getByTestId('audience-hours-table').isVisible());
       await checkFixtureCells(adminPage,history);
       assert.ok(await adminPage.evaluate(() => document.documentElement.scrollWidth<=innerWidth+1), 'hour table must scroll inside its own container');
       await checkSeriesLayout(adminPage.getByTestId('audience-hours-table'), width);
       await adminPage.getByTestId('audience-hours-table').scrollIntoViewIfNeeded();
-      await adminPage.screenshot({path:path.join(shots,`audience-hours-table-${width}.png`)});
       await checkSeriesLayout(adminPage.getByTestId('audience-observed-week'), width);
       if (width === 390) {
         for (const extra of [320,768]) {

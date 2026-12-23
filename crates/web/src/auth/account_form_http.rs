@@ -373,6 +373,7 @@ pub(super) async fn register(
         .await
     {
         Ok(user_id) => {
+            crate::admission::verified(digest, Some(user_id));
             // The pending event is already committed with the account. A failure
             // here must not lose attribution or turn a valid signup into an error.
             let referrals = state.referrals.clone();
@@ -561,6 +562,7 @@ pub(super) async fn login(
             return login_storage_error(LoginOutcome::SessionUnavailable);
         }
     }
+    crate::admission::verified(digest, Some(user.id));
     // Only an explicitly allowed local destination is accepted; otherwise /me.
     observed.report(auth_observation::Outcome::Success, Some(user.id));
     observability::record_login_outcome(LoginOutcome::Success);

@@ -2,9 +2,8 @@
 from __future__ import annotations
 
 from collections import Counter, defaultdict
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 import json
-import math
 import re
 
 FIELDS = {"ts", "class", "route", "method", "allowed", "status", "limit",
@@ -60,29 +59,106 @@ def parse_record(line):
         return None
 
 
-def _latency(values):
-    if not values:
-        return None
-    values.sort()
-    return {"samples": len(values), "p95_ms": values[math.ceil(.95 * len(values)) - 1],
-            "max_ms": values[-1]}
+class MinuteWindow:
+    """Bounded UTC buckets. Empty minutes cannot prove either loss or inactivity."""
+
+    def __init__(self, now, minutes):
+        if now.tzinfo is None or not 1 <= minutes <= 1440:
+            raise ValueError("invalid window")
+        self.end = now.astimezone(timezone.utc)
+        self.start = self.end - timedelta(minutes=minutes)
+        self.buckets = defaultdict(Counter)
+        self.invalid = self.outside = self.examined = 0
+        self.before_start = False
+
+    def accept(self, row):
+        self.examined += 1
+        if row is None:
+            self.invalid += 1
+            return None
+        stamp = row["ts"]
+        if not self.start <= stamp <= self.end:
+            self.outside += 1
+            self.before_start |= stamp < self.start
+            return None
+        minute = stamp.astimezone(timezone.utc).replace(second=0, microsecond=0)
+        data = self.buckets[minute]
+        status = int(row["status"])
+        limiter = row.get("limit", row.get("limiter"))
+        data["requests"] += 1
+        data["http_429"] += int(status == 429)
+        data["http_5xx"] += int(status >= 500)
+        data["would_reject"] += int(limiter == "REJECTED_DRY_RUN")
+        data["rejected"] += int(limiter == "REJECTED")
+        return data
+
+    def report(self):
+        minute = self.start.replace(second=0, microsecond=0)
+        missing = []
+        while minute < self.end:
+            if (minute >= self.start and minute + timedelta(minutes=1) <= self.end
+                    and minute not in self.buckets):
+                missing.append(minute.isoformat())
+            minute += timedelta(minutes=1)
+        return {
+            "invalid_lines": self.invalid, "outside_window": self.outside,
+            "coverage": {
+                "examined_lines": self.examined,
+                "from_utc": self.start.isoformat(), "to_utc": self.end.isoformat(),
+                "observed_before_start": self.before_start,
+                "empty_full_minutes_utc": missing,
+                "input_truncated_by_report": False,
+                "note": "Empty minutes may be idle. Counts cover only the supplied files.",
+            },
+            "per_minute": [{"minute_utc": key.isoformat(), **self.buckets[key]}
+                           for key in sorted(self.buckets)],
+        }
+
+
+class Latency:
+    """Exact order statistic unless too many distinct millisecond values occur."""
+
+    MAX_VALUES = 4096
+
+    def __init__(self):
+        self.samples = self.maximum = 0
+        self.values = Counter()
+        self.overflow = False
+
+    def add(self, ms):
+        self.samples += 1
+        self.maximum = max(self.maximum, ms)
+        if len(self.values) < self.MAX_VALUES or ms in self.values:
+            self.values[ms] += 1
+        else:
+            self.overflow = True
+
+    def report(self):
+        if not self.samples:
+            return None
+        result = {"samples": self.samples, "max_ms": self.maximum, "p95_ms": None}
+        if self.overflow:
+            result["p95_unavailable"] = "distinct_value_limit"
+            return result
+        target = (95 * self.samples + 99) // 100
+        for ms in sorted(self.values):
+            target -= self.values[ms]
+            if target <= 0:
+                result["p95_ms"] = ms
+                break
+        return result
 
 
 def summarize_edge(lines, *, now, minutes=15):
-    if now.tzinfo is None or not 1 <= minutes <= 1440:
-        raise ValueError("invalid window")
-    lower = now - timedelta(minutes=minutes)
+    window = MinuteWindow(now, minutes)
     classes, statuses, limits, routes = (Counter() for _ in range(4))
-    times, upstream = defaultdict(list), defaultdict(list)
+    times, upstream = defaultdict(Latency), defaultdict(Latency)
     totals = defaultdict(Counter)
-    invalid = outside = forwarded_denial = 0
+    forwarded_denial = 0
     for line in lines:
         row = parse_record(line)
-        if row is None:
-            invalid += 1
-            continue
-        if not lower <= row["ts"] <= now:
-            outside += 1
+        minute = window.accept(row)
+        if minute is None:
             continue
         group, kind = row["route"], row["class"]
         classes[kind] += 1
@@ -96,18 +172,21 @@ def summarize_edge(lines, *, now, minutes=15):
         stats["rejected"] += int(row["limit"] == "REJECTED")
         reached = row["upstream_status"] not in {"", "-"} or row["upstream_ms"] is not None
         stats["upstream"] += int(reached)
-        forwarded_denial += int(row["allowed"] == "0" and reached)
-        times[kind].append(row["ms"])
+        forwarded = int(row["allowed"] == "0" and reached)
+        forwarded_denial += forwarded
+        minute["forwarded_denials"] += forwarded
+        minute["scanner_candidates"] += int(kind == "scanner_candidate")
+        times[kind].add(row["ms"])
         if row["upstream_ms"] is not None:
-            upstream[kind].append(row["upstream_ms"])
+            upstream[kind].add(row["upstream_ms"])
     return {
         "schema": "tor.edge_window.v1", "minutes": minutes,
-        "requests": sum(classes.values()), "invalid_lines": invalid,
-        "outside_window": outside, "forwarded_denials": forwarded_denial,
+        "requests": sum(classes.values()), "forwarded_denials": forwarded_denial,
+        **window.report(),
         "route_groups": dict(routes), "statuses": dict(statuses),
         "limiter_results": dict(limits),
         "classes": {key: {"requests": classes[key], **totals[key],
-                          "request_time": _latency(times[key]),
-                          "upstream_time": _latency(upstream[key])}
+                          "request_time": times[key].report(),
+                          "upstream_time": upstream[key].report()}
                     for key in sorted(classes)},
     }

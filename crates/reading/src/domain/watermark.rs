@@ -350,8 +350,8 @@ impl Evidence {
             return None;
         }
         let mut result = PairComparison::default();
-        for index in 0..self.planned {
-            match self.bits[index] {
+        for (index, &bit) in self.bits[..self.planned].iter().enumerate() {
+            match bit {
                 BitEvidence::Unknown => result.erased += 1,
                 BitEvidence::Conflict => result.conflicting += 1,
                 BitEvidence::Zero if !fingerprint.bit(index) => result.matching += 1,

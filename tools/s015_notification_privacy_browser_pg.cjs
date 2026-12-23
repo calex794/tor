@@ -1,3 +1,4 @@
+const { manualVisualReviewEnabled } = require('./manual_visual_review.cjs');
 // S015: live notification privacy with a real worker, PostgreSQL and Chromium.
 const assert = require('node:assert/strict');
 const path = require('node:path');
@@ -114,7 +115,7 @@ SELECT :'book_id' || ':' || :'chapter_id';`, values).split(':');
   await hidden();
   fixture("UPDATE books SET access_level='basic' WHERE id=:'book';", bookValues);
   await restored();
-  await reader.page.screenshot({ path: path.join(out, 's015-notification-restored-' + name + '.png'), fullPage: true });
+  if (manualVisualReviewEnabled()) await reader.page.screenshot({ path: path.join(out, 's015-notification-restored-' + name + '.png'), fullPage: true });
   assert.equal((await post(reader, saved)).status(), 303);
   assert.equal((await author.context.request.post(base + '/users/' + reader.id + '/unfriend', {
     form: { csrf_token: authorCsrf }, headers: { Origin: base }, maxRedirects: 0,

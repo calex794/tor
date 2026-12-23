@@ -3,20 +3,16 @@
 // Synthetic historical aggregates/ACKs exercise presentation, not past traffic.
 const {chromium} = require('playwright');
 const {execFileSync} = require('node:child_process');
-const {randomBytes,createHash} = require('node:crypto');
+const {randomBytes} = require('node:crypto');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
 const db = process.env.APP_URL || '';
 const base = process.env.TOR_AUDIENCE_BASE || 'http://127.0.0.1:3108';
-const shots = process.env.TOR_AUDIENCE_SHOTS || '/tmp/audience-health-shots';
 const parsed = new URL(db);
 if (parsed.protocol !== 'postgresql:' || parsed.hostname !== '127.0.0.1'
     || parsed.port !== '5432' || parsed.pathname !== '/tor_ci'
     || !/^http:\/\/127\.0\.0\.1:\d+$/.test(base)) {
   throw new Error('HTML health browser acceptance requires disposable loopback tor_ci');
 }
-fs.mkdirSync(shots,{recursive:true});
 function sql(statement) {
   return execFileSync('psql',['-XAtq','-v','ON_ERROR_STOP=1','--dbname',db,'--command',statement],{
     encoding:'utf8',env:{...process.env,PGOPTIONS:'-c statement_timeout=5000 -c lock_timeout=2000'},
@@ -57,11 +53,10 @@ async function quality(page,current,previous,days=1) {
   assert.ok(bounds.current[1]<=Date.now()/1000);
   return bounds;
 }
-async function shot(page,name) {
+async function checkLayout(page) {
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),
     'health report must not overflow the viewport');
-  // Capture the same complete card in document coordinates, without the
-  // locator screenshot's scroll/actionability loop after viewport changes.
+  // Check the complete report in document coordinates without raster capture.
   const report=page.getByTestId('audience-durable-quality');
   await report.waitFor({state:'visible'});
   await page.evaluate(async()=>{await document.fonts.ready;});
@@ -77,17 +72,10 @@ async function shot(page,name) {
   assert.ok(await page.evaluate(({x,y,width,height})=>
     x+width<=document.documentElement.scrollWidth&&y+height<=document.documentElement.scrollHeight,clip),
     'complete report must fit in the document');
-  const bytes=await page.screenshot({fullPage:true,clip,scale:'css'});
-  assert.equal(bytes.readUInt32BE(16),clip.width,'report screenshot width');
-  assert.equal(bytes.readUInt32BE(20),clip.height,'report screenshot height');
-  assert.deepEqual(await bounds(),before,'report changed during screenshot');
-  fs.writeFileSync(path.join(shots,name),bytes);
-  if (process.env.TOR_FLOW_EMIT_SCREENSHOTS==='1') {
-    console.log('FLOW_PNG_BEGIN '+JSON.stringify({name,sha256:createHash('sha256').update(bytes).digest('hex'),bytes:bytes.length}));
-    const encoded=bytes.toString('base64');
-    for(let i=0;i<encoded.length;i+=3000)console.log('FLOW_PNG_DATA '+encoded.slice(i,i+3000));
-    console.log('FLOW_PNG_END');
-  }
+  // This is a JavaScript-disabled page. Do not wait on animation frames:
+  // the browser may never deliver them in this context. Re-read the actual
+  // DOM bounds and report text after the document-fit assertion instead.
+  assert.deepEqual(await bounds(),before,'report layout must be stable across measurements');
 }
 (async()=>{
   const run=Date.now()+'-'+randomBytes(4).toString('hex');
@@ -126,7 +114,7 @@ async function shot(page,name) {
       await page.setViewportSize({width,height:width===390?844:900});
       await privateResponse(await page.reload());
       await quality(page,'unknown','unknown');
-      await shot(page,'audience-html-health-unknown-'+width+'.png');
+      await checkLayout(page);
     }
     // A fixture can certify all old hours, but an existing unresolved worker
     // overlapping them must still prevent a full state. Never rewrite that worker.
@@ -142,7 +130,7 @@ async function shot(page,name) {
       assert.equal(await total(page,'current'),'7');
       assert.equal(await total(page,'previous'),'0','empty fully acknowledged period can be zero');
       assert.equal((await page.locator('[data-health-period="previous"] [data-metric="html-confirmed-hours"]').innerText()).trim(),'24 из 24');
-      await shot(page,'audience-html-health-confirmed-'+width+'.png');
+      await checkLayout(page);
     }
     assert.equal(sql("SELECT generation,confirmed_ms,lease_until_ms,retired FROM ril_flow_health_epochs WHERE epoch="+epoch),before,
       'report GET must not advance a worker acknowledgement');

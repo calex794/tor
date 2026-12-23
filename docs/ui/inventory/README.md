@@ -33,3 +33,11 @@ authorized response resized to both widths. Their table headers, keyboard
 focus, scroll containment and differences between owner and administrator
 columns are checked in Chromium, including denial after administrator
 revocation. No account or role is added for these checks.
+
+## On-demand visual evidence
+
+The viewport capture registry records screenshots used for deliberate design review.
+Ordinary push/PR checks no longer produce these artifacts. For a fresh inventory,
+manually dispatch TOR integration CI with `visual_review=true`; alternatively
+run the appropriate dedicated manual visual suite. This is separate from release
+acceptance and does not deploy to the VPS. See [browser capture policy](../../infra/browser-capture-policy.md).
