@@ -105,7 +105,7 @@ GET	/mail/groups/{id}/messages	crates/web/src/auth/admin_mail_routes.rs	group_ma
 GET	/mail/{id}	crates/web/src/auth/admin_mail_routes.rs	mail::conversation	screen	GET /mail/{id}
 GET	/mail/{id}/messages	crates/web/src/auth/admin_mail_routes.rs	mail::poll	data	
 GET	/me	crates/web/src/auth.rs	account_home::show	screen	GET /me
-GET	/me/books	crates/web/src/auth.rs	author_books	screen	GET /me/books
+GET	/me/books	crates/web/src/auth.rs	layer_routes::author_books	screen	GET /me/books
 GET	/me/books/new	crates/web/src/auth.rs	book_registration_http::new_page	screen	GET /me/books/new
 GET	/me/books/title-suggestions	crates/web/src/auth.rs	book_title_suggestions::find	data	
 GET	/me/books/{book_id}/chapters/import-jobs/latest	crates/web/src/chapter_import_queue_http.rs	latest	data	

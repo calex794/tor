@@ -2866,6 +2866,21 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
             )
         elif (entry["source"] == "crates/web/src/auth.rs"
               and (entry["method"], entry["template"], entry["handler"], policy)
+              == ("GET", "/me/books", "layer_routes::author_books", "owner")):
+            # Search and pagination must never change the authenticated owner boundary.
+            repo = _production((root / "crates/books/src/repositories/postgres/owned_book_pages.rs")
+                               .read_text(encoding="utf-8"))
+            scoped = (
+                _contains_scoped_call(body, {"list_owned_books_page"})
+                and "session_user(&state, &headers).await" in body
+                and all(marker in repo for marker in (
+                    "WHERE b.owner_user_id=$1 AND NOT b.is_deleted AND NOT b.admin_hold",
+                    ".bind(user_id)", ".bind(search)", ".bind(filter)", ".bind(before)",
+                    "ORDER BY id DESC LIMIT $5",
+                ))
+            )
+        elif (entry["source"] == "crates/web/src/auth.rs"
+              and (entry["method"], entry["template"], entry["handler"], policy)
               == ("POST", "/me/books", "create_book", "owner")):
             # Follow only the create command helper, including the optional template branch.
             source = (root / "crates/web/src/auth/book_registration_http.rs").read_text(encoding="utf-8")
