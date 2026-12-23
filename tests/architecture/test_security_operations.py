@@ -271,6 +271,25 @@ class SecurityRelease(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             self.assertEqual(self.module.receive(io.BytesIO(b"\n1\nxarchive"), Path(temp)), b"")
 
+    def test_public_executable_directory_is_traversable_under_private_umask(self):
+        import stat
+        from unittest.mock import patch
+        path = self.root / "scripts"
+        old = os.umask(0o077)
+        try:
+            # CI is unprivileged; root ownership checks are covered on the VM.
+            with patch.object(self.module, "trusted",
+                              side_effect=lambda path, directory=False: path.lstat()):
+                self.module.root_dir(path)
+                self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o755)
+                private = self.root / "private"
+                self.module.root_dir(private, 0o700)
+                self.assertEqual(stat.S_IMODE(private.stat().st_mode), 0o700)
+                with self.assertRaises(self.module.Refused):
+                    self.module.root_dir(private)
+        finally:
+            os.umask(old)
+
     def test_optional_secret_only_in_real_update(self):
         workflow = (ROOT / ".github/workflows/tor-one-click-release.yml").read_text()
         update = (ROOT / ".github/workflows/tor-update-site.yml").read_text()

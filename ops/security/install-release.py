@@ -120,7 +120,11 @@ def root_dir(path, mode=0o755):
     if not os.path.lexists(path):
         trusted(path.parent, directory=True)
         path.mkdir(mode=mode)
-    trusted(path, directory=True)
+        # mkdir is affected by the root receiver's umask 077. Services must
+        # be able to traverse the public, immutable executable directories.
+        path.chmod(mode)
+    info = trusted(path, directory=True)
+    require(not mode & 0o001 or bool(info.st_mode & 0o001))
 
 
 def atomic_write(path, data, mode):
