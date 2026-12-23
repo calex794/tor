@@ -10,8 +10,8 @@ use axum::{
 use serde::Deserialize;
 use std::collections::HashSet;
 use tor_books::{
-    repositories::{cover_slots::PgCoverSlots, postgres::owned_book_pages::OwnedBooksPage},
-    services::authoring::AuthorError,
+    repositories::cover_slots::PgCoverSlots,
+    services::{authoring::AuthorError, owned_book_list::OwnedBooksPage},
 };
 use tor_commerce::{repositories::layers::PgLayers, services::layers::LayerService};
 use tor_contracts::paid_delivery::PositiveId;
