@@ -1,5 +1,6 @@
 'use strict';
 const { captureManualReview } = require('./manual_visual_review.cjs');
+const { assertShellGeometry } = require('./shared_shell_geometry.cjs');
 // Actual no-JS browser acceptance for REC/ATTN share controls and rollback.
 // Strictly isolated loopback tor_ci, no private-data export or live deployment.
 const {chromium} = require('playwright');
@@ -131,6 +132,7 @@ async function submit(page, button) {
         await page.setViewportSize({width, height: 900});
         for (const scheme of ['light', 'dark']) {
           await page.emulateMedia({colorScheme: scheme});
+          await assertShellGeometry(page, name + '/' + width + '/' + scheme, '.admin-shell__layout');
           const toggle = page.locator('#admin-workspace-nav-toggle');
           const compact = width <= 800;
           if (compact) {

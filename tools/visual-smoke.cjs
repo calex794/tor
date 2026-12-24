@@ -2,14 +2,21 @@ const { manualVisualReviewEnabled } = require('./manual_visual_review.cjs');
 const { chromium } = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
+const { assertShellGeometry, assertStableVerticalScroll } = require('./shared_shell_geometry.cjs');
 (async () => {
-  const browser = await chromium.launch({ headless: true });
+  const browser = await chromium.launch({ headless: true, ignoreDefaultArgs: ['--hide-scrollbars'] });
   const out = process.env.TOR_SCREENSHOT_DIR || 'screenshots';
   fs.mkdirSync(out, { recursive: true });
   try {
-    for (const [name, width, height] of [['desktop', 1440, 900], ['mobile', 390, 844]]) {
+    for (const [name, width, height] of [['desktop', 1440, 900], ['wide', 1920, 900], ['mobile', 390, 844]]) {
       const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1 });
-      for (const [label, url] of [['home','/'], ['catalog','/catalog'], ['book','/books/1'], ['login','/login']]) {
+      let previousShell;
+      for (const [label, url, shell] of [
+        ['home','/','.home-hero > .container'],
+        ['catalog','/catalog','.catalog-v5 > .container'],
+        ['book','/books/1','.book-detail-page__container'],
+        ['login','/login',null],
+      ]) {
         const response = await page.goto('http://127.0.0.1:3099' + url, { waitUntil: 'networkidle' });
         if (!response || response.status() !== 200) throw new Error(name + ': ' + url + ' HTTP != 200');
         if (!(await page.locator('h1').isVisible())) throw new Error(name + ': ' + url + ' missing visible h1');
@@ -20,6 +27,8 @@ const path = require('node:path');
           viewport: document.documentElement.clientWidth,
         }));
         if (dims.scroll > dims.viewport + 1) throw new Error(name + ': ' + url + ' horizontal overflow: ' + JSON.stringify(dims));
+        previousShell = await assertShellGeometry(page, name + ': ' + url, shell, previousShell);
+        if (label === 'login' && name !== 'mobile') await assertStableVerticalScroll(page, name);
         if (manualVisualReviewEnabled()) await page.screenshot({ path: path.join(out, name + '-' + label + '.png'), fullPage: true });
       }
       if (name === 'mobile') {

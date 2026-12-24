@@ -9,6 +9,7 @@ const base='http://127.0.0.1:3098';
 const honeypotBrowser=require('./a09_honeypot_browser.cjs');
 const emailConfirmationBrowser=require('./email_confirmation_browser.cjs');
 const {openAccountNavigation,closeAccountNavigation}=require('./workspace_navigation.cjs');
+const {assertShellGeometry}=require('./shared_shell_geometry.cjs');
 const password=randomBytes(24).toString('hex');
 const replacement=randomBytes(24).toString('hex');
 const nonce=Date.now().toString();
@@ -139,6 +140,24 @@ async function inspectTeamWorkspace(page, outsider, width, teamName) {
     assert.match(bobName,/^Читатель №[0-9a-f]{16}$/);
     assert.notEqual(await alice.page.locator('.me-role-card__value').innerText(),bobName);
     const second=await login(browser,email,password);
+    // Reproduce the reported short-library / tall-catalog navigation at equal viewport sizes.
+    const originalViewport=alice.page.viewportSize();
+    for (const width of [390, 1440, 1920]) {
+      await alice.page.setViewportSize({width,height:900});
+      let previousShell;
+      for (const [route,shell] of [
+        ['/catalog','.catalog-v5 > .container'],
+        ['/me/library','.library-shell'],
+        ['/me','.account-layout'],
+        ['/me/creators','.account-layout'],
+        ['/catalog','.catalog-v5 > .container'],
+      ]) {
+        const response=await alice.page.goto(base+route);
+        assert.equal(response.status(),200,route);
+        previousShell=await assertShellGeometry(alice.page,width+': '+route,shell,previousShell);
+      }
+    }
+    await alice.page.setViewportSize(originalViewport);
     for (const url of ['/me/library','/me/settings','/me/settings/password',
       '/me/security/sessions','/me/books','/me/books/new','/me/creators']) {
       await alice.page.goto(base+url);

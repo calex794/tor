@@ -139,7 +139,6 @@
 
 /* Moderator workspace reuses report, record and form roles. No script or new ACL. */
 .moderation-workspace { min-width:0; }
-.moderation-workspace > .container { max-width:1100px; }
 .moderation-queues {
   display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr));
   gap:var(--tor-space-2); margin-block:var(--tor-space-3);
@@ -189,8 +188,7 @@
 .moderation-workspace .admin-record-list > li { overflow-wrap:anywhere; }
 .moderation-workspace .admin-record-list .admin-record__meta { margin-block:var(--tor-space-2); }
 .moderation-workspace .admin-record-list .ui-button { max-width:100%; }
-.text-issues-workspace .container { max-width:960px; }
-.text-issues-workspace .admin-record { overflow-wrap:anywhere; }
+.text-issues-workspace .admin-record { max-width:960px; overflow-wrap:anywhere; }
 .text-issues-workspace .admin-record blockquote {
   margin:var(--tor-space-3) 0; padding:var(--tor-space-3);
   border-inline-start:3px solid var(--border-dark); background:var(--bg-secondary);

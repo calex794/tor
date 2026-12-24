@@ -41,7 +41,6 @@ body {
   color: var(--text-main);
 }
 #main { flex: 1 0 auto; }
-.container { width: min(1200px, calc(100% - 40px)); margin-inline: auto; }
 :focus-visible { outline: 3px solid var(--primary-color); outline-offset: 3px; }
 .button { background: var(--action-primary-bg); border-color: var(--action-primary-bg); color: var(--action-primary-text); border-radius: var(--radius-sm); }
 .button:hover:not(:disabled) { background: var(--action-primary-bg-hover); }
@@ -51,7 +50,7 @@ body {
 .eyebrow { color: var(--text-muted); }
 .page-description { color: var(--text-muted); }
 .site-header { position: relative; z-index: 1000; border-bottom: 1px solid var(--border-color); background: var(--bg-surface); }
-.site-header__inner { max-width: 1200px; min-height: 72px; margin: auto; padding-block: 12px; }
+.site-header__inner { min-height: 72px; margin: auto; padding-block: 12px; }
 .site-logo {
   display: block;
   flex: 0 0 auto;
@@ -150,7 +149,6 @@ body {
   .site-footer__brand { grid-column: 1 / -1; }
 }
 @media (max-width: 640px) {
-  .container { width: min(100% - 28px, 1200px); }
   .site-header__inner { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; gap: var(--tor-space-3); align-items: center; }
   .site-logo { width: min(100%, 133px); min-width: 0; height: 30px; }
   .site-header .site-nav { display: none; }
@@ -1317,9 +1315,6 @@ img.home-spotlight-card__cover {
 
 /* ADMIN-SHELL-02: unified authorized workspace, not a route or ACL. */
 .admin-shell { padding-block:var(--tor-space-5) var(--tor-space-8); }
-.admin-shell > .admin-shell__layout {
-  width:min(100% - 32px,1440px); max-width:1440px;
-}
 .admin-shell__layout {
   display:grid; grid-template-columns: minmax(0,15rem) minmax(0,1fr);
   align-items:start; gap:var(--tor-space-5);
