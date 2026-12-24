@@ -121,6 +121,8 @@ async function verifyModeratorWorkbench(reviewer, owner, viewport, scheme, width
     }));
     assert(metrics.doc <= metrics.width + 1 && metrics.body <= metrics.width + 1,
       viewport + '/' + scheme + ': moderator queue overflows: ' + JSON.stringify(metrics));
+    await require('./ui_shell_audit.cjs').measureRegisteredCapture(reviewer,
+      ['moderator-workbench', viewport, scheme, url.split('/').pop()].join('-') + '.png');
     if (manualVisualReviewEnabled()) await reviewer.screenshot({
       path: path.join(output, ['moderator-workbench', viewport, scheme,
         url.split('/').pop()].join('-') + '.png'),

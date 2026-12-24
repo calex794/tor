@@ -133,6 +133,7 @@ async function submit(page, button) {
         for (const scheme of ['light', 'dark']) {
           await page.emulateMedia({colorScheme: scheme});
           await assertShellGeometry(page, name + '/' + width + '/' + scheme, '.admin-shell__layout');
+          await require('./ui_shell_audit.cjs').measureRegisteredScreen(page, 'GET ' + new URL(page.url()).pathname);
           const toggle = page.locator('#admin-workspace-nav-toggle');
           const compact = width <= 800;
           if (compact) {

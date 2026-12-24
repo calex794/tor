@@ -31,7 +31,19 @@ function aligned(actual, expected) {
 }
 async function measureRegisteredCapture(page, filename, write = console.log) {
   const target = registeredCaptures().get(filename);
-  if (!target || !page || typeof page.evaluate !== 'function') return;
+  if (!target) return;
+  return measureTarget(page, target, write);
+}
+async function measureRegisteredScreen(page, screen, write = console.log) {
+  const width = page.viewportSize()?.width;
+  if (![1440, 390].includes(width)) return;
+  if (![...registeredCaptures().values()].some(target => target.screen === screen && target.width === width)) {
+    throw new Error('Unregistered shell audit screen: ' + screen);
+  }
+  return measureTarget(page, {screen, width}, write);
+}
+async function measureTarget(page, target, write) {
+  if (!page || typeof page.evaluate !== 'function') return;
   const url = new URL(page.url());
   if (!['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)) return;
   const template = target.screen.slice(target.screen.indexOf(' ') + 1);
@@ -42,8 +54,8 @@ async function measureRegisteredCapture(page, filename, write = console.log) {
   const data = await page.evaluate(() => {
     const rect = node => {
       if (!node || !node.getClientRects().length) return null;
-      const {x, width} = node.getBoundingClientRect();
-      return {x, width};
+      const {x, width, height} = node.getBoundingClientRect();
+      return width > 0 && height > 0 ? {x, width} : null;
     };
     const main = document.querySelector('#main, main');
     const header = rect(document.querySelector('.site-header__inner'));
@@ -94,4 +106,4 @@ async function measureRegisteredCapture(page, filename, write = console.log) {
     issues, geometry: data
   }));
 }
-module.exports = {measureRegisteredCapture, matchesRoute, aligned, registeredCaptures};
+module.exports = {measureRegisteredCapture, measureRegisteredScreen, matchesRoute, aligned, registeredCaptures};

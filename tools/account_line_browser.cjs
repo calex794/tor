@@ -158,6 +158,7 @@ async function inspectTeamWorkspace(page, outsider, width, teamName) {
         const response=await alice.page.goto(base+route);
         assert.equal(response.status(),200,route);
         previousShell=await assertShellGeometry(alice.page,width+': '+route,shell,previousShell);
+        await require('./ui_shell_audit.cjs').measureRegisteredScreen(alice.page,'GET '+route);
       }
     }
     await alice.page.setViewportSize(originalViewport);
