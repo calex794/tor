@@ -404,12 +404,17 @@ pub(super) async fn deletion_queue(
         },
     );
     let mut response = private_response(
-        pages::admin_shell::moderation_layout(
+        pages::admin_shell::moderation_layout_with_counts(
             administrator,
             "/moderation/books/deletions",
             "Модерация удаления книг",
             "Одобрение заявок на обычное удаление книги.",
             &content,
+            pages::admin_shell::AttentionCounts {
+                registrations: Some(registration_count),
+                covers: Some(cover_count),
+                deletions: Some(deletion_count),
+            },
         ),
         &cookies,
     );

@@ -41,7 +41,6 @@ body {
   color: var(--text-main);
 }
 #main { flex: 1 0 auto; }
-.container { width: min(1200px, calc(100% - 40px)); margin-inline: auto; }
 :focus-visible { outline: 3px solid var(--primary-color); outline-offset: 3px; }
 .button { background: var(--action-primary-bg); border-color: var(--action-primary-bg); color: var(--action-primary-text); border-radius: var(--radius-sm); }
 .button:hover:not(:disabled) { background: var(--action-primary-bg-hover); }
@@ -51,7 +50,7 @@ body {
 .eyebrow { color: var(--text-muted); }
 .page-description { color: var(--text-muted); }
 .site-header { position: relative; z-index: 1000; border-bottom: 1px solid var(--border-color); background: var(--bg-surface); }
-.site-header__inner { max-width: 1200px; min-height: 72px; margin: auto; padding-block: 12px; }
+.site-header__inner { min-height: 72px; margin: auto; padding-block: 12px; }
 .site-logo {
   display: block;
   flex: 0 0 auto;
@@ -150,7 +149,6 @@ body {
   .site-footer__brand { grid-column: 1 / -1; }
 }
 @media (max-width: 640px) {
-  .container { width: min(100% - 28px, 1200px); }
   .site-header__inner { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; gap: var(--tor-space-3); align-items: center; }
   .site-logo { width: min(100%, 133px); min-width: 0; height: 30px; }
   .site-header .site-nav { display: none; }
@@ -991,7 +989,7 @@ img.home-spotlight-card__cover {
 }
 
 /* F-05: personal ranking follows NEwBOO's light/dark surface tokens. */
-.ranking-panel { max-width: 900px; margin: 28px auto 72px; }
+.ranking-panel { margin: 28px auto 72px; }
 .ranking-pair { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 18px; margin: 24px 0; }
 .ranking-pair__book { padding: 24px; border: 1px solid var(--border-color); background: var(--bg-surface); border-radius: var(--radius-lg); min-width: 0; }
 .ranking-pair__title { overflow-wrap: anywhere; font-weight: 750; font-size: 21px; }
@@ -1317,9 +1315,6 @@ img.home-spotlight-card__cover {
 
 /* ADMIN-SHELL-02: unified authorized workspace, not a route or ACL. */
 .admin-shell { padding-block:var(--tor-space-5) var(--tor-space-8); }
-.admin-shell > .admin-shell__layout {
-  width:min(100% - 32px,1440px); max-width:1440px;
-}
 .admin-shell__layout {
   display:grid; grid-template-columns: minmax(0,15rem) minmax(0,1fr);
   align-items:start; gap:var(--tor-space-5);
@@ -1331,6 +1326,10 @@ img.home-spotlight-card__cover {
 .admin-shell__content h1 { margin:0 0 var(--tor-space-3); font-size:var(--tor-type-page); }
 .admin-shell__content h2 { font-size:var(--tor-type-section); }
 .admin-shell__content h3 { font-size:var(--tor-type-small-heading); }
+.admin-shell__content .ui-page-header { margin-bottom:var(--tor-space-3); }
+.admin-shell__nav a:has(.admin-shell__nav-count) { gap:6px; justify-content:space-between; }
+.admin-shell__nav a > span:first-child { min-width:0; overflow-wrap:anywhere; }
+.admin-shell__nav-count { flex:none; padding:2px 6px; border-radius:var(--radius-sm); background:var(--bg-secondary); font-size:var(--tor-type-hint); font-variant-numeric:tabular-nums; }
 .admin-shell__nav {
   min-width:0; padding:var(--tor-space-2); border:1px solid var(--border-color);
   border-radius:var(--radius-lg); background:var(--bg-surface);
@@ -1443,6 +1442,9 @@ img.home-spotlight-card__cover {
 /* MATCH-04: common administrative promotion forms and lifecycle cards. */
 .promotion-workspace,.promotion-records { display:grid; gap:var(--tor-space-4); min-width:0; }
 .promotion-workspace .book-section-card { min-width:0; margin:0; }
+.admin-shell__content .promotion-workspace { gap:var(--tor-space-3); }
+.admin-shell__content .promotion-workspace > .ui-page-header { margin:0; }
+.admin-shell__content .promotion-workspace > .ui-page-header h1 { margin:0; }
 .promotion-form { max-width:none; }
 .promotion-form :is(.ui-input,.ui-select,.ui-textarea) { width:100%; min-width:0; box-sizing:border-box; }
 .promotion-form .promotion-check { display:flex; align-items:center; gap:var(--tor-space-2); min-height:var(--tor-control-height); font-weight:500; }
@@ -1472,23 +1474,22 @@ img.home-spotlight-card__cover {
    Only headers with the shared search form own this grid; BOOK-V14 uses its native shell. */
 .site-header:where(:has(.site-header-search)) .site-header__inner {
   display: grid;
-  grid-template-columns: 168px minmax(245px, 1fr) minmax(160px, 1fr) 320px;
+  grid-template-columns: 168px minmax(245px, 1fr) minmax(160px, 1fr) 184px;
   align-items: center;
   gap: 12px;
 }
 .site-header:where(:has(.site-header-search)) .site-nav { flex-wrap: wrap; gap: 8px; min-width: 0; }
 .site-header:where(:has(.site-header-search)) .site-header__auth {
   display: grid;
-  grid-template-columns: 76px 124px 42px;
+  grid-template-columns: 124px 42px;
   justify-content: end;
   gap: 8px;
   align-items: center;
   min-width: 0;
 }
-:where(.site-header:has(.site-header-search)) .site-header__auth > a[href="/me/books"] { grid-column: 1; grid-row: 1; white-space: nowrap; }
 :where(.site-header:has(.site-header-search)) .site-header__auth > .site-account-menu,
 :where(.site-header:has(.site-header-search)) .site-header__auth > .site-header__login {
-  grid-column: 2; grid-row: 1;
+  grid-column: 1; grid-row: 1;
   width: 124px; min-width: 0; max-width: 124px;
 }
 :where(.site-header:has(.site-header-search)) .site-header__auth > .site-header__login {
@@ -1504,7 +1505,7 @@ img.home-spotlight-card__cover {
   display: block; flex: 1; min-width: 0; white-space: nowrap;
   text-overflow: ellipsis; overflow: hidden;
 }
-:where(.site-header:has(.site-header-search)) .site-header__auth > .site-appearance { grid-column: 3; grid-row: 1; }
+:where(.site-header:has(.site-header-search)) .site-header__auth > .site-appearance { grid-column: 2; grid-row: 1; }
 :where(.site-header:has(.site-header-search)) .site-header__auth .site-appearance__trigger {
   box-sizing: border-box; width: 42px; min-height: 42px; padding: 0;
   display: grid; place-items: center;

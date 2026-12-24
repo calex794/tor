@@ -14,6 +14,8 @@ const GROUPS: &[NavGroup] = &[
         links: &[
             ("/moderation/books/registrations", "Регистрация книг"),
             ("/moderation/covers", "Обложки книг"),
+            ("/moderation/books/deletions", "Удаление книг"),
+            ("/moderation/books/control", "Контроль книг"),
             ("/moderation/layers/covers", "Обложки пакетов"),
             ("/moderation/books/alerts", "Сигналы ожидания"),
             ("/moderation/books/reviews", "Журнал решений"),
@@ -32,8 +34,6 @@ const GROUPS: &[NavGroup] = &[
         title: "Книги и финансы",
         icon: "M3 5h16a2 2 0 0 1 2 2v12H5a2 2 0 0 1-2-2V5Z M3 9h18 M15 14h2",
         links: &[
-            ("/moderation/books/control", "Контроль книг"),
-            ("/moderation/books/deletions", "Удаление книг"),
             ("/odmen/finance/refunds", "Возвраты"),
             ("/odmen/finance/payouts", "Заявки на резерв"),
         ],
@@ -96,7 +96,7 @@ fn nav_link(html: &mut String, route: &str, title: &str, active: &str) {
     write!(html, r#"<a href="{route}"{current}>{title}</a>"#).expect("static admin link");
 }
 
-fn navigation(active: &str) -> String {
+fn navigation(active: &str, counts: &AttentionCounts) -> String {
     let mut html = String::from(
         r#"<nav id="admin-workspace-nav" class="admin-shell__nav" aria-label="Разделы администрирования"><div class="admin-shell__brand">TOR <span>Администрирование</span></div>"#,
     );
@@ -116,7 +116,26 @@ fn navigation(active: &str) -> String {
         .expect("static admin group");
         for (route, title) in group.links {
             if visible_route(route) {
-                nav_link(&mut html, route, title, active);
+                let count = match *route {
+                    "/moderation/books/registrations" => counts.registrations,
+                    "/moderation/covers" => counts.covers,
+                    "/moderation/books/deletions" => counts.deletions,
+                    _ => None,
+                };
+                if let Some(count) = count {
+                    let current = if *route == active {
+                        r#" aria-current="location""#
+                    } else {
+                        ""
+                    };
+                    write!(
+                        html,
+                        r#"<a href="{route}"{current}><span>{title}</span><span class="admin-shell__nav-count" data-queue-count="{count}">{count}</span></a>"#
+                    )
+                    .expect("static admin queue link");
+                } else {
+                    nav_link(&mut html, route, title, active);
+                }
             }
         }
         html.push_str("</div></details>");
@@ -182,17 +201,17 @@ pub(crate) fn landing(counts: AttentionCounts) -> String {
         <a href="/odmen/security/sessions">Сеансы пользователей <span>Проверка и отзыв</span></a>
         </div></section>"#
     );
-    render_shell("/odmen", &content, true)
+    render_shell("/odmen", &content, true, &counts)
 }
 
 /// `active` is a trusted section route selected by the authorized handler.
 /// `content` is existing server-rendered, escaped page markup, not raw user text.
 pub(crate) fn render(active: &str, content: &str) -> String {
-    render_shell(active, content, false)
+    render_shell(active, content, false, &AttentionCounts::default())
 }
 
-fn render_shell(active: &str, content: &str, landing: bool) -> String {
-    let nav = navigation(active);
+fn render_shell(active: &str, content: &str, landing: bool, counts: &AttentionCounts) -> String {
+    let nav = navigation(active, counts);
     let title = section_title(active);
     let class = if landing {
         "admin-shell admin-shell--landing"
@@ -219,8 +238,30 @@ pub(crate) fn moderation_layout(
     description: &str,
     content: &str,
 ) -> axum::response::Html<String> {
+    moderation_layout_with_counts(
+        administrator,
+        active,
+        title,
+        description,
+        content,
+        AttentionCounts::default(),
+    )
+}
+
+pub(crate) fn moderation_layout_with_counts(
+    administrator: bool,
+    active: &str,
+    title: &str,
+    description: &str,
+    content: &str,
+    counts: AttentionCounts,
+) -> axum::response::Html<String> {
     if administrator {
-        super::layout(title, description, &render(active, content))
+        super::layout(
+            title,
+            description,
+            &render_shell(active, content, false, &counts),
+        )
     } else {
         super::layout(title, description, content)
     }
@@ -285,6 +326,20 @@ mod tests {
     }
 
     #[test]
+    fn moderation_navigation_uses_only_known_queue_counts() {
+        let counts = AttentionCounts {
+            registrations: Some(12),
+            covers: Some(0),
+            deletions: None,
+        };
+        let html = navigation("/moderation/covers", &counts);
+        assert!(html.contains(r#"data-queue-count="12">12</span>"#));
+        assert!(html.contains(r#"data-queue-count="0">0</span>"#));
+        assert_eq!(html.matches("data-queue-count=").count(), 2);
+        assert_eq!(html.matches("aria-current=").count(), 1);
+    }
+
+    #[test]
     fn traffic_page_has_a_unique_current_section() {
         let html = render("/odmen/security/traffic", "<h1>Fixture</h1>");
         assert_eq!(html.matches("aria-current=").count(), 1);
@@ -294,7 +349,7 @@ mod tests {
 
     #[test]
     fn shared_navigation_keeps_all_existing_destinations_and_opens_active_group() {
-        let overview = navigation("/odmen");
+        let overview = navigation("/odmen", &AttentionCounts::default());
         assert_eq!(overview.matches("<details ").count(), GROUPS.len());
         assert!(!overview.contains(r#"class="admin-shell__nav-group" open"#));
         for group in GROUPS {
@@ -304,7 +359,7 @@ mod tests {
                 }
                 let destination = format!(r#"href="{route}""#);
                 assert_eq!(overview.matches(&destination).count(), 1);
-                let current = navigation(route);
+                let current = navigation(route, &AttentionCounts::default());
                 assert_eq!(current.matches("aria-current=").count(), 1);
                 assert_eq!(
                     current

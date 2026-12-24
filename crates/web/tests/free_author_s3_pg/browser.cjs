@@ -399,16 +399,23 @@ let stage = 'launch';
       assert.deepEqual(networkErrors, [], 'all direct S3 GETs must finish successfully');
       assert(directGets >= 1,
         'browser must download the private chapter from the storage origin; canceled GETs=' + canceledGets);
-      if (process.env.TOR_PAID_READER_SHOTS && config.mode === 'read') {
+      if ((process.env.TOR_PAID_READER_SHOTS || (config.admin && !config.history)) && config.mode === 'read') {
         const surface = config.admin ? (config.history ? 'admin-v1' : 'admin-current')
           : config.archived ? 'archive' : config.saved ? 'saved-v1' : config.progress ? 'private' : 'public';
         const widths = surface === 'public' ? [config.width || 390] : [390, 1440];
-        fs.mkdirSync(process.env.TOR_PAID_READER_SHOTS, { recursive: true });
+        const screenshots = process.env.TOR_PAID_READER_SHOTS &&
+          require('../../../../tools/manual_visual_review.cjs').manualVisualReviewEnabled();
+        if (screenshots) fs.mkdirSync(process.env.TOR_PAID_READER_SHOTS, { recursive: true });
         for (const width of [320, 768, ...widths]) {
           await page.setViewportSize({ width, height: width === 1440 ? 900 : 844 });
           const documentWidth = await page.evaluate(() => document.documentElement.scrollWidth);
           assert(documentWidth <= width + 1, `S349 ${surface} overflows at ${width}px`);
-          if (widths.includes(width)) {
+          if (surface === 'admin-current' && widths.includes(width)) {
+            // stdout is a JSON-only response consumed by the Rust test.
+            await require('../../../../tools/ui_shell_audit.cjs').measureRegisteredScreen(
+              page, 'GET /read/odmen/{chapter_id}', console.error);
+          }
+          if (screenshots && widths.includes(width)) {
             await page.screenshot({ path: path.join(process.env.TOR_PAID_READER_SHOTS,
               `s349-free-${surface}-${width}.png`), fullPage: true });
           }

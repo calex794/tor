@@ -54,6 +54,7 @@ async function inspect(page, viewport, name) {
     name.startsWith('book-workspace-')?'book':null;
   if(role) await require('./enot_typography_roles.cjs').assertHeadingRole(
     page.locator('h1'),[role],viewport+'/'+name);
+  await require('./ui_shell_audit.cjs').measureRegisteredCapture(page, 'author-' + viewport + '-' + name + '.png');
   if (manualVisualReviewEnabled()) await page.screenshot({
     path: path.join(out, 'author-' + viewport + '-' + name + '.png'),
     fullPage: true,
@@ -244,6 +245,7 @@ async function inspectRealBookAppearances(page, viewport, bookId, secondChapterH
         return css.gridTemplateAreas + '|' + css.gridTemplateColumns + '|' + css.borderTopWidth;
       });
       if (theme === 'light') compositions.push(signature);
+      await require('./ui_shell_audit.cjs').measureRegisteredCapture(page, 'ui10a-' + viewport + '-' + style + '-' + theme + '.png');
       if (manualVisualReviewEnabled()) await page.screenshot({
         path: path.join(out, 'ui10a-' + viewport + '-' + style + '-' + theme + '.png'),
         fullPage: true,
@@ -374,16 +376,39 @@ async function inspectBookIndex(page, viewport, width, height, count) {
       const titles = await page.locator('.author-workspace__book-summary .author-book-link')
         .evaluateAll(nodes => nodes.map(node => {
           const css = getComputedStyle(node);
-          return { clamp: css.webkitLineClamp, height: node.getBoundingClientRect().height,
+          const bounds = node.getBoundingClientRect();
+          const title = { clamp: css.webkitLineClamp, height: bounds.height,
             lineHeight: parseFloat(css.lineHeight), overflow: css.overflow,
-            textLength: node.textContent.length, clipped: node.scrollHeight > node.clientHeight + 1 };
+            clipped: node.scrollHeight > node.clientHeight + 1 };
+          // Character count is not a geometry measurement. A title may fit on
+          // a wide desktop, so measure its natural height at the same width.
+          const probe = node.cloneNode(true);
+          Object.assign(probe.style, {
+            position: 'absolute', visibility: 'hidden', pointerEvents: 'none',
+            display: 'block', width: bounds.width + 'px', height: 'auto',
+            maxHeight: 'none', overflow: 'visible', webkitLineClamp: 'unset',
+          });
+          node.parentElement.append(probe);
+          try {
+            title.naturalHeight = probe.getBoundingClientRect().height;
+          } finally {
+            probe.remove();
+          }
+          return title;
         }));
       assert(titles.length === count, 'owned book title links missing');
       for (const title of titles) {
         assert(title.clamp === '2' && title.overflow === 'hidden' &&
           title.height <= title.lineHeight * 2 + 1,
           'author title exceeds two lines');
-        if (title.textLength > 120) assert(title.clipped, 'long book title not visually bounded');
+        const needsClamp = title.naturalHeight > title.lineHeight * 2 + 1;
+        if (needsClamp) assert(title.clipped, 'overflowing book title not visually bounded');
+        else assert(Math.abs(title.naturalHeight - title.height) <= 1,
+          'book title was truncated despite fitting');
+      }
+      if (count > 1 && size <= 390) {
+        assert(titles.some(title => title.naturalHeight > title.lineHeight * 2 + 1 && title.clipped),
+          'long-title fixture must exercise actual overflow on mobile');
       }
       await inspect(page, viewport + '-' + size + '-' + colorScheme, 'book-index-' + count);
     }
@@ -392,12 +417,25 @@ async function inspectBookIndex(page, viewport, width, height, count) {
   await page.emulateMedia({ colorScheme: 'light' });
   const toggle = page.locator('#account-workspace-nav-toggle');
   if (width <= 800) { await toggle.focus(); await page.keyboard.press('Space'); }
-  const authorMenu = page.locator('.account-nav-group').first();
+  const authorMenu = page.locator('.account-nav-group').filter({
+    has: page.locator('a[href="/me/books"][aria-current="page"]'),
+  });
+  assert(await authorMenu.count() === 1, 'current author page must belong to one menu group');
+  assert(await authorMenu.evaluate(node => node.open) && await active.isVisible(),
+    'current author group must open automatically when the workspace menu is visible');
   await authorMenu.locator('summary').focus();
   await page.keyboard.press('Enter');
-  assert(await active.isVisible(), 'keyboard must reveal the current author page');
+  assert(!await authorMenu.evaluate(node => node.open) && !await active.isVisible(),
+    'keyboard must collapse the current author group');
   await page.keyboard.press('Enter');
-  if (width <= 800) { await toggle.focus(); await page.keyboard.press('Space'); }
+  assert(await authorMenu.evaluate(node => node.open) && await active.isVisible(),
+    'keyboard must reveal the current author page again');
+  if (width <= 800) {
+    await toggle.focus();
+    await page.keyboard.press('Space');
+    assert(await page.locator('.account-sidebar .dashboard-nav').isHidden(),
+      'keyboard must close the compact workspace menu');
+  }
   if (count) {
     const more = page.locator('.author-workspace__more').first();
     assert(!await more.getByRole('link', { name: 'Удаление книги' }).isVisible(),

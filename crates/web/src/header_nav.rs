@@ -16,6 +16,7 @@ use crate::auth_cookies::CookiePolicy;
 #[derive(Clone, Default)]
 struct Visitor {
     authenticated: bool,
+    administrator: bool,
     display_name: Option<String>,
     search_scope: Option<String>,
     search_enabled: bool,
@@ -224,7 +225,7 @@ async fn with_visitor(
     let profile = if let Some(token) = session.as_deref() {
         state
             .accounts
-            .active_session_header(&session_token_digest(token))
+            .active_session_header_with_admin(&session_token_digest(token))
             .await
             .ok()
             .flatten()
@@ -232,6 +233,7 @@ async fn with_visitor(
         None
     };
     let authenticated = profile.is_some();
+    let administrator = profile.as_ref().is_some_and(|(_, _, role)| *role);
     // Only a verified session may receive a working logout form.
     let (csrf, csrf_cookies) = if authenticated {
         if may_issue_header_csrf(request.uri().path()) {
@@ -259,13 +261,14 @@ async fn with_visitor(
     // Aggregate administrator reports must remain identity-free, including
     // the header. Authentication is still verified independently.
     let header_profile = profile.filter(|_| may_issue_header_csrf(request.uri().path()));
-    let search_scope = header_profile.as_ref().map(|(id, _)| {
+    let search_scope = header_profile.as_ref().map(|(id, _, _)| {
         // This is a browser-local storage namespace, never an auth credential.
         STANDARD.encode(Sha256::digest(format!("tor-search-history-v1:{id}")))
     });
     let visitor = Visitor {
         authenticated,
-        display_name: header_profile.map(|(_, name)| name),
+        administrator,
+        display_name: header_profile.map(|(_, name, _)| name),
         search_scope,
         search_enabled,
         csrf,
@@ -362,6 +365,14 @@ fn render_for(mut html: String, visitor: &Visitor) -> String {
             .to_uppercase()
             .collect::<String>();
         let initial = crate::pages::escape_html(&initial);
+        let (mobile_admin, desktop_admin) = if visitor.administrator {
+            (
+                r#"<a class="site-mobile-nav__link" href="/odmen">Администрирование</a>"#,
+                r#"<div class="site-account-menu__group"><a class="site-account-menu__item" href="/odmen">Администрирование</a></div>"#,
+            )
+        } else {
+            ("", "")
+        };
         let (mobile_logout, desktop_logout) = visitor
             .csrf
             .as_deref()
@@ -389,21 +400,17 @@ fn render_for(mut html: String, visitor: &Visitor) -> String {
 <a class="site-mobile-nav__link site-mobile-nav__link--create" href="/me/books/new">Создать книгу</a>
 <a class="site-mobile-nav__link" href="/me">Кабинет</a>
 <a class="site-mobile-nav__link" href="/me/books">Мои книги</a>
+{mobile_admin}
 {mobile_logout}"#
             ),
             {
-                let shortcut = if book_header {
-                    ""
-                } else {
-                    r#"<a class="site-nav__link" href="/me/books">Мои книги</a>"#
-                };
                 let account_class = if book_header {
                     "site-account-menu book-v14-account"
                 } else {
                     "site-account-menu"
                 };
                 format!(
-                    r#"{shortcut}<div class="{account_class}">
+                    r#"<div class="{account_class}">
 <button class="button button--small site-header__profile site-account-menu__trigger" type="button" popovertarget="tor-account-menu" title="{name}" aria-label="Меню аккаунта"><span class="site-header__avatar" aria-hidden="true">{initial}</span><span class="site-header__profile-name">{name}</span><svg class="site-account-menu__chevron" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></button>
 <a class="button button--small site-account-menu__fallback" href="/me">Кабинет</a>
 <nav class="site-account-menu__panel" id="tor-account-menu" popover="auto" aria-label="Меню аккаунта">
@@ -424,6 +431,7 @@ fn render_for(mut html: String, visitor: &Visitor) -> String {
 <a class="site-account-menu__item" href="/me/settings">Настройки профиля</a>
 <a class="site-account-menu__item" href="/support">Поддержка</a>
 </div>
+{desktop_admin}
 {desktop_logout}
 </nav>
 </div>"#

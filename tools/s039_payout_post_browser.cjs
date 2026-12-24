@@ -173,6 +173,7 @@ async function device(browser, label, width, height) {
       viewport: document.documentElement.clientWidth,
     }));
     assert(geometry.document <= geometry.viewport + 1, label + ': receipt overflows viewport');
+    await require('./ui_shell_audit.cjs').measureRegisteredCapture(adminPage, 's039-internal-post-' + label + '.png');
     if (manualVisualReviewEnabled()) await adminPage.locator('main').screenshot({
       path: path.join(shots, 's039-internal-post-' + label + '.png'),
     });

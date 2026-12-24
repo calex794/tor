@@ -47,6 +47,7 @@ async function inspectChapterRelease(page, viewport, width, height, out) {
       if (size === 390) {
         assert(layout.titleBottom <= 844, kind + ': mobile title pushed below first screen');
       }
+      await require('./ui_shell_audit.cjs').measureRegisteredCapture(page, 'author-' + viewport + '-' + size + '-' + colorScheme + '-' + kind + '.png');
       if (manualVisualReviewEnabled()) await page.screenshot({
         path: path.join(out, 'author-' + viewport + '-' + size + '-' + colorScheme + '-' + kind + '.png'),
         fullPage: true,

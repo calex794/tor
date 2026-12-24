@@ -52,6 +52,7 @@ async function shot(page, viewport, scheme, state) {
   const {assertFormControl,assertFormPanel}=require('./enot_form_roles.cjs');
   await assertFormPanel(page,'.book-covers-form',viewport+'/cover/'+scheme+'/panel');
   await assertFormControl(page,'.book-covers-actions button[type="submit"]',null,viewport+'/cover/'+scheme+'/upload');
+  await require('./ui_shell_audit.cjs').measureRegisteredCapture(page, ['cover-owner', viewport, scheme, state].join('-') + '.png');
   if (manualVisualReviewEnabled()) await page.screenshot({
     path: path.join(output, ['cover-owner', viewport, scheme, state].join('-') + '.png'),
     fullPage: true,
@@ -120,6 +121,8 @@ async function verifyModeratorWorkbench(reviewer, owner, viewport, scheme, width
     }));
     assert(metrics.doc <= metrics.width + 1 && metrics.body <= metrics.width + 1,
       viewport + '/' + scheme + ': moderator queue overflows: ' + JSON.stringify(metrics));
+    await require('./ui_shell_audit.cjs').measureRegisteredCapture(reviewer,
+      ['moderator-workbench', viewport, scheme, url.split('/').pop()].join('-') + '.png');
     if (manualVisualReviewEnabled()) await reviewer.screenshot({
       path: path.join(output, ['moderator-workbench', viewport, scheme,
         url.split('/').pop()].join('-') + '.png'),

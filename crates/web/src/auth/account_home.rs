@@ -24,7 +24,7 @@ pub(super) async fn page(
     state: AuthState,
     headers: HeaderMap,
     user_id: i64,
-    administrator: bool,
+    _administrator: bool,
 ) -> Response {
     let name = match state.accounts.user_display_name(user_id).await {
         Ok(Some(value)) => value,
@@ -106,20 +106,6 @@ pub(super) async fn page(
     page.0 = page
         .0
         .replace("<!--ACCOUNT_EMAIL_CONFIRMATION-->", &email_markup);
-    let audience_link = if administrator {
-        "<a class=\"dashboard-nav__item\" href=\"/odmen/audience\">Аудитория</a><a class=\"dashboard-nav__item\" href=\"/odmen/promotion/editorial\">Редакционное продвижение</a><a class=\"dashboard-nav__item\" href=\"/odmen/finance/refunds\">Возвраты</a><a class=\"dashboard-nav__item\" href=\"/odmen\">Администрирование</a><a class=\"dashboard-nav__item\" href=\"/odmen/security/traffic\">Активность запросов</a>"
-    } else {
-        ""
-    };
-    let storage_link = if administrator && cfg!(feature = "s3-free") {
-        "<a class=\"dashboard-nav__item\" href=\"/odmen/storage/s3\">Хранилище S3</a>"
-    } else {
-        ""
-    };
-    page.0 = page.0.replace(
-        "<!--AUDIENCE_NAV_LINK-->",
-        &(audience_link.to_owned() + storage_link),
-    );
     page.0 = page.0.replace(
         "<!--RET_RESUME_CARDS-->",
         &pages::account_resume_cards(&resumes, &paid_only),
@@ -143,13 +129,5 @@ pub(super) async fn page(
         )
     };
     page.0 = page.0.replace("<!--FOLLOWED_REVISION_NOTICE-->", &changed);
-    // Admin tools must be discoverable without an extra disclosure click.
-    if administrator {
-        page.0 = page.0.replacen(
-            "<details class=\"account-nav-group\">",
-            "<details class=\"account-nav-group\" open>",
-            1,
-        );
-    }
     private_response(page, &cookies)
 }

@@ -58,7 +58,7 @@ async function screenshot(page, screen, step) {
 
         await register(owner, authorName, 'loop1.author.' + nonce + '@example.invalid');
         await owner.goto(base + '/me/books');
-        await owner.locator('#main').getByRole('link', { name: 'Создать книгу' }).click();
+        await owner.locator('.account-main').getByRole('link', { name: 'Создать книгу', exact: true }).click();
         await owner.waitForURL(base + '/me/books/new');
         await owner.getByLabel('Название книги').fill('Книга петли ' + nonce);
         await owner.getByLabel('Язык', { exact: true }).fill('ru');

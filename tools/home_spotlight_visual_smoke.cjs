@@ -98,6 +98,7 @@ async function noOverflow(page, description) {
             }
           }
           if (theme === 'light' && (width === 390 || width === 1440)) {
+            await require('./ui_shell_audit.cjs').measureRegisteredCapture(page, 'home-content-first-' + style + '-' + name + '.png');
             if (manualVisualReviewEnabled()) await page.screenshot({
               path: path.join(shots, 'home-content-first-' + style + '-' + name + '.png'),
               fullPage: true,

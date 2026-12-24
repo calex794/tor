@@ -191,8 +191,7 @@ async function checkSeriesLayout(table, width) {
     reader = await register(readerPage, readerEmail);
     sql(`INSERT INTO account_roles(user_id,role) VALUES(${administrator},'administrator')`);
     await adminPage.goto(base+'/me');
-    await adminPage.getByRole('link', {name:'Аудитория',exact:true}).click();
-    await adminPage.waitForURL(base+'/odmen/audience');
+    await require('./admin_workspace_browser_helpers.cjs').openAudienceFromAccount(adminPage, base);
     await privateResponse(await guestPage.goto(base+'/odmen/audience'),401);
     await privateResponse(await readerPage.goto(base+'/odmen/audience'),403);
     assert.equal(await readerPage.getByTestId('audience-hours').count(), 0);
@@ -292,7 +291,7 @@ async function checkSeriesLayout(table, width) {
     await privateResponse(await adminPage.goto(base+'/odmen/audience'),403);
     assert.equal(await adminPage.getByTestId('audience-hours').count(),0);
     await adminPage.goto(base+'/me');
-    assert.equal(await adminPage.locator('a[href="/odmen/audience"]').count(),0);
+    assert.equal(await adminPage.locator('a[href^="/odmen"]').count(),0);
     assert.deepEqual(errors,[]);
     execFileSync('bash',['tools/flow_reading_time_browser_acceptance.sh'],{
       stdio:'inherit',

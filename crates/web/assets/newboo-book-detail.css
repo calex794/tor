@@ -223,7 +223,7 @@ img.book-cover-xl { display: block; height: auto; object-fit: cover; }
 /* BOOK-V14-01: one canonical book geometry across site appearance modes.
    Keep the shared tokens, server-owned forms and script-free CSP. */
 .book-detail-v14 { padding: 8px 0 42px; }
-.book-detail-v14 .book-detail-page__container { width: min(100% - 32px, 1344px); max-width: 1344px; padding: 0; margin-inline: auto; }
+.book-detail-v14 .book-detail-page__container { width: var(--tor-shell-width); padding: 0; margin-inline: auto; }
 .book-detail-v14 .book-hero-card {
   grid-template-columns: 224px minmax(0, 1fr) 298px;
   grid-template-areas: "crumb crumb right" "left center right";
@@ -363,7 +363,7 @@ img.book-cover-xl { display: block; height: auto; object-fit: cover; }
 
 /* BOOK-V14-06: the canonical book shell does not restyle other TOR routes. */
 body:has(.book-detail-v14) .site-header__inner {
-  width: min(100% - 32px, 1344px); max-width: 1344px;
+  width: var(--tor-shell-width);
   min-height: 60px; display: grid;
   grid-template-columns: 145px minmax(0, 1fr) minmax(160px, .9fr) 174px;
   align-items: center; gap: 12px; padding: 8px 0;
@@ -403,7 +403,7 @@ body:has(.book-detail-v14) .site-appearance { display: none; }
 }
 .book-v14-theme nav a:hover { background: var(--bg-secondary); }
 .book-v14-footer { background: var(--bg-main); color: var(--text-main); padding: 24px 0 18px; border-top: 1px solid var(--border-color); }
-.book-v14-footer__inner { width: min(100% - 32px, 1344px); margin-inline: auto; }
+.book-v14-footer__inner { width: var(--tor-shell-width); margin-inline: auto; }
 .book-v14-footer__grid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 28px; }
 .book-v14-footer h2 { margin: 0 0 10px; font-size: 15px; font-weight: 700; }
 .book-v14-footer ul { list-style: none; padding: 0; margin: 0; display: grid; gap: 7px; }
@@ -425,7 +425,7 @@ body:has(.book-detail-v14) .site-appearance { display: none; }
 @media (max-width: 700px) {
   body:has(.book-detail-v14) .site-header__inner,
   body:has(.book-detail-v14) .site-header__inner:has(.site-header__auth a[href="/me/books"]) {
-    width: calc(100% - 24px); grid-template-columns: 38px minmax(0,1fr) auto; gap: 6px;
+    grid-template-columns: 38px minmax(0,1fr) auto; gap: 6px;
   }
   body:has(.book-detail-v14) .site-header__inner .site-header__auth { grid-column: auto; gap: 5px; }
   body:has(.book-detail-v14) .site-header .site-logo { width: min(100%,125px); }
@@ -471,7 +471,6 @@ body:has(.book-detail-v14) .site-appearance { display: none; }
   }
 }
 @media (max-width: 700px) {
-  .book-detail-v14 .book-detail-page__container { width: min(100% - 24px, 1344px); }
   .book-detail-v14 .book-hero-card, .book-detail-v14 .book-hero-card:not(:has(.book-detail-v14__right > section)) {
     grid-template-columns: 108px minmax(0,1fr);
     grid-template-areas: "crumb crumb" "cover info" "actions actions" "secondary secondary" "ratings ratings" "description description" "owner owner" "purchase purchase" "chapters chapters" "related related" "discussion discussion" "right right";

@@ -37,6 +37,7 @@ fn admin_reports_remain_cookie_free_without_a_preexisting_csrf_token() {
         include_str!("../../templates/layout.html").to_owned(),
         &Visitor {
             authenticated: true,
+            administrator: false,
             display_name: None,
             search_scope: None,
             search_enabled: false,
@@ -197,6 +198,7 @@ fn guest_and_verified_headers_are_mutually_exclusive() {
         template.to_owned(),
         &Visitor {
             authenticated: true,
+            administrator: false,
             display_name: None,
             search_scope: None,
             search_enabled: false,
@@ -210,6 +212,7 @@ fn guest_and_verified_headers_are_mutually_exclusive() {
     assert!(signed_in.contains("name=\"csrf_token\" value=\"csrf-token\""));
     assert!(signed_in.contains("action=\"/logout\""));
     let signed_in_header = signed_in.split("</header>").next().unwrap();
+    assert!(!signed_in_header.contains(r#"class="site-nav__link" href="/me/books""#));
     assert_eq!(
         signed_in_header.matches("id=\"tor-account-menu\"").count(),
         1
@@ -272,4 +275,32 @@ fn book_header_reuses_the_account_popover_without_nested_disclosures() {
     assert_eq!(html.matches("id=\"tor-account-menu\"").count(), 1);
     assert!(!html.contains("<details class=\"book-v14-account\""));
     assert_eq!(html.matches("action=\"/logout\"").count(), 2);
+}
+
+#[test]
+fn administrator_has_one_desktop_entry_but_no_admin_tools_in_account_menu() {
+    let template = include_str!("../../templates/layout.html");
+    let regular = render_for(
+        template.to_owned(),
+        &Visitor {
+            authenticated: true,
+            ..Visitor::default()
+        },
+    );
+    assert!(!regular.contains(r#"href="/odmen""#));
+    let administrator = render_for(
+        template.to_owned(),
+        &Visitor {
+            authenticated: true,
+            administrator: true,
+            ..Visitor::default()
+        },
+    );
+    assert_eq!(
+        administrator
+            .matches(r#"class="site-account-menu__item" href="/odmen""#)
+            .count(),
+        1
+    );
+    assert!(!administrator.contains(r#"href="/odmen/security/traffic""#));
 }

@@ -260,6 +260,7 @@ async function testDevice(browser, name, width, height, tamper) {
       }
       if (process.env.TOR_PAID_READER_SHOTS) {
         fs.mkdirSync(process.env.TOR_PAID_READER_SHOTS, { recursive: true });
+        await require('./ui_shell_audit.cjs').measureRegisteredCapture(page, "paid-" + name + ".png");
         if (manualVisualReviewEnabled()) await page.screenshot({
           path: path.join(process.env.TOR_PAID_READER_SHOTS, "paid-" + name + ".png"),
           fullPage: true,

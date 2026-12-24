@@ -113,6 +113,17 @@ fn display(title: &str, content: &str, cookies: &[String]) -> Response {
     );
     page
 }
+fn display_workspace(
+    title: &str,
+    active: &str,
+    content: &str,
+    csrf: &str,
+    cookies: &[String],
+) -> Response {
+    let body =
+        crate::pages::account_workspace(active, csrf, "tor-public-surface tor-personal", content);
+    display(title, &body, cookies)
+}
 fn page_form(
     title: &str,
     action: &str,
@@ -134,8 +145,7 @@ fn page_form(
     let limit = if chapter { 500000 } else { 10000 };
     let rows = if chapter { 18 } else { 5 };
     format!(
-        r#"<section class="section tor-public-surface tor-personal"><div class="container">
-        <nav class="tor-public-breadcrumbs"><a href="/personal-books">Личные книги</a></nav>
+        r#"<nav class="tor-public-breadcrumbs"><a href="/personal-books">Личные книги</a></nav>
         <header class="ui-page-header"><div class="ui-page-header__content">
         <h1 class="ui-page-header__title">{}</h1>
         <p class="ui-page-header__text">Доступ только владельцу.</p></div></header>
@@ -145,7 +155,7 @@ fn page_form(
         <input type="hidden" name="csrf_token" value="{}">
         <div class="ui-form-actions"><button class="ui-button ui-button--primary" type="submit">Сохранить</button>
         <a class="ui-button ui-button--ghost" href="/personal-books">Личные книги</a></div>
-        </form></section></div></section>"#,
+        </form></section>"#,
         escape_html(title),
         escape_html(action),
         escape_html(name),
@@ -156,9 +166,7 @@ fn page_form(
 
 fn book_list(books: &[PersonalBook]) -> String {
     let mut out = String::from(
-        r#"<section class="section tor-public-surface tor-personal"><div class="container">
-        <nav class="tor-public-breadcrumbs"><a href="/me">Мой кабинет</a></nav>
-        <header class="ui-page-header"><div class="ui-page-header__content">
+        r#"<header class="ui-page-header"><div class="ui-page-header__content">
         <h1 class="ui-page-header__title">Личные книги</h1>
         <p class="ui-page-header__text">Доступны только вам. Не публикуются в каталоге.</p></div>
         <a class="ui-button ui-button--primary" href="/personal-books/new">Создать личную книгу</a>
@@ -177,14 +185,13 @@ fn book_list(books: &[PersonalBook]) -> String {
         )
         .expect("HTML output");
     }
-    out.push_str("</div></div></section>");
+    out.push_str("</div>");
     out
 }
 
 fn book_details(book: &PersonalBook, chapters: &[PersonalChapterSummary]) -> String {
     let mut out = format!(
-        r#"<section class="section tor-public-surface tor-personal"><div class="container">
-        <nav class="tor-public-breadcrumbs"><a href="/personal-books">Все личные книги</a></nav>
+        r#"<nav class="tor-public-breadcrumbs"><a href="/personal-books">Все личные книги</a></nav>
         <header class="tor-public-hero tor-personal-hero">
         <div class="tor-public-heading"><p class="tor-public-kicker">Доступ только вам</p>
         <h1>{}</h1><p class="tor-public-description">{}</p></div>
@@ -211,7 +218,7 @@ fn book_details(book: &PersonalBook, chapters: &[PersonalChapterSummary]) -> Str
     if chapters.is_empty() {
         out.push_str(r#"<p class="ui-empty-state">В книге пока нет глав.</p>"#);
     }
-    out.push_str("</section></div></section>");
+    out.push_str("</section>");
     out
 }
 
@@ -241,7 +248,16 @@ async fn index(State(s): State<PersonalState>, headers: HeaderMap) -> Response {
         }
     };
     match s.books.list_books(actor).await {
-        Ok(books) => display("Личные книги", &book_list(&books), &[]),
+        Ok(books) => {
+            let (csrf, cookies) = s.cookies.csrf_for_page(&headers);
+            display_workspace(
+                "Личные книги",
+                "/personal-books",
+                &book_list(&books),
+                &csrf,
+                &cookies,
+            )
+        }
         Err(e) => error(e),
     }
 }
@@ -253,8 +269,9 @@ async fn new_book(State(s): State<PersonalState>, headers: HeaderMap) -> Respons
         };
     }
     let (csrf, cookies) = s.cookies.csrf_for_page(&headers);
-    display(
+    display_workspace(
         "Новая личная книга",
+        "/personal-books/edit",
         &page_form(
             "Новая личная книга",
             "/personal-books/new",
@@ -263,6 +280,7 @@ async fn new_book(State(s): State<PersonalState>, headers: HeaderMap) -> Respons
             "",
             "",
         ),
+        &csrf,
         &cookies,
     )
 }
@@ -318,7 +336,14 @@ async fn book(
         Ok(chapters) => chapters,
         Err(e) => return error(e),
     };
-    display("Личная книга", &book_details(&book, &chapters), &[])
+    let (csrf, cookies) = s.cookies.csrf_for_page(&headers);
+    display_workspace(
+        "Личная книга",
+        "/personal-books/detail",
+        &book_details(&book, &chapters),
+        &csrf,
+        &cookies,
+    )
 }
 async fn edit_book(
     State(s): State<PersonalState>,
@@ -339,8 +364,9 @@ async fn edit_book(
         Err(e) => return error(e),
     };
     let (csrf, cookies) = s.cookies.csrf_for_page(&headers);
-    display(
+    display_workspace(
         "Редактировать личную книгу",
+        "/personal-books/edit",
         &page_form(
             "Редактировать личную книгу",
             &format!("/personal-books/{book_id}/edit"),
@@ -349,6 +375,7 @@ async fn edit_book(
             &book.title,
             &book.description,
         ),
+        &csrf,
         &cookies,
     )
 }
@@ -402,8 +429,9 @@ async fn new_chapter(
         return error(e);
     }
     let (csrf, cookies) = s.cookies.csrf_for_page(&headers);
-    display(
+    display_workspace(
         "Новая личная глава",
+        "/personal-books/edit",
         &page_form(
             "Новая личная глава",
             &format!("/personal-books/{book_id}/chapters/new"),
@@ -412,6 +440,7 @@ async fn new_chapter(
             "",
             "",
         ),
+        &csrf,
         &cookies,
     )
 }
@@ -488,8 +517,9 @@ async fn edit_chapter(
         Err(e) => return error(e),
     };
     let (csrf, cookies) = s.cookies.csrf_for_page(&headers);
-    display(
+    display_workspace(
         "Редактировать личную главу",
+        "/personal-books/edit",
         &page_form(
             "Редактировать личную главу",
             &format!("/personal-books/{book_id}/chapters/{chapter_id}/edit"),
@@ -498,6 +528,7 @@ async fn edit_chapter(
             &chapter.title,
             &chapter.content_markdown,
         ),
+        &csrf,
         &cookies,
     )
 }

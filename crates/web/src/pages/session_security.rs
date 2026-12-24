@@ -91,7 +91,7 @@ pub fn active_sessions(
     layout(
         "Активные сеансы",
         "Завершение входа на других устройствах.",
-        &body,
+        &super::account_workspace("/me/security/sessions", csrf, "security-sessions", &body),
     )
 }
 

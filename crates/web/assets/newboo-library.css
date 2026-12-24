@@ -1,6 +1,5 @@
 /* TOR reader workspace. Script-free: private pages enforce script-src 'none'. */
 .library-v2 { min-height: 64vh; padding-block: 24px 86px; }
-.library-v2 .library-shell { max-width: 1120px; }
 .library-v2 .breadcrumbs { margin-bottom: 16px; }
 .library-v2 .library-topline {
   display: flex; align-items: flex-end; justify-content: space-between;
@@ -302,7 +301,6 @@
 
 /* READER-LIBRARY-V10: native SSR workspace. Keep all existing private links,
    layout preferences and archive actions; no script or data-layer changes. */
-.library-v2 .library-shell { max-width: 1344px; }
 .library-v2 .library-v10__layout {
   display: grid; grid-template-columns: 224px minmax(0, 1fr);
   gap: 18px; align-items: start;

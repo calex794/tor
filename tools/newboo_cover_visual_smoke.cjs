@@ -68,6 +68,7 @@ async function checkLayout(page, label) {
         await page.addScriptTag({ url: base + '/assets/cover-picker.js' });
         const key = mode + '-' + scheme;
         await checkLayout(page, key);
+        await require('./ui_shell_audit.cjs').measureRegisteredCapture(page, 'newboo-cover-fixture-' + key + '-empty.png');
         if (manualVisualReviewEnabled()) await page.screenshot({
           path: path.join(out, 'newboo-cover-fixture-' + key + '-empty.png'),
           fullPage: true,
@@ -86,6 +87,7 @@ async function checkLayout(page, label) {
         const caption = await page.locator('[data-cover-picker-filename]').innerText();
         assert(caption === 'ci-cover.png', key + ': original picker preview is inactive');
         await checkLayout(page, key + '/selected');
+        await require('./ui_shell_audit.cjs').measureRegisteredCapture(page, 'newboo-cover-fixture-' + key + '-selected.png');
         if (manualVisualReviewEnabled()) await page.screenshot({
           path: path.join(out, 'newboo-cover-fixture-' + key + '-selected.png'),
           fullPage: true,

@@ -291,12 +291,17 @@ pub(super) async fn queue(
         &age_summary,
     );
     let mut response = private_response(
-        pages::admin_shell::moderation_layout(
+        pages::admin_shell::moderation_layout_with_counts(
             administrator,
             "/moderation/books/registrations",
             "Модерация регистрации книг",
             "Закрытая очередь утверждения регистрации.",
             &content,
+            pages::admin_shell::AttentionCounts {
+                registrations: Some(count),
+                covers: Some(covers_count),
+                deletions: Some(deletions_count),
+            },
         ),
         &cookies,
     );

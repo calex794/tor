@@ -41,3 +41,15 @@ Ordinary push/PR checks no longer produce these artifacts. For a fresh inventory
 manually dispatch TOR integration CI with `visual_review=true`; alternatively
 run the appropriate dedicated manual visual suite. This is separate from release
 acceptance and does not deploy to the VPS. See [browser capture policy](../../infra/browser-capture-policy.md).
+
+### Shared-shell geometry audit
+
+The existing browser journeys measure registered desktop (1440 CSS px) and mobile (390 CSS px) screens before optional screenshot capture. `TOR_SHELL_AUDIT` records the stable scrollbar gutter, horizontal overflow, and shared outer header/footer/content alignment (1 CSS px tolerance). Standalone readers retain their own layout. Measurements are collected on loopback fixture pages only; no new navigation or screenshot capture is enabled.
+
+Download the browser job logs from a single Integration CI run and execute:
+
+```sh
+python3 tools/ui_shell_coverage.py path/to/browser-logs/*.log
+```
+
+The report distinguishes passed, failed and missing screen/viewport pairs. A missing measurement is not a pass, and a successful CI job alone does not establish full inventory coverage. Inspect geometry failures before accepting the layout; intentional narrow inner forms and reader content are not required to fill the outer shell.
