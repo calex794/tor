@@ -111,12 +111,7 @@ pub fn referrals_page(
         _ => String::new(),
     };
     let body = format!(
-        "<section class=\"me-page\"><div class=\"container\">\
-           <nav class=\"dashboard-nav\" aria-label=\"Разделы кабинета\">\
-             <a class=\"dashboard-nav__item\" href=\"/me\">Обзор</a>\
-             <a class=\"dashboard-nav__item is-active\" href=\"/me/referrals\" aria-current=\"page\">Приглашения</a>\
-           </nav>\
-           <header class=\"ui-page-header\"><div>\
+        "<header class=\"ui-page-header\"><div>\
              <p class=\"ui-page-header__kicker\">Личный кабинет</p>\
              <h1 class=\"ui-page-header__title\">Мои приглашения</h1>\
              <p class=\"ui-page-header__text\">Делитесь ссылкой и отслеживайте привязанные регистрации.</p>\
@@ -133,14 +128,13 @@ pub fn referrals_page(
              <p class=\"ui-section-header__text\">Это только учёт приглашений. \
                 Регистрация, результативное чтение и финансовые начисления — разные события. \
                 Привязка не обещает вознаграждение.</p>\
-           </section>\
-         </div></section>",
+           </section>",
         overview.active, overview.under_review, overview.blocked, overview.expired,
     );
     private_account_layout(
         "Мои приглашения",
         "Личная реферальная ссылка и агрегированная атрибуция.",
-        &body,
+        &super::account_workspace("/me/referrals", csrf, "", &body),
     )
 }
 

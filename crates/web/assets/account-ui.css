@@ -596,3 +596,14 @@
 .creator-follow-card .ui-button { max-width:100%; white-space:normal; }
 .creator-follow-empty { text-align:center; display:grid; gap:var(--tor-space-3); justify-items:center; }
 .creator-follow-empty h2,.creator-follow-empty p { margin:0; }
+
+/* Private collections and messaging use the same outer account grid. */
+.account-main .collection-empty { margin:0 0 var(--tor-space-4); }
+.account-main .collection-empty h2 { margin:0 0 var(--tor-space-2); }
+.account-main .collection-empty p { margin:0; color:var(--text-muted); }
+.account-main .tor-public-panel { min-width:0; }
+.account-layout .mail-workspace { grid-template-columns:minmax(150px,220px) minmax(0,1fr); min-width:0; }
+.account-layout .mail-thread,.account-layout .mail-conversation-list { min-width:0; overflow-wrap:anywhere; }
+@media (max-width: 860px) {
+  .account-layout .mail-workspace { grid-template-columns:minmax(0,1fr); }
+}

@@ -133,15 +133,13 @@ pub(super) async fn general(s: &CollectionState, h: &HeaderMap, viewer: Option<i
     };
     let (csrf, cookies) = s.cookies.csrf_for_page(h);
     let mut html = String::from(
-        r#"<section class="section tor-public-surface tor-collection-index"><div class="container">
-        <header class="ui-page-header"><div class="ui-page-header__content">
-        <h1 class="ui-page-header__title">Подборки книг</h1>
-        <p class="ui-page-header__text">Подборка не открывает доступ к платным главам.</p></div></header>
-        <div class="tor-collection-list">"#,
+        r#"<header class="ui-page-header"><div class="ui-page-header__content">
+        <h1 class="ui-page-header__title">Подборки книг</h1></div></header>"#,
     );
     if collections.is_empty() {
-        html.push_str(r#"<p class="ui-empty-state">Подборок пока нет.</p>"#);
+        html.push_str(r#"<section class="book-section-card collection-empty"><h2>Подборок пока нет.</h2><p>Создайте подборку, чтобы собирать книги по темам.</p></section>"#);
     }
+    html.push_str(r#"<div class="tor-collection-list">"#);
     for c in &collections {
         let visibility = if c.visibility == "private" {
             "Личная"
@@ -179,6 +177,15 @@ pub(super) async fn general(s: &CollectionState, h: &HeaderMap, viewer: Option<i
             r#"<p><a class="ui-button ui-button--ghost" href="/login">Войти для создания</a></p>"#,
         );
     }
-    html.push_str("</div></section>");
-    page("Подборки книг", &html, &cookies)
+    let content = if viewer.is_some() {
+        crate::pages::account_workspace(
+            "/collections",
+            &csrf,
+            "tor-public-surface tor-collection-index",
+            &html,
+        )
+    } else {
+        format!(r#"<section class="section tor-public-surface tor-collection-index"><div class="container">{html}</div></section>"#)
+    };
+    page("Подборки книг", &content, &cookies)
 }
