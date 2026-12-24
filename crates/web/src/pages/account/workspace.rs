@@ -26,13 +26,17 @@ pub fn account_navigation(active: &str, csrf: &str) -> String {
         "/me/finance" => (active, "page", "Финансы автора"),
         "/me/creators" => (active, "page", "Подписки на авторов"),
         "/personal-books" => (active, "page", "Личные книги"),
-        path if path.starts_with("/personal-books/") => ("/personal-books", "location", "Личные книги"),
+        path if path.starts_with("/personal-books/") => {
+            ("/personal-books", "location", "Личные книги")
+        }
         "/me/rankings" => (active, "page", "Мой рейтинг"),
         "/me/referrals" => (active, "page", "Приглашения"),
         "/me/comment-appeals" => (active, "page", "Апелляции по комментариям"),
-        "/me/free-comment-appeals" | "/me/paid-comment-appeals" => {
-            ("/me/comment-appeals", "location", "Апелляции по комментариям")
-        }
+        "/me/free-comment-appeals" | "/me/paid-comment-appeals" => (
+            "/me/comment-appeals",
+            "location",
+            "Апелляции по комментариям",
+        ),
         "/me/settings" => (active, "page", "Настройки профиля"),
         "/me/notification-settings" => (active, "page", "Настройки уведомлений"),
         "/me/settings/password" => (active, "page", "Сменить пароль"),
@@ -61,8 +65,13 @@ pub fn account_navigation(active: &str, csrf: &str) -> String {
 /// Shared outer grid, distinct from public pages and standalone readers.
 pub fn account_workspace(active: &str, csrf: &str, classes: &str, body: &str) -> String {
     let navigation = account_navigation(active, csrf);
+    let classes = if classes.is_empty() {
+        "me-page".to_owned()
+    } else {
+        format!("me-page {classes}")
+    };
     format!(
-        r#"<section class="me-page {classes}"><div class="container account-layout">{navigation}<div class="account-main">{body}</div></div></section>"#
+        r#"<section class="{classes}"><div class="container account-layout">{navigation}<div class="account-main">{body}</div></div></section>"#
     )
 }
 
@@ -91,9 +100,7 @@ mod tests {
             assert!(html.contains("value=\"&lt;csrf&gt;\""));
             assert!(!html.contains("href=\"/odmen"));
         }
-        assert!(
-            account_navigation("/me/rankings", "")
-                .contains(r#"<details class="account-nav-group" open>"#)
-        );
+        assert!(account_navigation("/me/rankings", "")
+            .contains(r#"<details class="account-nav-group" open>"#));
     }
 }

@@ -161,6 +161,7 @@ pub(super) async fn general(s: &CollectionState, h: &HeaderMap, viewer: Option<i
         write!(
             html,
             r#"<section class="tor-public-panel"><h2>Новая подборка</h2>
+            <p class="ui-page-header__text">Подборка не открывает доступ к платным главам.</p>
             <form class="auth-form" action="/collections" method="post">
             <label>Название<input class="ui-input" name="title" required maxlength="160"></label>
             <label>Видимость<select class="ui-select" name="visibility">
@@ -185,7 +186,9 @@ pub(super) async fn general(s: &CollectionState, h: &HeaderMap, viewer: Option<i
             &html,
         )
     } else {
-        format!(r#"<section class="section tor-public-surface tor-collection-index"><div class="container">{html}</div></section>"#)
+        format!(
+            r#"<section class="section tor-public-surface tor-collection-index"><div class="container">{html}</div></section>"#
+        )
     };
     page("Подборки книг", &content, &cookies)
 }

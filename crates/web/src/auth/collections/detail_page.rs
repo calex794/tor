@@ -240,6 +240,8 @@ pub(super) fn detail_html(
             &html,
         )
     } else {
-        format!(r#"<section class="section tor-public-surface tor-collection"><div class="container">{html}</div></section>"#)
+        format!(
+            r#"<section class="section tor-public-surface tor-collection"><div class="container">{html}</div></section>"#
+        )
     }
 }

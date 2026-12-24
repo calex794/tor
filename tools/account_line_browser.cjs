@@ -153,12 +153,29 @@ async function inspectTeamWorkspace(page, outsider, width, teamName) {
         ['/me/library','.library-shell'],
         ['/me','.account-layout'],
         ['/me/creators','.account-layout'],
-        ['/me/inbox','.me-page > .container'],
+        ['/collections','.account-layout'],
+        ['/mail','.account-layout'],
+        ['/mail/groups','.account-layout'],
+        ['/mail/group-invitations','.account-layout'],
+        ['/mail/group-transfers','.account-layout'],
+        ['/me/inbox','.account-layout'],
+        ['/me/rankings','.account-layout'],
+        ['/me/referrals','.account-layout'],
+        ['/notifications','.account-layout'],
         ['/catalog','.catalog-v5 > .container'],
       ]) {
         const response=await alice.page.goto(base+route);
         assert.equal(response.status(),200,route);
         previousShell=await assertShellGeometry(alice.page,width+': '+route,shell,previousShell);
+        if (shell === '.account-layout') {
+          const sidebar=alice.page.locator('.account-sidebar');
+          assert.equal(await sidebar.count(),1,route);
+          assert.equal(await alice.page.locator('.account-main').count(),1,route);
+          const target=route.startsWith('/mail/group-')?'/mail/groups':route;
+          assert.equal(await sidebar.locator('a[aria-current]').getAttribute('href'),target,route);
+          assert.equal(await sidebar.locator('a[href^="/odmen"]').count(),0,route);
+          assert.equal(await alice.page.locator('.account-main nav.dashboard-nav').count(),0,route);
+        }
         await require('./ui_shell_audit.cjs').measureRegisteredScreen(alice.page,'GET '+route);
       }
     }

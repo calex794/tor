@@ -72,7 +72,12 @@ async function submit(page, button) {
     assert.equal((await page.goto(base + '/odmen')).status(), 404);
     assert.equal(await page.locator('.admin-shell__nav').count(), 0);
     assert.equal(await page.getByTestId('admin-release-version').count(), 0);
+    assert.equal((await page.goto(base + '/me')).status(),200);
+    assert.equal(await page.locator('#tor-account-menu a[href="/odmen"]').count(),0);
     sql("INSERT INTO account_roles(user_id,role) VALUES(" + actor + ",'administrator')");
+    assert.equal((await page.goto(base + '/me')).status(),200);
+    assert.equal(await page.locator('.account-sidebar a[href^="/odmen"]').count(),0);
+    assert.equal(await page.locator('#tor-account-menu a[href="/odmen"]').count(),1);
     // Reuse the authorized session; GET-only, no session revocation or mail reads.
     for (const [route, current, name] of [
       ['/odmen', '/odmen', 'landing'],
@@ -338,6 +343,9 @@ async function submit(page, button) {
     // and all administrative links after only the administrator grant is revoked.
     sql("INSERT INTO account_roles(user_id,role) VALUES(" + actor + ",'moderator')");
     sql("DELETE FROM account_roles WHERE user_id=" + actor + " AND role='administrator'");
+    assert.equal((await page.goto(base + '/me')).status(),200);
+    assert.equal(await page.locator('#tor-account-menu a[href="/odmen"]').count(),0);
+    assert.equal(await page.locator('.account-sidebar a[href^="/odmen"]').count(),0);
     for (const route of ['/moderation/books/registrations','/moderation/covers',
       '/moderation/books/deletions','/moderation/books/control','/moderation/books/reviews',
       '/moderation/books/alerts','/moderation/layers/covers']) {

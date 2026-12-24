@@ -83,7 +83,8 @@ async fn inbox(State(state): State<AuthState>, headers: HeaderMap) -> Response {
         )
         .expect("invitation card");
     }
-    let mut response = private_response(shell("/mail/group-invitations", &raw_csrf, &body), &cookies);
+    let mut response =
+        private_response(shell("/mail/group-invitations", &raw_csrf, &body), &cookies);
     secure(&mut response, false);
     response
 }
