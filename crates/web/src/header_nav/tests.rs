@@ -210,6 +210,7 @@ fn guest_and_verified_headers_are_mutually_exclusive() {
     assert!(signed_in.contains("name=\"csrf_token\" value=\"csrf-token\""));
     assert!(signed_in.contains("action=\"/logout\""));
     let signed_in_header = signed_in.split("</header>").next().unwrap();
+    assert!(!signed_in_header.contains(r#"class="site-nav__link" href="/me/books""#));
     assert_eq!(
         signed_in_header.matches("id=\"tor-account-menu\"").count(),
         1

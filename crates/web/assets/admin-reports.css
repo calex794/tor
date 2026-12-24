@@ -363,3 +363,18 @@
 /* ADMIN-SHELL-03: keep the legacy queue menu only outside the admin shell. */
 .admin-shell .moderation-workspace > .container:has(> .mod-tools) { display:block; }
 .admin-shell .moderation-workspace > .container > :is(.moderation-queues,.mod-tools) { display:none; }
+
+/* Process-local diagnostics: real totals in the shared report visual system. */
+.admin-traffic { display:grid; gap:var(--tor-space-4); min-width:0; }
+.admin-traffic h1,.admin-traffic h2,.admin-traffic__period { margin:0; }
+.admin-shell__content .admin-traffic h1 { margin:0; }
+.admin-traffic__period { color:var(--text-muted); font-size:var(--tor-type-label); }
+.admin-traffic section > h2 { margin-bottom:var(--tor-space-3); }
+.admin-traffic__signals { margin:0; min-width:0; }
+.admin-traffic__signals table { width:100%; border-collapse:collapse; }
+.admin-traffic__signals th,.admin-traffic__signals td { padding:var(--tor-space-2); border-bottom:1px solid var(--border-color); }
+.admin-traffic__signals th { text-align:left; font-weight:550; overflow-wrap:anywhere; }
+.admin-traffic__signals td { text-align:right; font-weight:700; font-variant-numeric:tabular-nums; }
+.admin-traffic__signals tr:last-child > * { border-bottom:0; }
+.admin-traffic__note { color:var(--text-muted); font-size:var(--tor-type-label); }
+.admin-traffic__note summary { cursor:pointer; padding-block:var(--tor-space-2); }

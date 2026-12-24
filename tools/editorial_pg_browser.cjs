@@ -33,6 +33,12 @@ async function homePolicyVisual(browser,storageState) {
    try{
     const page=await context.newPage();
     await privateResponse(await page.goto(base+PAGE));
+    const headerGap=await page.locator('.promotion-workspace').evaluate(node=>{
+     const h=node.querySelector('h1').getBoundingClientRect();
+     const card=node.querySelector('[data-testid="editorial-runtime-state"]').getBoundingClientRect();
+     return card.top-h.bottom;
+    });
+    assert.ok(headerGap>=0&&headerGap<=24,'editorial header gap: '+headerGap);
     const link=page.locator('.admin-shell__nav a[href="'+HOME_POLICY_PAGE+'"]');
     const toggle=page.locator('#admin-workspace-nav-toggle');
     if(width<=800){

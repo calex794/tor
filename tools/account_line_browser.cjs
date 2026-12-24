@@ -140,7 +140,7 @@ async function inspectTeamWorkspace(page, outsider, width, teamName) {
     assert.notEqual(await alice.page.locator('.me-role-card__value').innerText(),bobName);
     const second=await login(browser,email,password);
     for (const url of ['/me/library','/me/settings','/me/settings/password',
-      '/me/security/sessions','/me/books','/me/books/new']) {
+      '/me/security/sessions','/me/books','/me/books/new','/me/creators']) {
       await alice.page.goto(base+url);
       const header=alice.page.locator('.site-header__auth');
       assert.equal(await header.locator('a[href="/login"], a[href="/register"]').count(),0,
@@ -148,6 +148,12 @@ async function inspectTeamWorkspace(page, outsider, width, teamName) {
       assert.equal(await header.locator('.site-account-menu__trigger').count(),1);
       const accountMenu=header.locator('#tor-account-menu');
       assert.equal(await accountMenu.locator('a[href="/me"]').count(),1);
+      assert.equal(await header.locator(':scope > a[href="/me/books"]').count(),0);
+      assert.equal(await accountMenu.locator('a[href="/me/books"]').count(),1);
+      if (url === '/me/creators') {
+        assert.equal(await alice.page.locator('.account-sidebar [aria-current="page"]').getAttribute('href'),url);
+        assert.ok(await alice.page.locator('.creator-follow-empty').isVisible());
+      }
       assert(await accountMenu.isHidden(), url+': account menu must start closed');
       assert.equal(await alice.page.locator('.site-mobile-nav a[href="/register"]').count(),0);
     }

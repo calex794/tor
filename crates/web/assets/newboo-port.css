@@ -1479,23 +1479,22 @@ img.home-spotlight-card__cover {
    Only headers with the shared search form own this grid; BOOK-V14 uses its native shell. */
 .site-header:where(:has(.site-header-search)) .site-header__inner {
   display: grid;
-  grid-template-columns: 168px minmax(245px, 1fr) minmax(160px, 1fr) 320px;
+  grid-template-columns: 168px minmax(245px, 1fr) minmax(160px, 1fr) 184px;
   align-items: center;
   gap: 12px;
 }
 .site-header:where(:has(.site-header-search)) .site-nav { flex-wrap: wrap; gap: 8px; min-width: 0; }
 .site-header:where(:has(.site-header-search)) .site-header__auth {
   display: grid;
-  grid-template-columns: 76px 124px 42px;
+  grid-template-columns: 124px 42px;
   justify-content: end;
   gap: 8px;
   align-items: center;
   min-width: 0;
 }
-:where(.site-header:has(.site-header-search)) .site-header__auth > a[href="/me/books"] { grid-column: 1; grid-row: 1; white-space: nowrap; }
 :where(.site-header:has(.site-header-search)) .site-header__auth > .site-account-menu,
 :where(.site-header:has(.site-header-search)) .site-header__auth > .site-header__login {
-  grid-column: 2; grid-row: 1;
+  grid-column: 1; grid-row: 1;
   width: 124px; min-width: 0; max-width: 124px;
 }
 :where(.site-header:has(.site-header-search)) .site-header__auth > .site-header__login {
@@ -1511,7 +1510,7 @@ img.home-spotlight-card__cover {
   display: block; flex: 1; min-width: 0; white-space: nowrap;
   text-overflow: ellipsis; overflow: hidden;
 }
-:where(.site-header:has(.site-header-search)) .site-header__auth > .site-appearance { grid-column: 3; grid-row: 1; }
+:where(.site-header:has(.site-header-search)) .site-header__auth > .site-appearance { grid-column: 2; grid-row: 1; }
 :where(.site-header:has(.site-header-search)) .site-header__auth .site-appearance__trigger {
   box-sizing: border-box; width: 42px; min-height: 42px; padding: 0;
   display: grid; place-items: center;

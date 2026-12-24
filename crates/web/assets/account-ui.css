@@ -586,3 +586,13 @@
 .team-workspace .team-description { white-space:pre-wrap; }
 .team-workspace .team-create-panel { scroll-margin-top:16px; }
 .team-workspace .me-block-grid { grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr)); }
+
+/* Creator subscriptions share the private account workspace. */
+.creator-follow-workspace { min-width:0; overflow-wrap:anywhere; }
+.creator-follow-list { list-style:none; margin:0; padding:0; display:grid; gap:var(--tor-space-3); grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr)); }
+.creator-follow-card { min-width:0; margin:0; display:grid; gap:var(--tor-space-2); align-content:start; }
+.creator-follow-card h2,.creator-follow-card p { margin:0; }
+.creator-follow-date { color:var(--text-muted); font-size:var(--tor-type-label); }
+.creator-follow-card .ui-button { max-width:100%; white-space:normal; }
+.creator-follow-empty { text-align:center; display:grid; gap:var(--tor-space-3); justify-items:center; }
+.creator-follow-empty h2,.creator-follow-empty p { margin:0; }

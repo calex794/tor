@@ -392,18 +392,13 @@ fn render_for(mut html: String, visitor: &Visitor) -> String {
 {mobile_logout}"#
             ),
             {
-                let shortcut = if book_header {
-                    ""
-                } else {
-                    r#"<a class="site-nav__link" href="/me/books">Мои книги</a>"#
-                };
                 let account_class = if book_header {
                     "site-account-menu book-v14-account"
                 } else {
                     "site-account-menu"
                 };
                 format!(
-                    r#"{shortcut}<div class="{account_class}">
+                    r#"<div class="{account_class}">
 <button class="button button--small site-header__profile site-account-menu__trigger" type="button" popovertarget="tor-account-menu" title="{name}" aria-label="Меню аккаунта"><span class="site-header__avatar" aria-hidden="true">{initial}</span><span class="site-header__profile-name">{name}</span><svg class="site-account-menu__chevron" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></button>
 <a class="button button--small site-account-menu__fallback" href="/me">Кабинет</a>
 <nav class="site-account-menu__panel" id="tor-account-menu" popover="auto" aria-label="Меню аккаунта">

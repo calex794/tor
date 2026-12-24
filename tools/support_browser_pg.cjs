@@ -61,8 +61,11 @@ async function checkTraffic(admin, other, base, out, name, width) {
     const panel = page.locator('.admin-shell__content');
     assert.equal(await panel.locator('h1').innerText(), 'Безопасность: активность запросов');
     assert.match(await panel.innerText(), /с момента запуска сервера/);
-    const cells = await panel.locator('table tbody td').allTextContents();
-    assert.equal(cells.length, 9);
+    const metrics = await panel.locator('[data-traffic-metric]').allTextContents();
+    assert.equal(metrics.length, 4);
+    const signals = await panel.locator('.admin-traffic__signals table tbody td').allTextContents();
+    assert.equal(signals.length, 5);
+    const cells = [...metrics, ...signals];
     for (const value of cells) assert.match(value, /^\d+$/);
     for (const colorScheme of ['light','dark']) {
       await page.emulateMedia({colorScheme});
