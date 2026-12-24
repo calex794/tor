@@ -91,10 +91,10 @@ def main():
             log = path / "edge.jsonl"
             security_log = path / "security.log"
             # Replace only the configured monitor peer in this disposable lab.
-            http = (EDGE / "nginx-http.conf").read_text(encoding="utf-8")
-            assert http.count("45.144.30.90:") == 4
+            http_config = (EDGE / "nginx-http.conf").read_text(encoding="utf-8")
+            assert http_config.count("45.144.30.90:") == 4
             (path / "edge-http.conf").write_text(
-                http.replace("45.144.30.90:", "127.0.0.1:"), encoding="utf-8")
+                http_config.replace("45.144.30.90:", "127.0.0.1:"), encoding="utf-8")
             proxy = (EDGE / "nginx-proxy.conf").read_text(encoding="utf-8")
             assert proxy.count("/var/log/nginx/tor-edge.log") == 1
             (path / "proxy.conf").write_text(
