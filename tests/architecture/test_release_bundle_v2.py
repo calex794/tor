@@ -87,6 +87,37 @@ class ReleaseBundleTests(unittest.TestCase):
             self.assertEqual((target / name).read_bytes(), expected)
         self.assertEqual(set(p.name for p in target.iterdir()), bundle.FILES)
 
+    def test_security_receiver_is_composed_into_signed_go_live(self):
+        import base64
+        source = self.repo / bundle.SCRIPTS["go-live-postgres-vps.sh"]
+        source.write_bytes((ROOT / "ops/go-live-postgres-vps.sh").read_bytes())
+        for name in ("provision-receiver.py", "install-release.py"):
+            target = self.repo / "ops/security" / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes((ROOT / "ops/security" / name).read_bytes())
+        shutil.rmtree(self.inbox)
+        bundle.build(self.repo, self.bin, self.inbox, SHA)
+        self.sign()
+        target = self.stage()
+        script = (target / "go-live-postgres-vps.sh").read_bytes()
+        self.assertNotIn(bundle.SECURITY_RECEIVER_MARKER, script)
+        receiver = (ROOT / "ops/security/install-release.py").read_bytes()
+        self.assertIn(b"b'" + base64.b64encode(receiver)[:76] + b"'", script)
+        self.assertIn(b"TOR_SECURITY_RECEIVER_READY", script)
+        subprocess.run(["bash", "-n", str(target / "go-live-postgres-vps.sh")],
+                       check=True)
+        with (self.inbox / "go-live-postgres-vps.sh").open("ab") as out:
+            out.write(b"\n# changed receiver\n")
+        with self.assertRaises((bundle.BundleError, OSError)):
+            bundle.stage(self.inbox, self.root / "bad-receiver", SHA, self.signers)
+
+    def test_security_receiver_missing_source_is_refused(self):
+        source = self.repo / bundle.SCRIPTS["go-live-postgres-vps.sh"]
+        source.write_bytes((ROOT / "ops/go-live-postgres-vps.sh").read_bytes())
+        with self.assertRaises(OSError):
+            bundle.build(self.repo, self.bin, self.root / "missing-receiver", SHA)
+        self.assertFalse((self.root / "missing-receiver").exists())
+
     def test_missing_perimeter_source_leaves_no_partial_bundle(self):
         (self.repo / bundle.PERIMETER["nginx-proxy.conf"]).unlink()
         dest = self.root / "missing-perimeter"

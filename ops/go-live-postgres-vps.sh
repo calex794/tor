@@ -1055,6 +1055,20 @@ TOR_LOG_PY
 fi
 # TOR_SECURITY_LOG_ACCESS_END
 
+# The v2 builder embeds the fixed receiver and provisioning code into this
+# already signed script. Only normal verified activation may install the
+# exact narrow sudoers rule. No checkout, VPS download or separate root action.
+# Recovery, manual v1 activation and read-only checks never provision it.
+if [[ ${TOR_RELEASE_SIGNED_V2:-0} == 1 && $forward_release == 1 && $recovery == 0 ]]; then
+  if ! /usr/bin/python3 -I - <<'TOR_SECURITY_RECEIVER_PY'
+# TOR_SECURITY_RECEIVER_PAYLOAD
+raise SystemExit("TOR_SECURITY_RECEIVER_NOT_EMBEDDED")
+TOR_SECURITY_RECEIVER_PY
+  then
+    echo "TOR_SECURITY_RECEIVER_SETUP_INCOMPLETE" >&2
+  fi
+fi
+
 echo "TOR_PRODUCTION_OK $sha"
 echo "POSTGRES_READY_OK ($hist/$hist migrations, tor_app read-only schema history)"
 echo "AUTH_PAGES_OK /register /login"
