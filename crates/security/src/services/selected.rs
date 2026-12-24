@@ -31,6 +31,7 @@ impl Selected {
             ..
         }) = row
             && ip.to_canonical() == self.ip
+        && route != "monitoring"
         {
             self.evidence.observe(status, route == "trap");
         }

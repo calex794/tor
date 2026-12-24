@@ -98,7 +98,15 @@ pub fn security(line: &str) -> Option<Row> {
     if !method(verb)
         || !matches!(
             route,
-            "other" | "auth" | "trap" | "admin" | "account" | "reading" | "discovery" | "static"
+            "other"
+                | "auth"
+                | "trap"
+                | "admin"
+                | "account"
+                | "reading"
+                | "discovery"
+                | "static"
+                | "monitoring"
         )
         || !limit(limiter)
         || !(0.0..=3600.0).contains(&duration)
@@ -160,7 +168,7 @@ pub fn edge(line: &str) -> Option<Row> {
         || !matches!(
             (blocked, r.class.as_str()),
             (true, "scanner_candidate" | "unmatched")
-                | (false, "crawler_claimed" | "allowed_other")
+                | (false, "crawler_claimed" | "allowed_other" | "monitoring")
         )
         || !(1..=19).contains(&r.bytes.len())
         || !r.bytes.bytes().all(|n| n.is_ascii_digit())
