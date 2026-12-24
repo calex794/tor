@@ -197,8 +197,14 @@ function makeDocxXml(xml) {
         await page.getByLabel('Пароль (12–128 символов)').fill('H09ImportBrowser2026');
         await page.getByRole('button', { name: 'Создать учётную запись' }).click();
         await page.waitForURL('**/me');
-        await page.locator('#main').getByRole('link', { name: 'Мои книги' }).click();
-        await page.locator('#main').getByRole('link', { name: 'Создать книгу' }).click();
+        const navigation = await require('./workspace_navigation.cjs').openAccountNavigation(page);
+        const authorGroup = navigation.locator('details').filter({ has: page.locator('a[href="/me/books"]') });
+        assert(await authorGroup.count() === 1, 'author navigation group missing');
+        if (!(await authorGroup.evaluate(node => node.open))) await authorGroup.locator('summary').click();
+        await authorGroup.getByRole('link', { name: 'Мои книги', exact: true }).click();
+        await page.waitForURL('**/me/books');
+        await page.locator('.account-main').getByRole('link', { name: 'Создать книгу', exact: true }).click();
+        await page.waitForURL('**/me/books/new');
         await page.getByLabel('Название книги').fill('Импортированный сборник ' + name);
         await page.getByLabel('Язык', { exact: true }).fill('ru');
         await page.getByRole('button', { name: 'Создать книгу' }).click();
