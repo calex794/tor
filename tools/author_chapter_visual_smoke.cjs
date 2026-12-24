@@ -417,12 +417,23 @@ async function inspectBookIndex(page, viewport, width, height, count) {
   await page.emulateMedia({ colorScheme: 'light' });
   const toggle = page.locator('#account-workspace-nav-toggle');
   if (width <= 800) { await toggle.focus(); await page.keyboard.press('Space'); }
-  const authorMenu = page.locator('.account-nav-group').first();
+  const authorMenu = page.locator('.account-nav-group').filter({ has: active });
+  assert(await authorMenu.count() === 1, 'current author page must belong to one menu group');
+  assert(await authorMenu.evaluate(node => node.open) && await active.isVisible(),
+    'current author group must open automatically when the workspace menu is visible');
   await authorMenu.locator('summary').focus();
   await page.keyboard.press('Enter');
-  assert(await active.isVisible(), 'keyboard must reveal the current author page');
+  assert(!await authorMenu.evaluate(node => node.open) && !await active.isVisible(),
+    'keyboard must collapse the current author group');
   await page.keyboard.press('Enter');
-  if (width <= 800) { await toggle.focus(); await page.keyboard.press('Space'); }
+  assert(await authorMenu.evaluate(node => node.open) && await active.isVisible(),
+    'keyboard must reveal the current author page again');
+  if (width <= 800) {
+    await toggle.focus();
+    await page.keyboard.press('Space');
+    assert(await page.locator('.account-sidebar .dashboard-nav').isHidden(),
+      'keyboard must close the compact workspace menu');
+  }
   if (count) {
     const more = page.locator('.author-workspace__more').first();
     assert(!await more.getByRole('link', { name: 'Удаление книги' }).isVisible(),
