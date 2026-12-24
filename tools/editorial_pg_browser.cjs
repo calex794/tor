@@ -184,7 +184,10 @@ async function observedCard(page,card,campaign,before,response,events){
   actor=id(`SELECT id FROM users WHERE email_normalized='${email}'`);
   await privateResponse(await page.goto(base+PAGE),403);
   sql(`INSERT INTO account_roles(user_id,role) VALUES(${actor},'administrator')`);
-  await page.goto(base+'/me');await page.getByRole('link',{name:'Редакционное продвижение',exact:true}).click();await privateResponse(await page.goto(base+PAGE));
+  await page.goto(base+'/me');
+  await privateResponse(await require('./admin_workspace_browser_helpers.cjs').openAdminSectionFromAccount(page, base, {
+   groupTitle:'Продвижение', linkTitle:'Редакционное продвижение', route:PAGE,
+  }));
   await homePolicyVisual(browser,await admin.storageState());
   promoted=id(`INSERT INTO books(source_identity,target_language,title,visibility,access_level) VALUES('ci:editorial-browser:${stamp}:p','ru','Editorial <script>safe</script>','public','basic') RETURNING id`);
   host=id(`INSERT INTO books(source_identity,target_language,title,visibility,access_level) VALUES('ci:editorial-browser:${stamp}:h','ru','Editorial host','public','basic') RETURNING id`);

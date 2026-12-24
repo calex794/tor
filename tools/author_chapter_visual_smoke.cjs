@@ -417,7 +417,9 @@ async function inspectBookIndex(page, viewport, width, height, count) {
   await page.emulateMedia({ colorScheme: 'light' });
   const toggle = page.locator('#account-workspace-nav-toggle');
   if (width <= 800) { await toggle.focus(); await page.keyboard.press('Space'); }
-  const authorMenu = page.locator('.account-nav-group').filter({ has: active });
+  const authorMenu = page.locator('.account-nav-group').filter({
+    has: page.locator('a[href="/me/books"][aria-current="page"]'),
+  });
   assert(await authorMenu.count() === 1, 'current author page must belong to one menu group');
   assert(await authorMenu.evaluate(node => node.open) && await active.isVisible(),
     'current author group must open automatically when the workspace menu is visible');
