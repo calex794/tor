@@ -27,7 +27,7 @@ fn render(traps: (u64, u64, u64), logins: LoginSnapshot, http: HttpSummary) -> S
     format!(
         r#"<section class="section"><div class="container admin-traffic">
          <h1>Безопасность: активность запросов</h1>
-         <p class="admin-traffic__period">Счётчики с момента запуска сервера TOR.</p>
+         <p class="admin-traffic__period">Счётчики текущего процесса TOR. С момента запуска сервера.</p>
          <section aria-label="HTTP-запросы">
            <h2>HTTP-запросы</h2>
            <dl class="admin-report-metrics">

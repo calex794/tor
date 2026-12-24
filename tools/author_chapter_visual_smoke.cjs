@@ -376,16 +376,39 @@ async function inspectBookIndex(page, viewport, width, height, count) {
       const titles = await page.locator('.author-workspace__book-summary .author-book-link')
         .evaluateAll(nodes => nodes.map(node => {
           const css = getComputedStyle(node);
-          return { clamp: css.webkitLineClamp, height: node.getBoundingClientRect().height,
+          const bounds = node.getBoundingClientRect();
+          const title = { clamp: css.webkitLineClamp, height: bounds.height,
             lineHeight: parseFloat(css.lineHeight), overflow: css.overflow,
-            textLength: node.textContent.length, clipped: node.scrollHeight > node.clientHeight + 1 };
+            clipped: node.scrollHeight > node.clientHeight + 1 };
+          // Character count is not a geometry measurement. A title may fit on
+          // a wide desktop, so measure its natural height at the same width.
+          const probe = node.cloneNode(true);
+          Object.assign(probe.style, {
+            position: 'absolute', visibility: 'hidden', pointerEvents: 'none',
+            display: 'block', width: bounds.width + 'px', height: 'auto',
+            maxHeight: 'none', overflow: 'visible', webkitLineClamp: 'unset',
+          });
+          node.parentElement.append(probe);
+          try {
+            title.naturalHeight = probe.getBoundingClientRect().height;
+          } finally {
+            probe.remove();
+          }
+          return title;
         }));
       assert(titles.length === count, 'owned book title links missing');
       for (const title of titles) {
         assert(title.clamp === '2' && title.overflow === 'hidden' &&
           title.height <= title.lineHeight * 2 + 1,
           'author title exceeds two lines');
-        if (title.textLength > 120) assert(title.clipped, 'long book title not visually bounded');
+        const needsClamp = title.naturalHeight > title.lineHeight * 2 + 1;
+        if (needsClamp) assert(title.clipped, 'overflowing book title not visually bounded');
+        else assert(Math.abs(title.naturalHeight - title.height) <= 1,
+          'book title was truncated despite fitting');
+      }
+      if (count > 1 && size <= 390) {
+        assert(titles.some(title => title.naturalHeight > title.lineHeight * 2 + 1 && title.clipped),
+          'long-title fixture must exercise actual overflow on mobile');
       }
       await inspect(page, viewport + '-' + size + '-' + colorScheme, 'book-index-' + count);
     }

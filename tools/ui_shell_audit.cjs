@@ -29,7 +29,7 @@ function aligned(actual, expected) {
   return actual && expected && Math.abs(actual.x - expected.x) <= 1 &&
     Math.abs(actual.width - expected.width) <= 1;
 }
-async function measureRegisteredCapture(page, filename) {
+async function measureRegisteredCapture(page, filename, write = console.log) {
   const target = registeredCaptures().get(filename);
   if (!target || !page || typeof page.evaluate !== 'function') return;
   const url = new URL(page.url());
@@ -45,15 +45,18 @@ async function measureRegisteredCapture(page, filename) {
       const {x, width} = node.getBoundingClientRect();
       return {x, width};
     };
-    const main = document.querySelector('#main');
+    const main = document.querySelector('#main, main');
     const header = rect(document.querySelector('.site-header__inner'));
     const footer = rect(document.querySelector('.site-footer > .container, .book-v14-footer__inner'));
     const shells = main ? Array.from(main.querySelectorAll(
       ':scope > .container, :scope > section > .container, :scope > div > .container, .admin-shell__layout, .book-detail-page__container, .book-settings-shell, .library-shell, .home-v10-main-grid'
     )).filter(node => !node.parentElement.closest('.container, .admin-shell__layout, .book-detail-page__container, .book-settings-shell, .library-shell, .home-v10-main-grid'))
-      .map(rect).filter(Boolean) : [];
+      .filter(node => !node.matches('.reader-width')).map(rect).filter(Boolean) : [];
     return {
       body: rect(document.body), header, footer, shells,
+      readers: main ? Array.from(main.querySelectorAll('.reader-width')).map(rect).filter(Boolean) : [],
+      authCard: rect(main && main.querySelector('.auth-card')),
+      mainPresent: Boolean(main),
       standaloneReader: document.body.classList.contains('reader-standalone'),
       gutter: matchMedia('(max-width: 640px)').matches ? 14 : 20,
       scrollbarGutter: getComputedStyle(document.documentElement).scrollbarGutter,
@@ -64,16 +67,29 @@ async function measureRegisteredCapture(page, filename) {
   const issues = [];
   if (data.scrollbarGutter !== 'stable') issues.push('scrollbar-gutter');
   if (data.scrollWidth > data.clientWidth + 1) issues.push('horizontal-overflow');
-  if (!data.standaloneReader) {
-    const width = Math.min(1344, data.body.width - 2 * data.gutter);
-    const expected = {x: data.body.x + (data.body.width - width) / 2, width};
+  if (!data.mainPresent) issues.push('main');
+  const width = Math.min(1344, data.body.width - 2 * data.gutter);
+  const expected = {x: data.body.x + (data.body.width - width) / 2, width};
+  const centeredWithin = rect => rect && rect.width > 0 && rect.width <= data.body.width + 1 &&
+    Math.abs(rect.x + rect.width / 2 - data.body.x - data.body.width / 2) <= 1;
+  const standaloneConfirmation = target.screen === 'GET /confirm-email';
+  if (standaloneConfirmation) {
+    // The proof page deliberately omits the general shell and its scripts.
+    if (data.header || data.footer) issues.push('unexpected-confirmation-shell');
+    if (!centeredWithin(data.authCard)) issues.push('confirmation-card');
+  } else if (data.standaloneReader) {
+    if (data.header || data.footer) issues.push('unexpected-reader-shell');
+  } else {
     if (!aligned(data.header, expected)) issues.push('header');
     if (!aligned(data.footer, expected)) issues.push('footer');
-    for (let i = 0; i < data.shells.length; i++) {
-      if (!aligned(data.shells[i], expected)) issues.push('outer-content-' + i);
-    }
   }
-  console.log('TOR_SHELL_AUDIT ' + JSON.stringify({
+  for (let i = 0; i < data.shells.length; i++) {
+    if (!aligned(data.shells[i], expected)) issues.push('outer-content-' + i);
+  }
+  for (let i = 0; i < data.readers.length; i++) {
+    if (!centeredWithin(data.readers[i])) issues.push('reader-content-' + i);
+  }
+  write('TOR_SHELL_AUDIT ' + JSON.stringify({
     screen: target.screen, width: target.width, result: issues.length ? 'fail' : 'pass',
     issues, geometry: data
   }));
