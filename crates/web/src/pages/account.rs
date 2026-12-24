@@ -104,7 +104,7 @@ pub fn password_change_form(csrf: &str, message: Option<&str>) -> Html<String> {
     private_account_layout(
         "Смена пароля",
         "Настройки безопасности учётной записи.",
-        &body,
+        &account_workspace("/me/settings/password", csrf, "account-settings-page", &body),
     )
 }
 

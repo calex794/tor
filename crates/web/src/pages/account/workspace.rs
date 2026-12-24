@@ -91,6 +91,13 @@ mod tests {
             ("/me/inbox", "/me/inbox"),
             ("/me/rankings", "/me/rankings"),
             ("/me/referrals", "/me/referrals"),
+            ("/personal-books", "/personal-books"),
+            ("/personal-books/1/edit", "/personal-books"),
+            ("/me/free-comment-appeals", "/me/comment-appeals"),
+            ("/me/paid-comment-appeals", "/me/comment-appeals"),
+            ("/me/settings/password", "/me/settings/password"),
+            ("/me/security/sessions", "/me/security/sessions"),
+            ("/me/notification-settings", "/me/notification-settings"),
         ] {
             let html = account_workspace(route, "<csrf>", "", "<h1>Test</h1>");
             assert_eq!(html.matches("class=\"account-sidebar\"").count(), 1);
