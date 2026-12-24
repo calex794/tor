@@ -54,6 +54,7 @@ async function inspect(page, viewport, name) {
     name.startsWith('book-workspace-')?'book':null;
   if(role) await require('./enot_typography_roles.cjs').assertHeadingRole(
     page.locator('h1'),[role],viewport+'/'+name);
+  await require('./ui_shell_audit.cjs').measureRegisteredCapture(page, 'author-' + viewport + '-' + name + '.png');
   if (manualVisualReviewEnabled()) await page.screenshot({
     path: path.join(out, 'author-' + viewport + '-' + name + '.png'),
     fullPage: true,
@@ -244,6 +245,7 @@ async function inspectRealBookAppearances(page, viewport, bookId, secondChapterH
         return css.gridTemplateAreas + '|' + css.gridTemplateColumns + '|' + css.borderTopWidth;
       });
       if (theme === 'light') compositions.push(signature);
+      await require('./ui_shell_audit.cjs').measureRegisteredCapture(page, 'ui10a-' + viewport + '-' + style + '-' + theme + '.png');
       if (manualVisualReviewEnabled()) await page.screenshot({
         path: path.join(out, 'ui10a-' + viewport + '-' + style + '-' + theme + '.png'),
         fullPage: true,

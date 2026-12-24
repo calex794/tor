@@ -493,6 +493,7 @@ async function checkViewport(page, screen) {
   const root = process.env.TOR_READER_SHOTS;
   if (root) {
     await fs.mkdir(root, { recursive: true });
+    await require('./ui_shell_audit.cjs').measureRegisteredCapture(page, 'br060-archived-v1-' + screen + '.png');
     if (manualVisualReviewEnabled()) await page.screenshot({
       path: path.join(root, 'br060-archived-v1-' + screen + '.png'),
       fullPage: true,

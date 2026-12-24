@@ -29,6 +29,7 @@ const { assertShellGeometry, assertStableVerticalScroll } = require('./shared_sh
         if (dims.scroll > dims.viewport + 1) throw new Error(name + ': ' + url + ' horizontal overflow: ' + JSON.stringify(dims));
         previousShell = await assertShellGeometry(page, name + ': ' + url, shell, previousShell);
         if (label === 'login' && name !== 'mobile') await assertStableVerticalScroll(page, name);
+        await require('./ui_shell_audit.cjs').measureRegisteredCapture(page, name + '-' + label + '.png');
         if (manualVisualReviewEnabled()) await page.screenshot({ path: path.join(out, name + '-' + label + '.png'), fullPage: true });
       }
       if (name === 'mobile') {

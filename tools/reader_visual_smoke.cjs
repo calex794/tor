@@ -123,6 +123,7 @@ async function inspect(page, name, where) {
       await assertHeadingRole(page.locator('#me-work-title'),['section'],name+'/dashboard-work');
     }
   }
+  await require('./ui_shell_audit.cjs').measureRegisteredCapture(page, name + '-' + where + '.png');
   if (manualVisualReviewEnabled()) {
     const screenshotStarted = performance.now();
     try {

@@ -33,6 +33,7 @@ async function screenshot(page, name) {
   }));
   assert(size.content <= size.viewport + 1 && size.body <= size.viewport + 1,
     name + ': mobile horizontal overflow ' + JSON.stringify(size));
+  await require('./ui_shell_audit.cjs').measureRegisteredCapture(page, 'ranking-' + name + '.png');
   if (manualVisualReviewEnabled()) await page.screenshot({ path: path.join(shots, 'ranking-' + name + '.png'), fullPage: true });
 }
 

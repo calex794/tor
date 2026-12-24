@@ -54,6 +54,7 @@ async function capturePage(page,id,actual,width,height){
   await fs.mkdir(out,{recursive:true});
   const slug=id.replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
   const filename='enot-special-'+(width===1440?'desktop':'mobile')+'-'+slug+'.png';
+  await require('./ui_shell_audit.cjs').measureRegisteredCapture(page, filename);
   if (manualVisualReviewEnabled()) await page.screenshot({path:path.join(out,filename),fullPage:false,
     mask:[page.locator('input[type=password]')],animations:'disabled',timeout:5000});
   // stderr: the S037 test consumes stdout as the exact confirmation form.

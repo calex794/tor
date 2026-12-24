@@ -58,6 +58,7 @@ async function main(){
           });
           assert.ok(fits,'mail activation must fit the viewport at '+width);
           const filename='enot-success-post-'+kind+routePath.replaceAll('/','-')+'.png';
+          await require('./ui_shell_audit.cjs').measureRegisteredCapture(page, filename);
           if (manualVisualReviewEnabled()) await page.screenshot({path:path.join(out,filename),fullPage:false,
             mask:[page.locator('input:not([type=hidden])')],animations:'disabled',timeout:5000});
         }
