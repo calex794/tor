@@ -83,42 +83,28 @@ def accept(transport, key, active):
          and transport.verify_release(active).returncode == 0,
          "security acceptance is disposable loopback VM only")
     for path in (FIXTURE, Path("/etc/tor-security"),
-                 Path("/usr/local/sbin/tor-security-install"),
-                 Path("/etc/sudoers.d/tor-security-install"),
                  Path("/var/lib/tor-security-geo"),
                  Path("/var/lib/tor-security-reports")):
         need(not os.path.lexists(path), "unexpected existing security fixture path")
     pid = executor.service_pid()
-    # Hosted images may provision /usr/local directories writable, like /opt.
-    # This is fixture-only: production still refuses untrusted destinations.
-    for directory in (Path("/usr/local"), Path("/usr/local/bin"),
-                      Path("/usr/local/sbin"), Path("/usr/local/libexec")):
-        if not os.path.lexists(directory):
-            continue
-        info = directory.lstat()
-        mode = stat.S_IMODE(info.st_mode)
-        print(f"TOR_SECURITY_VM_PARENT {directory} uid={info.st_uid} gid={info.st_gid} mode={mode:o}",
-              flush=True)
-        need(directory.resolve(strict=True) == directory and stat.S_ISDIR(info.st_mode)
-             and info.st_uid == 0 and info.st_gid == 0,
-             "unexpected hosted executable directory ownership")
-        if mode in (0o775, 0o777):
-            directory.chmod(0o755)
-            print(f"TOR_SECURITY_VM_PARENT_NORMALIZED {directory}", flush=True)
-        need(not directory.stat().st_mode & 0o022, "unsafe hosted executable directory")
-    # Install the reviewed helper as root, not via a writable deployment inbox.
-    # Bootstrap's live main ancestry proof cannot authorize a PR test checkout.
+    # The ordinary signed release must already have installed both files.
+    # Do not manually install them in the acceptance fixture.
     helper = "/usr/local/sbin/tor-security-install"
-    require_ok("install", "-o", "root", "-g", "root", "-m", "0755",
-               str(OPS / "install-release.py"), helper)
-    rule = next(line.strip().split(" > ", 1)[0].strip("'")
-                for line in (OPS / "bootstrap-release.sh").read_text().splitlines()
-                if "tor-deploy ALL=(root) NOPASSWD: NOLOG_INPUT:" in line)
-    # Exact expected rule from the bootstrap script, no general root access.
-    expected = 'tor-deploy ALL=(root) NOPASSWD: NOLOG_INPUT: NOLOG_OUTPUT: /usr/local/sbin/tor-security-install ""'
-    need(rule == expected, "bootstrap rule changed")
+    receiver = Path(helper)
     sudoers = Path("/etc/sudoers.d/tor-security-install")
-    new_file(sudoers, (expected + "\n").encode(), 0o440)
+    expected = (
+        '# TOR security companion: fixed stdin-only helper\n'
+        'tor-deploy ALL=(root) NOPASSWD: NOLOG_INPUT: NOLOG_OUTPUT: /usr/local/sbin/tor-security-install ""\n'
+    )
+    for path, data, mode in (
+        (receiver, (OPS / "install-release.py").read_bytes(), 0o755),
+        (sudoers, expected.encode(), 0o440),
+    ):
+        info = path.lstat()
+        need(path.resolve(strict=True) == path and stat.S_ISREG(info.st_mode)
+             and info.st_uid == info.st_gid == 0 and info.st_nlink == 1
+             and stat.S_IMODE(info.st_mode) == mode and path.read_bytes() == data,
+             "normal signed release did not install exact trusted receiver")
     require_ok("visudo", "-c")
 
     # Fixture-only network isolation: no vendor access or production token.

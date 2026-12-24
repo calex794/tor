@@ -31,7 +31,12 @@ class DeploymentVMTests(unittest.TestCase):
         fixture = path.read_text()
         compile(fixture, str(path), "exec")
         self.assertIn("TOR_SECURITY_VM_ACCEPTANCE_OK", workflow)
+        self.assertIn("TOR_SECURITY_VM_AUTO_RECEIVER_OK", workflow)
         self.assertIn('accept_security(transport, key, shas["H"])', lab)
+        self.assertIn('b"TOR_SECURITY_RECEIVER_READY" in result.stdout', lab)
+        self.assertIn("receiver installed before normal activation", lab)
+        self.assertNotIn('require_ok("install",', fixture)
+        self.assertIn("normal signed release did not install exact trusted receiver", fixture)
         for witness in ('PrivateNetwork=yes', 'fixture-only-token',
                         'verify-db', 'sudo -n ', 'body + b"tampered"',
                         'active_db.read_bytes() == mmdb()',

@@ -172,7 +172,8 @@ def signed_releases(root):
                          "site/index.html", "site/game.js"):
                 path = fallback / name
                 path.write_text(path.read_text().replace("/_fallback/", "/_tor-fallback/"))
-        for rel in (*bundle.SYSTEMD.values(), *bundle.SCRIPTS.values(), *bundle.INSTALL.values()):
+        for rel in (*bundle.SYSTEMD.values(), *bundle.SCRIPTS.values(), *bundle.INSTALL.values(),
+                    "ops/security/provision-receiver.py", "ops/security/install-release.py"):
             target = repo / rel
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(ROOT / rel, target)
