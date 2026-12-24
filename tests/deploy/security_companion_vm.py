@@ -228,8 +228,11 @@ Path(a[a.index("--output") + 1]).write_bytes(Path("/usr/local/libexec/tor-securi
     for stem in ("tor-security.log", "tor-edge.log"):
         for suffix in ("", ".1"):
             path = str(logs / (stem + suffix))
-            require_ok("runuser", "-u", "tor-security", "--", "test", "-r", path)
-            need(command("runuser", "-u", "tor-security", "--", "test", "-w", path).returncode != 0,
+            # SupplementaryGroups=adm belongs to the report service, not
+            # the login account. Mirror that identity without adding membership.
+            identity = ("runuser", "-u", "tor-security", "-g", "tor-security", "-G", "adm", "--")
+            require_ok(*identity, "test", "-r", path)
+            need(command(*identity, "test", "-w", path).returncode != 0,
                  "report account can modify a production-shaped log")
     # Rebuild reports immediately so the daily cache from the tokenless phase
     # cannot mask the newly available geo database.
