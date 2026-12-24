@@ -6,9 +6,12 @@
 <meta name="robots" content="noindex,nofollow,noarchive">
 <title>TOR — состояние сайта</title>
 <style>
-:root{color-scheme:light dark;font-family:system-ui,-apple-system,sans-serif}
+:root{color-scheme:light dark;font-family:system-ui,-apple-system,sans-serif;scrollbar-gutter:stable;--tor-shell-max:1344px;--tor-shell-gutter:20px}
+@supports not (scrollbar-gutter:stable){html{overflow-y:scroll}}
+@media(max-width:640px){:root{--tor-shell-gutter:14px}}
 body{margin:0;background:#f3f5f7;color:#18222c}
-main{max-width:970px;margin:2.5rem auto;padding:0 1.25rem}
+/* Keep this isolated operator document on the shared outer-width contract without loading public assets. */
+main{box-sizing:border-box;width:min(var(--tor-shell-max),calc(100% - var(--tor-shell-gutter) - var(--tor-shell-gutter)));margin:2.5rem auto}
 header{margin-bottom:1.5rem}
 h1{font-size:1.75rem;margin-bottom:.35rem}
 h2{font-size:1.2rem}
@@ -32,7 +35,7 @@ nav a{color:#8fc8f2}
 }
 </style>
 </head>
-<body>
+<body class="operator-standalone">
 <main>
 <header>
 <h1>Состояние сайта TOR</h1>

@@ -58,6 +58,7 @@ async function measureTarget(page, target, write) {
       return width > 0 && height > 0 ? {x, width} : null;
     };
     const main = document.querySelector('#main, main');
+    const operator = document.body.classList.contains('operator-standalone');
     const header = rect(document.querySelector('.site-header__inner'));
     const footer = rect(document.querySelector('.site-footer > .container, .book-v14-footer__inner'));
     const shells = main ? Array.from(main.querySelectorAll(
@@ -69,6 +70,10 @@ async function measureTarget(page, target, write) {
       readers: main ? Array.from(main.querySelectorAll('.reader-width')).map(rect).filter(Boolean) : [],
       authCard: rect(main && main.querySelector('.auth-card')),
       mainPresent: Boolean(main),
+      operator,
+      operatorMain: operator ? rect(main) : null,
+      operatorHeader: operator ? rect(main && main.querySelector(':scope > header')) : null,
+      operatorFooter: operator ? rect(main && main.querySelector(':scope > footer')) : null,
       standaloneReader: document.body.classList.contains('reader-standalone'),
       gutter: matchMedia('(max-width: 640px)').matches ? 14 : 20,
       scrollbarGutter: getComputedStyle(document.documentElement).scrollbarGutter,
@@ -89,6 +94,13 @@ async function measureTarget(page, target, write) {
     // The proof page deliberately omits the general shell and its scripts.
     if (data.header || data.footer) issues.push('unexpected-confirmation-shell');
     if (!centeredWithin(data.authCard)) issues.push('confirmation-card');
+  } else if (target.screen === 'GET /ops/overview' || target.screen === 'GET /ops/traces') {
+    // Operator pages deliberately retain their independent authentication,
+    // CSP and inline assets, but their actual main/header/footer must align.
+    if (!data.operator || data.header || data.footer) issues.push('operator-isolation');
+    if (!aligned(data.operatorMain, expected)) issues.push('operator-main');
+    if (!aligned(data.operatorHeader, expected)) issues.push('operator-header');
+    if (!aligned(data.operatorFooter, expected)) issues.push('operator-footer');
   } else if (data.standaloneReader) {
     if (data.header || data.footer) issues.push('unexpected-reader-shell');
   } else {

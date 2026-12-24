@@ -153,6 +153,7 @@ async function inspectTeamWorkspace(page, outsider, width, teamName) {
         ['/me/library','.library-shell'],
         ['/me','.account-layout'],
         ['/me/creators','.account-layout'],
+        ['/me/inbox','.me-page > .container'],
         ['/catalog','.catalog-v5 > .container'],
       ]) {
         const response=await alice.page.goto(base+route);

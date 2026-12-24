@@ -103,6 +103,12 @@ jobs:
           path: ${{ runner.temp }}/runtime-coverage-evidence/
           if-no-files-found: error
           retention-days: 14
+      - name: Report measured UI shell geometry
+        if: always()
+        run: |
+          if test -f "$RUNNER_TEMP/tor-shell-audit.log"; then
+            cat "$RUNNER_TEMP/tor-shell-audit.log"
+          fi
       - name: MinIO diagnostics on failure
         if: failure()
         run: tail -n 80 "$RUNNER_TEMP/tor-cover-minio.log" || true
