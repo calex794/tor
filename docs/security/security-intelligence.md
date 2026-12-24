@@ -202,15 +202,22 @@ adm. По возможности замените её выделенной гр
 Только ручное обновление сайта из main передаёт этот секрет. Подготовка,
 экспорт и обслуживание исторического выпуска его не получают.
 
-Для существующих VPS требуется отдельное однократное действие оператора
-root: из принятого неизменяемого SHA main запустить
-`ops/security/bootstrap-release.sh APPROVED_SHA` (использовать проверенный
-локальный файл скрипта из этого SHA). Скрипт ставит только фиксированный
-root-helper `/usr/local/sbin/tor-security-install` и правило sudoers без
-аргументов и без записи stdin/stdout sudo. Он не меняет общий release helper,
-ключ SSH, политики EDGE, Nginx, PostgreSQL или основной процесс приложения.
-Не запускать bootstrap из PR. Для обновления самого root-helper требуется
-повторное явное действие root из проверенного main.
+Для уже настроенного V2 отдельный bootstrap SECURITY больше не нужен.
+При обычной активации нового подписанного выпуска V2 фиксированный
+приёмник `/usr/local/sbin/tor-security-install` и его узкое правило sudoers
+устанавливаются из уже проверенного `go-live-postgres-vps.sh`. Сборщик
+включает обе части в существующий подписанный файл без изменения формата V2.
+Правило разрешает только запуск этого приёмника без аргументов, с отключённой
+записью stdin/stdout sudo. Приёмник и правило проверяются на владельца, режим,
+тип, ссылки и точное содержимое. Неизвестные/отличающиеся файлы не перезаписываются.
+Повторная установка с теми же файлами не изменяет их. Ни загрузки кода на VPS
+из сети, ни исполнения файлов из доступного tor-deploy каталога нет.
+Подготовка, экспорт, v1 и восстановление не устанавливают приёмник.
+При конфликте или ошибке сайт остаётся активным, выводится
+`TOR_SECURITY_RECEIVER_SETUP_INCOMPLETE`; оператор проверяет причину.
+Старый `ops/security/bootstrap-release.sh APPROVED_SHA` остаётся только
+ручным способом для исторических выпусков/v1 или явного обслуживания
+доверенного приёмника. Не запускать его из PR.
 
 После проверки здоровья уже обновлённого сайта workflow отдельно собирает
 `tor-security` и подписывает комплект тем же доверенным ключом, в отдельном
@@ -227,8 +234,10 @@ VPS. Пустой токен сохраняет существующую лок�
 первое обновление базы при наличии токена и ставится в очередь отчёт.
 Неудачная загрузка базы оставляет существующие файлы и ежедневный retry.
 Ошибки установки аналитики не откатывают и не блокируют сайт.
-Маркеры TOR_SECURITY_* отделены от TOR_DEPLOYED_OK. Без bootstrap
-workflow предупреждает TOR_SECURITY_BOOTSTRAP_REQUIRED, не передавая токен.
+Маркеры TOR_SECURITY_* отделены от TOR_DEPLOYED_OK. Если приёмник
+не подготовился или используется исторический выпуск, workflow предупреждает
+TOR_SECURITY_BOOTSTRAP_REQUIRED, не передавая токен. Для V2 с новым подписанным
+сценарием нормальный путь — одно обновление, без отдельной команды root.
 После первого выпуска root проверяет:
 
 ```sh
@@ -242,3 +251,44 @@ ls -l /var/lib/tor-security-reports
 Успешная постановка отчёта в очередь не подтверждает, что журналы доступны
 службе: проверить действительные права и ротации на VPS. Не расширять права
 на журналы автоматически; имеющийся пример использует supplementary adm.
+
+
+## SECURITY OPERATIONS-02 — managed v2 production logs
+
+The signed managed Nginx proxy include writes both `tor-edge.log` (address-free)
+and `tor-security.log` (private direct peer, bounded method/route/status/latency,
+no raw path, query, user agent, cookie or authorization). Scanner signatures
+are recorded as `trap`. Both logs describe the public proxy location, including
+EDGE rejections; local diagnostics, redirects and local fallback locations may
+be outside this scope. Never add their request totals together.
+
+The confirmed server-side uptime monitor at 45.144.30.90 is labelled
+`monitoring` only for GET/HEAD to the exact original URI / or /catalog,
+without query strings. The direct socket peer is used, not forwarded headers.
+Other requests from that address are classified normally. This is not a
+rate-limit exemption, admission bypass or authentication policy. The address
+is an operator-reviewed deployment setting in the generated EDGE map; review
+it if the monitor changes. No change to reader or book popularity event
+collection is implied. Aggregate SECURITY reports count monitoring separately
+(`monitoring_requests` and `non_monitoring_requests`); source, geography,
+network and behavior profiles and their percentage denominators exclude those
+monitoring records only. EDGE retains a separate `monitoring` class. Failed
+monitor checks still count in global HTTP/latency/limiter totals. Old rotations
+without this label retain their original classification.
+
+After a successful signed v2 activation the existing signed go-live script
+sets only the two fixed log files and their numeric rotations to group adm
+and mode 0640, preserving the root/www-data owner. It refuses unsafe types,
+links, ownership or writable directories; it never broadens the directory
+or grants write access to the report service. The distribution's ordinary
+Nginx wildcard logrotate policy should cover both logs; a read-only debug
+check reports TOR_SECURITY_LOG_ROTATION_COVERED or
+TOR_SECURITY_LOG_ROTATION_REVIEW. Do not install a duplicate logrotate rule.
+The disposable VM exercises actual rotation, read-only service access and
+both live-format reports. A log-operations failure is reported separately
+and must not roll back a healthy website. No new root helper or archive format
+is needed for already provisioned v2 and security companion receivers.
+
+Before accepting the production rollout check the two files, actual rotation
+policy, timer/service status and both report snapshots. IPinfo still requires
+a valid bare IPINFO_TOKEN and successful local MMDB verification.

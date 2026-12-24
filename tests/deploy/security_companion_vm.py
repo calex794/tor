@@ -3,7 +3,6 @@
 The vendor endpoint is never contacted. A synthetic MMDB and local curl stub
 exercise the real service, credential loader, verifier and refresh script.
 """
-from datetime import datetime, timezone
 import grp
 import json
 import os
@@ -84,42 +83,28 @@ def accept(transport, key, active):
          and transport.verify_release(active).returncode == 0,
          "security acceptance is disposable loopback VM only")
     for path in (FIXTURE, Path("/etc/tor-security"),
-                 Path("/usr/local/sbin/tor-security-install"),
-                 Path("/etc/sudoers.d/tor-security-install"),
                  Path("/var/lib/tor-security-geo"),
                  Path("/var/lib/tor-security-reports")):
         need(not os.path.lexists(path), "unexpected existing security fixture path")
     pid = executor.service_pid()
-    # Hosted images may provision /usr/local directories writable, like /opt.
-    # This is fixture-only: production still refuses untrusted destinations.
-    for directory in (Path("/usr/local"), Path("/usr/local/bin"),
-                      Path("/usr/local/sbin"), Path("/usr/local/libexec")):
-        if not os.path.lexists(directory):
-            continue
-        info = directory.lstat()
-        mode = stat.S_IMODE(info.st_mode)
-        print(f"TOR_SECURITY_VM_PARENT {directory} uid={info.st_uid} gid={info.st_gid} mode={mode:o}",
-              flush=True)
-        need(directory.resolve(strict=True) == directory and stat.S_ISDIR(info.st_mode)
-             and info.st_uid == 0 and info.st_gid == 0,
-             "unexpected hosted executable directory ownership")
-        if mode in (0o775, 0o777):
-            directory.chmod(0o755)
-            print(f"TOR_SECURITY_VM_PARENT_NORMALIZED {directory}", flush=True)
-        need(not directory.stat().st_mode & 0o022, "unsafe hosted executable directory")
-    # Install the reviewed helper as root, not via a writable deployment inbox.
-    # Bootstrap's live main ancestry proof cannot authorize a PR test checkout.
+    # The ordinary signed release must already have installed both files.
+    # Do not manually install them in the acceptance fixture.
     helper = "/usr/local/sbin/tor-security-install"
-    require_ok("install", "-o", "root", "-g", "root", "-m", "0755",
-               str(OPS / "install-release.py"), helper)
-    rule = next(line.strip().split(" > ", 1)[0].strip("'")
-                for line in (OPS / "bootstrap-release.sh").read_text().splitlines()
-                if "tor-deploy ALL=(root) NOPASSWD: NOLOG_INPUT:" in line)
-    # Exact expected rule from the bootstrap script, no general root access.
-    expected = 'tor-deploy ALL=(root) NOPASSWD: NOLOG_INPUT: NOLOG_OUTPUT: /usr/local/sbin/tor-security-install ""'
-    need(rule == expected, "bootstrap rule changed")
+    receiver = Path(helper)
     sudoers = Path("/etc/sudoers.d/tor-security-install")
-    new_file(sudoers, (expected + "\n").encode(), 0o440)
+    expected = (
+        '# TOR security companion: fixed stdin-only helper\n'
+        'tor-deploy ALL=(root) NOPASSWD: NOLOG_INPUT: NOLOG_OUTPUT: /usr/local/sbin/tor-security-install ""\n'
+    )
+    for path, data, mode in (
+        (receiver, (OPS / "install-release.py").read_bytes(), 0o755),
+        (sudoers, expected.encode(), 0o440),
+    ):
+        info = path.lstat()
+        need(path.resolve(strict=True) == path and stat.S_ISREG(info.st_mode)
+             and info.st_uid == info.st_gid == 0 and info.st_nlink == 1
+             and stat.S_IMODE(info.st_mode) == mode and path.read_bytes() == data,
+             "normal signed release did not install exact trusted receiver")
     require_ok("visudo", "-c")
 
     # Fixture-only network isolation: no vendor access or production token.
@@ -143,23 +128,22 @@ Path(a[a.index("--output") + 1]).write_bytes(Path("/usr/local/libexec/tor-securi
     new_file(geo_dropin / "fixture.conf",
              b"[Service]\nPrivateNetwork=yes\nEnvironment=PATH=/usr/local/libexec/tor-security-fixture:/usr/bin:/bin\n", 0o644)
 
-    logs = Path("/var/log/tor-security-fixture")
-    mkdir(logs, 0o750)
+    # Use the actual Nginx logs after signed v2 cutover, not a synthetic
+    # report-service override. Both must be readable by the eventual account.
+    logs = Path("/var/log/nginx")
     adm = grp.getgrnam("adm").gr_gid
-    os.chown(logs, 0, adm)
-    now = datetime.now(timezone.utc).isoformat(timespec="seconds")
-    new_file(logs / "tor-security.log",
-             (f"ts={now} ip=192.0.2.1 method=GET status=200 route=reading limiter=- rt=0.07\n").encode(), 0o640)
-    new_file(logs / "tor-edge.log", b"", 0o640)
-    for path in logs.iterdir():
-        os.chown(path, 0, adm)
-    report_dropin = Path("/etc/systemd/system/tor-security-report.service.d")
-    mkdir(report_dropin, 0o755)
-    new_file(report_dropin / "fixture.conf", (
-        "[Service]\nExecStart=\nExecStart=/usr/local/libexec/tor-security/report.sh "
-        "/usr/local/bin/tor-security /var/log/tor-security-fixture "
-        "/var/lib/tor-security-reports /var/lib/tor-security-geo/ipinfo_lite.mmdb --scheduled\n"
-    ).encode(), 0o644)
+    for stem in ("tor-security.log", "tor-edge.log"):
+        info = (logs / stem).stat()
+        need(info.st_gid == adm and stat.S_IMODE(info.st_mode) == 0o640,
+             "signed release did not provision private log rights")
+    # Exercise the actual packaged wildcard rule only on this disposable VM.
+    require_ok("logrotate", "--force", "--state", str(LAB / "logrotate.state"),
+               "/etc/logrotate.d/nginx", timeout=60)
+    for stem in ("tor-security.log", "tor-edge.log"):
+        for suffix in ("", ".1"):
+            info = (logs / (stem + suffix)).stat()
+            need(info.st_gid == adm and stat.S_IMODE(info.st_mode) == 0o640,
+                 "rotation did not preserve private log rights")
 
     archive = LAB / "security.tar"
     sha = LAB / "security-release-sha"
@@ -227,6 +211,15 @@ Path(a[a.index("--output") + 1]).write_bytes(Path("/usr/local/libexec/tor-securi
     need(active_db.read_bytes() == mmdb(), "real refresh did not install synthetic MMDB")
     require_ok("runuser", "-u", "tor-security", "--", "/usr/local/bin/tor-security",
                "verify-db", "--db", str(active_db))
+    for stem in ("tor-security.log", "tor-edge.log"):
+        for suffix in ("", ".1"):
+            path = str(logs / (stem + suffix))
+            # SupplementaryGroups=adm belongs to the report service, not
+            # the login account. Mirror that identity without adding membership.
+            identity = ("runuser", "-u", "tor-security", "-g", "tor-security", "-G", "adm", "--")
+            require_ok(*identity, "test", "-r", path)
+            need(command(*identity, "test", "-w", path).returncode != 0,
+                 "report account can modify a production-shaped log")
     # Rebuild reports immediately so the daily cache from the tokenless phase
     # cannot mask the newly available geo database.
     require_ok("systemctl", "stop", "tor-security-report.service")
@@ -235,8 +228,11 @@ Path(a[a.index("--output") + 1]).write_bytes(Path("/usr/local/libexec/tor-securi
         path.unlink()
     require_ok("systemctl", "start", "tor-security-report.service", timeout=90)
     report = json.loads((reports / "daily-report.json").read_text())
-    need(report["db_epoch"] == 42 and (reports / "daily-edge.json").is_file(),
-         "real offline report missing geo database or edge snapshot")
+    edge = json.loads((reports / "daily-edge.json").read_text())
+    need(report["db_epoch"] == 42 and report["requests"] > 0
+         and report["invalid_lines"] == 0 and edge["requests"] > 0
+         and edge["invalid_lines"] == 0 and edge["forwarded_denials"] == 0,
+         "real offline report did not consume both rotated Nginx logs")
     candidate.write_bytes(b"corrupt")
     failed = command("systemctl", "start", "tor-security-geo.service")
     need(failed.returncode != 0 and active_db.read_bytes() == mmdb(),

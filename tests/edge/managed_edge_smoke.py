@@ -153,7 +153,9 @@ def signed_releases(root):
         shutil.copytree(ROOT / "ops" / "edge", perimeter)
         proxy = perimeter / "nginx-proxy.conf"
         proxy.write_text(proxy.read_text().replace("/var/log/nginx/tor-edge.log",
-                                                   str(root / "perimeter.log")))
+                                                   str(root / "perimeter.log"))
+                         .replace("/var/log/nginx/tor-security.log",
+                                  str(root / "security.log")))
         if sha == B:
             # One fixture-only admitted route proves that the signed route
             # map changes with the release, rather than only the game asset.
@@ -170,7 +172,8 @@ def signed_releases(root):
                          "site/index.html", "site/game.js"):
                 path = fallback / name
                 path.write_text(path.read_text().replace("/_fallback/", "/_tor-fallback/"))
-        for rel in (*bundle.SYSTEMD.values(), *bundle.SCRIPTS.values(), *bundle.INSTALL.values()):
+        for rel in (*bundle.SYSTEMD.values(), *bundle.SCRIPTS.values(), *bundle.INSTALL.values(),
+                    "ops/security/provision-receiver.py", "ops/security/install-release.py"):
             target = repo / rel
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(ROOT / rel, target)

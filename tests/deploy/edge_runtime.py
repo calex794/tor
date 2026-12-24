@@ -85,6 +85,7 @@ def check_edge_runtime():
         proxy = (Path(MANAGED) / "nginx-proxy.conf").read_text()
         (root / "proxy.conf").write_text(
             proxy.replace("/var/log/nginx/tor-edge.log", str(log))
+            .replace("/var/log/nginx/tor-security.log", str(root / "security.log"))
             + f"\naccess_log {selection} vm_selection;\n")
         site = isolated_listeners(site, http_port, port)
         site = (site.replace(f"include {HTTP};\n", "")

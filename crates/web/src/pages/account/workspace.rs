@@ -53,10 +53,10 @@ pub fn account_navigation(active: &str, csrf: &str) -> String {
     // Expand only the group owning the active destination, including without JS.
     if let Some(index) = navigation.find(&selected) {
         let marker = r#"<details class="account-nav-group">"#;
-        if let Some(start) = navigation[..index].rfind(marker) {
-            if !navigation[start..index].contains("</details>") {
-                navigation.insert_str(start + marker.len() - 1, " open");
-            }
+        if let Some(start) = navigation[..index].rfind(marker)
+            && !navigation[start..index].contains("</details>")
+        {
+            navigation.insert_str(start + marker.len() - 1, " open");
         }
     }
     navigation

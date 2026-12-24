@@ -842,10 +842,35 @@ def real_outage_acceptance(source, shas, db, credentials, book, key, signers, tr
     # Restore the approved bundle over SCP, then execute the exact wrapper
     # command over the actual SSH connection as the deployment account.
     transport.stage(source["H"], candidate)
+    # Only the disposable lab may normalize distro-provisioned parent modes.
+    # Recovery and staging must not have installed the receiver.
+    for path in (Path("/usr/local/sbin/tor-security-install"),
+                 Path("/etc/sudoers.d/tor-security-install")):
+        need(not os.path.lexists(path), "receiver installed before normal activation")
+    # Hosted images may provision /usr/local directories writable, like /opt.
+    # This is fixture-only: production still refuses untrusted destinations.
+    for directory in (Path("/usr/local"), Path("/usr/local/bin"),
+                      Path("/usr/local/sbin"), Path("/usr/local/libexec")):
+        if not os.path.lexists(directory):
+            continue
+        info = directory.lstat()
+        mode = stat.S_IMODE(info.st_mode)
+        print(f"TOR_SECURITY_VM_PARENT {directory} uid={info.st_uid} gid={info.st_gid} mode={mode:o}",
+              flush=True)
+        need(directory.resolve(strict=True) == directory and stat.S_ISDIR(info.st_mode)
+             and info.st_uid == 0 and info.st_gid == 0,
+             "unexpected hosted executable directory ownership")
+        if mode in (0o775, 0o777):
+            directory.chmod(0o755)
+            print(f"TOR_SECURITY_VM_PARENT_NORMALIZED {directory}", flush=True)
+        need(not directory.stat().st_mode & 0o022, "unsafe hosted executable directory")
     result = transport.activate(candidate)
     need(result.returncode == 0 and
          ("TOR_ONE_CLICK_RELEASE_V2_OK " + shas["H"]).encode() in result.stdout,
          "installed sudo wrapper did not complete signed normal release")
+    need(b"TOR_SECURITY_RECEIVER_READY" in result.stdout,
+         "normal signed release did not provision security receiver")
+    print("TOR_SECURITY_VM_AUTO_RECEIVER_OK", flush=True)
     record = coordinated.Journal().load()
     need(record.mode == "normal" and record.state == "committed" and
          record.candidate == shas["H"], "normal sudo release not committed")
@@ -922,6 +947,13 @@ def run():
             # first-start phase (real PG init, migration, Nginx, systemd).
             restored_plan = first.read_prepared(first.WORKSPACE, shas["A"], machine, pin, signers)
             need(restored_plan == record, "prepared plan mismatch")
+            # Diagnostics on the disposable VM only; production still refuses
+            # an occupied port before activation. Never stop arbitrary listeners.
+            listeners = executor.command("ss", "-H", "-ltnp").stdout.decode()
+            for line in listeners.splitlines():
+                fields = line.split()
+                if len(fields) >= 5 and fields[3].rpartition(":")[2] in {"80", "443", "3000"}:
+                    print("DEPLOY_VM_OCCUPIED_LISTENER " + line, flush=True)
             first.run(restored_plan, first.ActivationJournal(first.WORKSPACE),
                       first.Operations(first.WORKSPACE, restored_plan, signers, fd))
             need(edge.read_small(executor.STATE / "pg-activated", 64) == b"PG_ACTIVATED\n",

@@ -125,8 +125,7 @@ async function periods(page, days) {
     const zero = create('zero','Новая книга без наблюдений '+run);
     sql(`UPDATE books SET admin_hold=true WHERE id=${fixture('hidden').book}`);
     await adminPage.goto(base+'/me');
-    await adminPage.locator('a[href="/odmen/audience"]').click();
-    await adminPage.waitForURL('**/odmen/audience');
+    await require('./admin_workspace_browser_helpers.cjs').openAudienceFromAccount(adminPage, base);
     const booksLink = adminPage.getByTestId('audience-books-link');
     assert.equal(await booksLink.getAttribute('href'), '/odmen/audience/books?days=7');
     await booksLink.click();

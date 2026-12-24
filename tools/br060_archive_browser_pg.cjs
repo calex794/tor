@@ -169,7 +169,7 @@ async function rejectAndResubmitRegistration(owner, reviewer, book, afterRejecti
 
 async function createPublishedBook(owner, reviewer) {
   await owner.goto(base + '/me/books');
-  await owner.locator('#main').getByRole('link', { name: 'Создать книгу' }).click();
+  await owner.locator('.account-main').getByRole('link', { name: 'Создать книгу', exact: true }).click();
   await owner.waitForURL(base + '/me/books/new');
   await owner.getByLabel('Название книги').fill('Архивная книга BR-060 ' + nonce);
   await owner.getByLabel('Язык', { exact: true }).fill('ru');

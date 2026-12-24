@@ -101,6 +101,7 @@ jobs:
           grep -Fxq 'DEPLOY08F_TAMPERED_INBOX_REFUSED' "$RUNNER_TEMP/deploy-vm.log"
           grep -Fxq 'DEPLOY08F_REAL_SSH_SIGNED_UPDATE_OK' "$RUNNER_TEMP/deploy-vm.log"
           grep -Fxq 'DEPLOY08G_REMOTE_VERIFY_OK' "$RUNNER_TEMP/deploy-vm.log"
+          grep -Fxq 'TOR_SECURITY_VM_AUTO_RECEIVER_OK' "$RUNNER_TEMP/deploy-vm.log"
           grep -Fxq 'TOR_SECURITY_VM_ACCEPTANCE_OK' "$RUNNER_TEMP/deploy-vm.log"
       - name: Retain sanitized fixture evidence
         if: always()

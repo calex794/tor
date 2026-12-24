@@ -65,6 +65,9 @@ impl Security {
         let Source::Security(ip) = row.source else {
             return;
         };
+        if row.route == "monitoring" {
+            return;
+        }
         if matches!(row.status, 403 | 404 | 429 | 444)
             || row.route == "trap"
             || row.limit.contains("REJECTED")

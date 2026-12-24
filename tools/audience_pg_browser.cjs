@@ -93,10 +93,7 @@ async function periodBoundaries(page, days) {
     sql(`INSERT INTO account_roles(user_id,role) VALUES(${administrator},'administrator')`);
 
     assert.equal((await adminPage.goto(base+'/me')).status(), 200);
-    const audienceLink = adminPage.getByRole('link', {name:'Аудитория',exact:true});
-    assert.ok(await audienceLink.isVisible(), 'administrator must discover the report in their account');
-    await audienceLink.click();
-    await adminPage.waitForURL(base+'/odmen/audience');
+    await require('./admin_workspace_browser_helpers.cjs').openAudienceFromAccount(adminPage, base);
     // A verified administrator must also fail to reach the retired namespace.
     // Test GET pages, a formerly privileged API, and a money-mutating POST.
     for (const obsolete of [
@@ -112,8 +109,8 @@ async function periodBoundaries(page, days) {
     assert.equal(obsoleteWrite.status(), 404,
       'obsolete admin refund POST must be absent even for an administrator');
     assert.equal((await readerPage.goto(base+'/me')).status(), 200);
-    assert.equal(await readerPage.locator('a[href="/odmen/audience"]').count(), 0,
-      'reader account must not advertise the administrator report');
+    assert.equal(await readerPage.locator('a[href^="/odmen"]').count(), 0,
+      'reader account must not advertise the administrator workspace or report');
 
     await privateResponse(await guestPage.goto(base+'/odmen/audience'), 401);
     assert.equal(await guestPage.locator('[data-metric]').count(), 0);
@@ -367,8 +364,8 @@ async function periodBoundaries(page, days) {
     assert.equal(await adminPage.locator('[data-metric]').count(), 0,
       'revoked administrator must not receive audience data');
     assert.equal((await adminPage.goto(base+'/me')).status(), 200);
-    assert.equal(await adminPage.locator('a[href="/odmen/audience"]').count(), 0,
-      'revoked administrator must lose the report link without losing their session');
+    assert.equal(await adminPage.locator('a[href^="/odmen"]').count(), 0,
+      'revoked administrator must lose administrative links without losing their session');
     assert.deepEqual(errors, []);
     console.log('FLOW audience browser PASS: actual C progress/replay, live admin role/revocation, private aggregates, 1/7/30/90 periods, 390/1440 px');
   } finally {
