@@ -1331,6 +1331,10 @@ img.home-spotlight-card__cover {
 .admin-shell__content h1 { margin:0 0 var(--tor-space-3); font-size:var(--tor-type-page); }
 .admin-shell__content h2 { font-size:var(--tor-type-section); }
 .admin-shell__content h3 { font-size:var(--tor-type-small-heading); }
+.admin-shell__content .ui-page-header { margin-bottom:var(--tor-space-3); }
+.admin-shell__nav a:has(.admin-shell__nav-count) { gap:6px; justify-content:space-between; }
+.admin-shell__nav a > span:first-child { min-width:0; overflow-wrap:anywhere; }
+.admin-shell__nav-count { flex:none; padding:2px 6px; border-radius:var(--radius-sm); background:var(--bg-secondary); font-size:var(--tor-type-hint); font-variant-numeric:tabular-nums; }
 .admin-shell__nav {
   min-width:0; padding:var(--tor-space-2); border:1px solid var(--border-color);
   border-radius:var(--radius-lg); background:var(--bg-surface);
@@ -1443,6 +1447,9 @@ img.home-spotlight-card__cover {
 /* MATCH-04: common administrative promotion forms and lifecycle cards. */
 .promotion-workspace,.promotion-records { display:grid; gap:var(--tor-space-4); min-width:0; }
 .promotion-workspace .book-section-card { min-width:0; margin:0; }
+.admin-shell__content .promotion-workspace { gap:var(--tor-space-3); }
+.admin-shell__content .promotion-workspace > .ui-page-header { margin:0; }
+.admin-shell__content .promotion-workspace > .ui-page-header h1 { margin:0; }
 .promotion-form { max-width:none; }
 .promotion-form :is(.ui-input,.ui-select,.ui-textarea) { width:100%; min-width:0; box-sizing:border-box; }
 .promotion-form .promotion-check { display:flex; align-items:center; gap:var(--tor-space-2); min-height:var(--tor-control-height); font-weight:500; }

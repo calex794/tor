@@ -279,12 +279,17 @@ pub(super) async fn page(
         },
     );
     let mut response = private_response(
-        pages::admin_shell::moderation_layout(
+        pages::admin_shell::moderation_layout_with_counts(
             administrator,
             "/moderation/covers",
             "Модерация обложек",
             "Закрытая очередь первой обложки и замен.",
             &content,
+            pages::admin_shell::AttentionCounts {
+                registrations: Some(registration_count),
+                covers: Some(count),
+                deletions: Some(deletion_count),
+            },
         ),
         &cookies,
     );

@@ -206,6 +206,8 @@ async function submit(page, button) {
       assert.equal(await adminNav.count(),1);
       assert.equal(await adminNav.locator('[aria-current]').getAttribute('href'),route);
       assert.equal(await nav.locator('[aria-current="page"]').getAttribute('href'), route);
+      assert.equal(await nav.isVisible(),false,'legacy moderation menu must not duplicate admin navigation');
+      assert.equal(await page.locator('.mod-tools').isVisible(),false);
       for (const width of [390,1440]) {
         await page.setViewportSize({width,height:900});
         for (const scheme of ['light','dark']) {
@@ -216,9 +218,10 @@ async function submit(page, button) {
             controls:[...node.querySelectorAll('.admin-report-filters select,.admin-report-filters input:not([type=hidden]),.admin-report-filters button')].map(a=>a.getBoundingClientRect().height),
           }));
           assert.ok(geometry.doc<=geometry.viewport+1 &&
-            geometry.links.length===4 && [...geometry.links,...geometry.controls].every(h=>h>=43.9),
+            geometry.links.length===4 && geometry.links.every(h=>h===0) && geometry.controls.every(h=>h>=43.9),
             name+'/'+width+'/'+scheme+': '+JSON.stringify(geometry));
           if(name !== 'control') {
+            assert.equal(await adminNav.locator('[data-queue-count]').count(),3);
             assert.equal(await page.locator('.admin-report-filters select[name="level"]').inputValue(),'basic');
             assert.equal(await page.locator('.admin-report-filters select[name="wait"]').inputValue(),'lt24');
             assert.ok(await page.locator('.admin-report-empty').isVisible());
@@ -252,7 +255,7 @@ async function submit(page, button) {
         for(const scheme of ['light','dark']) {
           await page.emulateMedia({colorScheme:scheme});
           assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),name+' overflow');
-          assert.ok(await workspace.locator('.moderation-queues a').evaluateAll(nodes=>nodes.every(node=>node.getBoundingClientRect().height>=43.9)));
+          assert.ok(await workspace.locator('.moderation-queues').isHidden(),'legacy queue menu must be hidden only for admins');
         }
       }
     }
@@ -338,6 +341,7 @@ async function submit(page, button) {
       assert.equal((await page.goto(base+route)).status(),200,route+': remaining moderator role must retain access');
       assert.equal(await page.locator('.moderation-workspace').count(),1);
       assert.equal(await page.locator('.admin-shell__nav').count(),0,route+': admin-only navigation must disappear');
+      assert.ok(await page.locator('.moderation-queues').isVisible(),route+': moderator queue navigation must remain available');
     }
     assert.equal((await page.goto(base+'/odmen')).status(),404);
     sql("DELETE FROM account_roles WHERE user_id=" + actor);

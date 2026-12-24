@@ -359,3 +359,7 @@
   .moderation-workspace .moderation-queues { grid-template-columns: repeat(2,minmax(0,1fr)); }
   .moderation-review-actions > button { width: 100%; }
 }
+
+/* ADMIN-SHELL-03: keep the legacy queue menu only outside the admin shell. */
+.admin-shell .moderation-workspace > .container:has(> .mod-tools) { display:block; }
+.admin-shell .moderation-workspace > .container > :is(.moderation-queues,.mod-tools) { display:none; }
