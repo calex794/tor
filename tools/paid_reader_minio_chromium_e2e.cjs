@@ -968,10 +968,11 @@ async function run() {
           });
           await control.click();
           const narrowDialog = await dialog.boundingBox();
-          assert(narrowDialog && narrowDialog.x >= 0 &&
-            narrowDialog.x + narrowDialog.width <= 321 &&
-            narrowDialog.height <= 720,
-            "320px modal clips outside safe viewport");
+          const narrowRoot = await page.evaluate(() => document.documentElement.getBoundingClientRect().right);
+          assert(narrowDialog && narrowDialog.x >= 0 && narrowDialog.y >= 0 &&
+            narrowDialog.x + narrowDialog.width <= narrowRoot + 1 &&
+            narrowDialog.y + narrowDialog.height <= 721,
+            "320px modal clips outside safe viewport: " + JSON.stringify({dialog:narrowDialog, rootRight:narrowRoot}));
           if (manualVisualReviewEnabled()) await page.screenshot({
             path: path.join(screenshotRoot, "s065-reader-modal-320.png"),
             fullPage: true, mask, maskColor: "#e5e7eb",
@@ -987,8 +988,10 @@ async function run() {
             });
             await control.click();
             const bounds = await dialog.boundingBox();
-            assert(bounds && bounds.x >= 0 && bounds.x + bounds.width <= width + 1 &&
-              bounds.height <= height, `${width}px settings extend outside the viewport`);
+            const rootRight = await page.evaluate(() => document.documentElement.getBoundingClientRect().right);
+            assert(bounds && bounds.x >= 0 && bounds.y >= 0 &&
+              bounds.x + bounds.width <= rootRight + 1 && bounds.y + bounds.height <= height + 1,
+              `${width}px settings extend outside the viewport: ` + JSON.stringify({dialog:bounds, rootRight}));
             if (manualVisualReviewEnabled()) await page.screenshot({
               path: path.join(screenshotRoot, `s065-reader-modal-${width}.png`),
               fullPage: true, mask, maskColor: "#e5e7eb",

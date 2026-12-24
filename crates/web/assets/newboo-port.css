@@ -989,7 +989,7 @@ img.home-spotlight-card__cover {
 }
 
 /* F-05: personal ranking follows NEwBOO's light/dark surface tokens. */
-.ranking-panel { max-width: 900px; margin: 28px auto 72px; }
+.ranking-panel { margin: 28px auto 72px; }
 .ranking-pair { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 18px; margin: 24px 0; }
 .ranking-pair__book { padding: 24px; border: 1px solid var(--border-color); background: var(--bg-surface); border-radius: var(--radius-lg); min-width: 0; }
 .ranking-pair__title { overflow-wrap: anywhere; font-weight: 750; font-size: 21px; }

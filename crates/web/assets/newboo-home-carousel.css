@@ -229,16 +229,18 @@
 [data-tor-home-block="rising"] {
   background: linear-gradient(120deg, color-mix(in srgb, #7db2a1 7%, var(--bg-surface)), var(--bg-surface));
 }
+.home-v10-main-grid {
+  width: var(--tor-shell-width);
+  margin-inline: auto;
+}
 .home-v10-main-grid:has(.home-v10-rank) {
   display: grid;
   grid-template-columns: minmax(0, 2.1fr) minmax(0, 1fr);
   gap: 16px;
-  width: var(--tor-shell-width);
-  margin-inline: auto;
   align-items: start;
 }
 .home-v10-updates, .home-v10-side { min-width: 0; }
-.home-v10-main-grid:is(:has(.home-v10-rank), :has(.home-v10-active)) .home-v10-updates .container {
+.home-v10-main-grid .home-v10-updates .container {
   width: 100%; padding-inline: 0; margin-inline: 0;
 }
 .home-v10-rank {
