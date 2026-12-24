@@ -209,6 +209,8 @@ pub struct IntelligenceReport {
     pub db_epoch: Option<u64>,
     pub geo_state: &'static str,
     pub source: &'static str,
+    pub monitoring_requests: u64,
+    pub non_monitoring_requests: u64,
     pub distinct_sources: Option<usize>,
     pub tracked_sources: usize,
     pub untracked_source_requests: u64,
@@ -225,6 +227,7 @@ pub struct Intelligence<'a> {
     sources: BTreeMap<IpAddr, Evidence>,
     latency: Latency,
     untracked: u64,
+    monitoring: u64,
     breakdown: Breakdown,
 }
 impl<'a> Intelligence<'a> {
@@ -236,6 +239,7 @@ impl<'a> Intelligence<'a> {
             sources: BTreeMap::new(),
             latency: Latency::default(),
             untracked: 0,
+            monitoring: 0,
             breakdown: Breakdown::default(),
         }
     }
@@ -249,6 +253,12 @@ impl<'a> Intelligence<'a> {
             return;
         };
         self.latency.record(row.ms);
+        // Infrastructure is counted in the window, not in external source
+        // profiles. Other requests from the same IP still get evaluated.
+        if row.route == "monitoring" {
+            add(&mut self.monitoring, 1);
+            return;
+        }
         let ip = ip.to_canonical();
         let trap = row.route == "trap";
         if let Some(evidence) = self.sources.get_mut(&ip) {
@@ -274,10 +284,13 @@ impl<'a> Intelligence<'a> {
                 .profile(ip, self.geo, self.networks, &evidence);
         }
         let summary = self.window.finish();
+        let non_monitoring_requests = summary.requests.saturating_sub(self.monitoring);
         IntelligenceReport {
             schema: "tor.security_intelligence.v1",
             request_time: self.latency.finish(),
-            breakdown:self.breakdown.finish(summary.requests),
+            breakdown: self.breakdown.finish(non_monitoring_requests),
+            monitoring_requests: self.monitoring,
+            non_monitoring_requests,
             summary,
             db_epoch: self.geo.map(Geo::version),
             geo_state: if self.geo.is_some() {
@@ -289,7 +302,7 @@ impl<'a> Intelligence<'a> {
             distinct_sources: (self.untracked == 0).then_some(tracked_sources),
             tracked_sources,
             untracked_source_requests: self.untracked,
-            activity_note: "Source-level estimates. Trap repetition is a signal, not proof. No verified reader or crawler identity in this log. Untracked sources are UNKNOWN.",
+            activity_note: "Non-monitoring source estimates. Trap repetition is a signal, not proof. Monitoring is excluded from profiles and geography. Untracked sources are UNKNOWN.",
             privacy: "Aggregate only. SECURITY and EDGE totals may overlap.",
         }
     }
@@ -329,6 +342,27 @@ mod tests {
         assert_eq!(out.breakdown.by_network[&Network::Unknown].requests, 109);
         let json = serde_json::to_string(&out).unwrap();
         assert!(!json.contains("192.0.2.1") && !json.contains("2001:db8::1"));
+    }
+
+    #[test]
+    fn monitoring_is_separate_even_when_same_peer_also_scans() {
+        let networks = Networks::default();
+        let mut report = Intelligence::new(window(), None, &networks);
+        for _ in 0..100 {
+            report.ingest(&line("192.0.2.1", "monitoring"));
+        }
+        report.ingest(&line("192.0.2.2", "monitoring"));
+        for _ in 0..8 {
+            report.ingest(&line("192.0.2.1", "trap"));
+        }
+        let out = report.finish();
+        assert_eq!(out.summary.requests, 109);
+        assert_eq!(out.monitoring_requests, 101);
+        assert_eq!(out.non_monitoring_requests, 8);
+        assert_eq!(out.distinct_sources, Some(1));
+        assert_eq!(out.breakdown.by_country[UNKNOWN].requests, 8);
+        assert_eq!(out.breakdown.by_activity[&Activity::Scanner].requests, 8);
+        assert_eq!(out.breakdown.scanner_source_request_percent, Some(100.0));
     }
 
     #[test]

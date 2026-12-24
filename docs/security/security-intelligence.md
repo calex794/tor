@@ -242,3 +242,44 @@ ls -l /var/lib/tor-security-reports
 Успешная постановка отчёта в очередь не подтверждает, что журналы доступны
 службе: проверить действительные права и ротации на VPS. Не расширять права
 на журналы автоматически; имеющийся пример использует supplementary adm.
+
+
+## SECURITY OPERATIONS-02 — managed v2 production logs
+
+The signed managed Nginx proxy include writes both `tor-edge.log` (address-free)
+and `tor-security.log` (private direct peer, bounded method/route/status/latency,
+no raw path, query, user agent, cookie or authorization). Scanner signatures
+are recorded as `trap`. Both logs describe the public proxy location, including
+EDGE rejections; local diagnostics, redirects and local fallback locations may
+be outside this scope. Never add their request totals together.
+
+The confirmed server-side uptime monitor at 45.144.30.90 is labelled
+`monitoring` only for GET/HEAD to the exact original URI / or /catalog,
+without query strings. The direct socket peer is used, not forwarded headers.
+Other requests from that address are classified normally. This is not a
+rate-limit exemption, admission bypass or authentication policy. The address
+is an operator-reviewed deployment setting in the generated EDGE map; review
+it if the monitor changes. No change to reader or book popularity event
+collection is implied. Aggregate SECURITY reports count monitoring separately
+(`monitoring_requests` and `non_monitoring_requests`); source, geography,
+network and behavior profiles and their percentage denominators exclude those
+monitoring records only. EDGE retains a separate `monitoring` class. Failed
+monitor checks still count in global HTTP/latency/limiter totals. Old rotations
+without this label retain their original classification.
+
+After a successful signed v2 activation the existing signed go-live script
+sets only the two fixed log files and their numeric rotations to group adm
+and mode 0640, preserving the root/www-data owner. It refuses unsafe types,
+links, ownership or writable directories; it never broadens the directory
+or grants write access to the report service. The distribution's ordinary
+Nginx wildcard logrotate policy should cover both logs; a read-only debug
+check reports TOR_SECURITY_LOG_ROTATION_COVERED or
+TOR_SECURITY_LOG_ROTATION_REVIEW. Do not install a duplicate logrotate rule.
+The disposable VM exercises actual rotation, read-only service access and
+both live-format reports. A log-operations failure is reported separately
+and must not roll back a healthy website. No new root helper or archive format
+is needed for already provisioned v2 and security companion receivers.
+
+Before accepting the production rollout check the two files, actual rotation
+policy, timer/service status and both report snapshots. IPinfo still requires
+a valid bare IPINFO_TOKEN and successful local MMDB verification.

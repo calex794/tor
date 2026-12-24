@@ -981,6 +981,80 @@ mv -fT "$pg_active_tmp" "$pg_active_marker"
 
 trap - ERR
 [[ -z $backup_dropin ]] || rm -f "$backup_dropin"
+# TOR_SECURITY_LOG_ACCESS_BEGIN
+# Signed v2 has already activated the managed Nginx includes. Restrict only
+# these two fixed logs and numbered rotations, never the whole Nginx directory.
+# A companion/rotation problem must not undo an otherwise healthy web release.
+if [[ ${TOR_RELEASE_SIGNED_V2:-0} == 1 ]]; then
+  if ! /usr/bin/python3 -I - <<'TOR_LOG_PY'
+import grp
+import os
+import pwd
+import re
+import stat
+import subprocess
+
+root = "/var/log/nginx"
+stems = ("tor-edge.log", "tor-security.log")
+try:
+    adm = grp.getgrnam("adm").gr_gid
+    nginx = pwd.getpwnam("www-data").pw_uid
+    if os.path.realpath(root) != root:
+        raise ValueError
+    d = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        info = os.fstat(d)
+        if info.st_uid != 0 or info.st_mode & 0o022:
+            raise ValueError
+        if not (info.st_mode & 0o001 or
+                (info.st_gid == adm and info.st_mode & 0o010)):
+            raise ValueError
+        names = set(os.listdir(d))
+        if not set(stems).issubset(names):
+            raise ValueError
+        for name in sorted(names):
+            if not any(name == stem or re.fullmatch(
+                    re.escape(stem) + r"\.(?:[1-9]|[12][0-9]|3[01])(?:\.gz)?", name)
+                    for stem in stems):
+                continue
+            fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=d)
+            try:
+                info = os.fstat(fd)
+                if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1
+                        or info.st_uid not in (0, nginx) or info.st_mode & 0o022):
+                    raise ValueError
+                os.fchmod(fd, 0o640)
+                os.fchown(fd, info.st_uid, adm)
+            finally:
+                os.close(fd)
+    finally:
+        os.close(d)
+except (OSError, KeyError, ValueError):
+    print("TOR_SECURITY_LOG_ACCESS_REFUSED")
+    raise SystemExit(1)
+print("TOR_SECURITY_LOG_ACCESS_OK")
+# Standard Debian/Ubuntu Nginx wildcard rotation covers both logs. Do not
+# install a duplicate rule or rotate production files as part of activation.
+try:
+    checked = subprocess.run(
+        ["/usr/sbin/logrotate", "--debug", "/etc/logrotate.conf"],
+        env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C"},
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=15, check=False,
+    )
+    covered = checked.returncode == 0 and all(
+        ("considering log " + root + "/" + stem).encode() in checked.stdout
+        for stem in stems
+    )
+except (OSError, subprocess.SubprocessError):
+    covered = False
+print("TOR_SECURITY_LOG_ROTATION_COVERED" if covered else "TOR_SECURITY_LOG_ROTATION_REVIEW")
+TOR_LOG_PY
+  then
+    echo "TOR_SECURITY_LOG_OPERATIONS_INCOMPLETE" >&2
+  fi
+fi
+# TOR_SECURITY_LOG_ACCESS_END
+
 echo "TOR_PRODUCTION_OK $sha"
 echo "POSTGRES_READY_OK ($hist/$hist migrations, tor_app read-only schema history)"
 echo "AUTH_PAGES_OK /register /login"

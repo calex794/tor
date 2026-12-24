@@ -922,6 +922,13 @@ def run():
             # first-start phase (real PG init, migration, Nginx, systemd).
             restored_plan = first.read_prepared(first.WORKSPACE, shas["A"], machine, pin, signers)
             need(restored_plan == record, "prepared plan mismatch")
+            # Diagnostics on the disposable VM only; production still refuses
+            # an occupied port before activation. Never stop arbitrary listeners.
+            listeners = executor.command("ss", "-H", "-ltnp").stdout.decode()
+            for line in listeners.splitlines():
+                fields = line.split()
+                if len(fields) >= 5 and fields[3].rpartition(":")[2] in {"80", "443", "3000"}:
+                    print("DEPLOY_VM_OCCUPIED_LISTENER " + line, flush=True)
             first.run(restored_plan, first.ActivationJournal(first.WORKSPACE),
                       first.Operations(first.WORKSPACE, restored_plan, signers, fd))
             need(edge.read_small(executor.STATE / "pg-activated", 64) == b"PG_ACTIVATED\n",

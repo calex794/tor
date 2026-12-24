@@ -15,7 +15,7 @@ import sys
 from edge_log_window import MAX_LINE, MinuteWindow, summarize_edge
 
 FIELDS = {"ts", "ip", "method", "status", "route", "limiter", "rt"}
-ROUTES = {"other", "auth", "trap", "admin", "account", "reading", "discovery", "static"}
+ROUTES = {"other", "auth", "trap", "admin", "account", "reading", "discovery", "static", "monitoring"}
 METHODS = {"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "other"}
 MAX_SOURCES = 4096
 
@@ -78,6 +78,8 @@ def summarize(lines, *, now: datetime, minutes: int = 15, show_full_ip: bool = F
         statuses[str(row["status"])] += 1
         routes[row["route"]] += 1
         limiter[row["limiter"] or "-"] += 1
+        if row["route"] == "monitoring":
+            continue
         if (row["status"] in {403, 404, 429, 444}
                 or row["route"] == "trap"
                 or "REJECTED" in row["limiter"]):

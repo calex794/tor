@@ -31,6 +31,11 @@ pub fn report(r: &IntelligenceReport, warn: bool) -> Result<bool> {
             let d = &r.breakdown;
             writeln!(
                 w,
+                "Инфраструктурный мониторинг {}. Остальные запросы {}.",
+                r.monitoring_requests, r.non_monitoring_requests
+            )?;
+            writeln!(
+                w,
                 "IPinfo Lite (https://ipinfo.io) · {}",
                 r.db_epoch
                     .map_or_else(|| "база недоступна".into(), |x| format!("build_epoch {x}"))
@@ -49,7 +54,7 @@ pub fn report(r: &IntelligenceReport, warn: bool) -> Result<bool> {
                 writeln!(
                     w,
                     "{country}  {requests}  {}",
-                    share(requests, r.summary.requests)
+                    share(requests, r.non_monitoring_requests)
                 )?;
             }
             for key in &d.top_asns {
@@ -65,7 +70,7 @@ pub fn report(r: &IntelligenceReport, warn: bool) -> Result<bool> {
                     w,
                     "Сеть (оценка) {network:?}  {}  {}",
                     g.requests,
-                    share(g.requests, r.summary.requests)
+                    share(g.requests, r.non_monitoring_requests)
                 )?;
             }
             for (activity, g) in &d.by_activity {
@@ -73,7 +78,7 @@ pub fn report(r: &IntelligenceReport, warn: bool) -> Result<bool> {
                     w,
                     "Поведение {activity:?}  {}  {}",
                     g.requests,
-                    share(g.requests, r.summary.requests)
+                    share(g.requests, r.non_monitoring_requests)
                 )?;
             }
             writeln!(
@@ -90,6 +95,13 @@ pub fn edge(r: &EdgeReport, warn: bool) -> Result<bool> {
     print(
         |w| {
             common(w, &r.summary)?;
+            let monitoring = r.classes.get("monitoring").map_or(0, |g| g.requests);
+            writeln!(
+                w,
+                "Инфраструктурный мониторинг {}. Остальные запросы {}.",
+                monitoring,
+                r.summary.requests.saturating_sub(monitoring)
+            )?;
             let Some(e) = &r.effectiveness else {
                 return Err(io::Error::other("missing EDGE totals"));
             };
