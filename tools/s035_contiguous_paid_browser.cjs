@@ -115,6 +115,7 @@ async function testViewport(browser, buyer, viewport) {
     assert(!(await opened.text()).includes(contentMarkers[1]));
     await page.getByRole("link", { name: "Купить несколько глав" }).click();
     await page.waitForURL("**/buy-chapters");
+    await require('./ui_shell_audit.cjs').measureRegisteredScreen(page, 'GET /me/books/{id}/buy-chapters');
     const cookies = await context.cookies(SITE);
     assert(cookies.some((c) => c.name === "tor-dev-csrf"),
       "real GET form must establish a CSRF cookie");

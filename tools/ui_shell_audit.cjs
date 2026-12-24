@@ -101,9 +101,18 @@ async function measureTarget(page, target, write) {
   for (let i = 0; i < data.readers.length; i++) {
     if (!centeredWithin(data.readers[i])) issues.push('reader-content-' + i);
   }
-  write('TOR_SHELL_AUDIT ' + JSON.stringify({
+  const record = 'TOR_SHELL_AUDIT ' + JSON.stringify({
     screen: target.screen, width: target.width, result: issues.length ? 'fail' : 'pass',
     issues, geometry: data
-  }));
+  });
+  // Some Rust tests intentionally consume the child process's stdout/stderr.
+  // Persist geometry-only receipts on the disposable runner so they survive.
+  // No page URLs, credentials, HTML or rendered text enter this record.
+  if (process.env.GITHUB_ACTIONS === 'true' && process.env.RUNNER_TEMP &&
+      path.isAbsolute(process.env.RUNNER_TEMP)) {
+    fs.appendFileSync(path.join(process.env.RUNNER_TEMP, 'tor-shell-audit.log'),
+      record + '\n', {encoding:'utf8', mode:0o600});
+  }
+  write(record);
 }
 module.exports = {measureRegisteredCapture, measureRegisteredScreen, matchesRoute, aligned, registeredCaptures};

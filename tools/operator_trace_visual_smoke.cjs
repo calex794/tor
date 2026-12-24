@@ -53,12 +53,12 @@ if (!password || password.length < 32) throw new Error('missing test-only operat
     }
     if (overviewText.includes(password) || overviewText.includes('SELECT *'))
       throw new Error('operator secrets or SQL leaked');
-    for (const [label, width, height] of [['desktop', 1280, 900], ['mobile', 390, 844]]) {
+    for (const [label, width, height] of [['desktop', 1440, 900], ['mobile', 390, 844]]) {
       await page.setViewportSize({ width, height });
       const overflow = await page.evaluate(() =>
         document.documentElement.scrollWidth > document.documentElement.clientWidth + 1);
       if (overflow) throw new Error(label + ': overview horizontally overflows');
-      await require('./ui_shell_audit.cjs').measureRegisteredCapture(page, label + '-operator-overview.png');
+      await require('./ui_shell_audit.cjs').measureRegisteredScreen(page, 'GET /ops/overview');
       if (manualVisualReviewEnabled()) await page.screenshot({ path: path.join(output, label + '-operator-overview.png'), fullPage: true });
     }
     await page.setViewportSize({ width: 1280, height: 900 });
@@ -102,12 +102,12 @@ if (!password || password.length < 32) throw new Error('missing test-only operat
     if (body.includes('user_id') || body.includes('password='))
       throw new Error('sensitive values leaked into operator page');
 
-    for (const [name, width, height] of [['desktop', 1280, 900], ['mobile', 390, 844]]) {
+    for (const [name, width, height] of [['desktop', 1440, 900], ['mobile', 390, 844]]) {
       await page.setViewportSize({ width, height });
       const overflow = await page.evaluate(() =>
         document.documentElement.scrollWidth > document.documentElement.clientWidth + 1);
       if (overflow) throw new Error(name + ': diagnostics page overflows horizontally');
-      await require('./ui_shell_audit.cjs').measureRegisteredCapture(page, name + '-operator-trace.png');
+      await require('./ui_shell_audit.cjs').measureRegisteredScreen(page, 'GET /ops/traces');
       if (manualVisualReviewEnabled()) await page.screenshot({ path: path.join(output, name + '-operator-trace.png'), fullPage: true });
     }
 
