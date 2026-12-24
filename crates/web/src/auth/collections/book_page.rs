@@ -89,7 +89,8 @@ pub(super) async fn filtered(
                 Err(error) => return failed(error),
             };
             let (csrf, cookies) = state.cookies.csrf_for_page(headers);
-            let csrf = escape_html(&csrf);
+            let raw_csrf = csrf;
+            let csrf = escape_html(&raw_csrf);
             if rows.is_empty() {
                 html.push_str("<p>Нет коллекций, в которые можно добавить эту книгу.</p>");
             }
@@ -119,7 +120,18 @@ pub(super) async fn filtered(
                 escape_html(&generate_session_token())
             )
             .expect("String");
-            page("Добавить в коллекцию", &html, &cookies)
+            let prefix = r#"<section class="section tor-public-surface tor-collection-index"><div class="container">"#;
+            let content = html
+                .strip_prefix(prefix)
+                .and_then(|body| body.strip_suffix("</div></section>"))
+                .expect("collection add page wrapper");
+            let body = crate::pages::account_workspace(
+                "/collections",
+                &raw_csrf,
+                "tor-public-surface tor-collection-index",
+                content,
+            );
+            page("Добавить в коллекцию", &body, &cookies)
         }
         Some(_) => denied(StatusCode::BAD_REQUEST),
     }

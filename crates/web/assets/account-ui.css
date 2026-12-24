@@ -610,3 +610,5 @@
 
 .account-settings-page .account-main > .auth-card { margin-inline:0; max-width:100%; }
 .account-settings-page .account-main > .auth-card--newboo { max-width:480px; }
+
+.account-main [data-rec-panel] > .container { width:100%; margin-inline:0; }
