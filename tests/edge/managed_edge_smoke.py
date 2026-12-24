@@ -153,7 +153,9 @@ def signed_releases(root):
         shutil.copytree(ROOT / "ops" / "edge", perimeter)
         proxy = perimeter / "nginx-proxy.conf"
         proxy.write_text(proxy.read_text().replace("/var/log/nginx/tor-edge.log",
-                                                   str(root / "perimeter.log")))
+                                                   str(root / "perimeter.log"))
+                         .replace("/var/log/nginx/tor-security.log",
+                                  str(root / "security.log")))
         if sha == B:
             # One fixture-only admitted route proves that the signed route
             # map changes with the release, rather than only the game asset.

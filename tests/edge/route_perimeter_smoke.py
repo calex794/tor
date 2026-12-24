@@ -89,10 +89,17 @@ def main():
                     encoding="utf-8",
                 )
             log = path / "edge.jsonl"
+            security_log = path / "security.log"
+            # Replace only the configured monitor peer in this disposable lab.
+            http = (EDGE / "nginx-http.conf").read_text(encoding="utf-8")
+            assert http.count("45.144.30.90:") == 4
+            (path / "edge-http.conf").write_text(
+                http.replace("45.144.30.90:", "127.0.0.1:"), encoding="utf-8")
             proxy = (EDGE / "nginx-proxy.conf").read_text(encoding="utf-8")
             assert proxy.count("/var/log/nginx/tor-edge.log") == 1
             (path / "proxy.conf").write_text(
-                proxy.replace("/var/log/nginx/tor-edge.log", str(log)),
+                proxy.replace("/var/log/nginx/tor-edge.log", str(log))
+                .replace("/var/log/nginx/tor-security.log", str(security_log)),
                 encoding="utf-8",
             )
             port = available_port()
@@ -105,6 +112,7 @@ def main():
                 (path / "proxy.conf").read_text().replace(
                     "limit_req_dry_run on;", "limit_req_dry_run off;"
                 ).replace(str(log), str(path / "enforced.jsonl"))
+                .replace(str(security_log), str(path / "enforced-security.log"))
             )
             conf = path / "nginx.conf"
             conf.write_text(f"""
@@ -120,7 +128,7 @@ http {{
     fastcgi_temp_path {path}/fastcgi;
     uwsgi_temp_path {path}/uwsgi;
     scgi_temp_path {path}/scgi;
-    include {EDGE}/nginx-http.conf;
+    include {path}/edge-http.conf;
     include {path}/fallback-nginx-http.conf;
     server {{
         listen 127.0.0.1:{priority};
@@ -176,6 +184,24 @@ http {{
                 assert status == (204 if allowed else 404), (method, uri, status)
                 assert len(upstream.calls) == before + int(allowed), (method, uri)
                 assert ("x-edge-fixture" in response_headers) == allowed, (method, uri)
+
+            # Same monitor peer is not allowed to spoof trust or hide a probe.
+            check("HEAD", "/catalog", True)
+            check("GET", "/catalog?monitor_fixture=ordinary", True)
+            # A different peer claiming the monitor address is ordinary.
+            before = len(upstream.calls)
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=6,
+                                              source_address=("127.0.0.2", 0))
+            try:
+                conn.request("HEAD", "/catalog", headers={"X-Real-IP": "127.0.0.1",
+                                                          "X-Forwarded-For": "127.0.0.1"})
+                response = conn.getresponse()
+                assert response.status == 204
+                response.read()
+            finally:
+                conn.close()
+            logged += 1
+            assert len(upstream.calls) == before + 1
 
             # Exercise strict auth bucket before the general burst is filled.
             # Spoofed forwarding headers and bot claims cannot provide new keys.
@@ -306,7 +332,7 @@ http {{
             assert summary["classes"]["allowed_other"]["upstream_time"]["samples"] > 0
             assert all(set(row) == FIELDS for row in records)
             assert all(row["class"] in {
-                "allowed_other", "crawler_claimed", "scanner_candidate", "unmatched",
+                "allowed_other", "crawler_claimed", "scanner_candidate", "unmatched", "monitoring",
             } for row in records)
             assert all(row["upstream_status"] in ("-", "") for row in records
                        if row["allowed"] == "0")
@@ -314,6 +340,23 @@ http {{
             assert any(row["class"] == "scanner_candidate" for row in records)
             assert any(row["class"] == "unmatched" for row in records)
             assert any(row["class"] == "crawler_claimed" for row in records)
+            assert records[1]["class"] == "monitoring"
+            assert records[2]["class"] == "allowed_other"
+            assert records[3]["class"] == "allowed_other"
+            assert summary["classes"]["monitoring"]["requests"] >= 2
+            from security_log_report import parse_line
+            for _ in range(40):
+                private = security_log.read_text(encoding="utf-8")
+                if len(private.splitlines()) >= logged:
+                    break
+                time.sleep(.1)
+            assert SECRET not in private and "monitor_fixture" not in private
+            security = [parse_line(line) for line in private.splitlines()]
+            assert len(security) == logged and all(row is not None for row in security)
+            assert security[1]["route"] == "monitoring"
+            assert security[2]["route"] == "discovery"
+            assert security[3]["route"] == "discovery"
+            assert any(row["route"] == "trap" and row["status"] == 404 for row in security)
             assert any(row["route"] == "auth"
                        and row["method"] == "POST"
                        and row["limit"] == "REJECTED_DRY_RUN"
