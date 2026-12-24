@@ -29,7 +29,8 @@ else
   curl --fail --silent --show-error --proto '=https' --tlsv1.2 --retry 3 \
     --connect-timeout 10 --max-time 40 --max-filesize 32768 \
     https://www.postgresql.org/media/keys/ACCC4CF8.asc --output "$work/pgdg.asc"
-  fingerprint="$(gpg --batch --show-keys --with-colons "$work/pgdg.asc" | awk -F: '$1=="fpr" {print $10; exit}')"
+  key_info="$(gpg --batch --show-keys --with-colons "$work/pgdg.asc")"
+  fingerprint="$(printf '%s\n' "$key_info" | awk -F: '$1=="pub" {primary=1; next} $1=="fpr" && primary {print $10; primary=0}')"
   [[ "$fingerprint" == B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8 ]]
   chmod 644 "$work/pgdg.asc"
   cp /etc/apt/sources.list.d/ubuntu.sources "$work/sources/ubuntu.sources"
