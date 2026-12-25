@@ -154,7 +154,9 @@ async fn s009_collections_real_http_create_select_hide_publish_replay_and_delete
     assert_eq!(guest_index.status(), StatusCode::OK);
     let guest_index = html(guest_index).await;
     assert!(!guest_index.contains("name=\"request_key\""));
-    assert!(guest_index.contains("property=\"og:url\" content=\"https://pandaolate.ru/collections\""));
+    assert!(
+        guest_index.contains("property=\"og:url\" content=\"https://pandaolate.ru/collections\"")
+    );
 
     let index = send(&app, "GET", "/collections", &owner, "").await;
     assert_eq!(index.status(), StatusCode::OK);

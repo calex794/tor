@@ -194,7 +194,9 @@ pub fn offer_page(
     let description = "Состав пакета и условия разовой покупки.";
     if viewer.is_none() {
         if let Ok(id) = u64::try_from(offer.id) {
-            let cover = offer.selected_book_cover_id.and_then(|id| u64::try_from(id).ok());
+            let cover = offer
+                .selected_book_cover_id
+                .and_then(|id| u64::try_from(id).ok());
             let head = seo_head::layer_head(id, &offer.title, cover, offer.has_package_cover);
             return layout_with_seo(&offer.title, description, &content, &head);
         }
@@ -379,7 +381,11 @@ mod tests {
         assert!(guest_head.contains("https://pandaolate.ru/layers/8"));
         assert!(guest_head.contains("https://pandaolate.ru/assets/brand/social-preview.png"));
         assert!(!guest_head.contains("csrf_token"));
-        assert!(!page.split_once("</head>").unwrap().0.contains("property=\"og:"));
+        assert!(!page
+            .split_once("</head>")
+            .unwrap()
+            .0
+            .contains("property=\"og:"));
         assert_eq!(guest.matches("class=\"layer-offer__box").count(), 1);
         assert!(!guest.contains("csrf_token"));
         let without_cover = offer_page(&offer, None, None, None, false, false, None).0;

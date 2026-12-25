@@ -116,13 +116,15 @@ pub(crate) fn collections_index_head() -> String {
 pub(crate) fn profile_head(name: &str, handle: Option<&str>) -> String {
     let title = format!("{name} — Пандаолейт");
     let description = "Публичный профиль участника, его книги и подборки.";
-    let path = if let Some(handle) = handle.filter(|h| super::book_detail_presentation::public_handle(h)) {
-        Some(format!("/users/by-handle/{handle}"))
-    } else if !name.is_empty()
-        && !matches!(name, "." | "..")
-        && !name.contains(['/', '\\'])
+    let path = if let Some(handle) =
+        handle.filter(|h| super::book_detail_presentation::public_handle(h))
     {
-        Some(format!("/users/{}", super::public_catalog::encode_search_term(name)))
+        Some(format!("/users/by-handle/{handle}"))
+    } else if !name.is_empty() && !matches!(name, "." | "..") && !name.contains(['/', '\\']) {
+        Some(format!(
+            "/users/{}",
+            super::public_catalog::encode_search_term(name)
+        ))
     } else {
         None
     };
@@ -167,12 +169,7 @@ pub(crate) fn discussion_head(book_id: u64, title: &str) -> String {
 
 /// Only anonymous-visible title metadata; never the excerpt, paid body,
 /// price, entitlement or any session-specific information.
-pub(crate) fn chapter_preview_head(
-    id: u64,
-    book: &str,
-    title: &str,
-    paid: bool,
-) -> String {
+pub(crate) fn chapter_preview_head(id: u64, book: &str, title: &str, paid: bool) -> String {
     let book = compact(book, 120);
     let description = if paid {
         format!("Платная глава книги «{book}». Для чтения необходим доступ.")
@@ -205,20 +202,24 @@ pub(crate) fn attach_preview(
     let Some(start) = head.find(default_head()) else {
         return html;
     };
-    html.0.replace_range(start..start + default_head().len(), preview);
+    html.0
+        .replace_range(start..start + default_head().len(), preview);
     html
 }
 
 /// Suppress rich metadata on non-BASIC books; keep the original robots tag,
 /// ordinary page title and body for the authorized viewer.
-pub(super) fn remove_social_from_head(mut html: axum::response::Html<String>) -> axum::response::Html<String> {
+pub(super) fn remove_social_from_head(
+    mut html: axum::response::Html<String>,
+) -> axum::response::Html<String> {
     if let Some((head, _)) = html.0.split_once("</head>") {
         let end = head.len();
         let safe: String = head
             .split_inclusive('\n')
             .filter(|line| {
                 let line = line.trim_start();
-                !line.starts_with("<meta property=\"og:") && !line.starts_with("<meta name=\"twitter:")
+                !line.starts_with("<meta property=\"og:")
+                    && !line.starts_with("<meta name=\"twitter:")
             })
             .collect();
         html.0.replace_range(..end, &safe);
