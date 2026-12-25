@@ -36,25 +36,12 @@ jobs:
   postgres-runtime:
     needs: select
     if: ${{ !cancelled() && (needs.select.result != 'success' || fromJSON(needs.select.outputs.suites || '{"postgres":true}').postgres) }}
-    runs-on: ${{ matrix.shard == 'foundation' && 'ubuntu-24.04' || 'ubuntu-26.04' }}
+    runs-on: ubuntu-26.04
     strategy:
       fail-fast: false
       matrix:
         shard: [foundation, reading, commerce]
     timeout-minutes: ${{ (((github.event_name == 'workflow_dispatch' && inputs.collect_coverage) || (github.event_name == 'pull_request' && contains(format('-{0}-', github.head_ref), '-test-coverage-'))) || (github.event_name == 'workflow_dispatch' && inputs.s061_previous_sha != '') || (matrix.shard == 'foundation' && ((github.event_name == 'pull_request' && contains(format('-{0}-', github.head_ref), '-drop-u-scale-million-')) || (github.event_name == 'workflow_dispatch' && inputs.drop_u_scale_million)))) && 75 || 30 }}
-    services:
-      postgres:
-        image: ${{ matrix.shard == 'foundation' && 'postgres:18' || '' }}
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: tor-ci-postgres
-          POSTGRES_DB: postgres
-        ports: ['5432:5432']
-        options: >-
-          --health-cmd "pg_isready -U postgres"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 12
     env:
       CI_PG_SHARD: ${{ matrix.shard }}
       # CI-only: full SQLx integration links many tor-web test binaries.
@@ -64,7 +51,7 @@ jobs:
       CARGO_PROFILE_TEST_DEBUG: '0'
       PGHOST: 127.0.0.1
       PGPORT: 5432
-      TOR_CI_PLAYWRIGHT_VERSION: ${{ matrix.shard == 'foundation' && '1.56.1' || '1.61.0' }}
+      TOR_CI_PLAYWRIGHT_VERSION: '1.61.0'
       PGUSER: postgres
       PGDATABASE: postgres
       PGPASSWORD: tor-ci-postgres
@@ -81,7 +68,6 @@ jobs:
         with:
           persist-credentials: false
       - name: Start clean preinstalled PostgreSQL 18
-        if: ${{ matrix.shard != 'foundation' }}
         run: bash tools/ci_native_pg18.sh start
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -105,7 +91,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         if: ${{ !((github.event_name == 'workflow_dispatch' && inputs.collect_coverage) || (github.event_name == 'pull_request' && contains(format('-{0}-', github.head_ref), '-test-coverage-'))) }}
         with:
-          shared-key: ${{ matrix.shard == 'foundation' && 'postgres-runtime-no-debug-v1' || 'postgres-runtime-no-debug-v1-ubuntu26-pg18' }}
+          shared-key: postgres-runtime-no-debug-v1-ubuntu26-pg18
       - name: Disk usage after cache restore
         run: |
           df -h . "$RUNNER_TEMP"
@@ -424,5 +410,5 @@ jobs:
           df -h . "$RUNNER_TEMP"
           du -sh target target/debug/deps target/debug/incremental 2>/dev/null || true
       - name: Stop disposable native PostgreSQL
-        if: ${{ always() && matrix.shard != 'foundation' }}
+        if: always()
         run: bash tools/ci_native_pg18.sh stop
