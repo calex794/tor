@@ -124,6 +124,7 @@ BUILD_ONLY_WORKFLOWS = {"tor-s3-candidate-build.yml"}
 PERFORMANCE_WORKFLOWS = {
     "tor-home-unified.yml", "tor-http-load.yml", "tor-f04-sandbox.yml",
     "perf-static-import-ab.yml", "tor-flow-scale-30.yml",
+    "tor-binary-size.yml",
 }
 # Dedicated throwaway network-namespace ingress test: no PostgreSQL, no live hosts.
 ISOLATED_GATEWAY_WORKFLOWS = {"tor-vps-ingress.yml", "tor-fallback-edge.yml", "tor-deploy-vm.yml"}

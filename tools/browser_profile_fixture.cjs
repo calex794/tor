@@ -1,4 +1,4 @@
-// Named test identities are assigned after real two-field browser registration.
+// Named test identities are assigned after real browser registration with password confirmation.
 const assert = require('node:assert/strict');
 
 async function setFixtureDisplayName(page, displayName) {

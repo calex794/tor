@@ -139,8 +139,8 @@ async fn render_profile(
             .expect("String");
         }
     }
-    let handle_label = handle.map_or_else(String::new, |handle| {
-        format!("<p>@{}</p>", pages::escape_html(&handle))
+    let handle_label = handle.as_deref().map_or_else(String::new, |handle| {
+        format!("<p>@{}</p>", pages::escape_html(handle))
     });
     let digest = state
         .cookies
@@ -219,6 +219,11 @@ async fn render_profile(
     )
     .replacen("<!--PUBLIC_PROFILE_TEAMS-->", &public_team_cards(&teams), 1);
     let html = pages::layout("Публичный профиль", "Профиль участника.", &content);
+    // Name/handle come from the public account lookup, not viewer-specific shelves.
+    let html = pages::seo_head::attach_preview(
+        html,
+        &pages::seo_head::profile_head(&name, handle.as_deref()),
+    );
     private_response(html, &cookies)
 }
 

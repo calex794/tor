@@ -199,19 +199,13 @@ history="$(psql "$MIGRATOR_URL" -X -A -t -v ON_ERROR_STOP=1 \
   exit 1
 }
 
-docker run --rm --network host \
-  --user "$(id -u):$(id -g)" \
-  -e PGPASSWORD=tor-ci-migrate \
-  -v "$work:/work:rw" postgres:18 \
-  pg_dump --host=127.0.0.1 --port=5432 --username=tor_migrator \
-  --dbname=tor_ci --format=custom --no-owner --file=/work/source.dump
+PGPASSWORD=tor-ci-migrate /usr/lib/postgresql/18/bin/pg_dump --host=127.0.0.1 --port=5432 --username=tor_migrator \
+  --dbname=tor_ci --format=custom --no-owner --file="$work/source.dump"
 [[ -s "$work/source.dump" ]] || {
   echo 'FAIL: no PostgreSQL 18 archive' >&2
   exit 1
 }
-docker run --rm --user "$(id -u):$(id -g)" \
-  -v "$work:/work:ro" postgres:18 \
-  pg_restore --list /work/source.dump >"$work/catalog.txt"
+/usr/lib/postgresql/18/bin/pg_restore --list "$work/source.dump" > "$work/catalog.txt"
 grep -q '_sqlx_migrations' "$work/catalog.txt"
 
 node tools/tor_dr_archive_crypto.cjs new-key "$work/offline.key"
@@ -271,11 +265,8 @@ echo 'I11_PRIVATE_S3_ENCRYPTED_BACKUP_VERIFIED'
 admin -c "CREATE DATABASE $restore_db OWNER tor_migrator" >/dev/null
 created=1
 admin -c "GRANT CONNECT ON DATABASE $restore_db TO tor_app" >/dev/null
-docker run --rm --network host \
-  --user "$(id -u):$(id -g)" -e PGPASSWORD=tor-ci-migrate \
-  -v "$work:/work:ro" postgres:18 \
-  pg_restore --host=127.0.0.1 --port=5432 --username=tor_migrator \
-  --dbname="$restore_db" --no-owner --exit-on-error /work/restored.dump
+PGPASSWORD=tor-ci-migrate /usr/lib/postgresql/18/bin/pg_restore --host=127.0.0.1 --port=5432 --username=tor_migrator \
+  --dbname="$restore_db" --no-owner --exit-on-error "$work/restored.dump"
 
 restored_history="$(psql "$restored_url" -X -A -t -v ON_ERROR_STOP=1 \
   -c 'SELECT concat(count(*), chr(58), max(version)) FROM _sqlx_migrations WHERE success')"

@@ -95,6 +95,7 @@ class ReleaseBundleTests(unittest.TestCase):
             target = self.repo / "ops/security" / name
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes((ROOT / "ops/security" / name).read_bytes())
+        shutil.copy2(ROOT / "ops/release-retention.py", self.repo / "ops/release-retention.py")
         shutil.rmtree(self.inbox)
         bundle.build(self.repo, self.bin, self.inbox, SHA)
         self.sign()
@@ -103,7 +104,9 @@ class ReleaseBundleTests(unittest.TestCase):
         self.assertNotIn(bundle.SECURITY_RECEIVER_MARKER, script)
         receiver = (ROOT / "ops/security/install-release.py").read_bytes()
         self.assertIn(b"b'" + base64.b64encode(receiver)[:76] + b"'", script)
-        self.assertIn(b"TOR_SECURITY_RECEIVER_READY", script)
+        self.assertIn(b"TOR_SECURITY_RECEIVER", script)
+        self.assertNotIn(bundle.RELEASE_RETENTION_MARKER, script)
+        self.assertIn(b"tor-release-retention-v1", script)
         subprocess.run(["bash", "-n", str(target / "go-live-postgres-vps.sh")],
                        check=True)
         with (self.inbox / "go-live-postgres-vps.sh").open("ab") as out:

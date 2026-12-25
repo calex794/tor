@@ -89,21 +89,12 @@ class WorkflowWiringTests(unittest.TestCase):
                 )
                 self.assertIn("    needs: [select, preflight]\n    if: " + gate + "\n",
                               sections[job_id])
-                # Keep exact job parity except preflight and the explicitly
-                # reviewed official-registry location used by required CI.
+                # Keep exact job parity except the required preflight gate.
                 manual = job_sections(old)[job_id]
                 expected = manual.replace(
                     "    needs: select\n    if: " + workflow_gate(suite) + "\n",
                     "    needs: [select, preflight]\n    if: " + gate + "\n",
                     1,
-                )
-                expected = expected.replace(
-                    "        image: postgres:18\n",
-                    "        image: public.ecr.aws/docker/library/postgres:18\n",
-                )
-                expected = expected.replace(
-                    "image: ${{ matrix.shard == 'foundation' && 'postgres:18' || '' }}",
-                    "image: ${{ matrix.shard == 'foundation' && 'public.ecr.aws/docker/library/postgres:18' || '' }}",
                 )
                 self.assertNotEqual(manual, expected)
                 self.assertEqual(sections[job_id].rstrip("\n"), expected.rstrip("\n"))
@@ -671,7 +662,7 @@ class WorkflowWiringTests(unittest.TestCase):
         isolated = (ROOT / "tools/ci_prepare_isolated_pg.sh").read_text()
         self.assertEqual(isolated.count(command), 1)
         # Native migrations use the preinstalled PG18 server and client.
-        # All other container lanes retain their existing apt fallback.
+        # Existing client preparation remains for all other native lanes.
         for body in (integration["migrations"],
                      job_sections((WORKFLOWS / "postgres-migrations.yml").read_text())["migrations"]):
             self.assertEqual(body.count("bash tools/ci_native_pg18.sh start"), 1)
@@ -866,17 +857,17 @@ class WorkflowWiringTests(unittest.TestCase):
                 self.assertIn("cargo test -p tor-web --test password_change_http_pg a_07_", line_a)
                 self.assertIn("cargo test -p tor-web --test account_sessions_http_pg a_03_", line_a)
 
-    def test_required_ci_uses_official_public_registry_for_postgres(self):
+    def test_required_ci_has_no_postgres_registry_service(self):
         sections = job_sections((WORKFLOWS / CI_WORKFLOW).read_text())
-        images = re.findall(r"(?m)^\s+image:\s+(\S*postgres:18)\s*$",
-                            (WORKFLOWS / CI_WORKFLOW).read_text())
-        # Four unconditional service definitions plus the conditional foundation
-        # service; the paid matrix adds two more instances, for seven total.
-        self.assertEqual(images, ["public.ecr.aws/docker/library/postgres:18"] * 4)
-        self.assertIn(
-            "image: ${{ matrix.shard == 'foundation' && 'public.ecr.aws/docker/library/postgres:18' || '' }}",
-            sections["postgres-runtime"],
-        )
+        for job in sections.values():
+            self.assertNotIn("public.ecr.aws/docker/library/postgres", job)
+            self.assertNotRegex(job, r"(?m)^\s+image:.*postgres:18")
+        for filename in ("tor-pg-runtime.yml", "tor-cover-s3.yml",
+                         "tor-paid-grant-e2e.yml", "tor-disaster-recovery.yml",
+                         "tor-s334-restore.yml"):
+            self.assertNotRegex((WORKFLOWS / filename).read_text(),
+                                r"(?m)^\s+image:.*postgres:18")
+        # Advisory scanning retains its independently reviewed registry fallback.
         scan = (WORKFLOWS / "perf-static-pilot.yml").read_text()
         self.assertIn("docker pull public.ecr.aws/docker/library/ubuntu:24.04", scan)
         self.assertIn("image=public.ecr.aws/docker/library/ubuntu:24.04", scan)
@@ -932,7 +923,12 @@ class WorkflowWiringTests(unittest.TestCase):
             "reader-browser": "tor-reader-visual.yml",
             "author-cover": "tor-cover-browser.yml",
             "f02-100k": "tor-f02-load.yml",
+            "s3-cover-build": "tor-cover-s3.yml",
+            "paid-private-e2e": "tor-paid-grant-e2e.yml",
+            "sealed-remote-copy": "tor-disaster-recovery.yml",
+            "purchased-v1-recovery": "tor-s334-restore.yml",
         }
+        noble = {"s3-cover-build", "sealed-remote-copy"}
         required = job_sections((WORKFLOWS / CI_WORKFLOW).read_text())
         self.assertEqual(
             {name for name, body in required.items()
@@ -952,34 +948,56 @@ class WorkflowWiringTests(unittest.TestCase):
                     self.assertLess(body.index("ci_native_pg18.sh start"),
                                     body.index("ci_native_pg18.sh stop"))
                     self.assertNotIn("continue-on-error:", body)
-                    if name == "postgres-runtime":
-                        self.assertIn("shard: [foundation, reading, commerce]", body)
-                        self.assertIn("matrix.shard == 'foundation' && 'ubuntu-24.04' || 'ubuntu-26.04'", body)
-                        self.assertIn("if: ${{ matrix.shard != 'foundation' }}", body)
-                        self.assertIn("if: ${{ always() && matrix.shard != 'foundation' }}", body)
-                        self.assertIn("postgres-runtime-no-debug-v1-ubuntu26-pg18", body)
+                    self.assertNotIn("services:", body)
+                    self.assertIn("if: always()", body[body.index("Stop disposable native PostgreSQL"):])
+                    if name in noble:
+                        self.assertIn("runs-on: ubuntu-24.04", body)
+                        self.assertIn("TOR_CI_NATIVE_PG_NOBLE: '1'", body)
+                        self.assertLess(body.index("ci_prepare_noble_pg18.sh"),
+                                        body.index("ci_native_pg18.sh start"))
                     else:
                         self.assertIn("runs-on: ubuntu-26.04", body)
-                        self.assertNotIn("services:", body)
-                        self.assertIn("if: always()", body[body.index("Stop disposable native PostgreSQL"):])
                         if name != "migrations":
                             self.assertTrue("ubuntu26-pg18" in body or "native-pg18-ubuntu26-v1" in body)
+        self.assertIn("shard: [foundation, reading, commerce]", required["postgres-runtime"])
         self.assertIn("lane: [current, historical]", required["pg-rec-browser"])
         self.assertIn("lane: [paid, free, import]", required["paid-private-e2e"])
-        for name in ("pg-rec-browser", "reader-browser", "author-cover"):
+        for name in ("postgres-runtime", "pg-rec-browser", "reader-browser", "author-cover", "paid-private-e2e"):
             self.assertIn("TOR_CI_PLAYWRIGHT_VERSION: '1.61.0'", required[name])
             self.assertIn("TOR_CI_PLAYWRIGHT_VERSION: '1.61.0'",
                           job_sections((WORKFLOWS / names[name]).read_text())[name])
-        self.assertIn("matrix.shard == 'foundation' && '1.56.1' || '1.61.0'",
-                      required["postgres-runtime"])
-        for name in ("visual", "paid-private-e2e", "s3-cover-build"):
+        for name in ("visual", "s3-cover-build"):
             self.assertNotIn("TOR_CI_PLAYWRIGHT_VERSION:", required[name])
-        for name in ("s3-cover-build", "paid-private-e2e", "sealed-remote-copy", "purchased-v1-recovery"):
-            self.assertIn("runs-on: ubuntu-24.04", required[name])
-            self.assertIn("image: public.ecr.aws/docker/library/postgres:18", required[name])
-            self.assertNotIn("ci_native_pg18.sh", required[name])
         for command in ("bash tools/build_tor_production_web.sh", "bash tools/test_tor_production_web_startup.sh"):
             self.assertIn(command, required["s3-cover-build"])
+        self.assertIn("TOR_CI_NATIVE_PG_ACCOUNTING:", required["paid-private-e2e"])
+        self.assertNotIn("job.services.postgres.id", required["paid-private-e2e"])
+        for filename in ("tor_dr_s3_backup_smoke.sh", "tor_s334_paid_restore_smoke.sh"):
+            script = (ROOT / "tools" / filename).read_text()
+            self.assertNotIn("docker run", script)
+            self.assertIn("/usr/lib/postgresql/18/bin/pg_dump --host=127.0.0.1", script)
+            self.assertIn("/usr/lib/postgresql/18/bin/pg_restore --host=127.0.0.1", script)
+        self.assertIn("tools/i11_pitr_drill.py --fixture-dump", (ROOT / "tools/tor_dr_s3_backup_smoke.sh").read_text())
+        for name in ("ci_prepare_noble_pg18.sh", "ci_native_pg18_accounting.sh"):
+            script = ROOT / "tools" / name
+            subprocess.run(["bash", "-n", str(script)], check=True)
+            result = subprocess.run(["bash", str(script), "start"],
+                                    env={"PATH": "/usr/bin:/bin"}, capture_output=True)
+            self.assertEqual(result.returncode, 2)
+        noble_setup = (ROOT / "tools/ci_prepare_noble_pg18.sh").read_text()
+        for value in ("B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8", "noble-pgdg",
+                      "Signed-By:", "create_main_cluster = false", "postgresql-18 postgresql-client-18"):
+            self.assertIn(value, noble_setup)
+        self.assertNotIn("--allow-unauthenticated", noble_setup)
+        self.assertIn("mktemp -d /tmp/tor-ci-pgdg.", noble_setup)
+        self.assertIn('sudo -u _apt test -r "$work/pgdg.gpg"', noble_setup)
+        self.assertIn("Signed-By: $work/pgdg.gpg", noble_setup)
+        self.assertLess(noble_setup.index("sudo -u _apt test -r"),
+                        noble_setup.index('sudo apt-get "${apt_options[@]}" update'))
+        accounting = (ROOT / "tools/ci_native_pg18_accounting.sh").read_text()
+        for value in ("--uid=", "CPUAccounting=yes", "MemoryAccounting=yes",
+                      "0::/system.slice/tor-ci-pg18.service"):
+            self.assertIn(value, accounting)
         mirror = (ROOT / "tools/ci_prepare_ubuntu_mirror.sh").read_text()
         self.assertIn("24.04) flow_ci_codename=noble", mirror)
         self.assertIn("26.04) flow_ci_codename=resolute", mirror)
@@ -1098,7 +1116,16 @@ class WorkflowWiringTests(unittest.TestCase):
                     self.assertNotRegex(contents, r"(?m)^\s*BASE_URL\s*:")
                 else:
                     self.assertIn("127.0.0.1:3089", contents)
-                self.assertIn("postgres:18", contents)
+                if filename == "tor-binary-size.yml":
+                    self.assertIn("run: bash tools/ci_prepare_noble_pg18.sh", contents)
+                    self.assertIn("run: bash tools/ci_native_pg18.sh start", contents)
+                    self.assertIn("run: bash tools/ci_native_pg18.sh stop", contents)
+                    self.assertIn("PGHOST: 127.0.0.1", contents)
+                    self.assertNotIn("services:", contents)
+                    self.assertNotIn("environment:", contents)
+                    self.assertNotIn("ssh ", contents)
+                else:
+                    self.assertIn("postgres:18", contents)
                 self.assertNotIn("tor-one-click-release", contents)
         harness = (ROOT / "tests/load/tor_http.js").read_text()
         self.assertIn("http://127.0.0.1:3089", harness)

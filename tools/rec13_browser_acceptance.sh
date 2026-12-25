@@ -146,6 +146,7 @@ start_server() {
   if [[ "$surprises_optin" == 1 ]]; then
     surprise_test_key="$(node -e "process.stdout.write(require('node:crypto').randomBytes(32).toString('base64url'))")"
   fi
+  TOR_FLOW_SCALE_DIAGNOSTIC_LOG="$compact_optin" \
   TOR_FLOW_COMPACT_SHADOW_ENABLED="$compact_optin" TOR_FLOW_COMPACT_ACTIVE_KEY="$compact_test_key" \
   TOR_FLOW_HEARTBEAT_SHADOW_ENABLED="$heartbeat_optin" \
   TOR_SURPRISE_HTTP_ENABLED="$surprises_optin" TOR_SURPRISE_HMAC_KEY="$surprise_test_key" \

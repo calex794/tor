@@ -31,7 +31,7 @@ class WorkspaceDedupTests(unittest.TestCase):
 
     def test_postgres_keeps_feature_lints_and_database_acceptance(self):
         postgres = expand_pg_runtime((WORKFLOWS / "tor-pg-runtime.yml").read_text())
-        self.assertIn("image: ${{ matrix.shard == 'foundation' && 'postgres:18' || '' }}", postgres)
+        self.assertNotIn("services:", postgres)
         self.assertIn("run: bash tools/ci_native_pg18.sh start", postgres)
         self.assertIn("run: python3 tools/check_feature_layout.py", postgres)
         self.assertIn(

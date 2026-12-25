@@ -11,6 +11,8 @@ on:
       - 'ops/fallback/**'
       - 'ops/systemd/**'
       - 'ops/security/**'
+      - 'ops/release-retention.py'
+      - 'tools/plan_release_retention.py'
       - 'crates/security/**'
       - 'ops/tor-web.service.example'
       - 'ops/init-tor-database.sh'
@@ -103,6 +105,7 @@ jobs:
           grep -Fxq 'DEPLOY08G_REMOTE_VERIFY_OK' "$RUNNER_TEMP/deploy-vm.log"
           grep -Fxq 'TOR_SECURITY_VM_AUTO_RECEIVER_OK' "$RUNNER_TEMP/deploy-vm.log"
           grep -Fxq 'TOR_SECURITY_VM_ACCEPTANCE_OK' "$RUNNER_TEMP/deploy-vm.log"
+          grep -Fxq 'TOR_RELEASE_RETENTION_VM_OK' "$RUNNER_TEMP/deploy-vm.log"
       - name: Retain sanitized fixture evidence
         if: always()
         uses: actions/upload-artifact@v4

@@ -1084,6 +1084,8 @@ def run():
             real_outage_acceptance(source, shas, db, credentials, book, key, signers, transport)
             from security_companion_vm import accept as accept_security
             accept_security(transport, key, shas["H"])
+            from release_retention_vm import accept as accept_retention
+            accept_retention(transport, key, shas, db, credentials)
     finally:
         key.unlink(missing_ok=True)
         key.with_suffix(".pub").unlink(missing_ok=True)

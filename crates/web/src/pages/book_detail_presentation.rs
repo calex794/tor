@@ -197,7 +197,12 @@ pub(crate) async fn attach(
             &render(metadata, genres, creator.as_ref()),
         );
     }
-    Html(body.replace("<!--BOOK_AGE_BADGE-->", age_badge(&metadata.access_level)))
+    let html = Html(body.replace("<!--BOOK_AGE_BADGE-->", age_badge(&metadata.access_level)));
+    if metadata.access_level == "basic" {
+        html
+    } else {
+        super::seo_head::remove_social_from_head(html)
+    }
 }
 
 #[cfg(test)]

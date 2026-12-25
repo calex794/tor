@@ -136,6 +136,99 @@ jobs:
           toolchain: '1.100.1'
       - uses: Swatinem/rust-cache@v2
 
+      - name: "Проверить исходники и получить артефакт проверенного CI"
+        id: production_source
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tools/check_feature_layout.py
+          git ls-files --error-unmatch Cargo.lock
+          test -s Cargo.lock
+          git diff --exit-code HEAD -- Cargo.lock
+          cp Cargo.lock "$RUNNER_TEMP/tor-release-input.lock"
+          python3 "$RUNNER_TEMP/tor-release-control/tools/release_ci_artifact.py" fetch \
+            --sha "$TARGET_SHA" --repo-root "$GITHUB_WORKSPACE" \
+            --receipt "$RUNNER_TEMP/tor-production-artifact-receipt.json"
+
+      - name: "Резервный путь: подготовить изолированную PostgreSQL 18"
+        if: steps.production_source.outputs.source == 'rebuild'
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: 5432
+          TOR_CI_NATIVE_PG_NOBLE: '1'
+          PGUSER: postgres
+          PGDATABASE: postgres
+          PGPASSWORD: tor-obs09-pg
+          TEST_DATABASE_URL: postgresql://tor_app:tor-obs09-app@127.0.0.1:5432/tor_ci
+          MIGRATOR_URL: postgresql://tor_migrator:tor-obs09-migrator@127.0.0.1:5432/tor_ci
+        run: |
+          bash tools/ci_prepare_noble_pg18.sh
+          bash tools/ci_native_pg18.sh start
+
+      - name: "Резервный путь: проверить PostgreSQL и MinIO"
+        if: steps.production_source.outputs.source == 'rebuild'
+        uses: ./.github/actions/pg-cover-s3
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: 5432
+          TOR_CI_NATIVE_PG_NOBLE: '1'
+          PGUSER: postgres
+          PGDATABASE: postgres
+          PGPASSWORD: tor-obs09-pg
+          TEST_DATABASE_URL: postgresql://tor_app:tor-obs09-app@127.0.0.1:5432/tor_ci
+          MIGRATOR_URL: postgresql://tor_migrator:tor-obs09-migrator@127.0.0.1:5432/tor_ci
+
+      - name: "Резервный путь: собрать и проверить production-бинарники"
+        if: steps.production_source.outputs.source == 'rebuild'
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: 5432
+          TOR_CI_NATIVE_PG_NOBLE: '1'
+          PGUSER: postgres
+          PGDATABASE: postgres
+          PGPASSWORD: tor-obs09-pg
+          TEST_DATABASE_URL: postgresql://tor_app:tor-obs09-app@127.0.0.1:5432/tor_ci
+          MIGRATOR_URL: postgresql://tor_migrator:tor-obs09-migrator@127.0.0.1:5432/tor_ci
+        run: |
+          set -euo pipefail
+          bash tools/build_tor_production_web.sh
+          bash tools/test_tor_production_web_startup.sh
+          bash "$RUNNER_TEMP/tor-release-control/tools/build_tor_release_companions.sh"
+          echo "TOR_PRODUCTION_ARTIFACT_REBUILD_TESTED $TARGET_SHA"
+
+      - name: "Резервный путь: остановить временную PostgreSQL"
+        if: ${{ always() && steps.production_source.outputs.source == 'rebuild' }}
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: 5432
+          TOR_CI_NATIVE_PG_NOBLE: '1'
+          PGUSER: postgres
+          PGDATABASE: postgres
+          PGPASSWORD: tor-obs09-pg
+          TEST_DATABASE_URL: postgresql://tor_app:tor-obs09-app@127.0.0.1:5432/tor_ci
+          MIGRATOR_URL: postgresql://tor_migrator:tor-obs09-migrator@127.0.0.1:5432/tor_ci
+        run: bash tools/ci_native_pg18.sh stop
+
+      - name: "Проверить точный комплект и контрольные суммы"
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmp Cargo.lock "$RUNNER_TEMP/tor-release-input.lock"
+          git ls-files --error-unmatch Cargo.lock
+          git diff --exit-code HEAD -- Cargo.lock
+          python3 "$RUNNER_TEMP/tor-release-control/tools/release_ci_artifact.py" verify-web \
+            --sha "$TARGET_SHA" --repo-root "$GITHUB_WORKSPACE" \
+            --receipt "$RUNNER_TEMP/tor-production-artifact-receipt.json"
+          sha256sum Cargo.lock > "$RUNNER_TEMP/tor-release-lock.sha256"
+          sha256sum target/release/tor-web | sed 's#target/release/##' \
+            > "$RUNNER_TEMP/tor-web.sha256"
+          sha256sum target/release/tor-migrate | sed 's#target/release/##' \
+            > "$RUNNER_TEMP/tor-migrate.sha256"
+          sha256sum target/release/tor-trace-store | sed 's#target/release/##' \
+            > "$RUNNER_TEMP/tor-trace-store.sha256"
+
       - name: "Установить SSH с проверкой ключа сервера / Определить установленный протокол выпуска"
         if: inputs.export_v2 == false
         env:
@@ -182,30 +275,6 @@ jobs:
           fi
           echo "TOR_RELEASE_PROTOCOL=$protocol" >> "$GITHUB_ENV"
           echo "TOR_RELEASE_PROTOCOL $protocol"
-
-      - name: "Собрать сайт, миграции и писатель трасс на GitHub"
-        shell: bash
-        run: |
-          set -euo pipefail
-          python3 tools/check_feature_layout.py
-          git ls-files --error-unmatch Cargo.lock
-          test -s Cargo.lock
-          git diff --exit-code HEAD -- Cargo.lock
-          cp Cargo.lock "$RUNNER_TEMP/tor-release-input.lock"
-          # Same reviewed compiled production capabilities for both protocols.
-          bash tools/build_tor_production_web.sh
-          cargo build --release --locked -p tor-migrations --bin tor-migrate
-          cargo build --release --locked -p tor-observability --bin tor-trace-store
-          cmp Cargo.lock "$RUNNER_TEMP/tor-release-input.lock"
-          git ls-files --error-unmatch Cargo.lock
-          git diff --exit-code HEAD -- Cargo.lock
-          sha256sum Cargo.lock > "$RUNNER_TEMP/tor-release-lock.sha256"
-          sha256sum target/release/tor-web | sed 's#target/release/##' \
-            > "$RUNNER_TEMP/tor-web.sha256"
-          sha256sum target/release/tor-migrate | sed 's#target/release/##' \
-            > "$RUNNER_TEMP/tor-migrate.sha256"
-          sha256sum target/release/tor-trace-store | sed 's#target/release/##' \
-            > "$RUNNER_TEMP/tor-trace-store.sha256"
 
       - name: "Проверить реальный NGINX и откат для выбранного SHA"
         if: env.TOR_RELEASE_PROTOCOL == 'v2'
@@ -284,7 +353,11 @@ jobs:
           trap 'rm -f "$RUNNER_TEMP/tor_id_ed25519"' EXIT
           test -n "$TOR_DEPLOY_SSH_KEY"
           printf '%s\n' "$TOR_DEPLOY_SSH_KEY" > "$RUNNER_TEMP/tor_id_ed25519"
+          (cd target/release && sha256sum -c --status "$RUNNER_TEMP/tor-web.sha256" \
+            "$RUNNER_TEMP/tor-migrate.sha256" "$RUNNER_TEMP/tor-trace-store.sha256")
           python3 tools/release_bundle_v2.py build --repo . --binaries target/release --directory "$RUNNER_TEMP/tor-v2" --sha "$TARGET_SHA"
+          (cd "$RUNNER_TEMP/tor-v2" && sha256sum -c --status "$RUNNER_TEMP/tor-web.sha256" \
+            "$RUNNER_TEMP/tor-migrate.sha256" "$RUNNER_TEMP/tor-trace-store.sha256")
           ssh-keygen -Y sign -f "$RUNNER_TEMP/tor_id_ed25519" -n tor-release-v2 "$RUNNER_TEMP/tor-v2/tor-release-manifest-v2" >/dev/null
           printf 'tor-release ' > "$RUNNER_TEMP/tor-v2-signers"
           ssh-keygen -y -f "$RUNNER_TEMP/tor_id_ed25519" >> "$RUNNER_TEMP/tor-v2-signers"
@@ -445,6 +518,37 @@ jobs:
           fi
           unset token
 
+      - name: "Очистить устаревшие выпуски после успешного обновления"
+        if: env.TOR_RELEASE_PROTOCOL == 'v2' && inputs.prepare_v2 == false && inputs.export_v2 == false && inputs.stage_only == false && github.workflow_ref == 'calex794/tor/.github/workflows/tor-update-site.yml@refs/heads/main'
+        continue-on-error: true
+        timeout-minutes: 8
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          TOR_DEPLOY_SSH_KEY: ${{ secrets.TOR_DEPLOY_SSH_KEY }}
+          TOR_DEPLOY_KNOWN_HOSTS: ${{ secrets.TOR_DEPLOY_KNOWN_HOSTS }}
+        shell: bash
+        run: |
+          set +x
+          set -euo pipefail
+          umask 077
+          key="$RUNNER_TEMP/tor-retention-key"
+          hosts="$RUNNER_TEMP/tor-retention-hosts"
+          plan="$RUNNER_TEMP/tor-retention-plan"
+          trap 'rm -f -- "$key" "$hosts" "$plan" "$plan.sig"' EXIT
+          python3 tools/plan_release_retention.py --sha "$TARGET_SHA" --run-number "$GITHUB_RUN_NUMBER" > "$plan"
+          unset GITHUB_TOKEN
+          printf '%s\n' "$TOR_DEPLOY_SSH_KEY" > "$key"
+          printf '%s\n' "$TOR_DEPLOY_KNOWN_HOSTS" > "$hosts"
+          unset TOR_DEPLOY_SSH_KEY TOR_DEPLOY_KNOWN_HOSTS
+          chmod 0600 "$key" "$hosts"
+          ssh-keygen -F "$TOR_DEPLOY_HOST" -f "$hosts" >/dev/null
+          destination="$TOR_DEPLOY_USER@$TOR_DEPLOY_HOST"
+          opts=(-F /dev/null -i "$key" -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o GlobalKnownHostsFile=/dev/null -o UserKnownHostsFile="$hosts" -o ConnectTimeout=5 -o ServerAliveInterval=15 -o ServerAliveCountMax=3)
+          ssh -T -n "${opts[@]}" "$destination" 'test -x /usr/local/sbin/tor-release-retention && test ! -L /usr/local/sbin/tor-release-retention && test "$(stat -c "%U:%G:%a:%h" /usr/local/sbin/tor-release-retention)" = root:root:755:1 && sudo -n -l /usr/local/sbin/tor-release-retention >/dev/null'
+          ssh-keygen -Y sign -f "$key" -n tor-release-retention-v1 "$plan" >/dev/null
+          { printf '%s\n' "$(stat -c %s "$plan.sig")"; cat "$plan.sig" "$plan"; } |
+            ssh -T "${opts[@]}" "$destination" 'sudo -n /usr/local/sbin/tor-release-retention'
+
       - name: "Подтвердить подготовку без установки"
         if: inputs.stage_only == true
         run: echo "TOR_STAGE_ONLY_OK $TARGET_SHA (no deployment)"
@@ -484,6 +588,7 @@ jobs:
             ${{ runner.temp }}/tor-migrate.sha256
             ${{ runner.temp }}/tor-trace-store.sha256
             ${{ runner.temp }}/tor-release-lock.sha256
+            ${{ runner.temp }}/tor-production-artifact-receipt.json
             ${{ runner.temp }}/tor-v2/tor-release-manifest-v2
             ${{ runner.temp }}/tor-v2/tor-release-manifest-v2.sig
             ${{ runner.temp }}/tor-v2-edge.log

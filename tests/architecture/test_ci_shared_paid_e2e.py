@@ -234,12 +234,14 @@ class SharedPaidE2EAcceptanceTests(unittest.TestCase):
                                maxsplit=1)[0]
                 self.assertIn("foundation_evidence: ${{ steps.foundation.outputs.foundation_evidence }}", job)
                 self.assertEqual(job.count("        id: foundation\n"), 1)
-                self.assertIn(("image: public.ecr.aws/docker/library/postgres:18"
-                              if filename == "tor-integration.yml" else "image: postgres:18"), job)
+                self.assertNotIn("services:", job)
+                self.assertIn("runs-on: ubuntu-26.04", job)
+                self.assertIn("run: bash tools/ci_native_pg18.sh start", job)
+                self.assertIn("run: bash tools/ci_native_pg18.sh stop", job)
                 self.assertIn("    strategy:\n      fail-fast: false\n"
                               "      matrix:\n        lane: [paid, free, import]\n", job)
                 self.assertIn("TOR_PAID_E2E_LANE: ${{ matrix.lane }}", job)
-                self.assertIn("key: paid-e2e-no-debug-v1-${{ matrix.lane }}", job)
+                self.assertIn("key: paid-e2e-no-debug-v1-ubuntu26-pg18-${{ matrix.lane }}", job)
                 self.assertIn("CARGO_PROFILE_DEV_DEBUG: '0'", job)
                 self.assertIn("CARGO_PROFILE_TEST_DEBUG: '0'", job)
                 self.assertNotIn("CARGO_PROFILE_TEST_OPT_LEVEL", job)
@@ -263,7 +265,8 @@ class SharedPaidE2EAcceptanceTests(unittest.TestCase):
                 timeout = ("    timeout-minutes: ${{ (" + coverage_gate + " || "
                            + scale_gate + ") && 75 || 35 }}")
                 self.assertIn("TOR_CI_DROP_U_READER_LOAD:", job)
-                self.assertIn("TOR_CI_PG_CONTAINER_ID: ${{ job.services.postgres.id }}", job)
+                self.assertIn("TOR_CI_NATIVE_PG_ACCOUNTING:", job)
+                self.assertNotIn("job.services.postgres.id", job)
                 self.assertEqual(
                     re.findall(r"^    timeout-minutes:.*$", job, re.MULTILINE),
                     [timeout],
