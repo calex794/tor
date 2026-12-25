@@ -4,6 +4,7 @@ mod feedback;
 use super::{escape_html, layout};
 use axum::response::Html;
 use std::fmt::Write;
+use tor_reading::services::library::shelf::LibraryNavigationCounts;
 use tor_commerce::{
     domain::layer_feedback::LayerFeedback,
     repositories::layer_storefront::{ArchivedLayerReader, LayerStorefront, LayerTermCard},
@@ -224,11 +225,12 @@ pub fn purchased_page(
     paid_reader_available: bool,
     free_archive_available: bool,
     free_pack_archive_available: bool,
+    navigation: (bool, Option<&LibraryNavigationCounts>),
 ) -> Html<String> {
     let mut cards = String::new();
     if terms.is_empty() {
         cards.push_str(
-            "<div class=\"ui-empty-state\"><h2 class=\"ui-empty-state__title\">Купленных пакетов пока нет</h2><p class=\"ui-empty-state__text\">Перейдите в каталог, чтобы выбрать книги.</p><a class=\"ui-button ui-button--primary\" href=\"/catalog\">Открыть каталог</a></div>",
+            r#"<div class="library-onboarding"><div class="library-onboarding__art" aria-hidden="true"><span></span><span></span><span></span></div><h2>Купленных пакетов пока нет</h2><p>Перейдите в каталог, чтобы выбрать книги.</p><a class="button" href="/catalog">Открыть каталог</a></div>"#,
         );
     }
     for term in terms {
@@ -303,20 +305,20 @@ pub fn purchased_page(
         )
         .expect("write purchased Layer");
     }
-    let body = format!(
-        "<section class=\"layers-page\"><div class=\"container\">
-         <nav class=\"dashboard-nav\" aria-label=\"Разделы библиотеки\">
-         <a class=\"dashboard-nav__item\" href=\"/me/library\">Библиотека</a>
-         <a class=\"dashboard-nav__item is-active\" href=\"/me/library/layers\" aria-current=\"page\">Мои пакеты</a></nav>
-         <header class=\"ui-page-header\"><div><p class=\"ui-page-header__kicker\">Личная библиотека</p>
-         <h1 class=\"ui-page-header__title\">Мои пакеты доступа</h1>
-         <p class=\"ui-page-header__text\">Здесь видны купленные сроки, продления и отозванные права.</p></div></header>
-         <div class=\"layer-term-grid\">{cards}</div></div></section>"
-    );
-    layout(
+    let body = if terms.is_empty() {
+        cards
+    } else {
+        format!(
+            r#"<p class="library-share-note">Здесь видны купленные сроки, продления и отозванные права.</p><div class="layer-term-grid">{cards}</div>"#
+        )
+    };
+    super::library::secondary_page(
         "Мои пакеты доступа",
         "Покупки и оплаченные сроки пакетов.",
+        "layers",
         &body,
+        (navigation.0, true),
+        navigation.1,
     )
 }
 
@@ -388,6 +390,18 @@ mod tests {
     }
 
     #[test]
+    fn purchased_layers_use_library_shell_and_deterministic_account_return() {
+        let html = purchased_page(&[], false, false, false, (true, None)).0;
+        assert!(html.contains("library-v10__layout"));
+        assert!(html.contains("library-account-back\" href=\"/me\""));
+        assert!(html.contains("href=\"/me/library/layers\" aria-current=\"page\""));
+        assert!(html.contains("href=\"/library/shared\""));
+        assert!(html.contains("Купленных пакетов пока нет"));
+        assert!(!html.contains("<!--LIBRARY_NAV_COUNT:"));
+        assert!(!html.contains("class=\"layers-page\""));
+    }
+
+    #[test]
     fn d05_only_active_terms_with_a_live_private_reader_offer_chapter_links() {
         let mut term = LayerTermCard {
             layer_id: 7,
@@ -401,26 +415,26 @@ mod tests {
             first_readable_chapter: Some(111),
             archived_books: Vec::new(),
         };
-        let enabled = purchased_page(&[term.clone()], true, false, false).0;
+        let enabled = purchased_page(&[term.clone()], true, false, false, (true, None)).0;
         assert!(enabled.contains("href=\"/read/layer/111\""));
         assert!(enabled.contains("Читать главу"));
         assert!(enabled.contains("Мой &lt;пакет&gt;"));
         assert!(!enabled.contains("data-layer-archive"));
         assert!(!enabled.contains("<пакет>"));
-        assert!(!purchased_page(&[term.clone()], false, false, false)
+        assert!(!purchased_page(&[term.clone()], false, false, false, (true, None))
             .0
             .contains("/read/layer/"));
         term.state = "expired".into();
-        assert!(!purchased_page(&[term.clone()], true, false, false)
+        assert!(!purchased_page(&[term.clone()], true, false, false, (true, None))
             .0
             .contains("/read/layer/"));
         term.state = "revoked".into();
-        assert!(!purchased_page(&[term.clone()], true, false, false)
+        assert!(!purchased_page(&[term.clone()], true, false, false, (true, None))
             .0
             .contains("/read/layer/"));
         term.state = "active".into();
         term.first_readable_chapter = None;
-        assert!(!purchased_page(&[term.clone()], true, false, false)
+        assert!(!purchased_page(&[term.clone()], true, false, false, (true, None))
             .0
             .contains("/read/layer/"));
         term.archived_books.push(ArchivedLayerBook {
@@ -429,14 +443,14 @@ mod tests {
             chapter_id: 222,
             reader: ArchivedLayerReader::FreePack,
         });
-        let blocked = purchased_page(&[term.clone()], true, true, false).0;
+        let blocked = purchased_page(&[term.clone()], true, true, false, (true, None)).0;
         assert!(blocked.contains("Точная &lt;редакция&gt;"));
         assert!(!blocked.contains("/read/layer/free/222"));
-        assert!(purchased_page(&[term.clone()], false, true, true)
+        assert!(purchased_page(&[term.clone()], false, true, true, (true, None))
             .0
             .contains("href=\"/read/layer/free/222\""));
         term.state = "revoked".into();
-        assert!(!purchased_page(&[term], true, true, true)
+        assert!(!purchased_page(&[term], true, true, true, (true, None))
             .0
             .contains("/read/layer/free/222"));
     }

@@ -6,9 +6,12 @@ mod all_books_ui;
 mod card_metadata;
 mod history_ui;
 mod navigation;
+mod shell;
 pub(crate) use all_books_ui::all_books_cards;
 pub(crate) use card_metadata::attach as attach_card_metadata;
 use card_metadata::book_art;
+pub(crate) use shell::{friend_recommendations, secondary_page};
+use shell::{empty_state, workspace};
 pub(crate) use navigation::attach_counts as attach_navigation_counts;
 mod shelf_ui;
 pub(crate) use history_ui::history_cards;
@@ -290,92 +293,12 @@ fn my_library_inner(
         (purchased_available, layers_available),
         &toolbar,
         &main,
-        false,
+        selected,
     );
     layout(
         "Моя библиотека",
         "Продолжить чтение в личной библиотеке.",
         &html,
-    )
-}
-
-// All library tabs use this same SSR workspace. A deep link must have
-// a deterministic return to Account Home, without a browser-history script.
-fn workspace(
-    title: &str,
-    nav: &str,
-    availability: (bool, bool),
-    toolbar: &str,
-    main: &str,
-    shared: bool,
-) -> String {
-    let (purchased_available, layers_available) = availability;
-    let purchased_link = if purchased_available {
-        "<a href=\"/me/purchases\">Мои приобретения</a>"
-    } else {
-        ""
-    };
-    let layers_link = if layers_available {
-        "<a href=\"/me/library/layers\">Мои пакеты доступа</a>"
-    } else {
-        ""
-    };
-    let action = if shared {
-        r#"<a class="ui-button ui-button--ghost" href="/me/library">Моя библиотека</a>"#
-    } else {
-        r#"<a class="button button--small" href="/catalog">Найти книгу</a>"#
-    };
-    let title = escape_html(title);
-    format!(
-        r#"<section class="section library-v2"><div class="container library-shell">
-        <div class="library-v10__layout">
-        <aside class="library-v10__sidebar" aria-label="Меню библиотеки">
-        <a class="ui-button ui-button--ghost library-account-back" href="/me"><span aria-hidden="true">←</span> Личный кабинет</a>
-        <input class="workspace-nav-toggle__input" type="checkbox" id="library-workspace-nav-toggle" aria-label="Показать разделы библиотеки" aria-controls="library-workspace-nav" checked>
-        <label class="workspace-nav-toggle__label" for="library-workspace-nav-toggle"><span class="workspace-nav-toggle__current">{title}</span><span class="workspace-nav-toggle__action">Разделы</span></label>
-        <div class="library-v10__nav-body" id="library-workspace-nav">
-        <nav class="library-tabs" aria-label="Разделы библиотеки">{nav}</nav>
-        <div class="library-quick-links">{purchased_link}{layers_link}</div></div></aside>
-        <div class="library-v10__main"><div class="library-topline"><h1>{title}</h1><div class="library-top-actions">{action}</div></div>
-        {toolbar}<div class="library-v10__results">{main}</div></div>
-        </div></div></section>"#
-    )
-}
-
-fn empty_state(title: &str, description: &str, href: &str, label: &str) -> String {
-    let (title, description, href, label) = (
-        escape_html(title),
-        escape_html(description),
-        escape_html(href),
-        escape_html(label),
-    );
-    format!(
-        r#"<div class="library-onboarding"><div class="library-onboarding__art" aria-hidden="true"><span></span><span></span><span></span></div><h2>{title}</h2><p>{description}</p><a class="button" href="{href}">{label}</a></div>"#
-    )
-}
-
-pub(crate) fn friend_recommendations(
-    content: &str,
-    counts: Option<&tor_reading::services::library::shelf::LibraryNavigationCounts>,
-    availability: (bool, bool),
-) -> Html<String> {
-    let nav = navigation::attach_counts(navigation::render("shared", None), counts);
-    let main = if content.is_empty() {
-        empty_state(
-            "Рекомендаций пока нет",
-            "Здесь появятся книги, которыми с вами поделятся друзья. Рекомендации не открывают доступ к платным главам.",
-            "/catalog",
-            "Найти книгу",
-        )
-    } else {
-        format!(
-            r#"<p class="library-share-note">Рекомендации не открывают доступ к платным главам.</p><div class="library-share-list">{content}</div>"#
-        )
-    };
-    layout(
-        "Рекомендации друзей",
-        "Рекомендации книг друзей",
-        &workspace("Рекомендации друзей", &nav, availability, "", &main, true),
     )
 }
 

@@ -37,6 +37,19 @@ module.exports = async function accountLibraryNavigation(page, base, label) {
   assert(await back.isVisible(),label+': friend inbox return missing');
   await page.locator('.library-top-actions a[href="/me/library"]').click();
   await page.waitForURL('**/me/library');
+  const packages=page.locator('.library-quick-links a[href="/me/library/layers"]');
+  if (await packages.count()) {
+    await packages.click();
+    await page.waitForURL('**/me/library/layers');
+    await assertShellGeometry(page,label+'/packages','.library-shell',start);
+    same(side,await box('.library-v10__sidebar'),'packages sidebar');
+    same(main,await box('.library-v10__main'),'packages content');
+    assert.equal(await packages.getAttribute('aria-current'),'page');
+    assert(await back.isVisible(),label+': packages return missing');
+    assert(await page.locator('.library-v10__results').isVisible(),label+': packages content missing');
+    await page.locator('.library-top-actions a[href="/me/library"]').click();
+    await page.waitForURL('**/me/library');
+  }
   await back.click();
   await page.waitForURL('**/me');
   await assertShellGeometry(page,label+'/account','.account-layout',start);

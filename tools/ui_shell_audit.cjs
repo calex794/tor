@@ -82,7 +82,7 @@ async function measureTarget(page, target, write) {
     };
     const hasLink = (selector,template) => all(selector).some(a=>linkMatches(a,template));
     const accountCurrent=all('.account-sidebar .dashboard-nav a[aria-current]');
-    const libraryCurrent=all('.library-v10__sidebar .library-tabs a[aria-current]');
+    const libraryCurrent=all('.library-v10__sidebar a[aria-current]');
     const adminCurrent=all('.admin-shell__nav a[aria-current]');
     const libraryTarget=screen==='GET /library/shared'?'/library/shared':screen==='GET /me/library'?'/me/library':screen.slice(screen.indexOf(' ')+1);
     const sidebar=q('.account-layout > .account-sidebar, .library-v10__layout > .library-v10__sidebar');
