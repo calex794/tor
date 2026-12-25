@@ -200,6 +200,13 @@
     },
     {
       "method": "GET",
+      "template": "/assets/brand/social-preview.png",
+      "source": "crates/web/src/lib.rs",
+      "handler": "site_icons::social_preview",
+      "policy": "public"
+    },
+    {
+      "method": "GET",
       "template": "/assets/mentions.js",
       "source": "crates/web/src/auth.rs",
       "handler": "book_comments::mention_script",

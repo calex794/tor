@@ -1069,6 +1069,18 @@ TOR_SECURITY_RECEIVER_PY
   fi
 fi
 
+# Provision only; removal is a separate fixed command after COMMITTED and
+# the workflow's independent HTTPS check. Recovery and staging cannot prune.
+if [[ ${TOR_RELEASE_SIGNED_V2:-0} == 1 && $forward_release == 1 && $recovery == 0 ]]; then
+  if ! /usr/bin/python3 -I - <<'TOR_RELEASE_RETENTION_PY'
+# TOR_RELEASE_RETENTION_PAYLOAD
+raise SystemExit("TOR_RELEASE_RETENTION_NOT_EMBEDDED")
+TOR_RELEASE_RETENTION_PY
+  then
+    echo "TOR_RETENTION_RECEIVER_SETUP_INCOMPLETE" >&2
+  fi
+fi
+
 echo "TOR_PRODUCTION_OK $sha"
 echo "POSTGRES_READY_OK ($hist/$hist migrations, tor_app read-only schema history)"
 echo "AUTH_PAGES_OK /register /login"

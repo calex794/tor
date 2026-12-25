@@ -185,25 +185,12 @@ jobs:
   postgres-runtime:
     needs: [select, preflight]
     if: ${{ !cancelled() && needs.preflight.result == 'success' && needs.preflight.outputs.mode == 'full' && (needs.select.result != 'success' || fromJSON(needs.select.outputs.suites || '{"postgres":true}').postgres) }}
-    runs-on: ${{ matrix.shard == 'foundation' && 'ubuntu-24.04' || 'ubuntu-26.04' }}
+    runs-on: ubuntu-26.04
     strategy:
       fail-fast: false
       matrix:
         shard: [foundation, reading, commerce]
     timeout-minutes: ${{ (((github.event_name == 'workflow_dispatch' && inputs.collect_coverage) || (github.event_name == 'pull_request' && contains(format('-{0}-', github.head_ref), '-test-coverage-'))) || (github.event_name == 'workflow_dispatch' && inputs.s061_previous_sha != '') || (matrix.shard == 'foundation' && ((github.event_name == 'pull_request' && contains(format('-{0}-', github.head_ref), '-drop-u-scale-million-')) || (github.event_name == 'workflow_dispatch' && inputs.drop_u_scale_million)))) && 75 || 30 }}
-    services:
-      postgres:
-        image: ${{ matrix.shard == 'foundation' && 'public.ecr.aws/docker/library/postgres:18' || '' }}
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: tor-ci-postgres
-          POSTGRES_DB: postgres
-        ports: ['5432:5432']
-        options: >-
-          --health-cmd "pg_isready -U postgres"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 12
     env:
       CI_PG_SHARD: ${{ matrix.shard }}
       # CI-only: full SQLx integration links many tor-web test binaries.
@@ -213,7 +200,7 @@ jobs:
       CARGO_PROFILE_TEST_DEBUG: '0'
       PGHOST: 127.0.0.1
       PGPORT: 5432
-      TOR_CI_PLAYWRIGHT_VERSION: ${{ matrix.shard == 'foundation' && '1.56.1' || '1.61.0' }}
+      TOR_CI_PLAYWRIGHT_VERSION: '1.61.0'
       PGUSER: postgres
       PGDATABASE: postgres
       PGPASSWORD: tor-ci-postgres
@@ -230,7 +217,6 @@ jobs:
         with:
           persist-credentials: false
       - name: Start clean preinstalled PostgreSQL 18
-        if: ${{ matrix.shard != 'foundation' }}
         run: bash tools/ci_native_pg18.sh start
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -254,7 +240,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         if: ${{ !((github.event_name == 'workflow_dispatch' && inputs.collect_coverage) || (github.event_name == 'pull_request' && contains(format('-{0}-', github.head_ref), '-test-coverage-'))) }}
         with:
-          shared-key: ${{ matrix.shard == 'foundation' && 'postgres-runtime-no-debug-v1' || 'postgres-runtime-no-debug-v1-ubuntu26-pg18' }}
+          shared-key: postgres-runtime-no-debug-v1-ubuntu26-pg18
       - name: Disk usage after cache restore
         run: |
           df -h . "$RUNNER_TEMP"
@@ -573,7 +559,7 @@ jobs:
           df -h . "$RUNNER_TEMP"
           du -sh target target/debug/deps target/debug/incremental 2>/dev/null || true
       - name: Stop disposable native PostgreSQL
-        if: ${{ always() && matrix.shard != 'foundation' }}
+        if: always()
         run: bash tools/ci_native_pg18.sh stop
 
   pg-rec-browser:
@@ -1173,21 +1159,10 @@ jobs:
     if: ${{ !cancelled() && needs.preflight.result == 'success' && needs.preflight.outputs.mode == 'full' && (needs.select.result != 'success' || fromJSON(needs.select.outputs.suites || '{"cover_s3":true}').cover_s3) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 55
-    services:
-      postgres:
-        image: public.ecr.aws/docker/library/postgres:18
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: tor-obs09-pg
-          POSTGRES_DB: postgres
-        ports: ['5432:5432']
-        options: >-
-          --health-cmd "pg_isready -U postgres"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 12
     env:
       PGHOST: 127.0.0.1
+      PGPORT: 5432
+      TOR_CI_NATIVE_PG_NOBLE: '1'
       PGUSER: postgres
       PGDATABASE: postgres
       PGPASSWORD: tor-obs09-pg
@@ -1197,6 +1172,10 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Prepare signed native PG18 packages on Ubuntu 24.04
+        run: bash tools/ci_prepare_noble_pg18.sh
+      - name: Start clean native PostgreSQL 18
+        run: bash tools/ci_native_pg18.sh start
       - uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: '1.100.1'
@@ -1236,6 +1215,32 @@ jobs:
         run: |
           bash tools/build_tor_production_web.sh
           bash tools/test_tor_production_web_startup.sh
+      - name: Build and verify production companion executables
+        if: ${{ success() && github.workflow == 'TOR integration CI' && github.repository == 'calex794/tor' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && contains(format('-{0}-', github.head_ref), '-ci-diagnostics-') && !contains(format('-{0}-', github.head_ref), '-test-coverage-'))) }}
+        run: bash tools/build_tor_release_companions.sh
+      - name: Package exact tested production executables
+        if: ${{ success() && github.workflow == 'TOR integration CI' && github.repository == 'calex794/tor' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && contains(format('-{0}-', github.head_ref), '-ci-diagnostics-') && !contains(format('-{0}-', github.head_ref), '-test-coverage-'))) }}
+        run: python3 tools/release_ci_artifact.py pack --sha "$GITHUB_SHA" --directory "$RUNNER_TEMP/tor-production-artifact"
+      - name: Upload immutable production executables
+        id: production_artifact
+        if: ${{ success() && github.workflow == 'TOR integration CI' && github.repository == 'calex794/tor' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && contains(format('-{0}-', github.head_ref), '-ci-diagnostics-') && !contains(format('-{0}-', github.head_ref), '-test-coverage-'))) }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: tor-production-${{ github.event_name }}-${{ github.sha }}-${{ github.run_attempt }}
+          path: "${{ runner.temp }}/tor-production-artifact/"
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 3
+          overwrite: false
+      - name: Verify actual artifact transport on diagnostic PR
+        if: ${{ success() && github.event_name == 'pull_request' && steps.production_artifact.outputs.artifact-id != '' }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ steps.production_artifact.outputs.artifact-id }}
+          UPLOAD_DIGEST: ${{ steps.production_artifact.outputs.artifact-digest }}
+        run: |
+          python3 tools/release_ci_artifact.py roundtrip --sha "$GITHUB_SHA" \
+            --artifact-id "$ARTIFACT_ID" --upload-digest "$UPLOAD_DIGEST"
       - name: Collect coverage after successful runtime acceptance
         if: ${{ success() && ((github.event_name == 'workflow_dispatch' && inputs.collect_coverage) || (github.event_name == 'pull_request' && contains(format('-{0}-', github.head_ref), '-test-coverage-'))) }}
         run: |
@@ -1260,6 +1265,10 @@ jobs:
       - name: MinIO diagnostics on failure
         if: failure()
         run: tail -n 80 "$RUNNER_TEMP/tor-cover-minio.log" || true
+      - name: Stop disposable native PostgreSQL
+        if: always()
+        run: bash tools/ci_native_pg18.sh stop
+
   f02-100k:
     needs: [select, preflight]
     if: ${{ !cancelled() && needs.preflight.result == 'success' && needs.preflight.outputs.mode == 'full' && (needs.select.result != 'success' || fromJSON(needs.select.outputs.suites || '{"search_load":true}').search_load) }}
@@ -1347,7 +1356,7 @@ jobs:
       actions: read
     needs: [select, preflight]
     if: ${{ !cancelled() && needs.preflight.result == 'success' && needs.preflight.outputs.mode == 'full' && (needs.select.result != 'success' || fromJSON(needs.select.outputs.suites || '{"paid_e2e":true}').paid_e2e) }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: ${{ (((github.event_name == 'workflow_dispatch' && inputs.collect_coverage) || (github.event_name == 'pull_request' && contains(format('-{0}-', github.head_ref), '-test-coverage-'))) || (matrix.lane == 'paid' && ((github.event_name == 'pull_request' && (contains(format('-{0}-', github.head_ref), '-drop-u-scale-reader-') || startsWith(github.head_ref, 'test/drop-u-release-consolidated-'))) || (github.event_name == 'workflow_dispatch' && inputs.drop_u_reader_load)))) && 75 || 35 }}
     strategy:
       fail-fast: false
@@ -1358,23 +1367,13 @@ jobs:
       paid_evidence: ${{ steps.foundation.outputs.paid_evidence }}
       free_evidence: ${{ steps.foundation.outputs.free_evidence }}
       import_evidence: ${{ steps.foundation.outputs.import_evidence }}
-    services:
-      postgres:
-        image: public.ecr.aws/docker/library/postgres:18
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: tor-ci-postgres
-          POSTGRES_DB: postgres
-        ports: ['5432:5432']
-        options: >-
-          --health-cmd "pg_isready -U postgres"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 12
     env:
       CARGO_PROFILE_DEV_DEBUG: '0'
       CARGO_PROFILE_TEST_DEBUG: '0'
       PGHOST: 127.0.0.1
+      PGPORT: 5432
+      TOR_CI_PLAYWRIGHT_VERSION: '1.61.0'
+      TOR_CI_NATIVE_PG_ACCOUNTING: ${{ (matrix.lane == 'paid' && ((github.event_name == 'pull_request' && (contains(format('-{0}-', github.head_ref), '-drop-u-scale-reader-') || startsWith(github.head_ref, 'test/drop-u-release-consolidated-'))) || (github.event_name == 'workflow_dispatch' && inputs.drop_u_reader_load))) && '1' || '0' }}
       PGUSER: postgres
       PGDATABASE: postgres
       PGPASSWORD: tor-ci-postgres
@@ -1384,6 +1383,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Start clean native PostgreSQL 18
+        run: bash tools/ci_native_pg18.sh start
       - uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: '1.100.1'
@@ -1406,7 +1407,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         if: ${{ !((github.event_name == 'workflow_dispatch' && inputs.collect_coverage) || (github.event_name == 'pull_request' && contains(format('-{0}-', github.head_ref), '-test-coverage-'))) }}
         with:
-          key: paid-e2e-no-debug-v1-${{ matrix.lane }}
+          key: paid-e2e-no-debug-v1-ubuntu26-pg18-${{ matrix.lane }}
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -1419,8 +1420,8 @@ jobs:
         run: bash tools/ci_paid_e2e_start_minio.sh
       - name: Install real Chromium before issuing short-lived S3 URLs
         run: |
-          # ubuntu-24.04 has the shared libraries required by default headless
-          # Chromium. Avoid retrying optional fonts over apt mirrors.
+          # Use the pinned Playwright version that supports Ubuntu 26.04.
+          # Avoid retrying optional fonts over apt mirrors.
           # Fail closed if the real browser cannot launch on this runner.
           bash tools/ci_prepare_chromium.sh install-and-probe
       - name: Actual purchase, authenticated grant, private S3 and WebCrypto
@@ -1431,7 +1432,6 @@ jobs:
           TOR_TEST_S3_SECRET_KEY: tor-chapter-ci-secret-only
           TOR_PAID_E2E_LANE: ${{ matrix.lane }}
           TOR_CI_PAID_E2E_PROFILE: ${{ needs.select.result == 'success' && needs.select.outputs.paid_profile || 'full' }}
-          TOR_CI_PG_CONTAINER_ID: ${{ job.services.postgres.id }}
           TOR_CI_DROP_U_READER_LOAD: ${{ (matrix.lane == 'paid' && github.event_name == 'workflow_dispatch' && inputs.drop_u_reader_load) && '1' || '0' }}
           TOR_PAID_READER_SHOTS: ${{ runner.temp }}/tor-paid-reader-visual
           TOR_CI_SMART_ABORT_TOKEN: ${{ matrix.lane == 'paid' && github.event_name == 'pull_request' && github.token || '' }}
@@ -1468,6 +1468,10 @@ jobs:
       - name: MinIO diagnostics without signed credentials
         if: failure()
         run: tail -n 80 "$RUNNER_TEMP/tor-paid-minio.log" || true
+      - name: Stop disposable native PostgreSQL
+        if: always()
+        run: bash tools/ci_native_pg18.sh stop
+
   sealed-remote-copy:
     permissions:
       contents: read
@@ -1478,21 +1482,10 @@ jobs:
     timeout-minutes: 35
     outputs:
       foundation_evidence: ${{ steps.foundation.outputs.foundation_evidence }}
-    services:
-      postgres:
-        image: public.ecr.aws/docker/library/postgres:18
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: tor-ci-postgres
-          POSTGRES_DB: postgres
-        ports: ['5432:5432']
-        options: >-
-          --health-cmd "pg_isready -U postgres"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 12
     env:
       PGHOST: 127.0.0.1
+      PGPORT: 5432
+      TOR_CI_NATIVE_PG_NOBLE: '1'
       PGUSER: postgres
       PGDATABASE: postgres
       PGPASSWORD: tor-ci-postgres
@@ -1505,6 +1498,10 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Prepare signed native PG18 packages on Ubuntu 24.04
+        run: bash tools/ci_prepare_noble_pg18.sh
+      - name: Start clean native PostgreSQL 18
+        run: bash tools/ci_native_pg18.sh start
       - uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: '1.100.1'
@@ -1592,32 +1589,24 @@ jobs:
         run: |
           curl -fsS --max-time 3 http://127.0.0.1:9010/minio/health/ready || true
           echo "TOR recovery CI failed; no secret, archive or database files are published"
+      - name: Stop disposable native PostgreSQL
+        if: always()
+        run: bash tools/ci_native_pg18.sh stop
+
   purchased-v1-recovery:
     permissions:
       contents: read
       actions: read
     needs: [select, preflight]
     if: ${{ !cancelled() && needs.preflight.result == 'success' && needs.preflight.outputs.mode == 'full' && (needs.select.result != 'success' || fromJSON(needs.select.outputs.suites || '{"purchased_recovery":true}').purchased_recovery) }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 35
     outputs:
       foundation_evidence: ${{ steps.foundation.outputs.foundation_evidence }}
-    services:
-      postgres:
-        image: public.ecr.aws/docker/library/postgres:18
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: tor-ci-postgres
-          POSTGRES_DB: postgres
-        ports: ['5432:5432']
-        options: >-
-          --health-cmd "pg_isready -U postgres"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 12
     env:
       GITHUB_ACTIONS: 'true'
       PGHOST: 127.0.0.1
+      PGPORT: 5432
       PGUSER: postgres
       PGDATABASE: postgres
       PGPASSWORD: tor-ci-postgres
@@ -1632,11 +1621,15 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Start clean native PostgreSQL 18
+        run: bash tools/ci_native_pg18.sh start
       - uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: '1.100.1'
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
+        with:
+          key: purchased-v1-recovery-ubuntu26-pg18
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -1736,6 +1729,10 @@ jobs:
       - name: MinIO health only on failure
         if: failure()
         run: curl -fsS --max-time 3 http://127.0.0.1:9000/minio/health/ready || true
+      - name: Stop disposable native PostgreSQL
+        if: always()
+        run: bash tools/ci_native_pg18.sh stop
+
   ci-required:
     needs:
       - select

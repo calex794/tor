@@ -41,11 +41,10 @@ class SharedPgRuntimeFixturesTests(unittest.TestCase):
                     previous = start
                 self.assertLess(previous, job.index("Database and HTTP integration"))
                 self.assertIn("PGHOST: 127.0.0.1", job)
-                self.assertIn("image: ${{ matrix.shard == 'foundation' && '" + (
-                    "public.ecr.aws/docker/library/postgres:18"
-                    if filename == "tor-integration.yml" else "postgres:18") + "' || '' }}", job)
-                self.assertIn("matrix.shard == 'foundation' && 'ubuntu-24.04' || 'ubuntu-26.04'", job)
-                self.assertIn("if: ${{ matrix.shard != 'foundation' }}", job)
+                self.assertNotIn("services:", job)
+                self.assertNotIn("image:", job)
+                self.assertIn("runs-on: ubuntu-26.04", job)
+                self.assertIn("shard: [foundation, reading, commerce]", job)
                 self.assertIn("run: bash tools/ci_native_pg18.sh start", job)
 
     def test_fixture_inventory_visibility_and_schema_owner_sequence_repairs(self):

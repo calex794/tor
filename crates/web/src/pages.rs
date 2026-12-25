@@ -50,7 +50,7 @@ pub use reader_paid::{
 pub(crate) mod book_card_parts;
 mod public_catalog;
 pub(crate) mod reader_toc_assets;
-mod seo_head;
+pub(crate) mod seo_head;
 pub use public_catalog::{
     catalog, catalog_search_observed, home, home_observed, CatalogDisplay, CatalogPageQuery,
     PublicBookCard,
@@ -79,13 +79,13 @@ pub(super) fn layout_with_support_widget(
     description: &str,
     content: &str,
 ) -> Html<String> {
-    let html = layout(title, description, content);
+    let html = layout_with_seo(title, description, content, &seo_head::home_head());
     Html(html.0.replace(
         "</body>",
         "<script src=\"/assets/support-widget.js\" defer></script>\n</body>",
     ))
 }
-fn layout_with_seo(
+pub(crate) fn layout_with_seo(
     title: &str,
     description: &str,
     content: &str,
@@ -399,13 +399,13 @@ fn book_detail_body(
         )
         .replace("<!--CHAPTERS-->", toc.unwrap_or(""))
         .replace("<!--BOOK_DISCUSSION-->", &discussion);
-    // The current release has no authorized SEO-owner/approval projection wired
-    // to H. Keep real book pages noindex; the F policy controls future activation.
+    // Keep the existing SEO policy; social previews do not enable indexing.
     let seo = seo_head::disabled_book_head(
         book.id,
         first_free.is_some(),
         &book.title,
         &meta_description,
+        has_cover,
     );
     layout_with_seo(&book.title, &meta_description, &content, &seo)
 }

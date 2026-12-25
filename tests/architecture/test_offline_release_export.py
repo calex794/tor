@@ -104,7 +104,7 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn("TOR_RELEASE_PROTOCOL=v2", WORKFLOW)
         self.assertIn("github.ref == 'refs/heads/main'", WORKFLOW)
         self.assertIn("environment: tor-staging", WORKFLOW)
-        for before, after in (("check_one_click_release_ci.py", "Собрать сайт"),
+        for before, after in (("check_one_click_release_ci.py", "Проверить исходники и получить артефакт проверенного CI"),
                               ("python3 tests/edge/managed_edge_smoke.py", "Собрать и подписать весь комплект v2"),
                               ("Повторно проверить CI и принадлежность выпуска main", "Проверить автономный импорт"),
                               ("Проверить автономный импорт", "Сохранить полный автономный выпуск v2")):

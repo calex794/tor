@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# GitHub-hosted CI only: fresh non-root PostgreSQL 18 cluster, no Docker or sudo.
+# GitHub-hosted CI only: fresh non-root PostgreSQL 18 cluster, no Docker.
 set -euo pipefail
 
 if [[ "${GITHUB_ACTIONS:-}" != true || "${RUNNER_ENVIRONMENT:-}" != github-hosted ||
@@ -12,17 +12,28 @@ if [[ "${GITHUB_ACTIONS:-}" != true || "${RUNNER_ENVIRONMENT:-}" != github-hoste
 fi
 # Only the fixed disposable CI role passwords are permitted.
 case "${PGPASSWORD:-}" in
-  tor-disposable-ci-only|tor-ci-postgres|isolated-ci-only|tor-reader-ci-superuser|tor-cover-browser-ci-superuser|tor-f02-ci-superuser) ;;
+  tor-disposable-ci-only|tor-ci-postgres|isolated-ci-only|tor-reader-ci-superuser|tor-cover-browser-ci-superuser|tor-f02-ci-superuser|tor-obs09-pg) ;;
   *) echo 'Refusing non-disposable PostgreSQL credential' >&2; exit 2 ;;
 esac
 # The explicit runner label and binary major must agree; never silently test PG16.
 . /etc/os-release
-if [[ "$ID" != ubuntu || "$VERSION_ID" != 26.04 || "$(id -u)" == 0 ]]; then
-  echo 'Native PostgreSQL requires non-root Ubuntu 26.04' >&2
+if [[ "$ID" != ubuntu || "$(id -u)" == 0 ]]; then
+  echo 'Native PostgreSQL requires a non-root Ubuntu runner' >&2
   exit 2
 fi
+case "$VERSION_ID" in
+  26.04) ;;
+  24.04)
+    [[ "${TOR_CI_NATIVE_PG_NOBLE:-}" == 1 ]] || exit 2
+    if [[ "${1:-}" == start ]]; then
+      test -f "$RUNNER_TEMP/tor-ci-noble-pg18-ready"
+    fi
+    ;;
+  *) echo 'Unsupported native PostgreSQL runner' >&2; exit 2 ;;
+esac
 
 bin=/usr/lib/postgresql/18/bin
+export PATH="$bin:$PATH"
 root="$RUNNER_TEMP/tor-ci-pg18-native"
 data="$root/data"
 
@@ -36,7 +47,7 @@ case "${1:-}" in
     pwfile="$root/password"
     trap 'rm -f -- "$pwfile"' EXIT
     printf '%s\n' "$PGPASSWORD" > "$pwfile"
-    for tool in initdb pg_ctl psql pg_isready; do
+    for tool in initdb pg_ctl postgres psql pg_isready pg_dump pg_restore; do
       test -x "$bin/$tool"
     done
     if "$bin/pg_isready" -h 127.0.0.1 -p 5432 -t 1 >/dev/null 2>&1; then
@@ -45,8 +56,15 @@ case "${1:-}" in
     fi
     "$bin/initdb" -D "$data" --username=postgres --pwfile="$pwfile" \
       --auth=scram-sha-256 --encoding=UTF8 --locale=en_US.UTF-8 --locale-provider=libc
-    "$bin/pg_ctl" -D "$data" -l "$root/server.log" -w -t 30 start \
-      -o "-h 127.0.0.1 -p 5432 -k $root/socket"
+    if [[ "${TOR_CI_NATIVE_PG_ACCOUNTING:-0}" == 1 ]]; then
+      bash tools/ci_native_pg18_accounting.sh start
+    else
+      "$bin/pg_ctl" -D "$data" -l "$root/server.log" -w -t 30 start \
+        -o "-h 127.0.0.1 -p 5432 -k $root/socket"
+    fi
+    if [[ -n "${GITHUB_PATH:-}" ]]; then
+      printf '%s\n' "$bin" >> "$GITHUB_PATH"
+    fi
     version="$("$bin/psql" -XAt -v ON_ERROR_STOP=1 -d postgres -c 'SHOW server_version_num')"
     [[ "$version" =~ ^18[0-9]{4}$ ]]
     "$bin/psql" -XAt -v ON_ERROR_STOP=1 -d postgres \
@@ -60,7 +78,9 @@ case "${1:-}" in
       "$version" "$(( ($(date +%s%N) - start_ns) / 1000000 ))"
     ;;
   stop)
-    if [[ -f "$data/PG_VERSION" ]] && "$bin/pg_ctl" -D "$data" status >/dev/null 2>&1; then
+    if [[ "${TOR_CI_NATIVE_PG_ACCOUNTING:-0}" == 1 ]]; then
+      bash tools/ci_native_pg18_accounting.sh stop
+    elif [[ -f "$data/PG_VERSION" ]] && "$bin/pg_ctl" -D "$data" status >/dev/null 2>&1; then
       "$bin/pg_ctl" -D "$data" -w -t 30 stop -m fast
     fi
     ;;

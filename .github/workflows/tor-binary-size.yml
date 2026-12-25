@@ -1,0 +1,63 @@
+name: TOR BINARY-SIZE-01 (advisory)
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/tor-binary-size.yml'
+      - 'tools/binary_size_lab.py'
+      - 'tests/architecture/test_binary_size_lab.py'
+  workflow_dispatch:
+    inputs:
+      candidate:
+        description: 'Pair against baseline and post-link strip'
+        type: choice
+        options: [thin, fat, thin-cgu1, opt2, size-s, size-z, all]
+        default: thin
+permissions:
+  contents: read
+concurrency:
+  group: binary-size-lab-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+jobs:
+  compare:
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        candidate: ${{ fromJSON(github.event_name == 'pull_request' && '["thin","fat","thin-cgu1"]' || (inputs.candidate == 'all' && '["thin","fat","thin-cgu1","opt2","size-s","size-z"]' || format('["{0}"]', inputs.candidate))) }}
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: 5432
+      PGUSER: postgres
+      PGDATABASE: postgres
+      PGPASSWORD: tor-ci-postgres
+      TOR_CI_NATIVE_PG_NOBLE: '1'
+      TOR_LISTEN_ADDR: 127.0.0.1:3089
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: '1.100.1'
+      - name: Prepare disposable native PostgreSQL
+        run: bash tools/ci_prepare_noble_pg18.sh
+      - name: Start clean PostgreSQL 18
+        run: bash tools/ci_native_pg18.sh start
+      - name: Compare cold builds and three balanced HTTP replicates
+        env:
+          SIZE_CANDIDATE: ${{ matrix.candidate }}
+        run: python3 tools/binary_size_lab.py --candidate "$SIZE_CANDIDATE"
+      - name: Preserve numeric evidence, ELF diagnostics and compile logs
+        if: always() && !cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: binary-size-${{ matrix.candidate }}
+          path: ${{ runner.temp }}/tor-size-evidence/
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Stop disposable native PostgreSQL
+        if: always()
+        run: bash tools/ci_native_pg18.sh stop
