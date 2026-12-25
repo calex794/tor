@@ -54,13 +54,10 @@ pub fn saved_archive_list(
         }
         write!(
             rows,
-            "<li>Глава {}. {title}<p class=\"library-card__place\">{choices}</p></li>",
+            "<li class=\"library-archive-row\"><h2>Глава {}. {title}</h2><p class=\"library-card__place\">{choices}</p></li>",
             item.chapter_no
         )
         .expect("archive chapter row");
-    }
-    if rows.is_empty() {
-        rows.push_str("<li>Сейчас нет доступных ранее сохранённых или купленных редакций.</li>");
     }
     let next = page
         .next_cursor
@@ -70,20 +67,30 @@ pub fn saved_archive_list(
             )
         })
         .unwrap_or_default();
-    let content = format!(
-        "<section class=\"section auth-section\"><div class=\"container\">\
-         <h1>Мои сохранённые главы</h1>\
-         <p>Здесь перечислены только ваши закреплённые бесплатные редакции и \
-         купленные редакции с действующим правом чтения. \
-         Новые версии и главы автоматически не открываются.</p>\
-         <ul>{rows}</ul>{next}\
-         <p><a href=\"/me/library\">Вернуться в библиотеку</a></p>\
-         </div></section>"
-    );
-    layout(
-        "Сохранённые главы",
+    let content = if rows.is_empty() {
+        super::library::empty_state(
+            "Сохранённых глав пока нет",
+            "Сейчас нет доступных ранее сохранённых или купленных редакций.",
+            "/me/library",
+            "Вернуться в библиотеку",
+        )
+    } else {
+        format!(
+            r#"<p class="library-share-note">Здесь перечислены только ваши закреплённые бесплатные редакции и купленные редакции с действующим правом чтения. Новые версии и главы автоматически не открываются.</p>
+            <ul class="library-archive-list">{rows}</ul>{next}
+            <p><a href="/me/library">Вернуться в библиотеку</a></p>"#
+        )
+    };
+    super::library::secondary_page(
+        "Мои сохранённые главы",
         "Личная библиотека, архив бесплатных и купленных редакций.",
+        "archive",
         &content,
+        (
+            paid_reader_available,
+            crate::product_defaults::enabled("TOR_LAYER_PAGES_ENABLED"),
+        ),
+        None,
     )
 }
 
@@ -435,6 +442,10 @@ mod tests {
             next_cursor: Some(3),
         };
         let html = saved_archive_list(9, &page, true).0;
+        assert!(html.contains("library-v10__layout"));
+        assert!(html.contains("library-account-back\" href=\"/me\""));
+        assert!(html.contains("href=\"/me/library?view=saved\" aria-current=\"location\""));
+        assert!(!html.contains("<!--LIBRARY_NAV_COUNT:"));
         assert!(html.contains("/me/library/saved/6"));
         assert!(html.contains("/read/paid/6?purchase_id=42"));
         assert!(html.contains("бесплатная редакция 1"));

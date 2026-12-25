@@ -43,3 +43,12 @@ optional actor-local totals with the same bounded timeout. The browser
 transition test follows this link whenever the feature is enabled.
 The shared shell is extracted into library/shell.rs to respect the
 existing 600-line Rust source boundary.
+
+The two remaining known library index bypasses, /me/purchases and
+/me/library/{id}/saved, now use the same SSR shell as well. The saved
+edition index marks the saved shelf as its parent (aria-current=location),
+not a fictitious archive-wide menu route. Paid and free reader bodies,
+purchase entitlement checks, exact edition links, no-referrer and
+pagination remain unchanged. The two index renderers do not request new
+database totals: unknown navigation counters are hidden rather than
+fabricated as zero. Existing shell capture fixtures cover both screens.

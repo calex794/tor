@@ -499,3 +499,10 @@
 .library-v2 .library-v10__sidebar .library-quick-links a { text-decoration:none; }
 .library-v2 .library-v10__sidebar .library-quick-links a[aria-current="page"] { color:var(--primary-color); }
 .library-v2 .library-v10__results > .layer-term-grid { margin:0; }
+
+/* Actor-scoped saved edition index is a library list, not a standalone reader. */
+.library-v2 .library-archive-list { display:grid; gap:12px; list-style:none; margin:0; padding:0; }
+.library-v2 .library-archive-row { min-width:0; padding:var(--tor-panel-padding); border:1px solid var(--border-color); border-radius:var(--radius-md); overflow-wrap:anywhere; }
+.library-v2 .library-archive-row h2 { margin:0 0 8px; font-size:var(--tor-type-small-heading); }
+.library-v2 .library-archive-row p { margin:0; }
+.library-v2 .library-archive-row a { line-height:1.6; }

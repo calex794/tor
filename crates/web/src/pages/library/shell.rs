@@ -30,8 +30,13 @@ pub(super) fn workspace(
         r#"<a class="button button--small" href="/catalog">Найти книгу</a>"#
     };
     let title = escape_html(title);
+    let extra_class = if selected == "purchases" {
+        " paid-library"
+    } else {
+        ""
+    };
     format!(
-        r#"<section class="section library-v2"><div class="container library-shell">
+        r#"<section class="section library-v2{extra_class}"><div class="container library-shell">
         <div class="library-v10__layout">
         <aside class="library-v10__sidebar" aria-label="Меню библиотеки">
         <a class="ui-button ui-button--ghost library-account-back" href="/me"><span aria-hidden="true">←</span> Личный кабинет</a>

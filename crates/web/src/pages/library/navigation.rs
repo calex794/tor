@@ -3,10 +3,14 @@ use std::fmt::Write;
 use tor_reading::services::library::shelf::{LibraryNavigationCounts, ShelfFilter, ShelfState};
 
 fn link(html: &mut String, query: &str, label: &str, key: &str, current: bool) {
-    let current = if current {
-        " aria-current=\"page\""
-    } else {
-        ""
+    link_with_current(html, query, label, key, if current { "page" } else { "" });
+}
+
+fn link_with_current(html: &mut String, query: &str, label: &str, key: &str, current: &str) {
+    let current = match current {
+        "page" => " aria-current=\"page\"",
+        "location" => " aria-current=\"location\"",
+        _ => "",
     };
     write!(
         html,
@@ -37,13 +41,14 @@ pub(super) fn render(selected: &str, filter: Option<&ShelfFilter>) -> String {
         "continue",
         selected == "reading",
     );
-    link(
-        &mut html,
-        "view=saved",
-        "Сохранено",
-        "saved",
-        selected == "saved" && state.is_some() == favorite,
-    );
+    let saved_current = if selected == "archive" {
+        "location"
+    } else if selected == "saved" && state.is_some() == favorite {
+        "page"
+    } else {
+        ""
+    };
+    link_with_current(&mut html, "view=saved", "Сохранено", "saved", saved_current);
     for choice in ShelfState::ALL {
         let query = format!("view=saved&amp;shelf_state={}", choice.as_str());
         link(
@@ -181,6 +186,13 @@ mod tests {
         assert_eq!(html.matches("aria-current=\"page\"").count(), 1);
         assert!(!html.contains("data-library-count="));
         assert!(!html.contains("<!--LIBRARY_NAV_COUNT:"));
+    }
+
+    #[test]
+    fn archive_highlights_saved_parent_not_a_fake_page_link() {
+        let html = attach_counts(render("archive", None), None);
+        assert!(html.contains("href=\"/me/library?view=saved\" aria-current=\"location\""));
+        assert_eq!(html.matches("aria-current=").count(), 1);
     }
 
     #[test]
