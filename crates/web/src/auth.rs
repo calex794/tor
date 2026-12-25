@@ -181,10 +181,15 @@ fn router_inner(
         paid_author,
         free_author.clone(),
     );
+    let layer_pages_enabled = crate::product_defaults::enabled("TOR_LAYER_PAGES_ENABLED");
     let social_routes = personal_books::router(accounts.clone(), cookies.clone())
         .merge(teams::router(accounts.clone(), cookies.clone()))
         .merge(collections::router(accounts.clone(), cookies.clone()))
-        .merge(book_shares::router(accounts.clone(), cookies.clone()));
+        .merge(book_shares::router(
+            accounts.clone(),
+            cookies.clone(),
+            (paid_reader_available, layer_pages_enabled),
+        ));
     let cover_routes = storage
         .as_ref()
         .map(|store| author_cover_http::router(accounts.clone(), cookies.clone(), store.clone()));
@@ -205,7 +210,6 @@ fn router_inner(
         && std::env::var("TOR_BATCH_VOLUME_DISCOUNT_ENABLED").as_deref() == Ok("1");
     let checkout = tor_commerce::repositories::checkout::PgCheckout::new(accounts.pool().clone())
         .with_batch_volume_discount(volume_discount_enabled);
-    let layer_pages_enabled = crate::product_defaults::enabled("TOR_LAYER_PAGES_ENABLED");
     let layer_checkout_enabled =
         paid_checkout_enabled && layer_pages_enabled && layer_checkout_api::configured();
     let swap_browser_enabled = paid_checkout_enabled

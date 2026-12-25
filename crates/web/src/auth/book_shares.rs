@@ -6,7 +6,7 @@ use crate::{
 use axum::{
     extract::{DefaultBodyLimit, Form, Path, Query, State},
     http::{HeaderMap, HeaderValue, StatusCode},
-    response::{Redirect, Response},
+    response::{Html, Redirect, Response},
     routing::{get, post},
     Router,
 };
@@ -16,6 +16,7 @@ use tor_accounts::{
     repositories::PgAccounts,
     services::security::{generate_session_token, session_token_digest},
 };
+use tor_reading::repositories::PgLibrary;
 use tor_social::repositories::book_shares::{BookShareError, PgBookShares};
 #[path = "book_share_reports.rs"]
 mod admin_reports;
@@ -40,6 +41,8 @@ mod paid_comment_reviews;
 struct ShareState {
     accounts: PgAccounts,
     shares: PgBookShares,
+    library: PgLibrary,
+    library_availability: (bool, bool),
     cookies: CookiePolicy,
 }
 
@@ -67,11 +70,18 @@ struct SharePageQuery {
     sent: Option<String>,
 }
 
-pub(super) fn router(accounts: PgAccounts, cookies: CookiePolicy) -> Router {
+pub(super) fn router(
+    accounts: PgAccounts,
+    cookies: CookiePolicy,
+    library_availability: (bool, bool),
+) -> Router {
     let shares = PgBookShares::new(accounts.pool().clone());
+    let library = PgLibrary::new(accounts.pool().clone());
     let state = ShareState {
         accounts,
         shares,
+        library,
+        library_availability,
         cookies,
     };
     Router::new()
@@ -174,7 +184,23 @@ fn deny(code: StatusCode) -> Response {
 }
 
 fn page(title: &str, body: &str, cookies: &[String]) -> Response {
-    let mut response = private_response(layout(title, "Рекомендации книг друзей", body), cookies);
+    private_page(layout(title, "Рекомендации книг друзей", body), cookies)
+}
+
+// Call only after the existing administrator repository gate.
+fn admin_page(active: &str, title: &str, body: &str, cookies: &[String]) -> Response {
+    private_page(
+        layout(
+            title,
+            "Администрирование",
+            &crate::pages::admin_shell::render(active, body),
+        ),
+        cookies,
+    )
+}
+
+fn private_page(html: Html<String>, cookies: &[String]) -> Response {
+    let mut response = private_response(html, cookies);
     response.headers_mut().insert(
         "x-robots-tag",
         HeaderValue::from_static("noindex, nofollow, noarchive"),
@@ -302,23 +328,29 @@ async fn inbox(State(s): State<ShareState>, h: HeaderMap) -> Response {
         Ok(actor) => actor,
         Err(e) => return deny(e),
     };
-    let shares = match s.shares.inbox(actor).await {
+    let Some(token) = s.cookies.session_token(&h) else {
+        return deny(StatusCode::UNAUTHORIZED);
+    };
+    let digest = session_token_digest(&token);
+    let (shares, counts) = tokio::join!(
+        s.shares.inbox(actor),
+        tokio::time::timeout(
+            std::time::Duration::from_millis(200),
+            s.library.navigation_counts(actor, &digest)
+        ),
+    );
+    let shares = match shares {
         Ok(shares) => shares,
         Err(e) => return deny(status(e)),
     };
+    let counts = counts.ok().and_then(Result::ok).flatten();
     let (csrf, cookies) = s.cookies.csrf_for_page(&h);
-    let mut body = String::from(
-        r#"<section class="section"><div class="container">
-        <h1>Рекомендации друзей</h1><p>Это ссылки на доступные книги, а не покупки или право на чтение.</p>"#,
-    );
-    if shares.is_empty() {
-        body.push_str("<p>Рекомендаций пока нет.</p>");
-    }
+    let mut body = String::new();
     for share in &shares {
         write!(
             body,
             r#"<article class="book-share"><h2><a href="/books/{}">{}</a></h2>
-            <p>От: {}</p><p>{}</p>"#,
+            <p class="library-share-sender">От: {}</p><p class="library-share-message">{}</p><div class="library-share-actions">"#,
             share.book_id,
             escape_html(&share.book_title),
             escape_html(&share.sender_name),
@@ -334,7 +366,7 @@ async fn inbox(State(s): State<ShareState>, h: HeaderMap) -> Response {
                 <input type="hidden" name="reason" value="">
                 <input type="hidden" name="details" value="">
                 <input type="hidden" name="csrf_token" value="{}">
-                <button type="submit">{}</button></form>"#,
+                <button class="ui-button ui-button--ghost" type="submit">{}</button></form>"#,
                 share.id,
                 action,
                 escape_html(&csrf),
@@ -344,21 +376,26 @@ async fn inbox(State(s): State<ShareState>, h: HeaderMap) -> Response {
         }
         write!(
             body,
-            r#"<form method="post" action="/library/shared/{}/action">
+            r#"</div><form class="library-share-report auth-form" method="post" action="/library/shared/{}/action">
             <input type="hidden" name="action" value="report">
-            <label>Причина<select name="reason">
+            <label>Причина<select class="ui-select" name="reason">
             <option value="spam">Спам</option><option value="abuse">Оскорбления</option>
             <option value="other">Другое</option></select></label>
-            <label>Дополнение<input name="details" maxlength="500"></label>
+            <label>Дополнение<input class="ui-input" name="details" maxlength="500"></label>
             <input type="hidden" name="csrf_token" value="{}">
-            <button type="submit">Пожаловаться</button></form></article>"#,
+            <button class="ui-button ui-button--ghost" type="submit">Пожаловаться</button></form></article>"#,
             share.id,
             escape_html(&csrf)
         )
         .expect("HTML");
     }
-    body.push_str("</div></section>");
-    page("Рекомендации друзей", &body, &cookies)
+    let mut html = crate::pages::library::friend_recommendations(
+        &body,
+        counts.as_ref(),
+        s.library_availability,
+    );
+    super::library_page::apply_private_library_theme(&mut html.0, &h);
+    private_page(html, &cookies)
 }
 
 async fn receiver_action(

@@ -51,11 +51,19 @@ async fn e_11_guest_claim_merges_histories_and_cannot_be_reassigned() {
         guest: None,
     };
     let guest_message = service
-        .send(&g, "GUEST SECRET", Some("same-key"))
+        .send(
+            &g,
+            "GUEST SECRET — подробное описание проблемы для проверки службы поддержки.",
+            Some("same-key"),
+        )
         .await
         .unwrap();
     let user_message = service
-        .send(&a, "EXISTING USER HISTORY", Some("same-key"))
+        .send(
+            &a,
+            "EXISTING USER HISTORY — подробное описание проблемы для проверки службы поддержки.",
+            Some("same-key"),
+        )
         .await
         .unwrap();
     let claim = Requester::User {
@@ -69,12 +77,20 @@ async fn e_11_guest_claim_merges_histories_and_cannot_be_reassigned() {
     let canonical = page.chat.id;
     let strict_key = "J".repeat(43);
     let first = service
-        .json_send(&a, "JSON command", &strict_key)
+        .json_send(
+            &a,
+            "JSON command — подробное описание проблемы для проверки службы поддержки.",
+            &strict_key,
+        )
         .await
         .unwrap();
     assert_eq!(
         service
-            .json_send(&a, "JSON command", &strict_key)
+            .json_send(
+                &a,
+                "JSON command — подробное описание проблемы для проверки службы поддержки.",
+                &strict_key,
+            )
             .await
             .unwrap()
             .id,
@@ -82,7 +98,11 @@ async fn e_11_guest_claim_merges_histories_and_cannot_be_reassigned() {
     );
     assert_eq!(
         service
-            .json_send(&a, "different payload", &strict_key)
+            .json_send(
+                &a,
+                "different payload — подробное описание проблемы для проверки службы поддержки.",
+                &strict_key,
+            )
             .await,
         Err(SupportError::Conflict)
     );
@@ -172,7 +192,11 @@ async fn e_11_concurrent_sends_claims_admin_cursor_and_expiry() {
         let g = g.clone();
         tasks.spawn(async move {
             SupportService::new(repo)
-                .send(&g, "one canonical message", Some("retry"))
+                .send(
+                    &g,
+                    "one canonical message — подробное описание проблемы для проверки службы поддержки.",
+                    Some("retry"),
+                )
                 .await
                 .unwrap()
                 .id
@@ -289,7 +313,11 @@ async fn e_11_concurrent_sends_claims_admin_cursor_and_expiry() {
     );
     for i in 0..201 {
         service
-            .send(&g, &format!("page {i}"), Some(&format!("page-{i}")))
+            .send(
+                &g,
+                &format!("page {i} — подробное описание проблемы для проверки службы поддержки."),
+                Some(&format!("page-{i}")),
+            )
             .await
             .unwrap();
     }
@@ -331,7 +359,11 @@ async fn e_11_concurrent_sends_claims_admin_cursor_and_expiry() {
     expired[31] ^= 0x11;
     let who = Requester::Guest(expired);
     service
-        .send(&who, "EXPIRED PRIVATE TEXT", Some("expired"))
+        .send(
+            &who,
+            "EXPIRED PRIVATE TEXT — подробное описание проблемы для проверки службы поддержки.",
+            Some("expired"),
+        )
         .await
         .unwrap();
     let expired_id = service
@@ -376,7 +408,11 @@ async fn e_11_close_reopen_serializes_admin_actions_and_requester_messages() {
     let service = SupportService::new(PgSupport::new(pool.clone()));
     let requester = Requester::Guest(guest(users[0]));
     let first = service
-        .send(&requester, "Initial question", Some("initial"))
+        .send(
+            &requester,
+            "Initial question — подробное описание проблемы для проверки службы поддержки.",
+            Some("initial"),
+        )
         .await
         .unwrap();
     let chat = service
@@ -449,7 +485,11 @@ async fn e_11_close_reopen_serializes_admin_actions_and_requester_messages() {
         .unwrap();
     // Re-sending an old command key cannot reopen an already closed ticket.
     let old = service
-        .send(&requester, "Initial question", Some("initial"))
+        .send(
+            &requester,
+            "Initial question — подробное описание проблемы для проверки службы поддержки.",
+            Some("initial"),
+        )
         .await
         .unwrap();
     assert_eq!(old.id, first.id);
@@ -461,7 +501,11 @@ async fn e_11_close_reopen_serializes_admin_actions_and_requester_messages() {
     assert!(still_closed.is_closed);
     assert_eq!(still_closed.status_revision, 3);
     let fresh = service
-        .send(&requester, "New question", Some("fresh"))
+        .send(
+            &requester,
+            "New question — подробное описание проблемы для проверки службы поддержки.",
+            Some("fresh"),
+        )
         .await
         .unwrap();
     assert_ne!(first.id, fresh.id);
@@ -500,3 +544,6 @@ async fn e_11_close_reopen_serializes_admin_actions_and_requester_messages() {
 
 #[path = "slices_pg/mail_source.rs"]
 mod mail_source;
+
+#[path = "slices_pg/real_request.rs"]
+mod real_request;

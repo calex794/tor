@@ -3640,7 +3640,10 @@ def check(root: Path = ROOT) -> list[str]:
                 child = _strip_comments(_production(path.read_text(encoding="utf-8")))
                 parent = _functions((root / entry["source"]).read_text(encoding="utf-8"))
                 imported = re.search(
-                    r"(?m)^use super::\{deny, page, session_user, status, ShareState\};$",
+                    # Presentation helpers are not authorization evidence.
+                    # Both reviewed import forms bind the exact same parent
+                    # session_user; removing the unused page helper is safe.
+                    r"(?m)^use super::\{deny, (?:page, )?session_user, status, ShareState\};$",
                     child,
                 )
                 source_cache[path]["session_user"] = (

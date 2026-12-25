@@ -134,8 +134,7 @@ async fn page(State(state): State<OperatorState>, headers: HeaderMap) -> Respons
     let body_audit = PgBodyAudit::new(pool);
     let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
     let mut body = String::from(
-        "<section class=\"me-page\"><div class=\"container\">
-        <h1>G-09 — сверка приватного хранилища</h1>
+        "<h1>G-09 — сверка приватного хранилища</h1>
         <p>Диагностика без удаления и изменения пользовательских прав.
         GET/SHA-256 проверяет только шифротекст: до 8 объектов и 32 МиБ на нажатие.
         Ошибка S3 не означает потерю файла.</p>",
@@ -271,9 +270,17 @@ async fn page(State(state): State<OperatorState>, headers: HeaderMap) -> Respons
             body.push_str("</ul></section>");
         }
     }
-    body.push_str("</div></section>");
+    let parent = if cfg!(feature = "s3-free") {
+        "/odmen/storage/s3"
+    } else {
+        "/odmen"
+    };
     let mut response = private_response(
-        pages::layout("G-09 — аудит хранения", "Операторская панель", &body),
+        pages::layout(
+            "G-09 — аудит хранения",
+            "Операторская панель",
+            &pages::admin_shell::render(parent, &body),
+        ),
         &cookies,
     );
     response.headers_mut().insert(

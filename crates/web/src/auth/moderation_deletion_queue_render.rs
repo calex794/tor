@@ -42,8 +42,8 @@ pub(super) fn render_deletion_queue(
             r#"<article class="admin-record"><h2>{title}</h2>
                <p>Книга #{book} · Владелец #{owner} · Заявка #{revision}</p>
                <p><a href="/moderation/books/{book}/history">История решений по книге</a></p>
-               <details class="moderation-review-confirm" open>
-                 <summary>Проверить заявку на удаление книги #{book}</summary>
+               <details class="moderation-review-confirm">
+                 <summary>Рассмотреть удаление книги #{book}</summary>
                  <p>Проверьте книгу и ревизию. Одобрение окончательно удалит
                     её из публичного каталога; сохранённые главы читателей останутся доступны.</p>
                <form method="post" action="/moderation/books/{book}/deletion" class="admin-form">
@@ -51,8 +51,9 @@ pub(super) fn render_deletion_queue(
                  <input type="hidden" name="request_revision" value="{revision}">
                  <label for="deletion-reason-{book}">Причина отказа (обязательна для отказа)</label>
                  <input class="ui-input" id="deletion-reason-{book}" name="reason" maxlength="2000">
-                 <div class="moderation-review-actions"><button class="ui-button ui-button--ghost" type="submit" name="decision" value="approve">Продолжить одобрение удаления</button>
-                 <button class="ui-button ui-button--ghost" type="submit" name="decision" value="reject">Продолжить отказ</button>
+                 <label><input type="checkbox" name="confirmed" value="yes" required> Подтверждаю решение по этой заявке на удаление</label>
+                 <div class="moderation-review-actions"><button class="ui-button ui-button--ghost" type="submit" name="decision" value="approve">Подтвердить удаление</button>
+                 <button class="ui-button ui-button--ghost" type="submit" name="decision" value="reject">Отклонить удаление</button>
                </div></form></details></article>"#,
             book = item.book_id,
             owner = item.owner_user_id,

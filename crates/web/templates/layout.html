@@ -148,7 +148,8 @@
       <div class="support-widget__messages" data-support-messages aria-live="polite"></div>
       <form class="support-widget__form" data-support-form>
         <label class="visually-hidden" for="support-widget-input">Введите сообщение</label>
-        <textarea class="support-widget__input" id="support-widget-input" data-support-input maxlength="4000" placeholder="Введите сообщение..." disabled required></textarea>
+        <textarea class="support-widget__input" id="support-widget-input" data-support-input minlength="50" maxlength="4000" aria-describedby="support-widget-length" placeholder="Опишите проблему..." disabled required></textarea>
+        <p id="support-widget-length" data-support-length>Минимум 50 непробельных символов.</p>
         <label class="support-widget__honeypot" aria-hidden="true">Сайт<input name="website" tabindex="-1" autocomplete="off"></label>
         <p class="support-widget__error" data-support-error role="alert" hidden></p>
         <div class="support-widget__form-row"><button class="ui-button" type="submit" data-support-submit disabled>Отправить</button></div>

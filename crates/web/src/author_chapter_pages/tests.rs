@@ -155,6 +155,8 @@ fn paid_controls_only_appear_in_enabled_author_pages() {
     assert!(enabled.contains("/me/books/42/chapters/illustrated"));
     assert!(!disabled.contains("/me/books/42/chapters/illustrated"));
     let illustrated = illustrated_chapter(42, "csrf", "command").0;
+    assert!(illustrated.contains("class=\"container account-layout\""));
+    assert!(illustrated.contains("href=\"/me/books\" aria-current=\"page\""));
     assert!(illustrated.contains("enctype=\"multipart/form-data\""));
     assert!(illustrated.contains("name=\"illustration\""));
     assert!(illustrated.contains("name=\"csrf_token\" value=\"csrf\""));

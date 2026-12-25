@@ -6,10 +6,13 @@ mod all_books_ui;
 mod card_metadata;
 mod history_ui;
 mod navigation;
+mod shell;
 pub(crate) use all_books_ui::all_books_cards;
 pub(crate) use card_metadata::attach as attach_card_metadata;
 use card_metadata::book_art;
 pub(crate) use navigation::attach_counts as attach_navigation_counts;
+use shell::workspace;
+pub(crate) use shell::{empty_state, friend_recommendations, secondary_page};
 mod shelf_ui;
 pub(crate) use history_ui::history_cards;
 pub(crate) use shelf_ui::{filter_suffix as library_shelf_filter_suffix, ShelfView};
@@ -265,7 +268,12 @@ fn my_library_inner(
     } else if selected == "history" {
         "<!--LIBRARY_READING_HISTORY-->".to_owned()
     } else if no_content && selected == "reading" && !filtered {
-        "<div class=\"library-onboarding\"><div class=\"library-onboarding__art\" aria-hidden=\"true\"><span></span><span></span><span></span></div><h2>Ваша книжная полка пока пуста</h2><p>Начните с интересной книги. Здесь будут сохранённые истории, новые главы и место, на котором вы остановились.</p><a class=\"button\" href=\"/catalog\">Найти книгу</a></div>".to_owned()
+        empty_state(
+            "Ваша книжная полка пока пуста",
+            "Начните с интересной книги. Здесь будут сохранённые истории, новые главы и место, на котором вы остановились.",
+            "/catalog",
+            "Найти книгу",
+        )
     } else {
         match selected {
             "saved" => format!("<div class=\"library-pane\" id=\"saved-books\"><div class=\"library-pane-head\"><h2>Сохранённые книги</h2></div><div class=\"library-books-grid\">{saved_html}</div></div>"),
@@ -278,26 +286,14 @@ fn my_library_inner(
             _ => format!("<div class=\"library-pane\" id=\"continue-reading\"><div class=\"library-pane-head\"><h2>Продолжить чтение</h2></div><div class=\"library-reading-list\">{cards}</div></div>"),
         }
     };
-    let purchased_link = if purchased_available {
-        "<a href=\"/me/purchases\">Мои приобретения</a>"
-    } else {
-        ""
-    };
-    let layers_link = if layers_available {
-        "<a href=\"/me/library/layers\">Мои пакеты доступа</a>"
-    } else {
-        ""
-    };
-    let html = format!(
-        "<section class=\"section library-v2\"><div class=\"container library-shell\">\
-         <nav class=\"breadcrumbs\" aria-label=\"Навигационная цепочка\"><a href=\"/me\">Мой кабинет</a><span aria-hidden=\"true\">/</span><span aria-current=\"page\">Библиотека</span></nav>\
-         <div class=\"library-topline\"><h1>Моя библиотека</h1><div class=\"library-top-actions\"><a class=\"button button--small\" href=\"/catalog\">Найти книгу</a><a class=\"library-friends-link\" href=\"/library/shared\">Рекомендации друзей</a></div></div>\
-         <div class=\"library-v10__layout\">\
-         <aside class=\"library-v10__sidebar\">\
-         <nav class=\"library-tabs\" aria-label=\"Разделы библиотеки\">{nav}</nav>\
-         <div class=\"library-quick-links\">{purchased_link}{layers_link}</div></aside>\
-         <div class=\"library-v10__main\"><!--LIBRARY_DISPLAY_CONTROLS-->{shelf_controls}<div class=\"library-v10__results\">{main}</div></div>\
-         </div></div></section>"
+    let toolbar = format!("<!--LIBRARY_DISPLAY_CONTROLS-->{shelf_controls}");
+    let html = workspace(
+        "Моя библиотека",
+        &nav,
+        (purchased_available, layers_available),
+        &toolbar,
+        &main,
+        selected,
     );
     layout(
         "Моя библиотека",

@@ -122,7 +122,19 @@ async fn my_terms(State(state): State<AuthState>, headers: HeaderMap) -> Respons
         Ok(None) => return private_response(Redirect::to("/login"), &[]),
         Err(status) => return deny(status),
     };
-    match layer_storefront::purchased_terms(actor, state.accounts.pool()).await {
+    let Some(token) = state.cookies.session_token(&headers) else {
+        return deny(StatusCode::UNAUTHORIZED);
+    };
+    let digest = session_token_digest(&token);
+    let (terms, counts) = tokio::join!(
+        layer_storefront::purchased_terms(actor, state.accounts.pool()),
+        tokio::time::timeout(
+            std::time::Duration::from_millis(200),
+            state.bookmarks.navigation_counts(actor, &digest)
+        ),
+    );
+    let counts = counts.ok().and_then(Result::ok).flatten();
+    match terms {
         // A Layer term gets a read link only while the existing private S3
         // reader has been explicitly configured; no public content fallback.
         Ok(terms) => {
@@ -133,15 +145,15 @@ async fn my_terms(State(state): State<AuthState>, headers: HeaderMap) -> Respons
                 && std::env::var("TOR_LAYER_FREE_ARCHIVE_ENABLED").as_deref() == Ok("1");
             let pack_archive_enabled = free_archive_enabled
                 && std::env::var("TOR_FREE_PACK_READER_ENABLED").as_deref() == Ok("1");
-            private_response(
-                pages::purchased_layers_page(
-                    &terms,
-                    reader_enabled,
-                    free_archive_enabled,
-                    pack_archive_enabled,
-                ),
-                &[],
-            )
+            let mut page = pages::purchased_layers_page(
+                &terms,
+                reader_enabled,
+                free_archive_enabled,
+                pack_archive_enabled,
+                (state.paid_reader_available, counts.as_ref()),
+            );
+            super::library_page::apply_private_library_theme(&mut page.0, &headers);
+            private_response(page, &[])
         }
         Err(_) => deny(StatusCode::SERVICE_UNAVAILABLE),
     }

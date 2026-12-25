@@ -78,6 +78,8 @@ jobs:
           python3 tools/check_ril_governance.py
           python3 tools/check_ril_exposure.py
           python3 -m unittest discover -s tests/architecture -p test_ui_inventory.py
+          node --test tools/ui_shell_contract.test.cjs
+          python3 -m unittest discover -s tests/architecture -p test_ui_shell_coverage.py
           python3 -m unittest discover -s tests/architecture -p test_ril_exposure.py
       - name: S025 staging verifier offline unit tests (no network)
         run: python3 -m unittest discover -s tools -p test_s025_cdn_staging_probe.py
@@ -562,6 +564,19 @@ jobs:
         if: always()
         run: bash tools/ci_native_pg18.sh stop
 
+      - name: Seal current shell audit receipt set
+        if: always() && !cancelled()
+        run: touch "$RUNNER_TEMP/tor-shell-audit.log"
+      - name: Retain redacted HTML shell audit receipts
+        if: always() && !cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tor-ui-shell-${{ github.job }}-${{ strategy.job-index || 0 }}
+          path: ${{ runner.temp }}/tor-shell-audit.log
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+
   pg-rec-browser:
     needs: [select, preflight]
     if: ${{ !cancelled() && needs.preflight.result == 'success' && needs.preflight.outputs.mode == 'full' && (needs.select.result != 'success' || fromJSON(needs.select.outputs.suites || '{"rec_browser":true}').rec_browser) }}
@@ -627,6 +642,19 @@ jobs:
         if: always()
         run: bash tools/ci_native_pg18.sh stop
 
+      - name: Seal current shell audit receipt set
+        if: always() && !cancelled()
+        run: touch "$RUNNER_TEMP/tor-shell-audit.log"
+      - name: Retain redacted HTML shell audit receipts
+        if: always() && !cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tor-ui-shell-${{ github.job }}-${{ strategy.job-index || 0 }}
+          path: ${{ runner.temp }}/tor-shell-audit.log
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+
   pg-reading-analytics:
     needs: [select, preflight]
     if: ${{ !cancelled() && needs.preflight.result == 'success' && needs.preflight.outputs.mode == 'full' && (needs.select.result != 'success' || fromJSON(needs.select.outputs.suites || '{"reading_analytics":true}').reading_analytics) }}
@@ -671,6 +699,19 @@ jobs:
       - name: Stop disposable native PostgreSQL
         if: always()
         run: bash tools/ci_native_pg18.sh stop
+
+      - name: Seal current shell audit receipt set
+        if: always() && !cancelled()
+        run: touch "$RUNNER_TEMP/tor-shell-audit.log"
+      - name: Retain redacted HTML shell audit receipts
+        if: always() && !cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tor-ui-shell-${{ github.job }}-${{ strategy.job-index || 0 }}
+          path: ${{ runner.temp }}/tor-shell-audit.log
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
 
   migrations:
     needs: [select, preflight]
@@ -897,6 +938,19 @@ jobs:
         if: always()
         run: bash tools/ci_native_pg18.sh stop
 
+      - name: Seal current shell audit receipt set
+        if: always() && !cancelled()
+        run: touch "$RUNNER_TEMP/tor-shell-audit.log"
+      - name: Retain redacted HTML shell audit receipts
+        if: always() && !cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tor-ui-shell-${{ github.job }}-${{ strategy.job-index || 0 }}
+          path: ${{ runner.temp }}/tor-shell-audit.log
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+
   visual:
     needs: [select, preflight]
     if: ${{ !cancelled() && needs.preflight.result == 'success' && needs.preflight.outputs.mode == 'full' && (needs.select.result != 'success' || fromJSON(needs.select.outputs.suites || '{"visual":true}').visual) }}
@@ -953,6 +1007,20 @@ jobs:
           path: ${{ runner.temp }}/tor-shots/*.png
           if-no-files-found: warn
           retention-days: 10
+
+      - name: Seal current shell audit receipt set
+        if: always() && !cancelled()
+        run: touch "$RUNNER_TEMP/tor-shell-audit.log"
+      - name: Retain redacted HTML shell audit receipts
+        if: always() && !cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tor-ui-shell-${{ github.job }}-${{ strategy.job-index || 0 }}
+          path: ${{ runner.temp }}/tor-shell-audit.log
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+
   author-cover:
     needs: [select, preflight]
     if: ${{ !cancelled() && needs.preflight.result == 'success' && needs.preflight.outputs.mode == 'full' && (needs.select.result != 'success' || fromJSON(needs.select.outputs.suites || '{"cover_browser":true}').cover_browser) }}
@@ -1013,6 +1081,19 @@ jobs:
       - name: Stop disposable native PostgreSQL
         if: always()
         run: bash tools/ci_native_pg18.sh stop
+
+      - name: Seal current shell audit receipt set
+        if: always() && !cancelled()
+        run: touch "$RUNNER_TEMP/tor-shell-audit.log"
+      - name: Retain redacted HTML shell audit receipts
+        if: always() && !cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tor-ui-shell-${{ github.job }}-${{ strategy.job-index || 0 }}
+          path: ${{ runner.temp }}/tor-shell-audit.log
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
 
   image:
     needs: [select, preflight]
@@ -1269,6 +1350,19 @@ jobs:
         if: always()
         run: bash tools/ci_native_pg18.sh stop
 
+      - name: Seal current shell audit receipt set
+        if: always() && !cancelled()
+        run: touch "$RUNNER_TEMP/tor-shell-audit.log"
+      - name: Retain redacted HTML shell audit receipts
+        if: always() && !cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tor-ui-shell-${{ github.job }}-${{ strategy.job-index || 0 }}
+          path: ${{ runner.temp }}/tor-shell-audit.log
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+
   f02-100k:
     needs: [select, preflight]
     if: ${{ !cancelled() && needs.preflight.result == 'success' && needs.preflight.outputs.mode == 'full' && (needs.select.result != 'success' || fromJSON(needs.select.outputs.suites || '{"search_load":true}').search_load) }}
@@ -1471,6 +1565,19 @@ jobs:
       - name: Stop disposable native PostgreSQL
         if: always()
         run: bash tools/ci_native_pg18.sh stop
+
+      - name: Seal current shell audit receipt set
+        if: always() && !cancelled()
+        run: touch "$RUNNER_TEMP/tor-shell-audit.log"
+      - name: Retain redacted HTML shell audit receipts
+        if: always() && !cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tor-ui-shell-${{ github.job }}-${{ strategy.job-index || 0 }}
+          path: ${{ runner.temp }}/tor-shell-audit.log
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
 
   sealed-remote-copy:
     permissions:
@@ -1764,3 +1871,22 @@ jobs:
         env:
           TOR_CI_NEEDS_JSON: ${{ toJSON(needs) }}
         run: python3 tools/verify_ci_gate.py
+      - name: Collect current-run HTML shell audit receipts
+        if: ${{ always() && !cancelled() && needs.preflight.result == 'success' && needs.preflight.outputs.mode == 'full' && (needs.postgres-runtime.result != 'skipped' || needs.pg-rec-browser.result != 'skipped' || needs.pg-reading-analytics.result != 'skipped' || needs.reader-browser.result != 'skipped' || needs.visual.result != 'skipped' || needs.author-cover.result != 'skipped' || needs.s3-cover-build.result != 'skipped' || needs.paid-private-e2e.result != 'skipped') }}
+        uses: actions/download-artifact@v4
+        with:
+          pattern: tor-ui-shell-*
+          path: ${{ runner.temp }}/tor-ui-shell-receipts
+      - name: Enforce registered HTML shell coverage
+        if: ${{ always() && !cancelled() && needs.preflight.result == 'success' && needs.preflight.outputs.mode == 'full' && (needs.postgres-runtime.result != 'skipped' || needs.pg-rec-browser.result != 'skipped' || needs.pg-reading-analytics.result != 'skipped' || needs.reader-browser.result != 'skipped' || needs.visual.result != 'skipped' || needs.author-cover.result != 'skipped' || needs.s3-cover-build.result != 'skipped' || needs.paid-private-e2e.result != 'skipped') }}
+        env:
+          TOR_UI_REQUIRE_ALL: ${{ needs.postgres-runtime.result != 'skipped' && needs.pg-rec-browser.result != 'skipped' && needs.pg-reading-analytics.result != 'skipped' && needs.reader-browser.result != 'skipped' && needs.visual.result != 'skipped' && needs.author-cover.result != 'skipped' && needs.s3-cover-build.result != 'skipped' && needs.paid-private-e2e.result != 'skipped' }}
+        run: |
+          set -euo pipefail
+          args=()
+          if [[ "$TOR_UI_REQUIRE_ALL" != true ]]; then
+            args+=(--allow-missing)
+          fi
+          python3 tools/ui_shell_coverage.py --receipt-dir "$RUNNER_TEMP/tor-ui-shell-receipts" \
+            --sha "$GITHUB_SHA" --run "$GITHUB_RUN_ID" "${args[@]}"
+

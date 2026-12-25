@@ -1,0 +1,167 @@
+screen_id	family	parent	reason
+GET /	home	-	Public home feed; dynamic shelves.
+GET /books/{id}	public	-	Public or contextual book/site screen using the general shell.
+GET /books/{id}/comments	public	-	Public or contextual book/site screen using the general shell.
+GET /books/{id}/like	public	-	Public or contextual book/site screen using the general shell.
+GET /books/{id}/report	public	-	Public or contextual book/site screen using the general shell.
+GET /books/{id}/room	public	-	Public or contextual book/site screen using the general shell.
+GET /books/{id}/share	public	-	Public or contextual book/site screen using the general shell.
+GET /books/{id}/stats	public	-	Public or contextual book/site screen using the general shell.
+GET /catalog	public	-	Public or contextual book/site screen using the general shell.
+GET /collections	account	/collections	Registered fixture is signed-in collection management; guest/nonowner public views are separate variants.
+GET /collections/{id}	account	/collections	Registered fixture is signed-in collection management; guest/nonowner public views are separate variants.
+GET /confirm-email	confirmation	-	Isolated verification proof with separate CSP.
+GET /forgot-password	auth	-	Centered authentication task in the public shell.
+GET /layers/{layer_id}	public	-	Public or contextual book/site screen using the general shell.
+GET /library/shared	library	/me	Reader library workspace and deterministic account return.
+GET /login	auth	-	Centered authentication task in the public shell.
+GET /mail	account	/mail	Personal communications workspace.
+GET /mail/{id}	account	/mail	Personal communications workspace.
+GET /mail/group-invitations	account	/mail/groups	Personal communications workspace.
+GET /mail/group-transfers	account	/mail/groups	Personal communications workspace.
+GET /mail/groups	account	/mail/groups	Personal communications workspace.
+GET /mail/groups/{id}	account	/mail/groups	Personal communications workspace.
+GET /mail/groups/{id}/invite	account	/mail/groups	Personal communications workspace.
+GET /me	account	/me	Signed-in account or author workspace; must retain account navigation.
+GET /me/books	account	/me/books	Signed-in account or author workspace; must retain account navigation.
+GET /me/books/{id}	account	/me/books	Signed-in account or author workspace; must retain account navigation.
+GET /me/books/{id}/buy-chapters	task	/books/{id}	Focused multi-chapter checkout, not author management.
+GET /me/books/{id}/chapters/{chapter_id}/edit	account	/me/books	Signed-in account or author workspace; must retain account navigation.
+GET /me/books/{id}/chapters/{chapter_id}/release	account	/me/books	Signed-in account or author workspace; must retain account navigation.
+GET /me/books/{id}/chapters/illustrated	account	/me/books	Signed-in account or author workspace; must retain account navigation.
+GET /me/books/{id}/chapters/import	account	/me/books	Signed-in account or author workspace; must retain account navigation.
+GET /me/books/{id}/chapters/new	account	/me/books	Signed-in account or author workspace; must retain account navigation.
+GET /me/books/{id}/description	account	/me/books	Signed-in account or author workspace; must retain account navigation.
+GET /me/books/{id}/issues	account	/me/books	Signed-in account or author workspace; must retain account navigation.
+GET /me/books/{id}/preview	task	/mail	Private mail destination exposes only the actor-authorized title; return to correspondence, never owner tools.
+GET /me/books/{id}/rate	task	/books/{id}	Reader rating form, not author management.
+GET /me/books/{id}/recommendations	account	/me/books	Signed-in account or author workspace; must retain account navigation.
+GET /me/books/{id}/registration-status	account	/me/books	Signed-in account or author workspace; must retain account navigation.
+GET /me/books/{id}/settings	account	/me/books	Signed-in account or author workspace; must retain account navigation.
+GET /me/books/{id}/settings/access-level	account	/me/books	Signed-in account or author workspace; must retain account navigation.
+GET /me/books/{id}/settings/covers	account	/me/books	Signed-in account or author workspace; must retain account navigation.
+GET /me/books/{id}/settings/chapter-order	account	/me/books	Signed-in account or author workspace; must retain account navigation.
+GET /me/books/{id}/settings/delayed-publication	account	/me/books	Signed-in account or author workspace; must retain account navigation.
+GET /me/books/{id}/settings/delete	account	/me/books	Signed-in account or author workspace; must retain account navigation.
+GET /me/books/{id}/settings/lifecycle	account	/me/books	Signed-in account or author workspace; must retain account navigation.
+GET /me/books/{id}/settings/origin	account	/me/books	Signed-in account or author workspace; must retain account navigation.
+GET /me/books/{id}/settings/ownership	account	/me/books	Signed-in account or author workspace; must retain account navigation.
+GET /me/books/{id}/settings/project-status	account	/me/books	Signed-in account or author workspace; must retain account navigation.
+GET /me/books/{id}/settings/related	account	/me/books	Signed-in account or author workspace; must retain account navigation.
+GET /me/books/{id}/settings/sources	account	/me/books	Signed-in account or author workspace; must retain account navigation.
+GET /me/books/{id}/settings/titles	account	/me/books	Signed-in account or author workspace; must retain account navigation.
+GET /me/books/new	account	/me/books/new	Signed-in account or author workspace; must retain account navigation.
+GET /me/chapters/{id}/buy	task	/books/{id}|/read/{id}	Focused chapter checkout with a contextual return.
+GET /me/comment-appeals	account	/me/comment-appeals	Signed-in account or author workspace; must retain account navigation.
+GET /me/creators	account	/me/creators	Signed-in account or author workspace; must retain account navigation.
+GET /me/finance	account	/me/finance	Signed-in account or author workspace; must retain account navigation.
+GET /me/free-comment-appeals	account	/me/comment-appeals	Signed-in account or author workspace; must retain account navigation.
+GET /me/inbox	account	/me/inbox	Signed-in account or author workspace; must retain account navigation.
+GET /me/layers	account	/me/books	Signed-in account or author workspace; must retain account navigation.
+GET /me/layers/{layer_id}/books	account	/me/books	Signed-in account or author workspace; must retain account navigation.
+GET /me/layers/{layer_id}/sales	account	/me/books	Signed-in account or author workspace; must retain account navigation.
+GET /me/layers/new	account	/me/books	Signed-in account or author workspace; must retain account navigation.
+GET /me/library	library	/me	Reader library workspace and deterministic account return.
+GET /me/library/{id}/saved	library	/me	Reader library workspace and deterministic account return.
+GET /me/library/add/{id}	task	/books/{id}	Confirmation before adding a book; retain a direct book return.
+GET /me/library/layers	library	/me	Reader library workspace and deterministic account return.
+GET /me/library/saved/{id}	reader	-	Reading typography and content layout, not a cabinet grid.
+GET /me/notification-settings	account	/me/notification-settings	Signed-in account or author workspace; must retain account navigation.
+GET /me/paid-comment-appeals	account	/me/comment-appeals	Signed-in account or author workspace; must retain account navigation.
+GET /me/purchases	library	/me	Reader library workspace and deterministic account return.
+GET /me/rankings	account	/me/rankings	Signed-in account or author workspace; must retain account navigation.
+GET /me/recommendations	account	/me/recommendations	Signed-in account or author workspace; must retain account navigation.
+GET /me/referrals	account	/me/referrals	Signed-in account or author workspace; must retain account navigation.
+GET /me/refunds/swap	library	/me	Reader exchange is a child of acquisitions; shared library navigation and active acquisition parent.
+GET /me/security/sessions	account	/me/security/sessions	Signed-in account or author workspace; must retain account navigation.
+GET /me/settings	account	/me/settings	Signed-in account or author workspace; must retain account navigation.
+GET /me/settings/password	account	/me/settings/password	Signed-in account or author workspace; must retain account navigation.
+GET /me/stats/continuations	account	/me/stats/continuations	Signed-in account or author workspace; must retain account navigation.
+GET /me/teams	account	/me/teams	Signed-in account or author workspace; must retain account navigation.
+GET /me/teams/{id}	account	/me/teams	Signed-in account or author workspace; must retain account navigation.
+GET /me/teams/{id}/analytics	account	/me/teams	Signed-in account or author workspace; must retain account navigation.
+GET /me/teams/{id}/books	account	/me/teams	Signed-in account or author workspace; must retain account navigation.
+GET /me/teams/invites/{token}	account	/me/teams	Signed-in account or author workspace; must retain account navigation.
+GET /moderation/books/{id}/cover-history	moderation	-	Restricted moderator queues; administrators may use admin shell.
+GET /moderation/books/{id}/history	moderation	-	Restricted moderator queues; administrators may use admin shell.
+GET /moderation/books/{id}/registration-history	moderation	-	Restricted moderator queues; administrators may use admin shell.
+GET /moderation/books/alerts	moderation	-	Restricted moderator queues; administrators may use admin shell.
+GET /moderation/books/control	moderation	-	Restricted moderator queues; administrators may use admin shell.
+GET /moderation/books/deletions	moderation	-	Restricted moderator queues; administrators may use admin shell.
+GET /moderation/books/registrations	moderation	-	Restricted moderator queues; administrators may use admin shell.
+GET /moderation/books/reviews	moderation	-	Restricted moderator queues; administrators may use admin shell.
+GET /moderation/covers	moderation	-	Restricted moderator queues; administrators may use admin shell.
+GET /moderation/layers/covers	moderation	-	Restricted moderator queues; administrators may use admin shell.
+GET /notifications	account	/notifications	Personal notifications workspace.
+GET /odmen	admin	/odmen	Authorized administrative workspace; separate from personal account.
+GET /odmen/audience	admin	/odmen	Authorized administrative workspace; separate from personal account.
+GET /odmen/audience/books	admin	/odmen	Authorized administrative workspace; separate from personal account.
+GET /odmen/audience/continuations	admin	/odmen	Authorized administrative workspace; separate from personal account.
+GET /odmen/audience/exposure	admin	/odmen	Authorized administrative workspace; separate from personal account.
+GET /odmen/audience/funnel	admin	/odmen	Authorized administrative workspace; separate from personal account.
+GET /odmen/audience/groups	admin	/odmen	Authorized administrative workspace; separate from personal account.
+GET /odmen/audience/pages	admin	/odmen	Authorized administrative workspace; separate from personal account.
+GET /odmen/audience/reading	admin	/odmen	Authorized administrative workspace; separate from personal account.
+GET /odmen/audience/returns	admin	/odmen	Authorized administrative workspace; separate from personal account.
+GET /odmen/audience/seo	admin	/odmen	Authorized administrative workspace; separate from personal account.
+GET /odmen/audience/signals	admin	/odmen	Authorized administrative workspace; separate from personal account.
+GET /odmen/audience/visits	admin	/odmen	Authorized administrative workspace; separate from personal account.
+GET /odmen/book-comment-appeals	admin	/odmen	Authorized administrative workspace; separate from personal account.
+GET /odmen/book-reports	admin	/odmen	Authorized administrative workspace; separate from personal account.
+GET /odmen/finance/payouts	admin	/odmen	Authorized administrative workspace; separate from personal account.
+GET /odmen/finance/payouts/{id}/quote	admin	/odmen	Authorized administrative workspace; separate from personal account.
+GET /odmen/finance/refunds	admin	/odmen	Authorized administrative workspace; separate from personal account.
+GET /odmen/finance/refunds/user/{id}	admin	/odmen	Authorized administrative workspace; separate from personal account.
+GET /odmen/free-comment-appeals	admin	/odmen	Authorized administrative workspace; separate from personal account.
+GET /odmen/free-comment-reports	admin	/odmen	Authorized administrative workspace; separate from personal account.
+GET /odmen/mail	admin	/odmen	Authorized administrative workspace; separate from personal account.
+GET /odmen/mail/{id}	admin	/odmen	Authorized administrative workspace; separate from personal account.
+GET /odmen/mail/book-rooms	admin	/odmen	Authorized administrative workspace; separate from personal account.
+GET /odmen/mail/book-rooms/{id}	admin	/odmen	Authorized administrative workspace; separate from personal account.
+GET /odmen/mail/groups	admin	/odmen	Authorized administrative workspace; separate from personal account.
+GET /odmen/mail/groups/{id}	admin	/odmen	Authorized administrative workspace; separate from personal account.
+GET /odmen/mail/users/{user_id}	admin	/odmen	Authorized administrative workspace; separate from personal account.
+GET /odmen/paid-comment-appeals	admin	/odmen	Authorized administrative workspace; separate from personal account.
+GET /odmen/paid-comment-reports	admin	/odmen	Authorized administrative workspace; separate from personal account.
+GET /odmen/promotion/editorial	admin	/odmen	Authorized administrative workspace; separate from personal account.
+GET /odmen/promotion/home	admin	/odmen	Authorized administrative workspace; separate from personal account.
+GET /odmen/recommendation-reports	admin	/odmen	Authorized administrative workspace; separate from personal account.
+GET /odmen/recommendations	admin	/odmen	Authorized administrative workspace; separate from personal account.
+GET /odmen/recommendations/contextual	admin	/odmen	Authorized administrative workspace; separate from personal account.
+GET /odmen/recommendations/manage	admin	/odmen	Authorized administrative workspace; separate from personal account.
+GET /odmen/recommendations/shelf-preview	admin	/odmen	Authorized administrative workspace; separate from personal account.
+GET /odmen/security/sessions	admin	/odmen	Authorized administrative workspace; separate from personal account.
+GET /odmen/security/traffic	admin	/odmen	Authorized administrative workspace; separate from personal account.
+GET /odmen/storage/g09	admin	/odmen	Authorized administrative workspace; separate from personal account.
+GET /odmen/storage/s3	admin	/odmen	Authorized administrative workspace; separate from personal account.
+GET /odmen/support	admin	/odmen	Authorized administrative workspace; separate from personal account.
+GET /odmen/support/{id}	admin	/odmen	Authorized administrative workspace; separate from personal account.
+GET /odmen/surprises	admin	/odmen	Authorized administrative workspace; separate from personal account.
+GET /odmen/system-mail	admin	/odmen	Authorized administrative workspace; separate from personal account.
+GET /ops/overview	operator	-	Independent operator authentication and shell.
+GET /ops/traces	operator	-	Independent operator authentication and shell.
+GET /personal-books	account	/personal-books	Private book management workspace.
+GET /personal-books/{id}	account	/personal-books	Private book management workspace.
+GET /personal-books/{id}/chapters/{chapter_id}	reader	-	Reading typography and content layout, not a cabinet grid.
+GET /personal-books/{id}/chapters/{chapter_id}/edit	account	/personal-books	Private book management workspace.
+GET /personal-books/{id}/chapters/new	account	/personal-books	Private book management workspace.
+GET /personal-books/{id}/edit	account	/personal-books	Private book management workspace.
+GET /personal-books/new	account	/personal-books	Private book management workspace.
+GET /read/{id}	reader	-	Reading typography and content layout, not a cabinet grid.
+GET /read/layer/{chapter_id}	reader-standalone	-	Dedicated private reader; no general site navigation.
+GET /read/layer/free/{id}	reader-standalone	-	Dedicated private reader; no general site navigation.
+GET /read/odmen/{chapter_id}	reader-standalone	-	Dedicated private reader; no general site navigation.
+GET /read/paid/{chapter_id}	reader-standalone	-	Dedicated private reader; no general site navigation.
+GET /reader/{chapter_id}/comments/{comment_id}/report	public	-	Public or contextual book/site screen using the general shell.
+GET /reader/{id}	reader	-	Reading typography and content layout, not a cabinet grid.
+GET /reader/{id}/thanks	public	-	Public or contextual book/site screen using the general shell.
+GET /register	auth	-	Centered authentication task in the public shell.
+GET /reset-password	auth	-	Centered authentication task in the public shell.
+GET /support	public	-	Public or contextual book/site screen using the general shell.
+GET /users/{display_name}	public	-	Public or contextual book/site screen using the general shell.
+POST /me/teams/{id}/invites	account	/me/teams	Signed-in account or author workspace; must retain account navigation.
+POST /odmen/finance/payouts/{id}/post	admin	/odmen	Authorized administrative workspace; separate from personal account.
+POST /odmen/system-mail/activation/confirm	admin	/odmen	Authorized administrative workspace; separate from personal account.
+POST /odmen/system-mail/activation/review	admin	/odmen	Authorized administrative workspace; separate from personal account.
+GET /books/{id}/stats/reading	public	-	Public or contextual book/site screen using the general shell.
+GET /odmen/audience/commerce	admin	/odmen	Authorized administrative workspace; separate from personal account.

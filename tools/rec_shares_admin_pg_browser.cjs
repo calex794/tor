@@ -155,7 +155,10 @@ async function submit(page, button) {
             assert.ok(await nav.isVisible(), 'desktop/landing navigation hidden');
           }
           const groups = nav.locator('details.admin-shell__nav-group');
-          assert.equal(await groups.count(),6);
+          assert.deepEqual((await groups.locator('summary').allTextContents()).map(value=>value.trim()), [
+            'Модерация', 'Жалобы и апелляции', 'Пользователи', 'Книги и финансы',
+            'Продвижение', 'Аналитика', 'Инфраструктура и безопасность',
+          ]);
           const initiallyOpen = [];
           for (let i=0; i<await groups.count(); i++) {
             const group=groups.nth(i);

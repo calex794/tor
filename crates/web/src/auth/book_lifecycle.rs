@@ -65,17 +65,25 @@ fn render(id: i64, book: &ManagedBookLifecycle, csrf: &str) -> Html<String> {
         )
     };
     let content = format!(
-        r#"<section class="section auth-section"><div class="container">
-        <div class="auth-card author-card">
+        r#"<div class="author-editor__panel">
         <h1>Жизненный цикл книги «{}»</h1>
         <p>Статус произведения не публикует и не скрывает книгу,
         не меняет возрастной уровень, главы, покупки или редакционный статус.</p>
         {editor}
         <p><a href="/me/books/{id}/settings">Все настройки книги</a></p>
-        </div></div></section>"#,
+        </div>"#,
         pages::escape_html(&book.title),
     );
-    pages::layout("Жизненный цикл книги", "Настройки произведения.", &content)
+    pages::private_account_layout(
+        "Жизненный цикл книги",
+        "Настройки произведения.",
+        &pages::account_workspace(
+            &format!("/me/books/{id}/settings/lifecycle"),
+            csrf,
+            "author-workspace author-editor",
+            &content,
+        ),
+    )
 }
 
 pub(super) async fn edit(
@@ -156,6 +164,14 @@ mod tests {
             ..book
         };
         let protected = render(42, &pending, "csrf").0;
-        assert!(!protected.contains("method=\"post\""));
+        // The account shell contains exactly one allowed POST: logout.
+        // The protected book editor must remain entirely read-only.
+        assert_eq!(protected.matches("method=\"post\"").count(), 1);
+        assert!(protected.contains("method=\"post\" action=\"/logout\""));
+        let (_, editor) = protected
+            .split_once("<div class=\"account-main\">")
+            .unwrap();
+        assert!(!editor.contains("method=\"post\""));
+        assert!(!editor.contains("action=\"/me/books/42/settings/lifecycle\""));
     }
 }
