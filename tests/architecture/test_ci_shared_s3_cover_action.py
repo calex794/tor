@@ -25,12 +25,13 @@ class SharedS3CoverActionTests(unittest.TestCase):
                 for required in (
                     "    runs-on: ubuntu-24.04", "    timeout-minutes: 55",
                     "    permissions:\n      contents: read\n      actions: read\n",
-                    ("image: public.ecr.aws/docker/library/postgres:18"
-                              if filename == "tor-integration.yml" else "image: postgres:18"), "persist-credentials: false",
+                    "run: bash tools/ci_prepare_noble_pg18.sh",
+                    "run: bash tools/ci_native_pg18.sh start", "persist-credentials: false",
                     "PGHOST: 127.0.0.1", "TEST_DATABASE_URL:",
                     "MIGRATOR_URL:",
                 ):
                     self.assertIn(required, job)
+                self.assertNotIn("services:", job)
                 self.assertEqual(job.count(S3_COVER_ACTION_CALL), 1)
                 for before in ("uses: actions/checkout@v4", "uses: dtolnay/rust-toolchain@stable",
                                "uses: Swatinem/rust-cache@v2"):

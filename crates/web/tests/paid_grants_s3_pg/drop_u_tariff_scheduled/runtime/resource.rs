@@ -3,7 +3,6 @@ use super::{query_pg, resources};
 use std::{
     env, fs,
     path::{Path, PathBuf},
-    process::Command,
 };
 
 pub(super) struct Probe {
@@ -35,35 +34,31 @@ impl Probe {
             env::var("TOR_TEST_S3_ENDPOINT").as_deref(),
             Ok("http://127.0.0.1:9000")
         );
-        let id = env::var("TOR_CI_PG_CONTAINER_ID").unwrap();
-        assert_eq!(id.len(), 64);
-        assert!(id.bytes().all(|byte| byte.is_ascii_hexdigit()));
-        let inspected = Command::new("docker")
-            .args(["inspect", "--format", "{{.State.Pid}}", &id])
-            .output()
-            .unwrap();
-        assert!(
-            inspected.status.success(),
-            "cannot inspect disposable PostgreSQL service"
-        );
-        let pid: u32 = String::from_utf8(inspected.stdout)
-            .unwrap()
-            .trim()
-            .parse()
-            .unwrap();
-        assert!(pid > 1);
-        let membership = fs::read_to_string(format!("/proc/{pid}/cgroup")).unwrap();
-        let relative = membership
-            .lines()
-            .find_map(|line| line.strip_prefix("0::/"))
-            .unwrap();
-        assert!(!relative.is_empty(), "refusing host-wide cgroup");
-        let root = Path::new("/sys/fs/cgroup");
-        let pg_cgroup = root.join(relative).canonicalize().unwrap();
-        assert!(pg_cgroup.starts_with(root) && pg_cgroup != root);
+        assert_eq!(env::var("TOR_CI_NATIVE_PG_ACCOUNTING").as_deref(), Ok("1"));
         let runner = PathBuf::from(env::var_os("RUNNER_TEMP").unwrap())
             .canonicalize()
             .unwrap();
+        let data = runner.join("tor-ci-pg18-native/data");
+        let postmaster = fs::read_to_string(data.join("postmaster.pid")).unwrap();
+        let mut lines = postmaster.lines();
+        let pid: u32 = lines.next().unwrap().parse().unwrap();
+        assert!(pid > 1);
+        assert_eq!(Path::new(lines.next().unwrap()), data.as_path());
+        assert_eq!(
+            fs::read_link(format!("/proc/{pid}/exe")).unwrap(),
+            Path::new("/usr/lib/postgresql/18/bin/postgres")
+        );
+        let membership = fs::read_to_string(format!("/proc/{pid}/cgroup")).unwrap();
+        let relative = "system.slice/tor-ci-pg18.service";
+        assert!(
+            membership
+                .lines()
+                .any(|line| line == "0::/system.slice/tor-ci-pg18.service"),
+            "refusing shared or host-wide cgroup"
+        );
+        let root = Path::new("/sys/fs/cgroup");
+        let pg_cgroup = root.join(relative).canonicalize().unwrap();
+        assert_eq!(pg_cgroup, root.join(relative));
         let minio_pid: u32 = fs::read_to_string(runner.join("tor-paid-minio.pid"))
             .unwrap()
             .trim()
