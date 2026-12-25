@@ -19,6 +19,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 import zipfile
 
 from audit_release_candidate import EvidenceError, GitHub, REPO, collect
@@ -57,9 +58,9 @@ def digest(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def regular(path, maximum):
+def regular(path, maximum, *, single_link=True):
     info = path.lstat()
-    require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1
+    require(stat.S_ISREG(info.st_mode) and (not single_link or info.st_nlink == 1)
             and 0 < info.st_size <= maximum, "unsafe artifact file")
     return info.st_size
 
@@ -100,8 +101,10 @@ def artifact_name(expected):
     return "tor-production-" + expected["event"] + "-" + expected["sha"] + "-" + str(expected["run_attempt"])
 
 
-def binary_record(path):
-    size = regular(path, MAX_BINARY)
+def binary_record(path, *, built=False):
+    # Cargo may hard-link its trusted build output into target/release.
+    # Downloaded and staged copies must still be independent regular files.
+    size = regular(path, MAX_BINARY, single_link=not built)
     with path.open("rb") as f:
         header = f.read(20)
     # ELF64 little-endian x86-64, not a script or a foreign target.
@@ -154,12 +157,14 @@ def local_identity(root, sha):
 
 
 def pack(root, sha, directory):
+    started = time.monotonic()
     expected = local_identity(root, sha)
     directory.mkdir(mode=0o700)
     for name in BINARIES:
         source = root / "target/release" / name
-        binary_record(source)
+        record = binary_record(source, built=True)
         shutil.copyfile(source, directory / name)
+        require(binary_record(directory / name) == record, "copy changed built executable")
         (directory / name).chmod(0o755)
     records = {name: binary_record(directory / name) for name in BINARIES}
     (directory / MANIFEST).write_text(json.dumps({**expected, "binaries": records},
@@ -168,7 +173,8 @@ def pack(root, sha, directory):
     verify_web(directory, sha)
     print("TOR_PRODUCTION_ARTIFACT_PACKED " + json.dumps(
         {"sha": sha, "run_id": expected["run_id"], "attempt": expected["run_attempt"],
-         "binaries": records}, sort_keys=True), flush=True)
+         "binaries": records, "pack_ms": round((time.monotonic() - started) * 1000)},
+        sort_keys=True), flush=True)
 
 
 def complete_rows(payload, key):
@@ -230,15 +236,25 @@ def select(api, sha, lock):
     return item, expected
 
 
-def validate_metadata(item, expected, repo_id):
+def validate_metadata(item, expected, repo_id, *, diagnostic_head=None, diagnostic_branch=None):
     require(item.get("name") == artifact_name(expected), "artifact name differs")
     number(item.get("id"))
     require(0 < number(item.get("size_in_bytes")) <= MAX_ARCHIVE
             and type(item.get("expired")) is bool, "invalid artifact bounds")
     run = item.get("workflow_run") or {}
-    require(run.get("id") == expected["run_id"] and run.get("head_sha") == expected["sha"]
-            and run.get("repository_id") == repo_id and run.get("head_repository_id") == repo_id
-            and (expected["event"] != "push" or run.get("head_branch") == "main"),
+    if expected["event"] == "push":
+        require(diagnostic_head is None and diagnostic_branch is None
+                and run.get("head_sha") == expected["sha"]
+                and run.get("head_branch") == "main", "artifact not from exact main push")
+    else:
+        # GitHub's PR run metadata may name the head commit while the actual
+        # checkout/compiled binary is the synthetic merge commit (GITHUB_SHA).
+        require(isinstance(diagnostic_head, str) and SHA.fullmatch(diagnostic_head)
+                and isinstance(diagnostic_branch, str) and diagnostic_branch
+                and run.get("head_sha") in (diagnostic_head, expected["sha"])
+                and run.get("head_branch") == diagnostic_branch, "foreign PR diagnostic")
+    require(run.get("id") == expected["run_id"]
+            and run.get("repository_id") == repo_id and run.get("head_repository_id") == repo_id,
             "artifact workflow provenance differs")
     value = item.get("digest")
     require(isinstance(value, str) and value.startswith("sha256:")
@@ -311,6 +327,7 @@ def restore_binaries(root, verified):
 
 
 def fetch(root, sha, receipt):
+    started = time.monotonic()
     platform_check()
     lock = checkout(root, sha)
     token = os.environ["GITHUB_TOKEN"]
@@ -328,7 +345,9 @@ def fetch(root, sha, receipt):
             verify_web(verified, sha)
             restore_binaries(root, verified)
         data = {"source": "artifact", **expected, "artifact_id": item["id"],
-                "archive_digest": item["digest"], "binaries": records}
+                "archive_digest": item["digest"], "archive_bytes": item["size_in_bytes"],
+                "fetch_ms": round((time.monotonic() - started) * 1000),
+                "binaries": records}
         print("TOR_PRODUCTION_ARTIFACT_REUSED " + json.dumps(data, sort_keys=True), flush=True)
     receipt.write_text(json.dumps(data, sort_keys=True) + "\n", encoding="utf-8")
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
@@ -341,7 +360,11 @@ def roundtrip(root, sha, artifact_id, upload_digest):
     require(expected["event"] == "pull_request", "roundtrip is PR diagnostic only")
     token = os.environ["GITHUB_TOKEN"]
     item = GitHub(token).get(f"/repos/{REPO}/actions/artifacts/{number(artifact_id)}")
-    validate_metadata(item, expected, int(os.environ["GITHUB_REPOSITORY_ID"]))
+    event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
+    head = event["pull_request"]["head"]
+    require(head["repo"]["full_name"] == REPO, "foreign diagnostic PR")
+    validate_metadata(item, expected, int(os.environ["GITHUB_REPOSITORY_ID"]),
+                      diagnostic_head=head["sha"], diagnostic_branch=head["ref"])
     require(item["id"] == artifact_id and not item["expired"]
             and item["digest"] == "sha256:" + upload_digest, "upload metadata digest differs")
     with tempfile.TemporaryDirectory(prefix="tor-production-roundtrip-") as work:
@@ -350,10 +373,30 @@ def roundtrip(root, sha, artifact_id, upload_digest):
         download(item, token, archive)
         verified = folder / "verified"
         records = extract(archive, verified, expected, upload_digest)
-        require(records == {name: binary_record(root / "target/release" / name)
+        require(records == {name: binary_record(root / "target/release" / name, built=True)
                             for name in BINARIES}, "roundtrip changed tested executables")
         verify_web(verified, sha)
     print("TOR_PRODUCTION_ARTIFACT_ROUNDTRIP_OK", flush=True)
+
+
+def verify_ready(root, sha, receipt):
+    lock = checkout(root, sha)
+    platform_check()
+    data = json.loads(receipt.read_text(encoding="utf-8"))
+    require(isinstance(data, dict) and data.get("sha") == sha
+            and data.get("source") in ("artifact", "rebuild"), "missing release source receipt")
+    records = {name: binary_record(root / "target/release" / name,
+                                  built=data["source"] == "rebuild")
+               for name in BINARIES}
+    if data["source"] == "artifact":
+        require(data.get("cargo_lock_sha256") == lock
+                and data.get("binaries") == records, "artifact changed before signing")
+    else:
+        # Workflow reaches this only after the isolated rebuild tests pass.
+        data.update(cargo_lock_sha256=lock, binaries=records, rebuild_tested=True)
+        receipt.write_text(json.dumps(data, sort_keys=True) + "\n", encoding="utf-8")
+    verify_web(root / "target/release", sha)
+    print("TOR_PRODUCTION_ARTIFACT_READY source=" + data["source"], flush=True)
 
 
 def main():
@@ -375,10 +418,7 @@ def main():
         elif opts.command == "roundtrip":
             roundtrip(root, opts.sha, opts.artifact_id, opts.upload_digest)
         else:
-            checkout(root, opts.sha)
-            for name in BINARIES:
-                binary_record(root / "target/release" / name)
-            verify_web(root / "target/release", opts.sha)
+            verify_ready(root, opts.sha, opts.receipt)
         return 0
     except (EvidenceError, OSError, ValueError, KeyError, TypeError,
             zipfile.BadZipFile, subprocess.SubprocessError) as exc:
