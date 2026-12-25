@@ -79,3 +79,14 @@ its existing permissions and strict CSP are unchanged. Require all
 seven named administrative menu groups and exercise the real mobile
 disclosure before the purchase-to-reader journey. Await the next
 complete run; no deployment or claim of 166/166.
+
+Third completed run 51789510723 (head bb576a9c): all 166 registered
+screens and 332 required Chromium measurements passed, with zero
+failures and zero missing receipts. Repository rules, REC feedback
+acceptance, and all browser lanes passed. Integration CI 23/25:
+demo unit tests reported 634 passed, 2 failed, 3 ignored. Both failures
+were whole-document read-only assertions detecting the shared logout
+form rather than a book settings form. Keep the read-only invariant:
+require exactly one POST in the entire document, explicitly /logout,
+and zero POST forms in the account-main editor. Do not waive the final
+full CI gate. No production deployment.

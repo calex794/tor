@@ -173,6 +173,12 @@ mod tests {
             ..adult
         };
         let html = render(42, &unknown, "csrf").0;
-        assert!(!html.contains("method=\"post\""));
+        // The account shell contains exactly one allowed POST: logout.
+        // The protected book editor must remain entirely read-only.
+        assert_eq!(html.matches("method=\"post\"").count(), 1);
+        assert!(html.contains("method=\"post\" action=\"/logout\""));
+        let (_, editor) = html.split_once("<div class=\"account-main\">").unwrap();
+        assert!(!editor.contains("method=\"post\""));
+        assert!(!editor.contains("action=\"/me/books/42/settings/access-level\""));
     }
 }
