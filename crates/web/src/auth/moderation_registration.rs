@@ -410,16 +410,14 @@ pub(super) async fn history(
         None => "<p>Подтверждённое первоначальное одобрение отсутствует.</p>".to_owned(),
     };
     private_response(
-        pages::admin_shell::moderation_layout(
+        pages::admin_shell::moderation_history_layout(
             administrator,
             "/moderation/books/registrations",
             "История регистрации книги",
             "Только модераторы сайта и администраторы.",
             &format!(
-                "<section class=\"me-page moderation-workspace\"><div class=\"container\">
-                 <h1>Системная история регистрации книги #{id}</h1>{info}
-                 <a href=\"/moderation/books/registrations\">Очередь регистрации</a>
-                 </div></section>"
+                "<h1>Системная история регистрации книги #{id}</h1>{info}
+                 <a href=\"/moderation/books/registrations\">Очередь регистрации</a>"
             ),
         ),
         &[],

@@ -389,7 +389,7 @@ pub(super) async fn my_library(
 /// Render the preferred *public* color theme without executing scripts on a
 /// sensitive authenticated page. Cookie bytes never enter HTML: only a static
 /// enum label is substituted after exact matching.
-fn apply_private_library_theme(html: &mut String, headers: &HeaderMap) {
+pub(super) fn apply_private_library_theme(html: &mut String, headers: &HeaderMap) {
     pages::site_theme::apply_cookie(html, headers);
     // The canonical layout contains this asset for public pages, but the
     // private library must not even request it under script-src 'none'.

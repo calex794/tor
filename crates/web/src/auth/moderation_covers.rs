@@ -545,16 +545,14 @@ pub(super) async fn history(
         )
         .expect("String");
     }
-    let html = pages::admin_shell::moderation_layout(
+    let html = pages::admin_shell::moderation_history_layout(
         administrator,
         "/moderation/covers",
         "История обложек",
         "Доступно только модерации сайта.",
         &format!(
-            "<section class=\"me-page moderation-workspace\"><div class=\"container\">
-            <h1>История обложек книги #{book_id}</h1>
-            {withdrawal_form}<ol class=\"admin-record-list\">{entries}</ol><a href=\"/moderation/covers\">Очередь обложек</a>
-            </div></section>"
+            "<h1>История обложек книги #{book_id}</h1>
+            {withdrawal_form}<ol class=\"admin-record-list\">{entries}</ol><a href=\"/moderation/covers\">Очередь обложек</a>"
         ),
     );
     private_response(html, &csrf_cookies)

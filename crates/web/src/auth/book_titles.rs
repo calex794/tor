@@ -59,16 +59,24 @@ pub(super) fn form(id: i64, book: &OwnedBookTitles, csrf: &str) -> String {
 fn render(id: i64, book: &OwnedBookTitles, csrf: &str) -> Html<String> {
     let fields = form(id, book, csrf);
     let content = format!(
-        r#"<section class="section auth-section"><div class="container">
-        <div class="auth-card author-card">
+        r#"<div class="author-editor__panel">
         <h1>Названия книги «{}»</h1>
         <p>Изменения проверяются на повторы во всех названиях книг с тем же языком перевода.
         Совпадение с чужой закрытой книгой не раскрывает её данные.</p>
         {fields}<p><a href="/me/books/{id}/settings">Все настройки книги</a></p>
-        </div></div></section>"#,
+        </div>"#,
         pages::escape_html(&book.title),
     );
-    pages::layout("Названия книги", "Редактирование названий.", &content)
+    pages::private_account_layout(
+        "Названия книги",
+        "Редактирование названий.",
+        &pages::account_workspace(
+            &format!("/me/books/{id}/settings/titles"),
+            csrf,
+            "author-workspace author-editor",
+            &content,
+        ),
+    )
 }
 
 pub(super) async fn edit(

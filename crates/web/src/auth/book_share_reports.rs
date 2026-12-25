@@ -1,6 +1,6 @@
 //! S049: private administrator inbox for reports about shared books.
 //! A site moderator can review Book registration, not chapter or share reports.
-use super::{deny, page, status, ShareState};
+use super::{deny, status, ShareState};
 use axum::{
     extract::{Form, Path, State},
     http::{HeaderMap, StatusCode},
@@ -41,8 +41,7 @@ pub(super) async fn queue(State(s): State<ShareState>, headers: HeaderMap) -> Re
     };
     let (csrf, cookies) = s.cookies.csrf_for_page(&headers);
     let mut body = String::from(
-        r#"<section class="section"><div class="container">
-        <h1>Жалобы на рекомендации книг</h1>
+        r#"<h1>Жалобы на рекомендации книг</h1>
         <p>Только администратор сайта. Решение по сообщению не блокирует книгу,
         автора, покупку или приватные главы автоматически.</p>"#,
     );
@@ -73,8 +72,12 @@ pub(super) async fn queue(State(s): State<ShareState>, headers: HeaderMap) -> Re
         )
         .expect("bounded S049 report markup");
     }
-    body.push_str("</div></section>");
-    page("Проверка жалоб", &body, &cookies)
+    super::admin_page(
+        "/odmen/recommendation-reports",
+        "Проверка жалоб",
+        &body,
+        &cookies,
+    )
 }
 
 pub(super) async fn decide(
