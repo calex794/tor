@@ -88,42 +88,84 @@ pub struct ReleaseFeedPage {
 // The established ordered projection and live publication predicate are shared
 // with R5. The personal filters precede LIMIT and resolve the actor within
 // the same statement. No bodies, private IDs or entitlements are returned.
-const FEED_SQL: &str = concat!(
-    "WITH actor AS MATERIALIZED (
-       SELECT u.id FROM sessions s JOIN users u ON u.id=s.user_id
-       WHERE s.token_hash=$1::bytea AND s.revoked_at IS NULL AND s.expires_at>now()
-         AND u.account_state='active'
-     ), chosen AS MATERIALIZED (
-       SELECT f.book_id,f.chapter_id,f.released_at ",
-    authorized_release!(reader_filter!("$1")),
-    " AND f.released_at<=now()
-      AND (f.released_at,f.book_id,f.chapter_id) <
-          (COALESCE(to_timestamp(($2::bigint / 1000000)::double precision)
-             + ($2::bigint % 1000000)::double precision * interval '1 microsecond',
-             'infinity'::timestamptz),$3::bigint,$4::bigint)
-      AND ($5::text='all'
+// Keep the chronological stream outermost for All; the correlated live
+// check is evaluated before LIMIT, not on a pre-limited candidate set.
+macro_rules! feed_bounds {
+    () => {
+        " AND f.released_at<=now()
+              AND (f.released_at,f.book_id,f.chapter_id) <
+                  (COALESCE(to_timestamp(($2::bigint / 1000000)::double precision)
+                     + ($2::bigint % 1000000)::double precision * interval '1 microsecond',
+                     'infinity'::timestamptz),$3::bigint,$4::bigint)
+"
+    };
+}
+
+macro_rules! all_release_source {
+    () => {
+        concat!(
+            "FROM (SELECT f.book_id,f.chapter_id,f.released_at FROM public.home_release_facts f WHERE true",
+            feed_bounds!(),
+            " ORDER BY f.released_at DESC,f.book_id DESC,f.chapter_id DESC OFFSET 0) f
+JOIN LATERAL (SELECT 1 FROM books b ",
+            authorized_release_live!(),
+            " WHERE ",
+            authorized_release_book!(),
+            reader_filter!("$1"),
+            " OFFSET 0) eligible ON true "
+        )
+    };
+}
+
+macro_rules! personal_release_source {
+    () => {
+        concat!(authorized_release!(reader_filter!("$1")), feed_bounds!())
+    };
+}
+
+macro_rules! feed_sql {
+    ($source:expr, $personal:literal) => {
+        concat!(
+            "WITH actor AS MATERIALIZED (
+               SELECT u.id FROM sessions s JOIN users u ON u.id=s.user_id
+               WHERE s.token_hash=$1::bytea AND s.revoked_at IS NULL AND s.expires_at>now()
+                 AND u.account_state='active'
+             ), chosen AS MATERIALIZED (
+               SELECT f.book_id,f.chapter_id,f.released_at ",
+            $source,
+            $personal,
+            "
+              ORDER BY f.released_at DESC,f.book_id DESC,f.chapter_id DESC LIMIT 25
+             )
+             SELECT b.id,b.title,b.target_language,b.author_name,b.genres,b.tags,b.fandoms,
+               r.chapter_id,c.chapter_no::text AS chapter_no,c.title AS chapter_title,
+               to_char(r.released_at AT TIME ZONE 'UTC','DD.MM.YYYY HH24:MI') AS released_utc,
+               (extract(epoch FROM r.released_at)*1000000)::bigint AS micros,
+               auth.authenticated,
+               EXISTS(SELECT 1 FROM reader_book_positions p JOIN actor a ON a.id=p.user_id
+                      WHERE p.book_id=r.book_id) AS reading,
+               EXISTS(SELECT 1 FROM reader_library_items l JOIN actor a ON a.id=l.user_id
+                      WHERE l.book_id=r.book_id) AS saved
+             FROM (SELECT EXISTS(SELECT 1 FROM actor) AS authenticated) auth
+             LEFT JOIN chosen r ON true
+             LEFT JOIN books b ON b.id=r.book_id
+             LEFT JOIN chapters c ON c.id=r.chapter_id AND c.book_id=r.book_id
+             ORDER BY r.released_at DESC,r.book_id DESC,r.chapter_id DESC"
+        )
+    };
+}
+
+const ALL_FEED_SQL: &str = feed_sql!(all_release_source!(), "");
+const PERSONAL_FEED_SQL: &str = feed_sql!(
+    personal_release_source!(),
+    "AND ($5::text='all'
         OR ($5='saved' AND EXISTS (
           SELECT 1 FROM reader_library_items l JOIN actor a ON a.id=l.user_id
           WHERE l.book_id=f.book_id))
         OR ($5='reading' AND EXISTS (
           SELECT 1 FROM reader_book_positions p JOIN actor a ON a.id=p.user_id
           WHERE p.book_id=f.book_id)))
-      ORDER BY f.released_at DESC,f.book_id DESC,f.chapter_id DESC LIMIT 25
-     )
-     SELECT b.id,b.title,b.target_language,b.author_name,b.genres,b.tags,b.fandoms,
-       r.chapter_id,c.chapter_no::text AS chapter_no,c.title AS chapter_title,
-       to_char(r.released_at AT TIME ZONE 'UTC','DD.MM.YYYY HH24:MI') AS released_utc,
-       (extract(epoch FROM r.released_at)*1000000)::bigint AS micros,
-       auth.authenticated,
-       EXISTS(SELECT 1 FROM reader_book_positions p JOIN actor a ON a.id=p.user_id
-              WHERE p.book_id=r.book_id) AS reading,
-       EXISTS(SELECT 1 FROM reader_library_items l JOIN actor a ON a.id=l.user_id
-              WHERE l.book_id=r.book_id) AS saved
-     FROM (SELECT EXISTS(SELECT 1 FROM actor) AS authenticated) auth
-     LEFT JOIN chosen r ON true
-     LEFT JOIN books b ON b.id=r.book_id
-     LEFT JOIN chapters c ON c.id=r.chapter_id AND c.book_id=r.book_id
-     ORDER BY r.released_at DESC,r.book_id DESC,r.chapter_id DESC"
+"
 );
 
 impl PgShowcases {
@@ -144,12 +186,20 @@ impl PgShowcases {
             .execute(&mut *tx)
             .await
             .map_err(|_| SearchError::Unavailable)?;
-        let rows = sqlx::query(FEED_SQL)
+        let sql = match filter {
+            ReleaseFeedFilter::All => ALL_FEED_SQL,
+            ReleaseFeedFilter::Saved | ReleaseFeedFilter::Reading => PERSONAL_FEED_SQL,
+        };
+        let query = sqlx::query(sql)
             .bind(self.session_digest.as_ref().map(|digest| digest.as_slice()))
             .bind(before.map(|cursor| cursor.micros))
             .bind(before.map_or(i64::MAX, |cursor| cursor.book_id))
-            .bind(before.map_or(i64::MAX, |cursor| cursor.chapter_id))
-            .bind(filter.key())
+            .bind(before.map_or(i64::MAX, |cursor| cursor.chapter_id));
+        let query = match filter {
+            ReleaseFeedFilter::All => query,
+            ReleaseFeedFilter::Saved | ReleaseFeedFilter::Reading => query.bind(filter.key()),
+        };
+        let rows = query
             .fetch_all(&mut *tx)
             .await
             .map_err(|_| SearchError::Unavailable)?;
@@ -219,6 +269,24 @@ impl PgShowcases {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn all_query_omits_personal_filter_but_keeps_live_guards() {
+        assert!(!ALL_FEED_SQL.contains("$5"));
+        assert!(PERSONAL_FEED_SQL.contains("$5"));
+        for sql in [ALL_FEED_SQL, PERSONAL_FEED_SQL] {
+            for guard in [
+                "rec_book_preferences",
+                "rec_topic_preferences",
+                "chapter_publications",
+                "s.revoked_at IS NULL",
+                "f.released_at,f.book_id,f.chapter_id",
+                "LIMIT 25",
+            ] {
+                assert!(sql.contains(guard), "missing {guard}");
+            }
+        }
+    }
 
     #[test]
     fn cursor_is_bounded_and_round_trips_microseconds() {
