@@ -76,5 +76,104 @@ pair() {
 pair 15min --minutes 15 0 1
 pair hourly --hours 1 3600 1
 pair daily --hours 24 86400 1
+# Compare only the two daily summaries, never add their overlapping totals.
+# Keep the independent reports even when one side has failed or is stale.
+if python3 -I - "$output" "$stage/daily-pair.json" "$end" <<'PYPAIR'
+from datetime import datetime
+import json
+from pathlib import Path
+import sys
+
+root, dest, generated = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3]
+report = {
+    "schema": "tor.security_log_pair.v1",
+    "generated_at": generated,
+    "state": "unavailable",
+    "note": ("Matching aggregates do not prove complete logs. Empty minutes may "
+             "be idle. A missing earlier observation is not proof of data loss. "
+             "Never add overlapping EDGE and SECURITY request counts."),
+}
+
+def read(name, schema):
+    path = root / name
+    with path.open("rb") as stream:
+        raw = stream.read(8 * 1024 * 1024 + 1)
+    if len(raw) > 8 * 1024 * 1024:
+        raise ValueError("report size")
+    data = json.loads(raw)
+    if data["schema"] != schema or data["minutes"] != 1440:
+        raise ValueError("report schema")
+    return data
+
+def count(n):
+    if type(n) is not int or n < 0:
+        raise ValueError("counter")
+    return n
+
+def side(data):
+    c = data["coverage"]
+    return {
+        "from_utc": datetime.fromisoformat(c["from_utc"]).isoformat(),
+        "to_utc": datetime.fromisoformat(c["to_utc"]).isoformat(),
+        "requests": count(data["requests"]),
+        "invalid_lines": count(data["invalid_lines"]),
+        "input_files": count(c["input_files"]),
+        "observed_before_start": c["observed_before_start"],
+        "input_truncated_by_report": c["input_truncated_by_report"],
+        "empty_minutes": len(c["empty_full_minutes_utc"]),
+    }
+
+def minutes(data):
+    rows = data["per_minute"]
+    by_minute = {datetime.fromisoformat(row["minute_utc"]).isoformat():
+                 count(row["requests"]) for row in rows}
+    if len(by_minute) != len(rows) or sum(by_minute.values()) != data["requests"]:
+        raise ValueError("minute totals")
+    return by_minute
+
+try:
+    edge = read("daily-edge.json", "tor.edge_report.v2")
+    security = read("daily-report.json", "tor.security_intelligence.v1")
+    a, b = side(edge), side(security)
+    report.update(edge=a, security=b)
+    if (a["from_utc"], a["to_utc"]) != (b["from_utc"], b["to_utc"]):
+        report["state"] = "different_windows"
+    else:
+        left, right = minutes(edge), minutes(security)
+        differences = [(m, left.get(m, 0) - right.get(m, 0))
+                       for m in sorted(left.keys() | right.keys())
+                       if left.get(m, 0) != right.get(m, 0)]
+        codes = set(edge["statuses"]) | set(security["statuses"])
+        status_delta = {code: count(edge["statuses"].get(code, 0))
+                              - count(security["statuses"].get(code, 0))
+                        for code in sorted(codes)}
+        status_delta = {code: n for code, n in status_delta.items() if n}
+        report.update(
+            state="matched_observed_aggregates",
+            edge_minus_security=a["requests"] - b["requests"],
+            status_delta=status_delta,
+            different_minutes=len(differences),
+            first_different_minute=differences[0][0] if differences else None,
+            last_different_minute=differences[-1][0] if differences else None,
+            edge_excess=sum(max(n, 0) for _, n in differences),
+            security_excess=sum(max(-n, 0) for _, n in differences),
+        )
+        if (differences or status_delta or report["edge_minus_security"]
+                or a["invalid_lines"] or b["invalid_lines"]
+                or not a["observed_before_start"] or not b["observed_before_start"]
+                or a["input_truncated_by_report"] or b["input_truncated_by_report"]):
+            report["state"] = "partial_or_different"
+except (OSError, ValueError, KeyError, TypeError):
+    report["state"] = "unavailable"
+with dest.open("x", encoding="utf-8") as out:
+    json.dump(report, out, sort_keys=True, indent=2)
+    out.write("\n")
+PYPAIR
+then
+    mv -fT -- "$stage/daily-pair.json" "$output/daily-pair.json"
+else
+    printf '%s\n' "TOR_SECURITY_REPORT_PAIR_FAILED" >&2
+    result=2
+fi
 pair weekly --hours 168 86400 7
 exit "$result"

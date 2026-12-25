@@ -57,8 +57,17 @@ assert Path(a[a.index('--file') + 1]).is_file()
 if os.environ.get('TEST_EMPTY_WARNING') == a[0]:
     sys.exit(1)
 unit = '--hours' if '--hours' in a else '--minutes'
+end = a[a.index('--at') + 1]
+count = int(os.environ.get('TEST_EDGE_COUNT', '10')) if a[0] == 'edge' else 10
 print(json.dumps({'command': a[0], 'unit': unit, 'length': a[a.index(unit) + 1],
-                  'end': a[a.index('--at') + 1], 'args': a}))
+                  'end': end, 'args': a,
+                  'schema': 'tor.edge_report.v2' if a[0] == 'edge' else 'tor.security_intelligence.v1',
+                  'minutes': 1440, 'requests': count, 'invalid_lines': 0,
+                  'coverage': {'from_utc': '2026-12-24T00:00:00+00:00', 'to_utc': end,
+                               'input_files': 2, 'observed_before_start': True,
+                               'input_truncated_by_report': False, 'empty_full_minutes_utc': []},
+                  'statuses': {'200': count},
+                  'per_minute': [{'minute_utc': '2026-12-24T00:00:00+00:00', 'requests': count}]}))
 sys.exit(int(os.environ.get('TEST_REPORT_WARNING') == a[0]))
 """)
         self.executable("curl", """#!/usr/bin/env python3
@@ -155,6 +164,11 @@ Path(a[a.index('--output') + 1]).write_bytes(Path(os.environ['TEST_CANDIDATE']).
                 self.assertEqual(args[args.index("--file") + 1], str(self.logs / stem))
                 ends.add(report["end"])
         self.assertEqual(len(ends), 1)
+        paired = json.loads((self.output / "daily-pair.json").read_text())
+        self.assertEqual(paired["state"], "matched_observed_aggregates")
+        self.assertEqual(paired["edge_minus_security"], 0)
+        self.assertEqual(paired["different_minutes"], 0)
+        self.assertEqual((self.output / "daily-pair.json").stat().st_mode & 0o777, 0o600)
         path = self.output / "daily-report.json"
         path.write_text("last-success")
         result = self.run_script("report.sh", self.binary, self.logs, self.output, self.active,
@@ -166,6 +180,19 @@ Path(a[a.index('--output') + 1]).write_bytes(Path(os.environ['TEST_CANDIDATE']).
         self.assertEqual(result.returncode, 1)
         self.assertEqual(json.loads(path.read_text())["command"], "report")
 
+    def test_daily_pair_reports_disagreement_without_adding_counts(self):
+        result = self.run_script("report.sh", self.binary, self.logs, self.output,
+                                 self.active, TEST_EDGE_COUNT="72")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        pair = json.loads((self.output / "daily-pair.json").read_text())
+        self.assertEqual(pair["state"], "partial_or_different")
+        self.assertEqual(pair["edge_minus_security"], 62)
+        self.assertEqual(pair["status_delta"], {"200": 62})
+        self.assertEqual(pair["different_minutes"], 1)
+        self.assertEqual(pair["edge_excess"], 62)
+        self.assertEqual(pair["security_excess"], 0)
+        self.assertNotIn("total", pair)
+
     def test_scheduled_windows_are_independent(self):
         # A fixed UTC time avoids depending on crossing an hour boundary.
         self.executable("date", """#!/bin/sh
@@ -174,8 +201,10 @@ if [ "$1" = "+%s" ]; then echo 1800000001; else exec /bin/date "$@"; fi
         args = ("report.sh", self.binary, self.logs, self.output, self.active, "--scheduled")
         result = self.run_script(*args)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(len(list(self.output.glob("*.json"))), 8)
+        self.assertEqual(len(list(self.output.glob("*.json"))), 9)
         for path in self.output.glob("*.json"):
+            if path.name == "daily-pair.json":
+                continue
             report = json.loads(path.read_text())
             self.assertEqual(report["args"].count("--previous"), 2 if "weekly" in path.name else 1)
             path.write_text("prior")
@@ -184,6 +213,9 @@ if [ "$1" = "+%s" ]; then echo 1800000001; else exec /bin/date "$@"; fi
         result = self.run_script(*args)
         self.assertEqual(result.returncode, 0, result.stderr)
         for path in self.output.glob("*.json"):
+            if path.name == "daily-pair.json":
+                self.assertEqual(json.loads(path.read_text())["state"], "unavailable")
+                continue
             updated = path.name.startswith("15min") or path.name == "hourly-edge.json"
             self.assertEqual(path.read_text() != "prior", updated)
         before = (self.output / "15min-report.json").read_bytes()
