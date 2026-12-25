@@ -89,16 +89,21 @@ module.exports = async (browser, base, out) => {
       assert.equal((await guest.request.get(base + '/odmen/security/traffic')).status(), 401);
       await page.goto(base + '/');
       await page.getByRole('button',{name:'Поддержка',exact:true}).click();
-      await page.locator('[data-support-input]').fill('Виджет ' + name);
+      await page.locator('[data-support-input]').fill('Коротко');
+      assert.equal(await page.locator('[data-support-submit]').isDisabled(),true);
+      await page.locator('[data-support-input]').fill('а' + ' '.repeat(100) + 'б');
+      assert.equal(await page.locator('[data-support-submit]').isDisabled(),true);
+      const widgetBody = 'Виджет ' + name + ' — подробное описание проблемы для проверки службы поддержки.';
+      await page.locator('[data-support-input]').fill(widgetBody);
       await page.locator('[data-support-submit]').click();
-      await page.locator('[data-support-messages]').getByText('Виджет ' + name,{exact:true}).waitFor();
+      await page.locator('[data-support-messages]').getByText(widgetBody,{exact:true}).waitFor();
       await page.getByRole('button',{name:'Закрыть',exact:true}).click();
 
       await page.getByRole('link',{name:'Поддержка',exact:true}).click();
       await page.waitForURL('**/support');
       assert((await page.locator('main').innerText()).includes('30 дней'));
       const marker = 'SUPPORT-PRIVATE-' + name;
-      await page.getByLabel('Ваше сообщение',{exact:true}).fill(marker + '\n<script>window.supportXss=1</script>');
+      await page.getByLabel('Ваше сообщение',{exact:true}).fill(marker + ' — подробное описание проблемы для проверки службы поддержки.\n<script>window.supportXss=1</script>');
       await page.getByRole('button',{name:'Отправить сообщение',exact:true}).click();
       await page.waitForURL('**/support');
       assert((await page.locator('#support-messages').innerText()).includes(marker));

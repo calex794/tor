@@ -149,12 +149,27 @@ async fn e_11_http_guest_claim_and_live_admin_boundaries() {
     let guest = issued(&widget);
     let payload: serde_json::Value = serde_json::from_str(&text(widget).await).unwrap();
     let csrf = payload["csrf_token"].as_str().unwrap();
-    let chat = payload["conversation_id"]
-        .as_str()
-        .unwrap()
-        .parse::<i64>()
+    assert!(payload["conversation_id"].is_null());
+    let capability = guest
+        .split("; ")
+        .find_map(|c| c.strip_prefix("tor-dev-support="))
         .unwrap();
-    let form = format!("csrf_token={csrf}&body=PRIVATE%20%3Cscript%3E&client_message_id=one");
+    let guest_hash = session_token_digest(&format!("tor-support:{capability}"));
+    for path in ["/support", "/support/widget", "/support/messages?after_id=0", "/api/v1/support/tickets"] {
+        assert_eq!(call(&app, "GET", path, &guest, "", ORIGIN).await.status(), StatusCode::OK);
+    }
+    for body in ["", "%20%20%20", "short", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"] {
+        let invalid = format!("csrf_token={csrf}&body={body}");
+        assert_eq!(call(&app, "POST", "/support/messages", &guest, &invalid, ORIGIN).await.status(), StatusCode::BAD_REQUEST);
+    }
+    assert_eq!(
+        json_call(&app, &guest, csrf, &"Q".repeat(43), r#"{"message":"short"}"#).await.status(),
+        StatusCode::BAD_REQUEST
+    );
+    let empty: i64 = sqlx::query_scalar("SELECT count(*) FROM support_conversations WHERE guest_identity_hash=$1")
+        .bind(guest_hash.as_slice()).fetch_one(&pool).await.unwrap();
+    assert_eq!(empty, 0, "GET and rejected sends must not create support tickets");
+    let form = format!("csrf_token={csrf}&body=PRIVATE%20%3Cscript%3E%20Detailed%20description%20of%20the%20problem%20for%20support%20testing&client_message_id=one");
     assert_eq!(
         call(
             &app,
@@ -202,6 +217,9 @@ async fn e_11_http_guest_claim_and_live_admin_boundaries() {
             StatusCode::SEE_OTHER
         );
     }
+    let persisted = call(&app, "GET", "/support/widget", &guest, "", ORIGIN).await;
+    let persisted: serde_json::Value = serde_json::from_str(&text(persisted).await).unwrap();
+    let chat = persisted["conversation_id"].as_str().unwrap().parse::<i64>().unwrap();
     let page = text(call(&app, "GET", "/support", &guest, "", ORIGIN).await).await;
     assert!(page.contains("PRIVATE &lt;script&gt;"));
     assert!(!page.contains("PRIVATE <script>"));
@@ -393,7 +411,7 @@ async fn e_11_http_guest_claim_and_live_admin_boundaries() {
     .contains("ADMIN ANSWER"));
     // Preserve existing user history while claiming the same guest transcript.
     let prior = format!(
-        "csrf_token={}&body=EXISTING%20HISTORY&client_message_id=one",
+        "csrf_token={}&body=EXISTING%20HISTORY%20Detailed%20description%20of%20the%20problem%20for%20support%20testing&client_message_id=one",
         tokens[0]
     );
     assert_eq!(
@@ -454,7 +472,7 @@ async fn e_11_http_guest_claim_and_live_admin_boundaries() {
         &sessions[0],
         &tokens[0],
         &key,
-        r#"{"message":"JSON support"}"#,
+        r#"{"message":"JSON support: a detailed description of the problem for support testing."}"#,
     )
     .await;
     assert_eq!(first.status(), StatusCode::OK);
@@ -464,7 +482,7 @@ async fn e_11_http_guest_claim_and_live_admin_boundaries() {
         &sessions[0],
         &tokens[0],
         &key,
-        r#"{"message":"JSON support"}"#,
+        r#"{"message":"JSON support: a detailed description of the problem for support testing."}"#,
     )
     .await;
     let again: serde_json::Value = serde_json::from_str(&text(again).await).unwrap();
@@ -478,7 +496,7 @@ async fn e_11_http_guest_claim_and_live_admin_boundaries() {
             &sessions[0],
             &tokens[0],
             &key,
-            r#"{"message":"different"}"#
+            r#"{"message":"different: another detailed description of the problem for support testing."}"#
         )
         .await
         .status(),

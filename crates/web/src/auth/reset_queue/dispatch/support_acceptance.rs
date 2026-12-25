@@ -63,7 +63,7 @@ pub(crate) async fn exercise_support_worker(
         guest: None,
     };
     service
-        .send(&requester, "PRIVATE question", None)
+        .send(&requester, "PRIVATE question — подробное описание проблемы для проверки службы поддержки.", None)
         .await
         .unwrap();
     let chat = service
