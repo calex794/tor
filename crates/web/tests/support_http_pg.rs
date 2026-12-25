@@ -150,7 +150,7 @@ async fn e_11_http_guest_claim_and_live_admin_boundaries() {
     let payload: serde_json::Value = serde_json::from_str(&text(widget).await).unwrap();
     let csrf = payload["csrf_token"].as_str().unwrap();
     assert!(payload["conversation_id"].is_null());
-    draft::assert_no_empty_ticket(&app, &pool, &guest, csrf).await;
+    draft::assert_no_empty_ticket(&app, &url, &guest, csrf).await;
     let form = format!("csrf_token={csrf}&body=PRIVATE%20%3Cscript%3E%20Detailed%20description%20of%20the%20problem%20for%20support%20testing&client_message_id=one");
     assert_eq!(
         call(
