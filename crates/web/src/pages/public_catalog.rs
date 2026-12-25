@@ -1,5 +1,5 @@
 //! The original NEwBOO public catalogue layout, sourced from real TOR read data.
-use super::{escape_html, layout, layout_with_support_widget};
+use super::{escape_html, layout_with_seo, layout_with_support_widget, seo_head};
 use axum::response::Html;
 use std::{collections::HashSet, fmt::Write};
 use tor_search::domain::{
@@ -248,11 +248,8 @@ pub fn catalog(books: &[PublicBookCard]) -> Html<String> {
         .replace("<!--SEARCH_CORRECTION-->", "")
         .replace("<!--PAGINATION-->", "")
         .replace("<!--CATALOG_VIEW-->", "auto");
-    layout(
-        "Каталог",
-        "Опубликованные книги и переводы на Пандаолейт.",
-        &content,
-    )
+    let description = "Опубликованные книги и переводы на Пандаолейт.";
+    layout_with_seo("Каталог", description, &content, &seo_head::catalog_head(description))
 }
 
 pub(super) fn encode_search_term(value: &str) -> String {
@@ -353,11 +350,8 @@ pub fn catalog_search_observed(
         .replace("<!--ACTIVE_FILTERS-->", &format!("{active_filters}{count_markup}"))
         .replace("<!--PAGINATION-->", &pagination)
         .replace("<!--CATALOG_VIEW-->", &escape_html(display.view.unwrap_or("auto")));
-    layout(
-        "Каталог",
-        "Поиск опубликованных книг на Пандаолейт.",
-        &content,
-    )
+    let description = "Поиск опубликованных книг на Пандаолейт.";
+    layout_with_seo("Каталог", description, &content, &seo_head::catalog_head(description))
 }
 
 #[cfg(test)]

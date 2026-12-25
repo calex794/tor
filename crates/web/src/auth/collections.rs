@@ -1,7 +1,7 @@
 //! S009: browser collection management. A collection is never a paid entitlement.
 use crate::{
     auth_cookies::{private_response, CookiePolicy},
-    pages::{escape_html, layout},
+    pages::{escape_html, layout, layout_with_seo, seo_head},
 };
 use axum::{
     extract::{DefaultBodyLimit, Form, Path, Query, State},
@@ -145,7 +145,10 @@ fn denied(code: StatusCode) -> Response {
     private_response(code, &[])
 }
 fn page(title: &str, body: &str, cookies: &[String]) -> Response {
-    let mut response = private_response(layout(title, "Подборки книг", body), cookies);
+    collection_response(layout(title, "Подборки книг", body), cookies)
+}
+fn collection_response(html: axum::response::Html<String>, cookies: &[String]) -> Response {
+    let mut response = private_response(html, cookies);
     response.headers_mut().insert(
         "x-robots-tag",
         HeaderValue::from_static("noindex, nofollow, noarchive"),
@@ -210,19 +213,38 @@ async fn detail(
         Err(error) => return failed(error),
     };
     let (csrf, cookies) = s.cookies.csrf_for_page(&h);
-    page(
-        "Подборка книг",
-        &detail_page::detail_html(
-            &detail,
-            &appearance,
-            &csrf,
-            q,
-            &candidates,
-            viewer,
-            feedback.as_ref(),
-        ),
-        &cookies,
-    )
+    let body = detail_page::detail_html(
+        &detail,
+        &appearance,
+        &csrf,
+        q,
+        &candidates,
+        viewer,
+        feedback.as_ref(),
+    );
+    // Never use an owner's private collection metadata or candidate list in the head.
+    if detail.collection.visibility == "public" {
+        let cover = detail.books.iter().take(5).find_map(|book| {
+            appearance
+                .cover_book_ids
+                .contains(&book.id)
+                .then(|| u64::try_from(book.id).ok())
+                .flatten()
+        });
+        if let Ok(id) = u64::try_from(detail.collection.id) {
+            let description = if detail.collection.description.trim().is_empty() {
+                "Публичная подборка книг на Пандаолейт."
+            } else {
+                &detail.collection.description
+            };
+            let head = seo_head::collection_head(id, &detail.collection.title, description, cover);
+            return collection_response(
+                layout_with_seo("Подборка книг", description, &body, &head),
+                &cookies,
+            );
+        }
+    }
+    page("Подборка книг", &body, &cookies)
 }
 async fn create(
     State(s): State<CollectionState>,

@@ -48,6 +48,10 @@ pub(crate) async fn android_icon() -> Response {
     asset("image/png", include_bytes!("../assets/brand/icon-192.png"))
 }
 
+pub(crate) async fn social_preview() -> Response {
+    asset("image/png", include_bytes!("../assets/brand/social-preview.png"))
+}
+
 pub(crate) async fn manifest() -> Response {
     asset(
         "application/manifest+json; charset=utf-8",
@@ -100,6 +104,32 @@ mod tests {
             serde_json::from_slice(include_bytes!("../assets/brand/site.webmanifest"))
                 .expect("valid site manifest");
         assert_eq!(manifest["icons"][0]["sizes"], "192x192");
+    }
+
+    #[tokio::test]
+    async fn social_preview_is_a_small_public_png_with_head_support() {
+        let app = Router::new().route("/assets/brand/social-preview.png", get(social_preview));
+        for method in ["GET", "HEAD"] {
+            let response = app.clone().oneshot(
+                Request::builder()
+                    .method(method)
+                    .uri("/assets/brand/social-preview.png")
+                    .body(Body::empty())
+                    .unwrap()
+            ).await.unwrap();
+            assert_eq!(response.status(), StatusCode::OK);
+            assert_eq!(response.headers()[header::CONTENT_TYPE], "image/png");
+            assert_eq!(response.headers()[header::CACHE_CONTROL], "public, max-age=86400");
+            assert_eq!(response.headers()[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
+            let body = to_bytes(response.into_body(), 128 * 1024).await.unwrap();
+            if method == "GET" {
+                assert!(body.len() < 64 * 1024);
+                let png = image::load_from_memory_with_format(&body, image::ImageFormat::Png).unwrap();
+                assert_eq!((png.width(), png.height()), (1200, 630));
+            } else {
+                assert!(body.is_empty());
+            }
+        }
     }
 
     #[test]
