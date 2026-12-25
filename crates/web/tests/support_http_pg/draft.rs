@@ -1,11 +1,6 @@
 use super::*;
 
-pub(super) async fn assert_no_empty_ticket(
-    app: &Router,
-    url: &str,
-    guest: &str,
-    csrf: &str,
-) {
+pub(super) async fn assert_no_empty_ticket(app: &Router, url: &str, guest: &str, csrf: &str) {
     let capability = guest
         .split("; ")
         .find_map(|c| c.strip_prefix("tor-dev-support="))
