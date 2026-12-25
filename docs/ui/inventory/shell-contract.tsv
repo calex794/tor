@@ -33,7 +33,7 @@ GET /me/books/{id}/chapters/import	account	/me/books	Signed-in account or author
 GET /me/books/{id}/chapters/new	account	/me/books	Signed-in account or author workspace; must retain account navigation.
 GET /me/books/{id}/description	account	/me/books	Signed-in account or author workspace; must retain account navigation.
 GET /me/books/{id}/issues	account	/me/books	Signed-in account or author workspace; must retain account navigation.
-GET /me/books/{id}/preview	task	/me/books/{id}|/books/{id}	Book preview uses the book presentation, not management navigation.
+GET /me/books/{id}/preview	task	/mail	Private mail destination exposes only the actor-authorized title; return to correspondence, never owner tools.
 GET /me/books/{id}/rate	task	/books/{id}	Reader rating form, not author management.
 GET /me/books/{id}/recommendations	account	/me/books	Signed-in account or author workspace; must retain account navigation.
 GET /me/books/{id}/registration-status	account	/me/books	Signed-in account or author workspace; must retain account navigation.

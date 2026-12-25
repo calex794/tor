@@ -201,7 +201,14 @@ async function testViewport(browser, buyer, viewport) {
     await page.getByRole("link", { name: "Перейти в библиотеку" }).click();
     await page.waitForURL("**/me/library");
     assert.equal(new URL(page.url()).pathname, "/me/library");
-    await page.getByRole("link", { name: "Мои приобретения", exact: true }).click();
+    const acquisitions = page.locator('.library-quick-links a[href="/me/purchases"]');
+    assert.equal(await acquisitions.count(), 1);
+    if (page.viewportSize().width <= 800) {
+      assert(await acquisitions.isHidden(), "mobile library navigation must start collapsed");
+      assert(await page.locator('.library-account-back[href="/me"]').isVisible());
+      await page.locator('label[for="library-workspace-nav-toggle"]').click();
+    }
+    await acquisitions.click();
     await page.waitForURL("**/me/purchases");
     await checkAcquisitions(page, viewport);
     for (let index = 0; index < fixture.chapters.length; index++) {
