@@ -160,8 +160,7 @@ pub(super) async fn queue(
     };
     let (csrf, cookies) = s.cookies.csrf_for_page(&headers);
     let mut body = String::from(
-        r#"<section class="section"><div class="container">
-        <h1>Жалобы на книги и комментарии</h1>
+        r#"<h1>Жалобы на книги и комментарии</h1>
         <p>Только администратор сайта рассматривает жалобы на книги и комментарии.
         Решение по жалобе само по себе не скрывает контент.</p>"#,
     );
@@ -235,8 +234,13 @@ pub(super) async fn queue(
         )
         .expect("bounded S049 history cursor");
     }
-    body.push_str("</section></div></section>");
-    page("Рассмотрение жалоб на книги", &body, &cookies)
+    body.push_str("</section>");
+    super::admin_page(
+        "/odmen/book-reports",
+        "Рассмотрение жалоб на книги",
+        &body,
+        &cookies,
+    )
 }
 
 pub(super) async fn decide(

@@ -44,7 +44,7 @@ pub(super) fn workspace(
         <div class="library-v10__layout">
         <aside class="library-v10__sidebar" aria-label="Меню библиотеки">
         <a class="ui-button ui-button--ghost library-account-back" href="/me"><span aria-hidden="true">←</span> Личный кабинет</a>
-        <input class="workspace-nav-toggle__input" type="checkbox" id="library-workspace-nav-toggle" aria-label="Показать разделы библиотеки" aria-controls="library-workspace-nav" checked>
+        <input class="workspace-nav-toggle__input" type="checkbox" id="library-workspace-nav-toggle" aria-label="Показать разделы библиотеки" aria-controls="library-workspace-nav">
         <label class="workspace-nav-toggle__label" for="library-workspace-nav-toggle"><span class="workspace-nav-toggle__current">{title}</span><span class="workspace-nav-toggle__action">Разделы</span></label>
         <div class="library-v10__nav-body" id="library-workspace-nav">
         <nav class="library-tabs" aria-label="Разделы библиотеки">{nav}</nav>

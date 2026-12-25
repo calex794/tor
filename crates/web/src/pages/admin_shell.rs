@@ -22,6 +22,19 @@ const GROUPS: &[NavGroup] = &[
         ],
     },
     NavGroup {
+        title: "Жалобы и апелляции",
+        icon: "M4 4h16v12H9l-5 5V4 M8 8h8 M8 12h5",
+        links: &[
+            ("/odmen/book-reports", "Жалобы на книги"),
+            ("/odmen/book-comment-appeals", "Апелляции по книгам"),
+            ("/odmen/free-comment-reports", "Жалобы: бесплатные главы"),
+            ("/odmen/free-comment-appeals", "Апелляции: бесплатные главы"),
+            ("/odmen/paid-comment-reports", "Жалобы: платные главы"),
+            ("/odmen/paid-comment-appeals", "Апелляции: платные главы"),
+            ("/odmen/recommendation-reports", "Жалобы на рекомендации"),
+        ],
+    },
+    NavGroup {
         title: "Пользователи",
         icon: "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2 M9 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8 M22 21v-2a4 4 0 0 0-3-3.87 M16 3.13a4 4 0 0 1 0 7.75",
         links: &[
@@ -43,6 +56,7 @@ const GROUPS: &[NavGroup] = &[
         icon: "M3 17l6-6 4 4 8-8 M15 7h6v6",
         links: &[
             ("/odmen/recommendations", "Рекомендации"),
+            ("/odmen/recommendations/manage", "Ручные связи книг"),
             ("/odmen/promotion/editorial", "Редакционное продвижение"),
             ("/odmen/promotion/home", "Настройки книжной витрины"),
             ("/odmen/surprises", "Сюрпризы"),

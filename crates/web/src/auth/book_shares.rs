@@ -187,6 +187,18 @@ fn page(title: &str, body: &str, cookies: &[String]) -> Response {
     private_page(layout(title, "Рекомендации книг друзей", body), cookies)
 }
 
+// Call only after the existing administrator repository gate.
+fn admin_page(active: &str, title: &str, body: &str, cookies: &[String]) -> Response {
+    private_page(
+        layout(
+            title,
+            "Администрирование",
+            &crate::pages::admin_shell::render(active, body),
+        ),
+        cookies,
+    )
+}
+
 fn private_page(html: Html<String>, cookies: &[String]) -> Response {
     let mut response = private_response(html, cookies);
     response.headers_mut().insert(

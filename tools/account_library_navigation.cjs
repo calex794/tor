@@ -14,18 +14,25 @@ module.exports = async function accountLibraryNavigation(page, base, label) {
   };
   const libraryNav = page.getByRole('navigation', {name:'Разделы библиотеки', exact:true});
   const back = page.locator('.library-account-back[href="/me"]');
-  const friends = libraryNav.getByRole('link', {name:'Рекомендации друзей', exact:true});
+  const friends = page.locator('.library-tabs a[href="/library/shared"]');
+  const toggle = page.locator('label[for="library-workspace-nav-toggle"]');
+  const mobile = page.viewportSize().width<=800;
+  const openMenu = async () => {
+    if (mobile && !await libraryNav.isVisible()) await toggle.click();
+    assert(await libraryNav.isVisible(),label+': library navigation missing');
+  };
   const start = await assertShellGeometry(page,label+'/library','.library-shell');
   const side = await box('.library-v10__sidebar'), main = await box('.library-v10__main');
   assert(await back.isVisible(),label+': account return hidden');
-  assert(await friends.isVisible(),label+': friend tab hidden');
-  if (page.viewportSize().width<=800) {
-    await page.locator('label[for="library-workspace-nav-toggle"]').click();
+  if (mobile) {
+    assert(!await libraryNav.isVisible(),label+': mobile nav must start collapsed');
+    await openMenu();
+    assert(await friends.isVisible(),label+': friend tab hidden after expansion');
+    await toggle.click();
     assert(!await libraryNav.isVisible(),label+': mobile nav did not collapse');
     assert(await back.isVisible(),label+': mobile return hidden when collapsed');
-    await page.locator('label[for="library-workspace-nav-toggle"]').click();
-    assert(await libraryNav.isVisible(),label+': mobile nav did not expand');
   }
+  await openMenu();
   await friends.click();
   await page.waitForURL('**/library/shared');
   await assertShellGeometry(page,label+'/friends','.library-shell',start);
@@ -39,6 +46,7 @@ module.exports = async function accountLibraryNavigation(page, base, label) {
   await page.waitForURL('**/me/library');
   const packages=page.locator('.library-quick-links a[href="/me/library/layers"]');
   if (await packages.count()) {
+    await openMenu();
     await packages.click();
     await page.waitForURL('**/me/library/layers');
     await assertShellGeometry(page,label+'/packages','.library-shell',start);

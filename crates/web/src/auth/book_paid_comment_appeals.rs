@@ -87,8 +87,7 @@ pub(super) async fn queue(State(s): State<ShareState>, headers: HeaderMap) -> Re
     };
     let (csrf, cookies) = s.cookies.csrf_for_page(&headers);
     let mut body = String::from(
-        r#"<section class="section"><div class="container">
-        <h1>Апелляции по комментариям платных глав</h1>
+        r#"<h1>Апелляции по комментариям платных глав</h1>
         <p>Только администратор, не принимавший исходного решения.
         Восстановление влияет лишь на видимость комментария, не на платную редакцию и права чтения.</p>
         <p><a href="/odmen/paid-comment-reports">К очереди жалоб</a></p>"#,
@@ -120,8 +119,12 @@ pub(super) async fn queue(State(s): State<ShareState>, headers: HeaderMap) -> Re
         )
         .expect("bounded administrator paid-appeal queue");
     }
-    body.push_str("</div></section>");
-    page("Апелляции по платным комментариям", &body, &cookies)
+    super::admin_page(
+        "/odmen/paid-comment-appeals",
+        "Апелляции по платным комментариям",
+        &body,
+        &cookies,
+    )
 }
 
 pub(super) async fn decide(

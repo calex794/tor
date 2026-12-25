@@ -160,7 +160,8 @@ fn ui13_library_header_shows_actions_without_decorative_copy() {
     assert!(html.contains("<!--LIBRARY_DISPLAY_CONTROLS-->"));
     assert!(html.contains("library-account-back\" href=\"/me\""));
     assert!(html.contains("id=\"library-workspace-nav-toggle\""));
-    assert!(html.contains("aria-controls=\"library-workspace-nav\" checked"));
+    assert!(html.contains("aria-controls=\"library-workspace-nav\""));
+    assert!(!html.contains("aria-controls=\"library-workspace-nav\" checked"));
     assert!(html.contains("class=\"library-v10__results\""));
 }
 
