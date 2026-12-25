@@ -19,14 +19,27 @@ class BinarySizeLabTests(unittest.TestCase):
                      "CARGO_PROFILE_RELEASE_PANIC": "abort"}
         baseline = lab.build_env("baseline", inherited)
         self.assertNotIn("RUSTFLAGS", baseline)
-        self.assertFalse(any(k.startswith("CARGO_PROFILE_RELEASE_") for k in baseline))
+        expected_reference = {
+            "OPT_LEVEL": "3", "LTO": "false", "CODEGEN_UNITS": "16",
+            "STRIP": "none", "PANIC": "unwind", "DEBUG": "0",
+            "DEBUG_ASSERTIONS": "false", "OVERFLOW_CHECKS": "false",
+            "INCREMENTAL": "false", "RPATH": "false", "SPLIT_DEBUGINFO": "off",
+        }
+        self.assertEqual(lab.REFERENCE, expected_reference)
+        self.assertEqual(
+            {k.removeprefix("CARGO_PROFILE_RELEASE_"): v for k, v in baseline.items()
+             if k.startswith("CARGO_PROFILE_RELEASE_")}, expected_reference)
         self.assertEqual(baseline["CARGO_TARGET_DIR"], str(ROOT / "target"))
         thin = lab.build_env("thin-cgu1", inherited)
         self.assertEqual(thin["CARGO_PROFILE_RELEASE_LTO"], "thin")
         self.assertEqual(thin["CARGO_PROFILE_RELEASE_CODEGEN_UNITS"], "1")
         self.assertEqual(thin["CARGO_PROFILE_RELEASE_STRIP"], "symbols")
-        for profile in lab.PROFILES:
-            self.assertNotIn("CARGO_PROFILE_RELEASE_PANIC", lab.build_env(profile, inherited))
+        for name, changes in lab.PROFILES.items():
+            env = lab.build_env(name, inherited)
+            self.assertEqual(
+                {k.removeprefix("CARGO_PROFILE_RELEASE_"): v for k, v in env.items()
+                 if k.startswith("CARGO_PROFILE_RELEASE_")}, expected_reference | changes)
+            self.assertEqual(env["CARGO_PROFILE_RELEASE_PANIC"], "unwind")
         for name, level in (("opt2", "2"), ("size-s", "s"), ("size-z", "z")):
             profile = lab.build_env(name, inherited)
             self.assertEqual(profile["CARGO_PROFILE_RELEASE_OPT_LEVEL"], level)
@@ -37,6 +50,14 @@ class BinarySizeLabTests(unittest.TestCase):
         self.assertEqual(lab.CLIENTS * lab.WARMUP_REQUESTS, 1600)
         self.assertEqual(inherited["CARGO_PROFILE_RELEASE_LTO"], "fat")
         self.assertEqual(lab.FEATURES, "s3-covers,s3-free,s3-paid,s3-chapter-import")
+
+    def test_manifest_review_for_package_and_build_overrides(self):
+        lab.validate_manifest({})
+        lab.validate_manifest({"profile": {"release": {
+            "lto": "thin", "codegen-units": 1, "strip": "symbols"}}})
+        for key in ("package", "build-override"):
+            with self.assertRaisesRegex(RuntimeError, "explicit lab review"):
+                lab.validate_manifest({"profile": {"release": {key: {"opt-level": 2}}}})
 
     def test_quantiles_and_separate_binary_totals(self):
         self.assertEqual(lab.percentile(list(range(1, 101)), 95), 95)

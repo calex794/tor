@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       candidate:
-        description: 'Pair against baseline and post-link strip'
+        description: 'Pair against frozen baseline and post-link strip (all = full sweep)'
         type: choice
         options: [thin, fat, thin-cgu1, opt2, size-s, size-z, all]
         default: thin-cgu1
@@ -26,7 +26,7 @@ jobs:
       fail-fast: false
       max-parallel: 3
       matrix:
-        candidate: ${{ fromJSON(github.event_name == 'pull_request' && '["fat","thin-cgu1","opt2","size-s","size-z"]' || (inputs.candidate == 'all' && '["thin","fat","thin-cgu1","opt2","size-s","size-z"]' || format('["{0}"]', inputs.candidate))) }}
+        candidate: ${{ fromJSON(github.event_name == 'pull_request' && '["thin-cgu1"]' || (inputs.candidate == 'all' && '["thin","fat","thin-cgu1","opt2","size-s","size-z"]' || format('["{0}"]', inputs.candidate))) }}
     env:
       PGHOST: 127.0.0.1
       PGPORT: 5432

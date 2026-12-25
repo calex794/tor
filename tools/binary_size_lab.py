@@ -11,10 +11,19 @@ import shutil
 import statistics
 import subprocess
 import time
+import tomllib
 
 ROOT = Path(__file__).resolve().parents[1]
 FEATURES = "s3-covers,s3-free,s3-paid,s3-chapter-import"
 BINARIES = ("tor-web", "tor-migrate", "tor-trace-store", "tor-security")
+# Freeze the pre-optimization Cargo release defaults, not today's
+# Cargo.toml release settings. Apply these to every experimental profile.
+REFERENCE = {
+    "OPT_LEVEL": "3", "LTO": "false", "CODEGEN_UNITS": "16",
+    "STRIP": "none", "PANIC": "unwind", "DEBUG": "0",
+    "DEBUG_ASSERTIONS": "false", "OVERFLOW_CHECKS": "false",
+    "INCREMENTAL": "false", "RPATH": "false", "SPLIT_DEBUGINFO": "off",
+}
 PROFILES = {
     "baseline": {},
     "thin": {"LTO": "thin", "STRIP": "symbols"},
@@ -48,7 +57,7 @@ def percentile(values, p):
 
 def build_env(profile, environ):
     # The experiment never mutates Cargo.toml, Cargo.lock or the production
-    # script. The default profile and all required features are preserved.
+    # script. Freeze the original reference even if production adopts LTO.
     env = {k: v for k, v in environ.items()
            if not k.startswith("CARGO_PROFILE_RELEASE_") and
            k not in ("RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS", "RUSTC_WRAPPER",
@@ -58,8 +67,15 @@ def build_env(profile, environ):
     env.update(CARGO_TARGET_DIR=str(ROOT / "target"), CARGO_INCREMENTAL="0",
                CARGO_BUILD_JOBS="2", CARGO_NET_OFFLINE="true")
     env.update({"CARGO_PROFILE_RELEASE_" + k: v
-                for k, v in PROFILES[profile].items()})
+                for k, v in (REFERENCE | PROFILES[profile]).items()})
     return env
+
+
+def validate_manifest(manifest):
+    # Package/build overrides could silently invalidate the frozen reference.
+    release = manifest.get("profile", {}).get("release", {})
+    require(not any(key in release for key in ("package", "build-override")),
+            "release profile overrides require an explicit lab review")
 
 
 def run(args, *, env=None, capture=False, input=None, timeout=60):
@@ -388,13 +404,15 @@ def main():
             and os.environ.get("PGDATABASE") == "postgres"
             and os.environ.get("PGPASSWORD") == "tor-ci-postgres",
             "disposable GitHub-hosted CI only")
+    with (ROOT / "Cargo.toml").open("rb") as manifest:
+        validate_manifest(tomllib.load(manifest))
     tmp = Path(os.environ["RUNNER_TEMP"]).resolve(strict=True)
     work, evidence = tmp / "tor-size-work", tmp / "tor-size-evidence"
     work.mkdir(mode=0o700)
     evidence.mkdir()
     sha = run(["git", "rev-parse", "HEAD"], capture=True).stdout.strip()
     write_json(evidence / "metadata.json", {"sha": sha, "candidate": args.candidate,
-               "jobs": 2, "profiles": PROFILES, "features": FEATURES,
+               "jobs": 2, "reference": REFERENCE, "profiles": PROFILES, "features": FEATURES,
                "clients": CLIENTS, "requests_per_client": REQUESTS, "routes": ROUTES,
                "warmup_per_client": WARMUP_REQUESTS, "rounds": ROUNDS})
     for filename, cmd in (("rustc.txt", ["rustc", "-Vv"]), ("cargo.txt", ["cargo", "-V"]),
