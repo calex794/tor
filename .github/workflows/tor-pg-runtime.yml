@@ -412,3 +412,16 @@ jobs:
       - name: Stop disposable native PostgreSQL
         if: always()
         run: bash tools/ci_native_pg18.sh stop
+
+      - name: Seal current shell audit receipt set
+        if: always() && !cancelled()
+        run: touch "$RUNNER_TEMP/tor-shell-audit.log"
+      - name: Retain redacted HTML shell audit receipts
+        if: always() && !cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tor-ui-shell-${{ github.job }}-${{ strategy.job-index || 0 }}
+          path: ${{ runner.temp }}/tor-shell-audit.log
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7

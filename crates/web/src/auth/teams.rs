@@ -254,13 +254,18 @@ async fn invite(
     let link = format!("/me/teams/invites/{token}");
     page(
         "Приглашение",
-        &format!(
-            "<section class=\"section\"><div class=\"container\"><h1>Приглашение создано</h1>\
+        &crate::pages::account_workspace(
+            "/me/teams",
+            form.csrf_token.as_deref().unwrap_or(""),
+            "author-workspace team-workspace",
+            &format!(
+                "<h1>Приглашение создано</h1>\
          <p>Передайте ссылку адресату. Она действует семь дней и не даёт прав на книги.</p>\
          <p><a href=\"{}\">Ссылка приглашения</a></p>\
-         <p><a href=\"/me/teams/{}\">Вернуться к команде</a></p></div></section>",
-            escape_html(&link),
-            team_id
+         <p><a href=\"/me/teams/{}\">Вернуться к команде</a></p>",
+                escape_html(&link),
+                team_id
+            ),
         ),
         &[],
     )
@@ -298,11 +303,15 @@ async fn invite_page(
     };
     page(
         "Приглашение в команду",
-        &format!(
-            "<section class=\"section\"><div class=\"container\">\
-         <h1>Приглашение в команду {}</h1>{}</div></section>",
-            escape_html(&invite.team_name),
-            content
+        &crate::pages::account_workspace(
+            "/me/teams",
+            &csrf,
+            "author-workspace team-workspace",
+            &format!(
+                "<h1>Приглашение в команду {}</h1>{}",
+                escape_html(&invite.team_name),
+                content
+            ),
         ),
         &cookies,
     )

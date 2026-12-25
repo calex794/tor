@@ -1184,7 +1184,7 @@
           "path": "crates/web/src/auth/moderation_registration.rs",
           "anchors": [
             "pub(super) async fn decide(",
-            "moderation_confirm::was_confirmed(",
+            "moderation_confirm::require_confirmation(",
             ".moderate_book_registration("
           ]
         },

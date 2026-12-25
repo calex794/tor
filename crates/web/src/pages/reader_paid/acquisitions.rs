@@ -1,5 +1,5 @@
 //! S034/S035: list only the pinned editions authorized by commerce.
-use crate::pages::{escape_html, layout};
+use crate::pages::{escape_html, library};
 use axum::response::Html;
 use std::fmt::Write;
 use tor_commerce::services::reader_views::ReadablePurchasesPage;
@@ -14,12 +14,11 @@ pub fn purchased_chapters_page_with_reader(
 ) -> Html<String> {
     let mut cards = String::new();
     if page.items.is_empty() {
-        cards.push_str(
-            r#"<div class="library-placeholder">
-               <h2>Доступных глав пока нет</h2>
-               <p>Здесь появятся приобретённые главы, которые вы можете читать.</p>
-               <a class="button" href="/catalog">Найти книгу</a>
-               </div>"#,
+        cards = library::empty_state(
+            "Доступных глав пока нет",
+            "Здесь появятся приобретённые главы, которые вы можете читать.",
+            "/catalog",
+            "Найти книгу",
         );
     }
     for item in &page.items {
@@ -58,22 +57,21 @@ pub fn purchased_chapters_page_with_reader(
     } else {
         ""
     };
-    let body = format!(
-        r#"<section class="section library-v2 paid-library"><div class="container library-shell">
-           <nav class="breadcrumbs" aria-label="Навигационная цепочка">
-             <a href="/me">Мой кабинет</a><span aria-hidden="true">/</span>
-             <a href="/me/library">Библиотека</a><span aria-hidden="true">/</span>
-             <span aria-current="page">Приобретения</span>
-           </nav>
-           <div class="library-topline"><h1>Мои приобретения</h1></div>
-           {hint}
-           <div class="library-reading-list">{cards}</div>{next}
-           </div></section>"#
-    );
-    layout(
+    let body = if page.items.is_empty() {
+        format!("{cards}{next}")
+    } else {
+        format!(r#"{hint}<div class="library-reading-list">{cards}</div>{next}"#)
+    };
+    library::secondary_page(
         "Мои приобретения",
         "Главы и редакции, доступные вам после покупки.",
+        "purchases",
         &body,
+        (
+            true,
+            crate::product_defaults::enabled("TOR_LAYER_PAGES_ENABLED"),
+        ),
+        None,
     )
 }
 
@@ -99,6 +97,11 @@ mod tests {
         };
         let html = purchased_chapters_page(&page).0;
         assert!(html.contains("<h1>Мои приобретения</h1>"));
+        assert!(html.contains("class=\"section library-v2 paid-library\""));
+        assert!(html.contains("library-account-back\" href=\"/me\""));
+        assert!(html.contains("href=\"/me/purchases\" aria-current=\"page\""));
+        assert!(html.contains("href=\"/library/shared\""));
+        assert!(!html.contains("<!--LIBRARY_NAV_COUNT:"));
         assert!(html.contains("aria-describedby=\"edition-31\""));
         assert!(html.contains("id=\"edition-31\""));
         assert!(html.contains("href=\"/read/paid/23?purchase_id=31\""));

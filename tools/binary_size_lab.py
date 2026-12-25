@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""BINARY-SIZE-01: isolated paired build and PostgreSQL HTTP benchmark."""
+"""BINARY-SIZE: isolated paired build and sustained PostgreSQL HTTP benchmark."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import http.client
@@ -11,18 +11,27 @@ import shutil
 import statistics
 import subprocess
 import time
+import tomllib
 
 ROOT = Path(__file__).resolve().parents[1]
 FEATURES = "s3-covers,s3-free,s3-paid,s3-chapter-import"
 BINARIES = ("tor-web", "tor-migrate", "tor-trace-store", "tor-security")
+# Freeze the pre-optimization Cargo release defaults, not today's
+# Cargo.toml release settings. Apply these to every experimental profile.
+REFERENCE = {
+    "OPT_LEVEL": "3", "LTO": "false", "CODEGEN_UNITS": "16",
+    "STRIP": "none", "PANIC": "unwind", "DEBUG": "0",
+    "DEBUG_ASSERTIONS": "false", "OVERFLOW_CHECKS": "false",
+    "INCREMENTAL": "false", "RPATH": "false", "SPLIT_DEBUGINFO": "off",
+}
 PROFILES = {
     "baseline": {},
     "thin": {"LTO": "thin", "STRIP": "symbols"},
     "fat": {"LTO": "fat", "STRIP": "symbols"},
     "thin-cgu1": {"LTO": "thin", "CODEGEN_UNITS": "1", "STRIP": "symbols"},
-    "opt2": {"OPT_LEVEL": "2", "LTO": "thin", "STRIP": "symbols"},
-    "size-s": {"OPT_LEVEL": "s", "LTO": "thin", "STRIP": "symbols"},
-    "size-z": {"OPT_LEVEL": "z", "LTO": "thin", "STRIP": "symbols"},
+    "opt2": {"OPT_LEVEL": "2", "LTO": "thin", "CODEGEN_UNITS": "1", "STRIP": "symbols"},
+    "size-s": {"OPT_LEVEL": "s", "LTO": "thin", "CODEGEN_UNITS": "1", "STRIP": "symbols"},
+    "size-z": {"OPT_LEVEL": "z", "LTO": "thin", "CODEGEN_UNITS": "1", "STRIP": "symbols"},
 }
 APP = "postgresql://tor_app:tor-size-ci-app@127.0.0.1:5432/tor_ci"
 MIGRATE = "postgresql://tor_migrator:tor-size-ci-migrate@127.0.0.1:5432/tor_ci"
@@ -30,7 +39,9 @@ ROUTES = (("/",) * 3 + ("/catalog",) * 4 + ("/api/v1/books",) * 3
           + ("/api/v1/search/books?q=Load&limit=20",) * 4
           + ("/books/1",) * 3 + ("/api/v1/books/1/toc?limit=20",) * 3)
 HOST, PORT = "127.0.0.1", 3089
-CLIENTS, REQUESTS = 8, 100
+CLIENTS, REQUESTS = 8, 3000
+WARMUP_REQUESTS = 200
+ROUNDS = 3
 
 
 def require(condition, reason):
@@ -46,7 +57,7 @@ def percentile(values, p):
 
 def build_env(profile, environ):
     # The experiment never mutates Cargo.toml, Cargo.lock or the production
-    # script. The default profile and all required features are preserved.
+    # script. Freeze the original reference even if production adopts LTO.
     env = {k: v for k, v in environ.items()
            if not k.startswith("CARGO_PROFILE_RELEASE_") and
            k not in ("RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS", "RUSTC_WRAPPER",
@@ -56,8 +67,15 @@ def build_env(profile, environ):
     env.update(CARGO_TARGET_DIR=str(ROOT / "target"), CARGO_INCREMENTAL="0",
                CARGO_BUILD_JOBS="2", CARGO_NET_OFFLINE="true")
     env.update({"CARGO_PROFILE_RELEASE_" + k: v
-                for k, v in PROFILES[profile].items()})
+                for k, v in (REFERENCE | PROFILES[profile]).items()})
     return env
+
+
+def validate_manifest(manifest):
+    # Package/build overrides could silently invalidate the frozen reference.
+    release = manifest.get("profile", {}).get("release", {})
+    require(not any(key in release for key in ("package", "build-override")),
+            "release profile overrides require an explicit lab review")
 
 
 def run(args, *, env=None, capture=False, input=None, timeout=60):
@@ -289,7 +307,7 @@ def sample(profile, work, evidence, round_number):
             startup = wait_ready(process)
             # Fixed route distribution and warmup on each fresh DB clone.
             with ThreadPoolExecutor(max_workers=CLIENTS) as pool:
-                list(pool.map(lambda i: load_client(i, len(ROUTES)), range(CLIENTS)))
+                list(pool.map(lambda i: load_client(i, WARMUP_REQUESTS), range(CLIENTS)))
                 idle_rss = proc_status(process.pid)["VmRSS"]
                 cpu_before = proc_cpu(process.pid)
                 started = time.perf_counter()
@@ -297,15 +315,17 @@ def sample(profile, work, evidence, round_number):
                           for value in result]
                 elapsed = time.perf_counter() - started
                 cpu_seconds = proc_cpu(process.pid) - cpu_before
-            require(len(values) == CLIENTS * REQUESTS and process.poll() is None,
-                    "incomplete HTTP evidence")
+            require(len(values) == CLIENTS * REQUESTS and process.poll() is None
+                    and elapsed > 0 and cpu_seconds > 0,
+                    "incomplete HTTP or CPU evidence")
             mem = proc_status(process.pid)
             return {"round": round_number, "requests": len(values), "errors": 0,
                     "elapsed_seconds": elapsed, "rps": len(values) / elapsed,
                     "p50_ms": percentile(values, 50), "p95_ms": percentile(values, 95),
                     "p99_ms": percentile(values, 99), "startup_ms": startup,
                     "warm_rss_kib": idle_rss, "peak_rss_kib": mem["VmHWM"],
-                    "server_cpu_seconds": cpu_seconds}
+                    "server_cpu_seconds": cpu_seconds,
+                    "cpu_seconds_per_1000_requests": cpu_seconds * 1000 / len(values)}
         finally:
             process.terminate()
             try:
@@ -319,10 +339,19 @@ def summarize(candidate, sizes, timings, samples):
     rows = {}
     for profile, binaries in sizes.items():
         values = samples[profile]
-        require(len(values) == 3, "three complete HTTP replicates required")
+        require(len(values) == ROUNDS
+                and all(v["requests"] == CLIENTS * REQUESTS and v["errors"] == 0
+                        and v["cpu_seconds_per_1000_requests"] > 0 for v in values),
+                "complete sustained HTTP replicates required")
         row = {name: statistics.median(v[name] for v in values)
                for name in ("rps", "p50_ms", "p95_ms", "p99_ms", "startup_ms",
-                            "warm_rss_kib", "peak_rss_kib", "server_cpu_seconds")}
+                            "warm_rss_kib", "peak_rss_kib", "server_cpu_seconds",
+                            "cpu_seconds_per_1000_requests", "elapsed_seconds")}
+        row["replicate_ranges"] = {
+            key: {"min": min(v[key] for v in values), "max": max(v[key] for v in values)}
+            for key in ("rps", "p95_ms", "p99_ms", "cpu_seconds_per_1000_requests", "peak_rss_kib")
+        }
+        row["requests_total"] = sum(v["requests"] for v in values)
         row["bytes"] = {name: item["bytes"] for name, item in binaries.items()}
         row["release_bytes"] = sum(row["bytes"][name] for name in BINARIES[:3])
         row["build_wall_seconds"] = sum(v["wall_seconds"] for v in timings.get(profile, {}).values())
@@ -331,18 +360,31 @@ def summarize(candidate, sizes, timings, samples):
         rows[profile] = row
     base = rows["baseline"]
     for row in rows.values():
-        for key in ("release_bytes", "rps", "p95_ms", "p99_ms", "peak_rss_kib"):
+        for key in ("release_bytes", "rps", "p95_ms", "p99_ms", "peak_rss_kib",
+                    "cpu_seconds_per_1000_requests"):
+            require(base[key] > 0, "missing baseline metric: " + key)
             row[key + "_delta_pct"] = (row[key] / base[key] - 1) * 100
-    lines = ["## BINARY-SIZE-01: " + candidate, "",
-             "| Profile | Release MiB | Web MiB | Security MiB | Build s | RPS | P95 ms | P99 ms | Peak RSS MiB |",
-             "|---|---:|---:|---:|---:|---:|---:|---:|---:|"]
+    lines = ["## BINARY-SIZE-02: " + candidate, "",
+             "| Profile | Release MiB | Web MiB | Security MiB | Build s | RPS | P95 ms | P99 ms | Peak RSS MiB | CPU s/1k GET |",
+             "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
     for profile, row in rows.items():
         b = row["bytes"]
         lines.append(f"| {profile} | {row['release_bytes']/2**20:.2f} | {b['tor-web']/2**20:.2f} | "
                      f"{b['tor-security']/2**20:.2f} | {row['build_wall_seconds']:.1f} | "
                      f"{row['rps']:.1f} | {row['p95_ms']:.2f} | {row['p99_ms']:.2f} | "
-                     f"{row['peak_rss_kib']/1024:.2f} |")
-    lines += ["", "Median of three balanced runs, 800 GET requests each, eight closed-loop clients.",
+                     f"{row['peak_rss_kib']/1024:.2f} | {row['cpu_seconds_per_1000_requests']:.4f} |")
+    lines += ["", "| Profile | RPS min-max | P95 ms min-max | P99 ms min-max | CPU s/1k GET min-max |",
+              "|---|---:|---:|---:|---:|"]
+    for profile, row in rows.items():
+        ranges = row["replicate_ranges"]
+        columns = []
+        for key in ("rps", "p95_ms", "p99_ms", "cpu_seconds_per_1000_requests"):
+            low, high = ranges[key]["min"], ranges[key]["max"]
+            columns.append(f"{low:.3f}-{high:.3f}")
+        lines.append("| " + profile + " | " + " | ".join(columns) + " |")
+    lines += ["", f"Median of {ROUNDS} balanced runs, {CLIENTS * REQUESTS} GET requests each, "
+              f"{CLIENTS} closed-loop clients; {CLIENTS * WARMUP_REQUESTS} warmup GETs excluded.",
+              "CPU metric counts tor-web process CPU only, not PostgreSQL or load generator.",
               "Synthetic PostgreSQL catalog; no VPS or S3 endpoint. Build times are cold after fetch,",
               "strip-only reuses baseline compilation (0 additional compile seconds).",
               "RSS of compiler is largest child, not whole process tree. Results are advisory,",
@@ -362,14 +404,17 @@ def main():
             and os.environ.get("PGDATABASE") == "postgres"
             and os.environ.get("PGPASSWORD") == "tor-ci-postgres",
             "disposable GitHub-hosted CI only")
+    with (ROOT / "Cargo.toml").open("rb") as manifest:
+        validate_manifest(tomllib.load(manifest))
     tmp = Path(os.environ["RUNNER_TEMP"]).resolve(strict=True)
     work, evidence = tmp / "tor-size-work", tmp / "tor-size-evidence"
     work.mkdir(mode=0o700)
     evidence.mkdir()
     sha = run(["git", "rev-parse", "HEAD"], capture=True).stdout.strip()
     write_json(evidence / "metadata.json", {"sha": sha, "candidate": args.candidate,
-               "jobs": 2, "profiles": PROFILES, "features": FEATURES,
-               "clients": CLIENTS, "requests_per_client": REQUESTS, "routes": ROUTES})
+               "jobs": 2, "reference": REFERENCE, "profiles": PROFILES, "features": FEATURES,
+               "clients": CLIENTS, "requests_per_client": REQUESTS, "routes": ROUTES,
+               "warmup_per_client": WARMUP_REQUESTS, "rounds": ROUNDS})
     for filename, cmd in (("rustc.txt", ["rustc", "-Vv"]), ("cargo.txt", ["cargo", "-V"]),
                           ("cpu.txt", ["lscpu"]), ("memory.txt", ["free", "-h"]),
                           ("disk.txt", ["df", "-h", str(ROOT)]),
@@ -396,7 +441,7 @@ def main():
     prepare_fixture(work / "baseline")
     samples = {profile: [] for profile in sizes}
     order = list(sizes)
-    for round_number in range(1, 4):
+    for round_number in range(1, ROUNDS + 1):
         for profile in order:
             print(f"BINARY_SIZE_HTTP {profile} round={round_number}", flush=True)
             samples[profile].append(sample(profile, work, evidence, round_number))

@@ -288,17 +288,26 @@ pub(super) async fn author_page(
         ""
     };
     let body = format!(
-        r#"<section class="section text-issues-workspace"><div class="container">
+        r#"<div class="text-issues-workspace">
         <header class="ui-page-header"><div class="ui-page-header__content">
         <h1 class="ui-page-header__title">Ошибки текста</h1>
         <p class="ui-page-header__text">{title}</p></div><p>{book_link}</p></header>
         {revision_warning}
         <nav class="moderation-queues" aria-label="Состояние обращений">{filters}</nav>
-        {cards}{navigation}</div></section>"#,
+        {cards}{navigation}</div>"#,
         title = pages::escape_html(&page.book_title)
     );
     private_response(
-        pages::layout("Ошибки текста", "Очередь исправлений автора.", &body),
+        pages::private_account_layout(
+            "Ошибки текста",
+            "Очередь исправлений автора.",
+            &pages::account_workspace(
+                &format!("/me/books/{book_id}/issues"),
+                &csrf,
+                "author-workspace author-editor",
+                &body,
+            ),
+        ),
         &cookies,
     )
 }

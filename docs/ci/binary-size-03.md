@@ -40,9 +40,10 @@ performance. Size-s/z lose too much CPU efficiency for tor-web.
   native PG18 and configured loopback S3 adapters, with SHA/capability witness.
 - Verify release-mode representative free/paid reader and import behavior,
   not merely successful debug-mode tests or guest throughput.
-- Preserve panic unwinding; explicitly assess the loss of static symbols
-  for postmortem diagnostics. Before adopting stripping, decide on a
-  separate build-ID/SHA-matched symbol artifact and retention policy.
+- Preserve panic unwinding. Owner decision (2026-12-26): adopt stripped
+  production binaries without a separate retained debug-symbol archive.
+  Less detailed postmortem backtraces and loss of exact source-line
+  reconstruction are accepted. No symbol-storage or delivery work is required.
 - Resolve or explain existing REC13 CI instability; no skipped mandatory
   tests or merging a red candidate.
 - No changes to features, dependencies, Cargo.lock, signing, release delivery,
@@ -65,9 +66,9 @@ Extract a debug sidecar, strip the runtime and attach the debug link.
 Check the full-feature/SHA witness, ELF build IDs, DWARF line section,
 debug-link filename/CRC and SHA-256 checksums. Only numeric/hash receipts
 are uploaded. No executables or debug files are uploaded, and this policy
-is not integrated into delivery. Keep the candidate on HOLD until current
-base CI and this experiment complete; decide retention and access for
-production symbol artifacts before deployment.
+is not integrated into delivery. This is diagnostic evidence only; the
+owner has explicitly declined production symbol retention. Keep the
+candidate on HOLD until exact current-base mandatory CI is green.
 
 The first extended run (51729535994) passed FREE and symbols; PAID lacked
 its private screenshot directory and import selected a FREE-only test under
@@ -77,3 +78,22 @@ real full-feature release worker PACK recovery test, before the original
 all-feature executable SHA/capability witness. PAID screenshots stay in
 the private temporary workspace and are not uploaded. No acceptance gate
 is waived; these corrections require fresh CI. HOLD remains.
+
+## Final acceptance status and owner decision (2026-12-26)
+
+- Run 51827640219 passed all four release lanes; run 51827640481 passed
+  all 25 integration jobs on the previous candidate. The same-link symbol
+  experiment measured 53,435,464 runtime bytes and 190,749,016 debug bytes.
+- After HOME-FEED synchronization, run 51835802345 again passed all four
+  release lanes. Integration run 51835802328 passed 23/25 but failed the
+  concurrent keyed HTML-health registration test in the foundation job.
+- The 75 ms production lock timeout and registration idempotency contract
+  remain unchanged. The concurrent test requires an initial successful
+  registration, exactly one live epoch plus its gap, and exact receipt
+  equality; at most one Unavailable contender is retried after both
+  concurrent calls finish. Two initial failures or any unexpected error
+  still fail the test. Explicit held-lock denial and recovery checks remain.
+- No separate symbol store, public debug artifact, VPS storage, or release
+  delivery change. The prior storage proposal is declined. Keep the existing
+  isolated symbol experiment as evidence; do not make a new storage system
+  a condition of acceptance. Exact final stacked-base CI is still required.

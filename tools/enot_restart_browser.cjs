@@ -6,6 +6,7 @@ const { spawn } = require('node:child_process');
 const { once } = require('node:events');
 const { createServer } = require('node:net');
 const { setTimeout: delay } = require('node:timers/promises');
+const { supportTranscript } = require('./enot_registration_review.cjs');
 
 function fixture(viewport) {
   assert.equal(process.env.GITHUB_ACTIONS, 'true', 'requires disposable GitHub CI');
@@ -147,11 +148,11 @@ async function verifyRestart(browser, data) {
       for (const denied of [reviewer, member, author]) {
         assert.equal((await denied.request.get(thread)).status(), 403);
       }
+      const { question, answer } = supportTranscript(bookId);
       for (const [page, url] of [[author, base + '/support'], [admin, thread]]) {
         await visit(page, url);
         const messages = page.locator('#support-messages');
-        for (const line of ['Книга ' + bookId + '. Где уточнить состояние работы?',
-          'Откройте настройки книги ' + bookId + ' и укажите состояние работы.']) {
+        for (const line of [question, answer]) {
           assert.equal(await messages.getByText(line, { exact: true }).count(), 1);
         }
       }

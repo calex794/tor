@@ -292,16 +292,16 @@ pub(super) async fn verify(
         StatusCode::FORBIDDEN,
         "a buyer cannot act as a site moderator"
     );
-    let preview = moderated_form(app, &review_path, reviewer_cookie, csrf, &review).await;
-    assert_eq!(preview.status(), StatusCode::OK);
-    assert!(html_body(preview).await.contains("Подтверждение решения"));
+    let unconfirmed = moderated_form(app, &review_path, reviewer_cookie, csrf, &review).await;
+    assert_eq!(unconfirmed.status(), StatusCode::BAD_REQUEST);
+    assert!(html_body(unconfirmed).await.contains("Проверьте решение"));
     assert_eq!(
         pg(
             url,
             &format!("SELECT lifecycle_status FROM books WHERE id={book}")
         ),
         "pending_deletion",
-        "the first review POST must not change lifecycle",
+        "an unconfirmed review POST must not change lifecycle",
     );
     let approved = moderated_form(
         app,

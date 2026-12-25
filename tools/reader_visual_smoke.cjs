@@ -529,8 +529,15 @@ async function inspect(page, name, where) {
       // UI-13: at 320 and 390px all native GET tabs must fit without
       // hidden horizontal scrolling or a script-dependent overflow menu.
       const libraryTabs = page.getByRole('navigation', { name: 'Разделы библиотеки' });
+      const openLibraryMenu = async () => {
+        if (page.viewportSize().width <= 800 && !await libraryTabs.isVisible()) {
+          await page.locator('label[for="library-workspace-nav-toggle"]').click();
+        }
+        assert(await libraryTabs.isVisible(), name + ': library menu unavailable');
+      };
       for (const checkWidth of (name === 'mobile' ? [390, 320] : [1440])) {
         await page.setViewportSize({ width: checkWidth, height });
+        await openLibraryMenu();
         const navBox = await libraryTabs.boundingBox();
         assert(navBox, name + ': missing private library tabs');
         const sidebar = await page.locator('.library-v10__sidebar').boundingBox();
@@ -538,7 +545,7 @@ async function inspect(page, name, where) {
         assert(sidebar && results, name + ': V10 library workspace missing');
         assert(await libraryTabs.locator('.library-v10__nav-group').count() === 3,
           name + ': library navigation groups missing');
-        if (checkWidth > 820) {
+        if (checkWidth > 800) {
           assert(sidebar.x + sidebar.width <= results.x + 1,
             name + ': library desktop sidebar overlaps results');
         } else {
@@ -566,8 +573,16 @@ async function inspect(page, name, where) {
         name + ': decorative private-library header returned');
       assert(await page.getByRole('link', { name: 'Рекомендации друзей' }).isVisible(),
         name + ': friend recommendations link is lost');
+      if (width <= 800) {
+        await page.locator('label[for="library-workspace-nav-toggle"]').click();
+        assert(!await libraryTabs.isVisible(), name + ': mobile library menu must collapse');
+      }
       assert(await page.getByText('Ваша книжная полка пока пуста').isVisible(), name + ': empty library state missing');
+
       await inspect(page, name, 'library');
+      // Account -> Library -> Friends -> Library -> Account, real links under
+      // the same session and strict private CSP. Check both direct and deep URLs.
+      await require('./account_library_navigation.cjs')(page, base, name);
       // S007: a book can be saved before any progress or purchase is recorded.
       await timedGoto(page, base + '/books/1');
       await page.getByRole('link', { name: 'Добавить в библиотеку' }).click();
@@ -576,7 +591,8 @@ async function inspect(page, name, where) {
         name + ': bookmark confirmation missing');
       await page.getByRole('button', { name: 'Сохранить книгу' }).click();
       await page.waitForURL('**/me/library');
-      await page.getByRole('link', { name: 'Сохранено' }).click();
+      await openLibraryMenu();
+      await libraryTabs.getByRole('link', { name: 'Сохранено', exact: true }).click();
       await page.waitForURL('**/me/library?view=saved');
       assert(await page.locator('#saved-books').getByRole('link', { name: 'Книга для браузерной приёмки', exact: true }).isVisible(),
         name + ': personal bookmark missing');
@@ -640,14 +656,16 @@ async function inspect(page, name, where) {
       assert(await cover.getByRole('button', { name: 'Подписаться на обновления', exact: true }).isVisible(),
         name + ': cover unfollow not persisted');
       const shelfFilters = page.getByRole('form', { name: 'Фильтры сохранённых книг' });
+      await openLibraryMenu();
       await libraryTabs.getByRole('link', { name: 'В планах', exact: true }).click();
       await page.waitForURL('**/me/library?view=saved&shelf_state=planned');
+      await openLibraryMenu();
       assert(await shelfCard.isVisible() && await libraryTabs.getByRole('link', { name: 'В планах', exact: true }).getAttribute('aria-current') === 'page', name + ': state shortcut lost');
       await libraryTabs.getByRole('link', { name: 'Избранное', exact: true }).click();
       await page.waitForURL('**/me/library?view=saved&shelf_favorite=1');
       assert(await filterPanel.getAttribute('open') !== null && await shelfFilters.isVisible(),
         name + ': active filters must remain expanded');
-      assert(await shelfCard.isVisible() && await libraryTabs.getByRole('link', { name: 'Избранное', exact: true }).getAttribute('aria-current') === 'page', name + ': favorite shortcut lost');
+      assert(await shelfCard.isVisible() && await page.locator('.library-tabs a[href="/me/library?view=saved&shelf_favorite=1"]').getAttribute('aria-current') === 'page', name + ': favorite shortcut lost');
       await shelfFilters.getByRole('searchbox').fill('браузерной');
       await shelfFilters.locator('select[name="shelf_state"]').selectOption('planned');
       await shelfFilters.getByRole('checkbox', { name: 'Только избранное' }).check();
@@ -700,7 +718,7 @@ async function inspect(page, name, where) {
             const sidebar = await page.locator('.library-v10__sidebar').boundingBox();
             const results = await page.locator('.library-v10__main').boundingBox();
             assert(sidebar && results, label + ': library layout missing');
-            assert(size > 820 ? sidebar.x + sidebar.width <= results.x + 1 :
+            assert(size > 800 ? sidebar.x + sidebar.width <= results.x + 1 :
               sidebar.y + sidebar.height <= results.y + 1, label + ': navigation overlaps results');
             assert(await filterPanel.getAttribute('open') === null,
               label + ': default filters must remain collapsed');
@@ -792,6 +810,7 @@ async function inspect(page, name, where) {
       await page.getByRole('button', { name: 'Убрать из библиотеки' }).click();
       assert((await removal).status() === 303, name + ': removal POST did not redirect');
       await page.waitForURL('**/me/library');
+      await openLibraryMenu();
       await libraryTabs.getByRole('link', { name: 'Сохранено', exact: true }).click();
       await page.waitForURL('**/me/library?view=saved');
       assert(await page.locator('#saved-books').getByRole('heading', {

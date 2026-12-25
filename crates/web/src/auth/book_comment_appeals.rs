@@ -85,8 +85,7 @@ pub(super) async fn queue(State(s): State<ShareState>, headers: HeaderMap) -> Re
     };
     let (csrf, cookies) = s.cookies.csrf_for_page(&headers);
     let mut body = String::from(
-        r#"<section class="section"><div class="container">
-        <h1>Апелляции по скрытым комментариям книг</h1>
+        r#"<h1>Апелляции по скрытым комментариям книг</h1>
         <p>Только администратор. Сотрудник, скрывший комментарий, не вправе пересматривать своё решение.
         Восстановление — отдельное явное решение, не следствие подачи обращения.</p>
         <p><a href="/odmen/book-reports">К очереди жалоб</a></p>
@@ -118,8 +117,12 @@ pub(super) async fn queue(State(s): State<ShareState>, headers: HeaderMap) -> Re
         )
         .expect("bounded admin appeal markup");
     }
-    body.push_str("</div></section>");
-    page("Апелляции по комментариям", &body, &cookies)
+    super::admin_page(
+        "/odmen/book-comment-appeals",
+        "Апелляции по комментариям",
+        &body,
+        &cookies,
+    )
 }
 
 pub(super) async fn decide(

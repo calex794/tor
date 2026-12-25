@@ -242,15 +242,13 @@ fn render_book_history(
         entries.push_str(r#"<li class="admin-report-empty">Подтверждённых решений пока нет.</li>"#);
     }
     format!(
-        "<section class=\"me-page moderation-workspace\"><div class=\"container\">\
-             <h1>Системная история книги #{book_id}</h1>\
+        "<h1>Системная история книги #{book_id}</h1>\
              <p>Регистрация, первичная и заменённые обложки, удаление. \
              История не влияет на права чтения и покупки.</p>\
              <ol class=\"admin-record-list\">{entries}</ol>\
              <p><a href=\"/moderation/books/registrations\">Регистрация</a> \
              · <a href=\"/moderation/covers\">Обложки</a> \
-             · <a href=\"/moderation/books/deletions\">Удаление</a></p>\
-             </div></section>"
+             · <a href=\"/moderation/books/deletions\">Удаление</a></p>"
     )
 }
 
@@ -278,7 +276,7 @@ pub(super) async fn book_history(
         Err(error) => return deny(error_code(error)),
     };
     let mut response = private_response(
-        pages::admin_shell::moderation_layout(
+        pages::admin_shell::moderation_history_layout(
             administrator,
             "/moderation/books/reviews",
             "История решений модерации",

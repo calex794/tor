@@ -62,20 +62,25 @@ fn render(book_id: i64, book: &ManagedBookAccessLevel, csrf: &str) -> Html<Strin
             "<p>Неаттестованный уровень старой книги. Назначать basic автоматически запрещено.</p>",
         )
     };
-    pages::layout(
+    let content = format!(
+        r#"<div class="author-editor__panel">
+           <h1>Возрастной уровень книги «{}»</h1>
+           <p>Уровень разрешено только повышать. Для первого перехода на 21+
+           требуется действующий личный допуск. Покупки, публикация и редакционный
+           статус остаются без изменений.</p>
+           {editor}
+           <p><a href="/me/books/{book_id}/settings">Все настройки книги</a></p>
+           </div>"#,
+        pages::escape_html(&book.title),
+    );
+    pages::private_account_layout(
         "Возрастной уровень книги",
         "Настройки защиты доступа 18+/21+.",
-        &format!(
-            r#"<section class="section auth-section"><div class="container">
-               <div class="auth-card author-card">
-               <h1>Возрастной уровень книги «{}»</h1>
-               <p>Уровень разрешено только повышать. Для первого перехода на 21+
-               требуется действующий личный допуск. Покупки, публикация и редакционный
-               статус остаются без изменений.</p>
-               {editor}
-               <p><a href="/me/books/{book_id}/settings">Все настройки книги</a></p>
-               </div></div></section>"#,
-            pages::escape_html(&book.title),
+        &pages::account_workspace(
+            &format!("/me/books/{book_id}/settings/access-level"),
+            csrf,
+            "author-workspace author-editor",
+            &content,
         ),
     )
 }
@@ -168,6 +173,12 @@ mod tests {
             ..adult
         };
         let html = render(42, &unknown, "csrf").0;
-        assert!(!html.contains("method=\"post\""));
+        // The account shell contains exactly one allowed POST: logout.
+        // The protected book editor must remain entirely read-only.
+        assert_eq!(html.matches("method=\"post\"").count(), 1);
+        assert!(html.contains("method=\"post\" action=\"/logout\""));
+        let (_, editor) = html.split_once("<div class=\"account-main\">").unwrap();
+        assert!(!editor.contains("method=\"post\""));
+        assert!(!editor.contains("action=\"/me/books/42/settings/access-level\""));
     }
 }
