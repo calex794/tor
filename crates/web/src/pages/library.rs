@@ -265,7 +265,12 @@ fn my_library_inner(
     } else if selected == "history" {
         "<!--LIBRARY_READING_HISTORY-->".to_owned()
     } else if no_content && selected == "reading" && !filtered {
-        "<div class=\"library-onboarding\"><div class=\"library-onboarding__art\" aria-hidden=\"true\"><span></span><span></span><span></span></div><h2>Ваша книжная полка пока пуста</h2><p>Начните с интересной книги. Здесь будут сохранённые истории, новые главы и место, на котором вы остановились.</p><a class=\"button\" href=\"/catalog\">Найти книгу</a></div>".to_owned()
+        empty_state(
+            "Ваша книжная полка пока пуста",
+            "Начните с интересной книги. Здесь будут сохранённые истории, новые главы и место, на котором вы остановились.",
+            "/catalog",
+            "Найти книгу",
+        )
     } else {
         match selected {
             "saved" => format!("<div class=\"library-pane\" id=\"saved-books\"><div class=\"library-pane-head\"><h2>Сохранённые книги</h2></div><div class=\"library-books-grid\">{saved_html}</div></div>"),
@@ -278,6 +283,33 @@ fn my_library_inner(
             _ => format!("<div class=\"library-pane\" id=\"continue-reading\"><div class=\"library-pane-head\"><h2>Продолжить чтение</h2></div><div class=\"library-reading-list\">{cards}</div></div>"),
         }
     };
+    let toolbar = format!("<!--LIBRARY_DISPLAY_CONTROLS-->{shelf_controls}");
+    let html = workspace(
+        "Моя библиотека",
+        &nav,
+        (purchased_available, layers_available),
+        &toolbar,
+        &main,
+        false,
+    );
+    layout(
+        "Моя библиотека",
+        "Продолжить чтение в личной библиотеке.",
+        &html,
+    )
+}
+
+// All library tabs use this same SSR workspace. A deep link must have
+// a deterministic return to Account Home, without a browser-history script.
+fn workspace(
+    title: &str,
+    nav: &str,
+    availability: (bool, bool),
+    toolbar: &str,
+    main: &str,
+    shared: bool,
+) -> String {
+    let (purchased_available, layers_available) = availability;
     let purchased_link = if purchased_available {
         "<a href=\"/me/purchases\">Мои приобретения</a>"
     } else {
@@ -288,21 +320,62 @@ fn my_library_inner(
     } else {
         ""
     };
-    let html = format!(
-        "<section class=\"section library-v2\"><div class=\"container library-shell\">\
-         <nav class=\"breadcrumbs\" aria-label=\"Навигационная цепочка\"><a href=\"/me\">Мой кабинет</a><span aria-hidden=\"true\">/</span><span aria-current=\"page\">Библиотека</span></nav>\
-         <div class=\"library-topline\"><h1>Моя библиотека</h1><div class=\"library-top-actions\"><a class=\"button button--small\" href=\"/catalog\">Найти книгу</a><a class=\"library-friends-link\" href=\"/library/shared\">Рекомендации друзей</a></div></div>\
-         <div class=\"library-v10__layout\">\
-         <aside class=\"library-v10__sidebar\">\
-         <nav class=\"library-tabs\" aria-label=\"Разделы библиотеки\">{nav}</nav>\
-         <div class=\"library-quick-links\">{purchased_link}{layers_link}</div></aside>\
-         <div class=\"library-v10__main\"><!--LIBRARY_DISPLAY_CONTROLS-->{shelf_controls}<div class=\"library-v10__results\">{main}</div></div>\
-         </div></div></section>"
+    let action = if shared {
+        r#"<a class="ui-button ui-button--ghost" href="/me/library">Моя библиотека</a>"#
+    } else {
+        r#"<a class="button button--small" href="/catalog">Найти книгу</a>"#
+    };
+    let title = escape_html(title);
+    format!(
+        r#"<section class="section library-v2"><div class="container library-shell">
+        <div class="library-v10__layout">
+        <aside class="library-v10__sidebar" aria-label="Меню библиотеки">
+        <a class="ui-button ui-button--ghost library-account-back" href="/me"><span aria-hidden="true">←</span> Личный кабинет</a>
+        <input class="workspace-nav-toggle__input" type="checkbox" id="library-workspace-nav-toggle" aria-label="Показать разделы библиотеки" aria-controls="library-workspace-nav" checked>
+        <label class="workspace-nav-toggle__label" for="library-workspace-nav-toggle"><span class="workspace-nav-toggle__current">{title}</span><span class="workspace-nav-toggle__action">Разделы</span></label>
+        <div class="library-v10__nav-body" id="library-workspace-nav">
+        <nav class="library-tabs" aria-label="Разделы библиотеки">{nav}</nav>
+        <div class="library-quick-links">{purchased_link}{layers_link}</div></div></aside>
+        <div class="library-v10__main"><div class="library-topline"><h1>{title}</h1><div class="library-top-actions">{action}</div></div>
+        {toolbar}<div class="library-v10__results">{main}</div></div>
+        </div></div></section>"#
+    )
+}
+
+fn empty_state(title: &str, description: &str, href: &str, label: &str) -> String {
+    let (title, description, href, label) = (
+        escape_html(title),
+        escape_html(description),
+        escape_html(href),
+        escape_html(label),
     );
+    format!(
+        r#"<div class="library-onboarding"><div class="library-onboarding__art" aria-hidden="true"><span></span><span></span><span></span></div><h2>{title}</h2><p>{description}</p><a class="button" href="{href}">{label}</a></div>"#
+    )
+}
+
+pub(crate) fn friend_recommendations(
+    content: &str,
+    counts: Option<&tor_reading::services::library::shelf::LibraryNavigationCounts>,
+    availability: (bool, bool),
+) -> Html<String> {
+    let nav = navigation::attach_counts(navigation::render("shared", None), counts);
+    let main = if content.is_empty() {
+        empty_state(
+            "Рекомендаций пока нет",
+            "Здесь появятся книги, которыми с вами поделятся друзья. Рекомендации не открывают доступ к платным главам.",
+            "/catalog",
+            "Найти книгу",
+        )
+    } else {
+        format!(
+            r#"<p class="library-share-note">Рекомендации не открывают доступ к платным главам.</p><div class="library-share-list">{content}</div>"#
+        )
+    };
     layout(
-        "Моя библиотека",
-        "Продолжить чтение в личной библиотеке.",
-        &html,
+        "Рекомендации друзей",
+        "Рекомендации книг друзей",
+        &workspace("Рекомендации друзей", &nav, availability, "", &main, true),
     )
 }
 

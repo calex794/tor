@@ -70,6 +70,16 @@ pub(super) fn render(selected: &str, filter: Option<&ShelfFilter>) -> String {
         "favorite",
         favorite && state.is_none(),
     );
+    let current = if selected == "shared" {
+        " aria-current=\"page\""
+    } else {
+        ""
+    };
+    write!(
+        html,
+        "<a class=\"library-tab\" href=\"/library/shared\"{current}>Рекомендации друзей</a>"
+    )
+    .expect("write friends navigation");
     html.push_str("</div>");
     group(&mut html, "Аккаунт");
     link(
@@ -162,6 +172,15 @@ mod tests {
         let unavailable = attach_counts(render("saved", None), None);
         assert!(!unavailable.contains("data-library-count="));
         assert!(!unavailable.contains("<!--LIBRARY_NAV_COUNT:"));
+    }
+
+    #[test]
+    fn friends_inbox_is_an_active_library_section() {
+        let html = attach_counts(render("shared", None), None);
+        assert!(html.contains("href=\"/library/shared\" aria-current=\"page\""));
+        assert_eq!(html.matches("aria-current=\"page\"").count(), 1);
+        assert!(!html.contains("data-library-count="));
+        assert!(!html.contains("<!--LIBRARY_NAV_COUNT:"));
     }
 
     #[test]

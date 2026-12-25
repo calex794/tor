@@ -157,6 +157,30 @@ fn ui13_library_header_shows_actions_without_decorative_copy() {
     for group in ["Библиотека", "Отслеживание", "Аккаунт"] {
         assert!(html.contains(&format!("class=\"library-v10__nav-label\">{group}</span>")));
     }
-    assert!(html.contains("class=\"library-v10__main\"><!--LIBRARY_DISPLAY_CONTROLS-->"));
+    assert!(html.contains("<!--LIBRARY_DISPLAY_CONTROLS-->"));
+    assert!(html.contains("library-account-back\" href=\"/me\""));
+    assert!(html.contains("id=\"library-workspace-nav-toggle\""));
+    assert!(html.contains("aria-controls=\"library-workspace-nav\" checked"));
     assert!(html.contains("class=\"library-v10__results\""));
+}
+
+#[test]
+fn friend_recommendations_use_the_same_private_workspace() {
+    let empty = friend_recommendations("", None, (true, true)).0;
+    assert!(empty.contains("class=\"container library-shell\""));
+    assert!(empty.contains("class=\"library-v10__layout\""));
+    assert!(empty.contains("library-v10__sidebar\""));
+    assert!(empty.contains("href=\"/library/shared\" aria-current=\"page\""));
+    assert!(empty.contains("library-account-back\" href=\"/me\""));
+    assert!(empty.contains("href=\"/me/library\">Моя библиотека</a>"));
+    assert!(empty.contains("Рекомендаций пока нет"));
+    assert!(empty.contains("href=\"/me/purchases\""));
+    assert!(empty.contains("href=\"/me/library/layers\""));
+    assert!(!empty.contains("<!--LIBRARY_DISPLAY_CONTROLS-->"));
+    assert!(!empty.contains("<!--LIBRARY_NAV_COUNT:"));
+    let populated = friend_recommendations("<article>Совет друга</article>", None, (false, false)).0;
+    assert!(populated.contains("<article>Совет друга</article>"));
+    assert!(!populated.contains("Рекомендаций пока нет"));
+    assert!(!populated.contains("href=\"/me/purchases\""));
+    assert!(!populated.contains("href=\"/me/library/layers\""));
 }
