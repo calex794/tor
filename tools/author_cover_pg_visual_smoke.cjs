@@ -203,16 +203,17 @@ async function approveReadyCover(reviewer, owner, bookId, viewport, scheme) {
   assert(await approval.isVisible(), 'one-step approval must be available in the queue');
   assert(await form.locator('details.moderation-review-confirm').evaluate(node => !node.open),
     'the rejection form must start collapsed');
-  const [decided] = await Promise.all([
+  const [decided, redirected] = await Promise.all([
     reviewer.waitForResponse(r =>
       r.request().method() === 'POST' && /\/moderation\/covers\/\d+\/decision$/.test(r.url())),
+    reviewer.waitForNavigation({ url: base + '/moderation/covers', waitUntil: 'load' }),
     approval.focus().then(() => reviewer.keyboard.press('Enter')),
   ]);
   assert(decided.status() === 303,
     viewport + '/' + scheme + ': site moderator cover approval refused');
-  // The 303 response precedes the browser's redirect navigation. Wait for
-  // that navigation to finish before opening the private decision history.
-  await reviewer.waitForURL(base + '/moderation/covers', { waitUntil: 'load' });
+  // The queue URL is unchanged by the redirect. Wait for a new navigation,
+  // armed before submission, rather than matching the already-loaded URL.
+  assert(redirected && redirected.status() === 200, 'cover queue redirect did not complete');
   assert((await owner.context().request.get(base + prefix)).status() === 200,
     'approved cover was not published through its B-owned slot');
 
