@@ -249,7 +249,12 @@ pub fn catalog(books: &[PublicBookCard]) -> Html<String> {
         .replace("<!--PAGINATION-->", "")
         .replace("<!--CATALOG_VIEW-->", "auto");
     let description = "Опубликованные книги и переводы на Пандаолейт.";
-    layout_with_seo("Каталог", description, &content, &seo_head::catalog_head(description))
+    layout_with_seo(
+        "Каталог",
+        description,
+        &content,
+        &seo_head::catalog_head(description),
+    )
 }
 
 pub(super) fn encode_search_term(value: &str) -> String {
@@ -351,7 +356,12 @@ pub fn catalog_search_observed(
         .replace("<!--PAGINATION-->", &pagination)
         .replace("<!--CATALOG_VIEW-->", &escape_html(display.view.unwrap_or("auto")));
     let description = "Поиск опубликованных книг на Пандаолейт.";
-    layout_with_seo("Каталог", description, &content, &seo_head::catalog_head(description))
+    layout_with_seo(
+        "Каталог",
+        description,
+        &content,
+        &seo_head::catalog_head(description),
+    )
 }
 
 #[cfg(test)]

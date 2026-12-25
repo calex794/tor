@@ -224,13 +224,12 @@ async fn detail(
     );
     // Never use an owner's private collection metadata or candidate list in the head.
     if detail.collection.visibility == "public" {
-        let cover = detail.books.iter().take(5).find_map(|book| {
-            appearance
-                .cover_book_ids
-                .contains(&book.id)
-                .then(|| u64::try_from(book.id).ok())
-                .flatten()
-        });
+        // The existing cover projection additionally requires BASIC access.
+        let cover = detail
+            .books
+            .iter()
+            .find(|book| appearance.cover_book_ids.contains(&book.id))
+            .and_then(|book| u64::try_from(book.id).ok());
         if let Ok(id) = u64::try_from(detail.collection.id) {
             let description = if detail.collection.description.trim().is_empty() {
                 "Публичная подборка книг на Пандаолейт."

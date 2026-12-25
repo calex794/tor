@@ -425,7 +425,10 @@ fn make_router_with_paid_checkout(
         .route("/apple-touch-icon.png", get(site_icons::apple_touch_icon))
         .route("/icon-192.png", get(site_icons::android_icon))
         .route("/site.webmanifest", get(site_icons::manifest))
-        .route("/assets/brand/social-preview.png", get(site_icons::social_preview))
+        .route(
+            "/assets/brand/social-preview.png",
+            get(site_icons::social_preview),
+        )
         .route(
             "/assets/free-s3-reader.js",
             get(pages::free_s3_reader_script),

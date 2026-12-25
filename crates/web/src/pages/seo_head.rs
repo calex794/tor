@@ -93,12 +93,7 @@ pub(crate) fn collection_head(
     description: &str,
     cover: Option<u64>,
 ) -> String {
-    website_head(
-        title,
-        description,
-        &format!("/collections/{id}"),
-        cover,
-    )
+    website_head(title, description, &format!("/collections/{id}"), cover)
 }
 
 /// A book's visible title and description come only from the already authorized
@@ -123,7 +118,13 @@ pub(super) fn disabled_book_head(
         },
         view: SeoBookView::Canonical,
     });
-    render_book_head(title, description, &decision, None, has_cover.then_some(book_id))
+    render_book_head(
+        title,
+        description,
+        &decision,
+        None,
+        has_cover.then_some(book_id),
+    )
 }
 
 fn compact(value: &str, max_chars: usize) -> String {
@@ -138,7 +139,7 @@ fn compact(value: &str, max_chars: usize) -> String {
 
 /// A reusable renderer for eventual, explicitly reviewed Public/Pilot modes.
 /// Canonical and og:url require BOTH an F-approved canonical path and a trusted
-/// HTTPS origin. Absent either, metadata remains noindex-only with no URL.
+/// HTTPS origin. Absent either, retain noindex and omit the canonical/og:url.
 fn render_book_head(
     title: &str,
     description: &str,
@@ -227,7 +228,13 @@ mod tests {
     #[test]
     fn seo_04_authorized_canonical_uses_only_trusted_https_origin() {
         let origin = TrustedSeoOrigin::from_config("https://pandaolate.ru").unwrap();
-        let html = render_book_head("Название", "Описание", &public_decision(42), Some(&origin), None);
+        let html = render_book_head(
+            "Название",
+            "Описание",
+            &public_decision(42),
+            Some(&origin),
+            None,
+        );
         assert_eq!(html.matches("rel=\"canonical\"").count(), 1);
         assert_eq!(html.matches("property=\"og:url\"").count(), 1);
         assert!(html.contains("https://pandaolate.ru/books/42"));
@@ -303,7 +310,15 @@ mod tests {
             assert_eq!(head.matches("name=\"robots\"").count(), 1);
             assert!(head.contains(default_head()));
             assert!(!head.contains("rel=\"canonical\""));
-            for key in ["type", "title", "description", "image", "site_name", "locale", "url"] {
+            for key in [
+                "type",
+                "title",
+                "description",
+                "image",
+                "site_name",
+                "locale",
+                "url",
+            ] {
                 assert_eq!(head.matches(&format!("property=\"og:{key}\"")).count(), 1);
             }
             assert!(head.contains(&format!("content=\"{SITE_ORIGIN}{path}\"")));
