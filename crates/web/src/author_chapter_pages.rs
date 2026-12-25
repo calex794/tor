@@ -274,8 +274,7 @@ pub fn new_chapter_with_price(
 /// chapter. Browser never sees S3 keys; server freezes its asset ID with B text.
 pub fn illustrated_chapter(book_id: i64, csrf: &str, command_key: &str) -> Html<String> {
     let content = format!(
-        r#"<section class="section auth-section"><div class="container">
-        <div class="auth-card author-chapter-card">
+        r#"<div class="auth-card author-chapter-card">
           <p class="eyebrow">Кабинет автора · книга №{book_id}</p>
           <h1>Платная глава с иллюстрацией</h1>
           <p>Одно изображение появится в конце главы. После публикации менять его нельзя: новая редакция создаётся отдельно.</p>
@@ -297,14 +296,19 @@ pub fn illustrated_chapter(book_id: i64, csrf: &str, command_key: &str) -> Html<
             <button class="button" type="submit">Сохранить платную главу с иллюстрацией</button>
           </form>
           <p class="auth-card__footer"><a href="/me/books/{book_id}/chapters/new">Вернуться к обычной форме</a></p>
-        </div></div></section>"#,
+        </div>"#,
         escape_html(csrf),
         escape_html(command_key),
     );
     layout(
         "Платная глава с иллюстрацией",
         "Создание зашифрованной редакции с изображением по образцу NEwBOO.",
-        &content,
+        &crate::pages::account_workspace(
+            "/me/books",
+            csrf,
+            "author-workspace author-editor",
+            &content,
+        ),
     )
 }
 

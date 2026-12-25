@@ -281,6 +281,31 @@ pub(crate) fn moderation_layout_with_counts(
     }
 }
 
+/// Shared history view for already authorized moderators or administrators.
+/// Moderator navigation never includes administrator-only destinations.
+pub(crate) fn moderation_history_layout(
+    administrator: bool,
+    active: &str,
+    title: &str,
+    description: &str,
+    content: &str,
+) -> axum::response::Html<String> {
+    if administrator {
+        return moderation_layout(true, active, title, description, content);
+    }
+    let mut nav = String::new();
+    for (route, label) in GROUPS[0].links {
+        nav_link(&mut nav, route, label, active);
+    }
+    super::layout(
+        title,
+        description,
+        &format!(
+            r#"<section class="me-page moderation-workspace"><div class="container"><nav class="moderation-queues" aria-label="Очереди модератора">{nav}</nav>{content}</div></section>"#
+        ),
+    )
+}
+
 /// Shared layout for authorized audience and exposure reports.
 pub(crate) fn audience_layout(
     title: &str,
@@ -394,6 +419,21 @@ mod tests {
         let admin = moderation_layout(true, route, "Test", "Test", "<h1>Queue</h1>").0;
         assert!(admin.contains(r#"href="/moderation/books/registrations" aria-current="location""#));
         assert!(admin.contains("admin-workspace-nav"));
+    }
+
+    #[test]
+    fn moderation_history_has_a_role_specific_shared_navigation() {
+        let route = "/moderation/covers";
+        let moderator =
+            moderation_history_layout(false, route, "Test", "Test", "<h1>History</h1>").0;
+        assert!(moderator.contains("class=\"moderation-queues\""));
+        assert!(moderator.contains("href=\"/moderation/covers\" aria-current=\"location\""));
+        assert!(!moderator.contains("admin-workspace-nav"));
+        assert!(!moderator.contains("href=\"/odmen/book-reports\""));
+        let admin =
+            moderation_history_layout(true, route, "Test", "Test", "<h1>History</h1>").0;
+        assert!(admin.contains("admin-workspace-nav"));
+        assert!(admin.contains("href=\"/moderation/covers\" aria-current=\"location\""));
     }
 
     #[test]
