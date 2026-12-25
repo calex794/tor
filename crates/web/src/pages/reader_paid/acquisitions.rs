@@ -58,7 +58,7 @@ pub fn purchased_chapters_page_with_reader(
         ""
     };
     let body = if page.items.is_empty() {
-        cards
+        format!("{cards}{next}")
     } else {
         format!(r#"{hint}<div class="library-reading-list">{cards}</div>{next}"#)
     };

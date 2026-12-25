@@ -338,7 +338,7 @@
   padding: 8px 9px; margin: 0; border: 0; border-radius: 6px;
   font-size: 13px; white-space: normal; overflow-wrap: anywhere;
 }
-.library-v2 .library-v10__sidebar .library-tab[aria-current="page"] {
+.library-v2 .library-v10__sidebar .library-tab:is([aria-current="page"],[aria-current="location"]) {
   color: var(--primary-color); background: color-mix(in srgb,var(--primary-color) 10%,var(--bg-surface)); font-weight: 800;
 }
 .library-v2 .library-v10__sidebar .library-quick-links:not(:empty) {
