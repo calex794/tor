@@ -2,7 +2,7 @@ use super::*;
 
 pub(super) async fn assert_no_empty_ticket(
     app: &Router,
-    pool: &sqlx::PgPool,
+    url: &str,
     guest: &str,
     csrf: &str,
 ) {
@@ -42,15 +42,16 @@ pub(super) async fn assert_no_empty_ticket(
             .status(),
         StatusCode::BAD_REQUEST
     );
-    let empty: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM support_conversations WHERE guest_identity_hash=$1",
+    let empty = pg(
+        url,
+        format!(
+            "SELECT count(*) FROM support_conversations WHERE guest_identity_hash=decode('{}','hex')",
+            hex::encode(guest_hash)
+        ),
     )
-    .bind(guest_hash.as_slice())
-    .fetch_one(pool)
-    .await
-    .unwrap();
+    .await;
     assert_eq!(
-        empty, 0,
+        empty, "0",
         "GET and rejected sends must not create support tickets"
     );
 }
