@@ -130,7 +130,10 @@ mod tests {
                 response.headers()[header::CACHE_CONTROL],
                 "public, max-age=86400"
             );
-            assert_eq!(response.headers()[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
+            assert_eq!(
+                response.headers()[header::X_CONTENT_TYPE_OPTIONS],
+                "nosniff"
+            );
             let body = to_bytes(response.into_body(), 128 * 1024).await.unwrap();
             if method == "GET" {
                 assert!(body.len() < 64 * 1024);

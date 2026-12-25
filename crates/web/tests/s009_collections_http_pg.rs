@@ -152,7 +152,9 @@ async fn s009_collections_real_http_create_select_hide_publish_replay_and_delete
 
     let guest_index = send(&app, "GET", "/collections", "", "").await;
     assert_eq!(guest_index.status(), StatusCode::OK);
-    assert!(!html(guest_index).await.contains("name=\"request_key\""));
+    let guest_index = html(guest_index).await;
+    assert!(!guest_index.contains("name=\"request_key\""));
+    assert!(guest_index.contains("property=\"og:url\" content=\"https://pandaolate.ru/collections\""));
 
     let index = send(&app, "GET", "/collections", &owner, "").await;
     assert_eq!(index.status(), StatusCode::OK);
@@ -386,6 +388,9 @@ async fn s009_collections_real_http_create_select_hide_publish_replay_and_delete
     let profile = html(send(&app, "GET", &profile_path, "", "").await).await;
     assert!(profile.contains("PublicShelves"));
     assert!(profile.contains("data-profile-collection="));
+    let profile_head = profile.split_once("</head>").unwrap().0;
+    assert!(profile_head.contains("property=\"og:image\""));
+    assert!(!profile_head.contains("PrivateShelves"));
     assert!(profile.contains("Книг: 1"));
     assert!(!profile.contains("PrivateFromBook"));
     assert!(!profile.contains("Оценка коллекции"));

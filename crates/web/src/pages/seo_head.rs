@@ -23,13 +23,21 @@ const SITE_ORIGIN: &str = "https://pandaolate.ru";
 const BRAND_IMAGE: &str = "https://pandaolate.ru/assets/brand/social-preview.png";
 
 fn social_image(cover_book_id: Option<u64>) -> String {
-    let (url, mime, card, dimensions, alt) = match cover_book_id.filter(|id| *id > 0) {
-        Some(id) => (
-            format!("{SITE_ORIGIN}/covers/{id}/main.webp"),
+    let cover = cover_book_id
+        .filter(|id| *id > 0)
+        .map(|id| format!("/covers/{id}/main.webp"));
+    image_head(cover.as_deref())
+}
+
+// Paths are built exclusively from authorized numeric IDs and fixed variants.
+fn image_head(cover: Option<&str>) -> String {
+    let (url, mime, card, dimensions, alt) = match cover {
+        Some(path) => (
+            format!("{SITE_ORIGIN}{path}"),
             "image/webp",
             "summary",
             "",
-            "Обложка книги",
+            "Обложка",
         ),
         None => (
             BRAND_IMAGE.to_owned(),
@@ -94,6 +102,128 @@ pub(crate) fn collection_head(
     cover: Option<u64>,
 ) -> String {
     website_head(title, description, &format!("/collections/{id}"), cover)
+}
+
+pub(crate) fn collections_index_head() -> String {
+    website_head(
+        "Подборки книг — Пандаолейт",
+        "Публичные тематические подборки произведений.",
+        "/collections",
+        None,
+    )
+}
+
+pub(crate) fn profile_head(name: &str, handle: Option<&str>) -> String {
+    let title = format!("{name} — Пандаолейт");
+    let description = "Публичный профиль участника, его книги и подборки.";
+    let path = if let Some(handle) = handle.filter(|h| super::book_detail_presentation::public_handle(h)) {
+        Some(format!("/users/by-handle/{handle}"))
+    } else if !name.is_empty()
+        && !matches!(name, "." | "..")
+        && !name.contains(['/', '\\'])
+    {
+        Some(format!("/users/{}", super::public_catalog::encode_search_term(name)))
+    } else {
+        None
+    };
+    match path {
+        Some(path) => website_head(&title, description, &path, None),
+        None => format!(
+            "{}{}{}",
+            default_head(),
+            social_text("website", &title, description),
+            social_image(None),
+        ),
+    }
+}
+
+/// Call only with the storefront projection for an anonymous visitor.
+pub(super) fn layer_head(
+    id: u64,
+    title: &str,
+    selected_book: Option<u64>,
+    has_approved_cover: bool,
+) -> String {
+    let cover = selected_book
+        .filter(|book| *book > 0)
+        .map(|book| format!("/covers/{book}/card.webp"))
+        .or_else(|| has_approved_cover.then(|| format!("/layers/{id}/cover/main.webp")));
+    format!(
+        "{}{}{}\n<meta property=\"og:url\" content=\"{SITE_ORIGIN}/layers/{id}\">",
+        default_head(),
+        social_text("website", title, "Пакет доступа к книгам на Пандаолейт."),
+        image_head(cover.as_deref()),
+    )
+}
+
+pub(crate) fn discussion_head(book_id: u64, title: &str) -> String {
+    website_head(
+        &format!("Обсуждение книги «{title}»"),
+        "Комментарии читателей к произведению на Пандаолейт.",
+        &format!("/books/{book_id}/comments"),
+        None,
+    )
+}
+
+/// Only anonymous-visible title metadata; never the excerpt, paid body,
+/// price, entitlement or any session-specific information.
+pub(crate) fn chapter_preview_head(
+    id: u64,
+    book: &str,
+    title: &str,
+    paid: bool,
+) -> String {
+    let book = compact(book, 120);
+    let description = if paid {
+        format!("Платная глава книги «{book}». Для чтения необходим доступ.")
+    } else {
+        format!("Глава книги «{book}». Полный текст доступен после входа.")
+    };
+    format!(
+        "{}{}{}\n<meta property=\"og:url\" content=\"{SITE_ORIGIN}/reader/{id}\">",
+        default_head(),
+        social_text("article", title, &description),
+        social_image(None),
+    )
+}
+
+/// Replace the single default marker inside the server-owned head only.
+/// Do not change body HTML, cache headers or the indexing decision.
+pub(crate) fn attach_preview(
+    mut html: axum::response::Html<String>,
+    preview: &str,
+) -> axum::response::Html<String> {
+    let Some((head, _)) = html.0.split_once("</head>") else {
+        return html;
+    };
+    if head.matches(default_head()).count() != 1
+        || head.contains("property=\"og:")
+        || head.contains("name=\"twitter:")
+    {
+        return html;
+    }
+    let Some(start) = head.find(default_head()) else {
+        return html;
+    };
+    html.0.replace_range(start..start + default_head().len(), preview);
+    html
+}
+
+/// Suppress rich metadata on non-BASIC books; keep the original robots tag,
+/// ordinary page title and body for the authorized viewer.
+pub(super) fn remove_social_from_head(mut html: axum::response::Html<String>) -> axum::response::Html<String> {
+    if let Some((head, _)) = html.0.split_once("</head>") {
+        let end = head.len();
+        let safe: String = head
+            .split_inclusive('\n')
+            .filter(|line| {
+                let line = line.trim_start();
+                !line.starts_with("<meta property=\"og:") && !line.starts_with("<meta name=\"twitter:")
+            })
+            .collect();
+        html.0.replace_range(..end, &safe);
+    }
+    html
 }
 
 /// A book's visible title and description come only from the already authorized
@@ -339,6 +469,47 @@ mod tests {
         assert!(!fallback.contains("/covers/42/"));
         assert_eq!(covered.matches("name=\"twitter:card\"").count(), 1);
         assert_eq!(fallback.matches("name=\"twitter:card\"").count(), 1);
+    }
+
+    #[test]
+    fn social_preview_additional_public_pages_have_safe_cards() {
+        let profile = profile_head("Имя \" &", Some("reader_1"));
+        assert!(profile.contains("https://pandaolate.ru/users/by-handle/reader_1"));
+        assert!(profile.contains("&quot; &amp;"));
+        let named = profile_head("Имя #1", None);
+        assert!(named.contains("/users/%D0%98%D0%BC%D1%8F%20%231"));
+        let unsafe_path = profile_head("../private", None);
+        assert!(!unsafe_path.contains("property=\"og:url\""));
+        let layer = layer_head(8, "Пакет", Some(42), true);
+        assert!(layer.contains("/covers/42/card.webp"));
+        let own_cover = layer_head(8, "Пакет", None, true);
+        assert!(own_cover.contains("/layers/8/cover/main.webp"));
+        assert!(layer_head(8, "Пакет", None, false).contains(BRAND_IMAGE));
+        assert!(collections_index_head().contains("https://pandaolate.ru/collections"));
+        assert!(discussion_head(42, "Книга").contains("/books/42/comments"));
+        for paid in [true, false] {
+            let head = chapter_preview_head(5, "Книга", "Глава", paid);
+            assert!(head.contains("/reader/5"));
+            assert!(head.contains(BRAND_IMAGE));
+            assert!(head.contains(default_head()));
+            assert!(!head.contains("rel=\"canonical\""));
+        }
+    }
+
+    #[test]
+    fn social_preview_head_operations_do_not_touch_body_or_duplicate_tags() {
+        let body = "<p>Body sentinel</p>";
+        let page = super::super::layout("Test", "Test", body);
+        let page = attach_preview(page, &discussion_head(42, "Книга"));
+        let duplicate = attach_preview(page, &discussion_head(42, "Another"));
+        assert_eq!(duplicate.0.matches("property=\"og:title\"").count(), 1);
+        assert!(!duplicate.0.contains("Another"));
+        let stripped = remove_social_from_head(duplicate);
+        let head = stripped.0.split_once("</head>").unwrap().0;
+        assert!(!head.contains("property=\"og:"));
+        assert!(!head.contains("name=\"twitter:"));
+        assert!(head.contains(default_head()));
+        assert!(stripped.0.contains(body));
     }
 
     #[test]
