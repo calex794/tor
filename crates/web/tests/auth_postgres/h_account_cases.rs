@@ -69,7 +69,7 @@ pub(super) async fn assert_neutral_registered_account(lookup: &PgAccounts) -> St
 
 pub(super) async fn invalid_registration(app: &Router, csrf: &str, csrf_cookie: &str) {
     let weak_password =
-        format!("email=tor_ci_account%40example.com&password=1234&csrf_token={csrf}");
+        format!("email=tor_ci_account%40example.com&password=1234&confirm_password=1234&csrf_token={csrf}");
     let invalid = send(
         app,
         request("POST", "/register", &weak_password, csrf_cookie, ORIGIN),
@@ -80,12 +80,41 @@ pub(super) async fn invalid_registration(app: &Router, csrf: &str, csrf_cookie: 
     let invalid_html = body_of(invalid).await;
     assert!(invalid_html.contains("<html lang=\"ru\">"));
     assert!(invalid_html.contains("role=\"alert\""));
-    assert!(invalid_html.contains("Пароль должен содержать от 12 до 128 символов"));
+    assert!(invalid_html.contains("Пароль должен содержать от 8 до 128 символов"));
     assert!(invalid_html.contains("value=\"tor_ci_account@example.com\""));
     assert!(!invalid_html.contains("value=\"1234\""));
+    for (password, confirmation, expected) in [
+        (
+            "Abcdef1",
+            "&confirm_password=Abcdef1",
+            "Пароль должен содержать от 8 до 128 символов",
+        ),
+        ("Abcdef12", "", "Повторите пароль"),
+        ("Abcdef12", "&confirm_password=", "Повторите пароль"),
+        (
+            "Abcdef12",
+            "&confirm_password=Abcdef13",
+            "Пароли не совпадают",
+        ),
+    ] {
+        let form = format!(
+            "email=tor_ci_account%40example.com&password={password}{confirmation}&csrf_token={csrf}"
+        );
+        let response = send(
+            app,
+            request("POST", "/register", &form, csrf_cookie, ORIGIN),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        assert!(response.headers().get(header::SET_COOKIE).is_none());
+        let html = body_of(response).await;
+        assert!(html.contains(expected));
+        assert!(!html.contains("value=\"Abcdef12\""));
+        assert!(!html.contains("value=\"Abcdef13\""));
+    }
     // Retain and escape only the email field; never echo a legacy public name.
     let unsafe_name =
-        format!("email=x%3Cscript%3E%40example.com&display_name=PRIVATE_LEGACY_NAME&password=1234&csrf_token={csrf}");
+        format!("email=x%3Cscript%3E%40example.com&display_name=PRIVATE_LEGACY_NAME&password=1234&confirm_password=1234&csrf_token={csrf}");
     let bad_name = send(
         app,
         request("POST", "/register", &unsafe_name, csrf_cookie, ORIGIN),
@@ -111,7 +140,7 @@ pub(super) async fn invalid_registration(app: &Router, csrf: &str, csrf_cookie: 
     );
     assert_eq!(body_of(decoy).await, "");
     let form = format!(
-        "email=tor_ci_honeypot%40example.invalid&display_name=Trap&password=LongSecurePassword2026&csrf_token={csrf}&website=filled"
+        "email=tor_ci_honeypot%40example.invalid&display_name=Trap&password=LongSecurePassword2026&confirm_password=LongSecurePassword2026&csrf_token={csrf}&website=filled"
     );
     let blocked = send(
         app,
@@ -141,7 +170,7 @@ async fn invalid_manual_invitation(app: &Router, csrf: &str, cookies: &str, emai
         ("unknown_invite_2026", "Код приглашения не найден"),
     ] {
         let form = format!(
-            "email={}&display_name=CIReader&password=LongSecurePassword2026&manual_invite_code={code}&csrf_token={csrf}",
+            "email={}&display_name=CIReader&password=LongSecurePassword2026&confirm_password=LongSecurePassword2026&manual_invite_code={code}&csrf_token={csrf}",
             email.replace('@', "%40")
         );
         let response = send(app, request("POST", "/register", &form, cookies, ORIGIN)).await;
@@ -200,7 +229,7 @@ async fn f_09_http_invite_validation_and_consumed_guest_cookie() {
     // Retrying without the invalid manual code must succeed with the same
     // guest identity; this also proves the failed POST did not create a user.
     let form = format!(
-        "email={}&display_name=CIReader&password=LongSecurePassword2026&csrf_token={csrf}",
+        "email={}&display_name=CIReader&password=LongSecurePassword2026&confirm_password=LongSecurePassword2026&csrf_token={csrf}",
         email.replace('@', "%40"),
     );
     let response = send(&app, request("POST", "/register", &form, &cookies, ORIGIN)).await;
@@ -316,7 +345,7 @@ async fn f_09_http_personal_referral_link_and_private_aggregate() {
     let register_body = body_of(register_page).await;
     let register_csrf = csrf_token(&register_body);
     let owner_form = format!(
-        "email={}&display_name=Owner&password=LongSecurePassword2026&csrf_token={register_csrf}",
+        "email={}&display_name=Owner&password=LongSecurePassword2026&confirm_password=LongSecurePassword2026&csrf_token={register_csrf}",
         owner_email.replace('@', "%40"),
     );
     let registered = send(
@@ -558,7 +587,7 @@ async fn f_09_http_personal_referral_link_and_private_aggregate() {
     let guest_csrf = csrf_token(&guest_html);
     let invited_email = format!("f09-invited-{stamp}@example.invalid");
     let invited_form = format!(
-        "email={}&display_name=Invited&password=LongSecurePassword2026&csrf_token={guest_csrf}",
+        "email={}&display_name=Invited&password=LongSecurePassword2026&confirm_password=LongSecurePassword2026&csrf_token={guest_csrf}",
         invited_email.replace('@', "%40"),
     );
     let invited = send(
@@ -635,7 +664,7 @@ async fn f_09_http_alias_and_public_book_query_privacy() {
         let csrf_cookie = cookie(&register, "tor-dev-csrf=");
         let csrf = csrf_token(&body_of(register).await).to_owned();
         let form = format!(
-            "email={}&display_name=F09Reader&password=LongSecurePassword2026&csrf_token={csrf}",
+            "email={}&display_name=F09Reader&password=LongSecurePassword2026&confirm_password=LongSecurePassword2026&csrf_token={csrf}",
             email.replace('@', "%40"),
         );
         let registered = send(
@@ -752,7 +781,7 @@ async fn f_09_http_alias_and_public_book_query_privacy() {
     let csrf = csrf_token(&body_of(register).await).to_owned();
     let invited_email = format!("f09-book-invited-{stamp}@example.invalid");
     let form = format!(
-        "email={}&display_name=BookGuest&password=LongSecurePassword2026&csrf_token={csrf}",
+        "email={}&display_name=BookGuest&password=LongSecurePassword2026&confirm_password=LongSecurePassword2026&csrf_token={csrf}",
         invited_email.replace('@', "%40"),
     );
     let new_user = send(

@@ -74,7 +74,7 @@ async fn register(app: &Router, email: &str, display_name: &str) -> String {
     let csrf_cookie = cookie(&page, "tor-dev-csrf=");
     let body = body_of(page).await;
     let form = format!(
-        "email={email}&display_name={display_name}&password=LongSecurePassword2026&csrf_token={}",
+        "email={email}&display_name={display_name}&password=LongSecurePassword2026&confirm_password=LongSecurePassword2026&csrf_token={}",
         csrf(&body)
     );
     let created = send(

@@ -499,7 +499,8 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       const page = await context.newPage();
       await page.goto(base + '/register');
       await page.getByLabel('Электронная почта').fill('author.chapter.' + viewport + '@example.test');
-      await page.getByLabel('Пароль (12–128 символов)').fill(randomBytes(24).toString('hex'));
+      await page.getByLabel('Пароль (8–128 символов)').fill(randomBytes(24).toString('hex'));
+      await page.getByLabel('Повторите пароль', { exact: true }).fill(await page.getByLabel('Пароль (8–128 символов)', { exact: true }).inputValue());
       await page.getByRole('button', { name: 'Создать учётную запись' }).click();
       await page.waitForURL('**/me');
       await setFixtureDisplayName(page, 'Автор ' + viewport);
@@ -969,7 +970,8 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
         const readerPassword = randomBytes(24).toString('hex');
         await reader.goto(base + '/register');
         await reader.getByLabel('Электронная почта').fill(readerEmail);
-        await reader.getByLabel('Пароль (12–128 символов)').fill(readerPassword);
+        await reader.getByLabel('Пароль (8–128 символов)').fill(readerPassword);
+        await reader.getByLabel('Повторите пароль', { exact: true }).fill(await reader.getByLabel('Пароль (8–128 символов)', { exact: true }).inputValue());
         await reader.getByRole('button', { name: 'Создать учётную запись' }).click();
         await reader.waitForURL('**/me');
         await setFixtureDisplayName(reader, 'Читатель новой книги ' + viewport);
