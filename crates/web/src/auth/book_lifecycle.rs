@@ -65,17 +65,25 @@ fn render(id: i64, book: &ManagedBookLifecycle, csrf: &str) -> Html<String> {
         )
     };
     let content = format!(
-        r#"<section class="section auth-section"><div class="container">
-        <div class="auth-card author-card">
+        r#"<div class="author-editor__panel">
         <h1>Жизненный цикл книги «{}»</h1>
         <p>Статус произведения не публикует и не скрывает книгу,
         не меняет возрастной уровень, главы, покупки или редакционный статус.</p>
         {editor}
         <p><a href="/me/books/{id}/settings">Все настройки книги</a></p>
-        </div></div></section>"#,
+        </div>"#,
         pages::escape_html(&book.title),
     );
-    pages::layout("Жизненный цикл книги", "Настройки произведения.", &content)
+    pages::private_account_layout(
+        "Жизненный цикл книги",
+        "Настройки произведения.",
+        &pages::account_workspace(
+            &format!("/me/books/{id}/settings/lifecycle"),
+            csrf,
+            "author-workspace author-editor",
+            &content,
+        ),
+    )
 }
 
 pub(super) async fn edit(

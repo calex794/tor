@@ -53,6 +53,7 @@ pub(super) fn router() -> Router<AuthState> {
 
 fn render(id: i64, view: &BookOwnershipSettings, csrf: &str) -> Html<String> {
     let title = pages::escape_html(&view.title);
+    let navigation_csrf = csrf;
     let csrf = pages::escape_html(csrf);
     let ownership_revision = view.ownership_revision;
     let tier = match view.access_level.as_deref() {
@@ -101,8 +102,7 @@ fn render(id: i64, view: &BookOwnershipSettings, csrf: &str) -> Html<String> {
         String::from("<p>Историческое распределение не подтверждено. Изменение долей закрыто.</p>")
     };
     let content = format!(
-        r#"<section class="section auth-section"><div class="container">
-        <div class="auth-card author-card"><h1>Владелец и доли — {title}</h1>
+        r#"<div class="author-editor__panel"><h1>Владелец и доли — {title}</h1>
         <p>Возрастной уровень: {tier}. Владелец аккаунта: #{owner}.</p>
         <h2>Передать книгу</h2>
         <p>Передача не изменяет команду, доли и уже приобретённые редакции.
@@ -125,13 +125,18 @@ fn render(id: i64, view: &BookOwnershipSettings, csrf: &str) -> Html<String> {
         </form>
         {shares}
         <p><a href="/me/books/{id}/settings">Все настройки книги</a></p>
-        </div></div></section>"#,
+        </div>"#,
         owner = view.owner_id,
     );
-    pages::layout(
+    pages::private_account_layout(
         "Владелец и доли доходов",
         "Приватные настройки книги.",
-        &content,
+        &pages::account_workspace(
+            &format!("/me/books/{id}/settings/ownership"),
+            navigation_csrf,
+            "author-workspace author-editor",
+            &content,
+        ),
     )
 }
 

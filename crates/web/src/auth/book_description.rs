@@ -31,13 +31,22 @@ pub(super) fn form(book_id: i64, book: &ManagedBookDescription, csrf: &str) -> S
 fn render(book_id: i64, book: &ManagedBookDescription, csrf: &str) -> Html<String> {
     let fields = form(book_id, book, csrf);
     let content = format!(
-        r#"<section class="section auth-section"><div class="container"><div class="auth-card author-card">
+        r#"<div class="author-editor__panel">
         <h1>Аннотация книги «{}»</h1>
         {fields}<p><a href="/me/books/{book_id}/settings">Все настройки книги</a></p>
-        </div></div></section>"#,
+        </div>"#,
         pages::escape_html(&book.title),
     );
-    pages::layout("Аннотация книги", "Редактирование аннотации.", &content)
+    pages::private_account_layout(
+        "Аннотация книги",
+        "Редактирование аннотации.",
+        &pages::account_workspace(
+            &format!("/me/books/{book_id}/description"),
+            csrf,
+            "author-workspace author-editor",
+            &content,
+        ),
+    )
 }
 
 pub(super) async fn edit(
