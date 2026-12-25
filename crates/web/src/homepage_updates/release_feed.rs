@@ -5,6 +5,8 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use std::{collections::HashSet, fmt::Write, time::Duration};
+use time::macros::format_description;
+use time::OffsetDateTime;
 use tor_search::repositories::showcases::{
     PgShowcases, ReleaseDetails, ReleaseFeedCursor, ReleaseFeedFilter, ReleaseFeedPage,
 };
@@ -45,7 +47,7 @@ pub(super) fn request(query: Option<&str>) -> Result<Option<Request>, StatusCode
 
 struct Group {
     book: pages::PublicBookCard,
-    chapters: Vec<ReleaseDetails>,
+    chapters: Vec<(ReleaseDetails, i64)>,
     reading: bool,
     saved: bool,
 }
@@ -57,11 +59,13 @@ fn groups(feed: &ReleaseFeedPage) -> Vec<Group> {
             .iter_mut()
             .find(|group| group.book.id == fact.book.id)
         {
-            group.chapters.push(fact.chapter.clone());
+            group
+                .chapters
+                .push((fact.chapter.clone(), fact.released_at_micros));
         } else {
             result.push(Group {
                 book: card(fact.book.clone()),
-                chapters: vec![fact.chapter.clone()],
+                chapters: vec![(fact.chapter.clone(), fact.released_at_micros)],
                 reading: fact.reading,
                 saved: fact.saved,
             });
@@ -112,6 +116,15 @@ pub(super) async fn page(
     Ok(response)
 }
 
+fn release_datetime(micros: i64) -> Option<String> {
+    OffsetDateTime::from_unix_timestamp_nanos(i128::from(micros) * 1_000)
+        .ok()?
+        .format(format_description!(
+            "[year]-[month]-[day]T[hour]:[minute]:[second].[subsecond digits:3]Z"
+        ))
+        .ok()
+}
+
 fn render(
     request: Request,
     feed: &ReleaseFeedPage,
@@ -160,12 +173,18 @@ fn render(
                 write!(html, r#"<span class="home-update-state">{label}</span>"#)
                     .expect("write state");
             }
-            for chapter in &group.chapters {
+            for (chapter, micros) in &group.chapters {
                 let chapter_id = chapter.chapter_id;
                 let number = pages::escape_html(&chapter.chapter_no);
                 let name = pages::escape_html(&chapter.chapter_title);
                 let time = pages::escape_html(&chapter.released_utc);
-                write!(html, r#"<a class="home-update-chapter" href="/reader/{chapter_id}">Глава {number} · {name}</a><span class="home-update-time">{time} UTC</span>"#).expect("write release");
+                write!(html, r#"<a class="home-update-chapter" href="/reader/{chapter_id}">Глава {number} · {name}</a>"#).expect("write release");
+                if let Some(datetime) = release_datetime(*micros) {
+                    write!(html, r#"<time class="home-update-time" datetime="{datetime}" title="{time} UTC">{time} UTC</time>"#).expect("write release time");
+                } else {
+                    write!(html, r#"<span class="home-update-time">{time} UTC</span>"#)
+                        .expect("write absolute fallback");
+                }
             }
             html.push_str("</div></article>");
         }
@@ -189,6 +208,9 @@ fn render(
         .expect("write cursor");
     }
     html.push_str("</nav></div></section>");
+    if !groups.is_empty() {
+        html.push_str(r#"<script src="/assets/home-order.js" defer></script>"#);
+    }
     html
 }
 
@@ -231,6 +253,7 @@ mod tests {
                 chapter_title: "<chapter>".into(),
                 released_utc: "22.12.2026 10:00".into(),
             },
+            released_at_micros: 1_797_933_600_123_456,
             reading: false,
             saved: true,
         };
@@ -248,6 +271,8 @@ mod tests {
         assert!(html.contains("&lt;chapter&gt;"));
         assert!(!html.contains("<chapter>"));
         assert!(html.contains("В закладках"));
+        assert!(html.contains(r#"datetime="2026-12-22T10:00:00.123Z""#));
+        assert!(html.contains(r#"title="22.12.2026 10:00 UTC">22.12.2026 10:00 UTC</time>"#));
         assert!(html.contains("updates=saved&amp;before=42.8.41"));
     }
 }

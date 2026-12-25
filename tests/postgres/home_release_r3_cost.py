@@ -144,7 +144,20 @@ def read_queries():
     def guest(name, fragments, joiner=""):
         body = re.search(r'macro_rules! ' + name + r' \{.*?concat!\((.*?)\n +\)\n +\};', source, re.S)
         require(body is not None, f"missing query macro {name}")
-        parts = re.split(r'\s*,\s*' + fragments + r'\s*,?\s*', body[1].strip())
+        expression = body[1].strip()
+        if name == "authorized_release":
+            # The HOME-FEED ordered path reuses exactly the same predicates
+            # as R5. Resolve only the two known zero-argument literal helpers;
+            # still reject unknown macro tokens or parameters below.
+            for helper in ("authorized_release_book", "authorized_release_live"):
+                literal = re.search(
+                    r'macro_rules! ' + helper + r' \{\s*\(\) => \{\s*("[^"\\]*")\s*\};\s*\}',
+                    source, re.S)
+                require(literal is not None, f"missing literal helper {helper}")
+                expression = expression.replace(helper + "!()", literal[1])
+            # concat! adjacent literals deliberately form one SQL fragment.
+            expression = re.sub(r'"\s*,\s*"', '', expression)
+        parts = re.split(r'\s*,\s*' + fragments + r'\s*,?\s*', expression)
         require(len(parts) == (3 if joiner else 2), f"unexpected fragments in {name}")
         if name == "authorized_release":
             require(parts.pop() == "", "unexpected authorization suffix")
