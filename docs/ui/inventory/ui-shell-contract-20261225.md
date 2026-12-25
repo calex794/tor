@@ -36,3 +36,10 @@ Initial remediation: library and friend inbox reuse one SSR shell;
 explicit account return, native mobile navigation, shared account grid
 tokens and scoped collection creation form. Existing routes, rights,
 CSRF and data queries are preserved.
+
+The purchased-package screen /me/library/layers now also uses the exact
+same library SSR workspace, active package link, empty-state helper and
+optional actor-local totals with the same bounded timeout. The browser
+transition test follows this link whenever the feature is enabled.
+The shared shell is extracted into library/shell.rs to respect the
+existing 600-line Rust source boundary.

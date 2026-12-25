@@ -47,11 +47,15 @@ pub(super) fn workspace(
 }
 
 fn auxiliary_link(href: &str, label: &str, current: bool) -> String {
-    let current = if current { r#" aria-current="page""# } else { "" };
+    let current = if current {
+        r#" aria-current="page""#
+    } else {
+        ""
+    };
     format!(r#"<a class="library-tab" href="{href}"{current}>{label}</a>"#)
 }
 
-pub(super) fn empty_state(title: &str, description: &str, href: &str, label: &str) -> String {
+pub(crate) fn empty_state(title: &str, description: &str, href: &str, label: &str) -> String {
     let (title, description, href, label) = (
         escape_html(title),
         escape_html(description),
@@ -84,7 +88,14 @@ pub(crate) fn friend_recommendations(
     layout(
         "Рекомендации друзей",
         "Рекомендации книг друзей",
-        &workspace("Рекомендации друзей", &nav, availability, "", &main, "shared"),
+        &workspace(
+            "Рекомендации друзей",
+            &nav,
+            availability,
+            "",
+            &main,
+            "shared",
+        ),
     )
 }
 

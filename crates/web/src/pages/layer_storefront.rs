@@ -229,8 +229,11 @@ pub fn purchased_page(
 ) -> Html<String> {
     let mut cards = String::new();
     if terms.is_empty() {
-        cards.push_str(
-            r#"<div class="library-onboarding"><div class="library-onboarding__art" aria-hidden="true"><span></span><span></span><span></span></div><h2>Купленных пакетов пока нет</h2><p>Перейдите в каталог, чтобы выбрать книги.</p><a class="button" href="/catalog">Открыть каталог</a></div>"#,
+        cards = super::library::empty_state(
+            "Купленных пакетов пока нет",
+            "Перейдите в каталог, чтобы выбрать книги.",
+            "/catalog",
+            "Открыть каталог",
         );
     }
     for term in terms {

@@ -178,7 +178,8 @@ fn friend_recommendations_use_the_same_private_workspace() {
     assert!(empty.contains("href=\"/me/library/layers\""));
     assert!(!empty.contains("<!--LIBRARY_DISPLAY_CONTROLS-->"));
     assert!(!empty.contains("<!--LIBRARY_NAV_COUNT:"));
-    let populated = friend_recommendations("<article>Совет друга</article>", None, (false, false)).0;
+    let populated =
+        friend_recommendations("<article>Совет друга</article>", None, (false, false)).0;
     assert!(populated.contains("<article>Совет друга</article>"));
     assert!(!populated.contains("Рекомендаций пока нет"));
     assert!(!populated.contains("href=\"/me/purchases\""));
