@@ -42,10 +42,15 @@ pub(super) async fn assert_no_empty_ticket(
             .status(),
         StatusCode::BAD_REQUEST
     );
-    let empty: i64 = sqlx::query_scalar("SELECT count(*) FROM support_conversations WHERE guest_identity_hash=$1")
-        .bind(guest_hash.as_slice())
-        .fetch_one(pool)
-        .await
-        .unwrap();
-    assert_eq!(empty, 0, "GET and rejected sends must not create support tickets");
+    let empty: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM support_conversations WHERE guest_identity_hash=$1",
+    )
+    .bind(guest_hash.as_slice())
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        empty, 0,
+        "GET and rejected sends must not create support tickets"
+    );
 }
