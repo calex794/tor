@@ -87,47 +87,50 @@ def publish(path, data, mode, uid, gid, validate=None):
         temp.unlink(missing_ok=True)
 
 
-def provision(receiver, helper, rule, *, uid=0, gid=0, check=visudo):
+def provision(receiver, helper, rule, *, uid=0, gid=0, check=visudo,
+              rule_bytes=RULE_BYTES,
+              marker=b'NAMESPACE = "tor-security-release-v1"'):
     if not 0 < len(receiver) <= MAX_SOURCE:
         raise ProvisionError("invalid receiver size")
     compile(receiver, "tor-security-install", "exec")
-    if b'NAMESPACE = "tor-security-release-v1"' not in receiver.splitlines():
+    if marker not in receiver.splitlines():
         raise ProvisionError("unexpected receiver identity")
     for parent in (helper.parent, rule.parent):
         trusted(parent, uid, gid, directory=True)
     have_helper = existing(helper, receiver, 0o755, uid, gid)
-    have_rule = existing(rule, RULE_BYTES, 0o440, uid, gid)
+    have_rule = existing(rule, rule_bytes, 0o440, uid, gid)
     check()
     if not have_helper:
         publish(helper, receiver, 0o755, uid, gid)
     if not have_rule:
-        publish(rule, RULE_BYTES, 0o440, uid, gid, check)
+        publish(rule, rule_bytes, 0o440, uid, gid, check)
         try:
             check()
         except (OSError, ProvisionError, subprocess.SubprocessError):
             # Remove only the new exact rule, never an operator's rule.
-            if existing(rule, RULE_BYTES, 0o440, uid, gid):
+            if existing(rule, rule_bytes, 0o440, uid, gid):
                 rule.unlink()
                 sync_dir(rule.parent)
             raise
     return have_helper and have_rule
 
 
-def main(receiver):
+def main(receiver, helper=HELPER, rule=RULE, *, rule_bytes=RULE_BYTES,
+         marker=b'NAMESPACE = "tor-security-release-v1"',
+         label="TOR_SECURITY_RECEIVER"):
     try:
         if os.geteuid() != 0:
             raise ProvisionError("root required")
         os.umask(0o077)
         # No untrusted parent, no symlink, no deployment-writable source.
-        for parent in {*HELPER.parents, *RULE.parents}:
+        for parent in {*helper.parents, *rule.parents}:
             trusted(parent, directory=True)
         subprocess.run(["/usr/bin/id", "tor-deploy"], env=ENV,
                        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                        stderr=subprocess.DEVNULL, timeout=10, check=True)
-        already = provision(receiver, HELPER, RULE)
+        already = provision(receiver, helper, rule, rule_bytes=rule_bytes, marker=marker)
     except (OSError, ValueError, SyntaxError, subprocess.SubprocessError):
-        print("TOR_SECURITY_RECEIVER_REFUSED", flush=True)
+        print(label + "_REFUSED", flush=True)
         return 1
-    print("TOR_SECURITY_RECEIVER_ALREADY_READY" if already else
-          "TOR_SECURITY_RECEIVER_READY", flush=True)
+    print(label + ("_ALREADY_READY" if already else "_READY"), flush=True)
     return 0

@@ -138,6 +138,12 @@ SECURITY_RECEIVER_MARKER = (
 )
 
 
+RELEASE_RETENTION_MARKER = (
+    b'# TOR_RELEASE_RETENTION_PAYLOAD\n'
+    b'raise SystemExit("TOR_RELEASE_RETENTION_NOT_EMBEDDED")\n'
+)
+
+
 def read_source(path: Path, limit: int) -> bytes:
     with open_directory(path.parent) as fd:
         with open_regular(fd, path.name, limit) as source:
@@ -170,6 +176,27 @@ def copy_go_live(repo: Path, destination: Path):
             raise BundleError("unexpected security receiver heredoc delimiter")
         compile(payload, "signed-security-receiver", "exec")
         script = script.replace(SECURITY_RECEIVER_MARKER, payload, 1)
+    if b"# TOR_RELEASE_RETENTION_PAYLOAD" in script:
+        if script.count(RELEASE_RETENTION_MARKER) != 1:
+            raise BundleError("invalid release retention marker")
+        provision = read_source(repo / "ops/security/provision-receiver.py", LIMITS[name])
+        receiver = read_source(repo / "ops/release-retention.py", LIMITS[name])
+        compile(receiver, "tor-release-retention", "exec")
+        encoded = base64.b64encode(receiver)
+        chunks = b"\n".join(b"    b'" + encoded[i:i + 76] + b"'" for i in range(0, len(encoded), 76))
+        rule = (b'# TOR release retention: fixed signed-plan helper\n'
+                b'tor-deploy ALL=(root) NOPASSWD: NOLOG_INPUT: NOLOG_OUTPUT: /usr/local/sbin/tor-release-retention ""\n')
+        payload = (provision.rstrip(b"\n") + b"\n\n"
+                   + b"raise SystemExit(main(__import__('base64').b64decode(\n"
+                   + chunks + b"\n), Path('/usr/local/sbin/tor-release-retention'), "
+                   + b"Path('/etc/sudoers.d/tor-release-retention'),\n"
+                   + b"rule_bytes=" + repr(rule).encode("ascii") + b",\n"
+                   + b"marker=b'NAMESPACE = \"tor-release-retention-v1\"', "
+                   + b"label='TOR_RETENTION_RECEIVER'))\n")
+        if b"\nTOR_RELEASE_RETENTION_PY\n" in payload:
+            raise BundleError("unexpected retention heredoc delimiter")
+        compile(payload, "signed-release-retention", "exec")
+        script = script.replace(RELEASE_RETENTION_MARKER, payload, 1)
     if len(script) > LIMITS[name]:
         raise BundleError("composed go-live script exceeds limit")
     with destination.open("xb") as output:
