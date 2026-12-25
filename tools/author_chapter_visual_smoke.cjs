@@ -54,6 +54,7 @@ async function inspect(page, viewport, name) {
     name.startsWith('book-workspace-')?'book':null;
   if(role) await require('./enot_typography_roles.cjs').assertHeadingRole(
     page.locator('h1'),[role],viewport+'/'+name);
+  await require('./ui_shell_audit.cjs').measureRegisteredCapture(page, 'author-' + viewport + '-' + name + '.png');
   if (manualVisualReviewEnabled()) await page.screenshot({
     path: path.join(out, 'author-' + viewport + '-' + name + '.png'),
     fullPage: true,
@@ -72,10 +73,14 @@ async function inspectCompactAuthorNav(page, label) {
     label + ': decorative author nav heading still consumes space');
   assert(await nav.locator('.account-sidebar__logout').isHidden(),
     label + ': redundant logout still consumes author nav space');
-  const desktopLogout = page.locator('.site-header__auth form[action="/logout"] button');
-  if (await desktopLogout.isVisible()) {
-    assert(await desktopLogout.getByText('Выйти', { exact:true }).count() === 1 ||
-      await desktopLogout.textContent() === 'Выйти', label + ': desktop logout label missing');
+  const accountTrigger = page.locator('.site-account-menu__trigger');
+  if (await accountTrigger.isVisible()) {
+    await accountTrigger.click();
+    const logout = page.locator('#tor-account-menu form[action="/logout"] button');
+    assert(await logout.isVisible(), label + ': account menu lost accessible logout');
+    assert(await logout.textContent() === 'Выйти', label + ': logout label missing');
+    await page.keyboard.press('Escape');
+    assert(await page.locator('#tor-account-menu').isHidden());
   } else {
     const menu = page.locator('.site-mobile-menu > summary');
     assert(await menu.isVisible(), label + ': no accessible global navigation');
@@ -240,6 +245,7 @@ async function inspectRealBookAppearances(page, viewport, bookId, secondChapterH
         return css.gridTemplateAreas + '|' + css.gridTemplateColumns + '|' + css.borderTopWidth;
       });
       if (theme === 'light') compositions.push(signature);
+      await require('./ui_shell_audit.cjs').measureRegisteredCapture(page, 'ui10a-' + viewport + '-' + style + '-' + theme + '.png');
       if (manualVisualReviewEnabled()) await page.screenshot({
         path: path.join(out, 'ui10a-' + viewport + '-' + style + '-' + theme + '.png'),
         fullPage: true,
@@ -288,6 +294,24 @@ async function inspectAuthorEditor(page, viewport, width, height, kind) {
       if (size === 390) await inspectCompactAuthorNav(page, 'author form');
       const title = form.locator('input[name="title"]');
       assert((await title.boundingBox()).height >= 44, 'author title control is too small');
+      if (creation) {
+        const accents = {
+          'rgb(128, 148, 187)': ['names', 'description', 'catalog', 'source'],
+          'rgb(193, 160, 107)': ['price'],
+          'rgb(151, 132, 188)': ['project'],
+          'rgb(127, 169, 155)': ['opening', 'schedule', 'guest-reading'],
+        };
+        for (const [color, panels] of Object.entries(accents)) {
+          for (const panel of panels) {
+            const border = await form.locator('#book-' + panel + '-panel').evaluate(node => {
+              const style = getComputedStyle(node);
+              return [style.borderLeftColor, style.borderLeftWidth, style.borderTopWidth];
+            });
+            assert(border[0] === color && border[1] === '3px' && border[2] === '1px',
+              'unexpected new-book panel accent: ' + panel + '/' + colorScheme);
+          }
+        }
+      }
       if (creation && size === 390) {
         const box = await title.boundingBox();
         assert(box.y >= 0 && box.y + box.height <= 844, 'book title is outside the first mobile screen');
@@ -315,10 +339,21 @@ async function inspectBookIndex(page, viewport, width, height, count) {
     'author list must have exactly one current navigation item');
   assert(await page.locator('.author-workspace__book').count() === count,
     'owner list leaked another account or lost an owned book');
-  assert(await page.locator('.author-workspace__book .author-book-state').count() === count,
-    'every listed book should expose its current status');
-  assert(await page.getByRole('link', {name:'Управлять книгой', exact:true}).count() === count,
-    'every listed book should have one primary management link');
+  assert(await page.locator('.author-workspace__book .author-book-link').count() === count,
+    'each owned book title must be its management link');
+  assert(await page.getByRole('link', {name:'Управлять книгой', exact:true}).count() === 0,
+    'duplicate management buttons must not return');
+  for (const row of await page.locator('.author-workspace__book').all()) {
+    const href = await row.locator('.author-book-link').getAttribute('href');
+    assert(await row.locator('.author-book-state').count() === (href.startsWith('/books/') ? 0 : 1),
+      'only exceptional book states should be visible');
+    assert(!(await row.innerText()).includes('Черновик'), 'technical draft state leaked into owner list');
+    for (const label of ['+ Глава', 'Импорт', 'Свойства', 'Статистика']) {
+      assert(await row.getByRole('link', {name:label, exact:true}).isVisible(),
+        'missing direct owner action: ' + label);
+    }
+  }
+  assert(await page.locator('.owner-book-filters [name=q]').isVisible(), 'owner search missing');
   const widths = viewport === 'desktop' ? [1440, 1024, 768, 390] : [390, 320];
   for (const size of widths) {
     await page.setViewportSize({ width: size, height: 844 });
@@ -341,16 +376,39 @@ async function inspectBookIndex(page, viewport, width, height, count) {
       const titles = await page.locator('.author-workspace__book-summary .author-book-link')
         .evaluateAll(nodes => nodes.map(node => {
           const css = getComputedStyle(node);
-          return { clamp: css.webkitLineClamp, height: node.getBoundingClientRect().height,
+          const bounds = node.getBoundingClientRect();
+          const title = { clamp: css.webkitLineClamp, height: bounds.height,
             lineHeight: parseFloat(css.lineHeight), overflow: css.overflow,
-            textLength: node.textContent.length, clipped: node.scrollHeight > node.clientHeight + 1 };
+            clipped: node.scrollHeight > node.clientHeight + 1 };
+          // Character count is not a geometry measurement. A title may fit on
+          // a wide desktop, so measure its natural height at the same width.
+          const probe = node.cloneNode(true);
+          Object.assign(probe.style, {
+            position: 'absolute', visibility: 'hidden', pointerEvents: 'none',
+            display: 'block', width: bounds.width + 'px', height: 'auto',
+            maxHeight: 'none', overflow: 'visible', webkitLineClamp: 'unset',
+          });
+          node.parentElement.append(probe);
+          try {
+            title.naturalHeight = probe.getBoundingClientRect().height;
+          } finally {
+            probe.remove();
+          }
+          return title;
         }));
       assert(titles.length === count, 'owned book title links missing');
       for (const title of titles) {
         assert(title.clamp === '2' && title.overflow === 'hidden' &&
           title.height <= title.lineHeight * 2 + 1,
           'author title exceeds two lines');
-        if (title.textLength > 120) assert(title.clipped, 'long book title not visually bounded');
+        const needsClamp = title.naturalHeight > title.lineHeight * 2 + 1;
+        if (needsClamp) assert(title.clipped, 'overflowing book title not visually bounded');
+        else assert(Math.abs(title.naturalHeight - title.height) <= 1,
+          'book title was truncated despite fitting');
+      }
+      if (count > 1 && size <= 390) {
+        assert(titles.some(title => title.naturalHeight > title.lineHeight * 2 + 1 && title.clipped),
+          'long-title fixture must exercise actual overflow on mobile');
       }
       await inspect(page, viewport + '-' + size + '-' + colorScheme, 'book-index-' + count);
     }
@@ -359,12 +417,25 @@ async function inspectBookIndex(page, viewport, width, height, count) {
   await page.emulateMedia({ colorScheme: 'light' });
   const toggle = page.locator('#account-workspace-nav-toggle');
   if (width <= 800) { await toggle.focus(); await page.keyboard.press('Space'); }
-  const authorMenu = page.locator('.account-nav-group').first();
+  const authorMenu = page.locator('.account-nav-group').filter({
+    has: page.locator('a[href="/me/books"][aria-current="page"]'),
+  });
+  assert(await authorMenu.count() === 1, 'current author page must belong to one menu group');
+  assert(await authorMenu.evaluate(node => node.open) && await active.isVisible(),
+    'current author group must open automatically when the workspace menu is visible');
   await authorMenu.locator('summary').focus();
   await page.keyboard.press('Enter');
-  assert(await active.isVisible(), 'keyboard must reveal the current author page');
+  assert(!await authorMenu.evaluate(node => node.open) && !await active.isVisible(),
+    'keyboard must collapse the current author group');
   await page.keyboard.press('Enter');
-  if (width <= 800) { await toggle.focus(); await page.keyboard.press('Space'); }
+  assert(await authorMenu.evaluate(node => node.open) && await active.isVisible(),
+    'keyboard must reveal the current author page again');
+  if (width <= 800) {
+    await toggle.focus();
+    await page.keyboard.press('Space');
+    assert(await page.locator('.account-sidebar .dashboard-nav').isHidden(),
+      'keyboard must close the compact workspace menu');
+  }
   if (count) {
     const more = page.locator('.author-workspace__more').first();
     assert(!await more.getByRole('link', { name: 'Удаление книги' }).isVisible(),
@@ -624,6 +695,16 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       assert(await page.getByRole('link', { name: longTitle, exact: true }).count() === 1,
         'long title must remain complete and escaped');
       assert(await page.evaluate(() => window.authorTitleInjected === undefined), 'title executed as HTML');
+      const query = page.locator('.owner-book-filters [name=q]');
+      await query.fill(longTitle.slice(0, 35));
+      await Promise.all([
+        page.waitForURL(url => url.pathname === '/me/books' && url.searchParams.has('q')),
+        page.locator('.owner-book-filters button[type=submit]').click(),
+      ]);
+      assert(await page.locator('.author-workspace__book').count() === 1,
+        'owner search must filter server-side');
+      assert(await page.getByRole('link', {name:longTitle,exact:true}).count() === 1);
+      await page.goto(base + '/me/books');
       await inspectBookIndex(page, viewport, width, height, 2);
       await page.goto(base + '/me/books/' + bookId);
       assert(await page.getByRole('link', { name: 'Добавить главу' }).isVisible(),

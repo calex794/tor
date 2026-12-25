@@ -31,6 +31,13 @@ EDGE = {
     "nginx-server.conf": "ops/fallback/nginx-server.conf",
     "nginx-proxy.conf": "ops/fallback/nginx-proxy.conf",
 }
+# Compose the perimeter before FALLBACK in the existing signed v2 names.
+# Keeping the payload/manifest layout unchanged preserves verification and
+# rollback of previously signed bundles and installed v2 helpers.
+PERIMETER = {
+    "nginx-http.conf": "ops/edge/nginx-http.conf",
+    "nginx-proxy.conf": "ops/edge/nginx-proxy.conf",
+}
 SYSTEMD = {"systemd-web-release.conf": "ops/systemd/40-tor-release.conf"}
 SCRIPTS = {
     "go-live-postgres-vps.sh": "ops/go-live-postgres-vps.sh",
@@ -109,6 +116,69 @@ def copy_entry(src_fd: int, source: str, dest: Path, limit: int, mode: int):
         os.fsync(output.fileno())
 
 
+def copy_nginx_config(repo: Path, name: str, destination: Path):
+    """Sign both fixed source fragments as one immutable managed include."""
+    with destination.open("xb") as output:
+        for index, relative in enumerate((PERIMETER[name], CONFIGS[name])):
+            source = repo / relative
+            if index:
+                output.write(b"\n")
+            with open_directory(source.parent) as fd:
+                consume(fd, source.name, LIMITS[name], output)
+            if output.tell() > LIMITS[name]:
+                raise BundleError("composed Nginx configuration exceeds limit")
+        os.fchmod(output.fileno(), 0o644)
+        output.flush()
+        os.fsync(output.fileno())
+
+
+SECURITY_RECEIVER_MARKER = (
+    b'# TOR_SECURITY_RECEIVER_PAYLOAD\n'
+    b'raise SystemExit("TOR_SECURITY_RECEIVER_NOT_EMBEDDED")\n'
+)
+
+
+def read_source(path: Path, limit: int) -> bytes:
+    with open_directory(path.parent) as fd:
+        with open_regular(fd, path.name, limit) as source:
+            data = source.read(limit + 1)
+    if not 0 < len(data) <= limit:
+        raise BundleError("invalid fixed source size: " + path.name)
+    return data
+
+
+def copy_go_live(repo: Path, destination: Path):
+    """Bind the receiver and its provisioning code to the existing signed script."""
+    import base64
+
+    name = "go-live-postgres-vps.sh"
+    script = read_source(repo / SCRIPTS[name], LIMITS[name])
+    # Old releases and historical fixtures have no hook. Never change their
+    # manifest layout or invent a receiver for them.
+    if b"# TOR_SECURITY_RECEIVER_PAYLOAD" in script:
+        if script.count(SECURITY_RECEIVER_MARKER) != 1:
+            raise BundleError("invalid security receiver marker")
+        provision = read_source(repo / "ops/security/provision-receiver.py", LIMITS[name])
+        receiver = read_source(repo / "ops/security/install-release.py", LIMITS[name])
+        compile(receiver, "tor-security-install", "exec")
+        encoded = base64.b64encode(receiver)
+        chunks = b"\n".join(b"    b'" + encoded[i:i + 76] + b"'" for i in range(0, len(encoded), 76))
+        payload = (provision.rstrip(b"\n") + b"\n\n"
+                   + b"raise SystemExit(main(__import__('base64').b64decode(\n"
+                   + chunks + b"\n)))\n")
+        if b"\nTOR_SECURITY_RECEIVER_PY\n" in payload:
+            raise BundleError("unexpected security receiver heredoc delimiter")
+        compile(payload, "signed-security-receiver", "exec")
+        script = script.replace(SECURITY_RECEIVER_MARKER, payload, 1)
+    if len(script) > LIMITS[name]:
+        raise BundleError("composed go-live script exceeds limit")
+    with destination.open("xb") as output:
+        output.write(script)
+        os.fchmod(output.fileno(), 0o644)
+        output.flush()
+        os.fsync(output.fileno())
+
+
 def manifest_bytes(sha: str, hashes: dict[str, str]) -> bytes:
     validate_sha(sha)
     if set(hashes) != set(PAYLOAD) or any(
@@ -159,6 +229,12 @@ def build(repo: Path, binaries: Path, destination: Path, sha: str) -> None:
     validate_sha(sha)
     with candidate(destination) as temporary:
         for name in (*BINARIES, *CONFIGS):
+            if name in PERIMETER:
+                copy_nginx_config(repo, name, temporary / name)
+                continue
+            if name == "go-live-postgres-vps.sh":
+                copy_go_live(repo, temporary / name)
+                continue
             source = binaries / name if name in BINARIES else repo / CONFIGS[name]
             with open_directory(source.parent) as fd:
                 copy_entry(fd, source.name, temporary / name, LIMITS[name],

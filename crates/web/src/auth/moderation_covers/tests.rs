@@ -1,0 +1,43 @@
+use super::*;
+#[test]
+fn cover_queue_escapes_titles_and_never_leaks_s3_keys() {
+    let rows = vec![PendingCoverReview {
+        id: 9,
+        book_id: 2,
+        title: "<script>bad</script>".into(),
+        job_id: 38,
+        submitted_by_user_id: 13,
+        expected_slot_revision: 0,
+        can_review: true,
+    }];
+    let html = queue_body(
+        &rows,
+        1,
+        "csrf",
+        2,
+        3,
+        CoverQueueFilters {
+            search: None,
+            kind: None,
+            level: None,
+            wait: None,
+        },
+    );
+    assert!(html.contains("&lt;script&gt;bad&lt;/script&gt;"));
+    assert!(!html.contains("<script>"));
+    assert!(html.contains("/moderation/covers/9/preview"));
+    assert!(html.contains("Первая обложка"));
+    assert!(html.contains("moderation-review-confirm"));
+    assert!(html.contains("name=\"kind\""));
+    assert!(html.contains("name=\"level\""));
+    assert!(html.contains("name=\"wait\""));
+    assert!(html.contains("Регистрация (2)"));
+    assert!(html.contains("Удаление (3)"));
+    assert!(!html.contains("staging/covers/"));
+    let response = private_response(axum::response::Html(html), &[]);
+    assert_eq!(
+        response.headers()[axum::http::header::CONTENT_TYPE],
+        "text/html; charset=utf-8",
+        "moderator queue must render functional forms in Chromium"
+    );
+}

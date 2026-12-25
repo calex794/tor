@@ -578,15 +578,14 @@ def legacy_bootstrap_acceptance(source, shas, files, key, signers, inbox,
                                 db, credentials, book, transport):
     app = executor.Application(executor.AppStore(), edge.SIGNERS, -1)
     baseline = shas["B"]
-    # Pin the actual live main head, not a synthetic allowlist. A main
-    # advance during bootstrap is a legitimate refusal. Only authenticated
-    # HTTP transport is fixture-specific; exact equality remains required.
-    head_ref = executor.ancestry.public_get("/repos/calex794/tor/git/ref/heads/main")
-    head = head_ref.get("object", {}).get("sha")
-    need(executor.ancestry.valid_sha(head), "invalid live bootstrap head")
+    # A historical, immutable main commit; use the actual API ancestry
+    # proofs, not a patched equality guard. Fixture bundles contain this
+    # checkout's binaries and temporary lab signature, as for B/E/F/G.
+    head = "2f50b3a05f2c42ce3815f03e326031bb2d0e0618"
     need(head not in shas.values(), "bootstrap identity must be distinct")
     shas["H"] = head
-    executor.require_forward(head, shas["G"])
+    live_head = executor.require_forward(head, shas["G"])
+    need(live_head != head, "bootstrap fixture must be historical main")
     source["H"] = fixture_release("H", head, signers, key)
     target = inbox / head
     legacy, wrapper, sudoers, rule = make_legacy_fixture(baseline, key)
@@ -616,10 +615,6 @@ def legacy_bootstrap_acceptance(source, shas, files, key, signers, inbox,
     for name, data in files.items():
         first.new_file(approved / name, data, 0o600)
 
-    def exact_live_main(sha):
-        if executor.ancestry.require_on_main(executor.ancestry.public_get, sha) != sha:
-            raise executor.ancestry.AncestryError("candidate is no longer GitHub main")
-
     def assert_old():
         need(edge.read_small(transition.WRAPPER, 1024 * 1024) == wrapper and
              edge.read_small(vhost, transition.adoption.MAX_CONFIG) == legacy and
@@ -629,62 +624,62 @@ def legacy_bootstrap_acceptance(source, shas, files, key, signers, inbox,
              not os.path.lexists(transition.HELPERS) and
              app.current() == baseline, "refused bootstrap modified legacy state")
 
-    with patch.object(executor, "require_main", exact_live_main):
-        executor.command("systemctl", "stop", executor.APP)
-        try:
-            transition.bootstrap(approved, head, vhost, pin)
-        except subprocess.CalledProcessError as exc:
-            need(tuple(exc.cmd) == ("systemctl", "is-active", "--quiet", executor.APP),
-                 "bootstrap refused for a reason other than stopped legacy web")
-            assert_old()
-            need(not os.path.lexists(executor.STATE / "bootstrap-bundles"),
-                 "unhealthy bootstrap staged candidate")
-        else:
-            raise AssertionError("unhealthy legacy site allowed bootstrap")
-        print("DEPLOY08E_REAL_V1_OUTAGE_REFUSED", flush=True)
-        executor.command("systemctl", "start", executor.APP)
-        wait_app(app, baseline)
-        # Wrong vhost hash must not replace the legacy sudo route, even
-        # after the signed candidate has been copied and checked.
-        try:
-            transition.bootstrap(approved, head, vhost, "0" * 64)
-        except transition.InstallError as exc:
-            need("vhost differs from approved hash" in str(exc), "unexpected pin refusal")
-            assert_old()
-        else:
-            raise AssertionError("unapproved legacy vhost accepted")
-        print("DEPLOY08E_REAL_VHOST_PIN_REFUSED", flush=True)
-        pid = executor.service_pid()
-        before = transition.adoption.ProductionAdoption().snapshot("/catalog")
+    executor.command("systemctl", "stop", executor.APP)
+    try:
         transition.bootstrap(approved, head, vhost, pin)
-        executor.require_v2_marker()
-        app.verify(baseline)
-        need(executor.service_pid() == pid, "bootstrap restarted Rust")
-        need(edge.read_small(transition.BACKUP, 1024 * 1024) == wrapper and
-             stat.S_IMODE(transition.BACKUP.stat().st_mode) == 0o600 and
-             edge.read_small(transition.WRAPPER, 1024 * 1024) == files["wrapper.sh"] and
-             edge.read_small(sudoers, 8192) == rule, "legacy backup or sudo route differs")
-        store = edge.EdgeStore(edge.ROOT)
-        need(store.active_sha() == head, "adopted edge identity differs")
-        nginx = transition.adoption.ProductionAdoption()
-        nginx.probe(head, store.releases / head)
-        transition.adoption.compare_catalog(before, nginx.snapshot("/catalog"))
-        need(edge.read_small(store.root / "adoption-backups" / (pin + ".conf"),
-                             transition.adoption.MAX_CONFIG) == legacy,
-             "original vhost backup differs")
-        need(database_witness() == db and secrets_witness() == credentials and
-             b"DEPLOY08A retained book" in http("/books/" + book),
-             "bootstrap changed retained state")
-        try:
-            transition.bootstrap(approved, head, vhost, pin)
-        except transition.InstallError as exc:
-            need("already configured" in str(exc), "unexpected repeat bootstrap refusal")
-        else:
-            raise AssertionError("completed bootstrap could be repeated")
+    except subprocess.CalledProcessError as exc:
+        need(tuple(exc.cmd) == ("systemctl", "is-active", "--quiet", executor.APP),
+             "bootstrap refused for a reason other than stopped legacy web")
+        assert_old()
+        need(not os.path.lexists(executor.STATE / "bootstrap-bundles"),
+             "unhealthy bootstrap staged candidate")
+    else:
+        raise AssertionError("unhealthy legacy site allowed bootstrap")
+    print("DEPLOY08E_REAL_V1_OUTAGE_REFUSED", flush=True)
+    executor.command("systemctl", "start", executor.APP)
+    wait_app(app, baseline)
+    # Wrong vhost hash must not replace the legacy sudo route, even
+    # after the signed candidate has been copied and checked.
+    try:
+        transition.bootstrap(approved, head, vhost, "0" * 64)
+    except transition.InstallError as exc:
+        need("vhost differs from approved hash" in str(exc), "unexpected pin refusal")
+        assert_old()
+    else:
+        raise AssertionError("unapproved legacy vhost accepted")
+    print("DEPLOY08E_REAL_VHOST_PIN_REFUSED", flush=True)
+    pid = executor.service_pid()
+    before = transition.adoption.ProductionAdoption().snapshot("/catalog")
+    transition.bootstrap(approved, head, vhost, pin)
+    executor.require_v2_marker()
+    app.verify(baseline)
+    need(executor.service_pid() == pid, "bootstrap restarted Rust")
+    need(edge.read_small(transition.BACKUP, 1024 * 1024) == wrapper and
+         stat.S_IMODE(transition.BACKUP.stat().st_mode) == 0o600 and
+         edge.read_small(transition.WRAPPER, 1024 * 1024) == files["wrapper.sh"] and
+         edge.read_small(sudoers, 8192) == rule, "legacy backup or sudo route differs")
+    store = edge.EdgeStore(edge.ROOT)
+    need(store.active_sha() == head, "adopted edge identity differs")
+    nginx = transition.adoption.ProductionAdoption()
+    nginx.probe(head, store.releases / head)
+    transition.adoption.compare_catalog(before, nginx.snapshot("/catalog"))
+    need(edge.read_small(store.root / "adoption-backups" / (pin + ".conf"),
+                         transition.adoption.MAX_CONFIG) == legacy,
+         "original vhost backup differs")
+    need(database_witness() == db and secrets_witness() == credentials and
+         b"DEPLOY08A retained book" in http("/books/" + book),
+         "bootstrap changed retained state")
+    try:
+        transition.bootstrap(approved, head, vhost, pin)
+    except transition.InstallError as exc:
+        need("already configured" in str(exc), "unexpected repeat bootstrap refusal")
+    else:
+        raise AssertionError("completed bootstrap could be repeated")
 
     refused = sudo_release("--recover")
     need(refused.returncode == 2 and b"TOR_V2_REFUSED: one full commit SHA required" in refused.stderr,
          "installed sudo wrapper exposed root recovery")
+    print("DEPLOY08E_HISTORICAL_MAIN_BOOTSTRAP_OK", flush=True)
     print("DEPLOY08E_REAL_V1_V2_BOOTSTRAP_OK", flush=True)
     return head
 
@@ -847,10 +842,35 @@ def real_outage_acceptance(source, shas, db, credentials, book, key, signers, tr
     # Restore the approved bundle over SCP, then execute the exact wrapper
     # command over the actual SSH connection as the deployment account.
     transport.stage(source["H"], candidate)
+    # Only the disposable lab may normalize distro-provisioned parent modes.
+    # Recovery and staging must not have installed the receiver.
+    for path in (Path("/usr/local/sbin/tor-security-install"),
+                 Path("/etc/sudoers.d/tor-security-install")):
+        need(not os.path.lexists(path), "receiver installed before normal activation")
+    # Hosted images may provision /usr/local directories writable, like /opt.
+    # This is fixture-only: production still refuses untrusted destinations.
+    for directory in (Path("/usr/local"), Path("/usr/local/bin"),
+                      Path("/usr/local/sbin"), Path("/usr/local/libexec")):
+        if not os.path.lexists(directory):
+            continue
+        info = directory.lstat()
+        mode = stat.S_IMODE(info.st_mode)
+        print(f"TOR_SECURITY_VM_PARENT {directory} uid={info.st_uid} gid={info.st_gid} mode={mode:o}",
+              flush=True)
+        need(directory.resolve(strict=True) == directory and stat.S_ISDIR(info.st_mode)
+             and info.st_uid == 0 and info.st_gid == 0,
+             "unexpected hosted executable directory ownership")
+        if mode in (0o775, 0o777):
+            directory.chmod(0o755)
+            print(f"TOR_SECURITY_VM_PARENT_NORMALIZED {directory}", flush=True)
+        need(not directory.stat().st_mode & 0o022, "unsafe hosted executable directory")
     result = transport.activate(candidate)
     need(result.returncode == 0 and
          ("TOR_ONE_CLICK_RELEASE_V2_OK " + shas["H"]).encode() in result.stdout,
          "installed sudo wrapper did not complete signed normal release")
+    need(b"TOR_SECURITY_RECEIVER_READY" in result.stdout,
+         "normal signed release did not provision security receiver")
+    print("TOR_SECURITY_VM_AUTO_RECEIVER_OK", flush=True)
     record = coordinated.Journal().load()
     need(record.mode == "normal" and record.state == "committed" and
          record.candidate == shas["H"], "normal sudo release not committed")
@@ -927,6 +947,13 @@ def run():
             # first-start phase (real PG init, migration, Nginx, systemd).
             restored_plan = first.read_prepared(first.WORKSPACE, shas["A"], machine, pin, signers)
             need(restored_plan == record, "prepared plan mismatch")
+            # Diagnostics on the disposable VM only; production still refuses
+            # an occupied port before activation. Never stop arbitrary listeners.
+            listeners = executor.command("ss", "-H", "-ltnp").stdout.decode()
+            for line in listeners.splitlines():
+                fields = line.split()
+                if len(fields) >= 5 and fields[3].rpartition(":")[2] in {"80", "443", "3000"}:
+                    print("DEPLOY_VM_OCCUPIED_LISTENER " + line, flush=True)
             first.run(restored_plan, first.ActivationJournal(first.WORKSPACE),
                       first.Operations(first.WORKSPACE, restored_plan, signers, fd))
             need(edge.read_small(executor.STATE / "pg-activated", 64) == b"PG_ACTIVATED\n",
@@ -1055,6 +1082,8 @@ def run():
     try:
         with patch.object(executor.ancestry, "Request", vm_authenticated_request), lab_ssh(key) as transport:
             real_outage_acceptance(source, shas, db, credentials, book, key, signers, transport)
+            from security_companion_vm import accept as accept_security
+            accept_security(transport, key, shas["H"])
     finally:
         key.unlink(missing_ok=True)
         key.with_suffix(".pub").unlink(missing_ok=True)

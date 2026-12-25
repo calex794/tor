@@ -233,6 +233,36 @@ async fn overdue_observations_are_deduplicated_and_cancelled_after_review() {
     assert!(!owner_inbox
         .iter()
         .any(|item| { item.request_kind == "deletion" && item.source_id == deletion_book }));
+    let owner_digest = session_token_digest(&token);
+    let moderator_count = accounts
+        .moderation_pending_deletion_count(&owner_digest)
+        .await
+        .unwrap();
+    let moderator_age = accounts
+        .moderation_queue_age_summary(&owner_digest)
+        .await
+        .unwrap();
+    pg(
+        &url,
+        &format!("INSERT INTO account_roles(user_id,role,is_active) VALUES({owner},'administrator',true)"),
+    );
+    let admin_inbox = accounts
+        .moderation_overdue_inbox(&owner_digest, None)
+        .await
+        .unwrap();
+    assert!(admin_inbox
+        .iter()
+        .any(|item| { item.request_kind == "deletion" && item.source_id == deletion_book }));
+    let admin_count = accounts
+        .moderation_pending_deletion_count(&owner_digest)
+        .await
+        .unwrap();
+    let admin_age = accounts
+        .moderation_queue_age_summary(&owner_digest)
+        .await
+        .unwrap();
+    assert!(admin_count > moderator_count);
+    assert!(admin_age.deletions.at_least_72h > moderator_age.deletions.at_least_72h);
     pg(
         &url,
         &format!("UPDATE account_roles SET is_active=false WHERE user_id={owner}"),

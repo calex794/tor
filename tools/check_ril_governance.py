@@ -1008,17 +1008,27 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
             "Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE)",
             "if !verified.administrator",
             "return deny(StatusCode::NOT_FOUND)",
-            "let mut response = private_response(body(pending_covers), &[])",
+            "let mut response = private_response(body(counts), &[])",
             "covers.pending_count(&digest)",
+            ".moderation_registration_pending_count(&digest)",
+            ".moderation_pending_deletion_count(&digest)",
             "Ok(Some(actor)) if actor.administrator => {}",
             '"x-robots-tag"',
             "noindex, nofollow",
         ))
         and body.index("session_actor(&digest)") < body.index("if !verified.administrator")
-        < body.index("covers.pending_count(&digest)")
-        < body.rindex("session_actor(&digest)")
+        < min(body.index(token) for token in (
+            "covers.pending_count(&digest)",
+            ".moderation_registration_pending_count(&digest)",
+            ".moderation_pending_deletion_count(&digest)",
+        ))
+        and max(body.index(token) for token in (
+            "covers.pending_count(&digest)",
+            ".moderation_registration_pending_count(&digest)",
+            ".moderation_pending_deletion_count(&digest)",
+        )) < body.rindex("session_actor(&digest)")
         < body.index("Ok(Some(actor)) if actor.administrator => {}")
-        < body.index("private_response(body(pending_covers), &[])")
+        < body.index("private_response(body(counts), &[])")
     )
     contextual = (entry["source"] == "crates/web/src/recommendation_http/mod.rs"
                   and entry["handler"] in {"admin::contextual::page", "admin::contextual::status",
@@ -2863,6 +2873,21 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
                 and "auth_read_free_decision(" in repo
                 and "reader_chapter_completions AS finished" in repo
                 and "FOR SHARE OF b,ch,p" in repo
+            )
+        elif (entry["source"] == "crates/web/src/auth.rs"
+              and (entry["method"], entry["template"], entry["handler"], policy)
+              == ("GET", "/me/books", "layer_routes::author_books", "owner")):
+            # Search and pagination must never change the authenticated owner boundary.
+            repo = _production((root / "crates/books/src/repositories/postgres/owned_book_pages.rs")
+                               .read_text(encoding="utf-8"))
+            scoped = (
+                _contains_scoped_call(body, {"list_owned_books_page"})
+                and "session_user(&state, &headers).await" in body
+                and all(marker in repo for marker in (
+                    "WHERE b.owner_user_id=$1 AND NOT b.is_deleted AND NOT b.admin_hold",
+                    ".bind(user_id)", ".bind(search)", ".bind(filter)", ".bind(before)",
+                    "ORDER BY id DESC LIMIT $5",
+                ))
             )
         elif (entry["source"] == "crates/web/src/auth.rs"
               and (entry["method"], entry["template"], entry["handler"], policy)

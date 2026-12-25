@@ -83,6 +83,8 @@ class ManualVpsReleaseTests(unittest.TestCase):
         self.assertEqual(candidates, {
             "tor-one-click-release.yml",
             "tor-vps-staging.yml",
+            "tor-update-site.yml",
+            "tor-release-maintenance.yml",
         })
         for name in ("tor-update-site.yml", "tor-release-maintenance.yml"):
             caller = (workflows / name).read_text(encoding="utf-8")
@@ -90,8 +92,19 @@ class ManualVpsReleaseTests(unittest.TestCase):
             self.assertNotIn("environment: tor-staging", caller)
             self.assertNotIn("    runs-on:", caller)
             self.assertNotIn("    steps:", caller)
-            self.assertNotIn("secrets:", caller)
-            self.assertNotIn("secrets.", caller)
+            self.assertNotIn("secrets: inherit", caller)
+            secret_block = caller.split("    secrets:\n", 1)[1].split("    with:\n", 1)[0]
+            expected = (
+                "      TOR_DEPLOY_SSH_KEY: ${{ secrets.TOR_DEPLOY_SSH_KEY }}\n"
+                "      TOR_DEPLOY_KNOWN_HOSTS: ${{ secrets.TOR_DEPLOY_KNOWN_HOSTS }}\n"
+            )
+            if name == "tor-update-site.yml":
+                expected += "      IPINFO_TOKEN: ${{ secrets.IPINFO_TOKEN }}\n"
+            self.assertEqual(secret_block, expected)
+        self.assertEqual({
+            path.name for path in workflows.glob("*.yml")
+            if "IPINFO_TOKEN" in path.read_text(encoding="utf-8")
+        }, {"tor-update-site.yml", "tor-one-click-release.yml"})
         active = (workflows / "tor-one-click-release.yml").read_text(encoding="utf-8")
         self.assertIn("check_one_click_release_ci.py", active)
         self.assertIn("sudo -n /usr/local/sbin/tor-one-click-release", active)

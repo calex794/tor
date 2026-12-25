@@ -1,5 +1,5 @@
 //! E-05: private, keyset-paged followed creators. No public follower listing.
-use super::{account::private_account_layout, escape_html};
+use super::{account::private_account_layout, account_navigation, escape_html};
 use axum::response::Html;
 use std::fmt::Write as _;
 use tor_social::services::follow::FollowedCreator;
@@ -9,14 +9,17 @@ pub fn creator_follows(
     next: Option<i64>,
     csrf: &str,
 ) -> Html<String> {
-    let mut cards = String::from("<ul class=\"creator-follow-list\">");
-    if creators.is_empty() {
-        cards.push_str("<li>Вы пока не подписаны на авторов. Откройте книгу и нажмите «Следить за автором».</li>");
-    }
+    let mut cards = if creators.is_empty() {
+        String::from(
+            r#"<section class="book-section-card creator-follow-empty"><h2>Пока нет подписок</h2><p>Вы пока не подписаны на авторов. Откройте книгу и нажмите «Следить за автором».</p><a class="ui-button" href="/catalog">Перейти в каталог</a></section>"#,
+        )
+    } else {
+        String::from(r#"<ul class="creator-follow-list">"#)
+    };
     for creator in creators {
         write!(
             cards,
-            "<li class=\"dashboard-tile\"><strong>{}</strong><p>Подписка с {} (UTC)</p>",
+            "<li class=\"book-section-card creator-follow-card\"><h2>{}</h2><p class=\"creator-follow-date\">Подписка с {} (UTC)</p>",
             escape_html(&creator.display_name),
             escape_html(&creator.started_day),
         )
@@ -40,7 +43,9 @@ pub fn creator_follows(
         )
         .expect("String");
     }
-    cards.push_str("</ul>");
+    if !creators.is_empty() {
+        cards.push_str("</ul>");
+    }
     if let Some(cursor) = next {
         write!(
             cards,
@@ -49,12 +54,11 @@ pub fn creator_follows(
         .expect("String");
     }
     let content = format!(
-        "<section class=\"me-page\"><div class=\"container\">\
-           <h1>Подписки на авторов</h1>\
-           <p>Здесь показаны ваши активные подписки. Повторная подписка после отписки начинает новый срок.</p>\
-           <p><a href=\"/me\">Мой кабинет</a></p>\
-           {cards}\
-         </div></section>"
+        r#"<section class="me-page"><div class="container account-layout">{navigation}
+           <div class="account-main creator-follow-workspace"><header class="ui-page-header"><h1 class="ui-page-header__title">Подписки на авторов</h1></header>
+           {cards}
+           </div></div></section>"#,
+        navigation = account_navigation("/me/creators", csrf),
     );
     private_account_layout(
         "Подписки на авторов",
@@ -66,6 +70,15 @@ pub fn creator_follows(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn empty_creator_page_uses_account_navigation_and_catalog_link() {
+        let page = creator_follows(&[], None, "csrf").0;
+        assert!(page.contains(r#"href="/me/creators" aria-current="page""#));
+        assert!(page.contains("creator-follow-empty"));
+        assert!(page.contains(r#"href="/catalog">Перейти в каталог"#));
+        assert!(!page.contains(r#"class="creator-follow-list""#));
+    }
 
     #[test]
     fn e_05_follower_list_escapes_source_names_and_csrf() {

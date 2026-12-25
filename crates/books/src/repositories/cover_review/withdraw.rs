@@ -58,7 +58,7 @@ impl PgCoverReview {
             .begin()
             .await
             .map_err(|_| CoverReviewError::Unavailable)?;
-        let moderator = live_site_moderator(&mut tx, session).await?;
+        let (moderator, administrator) = live_site_moderator(&mut tx, session).await?;
         // Match decide() lock order (review request before Book) to prevent
         // a withdraw-vs-approve deadlock. The slot CAS remains authoritative.
         sqlx::query(
@@ -78,7 +78,7 @@ impl PgCoverReview {
         let owner: i64 = book
             .try_get("owner_user_id")
             .map_err(|_| CoverReviewError::Unavailable)?;
-        if moderator == owner {
+        if !administrator && moderator == owner {
             return Err(CoverReviewError::Denied);
         }
         let current = sqlx::query(

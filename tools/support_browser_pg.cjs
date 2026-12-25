@@ -43,7 +43,11 @@ async function checkTraffic(admin, other, base, out, name, width) {
     assert.equal((await other.request.get(base + route)).status(), 403);
     await page.goto(base + '/odmen/support');
     const link = page.locator('.admin-shell__nav a[href="' + route + '"]');
-    if (!await link.isVisible()) await page.locator('#admin-workspace-nav-toggle').press('Space');
+    const nav = page.locator('.admin-shell__nav');
+    if (!await nav.isVisible()) await page.locator('#admin-workspace-nav-toggle').press('Space');
+    const group = nav.locator('details.admin-shell__nav-group').filter({has:page.locator('a[href="' + route + '"]')});
+    assert.equal(await group.count(),1);
+    if (!await group.evaluate(node=>node.open)) await group.locator('summary').press('Enter');
     await link.waitFor({state:'visible'});
     const [response] = await Promise.all([
       page.waitForResponse(r => r.url() === base + route && r.request().isNavigationRequest()),
@@ -57,14 +61,18 @@ async function checkTraffic(admin, other, base, out, name, width) {
     const panel = page.locator('.admin-shell__content');
     assert.equal(await panel.locator('h1').innerText(), 'Безопасность: активность запросов');
     assert.match(await panel.innerText(), /с момента запуска сервера/);
-    const cells = await panel.locator('table tbody td').allTextContents();
-    assert.equal(cells.length, 9);
+    const metrics = await panel.locator('[data-traffic-metric]').allTextContents();
+    assert.equal(metrics.length, 4);
+    const signals = await panel.locator('.admin-traffic__signals table tbody td').allTextContents();
+    assert.equal(signals.length, 5);
+    const cells = [...metrics, ...signals];
     for (const value of cells) assert.match(value, /^\d+$/);
     for (const colorScheme of ['light','dark']) {
       await page.emulateMedia({colorScheme});
       const size = await page.evaluate(() => [innerWidth, document.documentElement.scrollWidth]);
       assert.equal(size[0], width);
       assert.ok(size[1] <= width + 1, 'traffic page overflows: ' + size);
+      await require('./ui_shell_audit.cjs').measureRegisteredCapture(page, `admin-traffic-${name}-${colorScheme}.png`);
       if (manualVisualReviewEnabled()) await page.screenshot({path:path.join(out,`admin-traffic-${name}-${colorScheme}.png`),fullPage:true});
     }
     console.log('ENOT00_TRAFFIC_OK', name, width, 'light dark', cells.length);
@@ -114,6 +122,7 @@ module.exports = async (browser, base, out) => {
       administrator(email);
       await operator.goto(base + '/odmen/support');
       assert.equal(await operator.locator('.admin-shell__nav [aria-current]').getAttribute('href'),'/odmen/support');
+      await require('./ui_shell_audit.cjs').measureRegisteredCapture(operator, `support-admin-index-${name}.png`);
       if (manualVisualReviewEnabled()) await operator.screenshot({path:path.join(out,`support-admin-index-${name}.png`),fullPage:true});
       await checkTraffic(admin, other, base, out, name, width);
       await operator.getByRole('link',{name:'Поддержка читатель ' + name,exact:true}).click();
@@ -129,6 +138,7 @@ module.exports = async (browser, base, out) => {
       await operator.getByRole('link',{name:'Поддержка читатель ' + name,exact:true}).click();
       await operator.waitForURL(base+supportPath);
       assert(await operator.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+      await require('./ui_shell_audit.cjs').measureRegisteredCapture(operator, `support-admin-thread-${name}.png`);
       if (manualVisualReviewEnabled()) await operator.screenshot({path:path.join(out,`support-admin-thread-${name}.png`),fullPage:true});
       await operator.getByRole('button',{name:'Закрыть обращение',exact:true}).click();
       await operator.waitForURL(/\/odmen\/support\/\d+$/);
@@ -160,6 +170,7 @@ module.exports = async (browser, base, out) => {
       assert.equal(await page.evaluate(() => window.supportXss),undefined);
       const sizes = await page.evaluate(() => [document.documentElement.scrollWidth,innerWidth]);
       assert(sizes[0] <= sizes[1] + 1);
+      await require('./ui_shell_audit.cjs').measureRegisteredCapture(page, `support-${name}.png`);
       if (manualVisualReviewEnabled()) await page.screenshot({path:path.join(out,`support-${name}.png`),fullPage:true});
       await require('./enot_reader_audit.cjs')(admin, base, out, name, width,
         width === 390 ? 844 : 900, [['/odmen/support/{id}',new URL(operator.url()).pathname]], 'existing-admin');

@@ -41,7 +41,7 @@ async function assertMobileHeader(page, member, label) {
     assert.ok(metrics.container.right <= metrics.viewport + 1, m + ' header outside viewport');
     // The shared header keeps a compact profile slot; full member actions
     // remain accessible in the native mobile disclosure.
-    assert.equal(await page.locator('.site-header__auth a.site-header__profile[href="/me"]').isVisible(), member);
+    assert.equal(await page.locator('.site-header__auth .site-account-menu__trigger').isVisible(), member);
     assert.equal(await page.locator('.site-header__auth > a[href="/me/books"]').isVisible(), false);
     assert.equal(await page.locator('.site-header__auth > form[action="/logout"]').isVisible(), false);
     const trigger = page.locator('.site-mobile-menu__trigger');
@@ -52,10 +52,62 @@ async function assertMobileHeader(page, member, label) {
     assert.equal(await page.locator('.site-mobile-nav a[href="/login"]').isVisible(), !member);
     await trigger.click();
     assert.equal(await page.locator('.site-mobile-menu__panel').isVisible(), false);
+    if (member) await assertAccountDropdown(page, label + '/' + width);
     console.log('TOR_UI_MOBILE_HEADER ' + m);
     if (manualVisualReviewEnabled() && (shots)) await page.screenshot({path: path.join(shots, 'mobile-header-' + label + '-' + width + '.png')});
   }
   await page.setViewportSize(initial);
+}
+
+async function assertAccountDropdown(page, label) {
+  const trigger = page.locator('.site-account-menu__trigger');
+  const menu = page.locator('#tor-account-menu');
+  assert.equal(await trigger.count(), 1, label + ': single trigger');
+  assert.equal(await menu.count(), 1, label + ': single menu');
+  assert.ok(await menu.isHidden(), label + ': closed by default');
+  await trigger.click();
+  await menu.waitFor({state:'visible'});
+  for (const href of ['/me', '/me/library', '/me/books', '/me/books/new', '/me/settings']) {
+    assert.ok(await menu.locator('a[href="' + href + '"]').isVisible(), label + ': missing ' + href);
+  }
+  assert.ok(await menu.locator('form[method="post"][action="/logout"] button').isVisible());
+  assert.equal(await menu.locator('input[name="csrf_token"]').count(), 1);
+  const bounds = await menu.boundingBox();
+  const button = await trigger.boundingBox();
+  const viewport = page.viewportSize();
+  assert.ok(bounds && button && bounds.x >= -1 && bounds.x + bounds.width <= viewport.width + 1 &&
+    bounds.y >= -1 && bounds.y + bounds.height <= viewport.height + 1,
+    label + ': popover outside viewport ' + JSON.stringify(bounds));
+  assert.ok(Math.abs(bounds.x + bounds.width - (button.x + button.width)) <= 2,
+    label + ': popover not aligned to trigger');
+  const spacing = await menu.evaluate(node => {
+    const panel = node.getBoundingClientRect();
+    const textRects = Array.from(node.querySelectorAll('.site-account-menu__item'), item => {
+      const range = document.createRange();
+      range.selectNodeContents(item);
+      return range.getBoundingClientRect();
+    });
+    return {
+      rightGap: panel.right - Math.max(...textRects.map(rect => rect.right)),
+      overflow: node.scrollWidth - node.clientWidth,
+    };
+  });
+  // Allow the existing row/panel padding and a native vertical scrollbar,
+  // but no large unused column beyond the longest menu label.
+  assert.ok(spacing.rightGap >= 8 && spacing.rightGap <= 36 && spacing.overflow <= 1,
+    label + ': account menu is not fitted to its labels ' + JSON.stringify(spacing));
+  await page.keyboard.press('Escape');
+  await menu.waitFor({state:'hidden'});
+  await trigger.click();
+  await menu.waitFor({state:'visible'});
+  // A real click on the document's outside gutter, without following a link.
+  await page.mouse.click(1, Math.max(1, Math.floor(bounds.y - 2)));
+  await menu.waitFor({state:'hidden'});
+  await trigger.focus();
+  await page.keyboard.press('Enter');
+  await menu.waitFor({state:'visible'});
+  await page.keyboard.press('Escape');
+  await menu.waitFor({state:'hidden'});
 }
 
 async function openDialog(page, mobile = false) {
@@ -161,13 +213,9 @@ async function openDialog(page, mobile = false) {
     const registration = desktop.waitForResponse(r => r.url() === base + '/register' && r.request().method() === 'POST');
     await dialog.getByRole('button', { name: 'Создать учётную запись' }).click();
     assert.equal((await registration).status(), 204);
-    // BOOK-V14 moves the signed-in actions into an accessible disclosure.
-    const accountMenu = desktop.locator('.book-v14-account > summary');
-    await accountMenu.waitFor({ state: 'visible' });
-    await accountMenu.click();
-    await desktop.locator('.site-header__auth a[href="/me"]').waitFor();
-    await desktop.locator('.book-v14-account form[action="/logout"] button').waitFor();
-    await accountMenu.click();
+    // BOOK-V14 uses the same script-free native account dropdown.
+    await desktop.locator('.book-v14-account .site-account-menu__trigger').waitFor({state:'visible'});
+    await assertAccountDropdown(desktop, 'signed book desktop');
     assert.equal(desktop.url(), destination);
     assert.equal(await desktop.locator('#tor-auth-dialog').count(), 0);
     const signedBook = await desktop.reload();
@@ -195,7 +243,8 @@ async function openDialog(page, mobile = false) {
     const lockedLogin = paywall.waitForResponse(r => r.url() === base + '/login' && r.request().method() === 'POST');
     await paywallDialog.getByRole('button', { name: 'Войти', exact: true }).click();
     assert.equal((await lockedLogin).status(), 204);
-    await paywall.locator('.site-header__auth a[href="/me"]').waitFor();
+    await paywall.locator('.site-account-menu__trigger').waitFor();
+    await assertAccountDropdown(paywall, 'signed paywall');
     assert.equal(paywall.url(), locked);
     assert.ok(!(await paywall.content()).includes('PRIVATE-PAID-MARKER'));
     const signedLocked = await paywall.reload();
@@ -257,7 +306,8 @@ async function openDialog(page, mobile = false) {
       noJs.waitForURL(base + '/me/library'),
       nativeForm.getByRole('button', { name: 'Войти', exact: true }).click(),
     ]);
-    await noJs.locator('.site-header__auth a[href="/me"]').waitFor();
+    await noJs.locator('.site-account-menu__trigger').waitFor();
+    await assertAccountDropdown(noJs, 'private library without JS');
     const nativeProfile = await noJs.request.get(base + '/api/v1/me');
     assert.equal(nativeProfile.status(), 200);
     assert.equal((await nativeProfile.json()).handle, handle);

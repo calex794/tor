@@ -99,6 +99,27 @@ write and rate policies remain checked in RIL-08 and the Rust tests.
 Operator diagnostics keep their independent authentication boundary.
 No new web endpoint exposes reports, raw logs or configuration.
 
+## Managed release integration (I-11 / S061)
+
+The v2 builder composes `ops/edge/nginx-http.conf` followed by
+`ops/fallback/nginx-http.conf`, and the corresponding proxy files, into
+the existing signed `nginx-http.conf` and `nginx-proxy.conf` entries.
+The manifest layout and signing namespace are unchanged; old signed v2
+bundles remain verifiable for rollback. New bundles require both fragments.
+The same immutable managed edge pointer switches the perimeter and fallback
+together. Do not separately install `/etc/nginx/tor-perimeter` over the
+composed includes: it would duplicate maps, log formats and zones.
+The isolated split topology above remains a standalone source-level audit.
+
+First adoption inserts only the managed includes and any missing exact
+loopback-only readiness/health locations, refusing alternate public
+locations or unsafe pre-existing diagnostics. An explicit site-level
+access log is preserved inside the proxy so the bounded EDGE log does not
+replace it through Nginx inheritance. Review the real site's TLS includes,
+real-IP trust, logging and permissions before adoption.
+Rate limiting stays in dry-run. Legacy v1 deployments still require the
+one-time approved v2 bootstrap; PR CI does not activate a live VPS.
+
 ## Production prerequisites, not performed by CI
 
 1. Confirm the deployed SHA, Ubuntu update and reboot requirements, recovery

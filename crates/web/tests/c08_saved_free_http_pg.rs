@@ -439,18 +439,20 @@ async fn c_08_saved_free_v1_is_private_after_v2_and_pending_deletion() {
         "pending_deletion",
         "first moderator POST may only preview and must not complete deletion"
     );
+    pg(
+        &url,
+        &format!(
+        "INSERT INTO account_roles(user_id,role,is_active) VALUES({actor},'administrator',true)"
+    ),
+    );
+    let own_queue = html(call(&app, "GET", moderator_queue, &reader_cookie, "").await).await;
+    assert!(own_queue.contains(&review_action));
     let approved_body =
         format!("csrf_token={csrf}&request_revision=2&decision=approve&confirmed=yes");
     assert_eq!(
-        call(
-            &app,
-            "POST",
-            &review_action,
-            &outsider_cookie,
-            &approved_body
-        )
-        .await
-        .status(),
+        call(&app, "POST", &review_action, &reader_cookie, &approved_body)
+            .await
+            .status(),
         StatusCode::SEE_OTHER
     );
     assert_eq!(
@@ -465,6 +467,18 @@ async fn c_08_saved_free_v1_is_private_after_v2_and_pending_deletion() {
         .status(),
         StatusCode::CONFLICT,
         "a decision is immutable and cannot be applied twice"
+    );
+    assert_eq!(
+        pg(&url, &format!(
+            "SELECT moderator_user_id FROM book_ordinary_deletion_decisions WHERE book_id={book} AND request_revision=2"
+        )),
+        actor.to_string()
+    );
+    pg(
+        &url,
+        &format!(
+        "UPDATE account_roles SET is_active=false WHERE user_id={actor} AND role='administrator'"
+    ),
     );
     let approved_form = html(call(&app, "GET", &deletion, &reader_cookie, "").await).await;
     assert!(!approved_form.contains("value=\"complete\""));

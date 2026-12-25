@@ -115,6 +115,7 @@ SELECT :'book_id' || ':' || :'chapter_id';`, values).split(':');
   await hidden();
   fixture("UPDATE books SET access_level='basic' WHERE id=:'book';", bookValues);
   await restored();
+  await require('./ui_shell_audit.cjs').measureRegisteredCapture(reader.page, 's015-notification-restored-' + name + '.png');
   if (manualVisualReviewEnabled()) await reader.page.screenshot({ path: path.join(out, 's015-notification-restored-' + name + '.png'), fullPage: true });
   assert.equal((await post(reader, saved)).status(), 303);
   assert.equal((await author.context.request.post(base + '/users/' + reader.id + '/unfriend', {

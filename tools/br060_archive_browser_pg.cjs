@@ -169,7 +169,7 @@ async function rejectAndResubmitRegistration(owner, reviewer, book, afterRejecti
 
 async function createPublishedBook(owner, reviewer) {
   await owner.goto(base + '/me/books');
-  await owner.locator('#main').getByRole('link', { name: 'Создать книгу' }).click();
+  await owner.locator('.account-main').getByRole('link', { name: 'Создать книгу', exact: true }).click();
   await owner.waitForURL(base + '/me/books/new');
   await owner.getByLabel('Название книги').fill('Архивная книга BR-060 ' + nonce);
   await owner.getByLabel('Язык', { exact: true }).fill('ru');
@@ -493,6 +493,7 @@ async function checkViewport(page, screen) {
   const root = process.env.TOR_READER_SHOTS;
   if (root) {
     await fs.mkdir(root, { recursive: true });
+    await require('./ui_shell_audit.cjs').measureRegisteredCapture(page, 'br060-archived-v1-' + screen + '.png');
     if (manualVisualReviewEnabled()) await page.screenshot({
       path: path.join(root, 'br060-archived-v1-' + screen + '.png'),
       fullPage: true,

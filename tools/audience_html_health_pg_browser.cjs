@@ -98,8 +98,7 @@ async function checkLayout(page) {
     await privateResponse(await page.goto(base+'/odmen/audience'),403);
     sql("INSERT INTO account_roles(user_id,role) VALUES("+administrator+",'administrator')");
     await page.goto(base+'/me');
-    await page.getByRole('link',{name:'Аудитория',exact:true}).click();
-    await page.waitForURL(base+'/odmen/audience');
+    await require('./admin_workspace_browser_helpers.cjs').openAudienceFromAccount(page, base);
     await privateResponse(await page.goto(base+'/odmen/audience?days=1'));
     const bounds=await quality(page,'unknown','unknown');
     const anchor=bounds.current[1];

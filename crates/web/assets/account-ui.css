@@ -586,3 +586,29 @@
 .team-workspace .team-description { white-space:pre-wrap; }
 .team-workspace .team-create-panel { scroll-margin-top:16px; }
 .team-workspace .me-block-grid { grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr)); }
+
+/* Creator subscriptions share the private account workspace. */
+.creator-follow-workspace { min-width:0; overflow-wrap:anywhere; }
+.creator-follow-list { list-style:none; margin:0; padding:0; display:grid; gap:var(--tor-space-3); grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr)); }
+.creator-follow-card { min-width:0; margin:0; display:grid; gap:var(--tor-space-2); align-content:start; }
+.creator-follow-card h2,.creator-follow-card p { margin:0; }
+.creator-follow-date { color:var(--text-muted); font-size:var(--tor-type-label); }
+.creator-follow-card .ui-button { max-width:100%; white-space:normal; }
+.creator-follow-empty { text-align:center; display:grid; gap:var(--tor-space-3); justify-items:center; }
+.creator-follow-empty h2,.creator-follow-empty p { margin:0; }
+
+/* Private collections and messaging use the same outer account grid. */
+.account-main .collection-empty { margin:0 0 var(--tor-space-4); }
+.account-main .collection-empty h2 { margin:0 0 var(--tor-space-2); }
+.account-main .collection-empty p { margin:0; color:var(--text-muted); }
+.account-main .tor-public-panel { min-width:0; }
+.account-layout .mail-workspace { grid-template-columns:minmax(150px,220px) minmax(0,1fr); min-width:0; }
+.account-layout .mail-thread,.account-layout .mail-conversation-list { min-width:0; overflow-wrap:anywhere; }
+@media (max-width: 860px) {
+  .account-layout .mail-workspace { grid-template-columns:minmax(0,1fr); }
+}
+
+.account-settings-page .account-main > .auth-card { margin-inline:0; max-width:100%; }
+.account-settings-page .account-main > .auth-card--newboo { max-width:480px; }
+
+.account-main [data-rec-panel] > .container { width:100%; margin-inline:0; }

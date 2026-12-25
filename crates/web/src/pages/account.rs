@@ -5,7 +5,9 @@ use std::fmt::Write as _;
 use tor_discussions::repositories::public_book_comments::ReceivedReply;
 use tor_recommendations::repositories::ReaderAchievements;
 mod account_resume;
+mod workspace;
 pub use account_resume::account_resume_cards;
+pub use workspace::{account_navigation, account_workspace};
 
 fn auth_next_markup(next: Option<&str>) -> (String, String) {
     let Some(next) = next else {
@@ -102,7 +104,12 @@ pub fn password_change_form(csrf: &str, message: Option<&str>) -> Html<String> {
     private_account_layout(
         "Смена пароля",
         "Настройки безопасности учётной записи.",
-        &body,
+        &account_workspace(
+            "/me/settings/password",
+            csrf,
+            "account-settings-page",
+            &body,
+        ),
     )
 }
 
@@ -199,53 +206,6 @@ pub fn my_account_with_achievements_refunds_and_swap(
             .replace("<!--SWAP_NAV_LINK-->", swap_link)
             .replace("<!--REFUND_NAV_LINK-->", refund_link),
     )
-}
-
-/// Shared, accessible account navigation for the overview and notification pages.
-pub fn account_navigation(active: &str, csrf: &str) -> String {
-    let mut navigation = include_str!("../../templates/account_nav.html")
-        .replace("<!--CSRF_TOKEN-->", &escape_html(csrf));
-    let (target, current, title) = match active {
-        "/me" => (active, "page", "Обзор"),
-        "/me/library" => (active, "page", "Библиотека"),
-        "/collections" => (active, "page", "Подборки"),
-        "/notifications" => (active, "page", "Уведомления"),
-        "/mail" => (active, "page", "Личная почта"),
-        "/me/inbox" => (active, "page", "Обсуждения"),
-        "/me/books" => (active, "page", "Мои книги"),
-        "/me/books/new" => (active, "page", "Создать книгу"),
-        "/me/stats/continuations" => (active, "page", "Статистика"),
-        path if path.starts_with("/me/books/") => ("/me/books", "location", "Мои книги"),
-        "/me/layers" => ("/me/books", "location", "Мои книги"),
-        "/me/teams" => (active, "page", "Мои команды"),
-        path if path.starts_with("/me/teams/") => ("/me/teams", "location", "Мои команды"),
-        "/me/finance" => (active, "page", "Финансы автора"),
-        "/me/creators" => (active, "page", "Подписки на авторов"),
-        "/personal-books" => (active, "page", "Личные книги"),
-        "/me/rankings" => (active, "page", "Мой рейтинг"),
-        "/me/referrals" => (active, "page", "Приглашения"),
-        "/me/comment-appeals" => (active, "page", "Апелляции по комментариям"),
-        "/me/settings" => (active, "page", "Настройки профиля"),
-        "/me/notification-settings" => (active, "page", "Настройки уведомлений"),
-        "/me/settings/password" => (active, "page", "Сменить пароль"),
-        "/me/security/sessions" => (active, "page", "Устройства и сеансы"),
-        "/me/recommendations" => (active, "page", "Рекомендации"),
-        _ => return navigation.replace("<!--WORKSPACE_CURRENT-->", "Мои разделы"),
-    };
-    navigation = navigation.replace("<!--WORKSPACE_CURRENT-->", title);
-    let needle = format!("class=\"dashboard-nav__item\" href=\"{target}\"");
-    let selected = format!(
-        "class=\"dashboard-nav__item is-active\" href=\"{target}\" aria-current=\"{current}\""
-    );
-    navigation = navigation.replacen(&needle, &selected, 1);
-    if target == "/me/teams" {
-        navigation = navigation.replacen(
-            "<details class=\"account-nav-group\">",
-            "<details class=\"account-nav-group\" open>",
-            1,
-        );
-    }
-    navigation
 }
 
 fn render_my_account(

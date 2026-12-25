@@ -74,7 +74,10 @@ fn safe_next_url(raw: Option<&str>) -> &str {
 
 /// Summary of already-visible release facts. Never read or mirror a
 /// notification body, raw chapter text, hidden book or recipient identity.
-fn render_previous_day_digest(entries: &[DailyChapterDigestEntry]) -> axum::response::Html<String> {
+fn render_previous_day_digest(
+    entries: &[DailyChapterDigestEntry],
+    csrf: &str,
+) -> axum::response::Html<String> {
     let mut cards = String::new();
     for row in entries.iter().take(50) {
         write!(
@@ -96,8 +99,7 @@ fn render_previous_day_digest(entries: &[DailyChapterDigestEntry]) -> axum::resp
         cards.push_str("<p>Показаны последние 50 выпусков. Остальные доступны в уведомлениях.</p>");
     }
     let body = format!(
-        "<section class=\"me-page\"><div class=\"container\">\
-         <header class=\"ui-page-header\"><h1>Сводка новых глав за вчера (UTC)</h1></header>\
+        "<header class=\"ui-page-header\"><h1>Сводка новых глав за вчера (UTC)</h1></header>\
          <p>Сводка составлена по уже доставленным вам уведомлениям за предыдущие\
          завершённые сутки UTC. При открытии действующие права проверяются снова.\
          Здесь нет текстов глав, комментариев и сообщений.</p>\
@@ -106,13 +108,12 @@ fn render_previous_day_digest(entries: &[DailyChapterDigestEntry]) -> axum::resp
          не меняют доступ к этой странице.</p>\
          <nav><a href=\"/notifications\">Все уведомления</a>\
          · <a href=\"/me/inbox\">Обсуждения</a></nav>\
-         <section class=\"me-section\" aria-label=\"Вчерашние выпуски\">{cards}</section>\
-         </div></section>"
+         <section class=\"me-section\" aria-label=\"Вчерашние выпуски\">{cards}</section>"
     );
     pages::private_account_layout(
         "Дайджест новых глав",
         "Личная сводка опубликованных глав.",
-        &body,
+        &pages::account_workspace("/notifications", csrf, "notifications-page", &body),
     )
 }
 
@@ -152,7 +153,8 @@ pub(super) async fn page(
             Ok(entries) => entries,
             Err(e) => return deny(super::mail::status(e)),
         };
-        return private_response(render_previous_day_digest(&entries), &[]);
+        let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
+        return private_response(render_previous_day_digest(&entries, &csrf), &cookies);
     }
     let rows = match store.list_section(actor, query.before, 50, tab).await {
         Ok(rows) => rows,
@@ -394,7 +396,7 @@ mod tests {
             book_title: "<img src=x onerror=alert(1)>".to_owned(),
             released_utc: "2026-11-08 17:02".to_owned(),
         }];
-        let html = render_previous_day_digest(&entries).0;
+        let html = render_previous_day_digest(&entries, "csrf").0;
         assert!(html.contains("href=\"/reader/17\""));
         assert!(html.contains("data-digest-notification-id=\"26\""));
         assert!(html.contains("&lt;img src=x onerror=alert(1)&gt;"));
@@ -404,7 +406,7 @@ mod tests {
         let trusted = r#"<script src="/assets/appearance.js"></script>"#;
         assert_eq!(html.matches(trusted).count(), 1);
         assert!(!html.replacen(trusted, "", 1).contains("<script"));
-        let empty = render_previous_day_digest(&[]).0;
+        let empty = render_previous_day_digest(&[], "csrf").0;
         assert!(empty.contains("доступных выпусков нет"));
     }
 
