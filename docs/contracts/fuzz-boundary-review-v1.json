@@ -984,7 +984,8 @@
           "path": "crates/web/src/auth/account_form_http.rs",
           "anchors": [
             "pub(super) async fn register(",
-            "rules::registration_with_optional_name(",
+            "rules::registration_confirmed(",
+            "form.confirm_password.as_deref(),",
             "login_limiter::limit(&state, \"register\""
           ]
         },
@@ -994,8 +995,10 @@
             "pub fn registration(",
             "registration_email(email)?",
             "pub fn registration_with_optional_name(",
+            "pub fn registration_confirmed(",
+            "Some(repeated) if repeated != password",
             "(1..=80).contains(&length)",
-            "(12..=128).contains(&password.chars().count())",
+            "(8..=128).contains(&password.chars().count())",
             "password.len() > 512"
           ]
         },
@@ -1020,7 +1023,7 @@
           "policy": "entry"
         }
       ],
-      "limits": "Display name 1–80 characters, password 12–128 characters and <=512 bytes, mailbox <=254 bytes, ASCII local <=64 bytes, bounded DNS/IDNA labels.",
+      "limits": "Display name 1–80 characters, password 8–128 characters and <=512 bytes, required exact password confirmation, mailbox <=254 bytes, ASCII local <=64 bytes, bounded DNS/IDNA labels.",
       "remaining": "Actual normalization and validation not targeted; mailbox syntax does not prove delivery or identity ownership. Generated public name uses OS RNG.",
       "next": "FUZZ-10: structured mailbox/name/password inputs, independent acceptance and normalization checks; integration for identity uniqueness and delivery."
     },

@@ -82,7 +82,7 @@ async fn signup(app: &Router, email: &str, label: &str) -> String {
     let csrf_cookie = cookie(&first, "tor-dev-csrf=");
     let token = field(&html(first).await, "csrf_token");
     let form = format!(
-        "email={}&display_name={label}&password=LongSecurePassword2026&csrf_token={token}",
+        "email={}&display_name={label}&password=LongSecurePassword2026&confirm_password=LongSecurePassword2026&csrf_token={token}",
         email.replace('@', "%40")
     );
     let result = send(app, "POST", "/register", &csrf_cookie, &form).await;

@@ -29,7 +29,8 @@ function number(value) {
 async function register(page,email) {
   assert.equal((await page.goto(base+'/register')).status(),200);
   await page.getByLabel('Электронная почта').fill(email);
-  await page.getByLabel('Пароль (12–128 символов)').fill('HomeFeedBrowserSafe2026Password');
+  await page.getByLabel('Пароль (8–128 символов)').fill('HomeFeedBrowserSafe2026Password');
+  await page.getByLabel('Повторите пароль', { exact: true }).fill(await page.getByLabel('Пароль (8–128 символов)', { exact: true }).inputValue());
   await page.getByRole('button',{name:'Создать учётную запись'}).click();
   await page.waitForURL('**/me');
   return number(sql(`SELECT id FROM users WHERE email_normalized='${email}'`));

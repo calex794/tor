@@ -44,6 +44,7 @@ GET	/assets/account-reset.js	crates/web/src/auth/settings_routes.rs	password_res
 GET	/assets/book-title-suggestions.js	crates/web/src/auth.rs	book_title_suggestions::script	asset	
 GET	/assets/brand/pandaolate-header-dark.png	crates/web/src/lib.rs	pages::brand_logo_dark	asset	
 GET	/assets/brand/pandaolate-header.png	crates/web/src/lib.rs	pages::brand_logo	asset	
+GET	/assets/brand/social-preview.png	crates/web/src/lib.rs	site_icons::social_preview	asset	
 GET	/assets/flow-observations.js	crates/web/src/flow_exposure/mod.rs	client::script	asset	
 GET	/assets/mail.js	crates/web/src/auth/admin_mail_routes.rs	mail::script	asset	
 GET	/assets/mentions.js	crates/web/src/auth.rs	book_comments::mention_script	asset	

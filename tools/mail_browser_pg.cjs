@@ -82,7 +82,8 @@ module.exports = async (browser, base, out) => {
         const page = await context.newPage();
         await page.goto(base + '/register');
         await page.getByLabel('Электронная почта').fill(`mail.${name}.${suffix}@example.test`);
-        await page.getByLabel('Пароль (12–128 символов)').fill(randomBytes(24).toString('hex'));
+        await page.getByLabel('Пароль (8–128 символов)').fill(randomBytes(24).toString('hex'));
+        await page.getByLabel('Повторите пароль', { exact: true }).fill(await page.getByLabel('Пароль (8–128 символов)', { exact: true }).inputValue());
         await page.getByRole('button', { name: 'Создать учётную запись' }).click();
         await page.waitForURL('**/me');
         await setFixtureDisplayName(page, 'Почта ' + name + ' ' + suffix);

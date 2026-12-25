@@ -336,7 +336,8 @@ async function discoveryToMeaningfulRead(browser, viewport, width, height, bookI
     const email = 'loop2.reader.' + viewport + '.' + Date.now() + '@example.test';
     const password = randomBytes(24).toString('base64url');
     await reader.getByLabel('Электронная почта').fill(email);
-    await reader.getByLabel('Пароль (12–128 символов)').fill(password);
+    await reader.getByLabel('Пароль (8–128 символов)').fill(password);
+    await reader.getByLabel('Повторите пароль', { exact: true }).fill(await reader.getByLabel('Пароль (8–128 символов)', { exact: true }).inputValue());
     await reader.getByRole('button', { name: 'Создать учётную запись' }).click();
     await reader.waitForURL(base + privatePath);
     assert(await reader.getByText('Настоящая публикация через PostgreSQL.').isVisible(),
@@ -401,7 +402,8 @@ async function draftBook(page, viewport) {
   const title = 'Книга поиска F03 ' + viewport;
   await page.goto(base + '/register');
   await page.getByLabel('Электронная почта').fill('f03.browser.' + viewport + '@example.test');
-  await page.getByLabel('Пароль (12–128 символов)').fill(randomBytes(24).toString('base64url'));
+  await page.getByLabel('Пароль (8–128 символов)').fill(randomBytes(24).toString('base64url'));
+  await page.getByLabel('Повторите пароль', { exact: true }).fill(await page.getByLabel('Пароль (8–128 символов)', { exact: true }).inputValue());
   await page.getByRole('button', { name: 'Создать учётную запись' }).click();
   await page.waitForURL('**/me');
 

@@ -273,7 +273,8 @@ async function readyCover(page, bookId, viewport, scheme) {
     const moderatorMail = 'cover.site.reviewer.' + process.env.GITHUB_RUN_ID + '@example.invalid';
     await moderator.goto(base + '/register');
     await moderator.getByLabel('Электронная почта').fill(moderatorMail);
-    await moderator.getByLabel('Пароль (12–128 символов)').fill(randomBytes(24).toString('hex'));
+    await moderator.getByLabel('Пароль (8–128 символов)').fill(randomBytes(24).toString('hex'));
+    await moderator.getByLabel('Повторите пароль', { exact: true }).fill(await moderator.getByLabel('Пароль (8–128 символов)', { exact: true }).inputValue());
     await moderator.getByRole('button', { name: 'Создать учётную запись' }).click();
     await moderator.waitForURL('**/me');
     await setFixtureDisplayName(moderator, 'Независимый модератор обложек');
@@ -290,7 +291,8 @@ async function readyCover(page, bookId, viewport, scheme) {
         await page.goto(base + '/register');
         await page.getByLabel('Электронная почта')
           .fill('cover.browser.' + viewport + '.' + scheme + '@example.test');
-        await page.getByLabel('Пароль (12–128 символов)').fill(randomBytes(24).toString('hex'));
+        await page.getByLabel('Пароль (8–128 символов)').fill(randomBytes(24).toString('hex'));
+        await page.getByLabel('Повторите пароль', { exact: true }).fill(await page.getByLabel('Пароль (8–128 символов)', { exact: true }).inputValue());
         await page.getByRole('button', { name: 'Создать учётную запись' }).click();
         await page.waitForURL('**/me');
         await setFixtureDisplayName(page, 'Автор обложки ' + viewport + scheme);

@@ -59,7 +59,8 @@ async function privateResponse(response, status=200) {
 async function register(page,email) {
   await page.goto(base+'/register');
   await page.getByLabel('Электронная почта').fill(email);
-  await page.getByLabel('Пароль (12–128 символов)').fill('PreferenceBrowserPassword2026');
+  await page.getByLabel('Пароль (8–128 символов)').fill('PreferenceBrowserPassword2026');
+  await page.getByLabel('Повторите пароль', { exact: true }).fill(await page.getByLabel('Пароль (8–128 символов)', { exact: true }).inputValue());
   await page.getByRole('button',{name:'Создать учётную запись'}).click();
   await page.waitForURL('**/me');
   return scalar(`SELECT id FROM users WHERE email_normalized='${email}'`);

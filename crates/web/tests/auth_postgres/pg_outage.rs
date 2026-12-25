@@ -35,7 +35,7 @@ async fn a_02_registration_pg_pool_outage_never_mints_session_then_recovers() {
     let html = body_of(page).await;
     let token = csrf_token(&html).to_owned();
     let form = format!(
-        "email={form_email}&display_name=OutageReader&password=LongSecurePassword2026&csrf_token={token}"
+        "email={form_email}&display_name=OutageReader&password=LongSecurePassword2026&confirm_password=LongSecurePassword2026&csrf_token={token}"
     );
 
     // Only this test's pool is disconnected; the shared disposable PostgreSQL

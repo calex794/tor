@@ -1,7 +1,7 @@
 //! S031: NEwBOO-inspired public Layer offer and private purchased-term pages.
 //! All names are escaped; no plaintext paid chapter, S3 token or buyer ID.
 mod feedback;
-use super::{escape_html, layout};
+use super::{escape_html, layout, layout_with_seo, seo_head};
 use axum::response::Html;
 use std::fmt::Write;
 use tor_commerce::{
@@ -192,11 +192,17 @@ pub fn offer_page(
          </div></section>",
         offer.public_book_count
     );
-    layout(
-        &offer.title,
-        "Состав пакета и условия разовой покупки.",
-        &content,
-    )
+    let description = "Состав пакета и условия разовой покупки.";
+    if viewer.is_none()
+        && let Ok(id) = u64::try_from(offer.id)
+    {
+        let cover = offer
+            .selected_book_cover_id
+            .and_then(|id| u64::try_from(id).ok());
+        let head = seo_head::layer_head(id, &offer.title, cover, offer.has_package_cover);
+        return layout_with_seo(&offer.title, description, &content, &head);
+    }
+    layout(&offer.title, description, &content)
 }
 
 pub fn purchase_error(title: &str, message: &str, layer: i64) -> Html<String> {
@@ -376,6 +382,15 @@ mod tests {
         assert!(!page.contains("<img src=x>"));
         let guest = offer_page(&offer, None, None, None, false, true, None).0;
         assert!(guest.contains("Войти и подписаться"));
+        let guest_head = guest.split_once("</head>").unwrap().0;
+        assert!(guest_head.contains("https://pandaolate.ru/layers/8"));
+        assert!(guest_head.contains("https://pandaolate.ru/assets/brand/social-preview.png"));
+        assert!(!guest_head.contains("csrf_token"));
+        assert!(!page
+            .split_once("</head>")
+            .unwrap()
+            .0
+            .contains("property=\"og:"));
         assert_eq!(guest.matches("class=\"layer-offer__box").count(), 1);
         assert!(!guest.contains("csrf_token"));
         let without_cover = offer_page(&offer, None, None, None, false, false, None).0;
@@ -383,9 +398,11 @@ mod tests {
         offer.has_package_cover = true;
         let approved_cover = offer_page(&offer, None, None, None, false, false, None).0;
         assert!(approved_cover.contains("/layers/8/cover/main.webp"));
+        assert!(approved_cover.contains("https://pandaolate.ru/layers/8/cover/main.webp"));
         offer.selected_book_cover_id = Some(33);
         let selected = offer_page(&offer, None, None, None, false, false, None).0;
         assert!(selected.contains("/covers/33/card.webp"));
+        assert!(selected.contains("https://pandaolate.ru/covers/33/card.webp"));
         assert!(!selected.contains("/layers/8/cover/main.webp"));
         let disabled_guest = offer_page(&offer, None, None, None, false, false, None).0;
         assert!(disabled_guest.contains("Покупка временно отключена"));
