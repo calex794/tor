@@ -1,4 +1,4 @@
-name: TOR BINARY-SIZE-01 (advisory)
+name: TOR BINARY-SIZE-02 (advisory)
 on:
   pull_request:
     paths:
@@ -11,7 +11,7 @@ on:
         description: 'Pair against baseline and post-link strip'
         type: choice
         options: [thin, fat, thin-cgu1, opt2, size-s, size-z, all]
-        default: thin
+        default: thin-cgu1
 permissions:
   contents: read
 concurrency:
@@ -26,7 +26,7 @@ jobs:
       fail-fast: false
       max-parallel: 3
       matrix:
-        candidate: ${{ fromJSON(github.event_name == 'pull_request' && '["thin","fat","thin-cgu1"]' || (inputs.candidate == 'all' && '["thin","fat","thin-cgu1","opt2","size-s","size-z"]' || format('["{0}"]', inputs.candidate))) }}
+        candidate: ${{ fromJSON(github.event_name == 'pull_request' && '["fat","thin-cgu1","opt2","size-s","size-z"]' || (inputs.candidate == 'all' && '["thin","fat","thin-cgu1","opt2","size-s","size-z"]' || format('["{0}"]', inputs.candidate))) }}
     env:
       PGHOST: 127.0.0.1
       PGPORT: 5432
@@ -46,7 +46,7 @@ jobs:
         run: bash tools/ci_prepare_noble_pg18.sh
       - name: Start clean PostgreSQL 18
         run: bash tools/ci_native_pg18.sh start
-      - name: Compare cold builds and three balanced HTTP replicates
+      - name: Compare cold builds and three sustained HTTP replicates
         env:
           SIZE_CANDIDATE: ${{ matrix.candidate }}
         run: python3 tools/binary_size_lab.py --candidate "$SIZE_CANDIDATE"

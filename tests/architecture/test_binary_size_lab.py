@@ -27,6 +27,14 @@ class BinarySizeLabTests(unittest.TestCase):
         self.assertEqual(thin["CARGO_PROFILE_RELEASE_STRIP"], "symbols")
         for profile in lab.PROFILES:
             self.assertNotIn("CARGO_PROFILE_RELEASE_PANIC", lab.build_env(profile, inherited))
+        for name, level in (("opt2", "2"), ("size-s", "s"), ("size-z", "z")):
+            profile = lab.build_env(name, inherited)
+            self.assertEqual(profile["CARGO_PROFILE_RELEASE_OPT_LEVEL"], level)
+            self.assertEqual(profile["CARGO_PROFILE_RELEASE_LTO"], "thin")
+            self.assertEqual(profile["CARGO_PROFILE_RELEASE_CODEGEN_UNITS"], "1")
+            self.assertEqual(profile["CARGO_PROFILE_RELEASE_STRIP"], "symbols")
+        self.assertEqual(lab.CLIENTS * lab.REQUESTS, 24000)
+        self.assertEqual(lab.CLIENTS * lab.WARMUP_REQUESTS, 1600)
         self.assertEqual(inherited["CARGO_PROFILE_RELEASE_LTO"], "fat")
         self.assertEqual(lab.FEATURES, "s3-covers,s3-free,s3-paid,s3-chapter-import")
 
@@ -37,7 +45,9 @@ class BinarySizeLabTests(unittest.TestCase):
             lab.percentile([], 95)
         fixture = {"rps": 50, "p50_ms": 8, "p95_ms": 20, "p99_ms": 30,
                    "startup_ms": 100, "warm_rss_kib": 1024, "peak_rss_kib": 2048,
-                   "server_cpu_seconds": 2}
+                   "server_cpu_seconds": 12, "requests": lab.CLIENTS * lab.REQUESTS,
+                   "errors": 0, "cpu_seconds_per_1000_requests": 0.5,
+                   "elapsed_seconds": 480}
         sizes = {profile: {name: {"bytes": count} for name in lab.BINARIES}
                  for profile, count in (("baseline", 1024), ("strip", 512), ("thin", 256))}
         samples = {profile: [dict(fixture) for _ in range(3)] for profile in sizes}
@@ -45,7 +55,17 @@ class BinarySizeLabTests(unittest.TestCase):
         self.assertEqual(result["baseline"]["release_bytes"], 3072)
         self.assertEqual(result["thin"]["release_bytes_delta_pct"], -75)
         self.assertEqual(result["strip"]["rps_delta_pct"], 0)
+        self.assertEqual(result["thin"]["cpu_seconds_per_1000_requests"], 0.5)
+        self.assertEqual(result["thin"]["cpu_seconds_per_1000_requests_delta_pct"], 0)
+        self.assertEqual(result["thin"]["requests_total"], 72000)
+        self.assertEqual(result["thin"]["replicate_ranges"]["rps"], {"min": 50, "max": 50})
+        self.assertIn("CPU s/1k GET", markdown)
+        self.assertIn("24000 GET requests", markdown)
         self.assertIn("advisory", markdown)
+        samples["thin"][0]["requests"] = 1
+        with self.assertRaises(RuntimeError):
+            lab.summarize("thin", sizes, {}, samples)
+        samples["thin"][0]["requests"] = lab.CLIENTS * lab.REQUESTS
         samples["thin"].pop()
         with self.assertRaises(RuntimeError):
             lab.summarize("thin", sizes, {}, samples)
