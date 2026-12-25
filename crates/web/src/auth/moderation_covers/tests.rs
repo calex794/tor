@@ -28,6 +28,10 @@ fn cover_queue_escapes_titles_and_never_leaks_s3_keys() {
     assert!(html.contains("/moderation/covers/9/preview"));
     assert!(html.contains("Первая обложка"));
     assert!(html.contains("moderation-review-confirm"));
+    assert!(html.contains("name=\"confirmed\" value=\"yes\""));
+    assert!(html.contains("formnovalidate>Одобрить обложку"));
+    assert!(html.contains("rows=\"2\" required"));
+    assert!(!html.contains("Продолжить одобрение"));
     assert!(html.contains("name=\"kind\""));
     assert!(html.contains("name=\"level\""));
     assert!(html.contains("name=\"wait\""));

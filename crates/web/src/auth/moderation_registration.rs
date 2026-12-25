@@ -439,6 +439,10 @@ mod tests {
         assert!(!body.contains("<script>"));
         assert!(body.contains("Регистрация (1)"));
         assert!(body.contains("moderation-review-confirm"));
+        assert!(body.contains("name=\"confirmed\" value=\"yes\""));
+        assert!(body.contains("formnovalidate>Одобрить регистрацию"));
+        assert!(body.contains("rows=\"2\" required"));
+        assert!(!body.contains("Продолжить одобрение"));
         assert_eq!(body.matches("class=\"mod-tools\"").count(), 1);
         assert!(body.contains("/moderation/books/alerts"));
         assert!(body.contains("/moderation/layers/covers"));

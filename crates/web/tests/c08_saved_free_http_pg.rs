@@ -429,15 +429,15 @@ async fn c_08_saved_free_v1_is_private_after_v2_and_pending_deletion() {
         &format!("csrf_token={csrf}&request_revision=2&decision=approve"),
     )
     .await;
-    assert_eq!(preview.status(), StatusCode::OK);
-    assert!(html(preview).await.contains("Подтверждение решения"));
+    assert_eq!(preview.status(), StatusCode::BAD_REQUEST);
+    assert!(html(preview).await.contains("Вернуться в очередь"));
     assert_eq!(
         pg(
             &url,
             &format!("SELECT lifecycle_status FROM books WHERE id={book}")
         ),
         "pending_deletion",
-        "first moderator POST may only preview and must not complete deletion"
+        "unconfirmed moderator POST must not complete deletion"
     );
     pg(
         &url,
@@ -546,7 +546,8 @@ async fn c_08_saved_free_v1_is_private_after_v2_and_pending_deletion() {
         StatusCode::SEE_OTHER
     );
     let reject_action = format!("/moderation/books/{rejected_book}/deletion");
-    let missing_reason = format!("csrf_token={csrf}&request_revision=2&decision=reject");
+    let missing_reason =
+        format!("csrf_token={csrf}&request_revision=2&decision=reject&confirmed=yes");
     assert_eq!(
         call(
             &app,
@@ -562,8 +563,8 @@ async fn c_08_saved_free_v1_is_private_after_v2_and_pending_deletion() {
 
     let reject_body = format!("csrf_token={csrf}&request_revision=2&decision=reject&reason=denied");
     let reject_preview = call(&app, "POST", &reject_action, &outsider_cookie, &reject_body).await;
-    assert_eq!(reject_preview.status(), StatusCode::OK);
-    assert!(html(reject_preview).await.contains("Причина отказа:"));
+    assert_eq!(reject_preview.status(), StatusCode::BAD_REQUEST);
+    assert!(html(reject_preview).await.contains("Вернуться в очередь"));
     assert_eq!(
         call(
             &app,

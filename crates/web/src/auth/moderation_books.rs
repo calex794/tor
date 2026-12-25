@@ -539,6 +539,8 @@ mod deletion_queue_tests {
         assert!(page.contains("Удаление (3)"));
         assert!(page.contains("value=\"approve\""));
         assert!(page.contains("moderation-review-confirm"));
+        assert!(page.contains("type=\"checkbox\" name=\"confirmed\" value=\"yes\" required"));
+        assert!(!page.contains("Продолжить одобрение удаления"));
         assert!(page.contains("name=\"level\""));
         assert!(page.contains("name=\"wait\""));
         assert!(page.contains("value=\"reject\""));
