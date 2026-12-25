@@ -381,10 +381,12 @@ def main():
         env=fetch_env, timeout=900)
     offline = build_env("baseline", os.environ)
     save_command(evidence / "dependencies-duplicates.txt",
-                 ["cargo", "tree", "--locked", "-p", "tor-web", "--features", FEATURES, "-d"],
+                 ["cargo", "tree", "--locked", "--target", "x86_64-unknown-linux-gnu",
+                  "-p", "tor-web", "--features", FEATURES, "-d"],
                  env=offline)
     save_command(evidence / "dependencies-features.txt",
-                 ["cargo", "tree", "--locked", "-p", "tor-web", "--features", FEATURES, "-e", "features"],
+                 ["cargo", "tree", "--locked", "--target", "x86_64-unknown-linux-gnu",
+                  "-p", "tor-web", "--features", FEATURES, "-e", "features"],
                  env=offline)
     sizes, timings = {}, {}
     sizes["baseline"], timings["baseline"] = build("baseline", work, evidence, sha)

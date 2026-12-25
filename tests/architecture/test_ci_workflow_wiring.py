@@ -1116,7 +1116,16 @@ class WorkflowWiringTests(unittest.TestCase):
                     self.assertNotRegex(contents, r"(?m)^\s*BASE_URL\s*:")
                 else:
                     self.assertIn("127.0.0.1:3089", contents)
-                self.assertIn("postgres:18", contents)
+                if filename == "tor-binary-size.yml":
+                    self.assertIn("run: bash tools/ci_prepare_noble_pg18.sh", contents)
+                    self.assertIn("run: bash tools/ci_native_pg18.sh start", contents)
+                    self.assertIn("run: bash tools/ci_native_pg18.sh stop", contents)
+                    self.assertIn("PGHOST: 127.0.0.1", contents)
+                    self.assertNotIn("services:", contents)
+                    self.assertNotIn("environment:", contents)
+                    self.assertNotIn("ssh ", contents)
+                else:
+                    self.assertIn("postgres:18", contents)
                 self.assertNotIn("tor-one-click-release", contents)
         harness = (ROOT / "tests/load/tor_http.js").read_text()
         self.assertIn("http://127.0.0.1:3089", harness)
