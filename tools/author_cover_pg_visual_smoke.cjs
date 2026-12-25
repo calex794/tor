@@ -197,7 +197,8 @@ async function approveReadyCover(reviewer, owner, bookId, viewport, scheme) {
   // Inspect the protected image before making one final decision.
   assert((await owner.context().request.get(base + prefix)).status() === 404,
     'viewing the candidate must not publish the staged cover');
-  assert.equal(await form.locator('input[name=confirmed][type=hidden]').inputValue(), 'yes');
+  assert(await form.locator('input[name=confirmed][type=hidden]').inputValue() === 'yes',
+    'one-step approval must carry explicit final intent');
   const approval = form.getByRole('button', { name: 'Одобрить обложку', exact: true });
   assert(await approval.isVisible(), 'one-step approval must be available in the queue');
   assert(await form.locator('details.moderation-review-confirm').evaluate(node => !node.open),
