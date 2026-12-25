@@ -168,7 +168,9 @@ mod tests {
         // The protected book editor must remain entirely read-only.
         assert_eq!(protected.matches("method=\"post\"").count(), 1);
         assert!(protected.contains("method=\"post\" action=\"/logout\""));
-        let (_, editor) = protected.split_once("<div class=\"account-main\">").unwrap();
+        let (_, editor) = protected
+            .split_once("<div class=\"account-main\">")
+            .unwrap();
         assert!(!editor.contains("method=\"post\""));
         assert!(!editor.contains("action=\"/me/books/42/settings/lifecycle\""));
     }

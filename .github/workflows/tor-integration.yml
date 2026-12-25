@@ -1296,6 +1296,32 @@ jobs:
         run: |
           bash tools/build_tor_production_web.sh
           bash tools/test_tor_production_web_startup.sh
+      - name: Build and verify production companion executables
+        if: ${{ success() && github.workflow == 'TOR integration CI' && github.repository == 'calex794/tor' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && contains(format('-{0}-', github.head_ref), '-ci-diagnostics-') && !contains(format('-{0}-', github.head_ref), '-test-coverage-'))) }}
+        run: bash tools/build_tor_release_companions.sh
+      - name: Package exact tested production executables
+        if: ${{ success() && github.workflow == 'TOR integration CI' && github.repository == 'calex794/tor' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && contains(format('-{0}-', github.head_ref), '-ci-diagnostics-') && !contains(format('-{0}-', github.head_ref), '-test-coverage-'))) }}
+        run: python3 tools/release_ci_artifact.py pack --sha "$GITHUB_SHA" --directory "$RUNNER_TEMP/tor-production-artifact"
+      - name: Upload immutable production executables
+        id: production_artifact
+        if: ${{ success() && github.workflow == 'TOR integration CI' && github.repository == 'calex794/tor' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && contains(format('-{0}-', github.head_ref), '-ci-diagnostics-') && !contains(format('-{0}-', github.head_ref), '-test-coverage-'))) }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: tor-production-${{ github.event_name }}-${{ github.sha }}-${{ github.run_attempt }}
+          path: "${{ runner.temp }}/tor-production-artifact/"
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 3
+          overwrite: false
+      - name: Verify actual artifact transport on diagnostic PR
+        if: ${{ success() && github.event_name == 'pull_request' && steps.production_artifact.outputs.artifact-id != '' }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ steps.production_artifact.outputs.artifact-id }}
+          UPLOAD_DIGEST: ${{ steps.production_artifact.outputs.artifact-digest }}
+        run: |
+          python3 tools/release_ci_artifact.py roundtrip --sha "$GITHUB_SHA" \
+            --artifact-id "$ARTIFACT_ID" --upload-digest "$UPLOAD_DIGEST"
       - name: Collect coverage after successful runtime acceptance
         if: ${{ success() && ((github.event_name == 'workflow_dispatch' && inputs.collect_coverage) || (github.event_name == 'pull_request' && contains(format('-{0}-', github.head_ref), '-test-coverage-'))) }}
         run: |
