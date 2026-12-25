@@ -100,6 +100,29 @@ class UiInventoryTests(unittest.TestCase):
                 archive.writestr("shots/" + row["desktop_png"], b"desktop")
             self.assertEqual(missing_pairs([row], [left, right]), [])
 
+    def test_every_registered_screen_has_an_explicit_shell_contract(self):
+        rows = read_tsv("shell-contract.tsv")
+        self.assertCountEqual([row["screen_id"] for row in rows],
+                              [row["screen_id"] for row in self.screens])
+        families = {
+            "home", "public", "account", "library", "admin", "moderation",
+            "auth", "confirmation", "operator", "reader", "reader-standalone", "task",
+        }
+        for row in rows:
+            self.assertIn(row["family"], families, row["screen_id"])
+            self.assertTrue(row["reason"].strip(), row["screen_id"])
+            if row["family"] in {"account", "library", "admin", "task"}:
+                self.assertTrue(row["parent"].startswith("/"), row["screen_id"])
+        by_id = {row["screen_id"]: row for row in rows}
+        self.assertEqual("library", by_id["GET /library/shared"]["family"])
+        self.assertEqual("library", by_id["GET /me/library"]["family"])
+        for screen in ("GET /collections", "GET /mail", "GET /mail/groups",
+                       "GET /notifications", "GET /me"):
+            self.assertEqual("account", by_id[screen]["family"])
+        for row in rows:
+            if row["screen_id"].split(" ", 1)[1].startswith("/odmen"):
+                self.assertEqual("admin", row["family"])
+
     def test_registered_bindings_and_screen_records(self):
         self.assertEqual([], validate(self.ril, self.routes, self.screens))
 

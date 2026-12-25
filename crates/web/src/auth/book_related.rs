@@ -93,8 +93,7 @@ fn render(
         format!("<h2>Точные совпадения</h2><ul>{options}</ul>")
     };
     let content = format!(
-        r#"<section class="section auth-section"><div class="container">
-         <div class="auth-card author-card">
+        r#"<div class="author-editor__panel">
          <h1>Связанные книги: {title}</h1>
          <p>Связи двусторонние. Добавлять можно только существующие публичные книги.
          Скрытые и заблокированные книги никогда не появляются среди кандидатов.</p>
@@ -107,12 +106,21 @@ fn render(
          <button type="submit" class="ui-button">Найти по названию</button>
          </form><p>{info}</p>{options}
          <p><a href="/me/books/{id}/settings">Все настройки книги</a></p>
-         </div></div></section>"#,
+         </div>"#,
         title = pages::escape_html(&book.title),
         csrf = pages::escape_html(csrf),
         info = pages::escape_html(info),
     );
-    pages::layout("Связанные книги", "Управление связанными книгами", &content)
+    pages::private_account_layout(
+        "Связанные книги",
+        "Управление связанными книгами",
+        &pages::account_workspace(
+            &format!("/me/books/{id}/settings/related"),
+            csrf,
+            "author-workspace author-editor",
+            &content,
+        ),
+    )
 }
 
 pub(super) async fn page(

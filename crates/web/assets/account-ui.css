@@ -1,5 +1,5 @@
 /* TOR private account navigation, achievements and notifications. */
-.account-layout { display:grid; grid-template-columns:238px minmax(0,1fr); gap:var(--tor-space-6); align-items:start; }
+.account-layout { display:grid; grid-template-columns:var(--tor-workspace-columns); gap:var(--tor-workspace-gap); align-items:start; }
 .account-main { min-width:0; }
 .workspace-nav-toggle__input, .workspace-nav-toggle__label { display:none; }
 @media (max-width:800px) {
@@ -186,11 +186,9 @@
 .notifications-switch__text small { color:var(--text-muted); font-size:12px; line-height:1.5; overflow-wrap:anywhere; }
 .notifications-settings-card__actions { display:flex; justify-content:flex-end; padding-top:18px; }
 @media (max-width:1100px) {
-  .account-layout { grid-template-columns:215px minmax(0,1fr); gap:var(--tor-space-4); }
   .notifications-preferences-grid { grid-template-columns:minmax(0,1fr); }
 }
 @media (max-width:800px) {
-  .account-layout { grid-template-columns:minmax(0,1fr); gap:var(--tor-space-4); }
   .account-sidebar { position:relative; top:auto; padding:8px; display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:start; gap:var(--tor-space-2); }
   .account-sidebar__header { display:none; }
   .account-sidebar .workspace-nav-toggle__label { grid-column:1; grid-row:1; border:0; padding-inline:var(--tor-space-2); }
@@ -612,3 +610,9 @@
 .account-settings-page .account-main > .auth-card--newboo { max-width:480px; }
 
 .account-main [data-rec-panel] > .container { width:100%; margin-inline:0; }
+
+/* Scoped collection editor; public collection browsing is unchanged. */
+.account-main .collection-create { padding:var(--tor-panel-padding); border-radius:var(--radius-md); }
+.account-main .collection-create .auth-form { max-width:540px; margin-top:var(--tor-space-4); }
+.account-main .collection-create .auth-form > .ui-button { justify-self:start; width:auto; min-width:112px; }
+.account-main .tor-collection-list:empty { display:none; }

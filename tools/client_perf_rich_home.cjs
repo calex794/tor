@@ -148,14 +148,16 @@ async function cover(owner,reviewer,book,hashes){
   assert.equal(previewBytes.subarray(8,12).toString(),'WEBP');
   await preview.dispose();
   const decision=r=>r.request().method()==='POST'&&/\/moderation\/covers\/\d+\/decision$/.test(r.url());
-  const [confirm]=await Promise.all([review.waitForResponse(decision),
-    candidate.locator(selector).locator('button[name=action][value=approve]').click()]);
-  assert.equal(confirm.status(),200);
-  assert.equal((await owner.context.request.get(publicCard)).status(),404,'confirmation published cover prematurely');
-  const [approved]=await Promise.all([review.waitForResponse(decision),
-    review.getByRole('button',{name:'Одобрить обложку'}).focus().then(()=>review.keyboard.press('Enter'))]);
+  const form=candidate.locator(selector);
+  assert.equal(await form.locator('input[name=confirmed][type=hidden]').inputValue(),'yes');
+  const approval=form.getByRole('button',{name:'Одобрить обложку',exact:true});
+  assert.equal((await owner.context.request.get(publicCard)).status(),404,'viewing the candidate published cover prematurely');
+  const [approved,redirected]=await Promise.all([
+    review.waitForResponse(decision),
+    review.waitForNavigation({url:base+'/moderation/covers',waitUntil:'load'}),
+    approval.focus().then(()=>review.keyboard.press('Enter'))]);
   assert.equal(approved.status(),303);
-  await review.waitForURL(base+'/moderation/covers',{waitUntil:'load'});
+  assert.equal(redirected.status(),200,'cover queue redirect did not complete');
   const response=await owner.context.request.get(publicCard);
   assert.equal(response.status(),200,'approved public WebP unavailable');
   const bytes=await response.body();

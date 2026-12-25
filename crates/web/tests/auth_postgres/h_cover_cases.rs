@@ -404,14 +404,12 @@ pub(super) async fn upload_and_show(
         ),
     )
     .await;
-    assert_eq!(first.status(), StatusCode::OK);
-    assert!(body_of(first)
-        .await
-        .contains("Подтверждение решения по обложке"));
+    assert_eq!(first.status(), StatusCode::BAD_REQUEST);
+    assert!(body_of(first).await.contains("Вернуться в очередь"));
     assert_eq!(
         slots.current_slot(book_id).await.unwrap(),
         None,
-        "first review step must not publish an unapproved image"
+        "unfinished legacy review must not publish an unapproved image"
     );
     let decision = send(
         app,
@@ -543,10 +541,8 @@ pub(super) async fn upload_and_show(
         ),
     )
     .await;
-    assert_eq!(confirmation.status(), StatusCode::OK);
-    assert!(body_of(confirmation)
-        .await
-        .contains("Снять действующую обложку"));
+    assert_eq!(confirmation.status(), StatusCode::BAD_REQUEST);
+    assert!(body_of(confirmation).await.contains("Вернуться в очередь"));
     assert_eq!(
         slots.current_slot(book_id).await.unwrap(),
         Some((candidate.job_id, 1))
