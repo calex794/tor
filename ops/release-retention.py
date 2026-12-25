@@ -1,6 +1,7 @@
 #!/usr/bin/python3 -I
 """Fixed post-commit V2 retention. Never an activation or database tool."""
 
+import filecmp
 import os
 from pathlib import Path
 import pwd
@@ -224,7 +225,16 @@ def cleanup_incoming(known, account, root=INCOMING):
             if not os.path.lexists(path):
                 continue
             try:
-                app_tree(path, mounts, account.pw_uid, account.pw_gid)
+                names = app_tree(path, mounts, account.pw_uid, account.pw_gid)
+                installed = APP / sha
+                # A partially published or changed copy is not a duplicate.
+                # This comparison is also unprivileged; root never traverses
+                # a writable incoming tree.
+                if (app_tree(installed, mounts) != names or
+                        not all(filecmp.cmp(path / name, installed / name, shallow=False)
+                                for name in sorted(names))):
+                    skipped += 1
+                    continue
                 delete_tree(path)
                 removed += 1
             except (OSError, Refused):
@@ -288,6 +298,7 @@ def maintenance(target, prior):
                 try:
                     apps.release(sha)
                     bundle.verify(APP / sha, sha, edge.SIGNERS)
+                    store.inspect(record.previous_edge if sha == record.previous_app else sha)
                 except (OSError, ValueError):
                     continue
                 verified.add(sha)
