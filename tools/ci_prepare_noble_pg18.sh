@@ -22,7 +22,10 @@ else
     echo 'Unexpected existing PostgreSQL listener' >&2; exit 1
   fi
   bash tools/ci_prepare_ubuntu_mirror.sh
-  work="$(mktemp -d "$RUNNER_TEMP/tor-ci-pgdg.XXXXXXXX")"
+  # APT verifies repository signatures as the _apt sandbox user.
+  # RUNNER_TEMP ancestors can be private even when the leaf is mode 0755.
+  # Use a unique, traversable directory and verify actual key readability.
+  work="$(mktemp -d /tmp/tor-ci-pgdg.XXXXXXXX)"
   trap 'rm -rf -- "$work"' EXIT
   chmod 755 "$work"
   mkdir -m 755 "$work/sources"
@@ -32,7 +35,9 @@ else
   key_info="$(gpg --batch --show-keys --with-colons "$work/pgdg.asc")"
   fingerprint="$(printf '%s\n' "$key_info" | awk -F: '$1=="pub" {primary=1; next} $1=="fpr" && primary {print $10; primary=0}')"
   [[ "$fingerprint" == B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8 ]]
-  chmod 644 "$work/pgdg.asc"
+  gpg --batch --dearmor --output "$work/pgdg.gpg" "$work/pgdg.asc"
+  chmod 644 "$work/pgdg.gpg"
+  sudo -u _apt test -r "$work/pgdg.gpg"
   cp /etc/apt/sources.list.d/ubuntu.sources "$work/sources/ubuntu.sources"
   cat > "$work/sources/pgdg.sources" <<EOF
 Types: deb
@@ -40,7 +45,7 @@ URIs: https://apt.postgresql.org/pub/repos/apt
 Suites: noble-pgdg
 Components: main
 Architectures: amd64
-Signed-By: $work/pgdg.asc
+Signed-By: $work/pgdg.gpg
 EOF
   # Use only the stock Ubuntu sources and the explicit signed Noble PGDG suite.
   apt_options=(-o "Dir::Etc::sourcelist=/dev/null" -o "Dir::Etc::sourceparts=$work/sources"

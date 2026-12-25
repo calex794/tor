@@ -989,6 +989,11 @@ class WorkflowWiringTests(unittest.TestCase):
                       "Signed-By:", "create_main_cluster = false", "postgresql-18 postgresql-client-18"):
             self.assertIn(value, noble_setup)
         self.assertNotIn("--allow-unauthenticated", noble_setup)
+        self.assertIn("mktemp -d /tmp/tor-ci-pgdg.", noble_setup)
+        self.assertIn('sudo -u _apt test -r "$work/pgdg.gpg"', noble_setup)
+        self.assertIn("Signed-By: $work/pgdg.gpg", noble_setup)
+        self.assertLess(noble_setup.index("sudo -u _apt test -r"),
+                        noble_setup.index('sudo apt-get "${apt_options[@]}" update'))
         accounting = (ROOT / "tools/ci_native_pg18_accounting.sh").read_text()
         for value in ("--uid=", "CPUAccounting=yes", "MemoryAccounting=yes",
                       "0::/system.slice/tor-ci-pg18.service"):
