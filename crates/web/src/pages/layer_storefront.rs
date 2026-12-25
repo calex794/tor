@@ -192,14 +192,14 @@ pub fn offer_page(
         offer.public_book_count
     );
     let description = "Состав пакета и условия разовой покупки.";
-    if viewer.is_none() {
-        if let Ok(id) = u64::try_from(offer.id) {
-            let cover = offer
-                .selected_book_cover_id
-                .and_then(|id| u64::try_from(id).ok());
-            let head = seo_head::layer_head(id, &offer.title, cover, offer.has_package_cover);
-            return layout_with_seo(&offer.title, description, &content, &head);
-        }
+    if viewer.is_none()
+        && let Ok(id) = u64::try_from(offer.id)
+    {
+        let cover = offer
+            .selected_book_cover_id
+            .and_then(|id| u64::try_from(id).ok());
+        let head = seo_head::layer_head(id, &offer.title, cover, offer.has_package_cover);
+        return layout_with_seo(&offer.title, description, &content, &head);
     }
     layout(&offer.title, description, &content)
 }
