@@ -536,7 +536,7 @@ async function inspect(page, name, where) {
         assert(sidebar && results, name + ': V10 library workspace missing');
         assert(await libraryTabs.locator('.library-v10__nav-group').count() === 3,
           name + ': library navigation groups missing');
-        if (checkWidth > 820) {
+        if (checkWidth > 800) {
           assert(sidebar.x + sidebar.width <= results.x + 1,
             name + ': library desktop sidebar overlaps results');
         } else {
@@ -565,7 +565,11 @@ async function inspect(page, name, where) {
       assert(await page.getByRole('link', { name: 'Рекомендации друзей' }).isVisible(),
         name + ': friend recommendations link is lost');
       assert(await page.getByText('Ваша книжная полка пока пуста').isVisible(), name + ': empty library state missing');
+
       await inspect(page, name, 'library');
+      // Account -> Library -> Friends -> Library -> Account, real links under
+      // the same session and strict private CSP. Check both direct and deep URLs.
+      await require('./account_library_navigation.cjs')(page, base, name);
       // S007: a book can be saved before any progress or purchase is recorded.
       await timedGoto(page, base + '/books/1');
       await page.getByRole('link', { name: 'Добавить в библиотеку' }).click();
@@ -698,7 +702,7 @@ async function inspect(page, name, where) {
             const sidebar = await page.locator('.library-v10__sidebar').boundingBox();
             const results = await page.locator('.library-v10__main').boundingBox();
             assert(sidebar && results, label + ': library layout missing');
-            assert(size > 820 ? sidebar.x + sidebar.width <= results.x + 1 :
+            assert(size > 800 ? sidebar.x + sidebar.width <= results.x + 1 :
               sidebar.y + sidebar.height <= results.y + 1, label + ': navigation overlaps results');
             assert(await filterPanel.getAttribute('open') === null,
               label + ': default filters must remain collapsed');

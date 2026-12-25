@@ -172,7 +172,7 @@ pub(super) async fn general(s: &CollectionState, h: &HeaderMap, viewer: Option<i
     if viewer.is_some() {
         write!(
             html,
-            r#"<section class="tor-public-panel"><h2>Новая подборка</h2>
+            r#"<section class="tor-public-panel collection-create"><h2>Новая подборка</h2>
             <p class="ui-page-header__text">Подборка не открывает доступ к платным главам.</p>
             <form class="auth-form" action="/collections" method="post">
             <label>Название<input class="ui-input" name="title" required maxlength="160"></label>

@@ -32,6 +32,16 @@
   --tor-shell-max: 1344px;
   --tor-shell-gutter: 20px;
   --tor-shell-width: min(var(--tor-shell-max), calc(100% - var(--tor-shell-gutter) - var(--tor-shell-gutter)));
+  --tor-workspace-columns: 238px minmax(0, 1fr);
+  --tor-workspace-gap: var(--tor-space-6);
+  --tor-workspace-top: 32px;
+  --tor-workspace-bottom: 56px;
+}
+@media (max-width: 1100px) {
+  :root { --tor-workspace-columns: 215px minmax(0, 1fr); --tor-workspace-gap: var(--tor-space-4); }
+}
+@media (max-width: 800px) {
+  :root { --tor-workspace-columns: minmax(0, 1fr); --tor-workspace-top: 20px; }
 }
 @media (max-width: 640px) {
   :root { --tor-shell-gutter: 14px; }
