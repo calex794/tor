@@ -1,0 +1,38 @@
+# UI-SHELL-CONTRACT — 25.12.2026
+
+The RIL/inventory pair lists every registered route disposition, including
+166 successful HTML screen types (GET and selected POST result screens).
+The existing geometry-only receipts did not require a workspace: a page
+with just a header/footer could pass. The last completed main run
+51726896025 produced 328/332 geometry pairs, with no reported geometry
+violations; two audience screens were missing after REC13 failed.
+
+The exact `shell-contract.tsv` assigns each registered screen a required
+family and parent, with explicit reasons for reading, authentication,
+operator, moderator, transactional and public exceptions. No wildcard
+default allows a new screen to pass as public. Registered collection
+captures are authenticated management/owner fixtures; guest/nonowner
+variants remain public and need separate behavior checks.
+
+The existing Chromium journeys now emit structural receipts as well as
+geometry: actual account/library/admin shell, current menu section, visible
+library return to /me, mobile disclosure, role separation, sidebar/content
+alignment and legitimate reader isolation. Only geometry and count/boolean
+facts are retained, never HTML, cookies, CSRF, user data or actual resource
+IDs. The aggregate gate consumes current run artifacts bound to checkout
+SHA and run ID. Missing pairs or any observed violation fail full acceptance.
+On an intentionally selected subset only, missing pairs are reported and
+observed violations still fail. Same-run reattempts replace each lane's
+receipt file, not unrelated runs.
+
+The initial audit is deliberately strict: legacy pages may still fail.
+Do not declare 166/166, weaken the checks or merge a red PR. Fix all
+identified bypasses or document a genuinely distinct, reviewed page role.
+The registry represents screen types, not every query/role/state
+combination; visual review and empty/populated/error variant testing
+remain separate from the structural gate.
+
+Initial remediation: library and friend inbox reuse one SSR shell;
+explicit account return, native mobile navigation, shared account grid
+tokens and scoped collection creation form. Existing routes, rights,
+CSRF and data queries are preserved.
