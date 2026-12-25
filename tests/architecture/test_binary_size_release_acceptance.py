@@ -19,6 +19,7 @@ class BinarySizeReleaseAcceptanceTests(unittest.TestCase):
             "ci_native_pg18.sh start",
             "ci_native_pg18.sh stop",
             "ci_paid_e2e_start_minio.sh",
+            "if: matrix.lane != 'symbols'\n        run: bash tools/ci_prepare_chromium.sh install-and-probe",
             "127.0.0.1:9000",
             "/tor-size-release-evidence/",
         ):
@@ -39,6 +40,10 @@ class BinarySizeReleaseAcceptanceTests(unittest.TestCase):
             "witness target/release/tor-web",
             "DROP_U_TARIFF_NATURAL_CRASH_RECOVERY_PROOF_OK",
             "FND00_FREE_CANDIDATE_RUNTIME_OK",
+            "--features s3-covers,s3-free,s3-chapter-import",
+            "drop_04d_real_worker_recovers_staged_pack_after_lease_expiry",
+            "DROP04D_WORKER_RETRY_PASS",
+            'TOR_PAID_READER_SHOTS="$work/paid-reader-shots"',
             "s349_author_form_bodyless_pg_direct_browser_and_tamper_denial",
             "paid_grant_webcrypto_e2e.mjs",
             "objcopy --only-keep-debug",

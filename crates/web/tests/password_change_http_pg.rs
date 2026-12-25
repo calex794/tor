@@ -123,7 +123,7 @@ async fn password_rotation_impl() {
     let register_csrf_cookie = cookie(&register_page, "tor-dev-csrf=");
     let register_html = html(register_page).await;
     let registration = format!(
-        "email={email}&display_name=AccountSecurity&password={OLD_PASSWORD}&csrf_token={}",
+        "email={email}&display_name=AccountSecurity&password={OLD_PASSWORD}&confirm_password={OLD_PASSWORD}&csrf_token={}",
         csrf(&register_html)
     );
     let created = send(

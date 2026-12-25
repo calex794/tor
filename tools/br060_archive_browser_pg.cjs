@@ -45,7 +45,8 @@ function id(value) {
 async function register(page, email, name) {
   await page.goto(base + '/register');
   await page.getByLabel('Электронная почта').fill(email);
-  await page.getByLabel('Пароль (12–128 символов)').fill(password);
+  await page.getByLabel('Пароль (8–128 символов)').fill(password);
+  await page.getByLabel('Повторите пароль', { exact: true }).fill(await page.getByLabel('Пароль (8–128 символов)', { exact: true }).inputValue());
   await Promise.all([
     page.waitForURL(base + '/me'),
     page.getByRole('button', { name: 'Создать учётную запись' }).click(),

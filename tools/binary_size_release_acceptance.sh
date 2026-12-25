@@ -101,6 +101,8 @@ else
   case "$lane" in
     paid)
       export TOR_PAID_CHECKOUT_ENABLED=1 TOR_LAYER_READER_ENABLED=1 TOR_CI_PAID_E2E_PROFILE=full
+      export TOR_PAID_READER_SHOTS="$work/paid-reader-shots"
+      mkdir -p "$TOR_PAID_READER_SHOTS"
       release_test --test paid_grants_s3_pg -- --ignored --test-threads=1 --show-output | tee "$work/runtime.log"
       grep -Fxq 'DROP_U_TARIFF_SCHEDULED_PROCESS_RESTART_OK' "$work/runtime.log"
       grep -Fxq 'DROP_U_TARIFF_NATURAL_CRASH_RECOVERY_PROOF_OK' "$work/runtime.log"
@@ -120,9 +122,16 @@ else
     import)
       psql -X -v ON_ERROR_STOP=1 -c 'ALTER DATABASE tor_ci RENAME TO tor_test'
       export TEST_DATABASE_URL=postgresql://tor_app:tor-ci-app@127.0.0.1:5432/tor_test
-      release_test --test drop_04d_worker_pg_minio candidate_profile::fnd00_free_candidate_runtime_uses_bodyless_s023 \
+      # FND00 intentionally compiles only without s3-paid; retain its actual
+      # process/Chromium witness, then test the worker with all release features.
+      cargo test --release --locked -p tor-web --features s3-covers,s3-free,s3-chapter-import \
+        --test drop_04d_worker_pg_minio candidate_profile::fnd00_free_candidate_runtime_uses_bodyless_s023 \
+        -- --exact --ignored --test-threads=1 --show-output | tee "$work/free-candidate.log"
+      grep -Fxq 'FND00_FREE_CANDIDATE_RUNTIME_OK' "$work/free-candidate.log"
+      grep -Fq '1 passed; 0 failed' "$work/free-candidate.log"
+      release_test --test drop_04d_worker_pg_minio drop_04d_real_worker_recovers_staged_pack_after_lease_expiry \
         -- --exact --ignored --test-threads=1 --show-output | tee "$work/runtime.log"
-      grep -Fxq 'FND00_FREE_CANDIDATE_RUNTIME_OK' "$work/runtime.log"
+      grep -Fxq 'DROP04D_WORKER_RETRY_PASS: reclaimed stage, exact PACK, no SINGLE, atomic job' "$work/runtime.log"
       grep -Fq '1 passed; 0 failed' "$work/runtime.log"
       ;;
   esac

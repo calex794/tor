@@ -317,9 +317,13 @@ mod progress_tests {
         }
         assert!(open_head.contains("property=\"og:type\" content=\"article\""));
         assert!(open_head.contains("Версия 2"));
+        assert!(open_head.contains("https://pandaolate.ru/assets/brand/social-preview.png"));
+        assert!(open_head.contains("name=\"twitter:image\""));
         assert!(open_head.contains("&lt;script&gt;Book&lt;/script&gt;"));
         assert!(!restricted_head.contains("property=\"og:type\""));
         assert!(!restricted_head.contains("property=\"og:description\""));
+        assert!(!restricted_head.contains("property=\"og:image\""));
+        assert!(!restricted_head.contains("name=\"twitter:image\""));
     }
 
     #[cfg(feature = "s3-free")]

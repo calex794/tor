@@ -68,3 +68,12 @@ are uploaded. No executables or debug files are uploaded, and this policy
 is not integrated into delivery. Keep the candidate on HOLD until current
 base CI and this experiment complete; decide retention and access for
 production symbol artifacts before deployment.
+
+The first extended run (51729535994) passed FREE and symbols; PAID lacked
+its private screenshot directory and import selected a FREE-only test under
+all four features (zero tests). Import now retains FND00's actual FREE-only
+process/browser test, installs Chromium, and independently requires the
+real full-feature release worker PACK recovery test, before the original
+all-feature executable SHA/capability witness. PAID screenshots stay in
+the private temporary workspace and are not uploaded. No acceptance gate
+is waived; these corrections require fresh CI. HOLD remains.

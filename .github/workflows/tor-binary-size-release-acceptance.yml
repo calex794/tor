@@ -65,7 +65,7 @@ jobs:
         if: matrix.lane != 'symbols'
         run: bash tools/ci_paid_e2e_start_minio.sh
       - name: Install real Chromium
-        if: matrix.lane == 'paid' || matrix.lane == 'free'
+        if: matrix.lane != 'symbols'
         run: bash tools/ci_prepare_chromium.sh install-and-probe
       - name: Release profile runtime and symbol sidecar acceptance
         env:
