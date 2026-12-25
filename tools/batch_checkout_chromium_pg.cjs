@@ -31,7 +31,8 @@ function id(sql) {
 async function register(page, name, email) {
   await page.goto(base + '/register');
   await page.getByLabel('Электронная почта').fill(email);
-  await page.getByLabel('Пароль (12–128 символов)').fill('S035-ci-password-2026-long');
+  await page.getByLabel('Пароль (8–128 символов)').fill('S035-ci-password-2026-long');
+  await page.getByLabel('Повторите пароль', { exact: true }).fill(await page.getByLabel('Пароль (8–128 символов)', { exact: true }).inputValue());
   await page.getByRole('button', { name: 'Создать учётную запись' }).click();
   await page.waitForURL('**/me');
   await setFixtureDisplayName(page, name);

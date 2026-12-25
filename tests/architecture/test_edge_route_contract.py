@@ -35,6 +35,16 @@ class EdgeRouteContract(unittest.TestCase):
             sample = path.replace("{*trap_name}", "probe")
             self.assertFalse(any(p.fullmatch(f"{method}:{sample}") for p in patterns))
 
+    def test_social_preview_asset_is_read_only_and_exact(self):
+        patterns = expressions(render_http(route_pairs()))
+        for method in ("GET", "HEAD"):
+            self.assertTrue(any(p.fullmatch(f"{method}:/assets/brand/social-preview.png")
+                                for p in patterns))
+        for request in ("POST:/assets/brand/social-preview.png",
+                        "GET:/assets/brand/social-preview.png/extra",
+                        "GET:/assets/brand/social-preview-unknown.png"):
+            self.assertFalse(any(p.fullmatch(request) for p in patterns))
+
     def test_exact_case_method_and_segment_boundaries(self):
         patterns = expressions(render_http({("GET", "/catalog"),
                                             ("POST", "/books/{id}/save")}))

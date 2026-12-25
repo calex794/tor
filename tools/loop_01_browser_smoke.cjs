@@ -18,7 +18,8 @@ function assert(condition, why) {
 async function register(page, name, address) {
   await page.goto(base + '/register');
   await page.getByLabel('Электронная почта').fill(address);
-  await page.getByLabel('Пароль (12–128 символов)').fill('LoopOneBrowser2026Pass');
+  await page.getByLabel('Пароль (8–128 символов)').fill('LoopOneBrowser2026Pass');
+  await page.getByLabel('Повторите пароль', { exact: true }).fill(await page.getByLabel('Пароль (8–128 символов)', { exact: true }).inputValue());
   await page.getByRole('button', { name: 'Создать учётную запись' }).click();
   await page.waitForURL(base + '/me');
   await setFixtureDisplayName(page, name);

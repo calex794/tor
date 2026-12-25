@@ -19,7 +19,8 @@ async function register(context, email, name) {
   const response = await page.goto(base + '/register');
   assert(response && response.status() === 200, 'registration form unavailable');
   await page.getByLabel('Электронная почта').fill(email);
-  await page.getByLabel('Пароль (12–128 символов)').fill('TestReferralPassword2026');
+  await page.getByLabel('Пароль (8–128 символов)').fill('TestReferralPassword2026');
+  await page.getByLabel('Повторите пароль', { exact: true }).fill(await page.getByLabel('Пароль (8–128 символов)', { exact: true }).inputValue());
   await page.getByRole('button', { name: 'Создать учётную запись' }).click();
   await page.waitForURL(base + '/me');
   await setFixtureDisplayName(page, name);
@@ -160,8 +161,9 @@ async function referralStats(page) {
 
     await visitor.getByLabel('Электронная почта')
       .fill('referral.invited.' + unique + '@example.invalid');
-    await visitor.getByLabel('Пароль (12–128 символов)')
+    await visitor.getByLabel('Пароль (8–128 символов)')
       .fill('TestReferralPassword2026');
+    await visitor.getByLabel('Повторите пароль', { exact: true }).fill(await visitor.getByLabel('Пароль (8–128 символов)', { exact: true }).inputValue());
     await visitor.getByRole('button', { name: 'Создать учётную запись' }).click();
     await visitor.waitForURL(base + '/me');
     const afterRegistration = await visitorContext.cookies(base);
@@ -184,8 +186,9 @@ async function referralStats(page) {
     await bookVisitor.goto(base + '/register');
     await bookVisitor.getByLabel('Электронная почта')
       .fill('referral.book.' + unique + '@example.invalid');
-    await bookVisitor.getByLabel('Пароль (12–128 символов)')
+    await bookVisitor.getByLabel('Пароль (8–128 символов)')
       .fill('TestReferralPassword2026');
+    await bookVisitor.getByLabel('Повторите пароль', { exact: true }).fill(await bookVisitor.getByLabel('Пароль (8–128 символов)', { exact: true }).inputValue());
     await bookVisitor.getByRole('button', { name: 'Создать учётную запись' }).click();
     await bookVisitor.waitForURL(base + '/me');
     let bookCounted = false;
