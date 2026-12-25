@@ -20,7 +20,11 @@ pub(super) fn workspace(
         String::new()
     };
     let layers_link = if layers_available {
-        auxiliary_link("/me/library/layers", "Мои пакеты доступа", selected == "layers")
+        auxiliary_link(
+            "/me/library/layers",
+            "Мои пакеты доступа",
+            selected == "layers",
+        )
     } else {
         String::new()
     };

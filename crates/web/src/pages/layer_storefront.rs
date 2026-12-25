@@ -4,11 +4,11 @@ mod feedback;
 use super::{escape_html, layout};
 use axum::response::Html;
 use std::fmt::Write;
-use tor_reading::services::library::shelf::LibraryNavigationCounts;
 use tor_commerce::{
     domain::layer_feedback::LayerFeedback,
     repositories::layer_storefront::{ArchivedLayerReader, LayerStorefront, LayerTermCard},
 };
+use tor_reading::services::library::shelf::LibraryNavigationCounts;
 
 fn pc_price(minor: i64) -> String {
     format!("{} PC", crate::pc_amount::amount(minor))
@@ -424,22 +424,30 @@ mod tests {
         assert!(enabled.contains("Мой &lt;пакет&gt;"));
         assert!(!enabled.contains("data-layer-archive"));
         assert!(!enabled.contains("<пакет>"));
-        assert!(!purchased_page(&[term.clone()], false, false, false, (true, None))
-            .0
-            .contains("/read/layer/"));
+        assert!(
+            !purchased_page(&[term.clone()], false, false, false, (true, None))
+                .0
+                .contains("/read/layer/")
+        );
         term.state = "expired".into();
-        assert!(!purchased_page(&[term.clone()], true, false, false, (true, None))
-            .0
-            .contains("/read/layer/"));
+        assert!(
+            !purchased_page(&[term.clone()], true, false, false, (true, None))
+                .0
+                .contains("/read/layer/")
+        );
         term.state = "revoked".into();
-        assert!(!purchased_page(&[term.clone()], true, false, false, (true, None))
-            .0
-            .contains("/read/layer/"));
+        assert!(
+            !purchased_page(&[term.clone()], true, false, false, (true, None))
+                .0
+                .contains("/read/layer/")
+        );
         term.state = "active".into();
         term.first_readable_chapter = None;
-        assert!(!purchased_page(&[term.clone()], true, false, false, (true, None))
-            .0
-            .contains("/read/layer/"));
+        assert!(
+            !purchased_page(&[term.clone()], true, false, false, (true, None))
+                .0
+                .contains("/read/layer/")
+        );
         term.archived_books.push(ArchivedLayerBook {
             book_id: 14,
             title: "Точная <редакция>".into(),
@@ -449,9 +457,11 @@ mod tests {
         let blocked = purchased_page(&[term.clone()], true, true, false, (true, None)).0;
         assert!(blocked.contains("Точная &lt;редакция&gt;"));
         assert!(!blocked.contains("/read/layer/free/222"));
-        assert!(purchased_page(&[term.clone()], false, true, true, (true, None))
-            .0
-            .contains("href=\"/read/layer/free/222\""));
+        assert!(
+            purchased_page(&[term.clone()], false, true, true, (true, None))
+                .0
+                .contains("href=\"/read/layer/free/222\"")
+        );
         term.state = "revoked".into();
         assert!(!purchased_page(&[term], true, true, true, (true, None))
             .0

@@ -67,7 +67,10 @@ pub fn purchased_chapters_page_with_reader(
         "Главы и редакции, доступные вам после покупки.",
         "purchases",
         &body,
-        (true, crate::product_defaults::enabled("TOR_LAYER_PAGES_ENABLED")),
+        (
+            true,
+            crate::product_defaults::enabled("TOR_LAYER_PAGES_ENABLED"),
+        ),
         None,
     )
 }
