@@ -38,6 +38,7 @@ pub(super) struct RegisterForm {
     email: String,
     display_name: Option<String>,
     password: String,
+    confirm_password: Option<String>,
     website: Option<String>,
     csrf_token: Option<String>,
     manual_invite_code: Option<String>,
@@ -262,10 +263,11 @@ pub(super) async fn register(
             true,
         );
     }
-    let account = match rules::registration_with_optional_name(
+    let account = match rules::registration_confirmed(
         &form.email,
         form.display_name.as_deref(),
         &form.password,
+        form.confirm_password.as_deref(),
     ) {
         Ok(account) => account,
         Err(message) => {

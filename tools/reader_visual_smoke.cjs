@@ -453,25 +453,27 @@ async function inspect(page, name, where) {
         name + ': browser-native English validation must be disabled');
       await inspect(page, name, 'register');
       checkpoint = reportPhase('registration_form', name, checkpoint);
-      assert(await page.locator('form[action="/register"] input[required]').count() === 2);
+      assert(await page.locator('form[action="/register"] input[required]').count() === 3);
       assert(await page.locator('form[action="/register"] [name="display_name"]').count() === 0);
       await page.getByLabel('Электронная почта').fill('visual.' + name + '@example.test');
-      await page.getByLabel('Пароль (12–128 символов)').fill('1234');
+      await page.getByLabel('Пароль (8–128 символов)').fill('1234');
+      await page.getByLabel('Повторите пароль', { exact: true }).fill(await page.getByLabel('Пароль (8–128 символов)', { exact: true }).inputValue());
       const invalidPost = page.waitForResponse(response =>
         response.url().endsWith('/register') && response.request().method() === 'POST'
       );
       await page.getByRole('button', { name: 'Создать учётную запись' }).click();
       const invalidResponse = await invalidPost;
       assert(invalidResponse.status() === 400, name + ': expected server-side weak-password rejection');
-      assert(await page.getByRole('alert').getByText('Пароль должен содержать от 12 до 128 символов').isVisible(),
+      assert(await page.getByRole('alert').getByText('Пароль должен содержать от 8 до 128 символов').isVisible(),
         name + ': Russian password feedback missing');
       assert(await page.getByLabel('Электронная почта').inputValue() === 'visual.' + name + '@example.test',
         name + ': email lost after validation error');
-      assert(await page.getByLabel('Пароль (12–128 символов)').inputValue() === '',
+      assert(await page.getByLabel('Пароль (8–128 символов)').inputValue() === '',
         name + ': submitted password must not be replayed');
       await inspect(page, name, 'register-validation');
       checkpoint = reportPhase('registration_validation', name, checkpoint);
-      await page.getByLabel('Пароль (12–128 символов)').fill('TestPassphrase2026');
+      await page.getByLabel('Пароль (8–128 символов)').fill('TestPassphrase2026');
+      await page.getByLabel('Повторите пароль', { exact: true }).fill(await page.getByLabel('Пароль (8–128 символов)', { exact: true }).inputValue());
       const beforeCookies = await page.context().cookies(base);
       const beforeCsrf = beforeCookies.find(c => c.name === 'tor-dev-csrf');
       const beforeToken = await page.locator('input[name="csrf_token"]').inputValue();
@@ -1090,7 +1092,8 @@ async function inspect(page, name, where) {
       // Same address as an existing account: a proper styled 409 page, never raw text.
       await timedGoto(page, base + '/register');
       await page.getByLabel('Электронная почта').fill('visual.' + name + '@example.test');
-      await page.getByLabel('Пароль (12–128 символов)').fill('TestPassphrase2026');
+      await page.getByLabel('Пароль (8–128 символов)').fill('TestPassphrase2026');
+      await page.getByLabel('Повторите пароль', { exact: true }).fill(await page.getByLabel('Пароль (8–128 символов)', { exact: true }).inputValue());
       const duplicatePost = page.waitForResponse(response =>
         response.url().endsWith('/register') && response.request().method() === 'POST'
       );

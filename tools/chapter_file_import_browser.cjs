@@ -194,7 +194,8 @@ function makeDocxXml(xml) {
         await page.goto(base + '/register');
         await page.getByLabel('Электронная почта')
           .fill('h09.import.' + name + '@example.test');
-        await page.getByLabel('Пароль (12–128 символов)').fill('H09ImportBrowser2026');
+        await page.getByLabel('Пароль (8–128 символов)').fill('H09ImportBrowser2026');
+    await page.getByLabel('Повторите пароль', { exact: true }).fill(await page.getByLabel('Пароль (8–128 символов)', { exact: true }).inputValue());
         await page.getByRole('button', { name: 'Создать учётную запись' }).click();
         await page.waitForURL('**/me');
         const navigation = await require('./workspace_navigation.cjs').openAccountNavigation(page);
