@@ -186,3 +186,55 @@ test('HTML and CSS wire the same allowlist without visual-only order', () => {
   }
   assert(!css.includes('.home-section { order:'));
 });
+
+test('only visible feed rows use a single timer, paused in a hidden tab', () => {
+  const iso = '2026-12-22T10:00:00.123Z';
+  const fallback = '22.12.2026 10:00 UTC';
+  const lines = [0, 1].map(() => ({ dateTime: iso, title: fallback, textContent: fallback }));
+  let now = Date.parse(iso) + 20 * 60000 + 1000;
+  let timer;
+  let onIntersection;
+  let onVisibility;
+  const document = {
+    hidden: false,
+    readyState: 'complete',
+    querySelector(selector) {
+      return selector === '[data-release-feed]' ? { querySelectorAll: () => lines } : null;
+    },
+    addEventListener(name, callback) {
+      if (name === 'visibilitychange') onVisibility = callback;
+    }
+  };
+  class Clock extends Date { static now() { return now; } }
+  class Observer {
+    constructor(callback) { onIntersection = callback; }
+    observe() {}
+  }
+  vm.runInNewContext(source, {
+    document, window: {}, Date: Clock, Intl, IntersectionObserver: Observer,
+    setInterval(callback, ms) {
+      assert.equal(ms, 60000);
+      assert.equal(timer, undefined);
+      timer = callback;
+      return 1;
+    },
+    clearInterval(id) { assert.equal(id, 1); timer = undefined; }
+  });
+  onIntersection([{ target: lines[0], isIntersecting: true }]);
+  assert.equal(lines[0].textContent, '20 минут назад');
+  assert.equal(lines[1].textContent, fallback);
+  now += 60000;
+  timer();
+  assert.equal(lines[0].textContent, '21 минуту назад');
+  document.hidden = true;
+  onVisibility();
+  assert.equal(timer, undefined);
+  now += 60000;
+  document.hidden = false;
+  onVisibility();
+  assert.equal(lines[0].textContent, '22 минуты назад');
+  now = Date.parse(iso) - 1;
+  timer();
+  assert.equal(lines[0].textContent, fallback);
+  assert.equal(lines[0].dateTime, iso);
+});
