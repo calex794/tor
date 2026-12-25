@@ -138,11 +138,7 @@ pub(super) async fn registration_status(
     } else {
         None
     };
-    let (csrf, cookies) = if revision.is_some() {
-        state.cookies.csrf_for_page(&headers)
-    } else {
-        (String::new(), Vec::new())
-    };
+    let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
     private_response(
         axum::response::Html(render_registration_result(
             id,
@@ -150,7 +146,8 @@ pub(super) async fn registration_status(
             reason.as_deref(),
             &visibility,
             held,
-            revision.map(|value| (value, csrf.as_str())),
+            revision,
+            &csrf,
         )),
         &cookies,
     )
@@ -220,7 +217,8 @@ fn render_registration_result(
     reason: Option<&str>,
     visibility: &str,
     held: bool,
-    retry: Option<(i64, &str)>,
+    retry: Option<i64>,
+    csrf: &str,
 ) -> String {
     let (label, explanation) = match outcome {
         "pending" => (
@@ -277,7 +275,7 @@ fn render_registration_result(
     } else {
         String::new()
     };
-    let retry_html = retry.map_or_else(String::new, |(revision, csrf)| {
+    let retry_html = retry.map_or_else(String::new, |revision| {
         let csrf = crate::pages::escape_html(csrf);
         format!(
             r#"<section aria-label="Повторная подача"><h2>Исправили книгу?</h2>
@@ -289,15 +287,19 @@ fn render_registration_result(
 </form></section>"#,
         )
     });
-    crate::pages::layout(
+    let content = format!(
+        "<h1>{label}</h1><p>{explanation}</p>\
+         <p>{visibility_note}</p>{hold_note}{reason_html}{support_html}{retry_html}\
+         <p><a class=\"ui-button\" href=\"/me/books/{book_id}\">Вернуться к книге</a> <a class=\"text-link\" href=\"/me/books\">Мои книги</a></p>"
+    );
+    crate::pages::private_account_layout(
         "Проверка регистрации книги",
         "Результат регистрации и отдельные ограничения видимости.",
-        &format!(
-            "<section class=\"section auth-section\"><div class=\"container\">\
-             <h1>{label}</h1><p>{explanation}</p>\
-             <p>{visibility_note}</p>{hold_note}{reason_html}{support_html}{retry_html}\
-             <p><a class=\"ui-button\" href=\"/me/books/{book_id}\">Вернуться к книге</a> <a class=\"text-link\" href=\"/me/books\">Мои книги</a></p>\
-             </div></section>"
+        &crate::pages::account_workspace(
+            &format!("/me/books/{book_id}/registration-status"),
+            csrf,
+            "author-workspace author-editor",
+            &content,
         ),
     )
     .0
@@ -315,7 +317,8 @@ mod tests {
             Some("<script>reason</script>"),
             "hidden",
             false,
-            Some((2, "fixture")),
+            Some(2),
+            "fixture",
         );
         assert!(html.contains("Причина отказа"));
         assert!(html.contains("&lt;script&gt;reason&lt;/script&gt;"));
@@ -325,13 +328,23 @@ mod tests {
         assert!(html.contains("/me/books/51"));
         assert!(html.contains("href=\"/support\">напишите в поддержку"));
         assert!(html.contains("Отправить на модерацию повторно"));
-        let pending =
-            render_registration_result(51, "pending", None, "pending_moderation", false, None);
+        let pending = render_registration_result(
+            51,
+            "pending",
+            None,
+            "pending_moderation",
+            false,
+            None,
+            "fixture",
+        );
         assert!(pending.contains("Ожидает модерации"));
+        assert!(pending.contains("class=\"container account-layout\""));
+        assert!(pending.contains("href=\"/me/books\" aria-current=\"location\""));
+        assert!(pending.contains("name=\"csrf_token\" value=\"fixture\""));
         assert!(!pending.contains("Причина отказа</h2>"));
         assert!(!pending.contains("напишите в поддержку"));
         let hidden_approved =
-            render_registration_result(51, "approved", None, "hidden", true, None);
+            render_registration_result(51, "approved", None, "hidden", true, None, "fixture");
         assert!(hidden_approved.contains("Регистрация одобрена"));
         assert!(hidden_approved.contains("Текущая видимость книги: скрыта"));
         assert!(hidden_approved.contains("административное удержание"));

@@ -122,8 +122,7 @@ fn show_page(
         "<p>Пакет скрыт или не имеет опубликованной цены. Изменять режимы нельзя.</p>"
     };
     let content = format!(
-        r#"<section class="me-page author-workspace"><div class="container">
-            <p><a href="/me/layers/{layer}/books">К составу пакета</a></p>
+        r#"<p><a href="/me/layers/{layer}/books">К составу пакета</a></p>
             <h1>Ранний и эксклюзивный доступ</h1>
             <p>Режим касается <strong>только новых покупок платных глав</strong>.
                Бесплатные главы, все ранее оплаченные редакции и действующие права
@@ -135,13 +134,12 @@ fn show_page(
             <p>Пока выбран режим «только пакет», книгу нельзя включать в другой пакет.
                Если пакет скрыть либо исключить из него книгу, ограничение снимается
                для новых прямых покупок.</p>
-            {notice}{disabled}{list}
-          </div></section>"#,
+            {notice}{disabled}{list}"#,
     );
     pages::private_account_layout(
         "Управление продажами книг пакета",
         "Настройка раннего и эксклюзивного доступа к платным главам",
-        &content,
+        &pages::account_workspace("/me/layers", csrf, "author-workspace author-editor", &content),
     )
 }
 

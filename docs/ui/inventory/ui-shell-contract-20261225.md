@@ -65,3 +65,17 @@ exchange page. Moderator history uses role-specific queue navigation,
 not administrator links. Exchange belongs to the acquisition subworkspace.
 Existing permissions, actions, CSRF, data and routes are preserved. All
 changes still require actual Chromium and integration acceptance.
+
+Second full run 51780030330: 290/332 pairs pass, 30 fail (15 screen
+types), 12 missing; 145/166 pass both viewports. RIL and source
+formatting pass, Integration CI 22/25. The two interrupted journeys
+were deterministic: seven admin menu groups replaced six; the paid
+browser fixture did not open the collapsed mobile library menu.
+Migrate all fourteen observed management pages to account_workspace
+after their existing role/ownership checks; book forms share the existing
+account and editor panel components. The actor-scoped mail preview is a
+title-only contextual screen with a /mail return, not an author page;
+its existing permissions and strict CSP are unchanged. Require all
+seven named administrative menu groups and exercise the real mobile
+disclosure before the purchase-to-reader journey. Await the next
+complete run; no deployment or claim of 166/166.
