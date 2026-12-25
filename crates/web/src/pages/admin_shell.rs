@@ -430,8 +430,7 @@ mod tests {
         assert!(moderator.contains("href=\"/moderation/covers\" aria-current=\"location\""));
         assert!(!moderator.contains("admin-workspace-nav"));
         assert!(!moderator.contains("href=\"/odmen/book-reports\""));
-        let admin =
-            moderation_history_layout(true, route, "Test", "Test", "<h1>History</h1>").0;
+        let admin = moderation_history_layout(true, route, "Test", "Test", "<h1>History</h1>").0;
         assert!(admin.contains("admin-workspace-nav"));
         assert!(admin.contains("href=\"/moderation/covers\" aria-current=\"location\""));
     }

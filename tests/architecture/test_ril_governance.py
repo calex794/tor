@@ -1184,6 +1184,31 @@ class RilGovernanceTests(unittest.TestCase):
                 finally:
                     target.write_text(original, encoding="utf-8")
 
+    def test_s049_admin_queue_presentation_import_is_independent_of_session(self):
+        for name in ("free", "paid"):
+            path = f"crates/web/src/auth/book_{name}_comment_reviews.rs"
+            target = self.root / path
+            original = target.read_text(encoding="utf-8")
+            self.assertIn("use super::{deny, session_user, status, ShareState};", original)
+            # Old and new presentation imports retain the same live helper.
+            try:
+                self.mutate(path, "deny, session_user, status",
+                            "deny, page, session_user, status")
+                self.assertEqual([], check(self.root))
+            finally:
+                target.write_text(original, encoding="utf-8")
+            for before, after in (
+                ("deny, session_user, status", "deny, unchecked_session_user, status"),
+                ("deny, session_user, status", "deny, session_user as unchecked, status"),
+                ("!s.cookies.same_origin(&headers)", "false"),
+            ):
+                with self.subTest(name=name, before=before, after=after):
+                    try:
+                        self.mutate(path, before, after)
+                        self.assert_detected("S049 must reject failed shared session gate")
+                    finally:
+                        target.write_text(original, encoding="utf-8")
+
     def test_notification_preferences_save_is_actor_scoped(self):
         self.mutate(
             "crates/web/src/auth/notifications.rs",
