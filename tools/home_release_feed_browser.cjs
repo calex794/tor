@@ -111,7 +111,18 @@ const fixtureRow=(page,id)=>page.locator(`[data-home-feed-book="${id}"]`);
     assert.equal(first.length,24);
     assert.deepEqual(new Set(first),new Set(expected.slice(0,24)));
     assert.deepEqual(await rows(plain),[saved,reading]);
-    await plain.getByRole('link',{name:'Ранее',exact:true}).click();
+    const times=plain.locator('[data-release-feed] time.home-update-time');
+    assert.equal(await times.count(),24);
+    const stamp=await times.first().getAttribute('datetime');
+    assert.match(stamp,/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
+    const absolute=await times.first().textContent();
+    assert.match(absolute,/^\d{2}\.\d{2}\.\d{4} \d{2}:\d{2} UTC$/);
+    assert.equal(await times.first().getAttribute('title'),absolute);
+    const next=plain.getByRole('link',{name:'Ранее',exact:true});
+    const expectedCursor=sql(`SELECT (extract(epoch FROM released_at)*1000000)::bigint::text
+      ||'.'||book_id||'.'||chapter_id FROM home_release_facts WHERE chapter_id=${expected[23]}`);
+    assert.equal(new URL(await next.getAttribute('href'),base).searchParams.get('before'),expectedCursor);
+    await next.click();
     await plain.waitForURL(/updates=all&before=/);
     const second=await chapterLinks(plain);
     assert.ok(second.includes(expected[24]) && second.includes(expected[25]));
@@ -125,6 +136,30 @@ const fixtureRow=(page,id)=>page.locator(`[data-home-feed-book="${id}"]`);
     assert.equal((await rows(plain)).length,0);
     assert.ok(await plain.locator('a[href="/login"]').count());
     await guest.close();
+
+    // Reopen the same feed with a different locale and zone. Display remains
+    // Russian; the ISO timestamp is UTC and identical to the no-JS response.
+    const dated=await browser.newContext({locale:'en-US',timezoneId:'America/New_York'});
+    const clockPage=await dated.newPage();
+    await clockPage.clock.install({time:new Date(Date.parse(stamp)+20*60000+1000)});
+    await feed(clockPage,'/?updates=all');
+    const relative=clockPage.locator('[data-release-feed] time.home-update-time').first();
+    await relative.scrollIntoViewIfNeeded();
+    await clockPage.waitForFunction(()=>document.querySelector('[data-release-feed] time.home-update-time')
+      ?.textContent==='20 минут назад');
+    assert.equal(await relative.getAttribute('datetime'),stamp);
+    assert.equal(await relative.getAttribute('title'),absolute);
+    const timedRequests=[];
+    clockPage.on('request',request=>timedRequests.push(request.url()));
+    await clockPage.clock.fastForward(60000);
+    assert.equal(await relative.textContent(),'21 минуту назад');
+    assert.deepEqual(timedRequests,[],'relative time must not poll');
+    // A future clock must show the exact fallback; use a time more than
+    // one minute in the future so advancing the timer cannot cross it.
+    await clockPage.clock.setSystemTime(new Date(Date.parse(stamp)-5*60000));
+    await clockPage.clock.fastForward(60000);
+    assert.equal(await relative.textContent(),absolute);
+    await dated.close();
 
     await feed(reader,'/?updates=all');
     assert.equal(await fixtureRow(reader,saved).getAttribute('data-library-state'),'saved');
@@ -158,6 +193,20 @@ const fixtureRow=(page,id)=>page.locator(`[data-home-feed-book="${id}"]`);
         }
       }
     }
+
+    // A personal filter isolates precisely the 26 fixture facts from the
+    // older shared-lane fixtures. The common pager must not advertise a
+    // third page when only two eligible facts remain.
+    sql(`INSERT INTO reader_library_items(user_id,book_id) VALUES(${user},${reading})`);
+    await feed(reader,'/?updates=saved');
+    assert.deepEqual(new Set(await chapterLinks(reader)),new Set(expected.slice(0,24)));
+    const personalNext=reader.getByRole('link',{name:'Ранее',exact:true});
+    assert.equal(new URL(await personalNext.getAttribute('href'),base).searchParams.get('before'),expectedCursor);
+    await personalNext.click();
+    await reader.waitForURL(/updates=saved&before=/);
+    assert.deepEqual(new Set(await chapterLinks(reader)),new Set(expected.slice(24)));
+    assert.equal(await reader.getByRole('link',{name:'Ранее',exact:true}).count(),0);
+    sql(`DELETE FROM reader_library_items WHERE user_id=${user} AND book_id=${reading}`);
 
     sql(`DELETE FROM reader_library_items WHERE user_id=${user} AND book_id=${saved}`);
     await feed(reader,'/?updates=saved');
