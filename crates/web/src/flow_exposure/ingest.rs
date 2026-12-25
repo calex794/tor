@@ -44,10 +44,17 @@ pub(super) async fn event(
         Ok(Json(event)) => event,
         Err(error) => return private_response(error.status(), &[]),
     };
+    // CI-only fixed labels; never log proof, actor, card or request data.
+    let diagnostic_started =
+        super::compact_render::diagnostic_enabled().then(std::time::Instant::now);
+    let mut phase = "validate";
     let work = async {
         event.validate()?;
+        phase = "gate";
         let epoch = state.gate.epoch().ok_or(ExposureError::Unavailable)?;
+        phase = "describe";
         let context = state.store.describe(&event.proof).await?;
+        phase = "editorial_guard";
         if context.card.editorial.is_some() {
             let Some(guard) = state.guard.as_ref() else {
                 return Err(ExposureError::Forbidden);
@@ -60,6 +67,7 @@ pub(super) async fn event(
                 return Err(ExposureError::Forbidden);
             }
         }
+        phase = "session";
         let actor = match state.cookies.session_token(&headers) {
             Some(token) => Some(
                 state
@@ -71,6 +79,7 @@ pub(super) async fn event(
             ),
             None => None,
         };
+        phase = "record";
         state
             .store
             .record_in_epoch(&event, &context, actor, epoch)
@@ -81,7 +90,7 @@ pub(super) async fn event(
     // that the PostgreSQL-backed worker epoch itself has retired. Preserve
     // HTTP 503 and the failed counter, but keep the live issuance lease.
     let hourly_contention = matches!(&outcome, Ok(Err(ExposureError::Contended)));
-    let status = match outcome {
+    let status = match &outcome {
         Ok(Ok(_)) => StatusCode::NO_CONTENT,
         Ok(Err(ExposureError::Invalid)) => StatusCode::BAD_REQUEST,
         // Missing may be an issuance queue race. The client retries only a fixed number of times.
@@ -91,6 +100,20 @@ pub(super) async fn event(
         _ => StatusCode::SERVICE_UNAVAILABLE,
     };
     if status == StatusCode::SERVICE_UNAVAILABLE {
+        if let Some(started) = diagnostic_started {
+            let reason = match &outcome {
+                Err(_) => "deadline",
+                Ok(Err(ExposureError::Contended)) => "contended",
+                Ok(Err(ExposureError::Unavailable)) => "unavailable",
+                Ok(Err(ExposureError::Capacity)) => "capacity",
+                _ => "other",
+            };
+            eprintln!(
+                "FLOW_LEGACY_CALLBACK_UNAVAILABLE phase={phase} reason={reason} kind={:?} elapsed_ms={}",
+                event.kind,
+                started.elapsed().as_millis()
+            );
+        }
         if !hourly_contention {
             state.gate.disable();
         }
