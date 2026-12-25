@@ -445,6 +445,37 @@ jobs:
           fi
           unset token
 
+      - name: "Очистить устаревшие выпуски после успешного обновления"
+        if: env.TOR_RELEASE_PROTOCOL == 'v2' && inputs.prepare_v2 == false && inputs.export_v2 == false && inputs.stage_only == false && github.workflow_ref == 'calex794/tor/.github/workflows/tor-update-site.yml@refs/heads/main'
+        continue-on-error: true
+        timeout-minutes: 8
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          TOR_DEPLOY_SSH_KEY: ${{ secrets.TOR_DEPLOY_SSH_KEY }}
+          TOR_DEPLOY_KNOWN_HOSTS: ${{ secrets.TOR_DEPLOY_KNOWN_HOSTS }}
+        shell: bash
+        run: |
+          set +x
+          set -euo pipefail
+          umask 077
+          key="$RUNNER_TEMP/tor-retention-key"
+          hosts="$RUNNER_TEMP/tor-retention-hosts"
+          plan="$RUNNER_TEMP/tor-retention-plan"
+          trap 'rm -f -- "$key" "$hosts" "$plan" "$plan.sig"' EXIT
+          python3 tools/plan_release_retention.py --sha "$TARGET_SHA" --run-number "$GITHUB_RUN_NUMBER" > "$plan"
+          unset GITHUB_TOKEN
+          printf '%s\n' "$TOR_DEPLOY_SSH_KEY" > "$key"
+          printf '%s\n' "$TOR_DEPLOY_KNOWN_HOSTS" > "$hosts"
+          unset TOR_DEPLOY_SSH_KEY TOR_DEPLOY_KNOWN_HOSTS
+          chmod 0600 "$key" "$hosts"
+          ssh-keygen -F "$TOR_DEPLOY_HOST" -f "$hosts" >/dev/null
+          destination="$TOR_DEPLOY_USER@$TOR_DEPLOY_HOST"
+          opts=(-F /dev/null -i "$key" -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o GlobalKnownHostsFile=/dev/null -o UserKnownHostsFile="$hosts" -o ConnectTimeout=5 -o ServerAliveInterval=15 -o ServerAliveCountMax=3)
+          ssh -T -n "${opts[@]}" "$destination" 'test -x /usr/local/sbin/tor-release-retention && test ! -L /usr/local/sbin/tor-release-retention && test "$(stat -c "%U:%G:%a:%h" /usr/local/sbin/tor-release-retention)" = root:root:755:1 && sudo -n -l /usr/local/sbin/tor-release-retention >/dev/null'
+          ssh-keygen -Y sign -f "$key" -n tor-release-retention-v1 "$plan" >/dev/null
+          { printf '%s\n' "$(stat -c %s "$plan.sig")"; cat "$plan.sig" "$plan"; } |
+            ssh -T "${opts[@]}" "$destination" 'sudo -n /usr/local/sbin/tor-release-retention'
+
       - name: "Подтвердить подготовку без установки"
         if: inputs.stage_only == true
         run: echo "TOR_STAGE_ONLY_OK $TARGET_SHA (no deployment)"
