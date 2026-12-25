@@ -64,7 +64,8 @@ async function feed(context,seed){const response=await context.request.get(base+
   await page.goto(base+'/register');
   const email=`contextual-browser-${stamp}@tor-ci.example`;
   await page.getByLabel('\u042d\u043b\u0435\u043a\u0442\u0440\u043e\u043d\u043d\u0430\u044f \u043f\u043e\u0447\u0442\u0430').fill(email);
-  await page.getByLabel('\u041f\u0430\u0440\u043e\u043b\u044c (12\u2013128 \u0441\u0438\u043c\u0432\u043e\u043b\u043e\u0432)').fill('ContextualBrowserPassword2026');
+  await page.getByLabel('Пароль (8–128 символов)').fill('ContextualBrowserPassword2026');
+    await page.getByLabel('Повторите пароль', { exact: true }).fill(await page.getByLabel('Пароль (8–128 символов)', { exact: true }).inputValue());
   await page.getByRole('button',{name:'\u0421\u043e\u0437\u0434\u0430\u0442\u044c \u0443\u0447\u0451\u0442\u043d\u0443\u044e \u0437\u0430\u043f\u0438\u0441\u044c'}).click();await page.waitForURL('**/me');
   actor=number(`SELECT id FROM users WHERE email_normalized='${email}'`);
   await privateResponse(await page.goto(base+PAGE),403);

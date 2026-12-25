@@ -11,7 +11,8 @@ module.exports = async function checkSpoilers(browser, base, out) {
       const page = await context.newPage();
       await page.goto(base + '/register');
       await page.getByLabel('Электронная почта').fill(`spoiler.${name}@example.test`);
-      await page.getByLabel('Пароль (12–128 символов)').fill('SpoilerTestPassword2026');
+      await page.getByLabel('Пароль (8–128 символов)').fill('SpoilerTestPassword2026');
+      await page.getByLabel('Повторите пароль', { exact: true }).fill('SpoilerTestPassword2026');
       await page.getByRole('button', { name: 'Создать учётную запись' }).click();
       await page.waitForURL('**/me');
       await page.goto(base + '/books/1/comments');
@@ -62,7 +63,8 @@ module.exports = async function checkSpoilers(browser, base, out) {
         const replyPage = await responder.newPage();
         await replyPage.goto(base + '/register');
         await replyPage.getByLabel('Электронная почта').fill(`reply.${name}@example.test`);
-        await replyPage.getByLabel('Пароль (12–128 символов)').fill('ReplyTestPassword2026');
+        await replyPage.getByLabel('Пароль (8–128 символов)').fill('ReplyTestPassword2026');
+        await replyPage.getByLabel('Повторите пароль', { exact: true }).fill('ReplyTestPassword2026');
         await replyPage.getByRole('button', { name: 'Создать учётную запись' }).click();
         await replyPage.waitForURL('**/me');
         await replyPage.goto(base + '/books/1/comments');
