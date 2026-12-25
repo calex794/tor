@@ -72,7 +72,7 @@ GET /me/purchases	library	/me	Reader library workspace and deterministic account
 GET /me/rankings	account	/me/rankings	Signed-in account or author workspace; must retain account navigation.
 GET /me/recommendations	account	/me/recommendations	Signed-in account or author workspace; must retain account navigation.
 GET /me/referrals	account	/me/referrals	Signed-in account or author workspace; must retain account navigation.
-GET /me/refunds/swap	account	/me/refunds/swap	Signed-in account or author workspace; must retain account navigation.
+GET /me/refunds/swap	library	/me	Reader exchange is a child of acquisitions; shared library navigation and active acquisition parent.
 GET /me/security/sessions	account	/me/security/sessions	Signed-in account or author workspace; must retain account navigation.
 GET /me/settings	account	/me/settings	Signed-in account or author workspace; must retain account navigation.
 GET /me/settings/password	account	/me/settings/password	Signed-in account or author workspace; must retain account navigation.

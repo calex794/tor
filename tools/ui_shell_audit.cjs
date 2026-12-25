@@ -85,7 +85,8 @@ async function measureTarget(page, target, write) {
     const libraryCurrent=all('.library-v10__sidebar a[aria-current]');
     const adminCurrent=all('.admin-shell__nav a[aria-current]');
     const archive=screen==='GET /me/library/{id}/saved';
-    const libraryTarget=archive?'/me/library':screen.slice(screen.indexOf(' ')+1);
+    const swap=screen==='GET /me/refunds/swap';
+    const libraryTarget=archive?'/me/library':swap?'/me/purchases':screen.slice(screen.indexOf(' ')+1);
     const sidebar=q('.account-layout > .account-sidebar, .library-v10__layout > .library-v10__sidebar');
     const content=q('.account-layout > .account-main, .library-v10__layout > .library-v10__main');
     const sr=rect(sidebar), cr=rect(content);
@@ -110,7 +111,8 @@ async function measureTarget(page, target, write) {
       libraryResults:count('.library-v10__results'),libraryCurrent:libraryCurrent.length,
       libraryParentCurrent:libraryCurrent.some(a=>linkMatches(a,libraryTarget) &&
         (!archive || (new URL(a.getAttribute('href'),location.href).searchParams.get('view')==='saved' &&
-          a.getAttribute('aria-current')==='location'))),
+          a.getAttribute('aria-current')==='location')) &&
+        (!swap || a.getAttribute('aria-current')==='location')),
       libraryBack:visible('.library-account-back[href="/me"]'),
       libraryToggle:visible('label[for="library-workspace-nav-toggle"]'),
       admin:count('.admin-shell__layout'),adminNav:count('.admin-shell__nav'),

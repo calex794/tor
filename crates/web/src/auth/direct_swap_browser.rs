@@ -23,8 +23,19 @@ fn pc_price(minor: i64) -> String {
     format!("{} PC", crate::pc_amount::amount(minor))
 }
 fn shell(content: &str) -> axum::response::Html<String> {
-    pages::layout("Обмен платных глав","Обмен неоткрытой купленной главы на другую главу того же автора.",
-        &format!("<section class=\"section auth-section\"><div class=\"container\"><div class=\"auth-card\"><p class=\"eyebrow\">Кабинет читателя</p><h1>Обмен главы</h1>{content}<p class=\"auth-card__footer\"><a href=\"/me/purchases\">Мои приобретения</a></p></div></div></section>"))
+    pages::library::secondary_page(
+        "Обмен главы",
+        "Обмен неоткрытой купленной главы на другую главу того же автора.",
+        "swap",
+        &format!(
+            r#"<div class="auth-card reader-access-page">{content}<p class="auth-card__footer"><a href="/me/purchases">Мои приобретения</a></p></div>"#
+        ),
+        (
+            true,
+            crate::product_defaults::enabled("TOR_LAYER_PAGES_ENABLED"),
+        ),
+        None,
+    )
 }
 fn error(status: StatusCode, message: &str) -> Response {
     private_response(

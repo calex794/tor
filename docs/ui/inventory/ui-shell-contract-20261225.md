@@ -52,3 +52,16 @@ purchase entitlement checks, exact edition links, no-referrer and
 pagination remain unchanged. The two index renderers do not request new
 database totals: unknown navigation counters are hidden rather than
 fabricated as zero. Existing shell capture fixtures cover both screens.
+
+First structural run 51776476403: 195/332 pairs pass, 32 fail across
+16 screen types, 105 missing; 87/166 passed both widths. Reader-browser
+failed the existing 320px first-card visibility check. Collapse the native
+library disclosure by default on mobile (desktop remains expanded);
+exercise opening before following links and preserve the original
+first-card requirement. Migrate seven administrator report/appeal queues,
+manual recommendations, G09 storage audit, three moderation history pages,
+both team invitation screens, illustrated chapter creation and the reader
+exchange page. Moderator history uses role-specific queue navigation,
+not administrator links. Exchange belongs to the acquisition subworkspace.
+Existing permissions, actions, CSRF, data and routes are preserved. All
+changes still require actual Chromium and integration acceptance.

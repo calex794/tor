@@ -15,7 +15,12 @@ pub(super) fn workspace(
 ) -> String {
     let (purchased_available, layers_available) = availability;
     let purchased_link = if purchased_available {
-        auxiliary_link("/me/purchases", "Мои приобретения", selected == "purchases")
+        let current = match selected {
+            "purchases" => "page",
+            "swap" => "location",
+            _ => "",
+        };
+        auxiliary_link("/me/purchases", "Мои приобретения", current)
     } else {
         String::new()
     };
@@ -23,12 +28,15 @@ pub(super) fn workspace(
         auxiliary_link(
             "/me/library/layers",
             "Мои пакеты доступа",
-            selected == "layers",
+            if selected == "layers" { "page" } else { "" },
         )
     } else {
         String::new()
     };
-    let action = if matches!(selected, "shared" | "layers" | "purchases" | "archive") {
+    let action = if matches!(
+        selected,
+        "shared" | "layers" | "purchases" | "archive" | "swap"
+    ) {
         r#"<a class="ui-button ui-button--ghost" href="/me/library">Моя библиотека</a>"#
     } else {
         r#"<a class="button button--small" href="/catalog">Найти книгу</a>"#
@@ -55,11 +63,11 @@ pub(super) fn workspace(
     )
 }
 
-fn auxiliary_link(href: &str, label: &str, current: bool) -> String {
-    let current = if current {
-        r#" aria-current="page""#
-    } else {
-        ""
+fn auxiliary_link(href: &str, label: &str, current: &str) -> String {
+    let current = match current {
+        "page" => r#" aria-current="page""#,
+        "location" => r#" aria-current="location""#,
+        _ => "",
     };
     format!(r#"<a class="library-tab" href="{href}"{current}>{label}</a>"#)
 }
