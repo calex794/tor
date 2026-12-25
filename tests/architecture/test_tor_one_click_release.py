@@ -237,7 +237,10 @@ class OneClickReleaseTests(unittest.TestCase):
     def test_signed_trace_writer_reaches_root_owned_release_without_auto_start(self):
         # The exact same three hashes must be signed on Actions, checked in
         # the inbox, and checked again after root-owned installation.
-        self.assertIn("cargo build --release --locked -p tor-observability --bin tor-trace-store", WORKFLOW)
+        companions = (ROOT / "tools/build_tor_release_companions.sh").read_text()
+        self.assertIn("cargo build --release --locked -p tor-observability --bin tor-trace-store", companions)
+        self.assertIn("build_tor_release_companions.sh", WORKFLOW)
+        self.assertIn("release_ci_artifact.py", WORKFLOW)
         self.assertIn("sha256sum target/release/tor-trace-store", WORKFLOW)
         self.assertIn('cat "$RUNNER_TEMP/tor-trace-store.sha256"', WORKFLOW)
         self.assertIn('target/release/tor-trace-store "$destination:$inbox/tor-trace-store"', WORKFLOW)
