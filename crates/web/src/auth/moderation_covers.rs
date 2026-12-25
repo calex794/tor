@@ -381,7 +381,10 @@ pub(super) async fn decide(
         || reason.len() > 2000
         || (!approve && reason.is_empty())
     {
-        return super::moderation_books::decision_error(StatusCode::BAD_REQUEST, "/moderation/covers");
+        return super::moderation_books::decision_error(
+            StatusCode::BAD_REQUEST,
+            "/moderation/covers",
+        );
     }
     let repo = PgCoverReview::new(state.accounts.pool().clone());
     let decision = repo
