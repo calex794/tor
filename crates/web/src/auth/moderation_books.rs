@@ -53,6 +53,7 @@ pub(super) struct VisibilityForm {
     expected_status: String,
     expected_revision: i64,
     new_status: String,
+    confirmed: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -166,6 +167,7 @@ fn render(rows: &[ModerationBook], csrf: &str) -> String {
                <input type="hidden" name="expected_revision" value="{revision}">
                <label for="visibility-status-{id}">Видимость на сайте</label>
                <select class="ui-select" id="visibility-status-{id}" name="new_status">{choices}</select>
+               <label><input type="checkbox" name="confirmed" value="yes"> Подтверждаю блокировку книги (только при выборе блокировки)</label>
                <button class="ui-button" type="submit">Сохранить видимость</button></form></article>"#,
             id = row.id,
             current = pages::escape_html(&row.visibility_status),
@@ -320,6 +322,11 @@ pub(super) async fn submit_visibility(
         Ok(None) => return deny(StatusCode::UNAUTHORIZED),
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
     }
+    if form.new_status == "blocked"
+        && super::moderation_confirm::require_confirmation(form.confirmed.as_deref()).is_err()
+    {
+        return decision_error(StatusCode::BAD_REQUEST, "/moderation/books/control");
+    }
     match state
         .accounts
         .moderate_book_visibility(
@@ -445,21 +452,9 @@ pub(super) async fn review_deletion(
         Ok(None) => return deny(StatusCode::UNAUTHORIZED),
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
     }
-    let confirmed = match super::moderation_confirm::was_confirmed(form.confirmed.as_deref()) {
-        Ok(confirmed) => confirmed,
-        Err(status) => return decision_error(status, "/moderation/books/deletions"),
-    };
-    if !confirmed {
-        return super::moderation_confirm::confirmation_page(
-            super::moderation_confirm::ReviewIntent {
-                kind: "deletion",
-                subject_id: id,
-                revision: form.request_revision,
-                action: &form.decision,
-                reason: form.reason.trim(),
-                csrf: &form.csrf_token,
-            },
-        );
+    if let Err(status) = super::moderation_confirm::require_confirmation(form.confirmed.as_deref())
+    {
+        return decision_error(status, "/moderation/books/deletions");
     }
     match state
         .accounts

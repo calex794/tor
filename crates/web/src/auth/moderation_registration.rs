@@ -139,18 +139,19 @@ fn render(
         }
         write!(
             cards,
-            r#"<details class="moderation-review-confirm" open>
-            <summary>Проверить заявку на регистрацию книги #{book}</summary>
-            <p>Сверьте название и ревизию. При отказе укажите, что нужно исправить. Одобрение не публикует авторский черновик.</p>
+            r#"<p>Одобрение регистрации не публикует авторский черновик.</p>
             <form method="post" action="/moderation/books/{book}/registration" class="admin-form">
               <input type="hidden" name="csrf_token" value="{token}">
               <input type="hidden" name="expected_revision" value="{rev}">
-              <label for="registration-reason-{book}">Причина отказа (обязательна)</label>
-              <textarea class="ui-textarea" id="registration-reason-{book}" name="reason"
-                        maxlength="2000" rows="2"></textarea>
-              <div class="moderation-review-actions"><button class="ui-button" type="submit" name="action" value="approve">Продолжить одобрение</button>
-              <button class="ui-button ui-button--ghost" type="submit" name="action" value="reject">Продолжить отказ</button>
-            </div></form></details></article>"#,
+              <input type="hidden" name="confirmed" value="yes">
+              <div class="moderation-review-actions"><button class="ui-button" type="submit" name="action" value="approve" formnovalidate>Одобрить регистрацию</button></div>
+              <details class="moderation-review-confirm">
+                <summary>Отклонить регистрацию</summary>
+                <label for="registration-reason-{book}">Причина отказа (обязательна)</label>
+                <textarea class="ui-textarea" id="registration-reason-{book}" name="reason"
+                          maxlength="2000" rows="2" required></textarea>
+                <button class="ui-button ui-button--ghost" type="submit" name="action" value="reject">Подтвердить отказ</button>
+              </details></form></article>"#,
             book = item.book_id,
             rev = item.revision,
         )
@@ -332,34 +333,19 @@ pub(super) async fn decide(
         Ok(None) => return deny(StatusCode::UNAUTHORIZED),
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
     }
-    let confirmed = match super::super::moderation_confirm::was_confirmed(form.confirmed.as_deref())
+    if let Err(status) =
+        super::super::moderation_confirm::require_confirmation(form.confirmed.as_deref())
     {
-        Ok(confirmed) => confirmed,
-        Err(status) => return super::decision_error(status, "/moderation/books/registrations"),
-    };
-    if !confirmed {
-        let reason = form.reason.as_deref().unwrap_or("").trim();
-        if id <= 0
-            || form.expected_revision <= 0
-            || !matches!(form.action.as_str(), "approve" | "reject")
-            || reason.len() > 2000
-            || (form.action == "reject" && reason.is_empty())
-        {
-            return super::decision_error(
-                StatusCode::BAD_REQUEST,
-                "/moderation/books/registrations",
-            );
-        }
-        return super::super::moderation_confirm::confirmation_page(
-            super::super::moderation_confirm::ReviewIntent {
-                kind: "registration",
-                subject_id: id,
-                revision: form.expected_revision,
-                action: &form.action,
-                reason,
-                csrf: &form.csrf_token,
-            },
-        );
+        return super::decision_error(status, "/moderation/books/registrations");
+    }
+    let reason = form.reason.as_deref().unwrap_or("").trim();
+    if id <= 0
+        || form.expected_revision <= 0
+        || !matches!(form.action.as_str(), "approve" | "reject")
+        || reason.len() > 2000
+        || (form.action == "reject" && reason.is_empty())
+    {
+        return super::decision_error(StatusCode::BAD_REQUEST, "/moderation/books/registrations");
     }
     match state
         .accounts
