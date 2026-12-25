@@ -150,47 +150,7 @@ async fn e_11_http_guest_claim_and_live_admin_boundaries() {
     let payload: serde_json::Value = serde_json::from_str(&text(widget).await).unwrap();
     let csrf = payload["csrf_token"].as_str().unwrap();
     assert!(payload["conversation_id"].is_null());
-    let capability = guest
-        .split("; ")
-        .find_map(|c| c.strip_prefix("tor-dev-support="))
-        .unwrap();
-    let guest_hash = session_token_digest(&format!("tor-support:{capability}"));
-    for path in [
-        "/support",
-        "/support/widget",
-        "/support/messages?after_id=0",
-        "/api/v1/support/tickets",
-    ] {
-        assert_eq!(
-            call(&app, "GET", path, &guest, "", ORIGIN).await.status(),
-            StatusCode::OK
-        );
-    }
-    for body in [
-        "",
-        "%20%20%20",
-        "short",
-        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-    ] {
-        let invalid = format!("csrf_token={csrf}&body={body}");
-        assert_eq!(
-            call(&app, "POST", "/support/messages", &guest, &invalid, ORIGIN)
-                .await
-                .status(),
-            StatusCode::BAD_REQUEST
-        );
-    }
-    assert_eq!(
-        json_call(
-            &app, &guest, csrf, &"Q".repeat(43), r#"{"message":"short"}"#,
-        )
-        .await
-        .status(),
-        StatusCode::BAD_REQUEST
-    );
-    let empty: i64 = sqlx::query_scalar("SELECT count(*) FROM support_conversations WHERE guest_identity_hash=$1")
-        .bind(guest_hash.as_slice()).fetch_one(&pool).await.unwrap();
-    assert_eq!(empty, 0, "GET and rejected sends must not create support tickets");
+    draft::assert_no_empty_ticket(&app, &pool, &guest, csrf).await;
     let form = format!("csrf_token={csrf}&body=PRIVATE%20%3Cscript%3E%20Detailed%20description%20of%20the%20problem%20for%20support%20testing&client_message_id=one");
     assert_eq!(
         call(
@@ -601,3 +561,6 @@ async fn e_11_http_guest_claim_and_live_admin_boundaries() {
     // Disposable tor_ci is dropped after the suite. Deleting referenced users
     // here would violate account_roles/support foreign keys.
 }
+
+#[path = "support_http_pg/draft.rs"]
+mod draft;

@@ -39,7 +39,11 @@ async fn mail_05_support_source_requires_owned_audited_admin_reply() {
         guest: None,
     };
     let initial = service
-        .send(&requester, "PRIVATE REQUEST — подробное описание проблемы для проверки службы поддержки.", None)
+        .send(
+            &requester,
+            "PRIVATE REQUEST — подробное описание проблемы для проверки службы поддержки.",
+            None,
+        )
         .await
         .unwrap();
     let chat = service

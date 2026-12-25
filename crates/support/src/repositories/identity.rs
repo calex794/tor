@@ -99,17 +99,17 @@ pub(super) async fn resolve(
             if user != Some(owner) {
                 return Err(SupportError::Denied);
             }
-            if create {
-                return Ok(Some(id));
-            }
             let has_history: bool = sqlx::query_scalar(
-                "SELECT EXISTS(SELECT 1 FROM support_messages WHERE conversation_id=$1)",
+                "SELECT EXISTS(SELECT 1 FROM support_messages m WHERE m.conversation_id=c.id)
+                 FROM support_conversations c WHERE c.id=$1 AND c.requester_user_id=$2 FOR UPDATE",
             )
             .bind(id)
-            .fetch_one(&mut **tx)
+            .bind(owner)
+            .fetch_optional(&mut **tx)
             .await
-            .map_err(unavailable)?;
-            return Ok(has_history.then_some(id));
+            .map_err(unavailable)?
+            .ok_or(SupportError::Denied)?;
+            return Ok((create || has_history).then_some(id));
         }
     }
 

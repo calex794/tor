@@ -17,8 +17,15 @@ async fn e_11_only_valid_messages_create_tickets_and_legacy_empty_rows_are_hidde
             assert!(page.is_draft());
             assert!(page.messages.is_empty());
         }
-        for body in [" ".repeat(100), "я".repeat(49), format!("a{}b", " ".repeat(100))] {
-            assert_eq!(service.send(who, &body, None).await, Err(SupportError::Invalid));
+        for body in [
+            " ".repeat(100),
+            "я".repeat(49),
+            format!("a{}b", " ".repeat(100)),
+        ] {
+            assert_eq!(
+                service.send(who, &body, None).await,
+                Err(SupportError::Invalid)
+            );
             assert_eq!(
                 service.json_send(who, &body, &"Q".repeat(43)).await,
                 Err(SupportError::Invalid)
@@ -43,18 +50,34 @@ async fn e_11_only_valid_messages_create_tickets_and_legacy_empty_rows_are_hidde
     .await
     .unwrap();
     let actor = admin(users[2], true);
-    assert!(service.messages(&u, None, None, 100).await.unwrap().is_draft());
-    assert!(!service.admin_chats(actor, None, 200).await.unwrap().iter().any(|c| c.id == legacy));
+    assert!(service
+        .messages(&u, None, None, 100)
+        .await
+        .unwrap()
+        .is_draft());
+    assert!(!service
+        .admin_chats(actor, None, 200)
+        .await
+        .unwrap()
+        .iter()
+        .any(|c| c.id == legacy));
     assert_eq!(
-        service.admin_messages(actor, legacy, None, None, 100).await.err(),
+        service
+            .admin_messages(actor, legacy, None, None, 100)
+            .await
+            .err(),
         Some(SupportError::NotFound)
     );
     assert_eq!(
-        service.admin_set_closed(actor, legacy, true, 0, "empty-close").await,
+        service
+            .admin_set_closed(actor, legacy, true, 0, "empty-close")
+            .await,
         Err(SupportError::NotFound)
     );
     assert_eq!(
-        service.admin_send(actor, legacy, "No", None, "empty-reply").await,
+        service
+            .admin_send(actor, legacy, "No", None, "empty-reply")
+            .await,
         Err(SupportError::NotFound)
     );
     let body = "я".repeat(50);
@@ -63,11 +86,18 @@ async fn e_11_only_valid_messages_create_tickets_and_legacy_empty_rows_are_hidde
     assert_eq!(real.chat.id, legacy);
     assert_eq!(real.messages, vec![message]);
     assert!(!real.is_draft());
-    let tail = service.messages(&u, Some(real.messages[0].id), None, 100).await.unwrap();
+    let tail = service
+        .messages(&u, Some(real.messages[0].id), None, 100)
+        .await
+        .unwrap();
     assert!(tail.messages.is_empty());
     assert!(!tail.is_draft(), "empty cursor page is not an empty ticket");
     assert_eq!(
-        service.admin_send(actor, legacy, "Да", Some("reply"), "reply").await.unwrap().body,
+        service
+            .admin_send(actor, legacy, "Да", Some("reply"), "reply")
+            .await
+            .unwrap()
+            .body,
         "Да"
     );
     sqlx::query("DELETE FROM users WHERE id=ANY($1)")
