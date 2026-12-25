@@ -53,14 +53,38 @@ impl PgExposure {
         self.read_source == read_source::ReadSource::Compact
     }
 }
+// Diagnostic output is enabled only on disposable CI. SQLSTATE is the
+// five-character PostgreSQL classification, never an error message or SQL.
+fn log_sqlstate(operation: &'static str, error: &sqlx::Error) {
+    if std::env::var("GITHUB_ACTIONS").as_deref() != Ok("true")
+        || std::env::var("TOR_FLOW_SCALE_DIAGNOSTIC_LOG").as_deref() != Ok("1")
+    {
+        return;
+    }
+    let code = error
+        .as_database_error()
+        .and_then(|database| database.code());
+    let code = code
+        .as_deref()
+        .filter(|value| {
+            value.len() == 5
+                && value
+                    .bytes()
+                    .all(|b| b.is_ascii_digit() || b.is_ascii_uppercase())
+        })
+        .unwrap_or("none");
+    eprintln!("FLOW_EXPOSURE_SQL_FAILURE operation={operation} sqlstate={code}");
+}
 impl From<sqlx::Error> for ExposureError {
-    fn from(_: sqlx::Error) -> Self {
+    fn from(error: sqlx::Error) -> Self {
+        log_sqlstate("conversion", &error);
         Self::Unavailable
     }
 }
 // Only callers that have not written or committed a transaction may use
 // this classification. Never turn a connection/commit error into a retry.
 fn prewrite_lock_error(error: sqlx::Error) -> ExposureError {
+    log_sqlstate("prewrite_lock", &error);
     if error
         .as_database_error()
         .and_then(|database| database.code())

@@ -48,3 +48,23 @@ performance. Size-s/z lose too much CPU efficiency for tor-web.
 - No changes to features, dependencies, Cargo.lock, signing, release delivery,
   deployment configuration, database schema, or VPS. Do not deploy from
   this branch. Candidate remains a draft pending acceptance.
+
+## Extended acceptance
+
+First candidate CI 51725362886: 25/25 SUCCESS, exact full-feature release
+startup succeeded. The release-specific workflow now checks optimized
+FREE/PAID/import tests on separate disposable PG18 + MinIO runners,
+with the existing real scheduled-process restart and import-process
+witnesses. The paid lane retains natural expiry timing and WebCrypto.
+Cargo test can unify dev features; these runs certify release-profile
+behavior, not byte equality with the separately built release bundle.
+
+The fourth lane tests an alternative same-link symbol policy, on a
+separate experimental build with line tables and no link-time stripping.
+Extract a debug sidecar, strip the runtime and attach the debug link.
+Check the full-feature/SHA witness, ELF build IDs, DWARF line section,
+debug-link filename/CRC and SHA-256 checksums. Only numeric/hash receipts
+are uploaded. No executables or debug files are uploaded, and this policy
+is not integrated into delivery. Keep the candidate on HOLD until current
+base CI and this experiment complete; decide retention and access for
+production symbol artifacts before deployment.

@@ -100,6 +100,12 @@ impl Worker {
             }
         }
         if let Err(error) = result {
+            if super::compact_render::diagnostic_enabled() {
+                eprintln!(
+                    "FLOW_WORKER_CHECKPOINT_FAILED reason={error:?} legacy={}",
+                    self.legacy_enabled
+                );
+            }
             self.gate.disable();
             if error == ExposureError::Expired {
                 self.stage_replacement();
