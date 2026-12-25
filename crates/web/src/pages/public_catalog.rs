@@ -1,5 +1,5 @@
 //! The original NEwBOO public catalogue layout, sourced from real TOR read data.
-use super::{escape_html, layout, layout_with_support_widget};
+use super::{escape_html, layout_with_seo, layout_with_support_widget, seo_head};
 use axum::response::Html;
 use std::{collections::HashSet, fmt::Write};
 use tor_search::domain::{
@@ -248,10 +248,12 @@ pub fn catalog(books: &[PublicBookCard]) -> Html<String> {
         .replace("<!--SEARCH_CORRECTION-->", "")
         .replace("<!--PAGINATION-->", "")
         .replace("<!--CATALOG_VIEW-->", "auto");
-    layout(
+    let description = "Опубликованные книги и переводы на Пандаолейт.";
+    layout_with_seo(
         "Каталог",
-        "Опубликованные книги и переводы на Пандаолейт.",
+        description,
         &content,
+        &seo_head::catalog_head(description),
     )
 }
 
@@ -353,10 +355,12 @@ pub fn catalog_search_observed(
         .replace("<!--ACTIVE_FILTERS-->", &format!("{active_filters}{count_markup}"))
         .replace("<!--PAGINATION-->", &pagination)
         .replace("<!--CATALOG_VIEW-->", &escape_html(display.view.unwrap_or("auto")));
-    layout(
+    let description = "Поиск опубликованных книг на Пандаолейт.";
+    layout_with_seo(
         "Каталог",
-        "Поиск опубликованных книг на Пандаолейт.",
+        description,
         &content,
+        &seo_head::catalog_head(description),
     )
 }
 

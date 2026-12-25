@@ -1,7 +1,8 @@
 //! Pure registration and password checks on synthetic input, with no network.
 use tor_accounts::domain::{email::{delivery_address, registration_email}, normalize_email};
 use tor_accounts::services::validation::{
-    login, password_change, password_reset, registration, registration_with_optional_name,
+    login, password_change, password_reset, registration, registration_confirmed,
+    registration_with_optional_name,
 };
 
 fn scalar_count(text: &str) -> usize {
@@ -9,7 +10,7 @@ fn scalar_count(text: &str) -> usize {
 }
 
 fn password_ok(password: &str) -> bool {
-    (12..=128).contains(&scalar_count(password)) && password.len() <= 512
+    (8..=128).contains(&scalar_count(password)) && password.len() <= 512
 }
 
 fn legacy_ok(password: &str) -> bool {
@@ -71,6 +72,11 @@ fn check_credentials(email: &str, name: &str, password: &str, confirmation: &str
     let explicit = registration_with_optional_name(email, Some(name), password);
     assert_eq!(actual.is_ok(), expected);
     assert_eq!(explicit.is_ok(), expected);
+    assert_eq!(
+        registration_confirmed(email, Some(name), password, Some(confirmation)).is_ok(),
+        expected && password == confirmation,
+    );
+    assert!(registration_confirmed(email, Some(name), password, None).is_err());
     if let (Ok(account), Ok(optional)) = (actual, explicit) {
         assert_eq!(Some(account.email.as_str()), mailbox.as_deref());
         assert_eq!(account.display_name, trimmed_name);
@@ -150,7 +156,7 @@ mod tests {
         assert!(registration("a@example.com", "A@EXAMPLE.COM", "password1234").is_err());
         for name_length in [0, 1, 80, 81] {
             let name = "😀".repeat(name_length);
-            for length in [0, 1, 11, 12, 127, 128, 129] {
+            for length in [0, 1, 7, 8, 9, 127, 128, 129] {
                 for scalar in ["x", "😀"] {
                     let password = scalar.repeat(length);
                     check_credentials("a@example.com", &name, &password, &password, "old");

@@ -412,12 +412,12 @@ mod tests {
             "csrf-value",
             "Читатель <b>",
             "reader@example.test",
-            Some("Пароль должен содержать от 12 до 128 символов"),
+            Some("Пароль должен содержать от 8 до 128 символов"),
         )
         .0;
         assert!(html.contains("novalidate"));
         assert!(html.contains("name=\"csrf_token\" value=\"csrf-value\""));
-        assert!(html.contains("Пароль должен содержать от 12 до 128 символов"));
+        assert!(html.contains("Пароль должен содержать от 8 до 128 символов"));
         assert!(!html.contains("Читатель &lt;b&gt;"));
         assert!(!html.contains("Читатель <b>"));
         assert!(!html.contains("name=\"display_name\""));

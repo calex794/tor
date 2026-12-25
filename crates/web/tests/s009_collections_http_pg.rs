@@ -78,7 +78,7 @@ async fn signup(app: &Router, email: &str) -> String {
     let csrf_cookie = cookie(&first, "tor-dev-csrf=");
     let csrf = field(&html(first).await, "csrf_token");
     let register = format!(
-        "email={}&display_name=CollectionReader&password=LongSecurePassword2026&csrf_token={csrf}",
+        "email={}&display_name=CollectionReader&password=LongSecurePassword2026&confirm_password=LongSecurePassword2026&csrf_token={csrf}",
         email.replace('@', "%40")
     );
     let result = send(app, "POST", "/register", &csrf_cookie, &register).await;
@@ -152,7 +152,11 @@ async fn s009_collections_real_http_create_select_hide_publish_replay_and_delete
 
     let guest_index = send(&app, "GET", "/collections", "", "").await;
     assert_eq!(guest_index.status(), StatusCode::OK);
-    assert!(!html(guest_index).await.contains("name=\"request_key\""));
+    let guest_index = html(guest_index).await;
+    assert!(!guest_index.contains("name=\"request_key\""));
+    assert!(
+        guest_index.contains("property=\"og:url\" content=\"https://pandaolate.ru/collections\"")
+    );
 
     let index = send(&app, "GET", "/collections", &owner, "").await;
     assert_eq!(index.status(), StatusCode::OK);
@@ -334,6 +338,10 @@ async fn s009_collections_real_http_create_select_hide_publish_replay_and_delete
     )
     .await;
     assert!(!after_add.contains(&format!(r#"<option value="{book}">"#)));
+    let private_head = after_add.split_once("</head>").unwrap().0;
+    assert!(!private_head.contains("property=\"og:"));
+    assert!(!private_head.contains("name=\"twitter:"));
+    assert!(!private_head.contains("PrivateShelves"));
     let public_reverse = html(send(&app, "GET", &containing, "", "").await).await;
     assert!(!public_reverse.contains("PrivateShelves"));
     let own_after_add = html(send(&app, "GET", &add_page, &cookies, "").await).await;
@@ -382,6 +390,9 @@ async fn s009_collections_real_http_create_select_hide_publish_replay_and_delete
     let profile = html(send(&app, "GET", &profile_path, "", "").await).await;
     assert!(profile.contains("PublicShelves"));
     assert!(profile.contains("data-profile-collection="));
+    let profile_head = profile.split_once("</head>").unwrap().0;
+    assert!(profile_head.contains("property=\"og:image\""));
+    assert!(!profile_head.contains("PrivateShelves"));
     assert!(profile.contains("Книг: 1"));
     assert!(!profile.contains("PrivateFromBook"));
     assert!(!profile.contains("Оценка коллекции"));
@@ -421,6 +432,13 @@ async fn s009_collections_real_http_create_select_hide_publish_replay_and_delete
     ));
     let public_html = html(send(&app, "GET", &path, "", "").await).await;
     assert!(public_html.contains("PublicShelves"));
+    let public_head = public_html.split_once("</head>").unwrap().0;
+    assert!(public_head.contains("property=\"og:title\" content=\"PublicShelves\""));
+    assert!(public_head.contains("property=\"og:image\""));
+    assert!(public_head.contains("https://pandaolate.ru/assets/brand/social-preview.png"));
+    assert!(public_head.contains(&format!("content=\"https://pandaolate.ru{path}\"")));
+    assert!(!public_head.contains("PrivateShelves"));
+    assert!(public_head.contains("noindex, nofollow"));
     assert!(public_html.contains("tor-public-hero"));
     assert!(public_html.contains("tor-public-books"));
     assert!(!public_html.contains("tor-collection-manage"));

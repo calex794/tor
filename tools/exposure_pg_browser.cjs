@@ -34,7 +34,8 @@ async function position(card,left){await card.evaluate((element,x)=>{Object.assi
     // Genuine admin role and native no-JS forms; no operator password fallback.
     const admin=await browser.newContext({javaScriptEnabled:false,viewport:{width:1440,height:900}});const ap=await admin.newPage();await ap.goto(base+'/register');
     const email=`exposure-browser-${stamp}@tor-ci.example`;
-    await ap.getByLabel('Электронная почта').fill(email);await ap.getByLabel('Пароль (12–128 символов)').fill('ObservationBrowserPassword2026');
+    await ap.getByLabel('Электронная почта').fill(email);await ap.getByLabel('Пароль (8–128 символов)').fill('ObservationBrowserPassword2026');
+    await ap.getByLabel('Повторите пароль', { exact: true }).fill(await ap.getByLabel('Пароль (8–128 символов)', { exact: true }).inputValue());
     await ap.getByRole('button',{name:'Создать учётную запись',exact:true}).click();await ap.waitForURL('**/me');actor=num(`SELECT id FROM users WHERE email_normalized='${email}'`);
     await privateResponse(await ap.goto(base+'/odmen/audience/exposure'),403);sql(`INSERT INTO account_roles(user_id,role) VALUES(${actor},'administrator')`);
     await privateResponse(await ap.goto(base+`/odmen/audience/exposure?group=genre&label=${label}`));

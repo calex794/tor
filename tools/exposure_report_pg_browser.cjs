@@ -64,7 +64,8 @@ async function privateResponse(response, expected = 200) {
     await page.goto(base + '/register');
     const email = 'flow-report-' + stamp + '@tor-ci.example';
     await page.getByLabel('Электронная почта').fill(email);
-    await page.getByLabel('Пароль (12–128 символов)').fill('ReportBrowserPassword2026');
+    await page.getByLabel('Пароль (8–128 символов)').fill('ReportBrowserPassword2026');
+    await page.getByLabel('Повторите пароль', { exact: true }).fill(await page.getByLabel('Пароль (8–128 символов)', { exact: true }).inputValue());
     await page.getByRole('button', {name: 'Создать учётную запись', exact: true}).click();
     await page.waitForURL('**/me');
     actor = Number(sql("SELECT id FROM users WHERE email_normalized='" + email + "'"));
