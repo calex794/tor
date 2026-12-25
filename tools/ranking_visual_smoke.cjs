@@ -46,7 +46,8 @@ async function screenshot(page, name) {
       const email = 'f05.visual.' + viewport + '@example.test';
       await page.goto(base + '/register');
       await page.getByLabel('Электронная почта').fill(email);
-      await page.getByLabel('Пароль (12–128 символов)').fill('F05BrowserSafePassword2026');
+      await page.getByLabel('Пароль (8–128 символов)').fill('F05BrowserSafePassword2026');
+      await page.getByLabel('Повторите пароль', { exact: true }).fill(await page.getByLabel('Пароль (8–128 символов)', { exact: true }).inputValue());
       await page.getByRole('button', { name: 'Создать учётную запись' }).click();
       await page.waitForURL('**/me');
       const navigation = await require('./workspace_navigation.cjs').openAccountNavigation(page);
@@ -193,7 +194,8 @@ async function screenshot(page, name) {
         const badgeEmail = 'f12.visual.' + viewport + '@example.test';
         await badgePage.goto(base + '/register');
         await badgePage.getByLabel('Электронная почта').fill(badgeEmail);
-        await badgePage.getByLabel('Пароль (12–128 символов)').fill('F12BrowserSafePassword2026');
+        await badgePage.getByLabel('Пароль (8–128 символов)').fill('F12BrowserSafePassword2026');
+        await badgePage.getByLabel('Повторите пароль', { exact: true }).fill(await badgePage.getByLabel('Пароль (8–128 символов)', { exact: true }).inputValue());
         await badgePage.getByRole('button', { name: 'Создать учётную запись' }).click();
         await badgePage.waitForURL('**/me');
         const badgeUid = positive(pg("SELECT id FROM users WHERE email_normalized='" + badgeEmail + "'"));

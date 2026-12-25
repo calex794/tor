@@ -203,7 +203,7 @@ pub(super) async fn reader_page(
             // Never render a restricted guest as a bodyless full-reader shell.
             // The excerpt query independently rechecks the exact live ACL.
             match reader.guest_chapter_excerpt(id, digest.as_ref()).await {
-                Ok(Some(excerpt)) => return guest_excerpt_response(&excerpt),
+                Ok(Some(excerpt)) => return guest_excerpt_response(&excerpt, digest.is_none()),
                 Ok(None) => {}
                 Err(_) => {
                     return auth_cookies::private_response(StatusCode::SERVICE_UNAVAILABLE, &[])
@@ -228,6 +228,19 @@ pub(super) async fn reader_page(
                         pages::paid_chapter_paywall_checkout(&preview, Some(id))
                     } else {
                         pages::paid_chapter_paywall(&preview)
+                    };
+                    let page = if digest.is_none() {
+                        pages::seo_head::attach_preview(
+                            page,
+                            &pages::seo_head::chapter_preview_head(
+                                id,
+                                &preview.book_title,
+                                &preview.chapter_title,
+                                true,
+                            ),
+                        )
+                    } else {
+                        page
                     };
                     let mut response = auth_cookies::private_response(page, &[]);
                     response.headers_mut().insert(
@@ -477,12 +490,29 @@ pub(super) async fn reader_page(
 /// No full reader, open/progress evidence, comment/quote data or provider grant
 /// is reachable through this early-return response. Both GET and HEAD use
 /// the same private cache and indexing policy.
-fn guest_excerpt_response(excerpt: &tor_reading::services::GuestChapterExcerpt) -> Response {
+fn guest_excerpt_response(
+    excerpt: &tor_reading::services::GuestChapterExcerpt,
+    anonymous: bool,
+) -> Response {
     let csp = match free_reader_csp(false) {
         Ok(value) => value,
         Err(status) => return auth_cookies::private_response(status, &[]),
     };
-    let mut response = auth_cookies::private_response(pages::guest_chapter(excerpt), &[]);
+    let html = pages::guest_chapter(excerpt);
+    let html = if anonymous {
+        pages::seo_head::attach_preview(
+            html,
+            &pages::seo_head::chapter_preview_head(
+                excerpt.chapter_id,
+                &excerpt.book_title,
+                &excerpt.chapter_title,
+                false,
+            ),
+        )
+    } else {
+        html
+    };
+    let mut response = auth_cookies::private_response(html, &[]);
     let headers = response.headers_mut();
     headers.insert(
         header::CACHE_CONTROL,
@@ -532,15 +562,18 @@ mod guest_excerpt_response_tests {
 
     #[test]
     fn guest_excerpt_is_private_noindex_and_has_no_storage_connection() {
-        let response = guest_excerpt_response(&GuestChapterExcerpt {
-            book_id: 1,
-            chapter_id: 2,
-            version_id: 3,
-            policy_revision: 4,
-            book_title: "Book".into(),
-            chapter_title: "Chapter".into(),
-            text: String::new(),
-        });
+        let response = guest_excerpt_response(
+            &GuestChapterExcerpt {
+                book_id: 1,
+                chapter_id: 2,
+                version_id: 3,
+                policy_revision: 4,
+                book_title: "Book".into(),
+                chapter_title: "Chapter".into(),
+                text: String::new(),
+            },
+            true,
+        );
         assert_eq!(response.status(), StatusCode::OK);
         let headers = response.headers();
         assert_eq!(headers[header::CACHE_CONTROL], "private, no-store");

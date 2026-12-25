@@ -202,5 +202,16 @@ pub(super) async fn general(s: &CollectionState, h: &HeaderMap, viewer: Option<i
             r#"<section class="section tor-public-surface tor-collection-index"><div class="container">{html}</div></section>"#
         )
     };
+    if viewer.is_none() {
+        return super::collection_response(
+            crate::pages::layout_with_seo(
+                "Подборки книг",
+                "Публичные тематические подборки произведений.",
+                &content,
+                &crate::pages::seo_head::collections_index_head(),
+            ),
+            &cookies,
+        );
+    }
     page("Подборки книг", &content, &cookies)
 }

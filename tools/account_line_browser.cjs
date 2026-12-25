@@ -35,6 +35,7 @@ async function register(browser,mail,secret) {
   assert.equal(await page.locator('form[action="/register"] [name=display_name]').count(),0);
   await page.locator('[name=email]').fill(mail);
   await page.locator('[name=password]').fill(secret);
+  await page.locator('[name=confirm_password]').fill(secret);
   await Promise.all([page.waitForURL(`${base}/me`),page.locator('form[action="/register"] button').click()]);
   return {context,page};
 }
