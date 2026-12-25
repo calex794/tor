@@ -4,6 +4,7 @@
 // to the same registered screen/viewport pairs used for visual review.
 const fs = require('node:fs');
 const path = require('node:path');
+const {contract,validateShape}=require('./ui_shell_contract.cjs');
 let registry;
 function registeredCaptures() {
   if (!registry) {
@@ -51,7 +52,9 @@ async function measureTarget(page, target, write) {
   if (!matchesRoute(template, url.pathname)) return;
   const viewport = page.viewportSize();
   if (!viewport || viewport.width !== target.width) return;
-  const data = await page.evaluate(() => {
+  const spec = contract().get(target.screen);
+  if (!spec) throw Error('No shell contract: '+target.screen);
+  const data = await page.evaluate(({spec,screen,width}) => {
     const rect = node => {
       if (!node || !node.getClientRects().length) return null;
       const {x, width, height} = node.getBoundingClientRect();
@@ -65,8 +68,62 @@ async function measureTarget(page, target, write) {
       ':scope > .container, :scope > section > .container, :scope > div > .container, .admin-shell__layout, .book-detail-page__container, .book-settings-shell, .library-shell, .home-v10-main-grid'
     )).filter(node => !node.parentElement.closest('.container, .admin-shell__layout, .book-detail-page__container, .book-settings-shell, .library-shell, .home-v10-main-grid'))
       .filter(node => !node.matches('.reader-width')).map(rect).filter(Boolean) : [];
+    const q = selector => main ? main.querySelector(selector) : null;
+    const all = selector => main ? Array.from(main.querySelectorAll(selector)) : [];
+    const count = selector => all(selector).length;
+    const visible = selector => Boolean(rect(q(selector)));
+    const linkMatches = (a, template) => {
+      if(!a || !template || template==='-') return false;
+      const href = new URL(a.getAttribute('href'),location.href);
+      if(href.origin!==location.origin) return false;
+      const expected=template.split('/'), actual=href.pathname.split('/');
+      return actual.length===expected.length&&expected.every((p,i)=>
+        /^\{[a-z_]+\}$/.test(p)?Boolean(actual[i]):p===actual[i]);
+    };
+    const hasLink = (selector,template) => all(selector).some(a=>linkMatches(a,template));
+    const accountCurrent=all('.account-sidebar .dashboard-nav a[aria-current]');
+    const libraryCurrent=all('.library-v10__sidebar .library-tabs a[aria-current]');
+    const adminCurrent=all('.admin-shell__nav a[aria-current]');
+    const libraryTarget=screen==='GET /library/shared'?'/library/shared':screen==='GET /me/library'?'/me/library':screen.slice(screen.indexOf(' ')+1);
+    const sidebar=q('.account-layout > .account-sidebar, .library-v10__layout > .library-v10__sidebar');
+    const content=q('.account-layout > .account-main, .library-v10__layout > .library-v10__main');
+    const sr=rect(sidebar), cr=rect(content);
+    const workspace=rect(q('.account-layout, .library-v10__layout'));
+    const columns = Boolean(sr&&cr&&workspace&&(width<=800
+      ? Math.abs(sr.x-cr.x)<=1&&Math.abs(sr.width-cr.width)<=1
+      : Math.abs(sr.width-(width<=1100?215:238))<=1&&
+        Math.abs(sr.x-workspace.x)<=1&&Math.abs(cr.x+cr.width-workspace.x-workspace.width)<=1&&
+        Math.abs(cr.x-sr.x-sr.width-(width<=1100?16:24))<=1));
+    const shape={
+      documentMain:document.querySelectorAll('main').length,
+      siteHeader:document.querySelectorAll('.site-header').length,
+      siteFooter:document.querySelectorAll('.site-footer,.book-v14-footer').length,
+      account:count('.account-layout'),accountSidebar:count('.account-sidebar'),
+      accountMain:count('.account-main'),accountNav:count('.account-sidebar .dashboard-nav'),
+      accountCurrent:accountCurrent.length,accountParentCurrent:accountCurrent.some(a=>linkMatches(a,spec.parent)),
+      accountBack:hasLink('.account-sidebar a[href]','/me'),
+      accountAdminLinks:all('.account-sidebar a[href]').filter(a=>/^\/(?:odmen|moderation)(?:\/|$)/.test(new URL(a.getAttribute('href'),location.href).pathname)).length,
+      accountToggle:visible('label[for="account-workspace-nav-toggle"]'),
+      library:count('.library-v10__layout'),librarySidebar:count('.library-v10__sidebar'),
+      libraryMain:count('.library-v10__main'),libraryNav:count('.library-v10__sidebar .library-tabs'),
+      libraryResults:count('.library-v10__results'),libraryCurrent:libraryCurrent.length,
+      libraryParentCurrent:libraryCurrent.some(a=>linkMatches(a,libraryTarget)),
+      libraryBack:visible('.library-account-back[href="/me"]'),
+      libraryToggle:visible('label[for="library-workspace-nav-toggle"]'),
+      admin:count('.admin-shell__layout'),adminNav:count('.admin-shell__nav'),
+      adminMain:count('.admin-shell__content'),adminCurrent:adminCurrent.length,
+      adminBack:hasLink('.admin-shell__nav a[href]','/odmen'),
+      adminToggle:visible('label[for="admin-workspace-nav-toggle"]'),
+      moderation:count('.moderation-workspace'),moderationNav:count('.moderation-queues'),
+      readerMarker:Boolean(q('.reader-page,.reader-width,[data-free-reader],[data-paid-reader],.reader-private,.reader-paid')),
+      standalone:document.body.classList.contains('reader-standalone'),
+      operator,authCard:count('.auth-card'),
+      homeMarker:Boolean(q('[data-tor-home-blocks],[data-tor-home-block],.home-v10-main-grid,.home-hero')),
+      contextReturn:spec.parent.split('|').some(p=>hasLink('a[href]',p)),
+      workspaceColumns:columns
+    };
     return {
-      body: rect(document.body), header, footer, shells,
+      shape, body: rect(document.body), header, footer, shells,
       readers: main ? Array.from(main.querySelectorAll('.reader-width')).map(rect).filter(Boolean) : [],
       authCard: rect(main && main.querySelector('.auth-card')),
       mainPresent: Boolean(main),
@@ -80,8 +137,9 @@ async function measureTarget(page, target, write) {
       scrollWidth: document.documentElement.scrollWidth,
       clientWidth: document.documentElement.clientWidth
     };
-  });
-  const issues = [];
+  }, {spec, screen: target.screen, width: target.width});
+  const issues = validateShape(spec,data.shape,target.width);
+  if (!data.body) issues.push('document-body');
   if (data.scrollbarGutter !== 'stable') issues.push('scrollbar-gutter');
   if (data.scrollWidth > data.clientWidth + 1) issues.push('horizontal-overflow');
   if (!data.mainPresent) issues.push('main');
@@ -89,7 +147,7 @@ async function measureTarget(page, target, write) {
   const expected = {x: data.body.x + (data.body.width - width) / 2, width};
   const centeredWithin = rect => rect && rect.width > 0 && rect.width <= data.body.width + 1 &&
     Math.abs(rect.x + rect.width / 2 - data.body.x - data.body.width / 2) <= 1;
-  const standaloneConfirmation = target.screen === 'GET /confirm-email';
+  const standaloneConfirmation = spec.family === 'confirmation';
   if (standaloneConfirmation) {
     // The proof page deliberately omits the general shell and its scripts.
     if (data.header || data.footer) issues.push('unexpected-confirmation-shell');
@@ -114,8 +172,9 @@ async function measureTarget(page, target, write) {
     if (!centeredWithin(data.readers[i])) issues.push('reader-content-' + i);
   }
   const record = 'TOR_SHELL_AUDIT ' + JSON.stringify({
-    screen: target.screen, width: target.width, result: issues.length ? 'fail' : 'pass',
-    issues, geometry: data
+    screen: target.screen, width: target.width, family:spec.family,
+    sha:process.env.GITHUB_SHA||null, run:process.env.GITHUB_RUN_ID||null,
+    result: issues.length ? 'fail' : 'pass', issues, geometry: data
   });
   // Some Rust tests intentionally consume the child process's stdout/stderr.
   // Persist geometry-only receipts on the disposable runner so they survive.
