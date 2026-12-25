@@ -83,3 +83,23 @@
 - `book_ordinary_deletion.rs` позволяет owner `complete`: **реальный bypass deletion review**.
 - Existing accepted PR/CI for BR-060 must be kept as retention/access evidence, not proof of moderator approval. S025 cover delivery feature flags stay OFF until review gates and full acceptance.
 - Не разворачивать production/VPS и не накатывать миграции на постоянную БД без отдельной команды.
+
+## 2026-12-25 — MOD-UX inline decision amendment
+
+Supersedes the presentation-only two-page confirmation introduced by #643.
+Registration and cover review take one final POST from the card; rejecting
+requires a reason. The queue is read-only until that submit. A hidden
+confirmed=yes marks the final routine form so stale open tabs carrying
+the former preliminary form cannot silently commit a decision. A missing
+or malformed marker returns 400 with a link back to the queue.
+
+Approval/refusal of deletion, current-cover withdrawal, and setting book
+visibility to blocked require an explicit checkbox in their original
+workspace. The final POST still validates the marker. Non-blocking changes
+to visibility do not acquire a new confirmation requirement. No separate
+confirmation page is rendered. The marker is a human-interface intent
+signal, not authorization or a replay-proof token. Keep live session,
+site-role, CSRF/origin, self-review policy, expected revision, immutable
+cover checks, row locks, append-only audit and paid/free entitlement
+invariants. Do not deploy until the updated HTTP and no-JS browser
+acceptance passes.

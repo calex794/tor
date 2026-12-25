@@ -127,18 +127,18 @@ fn queue_body(
             <img src="/moderation/covers/{review}/preview"
                 width="152" height="228" loading="lazy"
                 alt="Приватный предпросмотр кандидата">
-            <details class="moderation-review-confirm" open>
-            <summary>Проверить обложку #{review}</summary>
-            <p>Проверьте приватный предпросмотр. Одобрение заменит
-               публичную обложку; отказ оставит прежнюю версию.</p>
+            <p>Одобрение заменит публичную обложку; отказ оставит прежнюю версию.</p>
             <form method="post" action="/moderation/covers/{review}/decision" class="admin-form">
               <input type="hidden" name="csrf_token" value="{csrf}">
               <input type="hidden" name="expected_slot_revision" value="{rev}">
-              <label for="reason-{review}">Причина отказа (обязательна при отклонении)</label>
-              <textarea class="ui-textarea" id="reason-{review}" name="reason" maxlength="2000" rows="2"></textarea>
-              <div class="moderation-review-actions"><button class="ui-button" type="submit" name="action" value="approve">Продолжить одобрение</button>
-              <button class="ui-button ui-button--ghost" type="submit" name="action" value="reject">Продолжить отказ</button>
-            </div></form></details>
+              <input type="hidden" name="confirmed" value="yes">
+              <div class="moderation-review-actions"><button class="ui-button" type="submit" name="action" value="approve" formnovalidate>Одобрить обложку</button></div>
+              <details class="moderation-review-confirm">
+                <summary>Отклонить обложку</summary>
+                <label for="reason-{review}">Причина отказа (обязательна при отклонении)</label>
+                <textarea class="ui-textarea" id="reason-{review}" name="reason" maxlength="2000" rows="2" required></textarea>
+                <button class="ui-button ui-button--ghost" type="submit" name="action" value="reject">Подтвердить отказ</button>
+              </details></form>
             <p><a href="/moderation/books/{book}/cover-history">
               История решений по обложке</a>
               · <a href="/moderation/books/{book}/history">Все решения по книге</a></p>
@@ -371,33 +371,19 @@ pub(super) async fn decide(
         "reject" => false,
         _ => return deny(StatusCode::BAD_REQUEST),
     };
-    let confirmed = match super::moderation_confirm::was_confirmed(form.confirmed.as_deref()) {
-        Ok(confirmed) => confirmed,
-        Err(status) => {
-            return super::moderation_books::decision_error(status, "/moderation/covers")
-        }
-    };
-    if !confirmed {
-        let reason = form.reason.as_deref().unwrap_or("").trim();
-        if id <= 0
-            || form.expected_slot_revision < 0
-            || reason.len() > 2000
-            || (!approve && reason.is_empty())
-        {
-            return super::moderation_books::decision_error(
-                StatusCode::BAD_REQUEST,
-                "/moderation/covers",
-            );
-        }
-        return super::moderation_confirm::confirmation_page(
-            super::moderation_confirm::ReviewIntent {
-                kind: "cover",
-                subject_id: id,
-                revision: form.expected_slot_revision,
-                action: &form.action,
-                reason,
-                csrf: &form.csrf_token,
-            },
+    if let Err(status) = super::moderation_confirm::require_confirmation(form.confirmed.as_deref())
+    {
+        return super::moderation_books::decision_error(status, "/moderation/covers");
+    }
+    let reason = form.reason.as_deref().unwrap_or("").trim();
+    if id <= 0
+        || form.expected_slot_revision < 0
+        || reason.len() > 2000
+        || (!approve && reason.is_empty())
+    {
+        return super::moderation_books::decision_error(
+            StatusCode::BAD_REQUEST,
+            "/moderation/covers",
         );
     }
     let repo = PgCoverReview::new(state.accounts.pool().clone());
@@ -463,21 +449,9 @@ pub(super) async fn submit_withdrawal(
             "/moderation/covers",
         );
     }
-    let confirmed = match super::moderation_confirm::was_confirmed(form.confirmed.as_deref()) {
-        Ok(value) => value,
-        Err(code) => return super::moderation_books::decision_error(code, "/moderation/covers"),
-    };
-    if !confirmed {
-        return super::moderation_confirm::confirmation_page(
-            super::moderation_confirm::ReviewIntent {
-                kind: "cover_withdraw",
-                subject_id: book_id,
-                revision: form.expected_slot_revision,
-                action: "withdraw",
-                reason,
-                csrf: &form.csrf_token,
-            },
-        );
+    if let Err(status) = super::moderation_confirm::require_confirmation(form.confirmed.as_deref())
+    {
+        return super::moderation_books::decision_error(status, "/moderation/covers");
     }
     let repository = PgCoverReview::new(state.accounts.pool().clone());
     let withdrawn = repository
@@ -526,7 +500,8 @@ pub(super) async fn history(
              <input type="hidden" name="expected_slot_revision" value="{revision}">
              <label for="cover-withdraw-reason">Причина снятия (обязательна)</label>
              <textarea class="ui-textarea" id="cover-withdraw-reason" name="reason" maxlength="2000" required></textarea>
-             <button class="ui-button ui-button--ghost" type="submit">Продолжить снятие обложки</button></form></section>"#,
+             <label><input type="checkbox" name="confirmed" value="yes" required> Подтверждаю снятие действующей обложки</label>
+             <button class="ui-button ui-button--ghost" type="submit">Снять действующую обложку</button></form></section>"#,
             pages::escape_html(&csrf)
         ),
     );
