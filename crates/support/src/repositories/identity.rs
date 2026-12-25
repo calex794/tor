@@ -179,7 +179,9 @@ pub(super) async fn resolve(
         if create {
             return user_chat(tx, user, existing_user).await.map(Some);
         }
-        return Ok(existing_user.filter(|(_, history)| *history).map(|(id, _)| id));
+        return Ok(existing_user
+            .filter(|(_, history)| *history)
+            .map(|(id, _)| id));
     }
     Err(SupportError::Denied)
 }

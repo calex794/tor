@@ -5,7 +5,10 @@ use tor_support::domain::{Chat, MessagePage};
 
 pub(super) fn invalid_message(body: &str, csrf: &str, base: &str) -> Html<String> {
     let (minimum, instruction) = if base == "/support" {
-        (50, "Введите минимум 50 непробельных символов, не более 4000 всего.")
+        (
+            50,
+            "Введите минимум 50 непробельных символов, не более 4000 всего.",
+        )
     } else {
         (1, "Введите от 1 до 4000 символов.")
     };
@@ -185,7 +188,11 @@ pub(super) fn chat(
         } else {
             r#"<p id="support-length-hint">Минимум 50 непробельных символов, не более 4000 всего.</p>"#
         };
-        let described_by = if admin { "" } else { r#" aria-describedby="support-length-hint""# };
+        let described_by = if admin {
+            ""
+        } else {
+            r#" aria-describedby="support-length-hint""#
+        };
         write!(body,r#"<form method="post" action="{base}/messages" class="comments-form mail-composer" data-admin-support-form><label for="support-body">Ваше сообщение</label>{hint}<textarea class="ui-textarea" id="support-body" name="body" data-admin-support-input rows="4" required minlength="{minimum}" maxlength="4000"{described_by}></textarea><input type="hidden" name="csrf_token" value="{}"><input type="hidden" name="client_message_id" data-admin-support-client-id value="{}"><input type="hidden" name="website" value=""><button class="ui-button ui-button--primary" data-admin-support-submit>Отправить сообщение</button></form>"#,escape_html(csrf),tor_accounts::services::security::generate_session_token()).expect("support form");
     }
     if admin {

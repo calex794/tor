@@ -155,15 +155,37 @@ async fn e_11_http_guest_claim_and_live_admin_boundaries() {
         .find_map(|c| c.strip_prefix("tor-dev-support="))
         .unwrap();
     let guest_hash = session_token_digest(&format!("tor-support:{capability}"));
-    for path in ["/support", "/support/widget", "/support/messages?after_id=0", "/api/v1/support/tickets"] {
-        assert_eq!(call(&app, "GET", path, &guest, "", ORIGIN).await.status(), StatusCode::OK);
+    for path in [
+        "/support",
+        "/support/widget",
+        "/support/messages?after_id=0",
+        "/api/v1/support/tickets",
+    ] {
+        assert_eq!(
+            call(&app, "GET", path, &guest, "", ORIGIN).await.status(),
+            StatusCode::OK
+        );
     }
-    for body in ["", "%20%20%20", "short", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"] {
+    for body in [
+        "",
+        "%20%20%20",
+        "short",
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    ] {
         let invalid = format!("csrf_token={csrf}&body={body}");
-        assert_eq!(call(&app, "POST", "/support/messages", &guest, &invalid, ORIGIN).await.status(), StatusCode::BAD_REQUEST);
+        assert_eq!(
+            call(&app, "POST", "/support/messages", &guest, &invalid, ORIGIN)
+                .await
+                .status(),
+            StatusCode::BAD_REQUEST
+        );
     }
     assert_eq!(
-        json_call(&app, &guest, csrf, &"Q".repeat(43), r#"{"message":"short"}"#).await.status(),
+        json_call(
+            &app, &guest, csrf, &"Q".repeat(43), r#"{"message":"short"}"#,
+        )
+        .await
+        .status(),
         StatusCode::BAD_REQUEST
     );
     let empty: i64 = sqlx::query_scalar("SELECT count(*) FROM support_conversations WHERE guest_identity_hash=$1")
@@ -219,7 +241,11 @@ async fn e_11_http_guest_claim_and_live_admin_boundaries() {
     }
     let persisted = call(&app, "GET", "/support/widget", &guest, "", ORIGIN).await;
     let persisted: serde_json::Value = serde_json::from_str(&text(persisted).await).unwrap();
-    let chat = persisted["conversation_id"].as_str().unwrap().parse::<i64>().unwrap();
+    let chat = persisted["conversation_id"]
+        .as_str()
+        .unwrap()
+        .parse::<i64>()
+        .unwrap();
     let page = text(call(&app, "GET", "/support", &guest, "", ORIGIN).await).await;
     assert!(page.contains("PRIVATE &lt;script&gt;"));
     assert!(!page.contains("PRIVATE <script>"));

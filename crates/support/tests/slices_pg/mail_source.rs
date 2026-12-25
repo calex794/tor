@@ -136,7 +136,14 @@ async fn mail_05_support_source_requires_owned_audited_admin_reply() {
 
     let hash = guest(users[1]);
     let guest = Requester::Guest(hash);
-    service.send(&guest, "guest question — подробное описание проблемы для проверки службы поддержки.", None).await.unwrap();
+    service
+        .send(
+            &guest,
+            "guest question — подробное описание проблемы для проверки службы поддержки.",
+            None,
+        )
+        .await
+        .unwrap();
     let guest_chat = service
         .messages(&guest, None, None, 100)
         .await
