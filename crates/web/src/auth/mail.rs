@@ -119,9 +119,10 @@ pub(super) async fn index(
         Ok(rows) => rows,
         Err(status) => return deny(status),
     };
+    let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
     private_response(
-        super::mail_pages::index(&named, limit, query.error.as_deref()),
-        &[],
+        super::mail_pages::index(&named, limit, query.error.as_deref(), &csrf),
+        &cookies,
     )
 }
 

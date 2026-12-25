@@ -116,7 +116,7 @@ class ManagedUnitTests(unittest.TestCase):
         binaries.mkdir()
         for name in bundle.BINARIES:
             (binaries / name).write_text("fixture " + name)
-        for name, rel in bundle.CONFIGS.items():
+        for name, rel in (*bundle.CONFIGS.items(), *bundle.PERIMETER.items()):
             p = repo / rel
             p.parent.mkdir(parents=True, exist_ok=True)
             p.write_bytes(POLICY if name == unit.SOURCE else b"fixture")

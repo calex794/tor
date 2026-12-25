@@ -149,7 +149,7 @@ fn render(
 ) -> String {
     let id = report.book.id;
     let mut body = format!(
-        r#"<section class="section"><div class="container audience-books-width flow-reading-report">
+        r#"<section class="section"><div class="container flow-reading-report">
         <h1>Чтение и продажи: {}</h1>
         <p><a href="/me/books">Мои книги</a> · <a href="/books/{id}/stats">Все показатели и CSV</a> · <a href="/me/finance">Личные начисления</a></p>
         <nav aria-label="Период">"#,

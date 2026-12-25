@@ -149,6 +149,22 @@ def signed_releases(root):
         repo = sources / sha
         fallback = repo / "ops" / "fallback"
         shutil.copytree(ROOT / "ops" / "fallback", fallback)
+        perimeter = repo / "ops" / "edge"
+        shutil.copytree(ROOT / "ops" / "edge", perimeter)
+        proxy = perimeter / "nginx-proxy.conf"
+        proxy.write_text(proxy.read_text().replace("/var/log/nginx/tor-edge.log",
+                                                   str(root / "perimeter.log"))
+                         .replace("/var/log/nginx/tor-security.log",
+                                  str(root / "security.log")))
+        if sha == B:
+            # One fixture-only admitted route proves that the signed route
+            # map changes with the release, rather than only the game asset.
+            http = perimeter / "nginx-http.conf"
+            opening = 'map "$request_method:$uri" $tor_edge_route_allowed {'
+            content = http.read_text()
+            assert content.count(opening) == 1
+            http.write_text(content.replace(opening, opening +
+                "\n    ~^GET:/edge-release-fixture$ 1;"))
         if sha == A:
             # First release uses the pre-cutover signed namespace; do not
             # rewrite it during prepare, activation or rollback.
@@ -156,7 +172,8 @@ def signed_releases(root):
                          "site/index.html", "site/game.js"):
                 path = fallback / name
                 path.write_text(path.read_text().replace("/_fallback/", "/_tor-fallback/"))
-        for rel in (*bundle.SYSTEMD.values(), *bundle.SCRIPTS.values(), *bundle.INSTALL.values()):
+        for rel in (*bundle.SYSTEMD.values(), *bundle.SCRIPTS.values(), *bundle.INSTALL.values(),
+                    "ops/security/provision-receiver.py", "ops/security/install-release.py"):
             target = repo / rel
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(ROOT / rel, target)
@@ -206,10 +223,13 @@ def assert_live(store, nginx, sha):
     assert offline[1]["strict-transport-security"] == HSTS
     assert request("/internal/metrics")[0] == 404
     assert request(prefix + "/index.html")[0] == 404
+    for path in ("/wp-login.php", "/.env", "/assets/edge-missing.js"):
+        assert request(path)[0] == 404, path
+    assert request("/catalog", method="POST")[0] == 404
+    assert request("/edge-release-fixture")[0] == (502 if sha == B else 404)
     for path, accept, method in (
         ("/api/v1/books", "application/json", "GET"),
         ("/odmen", "text/html", "GET"),
-        ("/catalog", "text/html", "POST"),
     ):
         status, headers, body = request(path, accept, method)
         assert status == 502 and "text/plain" in headers["content-type"]
@@ -350,6 +370,24 @@ def main():
 
             backend = start_backend(3000)
             assert wait_status("/catalog", 200)[2] == b"catalog fixture"
+            assert request("/readyz")[0] == 200
+            assert request("/wp-login.php")[0] == 404
+            assert request("/catalog")[0] == 200
+            # Flush the managed log and verify independent delivery evidence.
+            records = []
+            for _ in range(30):
+                log = root / "perimeter.log"
+                records = [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
+                denied = any(r["allowed"] == "0" and r["status"] == "404"
+                             and r["upstream_status"] in ("", "-") for r in records)
+                allowed = any(r["allowed"] == "1" and r["status"] == "200"
+                              and r["upstream_status"] == "200" for r in records)
+                if denied and allowed:
+                    break
+                time.sleep(0.1)
+            else:
+                raise AssertionError("signed perimeter log lacks denial or upstream evidence")
+            print("PASS: signed EDGE route changes, rollback and upstream evidence", flush=True)
             status, headers, body = request("/api/v1/books", "application/json")
             assert status == 503 and body == b'{"code":"PROVIDER_NOT_CONFIGURED"}'
             assert "application/json" in headers["content-type"]

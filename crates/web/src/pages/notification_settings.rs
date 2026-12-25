@@ -51,9 +51,7 @@ pub fn delivery_preferences_page(
         "<p class=\"auth-form__help\">Подтверждение email пока не подключено. Существующий адрес профиля не является согласием на рассылку.</p>".to_owned()
     };
     let content = format!(
-        r#"<section class="section auth-section">
-<div class="container">
-<div class="auth-card author-card notification-preferences-card">
+        r#"<div class="auth-card author-card notification-preferences-card">
 <p class="eyebrow">Личный кабинет</p>
 <h1>Уведомления о новых главах</h1>
 <p>Ваша лента бесплатных и платных глав доступна в <a href="/me/library#new-chapters">библиотеке</a> независимо от этих настроек.</p>
@@ -71,10 +69,7 @@ pub fn delivery_preferences_page(
 <button class="button" type="submit">Сохранить настройки</button>
 </form>
 {email_controls}
-<p><a href="/me">Вернуться в кабинет</a></p>
-</div>
-</div>
-</section>"#,
+</div>"#,
         csrf = escape_html(csrf),
         smart_estimate = smart_estimate,
         email_controls = email_controls,
@@ -86,7 +81,12 @@ pub fn delivery_preferences_page(
     layout(
         "Настройки уведомлений",
         "Периодичность будущих уведомлений о новых главах.",
-        &content,
+        &super::account_workspace(
+            "/me/notification-settings",
+            csrf,
+            "account-settings-page",
+            &content,
+        ),
     )
 }
 

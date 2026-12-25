@@ -396,7 +396,10 @@ fn router_inner(
             "/odmen/audience/continuations",
             get(continuation_stats::administrator),
         )
-        .route("/me/books", get(author_books).post(create_book))
+        .route(
+            "/me/books",
+            get(layer_routes::author_books).post(create_book),
+        )
         .route("/me/books/new", get(book_registration_http::new_page))
         .route(
             "/me/books/title-suggestions",
@@ -446,17 +449,6 @@ fn router_inner(
     crate::recommendation_http::instrument(app, Some(rec_runtime))
 }
 
-async fn author_books(State(state): State<AuthState>, headers: HeaderMap) -> Response {
-    let actor = match session_user(&state, &headers).await {
-        Ok(Some(actor)) => actor,
-        Ok(None) => return private_response(Redirect::to("/login"), &[]),
-        Err(status) => return deny(status),
-    };
-    match state.authoring.list_owned_books(actor).await {
-        Ok(books) => layer_routes::author_index(&state, actor, &books, &headers).await,
-        Err(_) => deny(StatusCode::SERVICE_UNAVAILABLE),
-    }
-}
 async fn create_book(
     State(state): State<AuthState>,
     headers: HeaderMap,

@@ -1,97 +1,149 @@
 //! Shared administrative presentation only. Call after the route's existing authorization.
-const NAV: &str = r#"<nav id="admin-workspace-nav" class="admin-shell__nav" aria-label="Разделы администрирования">
-<div class="admin-shell__nav-group">
-  <p class="admin-shell__nav-title">Обзор</p>
-  <a href="/odmen">Администрирование</a>
-  <a href="/me">Личный кабинет</a>
-</div>
-<div class="admin-shell__nav-group">
-  <p class="admin-shell__nav-title">Аудитория и продвижение</p>
-  <a href="/odmen/audience">Аудитория</a>
-  <a href="/odmen/promotion/editorial">Редакционное продвижение</a>
-  <a href="/odmen/promotion/home">Настройки книжной витрины</a>
-  <a href="/odmen/recommendations">Рекомендации</a>
-  <a href="/odmen/surprises">Сюрпризы</a>
-</div>
-<div class="admin-shell__nav-group">
-  <p class="admin-shell__nav-title">Общение</p>
-  <a href="/odmen/mail">Личные сообщения</a>
-  <a href="/odmen/system-mail">Системная почта</a>
-  <a href="/odmen/support">Поддержка</a>
-</div>
-<div class="admin-shell__nav-group">
-  <p class="admin-shell__nav-title">Безопасность и финансы</p>
-  <a href="/odmen/security/sessions">Сеансы пользователей</a>
-  <a href="/odmen/security/traffic">Активность запросов</a>
-  <a href="/odmen/finance/refunds">Возвраты</a>
-  <!--S3_ADMIN_LINK-->
-</div>
-</nav>"#;
+use std::fmt::Write as _;
 
-// The landing page groups the same existing tools by work, not URL namespace.
-const DASHBOARD_NAV: &str = r#"<nav class="admin-shell__nav admin-dashboard-nav" aria-label="Разделы администрирования">
-<div class="admin-shell__nav-group">
-  <h2 class="admin-shell__nav-title">Люди и контент</h2>
-  <a href="/moderation/books/registrations">Регистрация книг</a><p>Проверка новых книг перед публикацией.</p>
-  <a href="/moderation/covers">Обложки</a><p>Проверка новых обложек.</p>
-  <a href="/moderation/books/alerts">Сигналы ожидания</a><p>Заявки, которые ждут решения.</p>
-  <a href="/moderation/books/reviews">Журнал решений</a><p>История рассмотренных заявок.</p>
-  <a href="/odmen/support">Поддержка</a><p>Обращения пользователей и ответы.</p>
-  <a href="/odmen/mail">Личные сообщения</a><p>Работа с административной перепиской.</p>
-</div>
-<div class="admin-shell__nav-group">
-  <h2 class="admin-shell__nav-title">Публикация, доступ и деньги</h2>
-  <a href="/moderation/books/control">Контроль книг</a><p>Видимость и ограничения доступа.</p>
-  <a href="/moderation/books/deletions">Удаление книг</a><p>Рассмотрение заявок на удаление.</p>
-  <a href="/odmen/finance/refunds">Возвраты</a><p>Проверка и обработка денежных возвратов.</p>
-  <a href="/odmen/finance/payouts">Заявки на резерв</a><p>Резервы и внутренние проводки переводчиков.</p>
-</div>
-<div class="admin-shell__nav-group">
-  <h2 class="admin-shell__nav-title">Продвижение и аналитика</h2>
-  <a href="/odmen/recommendations">Рекомендации</a><p>Настройка долей и модели выдачи.</p>
-  <a href="/odmen/promotion/editorial">Редакционное продвижение</a><p>Назначения, расписание и предпросмотр.</p>
-  <a href="/odmen/promotion/home">Настройки книжной витрины</a><p>Версии параметров выдачи и восстановление.</p>
-  <a href="/odmen/surprises">Сюрпризы</a><p>Настройки случайных открытий.</p>
-  <a href="/odmen/audience">Аудитория</a><p>Отчёты и качество данных.</p>
-  <a href="/odmen/audience/reading">Чтение книг</a><p>Время чтения и активность по книгам.</p>
-</div>
-<div class="admin-shell__nav-group">
-  <h2 class="admin-shell__nav-title">Инфраструктура и безопасность</h2>
-  <a href="/odmen/system-mail">Системная почта</a><p>Состояние и настройка доставки.</p>
-  <a href="/odmen/security/sessions">Сеансы пользователей</a><p>Проверка и отзыв сеансов.</p>
-  <a href="/odmen/security/traffic">Активность запросов</a><p>Счётчики текущего процесса, без журналов посетителей.</p>
-  <!--S3_ADMIN_LINK-->
-</div>
-<div class="admin-shell__nav-group admin-dashboard-navigation">
-  <p class="admin-shell__nav-title">Навигация</p>
-  <a href="/odmen">Администрирование</a>
-  <a href="/me">Личный кабинет</a>
-</div>
-</nav>"#;
+struct NavGroup {
+    title: &'static str,
+    icon: &'static str,
+    links: &'static [(&'static str, &'static str)],
+}
 
-fn navigation(active: &str) -> String {
-    let storage_link = if cfg!(feature = "s3-free") {
-        r#"<a href="/odmen/storage/s3">Хранилище S3</a>"#
-    } else {
-        ""
-    };
-    let template = if active == "/odmen" {
-        DASHBOARD_NAV
-    } else {
-        NAV
-    };
-    let nav = template.replace("<!--S3_ADMIN_LINK-->", storage_link);
-    // Compare complete anchors; do not infer access from the URL or role labels.
-    let anchor = format!(r#"<a href="{active}">"#);
-    let current = if active == "/odmen" {
-        "page"
-    } else {
-        "location"
-    };
-    nav.replace(
-        &anchor,
-        &format!(r#"<a href="{active}" aria-current="{current}">"#),
+const GROUPS: &[NavGroup] = &[
+    NavGroup {
+        title: "Модерация",
+        icon: "M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11Z M9 12l2 2 4-4",
+        links: &[
+            ("/moderation/books/registrations", "Регистрация книг"),
+            ("/moderation/covers", "Обложки книг"),
+            ("/moderation/books/deletions", "Удаление книг"),
+            ("/moderation/books/control", "Контроль книг"),
+            ("/moderation/layers/covers", "Обложки пакетов"),
+            ("/moderation/books/alerts", "Сигналы ожидания"),
+            ("/moderation/books/reviews", "Журнал решений"),
+        ],
+    },
+    NavGroup {
+        title: "Пользователи",
+        icon: "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2 M9 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8 M22 21v-2a4 4 0 0 0-3-3.87 M16 3.13a4 4 0 0 1 0 7.75",
+        links: &[
+            ("/odmen/support", "Поддержка"),
+            ("/odmen/mail", "Личные сообщения"),
+            ("/odmen/security/sessions", "Сеансы пользователей"),
+        ],
+    },
+    NavGroup {
+        title: "Книги и финансы",
+        icon: "M3 5h16a2 2 0 0 1 2 2v12H5a2 2 0 0 1-2-2V5Z M3 9h18 M15 14h2",
+        links: &[
+            ("/odmen/finance/refunds", "Возвраты"),
+            ("/odmen/finance/payouts", "Заявки на резерв"),
+        ],
+    },
+    NavGroup {
+        title: "Продвижение",
+        icon: "M3 17l6-6 4 4 8-8 M15 7h6v6",
+        links: &[
+            ("/odmen/recommendations", "Рекомендации"),
+            ("/odmen/promotion/editorial", "Редакционное продвижение"),
+            ("/odmen/promotion/home", "Настройки книжной витрины"),
+            ("/odmen/surprises", "Сюрпризы"),
+        ],
+    },
+    NavGroup {
+        title: "Аналитика",
+        icon: "M3 3v18h18 M8 16v-4 M13 16V8 M18 16V5",
+        links: &[
+            ("/odmen/audience", "Аудитория"),
+            ("/odmen/audience/reading", "Чтение книг"),
+        ],
+    },
+    NavGroup {
+        title: "Инфраструктура и безопасность",
+        icon: "M4 3h16v7H4z M4 14h16v7H4z M8 6.5h.01 M8 17.5h.01 M12 6.5h5 M12 17.5h5",
+        links: &[
+            ("/odmen/system-mail", "Системная почта"),
+            ("/odmen/security/traffic", "Активность запросов"),
+            ("/odmen/storage/s3", "Хранилище S3"),
+        ],
+    },
+];
+
+fn icon(path: &str) -> String {
+    format!(
+        r#"<svg class="admin-shell__nav-icon" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="{path}"/></svg>"#
     )
+}
+
+fn visible_route(route: &str) -> bool {
+    route != "/odmen/storage/s3" || cfg!(feature = "s3-free")
+}
+
+fn section_title(active: &str) -> &'static str {
+    GROUPS
+        .iter()
+        .flat_map(|group| group.links.iter())
+        .find(|(route, _)| *route == active)
+        .map_or("Администрирование", |(_, title)| *title)
+}
+
+fn nav_link(html: &mut String, route: &str, title: &str, active: &str) {
+    let current = if route != active {
+        ""
+    } else if route == "/odmen" {
+        r#" aria-current="page""#
+    } else {
+        r#" aria-current="location""#
+    };
+    write!(html, r#"<a href="{route}"{current}>{title}</a>"#).expect("static admin link");
+}
+
+fn navigation(active: &str, counts: &AttentionCounts) -> String {
+    let mut html = String::from(
+        r#"<nav id="admin-workspace-nav" class="admin-shell__nav" aria-label="Разделы администрирования"><div class="admin-shell__brand">TOR <span>Администрирование</span></div>"#,
+    );
+    nav_link(&mut html, "/odmen", "Администрирование", active);
+    for group in GROUPS {
+        let open = if group.links.iter().any(|(route, _)| *route == active) {
+            " open"
+        } else {
+            ""
+        };
+        write!(
+            html,
+            r#"<details class="admin-shell__nav-group"{open}><summary class="admin-shell__nav-title">{}<span>{}</span></summary><div class="admin-shell__nav-items">"#,
+            icon(group.icon),
+            group.title
+        )
+        .expect("static admin group");
+        for (route, title) in group.links {
+            if visible_route(route) {
+                let count = match *route {
+                    "/moderation/books/registrations" => counts.registrations,
+                    "/moderation/covers" => counts.covers,
+                    "/moderation/books/deletions" => counts.deletions,
+                    _ => None,
+                };
+                if let Some(count) = count {
+                    let current = if *route == active {
+                        r#" aria-current="location""#
+                    } else {
+                        ""
+                    };
+                    write!(
+                        html,
+                        r#"<a href="{route}"{current}><span>{title}</span><span class="admin-shell__nav-count" data-queue-count="{count}">{count}</span></a>"#
+                    )
+                    .expect("static admin queue link");
+                } else {
+                    nav_link(&mut html, route, title, active);
+                }
+            }
+        }
+        html.push_str("</div></details>");
+    }
+    html.push_str(r#"<div class="admin-shell__nav-footer">"#);
+    nav_link(&mut html, "/me", "Личный кабинет", active);
+    html.push_str("</div></nav>");
+    html
 }
 
 fn version_markup(sha: Option<&str>) -> String {
@@ -107,52 +159,67 @@ fn version_markup(sha: Option<&str>) -> String {
     }
 }
 
-pub(crate) fn landing(pending_covers: Option<i64>) -> String {
-    let nav = navigation("/odmen");
-    let version = version_markup(crate::release_version::git_sha());
-    let covers = pending_covers.map_or_else(|| "Нет данных".to_owned(), |count| count.to_string());
+#[derive(Default)]
+pub(crate) struct AttentionCounts {
+    pub covers: Option<i64>,
+    pub registrations: Option<i64>,
+    pub deletions: Option<i64>,
+}
+
+fn count_markup(value: Option<i64>) -> String {
+    let count = value.map_or_else(|| "Нет данных".to_owned(), |count| count.to_string());
     format!(
-        r#"<section class="admin-shell admin-shell--landing"><div class="container">
-        <header class="ui-page-header"><div class="ui-page-header__content">
+        r#"<p class="admin-dashboard-count" data-attention-known="{}">{count}</p>"#,
+        value.is_some()
+    )
+}
+
+pub(crate) fn landing(counts: AttentionCounts) -> String {
+    let version = version_markup(crate::release_version::git_sha());
+    let covers = count_markup(counts.covers);
+    let registrations = count_markup(counts.registrations);
+    let deletions = count_markup(counts.deletions);
+    let content = format!(
+        r#"<header class="ui-page-header admin-dashboard-header"><div class="ui-page-header__content">
         <h1 class="ui-page-header__title">Администрирование TOR</h1>
-        <p class="ui-page-header__text">Управление площадкой. Доступ разрешён только действующему администратору.</p>
+        <p class="ui-page-header__text">Обзор платформы и рабочие очереди.</p>
         {version}</div></header><section class="admin-dashboard-attention" aria-label="Требует внимания">
         <h2>Требует внимания</h2>
         <div class="admin-dashboard-attention__grid">
         <article class="book-section-card" data-testid="admin-attention-covers">
-        <h3>Обложки на проверке</h3><p class="admin-dashboard-count" data-attention-known="{}">{covers}</p>
+        <h3>Обложки на проверке</h3>{covers}
         <a class="ui-button" href="/moderation/covers">Открыть очередь обложек</a></article>
-        <article class="book-section-card"><h3>Новые книги</h3><p>Список заявок в очереди</p><a class="ui-button" href="/moderation/books/registrations">Рассмотреть заявки</a></article>
-        <article class="book-section-card"><h3>Удаление книг</h3><p>Проверка ожидающих решений</p><a class="ui-button" href="/moderation/books/deletions">Проверить заявки на удаление</a></article>
+        <article class="book-section-card" data-testid="admin-attention-registrations"><h3>Новые книги</h3>{registrations}<a class="ui-button" href="/moderation/books/registrations">Рассмотреть заявки</a></article>
+        <article class="book-section-card" data-testid="admin-attention-deletions"><h3>Удаление книг</h3>{deletions}<a class="ui-button" href="/moderation/books/deletions">Проверить заявки на удаление</a></article>
         <article class="book-section-card"><h3>Обращения</h3><p>Статусы в списке поддержки</p><a class="ui-button" href="/odmen/support">Перейти к обращениям</a></article>
-        </div></section><h2 class="admin-dashboard-sections-title">Рабочие направления</h2>{nav}</div></section>"#,
-        pending_covers.is_some()
-    )
+        </div></section>
+        <section class="admin-dashboard-attention" aria-label="Диагностика">
+        <h2>Диагностика и безопасность</h2>
+        <div class="admin-dashboard-shortcuts">
+        <a href="/odmen/security/traffic">Активность запросов <span>Счётчики процесса</span></a>
+        <a href="/odmen/system-mail">Системная почта <span>Доставка и настройки</span></a>
+        <a href="/odmen/security/sessions">Сеансы пользователей <span>Проверка и отзыв</span></a>
+        </div></section>"#
+    );
+    render_shell("/odmen", &content, true, &counts)
 }
 
 /// `active` is a trusted section route selected by the authorized handler.
 /// `content` is existing server-rendered, escaped page markup, not raw user text.
 pub(crate) fn render(active: &str, content: &str) -> String {
-    let nav = navigation(active);
-    let title = match active {
-        "/odmen" => "Администрирование",
-        "/me" => "Личный кабинет",
-        "/odmen/audience" => "Аудитория",
-        "/odmen/promotion/editorial" => "Редакционное продвижение",
-        "/odmen/promotion/home" => "Настройки книжной витрины",
-        "/odmen/recommendations" => "Рекомендации",
-        "/odmen/surprises" => "Сюрпризы",
-        "/odmen/mail" => "Личные сообщения",
-        "/odmen/system-mail" => "Системная почта",
-        "/odmen/support" => "Поддержка",
-        "/odmen/security/sessions" => "Сеансы пользователей",
-        "/odmen/security/traffic" => "Активность запросов",
-        "/odmen/finance/refunds" => "Возвраты",
-        "/odmen/storage/s3" => "Хранилище S3",
-        _ => "Администрирование",
+    render_shell(active, content, false, &AttentionCounts::default())
+}
+
+fn render_shell(active: &str, content: &str, landing: bool, counts: &AttentionCounts) -> String {
+    let nav = navigation(active, counts);
+    let title = section_title(active);
+    let class = if landing {
+        "admin-shell admin-shell--landing"
+    } else {
+        "admin-shell"
     };
     format!(
-        r#"<section class="admin-shell"><div class="container admin-shell__layout">
+        r#"<section class="{class}"><div class="container admin-shell__layout">
         <div class="admin-shell__navigation">
         <input class="workspace-nav-toggle__input" type="checkbox" id="admin-workspace-nav-toggle" aria-label="Разделы администрирования" aria-controls="admin-workspace-nav">
         <label class="workspace-nav-toggle__label" for="admin-workspace-nav-toggle">
@@ -160,6 +227,44 @@ pub(crate) fn render(active: &str, content: &str) -> String {
         </label>{nav}</div><div class="admin-shell__content">{content}</div>
         </div></section>"#
     )
+}
+
+/// The caller must pass the administrator flag from the verified session,
+/// never from a URL, form field, or the presence of a moderator role.
+pub(crate) fn moderation_layout(
+    administrator: bool,
+    active: &str,
+    title: &str,
+    description: &str,
+    content: &str,
+) -> axum::response::Html<String> {
+    moderation_layout_with_counts(
+        administrator,
+        active,
+        title,
+        description,
+        content,
+        AttentionCounts::default(),
+    )
+}
+
+pub(crate) fn moderation_layout_with_counts(
+    administrator: bool,
+    active: &str,
+    title: &str,
+    description: &str,
+    content: &str,
+    counts: AttentionCounts,
+) -> axum::response::Html<String> {
+    if administrator {
+        super::layout(
+            title,
+            description,
+            &render_shell(active, content, false, &counts),
+        )
+    } else {
+        super::layout(title, description, content)
+    }
 }
 
 /// Shared layout for authorized audience and exposure reports.
@@ -188,16 +293,31 @@ mod tests {
         let unknown = version_markup(None);
         assert!(unknown.contains("сборка не определена"));
         assert!(!unknown.contains("data-build-sha"));
-        assert!(landing(None).contains("data-testid=\"admin-release-version\""));
+        assert!(
+            landing(AttentionCounts::default()).contains("data-testid=\"admin-release-version\"")
+        );
     }
 
     #[test]
     fn landing_distinguishes_known_zero_from_unavailable() {
-        let known = landing(Some(0));
+        let known = landing(AttentionCounts {
+            covers: Some(0),
+            registrations: Some(4),
+            deletions: Some(2),
+        });
         assert!(known.contains(r#"data-attention-known="true">0</p>"#));
-        let unknown = landing(None);
+        let unknown = landing(AttentionCounts::default());
         assert!(unknown.contains(r#"data-attention-known="false">Нет данных</p>"#));
-        let nonzero = landing(Some(17));
+        assert!(known.contains(r#"data-attention-known="true">4</p>"#));
+        assert!(known.contains(r#"data-attention-known="true">2</p>"#));
+        assert_eq!(
+            unknown.matches(r#"data-attention-known="false""#).count(),
+            3
+        );
+        let nonzero = landing(AttentionCounts {
+            covers: Some(17),
+            ..AttentionCounts::default()
+        });
         assert!(nonzero.contains(r#"data-attention-known="true">17</p>"#));
         assert!(unknown.contains("Требует внимания"));
         assert!(unknown.contains("/odmen/finance/payouts"));
@@ -206,11 +326,60 @@ mod tests {
     }
 
     #[test]
+    fn moderation_navigation_uses_only_known_queue_counts() {
+        let counts = AttentionCounts {
+            registrations: Some(12),
+            covers: Some(0),
+            deletions: None,
+        };
+        let html = navigation("/moderation/covers", &counts);
+        assert!(html.contains(r#"data-queue-count="12">12</span>"#));
+        assert!(html.contains(r#"data-queue-count="0">0</span>"#));
+        assert_eq!(html.matches("data-queue-count=").count(), 2);
+        assert_eq!(html.matches("aria-current=").count(), 1);
+    }
+
+    #[test]
     fn traffic_page_has_a_unique_current_section() {
         let html = render("/odmen/security/traffic", "<h1>Fixture</h1>");
         assert_eq!(html.matches("aria-current=").count(), 1);
         assert!(html.contains(r#"href="/odmen/security/traffic" aria-current="location""#));
-        assert!(landing(None).contains(r#"href="/odmen/security/traffic""#));
+        assert!(landing(AttentionCounts::default()).contains(r#"href="/odmen/security/traffic""#));
+    }
+
+    #[test]
+    fn shared_navigation_keeps_all_existing_destinations_and_opens_active_group() {
+        let overview = navigation("/odmen", &AttentionCounts::default());
+        assert_eq!(overview.matches("<details ").count(), GROUPS.len());
+        assert!(!overview.contains(r#"class="admin-shell__nav-group" open"#));
+        for group in GROUPS {
+            for (route, _) in group.links {
+                if !visible_route(route) {
+                    continue;
+                }
+                let destination = format!(r#"href="{route}""#);
+                assert_eq!(overview.matches(&destination).count(), 1);
+                let current = navigation(route, &AttentionCounts::default());
+                assert_eq!(current.matches("aria-current=").count(), 1);
+                assert_eq!(
+                    current
+                        .matches(r#"class="admin-shell__nav-group" open"#)
+                        .count(),
+                    1
+                );
+                assert!(current.contains(&format!(r#"{destination} aria-current="location""#)));
+            }
+        }
+    }
+
+    #[test]
+    fn moderator_layout_does_not_expose_administrator_navigation() {
+        let route = "/moderation/books/registrations";
+        let moderator = moderation_layout(false, route, "Test", "Test", "<h1>Queue</h1>").0;
+        assert!(!moderator.contains("admin-workspace-nav"));
+        let admin = moderation_layout(true, route, "Test", "Test", "<h1>Queue</h1>").0;
+        assert!(admin.contains(r#"href="/moderation/books/registrations" aria-current="location""#));
+        assert!(admin.contains("admin-workspace-nav"));
     }
 
     #[test]
@@ -222,12 +391,19 @@ mod tests {
         assert!(html.contains("<h1>Fixture</h1>"));
         assert!(html.contains(r#"aria-controls="admin-workspace-nav""#));
         assert!(html.contains(r#"class="workspace-nav-toggle__current">Личные сообщения"#));
-        assert!(!landing(None).contains("workspace-nav-toggle__input"));
+        assert!(landing(AttentionCounts::default()).contains("workspace-nav-toggle__input"));
+        assert!(!landing(AttentionCounts::default()).contains("Рабочие направления"));
+        assert!(html.contains(r#"<details class="admin-shell__nav-group" open>"#));
         assert_eq!(
             html.contains(r#"href="/odmen/storage/s3""#),
             cfg!(feature = "s3-free")
         );
         assert!(!html.contains("<script"));
-        assert_eq!(landing(None).matches("aria-current=").count(), 1);
+        assert_eq!(
+            landing(AttentionCounts::default())
+                .matches("aria-current=")
+                .count(),
+            1
+        );
     }
 }

@@ -6,9 +6,12 @@
 <meta name="robots" content="noindex,nofollow,noarchive">
 <title>TOR — диагностика запроса</title>
 <style>
-:root{color-scheme:light dark;font-family:system-ui,-apple-system,sans-serif}
+:root{color-scheme:light dark;font-family:system-ui,-apple-system,sans-serif;scrollbar-gutter:stable;--tor-shell-max:1344px;--tor-shell-gutter:20px}
+@supports not (scrollbar-gutter:stable){html{overflow-y:scroll}}
+@media(max-width:640px){:root{--tor-shell-gutter:14px}}
 body{margin:0;background:#f3f5f7;color:#18222c}
-main{max-width:840px;margin:3rem auto;padding:0 1.4rem}
+/* Keep this isolated operator document on the shared outer-width contract without loading public assets. */
+main{box-sizing:border-box;width:min(var(--tor-shell-max),calc(100% - var(--tor-shell-gutter) - var(--tor-shell-gutter)));margin:2.5rem auto}
 h1{font-size:1.65rem;margin-bottom:.5rem}
 p{line-height:1.5}
 .card{background:white;padding:1.25rem 1.5rem;border:1px solid #d5dfe5;border-radius:10px;margin:1.1rem 0}
@@ -26,7 +29,7 @@ pre{white-space:pre-wrap}
 .trace-interval{fill:#194e75}
 nav a{color:#1b5780}
 @media(max-width:480px){
-main{margin:1.75rem auto;padding:0 .9rem}
+main{margin:1.75rem auto}
 .card{padding:1rem}
 dl{grid-template-columns:minmax(0,1fr);gap:.25rem}
 dd+dt{margin-top:.55rem}
@@ -43,7 +46,7 @@ nav a{color:#8fc8f2}
 }
 </style>
 </head>
-<body>
+<body class="operator-standalone">
 <main>
 <header>
 <nav aria-label="Навигация диагностики"><a href="/ops/overview">Общая сводка</a></nav>

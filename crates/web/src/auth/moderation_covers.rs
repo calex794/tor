@@ -5,7 +5,7 @@ use crate::{auth_cookies::private_response, pages};
 use axum::{
     extract::{DefaultBodyLimit, Form, Path, Query, State},
     http::{header, HeaderMap, HeaderValue, StatusCode},
-    response::{Html, Redirect, Response},
+    response::{Redirect, Response},
     routing::{get, post},
     Router,
 };
@@ -110,6 +110,15 @@ fn queue_body(
             "Замена обложки"
         };
         let title = pages::escape_html(&item.title);
+        if !item.can_review {
+            write!(
+                cards,
+                r#"<article class="admin-record"><h2>{title}</h2><p>Книга #{} · {label} · Кандидат #{}</p><p>Это ваша заявка. Её должен рассмотреть другой модератор.</p></article>"#,
+                item.book_id, item.id
+            )
+            .expect("String");
+            continue;
+        }
         write!(
             cards,
             r#"<article class="admin-record"><h2>{title}</h2>
@@ -160,11 +169,8 @@ fn queue_body(
         )
         .expect("String");
     }
-    pages::layout(
-        "Модерация обложек",
-        "Закрытая очередь первой обложки и замен.",
-        &format!(
-            r#"<section class="me-page moderation-workspace"><div class="container">
+    format!(
+        r#"<section class="me-page moderation-workspace"><div class="container">
               <h1>Модерация книг</h1>
               <nav class="moderation-queues" aria-label="Очереди модератора">
                 <a href="/moderation/books/registrations">Регистрация ({registration_count})</a>
@@ -206,9 +212,7 @@ fn queue_body(
               </form>
               <p>Обработанное изображение не становится публичным без отдельного решения.</p>
               {cards}</div></section>"#
-        ),
     )
-    .0
 }
 
 pub(super) async fn page(
@@ -219,12 +223,12 @@ pub(super) async fn page(
     let Some(digest) = session(&state, &headers) else {
         return deny(StatusCode::UNAUTHORIZED);
     };
-    match state.accounts.session_actor(&digest).await {
-        Ok(Some(actor)) if actor.moderator || actor.administrator => {}
+    let administrator = match state.accounts.session_actor(&digest).await {
+        Ok(Some(actor)) if actor.moderator || actor.administrator => actor.administrator,
         Ok(Some(_)) => return deny(StatusCode::FORBIDDEN),
         Ok(None) => return deny(StatusCode::UNAUTHORIZED),
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
-    }
+    };
     let repo = PgCoverReview::new(state.accounts.pool().clone());
     let count = match repo.pending_count(&digest).await {
         Ok(count) => count,
@@ -261,20 +265,32 @@ pub(super) async fn page(
         Err(error) => return deny(error_code(error)),
     };
     let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
+    let content = queue_body(
+        &items,
+        count,
+        &pages::escape_html(&csrf),
+        registration_count,
+        deletion_count,
+        CoverQueueFilters {
+            search: query.q.as_deref(),
+            kind: query.kind.as_deref(),
+            level: query.level.as_deref(),
+            wait: query.wait.as_deref(),
+        },
+    );
     let mut response = private_response(
-        Html(queue_body(
-            &items,
-            count,
-            &pages::escape_html(&csrf),
-            registration_count,
-            deletion_count,
-            CoverQueueFilters {
-                search: query.q.as_deref(),
-                kind: query.kind.as_deref(),
-                level: query.level.as_deref(),
-                wait: query.wait.as_deref(),
+        pages::admin_shell::moderation_layout_with_counts(
+            administrator,
+            "/moderation/covers",
+            "Модерация обложек",
+            "Закрытая очередь первой обложки и замен.",
+            &content,
+            pages::admin_shell::AttentionCounts {
+                registrations: Some(registration_count),
+                covers: Some(count),
+                deletions: Some(deletion_count),
             },
-        )),
+        ),
         &cookies,
     );
     response.headers_mut().insert(
@@ -483,12 +499,12 @@ pub(super) async fn history(
     let Some(digest) = session(&state, &headers) else {
         return deny(StatusCode::UNAUTHORIZED);
     };
-    match state.accounts.session_actor(&digest).await {
-        Ok(Some(actor)) if actor.moderator || actor.administrator => {}
+    let administrator = match state.accounts.session_actor(&digest).await {
+        Ok(Some(actor)) if actor.moderator || actor.administrator => actor.administrator,
         Ok(Some(_)) => return deny(StatusCode::FORBIDDEN),
         Ok(None) => return deny(StatusCode::UNAUTHORIZED),
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
-    }
+    };
     let repo = PgCoverReview::new(state.accounts.pool().clone());
     let rows = match repo.private_history(&digest, book_id).await {
         Ok(rows) => rows,
@@ -529,7 +545,9 @@ pub(super) async fn history(
         )
         .expect("String");
     }
-    let html = pages::layout(
+    let html = pages::admin_shell::moderation_layout(
+        administrator,
+        "/moderation/covers",
         "История обложек",
         "Доступно только модерации сайта.",
         &format!(
@@ -543,47 +561,4 @@ pub(super) async fn history(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn cover_queue_escapes_titles_and_never_leaks_s3_keys() {
-        let rows = vec![PendingCoverReview {
-            id: 9,
-            book_id: 2,
-            title: "<script>bad</script>".into(),
-            job_id: 38,
-            submitted_by_user_id: 13,
-            expected_slot_revision: 0,
-        }];
-        let html = queue_body(
-            &rows,
-            1,
-            "csrf",
-            2,
-            3,
-            CoverQueueFilters {
-                search: None,
-                kind: None,
-                level: None,
-                wait: None,
-            },
-        );
-        assert!(html.contains("&lt;script&gt;bad&lt;/script&gt;"));
-        assert!(!html.contains("<script>"));
-        assert!(html.contains("/moderation/covers/9/preview"));
-        assert!(html.contains("Первая обложка"));
-        assert!(html.contains("moderation-review-confirm"));
-        assert!(html.contains("name=\"kind\""));
-        assert!(html.contains("name=\"level\""));
-        assert!(html.contains("name=\"wait\""));
-        assert!(html.contains("Регистрация (2)"));
-        assert!(html.contains("Удаление (3)"));
-        assert!(!html.contains("staging/covers/"));
-        let response = private_response(Html(html), &[]);
-        assert_eq!(
-            response.headers()[axum::http::header::CONTENT_TYPE],
-            "text/html; charset=utf-8",
-            "moderator queue must render functional forms in Chromium"
-        );
-    }
-}
+mod tests;

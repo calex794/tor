@@ -147,6 +147,12 @@ jobs:
           path: ${{ runner.temp }}/tor-paid-reader-visual/*.png
           if-no-files-found: warn
           retention-days: 14
+      - name: Report measured UI shell geometry
+        if: always()
+        run: |
+          if test -f "$RUNNER_TEMP/tor-shell-audit.log"; then
+            cat "$RUNNER_TEMP/tor-shell-audit.log"
+          fi
       - name: MinIO diagnostics without signed credentials
         if: failure()
         run: tail -n 80 "$RUNNER_TEMP/tor-paid-minio.log" || true

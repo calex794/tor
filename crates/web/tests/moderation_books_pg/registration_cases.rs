@@ -153,6 +153,58 @@ async fn initial_book_registration_requires_site_approval_and_keeps_private_revi
     })
     .await
     .expect("deactivate the fixture moderator role");
+    // The owner with a live administrator role can review their own registration.
+    // Use a separate Book so the independent-reviewer assertions remain intact.
+    let own_book: i64 = pg(
+        &url,
+        &format!(
+            "INSERT INTO books
+             (source_identity,target_language,title,visibility,visibility_status,
+              registration_requires_review,owner_user_id,access_level)
+             VALUES('ci:mod-reg-own:{nonce}','ru','Admin own book',
+                    'draft','pending_moderation',true,{admin},'basic')
+             RETURNING id"
+        ),
+    )
+    .parse()
+    .unwrap();
+    let own_path = format!("/moderation/books/{own_book}/registration");
+    let own_page = html(
+        request(
+            &app,
+            "GET",
+            &format!("{queue_path}?q={own_book}"),
+            &admin_cookie,
+            ORIGIN,
+            "",
+        )
+        .await,
+    )
+    .await;
+    assert!(own_page.contains(&format!("action=\"{own_path}\"")));
+    assert!(!own_page.contains("Заявку должен рассмотреть другой модератор"));
+    assert_eq!(
+        request(
+            &app,
+            "POST",
+            &own_path,
+            &admin_cookie,
+            ORIGIN,
+            &format!("{body}&confirmed=yes"),
+        )
+        .await
+        .status(),
+        StatusCode::SEE_OTHER
+    );
+    assert_eq!(
+        pg(
+            &url,
+            &format!(
+                "SELECT reviewer_user_id || ':' || outcome FROM book_registration_decisions WHERE book_id={own_book}"
+            )
+        ),
+        format!("{admin}:approved")
+    );
     let queue = request(&app, "GET", queue_path, &admin_cookie, ORIGIN, "").await;
     assert_eq!(queue.status(), StatusCode::OK);
     assert_eq!(queue.headers()[header::CACHE_CONTROL], "no-store");

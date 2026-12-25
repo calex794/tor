@@ -103,6 +103,7 @@ async function referralStats(page) {
       form: { csrf_token: 'invalid' },
     });
     assert(invalid.status() === 403, 'CSRF bypassed for referral creation');
+    await require('./ui_shell_audit.cjs').measureRegisteredCapture(first, 'referrals-owner-desktop.png');
     if (manualVisualReviewEnabled()) await first.screenshot({
       path: path.join(out, 'referrals-owner-desktop.png'), fullPage: true,
     });
@@ -216,6 +217,7 @@ async function referralStats(page) {
     }));
     assert(sizes.content <= sizes.viewport + 1 && sizes.body <= sizes.viewport + 1,
       'referral dashboard overflows mobile viewport: ' + JSON.stringify(sizes));
+    await require('./ui_shell_audit.cjs').measureRegisteredCapture(first, 'referrals-owner-mobile.png');
     if (manualVisualReviewEnabled()) await first.screenshot({
       path: path.join(out, 'referrals-owner-mobile.png'), fullPage: true,
     });

@@ -9,7 +9,7 @@ import subprocess
 import tempfile
 import time
 
-from edge_governance import HOST, HTTP, PROXY, ROOT, candidate, topology
+from edge_governance import HOST, HTTP, PROXY, ROOT, MANAGED, candidate, topology
 from edge_log_window import parse_record
 from adopt_edge_vhost import directives, parse
 
@@ -75,13 +75,22 @@ def check_edge_runtime():
             http_port = unused_port()
         log = root / "access.log"
         selection = root / "selection.log"
-        proxy = (ROOT / "ops/edge/nginx-proxy.conf").read_text()
+        # Test the actual signed, installed composite includes, not an
+        # extra test-only perimeter layered over the production bundle.
+        for name in ("nginx-http.conf", "nginx-proxy.conf"):
+            expected = ((ROOT / "ops/edge" / name).read_bytes() + b"\n"
+                        + (ROOT / "ops/fallback" / name).read_bytes())
+            if (Path(MANAGED) / name).read_bytes() != expected:
+                raise AssertionError("installed signed perimeter differs from checkout")
+        proxy = (Path(MANAGED) / "nginx-proxy.conf").read_text()
         (root / "proxy.conf").write_text(
             proxy.replace("/var/log/nginx/tor-edge.log", str(log))
+            .replace("/var/log/nginx/tor-security.log", str(root / "security.log"))
             + f"\naccess_log {selection} vm_selection;\n")
         site = isolated_listeners(site, http_port, port)
-        site = (site.replace(HTTP, str(ROOT / "ops/edge/nginx-http.conf"))
-                .replace(PROXY, str(root / "proxy.conf")))
+        site = (site.replace(f"include {HTTP};\n", "")
+                .replace(f"include {PROXY};\n        ", "")
+                .replace(f"{MANAGED}/nginx-proxy.conf", str(root / "proxy.conf")))
         config = root / "nginx.conf"
         config.write_text(f"""
 worker_processes 1;

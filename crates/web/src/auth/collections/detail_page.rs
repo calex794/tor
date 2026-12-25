@@ -45,8 +45,7 @@ pub(super) fn detail_html(
         None => String::new(),
     };
     let mut html = format!(
-        r#"<section class="section tor-public-surface tor-collection"><div class="container">
-        <nav class="tor-public-breadcrumbs" aria-label="Навигация"><a href="/collections">Все подборки</a></nav>
+        r#"<nav class="tor-public-breadcrumbs" aria-label="Навигация"><a href="/collections">Все подборки</a></nav>
         <header class="tor-public-hero"><div class="tor-public-fan" aria-hidden="true">{fan}</div>
         <div class="tor-public-heading"><p class="tor-public-kicker">{visibility}</p>
         <h1>{title}</h1><p class="tor-public-description">{description}</p>
@@ -233,6 +232,16 @@ pub(super) fn detail_html(
         }
         html.push_str("</ul></section>");
     }
-    html.push_str("</div></section>");
-    html
+    if data.viewer_is_owner {
+        crate::pages::account_workspace(
+            "/collections/detail",
+            csrf,
+            "tor-public-surface tor-collection",
+            &html,
+        )
+    } else {
+        format!(
+            r#"<section class="section tor-public-surface tor-collection"><div class="container">{html}</div></section>"#
+        )
+    }
 }

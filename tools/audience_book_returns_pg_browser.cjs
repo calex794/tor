@@ -124,8 +124,7 @@ async function periods(page,days) {
     await privateResponse(await readerPage.goto(base+`/odmen/audience/returns?book_id=${first.book}&days=bad`),403);
     assert.equal(await readerPage.getByTestId('audience-book-returns-current').count(),0);
     await adminPage.goto(base+'/me');
-    await adminPage.locator('a[href="/odmen/audience"]').click();
-    await adminPage.waitForURL('**/odmen/audience');
+    await require('./admin_workspace_browser_helpers.cjs').openAudienceFromAccount(adminPage, base);
     const booksLink = adminPage.getByTestId('audience-books-link');
     assert.equal(await booksLink.getAttribute('href'), '/odmen/audience/books?days=7');
     await booksLink.click();

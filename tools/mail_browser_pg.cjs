@@ -480,12 +480,14 @@ module.exports = async (browser, base, out) => {
       assert.equal(await a.page.getByRole('button', { name: /Добавить в друзья|Принять в друзья|Отменить заявку|Отклонить заявку|Удалить из друзей/ }).count(), 0, 'blocked account has no friendship controls');
       assert.equal(await a.page.locator('[data-message-id]').count(), 50, 'blocked participants retain the latest history page');
       await a.page.locator('.mail-secondary-actions > summary').click();
+      await require('./ui_shell_audit.cjs').measureRegisteredCapture(a.page, `mail-blocked-${name}.png`);
       if (manualVisualReviewEnabled()) await a.page.screenshot({ path: path.join(out, `mail-blocked-${name}.png`), fullPage: true });
       await openThreadActions(b.page);
       await b.page.getByRole('button', { name: 'Снять мою блокировку', exact: true }).click();
       await b.page.waitForURL(base + conversation);
       await a.page.reload();
       assert.equal(await a.page.getByLabel('Ваше сообщение', { exact: true }).count(), 1);
+      await require('./ui_shell_audit.cjs').measureRegisteredCapture(a.page, `mail-conversation-${name}.png`);
       if (manualVisualReviewEnabled()) await a.page.screenshot({ path: path.join(out, `mail-conversation-${name}.png`), fullPage: true });
       const sizes = await a.page.evaluate(() => [document.documentElement.scrollWidth, innerWidth]);
       assert(sizes[0] <= sizes[1] + 1, 'mail page has no horizontal overflow');
@@ -584,6 +586,7 @@ module.exports = async (browser, base, out) => {
       assert.equal(await b.page.locator('.mail-message-body img').count(), 0,
         'HTML in group message never becomes an element');
       assert((await b.page.locator('.mail-message-body').innerText()).includes('<img src=x onerror=alert(1)>'));
+      await require('./ui_shell_audit.cjs').measureRegisteredCapture(a.page, 'mail-group-' + name + '.png');
       if (manualVisualReviewEnabled()) await a.page.screenshot({ path: path.join(out, 'mail-group-' + name + '.png'), fullPage: true });
       const groupSizes = await a.page.evaluate(() => [document.documentElement.scrollWidth, innerWidth]);
       assert(groupSizes[0] <= groupSizes[1] + 1, 'group page has no horizontal overflow');
@@ -633,7 +636,8 @@ module.exports = async (browser, base, out) => {
       // E-08: the actual recipient must discover and open the proposal through
       // the in-app notification, rather than knowing the transfer URL already.
       // The group title and private transcript must not enter the bell payload.
-      await c.page.locator('a[href="/notifications"]').first().click();
+      await c.page.locator('.site-account-menu__trigger').click();
+      await c.page.locator('#tor-account-menu a[href="/notifications"]').click();
       await c.page.waitForURL('**/notifications');
       const transferAlert = c.page.locator('[data-notification-kind="mail"]')
         .filter({ hasText: 'Предложение управлять группой' });
@@ -657,6 +661,7 @@ module.exports = async (browser, base, out) => {
         'notification cannot expose the private transcript');
       const transferAlertId = await transferAlert.getAttribute('data-notification-id');
       assert.match(transferAlertId, /^[1-9][0-9]*$/, 'transfer notification has a stable ID');
+      await require('./ui_shell_audit.cjs').measureRegisteredCapture(c.page, 'mail-transfer-notification-' + name + '.png');
       if (manualVisualReviewEnabled()) await c.page.screenshot({ path: path.join(out, 'mail-transfer-notification-' + name + '.png'),
         fullPage: true });
       await a.page.goto(base + '/notifications');

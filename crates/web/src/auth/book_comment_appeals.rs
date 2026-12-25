@@ -24,8 +24,7 @@ pub(super) async fn author_page(State(s): State<ShareState>, headers: HeaderMap)
     };
     let (csrf, cookies) = s.cookies.csrf_for_page(&headers);
     let mut body = String::from(
-        r#"<section class="section"><div class="container">
-        <h1>Обжалование скрытых комментариев</h1>
+        r#"<h1>Обжалование скрытых комментариев</h1>
         <p>Доступны только ваши комментарии к книгам, скрытые решением модератора сайта или администратора.
         Апелляцию рассматривает администратор, не принимавший исходное решение. Подача не восстанавливает комментарий автоматически.</p>
         <p><a href="/me/paid-comment-appeals">Апелляции по комментариям купленных глав</a> · <a href="/me/free-comment-appeals">Апелляции по бесплатным главам</a></p>"#,
@@ -49,8 +48,8 @@ pub(super) async fn author_page(State(s): State<ShareState>, headers: HeaderMap)
         ));
         body.push_str("</article>");
     }
-    body.push_str("</div></section>");
-    page("Апелляции по комментариям", &body, &cookies)
+    let content = crate::pages::account_workspace("/me/comment-appeals", &csrf, "", &body);
+    page("Апелляции по комментариям", &content, &cookies)
 }
 
 pub(super) async fn submit(

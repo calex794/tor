@@ -316,6 +316,7 @@ module.exports = async function captureAudit(context, base, out, name, width, he
         }));
         const slug = id.replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
         const filename = 'enot-' + fixture.replace(/^existing-/, '') + '-audit-' + name + '-' + slug + '.png';
+        await require('./ui_shell_audit.cjs').measureRegisteredCapture(page, filename);
         if (manualVisualReviewEnabled()) await page.screenshot({path:path.join(out,filename),fullPage:false,
           animations:'disabled',timeout:5000});
         console.log('ENOT_UI_CAPTURE ' + JSON.stringify({...record,http,result:manualVisualReviewEnabled()?'captured':'layout_checked',...(manualVisualReviewEnabled()?{filename}:{}),...layout}));

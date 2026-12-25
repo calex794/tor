@@ -5,7 +5,7 @@ use crate::{auth_cookies::private_response, pages};
 use axum::{
     extract::{Query, State},
     http::{HeaderMap, HeaderValue, StatusCode},
-    response::{Html, Response},
+    response::Response,
     routing::get,
     Router,
 };
@@ -79,11 +79,8 @@ fn render(rows: &[OverdueInboxItem]) -> String {
             )
         })
         .unwrap_or_default();
-    pages::layout(
-        "Служебные сигналы модерации",
-        "Закрытая очередь наблюдений о просроченных заявках модерации",
-        &format!(
-            r#"<section class="me-page moderation-workspace"><div class="container"><h1>Служебные сигналы модерации</h1>
+    format!(
+        r#"<section class="me-page moderation-workspace"><div class="container"><h1>Служебные сигналы модерации</h1>
               <nav class="moderation-queues" aria-label="Очереди модерации">
                 <a href="/moderation/books/registrations">Регистрация</a>
                 <a href="/moderation/covers">Обложки</a>
@@ -95,9 +92,7 @@ fn render(rows: &[OverdueInboxItem]) -> String {
                  разрешённых заявок не показывается.</p>
               <ul class="admin-record-list">{items}</ul>{next}
             </div></section>"#
-        ),
     )
-    .0
 }
 
 pub(super) async fn page(
@@ -109,12 +104,12 @@ pub(super) async fn page(
         return deny(StatusCode::UNAUTHORIZED);
     };
     let digest = session_token_digest(&token);
-    match state.accounts.session_actor(&digest).await {
-        Ok(Some(actor)) if actor.moderator || actor.administrator => {}
+    let administrator = match state.accounts.session_actor(&digest).await {
+        Ok(Some(actor)) if actor.moderator || actor.administrator => actor.administrator,
         Ok(Some(_)) => return deny(StatusCode::FORBIDDEN),
         Ok(None) => return deny(StatusCode::UNAUTHORIZED),
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
-    }
+    };
     let rows = match state
         .accounts
         .moderation_overdue_inbox(&digest, query.before)
@@ -127,7 +122,16 @@ pub(super) async fn page(
         Err(ModerationBooksError::Missing) => return deny(StatusCode::NOT_FOUND),
         Err(ModerationBooksError::Stale) => return deny(StatusCode::CONFLICT),
     };
-    let mut reply = private_response(Html(render(&rows)), &[]);
+    let mut reply = private_response(
+        pages::admin_shell::moderation_layout(
+            administrator,
+            "/moderation/books/alerts",
+            "Служебные сигналы модерации",
+            "Закрытая очередь наблюдений о просроченных заявках модерации",
+            &render(&rows),
+        ),
+        &[],
+    );
     reply.headers_mut().insert(
         "x-robots-tag",
         HeaderValue::from_static("noindex, nofollow"),

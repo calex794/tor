@@ -253,7 +253,7 @@ pub(super) async fn verify_public_import_append(app: &Router, accounts: &PgAccou
 
 // Same disposable test guard and psql path as B-04. The web crate does not
 // depend directly on SQLx; read-only evidence must not add that dependency.
-fn fixture_sql(sql: &str) -> String {
+pub(super) fn fixture_sql(sql: &str) -> String {
     let url = std::env::var("TEST_DATABASE_URL").expect("isolated PostgreSQL test URL");
     assert!(url.starts_with("postgresql://tor_app:") && url.ends_with("/tor_ci"));
     let result = std::process::Command::new("psql")

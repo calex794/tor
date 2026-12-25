@@ -48,6 +48,7 @@ module.exports=async function observed(page,response,id,out,name,width,height,ma
     const slug=id.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
     const filename='enot-observed-'+name+'-'+slug+'.png';
     await fs.mkdir(out,{recursive:true});
+    await require('./ui_shell_audit.cjs').measureRegisteredCapture(page, filename);
     if (manualVisualReviewEnabled()) await page.screenshot({path:path.join(out,filename),fullPage:false,
       mask,animations:'disabled',timeout:5000});
     console.log('ENOT_UI_CAPTURE '+JSON.stringify({...record,http:200,result:manualVisualReviewEnabled()?'captured':'layout_checked',...(manualVisualReviewEnabled()?{filename}:{}),...layout}));

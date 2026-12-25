@@ -128,6 +128,7 @@ async function reviewMatrix(page, width, surface, setting, modes, restore) {
       });
       assert.deepEqual(duplicates, [], label + ": duplicate rendered IDs");
       if (out) {
+        await require('./ui_shell_audit.cjs').measureRegisteredCapture(page, "tor-ui-matrix-" + label + ".png");
         if (manualVisualReviewEnabled()) await page.screenshot({
           path: path.join(out, "tor-ui-matrix-" + label + ".png"),
           fullPage: false, animations: "disabled"
@@ -179,6 +180,7 @@ async function reviewMatrix(page, width, surface, setting, modes, restore) {
       await noOverflow(page, width + ": home minimal");
       if (out && (width === 390 || width === 1440)) {
         await closeAppearancePicker(page, width + ": home screenshot");
+        await require('./ui_shell_audit.cjs').measureRegisteredCapture(page, "tor-ui-minimal-" + width + ".png");
         if (manualVisualReviewEnabled()) await page.screenshot({ path: path.join(out, "tor-ui-minimal-" + width + ".png"),
           fullPage: true });
       }
@@ -224,6 +226,7 @@ async function reviewMatrix(page, width, surface, setting, modes, restore) {
       assert((await page.locator("[data-tor-appearance]").getAttribute("open")) === null,
         width + ": Escape must close picker");
       if (out && (width === 390 || width === 1440)) {
+        await require('./ui_shell_audit.cjs').measureRegisteredCapture(page, "tor-ui-catalog-" + width + ".png");
         if (manualVisualReviewEnabled()) await page.screenshot({ path: path.join(out, "tor-ui-catalog-" + width + ".png"),
           fullPage: true });
       }
@@ -278,6 +281,7 @@ async function reviewMatrix(page, width, surface, setting, modes, restore) {
         await noOverflow(page, width + ": book " + style);
         if (out && (width === 390 || width === 1440)) {
           await closeAppearancePicker(page, width + "/" + style + ": book screenshot");
+          await require('./ui_shell_audit.cjs').measureRegisteredCapture(page, "tor-ui-book-" + style + "-" + width + ".png");
           if (manualVisualReviewEnabled()) await page.screenshot({
             path: path.join(out, "tor-ui-book-" + style + "-" + width + ".png"),
             fullPage: true

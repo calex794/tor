@@ -5,7 +5,7 @@ use crate::{auth_cookies::private_response, pages};
 use axum::{
     extract::{Form, Path, Query, State},
     http::{HeaderMap, HeaderValue, StatusCode},
-    response::{Html, Redirect, Response},
+    response::{Redirect, Response},
     routing::{get, post},
     Router,
 };
@@ -186,11 +186,8 @@ fn render(rows: &[ModerationBook], csrf: &str) -> String {
         )
         .expect("String");
     }
-    pages::layout(
-        "Модерация книг",
-        "Контроль видимости и удержаний без изменения публикации и покупок.",
-        &format!(
-            r#"<section class="me-page moderation-workspace"><div class="container">
+    format!(
+        r#"<section class="me-page moderation-workspace"><div class="container">
               <h1>Контроль книг модератором</h1>
               <nav class="moderation-queues" aria-label="Очереди модератора">
                 <a href="/moderation/books/registrations">Регистрация</a>
@@ -207,9 +204,7 @@ fn render(rows: &[ModerationBook], csrf: &str) -> String {
               <p>Удержание не меняет авторскую публикацию и не создаёт
               административное право на платные главы.</p>
               {list}</div></section>"#
-        ),
     )
-    .0
 }
 
 /// Open the workbench on real requests, never on emergency controls.
@@ -246,18 +241,28 @@ pub(super) async fn page(
         return deny(StatusCode::UNAUTHORIZED);
     };
     let digest = session_token_digest(&token);
-    match state.accounts.session_actor(&digest).await {
-        Ok(Some(actor)) if actor.moderator || actor.administrator => {}
+    let administrator = match state.accounts.session_actor(&digest).await {
+        Ok(Some(actor)) if actor.moderator || actor.administrator => actor.administrator,
         Ok(Some(_)) => return deny(StatusCode::FORBIDDEN),
         Ok(None) => return deny(StatusCode::UNAUTHORIZED),
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
-    }
+    };
     let rows = match state.accounts.moderation_books(&digest, query.before).await {
         Ok(rows) => rows,
         Err(error) => return deny(error_code(error)),
     };
     let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
-    let mut response = private_response(Html(render(&rows, &pages::escape_html(&csrf))), &cookies);
+    let content = render(&rows, &pages::escape_html(&csrf));
+    let mut response = private_response(
+        pages::admin_shell::moderation_layout(
+            administrator,
+            "/moderation/books/control",
+            "Модерация книг",
+            "Контроль видимости и удержаний без изменения публикации и покупок.",
+            &content,
+        ),
+        &cookies,
+    );
     response.headers_mut().insert(
         "x-robots-tag",
         HeaderValue::from_static("noindex, nofollow"),
@@ -340,12 +345,12 @@ pub(super) async fn deletion_queue(
         return deny(StatusCode::UNAUTHORIZED);
     };
     let digest = session_token_digest(&token);
-    match state.accounts.session_actor(&digest).await {
-        Ok(Some(actor)) if actor.moderator || actor.administrator => {}
+    let administrator = match state.accounts.session_actor(&digest).await {
+        Ok(Some(actor)) if actor.moderator || actor.administrator => actor.administrator,
         Ok(Some(_)) => return deny(StatusCode::FORBIDDEN),
         Ok(None) => return deny(StatusCode::UNAUTHORIZED),
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
-    }
+    };
     let registration_count = match state
         .accounts
         .moderation_registration_pending_count(&digest)
@@ -386,19 +391,31 @@ pub(super) async fn deletion_queue(
         Err(error) => return deny(error_code(error)),
     };
     let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
+    let content = render_deletion_queue(
+        &rows,
+        &csrf,
+        registration_count,
+        cover_count,
+        deletion_count,
+        DeletionQueueFilters {
+            search: query.q.as_deref(),
+            level: query.level.as_deref(),
+            wait: query.wait.as_deref(),
+        },
+    );
     let mut response = private_response(
-        Html(render_deletion_queue(
-            &rows,
-            &csrf,
-            registration_count,
-            cover_count,
-            deletion_count,
-            DeletionQueueFilters {
-                search: query.q.as_deref(),
-                level: query.level.as_deref(),
-                wait: query.wait.as_deref(),
+        pages::admin_shell::moderation_layout_with_counts(
+            administrator,
+            "/moderation/books/deletions",
+            "Модерация удаления книг",
+            "Одобрение заявок на обычное удаление книги.",
+            &content,
+            pages::admin_shell::AttentionCounts {
+                registrations: Some(registration_count),
+                covers: Some(cover_count),
+                deletions: Some(deletion_count),
             },
-        )),
+        ),
         &cookies,
     );
     response.headers_mut().insert(
@@ -531,7 +548,7 @@ mod deletion_queue_tests {
         assert!(page.contains("name=\"wait\""));
         assert!(page.contains("value=\"reject\""));
         assert!(page.contains("name=\"request_revision\" value=\"2\""));
-        let response = private_response(Html(page), &[]);
+        let response = private_response(axum::response::Html(page), &[]);
         assert_eq!(
             response.headers()[axum::http::header::CONTENT_TYPE],
             "text/html; charset=utf-8",

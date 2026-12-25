@@ -1,0 +1,25 @@
+[Unit]
+Description=TOR offline security reports
+After=tor-security-geo.service
+
+[Service]
+Type=oneshot
+User=tor-security
+Group=tor-security
+SupplementaryGroups=adm
+StateDirectory=tor-security-reports
+StateDirectoryMode=0700
+ExecStart=/usr/local/libexec/tor-security/report.sh /usr/local/bin/tor-security /var/log/nginx /var/lib/tor-security-reports /var/lib/tor-security-geo/ipinfo_lite.mmdb --scheduled
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+Nice=10
+IOSchedulingClass=idle
+MemoryMax=256M
+LimitFSIZE=100663296
+TimeoutStartSec=15min

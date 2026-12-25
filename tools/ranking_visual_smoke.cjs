@@ -33,6 +33,7 @@ async function screenshot(page, name) {
   }));
   assert(size.content <= size.viewport + 1 && size.body <= size.viewport + 1,
     name + ': mobile horizontal overflow ' + JSON.stringify(size));
+  await require('./ui_shell_audit.cjs').measureRegisteredCapture(page, 'ranking-' + name + '.png');
   if (manualVisualReviewEnabled()) await page.screenshot({ path: path.join(shots, 'ranking-' + name + '.png'), fullPage: true });
 }
 
@@ -48,7 +49,11 @@ async function screenshot(page, name) {
       await page.getByLabel('Пароль (12–128 символов)').fill('F05BrowserSafePassword2026');
       await page.getByRole('button', { name: 'Создать учётную запись' }).click();
       await page.waitForURL('**/me');
-      await page.getByRole('link', { name: 'Мой рейтинг' }).first().click();
+      const navigation = await require('./workspace_navigation.cjs').openAccountNavigation(page);
+      const rankingGroup = navigation.locator('details').filter({ has: page.locator('a[href="/me/rankings"]') });
+      assert(await rankingGroup.count() === 1, 'ranking navigation group missing');
+      if (!(await rankingGroup.evaluate(node => node.open))) await rankingGroup.locator('summary').click();
+      await rankingGroup.getByRole('link', { name: 'Мой рейтинг', exact: true }).click();
       await page.waitForURL('**/me/rankings');
       assert(await page.getByText('Пока нет книг для сравнения').isVisible(),
         viewport + ': empty ranking must not invent completed reads');

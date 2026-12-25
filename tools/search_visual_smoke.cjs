@@ -116,6 +116,7 @@ async function snapshot(page, name) {
     name + ': horizontal overflow ' + JSON.stringify(x));
   assert(await page.getByRole('heading', { name: 'Каталог', exact: true }).isVisible(),
     name + ': missing catalog heading');
+  await require('./ui_shell_audit.cjs').measureRegisteredCapture(page, 'search-' + name + '.png');
   if (manualVisualReviewEnabled()) await page.screenshot({ path: path.join(shots, 'search-' + name + '.png'), fullPage: true });
 }
 // SEARCH-V2.1: verify the approved shared shell on the actual SSR page.
@@ -143,7 +144,7 @@ async function verifyHeaderGeometry(page, viewport) {
     if (!nick) throw new Error('verified profile nickname missing');
     const selectors = [
       '.site-header-search', '.site-header__profile',
-      '.site-appearance__trigger', '.site-header__logout',
+      '.site-appearance__trigger', '.site-account-menu',
     ];
     const bounds = () => selectors.map(selector => {
       const rect = document.querySelector(selector)?.getBoundingClientRect();
@@ -256,6 +257,7 @@ async function verifyOriginalBookCard(page, id, viewport) {
   assert(dimensions.container.right <= dimensions.viewport + 1,
     viewport + ': BookCard extends outside viewport');
 
+  await require('./ui_shell_audit.cjs').measureRegisteredCapture(page, 'newboo-book-card-' + viewport + '-light.png');
   if (manualVisualReviewEnabled()) await page.screenshot({
     path: path.join(shots, 'newboo-book-card-' + viewport + '-light.png'),
     fullPage: true,
@@ -268,6 +270,7 @@ async function verifyOriginalBookCard(page, id, viewport) {
   });
   assert(dark !== dimensions.coverColor,
     viewport + ': NEwBOO BookCard dark background tokens not applied');
+  await require('./ui_shell_audit.cjs').measureRegisteredCapture(page, 'newboo-book-card-' + viewport + '-dark.png');
   if (manualVisualReviewEnabled()) await page.screenshot({
     path: path.join(shots, 'newboo-book-card-' + viewport + '-dark.png'),
     fullPage: true,
@@ -304,6 +307,7 @@ async function discoveryToMeaningfulRead(browser, viewport, width, height, bookI
       viewport + ': anonymous sample must not create trusted completion');
     assert(pg('SELECT count(*) FROM reader_chapter_completions WHERE chapter_id=' + chapterId) === '0',
       viewport + ': chapter GET was misclassified as meaningful reading');
+    await require('./ui_shell_audit.cjs').measureRegisteredCapture(reader, 'loop-02-' + viewport + '-public-sample.png');
     if (manualVisualReviewEnabled()) await reader.screenshot({
       path: path.join(shots, 'loop-02-' + viewport + '-public-sample.png'),
       fullPage: true,

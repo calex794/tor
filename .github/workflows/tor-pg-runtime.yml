@@ -412,6 +412,12 @@ jobs:
           path: ${{ runner.temp }}/enot-ui-special/*.png
           if-no-files-found: ignore
           retention-days: 14
+      - name: Report measured UI shell geometry
+        if: always()
+        run: |
+          if test -f "$RUNNER_TEMP/tor-shell-audit.log"; then
+            cat "$RUNNER_TEMP/tor-shell-audit.log"
+          fi
       - name: Final PostgreSQL runner disk usage
         if: ${{ always() }}
         run: |

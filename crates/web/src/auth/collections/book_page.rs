@@ -89,7 +89,8 @@ pub(super) async fn filtered(
                 Err(error) => return failed(error),
             };
             let (csrf, cookies) = state.cookies.csrf_for_page(headers);
-            let csrf = escape_html(&csrf);
+            let raw_csrf = csrf;
+            let csrf = escape_html(&raw_csrf);
             if rows.is_empty() {
                 html.push_str("<p>Нет коллекций, в которые можно добавить эту книгу.</p>");
             }
@@ -119,7 +120,18 @@ pub(super) async fn filtered(
                 escape_html(&generate_session_token())
             )
             .expect("String");
-            page("Добавить в коллекцию", &html, &cookies)
+            let prefix = r#"<section class="section tor-public-surface tor-collection-index"><div class="container">"#;
+            let content = html
+                .strip_prefix(prefix)
+                .and_then(|body| body.strip_suffix("</div></section>"))
+                .expect("collection add page wrapper");
+            let body = crate::pages::account_workspace(
+                "/collections",
+                &raw_csrf,
+                "tor-public-surface tor-collection-index",
+                content,
+            );
+            page("Добавить в коллекцию", &body, &cookies)
         }
         Some(_) => denied(StatusCode::BAD_REQUEST),
     }
@@ -133,15 +145,13 @@ pub(super) async fn general(s: &CollectionState, h: &HeaderMap, viewer: Option<i
     };
     let (csrf, cookies) = s.cookies.csrf_for_page(h);
     let mut html = String::from(
-        r#"<section class="section tor-public-surface tor-collection-index"><div class="container">
-        <header class="ui-page-header"><div class="ui-page-header__content">
-        <h1 class="ui-page-header__title">Подборки книг</h1>
-        <p class="ui-page-header__text">Подборка не открывает доступ к платным главам.</p></div></header>
-        <div class="tor-collection-list">"#,
+        r#"<header class="ui-page-header"><div class="ui-page-header__content">
+        <h1 class="ui-page-header__title">Подборки книг</h1></div></header>"#,
     );
     if collections.is_empty() {
-        html.push_str(r#"<p class="ui-empty-state">Подборок пока нет.</p>"#);
+        html.push_str(r#"<section class="book-section-card collection-empty"><h2>Подборок пока нет.</h2><p>Создайте подборку, чтобы собирать книги по темам.</p></section>"#);
     }
+    html.push_str(r#"<div class="tor-collection-list">"#);
     for c in &collections {
         let visibility = if c.visibility == "private" {
             "Личная"
@@ -163,6 +173,7 @@ pub(super) async fn general(s: &CollectionState, h: &HeaderMap, viewer: Option<i
         write!(
             html,
             r#"<section class="tor-public-panel"><h2>Новая подборка</h2>
+            <p class="ui-page-header__text">Подборка не открывает доступ к платным главам.</p>
             <form class="auth-form" action="/collections" method="post">
             <label>Название<input class="ui-input" name="title" required maxlength="160"></label>
             <label>Видимость<select class="ui-select" name="visibility">
@@ -179,6 +190,17 @@ pub(super) async fn general(s: &CollectionState, h: &HeaderMap, viewer: Option<i
             r#"<p><a class="ui-button ui-button--ghost" href="/login">Войти для создания</a></p>"#,
         );
     }
-    html.push_str("</div></section>");
-    page("Подборки книг", &html, &cookies)
+    let content = if viewer.is_some() {
+        crate::pages::account_workspace(
+            "/collections",
+            &csrf,
+            "tor-public-surface tor-collection-index",
+            &html,
+        )
+    } else {
+        format!(
+            r#"<section class="section tor-public-surface tor-collection-index"><div class="container">{html}</div></section>"#
+        )
+    };
+    page("Подборки книг", &content, &cookies)
 }

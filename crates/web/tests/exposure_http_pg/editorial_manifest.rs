@@ -410,7 +410,7 @@ async fn trial_home_tag(runtime: Runtime, cards: [CardObservation; 3]) -> (Route
     let html = std::str::from_utf8(&bytes).unwrap();
     let (marker, rest) = html
         .split_once("<meta name=\"tor-flow-page\" content=\"")
-        .unwrap()
+        .expect("compact witness missing; inspect the CI compact marker omission reason")
         .1
         .split_once('"')
         .unwrap();

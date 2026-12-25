@@ -127,6 +127,7 @@ pub mod authoring;
 pub mod book_delayed_schedule;
 pub mod chapter_display_order;
 pub mod chapter_price_defaults;
+pub mod owned_book_list;
 pub mod personal_books;
 
 /// B-09/S030: deny unsafe ownership transfers until verified A/B/D/B-10 guards exist.

@@ -24,11 +24,22 @@ class ReleaseEntrypoints(unittest.TestCase):
             self.assertNotIn("\n  pull_request:", caller)
             self.assertNotIn("    runs-on:", caller)
             self.assertNotIn("    steps:", caller)
-            self.assertNotIn("secrets:", caller)
-            self.assertNotIn("secrets.", caller)
+            self.assertNotIn("secrets: inherit", caller)
+            secret_block = caller.split("    secrets:\n", 1)[1].split("    with:\n", 1)[0]
+            expected = (
+                "      TOR_DEPLOY_SSH_KEY: ${{ secrets.TOR_DEPLOY_SSH_KEY }}\n"
+                "      TOR_DEPLOY_KNOWN_HOSTS: ${{ secrets.TOR_DEPLOY_KNOWN_HOSTS }}\n"
+            )
+            if caller == UPDATE:
+                expected += "      IPINFO_TOKEN: ${{ secrets.IPINFO_TOKEN }}\n"
+            self.assertEqual(secret_block, expected)
+        self.assertIn("      IPINFO_TOKEN:\n        required: false\n", ENGINE)
         self.assertIn("github.repository == 'calex794/tor'", ENGINE)
         self.assertIn("environment: tor-staging", ENGINE)
-        self.assertNotIn("    secrets:", ENGINE)
+        self.assertIn("  workflow_call:\n    secrets:\n", ENGINE)
+        for name in ("TOR_DEPLOY_SSH_KEY", "TOR_DEPLOY_KNOWN_HOSTS"):
+            self.assertIn(f"      {name}:\n        required: true\n", ENGINE)
+        self.assertNotIn("secrets: inherit", ENGINE)
         self.assertIn("TOR_DEPLOY_SSH_KEY: ${{ secrets.TOR_DEPLOY_SSH_KEY }}", ENGINE)
         self.assertIn("TOR_DEPLOY_KNOWN_HOSTS: ${{ secrets.TOR_DEPLOY_KNOWN_HOSTS }}", ENGINE)
 
@@ -44,6 +55,41 @@ class ReleaseEntrypoints(unittest.TestCase):
             self.assertIn(flag + ": ${{ inputs.mode == '" + choice + "' }}", MAINTENANCE)
         self.assertIn("DISPATCH_SHA: ${{ github.sha }}", ENGINE)
         self.assertIn("CALLER_WORKFLOW: ${{ github.workflow_ref }}", ENGINE)
+
+    def test_secret_preflight_checks_presence_without_disclosure(self):
+        name = 'name: "Проверить наличие секретов выпуска"'
+        self.assertLess(ENGINE.index(name), ENGINE.index("check_one_click_release_ci.py"))
+        self.assertLess(ENGINE.index(name), ENGINE.index("Установить SSH"))
+        block = ENGINE.split(name, 1)[1].split("\n      - name:", 1)[0]
+        self.assertIn("HAS_RELEASE_SSH_KEY: ${{ secrets.TOR_DEPLOY_SSH_KEY != '' }}", block)
+        self.assertIn("HAS_RELEASE_KNOWN_HOSTS: ${{ secrets.TOR_DEPLOY_KNOWN_HOSTS != '' }}", block)
+        self.assertNotIn("TOR_DEPLOY_SSH_KEY: ${{", block)
+        self.assertNotIn("TOR_DEPLOY_KNOWN_HOSTS: ${{", block)
+        script = block.split("        run: |\n", 1)[1]
+        key = "true"
+        hosts = "true"
+        cases = [
+            ("false", key, hosts, True, ()),
+            ("false", "false", hosts, False, ("TOR_DEPLOY_SSH_KEY",)),
+            ("false", key, "false", False, ("TOR_DEPLOY_KNOWN_HOSTS",)),
+            ("false", "false", "false", False, ("TOR_DEPLOY_SSH_KEY", "TOR_DEPLOY_KNOWN_HOSTS")),
+            ("true", key, "false", True, ()),
+            ("true", "false", "false", False, ("TOR_DEPLOY_SSH_KEY",)),
+            ("false", "", "", False, ("TOR_DEPLOY_SSH_KEY", "TOR_DEPLOY_KNOWN_HOSTS")),
+        ]
+        for export, ssh_key, known_hosts, accepted, missing in cases:
+            with self.subTest(export=export, missing=missing):
+                env = {"PATH": "/usr/bin:/bin", "EXPORT_V2": export,
+                       "HAS_RELEASE_SSH_KEY": ssh_key, "HAS_RELEASE_KNOWN_HOSTS": known_hosts}
+                result = subprocess.run(["bash", "-c", script], env=env,
+                                        capture_output=True, text=True, timeout=5)
+                self.assertEqual(result.returncode == 0, accepted, result.stderr)
+                output = result.stdout + result.stderr
+                for secret_name in ("TOR_DEPLOY_SSH_KEY", "TOR_DEPLOY_KNOWN_HOSTS"):
+                    self.assertEqual(secret_name in output, secret_name in missing)
+                self.assertEqual(len(output.splitlines()), len(missing))
+                for secret_name in missing:
+                    self.assertIn(f"::error::Missing required release secret {secret_name}", output)
 
     def test_actual_shell_preflight_rejects_accidental_activation(self):
         block = ENGINE.split('name: "Проверить сервер и выбранную ветку"', 1)[1]

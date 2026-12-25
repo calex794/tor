@@ -26,7 +26,7 @@ class ReleaseBundleTests(unittest.TestCase):
         self.bin.mkdir()
         for name in bundle.BINARIES:
             (self.bin / name).write_bytes(("test executable " + name).encode())
-        for name, rel in bundle.CONFIGS.items():
+        for name, rel in (*bundle.CONFIGS.items(), *bundle.PERIMETER.items()):
             path = self.repo / rel
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(("test asset " + name).encode())
@@ -78,6 +78,58 @@ class ReleaseBundleTests(unittest.TestCase):
             self.assertEqual((target / name).stat().st_mode & 0o777, 0o644)
         shutil.rmtree(self.inbox)
         bundle.verify(target, SHA, self.signers)
+
+    def test_perimeter_is_signed_before_fallback_in_same_v2_entries(self):
+        target = self.stage()
+        for name, relative in bundle.PERIMETER.items():
+            expected = ((self.repo / relative).read_bytes() + b"\n"
+                        + (self.repo / bundle.CONFIGS[name]).read_bytes())
+            self.assertEqual((target / name).read_bytes(), expected)
+        self.assertEqual(set(p.name for p in target.iterdir()), bundle.FILES)
+
+    def test_security_receiver_is_composed_into_signed_go_live(self):
+        import base64
+        source = self.repo / bundle.SCRIPTS["go-live-postgres-vps.sh"]
+        source.write_bytes((ROOT / "ops/go-live-postgres-vps.sh").read_bytes())
+        for name in ("provision-receiver.py", "install-release.py"):
+            target = self.repo / "ops/security" / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes((ROOT / "ops/security" / name).read_bytes())
+        shutil.rmtree(self.inbox)
+        bundle.build(self.repo, self.bin, self.inbox, SHA)
+        self.sign()
+        target = self.stage()
+        script = (target / "go-live-postgres-vps.sh").read_bytes()
+        self.assertNotIn(bundle.SECURITY_RECEIVER_MARKER, script)
+        receiver = (ROOT / "ops/security/install-release.py").read_bytes()
+        self.assertIn(b"b'" + base64.b64encode(receiver)[:76] + b"'", script)
+        self.assertIn(b"TOR_SECURITY_RECEIVER_READY", script)
+        subprocess.run(["bash", "-n", str(target / "go-live-postgres-vps.sh")],
+                       check=True)
+        with (self.inbox / "go-live-postgres-vps.sh").open("ab") as out:
+            out.write(b"\n# changed receiver\n")
+        with self.assertRaises((bundle.BundleError, OSError)):
+            bundle.stage(self.inbox, self.root / "bad-receiver", SHA, self.signers)
+
+    def test_security_receiver_missing_source_is_refused(self):
+        source = self.repo / bundle.SCRIPTS["go-live-postgres-vps.sh"]
+        source.write_bytes((ROOT / "ops/go-live-postgres-vps.sh").read_bytes())
+        with self.assertRaises(OSError):
+            bundle.build(self.repo, self.bin, self.root / "missing-receiver", SHA)
+        self.assertFalse((self.root / "missing-receiver").exists())
+
+    def test_missing_perimeter_source_leaves_no_partial_bundle(self):
+        (self.repo / bundle.PERIMETER["nginx-proxy.conf"]).unlink()
+        dest = self.root / "missing-perimeter"
+        with self.assertRaises(OSError):
+            bundle.build(self.repo, self.bin, dest, SHA)
+        self.assertFalse(dest.exists())
+        self.assertFalse(list(self.root.glob(".tor-bundle-*")))
+
+    def test_tampering_with_signed_perimeter_is_refused(self):
+        with (self.inbox / "nginx-proxy.conf").open("ab") as output:
+            output.write(b"\n# changed perimeter\n")
+        self.assert_refused()
 
     def test_manifest_is_deterministic_for_same_checkout_and_sha(self):
         another = self.root / "another"

@@ -10,6 +10,8 @@ on:
       - 'docs/contracts/public-asset-url-cutover.json'
       - 'ops/fallback/**'
       - 'ops/systemd/**'
+      - 'ops/security/**'
+      - 'crates/security/**'
       - 'ops/tor-web.service.example'
       - 'ops/init-tor-database.sh'
       - 'ops/apply-tor-migrations-vps.sh'
@@ -55,6 +57,7 @@ jobs:
           bash tools/build_tor_production_web.sh
           cargo build --locked --release -p tor-migrations --bin tor-migrate
           cargo build --locked --release -p tor-observability --bin tor-trace-store
+          cargo build --locked --release -p tor-security --bin tor-security
       - name: Prepare authenticated Ubuntu mirrors
         run: bash tools/ci_prepare_ubuntu_mirror.sh
       - name: Provision isolated disposable VM system services
@@ -90,6 +93,7 @@ jobs:
           grep -Fxq 'DEPLOY08E_REAL_V1_OUTAGE_REFUSED' "$RUNNER_TEMP/deploy-vm.log"
           grep -Fxq 'DEPLOY08E_REAL_VHOST_PIN_REFUSED' "$RUNNER_TEMP/deploy-vm.log"
           grep -Fxq 'DEPLOY08E_REAL_V1_V2_BOOTSTRAP_OK' "$RUNNER_TEMP/deploy-vm.log"
+          grep -Fxq 'DEPLOY08E_HISTORICAL_MAIN_BOOTSTRAP_OK' "$RUNNER_TEMP/deploy-vm.log"
           grep -Fxq 'DEPLOY08E_REAL_SUDO_SIGNED_UPDATE_OK' "$RUNNER_TEMP/deploy-vm.log"
           grep -Fxq 'DEPLOY08F_LOOPBACK_SSH_READY' "$RUNNER_TEMP/deploy-vm.log"
           grep -Fxq 'DEPLOY08F_WRONG_HOST_KEY_REFUSED' "$RUNNER_TEMP/deploy-vm.log"
@@ -97,6 +101,8 @@ jobs:
           grep -Fxq 'DEPLOY08F_TAMPERED_INBOX_REFUSED' "$RUNNER_TEMP/deploy-vm.log"
           grep -Fxq 'DEPLOY08F_REAL_SSH_SIGNED_UPDATE_OK' "$RUNNER_TEMP/deploy-vm.log"
           grep -Fxq 'DEPLOY08G_REMOTE_VERIFY_OK' "$RUNNER_TEMP/deploy-vm.log"
+          grep -Fxq 'TOR_SECURITY_VM_AUTO_RECEIVER_OK' "$RUNNER_TEMP/deploy-vm.log"
+          grep -Fxq 'TOR_SECURITY_VM_ACCEPTANCE_OK' "$RUNNER_TEMP/deploy-vm.log"
       - name: Retain sanitized fixture evidence
         if: always()
         uses: actions/upload-artifact@v4

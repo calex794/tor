@@ -64,6 +64,21 @@ class EdgeRouteContract(unittest.TestCase):
         self.assertNotIn("proxy_pass", text)
         self.assertNotIn("limit_req_dry_run off;", text)
 
+    def test_monitor_is_only_a_bounded_log_class(self):
+        text = render_http(route_pairs())
+        block = text.split('map "$remote_addr:$request_method:$request_uri" $tor_edge_monitor {', 1)[1]
+        block = block.split("\n}", 1)[0]
+        self.assertIn("default 0;", block)
+        self.assertEqual(block.count(" 1;"), 4)
+        allowed = text.split('map "$tor_edge_scan:$tor_edge_route_allowed" $tor_edge_allowed {', 1)[1]
+        self.assertNotIn("monitor", allowed.split("\n}", 1)[0])
+        self.assertIn('~^0:1:[^:]+:1$ monitoring;', text)
+        private = text.split("log_format tor_security ", 1)[1].split(";", 1)[0]
+        self.assertIn("ip=$remote_addr", private)
+        for forbidden in ("$request_uri", "$args", "$http_user_agent", "$http_cookie",
+                          "$http_authorization", "$http_referer", "$http_x_forwarded_for"):
+            self.assertNotIn(forbidden, private)
+
     def test_access_log_uses_no_untrusted_or_private_values(self):
         text = render_http(route_pairs()).split("log_format tor_edge_v1", 1)[1]
         for forbidden in ("$remote_addr", "$binary_remote_addr", "$request_uri",

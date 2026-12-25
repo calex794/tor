@@ -147,18 +147,21 @@ class TransitionTests(unittest.TestCase):
     def test_all_workflow_ssh_connections_use_only_pinned_host_keys(self):
         options = [line.strip() for line in WORKFLOW.splitlines()
                    if line.strip().startswith("opts=(")]
-        self.assertEqual(len(options), 5)
-        self.assertEqual(len(set(options)), 1)
-        for required in ("-F /dev/null", "-o GlobalKnownHostsFile=/dev/null",
-                         "-o StrictHostKeyChecking=yes", "-o BatchMode=yes",
-                         "-o IdentitiesOnly=yes", "-o ConnectTimeout=5",
-                         '-o UserKnownHostsFile="$RUNNER_TEMP/tor_known_hosts"'):
-            self.assertIn(required, options[0])
+        self.assertEqual(len(options), 6)
+        self.assertEqual(len(set(options[:5])), 1)
+        for option in options:
+            for required in ("-F /dev/null", "-o GlobalKnownHostsFile=/dev/null",
+                             "-o StrictHostKeyChecking=yes", "-o BatchMode=yes",
+                             "-o IdentitiesOnly=yes", "-o ConnectTimeout=5"):
+                self.assertIn(required, option)
+        self.assertIn('-o UserKnownHostsFile="$RUNNER_TEMP/tor_known_hosts"', options[0])
+        self.assertIn('-o UserKnownHostsFile="$hosts"', options[-1])
+        self.assertIn('hosts="$RUNNER_TEMP/tor-security-hosts"', WORKFLOW)
         for line in WORKFLOW.splitlines():
             command = line.lstrip()
             if command.startswith(("ssh ", "scp ")) or '=$(ssh ' in command:
                 self.assertIn('"${opts[@]}"', command)
-        self.assertEqual(WORKFLOW.count('ssh-keygen -F "$TOR_DEPLOY_HOST"'), 5)
+        self.assertEqual(WORKFLOW.count('ssh-keygen -F "$TOR_DEPLOY_HOST"'), 6)
 
     def test_v2_post_activation_checks_actual_tls_readiness(self):
         block = WORKFLOW.split("Проверить установленный SHA", 1)[1].split("      - name:", 1)[0]
@@ -174,8 +177,10 @@ class TransitionTests(unittest.TestCase):
     def test_stage_only_never_enters_privileged_release_or_final_acceptance(self):
         self.assertIn("prepare_v2:\n", WORKFLOW)
         self.assertIn("default: false", WORKFLOW)
-        self.assertEqual(WORKFLOW.count("if: inputs.prepare_v2 == false && inputs.export_v2 == false && inputs.stage_only == false"), 2)
-        for name in ("Резервная копия PostgreSQL", "Проверить установленный SHA"):
+        self.assertEqual(WORKFLOW.count("if: inputs.prepare_v2 == false && inputs.export_v2 == false && inputs.stage_only == false"), 4)
+        for name in ("Резервная копия PostgreSQL", "Проверить установленный SHA",
+                     "Собрать отдельный комплект TOR Security Intelligence",
+                     "Обновить автономную аналитику и IPinfo Lite"):
             block = WORKFLOW.split(name, 1)[1].split("      - name:", 1)[0]
             self.assertIn("if: inputs.prepare_v2 == false && inputs.export_v2 == false && inputs.stage_only == false", block)
         self.assertIn("TOR_V2_PREPARED_ONLY", WORKFLOW)

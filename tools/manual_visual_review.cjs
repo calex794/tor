@@ -5,6 +5,7 @@ function manualVisualReviewEnabled(env = process.env) {
     (env.GITHUB_ACTIONS !== 'true' || env.GITHUB_EVENT_NAME === 'workflow_dispatch');
 }
 async function captureManualReview(page, directory, filename, options = {}) {
+  await require('./ui_shell_audit.cjs').measureRegisteredCapture(page, filename);
   if (!manualVisualReviewEnabled()) return false;
   const path = require('node:path');
   if (path.basename(filename) !== filename || !filename.endsWith('.png')) {

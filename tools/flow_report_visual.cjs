@@ -64,6 +64,7 @@ async function inspectReport(context, base, out, book = null) {
         window.scrollTo({top: 0, left: 0, behavior: 'instant'});
       });
       const filename = 'flow-' + label + '-' + width + '.png';
+      await require('./ui_shell_audit.cjs').measureRegisteredCapture(page, filename);
       if (manualVisualReviewEnabled()) await page.screenshot({path: path.join(out, filename), fullPage: true, animations: 'disabled'});
       console.log('TOR_UI_REPORT ' + label + ' width=' + width + ' tables=' + ids.length + ' PASS');
     }

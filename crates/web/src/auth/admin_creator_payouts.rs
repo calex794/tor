@@ -68,14 +68,17 @@ fn shell(content: &str, cookies: &[String]) -> Response {
         pages::layout(
             "Заявки на выплату — администратор",
             "Приватный аудит и отклонение ожидающих выплат.",
-            &format!(
-                r#"<section class="section"><div class="container">
+            &pages::admin_shell::render(
+                "/odmen/finance/payouts",
+                &format!(
+                    r#"<section class="section"><div class="container">
                 <h1>Заявки на выплату</h1>
                 <p>Внутренние резервы и проводки. Отклонение ожидающей заявки
                 освобождает резерв и не меняет баланс кошелька. Банковские
                 перечисления через эту страницу не выполняются.</p>
-                {content}<p><a href="/me">Кабинет</a></p>
+                {content}
                 </div></section>"#
+                ),
             ),
         ),
         cookies,

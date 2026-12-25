@@ -1190,7 +1190,8 @@
           "anchors": [
             "pub async fn moderate_book_registration(",
             "reason.len() > 2000",
-            "owner == Some(reviewer)",
+            "if !can_review_registration(owner, reviewer, administrator)",
+            "administrator || owner != Some(reviewer)",
             "before != \"pending_moderation\"",
             "current_revision != expected_revision",
             ".checked_add(1)",
@@ -1207,9 +1208,9 @@
           "policy": "scoped"
         }
       ],
-      "limits": "Positive book/revision, approve or reject only, rejection reason required, <=2000 reason bytes, owner cannot review own book, exact pending revision, no held/deleted book.",
+      "limits": "Positive book/revision, approve or reject only, rejection reason required, <=2000 reason bytes, moderator-only owner cannot review own book; active administrator may self-review, exact pending revision, no held/deleted book.",
       "remaining": "Other moderation paths and actual role transaction remain separate; no coverage-guided decision-validation target.",
-      "next": "FUZZ-14/15: actual pure transition rules with role/revision/status model after safe test boundary; PG corroborates self-review denial and atomic decision."
+      "next": "FUZZ-14/15: actual pure transition rules with role/revision/status model after safe test boundary; PG corroborates moderator self-review denial, administrator self-review and atomic decision."
     },
     {
       "id": "reading_progress_sync",

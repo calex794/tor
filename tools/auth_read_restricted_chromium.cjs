@@ -144,10 +144,9 @@ let stage = 'configuration';
         assert.ok((await direct.text()).includes(marker));
 
         stage = mode + ' actual logout';
-        if (width <= 640) await page.locator('.site-mobile-menu__trigger').click();
-        const logout = width <= 640
-          ? page.locator('.site-mobile-nav form[action="/logout"] button')
-          : page.locator('.site-header__auth form[action="/logout"] button');
+        await page.locator('.site-account-menu__trigger').click();
+        const logout = page.locator('#tor-account-menu form[action="/logout"] button');
+        assert.equal(await logout.isVisible(), true);
         const [loggedOut] = await Promise.all([
           page.waitForResponse(r => r.request().method() === 'POST'
             && new URL(r.url()).pathname === '/logout'),
