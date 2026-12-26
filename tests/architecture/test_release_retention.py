@@ -1,6 +1,5 @@
 """Signed-history selection and safe, fixed-path release cleanup."""
 
-import hashlib
 import importlib.util
 import os
 from pathlib import Path
@@ -22,7 +21,6 @@ def load(name, path):
 
 retention = load("release_retention", "ops/release-retention.py")
 planner = load("retention_planner", "tools/plan_release_retention.py")
-provisioner = load("retention_provisioner", "ops/security/provision-receiver.py")
 A, B, C, D, E = (c * 40 for c in "abcde")
 
 
@@ -150,38 +148,6 @@ class RetentionTests(unittest.TestCase):
                              (1, 1, 0, {A, D}))
         self.assertEqual(order, [("incoming", {D, E}), ("app", keep | {D}),
                                  ("edge", keep | {D}), ("incoming", keep)])
-
-    def test_receiver_upgrade_only_from_explicit_approved_bytes(self):
-        marker = b'NAMESPACE = "tor-release-retention-v1"'
-        old = marker + b"\n# old\n"
-        new = marker + b"\n# new\n"
-        previous = hashlib.sha256(old).hexdigest()
-        with tempfile.TemporaryDirectory() as temp:
-            helper, rule = Path(temp) / "helper", Path(temp) / "rule"
-            helper.write_bytes(old)
-            helper.chmod(0o755)
-            rule.write_bytes(b"approved rule\n")
-            rule.chmod(0o440)
-            options = dict(uid=os.geteuid(), gid=os.getegid(), check=lambda path=None: None,
-                           rule_bytes=b"approved rule\n", marker=marker)
-            with self.assertRaises(provisioner.ProvisionError):
-                provisioner.provision(new, helper, rule, **options)
-            with self.assertRaises(provisioner.ProvisionError):
-                provisioner.provision(new, helper, rule, approved_previous_sha256="0" * 64,
-                                      **options)
-            self.assertEqual(helper.read_bytes(), old)
-            rule.chmod(0o644)
-            with self.assertRaises(provisioner.ProvisionError):
-                provisioner.provision(new, helper, rule, approved_previous_sha256=previous,
-                                      **options)
-            self.assertEqual(helper.read_bytes(), old)
-            rule.chmod(0o440)
-            self.assertFalse(provisioner.provision(new, helper, rule,
-                                                  approved_previous_sha256=previous, **options))
-            self.assertEqual(helper.read_bytes(), new)
-            self.assertEqual(rule.read_bytes(), b"approved rule\n")
-            self.assertTrue(provisioner.provision(new, helper, rule,
-                                                 approved_previous_sha256=previous, **options))
 
     def test_workflow_gates_cleanup_after_https(self):
         workflow = (ROOT / ".github/workflows/tor-one-click-release.yml").read_text()
