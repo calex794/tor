@@ -3,7 +3,7 @@
 use libfuzzer_sys::fuzz_target;
 use tor_contracts::{
     guest_prefix::{
-        GuestPrefix, MAX_PREFIX_BYTES, MAX_PREFIX_SCALARS, excerpt_from_projection,
+        GuestPrefix, excerpt_from_projection,
     },
     reader_text::{render, render_protected},
 };
@@ -70,8 +70,8 @@ fn preview(source: &str, percent: u8) {
     if let Ok(projection) = GuestPrefix::from_source(source) {
         let total = projection.visible_scalar_count();
         let prefix = projection.maximum_prefix();
-        assert!(prefix.len() <= MAX_PREFIX_BYTES);
-        assert!(prefix.chars().count() <= MAX_PREFIX_SCALARS);
+        assert!(prefix.len() <= 8_000);
+        assert!(prefix.chars().count() <= 2_000);
         assert!(prefix.chars().count() <= total / 2);
         for allowed in [10, 20, 30, 50] {
             let excerpt = projection.excerpt(allowed).unwrap();
@@ -90,12 +90,43 @@ fn preview(source: &str, percent: u8) {
     if let Some(excerpt) = excerpt_from_projection(source, 50_000, percent) {
         assert!(matches!(percent, 10 | 20 | 30 | 50));
         assert!(source.starts_with(excerpt));
-        assert!(excerpt.len() <= MAX_PREFIX_BYTES);
-        assert!(excerpt.chars().count() <= MAX_PREFIX_SCALARS);
+        assert!(excerpt.len() <= 8_000);
+        assert!(excerpt.chars().count() <= 2_000);
     }
 }
 
+// For unformatted plain synthetic text the visible projection is exact,
+// not just an upper bound copied from the implementation.
+fn check_plain_prefix(spec: &[u8]) {
+    let count = 3_999 + usize::from(spec.first().copied().unwrap_or_default() % 3);
+    let scalar = if spec.get(1).copied().unwrap_or_default() % 2 == 0 { "x" } else { "😀" };
+    let source = scalar.repeat(count);
+    let projection = GuestPrefix::from_source(&source).unwrap();
+    assert_eq!(projection.visible_scalar_count(), count);
+    assert_eq!(projection.maximum_prefix(), scalar.repeat((count / 2).min(2_000)));
+    for percent in [10_u8, 20, 30, 50] {
+        let expected = scalar.repeat((count * usize::from(percent) / 100).min(2_000));
+        assert_eq!(projection.excerpt(percent).unwrap(), expected);
+        assert_eq!(excerpt_from_projection(projection.maximum_prefix(), count, percent),
+                   Some(expected.as_str()));
+    }
+    // Check the whole finite percentage domain on a known valid projection.
+    // In particular, 40 must not become an authorized guest percentage.
+    for percent in 0..=u8::MAX {
+        if !matches!(percent, 10 | 20 | 30 | 50) {
+            assert!(projection.excerpt(percent).is_err());
+            assert!(excerpt_from_projection(projection.maximum_prefix(), count, percent).is_none());
+        }
+    }
+    let too_long = scalar.repeat(2_001);
+    assert!(excerpt_from_projection(&too_long, 10_000, 50).is_none());
+}
+
 fuzz_target!(|data: &[u8]| {
+    if let Some(spec) = data.strip_prefix(b"FZG:") {
+        check_plain_prefix(spec);
+        return;
+    }
     let source = String::from_utf8_lossy(data);
     check_html(&render(&source), &source, false);
     let protected = render_protected(&source, &|_| Some('\u{e000}')).unwrap();

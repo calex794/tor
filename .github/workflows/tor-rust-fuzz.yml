@@ -9,6 +9,11 @@ on:
       - 'crates/commerce/**'
       - 'crates/accounts/**'
       - 'crates/ingest/**'
+      - 'crates/reading/**'
+      - 'crates/recommendations/**'
+      - 'crates/search/**'
+      - 'crates/ads/**'
+      - 'crates/mail/**'
       - 'Cargo.toml'
       - 'Cargo.lock'
       - '.github/workflows/tor-rust-fuzz.yml'
@@ -25,6 +30,11 @@ on:
       - 'crates/commerce/**'
       - 'crates/accounts/**'
       - 'crates/ingest/**'
+      - 'crates/reading/**'
+      - 'crates/recommendations/**'
+      - 'crates/search/**'
+      - 'crates/ads/**'
+      - 'crates/mail/**'
       - 'Cargo.toml'
       - 'Cargo.lock'
       - '.github/workflows/tor-rust-fuzz.yml'
@@ -55,7 +65,7 @@ jobs:
           cargo +"$FUZZ_TOOLCHAIN" install cargo-fuzz --version "$CARGO_FUZZ_VERSION" --locked
           rustc +"$FUZZ_TOOLCHAIN" --version --verbose
           cargo +"$FUZZ_TOOLCHAIN" fuzz --version
-      - name: Build fourteen instrumented targets
+      - name: Build nineteen instrumented targets
         run: |
           git ls-files --error-unmatch fuzz/Cargo.lock
           test -s fuzz/Cargo.lock
@@ -88,7 +98,7 @@ jobs:
           set -euo pipefail
           mkdir -p fuzz/logs
           status=0
-          for target in delivery_contracts reader_manifest reader_preview encrypted_pack import_text import_zip import_docx crypto_envelope free_pack_proof direct_entitlement account_validation finance_commands finance_allocation media_decode; do
+          for target in delivery_contracts reader_manifest reader_preview encrypted_pack import_text import_zip import_docx crypto_envelope free_pack_proof direct_entitlement account_validation finance_commands finance_allocation media_decode reading_progress recommendation_feedback search_filters editorial_commands mail_feedback; do
             echo "FUZZ-03A/B: $target, source $(git rev-parse HEAD), seed 1414484550"
             if ! timeout 180s cargo +"$FUZZ_TOOLCHAIN" fuzz run "$target" --sanitizer address -- \
               -seed=1414484550 -runs=10000 -max_total_time=30 -timeout=5 \

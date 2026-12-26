@@ -38,6 +38,7 @@ def seed(root: Path) -> None:
             "A😀Б\r\n\r\n书\n\n ".encode(),
             ("x\n\n" * 401).encode(),
             b"\xff\x00\n\nx",
+            b"FZR:\x00", b"FZR:\x01", b"FZR:\x02", b"final block",
         ],
         "reader_preview": [
             b"# Heading\n\n**bold** and _emphasis_",
@@ -48,6 +49,7 @@ def seed(root: Path) -> None:
             "Beginning. 👩‍💻 e\u0301 书. Ending.".encode(),
             b"[" * 2048,
             b"\xff\x00",
+            b"FZG:\x00\x00", b"FZG:\x01\x00", b"FZG:\x02\x00", b"FZG:\x01\x01",
         ],
         "encrypted_pack": [
             b"\x00",
@@ -105,6 +107,26 @@ def seed(root: Path) -> None:
             b"a" * 65 + b"@example.com",
             b"\xff\x00\x01\x00\x7f",
             b"\x00" + b"x" * 513,
+            b"A.B_1\x00Reader\x00legacy", b"ADMIN", b"ab/c", b"me",
+        ],
+        "reading_progress": [
+            b"1", b"0001", b"9223372036854775808", b"\xff" * 32,
+            "A😀\x00书\x00 ".encode(), b"\x00" * 24,
+        ],
+        "recommendation_feedback": [
+            b"A" * 43, b"0", b"1", b"\xff" * 32, b"\x00" * 32, b"subject",
+        ],
+        "search_filters": [
+            b"Book\x00 RU \x00Science Fiction\x001", b"\x00en\x00genre",
+            b"9223372036854775808", b"title", b"\xff" * 32, b"q\x00ru\x00g\x0001",
+        ],
+        "editorial_commands": [
+            b"\x00" * 45, b"\xff" * 45, b"\x00\x00\x05", b"\x00\x00\x06",
+            b"\x00\x01\x03", b"\x00\x08\x03",
+        ],
+        "mail_feedback": [
+            b'{"eventType":"Delivery"}', b"\x00", b"\x01",
+            b"FZM:\x00", b"FZM:\x01", b"FZM:\x02",
         ],
         "finance_commands": [
             b"\x00", b"\xff" * 64, bytes(range(128)),
