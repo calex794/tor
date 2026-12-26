@@ -45,6 +45,24 @@ class DeploymentVMTests(unittest.TestCase):
         self.assertNotIn("secrets.", fixture)
         self.assertNotIn("IPINFO_TOKEN", fixture)
 
+    def test_private_metrics_are_exercised_inside_guarded_vm(self):
+        lab = (ROOT / "tests/deploy/security_companion_vm.py").read_text()
+        self.assertIn('paired["edge_minus_security"] == edge["requests"] - report["requests"]', lab)
+        self.assertLess(lab.index("accept_rust_metrics(transport, active)"),
+                        lab.index('print("TOR_SECURITY_VM_ACCEPTANCE_OK"'))
+        path = ROOT / "tests/deploy/rust_metrics_vm.py"
+        fixture = path.read_text()
+        compile(fixture, str(path), "exec")
+        for witness in ('"github-hosted"', '"approved-checkout"', 'transport.HOST == "127.0.0.1"',
+                        'with executor.release_lock()', 'executor.service_pid() == pid',
+                        'application("/metrics")[0] == 404', 'application("/catalog")[0] == 200',
+                        'require_ok("systemctl", "start", TIMER)', 'report["latest_scrape_ok"]',
+                        'report["admission"]["total"]["requests"] >= 1',
+                        'secrets_witness() == before', 'TOR_RUST_METRICS_VM_OK'):
+            self.assertIn(witness, fixture)
+        self.assertNotIn("secrets.", fixture)
+        self.assertNotIn("IPINFO_TOKEN", fixture)
+
     def test_pg_setup_checks_real_parser_before_unit_start(self):
         setup = (ROOT / "tests/deploy/hosted_vm_setup.sh").read_text()
         block = setup.split("<<'TOR_VM_PG_CONFIG'\n", 1)[1].split("\nTOR_VM_PG_CONFIG\n", 1)[0]

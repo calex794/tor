@@ -18,6 +18,11 @@ fn window() -> Window {
 fn trust_is_independent_of_network_and_errors() {
     let networks = Networks::default();
     assert_eq!(networks.classify(Some(396982)), Network::Hosting);
+    assert_eq!(networks.classify(Some(24955)), Network::Isp);
+    assert_eq!(networks.classify(Some(8075)), Network::Mixed);
+    assert_eq!(networks.classify(Some(50300)), Network::Mixed);
+    assert_eq!(networks.classify(Some(16276)), Network::Hosting);
+    assert_eq!(networks.classify(Some(13335)), Network::Mixed);
     assert_eq!(networks.classify(None), Network::Unknown);
     assert_eq!(networks.classify(Some(64512)), Network::Unknown);
     assert!(Networks::parse(r#"{"10":"BANNED"}"#).is_err());

@@ -229,6 +229,12 @@ Path(a[a.index("--output") + 1]).write_bytes(Path("/usr/local/libexec/tor-securi
     require_ok("systemctl", "start", "tor-security-report.service", timeout=90)
     report = json.loads((reports / "daily-report.json").read_text())
     edge = json.loads((reports / "daily-edge.json").read_text())
+    paired = json.loads((reports / "daily-pair.json").read_text())
+    need(paired["state"] in ("partial_or_different", "matched_observed_aggregates")
+         and paired["edge"]["requests"] == edge["requests"]
+         and paired["security"]["requests"] == report["requests"]
+         and paired["edge_minus_security"] == edge["requests"] - report["requests"],
+         "paired report did not compare real rotated logs")
     need(report["db_epoch"] == 42 and report["requests"] > 0
          and report["invalid_lines"] == 0 and edge["requests"] > 0
          and edge["invalid_lines"] == 0 and edge["forwarded_denials"] == 0,
@@ -241,4 +247,6 @@ Path(a[a.index("--output") + 1]).write_bytes(Path("/usr/local/libexec/tor-securi
         require_ok("systemctl", "is-active", "--quiet", timer)
     need(executor.service_pid() == pid and transport.verify_release(active).returncode == 0,
          "security companion restarted or changed website")
+    from rust_metrics_vm import accept as accept_rust_metrics
+    accept_rust_metrics(transport, active)
     print("TOR_SECURITY_VM_ACCEPTANCE_OK", flush=True)

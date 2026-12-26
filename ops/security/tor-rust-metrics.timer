@@ -1,0 +1,11 @@
+[Unit]
+Description=TOR Rust security metrics every minute
+
+[Timer]
+OnCalendar=*-*-* *:*:00 UTC
+AccuracySec=5s
+Persistent=true
+Unit=tor-rust-metrics.service
+
+[Install]
+WantedBy=timers.target

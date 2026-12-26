@@ -1,0 +1,26 @@
+[Unit]
+Description=TOR private Rust security counter snapshots
+After=tor-web.service
+
+[Service]
+Type=oneshot
+DynamicUser=yes
+StateDirectory=tor-rust-metrics
+StateDirectoryMode=0700
+LoadCredential=metrics.token:/etc/tor/tor-rust-metrics.token
+ExecStart=/usr/bin/python3 -I -B /usr/local/libexec/tor-rust-metrics/collector.py
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_UNIX AF_INET
+IPAddressDeny=any
+IPAddressAllow=127.0.0.1/32
+CapabilityBoundingSet=
+RestrictSUIDSGID=yes
+SystemCallArchitectures=native
+Nice=10
+MemoryMax=64M
+TimeoutStartSec=25s
