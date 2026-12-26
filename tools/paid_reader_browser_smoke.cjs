@@ -205,7 +205,9 @@ async function testDevice(browser, name, width, height, tamper) {
         sample: await probe.snapshot("tamper-denied"),
       });
     } else {
-      await status.getByText("Защищённая загрузка завершена", { exact: false }).waitFor();
+      await page.waitForFunction(() =>
+        document.querySelector("[data-paid-status]")?.textContent === "" &&
+        document.querySelector(".reader-piece__text"));
       assert.equal(await page.locator(".reader-piece__text").first().textContent(),
         "Глава платная А😀Б");
       assert((await page.locator(".reader-piece__text").nth(1).textContent())

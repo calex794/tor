@@ -173,7 +173,12 @@ pub(super) fn panel(
                 "<p class=\"reader-chapter-comments__login\"><a class=\"text-link\" href=\"/login?next=/reader/{chapter_id}\">Войти, чтобы оставить комментарий</a></p>"
             )
         },
-        |csrf| submit_form(chapter_id, version_id, csrf, None),
+        |csrf| {
+            let form = submit_form(chapter_id, version_id, csrf, None);
+            format!(
+                r#"<details class="reader-comment-compose"><summary>Написать комментарий</summary>{form}</details>"#
+            )
+        },
     );
     let mut list = String::new();
     if page.items.is_empty() {
@@ -201,7 +206,6 @@ pub(super) fn panel(
          data-chapter-comments data-reader-comment-blocks=\"{blocks}\" \
          aria-labelledby=\"chapter-comments-title\">\
          <div class=\"comments-block__head\"><div>\
-         <p class=\"comments-block__kicker\">Обсуждение редакции {version_id}</p>\
          <h2 class=\"comments-block__title\" id=\"chapter-comments-title\">Комментарии к главе</h2>\
          </div></div>{status}{form}{list}</section>"
     )

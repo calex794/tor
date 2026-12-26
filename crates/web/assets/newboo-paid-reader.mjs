@@ -781,11 +781,11 @@ import {installPaidComments} from "./paid-comments.mjs";
 // edition. The user explicitly sends a bounded quote; no full body, S3 key
 // or DEK travels in the correction request or is retained in storage.
 export function installPaidIssueReporter(root, article, blocks, chapter, purchase, version, csrf) {
-  const section = document.createElement("section");
+  const section = document.createElement("details");
   section.className = "reader-issues";
   section.setAttribute("data-paid-issues", "");
-  const heading = document.createElement("h2");
-  heading.textContent = "Предложить исправление";
+  const heading = document.createElement("summary");
+  heading.textContent = "Сообщить об ошибке";
   const help = document.createElement("p");
   help.textContent = "Выделите текст в главе. Автор получит только этот фрагмент и предложение.";
   const form = document.createElement("form");
@@ -951,7 +951,7 @@ export async function startPaidReader(root) {
   const resume = root.querySelector("[data-paid-resume]");
   const completion = root.querySelector("[data-paid-completion]");
   requireValue(status && article && resume && completion);
-  status.textContent = "Проверяем покупку и загружаем защищённую версию…";
+  status.textContent = "Загружаем главу…";
   const { versionId, text, plaintextSha256, readingOffer } = root.dataset.paidVerifiedSource === "1"
     ? await loadSelectedPaidText(root, { purchase_id: purchase })
     : await loadLegacyPaidText(root, { purchase_id: purchase });
@@ -1018,7 +1018,7 @@ export async function startPaidReader(root) {
     anchor.textContent = "К сохранённому месту";
     resume.replaceChildren(anchor);
   } else {
-    resume.textContent = "Место ещё не сохранено.";
+    resume.textContent = "";
   }
   // A bookmark or download is not proof of completion. Only this separate,
   // user-initiated action may request a C completion from a G-sealed anchor.
@@ -1067,7 +1067,7 @@ export async function startPaidReader(root) {
     });
     completion.replaceChildren(button, message);
   }
-  status.textContent = "Оплаченная версия " + versionId + " · Защищённая загрузка завершена";
+  status.textContent = "";
   startFlowReading(article, csrf, readingOffer);
 }
 

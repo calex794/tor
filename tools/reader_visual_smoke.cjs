@@ -242,8 +242,10 @@ async function inspect(page, name, where) {
         name + ': reader topbar missing');
       assert(await page.locator('.reader-public .reader-page__title').isVisible(),
         name + ': original chapter heading missing');
-      assert(await page.locator('.reader-public .reader-page__meta').getByText('Бесплатная глава', { exact: false }).isVisible(),
-        name + ': published free chapter label missing');
+      assert(await page.locator('body.reader-standalone [data-free-toc]').count() === 1,
+        name + ': standalone chapter must have a single table of contents');
+      assert(await page.locator('.reader-page__meta, .site-header, .site-footer, [data-support-widget]').count() === 0,
+        name + ': unexpected chrome or version label in the reader');
       assert(await page.locator('[data-free-settings-open]').isVisible(),
         name + ': free settings missing');
       // H/S047: TOC is loaded from the real bounded, free+paid metadata API.
@@ -335,6 +337,7 @@ async function inspect(page, name, where) {
       assert(html.includes('&lt;script&gt;'), name + ': escaped author HTML not displayed');
       assert(!html.includes('PRIVATE-PAID-MARKER'), name + ': paid body leaked');
       assert(html.includes('д'.repeat(1200)), name + ': long Unicode fixture missing');
+      if (width === 1440) await require('./reader_surface_contract.cjs')(page, 'free');
       await inspect(page, name, 'reader');
       checkpoint = reportPhase('guest_reader', name, checkpoint);
       for (const url of [
@@ -390,14 +393,14 @@ async function inspect(page, name, where) {
           name + ': dark theme ' + location + ' failed HTTP');
         const css = await page.evaluate(() => {
           const root = getComputedStyle(document.documentElement);
-          const logo = getComputedStyle(document.querySelector('.site-logo'));
+          const logo = document.querySelector('.site-logo');
           const body = getComputedStyle(document.body);
           return {
             scheme: root.colorScheme,
             background: body.backgroundColor,
             token: root.getPropertyValue('--bg-main').trim(),
             text: root.getPropertyValue('--text-main').trim(),
-            logo: logo.backgroundImage
+            logo: logo ? getComputedStyle(logo).backgroundImage : null
           };
         });
         assert(css.scheme.includes('dark'), name + ': CSS did not advertise dark controls');
@@ -405,7 +408,7 @@ async function inspect(page, name, where) {
           name + ': original NEwBOO dark tokens missing: ' + JSON.stringify(css));
         assert(css.background === 'rgb(11, 17, 32)',
           name + ': still uses light page background');
-        assert(css.logo.includes('pandaolate-header-dark.png'),
+        assert(location === 'reader' ? css.logo === null : css.logo.includes('pandaolate-header-dark.png'),
           name + ': original dark PNG not selected');
         if (location === 'book') await inspectBookTocContrast(page, name + '-dark');
         await inspect(page, name + '-dark', location);
@@ -937,6 +940,9 @@ async function inspect(page, name, where) {
       // The selected quotation must have the immutable edition's UTF-16
       // offset; submission and replies use real PostgreSQL + the same CSRF.
       const chapterComments = page.locator('[data-chapter-comments]');
+      assert(await chapterComments.locator('[data-chapter-comment-form]').first().isHidden(),
+        name + ': comment form must be collapsed initially');
+      await chapterComments.locator('.reader-comment-compose > summary').click();
       assert(await chapterComments.count() === 1 &&
         await chapterComments.locator('[data-chapter-comment-form]').count() >= 1,
         name + ': signed free reader missing chapter discussion form');

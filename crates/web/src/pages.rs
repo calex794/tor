@@ -27,6 +27,7 @@ pub use account::{
 };
 pub use referrals::referrals_page;
 pub use session_security::active_sessions;
+pub(crate) mod reader_shell;
 mod reader_free;
 mod reader_free_comments;
 mod reader_free_issues;

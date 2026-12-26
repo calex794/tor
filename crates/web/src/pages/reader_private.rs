@@ -1,5 +1,5 @@
 //! Private, account-only reader UI. No client-side or inferred access grants.
-use super::{escape_html, layout};
+use super::{escape_html, reader_shell};
 use axum::response::Html;
 use std::fmt::Write;
 use tor_reading::services::continuation_demand::DemandState;
@@ -118,7 +118,6 @@ pub(crate) fn private_reader_with_transport(
         finish.map_or_else(String::new, |place| {
         format!(
             r#"<div class="reader-complete">
-              <p>Закончили главу? Отметьте её прочитанной, чтобы добавить книгу в личный рейтинг.</p>
               <form method="post" action="/read/{chapter_id}/complete">
                 <input type="hidden" name="csrf_token" value="{csrf}">
                 <input type="hidden" name="version_id" value="{version_id}">
@@ -205,7 +204,7 @@ pub(crate) fn private_reader_with_transport(
             "Прочитайте новую версию и сохраните место заново."
         )
         .to_owned(),
-        _ => "Место ещё не сохранено".to_owned(),
+        _ => String::new(),
     };
     let prev = chapter
         .previous_chapter_id
@@ -221,37 +220,43 @@ pub(crate) fn private_reader_with_transport(
             }
         })
         .unwrap_or_default();
-    let navigation = format!(
-        r#"<nav class="chapter-navigation" aria-label="Переход между главами">{prev}{next}</nav>"#
-    );
+    let navigation = if prev.is_empty() && next.is_empty() {
+        String::new()
+    } else {
+        format!(
+            r#"<nav class="chapter-navigation" aria-label="Переход между главами">{prev}{next}</nav>"#
+        )
+    };
+    let controls =
+        reader_shell::free_controls(chapter.book_id, Some(chapter_id), &chapter.book_title);
+    let issue_open = if issue_feedback.is_empty() {
+        ""
+    } else {
+        " open"
+    };
     let book_finished_notice = if chapter.book_completed && chapter.next_chapter_id.is_none() {
         "<p class=\"reader-next-state\">Книга завершена. Новых глав не ожидается.</p>"
     } else {
         ""
     };
     let body = format!(
-        r#"<section data-free-reader class="section reader-page reader-private" aria-labelledby="reader-title">
+        r#"<section data-free-reader class="section reader-page reader-private reader-public" aria-labelledby="reader-title">
+            {controls}
             <div class="container reader-width">
-                <nav class="breadcrumbs" aria-label="Навигационная цепочка">
-                    <a href="/me/library">Моя библиотека</a>
-                    <span aria-hidden="true">/</span>
-                    <a href="/books/{book_id}">{book_title}</a>
-                </nav>
-                <p class="eyebrow">Читаю с сохранением · Версия {version_no}</p>
-                <h1 id="reader-title">{chapter_title}</h1>
-                <p class="reader-page__subtitle">После нужного фрагмента нажмите «Сохранить место здесь». 
-                  При следующем входе книга появится в библиотеке.</p>
-                <div class="reader-resume" role="status">{saved_link}</div>
-                {navigation}
+                <div class="reader-page__header">
+                  <h1 class="reader-page__title" id="reader-title">{chapter_title}</h1>
+                  <div class="reader-resume" role="status">{saved_link}</div>
+                </div>
                 <article {s3_attributes} class="chapter-content reader-private__content reader-markdown" aria-label="Текст главы">
                     {sections}
                 </article>
-                <!--EDITORIAL_PROMOTION-->
-                <!--READER_END_SHELF-->
-                <section class="reader-issues" id="text-issues">
-                  <h2>Предложить исправление</h2>
+                <p class="reader-free-progress__notice" data-free-progress-notice role="status" hidden></p>
+                {complete_form}
+                <p class="reader-page__thanks"><a class="text-link" href="/reader/{chapter_id}/thanks">Спасибо</a></p>
+                <details class="reader-issues reader-free-issues" id="text-issues"{issue_open}>
+                  <summary>Сообщить об ошибке</summary>
                   {issue_feedback}
-                  <p>Выделите цитату в одном фрагменте и укажите правильный вариант.</p>
+                  <p>Выделите цитату в тексте и укажите правильный вариант.</p>
                   <form method="post" action="/read/{chapter_id}/text-issues">
                     <input type="hidden" name="csrf_token" value="{csrf}">
                     <input type="hidden" name="version_id" value="{version_id}">
@@ -268,22 +273,21 @@ pub(crate) fn private_reader_with_transport(
                     <button type="submit">Отправить автору</button>
                   </form>
                   <script defer src="/assets/text-issues.js"></script>
-                </section>
-                {complete_form}
+                </details>
+                {navigation}
                 {book_finished_notice}
                 {demand_panel}
-                <p class="reader-page__thanks"><a class="text-link" href="/reader/{chapter_id}/thanks">Сказать «Спасибо» за главу</a></p>
-                {navigation}
                 <p class="reader-page__return"><a class="text-link" href="/me/library">К моей библиотеке</a></p>
-            </div></section>"#,
-        book_id = chapter.book_id,
-        book_title = escape_html(&chapter.book_title),
-        version_no = chapter.version_no,
+                <!--EDITORIAL_PROMOTION-->
+                <!--READER_END_SHELF-->
+            </div>
+            <script src="/assets/free-reader.js" defer></script>
+        </section>"#,
         version_id = chapter.version_id,
         csrf = escape_html(csrf),
         chapter_title = escape_html(&chapter.chapter_title)
     );
-    layout(
+    reader_shell::render(
         &chapter.chapter_title,
         "Чтение с сохранением места в личной библиотеке.",
         &body,
