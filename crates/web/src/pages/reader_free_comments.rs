@@ -235,7 +235,8 @@ mod tests {
     #[test]
     fn s011_guest_gets_public_exact_version_but_no_post_form_or_csrf() {
         let html = panel(Some(101), 602, None, Some(&page()), Some("sent"), "A\n\nB");
-        assert!(html.contains("Обсуждение редакции 602"));
+        assert!(html.contains("Комментарии к главе"));
+        assert!(!html.contains("редакции 602"));
         assert!(html.contains("data-anchor-block=\"2\""));
         assert!(html.contains("data-anchor-start=\"4\""));
         assert!(html.contains("Войти, чтобы оставить комментарий"));

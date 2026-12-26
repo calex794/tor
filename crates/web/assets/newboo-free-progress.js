@@ -42,7 +42,7 @@
     }
   }
   const spanStart = span => localOffsets ? starts.get(span) : Number(span.dataset.mdStart);
-  const finishForm = document.querySelector('.reader-complete form[action$="/complete"]');
+  const finishForm = localOffsets ? document.querySelector('.reader-complete form[action$="/complete"]') : null;
   const revisionField = finishForm?.querySelector('[name="expected_revision"]');
   const notice = document.querySelector("[data-free-progress-notice]");
   // Archive mode must use the separately gated historical free-pin API.

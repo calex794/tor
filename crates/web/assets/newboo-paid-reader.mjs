@@ -857,6 +857,7 @@ export function installPaidIssueReporter(root, article, blocks, chapter, purchas
       selection_end: range.endOffset,
       quote: selected,
     };
+    section.open = true;
     quote.value = selected;
     receipt.textContent = "";
   };

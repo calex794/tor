@@ -39,6 +39,8 @@ document.addEventListener("DOMContentLoaded", function () {
     if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end)
         || start < 0 || end <= start || end > 100000
         || !selected || selected.length > 500 || selected.trim() !== selected) return;
+    const panel = form.closest("details");
+    if (panel) panel.open = true;
     quote.value = selected;
     block.value = String(blockIndex);
     startInput.value = String(start);

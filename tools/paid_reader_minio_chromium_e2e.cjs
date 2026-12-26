@@ -403,6 +403,14 @@ async function run() {
           assert((await next.textContent()).includes("Вторая купленная глава"),
             device + ": next card has wrong real chapter title");
         }
+        const discussion = page.locator("#paid-chapter-comments");
+        assert(await discussion.evaluate(section =>
+          !!(document.querySelector("[data-paid-chapter-nav]").compareDocumentPosition(section)
+            & Node.DOCUMENT_POSITION_FOLLOWING)), "discussion must follow chapter navigation");
+        assert(await discussion.locator(".reader-comment-compose textarea").isHidden());
+        await discussion.locator(".reader-comment-compose > summary").click();
+        assert(await discussion.locator(".reader-comment-compose textarea").isVisible());
+        await discussion.locator(".reader-comment-compose > summary").click();
         // The same sticky TOC must still work at the end of the text.
         await navigation.scrollIntoViewIfNeeded();
         const footerToc = page.locator("[data-paid-toc]");

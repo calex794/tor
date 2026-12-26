@@ -912,7 +912,8 @@ async function inspect(page, name, where) {
         return selection.toString();
       });
       const selectedQuote = await selectIssueQuote();
-      await page.locator('[data-free-issues] > summary').click();
+      assert(await page.locator('[data-free-issue-form]').isVisible(),
+        name + ': exact selection should open the issue form');
       assert(await page.locator('[data-free-issue-quote]').inputValue() === selectedQuote,
         name + ': S047 selected quotation does not match browser text');
       assert(await page.locator('[data-free-issue-block]').inputValue() === '1',
