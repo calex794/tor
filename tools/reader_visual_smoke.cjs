@@ -1036,6 +1036,12 @@ async function inspect(page, name, where) {
       await timedGoto(page, base + '/read/101');
       assert(await page.getByRole('heading', { name: 'Начало истории' }).isVisible(), name + ': private reader heading missing');
       assert(await page.getByRole('button', { name: 'Сохранить после фрагмента 1' }).isVisible(), name + ': save control missing');
+      await page.waitForFunction(() =>
+        document.querySelector('[data-free-piece-offsets]')?.dataset.freeProgressReady === '1');
+      const manifest = page.locator('[data-free-piece-offsets]');
+      assert(await manifest.getAttribute('data-free-progress-blocks') === sourceBlocks.map(
+        (length, i) => sourceBlocks.slice(0, i).reduce((sum, n) => sum + n + 2, 0) + ':' + length
+      ).join(','), name + ': private and public reader disagree on source blocks');
       await inspect(page, name, 'private-reader');
       await reviewPrivateMatrix(page, { surface: 'reader', variant: 'private-free', width, out,
         check: async label => {

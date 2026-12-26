@@ -26,12 +26,20 @@ fn progress_view(
             attributes: String::new(),
         };
     };
+    let blocks = tor_reading::services::progress::reader_blocks(&normalized);
+    let attributes = progress_attributes(&blocks, chapter_id, version_id, csrf);
+    ProgressView { html, attributes }
+}
+
+pub(super) fn progress_attributes(
+    blocks: &[String],
+    chapter_id: u64,
+    version_id: u64,
+    csrf: &str,
+) -> String {
     let mut offsets = String::new();
     let mut start = 0_usize;
-    for (index, block) in tor_reading::services::progress::reader_blocks(&normalized)
-        .iter()
-        .enumerate()
-    {
+    for (index, block) in blocks.iter().enumerate() {
         if index > 0 {
             offsets.push(',');
             start += 2; // canonical separator: \n\n, in UTF-16 units
@@ -40,14 +48,13 @@ fn progress_view(
         write!(offsets, "{start}:{length}").expect("write into String");
         start += length;
     }
-    let attributes = format!(
+    format!(
         "data-free-progress-chapter=\"{chapter_id}\" \
          data-free-progress-version=\"{version_id}\" \
          data-free-progress-blocks=\"{offsets}\" \
          data-free-progress-csrf=\"{}\"",
         escape_html(csrf)
-    );
-    ProgressView { html, attributes }
+    )
 }
 
 /// The public reader can link to the existing authenticated completion route.
