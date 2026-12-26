@@ -40,6 +40,15 @@ def fixture_text():
 
 
 class RustMetricsTests(unittest.TestCase):
+    def test_diagnostics_only_emit_fixed_categories(self):
+        private = TOKEN.decode()
+        for error, expected in ((metrics.Refused(private), "invalid"),
+                                (metrics.Refused("web_identity"), "web_identity"),
+                                (PermissionError(private), "permission"),
+                                (metrics.subprocess.CalledProcessError(1, private), "systemctl"),
+                                (sqlite3.Error(private), "sqlite")):
+            self.assertEqual(metrics.diagnostic(error), expected)
+
     def test_only_fixed_counter_names_and_labels(self):
         text = fixture_text() + 'unknown{secret="do-not-store"} 91\n'
         counters, observe = metrics.parse_metrics(text)

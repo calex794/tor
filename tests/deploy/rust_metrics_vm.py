@@ -27,7 +27,25 @@ def restart_fixture(transport, active):
 
 def check_samples():
     need(application("/metrics")[0] == 404, "anonymous metrics access")
-    require_ok("systemctl", "start", SERVICE)
+    if command("systemctl", "start", SERVICE).returncode:
+        status = command("systemctl", "show", SERVICE, "-p", "ExecMainStatus",
+                         "-p", "ExecMainCode", "--value").stdout.splitlines()
+        print("TOR_METRICS_VM_EXIT", [int(n) for n in status if n.isdigit()][:2], flush=True)
+        logs = command("journalctl", "--no-pager", "-o", "cat", "-u", SERVICE,
+                       "-n", "30").stdout.splitlines()
+        for line in logs:
+            fields = line.split()
+            if (len(fields) == 2 and fields[0] in (b"TOR_RUST_METRICS_FAILED",
+                                                   b"TOR_RUST_METRICS_SAMPLE_UNAVAILABLE")
+                    and fields[1] in (b"counter_format", b"counter_bound", b"observe_gauge",
+                                      b"counter_duplicate", b"counter_missing", b"web_inactive",
+                                      b"web_identity", b"web_pid", b"token_bound", b"token_format",
+                                      b"metrics_denied", b"metrics_unavailable", b"metrics_bound",
+                                      b"web_restarted_during_scrape", b"systemctl", b"environment",
+                                      b"sqlite", b"permission", b"missing_file", b"io", b"http",
+                                      b"encoding", b"invalid", b"unprivileged_no_arguments")):
+                print("TOR_METRICS_VM_REASON", fields[1].decode("ascii"), flush=True)
+        raise AssertionError("private collector startup failed")
     first = json.loads(REPORT.read_bytes())
     need(first["latest_scrape_ok"] and first["latest_observe"]
          and first["samples"] == 1 and first["admission"] is None,

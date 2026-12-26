@@ -56,6 +56,24 @@ class Refused(ValueError):
     pass
 
 
+def diagnostic(error):
+    # Never include arbitrary exception text, URLs, credentials or metric rows.
+    if isinstance(error, Refused) and error.args and error.args[0] in (
+        "counter_format", "counter_bound", "observe_gauge", "counter_duplicate",
+        "counter_missing", "web_inactive", "web_identity", "web_pid", "token_bound",
+        "token_format", "metrics_denied", "metrics_unavailable", "metrics_bound",
+        "web_restarted_during_scrape", "clock_regressed", "unprivileged_no_arguments",
+    ):
+        return error.args[0]
+    for kind, label in ((subprocess.SubprocessError, "systemctl"), (KeyError, "environment"),
+                        (sqlite3.Error, "sqlite"), (PermissionError, "permission"),
+                        (FileNotFoundError, "missing_file"), (OSError, "io"),
+                        (http.client.HTTPException, "http"), (UnicodeError, "encoding")):
+        if isinstance(error, kind):
+            return label
+    return "invalid"
+
+
 def require(condition, reason):
     if not condition:
         raise Refused(reason)
@@ -92,10 +110,9 @@ def invocation():
     )
     values = dict(line.split("=", 1) for line in text.splitlines() if "=" in line)
     identity = values.get("InvocationID", "")
-    require(values.get("ActiveState") == "active"
-            and IDENTITY.fullmatch(identity) and int(identity, 16) != 0
-            and re.fullmatch(r"[1-9][0-9]*", values.get("MainPID", "")),
-            "web_inactive")
+    require(values.get("ActiveState") == "active", "web_inactive")
+    require(IDENTITY.fullmatch(identity) and int(identity, 16) != 0, "web_identity")
+    require(re.fullmatch(r"[1-9][0-9]*", values.get("MainPID", "")), "web_pid")
     return identity, values["MainPID"]
 
 
@@ -113,6 +130,7 @@ def scrape(credential):
             "Connection": "close",
         })
         response = conn.getresponse()
+        require(response.status not in (401, 403, 404), "metrics_denied")
         require(response.status == 200 and
                 response.getheader("Content-Type", "").startswith("text/plain"),
                 "metrics_unavailable")
@@ -256,12 +274,11 @@ def publish(path, report):
 
 def collect(state, credential):
     sample = None
+    reason = "invalid"
     try:
         sample = scrape(credential)
-    except (Refused, OSError, UnicodeError, ValueError, http.client.HTTPException,
-            subprocess.SubprocessError):
-        # Never output request headers, response bytes, exception text or token.
-        pass
+    except (OSError, ValueError, http.client.HTTPException, subprocess.SubprocessError) as error:
+        reason = diagnostic(error)
     end = int(time.time())
     with sqlite3.connect(state / "samples.sqlite3", timeout=5) as db:
         init(db)
@@ -269,13 +286,14 @@ def collect(state, credential):
             try:
                 require(sample[0] <= end, "clock_regressed")
                 store(db, sample)
-            except Refused:
+            except Refused as error:
+                reason = diagnostic(error)
                 sample = None
         db.execute("DELETE FROM samples WHERE minute<?", ((end - RETAIN) // 60,))
         rows = read_samples(db, end - SECONDS, end)
     publish(state / "daily-rust.json", summarize(rows, end, scrape_ok=sample is not None))
-    print("TOR_RUST_METRICS_OK" if sample is not None else "TOR_RUST_METRICS_SAMPLE_UNAVAILABLE",
-          flush=True)
+    print("TOR_RUST_METRICS_OK" if sample is not None else
+          "TOR_RUST_METRICS_SAMPLE_UNAVAILABLE " + reason, flush=True)
     return 0 if sample is not None else 1
 
 
@@ -286,8 +304,8 @@ def main():
         state = Path(os.environ["STATE_DIRECTORY"])
         credential = Path(os.environ["CREDENTIALS_DIRECTORY"]) / "metrics.token"
         return collect(state, credential)
-    except (Refused, OSError, KeyError, ValueError, sqlite3.Error):
-        print("TOR_RUST_METRICS_FAILED", file=sys.stderr, flush=True)
+    except (OSError, KeyError, ValueError, sqlite3.Error) as error:
+        print("TOR_RUST_METRICS_FAILED", diagnostic(error), file=sys.stderr, flush=True)
         return 2
 
 
