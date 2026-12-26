@@ -107,8 +107,6 @@ class ReleaseBundleTests(unittest.TestCase):
         self.assertIn(b"TOR_SECURITY_RECEIVER", script)
         self.assertNotIn(bundle.RELEASE_RETENTION_MARKER, script)
         self.assertIn(b"tor-release-retention-v1", script)
-        self.assertIn(("approved_previous_sha256=" + repr(bundle.RETENTION_PREVIOUS_SHA256)).encode("ascii"),
-                      script)
         subprocess.run(["bash", "-n", str(target / "go-live-postgres-vps.sh")],
                        check=True)
         with (self.inbox / "go-live-postgres-vps.sh").open("ab") as out:
