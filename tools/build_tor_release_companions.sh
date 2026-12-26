@@ -10,6 +10,7 @@ set -euo pipefail
 web_hash=$(sha256sum target/release/tor-web)
 cargo build --release --locked -p tor-migrations --bin tor-migrate
 cargo build --release --locked -p tor-observability --bin tor-trace-store
+cargo build --release --locked -p tor-security --bin tor-security
 [[ "$(sha256sum target/release/tor-web)" == "$web_hash" ]]
 # The exact release migrator independently verifies the complete SQLx history
 # in the already migrated disposable fixture; no production DB is reachable.
@@ -20,4 +21,17 @@ trap 'rm -rf -- "$work"' EXIT
 chmod 700 "$work"
 env -i PATH="$PATH" timeout 10s target/release/tor-trace-store report "$work/trace.db" 1 |
   grep -E '^retained=0 matches=0 shown=0 expired=0 capacity_evicted=0$'
+# Exercise the exact fourth executable offline with a single synthetic event.
+cat > "$work/edge.log" <<'EVENT'
+{"ts":"2026-12-20T11:59:30Z","class":"scanner_candidate","route":"other","method":"GET","allowed":"0","status":"404","limit":"-","rt":"0.001","urt":"-","upstream_status":"-","bytes":"42"}
+EVENT
+env -i PATH="$PATH" timeout 10s target/release/tor-security edge \
+  --file "$work/edge.log" --at 2026-12-20T12:00:00Z --minutes 15 --json |
+  python3 -I -c '
+import json, sys
+report = json.load(sys.stdin)
+if (report["schema"], report["requests"], report["invalid_lines"],
+        report["forwarded_denials"]) != ("tor.edge_report.v2", 1, 0, 0):
+    raise SystemExit("TOR_RELEASE_SECURITY_SMOKE_FAILED")
+print("TOR_RELEASE_SECURITY_SMOKE_OK")'
 echo 'TOR_RELEASE_COMPANIONS_OK'

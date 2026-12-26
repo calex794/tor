@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import tarfile
 import tempfile
 import textwrap
 import unittest
@@ -22,6 +23,7 @@ PROFILES = {
             "build --locked --release -p tor-web --features s3-covers,s3-free,s3-paid,s3-chapter-import",
             "build --release --locked -p tor-migrations --bin tor-migrate",
             "build --release --locked -p tor-observability --bin tor-trace-store",
+            "build --release --locked -p tor-security --bin tor-security",
         ],
     ),
     "s3-free": (
@@ -35,6 +37,7 @@ PROFILES = {
 LOCK = b"# fixture lockfile\nversion = 4\n"
 REBUILD = "Резервный путь: собрать и проверить production-бинарники"
 READY = "Проверить точный комплект и контрольные суммы"
+SECURITY = "Собрать отдельный комплект TOR Security Intelligence"
 COMPANIONS = 'bash "$RUNNER_TEMP/tor-release-control/tools/build_tor_release_companions.sh"'
 
 
@@ -49,10 +52,11 @@ def build_block(workflow, name):
 
 
 def production_blocks(workflow, name, *, reuse=False):
-    """Use the exact new workflow's three shell steps, not an imitation."""
+    """Include actual post-cutover packaging without any SSH or activation."""
     return "\n".join((build_block(workflow, name),
                        "" if reuse else build_block(workflow, REBUILD),
-                       build_block(workflow, READY)))
+                       build_block(workflow, READY),
+                       build_block(workflow, SECURITY)))
 
 
 class LockedReleaseBuildTests(unittest.TestCase):
@@ -81,6 +85,12 @@ class LockedReleaseBuildTests(unittest.TestCase):
             git("config", "user.name", "Lock fixture")
             git("config", "user.email", "fixture@example.invalid")
             (repo / "tools").mkdir()
+            ops = repo / "ops/security"
+            ops.mkdir(parents=True)
+            for entry in ("refresh-mmdb.sh", "report.sh", "tor-security-geo.service",
+                          "tor-security-geo.timer", "tor-security-report.service",
+                          "tor-security-report.timer"):
+                (ops / entry).write_text("fixture")
             (repo / "tools/check_feature_layout.py").write_text("pass\n")
             (repo / "tools/build_tor_production_web.sh").write_bytes(
                 (ROOT / "tools/build_tor_production_web.sh").read_bytes())
@@ -94,11 +104,11 @@ class LockedReleaseBuildTests(unittest.TestCase):
             # even when using prebuilt artifacts without invoking cargo.
             (control / "release_ci_artifact.py").write_text(
                 "import os, pathlib, sys\n"
-                "assert sys.argv[1] in ('fetch', 'verify-web')\n"
+                "assert sys.argv[1] in ('fetch', 'verify-web', 'verify-security')\n"
                 "if sys.argv[1] == 'fetch' and os.environ.get('REUSE') == '1':\n"
                 "    root = pathlib.Path('target/release')\n"
                 "    root.mkdir(parents=True)\n"
-                "    for name in ('tor-web', 'tor-migrate', 'tor-trace-store'):\n"
+                "    for name in ('tor-web', 'tor-migrate', 'tor-trace-store', 'tor-security'):\n"
                 "        path = root / name\n"
                 "        path.write_text('fixture prebuilt binary')\n"
                 "        path.chmod(0o755)\n"
@@ -106,7 +116,11 @@ class LockedReleaseBuildTests(unittest.TestCase):
                 "        with open('Cargo.lock', 'ab') as lock: lock.write(b'# tampered')\n"
                 "if sys.argv[1] == 'verify-web':\n"
                 "    assert all(pathlib.Path('target/release', n).is_file() for n in "
-                "('tor-web', 'tor-migrate', 'tor-trace-store'))\n")
+                "('tor-web', 'tor-migrate', 'tor-trace-store', 'tor-security'))\n"
+                "if sys.argv[1] == 'verify-security':\n"
+                "    stage = pathlib.Path(sys.argv[sys.argv.index('--directory') + 1])\n"
+                "    assert (stage / 'tor-security').read_bytes() == "
+                "pathlib.Path('target/release/tor-security').read_bytes()\n")
             lock = repo / "Cargo.lock"
             if mode != "untracked":
                 lock.write_bytes(b"" if mode == "empty" else LOCK)
@@ -133,6 +147,7 @@ class LockedReleaseBuildTests(unittest.TestCase):
                 '  tor-web) name=tor-web ;;\n'
                 '  tor-migrations) name=tor-migrate ;;\n'
                 '  tor-observability) name=tor-trace-store ;;\n'
+                '  tor-security) name=tor-security ;;\n'
                 '  *) exit 2 ;;\n'
                 'esac\n'
                 'mkdir -p target/release\n'
@@ -147,6 +162,14 @@ class LockedReleaseBuildTests(unittest.TestCase):
                 '  printf "%s\\n" "#!/bin/bash" "echo TOR_SQLX_APPLIED_OK 354/354" > "target/release/$name"\n'
                 'elif [[ "$name" == tor-trace-store ]]; then\n'
                 '  printf "%s\\n" "#!/bin/bash" "echo retained=0 matches=0 shown=0 expired=0 capacity_evicted=0" > "target/release/$name"\n'
+                'elif [[ "$name" == tor-security ]]; then\n'
+                '  count=1; if [[ "$LOCK_MODE" == bad_report ]]; then count=0; fi\n'
+                '  cat > "target/release/$name" <<EOF\n'
+                '#!/bin/bash\n'
+                '[[ "\\$1" == edge && -s "\\$3" ]] || exit 2\n'
+                'echo \'{"schema":"tor.edge_report.v2","requests":$count,'
+                '"invalid_lines":0,"forwarded_denials":0}\'\n'
+                'EOF\n'
                 'fi\n'
                 'chmod +x "target/release/$name"\n'
                 'if [[ "$LOCK_MODE" == tamper ]]; then printf "# tampered\\n" >> Cargo.lock; fi\n'
@@ -157,6 +180,7 @@ class LockedReleaseBuildTests(unittest.TestCase):
             env = dict(os.environ, PATH=str(bin_dir) + os.pathsep + os.environ["PATH"],
                        RUNNER_TEMP=str(temp), BUILD_CALLS=str(calls), LOCK_MODE=mode,
                        GITHUB_ACTIONS="true", RUNNER_ENVIRONMENT="github-hosted",
+                       GITHUB_OUTPUT=str(temp / "output"),
                        GITHUB_WORKSPACE=str(repo), TARGET_SHA=sha, REUSE="1" if reuse else "0",
                        MIGRATOR_URL="postgresql://tor_migrator:tor-obs09-migrator@127.0.0.1:5432/tor_ci",
                        TEST_DATABASE_URL="postgresql://tor_app:tor-obs09-app@127.0.0.1:5432/tor_ci")
@@ -173,6 +197,13 @@ class LockedReleaseBuildTests(unittest.TestCase):
                 self.assertEqual(actual, expected)
                 self.assertEqual(evidence.read_text().split()[0], hashlib.sha256(LOCK).hexdigest())
                 self.assertEqual(lock.read_bytes(), LOCK)
+                if profile == "production":
+                    with tarfile.open(temp / "tor-security.tar") as archive:
+                        self.assertEqual(archive.extractfile("tor-security").read(),
+                                         (repo / "target/release/tor-security").read_bytes())
+                        self.assertEqual(archive.extractfile("release-sha").read(),
+                                         (sha + "\n").encode())
+                    self.assertIn("ready=true", (temp / "output").read_text())
             else:
                 self.assertNotEqual(result.returncode, 0, result.stdout)
                 self.assertFalse(evidence.exists(), "failed build must not emit success checksum")
@@ -194,6 +225,9 @@ class LockedReleaseBuildTests(unittest.TestCase):
         for mode in ("valid", "missing", "untracked", "empty", "dirty", "staged", "tamper"):
             with self.subTest(mode=mode):
                 self.exercise("production", mode, reuse=True)
+
+    def test_bad_security_report_stops_rebuild_before_checksums(self):
+        self.exercise("production", "bad_report")
 
     def test_lock_evidence_is_before_any_binary_signing_or_transfer(self):
         for workflow, name, expected in PROFILES.values():

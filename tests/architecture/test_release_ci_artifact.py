@@ -1,7 +1,8 @@
-"""DEPLOY-PERF-01: no substitution, unsafe extraction or unchecked rebuild."""
+"""DEPLOY-PERF-02: no substitution, unsafe extraction or unchecked rebuild."""
 import copy
 import hashlib
 import json
+import os
 from pathlib import Path
 import stat
 import sys
@@ -147,6 +148,8 @@ class ReleaseArtifactTests(unittest.TestCase):
             artifact.select(api_for([metadata()], job=job), SHA, LOCK)
 
     def test_archive_roundtrip_exact_files_and_executable_permissions(self):
+        self.assertEqual(set(artifact.BINARIES),
+                         {"tor-web", "tor-migrate", "tor-trace-store", "tor-security"})
         path, checksum = self.archive()
         destination = self.root / "verified"
         result = artifact.extract(path, destination, EXPECTED, checksum)
@@ -154,6 +157,101 @@ class ReleaseArtifactTests(unittest.TestCase):
         for name in artifact.BINARIES:
             self.assertEqual(stat.S_IMODE((destination / name).stat().st_mode), 0o755)
             self.assertEqual((destination / name).read_bytes(), (self.directory / name).read_bytes())
+
+    def test_fourth_binary_required_before_restore_and_security_packaging(self):
+        path, checksum = self.archive(mutation=("tor-security", ELF + b"changed"))
+        with self.assertRaises(artifact.EvidenceError):
+            artifact.extract(path, self.root / "rejected", EXPECTED, checksum)
+        path, checksum = self.archive()
+        destination = self.root / "verified"
+        records = artifact.extract(path, destination, EXPECTED, checksum)
+        artifact.restore_binaries(self.root, destination, EXPECTED)
+        receipt = self.root / "receipt.json"
+        receipt.write_text(json.dumps({**EXPECTED, "source": "artifact", "binaries": records}))
+        stage = self.root / "target/release"
+        artifact.verify_security(stage, SHA, receipt)
+        with self.assertRaises(artifact.EvidenceError):
+            artifact.verify_security(stage, "f" * 40, receipt)
+        (stage / "tor-security").write_bytes(ELF + b"changed")
+        with self.assertRaises(artifact.EvidenceError):
+            artifact.verify_security(stage, SHA, receipt)
+
+    def test_legacy_inventory_rejected_for_current_release(self):
+        legacy = dict(EXPECTED, schema="tor.production_ci.v1")
+        records = {k: self.records[k] for k in artifact.SITE_BINARIES}
+        path = self.root / "old.zip"
+        with zipfile.ZipFile(path, "w") as archive:
+            for name in records:
+                archive.write(self.directory / name, name)
+            archive.writestr(artifact.MANIFEST, json.dumps({**legacy, "binaries": records}))
+        checksum = artifact.digest(path)
+        with self.assertRaises(artifact.EvidenceError):
+            artifact.extract(path, self.root / "blocked", EXPECTED, checksum)
+        self.assertFalse((self.root / "blocked").exists())
+        self.assertEqual(artifact.extract(path, self.root / "old", legacy, checksum), records)
+        receipt = self.root / "legacy-receipt.json"
+        receipt.write_text(json.dumps({**legacy, "source": "artifact", "binaries": records}))
+        with self.assertRaises(artifact.EvidenceError):
+            artifact.verify_security(self.directory, SHA, receipt)
+
+    def test_v1_requires_nonactivating_history_and_known_producer(self):
+        env = {"DISPATCH_SHA": "c" * 40, "STAGE_ONLY": "true",
+               "CALLER_WORKFLOW": artifact.REPO +
+               "/.github/workflows/tor-release-maintenance.yml@refs/heads/main"}
+        with mock.patch.dict(os.environ, env, clear=True), \
+             mock.patch.object(artifact, "V1_PRODUCER", hashlib.sha256(b"v1").hexdigest()), \
+             mock.patch.object(artifact.subprocess, "check_output", return_value=b"v1") as git:
+            self.assertTrue(artifact.historical_maintenance(self.root, SHA))
+            git.return_value = b"other"
+            self.assertFalse(artifact.historical_maintenance(self.root, SHA))
+            git.return_value = b"v1"
+            self.assertFalse(artifact.historical_maintenance(self.root, env["DISPATCH_SHA"]))
+            os.environ["STAGE_ONLY"] = "false"
+            self.assertFalse(artifact.historical_maintenance(self.root, SHA))
+            os.environ.update(STAGE_ONLY="true", CALLER_WORKFLOW="tor-update-site.yml")
+            self.assertFalse(artifact.historical_maintenance(self.root, SHA))
+
+    def test_rebuild_records_all_four_binaries_and_rechecks_security(self):
+        receipt = self.root / "receipt.json"
+        receipt.write_text(json.dumps({"sha": SHA, "source": "rebuild", "run_id": RUN}))
+        artifact.restore_binaries(self.root, self.directory, EXPECTED)
+        target = self.root / "target/release"
+        with self.assertRaises(artifact.EvidenceError):
+            artifact.verify_security(target, SHA, receipt)
+        with mock.patch.object(artifact, "checkout", return_value=LOCK), \
+             mock.patch.object(artifact, "platform_check"), mock.patch.object(artifact, "verify_web"):
+            artifact.verify_ready(self.root, SHA, receipt)
+        data = json.loads(receipt.read_text())
+        self.assertEqual(data["binaries"], self.records)
+        self.assertTrue(data["rebuild_tested"])
+        artifact.verify_security(target, SHA, receipt)
+        (target / "tor-security").write_bytes(ELF + b"changed")
+        with self.assertRaises(artifact.EvidenceError):
+            artifact.verify_security(target, SHA, receipt)
+
+    def test_fetch_restores_all_four_replacing_stale_cache_then_rechecks_receipt(self):
+        path, checksum = self.archive()
+        item = dict(metadata(), digest="sha256:" + checksum, size_in_bytes=path.stat().st_size)
+        receipt = self.root / "receipt.json"
+        output = self.root / "output"
+        target = self.root / "target/release"
+        target.mkdir(parents=True)
+        (target / "tor-security").write_bytes(b"stale")
+        with mock.patch.dict(os.environ, {"GITHUB_TOKEN": "fixture",
+                                         "GITHUB_OUTPUT": str(output)}, clear=True), \
+             mock.patch.object(artifact, "GitHub", return_value=api_for([item])), \
+             mock.patch.object(artifact, "download",
+                               side_effect=lambda i, t, dest: dest.write_bytes(path.read_bytes())), \
+             mock.patch.object(artifact, "checkout", return_value=LOCK), \
+             mock.patch.object(artifact, "platform_check"), mock.patch.object(artifact, "verify_web"):
+            artifact.fetch(self.root, SHA, receipt)
+            self.assertEqual(output.read_text(), "source=artifact\n")
+            self.assertEqual(json.loads(receipt.read_text())["binaries"], self.records)
+            artifact.verify_ready(self.root, SHA, receipt)
+            artifact.verify_security(target, SHA, receipt)
+            (target / "tor-security").write_bytes(ELF + b"changed")
+            with self.assertRaises(artifact.EvidenceError):
+                artifact.verify_ready(self.root, SHA, receipt)
 
     def test_archive_digest_and_binary_mutation_refused(self):
         path, checksum = self.archive()
@@ -246,6 +344,12 @@ class ReleaseArtifactTests(unittest.TestCase):
         self.assertLess(release.index("release_ci_artifact.py\" verify-web"),
                         release.index("Собрать и подписать весь комплект v2"))
         self.assertIn("tor-production-artifact-receipt.json", release)
+        self.assertNotIn("cargo build", release)
+        security = release.split("id: security_bundle", 1)[1]
+        self.assertLess(security.index('install -m 0755 target/release/tor-security'),
+                        security.index('release_ci_artifact.py" verify-security'))
+        self.assertLess(security.index('release_ci_artifact.py" verify-security'),
+                        security.index("tar --format=ustar"))
         self.assertNotIn("systemctl restart tor-web.service", release)
 
 
