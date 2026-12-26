@@ -16,12 +16,13 @@ class BinarySizeLabTests(unittest.TestCase):
     def test_baseline_and_experiment_profiles_are_isolated(self):
         inherited = {"PATH": "/usr/bin", "CARGO_PROFILE_RELEASE_LTO": "fat",
                      "RUSTFLAGS": "-C target-cpu=native", "CARGO_TARGET_DIR": "/foreign",
-                     "CARGO_PROFILE_RELEASE_PANIC": "abort"}
+                     "CARGO_PROFILE_RELEASE_PANIC": "abort",
+                     "CARGO_PROFILE_RELEASE_STRIP": "symbols"}
         baseline = lab.build_env("baseline", inherited)
         self.assertNotIn("RUSTFLAGS", baseline)
         expected_reference = {
             "OPT_LEVEL": "3", "LTO": "false", "CODEGEN_UNITS": "16",
-            "STRIP": "none", "PANIC": "unwind", "DEBUG": "0",
+            "STRIP": "debuginfo", "PANIC": "unwind", "DEBUG": "0",
             "DEBUG_ASSERTIONS": "false", "OVERFLOW_CHECKS": "false",
             "INCREMENTAL": "false", "RPATH": "false", "SPLIT_DEBUGINFO": "off",
         }
@@ -49,7 +50,18 @@ class BinarySizeLabTests(unittest.TestCase):
         self.assertEqual(lab.CLIENTS * lab.REQUESTS, 24000)
         self.assertEqual(lab.CLIENTS * lab.WARMUP_REQUESTS, 1600)
         self.assertEqual(inherited["CARGO_PROFILE_RELEASE_LTO"], "fat")
+        self.assertEqual(inherited["CARGO_PROFILE_RELEASE_STRIP"], "symbols")
         self.assertEqual(lab.FEATURES, "s3-covers,s3-free,s3-paid,s3-chapter-import")
+
+    def test_reference_keeps_symbols_and_excludes_dependency_debug_sections(self):
+        baseline = ("  [ 3] .text  PROGBITS  0000  0000  0100  00 AX\n"
+                    "  [37] .symtab SYMTAB  0000  0000  0020  18\n")
+        lab.check_reference_sections(baseline)
+        for invalid in ("", baseline.splitlines()[0],
+                        baseline + "  [40] .debug_info PROGBITS 0000 0010 0010 00\n",
+                        baseline + "  [41] .zdebug_line PROGBITS 0000 0010 0010 00\n"):
+            with self.subTest(invalid=invalid), self.assertRaises(RuntimeError):
+                lab.check_reference_sections(invalid)
 
     def test_manifest_review_for_package_and_build_overrides(self):
         lab.validate_manifest({})

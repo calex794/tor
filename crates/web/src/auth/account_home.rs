@@ -106,10 +106,13 @@ pub(super) async fn page(
     page.0 = page
         .0
         .replace("<!--ACCOUNT_EMAIL_CONFIRMATION-->", &email_markup);
-    page.0 = page.0.replace(
-        "<!--RET_RESUME_CARDS-->",
-        &pages::account_resume_cards(&resumes, &paid_only),
-    );
+    let resume_cards = pages::account_resume_cards(&resumes, &paid_only);
+    let resume_markup = if resume_cards.is_empty() {
+        r#"<a class="me-now-item me-now-item--reading" href="/me/library"><span class="me-now-item__copy">Открыть библиотеку</span><span class="me-now-item__arrow" aria-hidden="true">→</span></a>"#
+    } else {
+        &resume_cards
+    };
+    page.0 = page.0.replace("<!--RET_RESUME_CARDS-->", resume_markup);
     let changed = if revisions == 0 {
         String::new()
     } else {
