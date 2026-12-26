@@ -82,7 +82,7 @@ impl MessageView {
 #[derive(Serialize)]
 struct Widget {
     ok: bool,
-    conversation_id: String,
+    conversation_id: Option<String>,
     identity_notice: String,
     csrf_token: String,
     messages: Vec<MessageView>,
@@ -121,7 +121,7 @@ fn widget_view(data: MessagePage, csrf: String) -> Widget {
     };
     Widget {
         ok: true,
-        conversation_id: data.chat.id.to_string(),
+        conversation_id: (!data.is_draft()).then(|| data.chat.id.to_string()),
         identity_notice,
         csrf_token: csrf,
         messages: data
@@ -230,7 +230,7 @@ pub(super) async fn submit(
                 &cookies,
             )
         }
-        Err(e) => json_error(e),
+        Err(e) => json_error_with_limits(e, true),
     }
 }
 
@@ -287,12 +287,20 @@ pub(super) async fn json_submit(
                 &cookies,
             )
         }
-        Err(e) => json_error(e),
+        Err(e) => json_error_with_limits(e, true),
     }
 }
 
 pub(super) fn json_error(error: SupportError) -> Response {
+    json_error_with_limits(error, false)
+}
+
+fn json_error_with_limits(error: SupportError, requester: bool) -> Response {
     let (code, message) = match error {
+        SupportError::Invalid if requester => (
+            "invalid",
+            "Введите минимум 50 непробельных символов, не более 4000 всего.",
+        ),
         SupportError::Invalid => ("invalid", "Введите от 1 до 4000 символов."),
         SupportError::NotFound => ("not_found", "Переписка не найдена."),
         SupportError::Denied => ("forbidden", "Нет доступа к переписке."),

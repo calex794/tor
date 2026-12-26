@@ -12,6 +12,8 @@
   const input = root.querySelector("[data-support-input]");
   const submit = root.querySelector("[data-support-submit]");
   const error = root.querySelector("[data-support-error]");
+  const lengthHint = root.querySelector("[data-support-length]");
+  let sending = false;
   let loaded = false;
   let loading = false;
   let csrfToken = "";
@@ -23,6 +25,17 @@
     if (window.crypto && window.crypto.randomUUID) return window.crypto.randomUUID();
     return `${Date.now()}-${Math.random().toString(16).slice(2)}`;
   };
+
+  // Match the server's visible-symbol minimum; server validation is authoritative.
+  const ignored = /[\s\u0000-\u001f\u007f-\u009f\u00ad\u034f\u061c\u115f-\u1160\u17b4-\u17b5\u180b-\u180f\u200b-\u200f\u202a-\u202e\u2060-\u206f\u2800\u3164\ufe00-\ufe0f\ufeff\uffa0\u{1bca0}-\u{1bca3}\u{1d173}-\u{1d17a}\u{e0000}-\u{e0fff}]/u;
+  const visibleLength = (body) => Array.from(body).filter(c => !ignored.test(c)).length;
+  const valid = (body) => visibleLength(body) >= 50 && Array.from(body.trim()).length <= 4000;
+  const updateSubmit = () => {
+    const n = visibleLength(input.value);
+    if (lengthHint) lengthHint.textContent = `${Math.min(n, 50)}/50 непробельных символов (минимум)`;
+    submit.disabled = !loaded || sending || !valid(input.value);
+  };
+  input.addEventListener("input", updateSubmit);
 
   const scrollToBottom = () => {
     messages.scrollTop = messages.scrollHeight;
@@ -64,7 +77,7 @@
       renderMessages(data.messages);
       loaded = true;
       input.disabled = false;
-      submit.disabled = false;
+      updateSubmit();
     } catch (_) {
       error.textContent = "Не удалось загрузить переписку. Попробуйте ещё раз.";
       error.hidden = false;
@@ -119,8 +132,12 @@
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     const body = input.value.trim();
-    if (!body || !loaded) return;
-    submit.disabled = true;
+    if (!loaded || sending || !valid(body)) {
+      updateSubmit();
+      return;
+    }
+    sending = true;
+    updateSubmit();
     error.hidden = true;
     if (!pendingClientId || pendingBody !== body) {
       pendingClientId = clientId(); pendingBody = body;
@@ -148,7 +165,8 @@
       error.textContent = "Не удалось отправить сообщение. Проверьте соединение и повторите. Текст сохранён.";
       error.hidden = false;
     } finally {
-      submit.disabled = false;
+      sending = false;
+      updateSubmit();
       input.focus();
     }
   });
