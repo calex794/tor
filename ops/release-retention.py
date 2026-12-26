@@ -1,7 +1,6 @@
 #!/usr/bin/python3 -I
 """Fixed post-commit V2 retention. Never an activation or database tool."""
 
-import filecmp
 import os
 from pathlib import Path
 import pwd
@@ -12,6 +11,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 
 NAMESPACE = "tor-release-retention-v1"
 HELPER = Path("/usr/local/sbin/tor-release-retention")
@@ -22,6 +22,9 @@ EDGE = Path("/var/lib/tor-edge/releases")
 INCOMING = Path("/opt/tor/incoming")
 SHA = re.compile(r"[0-9a-f]{40}")
 MAX_PLAN = 8192
+INCOMING_TIMEOUT = 30
+INCOMING_BUDGET = 180
+COMPARE_CHUNK = 1024 * 1024
 ENV = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C", "HOME": "/root"}
 APP_FILES = frozenset((
     "tor-web", "tor-migrate", "tor-trace-store", "tor-web.sha256",
@@ -209,6 +212,19 @@ def prune_edge(store, keep, mounts):
     return count, skipped
 
 
+def same_bytes(left, right):
+    # Compare real bytes, not timestamps, cached results or untrusted checksums.
+    if left.stat().st_size != right.stat().st_size:
+        return False
+    with left.open("rb") as a, right.open("rb") as b:
+        while True:
+            chunk = a.read(COMPARE_CHUNK)
+            if chunk != b.read(COMPARE_CHUNK):
+                return False
+            if not chunk:
+                return True
+
+
 def cleanup_incoming(known, account, root=INCOMING):
     require(os.geteuid() == account.pw_uid != 0 and
             os.getegid() == account.pw_gid, "incoming_identity")
@@ -231,28 +247,58 @@ def cleanup_incoming(known, account, root=INCOMING):
                 # This comparison is also unprivileged; root never traverses
                 # a writable incoming tree.
                 if (app_tree(installed, mounts) != names or
-                        not all(filecmp.cmp(path / name, installed / name, shallow=False)
+                        not all(same_bytes(path / name, installed / name)
                                 for name in sorted(names))):
                     skipped += 1
                     continue
                 delete_tree(path)
                 removed += 1
-            except (OSError, Refused):
+            except Refused:
                 skipped += 1
+            # An I/O error is not proof of a non-duplicate. Let the parent
+            # defer this SHA and keep the installed comparison source.
     print(f"TOR_RETENTION_INCOMING removed={removed} skipped={skipped}", flush=True)
 
 
-def clean_incoming_as_deploy(known):
+def clean_incoming_as_deploy(known, deadline):
+    if not known:
+        return set()
     account = pwd.getpwnam("tor-deploy")
     require(account.pw_uid != 0 and account.pw_gid != 0, "incoming_account")
-    names = sorted(known)
-    for start in range(0, len(names), 100):
-        result = subprocess.run(
-            ["/usr/bin/python3", "-I", "-B", str(HELPER), "--incoming",
-             *names[start:start + 100]], user=account.pw_uid, group=account.pw_gid,
-            extra_groups=[], env=ENV, stdin=subprocess.DEVNULL, timeout=60, check=False,
-        )
-        require(result.returncode == 0, "incoming_cleanup")
+    deferred = set()
+    for sha in sorted(known):
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            deferred.add(sha)
+            print(f"TOR_RETENTION_INCOMING_DEFERRED sha={sha} reason=budget", flush=True)
+            continue
+        try:
+            result = subprocess.run(
+                ["/usr/bin/python3", "-I", "-B", str(HELPER), "--incoming", sha],
+                user=account.pw_uid, group=account.pw_gid, extra_groups=[],
+                env=ENV, stdin=subprocess.DEVNULL,
+                timeout=min(INCOMING_TIMEOUT, remaining), check=False,
+            )
+            require(result.returncode == 0, "incoming_cleanup")
+        except (OSError, Refused, subprocess.SubprocessError) as exc:
+            deferred.add(sha)
+            reason = str(exc) if isinstance(exc, Refused) else type(exc).__name__
+            print(f"TOR_RETENTION_INCOMING_DEFERRED sha={sha} reason={reason}", flush=True)
+    return deferred
+
+
+def prune_releases(known, keep, mounts, store):
+    deadline = time.monotonic() + INCOMING_BUDGET
+    # Prioritize outgoing releases. Keep only the individual comparison
+    # sources whose incoming check could not finish; never orphan a duplicate
+    # by deleting its sole trusted installed reference before comparison.
+    deferred_old = clean_incoming_as_deploy(set(known) - keep, deadline)
+    protected = keep | deferred_old
+    removed = prune_apps(APP, protected, known, mounts)
+    edge_removed, edge_skipped = prune_edge(store, protected, mounts)
+    # A slow copy of the active or rollback release cannot block pruning.
+    deferred_kept = clean_incoming_as_deploy(set(known) & keep, deadline)
+    return removed, edge_removed, edge_skipped, deferred_old | deferred_kept
 
 
 def committed(record, target):
@@ -307,13 +353,13 @@ def maintenance(target, prior):
             keep = select_keep(target, record.previous_app, record.previous_edge,
                                prior, verified, live_app_references())
             print("TOR_RETENTION_KEEP " + " ".join(sorted(keep)), flush=True)
-            # Never discard the only uploaded copy of a prepared release.
-            clean_incoming_as_deploy(known)
-            removed = prune_apps(APP, keep, known, mounts)
-            edge_removed, edge_skipped = prune_edge(store, keep, mounts)
+            removed, edge_removed, edge_skipped, deferred = prune_releases(
+                known, keep, mounts, store)
             coordinator.verify(record)
-            print(f"TOR_RELEASE_RETENTION_OK app_removed={removed} "
-                  f"edge_removed={edge_removed} skipped={skipped + edge_skipped}", flush=True)
+            marker = "TOR_RELEASE_RETENTION_PARTIAL" if deferred else "TOR_RELEASE_RETENTION_OK"
+            print(f"{marker} app_removed={removed} edge_removed={edge_removed} "
+                  f"skipped={skipped + edge_skipped} deferred={len(deferred)}", flush=True)
+            return not deferred
 
 
 def timeout(_signum, _frame):
@@ -338,8 +384,7 @@ def main():
             signal.alarm(0)
         verify_signature(signature, plan)
         target, prior = parse_plan(plan)
-        maintenance(target, prior)
-        return 0
+        return 0 if maintenance(target, prior) else 1
     except (OSError, ValueError, UnicodeError, KeyError, subprocess.SubprocessError) as exc:
         reason = str(exc) if isinstance(exc, Refused) else type(exc).__name__
         print("TOR_RELEASE_RETENTION_REFUSED " + reason, flush=True)
