@@ -953,7 +953,7 @@ TOR_RUST_METRICS_PY
 fi
 # TOR_RUST_METRICS_AUTO_PREPARE_END
 
-tmp="/opt/tor/.go-live-$"
+tmp="/opt/tor/.go-live-$$"
 ln -s "$release" "$tmp"
 mv -Tf "$tmp" /opt/tor/current
 switched=1

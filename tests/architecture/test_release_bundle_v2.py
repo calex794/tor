@@ -91,7 +91,9 @@ class ReleaseBundleTests(unittest.TestCase):
         import base64
         source = self.repo / bundle.SCRIPTS["go-live-postgres-vps.sh"]
         source.write_bytes((ROOT / "ops/go-live-postgres-vps.sh").read_bytes())
-        for name in ("provision-receiver.py", "install-release.py"):
+        for name in ("provision-receiver.py", "install-release.py",
+                     "prepare-rust-metrics.py", "rust-metrics.py",
+                     "tor-rust-metrics.service", "tor-rust-metrics.timer"):
             target = self.repo / "ops/security" / name
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes((ROOT / "ops/security" / name).read_bytes())
@@ -107,6 +109,15 @@ class ReleaseBundleTests(unittest.TestCase):
         self.assertIn(b"TOR_SECURITY_RECEIVER", script)
         self.assertNotIn(bundle.RELEASE_RETENTION_MARKER, script)
         self.assertIn(b"tor-release-retention-v1", script)
+        self.assertNotIn(bundle.RUST_METRICS_MARKER, script)
+        self.assertIn(b"module['prepare_signed']", script)
+        for name in ("prepare-rust-metrics.py", "rust-metrics.py",
+                     "tor-rust-metrics.service", "tor-rust-metrics.timer"):
+            self.assertIn(base64.b64encode((ROOT / "ops/security" / name).read_bytes()), script)
+        self.assertLess(script.index(b"# TOR_RUST_METRICS_AUTO_PREPARE_BEGIN"),
+                        script.index(b"\nsystemctl restart tor-web.service\n"))
+        self.assertLess(script.index(b"\nsystemctl restart tor-web.service\n"),
+                        script.index(b"# TOR_RUST_METRICS_AUTO_START_BEGIN"))
         subprocess.run(["bash", "-n", str(target / "go-live-postgres-vps.sh")],
                        check=True)
         with (self.inbox / "go-live-postgres-vps.sh").open("ab") as out:
