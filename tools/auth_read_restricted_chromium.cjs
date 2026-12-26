@@ -143,6 +143,12 @@ let stage = 'configuration';
         assert.equal(direct.headers()['location'], undefined);
         assert.ok((await direct.text()).includes(marker));
 
+        stage = mode + ' return to book before logout';
+        assert.equal(await page.locator('.site-header,.site-footer').count(), 0);
+        const back = page.locator('.reader-topbar__back');
+        assert.equal(await back.getAttribute('href'), book);
+        await back.click();
+        await page.waitForURL(base + book);
         stage = mode + ' actual logout';
         await page.locator('.site-account-menu__trigger').click();
         const logout = page.locator('#tor-account-menu form[action="/logout"] button');

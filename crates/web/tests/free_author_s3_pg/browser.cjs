@@ -346,6 +346,8 @@ let stage = 'launch';
           });
           const comment = page.locator('[data-chapter-comment-form]').first();
           assert.equal(await comment.locator('[name="anchor_block"]').inputValue(), '2');
+          assert(await comment.isHidden(), 'chapter composer starts collapsed');
+          await page.locator('.reader-comment-compose > summary').click();
           await comment.locator('[name="body"]').fill('S349 anchored comment.');
           const [commentResponse] = await Promise.all([
             page.waitForResponse(r => r.request().method() === 'POST' && new URL(r.url()).pathname.endsWith('/comments')),
@@ -364,6 +366,7 @@ let stage = 'launch';
             return document.querySelector('#issue-quote')?.value === 'New chapter';
           });
           const issue = page.locator('.reader-issues form');
+          assert(await issue.isVisible(), 'an exact selected quote opens the correction form');
           assert.equal(await issue.locator('[name="block_index"]').inputValue(), '2');
           await issue.locator('[name="suggested_text"]').fill('Corrected chapter');
           const [issueResponse] = await Promise.all([

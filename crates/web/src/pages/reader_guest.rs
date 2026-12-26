@@ -28,7 +28,7 @@ pub(crate) fn guest_chapter(excerpt: &GuestChapterExcerpt) -> Html<String> {
     reader_shell::render(
         &excerpt.chapter_title,
         "Ознакомительный фрагмент главы.",
-        &html,
+        &crate::header_nav::render(html),
     )
 }
 
