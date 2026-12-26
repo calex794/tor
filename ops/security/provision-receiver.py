@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Provision the narrow security receiver only from a reviewed signed v2 release."""
 
-import hashlib
 import os
 from pathlib import Path
 import stat
@@ -67,8 +66,8 @@ def sync_dir(path):
         os.close(fd)
 
 
-def publish(path, data, mode, uid, gid, validate=None, *, previous_sha256=None):
-    """Create exclusively, or replace a specifically approved predecessor."""
+def publish(path, data, mode, uid, gid, validate=None):
+    """Publish without replacing any pre-existing file, even on a retry."""
     fd, name = tempfile.mkstemp(prefix=".tor-security-", dir=path.parent)
     temp = Path(name)
     try:
@@ -80,17 +79,9 @@ def publish(path, data, mode, uid, gid, validate=None, *, previous_sha256=None):
         trusted(temp, uid, gid, mode=mode)
         if validate is not None:
             validate(temp)
-        if previous_sha256 is None:
-            # Both directories are trusted; link refuses a racing destination.
-            os.link(temp, path, follow_symlinks=False)
-            temp.unlink()
-        else:
-            # Recheck the root-owned predecessor immediately before replacing.
-            info = trusted(path, uid, gid, mode=mode)
-            if (not 0 < info.st_size <= MAX_SOURCE or
-                    hashlib.sha256(path.read_bytes()).hexdigest() != previous_sha256):
-                raise ProvisionError("approved predecessor changed")
-            os.replace(temp, path)
+        # Both directories are trusted; link refuses a racing destination.
+        os.link(temp, path, follow_symlinks=False)
+        temp.unlink()
         sync_dir(path.parent)
     finally:
         temp.unlink(missing_ok=True)
@@ -98,8 +89,7 @@ def publish(path, data, mode, uid, gid, validate=None, *, previous_sha256=None):
 
 def provision(receiver, helper, rule, *, uid=0, gid=0, check=visudo,
               rule_bytes=RULE_BYTES,
-              marker=b'NAMESPACE = "tor-security-release-v1"',
-              approved_previous_sha256=None):
+              marker=b'NAMESPACE = "tor-security-release-v1"'):
     if not 0 < len(receiver) <= MAX_SOURCE:
         raise ProvisionError("invalid receiver size")
     compile(receiver, "tor-security-install", "exec")
@@ -107,24 +97,11 @@ def provision(receiver, helper, rule, *, uid=0, gid=0, check=visudo,
         raise ProvisionError("unexpected receiver identity")
     for parent in (helper.parent, rule.parent):
         trusted(parent, uid, gid, directory=True)
-    upgrade = False
-    if approved_previous_sha256 is not None and os.path.lexists(helper):
-        info = trusted(helper, uid, gid, mode=0o755)
-        if not 0 < info.st_size <= MAX_SOURCE:
-            raise ProvisionError("invalid existing receiver size")
-        current = helper.read_bytes()
-        have_helper = current == receiver
-        if not have_helper:
-            upgrade = hashlib.sha256(current).hexdigest() == approved_previous_sha256
-            if not upgrade:
-                raise ProvisionError("unknown receiver; operator review required")
-    else:
-        have_helper = existing(helper, receiver, 0o755, uid, gid)
+    have_helper = existing(helper, receiver, 0o755, uid, gid)
     have_rule = existing(rule, rule_bytes, 0o440, uid, gid)
     check()
     if not have_helper:
-        publish(helper, receiver, 0o755, uid, gid,
-                previous_sha256=approved_previous_sha256 if upgrade else None)
+        publish(helper, receiver, 0o755, uid, gid)
     if not have_rule:
         publish(rule, rule_bytes, 0o440, uid, gid, check)
         try:
@@ -140,7 +117,7 @@ def provision(receiver, helper, rule, *, uid=0, gid=0, check=visudo,
 
 def main(receiver, helper=HELPER, rule=RULE, *, rule_bytes=RULE_BYTES,
          marker=b'NAMESPACE = "tor-security-release-v1"',
-         label="TOR_SECURITY_RECEIVER", approved_previous_sha256=None):
+         label="TOR_SECURITY_RECEIVER"):
     try:
         if os.geteuid() != 0:
             raise ProvisionError("root required")
@@ -151,8 +128,7 @@ def main(receiver, helper=HELPER, rule=RULE, *, rule_bytes=RULE_BYTES,
         subprocess.run(["/usr/bin/id", "tor-deploy"], env=ENV,
                        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                        stderr=subprocess.DEVNULL, timeout=10, check=True)
-        already = provision(receiver, helper, rule, rule_bytes=rule_bytes, marker=marker,
-                            approved_previous_sha256=approved_previous_sha256)
+        already = provision(receiver, helper, rule, rule_bytes=rule_bytes, marker=marker)
     except (OSError, ValueError, SyntaxError, subprocess.SubprocessError):
         print(label + "_REFUSED", flush=True)
         return 1
