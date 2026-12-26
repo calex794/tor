@@ -50,13 +50,19 @@ async function login(browser,mail,secret) {
 }
 
 async function inspectAccountNavigation(page,width) {
-  const reading=await page.locator('#me-reading-title').boundingBox();
+  const reading=await page.locator('#me-resume-title').boundingBox();
   const achievements=await page.locator('#me-achievements-title').boundingBox();
-  assert(reading.y<achievements.y,'reading shortcuts must precede the achievement collection');
+  assert(reading&&achievements&&reading.y<achievements.y,'resume must precede the collapsed achievement summary');
+  assert.equal(await page.locator('.account-main .dashboard-tile,.account-sidebar__header,#me-reading-title,#me-work-title').count(),0,'no duplicate navigation tiles or headers');
+  const updates=page.locator('.me-home-updates');
+  if (await updates.locator('.me-now-item').count()===0) {
+    assert(await updates.isHidden(),'empty updates must not consume space');
+  }
+  assert(await page.locator('.me-home-resume .me-now-item--reading').first().isVisible(),'real resume or library fallback must remain accessible');
   if(width>800)return;
   const sidebar=page.locator('.account-sidebar');
   assert((await sidebar.boundingBox()).height<=230,'mobile navigation obscures the account');
-  const resume=await page.locator('.me-now-item--reading').boundingBox();
+  const resume=await page.locator('.me-home-resume .me-now-item--reading').first().boundingBox();
   assert(resume.y+resume.height<=844,'continue reading is below the first mobile viewport');
   assert(await sidebar.locator('.dashboard-nav').isHidden(),'mobile menu must initially be compact');
   assert.equal((await sidebar.locator('.workspace-nav-toggle__current').innerText()).trim(),'Обзор');
@@ -280,8 +286,15 @@ async function inspectTeamWorkspace(page, outsider, width, teamName) {
       assert.equal(await alice.page.locator('nav.dashboard-nav a[aria-current="page"]').count(),1);
       assert.equal(await alice.page.locator('.account-sidebar form[action="/logout"]').count(),1);
       const achievementCards=alice.page.locator('.achievement-card');
-      assert(await achievementCards.count()>=1,'achievement cards are visible');
+      const achievementDetails=alice.page.locator('.me-home-achievements');
+      assert(await achievementCards.count()>=1,'achievement details remain available');
+      assert.equal(await achievementDetails.getAttribute('open'),null,'achievements must be collapsed on entry');
+      assert(await achievementCards.first().isHidden(),'unearned cards must not occupy the overview');
+      await achievementDetails.locator('summary').click();
+      assert(await achievementCards.first().isVisible(),'native disclosure must reveal achievement details');
       assert.equal(await achievementCards.locator('progress').count(),await achievementCards.count());
+      await achievementDetails.locator('summary').click();
+      assert(await achievementCards.first().isHidden(),'achievement cards can be collapsed again');
       assert(await alice.page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'account overflows at '+width);
       await inspectAccountNavigation(alice.page,width);
       await require('./ui_shell_audit.cjs').measureRegisteredCapture(alice.page, 'account-overview-'+width+'.png');
