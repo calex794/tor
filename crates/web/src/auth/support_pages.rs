@@ -4,8 +4,16 @@ use std::fmt::Write;
 use tor_support::domain::{Chat, MessagePage};
 
 pub(super) fn invalid_message(body: &str, csrf: &str, base: &str) -> Html<String> {
+    let (minimum, instruction) = if base == "/support" {
+        (
+            50,
+            "Введите минимум 50 непробельных символов, не более 4000 всего.",
+        )
+    } else {
+        (1, "Введите от 1 до 4000 символов.")
+    };
     layout("Не удалось отправить сообщение","Проверьте текст обращения.",&format!(
-        "<section class=\"me-page\"><div class=\"container\"><h1>Не удалось отправить сообщение</h1><p role=\"alert\">Введите от 1 до 4000 символов. Текст не отправлен; его можно исправить ниже.</p><form class=\"auth-form\" method=\"post\" action=\"{base}/messages\"><label for=\"support-body\">Ваше сообщение</label><textarea class=\"ui-textarea\" id=\"support-body\" name=\"body\" rows=\"8\">{}</textarea><input type=\"hidden\" name=\"csrf_token\" value=\"{}\"><button class=\"ui-button ui-button--primary\">Отправить сообщение</button></form><p><a href=\"{base}\">Вернуться к переписке</a></p></div></section>",escape_html(body),escape_html(csrf)))
+        "<section class=\"me-page\"><div class=\"container\"><h1>Не удалось отправить сообщение</h1><p role=\"alert\">{instruction} Текст не отправлен; его можно исправить ниже.</p><form class=\"auth-form\" method=\"post\" action=\"{base}/messages\"><label for=\"support-body\">Ваше сообщение</label><textarea class=\"ui-textarea\" id=\"support-body\" name=\"body\" rows=\"8\" required minlength=\"{minimum}\" maxlength=\"4000\">{}</textarea><input type=\"hidden\" name=\"csrf_token\" value=\"{}\"><button class=\"ui-button ui-button--primary\">Отправить сообщение</button></form><p><a href=\"{base}\">Вернуться к переписке</a></p></div></section>",escape_html(body),escape_html(csrf)))
 }
 
 fn support_row(list: &mut String, chat: &Chat, name: &str, active: bool) {
@@ -113,7 +121,9 @@ pub(super) fn chat(
             body.push_str("<p>Вы пишете из своей учётной записи.</p>");
         }
     }
-    if data.chat.is_closed {
+    if data.is_draft() {
+        body.push_str("<p>Обращение будет создано после отправки первого сообщения.</p>");
+    } else if data.chat.is_closed {
         body.push_str("<p data-support-status>Статус: закрыто.</p>");
     } else {
         body.push_str("<p data-support-status>Статус: открыто.</p>");
@@ -172,7 +182,18 @@ pub(super) fn chat(
     }
     body.push_str("</div>");
     if !admin || !data.chat.is_closed {
-        write!(body,r#"<form method="post" action="{base}/messages" class="comments-form mail-composer" data-admin-support-form><label for="support-body">Ваше сообщение</label><textarea class="ui-textarea" id="support-body" name="body" data-admin-support-input rows="4" required></textarea><input type="hidden" name="csrf_token" value="{}"><input type="hidden" name="client_message_id" data-admin-support-client-id value="{}"><input type="hidden" name="website" value=""><button class="ui-button ui-button--primary" data-admin-support-submit>Отправить сообщение</button></form>"#,escape_html(csrf),tor_accounts::services::security::generate_session_token()).expect("support form");
+        let minimum = if admin { 1 } else { 50 };
+        let hint = if admin {
+            ""
+        } else {
+            r#"<p id="support-length-hint">Минимум 50 непробельных символов, не более 4000 всего.</p>"#
+        };
+        let described_by = if admin {
+            ""
+        } else {
+            r#" aria-describedby="support-length-hint""#
+        };
+        write!(body,r#"<form method="post" action="{base}/messages" class="comments-form mail-composer" data-admin-support-form><label for="support-body">Ваше сообщение</label>{hint}<textarea class="ui-textarea" id="support-body" name="body" data-admin-support-input rows="4" required minlength="{minimum}" maxlength="4000"{described_by}></textarea><input type="hidden" name="csrf_token" value="{}"><input type="hidden" name="client_message_id" data-admin-support-client-id value="{}"><input type="hidden" name="website" value=""><button class="ui-button ui-button--primary" data-admin-support-submit>Отправить сообщение</button></form>"#,escape_html(csrf),tor_accounts::services::security::generate_session_token()).expect("support form");
     }
     if admin {
         body.push_str(r#"<p data-admin-support-error role="alert" hidden></p>"#);

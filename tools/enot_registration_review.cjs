@@ -4,9 +4,15 @@ const { registerStaff, rejectAndResubmitRegistration } = require('./br060_archiv
 
 const base = 'http://127.0.0.1:3098';
 
-async function askSupport(owner, reviewer, admin, book, viewport) {
-  const question = 'Книга ' + book + '. Где уточнить состояние работы?';
+function supportTranscript(book) {
+  const question = 'Книга ' + book + '. Где уточнить состояние работы после отказа в регистрации и как отправить книгу на повторную проверку?';
+  assert(Array.from(question.replace(/\s/gu, '')).length >= 50, 'support fixture must meet requester minimum');
   const answer = 'Откройте настройки книги ' + book + ' и укажите состояние работы.';
+  return { question, answer };
+}
+
+async function askSupport(owner, reviewer, admin, book, viewport) {
+  const { question, answer } = supportTranscript(book);
   const supportLink = owner.getByRole('link', { name: 'напишите в поддержку', exact: true });
   assert((await supportLink.locator('..').innerText()).includes('номер книги ' + book));
   await supportLink.press('Enter');
@@ -55,4 +61,4 @@ async function reviewWithSupport(browser, owner, book, viewport) {
   }
 }
 
-module.exports = { reviewWithSupport };
+module.exports = { reviewWithSupport, supportTranscript };

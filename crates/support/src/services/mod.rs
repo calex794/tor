@@ -1,5 +1,6 @@
 use crate::domain::{
-    clean_body, client_key, validate_requester, Chat, Message, MessagePage, Requester, SupportError,
+    clean_body, clean_requester_body, client_key, validate_requester, Chat, Message, MessagePage,
+    Requester, SupportError,
 };
 use async_trait::async_trait;
 use tor_contracts::auth::SessionActor;
@@ -101,7 +102,7 @@ impl<R: SupportRepository> SupportService<R> {
         key: Option<&str>,
     ) -> Result<Message, SupportError> {
         validate_requester(who)?;
-        let body = clean_body(body)?;
+        let body = clean_requester_body(body)?;
         let key = client_key(key);
         self.repo.send_requester(who, &body, key.as_deref()).await
     }
@@ -121,7 +122,7 @@ impl<R: SupportRepository> SupportService<R> {
         {
             return Err(SupportError::Invalid);
         }
-        let body = clean_body(body)?;
+        let body = clean_requester_body(body)?;
         let message = self.send(who, &body, Some(key)).await?;
         if message.body != body {
             return Err(SupportError::Conflict);
