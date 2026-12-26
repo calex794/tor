@@ -1,8 +1,10 @@
 #!/usr/bin/python3 -I
-"""Explicit root-operator staging only. No restart, public access or enforcement.
+"""Prepare private Rust metrics, never restart web or enable enforcement.
 
-Run from a reviewed, root-owned immutable checkout. The installed signed
-release's existing runtime guard validates before and after the edit.
+The explicit operator CLI retains its narrow staging semantics. Normal signed
+V2 activation may call prepare_signed() with its embedded, signed payload
+under the already-held global release lock. Both old and new runtime guards
+must accept the proposed configuration.
 """
 from __future__ import annotations
 
@@ -60,7 +62,8 @@ def read_private(path):
     return raw
 
 
-def plan(files, saved_token=None, generate=lambda: secrets.token_hex(32).encode("ascii")):
+def plan(files, saved_token=None, generate=lambda: secrets.token_hex(32).encode("ascii"),
+         *, automatic=False):
     """Preserve unrelated assignments/comments byte-for-byte; never duplicate."""
     require(APP in files and set(files) <= {APP, RUNTIME}, "env_inventory")
     locations = {}
@@ -72,8 +75,10 @@ def plan(files, saved_token=None, generate=lambda: secrets.token_hex(32).encode(
                 require(key not in locations, "duplicate_parameter")
                 locations[key] = (filename, i)
                 values[key] = value
-    mode = values.get(NAMES[0], b"off")
-    require(mode in (b"off", b"observe"), "enforce_requires_separate_review")
+    mode = values.get(NAMES[0], b"observe" if automatic else b"off")
+    require(mode in ((b"off", b"observe", b"enforce") if automatic else
+                     (b"off", b"observe")), "enforce_requires_separate_review")
+    target_mode = mode if automatic else b"observe"
     old_token = values.get(NAMES[1])
     require(old_token is None or TOKEN.fullmatch(old_token), "invalid_existing_token")
     require(saved_token is None or TOKEN.fullmatch(saved_token), "invalid_saved_token")
@@ -84,7 +89,7 @@ def plan(files, saved_token=None, generate=lambda: secrets.token_hex(32).encode(
     result = dict(files)
     # Modify existing locations; put absent settings in the already valid app
     # file. The runtime override pair is never created or replaced wholesale.
-    for key, value in ((NAMES[0], b"observe"), (NAMES[1], token)):
+    for key, value in ((NAMES[0], target_mode), (NAMES[1], token)):
         if key in locations:
             filename, index = locations[key]
             lines = result[filename].split(b"\n")
@@ -109,9 +114,9 @@ def atomic_write(path, data, mode, *, replace=False):
     trusted(path.parent, directory=True)
     if os.path.lexists(path):
         trusted(path, mode=mode)
-        if not replace:
-            require(path.read_bytes() == data, "existing_install_differs")
+        if path.read_bytes() == data:
             return
+        require(replace, "existing_install_differs")
     fd, name = tempfile.mkstemp(prefix=".tor-metrics-", dir=path.parent)
     temporary = Path(name)
     try:
@@ -154,11 +159,32 @@ def validate(script):
             "runtime_guard_refused")
 
 
-def install(source):
+def bounded_existing(path, mode):
+    if not os.path.lexists(path):
+        return None
+    trusted(path, mode=mode)
+    with path.open("rb") as stream:
+        raw = stream.read(65537)
+    require(len(raw) <= 65536, "existing_file_size")
+    return raw
+
+
+def install(source, *, automatic=False, candidate=None):
     trusted(ROOT, directory=True, mode=0o700)
     parent_chain(ROOT)
     script = runtime_guard()
     validate(script)
+    if automatic:
+        require(candidate is not None, "candidate_required")
+        trusted(candidate)
+        parent_chain(candidate)
+        require(candidate.name == "go-live-postgres-vps.sh"
+                and candidate.parent.parent == Path("/opt/tor/releases")
+                and re.fullmatch(r"[a-f0-9]{40}", candidate.parent.name),
+                "candidate_path")
+        validate(candidate)
+    else:
+        require(candidate is None, "unexpected_candidate")
     paths = {APP: ROOT / APP}
     if os.path.lexists(ROOT / RUNTIME):
         paths[RUNTIME] = ROOT / RUNTIME
@@ -168,10 +194,15 @@ def install(source):
         raw = read_private(TOKEN_FILE)
         require(raw.endswith(b"\n") and TOKEN.fullmatch(raw[:-1]), "invalid_saved_token")
         saved = raw[:-1]
-    result, token = plan(originals, saved)
-    for path in (SCRIPTS.parent, UNITS):
-        parent_chain(path)
-        trusted(path, directory=True)
+    result, token = plan(originals, saved, automatic=automatic)
+    # The companion may not have been installed on a new VPS yet.
+    parent_chain(SCRIPTS.parent)
+    if not os.path.lexists(SCRIPTS.parent):
+        SCRIPTS.parent.mkdir(mode=0o755)
+        SCRIPTS.parent.chmod(0o755)
+    trusted(SCRIPTS.parent, directory=True)
+    parent_chain(UNITS)
+    trusted(UNITS, directory=True)
     if not os.path.lexists(SCRIPTS):
         SCRIPTS.mkdir(mode=0o755)
         SCRIPTS.chmod(0o755)
@@ -181,33 +212,106 @@ def install(source):
         (source / "tor-rust-metrics.service", UNITS / "tor-rust-metrics.service", 0o644),
         (source / "tor-rust-metrics.timer", UNITS / "tor-rust-metrics.timer", 0o644),
     )
+    writes = []
+    # Preflight the full inventory before mutating any files. Only the three
+    # fixed managed installation paths may receive signed replacement bytes.
     for origin, target, mode in files:
         trusted(origin)
         require(0 < origin.stat().st_size <= 65536, "source_size")
-        atomic_write(target, origin.read_bytes(), mode)
-    # The observer receives this token only, never the application's DB/S3
-    # environment. No token in argv, stdout, service unit or process list.
-    atomic_write(TOKEN_FILE, token + b"\n", 0o600)
-    checked = subprocess.run(
-        ["/usr/bin/systemd-analyze", "verify",
-         str(UNITS / "tor-rust-metrics.service"), str(UNITS / "tor-rust-metrics.timer")],
-        env=SAFE_ENV, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL, timeout=20, check=False,
-    )
-    require(checked.returncode == 0, "unit_validation")
+        data = origin.read_bytes()
+        prior = bounded_existing(target, mode)
+        require(automatic or prior is None or prior == data, "existing_install_differs")
+        writes.append((target, data, mode, prior))
+    writes.append((TOKEN_FILE, token + b"\n", 0o600,
+                   bounded_existing(TOKEN_FILE, 0o600)))
+    require(saved is None or saved == token, "credential_mismatch")
+    for name, path in paths.items():
+        writes.append((path, result[name], 0o600, originals[name]))
     changed = []
     try:
-        for name, path in paths.items():
-            require(read_private(path) == originals[name], "concurrent_env_edit")
-            if result[name] != originals[name]:
-                changed.append(name)
-                atomic_write(path, result[name], 0o600, replace=True)
+        # Publish signed unit/collector files and the one-purpose token first.
+        # Do not mutate the web environment until unit verification succeeds.
+        for path, data, mode, prior in writes[:4]:
+            require(bounded_existing(path, mode) == prior, "concurrent_install_edit")
+            if prior != data:
+                changed.append((path, data, mode, prior))
+                atomic_write(path, data, mode, replace=prior is not None)
+        checked = subprocess.run(
+            ["/usr/bin/systemd-analyze", "verify",
+             str(UNITS / "tor-rust-metrics.service"), str(UNITS / "tor-rust-metrics.timer")],
+            env=SAFE_ENV, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL, timeout=20, check=False,
+        )
+        require(checked.returncode == 0, "unit_validation")
+        for path, data, mode, prior in writes[4:]:
+            require(read_private(path) == prior, "concurrent_env_edit")
+            if prior != data:
+                changed.append((path, data, mode, prior))
+                atomic_write(path, data, mode, replace=True)
         validate(script)
+        if automatic:
+            validate(candidate)
     except (OSError, ValueError, subprocess.SubprocessError):
-        for name in reversed(changed):
-            atomic_write(paths[name], originals[name], 0o600, replace=True)
+        # Restore only files we changed, not an operator's racing edit.
+        # A failed restore is separately refused; the signed shell must
+        # validate the runtime environment again before web cutover.
+        failed = False
+        for path, data, mode, prior in reversed(changed):
+            try:
+                current = bounded_existing(path, mode)
+                if current == prior:
+                    continue
+                require(current == data, "concurrent_restore_edit")
+                if prior is None:
+                    path.unlink()
+                    sync_dir(path.parent)
+                else:
+                    atomic_write(path, prior, mode, replace=True)
+            except (OSError, ValueError):
+                failed = True
+        require(not failed, "restore_failed")
         raise
-    print("TOR_RUST_METRICS_STAGED admission=observe restart=false timer_started=false", flush=True)
+    if automatic:
+        print("TOR_RUST_METRICS_AUTO_PREPARED", flush=True)
+    else:
+        print("TOR_RUST_METRICS_STAGED admission=observe restart=false timer_started=false", flush=True)
+
+
+def prepare_signed(payloads, candidate):
+    """Only invoked by the normal signed activation's embedded Python.
+
+    There is no new privileged executable, sudo rule, or deployment-supplied
+    archive. The parent executor holds the global lock throughout activation.
+    """
+    try:
+        require(os.geteuid() == 0 and os.environ.get("TOR_RELEASE_SIGNED_V2") == "1",
+                "signed_normal_activation")
+        os.umask(0o077)
+        trusted(LOCK, mode=0o600)
+        fd = os.open(LOCK, os.O_RDWR | os.O_NOFOLLOW)
+        try:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                pass
+            else:
+                raise Refused("release_lock_not_held")
+        finally:
+            os.close(fd)
+        require(set(payloads) == {"rust-metrics.py", "tor-rust-metrics.service",
+                                  "tor-rust-metrics.timer"}, "signed_payload_inventory")
+        with tempfile.TemporaryDirectory(prefix=".tor-signed-metrics-", dir="/root") as temp:
+            source = Path(temp)
+            for name, data in payloads.items():
+                require(isinstance(data, bytes) and 0 < len(data) <= 65536, "source_size")
+                path = source / name
+                with path.open("xb") as out:
+                    out.write(data)
+            install(source, automatic=True, candidate=Path(candidate))
+        return 0
+    except (Refused, OSError, ValueError, subprocess.SubprocessError):
+        print("TOR_RUST_METRICS_AUTO_PREPARE_REFUSED", file=sys.stderr, flush=True)
+        return 2
 
 
 def main():

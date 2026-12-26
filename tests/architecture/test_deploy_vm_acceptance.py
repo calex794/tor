@@ -56,12 +56,18 @@ class DeploymentVMTests(unittest.TestCase):
         for witness in ('"github-hosted"', '"approved-checkout"', 'transport.HOST == "127.0.0.1"',
                         'with executor.release_lock()', 'executor.service_pid() == pid',
                         'application("/metrics")[0] == 404', 'application("/catalog")[0] == 200',
-                        'require_ok("systemctl", "start", TIMER)', 'report["latest_scrape_ok"]',
+                        'require_ok("systemctl", "is-enabled", "--quiet", TIMER)', 'report["latest_scrape_ok"]',
                         'report["admission"]["total"]["requests"] >= 1',
                         'secrets_witness() == before', 'TOR_RUST_METRICS_VM_OK'):
             self.assertIn(witness, fixture)
         self.assertNotIn("secrets.", fixture)
         self.assertNotIn("IPINFO_TOKEN", fixture)
+        self.assertNotIn('require_ok("systemctl", "start", TIMER)', fixture)
+        self.assertNotIn('require_ok("systemctl", "restart", executor.APP', fixture)
+        hosted = (ROOT / "tests/deploy/hosted_vm_acceptance.py").read_text()
+        self.assertIn('b"TOR_RUST_METRICS_AUTO_READY" in result.stdout', hosted)
+        self.assertIn("TOR_RUST_METRICS_VM_AUTO_START_OK", hosted)
+        self.assertIn("metrics installed before normal activation", hosted)
 
     def test_pg_setup_checks_real_parser_before_unit_start(self):
         setup = (ROOT / "tests/deploy/hosted_vm_setup.sh").read_text()
