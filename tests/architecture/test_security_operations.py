@@ -37,6 +37,7 @@ class SecurityOperations(unittest.TestCase):
             "TEST_CANDIDATE": str(self.candidate),
         }
         self.binary = self.executable("tor-security", """#!/usr/bin/env python3
+from datetime import datetime, timedelta
 import json
 import os
 from pathlib import Path
@@ -58,16 +59,18 @@ if os.environ.get('TEST_EMPTY_WARNING') == a[0]:
     sys.exit(1)
 unit = '--hours' if '--hours' in a else '--minutes'
 end = a[a.index('--at') + 1]
+start = datetime.fromisoformat(end.replace('Z', '+00:00')) - timedelta(days=1)
+minute = (start + timedelta(minutes=1)).replace(second=0)
 count = int(os.environ.get('TEST_EDGE_COUNT', '10')) if a[0] == 'edge' else 10
 print(json.dumps({'command': a[0], 'unit': unit, 'length': a[a.index(unit) + 1],
                   'end': end, 'args': a,
                   'schema': 'tor.edge_report.v2' if a[0] == 'edge' else 'tor.security_intelligence.v1',
                   'minutes': 1440, 'requests': count, 'invalid_lines': 0,
-                  'coverage': {'from_utc': '2026-12-24T00:00:00+00:00', 'to_utc': end,
+                  'coverage': {'from_utc': start.isoformat(), 'to_utc': end,
                                'input_files': 2, 'observed_before_start': True,
                                'input_truncated_by_report': False, 'empty_full_minutes_utc': []},
                   'statuses': {'200': count},
-                  'per_minute': [{'minute_utc': '2026-12-24T00:00:00+00:00', 'requests': count}]}))
+                  'per_minute': [{'minute_utc': minute.isoformat(), 'requests': count}]}))
 sys.exit(int(os.environ.get('TEST_REPORT_WARNING') == a[0]))
 """)
         self.executable("curl", """#!/usr/bin/env python3
@@ -230,6 +233,67 @@ if [ "$1" = "+%s" ]; then echo 1800000001; else exec /bin/date "$@"; fi
         self.assertIn("AMBIGUOUS_ROTATION", result.stderr)
         self.assertFalse((self.output / "daily-report.json").exists())
         self.assertTrue((self.output / "daily-edge.json").exists())
+
+    def test_failed_refresh_cannot_republish_old_agreement(self):
+        args = ("report.sh", self.binary, self.logs, self.output, self.active)
+        self.assertEqual(self.run_script(*args).returncode, 0)
+        sources = [self.output / ("daily-" + kind + ".json") for kind in ("report", "edge")]
+        prior = [p.read_bytes() for p in sources]
+        for stem in ("tor-security.log", "tor-edge.log"):
+            (self.logs / (stem + ".1.gz")).touch()
+        self.assertEqual(self.run_script(*args).returncode, 2)
+        self.assertEqual([p.read_bytes() for p in sources], prior)
+        pair = json.loads((self.output / "daily-pair.json").read_text())
+        self.assertEqual(pair["state"], "unavailable")
+        self.assertNotIn("edge_minus_security", pair)
+
+    def test_equal_but_invalid_cached_aggregates_are_unavailable(self):
+        self.executable("date", """#!/bin/sh
+if [ "$1" = "+%s" ]; then echo 1800000001; else exec /bin/date "$@"; fi
+""")
+        args = ("report.sh", self.binary, self.logs, self.output, self.active)
+        for field, corrupt in (("statuses", {"200": 9}),
+                               ("per_minute", [{"minute_utc": "2000-01-01T00:00:00Z",
+                                                "requests": 10}])):
+            with self.subTest(field=field):
+                self.assertEqual(self.run_script(*args).returncode, 0)
+                for name in ("daily-report.json", "daily-edge.json"):
+                    path = self.output / name
+                    data = json.loads(path.read_text())
+                    data[field] = corrupt
+                    path.write_text(json.dumps(data))
+                self.assertEqual(self.run_script(*args, "--scheduled").returncode, 0)
+                pair = json.loads((self.output / "daily-pair.json").read_text())
+                self.assertEqual(pair["state"], "unavailable")
+                self.assertNotIn("edge_minus_security", pair)
+
+    def test_scheduled_partial_refresh_recovers_both_sides_then_reuses_cache(self):
+        self.executable("date", """#!/bin/sh
+if [ "$1" = "+%s" ]; then echo "$TEST_NOW"; else exec /bin/date "$@"; fi
+""")
+        args = ("report.sh", self.binary, self.logs, self.output, self.active, "--scheduled")
+        def run(now, expected, **env):
+            result = self.run_script(*args, TEST_NOW=str(now), **env)
+            self.assertEqual(result.returncode, expected, result.stderr)
+            for path in self.output.glob("daily-*.json"):
+                os.utime(path, (now, now))
+            return json.loads((self.output / "daily-pair.json").read_text())
+
+        self.assertEqual(run(1800000000, 2, TEST_REPORT_FAILURE="report")["state"], "unavailable")
+        recovered = run(1800000900, 0, TEST_EDGE_COUNT="72")
+        self.assertEqual(recovered["state"], "partial_or_different")
+        self.assertEqual(recovered["edge_minus_security"], 62)
+        cached = run(1800001800, 0)
+        self.assertEqual(cached["edge"], recovered["edge"])
+        self.assertEqual(cached["security"], recovered["security"])
+        self.assertEqual(cached["inputs"], "cached")
+        self.assertNotEqual(cached["generated_at"], recovered["generated_at"])
+        # Even copied files with a new mtime must not count as today's data.
+        for path in self.output.glob("daily-*.json"):
+            os.utime(path, (1800086400, 1800086400))
+        fresh = run(1800086400, 0)
+        self.assertEqual(fresh["inputs"], "refreshed")
+        self.assertEqual(fresh["edge_minus_security"], 0)
 
 
 
