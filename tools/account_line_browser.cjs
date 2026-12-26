@@ -146,9 +146,10 @@ async function inspectTeamWorkspace(page, outsider, width, teamName) {
     const bobPassword=randomBytes(24).toString('hex');
     const bob=await register(browser,`b-browser-${nonce}@example.invalid`,bobPassword);
     await emailConfirmationBrowser(browser,base,alice,bob,email,`b-browser-${nonce}@example.invalid`);
-    const bobName=await bob.page.locator('.me-role-card__value').innerText();
+    const accountName='h1.me-home-name';
+    const bobName=await bob.page.locator(accountName).innerText();
     assert.match(bobName,/^Читатель №[0-9a-f]{16}$/);
-    assert.notEqual(await alice.page.locator('.me-role-card__value').innerText(),bobName);
+    assert.notEqual(await alice.page.locator(accountName).innerText(),bobName);
     const second=await login(browser,email,password);
     // Reproduce the reported short-library / tall-catalog navigation at equal viewport sizes.
     const originalViewport=alice.page.viewportSize();
