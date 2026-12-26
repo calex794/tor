@@ -1,0 +1,22 @@
+    <div class="reader-free-settings" id="reader-settings" data-reader-settings hidden>
+      <button type="button" class="reader-free-settings__backdrop" data-reader-settings-backdrop aria-label="Закрыть настройки чтения"></button>
+      <section class="reader-free-settings__panel" role="dialog" aria-modal="true" aria-labelledby="reader-settings-title" tabindex="-1">
+        <div class="reader-free-settings__head"><h2 id="reader-settings-title">Настройки чтения</h2><button type="button" data-reader-settings-close aria-label="Закрыть настройки">Закрыть</button></div>
+        <div class="reader-free-settings__field" role="group" aria-label="Тема чтения"><span>Тема</span>
+          <div class="reader-free-settings__choices">
+            <button type="button" data-reader-theme="system" aria-pressed="true">Системная</button>
+            <button type="button" data-reader-theme="light" aria-pressed="false">Светлая</button>
+            <button type="button" data-reader-theme="sepia" aria-pressed="false">Сепия</button>
+            <button type="button" data-reader-theme="dark" aria-pressed="false">Тёмная</button>
+          </div>
+        </div>
+        <div class="reader-free-settings__field" role="group" aria-label="Шрифт чтения"><span>Шрифт</span>
+          <div class="reader-free-settings__choices"><button type="button" data-reader-font-family="serif" aria-pressed="true">С засечками</button><button type="button" data-reader-font-family="sans" aria-pressed="false">Без засечек</button></div>
+        </div>
+        <label class="reader-free-settings__field">Размер текста<input type="range" min="80" max="140" step="5" value="100" data-reader-font-scale><output data-reader-font-output>100%</output></label>
+        <label class="reader-free-settings__field">Межстрочный интервал<input type="range" min="150" max="220" step="5" value="185" data-reader-line-height><output data-reader-line-output>1.85</output></label>
+        <label class="reader-free-settings__field">Ширина текста<input type="range" min="620" max="980" step="20" value="860" data-reader-width><output data-reader-width-output>860 px</output></label>
+        <label class="reader-free-settings__field">Расстояние между абзацами<input type="range" min="0" max="200" step="10" value="100" data-reader-gap><output data-reader-gap-output>1.0 em</output></label>
+        <button type="button" data-reader-settings-reset>Сбросить настройки</button>
+      </section>
+    </div>

@@ -60,7 +60,7 @@ const styleSource = fs.readFileSync("crates/web/src/pages/appearance.rs", "utf8"
 assert(pageSource.includes("appearance::newboo_stylesheet().await"),
   "Public CSS handler must delegate to the reviewed appearance module");
 const start = styleSource.indexOf("pub async fn newboo_stylesheet()");
-const end = styleSource.indexOf("pub async fn appearance_script()", start);
+const end = styleSource.indexOf("pub async fn appearance_script(", start);
 assert(start >= 0 && end > start, "NEwBOO Rust CSS handler missing");
 const sourceOrder = [...styleSource.slice(start, end).matchAll(
   /include_str!\("\.\.\/\.\.\/assets\/([^"]+\.css)"\)/g
@@ -142,6 +142,9 @@ const server = http.createServer(async (req, reply) => {
       send(reply, 200, JSON.stringify({
         version_id: grant.version_id, items: [], next_cursor: null,
       }), "application/json");
+    } else if (req.method === "GET" && uri.pathname === "/assets/appearance.js") {
+      assert.equal(uri.search, "?reader=1");
+      send(reply, 200, fs.readFileSync("crates/web/assets/newboo-free-reader.js"), "application/javascript");
     } else if (req.method === "GET" && uri.pathname === "/assets/site.css") {
       send(reply, 200, siteCss, "text/css; charset=utf-8",
         { "cache-control": "public, max-age=3600" });
@@ -731,9 +734,10 @@ async function run() {
         await page.setViewportSize({ width, height });
         await page.emulateMedia({ colorScheme: "dark" });
         // Controls must be real interactions, not decorative buttons. No
-        // browser storage is used for paid text, keys or preferences.
-        const panel = page.locator("#paid-reader-settings");
-        const control = page.locator("[data-paid-settings-open]");
+        // browser storage is used for paid text or keys.
+        if (device === "desktop") await require("./reader_surface_contract.cjs")(page, "paid");
+        const panel = page.locator("#reader-settings");
+        const control = page.locator("[data-reader-settings-open]");
         assert(await panel.isHidden(), device + ": reader settings shown by default");
         await control.click();
         assert(await panel.isVisible(), device + ": settings button does not open panel");
@@ -760,7 +764,7 @@ async function run() {
         assert(await page.getByRole("button", { name: "Сбросить настройки" })
           .evaluate((node) => node === document.activeElement),
           device + ": reverse Tab does not wrap inside modal");
-        await panel.locator(".reader-paid__settings-backdrop").click({
+        await panel.locator(".reader-free-settings__backdrop").click({
           position: { x: 5, y: 5 },
         });
         assert(await panel.isHidden(), device + ": backdrop did not close modal");
@@ -770,28 +774,28 @@ async function run() {
           device + ": reader remained inert after closing settings");
         // NEwBOO's original topbar also provides one-tap theme cycling.
         // Test computed colors and synchronization with the Aa panel.
-        const quick = page.locator("[data-paid-theme-cycle]");
+        const quick = page.locator("[data-reader-theme-cycle]");
         const quickRect = await quick.boundingBox();
         assert(quickRect && quickRect.width >= 44 && quickRect.height >= 44,
           device + ": quick theme touch target smaller than 44px");
         await quick.click();
-        assert.equal(await page.locator("body").getAttribute("data-paid-reader-theme"),
+        assert.equal(await page.locator("html").getAttribute("data-free-reader-theme"),
           "light", device + ": dark system theme should cycle to light");
         const quickLight = await page.evaluate(() =>
           getComputedStyle(document.body).backgroundColor);
         assert.notEqual(quickLight, darkBackground, device + ": quick light has no visual effect");
-        assert.equal(await page.locator('[data-paid-theme="light"]')
+        assert.equal(await page.locator('[data-reader-theme="light"]')
           .getAttribute("aria-pressed"), "true");
         assert.equal(await quick.getAttribute("aria-label"), "Сменить тему. Сейчас: светлая");
         await quick.click();
-        assert.equal(await page.locator("body").getAttribute("data-paid-reader-theme"),
+        assert.equal(await page.locator("html").getAttribute("data-free-reader-theme"),
           "sepia", device + ": quick sepia step missing");
-        assert.equal(await page.locator('[data-paid-theme="sepia"]')
+        assert.equal(await page.locator('[data-reader-theme="sepia"]')
           .getAttribute("aria-pressed"), "true");
         await quick.click();
-        assert.equal(await page.locator("body").getAttribute("data-paid-reader-theme"),
+        assert.equal(await page.locator("html").getAttribute("data-free-reader-theme"),
           "dark", device + ": quick dark step missing");
-        assert.equal(await page.locator('[data-paid-theme="dark"]')
+        assert.equal(await page.locator('[data-reader-theme="dark"]')
           .getAttribute("aria-pressed"), "true");
         await control.click();
         assert(await panel.isVisible(), device + ": settings not reopenable after cycling");
@@ -804,28 +808,28 @@ async function run() {
           (element) => getComputedStyle(element).fontFamily);
         assert(sansFamily.includes("Arial") && sansFamily !== serifFamily,
           device + ": changing NEwBOO reader font does not change actual text");
-        assert.equal(await page.locator('[data-paid-font-family="sans"]')
+        assert.equal(await page.locator('[data-reader-font-family="sans"]')
           .getAttribute("aria-pressed"), "true");
-        assert.equal(await page.locator('[data-paid-font-family="serif"]')
+        assert.equal(await page.locator('[data-reader-font-family="serif"]')
           .getAttribute("aria-pressed"), "false");
         const sizeBefore = await page.locator(".reader-piece__text").first().evaluate(
           (element) => Number.parseFloat(getComputedStyle(element).fontSize));
-        await page.locator("[data-paid-font-scale]").evaluate((input) => {
+        await page.locator("[data-reader-font-scale]").evaluate((input) => {
           input.value = "120";
           input.dispatchEvent(new Event("input", { bubbles: true }));
         });
         const sizeAfter = await page.locator(".reader-piece__text").first().evaluate(
           (element) => Number.parseFloat(getComputedStyle(element).fontSize));
         assert(sizeAfter > sizeBefore, device + ": font size setting ignored");
-        assert.equal(await page.locator("[data-paid-font-output]").textContent(), "120%");
-        await page.locator("[data-paid-line-height]").evaluate((input) => {
+        assert.equal(await page.locator("[data-reader-font-output]").textContent(), "120%");
+        await page.locator("[data-reader-line-height]").evaluate((input) => {
           input.value = "205";
           input.dispatchEvent(new Event("input", { bubbles: true }));
         });
         const spacing = await page.locator(".reader-piece__text").first().evaluate(
           (element) => Number.parseFloat(getComputedStyle(element).lineHeight));
         assert(spacing > sizeAfter * 2, device + ": line spacing setting ignored");
-        await page.locator("[data-paid-reader-width]").evaluate((input) => {
+        await page.locator("[data-reader-width]").evaluate((input) => {
           input.value = "620";
           input.dispatchEvent(new Event("input", { bubbles: true }));
         });
@@ -835,11 +839,11 @@ async function run() {
           assert(newWidth <= 620 && newWidth < metrics.readerWidth,
             "reader width setting ignored");
         }
-        await page.locator('[data-paid-theme="sepia"]').click();
+        await page.locator('[data-reader-theme="sepia"]').click();
         const sepiaBackground = await page.evaluate(() =>
           getComputedStyle(document.body).backgroundColor);
         assert.notEqual(sepiaBackground, darkBackground, device + ": sepia theme ignored");
-        assert.equal(await page.locator('[data-paid-theme="sepia"]')
+        assert.equal(await page.locator('[data-reader-theme="sepia"]')
           .getAttribute("aria-pressed"), "true");
         if (manualVisualReviewEnabled()) await page.screenshot({
           path: path.join(screenshotRoot, "s065-reader-settings-" + device + ".png"),
@@ -850,11 +854,11 @@ async function run() {
           (element) => getComputedStyle(element).fontFamily);
         assert.equal(resetFamily, serifFamily,
           device + ": resetting reader preferences does not restore serif");
-        assert.equal(await page.locator('[data-paid-font-family="serif"]')
+        assert.equal(await page.locator('[data-reader-font-family="serif"]')
           .getAttribute("aria-pressed"), "true");
-        assert.equal(await page.locator("[data-paid-font-output]").textContent(), "100%");
-        assert.equal(await page.evaluate(() => document.body.hasAttribute(
-          "data-paid-reader-theme")), false, device + ": reset did not clear theme");
+        assert.equal(await page.locator("[data-reader-font-output]").textContent(), "100%");
+        assert.equal(await page.evaluate(() => document.documentElement.hasAttribute(
+          "data-free-reader-theme")), false, device + ": reset did not clear theme");
         await page.getByRole("button", { name: "Закрыть настройки", exact: true }).click();
         assert(await panel.isHidden(), device + ": settings close did not work");
         assert.equal(await control.getAttribute("aria-expanded"), "false");
@@ -863,10 +867,16 @@ async function run() {
         assert(await panel.isHidden(), device + ": Escape must close reader controls");
         assert(await control.evaluate((element) => element === document.activeElement),
           device + ": Escape did not return keyboard focus");
-        const storageCount = await page.evaluate(async () =>
-          localStorage.length + sessionStorage.length + (await caches.keys()).length +
-          (await indexedDB.databases()).length);
-        assert.equal(storageCount, 0, device + ": settings wrote into persistent storage");
+        const storage = await page.evaluate(async () => ({
+          keys: Object.keys(localStorage),
+          prefs: JSON.parse(localStorage.getItem("readerSettings")),
+          other: sessionStorage.length + (await caches.keys()).length + (await indexedDB.databases()).length,
+        }));
+        assert.deepEqual(storage, {
+          keys: ["readerSettings"], other: 0,
+          prefs: {theme: "system", fontFamily: "serif", fontScale: 1, lineHeight: 1.85,
+            readerWidth: 860, paragraphGap: 1, renderMode: "scroll"},
+        }, "only the explicit presentation allowlist may be persisted");
 
         // These are separate clean browser contexts. The mobile session must
         // discover the desktop's paid V1 cursor through the private progress

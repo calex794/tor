@@ -113,6 +113,11 @@ let stage = 'configuration';
         const box = await cta.boundingBox();
         assert.ok(box && box.x >= 0 && box.x + box.width <= width + 1);
 
+        if (javascript && width === 1440) {
+          stage = mode + ' guest reader settings';
+          await require('./reader_surface_contract.cjs')(page, 'excerpt');
+          assert.equal(await page.locator('[data-free-progress-chapter],[data-free-s3-chapter]').count(), 0);
+        }
         stage = mode + ' real login from preview';
         await loginFrom(cta, '/reader/' + config.restricted);
         await page.locator('#chapter-text[data-free-same-origin="1"]').waitFor();

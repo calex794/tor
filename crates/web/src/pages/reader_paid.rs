@@ -208,57 +208,11 @@ pub fn paid_reader_shell(
                  <span class="reader-topbar__chapter" title="{chapter_label}">{chapter_label}</span>
                </div>
                <div class="reader-topbar__actions">
-                 <button class="reader-topbar__settings" type="button" data-paid-settings-open
-                   aria-controls="paid-reader-settings" aria-expanded="false"
-                   aria-haspopup="dialog" aria-label="Настройки чтения" title="Настройки чтения">Aa</button>
                  {toc_menu}
-                 <button class="reader-topbar__theme" type="button" data-paid-theme-cycle
-                   aria-label="Сменить тему" title="Сменить тему"><span aria-hidden="true">☾</span></button>
+                 <!--READER_DISPLAY_ACTIONS-->
                </div>
              </header>
            <div class="container reader-width">
-             <div id="paid-reader-settings" class="reader-paid__settings"
-               data-paid-reader-settings hidden>
-               <button type="button" class="reader-paid__settings-backdrop"
-                 data-paid-settings-close aria-label="Закрыть настройки чтения"></button>
-               <section class="reader-paid__settings-panel" role="dialog" aria-modal="true"
-                 aria-labelledby="paid-reader-settings-title" tabindex="-1">
-               <div class="reader-paid__settings-head">
-                 <h2 id="paid-reader-settings-title">Настройки чтения</h2>
-                 <button type="button" data-paid-settings-close aria-label="Закрыть настройки">Закрыть</button>
-               </div>
-               <div class="reader-paid__settings-fields">
-                 <div class="reader-paid__settings-field" role="group" aria-label="Тема чтения">
-                   <span>Тема</span>
-                   <div class="reader-paid__themes">
-                     <button type="button" data-paid-theme="light" aria-pressed="false">Светлая</button>
-                     <button type="button" data-paid-theme="sepia" aria-pressed="false">Сепия</button>
-                     <button type="button" data-paid-theme="dark" aria-pressed="false">Тёмная</button>
-                   </div>
-                 </div>
-                 <div class="reader-paid__settings-field" role="group" aria-label="Шрифт чтения">
-                   <span>Шрифт</span>
-                   <div class="reader-paid__themes" data-paid-font-choice>
-                     <button type="button" data-paid-font-family="serif" aria-pressed="true">С засечками</button>
-                     <button type="button" data-paid-font-family="sans" aria-pressed="false">Без засечек</button>
-                   </div>
-                 </div>
-                 <label class="reader-paid__settings-field">Размер текста
-                   <input type="range" min="80" max="140" step="5" value="100" data-paid-font-scale>
-                   <output data-paid-font-output>100%</output>
-                 </label>
-                 <label class="reader-paid__settings-field">Межстрочный интервал
-                   <input type="range" min="150" max="220" step="5" value="185" data-paid-line-height>
-                   <output data-paid-line-output>1.85</output>
-                 </label>
-                 <label class="reader-paid__settings-field">Ширина текста
-                   <input type="range" min="620" max="980" step="20" value="860" data-paid-reader-width>
-                   <output data-paid-width-output>860 px</output>
-                 </label>
-               </div>
-               <button type="button" data-paid-settings-reset>Сбросить настройки</button>
-               </section>
-             </div>
              <div class="reader-page__header">
                <h1 id="reader-title" class="reader-page__title">{chapter_label}</h1>
                <p class="reader-page__subtitle" data-paid-status role="status">
@@ -456,14 +410,15 @@ mod tests {
         assert!(!body.contains("data-paid-nav-prev aria-disabled=\"true\""));
         assert!(body.contains("aria-current=\"page\""));
         assert!(!body.contains("data-paid-toc-link"));
-        assert!(body.contains("data-paid-settings-open"));
-        assert!(body.contains("data-paid-font-family=\"serif\""));
-        assert!(body.contains("data-paid-font-family=\"sans\""));
+        assert!(body.contains("data-reader-settings-open"));
+        assert!(body.contains("data-reader-font-family=\"serif\""));
+        assert!(body.contains("data-reader-font-family=\"sans\""));
         assert!(body
-            .contains("class=\"reader-paid__settings-panel\" role=\"dialog\" aria-modal=\"true\""));
-        assert!(body.contains("data-paid-settings-close aria-label=\"Закрыть настройки чтения\""));
+            .contains("class=\"reader-free-settings__panel\" role=\"dialog\" aria-modal=\"true\""));
+        assert!(body.contains("data-reader-settings-backdrop"));
+        assert!(body.contains("aria-label=\"Закрыть настройки чтения\""));
         assert!(body.contains("aria-haspopup=\"dialog\""));
-        assert!(body.contains("data-paid-theme-cycle"));
+        assert!(body.contains("data-reader-theme-cycle"));
         assert!(body.contains("aria-label=\"Сменить тему\""));
         let toolbar = body.find("<header class=\"reader-topbar\"").unwrap();
         let reader_column = body.find("<div class=\"container reader-width\"").unwrap();
@@ -472,10 +427,12 @@ mod tests {
             "NEwBOO toolbar must be full width, outside text column"
         );
 
-        assert!(body.contains("data-paid-reader-settings"));
-        assert!(body.contains("data-paid-font-scale"));
-        assert!(body.contains("data-paid-reader-width"));
-        assert!(body.contains("data-paid-theme=\"sepia\""));
+        assert!(body.contains("data-reader-settings"));
+        assert!(body.contains("data-reader-font-scale"));
+        assert!(body.contains("data-reader-gap"));
+        assert!(body.contains("data-reader-theme=\"system\""));
+        assert!(body.contains("data-reader-width"));
+        assert!(body.contains("data-reader-theme=\"sepia\""));
         assert!(!body.contains("data-reader-toc-url"));
         assert!(body.contains("Глава 2. Вторая &quot;глава&quot;"));
         assert!(body.contains("Книга &lt;script&gt;опасно&lt;/script&gt;"));

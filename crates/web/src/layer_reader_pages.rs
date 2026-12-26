@@ -68,7 +68,7 @@ pub fn layer_reader_shell(
                  <a class="reader-topbar__book" href="/books/{book_id}" title="{book}">{book}</a>
                  <span class="reader-topbar__chapter" title="{chapter_label}">{chapter_label}</span>
                </div>
-               <div class="reader-topbar__actions">{toc}</div>
+               <div class="reader-topbar__actions">{toc}<!--READER_DISPLAY_ACTIONS--></div>
              </header>
              <div class="container reader-width">
                <div class="reader-page__header">
