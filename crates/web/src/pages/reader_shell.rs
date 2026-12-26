@@ -12,7 +12,15 @@ pub(super) fn with_head(title: &str, description: &str, content: &str, head: &st
             .replace("<!--PAGE_TITLE-->", &escape_html(title))
             .replace("<!--PAGE_DESCRIPTION-->", &escape_html(description))
             .replace("<!--PAGE_SEO_HEAD-->", head)
-            .replace("<!--PAGE_CONTENT-->", content),
+            .replace(
+                "<!--READER_SETTINGS-->",
+                include_str!("../../templates/reader_settings.html"),
+            )
+            .replace("<!--PAGE_CONTENT-->", content)
+            .replace(
+                "<!--READER_DISPLAY_ACTIONS-->",
+                include_str!("../../templates/reader_display_actions.html"),
+            ),
     )
 }
 

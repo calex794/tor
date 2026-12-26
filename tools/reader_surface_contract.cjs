@@ -4,16 +4,16 @@ const assert = require('node:assert/strict');
 // Exercise the actual settings buttons. Do not copy any chapter text into logs.
 module.exports = async function inspectReader(page, mode) {
   const size = page.viewportSize();
-  const open = page.locator('[data-' + mode + '-settings-open]');
-  const choices = page.locator('[data-' + mode + '-theme]');
-  const themes = await choices.evaluateAll((items, mode) =>
-    items.map(item => item.getAttribute('data-' + mode + '-theme')), mode);
+  const open = page.locator('[data-reader-settings-open]');
+  const choices = page.locator('[data-reader-theme]');
+  const themes = await choices.evaluateAll(items =>
+    items.map(item => item.getAttribute('data-reader-theme')));
   assert.deepEqual([...themes].sort(), ['dark', 'light', 'sepia', 'system']);
   const colors = new Map();
   try {
     for (const theme of themes) {
       await open.click();
-      await page.locator('[data-' + mode + '-theme="' + theme + '"]').click();
+      await page.locator('[data-reader-theme="' + theme + '"]').click();
       await page.keyboard.press('Escape');
       for (const width of [320, 390, 768, 1024, 1440, 1920]) {
         await page.setViewportSize({ width, height: size.height });
@@ -25,7 +25,7 @@ module.exports = async function inspectReader(page, mode) {
           const frame = article.getBoundingClientRect();
           const body = document.body.getBoundingClientRect();
           const gap = Math.min(frame.left - body.left, body.right - frame.right);
-          const nav = all('.reader-page nav');
+          const nav = all('.chapter-navigation, [data-paid-chapter-nav]');
           return {
             overflow: Math.max(0, root.scrollWidth - root.clientWidth),
             toolbar: all('.reader-topbar').length,
@@ -52,10 +52,17 @@ module.exports = async function inspectReader(page, mode) {
       }
     }
     assert.notEqual(colors.get('light'), colors.get('dark'));
+    const paragraph = page.locator('.chapter-content p').first();
+    const before = await paragraph.evaluate(p => parseFloat(getComputedStyle(p).marginBlockEnd));
+    await open.click();
+    await page.locator('[data-reader-gap]').fill('150');
+    await page.keyboard.press('Escape');
+    const after = await paragraph.evaluate(p => parseFloat(getComputedStyle(p).marginBlockEnd));
+    assert(Math.abs(after - before * 1.5) < 0.1 && before > 0, mode + ': paragraph spacing');
   } finally {
     await page.setViewportSize(size);
     await open.click();
-    await page.locator('[data-' + mode + '-settings-reset]').click();
+    await page.locator('[data-reader-settings-reset]').click();
     await page.keyboard.press('Escape');
   }
   console.log(mode + ' reader: 6 widths × 4 themes passed');

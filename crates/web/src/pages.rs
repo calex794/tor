@@ -454,8 +454,8 @@ pub(crate) mod site_theme;
 pub async fn newboo_stylesheet() -> impl IntoResponse {
     appearance::newboo_stylesheet().await
 }
-pub async fn appearance_script() -> impl IntoResponse {
-    appearance::appearance_script().await
+pub async fn appearance_script(query: axum::extract::RawQuery) -> impl IntoResponse {
+    appearance::appearance_script(query).await
 }
 
 pub async fn home_order_script() -> impl IntoResponse {
@@ -481,9 +481,7 @@ pub async fn free_reader_script() -> impl IntoResponse {
         ],
         {
             static JS: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
-                let mut js = String::from(include_str!("../assets/newboo-free-reader.js"));
-                js.push('\n');
-                js.push_str(include_str!("../assets/newboo-free-progress.js"));
+                let mut js = String::from(include_str!("../assets/newboo-free-progress.js"));
                 js.push('\n');
                 reader_toc_assets::append(&mut js, include_str!("../assets/newboo-free-toc.js"));
                 js.push('\n');

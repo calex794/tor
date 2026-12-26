@@ -246,7 +246,7 @@ async function inspect(page, name, where) {
         name + ': standalone chapter must have a single table of contents');
       assert(await page.locator('.reader-page__meta, .site-header, .site-footer, [data-support-widget]').count() === 0,
         name + ': unexpected chrome or version label in the reader');
-      assert(await page.locator('[data-free-settings-open]').isVisible(),
+      assert(await page.locator('[data-reader-settings-open]').isVisible(),
         name + ': free settings missing');
       // H/S047: TOC is loaded from the real bounded, free+paid metadata API.
       assert(await page.locator('[data-free-toc-list] li').count() === 0,
@@ -302,12 +302,13 @@ async function inspect(page, name, where) {
           JSON.stringify({ ...saved, renderMode: 'paginated' }));
       });
       await timedReload(page, { waitUntil: 'load' });
-      await page.locator('[data-free-settings-open]').click();
-      await page.locator('[data-free-theme="sepia"]').click();
-      await page.locator('[data-free-font-family="sans"]').click();
-      await page.locator('[data-free-font-scale]').fill('120');
-      await page.locator('[data-free-line-height]').fill('200');
-      await page.locator('[data-free-reader-width]').fill('980');
+      await page.locator('[data-reader-settings-open]').click();
+      await page.locator('[data-reader-theme="sepia"]').click();
+      await page.locator('[data-reader-font-family="sans"]').click();
+      await page.locator('[data-reader-font-scale]').fill('120');
+      await page.locator('[data-reader-line-height]').fill('200');
+      await page.locator('[data-reader-width]').fill('980');
+      await page.locator('[data-reader-gap]').fill('140');
       await page.keyboard.press('Escape');
       await timedReload(page, { waitUntil: 'load' });
       const preferences = await page.evaluate(() => ({
@@ -318,14 +319,14 @@ async function inspect(page, name, where) {
       }));
       assert(preferences.theme === 'sepia' && preferences.width === '980px' &&
         preferences.font.includes('Arial') && preferences.stored.fontScale === 1.2 &&
-        preferences.stored.renderMode === 'paginated',
+        preferences.stored.paragraphGap === 1.4 && preferences.stored.renderMode === 'paginated',
         name + ': saved preferences failed ' + JSON.stringify(preferences));
       await inspect(page, name + '-preferences', 'reader');
-      await page.locator('[data-free-settings-open]').click();
-      await page.locator('[data-free-settings-reset]').click();
+      await page.locator('[data-reader-settings-open]').click();
+      await page.locator('[data-reader-settings-reset]').click();
       await page.keyboard.press('Escape');
       await timedReload(page, { waitUntil: 'load' });
-      assert(await page.locator('[data-free-font-output]').textContent() === '100%',
+      assert(await page.locator('[data-reader-font-output]').textContent() === '100%',
         name + ': reset not persisted');
       const afterReset = await page.evaluate(() =>
         JSON.parse(localStorage.getItem('readerSettings') || '{}'));
@@ -1042,6 +1043,7 @@ async function inspect(page, name, where) {
       assert(await manifest.getAttribute('data-free-progress-blocks') === sourceBlocks.map(
         (length, i) => sourceBlocks.slice(0, i).reduce((sum, n) => sum + n + 2, 0) + ':' + length
       ).join(','), name + ': private and public reader disagree on source blocks');
+      if (width === 1440) await require('./reader_surface_contract.cjs')(page, 'account');
       await inspect(page, name, 'private-reader');
       await reviewPrivateMatrix(page, { surface: 'reader', variant: 'private-free', width, out,
         check: async label => {

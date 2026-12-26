@@ -1,8 +1,8 @@
-// NEwBOO free reader preferences. Only display choices are stored; never chapter text.
+// Shared reader preferences. Only display choices are stored; never chapter text.
 (() => {
   "use strict";
 
-  const root = document.querySelector("[data-free-reader]");
+  const root = document.querySelector("body.reader-standalone .reader-page");
   if (!root) return;
 
   // The normal cover remains a Book link. Only the separate "i" control
@@ -35,26 +35,27 @@
     if (event.key === "Escape") closeShelfPreviews();
   });
 
-  const panel = root.querySelector("[data-free-reader-settings]");
-  const opener = root.querySelector("[data-free-settings-open]");
-  const themeCycle = root.querySelector("[data-free-theme-cycle]");
+  const panel = document.querySelector("[data-reader-settings]");
+  const opener = root.querySelector("[data-reader-settings-open]");
+  const themeCycle = root.querySelector("[data-reader-theme-cycle]");
   const dialog = panel?.querySelector(".reader-free-settings__panel");
-  const backdrop = panel?.querySelector("[data-free-settings-backdrop]");
-  const close = panel?.querySelector("[data-free-settings-close]");
-  const reset = panel?.querySelector("[data-free-settings-reset]");
-  const fontInput = panel?.querySelector("[data-free-font-scale]");
-  const lineInput = panel?.querySelector("[data-free-line-height]");
-  const widthInput = panel?.querySelector("[data-free-reader-width]");
-  const themes = [...(panel?.querySelectorAll("[data-free-theme]") || [])];
-  const fonts = [...(panel?.querySelectorAll("[data-free-font-family]") || [])];
+  const backdrop = panel?.querySelector("[data-reader-settings-backdrop]");
+  const close = panel?.querySelector("[data-reader-settings-close]");
+  const reset = panel?.querySelector("[data-reader-settings-reset]");
+  const fontInput = panel?.querySelector("[data-reader-font-scale]");
+  const lineInput = panel?.querySelector("[data-reader-line-height]");
+  const widthInput = panel?.querySelector("[data-reader-width]");
+  const gap = panel?.querySelector("[data-reader-gap]");
+  const themes = [...(panel?.querySelectorAll("[data-reader-theme]") || [])];
+  const fonts = [...(panel?.querySelectorAll("[data-reader-font-family]") || [])];
   if (!panel || !opener || !themeCycle || !dialog || !backdrop || !close ||
-      !reset || !fontInput || !lineInput || !widthInput ||
+      !reset || !fontInput || !lineInput || !widthInput || !gap ||
       themes.length !== 4 || fonts.length !== 2) return;
 
   const STORAGE_KEY = "readerSettings";
   const DEFAULTS = Object.freeze({
     theme: "system", fontFamily: "serif", fontScale: 100,
-    lineHeight: 185, readerWidth: 860
+    lineHeight: 185, readerWidth: 860, paragraphGap: 100
   });
   const allowedThemes = ["system", "light", "sepia", "dark"];
   const allowedFonts = ["serif", "sans"];
@@ -69,6 +70,7 @@
     fontFamily: allowedFonts.includes(raw.fontFamily) ? raw.fontFamily : DEFAULTS.fontFamily,
     fontScale: bounded(raw.fontScale, 80, 140, 5, DEFAULTS.fontScale),
     lineHeight: bounded(raw.lineHeight, 150, 220, 5, DEFAULTS.lineHeight),
+    paragraphGap: bounded(raw.paragraphGap, 0, 200, 10, DEFAULTS.paragraphGap),
     readerWidth: bounded(raw.readerWidth, 620, 980, 20, DEFAULTS.readerWidth),
     // The source reader supports pagination; retain its preference without
     // enabling an unported reader engine in TOR.
@@ -85,6 +87,7 @@
         fontScale: Number(saved.fontScale) * 100,
         lineHeight: Number(saved.lineHeight) * 100,
         readerWidth: saved.readerWidth,
+        paragraphGap: Number(saved.paragraphGap) * 100,
         renderMode: saved.renderMode,
       });
     } catch {
@@ -114,14 +117,17 @@
     rootStyle.setProperty("--free-font-family", settings.fontFamily === "serif"
       ? 'Georgia, "Times New Roman", serif'
       : 'Arial, "Helvetica Neue", sans-serif');
+    rootStyle.setProperty("--reader-paragraph-gap", String(settings.paragraphGap / 100) + "em");
+    gap.value = String(settings.paragraphGap);
+    output("[data-reader-gap-output]", (settings.paragraphGap / 100).toFixed(1) + " em");
     fontInput.value = String(settings.fontScale);
     lineInput.value = String(settings.lineHeight);
     widthInput.value = String(settings.readerWidth);
-    output("[data-free-font-output]", String(settings.fontScale) + "%");
-    output("[data-free-line-output]", (settings.lineHeight / 100).toFixed(2));
-    output("[data-free-width-output]", String(settings.readerWidth) + " px");
-    setPressed(themes, "data-free-theme", settings.theme);
-    setPressed(fonts, "data-free-font-family", settings.fontFamily);
+    output("[data-reader-font-output]", String(settings.fontScale) + "%");
+    output("[data-reader-line-output]", (settings.lineHeight / 100).toFixed(2));
+    output("[data-reader-width-output]", String(settings.readerWidth) + " px");
+    setPressed(themes, "data-reader-theme", settings.theme);
+    setPressed(fonts, "data-reader-font-family", settings.fontFamily);
     const names = { light: "светлая", sepia: "сепия", dark: "тёмная" };
     themeCycle.setAttribute("aria-label", "Сменить тему. Сейчас: " + names[effectiveTheme()]);
     if (persist) {
@@ -132,6 +138,7 @@
           fontScale: settings.fontScale / 100,
           lineHeight: settings.lineHeight / 100,
           readerWidth: settings.readerWidth,
+          paragraphGap: settings.paragraphGap / 100,
           renderMode: settings.renderMode === "paginated" ? "paginated" : "scroll",
         }));
       } catch {
@@ -144,12 +151,7 @@
     apply(true);
   };
 
-  // The dialog must not leave the site header or chapter reachable by Tab.
-  const outside = [
-    document.querySelector(".site-header"),
-    document.querySelector(".site-footer"),
-    ...[...panel.parentElement.children].filter((node) => node !== panel)
-  ].filter(Boolean);
+  const outside = [...document.body.children].filter(node => node !== panel);
   let oldInert = [];
   let oldOverflow = "";
   const hide = () => {
@@ -201,13 +203,14 @@
     }
   });
   for (const button of themes) {
-    button.addEventListener("click", () => update({ theme: button.dataset.freeTheme }));
+    button.addEventListener("click", () => update({ theme: button.dataset.readerTheme }));
   }
   for (const button of fonts) {
-    button.addEventListener("click", () => update({ fontFamily: button.dataset.freeFontFamily }));
+    button.addEventListener("click", () => update({ fontFamily: button.dataset.readerFontFamily }));
   }
   fontInput.addEventListener("input", () => update({ fontScale: Number(fontInput.value) }));
   lineInput.addEventListener("input", () => update({ lineHeight: Number(lineInput.value) }));
+  gap.addEventListener("input", () => update({ paragraphGap: Number(gap.value) }));
   widthInput.addEventListener("input", () => update({ readerWidth: Number(widthInput.value) }));
   reset.addEventListener("click", () => update(DEFAULTS));
   themeCycle.addEventListener("click", () => {

@@ -79,12 +79,15 @@ async fn authorized_free_source(
 
 fn shell(chapter: i64, csrf: &str, origin: &str) -> Html<String> {
     let content = format!(
-        r#"<section class="section reader-page reader-private"
+        r#"<section class="section reader-page reader-private reader-paid"
           data-layer-free-reader data-chapter-id="{chapter}"
           data-csrf-token="{csrf}" data-s3-origin="{origin}">
           <header class="reader-topbar" aria-label="Архивное чтение Layer">
-            <a class="reader-topbar__back" href="/me/library/layers">К моим пакетам</a>
-            <span class="reader-topbar__chapter">Архивная бесплатная глава</span>
+            <a class="reader-topbar__back" href="/me/library/layers" aria-label="К моим пакетам">
+              ← <span class="reader-topbar__back-label">К моим пакетам</span>
+            </a>
+            <div class="reader-topbar__title"><span class="reader-topbar__chapter">Архив Layer</span></div>
+            <div class="reader-topbar__actions"><!--READER_DISPLAY_ACTIONS--></div>
           </header>
           <div class="container reader-width">
             <p class="reader-page__meta" data-layer-archive="1">
