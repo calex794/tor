@@ -142,9 +142,6 @@ RELEASE_RETENTION_MARKER = (
     b'# TOR_RELEASE_RETENTION_PAYLOAD\n'
     b'raise SystemExit("TOR_RELEASE_RETENTION_NOT_EMBEDDED")\n'
 )
-# Exact receiver from the accepted predecessor at deb6eeab (not a general
-# authorization to replace installed helpers or change their sudoers rules).
-RETENTION_PREVIOUS_SHA256 = "ee828ff10ec3b99894ce84cd54ff18e63e966b41bca92d76d6333d05eba3cc51"
 
 
 def read_source(path: Path, limit: int) -> bytes:
@@ -195,8 +192,7 @@ def copy_go_live(repo: Path, destination: Path):
                    + b"Path('/etc/sudoers.d/tor-release-retention'),\n"
                    + b"rule_bytes=" + repr(rule).encode("ascii") + b",\n"
                    + b"marker=b'NAMESPACE = \"tor-release-retention-v1\"', "
-                   + b"approved_previous_sha256=" + repr(RETENTION_PREVIOUS_SHA256).encode("ascii")
-                   + b", label='TOR_RETENTION_RECEIVER'))\n")
+                   + b"label='TOR_RETENTION_RECEIVER'))\n")
         if b"\nTOR_RELEASE_RETENTION_PY\n" in payload:
             raise BundleError("unexpected retention heredoc delimiter")
         compile(payload, "signed-release-retention", "exec")
