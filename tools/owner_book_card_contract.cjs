@@ -63,8 +63,8 @@ async function assertOwnerBookCards(page, width) {
     assert.deepEqual(open.primary, closed.primary, 'primary actions shifted during expansion');
     assert(open.extra.every(r=>r.y>=Math.max(...open.primary.map(p=>p.bottom))-1 &&
       r.right<=open.card.right+1), 'secondary actions overlap primary actions or leave the card');
-    if (closed.card.w>=560)
-      assert(open.card.h-closed.card.h<=48, 'expansion introduced an empty extra row');
+    const extraGap = Math.min(...open.extra.map(r=>r.y))-Math.max(...open.primary.map(r=>r.bottom));
+    assert(extraGap>=-1 && extraGap<=10, 'expansion introduced an empty extra row: '+extraGap);
     await summary.press('Enter');
     assert(!await more.evaluate(node=>node.open), 'keyboard did not close More');
     assert.equal((await cardGeometry(row)).card.h, closed.card.h, 'closed card retained extra space');
