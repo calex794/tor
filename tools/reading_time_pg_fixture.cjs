@@ -104,9 +104,15 @@ class Fixture{
       "(SELECT jsonb_agg(to_jsonb(t) ORDER BY id) FROM outbox_events t))::text)");
   }
   cleanup(){
-    if(this.book!==null)sql("BEGIN;"+
+    // The real outbox consumer takes FOR UPDATE on the parent event before
+    // inserting its delivery receipt. Use the same lock order for this
+    // fixture's events, so no worker can insert a receipt between the
+    // child DELETE and the parent DELETE. READ COMMITTED also sees receipts
+    // committed by a worker while the parent lock was being acquired.
+    if(this.book!==null)sql("BEGIN ISOLATION LEVEL READ COMMITTED;"+
       "CREATE TEMP TABLE time_owned_events ON COMMIT DROP AS SELECT source_event_id AS id FROM reader_chapter_starts WHERE book_id="+this.book+
       " UNION SELECT source_event_id FROM reader_chapter_completions WHERE book_id="+this.book+";"+
+      "SELECT id FROM outbox_events WHERE id IN(SELECT id FROM time_owned_events) ORDER BY id FOR UPDATE;"+
       "DELETE FROM event_deliveries WHERE event_id IN(SELECT id FROM time_owned_events);"+
       "DELETE FROM outbox_events WHERE id IN(SELECT id FROM time_owned_events);"+
       "DELETE FROM reader_book_positions WHERE book_id="+this.book+";"+
