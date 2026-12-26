@@ -7,6 +7,7 @@ import json
 import math
 import os
 from pathlib import Path
+import re
 import shutil
 import statistics
 import subprocess
@@ -16,11 +17,12 @@ import tomllib
 ROOT = Path(__file__).resolve().parents[1]
 FEATURES = "s3-covers,s3-free,s3-paid,s3-chapter-import"
 BINARIES = ("tor-web", "tor-migrate", "tor-trace-store", "tor-security")
-# Freeze the pre-optimization Cargo release defaults, not today's
-# Cargo.toml release settings. Apply these to every experimental profile.
+# Pin the effective pre-optimization profile even after Cargo.toml changes.
+# With debug=0 Cargo implicitly strips dependency debuginfo. Explicit "none"
+# preserves those sections and inflates the baseline (run 51844040908).
 REFERENCE = {
     "OPT_LEVEL": "3", "LTO": "false", "CODEGEN_UNITS": "16",
-    "STRIP": "none", "PANIC": "unwind", "DEBUG": "0",
+    "STRIP": "debuginfo", "PANIC": "unwind", "DEBUG": "0",
     "DEBUG_ASSERTIONS": "false", "OVERFLOW_CHECKS": "false",
     "INCREMENTAL": "false", "RPATH": "false", "SPLIT_DEBUGINFO": "off",
 }
@@ -103,10 +105,19 @@ def capabilities(binary, sha):
             .stdout.strip() == sha, "release SHA changed")
 
 
-def elf_report(binary, report):
+def check_reference_sections(text):
+    sections = set(re.findall(r"^\s*\[\s*\d+\]\s+(\.\S+)\s", text, re.MULTILINE))
+    require({".text", ".symtab"} <= sections, "missing reference code or symbols")
+    require(not any(s.startswith((".debug_", ".zdebug_")) for s in sections),
+            "reference contains unexpected debug sections")
+
+
+def elf_report(binary, report, *, reference=False):
     sizes = {"bytes": binary.stat().st_size}
-    save_command(report.with_suffix(".sections.txt"),
-                 ["readelf", "-SW", str(binary)])
+    sections = report.with_suffix(".sections.txt")
+    save_command(sections, ["readelf", "-SW", str(binary)])
+    if reference:
+        check_reference_sections(sections.read_text())
     save_command(report.with_suffix(".size.txt"), ["size", "-A", "-d", str(binary)])
     save_command(report.with_suffix(".dynamic.txt"), ["readelf", "-dW", str(binary)])
     return sizes
@@ -152,7 +163,8 @@ def build(profile, work, evidence, sha):
         sizes = {}
         for binary in BINARIES:
             shutil.copy2(target / "release" / binary, directory / binary)
-            sizes[binary] = elf_report(directory / binary, report / binary)
+            sizes[binary] = elf_report(directory / binary, report / binary,
+                                       reference=profile == "baseline")
         capabilities(directory / "tor-web", sha)
         if profile == "baseline":
             # Symbol inventory is measured BEFORE stripping. Top symbols are
