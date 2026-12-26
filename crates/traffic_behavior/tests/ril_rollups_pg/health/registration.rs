@@ -85,7 +85,23 @@ async fn html_concurrent_registration_and_timed_out_key_lock_never_create_an_orp
         health.register_epoch_after_gap(&key, None, from, (0, 0), (0, 0)),
         health.register_epoch_after_gap(&key, None, from, (0, 0), (0, 0)),
     );
-    assert_eq!(a.unwrap(), b.unwrap());
+    // The production advisory lock has a bounded 75 ms timeout. One
+    // concurrent contender may time out while the other commits.
+    // Require a winner, and retry only the losing Unavailable result.
+    let (a, b) = match (a, b) {
+        (Ok(a), Ok(b)) => (a, b),
+        (Ok(winner), Err(HtmlHealthError::Unavailable))
+        | (Err(HtmlHealthError::Unavailable), Ok(winner)) => {
+            assert_eq!(epoch_count(&f).await, 2);
+            let retry = health
+                .register_epoch_after_gap(&key, None, from, (0, 0), (0, 0))
+                .await
+                .unwrap();
+            (winner, retry)
+        }
+        (a, b) => panic!("expected at least one successful registration: {a:?}, {b:?}"),
+    };
+    assert_eq!(a, b);
     assert_eq!(epoch_count(&f).await, 2);
     let pending = Uuid::new_v4().simple().to_string();
     let mut lock = f.app.begin().await.unwrap();

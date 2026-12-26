@@ -1,0 +1,84 @@
+name: TOR BINARY-SIZE-03 release acceptance (NO DEPLOY)
+on:
+  pull_request:
+    paths:
+      - 'Cargo.toml'
+      - '.github/workflows/tor-binary-size-release-acceptance.yml'
+      - 'tools/binary_size_release_acceptance.sh'
+      - 'tests/architecture/test_binary_size_release_acceptance.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: binary-size-release-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+jobs:
+  release-acceptance:
+    if: github.event_name == 'workflow_dispatch' || (github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'test/binary-size-'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        lane: [paid, free, import, symbols]
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: 5432
+      PGUSER: postgres
+      PGDATABASE: postgres
+      PGPASSWORD: tor-ci-postgres
+      TOR_CI_NATIVE_PG_NOBLE: '1'
+      TEST_DATABASE_URL: postgresql://tor_app:tor-ci-app@127.0.0.1:5432/tor_ci
+      MIGRATOR_URL: postgresql://tor_migrator:tor-ci-migrate@127.0.0.1:5432/tor_ci
+      TOR_TEST_S3_ENDPOINT: http://127.0.0.1:9000
+      TOR_TEST_S3_ACCESS_KEY: tor-chapter-ci-user
+      TOR_TEST_S3_SECRET_KEY: tor-chapter-ci-secret-only
+      CARGO_BUILD_JOBS: '2'
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      AWS_EC2_METADATA_DISABLED: 'true'
+      TOR_CI_PLAYWRIGHT_VERSION: '1.56.1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: '1.100.1'
+      - name: Prepare disposable native PostgreSQL
+        if: matrix.lane != 'symbols'
+        run: bash tools/ci_prepare_noble_pg18.sh
+      - name: Start clean native PostgreSQL
+        if: matrix.lane != 'symbols'
+        run: bash tools/ci_native_pg18.sh start
+      - uses: actions/setup-node@v4
+        if: matrix.lane != 'symbols'
+        with:
+          node-version: '22'
+      - name: Prepare separate app and migrator fixtures
+        if: matrix.lane != 'symbols'
+        run: bash tools/ci_paid_e2e_prepare_pg.sh
+      - name: Start checksum-verified local MinIO
+        if: matrix.lane != 'symbols'
+        run: bash tools/ci_paid_e2e_start_minio.sh
+      - name: Install real Chromium
+        if: matrix.lane != 'symbols'
+        run: bash tools/ci_prepare_chromium.sh install-and-probe
+      - name: Release profile runtime and symbol sidecar acceptance
+        env:
+          SIZE_RELEASE_LANE: ${{ matrix.lane }}
+        run: bash tools/binary_size_release_acceptance.sh "$SIZE_RELEASE_LANE"
+      - name: Preserve numeric evidence only
+        if: always() && !cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: binary-size-release-${{ matrix.lane }}-${{ github.event.pull_request.head.sha || github.sha }}
+          path: ${{ runner.temp }}/tor-size-release-evidence/
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Stop disposable PostgreSQL
+        if: always() && matrix.lane != 'symbols'
+        run: bash tools/ci_native_pg18.sh stop
