@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""DEPLOY-PERF-01: immutable, exact-main CI production artifact transport.
+"""DEPLOY-PERF-02: immutable, exact-main CI production artifact transport.
 
 The existing full CI and signed V2 deployment gates remain authoritative.
 Absence alone permits a fresh isolated rebuild. Contradictory provenance,
@@ -24,7 +24,10 @@ import zipfile
 
 from audit_release_candidate import EvidenceError, GitHub, REPO, collect
 
-BINARIES = ("tor-web", "tor-migrate", "tor-trace-store")
+SITE_BINARIES = ("tor-web", "tor-migrate", "tor-trace-store")
+BINARIES = (*SITE_BINARIES, "tor-security")
+SCHEMA = "tor.production_ci.v2"
+V1_PRODUCER = "adf9bec5a4f15e98fef702bc0e990d772e61a15c994e3841fb0a55a58294522a"
 MANIFEST = "production-manifest.json"
 FILES = set(BINARIES) | {MANIFEST}
 PROFILE = "s3-covers,s3-free,s3-paid,s3-chapter-import"
@@ -40,7 +43,7 @@ SHA = re.compile(r"[a-f0-9]{40}\Z")
 HASH = re.compile(r"[a-f0-9]{64}\Z")
 MAX_BINARY = 512 * 1024 * 1024
 MAX_MANIFEST = 16384
-MAX_ARCHIVE = 3 * MAX_BINARY + 1024 * 1024
+MAX_ARCHIVE = len(BINARIES) * MAX_BINARY + 1024 * 1024
 
 
 def require(condition, reason):
@@ -91,7 +94,7 @@ def identity(sha, run, attempt, event, lock):
     require(isinstance(sha, str) and SHA.fullmatch(sha)
             and isinstance(lock, str) and HASH.fullmatch(lock), "invalid source identity")
     require(event in ("push", "pull_request"), "unsupported artifact event")
-    return {"schema": "tor.production_ci.v1", "repository": REPO, "sha": sha,
+    return {"schema": SCHEMA, "repository": REPO, "sha": sha,
             "run_id": number(run), "run_attempt": number(attempt), "event": event,
             "job": JOB, "os": "ubuntu-24.04", "host": HOST, "rust": TOOLCHAIN,
             "profile": PROFILE, "cargo_lock_sha256": lock}
@@ -99,6 +102,28 @@ def identity(sha, run, attempt, event, lock):
 
 def artifact_name(expected):
     return "tor-production-" + expected["event"] + "-" + expected["sha"] + "-" + str(expected["run_attempt"])
+
+
+def historical_maintenance(root, sha):
+    # Only non-activating maintenance of a previous checkout can consume a
+    # three-file archive. Pin the known DEPLOY-PERF-01 producer from git.
+    # Never infer the expected inventory from the ZIP or the receipt.
+    dispatch = os.environ.get("DISPATCH_SHA", "")
+    caller = f"{REPO}/.github/workflows/tor-release-maintenance.yml@refs/heads/main"
+    if (os.environ.get("CALLER_WORKFLOW") != caller or not SHA.fullmatch(dispatch)
+            or sha == dispatch or not any(os.environ.get(key) == "true"
+                                          for key in ("STAGE_ONLY", "PREPARE_V2", "EXPORT_V2"))):
+        return False
+    producer = subprocess.check_output(
+        ["git", "show", "HEAD:tools/release_ci_artifact.py"], cwd=root, timeout=10)
+    return hashlib.sha256(producer).hexdigest() == V1_PRODUCER
+
+
+def inventory(expected):
+    if expected["schema"] == "tor.production_ci.v1":
+        return SITE_BINARIES
+    require(expected["schema"] == SCHEMA, "unknown production manifest")
+    return BINARIES
 
 
 def binary_record(path, *, built=False):
@@ -114,15 +139,16 @@ def binary_record(path, *, built=False):
 
 
 def verify_files(directory, expected):
+    names = inventory(expected)
     require(directory.is_dir() and not directory.is_symlink()
-            and {p.name for p in directory.iterdir()} == FILES,
+            and {p.name for p in directory.iterdir()} == {*names, MANIFEST},
             "unexpected artifact inventory")
     path = directory / MANIFEST
     regular(path, MAX_MANIFEST)
     data = json.loads(path.read_text(encoding="utf-8"))
     require(isinstance(data, dict) and set(data) == set(expected) | {"binaries"}
             and all(data[k] == v for k, v in expected.items()), "artifact manifest identity differs")
-    records = {name: binary_record(directory / name) for name in BINARIES}
+    records = {name: binary_record(directory / name) for name in names}
     require(data["binaries"] == records, "artifact binary digest differs")
     return records
 
@@ -266,7 +292,8 @@ def extract(archive, directory, expected, expected_digest):
             "archive SHA256 mismatch")
     with zipfile.ZipFile(archive) as source:
         entries = source.infolist()
-        require(len(entries) == len(FILES) and {e.filename for e in entries} == FILES,
+        allowed = {*inventory(expected), MANIFEST}
+        require(len(entries) == len(allowed) and {e.filename for e in entries} == allowed,
                 "unexpected ZIP inventory or duplicate")
         for entry in entries:
             limit = MAX_MANIFEST if entry.filename == MANIFEST else MAX_BINARY
@@ -304,11 +331,11 @@ def download(item, token, archive):
     require(regular(archive, MAX_ARCHIVE) == item["size_in_bytes"], "archive size differs")
 
 
-def restore_binaries(root, verified):
+def restore_binaries(root, verified, expected):
     target = root / "target/release"
     target.mkdir(parents=True, exist_ok=True)
     require(target.resolve() == target, "unsafe target directory")
-    for name in BINARIES:
+    for name in inventory(expected):
         dest = target / name
         require(not dest.is_symlink() and (not dest.exists() or dest.is_file()),
                 "unsafe binary destination")
@@ -336,6 +363,8 @@ def fetch(root, sha, receipt):
         print("TOR_PRODUCTION_ARTIFACT_MISSING: isolated rebuild required", flush=True)
         data = {"source": "rebuild", "sha": sha, "run_id": expected["run_id"]}
     else:
+        if historical_maintenance(root, sha):
+            expected["schema"] = "tor.production_ci.v1"
         with tempfile.TemporaryDirectory(prefix="tor-production-download-") as work:
             folder = Path(work)
             archive = folder / "artifact.zip"
@@ -343,7 +372,7 @@ def fetch(root, sha, receipt):
             verified = folder / "verified"
             records = extract(archive, verified, expected, item["digest"].removeprefix("sha256:"))
             verify_web(verified, sha)
-            restore_binaries(root, verified)
+            restore_binaries(root, verified, expected)
         data = {"source": "artifact", **expected, "artifact_id": item["id"],
                 "archive_digest": item["digest"], "archive_bytes": item["size_in_bytes"],
                 "fetch_ms": round((time.monotonic() - started) * 1000),
@@ -385,23 +414,39 @@ def verify_ready(root, sha, receipt):
     data = json.loads(receipt.read_text(encoding="utf-8"))
     require(isinstance(data, dict) and data.get("sha") == sha
             and data.get("source") in ("artifact", "rebuild"), "missing release source receipt")
+    legacy = data["source"] == "artifact" and historical_maintenance(root, sha)
+    names = SITE_BINARIES if legacy else BINARIES
     records = {name: binary_record(root / "target/release" / name,
                                   built=data["source"] == "rebuild")
-               for name in BINARIES}
+               for name in names}
     if data["source"] == "artifact":
-        require(data.get("cargo_lock_sha256") == lock
+        require(data.get("schema") == ("tor.production_ci.v1" if legacy else SCHEMA)
+                and data.get("cargo_lock_sha256") == lock
                 and data.get("binaries") == records, "artifact changed before signing")
     else:
         # Workflow reaches this only after the isolated rebuild tests pass.
-        data.update(cargo_lock_sha256=lock, binaries=records, rebuild_tested=True)
+        data.update(schema=SCHEMA, cargo_lock_sha256=lock, binaries=records, rebuild_tested=True)
         receipt.write_text(json.dumps(data, sort_keys=True) + "\n", encoding="utf-8")
     verify_web(root / "target/release", sha)
     print("TOR_PRODUCTION_ARTIFACT_READY source=" + data["source"], flush=True)
 
 
+def verify_security(directory, sha, receipt):
+    """Recheck the staged companion against the pre-cutover receipt."""
+    data = json.loads(receipt.read_text(encoding="utf-8"))
+    require(isinstance(data, dict) and SHA.fullmatch(sha) and data.get("sha") == sha
+            and data.get("schema") == SCHEMA
+            and (data.get("source") == "artifact" or
+                 (data.get("source") == "rebuild" and data.get("rebuild_tested") is True))
+            and isinstance(data.get("binaries"), dict) and set(data["binaries"]) == set(BINARIES)
+            and data["binaries"]["tor-security"] == binary_record(directory / "tor-security"),
+            "staged security executable differs from verified release")
+    print("TOR_SECURITY_ARTIFACT_READY", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("pack", "fetch", "roundtrip", "verify-web"))
+    parser.add_argument("command", choices=("pack", "fetch", "roundtrip", "verify-web", "verify-security"))
     parser.add_argument("--sha", required=True)
     parser.add_argument("--repo-root", type=Path, default=Path.cwd())
     parser.add_argument("--directory", type=Path)
@@ -417,6 +462,9 @@ def main():
             fetch(root, opts.sha, opts.receipt)
         elif opts.command == "roundtrip":
             roundtrip(root, opts.sha, opts.artifact_id, opts.upload_digest)
+        elif opts.command == "verify-security":
+            require(opts.directory and opts.receipt, "missing security verification inputs")
+            verify_security(opts.directory, opts.sha, opts.receipt)
         else:
             verify_ready(root, opts.sha, opts.receipt)
         return 0
