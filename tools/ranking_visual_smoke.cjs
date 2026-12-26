@@ -25,6 +25,21 @@ function positive(value) {
   assert(rows.length === 1, 'non-numeric database ID');
   return rows[0];
 }
+async function openAchievements(page, viewport, completed) {
+  const panel = page.locator('details.me-home-achievements');
+  const summary = panel.locator('summary');
+  assert(await summary.getByText('Достижения', { exact: true }).isVisible(),
+    viewport + ': achievement disclosure missing');
+  assert(!await panel.evaluate(node => node.open),
+    viewport + ': achievement details must start collapsed');
+  const stats = await summary.locator('.me-home-achievements__stats').innerText();
+  const counts = stats.trim().match(/^(\d+)\/([1-9]\d*) · Прочитано глав: (\d+)$/);
+  assert(counts && Number(counts[1]) === completed && Number(counts[3]) === completed,
+    viewport + ': achievement summary does not match the first verified completion');
+  await summary.click();
+  assert(await panel.locator('.achievement-grid').isVisible(),
+    viewport + ': achievement details did not open');
+}
 async function screenshot(page, name) {
   const size = await page.evaluate(() => ({
     content: document.documentElement.scrollWidth,
@@ -205,8 +220,7 @@ async function screenshot(page, name) {
       const beforeBadge = await badgePage.goto(base + '/me', { waitUntil: 'networkidle' });
       assert(beforeBadge && beforeBadge.status() === 200,
         viewport + ': private achievement dashboard unavailable');
-      assert(await badgePage.getByRole('heading', { name: 'Достижения' }).isVisible(),
-        viewport + ': achievement section missing');
+      await openAchievements(badgePage, viewport, 0);
       assert(await badgePage.getByText('Пока не получено: 0/1 глав').isVisible(),
         viewport + ': opening the dashboard must not grant a badge');
 
@@ -226,6 +240,7 @@ async function screenshot(page, name) {
       const withBadge = await badgePage.goto(base + '/me', { waitUntil: 'networkidle' });
       assert(withBadge && withBadge.status() === 200,
         viewport + ': profile unavailable after completion');
+      await openAchievements(badgePage, viewport, 1);
       assert(await badgePage.getByText('Получено: 1/1 глав').isVisible(),
         viewport + ': verified chapter did not award the first badge');
       assert(await badgePage.getByText('Дата получения:', { exact: false }).count() === 1,
@@ -238,6 +253,7 @@ async function screenshot(page, name) {
       assert(await badgePage.getByText('Глава уже отмечена прочитанной.').isVisible(),
         viewport + ': completed chapter is still offered for completion');
       await badgePage.goto(base + '/me');
+      await openAchievements(badgePage, viewport, 1);
       assert(await badgePage.getByText('Получено: 1/1 глав').isVisible(),
         viewport + ': badge lost after returning to the profile');
 

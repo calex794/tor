@@ -521,7 +521,11 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       const teamId = page.url().split('/').pop();
       await page.goto(base + '/me');
 
-      await page.locator('#main').getByRole('link', { name: 'Мои книги' }).click();
+      const navigation = await require('./workspace_navigation.cjs').openAccountNavigation(page);
+      const authorGroup = navigation.locator('details').filter({ has: page.locator('a[href="/me/books"]') });
+      assert(await authorGroup.count() === 1, viewport + ': author navigation group missing');
+      if (!(await authorGroup.evaluate(node => node.open))) await authorGroup.locator('summary').click();
+      await authorGroup.getByRole('link', { name: 'Мои книги', exact: true }).click();
       await page.waitForURL('**/me/books');
       await inspectBookIndex(page, viewport, width, height, 0);
       phaseStarted = reportPhase('registration_and_navigation', viewport, phaseStarted);

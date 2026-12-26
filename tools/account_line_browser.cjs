@@ -10,6 +10,7 @@ const honeypotBrowser=require('./a09_honeypot_browser.cjs');
 const emailConfirmationBrowser=require('./email_confirmation_browser.cjs');
 const {openAccountNavigation,closeAccountNavigation}=require('./workspace_navigation.cjs');
 const {assertShellGeometry}=require('./shared_shell_geometry.cjs');
+const {assertAccountOverview,verifyAccountOverviewDetector}=require('./account_overview_contract.cjs');
 const password=randomBytes(24).toString('hex');
 const replacement=randomBytes(24).toString('hex');
 const nonce=Date.now().toString();
@@ -50,13 +51,20 @@ async function login(browser,mail,secret) {
 }
 
 async function inspectAccountNavigation(page,width) {
-  const reading=await page.locator('#me-reading-title').boundingBox();
+  await assertAccountOverview(page);
+  const reading=await page.locator('#me-resume-title').boundingBox();
   const achievements=await page.locator('#me-achievements-title').boundingBox();
-  assert(reading.y<achievements.y,'reading shortcuts must precede the achievement collection');
+  assert(reading&&achievements&&reading.y<achievements.y,'resume must precede the collapsed achievement summary');
+  assert.equal(await page.locator('.account-main .dashboard-tile,.account-sidebar__header,#me-reading-title,#me-work-title').count(),0,'no duplicate navigation tiles or headers');
+  const updates=page.locator('.me-home-updates');
+  if (await updates.locator('.me-now-item').count()===0) {
+    assert(await updates.isHidden(),'empty updates must not consume space');
+  }
+  assert(await page.locator('.me-home-resume .me-now-item--reading').first().isVisible(),'real resume or library fallback must remain accessible');
   if(width>800)return;
   const sidebar=page.locator('.account-sidebar');
   assert((await sidebar.boundingBox()).height<=230,'mobile navigation obscures the account');
-  const resume=await page.locator('.me-now-item--reading').boundingBox();
+  const resume=await page.locator('.me-home-resume .me-now-item--reading').first().boundingBox();
   assert(resume.y+resume.height<=844,'continue reading is below the first mobile viewport');
   assert(await sidebar.locator('.dashboard-nav').isHidden(),'mobile menu must initially be compact');
   assert.equal((await sidebar.locator('.workspace-nav-toggle__current').innerText()).trim(),'Обзор');
@@ -140,9 +148,10 @@ async function inspectTeamWorkspace(page, outsider, width, teamName) {
     const bobPassword=randomBytes(24).toString('hex');
     const bob=await register(browser,`b-browser-${nonce}@example.invalid`,bobPassword);
     await emailConfirmationBrowser(browser,base,alice,bob,email,`b-browser-${nonce}@example.invalid`);
-    const bobName=await bob.page.locator('.me-role-card__value').innerText();
+    const accountName='h1.me-home-name';
+    const bobName=await bob.page.locator(accountName).innerText();
     assert.match(bobName,/^Читатель №[0-9a-f]{16}$/);
-    assert.notEqual(await alice.page.locator('.me-role-card__value').innerText(),bobName);
+    assert.notEqual(await alice.page.locator(accountName).innerText(),bobName);
     const second=await login(browser,email,password);
     // Reproduce the reported short-library / tall-catalog navigation at equal viewport sizes.
     const originalViewport=alice.page.viewportSize();
@@ -270,6 +279,15 @@ async function inspectTeamWorkspace(page, outsider, width, teamName) {
       assert.equal(await page.locator('form[action="/me/books"]').count(),1);
       await captureAccountState(page, 'new-book-login-return');
     } finally {await returning.close();}
+    // Prove the detector rejects regressions, not just the current class names.
+    await verifyAccountOverviewDetector(alice.context);
+    for (const width of [320,768,1024,1366,1920]) {
+      await alice.page.setViewportSize({width,height:900});
+      await alice.page.goto(base+'/me');
+      await assertAccountOverview(alice.page);
+      assert(await alice.page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),
+        'account overflows at '+width);
+    }
     // Account and notification layout must remain readable at desktop/mobile widths.
     await fs.mkdir(shots,{recursive:true});
     for (const width of [1440,390]) {
@@ -280,8 +298,15 @@ async function inspectTeamWorkspace(page, outsider, width, teamName) {
       assert.equal(await alice.page.locator('nav.dashboard-nav a[aria-current="page"]').count(),1);
       assert.equal(await alice.page.locator('.account-sidebar form[action="/logout"]').count(),1);
       const achievementCards=alice.page.locator('.achievement-card');
-      assert(await achievementCards.count()>=1,'achievement cards are visible');
+      const achievementDetails=alice.page.locator('.me-home-achievements');
+      assert(await achievementCards.count()>=1,'achievement details remain available');
+      assert.equal(await achievementDetails.getAttribute('open'),null,'achievements must be collapsed on entry');
+      assert(await achievementCards.first().isHidden(),'unearned cards must not occupy the overview');
+      await achievementDetails.locator('summary').click();
+      assert(await achievementCards.first().isVisible(),'native disclosure must reveal achievement details');
       assert.equal(await achievementCards.locator('progress').count(),await achievementCards.count());
+      await achievementDetails.locator('summary').click();
+      assert(await achievementCards.first().isHidden(),'achievement cards can be collapsed again');
       assert(await alice.page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'account overflows at '+width);
       await inspectAccountNavigation(alice.page,width);
       await require('./ui_shell_audit.cjs').measureRegisteredCapture(alice.page, 'account-overview-'+width+'.png');
