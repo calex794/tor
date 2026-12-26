@@ -116,8 +116,8 @@ pub(crate) fn private_reader_with_transport(
             .to_owned()
     } else {
         finish.map_or_else(String::new, |place| {
-        format!(
-            r#"<div class="reader-complete">
+            format!(
+                r#"<div class="reader-complete">
               <form method="post" action="/read/{chapter_id}/complete">
                 <input type="hidden" name="csrf_token" value="{csrf}">
                 <input type="hidden" name="version_id" value="{version_id}">
@@ -127,11 +127,11 @@ pub(crate) fn private_reader_with_transport(
                 <button type="submit" class="ui-button ui-button--primary">Глава прочитана</button>
               </form>
             </div>"#,
-            csrf = escape_html(csrf),
-            version_id = chapter.version_id,
-            block_index = place.block_index,
-            char_offset = place.char_offset,
-        )
+                csrf = escape_html(csrf),
+                version_id = chapter.version_id,
+                block_index = place.block_index,
+                char_offset = place.char_offset,
+            )
         })
     };
     let demand_panel = match demand {
