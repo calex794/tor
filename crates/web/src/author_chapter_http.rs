@@ -23,10 +23,14 @@ mod paid_editor;
 mod publisher;
 mod schedule;
 pub(crate) use publisher::{FreeChapterPublisher, FreeContent, PaidChapterPublisher};
+// Bound request decoding and the DB phase independently of the CPU executor.
+const IMPORT_PREVIEW_DB_LIMIT: usize = 2;
+
 #[derive(Clone)]
 struct AuthorChapterState {
     accounts: PgAccounts,
     authoring: PgAuthoring,
+    preview_db_admission: Arc<tokio::sync::Semaphore>,
     cookies: CookiePolicy,
     paid_author: Option<Arc<dyn PaidChapterPublisher>>,
     free_author: Option<Arc<dyn FreeChapterPublisher>>,
@@ -78,6 +82,7 @@ pub(crate) fn router(
     let state = AuthorChapterState {
         accounts,
         authoring,
+        preview_db_admission: Arc::new(tokio::sync::Semaphore::new(IMPORT_PREVIEW_DB_LIMIT)),
         cookies,
         paid_author,
         free_author,
