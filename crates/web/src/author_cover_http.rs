@@ -1,12 +1,13 @@
 //! H-web-11: browser cover upload, only for the signed-in book owner.
 //! An HTTP client never chooses an S3 key, owner ID or cover-slot revision.
 use axum::{
-    extract::{DefaultBodyLimit, Multipart, Path, State},
+    extract::{DefaultBodyLimit, Multipart, Path, Query, State},
     http::{HeaderMap, StatusCode},
     response::{Redirect, Response},
     routing::post,
     Router,
 };
+use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::{sync::Arc, time::Duration};
 use tokio::sync::Semaphore;
@@ -83,9 +84,15 @@ fn deny(status: StatusCode) -> Response {
     private_response(status, &[])
 }
 
+#[derive(Deserialize, Default)]
+struct CoverUploadQuery {
+    return_to: Option<String>,
+}
+
 async fn upload_cover(
     State(state): State<CoverUploadState>,
     Path(id): Path<i64>,
+    Query(query): Query<CoverUploadQuery>,
     headers: HeaderMap,
     mut multipart: Multipart,
 ) -> Response {
@@ -218,10 +225,15 @@ async fn upload_cover(
         )
         .await;
     match queued {
-        Ok(_) => private_response(
-            Redirect::to(&format!("/me/books/{id}/settings/covers")),
-            &[],
-        ),
+        Ok(_) => {
+            // Fixed local destinations only; preserve the legacy form's return.
+            let destination = if query.return_to.as_deref() == Some("book") {
+                format!("/me/books/{id}")
+            } else {
+                format!("/me/books/{id}/settings/covers")
+            };
+            private_response(Redirect::to(&destination), &[])
+        }
         Err(CoverError::Conflict) => deny(StatusCode::CONFLICT),
         Err(_) => deny(StatusCode::SERVICE_UNAVAILABLE),
     }

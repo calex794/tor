@@ -6,7 +6,7 @@ use crate::{
 };
 use axum::{
     extract::{Path, Query, State},
-    http::{HeaderMap, StatusCode},
+    http::{HeaderMap, HeaderValue, StatusCode},
     response::{Redirect, Response},
 };
 use serde::Deserialize;
@@ -76,19 +76,29 @@ pub(super) async fn page(
         Err(AuthorError::Missing) => return deny(StatusCode::NOT_FOUND),
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
     };
-    let latest_cover = if state.cover_upload_enabled {
-        match tor_books::repositories::cover_slots::PgCoverSlots::new(state.accounts.pool().clone())
-            .owner_latest_status(id, actor)
-            .await
-        {
+    let (latest_cover, current_public_cover) = if state.cover_upload_enabled {
+        let slots =
+            tor_books::repositories::cover_slots::PgCoverSlots::new(state.accounts.pool().clone());
+        let latest = match slots.owner_latest_status(id, actor).await {
             Ok(latest) => latest,
             Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
-        }
+        };
+        let current = match slots
+            .public_variant(
+                id,
+                tor_books::repositories::cover_slots::PublicCoverKind::Main,
+            )
+            .await
+        {
+            Ok(current) => current.is_some(),
+            Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
+        };
+        (latest, current)
     } else {
-        None
+        (None, false)
     };
     let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
-    private_response(
+    let mut response = private_response(
         author_chapter_pages::detail_with_covers_with_demand_page(
             &book,
             published,
@@ -97,6 +107,7 @@ pub(super) async fn page(
             OwnerChapterPageOptions {
                 uploads_enabled: state.cover_upload_enabled,
                 latest_job: latest_cover.as_deref(),
+                current_public_cover,
                 demand_count,
                 paid_editor_enabled: state.paid_author_available,
                 age_editor_enabled: state.age_editor_enabled,
@@ -105,7 +116,16 @@ pub(super) async fn page(
             },
         ),
         &cookies,
-    )
+    );
+    if state.cover_upload_enabled {
+        response.headers_mut().insert(
+            "content-security-policy",
+            HeaderValue::from_static(
+                "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+            ),
+        );
+    }
+    response
 }
 
 /// The author sees the review result independently from any later

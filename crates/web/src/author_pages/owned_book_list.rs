@@ -43,7 +43,7 @@ fn render_index(
             let status = match book.state.as_str() {
                 "published" => "",
                 "moderation" => "На модерации",
-                "unpublished" => "Не опубликована",
+                "unpublished" => "В ожидании публикации книги",
                 "rejected" => "Отказано",
                 "blocked" => "Заблокирована",
                 "hidden" => "Скрыта",

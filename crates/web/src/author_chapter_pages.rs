@@ -49,6 +49,8 @@ pub fn detail_with_covers_with_demand(
         OwnerChapterPageOptions {
             uploads_enabled,
             latest_job,
+            current_public_cover: published
+                && matches!(latest_job, Some("moderation_approved" | "moderation_legacy")),
             demand_count,
             paid_editor_enabled: false,
             age_editor_enabled: false,
@@ -61,6 +63,7 @@ pub fn detail_with_covers_with_demand(
 pub struct OwnerChapterPageOptions<'a> {
     pub uploads_enabled: bool,
     pub latest_job: Option<&'a str>,
+    pub current_public_cover: bool,
     pub demand_count: i64,
     pub paid_editor_enabled: bool,
     pub age_editor_enabled: bool,
@@ -76,6 +79,7 @@ fn cover_status(latest_job: Option<&str>) -> &'static str {
         Some("moderation_rejected") => "Модератор отклонил обложку. Загрузите другой файл.",
         Some("moderation_superseded") => "Ожидание решения по новой обложке.",
         Some("moderation_legacy") => "Обложка опубликована до введения модерации.",
+        Some("moderation_withdrawn") => "Обложка снята с публикации.",
         Some("superseded") => "Обложка заменена более новой версией.",
         Some("dead") => "Ошибка обработки обложки. Загрузите другой файл.",
         _ => "Обложка ещё не загружена.",

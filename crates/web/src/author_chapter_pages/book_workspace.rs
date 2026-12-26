@@ -16,6 +16,7 @@ pub fn detail_with_covers_with_demand_page(
     let OwnerChapterPageOptions {
         uploads_enabled,
         latest_job,
+        current_public_cover,
         demand_count,
         paid_editor_enabled,
         age_editor_enabled,
@@ -57,12 +58,6 @@ pub fn detail_with_covers_with_demand_page(
 <h2>Статистика книги</h2><p><a href="/books/{}/stats/reading?days=7">Чтение, возвраты и продажи</a> · <a href="/books/{}/stats">Все показатели и CSV</a></p></section>"#,
         book.id, book.id
     );
-    if uploads_enabled {
-        write!(extras, r#"<section class="author-book-workspace__panel" aria-label="Обложки книги">
-<h2>Обложки книги</h2><p class="author-book-workspace__hint">{}</p>
-<a class="ui-button ui-button--ghost" href="/me/books/{}/settings/covers">Управлять обложкой</a></section>"#,
-            cover_status(latest_job), book.id).expect("write String");
-    }
     if published {
         write!(extras, "<section class=\"author-book-workspace__panel\" aria-label=\"Ожидание продолжения\"><h2>Читатели ждут продолжения</h2><p>Запросов после последней опубликованной главы: <strong>{demand_count}</strong></p><p class=\"author-book-workspace__hint\">Только подтверждённые читатели текущей границы книги.</p></section>").expect("write String");
     }
@@ -73,25 +68,11 @@ pub fn detail_with_covers_with_demand_page(
         )
     } else {
         (
-            "Черновик",
-            "Книга ещё не открыта читателям. Сохранение глав и публикация — отдельные действия.",
+            "В ожидании публикации книги",
+            "Книга пока недоступна читателям.",
         )
     };
-    // A job's moderation outcome is not a complete inventory of older covers.
-    // Never insert a private/pending source into the public <img> element.
-    let cover_preview = if matches!(
-        latest_job,
-        Some("moderation_approved" | "moderation_legacy")
-    ) {
-        format!(
-            r#"<img src="/covers/{}/main.webp" alt="Обложка книги «{}»" loading="lazy">"#,
-            book.id,
-            escape_html(&book.title)
-        )
-    } else {
-        r#"<div class="author-book-workspace__cover-placeholder" role="img" aria-label="Обложка книги"><span aria-hidden="true">▤</span><small>Обложка книги</small></div>"#
-            .to_owned()
-    };
+    let cover_preview = workspace_cover(book, csrf, uploads_enabled, latest_job, current_public_cover);
     // This view only knows the chapters on the current page, not a global
     // content checklist or registration/moderation readiness.
     let preparation_panel = if published {
@@ -132,6 +113,14 @@ pub fn detail_with_covers_with_demand_page(
         .replace("<!--BOOK_ID-->", &book.id.to_string())
         .replace("<!--BOOK_TITLE-->", &escape_html(&book.title))
         .replace("<!--COVER_PREVIEW-->", &cover_preview)
+        .replace(
+            "<!--COVER_PICKER_SCRIPT-->",
+            if uploads_enabled {
+                r#"<script src="/assets/cover-picker.js" defer></script>"#
+            } else {
+                ""
+            },
+        )
         .replace("<!--PREPARATION_PANEL-->", &preparation_panel)
         .replace(
             "<!--STATE_CLASS-->",
@@ -162,6 +151,60 @@ pub fn detail_with_covers_with_demand_page(
     layout(&book.title, "Управление своей книгой", &body)
 }
 
+/// Render one upload entry at the cover, with the existing multipart/CSRF
+/// contract. Only the authoritative public slot is shown; a pending job
+/// must neither hide an older approved public cover nor expose private bytes.
+fn workspace_cover(
+    book: &OwnedBook,
+    csrf: &str,
+    uploads_enabled: bool,
+    latest_job: Option<&str>,
+    current_public_cover: bool,
+) -> String {
+    let image = if current_public_cover {
+        format!(
+            r#"<img class="book-cover-picker__image" src="/covers/{}/main.webp" alt="Обложка книги «{}»" data-cover-picker-image>"#,
+            book.id,
+            escape_html(&book.title)
+        )
+    } else {
+        r#"<img class="book-cover-picker__image" alt="Предпросмотр обложки" data-cover-picker-image hidden>"#.to_owned()
+    };
+    let hidden = if current_public_cover { "hidden" } else { "" };
+    if !uploads_enabled {
+        return if current_public_cover {
+            format!(r#"<div class="author-book-workspace__cover">{image}</div>"#)
+        } else {
+            r#"<div class="author-book-workspace__cover"><div class="author-book-workspace__cover-placeholder" role="img" aria-label="Обложка книги"><span aria-hidden="true">▤</span><small>Обложка книги</small></div></div>"#.to_owned()
+        };
+    }
+    let label = if current_public_cover
+        || matches!(latest_job, Some("moderation_approved" | "moderation_legacy"))
+    {
+        "Заменить обложку"
+    } else {
+        "Добавить обложку"
+    };
+    format!(
+        r#"<form class="author-book-workspace__cover-form" method="post" action="/me/books/{}/cover?return_to=book" enctype="multipart/form-data" data-cover-slots-form>
+<input type="hidden" name="csrf_token" value="{}">
+<label class="book-cover-picker" data-cover-picker>
+<input class="book-cover-picker__input" type="file" name="cover" accept="image/jpeg,image/png,image/webp" aria-label="{label}" data-cover-picker-input required>
+<span class="book-cover-picker__frame author-book-workspace__cover">{image}
+<span class="book-cover-picker__placeholder author-book-workspace__cover-placeholder" data-cover-picker-placeholder {hidden}><span aria-hidden="true">+</span><small>{label}</small></span>
+<span class="book-cover-picker__change">{label}</span></span>
+<small class="author-book-workspace__cover-filename" data-cover-picker-filename></small>
+<span class="book-cover-picker__error" role="alert" data-cover-picker-error></span>
+</label>
+<button type="submit" class="ui-button ui-button--ghost author-book-workspace__cover-submit">Загрузить</button>
+<small class="author-book-workspace__cover-status" role="status">{}</small>
+</form>"#,
+        book.id,
+        escape_html(csrf),
+        cover_status(latest_job),
+    )
+}
+
 fn chapter_list(
     book: i64,
     published: bool,
@@ -190,12 +233,17 @@ fn chapter_list(
                 if pending {
                     "Черновик (не виден читателям)"
                 } else if !published {
-                    "В черновике книги"
+                    ""
                 } else {
                     "Редакция выпущена"
                 },
             );
-            write!(out, "<li class=\"author-chapter-row\"><span class=\"author-chapter-row__number\">№{}</span><div class=\"author-chapter-row__copy\"><h3>{}</h3><p><span>{access}</span><span>{state}</span></p></div><div class=\"author-chapter-row__actions\">", chapter.number, escape_html(&chapter.title)).expect("write String");
+            let state_html = if state.is_empty() {
+                String::new()
+            } else {
+                format!("<span>{state}</span>")
+            };
+            write!(out, "<li class=\"author-chapter-row\"><span class=\"author-chapter-row__number\">№{}</span><div class=\"author-chapter-row__copy\"><h3>{}</h3><p><span>{access}</span>{state_html}</p></div><div class=\"author-chapter-row__actions\">", chapter.number, escape_html(&chapter.title)).expect("write String");
             if chapter.access == ChapterAccess::Free
                 || (chapter.access == ChapterAccess::Paid && chapter.published && paid_editor)
             {

@@ -218,17 +218,32 @@ pub(super) async fn upload_and_show(
         .status(),
         StatusCode::NOT_FOUND
     );
+    let workspace_upload = format!("{path}?return_to=book");
     let posted = send(
         app,
-        upload_request(&path, csrf, cookies, ORIGIN, "image/png", &source),
+        upload_request(&workspace_upload, csrf, cookies, ORIGIN, "image/png", &source),
     )
     .await;
     assert_eq!(posted.status(), StatusCode::SEE_OTHER);
     assert_eq!(
         posted.headers()[header::LOCATION],
-        format!("/me/books/{book_id}/settings/covers")
+        format!("/me/books/{book_id}")
     );
     assert_eq!(posted.headers()[header::CACHE_CONTROL], "no-store");
+    let workspace = send(
+        app,
+        request("GET", &format!("/me/books/{book_id}"), "", cookies, ORIGIN),
+    )
+    .await;
+    assert_eq!(workspace.status(), StatusCode::OK);
+    let csp = workspace.headers()["content-security-policy"].to_str().unwrap();
+    assert!(csp.contains("script-src 'self'"));
+    assert!(csp.contains("img-src 'self' blob:"));
+    let workspace_html = body_of(workspace).await;
+    assert!(workspace_html.contains(&format!("action=\"{workspace_upload}\"")));
+    assert_eq!(workspace_html.matches("data-cover-picker-input").count(), 1);
+    assert!(workspace_html.contains("Обложка ожидает обработки."));
+    assert!(!workspace_html.contains("Управлять обложкой"));
     let settings = send(
         app,
         request(

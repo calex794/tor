@@ -14,6 +14,7 @@ fn s020_age_settings_link_is_hidden_until_owner_editor_is_enabled() {
             OwnerChapterPageOptions {
                 uploads_enabled: false,
                 latest_job: None,
+                current_public_cover: false,
                 demand_count: 0,
                 paid_editor_enabled: false,
                 age_editor_enabled,
@@ -70,6 +71,7 @@ fn book_workspace_keeps_release_and_paid_edit_gates_and_parent_navigation() {
             OwnerChapterPageOptions {
                 uploads_enabled: false,
                 latest_job: None,
+                current_public_cover: false,
                 demand_count: 0,
                 paid_editor_enabled,
                 age_editor_enabled: false,
@@ -116,6 +118,7 @@ fn b12_owner_pages_keep_navigation_for_long_books() {
         OwnerChapterPageOptions {
             uploads_enabled: false,
             latest_job: None,
+            current_public_cover: false,
             demand_count: 0,
             paid_editor_enabled: false,
             age_editor_enabled: false,
@@ -188,8 +191,15 @@ fn uploaded_cover_form_requires_csrf_and_never_claims_published_before_done() {
     let disabled = detail(&book, false, &[], "secret").0;
     assert!(!disabled.contains("enctype=\"multipart/form-data\""));
     let waiting = detail_with_covers(&book, false, &[], "secret", true, Some("pending")).0;
-    assert!(waiting.contains("href=\"/me/books/42/settings/covers\""));
-    assert!(!waiting.contains("enctype=\"multipart/form-data\""));
+    assert!(waiting.contains("action=\"/me/books/42/cover?return_to=book\""));
+    assert_eq!(waiting.matches("enctype=\"multipart/form-data\"").count(), 1);
+    assert_eq!(waiting.matches("data-cover-picker-input").count(), 1);
+    assert!(waiting.contains("aria-label=\"Добавить обложку\""));
+    assert!(waiting.contains("name=\"csrf_token\" value=\"secret\""));
+    assert!(!waiting.contains("Управлять обложкой"));
+    assert!(!waiting.contains("aria-label=\"Обложки книги\""));
+    assert!(!waiting.contains("src=\"/covers/42/main.webp\""));
+    assert!(!disabled.contains("data-cover-picker-input"));
     assert!(waiting.contains("ожидает обработки"));
     let settings = cover_settings(&book, "secret", Some("pending"), false).0;
     assert!(settings.contains("action=\"/me/books/42/cover\""));
@@ -411,6 +421,7 @@ fn author_book_draft_guidance_does_not_invent_metadata_readiness() {
         OwnerChapterPageOptions {
             uploads_enabled: false,
             latest_job: Some("moderation_pending"),
+            current_public_cover: false,
             demand_count: 0,
             paid_editor_enabled: false,
             age_editor_enabled: false,
@@ -457,6 +468,7 @@ fn author_book_publishing_keeps_csrf_and_grouped_settings() {
         OwnerChapterPageOptions {
             uploads_enabled: true,
             latest_job: Some("moderation_approved"),
+            current_public_cover: false,
             demand_count: 0,
             paid_editor_enabled: false,
             age_editor_enabled: false,
@@ -467,7 +479,10 @@ fn author_book_publishing_keeps_csrf_and_grouped_settings() {
     .0;
     assert!(html.contains("method=\"post\" action=\"/me/books/42/publish\""));
     assert!(html.contains("name=\"csrf_token\" value=\"&lt;csrf&gt;\""));
-    assert!(html.contains("src=\"/covers/42/main.webp\""));
+    assert!(!html.contains("src=\"/covers/42/main.webp\""));
+    assert!(html.contains("В ожидании публикации книги"));
+    assert!(!html.contains("В черновике книги"));
+    assert!(html.contains("aria-label=\"Заменить обложку\""));
     assert!(html.contains("Бесплатная глава есть на этой странице"));
     assert!(html.contains("Описание и оформление"));
     assert!(html.contains("Публикация и доступ"));
@@ -490,6 +505,7 @@ fn author_book_published_state_does_not_show_draft_checklist() {
         OwnerChapterPageOptions {
             uploads_enabled: false,
             latest_job: None,
+            current_public_cover: false,
             demand_count: 5,
             paid_editor_enabled: false,
             age_editor_enabled: false,
@@ -558,4 +574,36 @@ fn chapter_import_preserves_owner_shell_preview_and_explicit_confirmation() {
     let public = import_chapters_for_book(42, "<csrf>", "<command>", true).0;
     assert!(public.contains("как черновики"));
     assert!(public.contains("Публикация выполняется отдельно."));
+}
+
+#[test]
+fn workspace_replacement_keeps_older_public_cover_during_moderation() {
+    let book = OwnedBook {
+        id: 42,
+        title: "<book>".into(),
+    };
+    let html = detail_with_covers_with_demand_page(
+        &book,
+        true,
+        &[],
+        "<csrf>",
+        OwnerChapterPageOptions {
+            uploads_enabled: true,
+            latest_job: Some("moderation_pending"),
+            current_public_cover: true,
+            demand_count: 0,
+            paid_editor_enabled: false,
+            age_editor_enabled: false,
+            next: None,
+            has_previous_page: false,
+        },
+    )
+    .0;
+    assert!(html.contains("src=\"/covers/42/main.webp\""));
+    assert!(html.contains("aria-label=\"Заменить обложку\""));
+    assert!(html.contains("Обложка обработана и ожидает модератора."));
+    assert!(html.contains("name=\"csrf_token\" value=\"&lt;csrf&gt;\""));
+    assert_eq!(html.matches("data-cover-picker-input").count(), 1);
+    assert!(!html.contains("staging/covers/"));
+    assert!(!html.contains("Управлять обложкой"));
 }
