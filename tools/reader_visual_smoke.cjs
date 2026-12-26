@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { assertSiteTheme, chooseSiteTheme, verifySiteThemeNavigation } = require('./site_theme_navigation.cjs');
 const { reviewPrivateMatrix } = require('./ui_private_matrix.cjs');
+const { openAccountNavigation, closeAccountNavigation } = require('./workspace_navigation.cjs');
 
 const { performance } = require('node:perf_hooks');
 const timingScenario = 'tools/reader_visual_smoke.cjs';
@@ -96,7 +97,7 @@ async function inspect(page, name, where) {
   assert(await page.locator('h1').isVisible(), name + ': missing h1');
   const headingRoles = {
     catalog:['compact'], toc:['book','compact'], book:['book','compact'],
-    me:['page'], library:['page'], bookmarked:['page'], 'library-saved':['page'],
+    me:['section'], library:['page'], bookmarked:['page'], 'library-saved':['page'],
   };
   if (where === 'catalog' && await page.locator('.catalog-v5').count() === 1) {
     // The approved V5 catalogue deliberately has no visible title row.
@@ -119,8 +120,10 @@ async function inspect(page, name, where) {
     const {assertHeadingRole}=require('./enot_typography_roles.cjs');
     await assertHeadingRole(page.locator('h1'),headingRoles[where],name+'/'+where);
     if(where==='me') {
-      await assertHeadingRole(page.locator('#me-reading-title'),['section'],name+'/dashboard-reading');
-      await assertHeadingRole(page.locator('#me-work-title'),['section'],name+'/dashboard-work');
+      const resume = page.getByRole('heading', { name: 'Продолжить чтение', level: 2, exact: true });
+      assert(await resume.isVisible() && await resume.evaluate(node =>
+        getComputedStyle(node).fontSize === '16px' && node.scrollWidth <= node.clientWidth + 1),
+        name + ': reading heading missing, clipped or outside the compact profile scale');
     }
   }
   await require('./ui_shell_audit.cjs').measureRegisteredCapture(page, name + '-' + where + '.png');
@@ -503,19 +506,24 @@ async function inspect(page, name, where) {
           }));
       }
       await page.waitForURL('**/me', { timeout: 10000 });
-      const generatedName = await page.locator('.me-role-card__value').innerText();
+      const profileName = page.locator('h1.me-home-name');
+      const generatedName = await profileName.innerText();
       assert(/^Читатель №[0-9a-f]{16}$/.test(generatedName), name + ': neutral profile missing');
       assert(!generatedName.includes('visual.'), name + ': email leaked into name');
-      assert(await page.getByRole('heading', { name: 'Кабинет', exact: true }).isVisible(),
-        name + ': original NEwBOO dashboard heading missing');
-      assert(await page.getByRole('heading', { name: 'Чтение', exact: true }).isVisible(),
-        name + ': reading dashboard section missing');
-      assert(await page.getByRole('heading', { name: 'Работа с книгами', exact: true }).isVisible(),
-        name + ': author dashboard section missing');
-      assert(await page.locator('.dashboard-tile__link[href="/me/books/new"]').isVisible(),
-        name + ': create book tile missing');
-      assert(await page.locator('#main').getByRole('link', { name: 'Мои книги' }).isVisible(),
-        name + ': author link missing');
+      assert(await page.getByRole('heading', { name: generatedName, level: 1, exact: true }).isVisible(),
+        name + ': profile identity heading missing');
+      assert(await page.locator('.me-home-resume a[href="/me/library"]').isVisible(),
+        name + ': empty reading history must offer the library');
+      const accountNav = await openAccountNavigation(page);
+      const authorMenu = accountNav.locator('summary').filter({ hasText: /^Книги и авторство$/ });
+      await authorMenu.click();
+      for (const [label, href] of [['Мои книги', '/me/books'], ['Создать книгу', '/me/books/new']]) {
+        const link = accountNav.getByRole('link', { name: label, exact: true });
+        assert(await link.isVisible() && await link.getAttribute('href') === href,
+          name + ': missing or misdirected author action ' + label);
+      }
+      await authorMenu.click();
+      await closeAccountNavigation(page);
       assert(!(await page.content()).includes('Анализ ваших переходов'),
         name + ': unimplemented personal analysis advertised');
       assert(!(await page.content()).includes('<h2>Приватность</h2>'),
@@ -524,7 +532,8 @@ async function inspect(page, name, where) {
       checkpoint = reportPhase('registration_success', name, checkpoint);
       await verifySiteThemeNavigation(page, base, name);
       checkpoint = reportPhase('site_theme_navigation', name, checkpoint);
-      await page.locator('#main').getByRole('link', { name: 'Моя библиотека' }).click();
+      const libraryNav = await openAccountNavigation(page);
+      await libraryNav.getByRole('link', { name: 'Библиотека', exact: true }).click();
       await page.waitForURL('**/me/library');
       // UI-13: at 320 and 390px all native GET tabs must fit without
       // hidden horizontal scrolling or a script-dependent overflow menu.
@@ -1103,7 +1112,7 @@ async function inspect(page, name, where) {
       await inspect(page, name, 'login');
       await page.getByRole('button', { name: 'Войти', exact: true }).click();
       await page.waitForURL('**/me');
-      assert(await page.locator('.me-role-card__value').innerText() === generatedName,
+      assert(await profileName.innerText() === generatedName,
         name + ': login did not restore session identity');
       await assertSiteTheme(page, 'light', name + ': signed in again');
       await chooseSiteTheme(page, base, 'system');

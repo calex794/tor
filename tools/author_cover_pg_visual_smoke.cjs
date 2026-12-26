@@ -2,6 +2,7 @@ const { manualVisualReviewEnabled } = require('./manual_visual_review.cjs');
 // H-web-11: actual Chromium owner journey. No HTML fixture, bypassCSP or fake S3.
 const { randomBytes } = require('node:crypto');
 const { setFixtureDisplayName } = require('./browser_profile_fixture.cjs');
+const { openAccountNavigation } = require('./workspace_navigation.cjs');
 // Runs only with the disposable PostgreSQL and private loopback MinIO in CI.
 const { chromium } = require('playwright');
 const fs = require('node:fs');
@@ -297,7 +298,10 @@ async function readyCover(page, bookId, viewport, scheme) {
         await page.waitForURL('**/me');
         await setFixtureDisplayName(page, 'Автор обложки ' + viewport + scheme);
 
-        await page.locator('#main').getByRole('link', { name: 'Мои книги' }).click();
+        const accountNav = await openAccountNavigation(page);
+        await accountNav.locator('summary').filter({ hasText: /^Книги и авторство$/ }).click();
+        await accountNav.getByRole('link', { name: 'Мои книги', exact: true }).click();
+        await page.waitForURL('**/me/books');
         // S019: exercise the header action at both viewport sizes.
         if (viewport === 'desktop') {
           const create = page.getByRole('navigation', { name: 'Основная навигация' })
