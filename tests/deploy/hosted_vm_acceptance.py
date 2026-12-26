@@ -864,6 +864,14 @@ def real_outage_acceptance(source, shas, db, credentials, book, key, signers, tr
             directory.chmod(0o755)
             print(f"TOR_SECURITY_VM_PARENT_NORMALIZED {directory}", flush=True)
         need(not directory.stat().st_mode & 0o022, "unsafe hosted executable directory")
+    metrics_token = Path("/etc/tor/tor-rust-metrics.token")
+    app_env = Path("/etc/tor/tor-app.env")
+    for path in (metrics_token, Path("/usr/local/libexec/tor-rust-metrics"),
+                 Path("/etc/systemd/system/tor-rust-metrics.service"),
+                 Path("/etc/systemd/system/tor-rust-metrics.timer"),
+                 Path("/var/lib/tor-rust-metrics")):
+        need(not os.path.lexists(path), "metrics installed before normal activation")
+    old_env = app_env.read_bytes()
     result = transport.activate(candidate)
     need(result.returncode == 0 and
          ("TOR_ONE_CLICK_RELEASE_V2_OK " + shas["H"]).encode() in result.stdout,
@@ -871,6 +879,20 @@ def real_outage_acceptance(source, shas, db, credentials, book, key, signers, tr
     need(b"TOR_SECURITY_RECEIVER_READY" in result.stdout,
          "normal signed release did not provision security receiver")
     print("TOR_SECURITY_VM_AUTO_RECEIVER_OK", flush=True)
+    need(b"TOR_RUST_METRICS_AUTO_PREPARED" in result.stdout and
+         b"TOR_RUST_METRICS_AUTO_READY" in result.stdout,
+         "normal signed release did not activate private metrics")
+    token = metrics_token.read_bytes()
+    expected = (old_env + (b"" if old_env.endswith(b"\n") else b"\n") +
+                b"TOR_ADMISSION_MODE=observe\nTOR_METRICS_TOKEN=" + token)
+    need(len(token) == 65 and token.endswith(b"\n") and
+         all(c in b"0123456789abcdef" for c in token[:-1]) and
+         metrics_token.stat().st_uid == 0 and stat.S_IMODE(metrics_token.stat().st_mode) == 0o600 and
+         app_env.read_bytes() == expected and secrets_witness()[1] == credentials[1] and
+         token.strip() not in result.stdout + result.stderr,
+         "automatic metrics changed unrelated configuration or exposed token")
+    credentials = secrets_witness()
+    print("TOR_RUST_METRICS_VM_AUTO_START_OK", flush=True)
     record = coordinated.Journal().load()
     need(record.mode == "normal" and record.state == "committed" and
          record.candidate == shas["H"], "normal sudo release not committed")
@@ -883,7 +905,8 @@ def real_outage_acceptance(source, shas, db, credentials, book, key, signers, tr
     repeated = transport.activate(shas["H"])
     need(repeated.returncode == 0 and
          ("TOR_V2_ALREADY_ACTIVE " + shas["H"]).encode() in repeated.stdout and
-         executor.service_pid() == pid, "same signed SSH release not idempotent")
+         executor.service_pid() == pid and secrets_witness() == credentials and
+         metrics_token.read_bytes() == token, "same signed SSH release not idempotent")
     print("DEPLOY08E_REAL_SUDO_SIGNED_UPDATE_OK", flush=True)
     print("DEPLOY08F_REAL_SSH_SIGNED_UPDATE_OK", flush=True)
     need(transport.verify_release(candidate).returncode == 0,
@@ -891,6 +914,7 @@ def real_outage_acceptance(source, shas, db, credentials, book, key, signers, tr
     need(transport.verify_release(active).returncode != 0,
          "SSH post-release witness accepted stale SHA")
     print("DEPLOY08G_REMOTE_VERIFY_OK", flush=True)
+    return credentials
 
 
 def run():
@@ -1081,7 +1105,8 @@ def run():
     del token
     try:
         with patch.object(executor.ancestry, "Request", vm_authenticated_request), lab_ssh(key) as transport:
-            real_outage_acceptance(source, shas, db, credentials, book, key, signers, transport)
+            credentials = real_outage_acceptance(
+                source, shas, db, credentials, book, key, signers, transport)
             from security_companion_vm import accept as accept_security
             accept_security(transport, key, shas["H"])
             from release_retention_vm import accept as accept_retention

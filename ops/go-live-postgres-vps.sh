@@ -931,6 +931,28 @@ SYSTEMD
 fi
 
 
+# TOR_RUST_METRICS_AUTO_PREPARE_BEGIN
+# The signed V2 executor has already authenticated this embedded payload and
+# holds the global release lock. Prepare the private settings before the
+# existing web restart, never trigger another web restart. Recovery and
+# staging must not install or activate this companion.
+rust_metrics_prepared=0
+if [[ ${TOR_RELEASE_SIGNED_V2:-0} == 1 && $forward_release == 1 && $recovery == 0 ]]; then
+  if /usr/bin/python3 -I - "$release/go-live-postgres-vps.sh" <<'TOR_RUST_METRICS_PY'
+# TOR_RUST_METRICS_PAYLOAD
+raise SystemExit("TOR_RUST_METRICS_NOT_EMBEDDED")
+TOR_RUST_METRICS_PY
+  then
+    rust_metrics_prepared=1
+  else
+    echo "TOR_RUST_METRICS_SETUP_INCOMPLETE stage=prepare" >&2
+  fi
+  # The independent runtime guard is still mandatory even on companion
+  # failure; an invalid environment must never be used for cutover.
+  validate_runtime_configuration "$secret_dir" "$dropin_dir" diagnostic >/dev/null
+fi
+# TOR_RUST_METRICS_AUTO_PREPARE_END
+
 tmp="/opt/tor/.go-live-$$"
 ln -s "$release" "$tmp"
 mv -Tf "$tmp" /opt/tor/current
@@ -981,6 +1003,22 @@ mv -fT "$pg_active_tmp" "$pg_active_marker"
 
 trap - ERR
 [[ -z $backup_dropin ]] || rm -f "$backup_dropin"
+
+# TOR_RUST_METRICS_AUTO_START_BEGIN
+# Web and HTTPS are ready. Activate only the isolated metrics companion.
+# A failure is visible but cannot roll back a healthy site; the next normal
+# signed release retries it. The existing daemon-reload loaded the units.
+if [[ $rust_metrics_prepared == 1 ]]; then
+  if timeout 25s systemctl enable --now tor-rust-metrics.timer >/dev/null 2>&1 &&
+     timeout 35s systemctl start tor-rust-metrics.service >/dev/null 2>&1 &&
+     systemctl is-active --quiet tor-rust-metrics.timer; then
+    echo "TOR_RUST_METRICS_AUTO_READY"
+  else
+    echo "TOR_RUST_METRICS_SETUP_INCOMPLETE stage=start" >&2
+  fi
+fi
+# TOR_RUST_METRICS_AUTO_START_END
+
 # TOR_SECURITY_LOG_ACCESS_BEGIN
 # Signed v2 has already activated the managed Nginx includes. Restrict only
 # these two fixed logs and numbered rotations, never the whole Nginx directory.

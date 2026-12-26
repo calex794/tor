@@ -144,6 +144,12 @@ RELEASE_RETENTION_MARKER = (
 )
 
 
+RUST_METRICS_MARKER = (
+    b'# TOR_RUST_METRICS_PAYLOAD\n'
+    b'raise SystemExit("TOR_RUST_METRICS_NOT_EMBEDDED")\n'
+)
+
+
 def read_source(path: Path, limit: int) -> bytes:
     with open_directory(path.parent) as fd:
         with open_regular(fd, path.name, limit) as source:
@@ -197,6 +203,32 @@ def copy_go_live(repo: Path, destination: Path):
             raise BundleError("unexpected retention heredoc delimiter")
         compile(payload, "signed-release-retention", "exec")
         script = script.replace(RELEASE_RETENTION_MARKER, payload, 1)
+    if b"# TOR_RUST_METRICS_PAYLOAD" in script:
+        if script.count(RUST_METRICS_MARKER) != 1:
+            raise BundleError("invalid Rust metrics marker")
+        prepare = read_source(repo / "ops/security/prepare-rust-metrics.py", 65536)
+        compile(prepare, "prepare-rust-metrics", "exec")
+        payloads = {}
+        for filename in ("rust-metrics.py", "tor-rust-metrics.service", "tor-rust-metrics.timer"):
+            data = read_source(repo / "ops/security" / filename, 65536)
+            if filename.endswith(".py"):
+                compile(data, filename, "exec")
+            payloads[filename] = base64.b64encode(data)
+        # Execute only the signed fixed source. The operator CLI's __main__
+        # entrypoint is intentionally not invoked (the parent owns the lock).
+        payload = (
+            b"import base64, sys\n"
+            b"module = {'__name__': 'signed_rust_metrics'}\n"
+            b"exec(compile(base64.b64decode(" + repr(base64.b64encode(prepare)).encode("ascii")
+            + b"), 'prepare-rust-metrics', 'exec'), module)\n"
+            b"payloads = " + repr(payloads).encode("ascii") + b"\n"
+            b"raise SystemExit(module['prepare_signed']({name: base64.b64decode(data) "
+            b"for name, data in payloads.items()}, sys.argv[1]))\n"
+        )
+        if b"\nTOR_RUST_METRICS_PY\n" in payload:
+            raise BundleError("unexpected metrics heredoc delimiter")
+        compile(payload, "signed-rust-metrics", "exec")
+        script = script.replace(RUST_METRICS_MARKER, payload, 1)
     if len(script) > LIMITS[name]:
         raise BundleError("composed go-live script exceeds limit")
     with destination.open("xb") as output:

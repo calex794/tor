@@ -248,6 +248,98 @@ class SetupTests(unittest.TestCase):
             with self.subTest(originals=originals), self.assertRaises(prepare.Refused):
                 prepare.plan(originals, saved)
 
+    def test_automatic_plan_preserves_operator_modes_and_token(self):
+        for mode in (b"off", b"observe", b"enforce"):
+            with self.subTest(mode=mode):
+                originals = {prepare.APP: b"DATABASE_URL=private\n",
+                             prepare.RUNTIME: b"# preserve\nTOR_ADMISSION_MODE=" + mode
+                                              + b"\nTOR_METRICS_TOKEN=" + TOKEN + b"\n"}
+                result, token = prepare.plan(originals, TOKEN, automatic=True)
+                self.assertEqual(result, originals)
+                self.assertEqual(token, TOKEN)
+        originals = {prepare.APP: b"DATABASE_URL=private\n"}
+        result, token = prepare.plan(originals, generate=lambda: TOKEN, automatic=True)
+        self.assertEqual(token, TOKEN)
+        self.assertEqual(result[prepare.APP], originals[prepare.APP]
+                         + b"TOR_ADMISSION_MODE=observe\nTOR_METRICS_TOKEN=" + TOKEN + b"\n")
+        with self.assertRaises(prepare.Refused):
+            prepare.plan(result, OLD_TOKEN, automatic=True)
+
+    def test_signed_hooks_preserve_single_web_restart(self):
+        shell = (ROOT / "ops/go-live-postgres-vps.sh").read_text()
+        pre = shell.split("# TOR_RUST_METRICS_AUTO_PREPARE_BEGIN", 1)[1].split(
+            "# TOR_RUST_METRICS_AUTO_PREPARE_END", 1)[0]
+        post = shell.split("# TOR_RUST_METRICS_AUTO_START_BEGIN", 1)[1].split(
+            "# TOR_RUST_METRICS_AUTO_START_END", 1)[0]
+        self.assertIn('if [[ ${TOR_RELEASE_SIGNED_V2:-0} == 1 && '
+                      '$forward_release == 1 && $recovery == 0 ]]; then', pre)
+        self.assertIn('validate_runtime_configuration "$secret_dir" "$dropin_dir" diagnostic', pre)
+        self.assertIn('if [[ $rust_metrics_prepared == 1 ]]; then', post)
+        self.assertIn("systemctl enable --now tor-rust-metrics.timer", post)
+        self.assertIn("systemctl start tor-rust-metrics.service", post)
+        self.assertIn("TOR_RUST_METRICS_SETUP_INCOMPLETE stage=start", post)
+        self.assertNotIn("systemctl restart", pre + post)
+        self.assertLess(shell.index("# TOR_RUST_METRICS_AUTO_PREPARE_END"),
+                        shell.index("\nsystemctl restart tor-web.service\n"))
+        self.assertLess(shell.index('mv -fT "$pg_active_tmp" "$pg_active_marker"'),
+                        shell.index("# TOR_RUST_METRICS_AUTO_START_BEGIN"))
+
+    def test_signed_upgrade_restores_previous_files_on_validation_failure(self):
+        candidate = Path("/opt/tor/releases/" + "a" * 40 + "/go-live-postgres-vps.sh")
+        active = Path("/opt/tor/releases/" + "b" * 40 + "/go-live-postgres-vps.sh")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config, scripts, units, source = (root / n for n in ("etc", "lib", "units", "source"))
+            for path in (config, scripts, units, source):
+                path.mkdir()
+            env = config / prepare.APP
+            credential = config / "token"
+            original = b"# unchanged\nDATABASE_URL=private\nTOR_ADMISSION_MODE=off\nTOR_METRICS_TOKEN=" + TOKEN + b"\n"
+            env.write_bytes(original)
+            env.chmod(0o600)
+            credential.write_bytes(TOKEN + b"\n")
+            credential.chmod(0o600)
+            files = [(source / "rust-metrics.py", scripts / "collector.py", 0o755),
+                     (source / "tor-rust-metrics.service", units / "tor-rust-metrics.service", 0o644),
+                     (source / "tor-rust-metrics.timer", units / "tor-rust-metrics.timer", 0o644)]
+            for origin, target, mode in files:
+                origin.write_bytes(b"new " + origin.name.encode())
+                target.write_bytes(b"old " + origin.name.encode())
+                target.chmod(mode)
+            def local_trust(path, **kwargs):
+                return mock.Mock() if path == candidate else path.lstat()
+            with mock.patch.multiple(prepare, ROOT=config, SCRIPTS=scripts,
+                                     UNITS=units, TOKEN_FILE=credential,
+                                     trusted=local_trust, parent_chain=lambda path: None,
+                                     runtime_guard=lambda: active), \
+                 mock.patch.object(prepare, "validate") as guard, \
+                 mock.patch.object(prepare.subprocess, "run") as verify:
+                verify.return_value.returncode = 1
+                with self.assertRaises(prepare.Refused):
+                    prepare.install(source, automatic=True, candidate=candidate)
+                for origin, target, mode in files:
+                    self.assertEqual(target.read_bytes(), b"old " + origin.name.encode())
+                    self.assertEqual(target.stat().st_mode & 0o777, mode)
+                verify.return_value.returncode = 0
+                guard.side_effect = [None, None, None, prepare.Refused("runtime_guard_refused")]
+                with self.assertRaises(prepare.Refused):
+                    prepare.install(source, automatic=True, candidate=candidate)
+                for origin, target, _mode in files:
+                    self.assertEqual(target.read_bytes(), b"old " + origin.name.encode())
+                guard.side_effect = None
+                guard.reset_mock()
+                prepare.install(source, automatic=True, candidate=candidate)
+                self.assertEqual(guard.call_args_list, [mock.call(active), mock.call(candidate),
+                                                        mock.call(active), mock.call(candidate)])
+                for origin, target, _mode in files:
+                    self.assertEqual(target.read_bytes(), origin.read_bytes())
+                before = [p.stat().st_ino for p in (env, credential, *(f[1] for f in files))]
+                prepare.install(source, automatic=True, candidate=candidate)
+                self.assertEqual([p.stat().st_ino for p in (env, credential, *(f[1] for f in files))],
+                                 before)
+                self.assertEqual(env.read_bytes(), original)
+                self.assertEqual(credential.read_bytes(), TOKEN + b"\n")
+
     def test_stage_does_not_restart_or_enable_any_service(self):
         source = (OPS / "prepare-rust-metrics.py").read_text()
         self.assertIn('sys.argv[1:] == ["--stage"]', source)
