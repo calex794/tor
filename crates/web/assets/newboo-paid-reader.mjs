@@ -595,7 +595,7 @@ export async function savePaidProgressWithReconcile(request, endpoint, lookup, c
     state.revision > command.expected_revision;
   try {
     const saved = await request(endpoint, {
-      method: "PUT",
+      method: "PUT", keepalive: true,
       headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
       body: JSON.stringify(command),
     });
@@ -940,6 +940,77 @@ export function startFlowReading(article, csrf, offer) {
   script.src = "/assets/flow-observations.js?reading=3";
   document.head.append(marker, script);
 }
+// No storage and no grants here. Reuse the purchase-bound writer after
+// a deliberate scroll. Restoring a cursor or opening a dialog is not a read.
+export function watchPaidPosition(article, blocks, stored, save) {
+  const pieces = [...article.querySelectorAll(".reader-piece")];
+  const events = new AbortController();
+  const options = { passive: true, signal: events.signal };
+  let timer = 0, intent = 0, dirty = false;
+  const line = () => window.innerHeight * 0.32;
+  // A rendered image marker changes the text-node offsets. For that block
+  // only, stay at its known start rather than estimating a Markdown offset.
+  const textNode = i => {
+    const node = pieces[i].querySelector(".reader-piece__text")?.firstChild;
+    return node?.nodeType === Node.TEXT_NODE && node.data === blocks[i] ? node : null;
+  };
+  const top = (node, offset) => {
+    const range = document.createRange();
+    range.setStart(node, offset);
+    range.collapse(true);
+    return range.getBoundingClientRect().top;
+  };
+  const restore = () => {
+    if (location.hash || intent || window.scrollY > 15 || !article.isConnected) return;
+    const i = stored.block_id - 1;
+    if (!pieces[i] || !Number.isInteger(stored.char_offset) ||
+        stored.char_offset < 0 || stored.char_offset > blocks[i].length) return;
+    const node = textNode(i);
+    const y = node ? top(node, stored.char_offset) : pieces[i].getBoundingClientRect().top;
+    window.scrollTo({ top: window.scrollY + y - line(), behavior: "instant" });
+    article.dataset.paidProgressRestored = "1";
+  };
+  if (stored.block_id) requestAnimationFrame(restore);
+  const mark = () => { intent = performance.now() + 1800; };
+  window.addEventListener("wheel", mark, options);
+  window.addEventListener("touchmove", mark, options);
+  window.addEventListener("pointerdown", event => {
+    if (event.clientX >= document.documentElement.clientWidth) mark();
+  }, options);
+  window.addEventListener("keydown", event => {
+    if (["PageDown", "PageUp", "Home", "End", "ArrowDown", "ArrowUp", " "].includes(event.key) &&
+        !event.target.closest?.("input,textarea,select,button,summary,[role=dialog]")) mark();
+  }, options);
+  const flush = () => {
+    clearTimeout(timer);
+    if (!dirty || !article.isConnected || !pieces.length) return;
+    dirty = false;
+    let i = 0, end = pieces.length - 1;
+    while (i < end) {
+      const mid = Math.ceil((i + end) / 2);
+      if (pieces[mid].getBoundingClientRect().top <= line()) i = mid;
+      else end = mid - 1;
+    }
+    const node = textNode(i);
+    let offset = 0, high = node ? Math.min(100000, node.length - 1) : 0;
+    while (offset < high) {
+      const mid = Math.ceil((offset + high) / 2);
+      if (top(node, mid) <= line()) offset = mid;
+      else high = mid - 1;
+    }
+    if (node && offset && /[\uDC00-\uDFFF]/.test(node.data[offset])) offset--;
+    save(i + 1, offset, true);
+  };
+  window.addEventListener("scroll", () => {
+    if (!intent || performance.now() > intent) return;
+    dirty = true;
+    clearTimeout(timer);
+    timer = setTimeout(flush, 1200);
+  }, options);
+  document.addEventListener("visibilitychange", () => { if (document.hidden) flush(); }, options);
+  return () => { flush(); events.abort(); };
+}
+
 export async function startPaidReader(root) {
   const chapter = checkedId(root.dataset.chapterId);
   const purchase = checkedId(root.dataset.purchaseId);
@@ -961,33 +1032,42 @@ export async function startPaidReader(root) {
     chapter_id: chapter, purchase_id: purchase, version_id: versionId,
   });
   const stored = await api(url + "?" + lookup.toString());
+  requireValue(stored.chapter_id === chapter && stored.version_id === versionId &&
+    Number.isSafeInteger(stored.revision) && stored.revision >= 0);
   revision = stored.revision;
   const showPrivateImage = privateImageLoader(
     root, chapter, versionId, purchase, csrf, s3Origin
   );
-  let progressSaving = false;
+  let pending = null, finishing = false, queued = null;
   let progressBlocked = false;
   // The C-owned cursor is monotonic: an identical or older button click must
   // never issue a second CAS PUT and incorrectly block later progress.
   let acknowledgedPlace = stored.block_id == null ? null :
     { blockId: stored.block_id, charOffset: stored.char_offset };
-  const blocks = renderPaidBlocks(article, text, async (blockId, charOffset) => {
-    if (progressSaving || progressBlocked) return;
+  const save = (blockId, charOffset, automatic = false) => {
+    if (finishing || progressBlocked || blockId < 1 || blockId > last + 1) return;
+    // The existing PUT recognizes the exact end of the last nonblank
+    // block as a completion. Reserve that position for the explicit POST.
+    const block = blocks[blockId - 1];
+    charOffset = Math.min(100000, charOffset, block.length - (blockId === last + 1 ? 1 : 0));
+    if (charOffset && /[\uDC00-\uDFFF]/.test(block[charOffset])) charOffset--;
+    if (pending) {
+      queued = [blockId, charOffset, automatic];
+      return;
+    }
     if (acknowledgedPlace &&
         (blockId < acknowledgedPlace.blockId ||
          (blockId === acknowledgedPlace.blockId &&
           charOffset <= acknowledgedPlace.charOffset))) {
-      resume.textContent = "Место уже сохранено здесь или дальше.";
+      if (!automatic) resume.textContent = "Место уже сохранено здесь или дальше.";
       return;
     }
-    progressSaving = true;
-    try {
-      const result = await savePaidProgressWithReconcile(
-        api, url, lookup.toString(), {
-          chapter_id: chapter, purchase_id: purchase, version_id: versionId,
-          block_id: blockId, char_offset: charOffset, expected_revision: revision,
-        }, csrf
-      );
+    pending = savePaidProgressWithReconcile(
+      api, url, lookup.toString(), {
+        chapter_id: chapter, purchase_id: purchase, version_id: versionId,
+        block_id: blockId, char_offset: charOffset, expected_revision: revision,
+      }, csrf
+    ).then(result => {
       if (result) {
         revision = result.revision;
         acknowledgedPlace = { blockId, charOffset };
@@ -997,15 +1077,23 @@ export async function startPaidReader(root) {
         progressBlocked = true;
         resume.textContent = "Не удалось подтвердить сохранение. Обновите страницу и проверьте доступ.";
       }
-    } finally {
-      progressSaving = false;
-    }
-  }, showPrivateImage);
+    }).finally(() => {
+      pending = null;
+      const next = queued;
+      queued = null;
+      if (next) save(...next);
+    });
+  };
+  const blocks = renderPaidBlocks(article, text, save, showPrivateImage);
+  const last = blocks.findLastIndex(block => block.trim());
+  requireValue(last >= 0);
+  const stopTracking = watchPaidPosition(article, blocks, stored, save);
   installPaidIssueReporter(root, article, blocks, chapter, purchase, versionId, csrf);
   void installPaidComments(root, article, blocks, chapter, purchase, versionId, csrf);
   // A BFCache return must ask D again, not resurrect decrypted text and Blob
   // URLs from a previously authorized purchase that may have been refunded.
   window.addEventListener("pagehide", () => {
+    stopTracking();
     article.replaceChildren();
     status.textContent = "Защищённая глава закрыта.";
   }, { once: true });
@@ -1030,9 +1118,6 @@ export async function startPaidReader(root) {
   } else if (!capability.available) {
     completion.textContent = "Для этой редакции отметка прочтения пока недоступна.";
   } else {
-    let last = -1;
-    blocks.forEach((block, index) => { if (block.trim()) last = index; });
-    requireValue(last >= 0);
     const button = document.createElement("button");
     button.type = "button";
     button.className = "button reader-paid__finish";
@@ -1043,7 +1128,13 @@ export async function startPaidReader(root) {
     button.addEventListener("click", async () => {
       button.disabled = true;
       message.textContent = "Сохраняем прочтение…";
+      finishing = true;
       try {
+        if (pending) await pending;
+        if (progressBlocked) {
+          message.textContent = "Обновите страницу перед отметкой о прочтении.";
+          return;
+        }
         const result = await api(finishUrl, {
           method: "POST",
           headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
@@ -1062,6 +1153,7 @@ export async function startPaidReader(root) {
         completion.append(ranking);
       } catch {
         button.disabled = false;
+        finishing = false;
         message.textContent = "Не удалось отметить главу. Проверьте доступ и повторите.";
       }
     });

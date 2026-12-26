@@ -880,11 +880,14 @@ async function run() {
         });
         await saveButton.click();
         await page.getByText("Место сохранено.").waitFor();
-        const savedBlock = fixture.expected_markdown.split("\n\n")[blockIndex - 1];
+        const source = fixture.expected_markdown.split("\n\n");
+        const savedBlock = source[blockIndex - 1];
+        const end = source.findLastIndex(block => block.trim()) + 1;
+        const expectedOffset = savedBlock.length - (blockIndex === end ? 1 : 0);
         assert(savedBlock, "independent paid device needs a later text block");
         assert.deepEqual(saved, {
           chapter_id: chapter, purchase_id: purchase, version_id: grant.version_id,
-          block_id: blockIndex, char_offset: savedBlock.length,
+          block_id: blockIndex, char_offset: expectedOffset,
           expected_revision: device === "desktop" ? 0 : 1,
         });
         assert.equal(progressRevision, device === "desktop" ? 1 : 2,
