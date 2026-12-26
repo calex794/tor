@@ -40,6 +40,47 @@ def fixture_text():
 
 
 class RustMetricsTests(unittest.TestCase):
+    def test_cgroup_identity_rejects_bad_invocation_or_ambiguous_pid(self):
+        with tempfile.TemporaryDirectory() as directory:
+            group = Path(directory)
+            procs = group / "cgroup.procs"
+            procs.write_bytes(b"725\n")
+            root = mock.Mock(st_uid=0, st_mode=0o755)
+            with mock.patch.object(metrics.os, "fstat", return_value=root), \
+                 mock.patch.object(metrics.os, "getxattr", return_value=A.encode()) as attr:
+                self.assertEqual(metrics.group_identity(group), (A, "725"))
+                self.assertEqual(attr.call_args.args[1], "user.invocation_id")
+                for bad in (b"", b"0\n", b"123\n456\n", b"abc", b"1" * 100):
+                    procs.write_bytes(bad)
+                    with self.assertRaises(metrics.Refused):
+                        metrics.group_identity(group)
+                procs.write_bytes(b"725\n")
+                for bad in (b"0" * 32, b"id", b"1" * 33):
+                    attr.return_value = bad
+                    with self.assertRaises(metrics.Refused):
+                        metrics.group_identity(group)
+                attr.return_value = A.encode()
+                for owner, mode in ((1000, 0o755), (0, 0o775)):
+                    root.st_uid, root.st_mode = owner, mode
+                    with self.assertRaises(metrics.Refused):
+                        metrics.group_identity(group)
+
+    def test_manager_fallback_only_for_unavailable_cgroup_interface(self):
+        show = f"ActiveState=active\nInvocationID={A}\nMainPID=201\n"
+        with mock.patch.object(metrics, "group_identity") as group, \
+             mock.patch.object(metrics.subprocess, "check_output", return_value=show) as systemctl:
+            group.return_value = (B, "500")
+            self.assertEqual(metrics.invocation(), (B, "500"))
+            group.side_effect = metrics.Refused("web_pid")
+            with self.assertRaises(metrics.Refused):
+                metrics.invocation()
+            systemctl.assert_not_called()
+            group.side_effect = OSError()
+            self.assertEqual(metrics.invocation(), (A, "201"))
+            systemctl.return_value = show.replace("=active", "=inactive")
+            with self.assertRaises(metrics.Refused):
+                metrics.invocation()
+
     def test_diagnostics_only_emit_fixed_categories(self):
         private = TOKEN.decode()
         for error, expected in ((metrics.Refused(private), "invalid"),

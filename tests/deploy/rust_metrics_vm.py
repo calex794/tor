@@ -27,6 +27,13 @@ def restart_fixture(transport, active):
 
 def check_samples():
     need(application("/metrics")[0] == 404, "anonymous metrics access")
+    group = Path("/sys/fs/cgroup/system.slice/tor-web.service")
+    identity = require_ok("systemctl", "show", executor.APP,
+                          "--property=InvocationID", "--value").stdout.strip()
+    need(os.getxattr(group, "user.invocation_id") == identity
+         and (group / "cgroup.procs").read_text().split() == [str(executor.service_pid())],
+         "web cgroup does not match the manager's InvocationID and MainPID")
+    print("TOR_METRICS_VM_IDENTITY_OK", flush=True)
     if command("systemctl", "start", SERVICE).returncode:
         status = command("systemctl", "show", SERVICE, "-p", "ExecMainStatus",
                          "-p", "ExecMainCode", "--value").stdout.splitlines()

@@ -48,6 +48,7 @@ MAX_BODY = 1024 * 1024
 MAX_U64 = (1 << 64) - 1
 TOKEN = re.compile(r"[A-Za-z0-9_-]{32,256}\n?")
 IDENTITY = re.compile(r"[a-f0-9]{32}")
+WEB_GROUP = Path("/sys/fs/cgroup/system.slice/tor-web.service")
 SECONDS = 86400
 RETAIN = 2 * SECONDS
 
@@ -101,7 +102,31 @@ def parse_metrics(text):
     return counters, observe
 
 
+def group_identity(group):
+    # Pin a single root-managed cgroup directory across both reads. The
+    # supplied systemd unit runs one tor-web process with multiple threads.
+    fd = os.open(group, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        info = os.fstat(fd)
+        require(info.st_uid == 0 and not info.st_mode & 0o022, "web_identity")
+        identity = os.getxattr(fd, "user.invocation_id").decode("ascii")
+        require(IDENTITY.fullmatch(identity) and int(identity, 16) != 0, "web_identity")
+        procs = os.open("cgroup.procs", os.O_RDONLY | os.O_NOFOLLOW, dir_fd=fd)
+        with os.fdopen(procs, "rb") as stream:
+            row = stream.read(64)
+        require(re.fullmatch(rb"[1-9][0-9]{0,9}\n?", row), "web_pid")
+        return identity, row.strip().decode("ascii")
+    finally:
+        os.close(fd)
+
+
 def invocation():
+    # Reading systemd's cgroup metadata works without system bus privileges.
+    # On hosts without the v2 attribute, require the original manager check.
+    try:
+        return group_identity(WEB_GROUP)
+    except OSError:
+        pass
     text = subprocess.check_output(
         ["/usr/bin/systemctl", "show", "tor-web.service", "--no-pager",
          "-p", "InvocationID", "-p", "MainPID", "-p", "ActiveState"],
