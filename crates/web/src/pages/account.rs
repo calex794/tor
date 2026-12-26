@@ -267,7 +267,11 @@ fn reader_achievements(snapshot: Option<&ReaderAchievements>) -> String {
     let Some(snapshot) = snapshot else {
         return String::new();
     };
-    let earned = snapshot.badges.iter().filter(|badge| badge.unlocked_on.is_some()).count();
+    let earned = snapshot
+        .badges
+        .iter()
+        .filter(|badge| badge.unlocked_on.is_some())
+        .count();
     let mut cards = format!(
         "<details class=\"me-home-achievements\"><summary><span id=\"me-achievements-title\">Достижения</span>\
          <span class=\"me-home-achievements__stats\">{earned}/{} · Прочитано глав: {}</span></summary>\
