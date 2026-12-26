@@ -10,6 +10,7 @@ const honeypotBrowser=require('./a09_honeypot_browser.cjs');
 const emailConfirmationBrowser=require('./email_confirmation_browser.cjs');
 const {openAccountNavigation,closeAccountNavigation}=require('./workspace_navigation.cjs');
 const {assertShellGeometry}=require('./shared_shell_geometry.cjs');
+const {assertAccountOverview,verifyAccountOverviewDetector}=require('./account_overview_contract.cjs');
 const password=randomBytes(24).toString('hex');
 const replacement=randomBytes(24).toString('hex');
 const nonce=Date.now().toString();
@@ -50,6 +51,7 @@ async function login(browser,mail,secret) {
 }
 
 async function inspectAccountNavigation(page,width) {
+  await assertAccountOverview(page);
   const reading=await page.locator('#me-resume-title').boundingBox();
   const achievements=await page.locator('#me-achievements-title').boundingBox();
   assert(reading&&achievements&&reading.y<achievements.y,'resume must precede the collapsed achievement summary');
@@ -277,6 +279,15 @@ async function inspectTeamWorkspace(page, outsider, width, teamName) {
       assert.equal(await page.locator('form[action="/me/books"]').count(),1);
       await captureAccountState(page, 'new-book-login-return');
     } finally {await returning.close();}
+    // Prove the detector rejects regressions, not just the current class names.
+    await verifyAccountOverviewDetector(alice.context);
+    for (const width of [320,768,1024,1366,1920]) {
+      await alice.page.setViewportSize({width,height:900});
+      await alice.page.goto(base+'/me');
+      await assertAccountOverview(alice.page);
+      assert(await alice.page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),
+        'account overflows at '+width);
+    }
     // Account and notification layout must remain readable at desktop/mobile widths.
     await fs.mkdir(shots,{recursive:true});
     for (const width of [1440,390]) {
