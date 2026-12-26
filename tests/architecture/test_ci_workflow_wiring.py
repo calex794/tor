@@ -1164,6 +1164,7 @@ class WorkflowWiringTests(unittest.TestCase):
         self.assertEqual(ACCEPTANCE_WORKFLOWS, {
             "rec-feedback-acceptance.yml",
             "tor-fnd06-two-release.yml",
+            "tor-binary-size-release-acceptance.yml",
         })
         text = (WORKFLOWS / "rec-feedback-acceptance.yml").read_text()
         self.assertIn("contents: read", text)
