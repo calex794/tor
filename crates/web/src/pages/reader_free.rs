@@ -1,8 +1,6 @@
 //! H-05 / S006: keep published free reading HTML intact, expose only
 //! server-verified source offsets to the authenticated reader.
-use super::{
-    escape_html, layout, layout_with_seo, reader_free_comments, reader_free_issues, seo_head,
-};
+use super::{escape_html, reader_free_comments, reader_free_issues, reader_shell, seo_head};
 use axum::response::Html;
 use std::fmt::Write;
 use tor_discussions::services::chapter_comments::ChapterCommentPage;
@@ -10,7 +8,6 @@ use tor_discussions::services::chapter_comments::ChapterCommentPage;
 struct ProgressView {
     html: String,
     attributes: String,
-    subtitle: &'static str,
 }
 
 fn progress_view(
@@ -27,8 +24,6 @@ fn progress_view(
         return ProgressView {
             html,
             attributes: String::new(),
-            subtitle:
-                "Читайте без регистрации. Чтобы сохранять место чтения, войдите в личный кабинет.",
         };
     };
     let mut offsets = String::new();
@@ -52,11 +47,7 @@ fn progress_view(
          data-free-progress-csrf=\"{}\"",
         escape_html(csrf)
     );
-    ProgressView {
-        html,
-        attributes,
-        subtitle: "Место чтения сохраняется автоматически. Войти с другого устройства можно с тем же аккаунтом.",
-    }
+    ProgressView { html, attributes }
 }
 
 /// The public reader can link to the existing authenticated completion route.
@@ -182,7 +173,7 @@ pub(crate) fn reader_with_public_transport(
         format!("<nav class=\"chapter-navigation\" aria-label=\"Переход между главами\">{previous}{next}</nav>")
     };
     let thanks_link = chapter_id
-        .map(|id| format!("<p class=\"reader-page__thanks\"><a class=\"text-link\" href=\"/reader/{id}/thanks\">Сказать «Спасибо» за главу</a></p>"))
+        .map(|id| format!("<p class=\"reader-page__thanks\"><a class=\"text-link\" href=\"/reader/{id}/thanks\">Спасибо</a></p>"))
         .unwrap_or_default();
     let s3_reader = cfg!(feature = "s3-free") && chapter.body_markdown.is_empty();
     let pack_reader = s3_reader
@@ -213,22 +204,9 @@ pub(crate) fn reader_with_public_transport(
                     if requires_same_origin { " data-free-same-origin=\"1\"" } else { "" }
                 )
             }),
-            subtitle: if requires_same_origin {
-                "Бесплатная глава. Полное чтение доступно после входа."
-            } else {
-                "Бесплатная глава. Можно читать без регистрации."
-            },
         }
     } else {
         progress_view(&chapter.body_markdown, chapter_id, chapter.version_id, csrf)
-    };
-    let progress = if requires_same_origin && !s3_reader {
-        ProgressView {
-            subtitle: "Бесплатная глава. Полное чтение доступно после входа.",
-            ..progress
-        }
-    } else {
-        progress
     };
     let issues = reader_free_issues::panel(chapter_id, chapter.version_id, csrf, issue_feedback);
     let discussion = reader_free_comments::panel(
@@ -240,24 +218,20 @@ pub(crate) fn reader_with_public_transport(
         &chapter.body_markdown,
     );
     let html = include_str!("../../templates/reader.html")
-        .replace("<!--BOOK_ID-->", &chapter.book_id.to_string())
         .replace(
-            "<!--CHAPTER_ID-->",
-            &chapter_id.map_or_else(String::new, |id| id.to_string()),
+            "<!--READER_CONTROLS-->",
+            &reader_shell::free_controls(chapter.book_id, chapter_id, &chapter.book_title),
         )
         .replace("<!--FREE_ISSUES_PANEL-->", &issues)
         .replace("<!--FREE_CHAPTER_COMMENTS-->", &discussion)
-        .replace("<!--BOOK_TITLE-->", &escape_html(&chapter.book_title))
         .replace("<!--CHAPTER_TITLE-->", &escape_html(&chapter.chapter_title))
-        .replace("<!--CHAPTER_VERSION-->", &chapter.version_no.to_string())
         .replace("<!--FREE_PROGRESS_ATTRS-->", &progress.attributes)
-        .replace("<!--READER_SUBTITLE-->", progress.subtitle)
         .replace("<!--CHAPTER_NAVIGATION-->", &navigation)
         .replace("<!--CONTINUATION_STATUS-->", &continuation_status)
         .replace("<!--CHAPTER_THANKS_LINK-->", &thanks_link)
         .replace("<!--CHAPTER_CONTENT-->", &progress.html);
     if requires_same_origin {
-        return layout(
+        return reader_shell::render(
             &chapter.chapter_title,
             "Опубликованная бесплатная глава.",
             &html,
@@ -268,7 +242,7 @@ pub(crate) fn reader_with_public_transport(
         &chapter.chapter_title,
         chapter.version_no,
     );
-    layout_with_seo(
+    reader_shell::with_head(
         &chapter.chapter_title,
         "Опубликованная бесплатная глава.",
         &html,
@@ -383,7 +357,6 @@ mod progress_tests {
     fn h_05_guest_never_gets_csrf_or_user_position_metadata() {
         let guest = progress_view("Привет", Some(101), 607, None);
         assert!(guest.attributes.is_empty());
-        assert!(guest.subtitle.contains("войдите"));
         assert!(guest.html.contains("Привет"));
         let no_id = progress_view("Привет", None, 607, Some("test"));
         assert!(no_id.attributes.is_empty());

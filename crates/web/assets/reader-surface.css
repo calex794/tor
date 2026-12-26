@@ -1,0 +1,124 @@
+/* Each delivery path supplies its own authorized contents. Only the
+   reading surface and its spacing belong to this shared layout. */
+.reader-standalone .reader-page {
+  padding: 0 0 max(48px, env(safe-area-inset-bottom));
+  min-width: 0;
+  color: var(--text-main);
+  overflow-wrap: anywhere;
+}
+.reader-standalone .reader-page .reader-topbar {
+  position: sticky;
+  inset-block-start: 0;
+  display: grid;
+  width: 100%;
+  box-sizing: border-box;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  min-height: 58px;
+  padding: 7px max(16px, env(safe-area-inset-right)) 7px max(16px, env(safe-area-inset-left));
+  gap: 12px;
+  margin: 0 0 clamp(24px, 4vw, 48px);
+  border: none;
+  border-bottom: 1px solid var(--border-color);
+  border-radius: 0;
+  background: var(--bg-surface);
+  box-shadow: none;
+  backdrop-filter: none;
+}
+.reader-standalone .reader-page .reader-topbar__title {
+  min-width: 0;
+  overflow: hidden;
+}
+.reader-standalone .reader-topbar__book {
+  display: block;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  color: inherit;
+  text-decoration: none;
+}
+.reader-standalone .reader-page .reader-width {
+  width: calc(100% - 32px);
+  max-width: var(--paid-reader-width, var(--free-reader-width, 860px));
+  min-width: 0;
+  margin-inline: auto;
+  padding: 0;
+}
+.reader-standalone .reader-page .reader-page__header {
+  margin-bottom: clamp(24px, 3vw, 36px);
+  text-align: center;
+}
+.reader-standalone .reader-page .reader-page__title {
+  color: inherit;
+  line-height: 1.24;
+  font-size: clamp(24px, 3.2vw, 36px);
+  text-wrap: balance;
+  margin: 0;
+}
+.reader-standalone .reader-page :is(.chapter-content, .reader-piece, .reader-piece:target) {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  padding: 0;
+  box-shadow: none;
+  scroll-margin-top: 88px;
+}
+.reader-standalone .reader-page .chapter-content {
+  margin: 0 0 2rem;
+  color: var(--text-main);
+  font-family: var(--paid-font-family, var(--free-font-family, Georgia, "Times New Roman", serif));
+  font-size: var(--paid-font-size, calc(clamp(18px, 2.3vw, 20px) * var(--free-font-scale, 1)));
+  line-height: var(--paid-line-height, var(--free-line-height, 1.85));
+  overflow-wrap: anywhere;
+}
+.reader-standalone .reader-page .chapter-content :is(p, .reader-piece, .reader-piece__text) {
+  font-size: inherit;
+  font-family: inherit;
+  line-height: inherit;
+  color: inherit;
+  margin: 0;
+}
+.reader-standalone .reader-page .chapter-content p {
+  margin-block-end: var(--reader-paragraph-gap, 1em);
+}
+.reader-standalone .chapter-content :is(pre, table) {
+  max-width: 100%;
+  overflow: auto;
+}
+.reader-standalone .chapter-content img { max-width: 100%; }
+.reader-standalone .reader-page :is(.reader-resume, [data-paid-status], [data-layer-status]):empty,
+.reader-standalone .reader-page [hidden] { display: none; }
+.reader-standalone .reader-page .reader-resume {
+  color: var(--text-muted);
+  font-size: 14px;
+  background: transparent;
+  padding: 0;
+}
+.reader-standalone .reader-resume a { color: var(--primary-color); }
+.reader-standalone .reader-page .reader-paid__chapter-nav { margin-block: 24px; }
+.reader-standalone .reader-page :is(.reader-issues, .reader-page__thanks, .reader-comment-compose) {
+  border: none;
+  background: transparent;
+  box-shadow: none;
+  padding: 0;
+  margin-block: 8px;
+}
+.reader-standalone .reader-page :is(.reader-issues, .reader-comment-compose) > summary,
+.reader-standalone .reader-page__thanks a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--primary-color);
+  cursor: pointer;
+  font-weight: 650;
+}
+.reader-standalone .reader-page .reader-piece__form { margin: 0; }
+@media (max-width: 640px) {
+  .reader-standalone .reader-page .reader-topbar {
+    gap: 4px;
+    padding-inline: max(8px, env(safe-area-inset-left)) max(8px, env(safe-area-inset-right));
+  }
+  .reader-standalone .reader-page .reader-topbar__back { min-width: 44px; }
+  .reader-standalone .reader-page .reader-topbar__back-label { display: none; }
+  .reader-standalone .reader-page .reader-topbar__actions { gap: 4px; }
+}

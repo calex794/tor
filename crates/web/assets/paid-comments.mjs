@@ -111,7 +111,7 @@ export async function installPaidComments(root, article, blocks, chapter, purcha
   const section = node("section");
   section.className = "comments-block reader-chapter-comments";
   section.id = "paid-chapter-comments";
-  section.append(node("h2", "Комментарии к купленной редакции " + version));
+  section.append(node("h2", "Комментарии"));
   const status = node("p");
   status.setAttribute("role", "status");
   status.setAttribute("aria-live", "polite");
@@ -133,8 +133,13 @@ export async function installPaidComments(root, article, blocks, chapter, purcha
   // Do not accept a click while an entitlement-backed list is loading.
   submit.disabled = true;
   form.append(node("p", "Чтобы скрыть спойлер, заключите текст в ||двойные черты||."), input, submit);
-  section.append(selectionLabel, entries, more, form, status);
-  article.insertAdjacentElement("afterend", section);
+  const composer = node("details");
+  composer.className = "reader-comment-compose";
+  composer.append(node("summary", "Написать комментарий"), selectionLabel, form);
+  section.append(entries, more, composer, status);
+  const boundary = root.querySelector("[data-paid-chapter-nav]") ||
+    root.querySelector("[data-paid-completion]") || article;
+  boundary.insertAdjacentElement("afterend", section);
   let anchor = null;
   let parentId = null;
   let cursor = null;
@@ -226,6 +231,7 @@ export async function installPaidComments(root, article, blocks, chapter, purcha
       reply.addEventListener("click", () => {
         parentId = item.id; anchor = null;
         selectionLabel.textContent = "Ответ на комментарий №" + item.id;
+        composer.open = true;
         input.focus();
       });
       card.append(reply);

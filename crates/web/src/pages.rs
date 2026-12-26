@@ -31,6 +31,7 @@ mod reader_free;
 mod reader_free_comments;
 mod reader_free_issues;
 mod reader_guest;
+pub(crate) mod reader_shell;
 pub use reader_free::{reader_with_login_link, reader_with_public_discussions};
 pub(crate) use reader_free::{reader_with_public_transport, FreeReaderTransport};
 pub(crate) use reader_guest::guest_chapter;
@@ -461,7 +462,6 @@ pub async fn home_order_script() -> impl IntoResponse {
     appearance::home_order_script().await
 }
 
-/// Public free-reader display settings only.
 mod free_s3_assets;
 pub async fn free_s3_progress_script() -> impl IntoResponse {
     free_s3_assets::free_s3_progress_script().await

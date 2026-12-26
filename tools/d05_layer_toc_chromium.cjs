@@ -112,8 +112,8 @@ async function verify(browser, origin, viewport, traffic) {
     const opened = await page.goto(origin + "/");
     assert.equal(opened.status(), 200);
     await page.waitForFunction(() =>
-      (document.querySelector("[data-layer-status]")?.textContent || "")
-        .includes("Защищённая загрузка завершена"));
+      document.querySelector("[data-layer-status]")?.textContent === "" &&
+      document.querySelector("[data-layer-content]")?.textContent.length > 0);
     assert.equal(await page.locator("[data-layer-content]").innerText(), fixtureText);
     assert.equal(await page.locator('meta[name="tor-reading-offer"]').count(), 0);
     await page.locator("[data-layer-toc] summary").click();

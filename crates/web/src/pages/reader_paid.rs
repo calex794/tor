@@ -10,19 +10,9 @@ use tor_commerce::services::reader_views::{
 mod acquisitions;
 pub use acquisitions::{purchased_chapters_page, purchased_chapters_page_with_reader};
 
-/// The paid shell keeps the reader topbar, never global site navigation.
-fn reader_layout(title: &str, description: &str, content: &str) -> Html<String> {
-    Html(
-        include_str!("../../templates/reader_layout.html")
-            .replace("<!--PAGE_TITLE-->", &escape_html(title))
-            .replace("<!--PAGE_DESCRIPTION-->", &escape_html(description))
-            .replace("<!--PAGE_CONTENT-->", content),
-    )
-}
-
 /// NEwBOO-like mixed table of contents: paid purchases are D-scoped,
 /// free chapter links follow B's public rule, and locked chapters get no URL.
-fn paid_book_toc_for(edition: &ReadablePurchase, toc: &MixedBookToc, bottom: bool) -> String {
+fn paid_book_toc(edition: &ReadablePurchase, toc: &MixedBookToc) -> String {
     let mut entries = String::new();
     for chapter in &toc.chapters {
         let title = escape_html(&chapter.title);
@@ -97,18 +87,8 @@ fn paid_book_toc_for(edition: &ReadablePurchase, toc: &MixedBookToc, bottom: boo
     } else {
         ""
     };
-    let position = if bottom {
-        "reader-topbar__toc--bottom"
-    } else {
-        "reader-topbar__toc--top"
-    };
-    let toc_attr = if bottom {
-        "data-paid-toc-bottom"
-    } else {
-        "data-paid-toc"
-    };
     format!(
-        "<details class=\"reader-topbar__toc {position}\" {toc_attr}>
+        "<details class=\"reader-topbar__toc reader-topbar__toc--top\" data-paid-toc>
           <summary aria-label=\"Оглавление книги\">Оглавление</summary>
           <button type=\"button\" class=\"reader-paid__toc-backdrop\" data-paid-toc-backdrop
             tabindex=\"-1\" aria-label=\"Закрыть оглавление\"></button>
@@ -128,10 +108,6 @@ fn paid_book_toc_for(edition: &ReadablePurchase, toc: &MixedBookToc, bottom: boo
           </div>
          </details>"
     )
-}
-
-fn paid_book_toc(edition: &ReadablePurchase, toc: &MixedBookToc) -> String {
-    paid_book_toc_for(edition, toc, false)
 }
 
 /// Render only a verified edition or a separately public free chapter.
@@ -184,9 +160,9 @@ fn paid_nav_item(chapter: Option<&MixedTocChapter>, previous: bool) -> String {
     }
 }
 
-/// NEwBOO-style previous/next above and below the chapter. Do not jump over
+/// Render adjacent actions once, after the chapter. Do not jump over
 /// a locked public chapter or fabricate purchases from progress/bookmarks.
-fn paid_chapter_nav(edition: &ReadablePurchase, toc: &MixedBookToc, bottom: bool) -> String {
+fn paid_chapter_nav(edition: &ReadablePurchase, toc: &MixedBookToc) -> String {
     let Some(index) = toc.chapters.iter().position(|item| {
         item.chapter_id == edition.chapter_id
             && matches!(
@@ -199,20 +175,11 @@ fn paid_chapter_nav(edition: &ReadablePurchase, toc: &MixedBookToc, bottom: bool
     };
     let previous = index.checked_sub(1).and_then(|n| toc.chapters.get(n));
     let next = toc.chapters.get(index + 1);
-    let region = if bottom { "внизу" } else { "вверху" };
-    let position = if bottom { "bottom" } else { "top" };
-    let bottom_toc = if bottom {
-        paid_book_toc_for(edition, toc, true)
-    } else {
-        String::new()
-    };
+    if previous.is_none() && next.is_none() {
+        return String::new();
+    }
     format!(
-        "<nav class=\"reader-paid__chapter-nav reader-paid__chapter-nav--{position}\"
-              data-paid-chapter-nav aria-label=\"Переход между главами {region}\">
-            {}
-            {bottom_toc}
-            {}
-         </nav>",
+        r#"<nav class="reader-paid__chapter-nav" data-paid-chapter-nav aria-label="Переход между главами">{}{}</nav>"#,
         paid_nav_item(previous, true),
         paid_nav_item(next, false)
     )
@@ -237,7 +204,7 @@ pub fn paid_reader_shell(
            <header class="reader-topbar" aria-label="Панель чтения">
                <a class="reader-topbar__back" href="/me/purchases" aria-label="К приобретениям"><span aria-hidden="true">←</span><span class="reader-topbar__back-label">К приобретениям</span></a>
                <div class="reader-topbar__title">
-                 <span class="reader-topbar__book" title="{book}">{book}</span>
+                 <a class="reader-topbar__book" href="/books/{book_id}" title="{book}">{book}</a>
                  <span class="reader-topbar__chapter" title="{chapter_label}">{chapter_label}</span>
                </div>
                <div class="reader-topbar__actions">
@@ -293,20 +260,17 @@ pub fn paid_reader_shell(
                </section>
              </div>
              <div class="reader-page__header">
-               <p class="reader-page__meta">Купленная редакция {version_no}</p>
                <h1 id="reader-title" class="reader-page__title">{chapter_label}</h1>
                <p class="reader-page__subtitle" data-paid-status role="status">
-                 Подготавливаем зашифрованную главу…
+                 Загружаем главу…
                </p>
              </div>
-             {top_nav}
              <div class="reader-resume" data-paid-resume aria-live="polite"></div>
              <article class="chapter-content reader-markdown reader-paid__content"
                  data-paid-content aria-label="Текст купленной главы"></article>
              <div class="reader-resume reader-paid__completion" data-paid-completion
                   aria-live="polite" hidden></div>
              {bottom_nav}
-             <p class="reader-page__return"><a class="text-link" href="/me/purchases">К приобретениям</a></p>
            </div>
            <script type="module" src="/assets/paid-reader.mjs"></script>
          </section>"#,
@@ -316,12 +280,11 @@ pub fn paid_reader_shell(
         s3_origin = escape_html(private_s3_origin),
         book = book,
         chapter_label = chapter_label,
-        version_no = edition.version_no,
+        book_id = edition.book_id,
         toc_menu = paid_book_toc(edition, toc),
-        top_nav = paid_chapter_nav(edition, toc, false),
-        bottom_nav = paid_chapter_nav(edition, toc, true),
+        bottom_nav = paid_chapter_nav(edition, toc),
     );
-    reader_layout(
+    super::reader_shell::render(
         &format!("{} — {}", edition.chapter_title, edition.book_title),
         "Чтение закреплённой купленной редакции после проверки доступа.",
         &body,
@@ -406,7 +369,7 @@ mod tests {
         assert!(html.contains("100 ближайших"));
         assert!(!html.contains("ciphertext_url"));
         // Current bought chapter 2: prior free chapter 1 and next bought V1.
-        let nav = paid_chapter_nav(&edition, &toc, false);
+        let nav = paid_chapter_nav(&edition, &toc);
         assert!(nav.contains("rel=\"prev\" href=\"/reader/21\""));
         assert!(nav.contains("rel=\"next\" href=\"/read/paid/24?purchase_id=32\""));
         assert!(!nav.contains("href=\"/reader/25\""));
@@ -421,14 +384,14 @@ mod tests {
             book_title: "Book".to_owned(),
             chapter_title: "Next".to_owned(),
         };
-        let blocked = paid_chapter_nav(&next_edition, &toc, true);
-        assert_eq!(blocked.matches("data-paid-toc-bottom").count(), 1);
-        assert!(blocked.contains("reader-topbar__toc--bottom"));
-        assert!(blocked.contains("href=\"/reader/21\""));
+        let blocked = paid_chapter_nav(&next_edition, &toc);
+        let menu = paid_book_toc(&next_edition, &toc);
+        assert!(menu.contains("href=\"/reader/21\""));
+        assert!(!blocked.contains("data-paid-toc"));
         // Active paid version is not a link back to itself.
         assert!(blocked.contains("href=\"/read/paid/23?purchase_id=31\""));
         assert!(!blocked.contains("href=\"/read/paid/24?purchase_id=32\""));
-        assert!(blocked.contains("aria-current=\"page\""));
+        assert!(menu.contains("aria-current=\"page\""));
         assert!(!blocked.contains("href=\"/reader/25\""));
         assert!(blocked.contains("data-paid-nav-next aria-disabled=\"true\""));
         assert!(blocked.contains("Не куплено"));
@@ -482,15 +445,15 @@ mod tests {
         assert!(body.contains("/assets/paid-reader.mjs"));
         assert!(body.contains("data-purchase-id=\"31\""));
         assert!(body.contains("data-chapter-id=\"23\""));
-        assert!(body.contains("Купленная редакция 1"));
+        assert!(!body.contains("Купленная редакция 1"));
         assert!(body.contains("aria-label=\"К приобретениям\""));
         assert!(body.contains("data-paid-toc"));
         assert!(body.contains("Оглавление книги"));
-        assert_eq!(body.matches("data-paid-chapter-nav").count(), 2);
-        assert_eq!(body.matches("data-paid-toc-bottom").count(), 1);
+        assert!(!body.contains("data-paid-chapter-nav"));
+        assert!(!body.contains("data-paid-toc-bottom"));
         assert_eq!(body.matches("data-paid-toc>").count(), 1);
-        assert!(body.contains("data-paid-nav-next aria-disabled=\"true\""));
-        assert!(body.contains("data-paid-nav-prev aria-disabled=\"true\""));
+        assert!(!body.contains("data-paid-nav-next aria-disabled=\"true\""));
+        assert!(!body.contains("data-paid-nav-prev aria-disabled=\"true\""));
         assert!(body.contains("aria-current=\"page\""));
         assert!(!body.contains("data-paid-toc-link"));
         assert!(body.contains("data-paid-settings-open"));

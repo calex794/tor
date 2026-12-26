@@ -48,6 +48,7 @@ const orderedNewbooFiles = [
   "admin-reports.css",
   "tor-catalog-v5.css",
   "author-properties.css",
+  "reader-surface.css",
 ];
 // Extract the actual Rust handler's include_str! order, so future changes
 // cannot silently turn this Chromium smoke into a stale visual fixture.
@@ -293,9 +294,9 @@ async function run() {
       try {
         const response = await page.goto(pageUrl, { waitUntil: "networkidle" });
         assert.equal(response.status(), 200);
-        await page.locator("[data-paid-status]")
-          .getByText("Защищённая загрузка завершена", { exact: false })
-          .waitFor({ timeout: 20000 });
+        await page.waitForFunction(() =>
+          document.querySelector("[data-paid-status]")?.textContent === "" &&
+          document.querySelector("[data-paid-content] .reader-piece"), null, { timeout: 20000 });
         // The real paid reader renders private image markers as guarded
         // figures, never as visible Markdown or public image URLs. This
         // synthetic shell verifies the text layer; S034's live PG/MinIO
@@ -365,22 +366,21 @@ async function run() {
           fixture.expected_chapter_title;
         assert.equal(await page.locator(".reader-topbar__chapter").textContent(), chapterLabel);
         assert.equal(await page.locator("#reader-title").textContent(), chapterLabel);
-        assert.equal(await page.locator(".reader-page__meta").textContent(),
-          "Купленная редакция " + fixture.expected_version_no);
+        assert.equal(await page.locator(".reader-page__meta").count(), 0);
+        assert.match(await page.locator(".reader-topbar__book").getAttribute("href"),
+          /^\/books\/[1-9]\d*$/);
         assert.equal(await page.locator(".reader-topbar img[src=x]").count(), 0,
           "Untrusted book title must remain literal text");
         assert.equal(await page.locator(".reader-topbar__title script").count(), 0,
           "No HTML parsed from private book metadata");
         assert.equal(await page.locator(".reader-topbar__book").getAttribute("title"),
           fixture.expected_book_title);
-        // NEwBOO-like next/previous cards exist both above and below the
-        // actual decrypted text. Buttons are navigable only for D/B grants.
-        const topNavigation = page.locator(".reader-paid__chapter-nav--top");
-        const bottomNavigation = page.locator(".reader-paid__chapter-nav--bottom");
-        assert.equal(await topNavigation.count(), 1, device + ": top chapter navigation missing");
-        assert.equal(await bottomNavigation.count(), 1,
-          device + ": bottom chapter navigation missing");
-        for (const navigation of [topNavigation, bottomNavigation]) {
+        const navigation = page.locator("[data-paid-chapter-nav]");
+        assert.equal(await navigation.count(), 1, device + ": one chapter navigation");
+        assert(await navigation.evaluate(nav =>
+          !!(document.querySelector("[data-paid-content]").compareDocumentPosition(nav)
+            & Node.DOCUMENT_POSITION_FOLLOWING)), "navigation must follow the text");
+        {
           const next = navigation.locator("[data-paid-nav-next]");
           const previous = navigation.locator("[data-paid-nav-prev]");
           assert.equal(await next.getAttribute("href"),
@@ -403,11 +403,18 @@ async function run() {
           assert((await next.textContent()).includes("Вторая купленная глава"),
             device + ": next card has wrong real chapter title");
         }
-        // The original NEwBOO footer has a real TOC between previous and
-        // next. It must duplicate only safe B/D-scoped navigation metadata.
-        const footerToc = bottomNavigation.locator("[data-paid-toc-bottom]");
-        assert.equal(await footerToc.count(), 1,
-          device + ": NEwBOO footer TOC missing");
+        const discussion = page.locator("#paid-chapter-comments");
+        assert(await discussion.evaluate(section =>
+          !!(document.querySelector("[data-paid-chapter-nav]").compareDocumentPosition(section)
+            & Node.DOCUMENT_POSITION_FOLLOWING)), "discussion must follow chapter navigation");
+        assert(await discussion.locator(".reader-comment-compose textarea").isHidden());
+        await discussion.locator(".reader-comment-compose > summary").click();
+        assert(await discussion.locator(".reader-comment-compose textarea").isVisible());
+        await discussion.locator(".reader-comment-compose > summary").click();
+        // The same sticky TOC must still work at the end of the text.
+        await navigation.scrollIntoViewIfNeeded();
+        const footerToc = page.locator("[data-paid-toc]");
+        assert.equal(await footerToc.count(), 1, device + ": single persistent TOC");
         await footerToc.locator("summary").click();
         assert(await footerToc.evaluate((element) => element.open),
           device + ": footer TOC cannot open");
@@ -451,31 +458,7 @@ async function run() {
         await footerToc.locator("[data-paid-toc-close]").click();
         assert(!(await footerToc.evaluate((element) => element.open)),
           device + ": footer TOC does not close");
-        const footerStyles = await bottomNavigation.evaluate((element) => {
-          const toc = element.querySelector("[data-paid-toc-bottom]");
-          const prev = element.querySelector("[data-paid-nav-prev]");
-          const next = element.querySelector("[data-paid-nav-next]");
-          return {
-            columns: getComputedStyle(element).gridTemplateColumns.split(" ").length,
-            tocWidth: toc.getBoundingClientRect().width,
-            summaryHeight: toc.querySelector("summary").getBoundingClientRect().height,
-            previousHeight: prev.getBoundingClientRect().height,
-            nextHeight: next.getBoundingClientRect().height,
-            previousTitleDisplay: getComputedStyle(
-              prev.querySelector(".reader-paid__nav-name")).display,
-            nextTitleDisplay: getComputedStyle(
-              next.querySelector(".reader-paid__nav-name")).display,
-          };
-        });
-        assert(footerStyles.columns === 3 &&
-          footerStyles.tocWidth >= (device === "desktop" ? 220 : 44) &&
-          footerStyles.summaryHeight >= 44 &&
-          footerStyles.previousHeight >= 44 &&
-          footerStyles.nextHeight >= 44 &&
-          footerStyles.previousTitleDisplay === "none" &&
-          footerStyles.nextTitleDisplay === "none",
-          device + ": bottom arrows/TOC deviate from original NEwBOO layout");
-        const navStyles = await topNavigation.evaluate((element) => {
+        const navStyles = await navigation.evaluate((element) => {
           const next = element.querySelector("[data-paid-nav-next]");
           const prev = element.querySelector("[data-paid-nav-prev]");
           return {
@@ -503,6 +486,7 @@ async function run() {
           maskColor: "#e5e7eb",
         });
 
+        await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
         // The native <details> menu is server-rendered from the buyer's D
         // entitlements; it must link to the second verified paid edition.
         const toc = page.locator("[data-paid-toc]");
@@ -678,8 +662,8 @@ async function run() {
           device + ": original NEwBOO reader width not respected");
         assert(metrics.font.includes("Georgia") && metrics.lineHeight > 24,
           device + ": reader typography lost");
-        assert(metrics.padding >= 12 && metrics.border === "solid",
-          device + ": paid reading surface lost its padding/border");
+        assert(metrics.padding === 0 && metrics.border === "none",
+          device + ": unexpected frame around the text");
         assert(metrics.topbarPosition === "sticky" && metrics.topbarTop === 0,
           device + ": standalone NEwBOO reader topbar not sticky");
         // A stable root gutter reserves space even on a short page. Chromium's
@@ -888,8 +872,7 @@ async function run() {
         // discover the desktop's paid V1 cursor through the private progress
         // endpoint, not through localStorage or a stale DOM snapshot.
         if (device === "desktop") {
-          assert(await page.locator("[data-paid-resume]")
-            .getByText("Место ещё не сохранено.").isVisible(),
+          assert(await page.locator("[data-paid-resume]").isHidden(),
             "first paid session unexpectedly had saved progress");
         } else {
           const resumeAnchor = page.locator('[data-paid-resume] a[href="#p-1"]');

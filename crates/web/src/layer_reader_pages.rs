@@ -17,7 +17,7 @@ pub fn layer_reader_shell(
     let archive_notice = if anchor.ordinary_deleted {
         "<p class=\"reader-page__meta\" data-layer-archive=\"1\">Удалена с сайта · доступна вам в архиве Layer</p>"
     } else {
-        "<p class=\"reader-page__meta\">Текущая опубликованная редакция Layer</p>"
+        ""
     };
     let chapter_label = format!("Глава {chapter_no}. {title}");
     let toc = format!(
@@ -53,6 +53,7 @@ pub fn layer_reader_shell(
               </div>
             </details>"#
     );
+    let book_id = anchor.book_id;
     let body = format!(
         r#"<section class="section reader-page reader-private reader-paid"
                data-layer-chapter-reader data-chapter-id="{chapter_id}"
@@ -64,7 +65,7 @@ pub fn layer_reader_shell(
                  <span class="reader-topbar__back-label">К библиотеке</span>
                </a>
                <div class="reader-topbar__title">
-                 <span class="reader-topbar__book" title="{book}">{book}</span>
+                 <a class="reader-topbar__book" href="/books/{book_id}" title="{book}">{book}</a>
                  <span class="reader-topbar__chapter" title="{chapter_label}">{chapter_label}</span>
                </div>
                <div class="reader-topbar__actions">{toc}</div>
@@ -79,23 +80,16 @@ pub fn layer_reader_shell(
                </div>
                <article class="chapter-content reader-markdown reader-paid__content"
                         data-layer-content aria-label="Текст главы Layer"></article>
-               <p class="reader-page__return">
-                 <a class="text-link" href="/me/library">К библиотеке</a>
-               </p>
              </div>
              <script type="module" src="/assets/layer-reader.mjs"></script>
            </section>"#,
         csrf = escape_html(csrf),
         s3_origin = escape_html(s3_origin),
     );
-    Html(
-        include_str!("../templates/reader_layout.html")
-            .replace("<!--PAGE_TITLE-->", &format!("{chapter_label} — {book}"))
-            .replace(
-                "<!--PAGE_DESCRIPTION-->",
-                "Защищённое чтение текущей редакции по действующей подписке Layer.",
-            )
-            .replace("<!--PAGE_CONTENT-->", &body),
+    crate::pages::reader_shell::render(
+        &format!("{} — {}", anchor.chapter_title, anchor.book_title),
+        "Чтение по подписке Layer.",
+        &body,
     )
 }
 

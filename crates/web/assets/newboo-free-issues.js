@@ -64,6 +64,7 @@
     const relativeStart = start - blocks[index].start;
     const relativeEnd = end - blocks[index].start;
     if (relativeEnd > 100000) return;
+    panel.open = true;
     quote.value = selection;
     block.value = String(index + 1);
     startInput.value = String(relativeStart);

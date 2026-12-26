@@ -1,5 +1,5 @@
 //! AUTH-READ: preview-only native page. Never use the full reader template.
-use super::{escape_html, layout};
+use super::{escape_html, reader_shell};
 use axum::response::Html;
 use tor_reading::services::GuestChapterExcerpt;
 
@@ -25,10 +25,10 @@ pub(crate) fn guest_chapter(excerpt: &GuestChapterExcerpt) -> Html<String> {
         .replace("<!--BOOK_TITLE-->", &escape_html(&excerpt.book_title))
         .replace("<!--CHAPTER_TITLE-->", &escape_html(&excerpt.chapter_title))
         .replace("<!--GUEST_TEXT-->", &text);
-    layout(
+    reader_shell::render(
         &excerpt.chapter_title,
         "Ознакомительный фрагмент главы.",
-        &html,
+        &crate::header_nav::render(html),
     )
 }
 
@@ -52,6 +52,9 @@ mod tests {
     #[test]
     fn guest_preview_is_escaped_plain_text_without_full_reader_capabilities() {
         let html = page("Первая строка\n\n**literal** <script>alert(1)</script> & text");
+        assert!(html.contains("reader-standalone"));
+        assert!(!html.contains("site-header"));
+        assert!(!html.contains("site-footer"));
         assert!(html.contains("<p>Первая строка</p>"));
         assert!(html.contains("**literal** &lt;script&gt;alert(1)&lt;/script&gt; &amp; text"));
         assert!(html.contains("&lt;Book&gt;"));

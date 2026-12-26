@@ -38,7 +38,7 @@ export async function startLayerReader(root) {
     window.addEventListener("pageshow", event => {
       if (event.persisted) window.location.reload();
     });
-    status.textContent = "Текущая редакция " + versionId + " · Защищённая загрузка завершена";
+    status.textContent = "";
     startFlowReading(article, csrf, readingOffer);
     return;
   }
@@ -54,7 +54,7 @@ export async function startLayerReader(root) {
     sections.append(section);
   });
   article.replaceChildren(sections);
-  status.textContent = "Текущая редакция " + versionId + " · Защищённая загрузка завершена";
+  status.textContent = "";
   startFlowReading(article, csrf, readingOffer);
 }
 
