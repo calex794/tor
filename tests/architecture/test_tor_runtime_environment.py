@@ -277,6 +277,32 @@ stat() {
                               result.stderr)
                 self.db.write_text(DB_LINE + "\n")
 
+    def test_metadata_import_explicit_switch_is_admitted_without_automatic_activation(self):
+        name = "TOR_BOOK_METADATA_IMPORT_ENABLED"
+        for value in ("0", "1"):
+            with self.subTest(value=value):
+                self.install(name + "=" + value + "\n")
+                original = self.runtime.read_bytes()
+                self.assertEqual(self.guard(diagnostic=True).stdout, "TOR_RUNTIME_ENV_OK\n")
+                self.assertEqual(self.guard(diagnostic="canonical").returncode, 0)
+                self.assertEqual(self.guard().returncode, 0)
+                self.assertEqual(self.runtime.read_bytes(), original)
+        self.install(name + "=true\n")
+        result = self.guard(diagnostic=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("parameter=" + name + " reason=expected-boolean-01", result.stderr)
+        self.db.write_text(DB_LINE + "\n" + name + "=1\n")
+        self.install(name + "=0\n")
+        result = self.guard(diagnostic=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("parameter=" + name + " reason=duplicate-across-files", result.stderr)
+        self.db.write_text(DB_LINE + "\n")
+        self.runtime.unlink()
+        self.dropin.unlink()
+        self.assertEqual(self.guard().returncode, 0)
+        self.assertFalse(self.runtime.exists())
+        self.assertFalse(self.dropin.exists())
+
     def test_previously_documented_combined_app_environment(self):
         # Reproduce the old whole-file regex refusal using the actual legacy
         # configuration shape; retain both DB and application bytes.
