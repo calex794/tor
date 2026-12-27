@@ -78,6 +78,72 @@ async function actualPng(page) {
 }
 
 
+// Paste events use the actual browser FileList and production handler. Keep
+// native file selection covered separately, and submit the pasted file through
+// the real owner/CSRF/worker/moderation journey below.
+async function assertCoverPaste(page, file) {
+  const original = await page.locator('[data-cover-picker-image]').getAttribute('src');
+  const currentUrl = page.url();
+  const result = await page.evaluate(async bytes => {
+    const input = document.querySelector('[data-cover-picker-input]');
+    const error = document.querySelector('[data-cover-picker-error]');
+    const image = document.querySelector('[data-cover-picker-image]');
+    const png = new Uint8Array(bytes);
+    function paste(target, files = [], text = '') {
+      const data = new DataTransfer();
+      for (const file of files) data.items.add(file);
+      if (text) data.setData('text/plain', text);
+      const event = new ClipboardEvent('paste', {
+        clipboardData: data, bubbles: true, cancelable: true,
+      });
+      target.dispatchEvent(event);
+      return event.defaultPrevented;
+    }
+    const start = input.files[0].name;
+    const textIgnored = !paste(document.body, [], 'https://example.invalid/cover.png') &&
+      input.files[0].name === start;
+    const editor = document.createElement('textarea');
+    document.body.append(editor);
+    const editorIgnored = !paste(editor, [new File([png], 'editor.png', {type:'image/png'})]) &&
+      input.files[0].name === start;
+    editor.remove();
+    const wrongType = paste(document.body, [new File([png], 'wrong.gif', {type:'image/gif'})]) &&
+      error.textContent.includes('JPG') && input.files[0].name === start;
+    const tooBig = paste(document.body, [
+      new File([new Uint8Array(8 * 1024 * 1024 + 1)], 'big.png', {type:'image/png'}),
+    ]) && error.textContent.includes('8 МиБ') && input.files[0].name === start;
+    const multi = paste(document.body, [
+      new File([png], 'one.png', {type:'image/png'}),
+      new File([png], 'two.png', {type:'image/png'}),
+    ]) && error.textContent.includes('одно') && input.files[0].name === start;
+    const valid = paste(document.body, [new File([png], 'ci-pasted-cover.png', {type:'image/png'})]);
+    const selected = input.files[0];
+    const actual = new Uint8Array(await selected.arrayBuffer());
+    const multipart = new FormData(input.form).get('cover');
+    return {
+      textIgnored, editorIgnored, wrongType, tooBig, multi, valid,
+      oneFile: input.files.length === 1,
+      bytesMatch: actual.length === png.length && actual.every((value, i) => value === png[i]),
+      multipartMatch: multipart instanceof File && multipart.name === selected.name &&
+        multipart.size === selected.size && multipart.type === selected.type,
+      name: selected.name, error: error.textContent, src: image.getAttribute('src'),
+    };
+  }, Array.from(file));
+  for (const key of ['textIgnored','editorIgnored','wrongType','tooBig','multi','valid',
+    'oneFile','bytesMatch','multipartMatch']) assert(result[key], 'Clipboard cover contract: ' + key);
+  assert(result.name === 'ci-pasted-cover.png' && result.error === '',
+    'Valid clipboard image did not replace file or clear the previous error');
+  assert(result.src.startsWith('blob:') && result.src !== original,
+    'Clipboard image did not replace the local preview');
+  await page.waitForFunction(() => {
+    const image = document.querySelector('[data-cover-picker-image]');
+    return !image.hidden && image.complete && image.naturalWidth === 80 && image.naturalHeight === 120;
+  });
+  assert(await page.locator('[data-cover-picker-filename]').innerText() === result.name,
+    'Clipboard filename missing');
+  assert(page.url() === currentUrl, 'Clipboard paste must not navigate or upload automatically');
+}
+
 const ciDb = process.env.APP_URL;
 if (process.env.GITHUB_ACTIONS !== 'true' || !ciDb) {
   throw new Error('Moderator cover browser needs disposable GitHub CI');
@@ -538,6 +604,7 @@ async function readyCover(page, bookId, viewport, scheme) {
         });
         assert(await page.locator('[data-cover-picker-filename]').innerText()
           === 'ci-real-cover.png', 'NEwBOO local preview did not update');
+        await assertCoverPaste(page, file);
         await shot(page, viewport, scheme, 'selected');
 
         await page.getByRole('button', { name: 'Загрузить обложку' }).click();
