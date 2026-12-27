@@ -184,7 +184,10 @@ mod tests {
         assert_eq!(normalize_genre(Some("  ")), Ok(None));
         assert_eq!(normalize_genre(Some("a,b")), Err(SearchError::Invalid));
         let fandom = "Marvel Comics / Marvel Universe / Вселенная Марвел";
-        assert_eq!(normalize_genre(Some(fandom)), Ok(Some(fandom.to_lowercase())));
+        assert_eq!(
+            normalize_genre(Some(fandom)),
+            Ok(Some(fandom.to_lowercase()))
+        );
         assert!(normalize_genre(Some(&"я".repeat(200))).is_ok());
         assert!(normalize_genre(Some(&"я".repeat(201))).is_err());
         assert_eq!(

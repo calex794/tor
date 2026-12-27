@@ -145,11 +145,6 @@ pub(crate) use free_author::{
     router_with_free_author, router_with_paid_and_free_author, router_with_paid_reader_free_author,
 };
 
-type AuthorPublishers = (
-    Option<Arc<dyn author_chapter_http::PaidChapterPublisher>>,
-    Option<Arc<dyn author_chapter_http::FreeChapterPublisher>>,
-);
-
 fn router_inner(
     accounts: PgAccounts,
     reader: PgReader,

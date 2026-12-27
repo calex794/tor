@@ -93,7 +93,7 @@ fn parse_taxonomy(region: &str) -> Result<Taxonomy, MetadataError> {
 }
 
 /// Keep every bounded candidate for later mapping/selection in TOR. In
-/// particular do not cut at the first five visible badges or the form's 8.
+/// particular do not cut at the first five visible badges or the form's 16.
 pub(super) fn add_candidate(
     output: &mut Vec<String>,
     candidate: String,

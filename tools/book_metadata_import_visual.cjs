@@ -70,13 +70,20 @@ async function verify(page, base, viewport) {
     await choices.getByRole('button', { name: 'Добавить выбранные' }).click();
     assert.equal(await fields('tags').inputValue(), [...data.tags.slice(1), 'Тег 17'].join(', '));
     assert.equal(requests, 2);
-    // The pre-existing real PG creation journey continues unchanged.
-    for (const name of ['title', 'alt_title_2', 'description', 'genres',
-      'tags', 'fandoms', 'extra_source_1', 'author_name']) await fields(name).fill('');
+    // Keep imported synopsis and taxonomy for the real PG creation journey.
+    // Clear only the synthetic shared identity and author fixture.
+    for (const name of ['title', 'alt_title_2', 'extra_source_1', 'author_name']) {
+      await fields(name).fill('');
+    }
     await panel.locator('#book-metadata-url').fill('');
+    return {
+      description: await fields('description').inputValue(),
+      genres: await fields('genres').inputValue(),
+      tags: await fields('tags').inputValue(),
+      fandoms: await fields('fandoms').inputValue(),
+    };
   } finally {
     await page.unroute(routeUrl);
   }
-  console.log('TOR_META_IMPORT_FORM_OK ' + viewport);
 }
 module.exports = { verify };

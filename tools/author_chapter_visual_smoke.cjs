@@ -540,7 +540,7 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       assert(page.url() === base + '/me/books/new', 'invalid book form navigated away');
       assert(await emptyTitle.evaluate(input => input.validity.valueMissing
         && document.activeElement === input), 'native required-title validation was lost');
-      await require('./book_metadata_import_visual.cjs').verify(page, base, viewport);
+      const importedMetadata = await require('./book_metadata_import_visual.cjs').verify(page, base, viewport);
       await page.getByLabel('Название книги').fill('Новая книга ' + viewport);
       await page.getByLabel('Язык', { exact: true }).fill('ru');
       const createForm = page.locator('form[action="/me/books"]');
@@ -569,11 +569,13 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       assert(await source.evaluate(node => node.validity.typeMismatch && document.activeElement === node),
         viewport + ': invalid optional URL must receive focus');
       await source.fill('');
-      const initialDescription = 'Первичная аннотация ' + viewport;
-      await page.getByLabel('Аннотация книги (до 4000 символов)').fill(initialDescription);
-      await page.getByLabel('Жанры через запятую (до 16)').fill('Фэнтези, Приключения');
-      await page.getByLabel('Теги через запятую (до 16)').fill('Магия');
-      await page.getByLabel('Фэндомы через запятую (до 16)').fill('Наруто');
+      const initialDescription = importedMetadata?.description || 'Первичная аннотация ' + viewport;
+      if (!importedMetadata) {
+        await page.getByLabel('Аннотация книги (до 4000 символов)').fill(initialDescription);
+        await page.getByLabel('Жанры через запятую (до 16)').fill('Фэнтези, Приключения');
+        await page.getByLabel('Теги через запятую (до 16)').fill('Магия');
+        await page.getByLabel('Фэндомы через запятую (до 16)').fill('Наруто');
+      }
       await createForm.locator('[name="team_id"]').selectOption(teamId);
       await createForm.locator('[name="project_status"]').selectOption('ongoing');
       await page.getByLabel('Ссылка на проект ВК').fill('https://vk.com/club123');
@@ -622,6 +624,17 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       }
       const annotation = bookPanels.locator('#book-description');
       const originalAnnotation = await annotation.inputValue();
+      if (importedMetadata) {
+        assert(originalAnnotation === importedMetadata.description,
+          viewport + ': imported synopsis did not survive real creation');
+        const originForm = bookPanels.locator('form[action="/me/books/' + bookId + '/settings/origin"]');
+        for (const name of ['genres', 'tags', 'fandoms']) {
+          assert(await originForm.locator('[name="' + name + '"]').inputValue()
+            === importedMetadata[name].toLowerCase(),
+          viewport + ': imported ' + name + ' did not survive real PG creation');
+        }
+        console.log('TOR_META_IMPORT_FORM_PG_OK ' + viewport);
+      }
       await annotation.fill('Проверка отмены');
       await bookPanels.locator('form:has(#book-description) button[type=reset]').click();
       assert(await annotation.inputValue() === originalAnnotation, 'native reset lost annotation');

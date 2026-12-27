@@ -13,6 +13,7 @@ use tor_accounts::services::security::session_token_digest;
 use tor_ingest::services::book_metadata::{parse_rulate_card, RulateBookRef};
 
 mod fetch;
+mod taxonomy;
 
 static ADMISSION: Semaphore = Semaphore::const_new(2);
 
@@ -95,9 +96,9 @@ pub(super) async fn preview(
             "title": data.title,
             "alternate_title": data.alternate_title,
             "description": data.description,
-            "genres": data.genre_candidates,
-            "tags": data.tag_candidates,
-            "fandoms": data.fandom_candidates,
+            "genres": taxonomy::distinct_candidates(data.genre_candidates),
+            "tags": taxonomy::distinct_candidates(data.tag_candidates),
+            "fandoms": taxonomy::distinct_candidates(data.fandom_candidates),
             "html_taxonomy_available": data.html_taxonomy_available
         })),
         &[],

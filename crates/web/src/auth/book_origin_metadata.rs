@@ -39,7 +39,9 @@ pub(super) fn router() -> Router<AuthState> {
     Router::new()
         .route(
             "/me/books/{id}/settings/origin",
-            get(edit).post(save).layer(DefaultBodyLimit::max(256 * 1024)),
+            get(edit)
+                .post(save)
+                .layer(DefaultBodyLimit::max(256 * 1024)),
         )
         .route("/me/books/{id}/settings", get(index))
         .merge(super::book_lifecycle::router())

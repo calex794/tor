@@ -4,11 +4,12 @@ use super::book_registration::CreationSettings;
 use crate::domain::BookKey;
 use std::{error::Error, fmt};
 
-/// Shared creation/edit limits. Import candidates may exceed the saved limit.
-pub const MAX_BOOK_TAXONOMY_TERMS: usize = 16;
-pub const MAX_BOOK_TAXONOMY_LABEL_CHARS: usize = 200;
-pub const MAX_BOOK_TAXONOMY_INPUT_CHARS: usize =
-    MAX_BOOK_TAXONOMY_TERMS * (MAX_BOOK_TAXONOMY_LABEL_CHARS + 2);
+mod taxonomy;
+use taxonomy::normalize_taxonomy_labels;
+pub use taxonomy::{
+    normalize_taxonomy_label, MAX_BOOK_TAXONOMY_INPUT_CHARS, MAX_BOOK_TAXONOMY_LABEL_CHARS,
+    MAX_BOOK_TAXONOMY_TERMS,
+};
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
 pub enum AuthorError {
@@ -183,37 +184,6 @@ pub fn normalize_book_description(raw: &str) -> Result<String, AuthorError> {
 pub fn with_book_description(mut book: NewBook, value: &str) -> Result<NewBook, AuthorError> {
     book.description = normalize_book_description(value)?;
     Ok(book)
-}
-
-/// Canonical, bounded labels match F's catalog faceting contract.
-fn normalize_taxonomy_labels(raw: &str) -> Result<Vec<String>, AuthorError> {
-    if raw.trim().is_empty() {
-        return Ok(Vec::new());
-    }
-    if raw.chars().count() > MAX_BOOK_TAXONOMY_INPUT_CHARS {
-        return Err(AuthorError::Invalid);
-    }
-    let mut labels = Vec::<String>::new();
-    for value in raw.split(',') {
-        let clean = value
-            .split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" ")
-            .to_lowercase();
-        if clean.is_empty()
-            || clean.chars().count() > MAX_BOOK_TAXONOMY_LABEL_CHARS
-            || value.chars().any(char::is_control)
-        {
-            return Err(AuthorError::Invalid);
-        }
-        if !labels.contains(&clean) {
-            labels.push(clean);
-        }
-        if labels.len() > MAX_BOOK_TAXONOMY_TERMS {
-            return Err(AuthorError::Invalid);
-        }
-    }
-    Ok(labels)
 }
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
@@ -492,54 +462,6 @@ mod tests {
         .is_err());
         let legacy = new_book_with_discovery("source:1", "ru", "Роман", KEY, "", "").unwrap();
         assert!(legacy.tags.is_empty() && legacy.fandoms.is_empty());
-    }
-
-    #[test]
-    fn expanded_taxonomy_preserves_rulate_labels_and_refuses_overflow() {
-        let labels = (0..MAX_BOOK_TAXONOMY_TERMS)
-            .map(|index| format!("тег {index}"))
-            .collect::<Vec<_>>();
-        let raw = labels.join(", ");
-        let fandom = "Marvel Comics / Marvel Universe / Вселенная Марвел";
-        let book = new_book_with_taxonomy(
-            "source:expanded",
-            "ru",
-            "Книга",
-            KEY,
-            "",
-            &raw,
-            TaxonomyFields {
-                tags: &raw,
-                fandoms: fandom,
-            },
-        )
-        .unwrap();
-        assert_eq!(book.genres, labels);
-        assert_eq!(book.tags, labels);
-        assert_eq!(book.fandoms, vec![fandom.to_lowercase()]);
-        let edited = normalize_discovery_fields(DiscoveryFields {
-            author_name: "",
-            genres: &raw,
-            tags: &raw,
-            fandoms: &raw,
-        })
-        .unwrap();
-        assert_eq!(edited.genres, labels);
-        assert_eq!(edited.tags, labels);
-        assert_eq!(edited.fandoms, labels);
-        assert_eq!(
-            normalize_taxonomy_labels(&format!("{raw}, ТЕГ 0")).unwrap(),
-            labels
-        );
-        assert!(normalize_taxonomy_labels(&format!("{raw}, excess")).is_err());
-        assert!(
-            normalize_taxonomy_labels(&"я".repeat(MAX_BOOK_TAXONOMY_LABEL_CHARS)).is_ok()
-        );
-        assert!(
-            normalize_taxonomy_labels(&"я".repeat(MAX_BOOK_TAXONOMY_LABEL_CHARS + 1)).is_err()
-        );
-        let oversized = format!("a{}", " ".repeat(MAX_BOOK_TAXONOMY_INPUT_CHARS));
-        assert!(normalize_taxonomy_labels(&oversized).is_err());
     }
 
     #[test]
