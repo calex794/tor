@@ -34,10 +34,12 @@ function reader(paid) {
     querySelector: key => key.includes("data-free-piece-offsets") ? article : null,
     createElement: () => ({}), addEventListener,
   };
-  const window = {addEventListener, innerHeight: 1000, getSelection: () => ({isCollapsed: collapsed})};
+  const window = {addEventListener, innerHeight: 1000, scrollX: 0, scrollY: 0,
+    getSelection: () => ({isCollapsed: collapsed})};
   runInNewContext(js, {window, document});
   loaded = true;
   return {form, handlers, article, pieces,
+    moveScroll(x, y) { window.scrollX = x; window.scrollY = y; },
     toggleSelection() { collapsed = !collapsed; },
     metrics: () => ({selected, focus, reads, queries})};
 }
@@ -45,7 +47,7 @@ function reader(paid) {
 for (const paid of [false, true]) {
   const name = paid ? "purchase" : "private free";
   test(name + ": one transient bookmark, selection and scroll never activate saving", () => {
-    const {form, handlers, pieces, metrics, toggleSelection} = reader(paid);
+    const {form, handlers, pieces, metrics, toggleSelection, moveScroll} = reader(paid);
     assert.equal(form.hidden, true);
     handlers.click({target:pieces[7]});
     assert.equal(form.hidden, false);
@@ -54,6 +56,9 @@ for (const paid of [false, true]) {
     handlers.click({target:pieces[199]});
     assert.equal(form.dataset.blockIndex, "200");
     const count = metrics().queries;
+    handlers.scroll();
+    assert.equal(form.hidden, false, "queued scroll must not close a newly opened bookmark");
+    moveScroll(0, 10);
     for (let i = 0; i < 500; i++) handlers.scroll();
     assert.equal(metrics().reads, 0);
     assert.equal(metrics().queries, count);
@@ -67,13 +72,22 @@ for (const paid of [false, true]) {
     assert.equal(form.hidden, true);
   });
   test(name + ": keyboard finds the visible block in at most eight layout reads", () => {
-    const {form, article, handlers, metrics} = reader(paid);
+    const {form, article, handlers, metrics, moveScroll} = reader(paid);
+    // Focusing the reader from below can move the page before Enter,
+    // with the scroll event still queued by the browser.
+    moveScroll(0, 1000);
     handlers.keydown({key:"Enter", target:article, preventDefault() {}});
+    handlers.scroll();
+    assert.equal(form.hidden, false);
     assert.equal(form.dataset.blockIndex, "133");
     assert.equal(metrics().focus, form);
     assert.ok(metrics().reads <= 8);
     handlers.keydown({key:"Escape", target:form});
     assert.equal(metrics().focus, article);
     assert.equal(form.hidden, true);
+    handlers.keydown({key:"Enter", target:article, preventDefault() {}});
+    moveScroll(0, 1001);
+    handlers.scroll();
+    assert.equal(form.hidden, true, "actual scrolling still dismisses the bookmark");
   });
 }
