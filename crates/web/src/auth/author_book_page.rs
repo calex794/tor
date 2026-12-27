@@ -328,7 +328,10 @@ mod tests {
         assert!(html.contains("/me/books/51"));
         assert!(html.contains("href=\"/support\">напишите в поддержку"));
         assert!(html.contains("Отправить на модерацию повторно"));
-        let retry = html.split_once("action=\"/me/books/51/registration-status\"").unwrap().1;
+        let retry = html
+            .split_once("action=\"/me/books/51/registration-status\"")
+            .unwrap()
+            .1;
         let retry = retry.split_once("</form>").unwrap().0;
         assert!(retry.contains("name=\"csrf_token\" value=\"fixture\""));
         let pending = render_registration_result(
