@@ -1,6 +1,11 @@
 //! Shared account router and handler forms.
 use super::*;
 
+pub(super) type AuthorPublishers = (
+    Option<Arc<dyn author_chapter_http::PaidChapterPublisher>>,
+    Option<Arc<dyn author_chapter_http::FreeChapterPublisher>>,
+);
+
 /// Resolve actor from the session database, never client-supplied user IDs.
 pub(super) async fn session_user(
     state: &AuthState,

@@ -115,6 +115,7 @@ async fn upload_cover(
     };
     let mut csrf = None;
     let mut source = None;
+    let mut rulate = None;
     let mut fields = 0;
     loop {
         let field = match multipart.next_field().await {
@@ -137,7 +138,7 @@ async fn upload_cover(
                 }
                 csrf = Some(value);
             }
-            Some("cover") if source.is_none() && csrf.is_some() => {
+            Some("cover") if source.is_none() && rulate.is_none() && csrf.is_some() => {
                 let mime = match field.content_type() {
                     Some("image/jpeg") => "image/jpeg",
                     Some("image/png") => "image/png",
@@ -150,6 +151,13 @@ async fn upload_cover(
                 };
                 source = Some((mime, bytes));
             }
+            Some("rulate_book") if source.is_none() && rulate.is_none() && csrf.is_some() => {
+                let value = match field.text().await {
+                    Ok(value) if value.len() <= 512 => value,
+                    _ => return deny(StatusCode::BAD_REQUEST),
+                };
+                rulate = Some(value);
+            }
             _ => return deny(StatusCode::BAD_REQUEST),
         }
     }
@@ -159,8 +167,23 @@ async fn upload_cover(
     {
         return deny(StatusCode::FORBIDDEN);
     }
-    let Some((mime, bytes)) = source else {
-        return deny(StatusCode::BAD_REQUEST);
+    let (mime, bytes) = match (source, rulate) {
+        (Some(source), None) => source,
+        (None, Some(url)) => {
+            match crate::auth::book_metadata_import::cover::download(
+                &state.accounts,
+                &state.authoring,
+                actor,
+                id,
+                &url,
+            )
+            .await
+            {
+                Ok(source) => source,
+                Err(status) => return deny(status),
+            }
+        }
+        _ => return deny(StatusCode::BAD_REQUEST),
     };
     // The original NEwBOO validator rejects disguised, animated, oversized
     // and metadata-bearing images before the trusted S3 PUT.

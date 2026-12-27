@@ -1380,7 +1380,7 @@
             "pub fn validate_browse(",
             "1..=100",
             "term.trim().chars().count() > 80",
-            "genre.chars().count() > 40",
+            "genre.chars().count() > 200",
             "value.len() > 32"
           ]
         },
@@ -1406,7 +1406,7 @@
           "policy": "public"
         }
       ],
-      "limits": "Page 1–100, query <=80 chars, normalized genre/tag/fandom <=40 chars, language <=32 bytes, lexical cursor <=2048 bytes with exact sort prefix, UTF-8 and positive ID.",
+      "limits": "Page 1–100, query <=80 chars, normalized genre/tag/fandom <=200 chars, language <=32 bytes, lexical cursor <=2048 bytes with exact sort prefix, UTF-8 and positive ID.",
       "remaining": "SQL ordering and live catalog visibility are not covered by parser tests; lexical private helper must be reached through a safe test boundary. No dedicated target.",
       "next": "FUZZ-15: real search normalization and cursor roundtrip/rejection; compare canonical values and exercise extreme IDs and Unicode; PG checks pagination/filter consistency."
     }
