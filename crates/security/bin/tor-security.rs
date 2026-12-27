@@ -171,6 +171,15 @@ fn analyze(o: &Options) -> Result<bool> {
     let warn = report.summary.invalid_lines > 0;
     if o.json {
         emit(&report, warn)
+    } else if let Some(paths) = &o.paired_edge {
+        let window = Window::new(o.end, o.minutes, paths.len()).ok_or(WINDOW)?;
+        let mut edge = Edge::new(window).with_effect();
+        if input::files(paths, |line| edge.ingest(line)).is_err() {
+            display::report(&report, warn)?;
+            return Err("TOR_SECURITY_REPORT_CANNOT_READ_EDGE_LOG");
+        }
+        let edge = edge.finish();
+        display::combined(&report, &edge, warn)
     } else {
         display::report(&report, warn)
     }

@@ -51,6 +51,10 @@ pub(super) async fn assert_layer_s3_grants(
         ),
     );
     let layer_page = format!("/read/layer/{chapter}");
+    let from_reader = format!("/reader/{chapter}");
+    let unpaid = private_get(app, &from_reader, Some(cookie)).await;
+    assert_eq!(unpaid.status(), StatusCode::OK);
+    assert!(!unpaid.headers().contains_key(header::LOCATION));
     let toc_page = format!("/api/v1/reader/layer/{chapter}/toc/window?after=1.{chapter}&limit=36",);
     assert_eq!(
         private_get(app, &toc_page, None).await.status(),
@@ -115,6 +119,11 @@ pub(super) async fn assert_layer_s3_grants(
         .unwrap();
     assert!(!paid.replayed);
     assert_eq!(paid.balance_after_minor, 210);
+    let target = private_get(app, &from_reader, Some(cookie)).await;
+    assert_eq!(target.status(), StatusCode::SEE_OTHER);
+    assert_eq!(target.headers()[header::LOCATION], layer_page.as_str());
+    assert_eq!(target.headers()[header::CACHE_CONTROL], "no-store");
+    assert_eq!(target.headers()[header::REFERRER_POLICY], "no-referrer");
     let shell = private_get(app, &layer_page, Some(cookie)).await;
     assert_eq!(shell.status(), StatusCode::OK);
     assert_eq!(shell.headers()[header::CACHE_CONTROL], "no-store");

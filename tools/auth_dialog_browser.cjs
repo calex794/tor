@@ -269,7 +269,11 @@ async function openDialog(page, mobile = false) {
     await assertMobileHeader(mobile, false, 'guest');
     const reader = base + '/reader/101?dialog-test=1#main';
     await mobile.goto(reader);
-    const login = await openDialog(mobile, true);
+    assert.equal(await mobile.locator('.site-mobile-menu').count(), 0,
+      'standalone reader must not restore global navigation');
+    await mobile.locator('.reader-chapter-comments__login a').click();
+    const login = mobile.locator('#tor-auth-dialog');
+    await login.locator('form[action="/login"]').waitFor({state:'visible'});
     const dimensions = await login.evaluate(node => {
       const bounds = node.getBoundingClientRect();
       return { width: bounds.width, height: bounds.height, viewport: innerWidth, screen: innerHeight };
@@ -287,9 +291,14 @@ async function openDialog(page, mobile = false) {
     const signedIn = mobile.waitForResponse(r => r.url() === base + '/login' && r.request().method() === 'POST');
     await login.getByRole('button', { name: 'Войти', exact: true }).click();
     assert.equal((await signedIn).status(), 204);
-    await mobile.locator('[data-chapter-comment-form]').filter({
+    const compose = mobile.locator('.reader-comment-compose');
+    const comment = compose.locator('[data-chapter-comment-form]').filter({
       has: mobile.getByText('Комментарий к главе', { exact: true })
-    }).waitFor();
+    });
+    await comment.waitFor({state:'attached'});
+    assert(await comment.isHidden(), 'reader comment form should start collapsed');
+    await compose.locator('summary').click();
+    await comment.waitFor({state:'visible'});
     assert.equal(mobile.url(), reader);
     assert.equal(await mobile.locator('#tor-auth-dialog').count(), 0);
     await mobile.goto(base + '/');

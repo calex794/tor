@@ -81,6 +81,10 @@
         {
           "file": "author-properties.css",
           "owner": "book property forms"
+        },
+        {
+          "file": "reader-surface.css",
+          "owner": "standalone reader layout and typography"
         }
       ]
     },

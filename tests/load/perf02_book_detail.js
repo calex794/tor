@@ -85,6 +85,7 @@ export function setup() {
       email: 'perf02-book-' + targetRps + '-' + n + '@example.invalid',
       display_name: 'Perf Book Reader ' + n,
       password: 'IsolatedStrongPassword2026',
+      confirm_password: 'IsolatedStrongPassword2026',
       csrf_token: token,
     }, { headers: { Origin: BASE }, redirects: 0, timeout: '10s' });
     const session = cookie(registered, 'tor-dev-session');

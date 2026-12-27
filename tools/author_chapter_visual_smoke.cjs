@@ -1107,7 +1107,8 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
           viewport + ': account-only free reader failed');
         assert(await reader.getByRole('heading', { name: 'Вторая глава опубликована' }).isVisible(),
           viewport + ': saved free edition heading missing');
-        const savePlace = reader.getByRole('button', { name: 'Сохранить после фрагмента 1' });
+        await reader.locator('#p-1 .reader-piece__text').click();
+        const savePlace = reader.getByRole('button', { name: 'Сохранить место здесь' });
         assert(await savePlace.isVisible(), viewport + ': progress form absent');
         await savePlace.click();
         await reader.waitForURL(base + '/read/' + chapterId + '#p-1');
@@ -1185,8 +1186,9 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
         const issueReader = await reader.goto(base + '/read/' + chapterId);
         assert(issueReader && issueReader.status() === 200,
           viewport + ': E-12 reader is not available');
-        assert(await reader.locator('.reader-issues form').isVisible(),
-          viewport + ': E-12 correction form is missing');
+        assert(await reader.locator('.reader-issues > summary').isVisible() &&
+          await reader.locator('.reader-issues form').isHidden(),
+          viewport + ': E-12 correction form must start collapsed');
         const selectIssueQuote = async () => reader.evaluate(() => {
           const span = Array.from(document.querySelectorAll(
             '.reader-private__content [data-md-start]')).find(
@@ -1204,6 +1206,8 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
           return true;
         });
         const selectedQuote = await selectIssueQuote();
+        assert(await reader.locator('.reader-issues form').isVisible(),
+          viewport + ': E-12 valid selection must open the correction form');
         assert(selectedQuote && await reader.locator('#issue-quote').inputValue() === 'PUBLIC',
           viewport + ': E-12 exact source quotation was not selected');
         assert(await reader.locator('#issue-block').inputValue() === '1',

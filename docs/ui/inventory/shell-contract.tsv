@@ -147,13 +147,13 @@ GET /personal-books/{id}/chapters/{chapter_id}/edit	account	/personal-books	Priv
 GET /personal-books/{id}/chapters/new	account	/personal-books	Private book management workspace.
 GET /personal-books/{id}/edit	account	/personal-books	Private book management workspace.
 GET /personal-books/new	account	/personal-books	Private book management workspace.
-GET /read/{id}	reader	-	Reading typography and content layout, not a cabinet grid.
+GET /read/{id}	reader-standalone	-	Dedicated chapter toolbar and a single centered reading column.
 GET /read/layer/{chapter_id}	reader-standalone	-	Dedicated private reader; no general site navigation.
 GET /read/layer/free/{id}	reader-standalone	-	Dedicated private reader; no general site navigation.
 GET /read/odmen/{chapter_id}	reader-standalone	-	Dedicated private reader; no general site navigation.
 GET /read/paid/{chapter_id}	reader-standalone	-	Dedicated private reader; no general site navigation.
 GET /reader/{chapter_id}/comments/{comment_id}/report	public	-	Public or contextual book/site screen using the general shell.
-GET /reader/{id}	reader	-	Reading typography and content layout, not a cabinet grid.
+GET /reader/{id}	reader-standalone	-	Dedicated chapter toolbar and a single centered reading column.
 GET /reader/{id}/thanks	public	-	Public or contextual book/site screen using the general shell.
 GET /register	auth	-	Centered authentication task in the public shell.
 GET /reset-password	auth	-	Centered authentication task in the public shell.

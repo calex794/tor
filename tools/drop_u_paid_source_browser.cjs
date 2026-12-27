@@ -50,11 +50,13 @@ async function open(browser, layer, viewport) {
       .getAttribute("data-expected-version"), f.version);
     const article = layer ? "[data-layer-content]" : "[data-paid-content]";
     const status = layer ? "[data-layer-status]" : "[data-paid-status]";
-    await page.waitForFunction(({status, failure}) => {
-      const value = document.querySelector(status)?.textContent || "";
-      return failure ? value.includes("Не удалось открыть главу") :
-        value.includes("Защищённая загрузка завершена");
-    }, {status, failure: f.failure}, {timeout: 30000});
+    await page.waitForFunction(({status, article, failure}) => {
+      const marker = document.querySelector(status);
+      const content = document.querySelector(article);
+      if (!marker || !content) return false;
+      return failure ? marker.textContent.includes("Не удалось открыть главу") :
+        marker.textContent === "" && content.querySelector(".reader-piece__text");
+    }, {status, article, failure: f.failure}, {timeout: 30000});
     if (f.failure) assert.equal(await page.locator(article).innerText(), "");
     else {
       const blocks = page.locator(article + " .reader-piece__text");

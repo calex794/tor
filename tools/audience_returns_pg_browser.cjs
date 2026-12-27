@@ -156,7 +156,8 @@ async function periods(page,days) {
     const manualLegacy=legacy.snapshot(users[2]);
     await retiredConsent(manualPage,true);
     assert.equal((await manualPage.goto(base+`/read/${manual.chapter}`)).status(),200);
-    await manualPage.getByRole('button',{name:'Сохранить после фрагмента 2',exact:true}).click();
+    await manualPage.locator('#p-2 .reader-piece__text').click();
+    await manualPage.getByRole('button',{name:'Сохранить место здесь',exact:true}).click();
     await manualPage.waitForURL(base+`/read/${manual.chapter}#p-2`);
     assert.equal(daysFor(users[2]),0); assert.equal(cohortsFor(users[2]),0);
     // The native position form calls PgReadingProgress::save_position. It

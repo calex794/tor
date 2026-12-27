@@ -15,6 +15,19 @@ fn common(w: &mut impl Write, s: &Summary) -> io::Result<()> {
         "За {} мин. учтено {} запросов. Пропущено повреждённых строк {}. Вне окна {}.",
         s.minutes, s.requests, s.invalid_lines, s.outside_window
     )?;
+    let c = &s.coverage;
+    writeln!(
+        w,
+        "Окно UTC: {} — {}; файлов: {}; пустых полных минут: {}.",
+        c.from_utc,
+        c.to_utc,
+        c.input_files,
+        c.empty_full_minutes_utc.len()
+    )?;
+    if !c.observed_before_start || c.input_truncated_by_report || s.invalid_lines > 0 {
+        writeln!(w, "Внимание: полнота входных данных не подтверждена.")?;
+    }
+    writeln!(w, "Пустые минуты могут означать отсутствие запросов.")?;
     writeln!(w, "HTTP {:?}\nМаршруты {:?}", s.statuses, s.route_groups)
 }
 fn print(text: impl FnOnce(&mut io::StdoutLock<'_>) -> io::Result<()>, warn: bool) -> Result<bool> {
@@ -24,73 +37,148 @@ fn print(text: impl FnOnce(&mut io::StdoutLock<'_>) -> io::Result<()>, warn: boo
         .map_err(|_| "TOR_SECURITY_WRITE_FAILED")?;
     Ok(warn)
 }
+fn report_body(w: &mut impl Write, r: &IntelligenceReport) -> io::Result<()> {
+    let d = &r.breakdown;
+    writeln!(
+        w,
+        "Нагрузка: пик {} запр./мин.; P95 {} мс.",
+        r.summary.peak_rpm(),
+        r.request_time
+            .as_ref()
+            .and_then(|t| t.p95_ms)
+            .map_or_else(|| "—".into(), |n| n.to_string())
+    )?;
+    writeln!(
+        w,
+        "Мониторинг: {}; локальные диагностики: {}; прочие: {}.",
+        r.monitoring_requests, r.local_peer_requests, r.profile_requests
+    )?;
+    writeln!(
+        w,
+        "IPinfo Lite (https://ipinfo.io) · {}",
+        r.db_epoch
+            .map_or_else(|| "база недоступна".into(), |x| format!("build_epoch {x}"))
+    )?;
+    if r.geo_state == "previous" {
+        writeln!(w, "Загружена резервная версия базы.")?;
+    }
+    writeln!(
+        w,
+        "IP прочего трафика: {}. Источников с профилем: {}; запросов сверх лимита: {}.",
+        r.distinct_sources
+            .map_or_else(|| "неизвестно".into(), |n| n.to_string()),
+        r.tracked_sources,
+        r.untracked_source_requests
+    )?;
+    let mut countries: Vec<_> = d.by_country.iter().map(|(k, g)| (k, g.requests)).collect();
+    countries.sort_by_key(|(_, n)| std::cmp::Reverse(*n));
+    for (country, requests) in countries.into_iter().take(10) {
+        writeln!(
+            w,
+            "{country}  {requests}  {}",
+            share(requests, r.profile_requests)
+        )?;
+    }
+    for key in &d.top_asns {
+        let item = &d.by_asn[key].totals;
+        writeln!(
+            w,
+            "{}  {}  из них от источников с признаками сканирования {}",
+            key, item.requests, item.scanner_source_requests
+        )?;
+    }
+    for (network, g) in &d.by_network {
+        writeln!(
+            w,
+            "Сеть (оценка) {network:?}  {}  {}",
+            g.requests,
+            share(g.requests, r.profile_requests)
+        )?;
+    }
+    for (activity, g) in &d.by_activity {
+        writeln!(
+            w,
+            "Поведение {activity:?}  {}  {}",
+            g.requests,
+            share(g.requests, r.profile_requests)
+        )?;
+    }
+    writeln!(
+        w,
+        "Доля запросов от возможных сканеров {}",
+        d.scanner_source_request_percent
+            .map_or_else(|| "—".into(), |x| format!("{x:.2}%"))
+    )
+}
 pub fn report(r: &IntelligenceReport, warn: bool) -> Result<bool> {
     print(
         |w| {
             common(w, &r.summary)?;
-            let d = &r.breakdown;
+            report_body(w, r)
+        },
+        warn,
+    )
+}
+
+fn class_requests(r: &EdgeReport, class: &str) -> u64 {
+    r.classes.get(class).map_or(0, |g| g.requests)
+}
+
+pub fn combined(r: &IntelligenceReport, edge: &EdgeReport, warn: bool) -> Result<bool> {
+    let matched = r.summary.observed_counts_match(&edge.summary)
+        && r.monitoring_requests == class_requests(edge, "monitoring")
+        && r.local_peer_requests == class_requests(edge, "local_peer");
+    let warn = warn || !matched || edge.summary.invalid_lines > 0 || edge.forwarded_denials > 0;
+    print(
+        |w| {
+            writeln!(w, "SECURITY — основная сводка")?;
+            common(w, &r.summary)?;
+            report_body(w, r)?;
+            writeln!(w, "EDGE — отдельный журнал (не прибавлять к SECURITY)")?;
+            common(w, &edge.summary)?;
             writeln!(
                 w,
-                "Инфраструктурный мониторинг {}. Остальные запросы {}.",
-                r.monitoring_requests, r.non_monitoring_requests
+                "Заявленные поисковые/общие краулеры: {}; ИИ-агенты: {}. Проверка личности недоступна.",
+                class_requests(edge, "crawler_claimed"),
+                class_requests(edge, "ai_crawler_claimed")
             )?;
             writeln!(
                 w,
-                "IPinfo Lite (https://ipinfo.io) · {}",
-                r.db_epoch
-                    .map_or_else(|| "база недоступна".into(), |x| format!("build_epoch {x}"))
+                "EDGE: кандидаты в сканеры {}; прочие разрешённые {}; неизвестные запрещённые {}.",
+                class_requests(edge, "scanner_candidate"),
+                class_requests(edge, "allowed_other"),
+                class_requests(edge, "unmatched")
             )?;
-            if r.geo_state == "previous" {
-                writeln!(w, "Загружена резервная версия базы.")?;
-            }
+            let Some(e) = &edge.effectiveness else {
+                return Err(io::Error::other("missing EDGE totals"));
+            };
             writeln!(
                 w,
-                "Источников с профилем {}. Запросов за пределами лимита {}.",
-                r.tracked_sources, r.untracked_source_requests
+                "Отсечено периметром: {} ({}); со следами upstream: {}; запретов с upstream: {}.",
+                e.perimeter_denied_without_upstream,
+                share(e.perimeter_denied_without_upstream, edge.summary.requests),
+                e.with_upstream_evidence,
+                edge.forwarded_denials
             )?;
-            let mut countries: Vec<_> = d.by_country.iter().map(|(k, g)| (k, g.requests)).collect();
-            countries.sort_by_key(|(_, n)| std::cmp::Reverse(*n));
-            for (country, requests) in countries.into_iter().take(10) {
-                writeln!(
-                    w,
-                    "{country}  {requests}  {}",
-                    share(requests, r.non_monitoring_requests)
-                )?;
-            }
-            for key in &d.top_asns {
-                let item = &d.by_asn[key].totals;
-                writeln!(
-                    w,
-                    "{}  {}  из них от источников с признаками сканирования {}",
-                    key, item.requests, item.scanner_source_requests
-                )?;
-            }
-            for (network, g) in &d.by_network {
-                writeln!(
-                    w,
-                    "Сеть (оценка) {network:?}  {}  {}",
-                    g.requests,
-                    share(g.requests, r.non_monitoring_requests)
-                )?;
-            }
-            for (activity, g) in &d.by_activity {
-                writeln!(
-                    w,
-                    "Поведение {activity:?}  {}  {}",
-                    g.requests,
-                    share(g.requests, r.non_monitoring_requests)
-                )?;
-            }
             writeln!(
                 w,
-                "Доля запросов от возможных сканеров {}",
-                d.scanner_source_request_percent
-                    .map_or_else(|| "—".into(), |x| format!("{x:.2}%"))
+                "Сигналы upstream: {}; dry-run: {}.",
+                e.upstream_signals, e.upstream_would_reject
+            )?;
+            writeln!(
+                w,
+                "Сверка: {}. Совпадение агрегатов не доказывает полноту. Исторический локальный трафик и ИИ могут оставаться нераспознанными.",
+                if matched {
+                    "наблюдаемые агрегаты совпадают"
+                } else {
+                    "РАСХОЖДЕНИЕ"
+                }
             )
         },
         warn,
     )
 }
+
 pub fn edge(r: &EdgeReport, warn: bool) -> Result<bool> {
     print(
         |w| {

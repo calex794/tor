@@ -112,10 +112,16 @@ async function verify(browser, origin, viewport, traffic) {
     const opened = await page.goto(origin + "/");
     assert.equal(opened.status(), 200);
     await page.waitForFunction(() =>
-      (document.querySelector("[data-layer-status]")?.textContent || "")
-        .includes("Защищённая загрузка завершена"));
+      document.querySelector("[data-layer-status]")?.textContent === "" &&
+      document.querySelector("[data-layer-content]")?.textContent.length > 0);
     assert.equal(await page.locator("[data-layer-content]").innerText(), fixtureText);
     assert.equal(await page.locator('meta[name="tor-reading-offer"]').count(), 0);
+    const nav = page.locator(".chapter-navigation");
+    await nav.locator('[rel="next"]').waitFor();
+    assert.equal(await nav.count(), 1);
+    assert.equal(await nav.locator('[rel="prev"]').getAttribute("href"), "/read/layer/free/22");
+    assert.equal(await nav.locator('[rel="next"]').getAttribute("href"), "/read/layer/44");
+    assert(await nav.evaluate(node => node.previousElementSibling.matches("[data-layer-content]")));
     await page.locator("[data-layer-toc] summary").click();
     await page.waitForFunction(() =>
       document.querySelectorAll("[data-layer-toc-list] > li").length === 4);

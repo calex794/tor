@@ -1,3 +1,44 @@
+(() => {
+  "use strict";
+  const root = document.querySelector("[data-free-reader]");
+  // Enhance the existing confirmation link only for a verified free
+  // session. Guests and readers without JS keep the server-rendered page.
+  const thanks = root?.querySelector(".reader-page__thanks a");
+  const article = root?.querySelector("article.chapter-content");
+  const id = article?.dataset.freeProgressChapter || article?.dataset.freeS3Chapter;
+  const csrf = article?.dataset.freeProgressCsrf || article?.dataset.freeS3Csrf;
+  if (thanks && /^[1-9]\d*$/.test(id || "") && /^[A-Za-z0-9_-]{43}$/.test(csrf || "") &&
+      thanks.getAttribute("href") === "/reader/" + id + "/thanks") {
+    const action = document.createElement("button");
+    action.type = "button";
+    action.textContent = "Спасибо";
+    const note = document.createElement("span");
+    note.setAttribute("role", "status");
+    thanks.replaceWith(action, note);
+    action.addEventListener("click", async () => {
+      if (action.disabled) return;
+      action.disabled = true;
+      try {
+        const response = await fetch("/reader/" + id + "/thanks", {
+          method: "POST", credentials: "same-origin", mode: "same-origin",
+          cache: "no-store", body: new URLSearchParams({csrf_token: csrf})
+        });
+        const target = new URL(response.url);
+        const done = target.searchParams.get("done");
+        if (!response.ok || !response.redirected || target.origin !== location.origin ||
+            target.pathname !== "/reader/" + id + "/thanks" ||
+            !["added", "repeat"].includes(done)) throw Error();
+        note.textContent = done === "added" ? "Спасибо отправлено" : "Вы уже поблагодарили автора";
+        action.remove();
+      } catch {
+        note.textContent = "Не удалось подтвердить отправку. ";
+        action.replaceWith(thanks);
+        note.after(thanks);
+      }
+    });
+  }
+})();
+
 // S047: map a one-span selection from public Markdown's global UTF-16
 // source offset into the existing canonical block-relative E-12 contract.
 // The PostgreSQL handler verifies the immutable edition and quote again.
@@ -36,6 +77,11 @@
     if (!sel || sel.isCollapsed || sel.rangeCount !== 1) return;
     const range = sel.getRangeAt(0);
     if (!article.contains(range.commonAncestorContainer)) return;
+    // A replacement selection that cannot be mapped must not silently
+    // submit the previous quote.
+    valid = false;
+    quote.value = block.value = startInput.value = endInput.value = "";
+    updateButton();
     const startNode = range.startContainer;
     const endNode = range.endContainer;
     if (startNode.nodeType !== Node.TEXT_NODE || startNode !== endNode) {
@@ -64,6 +110,7 @@
     const relativeStart = start - blocks[index].start;
     const relativeEnd = end - blocks[index].start;
     if (relativeEnd > 100000) return;
+    panel.open = true;
     quote.value = selection;
     block.value = String(index + 1);
     startInput.value = String(relativeStart);

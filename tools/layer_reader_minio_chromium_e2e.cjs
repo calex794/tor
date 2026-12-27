@@ -33,12 +33,7 @@ const scripts = {
   "/assets/layer-reader.mjs":
     fs.readFileSync("crates/web/assets/newboo-layer-reader.mjs"),
 };
-const siteCss = fs.readFileSync("crates/web/assets/site.css");
-const newbooCss = [
-  "newboo-port.css", "newboo-home-carousel.css", "newboo-book-detail.css",
-  "newboo-comments.css", "newboo-support-widget.css",
-  "newboo-layer-storefront.css", "newboo-reader.css", "newboo-cover-picker.css",
-].map(name => fs.readFileSync("crates/web/assets/" + name)).join("\n");
+const {siteCss, newbooCss} = require("./reader_fixture_css.cjs");
 
 function send(reply, code, body, type, extra = {}) {
   reply.writeHead(code, {
@@ -74,6 +69,10 @@ const server = http.createServer(async (req, reply) => {
       send(reply, 200, html, "text/html; charset=utf-8", {
         "content-security-policy": fixture.layer_reader_csp,
       });
+    } else if (req.method === "GET" && url.pathname === "/assets/appearance.js") {
+      assert.equal(url.search, "?reader=1");
+      send(reply, 200, fs.readFileSync("crates/web/assets/newboo-free-reader.js"),
+        "application/javascript; charset=utf-8");
     } else if (req.method === "GET" && scripts[url.pathname]) {
       send(reply, 200, scripts[url.pathname], "application/javascript; charset=utf-8");
     } else if (req.method === "GET" && url.pathname === "/assets/site.css") {
@@ -111,9 +110,10 @@ async function run() {
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
     const response = await page.goto(SITE + "/read/layer/" + chapter);
     assert.equal(response.status(), 200);
-    await page.locator("[data-layer-status]").filter({
-      hasText: "Защищённая загрузка завершена",
-    }).waitFor({ timeout: 20000 });
+    await page.waitForFunction(() =>
+      document.querySelector("[data-layer-status]")?.textContent === "" &&
+      document.querySelector("[data-layer-content]")?.textContent.length > 0,
+      null, { timeout: 20000 });
     const visible = await page.locator("[data-layer-content]").textContent();
     assert(visible.includes(fixture.expected_layer_markdown.split("\n\n")[0]));
     assert.equal(await page.locator("[data-purchase-id]").count(), 0);
@@ -151,17 +151,33 @@ async function run() {
     await page.keyboard.press("Escape");
     assert(!(await toc.evaluate(element => element.open)),
       "Escape must close Layer navigation");
-    await page.close();
+    await require("./reader_surface_contract.cjs")(page, "layer");
+    assert.equal(await page.locator(".chapter-navigation").count(), 0,
+      "unavailable TOC must leave no empty or invented navigation");
+    assert.equal(await page.evaluate(() => sessionStorage.length), 0);
+    await page.locator("#layer-p-1").click();
+    await page.locator("[data-reader-bookmark]").click();
+    assert(await page.evaluate(() => {
+      const key = sessionStorage.key(0);
+      return sessionStorage.length === 1 && /^tor\.layer\.v1\.[a-f0-9]{64}\.\d+$/.test(key) &&
+        sessionStorage.getItem(key) === "1:0";
+    }), "only an opaque scope and numeric offset may persist");
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.reload();
+    await page.waitForFunction(() =>
+      document.querySelector("[data-layer-content]")?.dataset.layerProgressRestored === "1");
+    assert.equal(grantCalls, 2, "resume requires fresh Layer admission");
 
-    // Simulate revocation after the HTML shell was received but before POST.
+    // Keep the tab cursor and revoke admission before the next grant POST.
     access = false;
-    const revoked = await browser.newPage();
-    await revoked.goto(SITE + "/read/layer/" + chapter);
+    const revoked = page;
+    await revoked.reload();
     await revoked.locator("[data-layer-status]").filter({
       hasText: "Доступ к главе недоступен",
     }).waitFor({ timeout: 10000 });
     assert.equal(await revoked.locator("[data-layer-content]").textContent(), "");
-    assert.equal(grantCalls, 2);
+    assert.equal(await revoked.locator("[data-reader-bookmark]").count(), 0);
+    assert.equal(grantCalls, 3);
     assert.equal(unexpectedProgress, 0,
       "Layer must not fabricate a direct purchase to save progress");
     await revoked.close();

@@ -17,6 +17,7 @@ pub struct Effect {
     pub upstream_would_reject: u64,
     pub upstream_scanner_candidates: u64,
     pub upstream_claimed_crawlers: u64,
+    pub upstream_claimed_ai_crawlers: u64,
 }
 
 impl Effect {
@@ -43,6 +44,10 @@ impl Effect {
         add(
             &mut self.upstream_claimed_crawlers,
             u64::from(class == "crawler_claimed"),
+        );
+        add(
+            &mut self.upstream_claimed_ai_crawlers,
+            u64::from(class == "ai_crawler_claimed"),
         );
         add(
             &mut self.upstream_scanner_candidates,

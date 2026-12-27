@@ -406,15 +406,6 @@ export function renderPaidBlocks(container, text, onSave, onImage = null) {
       paragraph.textContent = media ? block.slice(cursor).trim() : block;
       section.append(paragraph);
     }
-    if (onSave) {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = "reader-save-button";
-      button.textContent = "Сохранить место здесь";
-      button.setAttribute("aria-label", "Сохранить после фрагмента " + (index + 1));
-      button.addEventListener("click", () => onSave(index + 1, block.length));
-      section.append(button);
-    }
     container.append(section);
     for (const [frame, id, alt] of mediaFrames) onImage(frame, id, alt);
   });
@@ -595,7 +586,7 @@ export async function savePaidProgressWithReconcile(request, endpoint, lookup, c
     state.revision > command.expected_revision;
   try {
     const saved = await request(endpoint, {
-      method: "PUT",
+      method: "PUT", keepalive: true,
       headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
       body: JSON.stringify(command),
     });
@@ -614,178 +605,17 @@ export async function savePaidProgressWithReconcile(request, endpoint, lookup, c
   return null;
 }
 
-// H/S065: active controls for the standalone NEwBOO reader.
-// Apply only enumerated themes and bounded numbers. Preferences live only
-// in this document; encrypted chapters, keys and settings never reach storage.
-export function installPaidReaderSettings(root) {
-  const panel = root.querySelector("[data-paid-reader-settings]");
-  if (!panel) return;
-  const toggle = root.querySelector("[data-paid-settings-open]");
-  const themeCycle = root.querySelector("[data-paid-theme-cycle]");
-  const dialog = panel.querySelector(".reader-paid__settings-panel");
-  const backdrop = panel.querySelector(".reader-paid__settings-backdrop");
-  const close = dialog?.querySelector("[data-paid-settings-close]");
-  const reset = panel.querySelector("[data-paid-settings-reset]");
-  const font = panel.querySelector("[data-paid-font-scale]");
-  const line = panel.querySelector("[data-paid-line-height]");
-  const width = panel.querySelector("[data-paid-reader-width]");
-  const fontOutput = panel.querySelector("[data-paid-font-output]");
-  const lineOutput = panel.querySelector("[data-paid-line-output]");
-  const widthOutput = panel.querySelector("[data-paid-width-output]");
-  const themes = [...panel.querySelectorAll("[data-paid-theme]")];
-  const fonts = [...panel.querySelectorAll("[data-paid-font-family]")];
-  requireValue(toggle && themeCycle && dialog && backdrop && close && reset &&
-    font && line && width && fontOutput && lineOutput &&
-    themes.length === 3 && fonts.length === 2);
-
-  const boundedValue = (input, min, max, step) => {
-    const number = Number(input.value);
-    requireValue(Number.isInteger(number) && number >= min &&
-      number <= max && (number - min) % step === 0);
-    return number;
-  };
-  const refresh = () => {
-    const scale = boundedValue(font, 80, 140, 5);
-    const spacing = boundedValue(line, 150, 220, 5);
-    const pixels = boundedValue(width, 620, 980, 20);
-    fontOutput.textContent = String(scale) + "%";
-    lineOutput.textContent = (spacing / 100).toFixed(2);
-    widthOutput.textContent = String(pixels) + " px";
-    if (scale === 100) root.style.removeProperty("--paid-font-size");
-    else root.style.setProperty("--paid-font-size", String(scale / 5) + "px");
-    if (spacing === 185) root.style.removeProperty("--paid-line-height");
-    else root.style.setProperty("--paid-line-height", String(spacing / 100));
-    if (pixels === 860) root.style.removeProperty("--paid-reader-width");
-    else root.style.setProperty("--paid-reader-width", String(pixels) + "px");
-  };
-  const selectTheme = (choice) => {
-    requireValue(["system", "light", "sepia", "dark"].includes(choice));
-    if (choice === "system") delete document.body.dataset.paidReaderTheme;
-    else document.body.dataset.paidReaderTheme = choice;
-    for (const button of themes) {
-      button.setAttribute("aria-pressed",
-        String(button.dataset.paidTheme === choice));
-    }
-    const current = {
-      system: "системная", light: "светлая", sepia: "сепия", dark: "тёмная",
-    }[choice];
-    themeCycle.setAttribute("aria-label", "Сменить тему. Сейчас: " + current);
-    themeCycle.title = "Сменить тему. Сейчас: " + current;
-  };
-  // The original NEwBOO dialog offers serif/sans-serif selection. Neither
-  // web fonts nor a network request are required: only trusted CSS stacks.
-  const selectFont = (value) => {
-    requireValue(value === "serif" || value === "sans");
-    if (value === "serif") root.style.removeProperty("--paid-font-family");
-    else root.style.setProperty("--paid-font-family", "Arial, Helvetica, sans-serif");
-    for (const button of fonts) {
-      button.setAttribute("aria-pressed",
-        String(button.dataset.paidFontFamily === value));
-    }
-  };
-  // The original NEwBOO settings are modal. Make the rest of the reader
-  // inert while the panel is open; do not hide any content from the DOM.
-  const backdropTargets = [
-    root.querySelector(".reader-topbar"),
-    ...[...panel.parentElement.children].filter((child) => child !== panel),
-  ].filter(Boolean);
-  let previousInert = [];
-  let previousOverflow = "";
-  const hide = () => {
-    if (panel.hidden) return;
-    panel.hidden = true;
-    for (const [node, wasInert] of previousInert) node.inert = wasInert;
-    previousInert = [];
-    document.body.style.overflow = previousOverflow;
-    toggle.setAttribute("aria-expanded", "false");
-    toggle.focus();
-  };
-  const show = () => {
-    if (!panel.hidden) return;
-    previousOverflow = document.body.style.overflow;
-    previousInert = backdropTargets.map((node) => [node, node.inert]);
-    for (const [node] of previousInert) node.inert = true;
-    panel.hidden = false;
-    document.body.style.overflow = "hidden";
-    toggle.setAttribute("aria-expanded", "true");
-    dialog.focus();
-  };
-  toggle.addEventListener("click", () => {
-    if (panel.hidden) show();
-    else hide();
-  });
-  close.addEventListener("click", hide);
-  backdrop.addEventListener("click", hide);
-  document.addEventListener("keydown", (event) => {
-    if (panel.hidden) return;
-    if (event.key === "Escape") {
-      event.preventDefault();
-      hide();
-      return;
-    }
-    if (event.key !== "Tab") return;
-    const focusable = [...dialog.querySelectorAll(
-      "button:not([disabled]), input:not([disabled]), a[href]",
-    )].filter((node) => node.getClientRects().length > 0);
-    if (!focusable.length) {
-      event.preventDefault();
-      dialog.focus();
-      return;
-    }
-    const first = focusable[0];
-    const last = focusable[focusable.length - 1];
-    const active = document.activeElement;
-    if (event.shiftKey && (active === first || active === dialog ||
-      !dialog.contains(active))) {
-      event.preventDefault();
-      last.focus();
-    } else if (!event.shiftKey && (active === last || !dialog.contains(active))) {
-      event.preventDefault();
-      first.focus();
-    }
-  });
-  for (const input of [font, line, width]) {
-    input.addEventListener("input", refresh);
-  }
-  for (const button of themes) {
-    button.addEventListener("click", () => selectTheme(button.dataset.paidTheme));
-  }
-  for (const button of fonts) {
-    button.addEventListener("click", () => selectFont(button.dataset.paidFontFamily));
-  }
-  // NEwBOO one-tap theme switch: changing a mode updates the same settings
-  // controls. An untouched page still follows the operating system.
-  themeCycle.addEventListener("click", () => {
-    const effective = document.body.dataset.paidReaderTheme ||
-      (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
-    const next = { light: "sepia", sepia: "dark", dark: "light" }[effective];
-    requireValue(next);
-    selectTheme(next);
-  });
-  reset.addEventListener("click", () => {
-    font.value = "100";
-    line.value = "185";
-    width.value = "860";
-    refresh();
-    selectTheme("system");
-    selectFont("serif");
-  });
-  refresh();
-  selectTheme("system");
-  selectFont("serif");
-}
-
 import {installPaidComments} from "./paid-comments.mjs";
 
 // E-12 paid: only after a D-verified S3 grant has decrypted its B-pinned
 // edition. The user explicitly sends a bounded quote; no full body, S3 key
 // or DEK travels in the correction request or is retained in storage.
 export function installPaidIssueReporter(root, article, blocks, chapter, purchase, version, csrf) {
-  const section = document.createElement("section");
+  const section = document.createElement("details");
   section.className = "reader-issues";
   section.setAttribute("data-paid-issues", "");
-  const heading = document.createElement("h2");
-  heading.textContent = "Предложить исправление";
+  const heading = document.createElement("summary");
+  heading.textContent = "Сообщить об ошибке";
   const help = document.createElement("p");
   help.textContent = "Выделите текст в главе. Автор получит только этот фрагмент и предложение.";
   const form = document.createElement("form");
@@ -835,6 +665,9 @@ export function installPaidIssueReporter(root, article, blocks, chapter, purchas
     const selection = window.getSelection();
     if (!selection || selection.isCollapsed || selection.rangeCount !== 1) return;
     const range = selection.getRangeAt(0);
+    if (!article.contains(range.commonAncestorContainer)) return;
+    selectionSource = null;
+    quote.value = "";
     if (range.startContainer.nodeType !== Node.TEXT_NODE ||
         range.endContainer.nodeType !== Node.TEXT_NODE ||
         range.startContainer !== range.endContainer) return;
@@ -857,6 +690,7 @@ export function installPaidIssueReporter(root, article, blocks, chapter, purchas
       selection_end: range.endOffset,
       quote: selected,
     };
+    section.open = true;
     quote.value = selected;
     receipt.textContent = "";
   };
@@ -940,6 +774,78 @@ export function startFlowReading(article, csrf, offer) {
   script.src = "/assets/flow-observations.js?reading=3";
   document.head.append(marker, script);
 }
+// No storage and no grants here. Reuse the purchase-bound writer after
+// a deliberate scroll. Restoring a cursor or opening a dialog is not a read.
+export function watchPaidPosition(article, blocks, stored, save) {
+  const pieces = [...article.querySelectorAll(".reader-piece")];
+  const events = new AbortController();
+  const options = { passive: true, signal: events.signal };
+  let timer = 0, intent = 0, dirty = false;
+  const line = () => window.innerHeight * 0.32;
+  // A rendered image marker changes the text-node offsets. For that block
+  // only, stay at its known start rather than estimating a Markdown offset.
+  const textNode = i => {
+    const node = pieces[i].querySelector(".reader-piece__text")?.firstChild;
+    return node?.nodeType === Node.TEXT_NODE && node.data === blocks[i] ? node : null;
+  };
+  const top = (node, offset) => {
+    const range = document.createRange();
+    range.setStart(node, offset);
+    range.collapse(true);
+    return range.getBoundingClientRect().top;
+  };
+  const restore = () => {
+    if (location.hash || intent || window.scrollY > 15 || !article.isConnected) return;
+    const i = stored.block_id - 1;
+    if (!pieces[i] || !Number.isInteger(stored.char_offset) ||
+        stored.char_offset < 0 || stored.char_offset > blocks[i].length) return;
+    const node = textNode(i);
+    const y = node ? top(node, stored.char_offset) : pieces[i].getBoundingClientRect().top;
+    window.scrollTo({ top: window.scrollY + y - line(), behavior: "instant" });
+    if (article.dataset.layerContent !== undefined) article.dataset.layerProgressRestored = "1";
+    else article.dataset.paidProgressRestored = "1";
+  };
+  if (stored.block_id) requestAnimationFrame(restore);
+  const mark = () => { intent = performance.now() + 1800; };
+  window.addEventListener("wheel", mark, options);
+  window.addEventListener("touchmove", mark, options);
+  window.addEventListener("pointerdown", event => {
+    if (event.clientX >= document.documentElement.clientWidth) mark();
+  }, options);
+  window.addEventListener("keydown", event => {
+    if (["PageDown", "PageUp", "Home", "End", "ArrowDown", "ArrowUp", " "].includes(event.key) &&
+        !event.target.closest?.("input,textarea,select,button,summary,[role=dialog]")) mark();
+  }, options);
+  const flush = () => {
+    clearTimeout(timer);
+    if (!dirty || !article.isConnected || !pieces.length) return;
+    dirty = false;
+    let i = 0, end = pieces.length - 1;
+    while (i < end) {
+      const mid = Math.ceil((i + end) / 2);
+      if (pieces[mid].getBoundingClientRect().top <= line()) i = mid;
+      else end = mid - 1;
+    }
+    const node = textNode(i);
+    let offset = 0, high = node ? Math.min(100000, node.length - 1) : 0;
+    while (offset < high) {
+      const mid = Math.ceil((offset + high) / 2);
+      if (top(node, mid) <= line()) offset = mid;
+      else high = mid - 1;
+    }
+    if (node && offset && /[\uDC00-\uDFFF]/.test(node.data[offset])) offset--;
+    save(i + 1, offset, true);
+  };
+  window.addEventListener("scroll", () => {
+    if (!intent || performance.now() > intent) return;
+    dirty = true;
+    clearTimeout(timer);
+    timer = setTimeout(flush, 1200);
+  }, options);
+  document.addEventListener("visibilitychange", () => { if (document.hidden) flush(); }, options);
+  return () => { flush(); events.abort(); };
+}
+
 export async function startPaidReader(root) {
   const chapter = checkedId(root.dataset.chapterId);
   const purchase = checkedId(root.dataset.purchaseId);
@@ -951,7 +857,7 @@ export async function startPaidReader(root) {
   const resume = root.querySelector("[data-paid-resume]");
   const completion = root.querySelector("[data-paid-completion]");
   requireValue(status && article && resume && completion);
-  status.textContent = "Проверяем покупку и загружаем защищённую версию…";
+  status.textContent = "Загружаем главу…";
   const { versionId, text, plaintextSha256, readingOffer } = root.dataset.paidVerifiedSource === "1"
     ? await loadSelectedPaidText(root, { purchase_id: purchase })
     : await loadLegacyPaidText(root, { purchase_id: purchase });
@@ -961,33 +867,42 @@ export async function startPaidReader(root) {
     chapter_id: chapter, purchase_id: purchase, version_id: versionId,
   });
   const stored = await api(url + "?" + lookup.toString());
+  requireValue(stored.chapter_id === chapter && stored.version_id === versionId &&
+    Number.isSafeInteger(stored.revision) && stored.revision >= 0);
   revision = stored.revision;
   const showPrivateImage = privateImageLoader(
     root, chapter, versionId, purchase, csrf, s3Origin
   );
-  let progressSaving = false;
+  let pending = null, finishing = false, queued = null;
   let progressBlocked = false;
   // The C-owned cursor is monotonic: an identical or older button click must
   // never issue a second CAS PUT and incorrectly block later progress.
   let acknowledgedPlace = stored.block_id == null ? null :
     { blockId: stored.block_id, charOffset: stored.char_offset };
-  const blocks = renderPaidBlocks(article, text, async (blockId, charOffset) => {
-    if (progressSaving || progressBlocked) return;
+  const save = (blockId, charOffset, automatic = false) => {
+    if (finishing || progressBlocked || blockId < 1 || blockId > last + 1) return;
+    // The existing PUT recognizes the exact end of the last nonblank
+    // block as a completion. Reserve that position for the explicit POST.
+    const block = blocks[blockId - 1];
+    charOffset = Math.min(100000, charOffset, block.length - (blockId === last + 1 ? 1 : 0));
+    if (charOffset && /[\uDC00-\uDFFF]/.test(block[charOffset])) charOffset--;
+    if (pending) {
+      queued = [blockId, charOffset, automatic];
+      return;
+    }
     if (acknowledgedPlace &&
         (blockId < acknowledgedPlace.blockId ||
          (blockId === acknowledgedPlace.blockId &&
           charOffset <= acknowledgedPlace.charOffset))) {
-      resume.textContent = "Место уже сохранено здесь или дальше.";
+      if (!automatic) resume.textContent = "Место уже сохранено здесь или дальше.";
       return;
     }
-    progressSaving = true;
-    try {
-      const result = await savePaidProgressWithReconcile(
-        api, url, lookup.toString(), {
-          chapter_id: chapter, purchase_id: purchase, version_id: versionId,
-          block_id: blockId, char_offset: charOffset, expected_revision: revision,
-        }, csrf
-      );
+    pending = savePaidProgressWithReconcile(
+      api, url, lookup.toString(), {
+        chapter_id: chapter, purchase_id: purchase, version_id: versionId,
+        block_id: blockId, char_offset: charOffset, expected_revision: revision,
+      }, csrf
+    ).then(result => {
       if (result) {
         revision = result.revision;
         acknowledgedPlace = { blockId, charOffset };
@@ -997,15 +912,38 @@ export async function startPaidReader(root) {
         progressBlocked = true;
         resume.textContent = "Не удалось подтвердить сохранение. Обновите страницу и проверьте доступ.";
       }
-    } finally {
-      progressSaving = false;
+    }).finally(() => {
+      pending = null;
+      const next = queued;
+      queued = null;
+      if (next) save(...next);
+    });
+  };
+  const blocks = renderPaidBlocks(article, text, save, showPrivateImage);
+  const last = blocks.findLastIndex(block => block.trim());
+  requireValue(last >= 0);
+  const bookmark = document.createElement("button");
+  bookmark.hidden = true;
+  bookmark.type = "button";
+  bookmark.className = "reader-save-button";
+  bookmark.textContent = "Сохранить место здесь";
+  bookmark.setAttribute("data-reader-bookmark", "");
+  bookmark.addEventListener("click", () => {
+    const id = Number(bookmark.dataset.blockIndex);
+    if (Number.isInteger(id) && id > 0 && id <= last + 1) {
+      bookmark.hidden = true;
+      save(id, blocks[id - 1].length);
     }
-  }, showPrivateImage);
+  });
+  article.after(bookmark);
+  const stopTracking = watchPaidPosition(article, blocks, stored, save);
   installPaidIssueReporter(root, article, blocks, chapter, purchase, versionId, csrf);
   void installPaidComments(root, article, blocks, chapter, purchase, versionId, csrf);
   // A BFCache return must ask D again, not resurrect decrypted text and Blob
   // URLs from a previously authorized purchase that may have been refunded.
   window.addEventListener("pagehide", () => {
+    stopTracking();
+    bookmark.remove();
     article.replaceChildren();
     status.textContent = "Защищённая глава закрыта.";
   }, { once: true });
@@ -1018,7 +956,7 @@ export async function startPaidReader(root) {
     anchor.textContent = "К сохранённому месту";
     resume.replaceChildren(anchor);
   } else {
-    resume.textContent = "Место ещё не сохранено.";
+    resume.textContent = "";
   }
   // A bookmark or download is not proof of completion. Only this separate,
   // user-initiated action may request a C completion from a G-sealed anchor.
@@ -1030,9 +968,6 @@ export async function startPaidReader(root) {
   } else if (!capability.available) {
     completion.textContent = "Для этой редакции отметка прочтения пока недоступна.";
   } else {
-    let last = -1;
-    blocks.forEach((block, index) => { if (block.trim()) last = index; });
-    requireValue(last >= 0);
     const button = document.createElement("button");
     button.type = "button";
     button.className = "button reader-paid__finish";
@@ -1043,7 +978,13 @@ export async function startPaidReader(root) {
     button.addEventListener("click", async () => {
       button.disabled = true;
       message.textContent = "Сохраняем прочтение…";
+      finishing = true;
       try {
+        if (pending) await pending;
+        if (progressBlocked) {
+          message.textContent = "Обновите страницу перед отметкой о прочтении.";
+          return;
+        }
         const result = await api(finishUrl, {
           method: "POST",
           headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
@@ -1062,19 +1003,19 @@ export async function startPaidReader(root) {
         completion.append(ranking);
       } catch {
         button.disabled = false;
+        finishing = false;
         message.textContent = "Не удалось отметить главу. Проверьте доступ и повторите.";
       }
     });
     completion.replaceChildren(button, message);
   }
-  status.textContent = "Оплаченная версия " + versionId + " · Защищённая загрузка завершена";
+  status.textContent = "";
   startFlowReading(article, csrf, readingOffer);
 }
 
 if (typeof document !== "undefined") {
   const root = document.querySelector("[data-paid-chapter-reader]");
   if (root) {
-    installPaidReaderSettings(root);
     startPaidReader(root).catch(() => {
       const status = root.querySelector("[data-paid-status]");
       if (status) status.textContent = "Не удалось открыть главу. Проверьте доступ и повторите попытку.";
