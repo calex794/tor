@@ -116,9 +116,13 @@ async function verify(browser, origin, viewport, traffic) {
       document.querySelector("[data-layer-content]")?.textContent.length > 0);
     assert.equal(await page.locator("[data-layer-content]").innerText(), fixtureText);
     assert.equal(await page.locator('meta[name="tor-reading-offer"]').count(), 0);
-    const nav = page.locator(".chapter-navigation");
+    const nav = page.locator('[data-reader-nav="bottom"]');
     await nav.locator('[rel="next"]').waitFor();
-    assert.equal(await nav.count(), 1);
+    assert.equal(await page.locator(".chapter-navigation").count(), 2);
+    const top = page.locator('[data-reader-nav="top"]');
+    assert(await top.evaluate(node => node.nextElementSibling.matches("[data-layer-content]")));
+    assert.equal(await top.locator('[rel="prev"]').getAttribute("href"), "/read/layer/free/22");
+    assert.equal(await top.locator('[rel="next"]').getAttribute("href"), "/read/layer/44");
     assert.equal(await nav.locator('[rel="prev"]').getAttribute("href"), "/read/layer/free/22");
     assert.equal(await nav.locator('[rel="next"]').getAttribute("href"), "/read/layer/44");
     assert(await nav.evaluate(node => node.previousElementSibling.matches("[data-layer-content]")));

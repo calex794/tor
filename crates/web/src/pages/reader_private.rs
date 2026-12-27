@@ -135,7 +135,7 @@ pub(crate) fn private_reader_with_transport(
                 <input type="hidden" name="block_index" value="{block_index}">
                 <input type="hidden" name="char_offset" value="{char_offset}">
                 <input type="hidden" name="expected_revision" value="{expected_revision}">
-                <button type="submit" class="ui-button ui-button--primary">Глава прочитана</button>
+                <button type="submit" class="reader-finish">Глава прочитана</button>
               </form>
             </div>"#,
                 csrf = escape_html(csrf),
@@ -229,7 +229,7 @@ pub(crate) fn private_reader_with_transport(
     };
     let saved_link = match saved {
         SavedPlaceState::Current(p) if s3 || valid_text_place(p, &blocks).is_ok() => format!(
-            r##"<a class="reader-resume__link" href="#p-{}">Перейти к сохранённому месту</a>"##,
+            r##"<noscript><a class="reader-resume__link" href="#p-{}">Перейти к сохранённому месту</a></noscript>"##,
             p.block_index
         ),
         SavedPlaceState::PreviousVersion => concat!(
@@ -241,25 +241,19 @@ pub(crate) fn private_reader_with_transport(
     };
     let prev = chapter
         .previous_chapter_id
-        .map(|id| format!(r#"<a rel="prev" href="/read/{id}">Предыдущая глава</a>"#))
+        .map(|id| format!(r#"<a rel="prev" href="/read/{id}" aria-label="Предыдущая глава">Предыдущая</a>"#))
         .unwrap_or_default();
     let next = chapter
         .next_chapter_id
         .map(|id| {
             if chapter.next_chapter_is_paid {
-                format!(r#"<a rel="next" href="/reader/{id}">Следующая глава — платная</a>"#)
+                format!(r#"<a rel="next" href="/reader/{id}" aria-label="Следующая глава — платная">Следующая</a>"#)
             } else {
-                format!(r#"<a rel="next" href="/read/{id}">Следующая глава</a>"#)
+                format!(r#"<a rel="next" href="/read/{id}" aria-label="Следующая глава">Следующая</a>"#)
             }
         })
         .unwrap_or_default();
-    let navigation = if prev.is_empty() && next.is_empty() {
-        String::new()
-    } else {
-        format!(
-            r#"<nav class="chapter-navigation" aria-label="Переход между главами">{prev}{next}</nav>"#
-        )
-    };
+    let (top_nav, navigation) = reader_shell::navigation(&prev, &next, false);
     let controls =
         reader_shell::free_controls(chapter.book_id, Some(chapter_id), &chapter.book_title);
     let issue_open = if issue_feedback.is_empty() {
@@ -280,6 +274,7 @@ pub(crate) fn private_reader_with_transport(
                   <h1 class="reader-page__title" id="reader-title">{chapter_title}</h1>
                   <div class="reader-resume" role="status">{saved_link}</div>
                 </div>
+                {top_nav}
                 <article {s3_attributes} class="chapter-content reader-private__content reader-markdown" aria-label="Текст главы">
                     {sections}
                 </article>

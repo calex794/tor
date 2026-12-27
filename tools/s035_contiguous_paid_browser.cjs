@@ -304,10 +304,9 @@ async function testViewport(browser, buyer, viewport) {
       const resumedGrant = await grant;
       assert.equal(resumedGrant.status(), 200);
       assert.equal((await resumedGrant.json()).version_id, String(chapter.version));
-      const resume = page.locator('[data-paid-resume] a[href="#p-1"]');
-      await resume.waitFor();
-      await resume.click();
-      assert.equal(new URL(page.url()).hash, "#p-1");
+      await page.locator('[data-paid-progress-restored="1"]').waitFor();
+      assert.equal(await page.locator('[data-paid-resume] a').count(), 0);
+      assert.equal(new URL(page.url()).hash, "");
       const text = await page.locator("[data-paid-content]").innerText();
       assert(text.includes(contentMarkers[1]));
       assert(!text.includes(newText));

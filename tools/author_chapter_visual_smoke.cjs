@@ -1159,7 +1159,7 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
           viewport + ': reader lost saved place after logout and login');
         await resume.click();
         await reader.waitForURL(base + '/read/' + chapterId + '#p-1');
-        assert(await reader.getByRole('link', { name: 'Перейти к сохранённому месту' }).isVisible(),
+        assert(await reader.locator('#p-1:target').count() === 1 && await reader.locator('.reader-resume__link').count() === 0,
           viewport + ': saved anchor not available after return');
         assert(await reader.getByText('PUBLIC B06 new').isVisible(),
           viewport + ': resumed reader text differs from author publication');

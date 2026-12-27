@@ -225,7 +225,7 @@
 // renderer owns the form or purchase callback. This hook only picks a block.
 (() => {
   "use strict";
-  const article = document.querySelector("[data-free-piece-offsets], [data-paid-content], [data-layer-content]");
+  const article = document.querySelector("[data-free-piece-offsets], [data-paid-content], [data-layer-content], [data-free-private-revision]");
   if (!article) return;
   const root = article.closest("[data-free-reader], [data-paid-chapter-reader], [data-layer-chapter-reader]");
   if (!root) return;
@@ -263,7 +263,14 @@
     close();
     if (!article.contains(event.target) || event.target.closest("a, button, summary, input, textarea") ||
         !window.getSelection()?.isCollapsed) return;
-    show(event.target.closest(".reader-piece"), false);
+    const span = event.target.closest("span[data-md-start]");
+    if (span && article.dataset?.freePrivateRevision !== undefined) {
+      const starts = (article.dataset.freeProgressBlocks || "").split(",");
+      const index = starts.findLastIndex(entry => Number(entry.split(":")[0]) <= Number(span.dataset.mdStart));
+      show(article.querySelector("#p-" + (index + 1)), false);
+    } else {
+      show(event.target.closest(".reader-piece"), false);
+    }
   });
   document.addEventListener("keydown", event => {
     if (event.key === "Escape" && control()?.contains(event.target)) {
@@ -271,7 +278,7 @@
     }
     if (event.key === "Escape") close();
     if (event.key !== "Enter" || event.target !== article || event.repeat) return;
-    const pieces = article.querySelectorAll(".reader-piece");
+    const pieces = article.querySelectorAll(article.dataset?.freePrivateRevision !== undefined ? 'span[id^="p-"]' : ".reader-piece");
     if (!pieces.length) return;
     const y = window.innerHeight * 0.32;
     let low = 0, high = pieces.length - 1;

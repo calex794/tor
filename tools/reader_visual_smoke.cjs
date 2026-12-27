@@ -1142,7 +1142,7 @@ async function inspect(page, name, where) {
       checkpoint = reportPhase('private_library', name, checkpoint);
       await page.locator('#continue-reading').getByRole('link', { name: 'Продолжить', exact: true }).click();
       await page.waitForURL('**/read/101#p-1');
-      assert(await page.getByRole('link', { name: 'Перейти к сохранённому месту' }).isVisible(), name + ': resume target missing');
+      assert(await page.locator('#p-1:target').count() === 1 && await page.locator('.reader-resume__link').count() === 0, name + ': resume target missing');
 
       // F-05: real browser, no script required in the reader itself.
       // Saving an ordinary paragraph must not mint a completion or a ranking.
@@ -1150,17 +1150,39 @@ async function inspect(page, name, where) {
       assert(await page.getByText('Пока нет книг для сравнения').isVisible(),
         name + ': saved position incorrectly counted as completed chapter');
       await timedGoto(page, base + '/read/101');
-      const completeButton = page.getByRole('button', { name: 'Глава прочитана' });
-      assert(await completeButton.isVisible(), name + ': explicit finish button missing');
-      assert(await page.locator('form[action="/read/101/complete"]').count() === 1,
-        name + ': exactly one completion form should exist');
+      await page.locator('[data-free-progress-ready="1"]').waitFor();
+      const bottomNext = page.locator('[data-reader-nav="bottom"] a[rel="next"]');
+      const topNext = page.locator('[data-reader-nav="top"] a[rel="next"]');
+      const nextHref = await bottomNext.getAttribute('href');
+      assert(nextHref && await topNext.getAttribute('href') === nextHref);
+      assert(await page.locator('form[action="/read/101/complete"]').count() === 1);
+      assert(await page.locator('.reader-complete form').isHidden());
       await inspect(page, name, 'complete-action');
-      const completionPost = page.waitForResponse(response =>
-        response.url().endsWith('/read/101/complete') && response.request().method() === 'POST'
-      );
-      await completeButton.click();
-      assert((await completionPost).status() === 303, name + ': authenticated finish must redirect');
-      await page.waitForURL('**/read/101#continuation');
+      let posts = 0;
+      const isCompletion = r => r.url().endsWith('/read/101/complete') && r.method() === 'POST';
+      page.on('request', r => { if (isCompletion(r)) posts++; });
+      // Keep the paid neighbour out of this free-account test.
+      const target = new URL(nextHref, base).href;
+      const stopAtBoundary = route => route.fulfill({ status: 204 });
+      await page.route(target, stopAtBoundary);
+      await Promise.all([page.waitForRequest(target), topNext.click()]);
+      await bottomNext.scrollIntoViewIfNeeded();
+      assert.equal(posts, 0, 'top link or scroll confirmed a read');
+      await page.route('**/read/101/complete', route => route.abort(), {times: 1});
+      await bottomNext.click();
+      await page.locator('[data-free-progress-notice]').filter({hasText:'Не удалось подтвердить прочтение'}).waitFor();
+      assert.equal(posts, 1);
+      assert.equal(new URL(page.url()).pathname, '/read/101');
+      await timedGoto(page, base + '/read/101');
+      await page.locator('[data-free-progress-ready="1"]').waitFor();
+      const completionPost = page.waitForResponse(r => isCompletion(r.request()));
+      const nextRequest = page.waitForRequest(target);
+      await bottomNext.click();
+      assert.equal((await completionPost).status(), 204);
+      await nextRequest;
+      assert.equal(posts, 2, 'successful click issued duplicate requests');
+      await page.unroute(target, stopAtBoundary);
+      await timedGoto(page, base + '/read/101');
       assert(await page.getByText('Глава уже отмечена прочитанной').isVisible(),
         name + ': completed reading must return to the same chapter');
       // Rankings are still available, but completion must not force the

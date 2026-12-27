@@ -48,3 +48,20 @@ pub(super) fn free_controls(book: u64, chapter: Option<u64>, title: &str) -> Str
         )
         .replace("<!--BOOK_TITLE-->", &escape_html(title))
 }
+
+/// Repeat exactly the same server-authorized adjacent destinations. A missing
+/// neighbour leaves its grid track vacant. Only the bottom can complete a read.
+pub(super) fn navigation(previous: &str, next: &str, paid: bool) -> (String, String) {
+    if previous.is_empty() && next.is_empty() {
+        return (String::new(), String::new());
+    }
+    let marker = if paid { " data-paid-chapter-nav" } else { "" };
+    (
+        format!(
+            r#"<nav class="chapter-navigation" data-reader-nav="top" aria-label="Главы над текстом">{previous}{next}</nav>"#
+        ),
+        format!(
+            r#"<nav class="chapter-navigation" data-reader-nav="bottom"{marker} aria-label="Главы под текстом">{previous}{next}</nav>"#
+        ),
+    )
+}

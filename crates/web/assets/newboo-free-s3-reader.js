@@ -166,7 +166,7 @@
       input.name = name; input.value = String(value); form.append(input);
     }
     button.type = "submit"; button.textContent = "Глава прочитана"; form.append(button);
-    button.className = "ui-button ui-button--primary";
+    button.className = "reader-finish";
     // Bind this form to the same CAS owner as /read. Never fetch a newer
     // revision at submit time: it might belong to a different device.
     const wrap = document.createElement("div");

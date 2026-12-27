@@ -27,7 +27,8 @@
     el => el.firstChild?.nodeType === Node.TEXT_NODE &&
       /^\d+$/.test(el.dataset.mdStart || "")
   );
-  if (!spans.length) return;
+  if (!spans.length || article.dataset.freeProgressBound) return;
+  article.dataset.freeProgressBound = "1";
   // The account renderer calls Markdown once per block. Keep those local
   // anchors intact for quote reports. S3 and the public renderer are global.
   const localOffsets = article.dataset.freePieceOffsets === "1";
@@ -71,9 +72,15 @@
     if (revisionField) revisionField.value = String(value);
   };
 
-  const announce = message => {
+  let noticeTimer;
+  const announce = (message, transient = false) => {
     if (!notice) return;
+    window.clearTimeout(noticeTimer);
     notice.hidden = false;
+    if (transient) {
+      noticeTimer = window.setTimeout(() => { notice.hidden = true; }, 2500);
+      noticeTimer?.unref?.();
+    }
     notice.textContent = message;
   };
   const sourcePosition = span => {
@@ -176,18 +183,19 @@
           !validPlace(place) || !samePlace(place, attempted)) return false;
       setRevision(state.revision);
       saved = place;
-      announce("Место чтения подтверждено после восстановления связи.");
+      announce("Место чтения подтверждено после восстановления связи.", true);
       return true;
     } catch {
       return false;
     }
   };
 
-  const save = async () => {
+  let afterSave = null;
+  const save = async (manualPlace = null) => {
     // A GET and a pagehide alone are not evidence of having read this chapter.
-    if (!enabled || !hasScrolled || blocked || finishing || saving || !dirty) return;
+    if (!enabled || blocked || finishing || saving || (!manualPlace && (!hasScrolled || !dirty))) return;
     dirty = false;
-    const place = currentPlace();
+    const place = manualPlace || currentPlace();
     if (!validPlace(place) || samePlace(place, saved)) return;
     saving = true;
     const beforeRevision = revision;
@@ -211,7 +219,7 @@
             result.revision <= beforeRevision) throw new Error("invalid revision");
         setRevision(result.revision);
         saved = place;
-        if (accountReader) announce("Место чтения сохранено.");
+        announce("Место чтения сохранено.", true);
       } else if (response.status === 409 || response.status >= 500) {
         if (await reconcile(place, beforeRevision)) return;
         blocked = true; // Never overwrite a new cursor with stale revision.
@@ -228,6 +236,8 @@
       announce("Не удалось подтвердить сохранение. Проверьте соединение и обновите страницу.");
     } finally {
       saving = false;
+      afterSave?.();
+      afterSave = null;
       if (deferredFinish && !blocked) {
         deferredFinish = false;
         finishForm.requestSubmit();
@@ -248,6 +258,68 @@
       if (blocked) announce("Обновите страницу перед отметкой о прочтении.");
     }
   });
+  // Keep the native form for the last chapter, no JS and retry after
+  // errors. Only a primary activation of the visible lower link opts in.
+  const next = finishForm && article.closest?.("[data-free-reader]")
+    ?.querySelector('[data-reader-nav="bottom"] a[rel="next"]');
+  if (next && finishForm.getAttribute("action") === "/read/" + chapterId + "/complete") {
+    finishForm.hidden = true;
+    next.addEventListener("click", async event => {
+      if (!event.isTrusted || event.defaultPrevented || event.button !== 0 ||
+          event.metaKey || event.shiftKey || event.ctrlKey || event.altKey ||
+          article.getBoundingClientRect().bottom > window.innerHeight + 1 ||
+          next.getBoundingClientRect().top >= window.innerHeight) return;
+      event.preventDefault();
+      if (finishing) return;
+      if (!enabled || blocked) {
+        announce("Не удалось проверить место чтения. Обновите страницу или перейдите через верхнюю ссылку.");
+        return;
+      }
+      finishing = true;
+      window.clearTimeout(saveTimer);
+      if (saving) await new Promise(resolve => { afterSave = resolve; });
+      if (blocked) {
+        announce("Обновите страницу перед отметкой о прочтении.");
+        return;
+      }
+      try {
+        const response = await fetch(finishForm.action, {
+          method: "POST", mode: "same-origin", credentials: "same-origin",
+          cache: "no-store", redirect: "error", headers: { "X-Reader-Navigation": "next" },
+          body: new URLSearchParams(new FormData(finishForm))
+        });
+        if (response.status !== 204) throw Error("unconfirmed completion");
+        window.location.assign(next.href);
+      } catch {
+        // An ambiguous POST may already have committed. Refresh its CAS
+        // state before retrying instead of submitting another event.
+        blocked = true;
+        finishing = false;
+        announce("Не удалось подтвердить прочтение. Обновите страницу или перейдите через верхнюю ссылку.");
+      }
+    });
+  }
+  // S3 renders one stream of source spans, without SSR .reader-piece wrappers.
+  // Route its fallback through the same revision owner as automatic saves.
+  if (accountReader && !localOffsets && article.closest?.("[data-free-reader]")) {
+    const button = document.createElement("button");
+    button.hidden = true;
+    button.type = "button";
+    button.className = "reader-save-button";
+    button.setAttribute("data-reader-bookmark", "");
+    button.textContent = "Сохранить место здесь";
+    button.addEventListener("click", () => {
+      button.hidden = true;
+      const block_id = Number(button.dataset.blockIndex);
+      if (!validPlace({block_id, char_offset: 0})) return;
+      if (!enabled || blocked || saving) {
+        announce("Сейчас нельзя сохранить закладку. Повторите после проверки позиции.");
+        return;
+      }
+      void save({block_id, char_offset: 0});
+    });
+    article.after(button);
+  }
   const captureIntent = () => { intentUntil = performance.now() + 1800; };
   if (accountReader) {
     window.addEventListener("pointerdown", event => {

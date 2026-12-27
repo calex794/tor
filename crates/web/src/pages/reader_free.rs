@@ -138,16 +138,16 @@ pub(crate) fn reader_with_public_transport(
     };
     let previous = chapter
         .previous_chapter_id
-        .map(|id| format!("<a rel=\"prev\" href=\"/reader/{id}\">Предыдущая глава</a>"))
+        .map(|id| format!("<a rel=\"prev\" href=\"/reader/{id}\" aria-label=\"Предыдущая глава\">Предыдущая</a>"))
         .unwrap_or_default();
     use tor_reading::services::PublicContinuation;
     let (next, continuation_status) = match chapter.continuation() {
         PublicContinuation::ReadNow(id) => (
-            format!("<a rel=\"next\" href=\"/reader/{id}\">Следующая глава</a>"),
+            format!("<a rel=\"next\" href=\"/reader/{id}\" aria-label=\"Следующая глава\">Следующая</a>"),
             "",
         ),
         PublicContinuation::NeedsAccess(id) => (
-            format!("<a rel=\"next\" href=\"/reader/{id}\">Следующая глава — платная</a>"),
+            format!("<a rel=\"next\" href=\"/reader/{id}\" aria-label=\"Следующая глава — платная\">Следующая</a>"),
             "<p class=\"reader-next-state\">Следующая глава опубликована. Для чтения может потребоваться покупка.</p>",
         ),
         PublicContinuation::WaitingForRelease => (
@@ -174,11 +174,7 @@ pub(crate) fn reader_with_public_transport(
         String::new()
     };
     let continuation_status = format!("{continuation_status}{return_to_reading}");
-    let navigation = if previous.is_empty() && next.is_empty() {
-        String::new()
-    } else {
-        format!("<nav class=\"chapter-navigation\" aria-label=\"Переход между главами\">{previous}{next}</nav>")
-    };
+    let (top_nav, navigation) = reader_shell::navigation(&previous, &next, false);
     let thanks_link = chapter_id
         .map(|id| format!("<p class=\"reader-page__thanks\"><a class=\"text-link\" href=\"/reader/{id}/thanks\">Спасибо</a></p>"))
         .unwrap_or_default();
@@ -233,6 +229,7 @@ pub(crate) fn reader_with_public_transport(
         .replace("<!--FREE_CHAPTER_COMMENTS-->", &discussion)
         .replace("<!--CHAPTER_TITLE-->", &escape_html(&chapter.chapter_title))
         .replace("<!--FREE_PROGRESS_ATTRS-->", &progress.attributes)
+        .replace("<!--CHAPTER_NAVIGATION_TOP-->", &top_nav)
         .replace("<!--CHAPTER_NAVIGATION-->", &navigation)
         .replace("<!--CONTINUATION_STATUS-->", &continuation_status)
         .replace("<!--CHAPTER_THANKS_LINK-->", &thanks_link)

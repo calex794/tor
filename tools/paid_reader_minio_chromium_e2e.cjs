@@ -332,20 +332,12 @@ async function run() {
             "?purchase_id=" + fixture.toc_second_purchase_id,
             device + ": next must point to the pinned paid V1 purchase");
           assert.equal(await next.getAttribute("rel"), "next");
-          assert.equal(await previous.getAttribute("aria-disabled"), "true",
-            device + ": do not invent a previous purchase");
-          assert.equal(await next.getAttribute("aria-label"), "Следующая глава",
-            device + ": accessible next label differs from NEwBOO");
-          assert.equal(await previous.getAttribute("aria-label"), "Предыдущая глава",
-            device + ": accessible previous label differs from NEwBOO");
-          assert.equal(await next.locator(".reader-paid__nav-direction").textContent(),
-            "→ Дальше", device + ": original NEwBOO action wording lost");
-          assert.equal(await previous.locator(".reader-paid__nav-direction").textContent(),
-            "← Назад", device + ": original NEwBOO action wording lost");
-          assert.equal(await previous.locator("a").count(), 0,
-            device + ": disabled previous must not link to a locked chapter");
-          assert((await next.textContent()).includes("Вторая купленная глава"),
-            device + ": next card has wrong real chapter title");
+          assert.equal(await previous.count(), 0, "no invented previous purchase");
+          assert.equal(await next.getAttribute("aria-label"), "Следующая глава");
+          assert.equal(await next.textContent(), "Следующая");
+          assert((await next.getAttribute("title")).includes("Вторая купленная глава"));
+          const upper = page.locator('[data-reader-nav="top"] a[rel="next"]');
+          assert.equal(await upper.getAttribute("href"), await next.getAttribute("href"));
         }
         const discussion = page.locator("#paid-chapter-comments");
         assert(await discussion.evaluate(section =>
@@ -402,28 +394,14 @@ async function run() {
         await footerToc.locator("[data-paid-toc-close]").click();
         assert(!(await footerToc.evaluate((element) => element.open)),
           device + ": footer TOC does not close");
-        const navStyles = await navigation.evaluate((element) => {
+        assert(await navigation.evaluate(element => {
           const next = element.querySelector("[data-paid-nav-next]");
-          const prev = element.querySelector("[data-paid-nav-prev]");
-          return {
-            columns: getComputedStyle(element).gridTemplateColumns.split(" ").length,
-            nextBorder: getComputedStyle(next).borderStyle,
-            disabledBorder: getComputedStyle(prev).borderStyle,
-            width: element.getBoundingClientRect().width,
-            viewport: document.documentElement.clientWidth,
-            minHeight: Number.parseFloat(getComputedStyle(next).minHeight),
-            gap: Number.parseFloat(getComputedStyle(element).columnGap),
-            nameClamp: getComputedStyle(next.querySelector(".reader-paid__nav-name"))
-              .webkitLineClamp,
-          };
-        });
-        assert(navStyles.columns === 2 && navStyles.nextBorder === "solid" &&
-          navStyles.disabledBorder === "dashed" &&
-          navStyles.width <= navStyles.viewport &&
-          navStyles.minHeight >= 44 && navStyles.minHeight <= 90 &&
-          navStyles.gap >= 8 && navStyles.gap <= 12 &&
-          navStyles.nameClamp === "2",
-          device + ": NEwBOO previous/next card design regression");
+          const frame = element.getBoundingClientRect();
+          const rect = next.getBoundingClientRect();
+          const gap = parseFloat(getComputedStyle(element).columnGap);
+          return rect.height >= 44 && gap >= 8 && rect.left > frame.left + frame.width / 2 &&
+            Math.abs(frame.right - rect.right) < 1 && Math.abs(2 * rect.width + gap - frame.width) < 1;
+        }), device + ": first chapter must keep the right half for the next purchase");
         if (manualVisualReviewEnabled()) await page.screenshot({
           path: path.join(screenshotRoot, "s065-reader-prev-next-" + device + ".png"),
           fullPage: true, mask: [page.locator("[data-paid-content] .reader-piece__text")],
@@ -826,12 +804,9 @@ async function run() {
           assert(await page.locator("[data-paid-resume]").isHidden(),
             "first paid session unexpectedly had saved progress");
         } else {
-          const resumeAnchor = page.locator('[data-paid-resume] a[href="#p-1"]');
-          assert(await resumeAnchor.isVisible(),
-            "second independent paid browser did not restore the V1 cursor");
-          await resumeAnchor.click();
-          assert.equal(new URL(page.url()).hash, "#p-1",
-            "resumed link must target the exact purchased V1 block");
+          await page.locator('[data-paid-progress-restored="1"]').waitFor();
+          assert.equal(await page.locator("[data-paid-resume] a").count(), 0);
+          assert.equal(new URL(page.url()).hash, "");
         }
         const blockIndex = device === "desktop" ? 1 : 2;
         await page.locator("#p-" + blockIndex).click();
@@ -863,13 +838,18 @@ async function run() {
           assert.equal(progressPuts, putCount, "older paid cursor issued a regressive PUT");
         }
         const section = page.locator("[data-paid-completion]");
-        assert(await section.isVisible(), device + ": missing completion UI");
         if (device === "desktop") {
-          await page.getByRole("button", { name: "Глава прочитана" }).click();
-          await section.getByText("Глава отмечена прочитанной.", { exact: false })
-            .waitFor({ timeout: 10000 });
-          assert.equal(completionPosts, 1, "only explicit click completes a chapter");
-          assert.equal(await section.locator('a[href="/me/rankings"]').count(), 1);
+          const next = navigation.locator("[data-paid-nav-next]");
+          const url = new URL(await next.getAttribute("href"), SITE).href;
+          await page.route(url, route => route.fulfill({status: 204}));
+          await Promise.all([page.waitForRequest(url), page.locator('[data-reader-nav="top"] a[rel="next"]').click()]);
+          assert.equal(completionPosts, 0);
+          await page.route("**/progress/purchased/complete", route => route.abort(), { times: 1 });
+          await next.click();
+          await section.getByText("Не удалось отметить главу", { exact: false }).waitFor();
+          assert.equal(completionPosts, 0);
+          await Promise.all([page.waitForRequest(url), next.click()]);
+          assert.equal(completionPosts, 1, "only explicit lower next completes a chapter");
         } else {
           await section.getByText("Глава уже отмечена прочитанной.").waitFor();
           assert.equal(await page.getByRole("button", { name: "Глава прочитана" }).count(), 0);

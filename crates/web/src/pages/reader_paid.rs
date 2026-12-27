@@ -113,56 +113,34 @@ fn paid_book_toc(edition: &ReadablePurchase, toc: &MixedBookToc) -> String {
 /// Render only a verified edition or a separately public free chapter.
 /// Unpurchased paid neighbours are visible metadata, never navigable grants.
 fn paid_nav_item(chapter: Option<&MixedTocChapter>, previous: bool) -> String {
-    let (direction, accessible, arrow, rel) = if previous {
-        ("Назад", "Предыдущая глава", "←", "prev")
-    } else {
-        ("Дальше", "Следующая глава", "→", "next")
-    };
-    let state = if previous { "prev" } else { "next" };
     let Some(chapter) = chapter else {
-        return format!(
-            "<span class=\"reader-paid__nav-card reader-paid__nav-card--disabled\" data-paid-nav-{state} aria-disabled=\"true\" aria-label=\"{accessible}\">
-                <span class=\"reader-paid__nav-direction\">{arrow} {direction}</span>
-                <span class=\"reader-paid__nav-name\">Нет доступной главы</span>
-             </span>"
-        );
+        return String::new();
+    };
+    let (label, rel) = if previous {
+        ("Предыдущая", "prev")
+    } else {
+        ("Следующая", "next")
     };
     let title = escape_html(&chapter.title);
-    let label = format!("Глава {}. {title}", chapter.chapter_no);
-    let (href, badge) = match chapter.access {
-        MixedTocAccess::Purchased { purchase_id, .. } => (
-            Some(format!(
-                "/read/paid/{}?purchase_id={purchase_id}",
-                chapter.chapter_id
-            )),
-            "Куплено",
+    let href = match chapter.access {
+        MixedTocAccess::Purchased { purchase_id, .. } => format!(
+            "/read/paid/{}?purchase_id={purchase_id}",
+            chapter.chapter_id
         ),
-        MixedTocAccess::PublicFree => {
-            (Some(format!("/reader/{}", chapter.chapter_id)), "Бесплатно")
+        MixedTocAccess::PublicFree => format!("/reader/{}", chapter.chapter_id),
+        MixedTocAccess::Locked { .. } => {
+            return format!(
+                r#"<span data-paid-nav-{rel} aria-disabled="true" aria-label="{label} глава — не куплена">Не куплено</span>"#
+            );
         }
-        MixedTocAccess::Locked { .. } => (None, "Не куплено"),
     };
-    match href {
-        Some(href) => format!(
-            "<a class=\"reader-paid__nav-card reader-paid__nav-card--active\" data-paid-nav-{state} rel=\"{rel}\" href=\"{href}\" aria-label=\"{accessible}\">
-                <span class=\"reader-paid__nav-direction\">{arrow} {direction}</span>
-                <span class=\"reader-paid__nav-name\">{label}</span>
-                <span class=\"reader-paid__nav-badge\">{badge}</span>
-             </a>"
-        ),
-        None => format!(
-            "<span class=\"reader-paid__nav-card reader-paid__nav-card--locked\" data-paid-nav-{state} aria-disabled=\"true\" aria-label=\"{accessible} — глава не куплена\">
-                <span class=\"reader-paid__nav-direction\">{arrow} {direction}</span>
-                <span class=\"reader-paid__nav-name\">{label}</span>
-                <span class=\"reader-paid__nav-badge\">{badge}</span>
-             </span>"
-        ),
-    }
+    format!(
+        r#"<a data-paid-nav-{rel} rel="{rel}" href="{href}" aria-label="{label} глава" title="{title}">{label}</a>"#
+    )
 }
 
-/// Render adjacent actions once, after the chapter. Do not jump over
-/// a locked public chapter or fabricate purchases from progress/bookmarks.
-fn paid_chapter_nav(edition: &ReadablePurchase, toc: &MixedBookToc) -> String {
+/// Never skip a locked chapter or infer a purchase from a bookmark.
+fn paid_chapter_nav(edition: &ReadablePurchase, toc: &MixedBookToc) -> (String, String) {
     let Some(index) = toc.chapters.iter().position(|item| {
         item.chapter_id == edition.chapter_id
             && matches!(
@@ -171,17 +149,14 @@ fn paid_chapter_nav(edition: &ReadablePurchase, toc: &MixedBookToc) -> String {
                 if purchase_id == edition.purchase_id && version_id == edition.version_id
             )
     }) else {
-        return String::new();
+        return (String::new(), String::new());
     };
     let previous = index.checked_sub(1).and_then(|n| toc.chapters.get(n));
     let next = toc.chapters.get(index + 1);
-    if previous.is_none() && next.is_none() {
-        return String::new();
-    }
-    format!(
-        r#"<nav class="reader-paid__chapter-nav" data-paid-chapter-nav aria-label="Переход между главами">{}{}</nav>"#,
-        paid_nav_item(previous, true),
-        paid_nav_item(next, false)
+    super::reader_shell::navigation(
+        &paid_nav_item(previous, true),
+        &paid_nav_item(next, false),
+        true,
     )
 }
 
@@ -197,6 +172,7 @@ pub fn paid_reader_shell(
     let book = escape_html(&edition.book_title);
     let chapter = escape_html(&edition.chapter_title);
     let chapter_label = format!("Глава {}. {chapter}", edition.chapter_no);
+    let (top_nav, bottom_nav) = paid_chapter_nav(edition, toc);
     let body = format!(
         r#"<section class="section reader-page reader-private reader-paid" data-paid-chapter-reader
              data-chapter-id="{chapter_id}" data-purchase-id="{purchase_id}" data-csrf-token="{csrf}"
@@ -219,6 +195,7 @@ pub fn paid_reader_shell(
                </p>
              </div>
              <div class="reader-resume" data-paid-resume aria-live="polite"></div>
+             {top_nav}
              <article class="chapter-content reader-markdown reader-paid__content"
                  data-paid-content aria-label="Текст купленной главы"></article>
              <div class="reader-resume reader-paid__completion" data-paid-completion
@@ -235,7 +212,6 @@ pub fn paid_reader_shell(
         chapter_label = chapter_label,
         book_id = edition.book_id,
         toc_menu = paid_book_toc(edition, toc),
-        bottom_nav = paid_chapter_nav(edition, toc),
     );
     super::reader_shell::render(
         &format!("{} — {}", edition.chapter_title, edition.book_title),
@@ -322,7 +298,8 @@ mod tests {
         assert!(html.contains("100 ближайших"));
         assert!(!html.contains("ciphertext_url"));
         // Current bought chapter 2: prior free chapter 1 and next bought V1.
-        let nav = paid_chapter_nav(&edition, &toc);
+        let (top, nav) = paid_chapter_nav(&edition, &toc);
+        assert!(top.contains("rel=\"next\" href=\"/read/paid/24?purchase_id=32\""));
         assert!(nav.contains("rel=\"prev\" href=\"/reader/21\""));
         assert!(nav.contains("rel=\"next\" href=\"/read/paid/24?purchase_id=32\""));
         assert!(!nav.contains("href=\"/reader/25\""));
@@ -337,7 +314,7 @@ mod tests {
             book_title: "Book".to_owned(),
             chapter_title: "Next".to_owned(),
         };
-        let blocked = paid_chapter_nav(&next_edition, &toc);
+        let (_, blocked) = paid_chapter_nav(&next_edition, &toc);
         let menu = paid_book_toc(&next_edition, &toc);
         assert!(menu.contains("href=\"/reader/21\""));
         assert!(!blocked.contains("data-paid-toc"));
