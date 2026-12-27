@@ -4,7 +4,7 @@
 use super::PgAuthoring;
 use crate::services::{
     authoring::AuthorError,
-    book_registration::{edited_link_claims, normalized_source_url},
+    book_registration::edited_link_claims,
 };
 use sqlx::Row;
 
@@ -89,6 +89,7 @@ impl PgAuthoring {
             .begin()
             .await
             .map_err(|_| AuthorError::Unavailable)?;
+        super::registration_links::lock_identity(&mut tx).await?;
         let book = sqlx::query(
             "SELECT b.target_language, b.registration_links_revision
              FROM books b WHERE b.id=$1
@@ -112,56 +113,8 @@ impl PgAuthoring {
         }
         // Validate URLs only after proving active membership of this Book.
         let claims = edited_link_claims(raw_links)?;
-        let identities: Vec<String> = claims.iter().map(|(id, _)| id.clone()).collect();
-        let urls: Vec<String> = claims.iter().map(|(_, url)| url.clone()).collect();
-
-        if !claims.is_empty() {
-            let claimed: Option<i64> = sqlx::query_scalar(
-                "SELECT book_id FROM book_registration_links
-                 WHERE target_language=$1 AND book_id<>$2
-                   AND link_identity=ANY($3::text[]) LIMIT 1",
-            )
-            .bind(&language)
-            .bind(book_id)
-            .bind(&identities)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(|_| AuthorError::Unavailable)?;
-            if claimed.is_some() {
-                return Err(AuthorError::Conflict);
-            }
-
-            let historical: Option<i64> = sqlx::query_scalar(
-                "SELECT id FROM books WHERE target_language=$1 AND id<>$2
-                 AND NOT is_deleted
-                 AND (source_identity=ANY($3::text[]) OR source_url=ANY($4::text[]))
-                 LIMIT 1",
-            )
-            .bind(&language)
-            .bind(book_id)
-            .bind(&identities)
-            .bind(&urls)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(|_| AuthorError::Unavailable)?;
-            if historical.is_some() {
-                return Err(AuthorError::Conflict);
-            }
-
-            let canonical_urls = urls
-                .iter()
-                .map(|url| normalized_source_url(url))
-                .collect::<Result<Vec<_>, _>>()?;
-            if super::source_alias_guard::source_url_exists(
-                &mut tx,
-                &language,
-                &canonical_urls,
-                Some(book_id),
-            )
-            .await?
-            {
-                return Err(AuthorError::Conflict);
-            }
+        if super::registration_links::conflicts(&mut tx, &claims, Some(book_id)).await? {
+            return Err(AuthorError::Conflict);
         }
 
         // Replace only this book's claims; the UNIQUE constraint resolves
