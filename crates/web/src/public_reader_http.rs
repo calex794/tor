@@ -12,12 +12,13 @@ use tor_discussions::repositories::public_chapter_comments::{ListError, PgPublic
 use tor_reading::repositories::free_open_capture::PgFreeOpenCapture;
 
 mod encrypted_free;
+mod paid_destination;
 pub(crate) use encrypted_free::EncryptedFreeShell;
 
 pub(super) async fn routed_reader_page(
     State(state): State<AppState>,
     Path(id): Path<u64>,
-    Query(query): Query<PublicIssueQuery>,
+    Query(mut query): Query<PublicIssueQuery>,
     headers: HeaderMap,
     method: Method,
     observation: crate::editorial_http::display::Issuer,
@@ -27,6 +28,7 @@ pub(super) async fn routed_reader_page(
         Option<axum::Extension<EncryptedFreeShell>>,
     ),
 ) -> Response {
+    query.canonical_navigation = uri.query().is_none();
     let publication = ChapterPublication::configured(&state, source.map(|source| source.0))
         .filter(|_| crate::seo_http::chapter_publication::matches_reader(id, &uri));
     let mut response = reader_page(
@@ -73,6 +75,8 @@ pub(super) struct PublicIssueQuery {
     pub issue: Option<String>,
     pub comment: Option<String>,
     pub comments_after: Option<i64>,
+    #[serde(skip)]
+    canonical_navigation: bool,
 }
 
 /// Only a live A administrator with either an authorized unsealed current
@@ -222,8 +226,13 @@ pub(super) async fn reader_page(
                 .await
             {
                 Ok(Some(preview)) => {
-                    // Publicly visible paid metadata has a paywall, never plaintext.
-                    // Hidden, held, deleted and unreleased chapters still yield 404.
+                    if query.canonical_navigation && method == Method::GET {
+                        match paid_destination::resolve(&state, digest.as_ref(), id).await {
+                            Ok(Some(target)) => return target,
+                            Ok(None) => {}
+                            Err(status) => return auth_cookies::private_response(status, &[]),
+                        }
+                    }
                     let page = if state.paid_checkout_browser {
                         pages::paid_chapter_paywall_checkout(&preview, Some(id))
                     } else {

@@ -163,6 +163,18 @@ async function verify(browser, buyer, viewport) {
     assert.equal(new URL(page.url()).searchParams.get("purchase_id"), String(purchase));
     // The owner must see the exact pinned paid edition in the real library.
     const purchasedHref = "/read/paid/" + chapter.id + "?purchase_id=" + purchase;
+    const fromReader = path => context.request.get(SITE + "/reader/" + chapter.id + path,
+      {maxRedirects:0});
+    const owned = await fromReader("");
+    assert.equal(owned.status(), 303);
+    assert.equal(owned.headers().location, purchasedHref);
+    assert.equal(owned.headers()["referrer-policy"], "no-referrer");
+    assert.equal(owned.headers()["cache-control"], "no-store");
+    assert.equal((await owned.body()).length, 0);
+    const forged = await fromReader("?purchase_id=1&preview=1&canonical_navigation=true");
+    assert.equal(forged.status(), 200);
+    assert.equal(forged.headers().location, undefined);
+    assert(!(await forged.text()).includes("Оплаченная V1: кириллица"));
     const ownLibrary = await context.request.get(SITE + "/me/purchases");
     assert.equal(ownLibrary.status(), 200);
     assert.equal(ownLibrary.headers()["cache-control"], "no-store");
@@ -546,6 +558,10 @@ async function verify(browser, buyer, viewport) {
       purchase + ",'ci:s034-single:" + buyer.id + "','refund')");
     const reader = await page.goto(SITE + "/read/paid/" + chapter.id + "?purchase_id=" + purchase);
     assert.equal(reader.status(), 403, "S034 revoked reader after refund");
+    const afterRefund = await fromReader("");
+    assert.equal(afterRefund.status(), 200);
+    assert.equal(afterRefund.headers().location, undefined);
+    assert((await afterRefund.text()).includes("Для чтения нужен доступ"));
     const commentsDenied = await context.request.get(
       SITE + "/api/v1/reader/chapters/" + chapter.id + "/paid-comments?" +
       new URLSearchParams({purchase_id:String(purchase),version_id:String(chapter.version)})
