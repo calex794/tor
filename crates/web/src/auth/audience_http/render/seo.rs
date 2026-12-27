@@ -2,7 +2,7 @@
 use crate::pages::{admin_shell::audience_layout as layout, escape_html};
 use axum::response::Html;
 use std::fmt::Write;
-use tor_search::domain::seo_analytics::*;
+use tor_search::domain::{seo_analytics::*, seo_urls::encode_catalog_component};
 fn number(n: Option<i64>) -> String {
     n.map_or_else(|| "Нет данных".into(), |n| n.to_string())
 }
@@ -14,7 +14,7 @@ fn ratio(clicks: Option<i64>, impressions: Option<i64>) -> String {
 }
 fn period(body: &mut String, key: &str, p: &PeriodTotals, days: i32) {
     write!(body,"<section class=\"book-section-card\" data-testid=\"seo-{key}\"><h2>{}</h2><p>{} &mdash; {} (конец не включён)</p>",if key=="current"{"Текущий период"}else{"Предыдущий период"},escape_html(&p.from),escape_html(&p.until)).unwrap();
-    write!(body,"<p>Дней с итогами: {} / {days}; с лимитом строк: {}. Отброшено неканонических URL: {}.</p><dl>",p.total_days,p.limited_days,p.omitted_rows).unwrap();
+    write!(body,"<p>Дней с итогами: {} / {days}; с лимитом строк: {}. Исключено строк URL: {}.</p><dl>",p.total_days,p.limited_days,p.omitted_rows).unwrap();
     for (metric, label, value) in [
         ("clicks", "Клики", number(p.clicks)),
         ("impressions", "Показы", number(p.impressions)),
@@ -99,7 +99,7 @@ pub(in crate::auth::audience_http) fn page(
             );
         }
         if let Some(next) = &r.next {
-            write!(body,"<a class=\"button\" data-testid=\"seo-next\" href=\"/odmen/audience/seo?provider={}&amp;days={days}&amp;after={}\">Далее</a>",provider.key(),escape_html(next)).unwrap();
+            write!(body,"<a class=\"button\" data-testid=\"seo-next\" href=\"/odmen/audience/seo?provider={}&amp;days={days}&amp;after={}\">Далее</a>",provider.key(),encode_catalog_component(next)).unwrap();
         }
     } else {
         body.push_str("<p role=\"alert\" data-testid=\"seo-unavailable\">Источник временно недоступен. Нули не подставляются.</p>");
@@ -141,7 +141,7 @@ mod tests {
                 position: Some(3.25),
                 measured_days: 1,
             }],
-            next: None,
+            next: Some("/catalog?tag=a%20%26%20b".into()),
             measured_at: "2026-11-11T00:00:00Z".into(),
         };
         let html = page(7, Provider::Google, Some(&report), "safe").0;
@@ -150,5 +150,6 @@ mod tests {
         assert!(html.contains("3.25"));
         assert!(!html.contains("<script>bad()"));
         assert!(html.contains("&lt;script&gt;"));
+        assert!(html.contains("after=%2Fcatalog%3Ftag%3Da%2520%2526%2520b"));
     }
 }

@@ -8,7 +8,7 @@ impl PgSeoAnalytics {
     ) -> Result<SeoReport, E> {
         if !matches!(days, 1 | 7 | 30 | 90)
             || after.is_some_and(|s| {
-                s.len() > 64
+                s.len() > crate::domain::seo_urls::MAX_TOPIC_PATH_BYTES
                     || !(s == "/"
                         || s == "/catalog"
                         || super::super::super::domain::seo_analytics::canonical_path(
