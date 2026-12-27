@@ -50,21 +50,24 @@ async fn b_01_expanded_taxonomy_survives_postgres_and_enforces_bound() {
     assert_eq!(stored.1, labels);
     assert_eq!(stored.2, vec![fandom.to_lowercase()]);
     // Each database constraint must still reject oversized, empty and NULL labels.
-    for field in ["genres", "tags", "fandoms"] {
-        for invalid in [
-            "array_fill('label'::text, ARRAY[17])",
-            "ARRAY['']::text[]",
-            "ARRAY[NULL]::text[]",
-        ] {
-            let sql = format!("UPDATE books SET {field}={invalid} WHERE id=$1");
-            let error = sqlx::query(&sql).bind(id).execute(&pool).await.unwrap_err();
-            assert_eq!(
-                error
-                    .as_database_error()
-                    .and_then(|db| db.code())
-                    .as_deref(),
-                Some("23514")
-            );
-        }
+    for sql in [
+        "UPDATE books SET genres=array_fill('label'::text, ARRAY[17]) WHERE id=$1",
+        "UPDATE books SET genres=ARRAY['']::text[] WHERE id=$1",
+        "UPDATE books SET genres=ARRAY[NULL]::text[] WHERE id=$1",
+        "UPDATE books SET tags=array_fill('label'::text, ARRAY[17]) WHERE id=$1",
+        "UPDATE books SET tags=ARRAY['']::text[] WHERE id=$1",
+        "UPDATE books SET tags=ARRAY[NULL]::text[] WHERE id=$1",
+        "UPDATE books SET fandoms=array_fill('label'::text, ARRAY[17]) WHERE id=$1",
+        "UPDATE books SET fandoms=ARRAY['']::text[] WHERE id=$1",
+        "UPDATE books SET fandoms=ARRAY[NULL]::text[] WHERE id=$1",
+    ] {
+        let error = sqlx::query(sql).bind(id).execute(&pool).await.unwrap_err();
+        assert_eq!(
+            error
+                .as_database_error()
+                .and_then(|db| db.code())
+                .as_deref(),
+            Some("23514")
+        );
     }
 }

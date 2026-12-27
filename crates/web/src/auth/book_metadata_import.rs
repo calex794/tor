@@ -1,4 +1,4 @@
-//! S019: authenticated metadata preview only. Never creates a Book.
+//! S019: authenticated metadata preview and explicit owner cover import.
 use super::{deny, session_user, AuthState};
 use crate::auth_cookies::private_response;
 use axum::{
@@ -8,10 +8,11 @@ use axum::{
     Json,
 };
 use serde::Deserialize;
-use tokio::sync::Semaphore;
-use tor_accounts::services::security::session_token_digest;
+use tokio::sync::{Semaphore, SemaphorePermit};
+use tor_accounts::{repositories::PgAccounts, services::security::session_token_digest};
 use tor_ingest::services::book_metadata::{parse_rulate_card, RulateBookRef};
 
+pub(crate) mod cover;
 mod fetch;
 mod taxonomy;
 
@@ -59,24 +60,10 @@ pub(super) async fn preview(
     let Ok(book) = RulateBookRef::parse(&form.url) else {
         return deny(StatusCode::BAD_REQUEST);
     };
-    let Ok(permit) = ADMISSION.try_acquire() else {
-        return deny(StatusCode::TOO_MANY_REQUESTS);
+    let permit = match admit(&state.accounts, actor).await {
+        Ok(permit) => permit,
+        Err(status) => return deny(status),
     };
-    // Independent per-account and global limits; reuse existing atomic PG
-    // attempt counters. A database failure must not allow egress.
-    for (key, limit) in [
-        (
-            session_token_digest(&format!("book-metadata:actor:{actor}")),
-            5,
-        ),
-        (session_token_digest("book-metadata:global"), 30),
-    ] {
-        match state.accounts.permit_auth_attempt(&key, limit, 60).await {
-            Ok(true) => {}
-            Ok(false) => return deny(StatusCode::TOO_MANY_REQUESTS),
-            Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
-        }
-    }
     let page = match fetch::load(book).await {
         Ok(page) => page,
         Err(status) => return deny(status),
@@ -99,8 +86,31 @@ pub(super) async fn preview(
             "genres": taxonomy::distinct_candidates(data.genre_candidates),
             "tags": taxonomy::distinct_candidates(data.tag_candidates),
             "fandoms": taxonomy::distinct_candidates(data.fandom_candidates),
-            "html_taxonomy_available": data.html_taxonomy_available
+            "html_taxonomy_available": data.html_taxonomy_available,
+            "cover_available": data.cover_url.is_some()
         })),
         &[],
     )
+}
+
+/// A cover import and a metadata preview share one outbound admission budget.
+/// Database errors fail closed. No per-request proxy or credentials.
+async fn admit(accounts: &PgAccounts, actor: i64) -> Result<SemaphorePermit<'static>, StatusCode> {
+    let permit = ADMISSION
+        .try_acquire()
+        .map_err(|_| StatusCode::TOO_MANY_REQUESTS)?;
+    for (key, limit) in [
+        (
+            session_token_digest(&format!("book-metadata:actor:{actor}")),
+            5,
+        ),
+        (session_token_digest("book-metadata:global"), 30),
+    ] {
+        match accounts.permit_auth_attempt(&key, limit, 60).await {
+            Ok(true) => {}
+            Ok(false) => return Err(StatusCode::TOO_MANY_REQUESTS),
+            Err(_) => return Err(StatusCode::SERVICE_UNAVAILABLE),
+        }
+    }
+    Ok(permit)
 }

@@ -273,6 +273,9 @@
       if (empty) setField(empty, data.translation_url);
       else paragraph(candidates, 'Дополнительные ссылки заняты: ' + data.translation_url);
     }
+    if (data.cover_available) {
+      paragraph(candidates, 'Обложка найдена. После создания книги её можно загрузить с Rulate в настройках обложки.');
+    }
     if (!data.description) paragraph(candidates, 'Полное описание не найдено; заполните вручную.');
     if (!data.html_taxonomy_available) {
       paragraph(candidates, 'Блок жанров, тегов и фэндомов недоступен. Проверьте значения вручную.');

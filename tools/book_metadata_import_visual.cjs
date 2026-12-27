@@ -31,6 +31,7 @@ async function verify(page, base, viewport) {
     tags: Array.from({ length: 16 }, (_, index) => 'Тег ' + (index + 1)),
     fandoms: ['Marvel Comics / Marvel Universe / Вселенная Марвел', 'DC', 'SCP'],
     html_taxonomy_available: true,
+    cover_available: true,
   };
   let requests = 0;
   await page.route(routeUrl, async route => {
@@ -52,6 +53,7 @@ async function verify(page, base, viewport) {
     assert.equal(await fields('genres').inputValue(), data.genres.join(', '));
     assert.equal(await fields('fandoms').inputValue(), data.fandoms.join(', '));
     assert.equal(await fields('extra_source_1').inputValue(), data.translation_url);
+    assert(await panel.getByText(/Обложка найдена/).isVisible());
     assert.equal(await fields('tags').inputValue(), data.tags.join(', '), 'all 16 tags must fit');
     assert.equal(await author.inputValue(), 'Автор введён вручную');
     assert.equal(await panel.locator('#book-metadata-select-tags').count(), 0);

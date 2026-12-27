@@ -4,20 +4,46 @@ use axum::http::StatusCode;
 use reqwest::{header, redirect, Client};
 use std::net::{Ipv4Addr, SocketAddr};
 use std::time::Duration;
-use tor_ingest::services::book_metadata::{RulateBookRef, MAX_HTML_BYTES};
+use tokio::sync::SemaphorePermit;
+use tor_ingest::services::book_metadata::{parse_rulate_card, RulateBookRef, MAX_HTML_BYTES};
+use tor_ingest::services::image_pipeline::MAX_SOURCE_BYTES;
 
 const HOST: &str = "tl.rulate.ru";
 const UPSTREAM: StatusCode = StatusCode::BAD_GATEWAY;
 
 pub(super) async fn load(book: RulateBookRef) -> Result<String, StatusCode> {
+    let client = client().await?;
+    load_card(&client, book).await
+}
+
+pub(super) async fn load_cover(
+    book: RulateBookRef,
+    permit: SemaphorePermit<'static>,
+) -> Result<(&'static str, Vec<u8>), StatusCode> {
+    let client = client().await?;
+    let page = load_card(&client, book).await?;
+    // The permit remains held even when a disconnected browser drops the
+    // request during blocking parse. Reuse the same pinned client for the image.
+    let (result, _permit) =
+        tokio::task::spawn_blocking(move || (parse_rulate_card(book, &page), permit))
+            .await
+            .map_err(|_| UPSTREAM)?;
+    let url = result
+        .map_err(|_| UPSTREAM)?
+        .cover_url
+        .ok_or(StatusCode::NOT_FOUND)?;
+    // The only URL source is the adapter's validated canonical /i/book/ path.
+    request(&client, &url, Kind::Cover).await
+}
+
+async fn client() -> Result<Client, StatusCode> {
     let addresses =
         tokio::time::timeout(Duration::from_secs(3), tokio::net::lookup_host((HOST, 443)))
             .await
             .map_err(|_| UPSTREAM)?
             .map_err(|_| UPSTREAM)?;
     let address = select_address(addresses).ok_or(UPSTREAM)?;
-    // Pin exactly the checked IPv4 address, retaining TLS verification.
-    let client = Client::builder()
+    Client::builder()
         .https_only(true)
         .no_proxy()
         .redirect(redirect::Policy::none())
@@ -30,10 +56,55 @@ pub(super) async fn load(book: RulateBookRef) -> Result<String, StatusCode> {
         .timeout(Duration::from_secs(8))
         .user_agent("Pandaolate-Metadata/1.0")
         .build()
-        .map_err(|_| UPSTREAM)?;
+        .map_err(|_| UPSTREAM)
+}
+
+async fn load_card(client: &Client, book: RulateBookRef) -> Result<String, StatusCode> {
+    let (_, bytes) = request(client, &book.canonical_url(), Kind::Html).await?;
+    String::from_utf8(bytes).map_err(|_| UPSTREAM)
+}
+
+#[derive(Clone, Copy)]
+enum Kind {
+    Html,
+    Cover,
+}
+
+impl Kind {
+    fn limit(self) -> usize {
+        match self {
+            Self::Html => MAX_HTML_BYTES,
+            Self::Cover => MAX_SOURCE_BYTES,
+        }
+    }
+
+    fn accept(self) -> &'static str {
+        match self {
+            Self::Html => "text/html",
+            Self::Cover => "image/jpeg, image/png, image/webp",
+        }
+    }
+
+    fn mime(self, value: &str) -> Option<&'static str> {
+        let value = value.split(';').next()?.trim().to_ascii_lowercase();
+        match (self, value.as_str()) {
+            (Self::Html, "text/html") => Some("text/html"),
+            (Self::Cover, "image/jpeg") => Some("image/jpeg"),
+            (Self::Cover, "image/png") => Some("image/png"),
+            (Self::Cover, "image/webp") => Some("image/webp"),
+            _ => None,
+        }
+    }
+}
+
+async fn request(
+    client: &Client,
+    url: &str,
+    kind: Kind,
+) -> Result<(&'static str, Vec<u8>), StatusCode> {
     let mut response = client
-        .get(book.canonical_url())
-        .header(header::ACCEPT, "text/html")
+        .get(url)
+        .header(header::ACCEPT, kind.accept())
         .header(header::ACCEPT_ENCODING, "identity")
         .send()
         .await
@@ -44,30 +115,32 @@ pub(super) async fn load(book: RulateBookRef) -> Result<String, StatusCode> {
     if response.status() != StatusCode::OK
         || response
             .headers()
-            .get(header::CONTENT_TYPE)
-            .and_then(|value| value.to_str().ok())
-            .and_then(|value| value.split(';').next())
-            .map(str::trim)
-            .is_none_or(|value| !value.eq_ignore_ascii_case("text/html"))
-        || response
-            .headers()
             .get(header::CONTENT_ENCODING)
             .is_some_and(|value| value.as_bytes() != b"identity")
         || response
             .content_length()
-            .is_some_and(|length| length > MAX_HTML_BYTES as u64)
+            .is_some_and(|length| length > kind.limit() as u64)
     {
         return Err(UPSTREAM);
     }
+    let mime = response
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| kind.mime(value))
+        .ok_or(UPSTREAM)?;
     let mut bytes = Vec::new();
     while let Some(chunk) = response.chunk().await.map_err(|_| UPSTREAM)? {
-        append(&mut bytes, &chunk)?;
+        append(&mut bytes, &chunk, kind.limit())?;
     }
-    String::from_utf8(bytes).map_err(|_| UPSTREAM)
+    if bytes.is_empty() {
+        return Err(UPSTREAM);
+    }
+    Ok((mime, bytes))
 }
 
-fn append(bytes: &mut Vec<u8>, chunk: &[u8]) -> Result<(), StatusCode> {
-    if chunk.len() > MAX_HTML_BYTES.saturating_sub(bytes.len()) {
+fn append(bytes: &mut Vec<u8>, chunk: &[u8], limit: usize) -> Result<(), StatusCode> {
+    if chunk.len() > limit.saturating_sub(bytes.len()) {
         return Err(UPSTREAM);
     }
     bytes.extend_from_slice(chunk);
@@ -141,10 +214,28 @@ mod tests {
     }
 
     #[test]
+    fn cover_accepts_only_the_existing_raster_upload_types() {
+        for mime in ["image/jpeg", "image/png", "image/webp"] {
+            assert_eq!(Kind::Cover.mime(mime), Some(mime));
+        }
+        for mime in [
+            "text/html",
+            "image/svg+xml",
+            "image/gif",
+            "application/octet-stream",
+        ] {
+            assert_eq!(Kind::Cover.mime(mime), None);
+        }
+        assert_eq!(Kind::Html.mime("image/jpeg"), None);
+        assert_eq!(Kind::Cover.limit(), MAX_SOURCE_BYTES);
+        assert_eq!(Kind::Html.limit(), MAX_HTML_BYTES);
+    }
+
+    #[test]
     fn streaming_body_limit_is_checked_before_append() {
         let mut bytes = vec![0; MAX_HTML_BYTES - 2];
-        assert_eq!(append(&mut bytes, &[1, 2]), Ok(()));
-        assert_eq!(append(&mut bytes, &[3]), Err(UPSTREAM));
+        assert_eq!(append(&mut bytes, &[1, 2], MAX_HTML_BYTES), Ok(()));
+        assert_eq!(append(&mut bytes, &[3], MAX_HTML_BYTES), Err(UPSTREAM));
         assert_eq!(bytes.len(), MAX_HTML_BYTES);
     }
 }

@@ -53,7 +53,7 @@ mod book_description;
 mod book_follow_actions;
 mod book_lifecycle;
 mod book_likes;
-mod book_metadata_import;
+pub(crate) mod book_metadata_import;
 mod book_ordinary_deletion;
 mod book_origin_metadata;
 mod book_ownership_finance;
@@ -515,10 +515,9 @@ async fn cover_settings(
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
     };
     let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
-    let mut response = private_response(
-        author_chapter_pages::cover_settings(&book, &csrf, latest.as_deref(), current),
-        &cookies,
-    );
+    let page = author_chapter_pages::cover_settings(&book, &csrf, latest.as_deref(), current);
+    let page = book_metadata_import::cover::settings(page, &state, (actor, id), &csrf).await;
+    let mut response = private_response(page, &cookies);
     response.headers_mut().insert(
         "content-security-policy",
         HeaderValue::from_static(

@@ -317,6 +317,13 @@ async function readyCover(page, bookId, viewport, scheme) {
         }
         await page.getByLabel('Название книги').fill(title);
         await page.getByLabel('Язык', { exact: true }).fill('ru');
+        const rulateEnabled = process.env.TOR_BOOK_METADATA_IMPORT_ENABLED === '1';
+        // Synthetic source only. No successful request to the external site in CI.
+        const rulateSource = 'https://tl.rulate.ru/book/' + (9000000000
+          + (viewport === 'desktop' ? 100 : 200) + (scheme === 'light' ? 1 : 2));
+        if (rulateEnabled) {
+          await page.locator('form[action="/me/books"] [name="extra_source_1"]').fill(rulateSource);
+        }
         await page.getByRole('button', { name: 'Создать книгу' }).click();
         await page.waitForURL(/\/me\/books\/\d+$/);
         const bookId = page.url().split('/').pop();
@@ -494,6 +501,30 @@ async function readyCover(page, bookId, viewport, scheme) {
         const csp = response.headers()['content-security-policy'];
         assert(csp && csp.includes("script-src 'self'") && csp.includes("img-src 'self' blob:"),
           'Page-specific restrictive CSP lost');
+        if (rulateEnabled) {
+          const importer = page.locator('#rulate-cover-import');
+          assert(await importer.isVisible(), 'Saved Rulate source must enable cover import');
+          assert(await importer.locator('[name="rulate_book"]').inputValue() === rulateSource,
+            'Cover importer must be bound to the saved book source');
+          const csrf = await importer.locator('[name="csrf_token"]').inputValue();
+          const upload = (token, source) => context.request.post(base + '/me/books/' + bookId + '/cover', {
+            headers: { Origin: base },
+            multipart: { csrf_token: token, rulate_book: source },
+            maxRedirects: 0,
+          });
+          assert((await upload('invalid', rulateSource)).status() === 403,
+            'Rulate cover import accepted invalid CSRF');
+          assert((await upload(csrf, 'https://127.0.0.1/book/1')).status() === 400,
+            'Rulate cover import accepted an external host');
+          assert((await upload(csrf, 'https://tl.rulate.ru/book/9000000001')).status() === 400,
+            'Rulate cover import accepted a source not saved on this book');
+          assert(await page.getByText('Обложка ещё не загружена.', { exact: true }).isVisible(),
+            'Rejected imports must not register an image');
+          console.log('TOR_RULATE_COVER_NEGATIVE_OK ' + viewport + '/' + scheme);
+        } else {
+          assert(await page.locator('#rulate-cover-import').count() === 0,
+            'Disabled metadata import exposed an active cover form');
+        }
         await shot(page, viewport, scheme, 'empty');
 
         const file = await actualPng(page);
