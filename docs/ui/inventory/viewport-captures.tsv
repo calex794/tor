@@ -165,3 +165,4 @@ POST /odmen/system-mail/activation/confirm	enot-success-post-desktop-odmen-syste
 POST /odmen/system-mail/activation/review	enot-success-post-desktop-odmen-system-mail-activation-review.png	enot-success-post-mobile-odmen-system-mail-activation-review.png
 GET /books/{id}/stats/reading	flow-author-reading-1440.png	flow-author-reading-390.png
 GET /odmen/audience/commerce	flow-admin-commerce-1440.png	flow-admin-commerce-390.png
+GET /odmen/users	book-creation-permission-desktop.png	book-creation-permission-mobile.png

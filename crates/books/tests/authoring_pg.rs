@@ -7,8 +7,6 @@ mod expanded_taxonomy;
 mod guest_reading;
 #[path = "authoring_pg/pg_outage.rs"]
 mod pg_outage;
-#[path = "authoring_pg/book_creation_permission.rs"]
-mod book_creation_permission;
 use sqlx::{PgPool, Row};
 use tor_books::repositories::postgres::PgAuthoring;
 use tor_books::services::authoring::{new_book, AuthorError};

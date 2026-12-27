@@ -345,7 +345,9 @@ pub(crate) fn render(html: String) -> String {
 /// Only presentation; protected endpoints and PostgreSQL independently authorize.
 pub(crate) fn can_create_books() -> bool {
     VISITOR
-        .try_with(|visitor| visitor.authenticated && (visitor.administrator || visitor.can_create_books))
+        .try_with(|visitor| {
+            visitor.authenticated && (visitor.administrator || visitor.can_create_books)
+        })
         .unwrap_or(false)
 }
 

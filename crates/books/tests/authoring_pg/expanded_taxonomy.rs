@@ -1,6 +1,9 @@
 //! Expanded B-owned metadata constraints on disposable PostgreSQL.
 use super::{PgAuthoring, PgPool};
 
+#[path = "book_creation_permission.rs"]
+mod book_creation_permission;
+
 #[tokio::test]
 #[ignore = "requires disposable TEST_DATABASE_URL ending in /tor_ci"]
 async fn b_01_expanded_taxonomy_survives_postgres_and_enforces_bound() {

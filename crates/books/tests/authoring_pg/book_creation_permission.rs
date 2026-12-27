@@ -1,5 +1,9 @@
 //! Explicit grants and implicit live administrator rights must agree with the writer.
-use super::*;
+use sqlx::PgPool;
+use tor_books::{
+    repositories::postgres::PgAuthoring,
+    services::authoring::{new_book, AuthorError},
+};
 
 #[tokio::test]
 #[ignore = "requires disposable TEST_DATABASE_URL ending in /tor_ci"]
