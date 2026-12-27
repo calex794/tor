@@ -86,6 +86,59 @@ async function inspectBookTocContrast(page, name) {
   assert(failures.length === 0, name + ': unreadable TOC text ' + JSON.stringify(failures));
 }
 
+// Mobile private /read regression: the screenshot used to show a technical
+// paragraph card and an always-open, unstyled correction form.
+async function assertPrivateReaderPresentation(page, label) {
+  const panel = page.locator('.reader-private details#text-issues');
+  assert(await panel.count() === 1, label + ': correction form must have one native disclosure');
+  const summary = panel.locator('summary');
+  const form = panel.locator('form');
+  assert(await form.count() === 1 && await form.isHidden(),
+    label + ': technical correction form visible before interaction');
+  const reading = await page.evaluate(() => {
+    const article = document.querySelector('.reader-private .chapter-content');
+    const boxes = [article, ...article.querySelectorAll('.reader-piece')];
+    const styled = boxes.every(node => {
+      const css = getComputedStyle(node);
+      return css.backgroundColor === 'rgba(0, 0, 0, 0)' &&
+        css.boxShadow === 'none' && ['Top','Right','Bottom','Left'].every(side =>
+          parseFloat(css['border' + side + 'Width']) === 0);
+    });
+    return { styled, count: document.querySelectorAll('.reader-private .reader-topbar').length,
+      instruction: !!document.querySelector('.reader-private .reader-page__subtitle'),
+      thanks: document.querySelectorAll('.reader-private .reader-page__thanks a').length };
+  });
+  assert(reading.styled && reading.count === 1 && !reading.instruction && reading.thanks === 1,
+    label + ': card, duplicate toolbar, instruction or thanks regression');
+  await summary.click();
+  try {
+    assert(await form.isVisible(), label + ': native correction disclosure is not usable');
+    const layout = await form.evaluate(node => {
+      const frame = node.getBoundingClientRect();
+      const fields = [...node.querySelectorAll('textarea, select')].map(field => {
+        const rect = field.getBoundingClientRect();
+        const css = getComputedStyle(field);
+        return { left:rect.left, right:rect.right, top:rect.top, bottom:rect.bottom,
+          height:rect.height, font:parseFloat(css.fontSize), radius:parseFloat(css.borderTopLeftRadius) };
+      });
+      const button = node.querySelector('button[type=submit]');
+      const rect = button.getBoundingClientRect();
+      return { overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        grid: getComputedStyle(node).display === 'grid',
+        aligned: fields.every((f, i) => Math.abs(f.left-frame.left)<=1 &&
+          Math.abs(f.right-frame.right)<=1 && f.height>=44 && f.font>=16 && f.radius>0 &&
+          (!i || f.top >= fields[i-1].bottom)),
+        fields: fields.length,
+        submit: rect.height>=44 && rect.left>=frame.left-1 && rect.right<=frame.right+1 };
+    });
+    assert(layout.overflow<=1 && layout.grid && layout.aligned && layout.fields===3 && layout.submit,
+      label + ': expanded issue form overflows or uses raw inline controls ' + JSON.stringify(layout));
+  } finally {
+    await summary.click();
+  }
+  assert(await form.isHidden(), label + ': correction form did not collapse');
+}
+
 async function inspect(page, name, where) {
   const metrics = await page.evaluate(() => ({
     content: document.documentElement.scrollWidth,
@@ -1043,6 +1096,7 @@ async function inspect(page, name, where) {
             label + ': private chapter heading missing');
           assert(await page.getByRole('button', { name: 'Сохранить после фрагмента 1' }).isVisible(),
             label + ': save control missing');
+          await assertPrivateReaderPresentation(page, label);
         }
       });
       await page.getByRole('button', { name: 'Сохранить после фрагмента 1' }).click();
