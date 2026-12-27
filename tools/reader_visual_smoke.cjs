@@ -1192,7 +1192,13 @@ async function inspect(page, name, where) {
       await page.emulateMedia({ colorScheme: 'dark' });
       await chooseSiteTheme(page, base, 'light');
       await timedGoto(page, base + '/me');
-      await page.getByLabel('Меню личного кабинета').getByRole('button', { name: 'Выйти' }).click();
+      assert(await page.locator('.account-sidebar form[action="/logout"]').count() === 0,
+        name + ': logout must not appear beside account section navigation');
+      await page.locator('.site-account-menu__trigger').click();
+      const logoutForm = page.locator('#tor-account-menu form[action="/logout"]');
+      assert(await logoutForm.locator('input[name="csrf_token"]').count() === 1,
+        name + ': header logout must retain CSRF');
+      await logoutForm.getByRole('button', { name: 'Выйти', exact: true }).click();
       await page.waitForURL('**/login');
       await assertSiteTheme(page, 'light', name + ': logout/login page');
       await page.getByLabel('Электронная почта').fill('visual.' + name + '@example.test');
