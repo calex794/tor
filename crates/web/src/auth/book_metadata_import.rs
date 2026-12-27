@@ -65,6 +65,11 @@ pub(super) async fn preview(
         Ok(None) => return deny(StatusCode::UNAUTHORIZED),
         Err(status) => return deny(status),
     };
+    match state.accounts.book_creation_allowed(actor).await {
+        Ok(true) => {}
+        Ok(false) => return deny(StatusCode::FORBIDDEN),
+        Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
+    }
     let Ok(book) = RulateBookRef::parse(&form.url) else {
         return deny(StatusCode::BAD_REQUEST);
     };

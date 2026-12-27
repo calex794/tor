@@ -5,6 +5,13 @@ use super::escape_html;
 pub fn account_navigation(active: &str, csrf: &str) -> String {
     let mut navigation = include_str!("../../../templates/account_nav.html")
         .replace("<!--CSRF_TOKEN-->", &escape_html(csrf));
+    // The creation page itself is only rendered after a verified grant.
+    if active != "/me/books/new" && !crate::header_nav::can_create_books() {
+        navigation = navigation.replace(
+            r#"<a class="dashboard-nav__item" href="/me/books/new">Создать книгу</a>"#,
+            "",
+        );
+    }
     let (target, current, title) = match active {
         "/me" => (active, "page", "Обзор"),
         "/me/library" => (active, "page", "Библиотека"),

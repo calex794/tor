@@ -198,6 +198,10 @@ function makeDocxXml(xml) {
     await page.getByLabel('Повторите пароль', { exact: true }).fill(await page.getByLabel('Пароль (8–128 символов)', { exact: true }).inputValue());
         await page.getByRole('button', { name: 'Создать учётную запись' }).click();
         await page.waitForURL('**/me');
+        assert((await page.request.get(base + '/me/books/new')).status() === 403,
+          name + ': ungranted fixture unexpectedly allowed to create books');
+        require('./book_creation_permission_ci.cjs').grantBookCreationForIsolatedCi('h09.import.' + name + '@example.test');
+        await page.reload();
         const navigation = await require('./workspace_navigation.cjs').openAccountNavigation(page);
         const authorGroup = navigation.locator('details').filter({ has: page.locator('a[href="/me/books"]') });
         assert(await authorGroup.count() === 1, 'author navigation group missing');

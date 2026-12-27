@@ -472,6 +472,11 @@ async fn create_book(
         Ok(None) => return deny(StatusCode::UNAUTHORIZED),
         Err(status) => return deny(status),
     };
+    match state.accounts.book_creation_allowed(actor).await {
+        Ok(true) => {}
+        Ok(false) => return deny(StatusCode::FORBIDDEN),
+        Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
+    }
     let Ok(request) = book_registration_http::request(actor, &form) else {
         return deny(StatusCode::BAD_REQUEST);
     };

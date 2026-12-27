@@ -1,4 +1,5 @@
 //! S029 Team analytics HTML and CSV share the same Team/book filters.
+use super::book_creation_fixture;
 use super::{body, cookie, csrf_from_page, send, signup, ORIGIN};
 use axum::http::{header, StatusCode};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -126,6 +127,15 @@ async fn s029_analytics_csv_matches_ui_book_period_scope_without_foreign_book_da
         .await
         .unwrap();
     invites.decide(member_id, &invitation, true).await.unwrap();
+    for actor in [owner_id, foreign_id] {
+        assert_eq!(
+            book_creation_fixture::sql(
+                &url,
+                &format!("UPDATE users SET can_create_books=true WHERE id={actor} RETURNING id"),
+            ),
+            actor.to_string()
+        );
+    }
     let authoring = PgAuthoring::new(pool.clone());
     let mine = new_book(
         &format!("s029:owner:{stamp}"),

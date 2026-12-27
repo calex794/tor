@@ -148,6 +148,12 @@ async function inspectTeamWorkspace(page, outsider, width, teamName) {
     const bobPassword=randomBytes(24).toString('hex');
     const bob=await register(browser,`b-browser-${nonce}@example.invalid`,bobPassword);
     await emailConfirmationBrowser(browser,base,alice,bob,email,`b-browser-${nonce}@example.invalid`);
+    for (const actor of [alice, bob]) {
+      assert.equal((await actor.context.request.get(base+'/me/books/new')).status(),403);
+    }
+    const {grantBookCreationForIsolatedCi}=require('./book_creation_permission_ci.cjs');
+    grantBookCreationForIsolatedCi(email);
+    grantBookCreationForIsolatedCi(`b-browser-${nonce}@example.invalid`);
     const accountName='h1.me-home-name';
     const bobName=await bob.page.locator(accountName).innerText();
     assert.match(bobName,/^Читатель №[0-9a-f]{16}$/);

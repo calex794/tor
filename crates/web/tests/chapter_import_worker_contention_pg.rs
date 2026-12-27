@@ -271,6 +271,13 @@ async fn s023_real_worker_and_author_previews_share_bounded_pool() {
         &"a".repeat(43),
     )
     .unwrap();
+    assert_eq!(
+        isolated_psql(
+            &url,
+            &format!("UPDATE users SET can_create_books=true WHERE id={owner} RETURNING id"),
+        ),
+        owner.to_string()
+    );
     let book_id = author.create_owned_book(owner, &book).await.unwrap();
     let store = MemoryStore::default();
     let queue_app = tor_web::chapter_import_queue_http::router(

@@ -1,5 +1,7 @@
 //! S033: session-owner HTTP vertical through disposable PostgreSQL; no shared access.
 #![forbid(unsafe_code)]
+#[path = "support/book_creation_fixture.rs"]
+mod book_creation_fixture;
 use axum::{
     body::{to_bytes, Body},
     http::{header, Request, StatusCode},

@@ -17,6 +17,7 @@ use crate::auth_cookies::CookiePolicy;
 struct Visitor {
     authenticated: bool,
     administrator: bool,
+    can_create_books: bool,
     display_name: Option<String>,
     search_scope: Option<String>,
     search_enabled: bool,
@@ -225,7 +226,7 @@ async fn with_visitor(
     let profile = if let Some(token) = session.as_deref() {
         state
             .accounts
-            .active_session_header_with_admin(&session_token_digest(token))
+            .active_session_header_with_permissions(&session_token_digest(token))
             .await
             .ok()
             .flatten()
@@ -233,7 +234,8 @@ async fn with_visitor(
         None
     };
     let authenticated = profile.is_some();
-    let administrator = profile.as_ref().is_some_and(|(_, _, role)| *role);
+    let administrator = profile.as_ref().is_some_and(|(_, _, role, _)| *role);
+    let can_create_books = profile.as_ref().is_some_and(|(_, _, _, allowed)| *allowed);
     // Only a verified session may receive a working logout form.
     let (csrf, csrf_cookies) = if authenticated {
         if may_issue_header_csrf(request.uri().path()) {
@@ -261,14 +263,15 @@ async fn with_visitor(
     // Aggregate administrator reports must remain identity-free, including
     // the header. Authentication is still verified independently.
     let header_profile = profile.filter(|_| may_issue_header_csrf(request.uri().path()));
-    let search_scope = header_profile.as_ref().map(|(id, _, _)| {
+    let search_scope = header_profile.as_ref().map(|(id, _, _, _)| {
         // This is a browser-local storage namespace, never an auth credential.
         STANDARD.encode(Sha256::digest(format!("tor-search-history-v1:{id}")))
     });
     let visitor = Visitor {
         authenticated,
         administrator,
-        display_name: header_profile.map(|(_, name, _)| name),
+        can_create_books,
+        display_name: header_profile.map(|(_, name, _, _)| name),
         search_scope,
         search_enabled,
         csrf,
@@ -339,6 +342,15 @@ pub(crate) fn render(html: String) -> String {
     render_for(html, &visitor)
 }
 
+/// Only presentation; protected endpoints and PostgreSQL independently authorize.
+pub(crate) fn can_create_books() -> bool {
+    VISITOR
+        .try_with(|visitor| {
+            visitor.authenticated && (visitor.administrator || visitor.can_create_books)
+        })
+        .unwrap_or(false)
+}
+
 // The normal template has one occurrence of each marker. Preserve the
 // original nonoverlapping replacement for repeated occurrences.
 fn replace_marker(html: &mut String, marker: &str, replacement: &str) {
@@ -365,6 +377,14 @@ fn render_for(mut html: String, visitor: &Visitor) -> String {
             .to_uppercase()
             .collect::<String>();
         let initial = crate::pages::escape_html(&initial);
+        let (mobile_create, menu_create) = if visitor.administrator || visitor.can_create_books {
+            (
+                r#"<a class="site-mobile-nav__link site-mobile-nav__link--create" href="/me/books/new">Создать книгу</a>"#,
+                r#"<a class="site-account-menu__item" href="/me/books/new">Создать книгу</a>"#,
+            )
+        } else {
+            ("", "")
+        };
         let (mobile_admin, desktop_admin) = if visitor.administrator {
             (
                 r#"<a class="site-mobile-nav__link" href="/odmen">Администрирование</a>"#,
@@ -397,7 +417,7 @@ fn render_for(mut html: String, visitor: &Visitor) -> String {
         (
             format!(
                 r#"<a class="site-mobile-nav__link" href="/me/library">Библиотека</a>
-<a class="site-mobile-nav__link site-mobile-nav__link--create" href="/me/books/new">Создать книгу</a>
+{mobile_create}
 <a class="site-mobile-nav__link" href="/me">Кабинет</a>
 <a class="site-mobile-nav__link" href="/me/books">Мои книги</a>
 {mobile_admin}
@@ -424,7 +444,7 @@ fn render_for(mut html: String, visitor: &Visitor) -> String {
 </div>
 <div class="site-account-menu__group">
 <a class="site-account-menu__item" href="/me/books">Мои книги</a>
-<a class="site-account-menu__item" href="/me/books/new">Создать книгу</a>
+{menu_create}
 <a class="site-account-menu__item" href="/me/stats/continuations">Статистика</a>
 </div>
 <div class="site-account-menu__group">
@@ -437,8 +457,12 @@ fn render_for(mut html: String, visitor: &Visitor) -> String {
 </div>"#
                 )
             },
-            r#"<a class="site-nav__link" href="/me/library">Библиотека</a>
-<a class="button button--small site-nav__create" href="/me/books/new">Создать книгу</a>"#,
+            if visitor.administrator || visitor.can_create_books {
+                r#"<a class="site-nav__link" href="/me/library">Библиотека</a>
+<a class="button button--small site-nav__create" href="/me/books/new">Создать книгу</a>"#
+            } else {
+                r#"<a class="site-nav__link" href="/me/library">Библиотека</a>"#
+            },
         )
     } else {
         (

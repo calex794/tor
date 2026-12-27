@@ -1,6 +1,9 @@
 //! Expanded B-owned metadata constraints on disposable PostgreSQL.
 use super::{PgAuthoring, PgPool};
 
+#[path = "book_creation_permission.rs"]
+mod book_creation_permission;
+
 #[tokio::test]
 #[ignore = "requires disposable TEST_DATABASE_URL ending in /tor_ci"]
 async fn b_01_expanded_taxonomy_survives_postgres_and_enforces_bound() {
@@ -11,9 +14,9 @@ async fn b_01_expanded_taxonomy_survives_postgres_and_enforces_bound() {
     assert!(url.ends_with("/tor_ci"), "never mutate production");
     let pool = PgPool::connect(&url).await.unwrap();
     let owner: i64 = sqlx::query_scalar(
-        "INSERT INTO users(email_normalized,display_name,password_hash)
-         VALUES ('expanded-taxonomy@tor-ci.example','Taxonomy Owner','$argon2id$test')
-         ON CONFLICT(email_normalized) DO UPDATE SET display_name=EXCLUDED.display_name
+        "INSERT INTO users(email_normalized,display_name,password_hash,can_create_books)
+         VALUES ('expanded-taxonomy@tor-ci.example','Taxonomy Owner','$argon2id$test',true)
+         ON CONFLICT(email_normalized) DO UPDATE SET display_name=EXCLUDED.display_name,can_create_books=true
          RETURNING id",
     )
     .fetch_one(&pool)

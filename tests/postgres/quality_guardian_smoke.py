@@ -17,6 +17,10 @@ def rows(group, fixture):
     # rolled back even when a statement fails; connection is the disposable DB.
     env = dict(os.environ, PGOPTIONS="-c statement_timeout=5000 -c lock_timeout=250 "
                                      "-c search_path=pg_catalog,public")
+    # Match the production history audit's bounded, non-JIT planner settings.
+    # Retain the existing statement and subprocess time limits.
+    if group == "history":
+        env["PGOPTIONS"] += " -c max_parallel_workers_per_gather=0 -c jit=off"
     script = """
 BEGIN;
 DO $$ BEGIN

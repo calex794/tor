@@ -574,7 +574,9 @@ async function inspect(page, name, where) {
       const accountNav = await openAccountNavigation(page);
       const authorMenu = accountNav.locator('summary').filter({ hasText: /^Книги и авторство$/ });
       await authorMenu.click();
-      for (const [label, href] of [['Мои книги', '/me/books'], ['Создать книгу', '/me/books/new']]) {
+      assert(await accountNav.locator('a[href="/me/books/new"]').count() === 0,
+        name + ': fresh reader must not receive book creation access');
+      for (const [label, href] of [['Мои книги', '/me/books']]) {
         const link = accountNav.getByRole('link', { name: label, exact: true });
         assert(await link.isVisible() && await link.getAttribute('href') === href,
           name + ': missing or misdirected author action ' + label);

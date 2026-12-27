@@ -230,6 +230,7 @@
   const root = article.closest("[data-free-reader], [data-paid-chapter-reader], [data-layer-chapter-reader]");
   if (!root) return;
   let bookmark = null;
+  let openedScrollX = 0, openedScrollY = 0;
   const control = () => bookmark ??= root.querySelector("[data-reader-bookmark]");
   const picker = control()?.querySelector('select[name="block_index"]');
   let selected = null;
@@ -251,6 +252,8 @@
     item.dataset.blockIndex = id;
     item.hidden = false;
     if (keyboard) (item.querySelector("button") || item).focus({preventScroll:true});
+    openedScrollX = window.scrollX;
+    openedScrollY = window.scrollY;
   };
   article.tabIndex = 0;
   article.setAttribute("aria-keyshortcuts", "Enter");
@@ -280,7 +283,12 @@
     event.preventDefault();
     show(pieces[low], true);
   });
-  // Scroll events need no layout reads and no document-wide scan.
-  window.addEventListener("scroll", close, {passive:true});
+  // Focus can scroll the article before Enter, with the scroll event
+  // delivered afterwards. Ignore that queued event, but close on any
+  // subsequent movement. No paragraph geometry reads or document scan.
+  window.addEventListener("scroll", () => {
+    if (bookmark && !bookmark.hidden &&
+        (window.scrollX !== openedScrollX || window.scrollY !== openedScrollY)) close();
+  }, {passive:true});
   window.addEventListener("pagehide", close);
 })();

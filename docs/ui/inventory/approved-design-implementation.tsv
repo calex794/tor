@@ -165,3 +165,4 @@ POST /odmen/system-mail/activation/confirm	Результат тестовой �
 POST /odmen/system-mail/activation/review	Подтверждение активации системной почты	admin	visual_gap	P4-admin	inspected_first_viewport	Admin V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17540597186	—	—
 GET /books/{id}/stats/reading	Чтение и продажи книги	site	not_reviewed	P2-translator	inspected_first_viewport	Author workspace V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17541077366	—	—
 GET /odmen/audience/commerce	Продажи глав и пакетов	admin	not_reviewed	P4-admin	inspected_first_viewport	Admin V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17540107537	—	—
+GET /odmen/users	Пользователи: право создания книг	admin	not_reviewed	P4-admin	not_reverified	Admin V1			Визуальная приёмка предстоит.	

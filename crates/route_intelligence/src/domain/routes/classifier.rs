@@ -510,6 +510,8 @@ pub fn classify(matched_template: Option<&str>, method: &str) -> RoutePassport {
         (Some("/me/teams/{id}/publication"), "POST") => Some(495),
         (Some("/assets/brand/social-preview.png"), "GET") => Some(496),
         (Some("/me/books/metadata-preview"), "POST") => Some(497),
+        (Some("/odmen/users"), "GET") => Some(498),
+        (Some("/odmen/users"), "POST") => Some(499),
         _ => None,
     };
     index.map_or_else(RoutePassport::unknown, |i| {

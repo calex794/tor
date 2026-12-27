@@ -525,6 +525,7 @@ async function main() {
     const owner = await ownerContext.newPage();
     const reader = await readerContext.newPage();
     await register(owner, address('owner'), 'Владелец BR-060');
+    require('./book_creation_permission_ci.cjs').grantBookCreationForIsolatedCi(address('owner'));
     await register(reader, readerMail, 'Читатель BR-060');
     const reviewer = await reviewerContext.newPage();
     const reviewerMail = address('reviewer');

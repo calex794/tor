@@ -1,4 +1,5 @@
 //! S028 Team Book link and member removal HTTP coverage on disposable PostgreSQL.
+use super::book_creation_fixture;
 use super::{body, cookie, csrf_from_page, send, signup, ORIGIN};
 use axum::http::{header, StatusCode};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -55,6 +56,13 @@ async fn s028_team_book_association_requires_two_owners_and_member_removal_never
         .await
         .unwrap()
         .unwrap();
+    // The outsider has creation permission but not membership in the team:
+    // keep the independent team authorization denial under test.
+    let outsider_id = lookup
+        .active_session_user(&id(&outsider))
+        .await
+        .unwrap()
+        .unwrap();
     let owner_start = send(&app, "GET", "/me/teams", &owner, "").await;
     let owner_csrf_cookie = cookie(&owner_start, "tor-dev-csrf=");
     let csrf = csrf_from_page(&body(owner_start).await);
@@ -78,6 +86,15 @@ async fn s028_team_book_association_requires_two_owners_and_member_removal_never
         .unwrap()
         .parse::<i64>()
         .unwrap();
+    for actor in [owner_id, member_id, outsider_id] {
+        assert_eq!(
+            book_creation_fixture::sql(
+                &url,
+                &format!("UPDATE users SET can_create_books=true WHERE id={actor} RETURNING id"),
+            ),
+            actor.to_string()
+        );
+    }
     let authoring = PgAuthoring::new(pool.clone());
     let owner_book = new_book(
         &format!("s028:owner:{stamp}"),

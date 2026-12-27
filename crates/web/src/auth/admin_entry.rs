@@ -1,5 +1,6 @@
 //! Private administrative entry point. This is a URL alias, NOT an ACL.
 mod sessions;
+mod users;
 use super::*;
 use axum::{http::HeaderValue, response::Html};
 
@@ -15,7 +16,9 @@ pub(super) fn storage_routes() -> Router<AuthState> {
 }
 
 pub(super) fn routes() -> Router<AuthState> {
-    storage_routes().merge(sessions::router())
+    storage_routes()
+        .merge(sessions::router())
+        .merge(users::router())
 }
 
 fn body(counts: pages::admin_shell::AttentionCounts) -> Html<String> {

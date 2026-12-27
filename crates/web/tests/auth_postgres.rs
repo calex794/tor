@@ -20,6 +20,8 @@ mod a02_commit_failure;
 mod b04_cases;
 #[path = "auth_postgres/b06_cases.rs"]
 mod b06_cases;
+#[path = "auth_postgres/book_creation_permission.rs"]
+mod book_creation_permission;
 #[path = "auth_postgres/c06_cases.rs"]
 mod c06_cases;
 #[path = "auth_postgres/c11_cases.rs"]
@@ -174,6 +176,7 @@ async fn registration_login_logout_origin_csrf_and_private_profile_impl() {
     assert!(!private_html.contains("Приватность"));
     assert!(!private_html.contains("Анализ ваших переходов"));
     assert!(!private_html.contains("/me/behavior"));
+    book_creation_permission::grant_and_verify(&app, &lookup, &session, &private_html).await;
     h_account_cases::assert_session_navigation(&app, &session).await;
     // B-01/B-02: the first genuine author journey persists a private book.
     let new_page = send(&app, request("GET", "/me/books/new", "", &session, ORIGIN)).await;

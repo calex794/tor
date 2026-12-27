@@ -48,8 +48,8 @@ async fn s019_multiple_links_are_atomic_and_language_scoped() {
         .unwrap()
         .as_nanos();
     let owner: i64 = sqlx::query_scalar(
-        "INSERT INTO users(email_normalized, display_name, password_hash)
-         VALUES($1, 'S019 links author', '$argon2id$test') RETURNING id",
+        "INSERT INTO users(email_normalized, display_name, password_hash,can_create_books)
+         VALUES($1, 'S019 links author', '$argon2id$test',true) RETURNING id",
     )
     .bind(format!("s019-links-{marker}@example.test"))
     .fetch_one(&pool)

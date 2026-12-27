@@ -165,3 +165,4 @@ POST /odmen/system-mail/activation/confirm	admin	/odmen	Authorized administrativ
 POST /odmen/system-mail/activation/review	admin	/odmen	Authorized administrative workspace; separate from personal account.
 GET /books/{id}/stats/reading	public	-	Public or contextual book/site screen using the general shell.
 GET /odmen/audience/commerce	admin	/odmen	Authorized administrative workspace; separate from personal account.
+GET /odmen/users	admin	/odmen	Authorized account permission administration; separate from personal account.

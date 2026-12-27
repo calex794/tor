@@ -151,6 +151,13 @@ async fn s058_author_schedule_http_is_private_and_first_release_is_visible() {
         &"a".repeat(43),
     )
     .unwrap();
+    assert_eq!(
+        pg(
+            &url,
+            &format!("UPDATE users SET can_create_books=true WHERE id={owner} RETURNING id"),
+        ),
+        owner.to_string()
+    );
     let book_id = author.create_owned_book(owner, &book).await.unwrap();
     assert!(book_id > 0);
     let first = save_chapter(SaveChapterRequest {

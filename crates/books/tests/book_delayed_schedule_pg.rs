@@ -17,9 +17,9 @@ async fn s058_book_schedule_owner_collaborator_cadence_acl_and_revision() {
     assert!(url.ends_with("/tor_ci"), "Never run on production");
     let pool = PgPool::connect(&url).await.expect("disposable postgres");
     let owner: i64 = sqlx::query_scalar(
-        "INSERT INTO users(email_normalized,display_name,password_hash)
-         VALUES('s058-cadence-owner@tor-ci.example','Owner','$argon2id$test')
-         ON CONFLICT(email_normalized) DO UPDATE SET display_name=EXCLUDED.display_name RETURNING id",
+        "INSERT INTO users(email_normalized,display_name,password_hash,can_create_books)
+         VALUES('s058-cadence-owner@tor-ci.example','Owner','$argon2id$test',true)
+         ON CONFLICT(email_normalized) DO UPDATE SET display_name=EXCLUDED.display_name,can_create_books=true RETURNING id",
     )
     .fetch_one(&pool)
     .await
@@ -215,9 +215,9 @@ async fn enot_opening_pg_late_poll_and_restart_keep_exact_due_slot_and_budget() 
     .await
     .unwrap();
     let owner: i64 = sqlx::query_scalar(
-        "INSERT INTO users(email_normalized,display_name,password_hash)
-         VALUES('enot-opening-slot@tor-ci.example','Slot Owner','$argon2id$test')
-         ON CONFLICT(email_normalized) DO UPDATE SET display_name=EXCLUDED.display_name RETURNING id",
+        "INSERT INTO users(email_normalized,display_name,password_hash,can_create_books)
+         VALUES('enot-opening-slot@tor-ci.example','Slot Owner','$argon2id$test',true)
+         ON CONFLICT(email_normalized) DO UPDATE SET display_name=EXCLUDED.display_name,can_create_books=true RETURNING id",
     )
     .fetch_one(&pool)
     .await

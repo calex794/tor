@@ -216,7 +216,10 @@ test("UI-08: compact author surfaces keep all server actions and safeguards", ()
     '/registration-status', 'escape_html(&book.title)', 'escape_html(&page.search)'])
     assert(ownerList.includes(marker), "missing owner list contract: " + marker);
   assert(!ownerList.includes("Управлять книгой"));
-  assert(books.includes('href="/me/books/new"'));
+  assert(books.includes("<!--CREATE_BOOK_ACTION-->"));
+  assert(!books.includes('href="/me/books/new"'), "ungranted template must not expose creation");
+  assert(ownerList.includes('if crate::header_nav::can_create_books()'));
+  assert(ownerList.includes('href="/me/books/new"'));
   assert(!workspace.includes("Кабинет автора · управление книгой"));
   assert(!workspace.includes("Дополнительные возможности"));
   for (const slot of ["<!--ACCOUNT_NAVIGATION-->", "<!--BOOK_TITLE-->",

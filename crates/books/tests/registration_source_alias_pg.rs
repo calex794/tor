@@ -19,8 +19,8 @@ async fn fixture() -> (PgPool, i64, u128) {
         .unwrap()
         .as_nanos();
     let user: i64 = sqlx::query_scalar(
-        "INSERT INTO users(email_normalized, display_name, password_hash)
-         VALUES($1, 'S019 alias author', '$argon2id$test') RETURNING id",
+        "INSERT INTO users(email_normalized, display_name, password_hash,can_create_books)
+         VALUES($1, 'S019 alias author', '$argon2id$test',true) RETURNING id",
     )
     .bind(format!("s019-alias-{nonce}@example.test"))
     .fetch_one(&pool)
