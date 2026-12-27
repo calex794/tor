@@ -37,6 +37,7 @@ fn admin_reports_remain_cookie_free_without_a_preexisting_csrf_token() {
         include_str!("../../templates/layout.html").to_owned(),
         &Visitor {
             authenticated: true,
+            can_create_books: true,
             administrator: false,
             display_name: None,
             search_scope: None,
@@ -95,6 +96,7 @@ fn dialog_is_guest_public_only() {
         template.to_owned(),
         &Visitor {
             authenticated: true,
+            can_create_books: true,
             auth_dialog: true,
             ..Visitor::default()
         },
@@ -163,6 +165,7 @@ fn header_name_is_escaped_and_not_taken_from_guest_context() {
     let name = "<script>alert(1)</script>";
     let visitor = Visitor {
         authenticated: true,
+        can_create_books: true,
         display_name: Some(name.to_owned()),
         ..Visitor::default()
     };
@@ -198,6 +201,7 @@ fn guest_and_verified_headers_are_mutually_exclusive() {
         template.to_owned(),
         &Visitor {
             authenticated: true,
+            can_create_books: true,
             administrator: false,
             display_name: None,
             search_scope: None,
@@ -266,6 +270,7 @@ fn book_header_reuses_the_account_popover_without_nested_disclosures() {
         ),
         &Visitor {
             authenticated: true,
+            can_create_books: true,
             display_name: Some("Читатель".to_owned()),
             csrf: Some("csrf-token".to_owned()),
             ..Visitor::default()
@@ -284,6 +289,7 @@ fn administrator_has_one_desktop_entry_but_no_admin_tools_in_account_menu() {
         template.to_owned(),
         &Visitor {
             authenticated: true,
+            can_create_books: true,
             ..Visitor::default()
         },
     );
@@ -292,6 +298,7 @@ fn administrator_has_one_desktop_entry_but_no_admin_tools_in_account_menu() {
         template.to_owned(),
         &Visitor {
             authenticated: true,
+            can_create_books: true,
             administrator: true,
             ..Visitor::default()
         },
@@ -303,4 +310,26 @@ fn administrator_has_one_desktop_entry_but_no_admin_tools_in_account_menu() {
         1
     );
     assert!(!administrator.contains(r#"href="/odmen/security/traffic""#));
+}
+
+#[test]
+fn create_links_require_an_explicit_account_grant_even_for_admins() {
+    let template = include_str!("../../templates/layout.html");
+    for administrator in [false, true] {
+        let visitor = Visitor {
+            authenticated: true,
+            administrator,
+            ..Visitor::default()
+        };
+        let denied = render_for(template.to_owned(), &visitor);
+        assert!(!denied.contains(r#"href="/me/books/new""#));
+        let granted = render_for(
+            template.to_owned(),
+            &Visitor {
+                can_create_books: true,
+                ..visitor
+            },
+        );
+        assert!(granted.contains(r#"href="/me/books/new""#));
+    }
 }

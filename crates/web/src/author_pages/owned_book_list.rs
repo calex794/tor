@@ -143,6 +143,14 @@ fn render_index(
             "<!--ACCOUNT_NAVIGATION-->",
             &crate::pages::account_navigation("/me/books", csrf),
         )
+        .replace(
+            "<!--CREATE_BOOK_ACTION-->",
+            if crate::header_nav::can_create_books() {
+                r#"<a class="ui-button" href="/me/books/new">Создать книгу</a>"#
+            } else {
+                ""
+            },
+        )
         .replace("<!--BOOK_FILTERS-->", &filters)
         .replace("<!--BOOK_LIST-->", &list)
         .replace("<!--BOOK_PAGINATION-->", &navigation)

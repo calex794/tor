@@ -69,6 +69,16 @@ impl PgAccounts {
         &self,
         digest: &[u8; 32],
     ) -> Result<Option<(i64, String, bool)>, sqlx::Error> {
+        self.active_session_header_with_permissions(digest)
+            .await
+            .map(|row| row.map(|(id, name, admin, _)| (id, name, admin)))
+    }
+
+    /// Keep the creation permission in the same live header query, not in a cookie.
+    pub async fn active_session_header_with_permissions(
+        &self,
+        digest: &[u8; 32],
+    ) -> Result<Option<(i64, String, bool, bool)>, sqlx::Error> {
         tokio::time::timeout(
             Duration::from_millis(300),
             self.read_active_session_header(digest),
@@ -81,7 +91,7 @@ impl PgAccounts {
     async fn read_active_session_header(
         &self,
         digest: &[u8; 32],
-    ) -> Result<Option<(i64, String, bool)>, sqlx::Error> {
+    ) -> Result<Option<(i64, String, bool, bool)>, sqlx::Error> {
         let mut tx = self
             .pool()
             .begin_with(
@@ -90,11 +100,12 @@ impl PgAccounts {
                  SET LOCAL lock_timeout='25ms'",
             )
             .await?;
-        let row: Option<(i64, String, bool)> = sqlx::query_as(
+        let row: Option<(i64, String, bool, bool)> = sqlx::query_as(
             "SELECT u.id, CASE WHEN strpos(lower(u.display_name),u.email_normalized)=0
                                       AND btrim(u.display_name) <> ''
                                THEN u.display_name ELSE 'Кабинет' END,
-               EXISTS(SELECT 1 FROM account_roles r WHERE r.user_id=u.id AND r.role='administrator' AND r.is_active)
+               EXISTS(SELECT 1 FROM account_roles r WHERE r.user_id=u.id AND r.role='administrator' AND r.is_active),
+               u.can_create_books
              FROM sessions s JOIN users u ON u.id=s.user_id
              WHERE s.token_hash=$1 AND s.revoked_at IS NULL
                AND s.expires_at>now() AND u.account_state='active'",
@@ -103,7 +114,7 @@ impl PgAccounts {
         .fetch_optional(&mut *tx)
         .await?;
         tx.commit().await?;
-        Ok(row.filter(|(id, _, _)| UserId::new(*id).is_ok()))
+        Ok(row.filter(|(id, _, _, _)| UserId::new(*id).is_ok()))
     }
 
     pub async fn session_actor(

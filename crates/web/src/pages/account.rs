@@ -502,7 +502,6 @@ mod tests {
             "/collections",
             "/me/settings",
             "/me/books",
-            "/me/books/new",
             "/me/teams",
             "/catalog",
         ] {
