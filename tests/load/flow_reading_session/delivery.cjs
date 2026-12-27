@@ -207,7 +207,17 @@ async function check(browser, kind, fault = '') {
         else await page.locator('[data-free-open-confirmed="' + (fault ? '0' : '1') + '"]').waitFor();
       } else {
         const marker = page.locator('[data-paid-status],[data-layer-status],[data-layer-free-status]');
-        await marker.filter({hasText:fault ? /недоступ|не удалось/i : /завершена|защищённое чтение/i}).waitFor();
+        if (fault) await marker.filter({hasText:/недоступ|не удалось/i}).waitFor();
+        else if (kind === 'layer-archive' || kind === 'layer-pack')
+          await marker.filter({hasText:/защищённое чтение/i}).waitFor();
+        else {
+          // Verified rendering, not the removed success banner, is the oracle.
+          await article.getByText('Последний абзац').waitFor();
+          await page.waitForFunction(() => {
+            const status = document.querySelector('[data-paid-status],[data-layer-status]');
+            return status && status.textContent === '';
+          });
+        }
       }
     }
     if (expectStart) {

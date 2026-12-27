@@ -92,11 +92,17 @@ pub(crate) fn layout_with_seo(
     content: &str,
     seo_markup: &str,
 ) -> Html<String> {
-    let mut html = include_str!("../templates/layout.html")
+    let html = include_str!("../templates/layout.html")
         .replace("<!--PAGE_TITLE-->", &escape_html(title))
         .replace("<!--PAGE_DESCRIPTION-->", &escape_html(description))
         .replace("<!--PAGE_SEO_HEAD-->", seo_markup)
         .replace("<!--PAGE_CONTENT-->", content);
+    Html(site_theme::render(crate::header_nav::render(with_surprise_assets(html))))
+}
+
+// Keep the existing default-OFF discovery feature available on the public
+// reader without reintroducing the global navigation or changing CSP.
+fn with_surprise_assets(mut html: String) -> String {
     if crate::auth::surprise_http::enabled() {
         html = html
             .replace(
@@ -108,7 +114,7 @@ pub(crate) fn layout_with_seo(
                 "<script src=\"/assets/surprise.js\" defer></script>\n</body>",
             );
     }
-    Html(site_theme::render(crate::header_nav::render(html)))
+    html
 }
 /// The S0 demo and the PostgreSQL book view share exactly one page shell.
 pub fn book_detail(book: &PublicBookCard) -> Html<String> {

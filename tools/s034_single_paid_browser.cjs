@@ -226,7 +226,8 @@ async function verify(browser, buyer, viewport) {
 
     // E-12/S047: a REAL reader selection from decrypted private S3 content.
     const issues = page.locator("[data-paid-issues] form");
-    await issues.waitFor({ state: "visible" });
+    await issues.waitFor({ state: "attached" });
+    assert(await issues.isHidden(), "correction form must start collapsed");
     const selectedQuote = await page
       .locator("[data-paid-content] .reader-piece__text")
       .filter({ hasText: "Оплаченная V1: кириллица" }).first()
@@ -247,6 +248,7 @@ async function verify(browser, buyer, viewport) {
         }
         throw new Error("No selectable paid text node");
       });
+    await issues.waitFor({ state: "visible" });
     assert.equal(await issues.locator('textarea[name="quote"]').inputValue(), selectedQuote);
     const suggestion = "Проверьте написание слова в купленной редакции.";
     await issues.locator('textarea[name="suggested_text"]').fill(suggestion);
