@@ -30,6 +30,7 @@ from edge_log_window import summarize_edge
 EDGE = ROOT / "ops/edge"
 FALLBACK = ROOT / "ops/fallback"
 SECRET = "EDGE_TEST_SECRET_NOT_REAL"
+MONITOR = {"User-Agent": "TOR-AvailabilityBot/1.0"}
 FIELDS = {
     "ts", "class", "route", "method", "allowed", "status", "limit",
     "rt", "urt", "upstream_status", "bytes",
@@ -90,11 +91,8 @@ def main():
                 )
             log = path / "edge.jsonl"
             security_log = path / "security.log"
-            # Replace only the configured monitor peer in this disposable lab.
-            http_config = (EDGE / "nginx-http.conf").read_text(encoding="utf-8")
-            assert http_config.count("45.144.30.90:") == 4
-            (path / "edge-http.conf").write_text(
-                http_config.replace("45.144.30.90:", "127.0.0.1:"), encoding="utf-8")
+            # Exercise the unchanged release config on a different local IP.
+            shutil.copyfile(EDGE / "nginx-http.conf", path / "edge-http.conf")
             proxy = (EDGE / "nginx-proxy.conf").read_text(encoding="utf-8")
             assert proxy.count("/var/log/nginx/tor-edge.log") == 1
             (path / "proxy.conf").write_text(
@@ -158,7 +156,7 @@ http {{
             process = subprocess.Popen(cmd + ["-g", "daemon off;"])
             for _ in range(50):
                 try:
-                    if request(port, "/catalog")[0] == 204:
+                    if request(port, "/catalog", headers=MONITOR)[0] == 204:
                         break
                 except OSError:
                     time.sleep(.1)
@@ -186,14 +184,15 @@ http {{
                 assert ("x-edge-fixture" in response_headers) == allowed, (method, uri)
 
             # Same monitor peer is not allowed to spoof trust or hide a probe.
-            check("HEAD", "/catalog", True)
-            check("GET", "/catalog?monitor_fixture=ordinary", True)
+            check("HEAD", "/catalog", True, MONITOR)
+            check("GET", "/catalog?monitor_fixture=ordinary", True, MONITOR)
             # A different peer claiming the monitor address is ordinary.
             before = len(upstream.calls)
             conn = http.client.HTTPConnection("127.0.0.1", port, timeout=6,
                                               source_address=("127.0.0.2", 0))
             try:
-                conn.request("HEAD", "/catalog", headers={"X-Real-IP": "127.0.0.1",
+                conn.request("HEAD", "/catalog", headers={**MONITOR,
+                                                          "X-Real-IP": "127.0.0.1",
                                                           "X-Forwarded-For": "127.0.0.1"})
                 response = conn.getresponse()
                 assert response.status == 204
@@ -244,6 +243,15 @@ http {{
                 logged += 1
                 assert len(upstream.calls) == before + 1
             print("TOR_SEO_EDGE_ROBOTS upstream_index_and_private_noindex=PASS", flush=True)
+
+            # All four monitor route families; ordinary same-peer and forged UA
+            # requests remain in the regular traffic classes.
+            monitor_start = logged
+            for uri in ("/", "/reader/4", "/books/2"):
+                check("HEAD", uri, True, MONITOR)
+            check("HEAD", "/reader/4", True)
+            check("HEAD", "/books/2", True, {"User-Agent": "TOR-AvailabilityBot/1.0 forged"})
+            check("HEAD", "/reader/4?monitor_fixture=ordinary", True, MONITOR)
 
             # Keep scanner signatures, unknown paths and method mismatches
             # independent from generated positive samples.
@@ -297,7 +305,10 @@ http {{
             denied.extend(("GET", old) for old in old_urls)
             denied.append(("GET", "/_tor-fallback/game.js"))
             for method, uri in denied:
-                check(method, uri, False, {"User-Agent": "Googlebot " + SECRET})
+                headers = MONITOR if (method, uri) in {("POST", "/catalog"), ("GET", "/.env")} else {
+                    "User-Agent": "Googlebot " + SECRET,
+                }
+                check(method, uri, False, headers)
 
             # Exact local fallback assets never require Rust. Internal fallback
             # documents and unmatched local paths remain inaccessible.
@@ -343,7 +354,11 @@ http {{
             assert records[1]["class"] == "monitoring"
             assert records[2]["class"] == "allowed_other"
             assert records[3]["class"] == "allowed_other"
-            assert summary["classes"]["monitoring"]["requests"] >= 2
+            assert [r["class"] for r in records[monitor_start:monitor_start + 6]] == [
+                "monitoring", "monitoring", "monitoring",
+                "allowed_other", "allowed_other", "allowed_other",
+            ]
+            assert summary["classes"]["monitoring"]["requests"] == 5
             from security_log_report import parse_line
             for _ in range(40):
                 private = security_log.read_text(encoding="utf-8")
@@ -356,6 +371,9 @@ http {{
             assert security[1]["route"] == "monitoring"
             assert security[2]["route"] == "discovery"
             assert security[3]["route"] == "discovery"
+            assert [r["route"] for r in security[monitor_start:monitor_start + 6]] == [
+                "monitoring", "monitoring", "monitoring", "reading", "reading", "reading",
+            ]
             assert any(row["route"] == "trap" and row["status"] == 404 for row in security)
             assert any(row["route"] == "auth"
                        and row["method"] == "POST"

@@ -76,10 +76,17 @@ class EdgeRouteContract(unittest.TestCase):
 
     def test_monitor_is_only_a_bounded_log_class(self):
         text = render_http(route_pairs())
-        block = text.split('map "$remote_addr:$request_method:$request_uri" $tor_edge_monitor {', 1)[1]
-        block = block.split("\n}", 1)[0]
+        block = text.split(
+            'map "$remote_addr|$server_addr|$request_method|$request_uri|$http_user_agent" $tor_edge_monitor {',
+            1,
+        )[1].split("\n}", 1)[0]
         self.assertIn("default 0;", block)
-        self.assertEqual(block.count(" 1;"), 4)
+        self.assertEqual(block.count(" 1;"), 1)
+        self.assertIn(r"[|]\\1[|]", block)
+        self.assertIn("TOR-AvailabilityBot/1[.]0$", block)
+        self.assertIn("/reader/[0-9]+|/books/[0-9]+", block)
+        self.assertNotIn("45.144.30.90", block)
+        self.assertNotIn("$http_x_forwarded_for", block)
         allowed = text.split('map "$tor_edge_scan:$tor_edge_route_allowed" $tor_edge_allowed {', 1)[1]
         self.assertNotIn("monitor", allowed.split("\n}", 1)[0])
         self.assertIn('~^0:1:[^:]+:1$ monitoring;', text)

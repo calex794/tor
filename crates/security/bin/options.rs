@@ -1,6 +1,7 @@
-use super::{Result, INVALID, WINDOW};
+use super::{Result, INVALID, READ, WINDOW};
 use std::{env, net::IpAddr, path::PathBuf};
 use time::OffsetDateTime;
+use tor_security::services::input;
 use tor_security::services::logs::timestamp;
 
 pub const DEFAULT_DB: &str = "/var/lib/tor-security-geo/ipinfo_lite.mmdb";
@@ -10,6 +11,9 @@ tor-security history --section https|general --file FILE [--ip IP] [--json]
 tor-security legacy [--edge | --show-full-ip] [--minutes N]
 tor-security verify-db --db PATH
 Window options: --file FILE, repeated --previous FILE, --at RFC3339.
+Report/edge use local rotations automatically unless explicit files are supplied.
+Use --auto-rotate with a custom --file to discover its siblings (report/edge/lookup).
+Lookup with a window but without --file reads the default SECURITY logs.
 Report, lookup and history use a local --db PATH and optional --asn-map PATH.
 Default window: 24 hours (legacy: 15 minutes). Maximum: 7 days (legacy: 1 day).
 Exit 1: malformed rows or forwarded denials. Exit 2: invalid arguments or unreadable input.";
@@ -61,6 +65,7 @@ pub fn parse() -> Result<Options> {
     let mut network = None;
     let mut file = None;
     let mut paths = Vec::new();
+    let mut auto_rotate = false;
     let mut minutes = None;
     let mut end = None;
     let mut https = None;
@@ -74,6 +79,7 @@ pub fn parse() -> Result<Options> {
                 file = Some(PathBuf::from(next()?))
             }
             "--previous" if windowed && paths.len() < 31 => paths.push(PathBuf::from(next()?)),
+            "--auto-rotate" if windowed && !legacy && !auto_rotate => auto_rotate = true,
             "--at" if windowed && end.is_none() => end = Some(timestamp(&next()?).ok_or(WINDOW)?),
             "--minutes" | "--hours" | "--days" if windowed && minutes.is_none() => {
                 let unit = match flag.as_str() {
@@ -110,20 +116,29 @@ pub fn parse() -> Result<Options> {
     if edge && full
         || name == "verify-db" && db.is_none()
         || history && (file.is_none() || https.is_none())
-        || name == "lookup"
-            && file.is_none()
-            && (!paths.is_empty() || end.is_some() || minutes.is_some())
+        || auto_rotate && !paths.is_empty()
+        || name == "lookup" && file.is_none() && !paths.is_empty()
     {
         return Err(INVALID);
     }
-    if let Some(path) = file {
-        paths.push(path);
-    } else if windowed && name != "lookup" {
-        paths.push(PathBuf::from(if edge {
-            "/var/log/nginx/tor-edge.log"
+    let default_window =
+        windowed && (name != "lookup" || end.is_some() || minutes.is_some() || auto_rotate);
+    let discover = auto_rotate || (!legacy && file.is_none() && paths.is_empty() && default_window);
+    let path = file.or_else(|| {
+        default_window.then(|| {
+            PathBuf::from(if edge {
+                "/var/log/nginx/tor-edge.log"
+            } else {
+                "/var/log/nginx/tor-security.log"
+            })
+        })
+    });
+    if let Some(path) = path {
+        if discover {
+            paths = input::rotated(&path).map_err(|_| READ)?;
         } else {
-            "/var/log/nginx/tor-security.log"
-        }));
+            paths.push(path);
+        }
     }
     Ok(Options {
         command,
