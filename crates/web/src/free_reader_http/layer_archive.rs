@@ -79,12 +79,15 @@ async fn authorized_free_source(
 
 fn shell(chapter: i64, csrf: &str, origin: &str) -> Html<String> {
     let content = format!(
-        r#"<section class="section reader-page reader-private"
+        r#"<section class="section reader-page reader-private reader-paid"
           data-layer-free-reader data-chapter-id="{chapter}"
           data-csrf-token="{csrf}" data-s3-origin="{origin}">
           <header class="reader-topbar" aria-label="Архивное чтение Layer">
-            <a class="reader-topbar__back" href="/me/library/layers">К моим пакетам</a>
-            <span class="reader-topbar__chapter">Архивная бесплатная глава</span>
+            <a class="reader-topbar__back" href="/me/library/layers" aria-label="К моим пакетам">
+              ← <span class="reader-topbar__back-label">К моим пакетам</span>
+            </a>
+            <div class="reader-topbar__title"><span class="reader-topbar__chapter">Архив Layer</span></div>
+            <div class="reader-topbar__actions"><!--READER_DISPLAY_ACTIONS--></div>
           </header>
           <div class="container reader-width">
             <p class="reader-page__meta" data-layer-archive="1">
@@ -94,23 +97,16 @@ fn shell(chapter: i64, csrf: &str, origin: &str) -> Html<String> {
             <p data-layer-free-status role="status">Проверяем действующую подписку…</p>
             <article class="chapter-content reader-markdown reader-paid__content"
               data-layer-free-content aria-label="Архивный текст главы"></article>
-            <p class="reader-page__return">
-              <a href="/me/library/layers">К моим пакетам</a>
-            </p>
           </div>
           <script type="module" src="/assets/layer-free-reader.mjs"></script>
         </section>"#,
         csrf = crate::pages::escape_html(csrf),
         origin = crate::pages::escape_html(origin),
     );
-    Html(
-        include_str!("../../templates/reader_layout.html")
-            .replace("<!--PAGE_TITLE-->", "Архивная бесплатная глава — Layer")
-            .replace(
-                "<!--PAGE_DESCRIPTION-->",
-                "Защищённое чтение ранее опубликованной бесплатной редакции.",
-            )
-            .replace("<!--PAGE_CONTENT-->", &content),
+    crate::pages::reader_shell::render(
+        "Архивная бесплатная глава — Layer",
+        "Архивная глава по подписке Layer.",
+        &content,
     )
 }
 

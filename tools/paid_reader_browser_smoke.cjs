@@ -54,6 +54,7 @@ function html() {
   return '<!doctype html><html lang="ru"><head><meta charset="utf-8">' +
     '<meta name="viewport" content="width=device-width,initial-scale=1">' +
     '<link rel="stylesheet" href="/assets/site-ui.css"><title>Купленная глава</title>' +
+    '<script src="/assets/appearance.js?reader=1" defer></script>' +
     '</head><body><main class="reader-page reader-private reader-paid" data-paid-chapter-reader ' +
     'data-chapter-id="103" data-purchase-id="501" data-csrf-token="' + "c".repeat(43) +
     '" data-s3-origin="' + S3 + '"><div class="container reader-width">' +
@@ -158,8 +159,14 @@ async function testDevice(browser, name, width, height, tamper) {
       assert.equal(cursor.purchase_id, "501");
       assert.equal(cursor.version_id, "201");
       assert.equal(cursor.expected_revision, progressRevision);
-      assert.equal(cursor.block_id, 1);
-      assert.equal(cursor.char_offset, "Глава платная А😀Б".length);
+      if (!progressPuts) {
+        assert.equal(cursor.block_id, 1);
+        assert.equal(cursor.char_offset, "Глава платная А😀Б".length);
+      } else {
+        assert.equal(name, "mobile");
+        assert.equal(cursor.block_id, 3);
+        assert(cursor.char_offset >= 0 && cursor.char_offset < "第二章".length);
+      }
       progressPuts++;
       saved = cursor;
       progressRevision++;
@@ -205,7 +212,9 @@ async function testDevice(browser, name, width, height, tamper) {
         sample: await probe.snapshot("tamper-denied"),
       });
     } else {
-      await status.getByText("Защищённая загрузка завершена", { exact: false }).waitFor();
+      await page.waitForFunction(() =>
+        document.querySelector("[data-paid-status]")?.textContent === "" &&
+        document.querySelector(".reader-piece__text"));
       assert.equal(await page.locator(".reader-piece__text").first().textContent(),
         "Глава платная А😀Б");
       assert((await page.locator(".reader-piece__text").nth(1).textContent())
@@ -221,7 +230,8 @@ async function testDevice(browser, name, width, height, tamper) {
       const finish = page.getByRole("button", { name: "Глава прочитана" });
       assert(await finish.isVisible(), name + ": missing separate completion action");
       assert.equal(completionPosts, 0, "decrypt or bookmark must not auto-complete");
-      await page.getByRole("button", { name: "Сохранить после фрагмента 1" }).click();
+      await page.locator("#p-1").click();
+      await page.getByRole("button", { name: "Сохранить место здесь" }).click();
       await page.getByText(name === "desktop"
         ? "Место чтения подтверждено после восстановления связи." : "Место сохранено.").waitFor();
       assert.equal(progressPuts, 1, name + ": lost-ACK must not blindly retry PUT");
@@ -257,6 +267,29 @@ async function testDevice(browser, name, width, height, tamper) {
           }
         }, fixture.grant);
         assert(blockedOversize, "Oversized S3 stream must abort without buffering");
+      }
+      if (name === "mobile") {
+        // Keep the real decrypted fixture, extend only the scroll geometry.
+        // Layout shifts alone must not trigger PUT, and the final character
+        // is reserved for explicit completion even with the manual fallback.
+        await page.evaluate(() => {
+          document.querySelector("#p-2").style.minHeight = "1200px";
+          document.querySelector("#p-3").style.minHeight = "1200px";
+        });
+        const savedAutomatically = page.waitForResponse(response =>
+          response.url().endsWith("/api/v1/me/progress/purchased") &&
+          response.request().method() === "PUT", { timeout: 8000 });
+        await page.mouse.move(70, 350);
+        await page.mouse.wheel(0, 4000);
+        assert.equal((await savedAutomatically).status(), 200);
+        assert.equal(progressPuts, 2, "one debounced write per deliberate scroll");
+        assert.equal(saved.expected_revision, 1);
+        assert.equal(saved.block_id, 3);
+        assert(saved.char_offset < "第二章".length);
+        await page.locator("#p-3 .reader-piece__text").click();
+        await page.getByRole("button", { name: "Сохранить место здесь" }).click();
+        assert.equal(completionPosts, 0, "last bookmark must not complete the edition");
+        assert(saved.char_offset < "第二章".length, "end offset must be reserved for completion");
       }
       if (process.env.TOR_PAID_READER_SHOTS) {
         fs.mkdirSync(process.env.TOR_PAID_READER_SHOTS, { recursive: true });

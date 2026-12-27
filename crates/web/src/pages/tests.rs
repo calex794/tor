@@ -313,17 +313,21 @@ fn s034_purchase_form_escapes_metadata_and_has_exact_terms() {
 #[test]
 fn ne_wboo_reader_shell_uses_live_chapter_data_and_free_preferences() {
     let template = include_str!("../../templates/reader.html");
-    assert!(template.contains("reader-topbar"));
+    let controls = include_str!("../../templates/reader_controls.html");
+    assert!(template.contains("<!--READER_CONTROLS-->"));
+    assert!(controls.contains("reader-topbar"));
     assert!(template.contains("reader-page__title"));
     assert!(template.contains("<!--CHAPTER_CONTENT-->"));
     assert!(template.contains("<!--FREE_PROGRESS_ATTRS-->"));
-    assert!(template.contains("<!--READER_SUBTITLE-->"));
+    assert!(!template.contains("<!--CHAPTER_VERSION-->"));
     assert!(template.contains("<!--FREE_ISSUES_PANEL-->"));
-    assert!(template.contains("data-free-toc"));
-    assert!(template.contains("<!--CHAPTER_ID-->"));
-    assert!(template.contains("href=\"/books/<!--BOOK_ID-->\""));
-    assert!(template.contains("data-free-theme-cycle"));
-    assert!(template.contains("data-free-settings-open"));
+    assert!(controls.contains("data-free-toc"));
+    assert!(controls.contains("<!--CHAPTER_ID-->"));
+    assert!(controls.contains("href=\"/books/<!--BOOK_ID-->\""));
+    assert!(controls.contains("<!--READER_DISPLAY_ACTIONS-->"));
+    let actions = include_str!("../../templates/reader_display_actions.html");
+    assert!(actions.contains("data-reader-theme-cycle"));
+    assert!(actions.contains("data-reader-settings-open"));
     assert!(template.contains("/assets/free-reader.js"));
     assert!(!template.contains("Сохранение прогресса появится"));
     assert!(include_str!("../../assets/newboo-reader.css").contains(".reader-topbar__back"));
@@ -525,7 +529,8 @@ fn ui_01_appearance_picker_is_progressive_and_does_not_change_reader_shell() {
     assert!(html.contains("href=\"/assets/site-ui.css\""));
     assert!(html.contains("<p>Текст</p>"));
     let reader_shell = include_str!("../../templates/reader_layout.html");
-    assert!(!reader_shell.contains("/assets/appearance.js"));
+    assert!(!reader_shell.contains("src=\"/assets/appearance.js\""));
+    assert!(reader_shell.contains("src=\"/assets/appearance.js?reader=1\""));
     assert!(!reader_shell.contains("data-tor-appearance"));
     let styles = include_str!("../../assets/tor-appearance.css");
     assert!(styles.contains(":root[data-tor-theme=\"light\"]"));

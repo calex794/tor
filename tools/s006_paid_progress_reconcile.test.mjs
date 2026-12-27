@@ -4,6 +4,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { savePaidProgressWithReconcile } from "../crates/web/assets/newboo-paid-reader.mjs";
 
+// Run all cross-reader regressions in the existing S006 CI step.
+import "./reader_position.test.mjs";
+import "./reader_layer_position.test.mjs";
+import "./reader_bookmark.test.mjs";
+
 const endpoint = "/api/v1/me/progress/purchased";
 const lookup = "chapter_id=101&purchase_id=301&version_id=201";
 const csrf = "a".repeat(43);

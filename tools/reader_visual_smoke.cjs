@@ -86,6 +86,59 @@ async function inspectBookTocContrast(page, name) {
   assert(failures.length === 0, name + ': unreadable TOC text ' + JSON.stringify(failures));
 }
 
+// Mobile private /read regression: the screenshot used to show a technical
+// paragraph card and an always-open, unstyled correction form.
+async function assertPrivateReaderPresentation(page, label) {
+  const panel = page.locator('.reader-private details#text-issues');
+  assert(await panel.count() === 1, label + ': correction form must have one native disclosure');
+  const summary = panel.locator('summary');
+  const form = panel.locator('form');
+  assert(await form.count() === 1 && await form.isHidden(),
+    label + ': technical correction form visible before interaction');
+  const reading = await page.evaluate(() => {
+    const article = document.querySelector('.reader-private .chapter-content');
+    const boxes = [article, ...article.querySelectorAll('.reader-piece')];
+    const styled = boxes.every(node => {
+      const css = getComputedStyle(node);
+      return css.backgroundColor === 'rgba(0, 0, 0, 0)' &&
+        css.boxShadow === 'none' && ['Top','Right','Bottom','Left'].every(side =>
+          parseFloat(css['border' + side + 'Width']) === 0);
+    });
+    return { styled, count: document.querySelectorAll('.reader-private .reader-topbar').length,
+      instruction: !!document.querySelector('.reader-private .reader-page__subtitle'),
+      thanks: document.querySelectorAll('.reader-private .reader-page__thanks button').length };
+  });
+  assert(reading.styled && reading.count === 1 && !reading.instruction && reading.thanks === 1,
+    label + ': card, duplicate toolbar, instruction or thanks regression');
+  await summary.click();
+  try {
+    assert(await form.isVisible(), label + ': native correction disclosure is not usable');
+    const layout = await form.evaluate(node => {
+      const frame = node.getBoundingClientRect();
+      const fields = [...node.querySelectorAll('textarea, select')].map(field => {
+        const rect = field.getBoundingClientRect();
+        const css = getComputedStyle(field);
+        return { left:rect.left, right:rect.right, top:rect.top, bottom:rect.bottom,
+          height:rect.height, font:parseFloat(css.fontSize), radius:parseFloat(css.borderTopLeftRadius) };
+      });
+      const button = node.querySelector('button[type=submit]');
+      const rect = button.getBoundingClientRect();
+      return { overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        grid: getComputedStyle(node).display === 'grid',
+        aligned: fields.every((f, i) => Math.abs(f.left-frame.left)<=1 &&
+          Math.abs(f.right-frame.right)<=1 && f.height>=44 && f.font>=16 && f.radius>0 &&
+          (!i || f.top >= fields[i-1].bottom)),
+        fields: fields.length,
+        submit: rect.height>=44 && rect.left>=frame.left-1 && rect.right<=frame.right+1 };
+    });
+    assert(layout.overflow<=1 && layout.grid && layout.aligned && layout.fields===3 && layout.submit,
+      label + ': expanded issue form overflows or uses raw inline controls ' + JSON.stringify(layout));
+  } finally {
+    await summary.click();
+  }
+  assert(await form.isHidden(), label + ': correction form did not collapse');
+}
+
 async function inspect(page, name, where) {
   const metrics = await page.evaluate(() => ({
     content: document.documentElement.scrollWidth,
@@ -242,9 +295,11 @@ async function inspect(page, name, where) {
         name + ': reader topbar missing');
       assert(await page.locator('.reader-public .reader-page__title').isVisible(),
         name + ': original chapter heading missing');
-      assert(await page.locator('.reader-public .reader-page__meta').getByText('Бесплатная глава', { exact: false }).isVisible(),
-        name + ': published free chapter label missing');
-      assert(await page.locator('[data-free-settings-open]').isVisible(),
+      assert(await page.locator('body.reader-standalone [data-free-toc]').count() === 1,
+        name + ': standalone chapter must have a single table of contents');
+      assert(await page.locator('.reader-page__meta, .site-header, .site-footer, [data-support-widget]').count() === 0,
+        name + ': unexpected chrome or version label in the reader');
+      assert(await page.locator('[data-reader-settings-open]').isVisible(),
         name + ': free settings missing');
       // H/S047: TOC is loaded from the real bounded, free+paid metadata API.
       assert(await page.locator('[data-free-toc-list] li').count() === 0,
@@ -300,12 +355,13 @@ async function inspect(page, name, where) {
           JSON.stringify({ ...saved, renderMode: 'paginated' }));
       });
       await timedReload(page, { waitUntil: 'load' });
-      await page.locator('[data-free-settings-open]').click();
-      await page.locator('[data-free-theme="sepia"]').click();
-      await page.locator('[data-free-font-family="sans"]').click();
-      await page.locator('[data-free-font-scale]').fill('120');
-      await page.locator('[data-free-line-height]').fill('200');
-      await page.locator('[data-free-reader-width]').fill('980');
+      await page.locator('[data-reader-settings-open]').click();
+      await page.locator('[data-reader-theme="sepia"]').click();
+      await page.locator('[data-reader-font-family="sans"]').click();
+      await page.locator('[data-reader-font-scale]').fill('120');
+      await page.locator('[data-reader-line-height]').fill('200');
+      await page.locator('[data-reader-width]').fill('980');
+      await page.locator('[data-reader-gap]').fill('140');
       await page.keyboard.press('Escape');
       await timedReload(page, { waitUntil: 'load' });
       const preferences = await page.evaluate(() => ({
@@ -316,14 +372,14 @@ async function inspect(page, name, where) {
       }));
       assert(preferences.theme === 'sepia' && preferences.width === '980px' &&
         preferences.font.includes('Arial') && preferences.stored.fontScale === 1.2 &&
-        preferences.stored.renderMode === 'paginated',
+        preferences.stored.paragraphGap === 1.4 && preferences.stored.renderMode === 'paginated',
         name + ': saved preferences failed ' + JSON.stringify(preferences));
       await inspect(page, name + '-preferences', 'reader');
-      await page.locator('[data-free-settings-open]').click();
-      await page.locator('[data-free-settings-reset]').click();
+      await page.locator('[data-reader-settings-open]').click();
+      await page.locator('[data-reader-settings-reset]').click();
       await page.keyboard.press('Escape');
       await timedReload(page, { waitUntil: 'load' });
-      assert(await page.locator('[data-free-font-output]').textContent() === '100%',
+      assert(await page.locator('[data-reader-font-output]').textContent() === '100%',
         name + ': reset not persisted');
       const afterReset = await page.evaluate(() =>
         JSON.parse(localStorage.getItem('readerSettings') || '{}'));
@@ -335,6 +391,7 @@ async function inspect(page, name, where) {
       assert(html.includes('&lt;script&gt;'), name + ': escaped author HTML not displayed');
       assert(!html.includes('PRIVATE-PAID-MARKER'), name + ': paid body leaked');
       assert(html.includes('д'.repeat(1200)), name + ': long Unicode fixture missing');
+      if (width === 1440) await require('./reader_surface_contract.cjs')(page, 'free');
       await inspect(page, name, 'reader');
       checkpoint = reportPhase('guest_reader', name, checkpoint);
       for (const url of [
@@ -390,14 +447,14 @@ async function inspect(page, name, where) {
           name + ': dark theme ' + location + ' failed HTTP');
         const css = await page.evaluate(() => {
           const root = getComputedStyle(document.documentElement);
-          const logo = getComputedStyle(document.querySelector('.site-logo'));
+          const logo = document.querySelector('.site-logo');
           const body = getComputedStyle(document.body);
           return {
             scheme: root.colorScheme,
             background: body.backgroundColor,
             token: root.getPropertyValue('--bg-main').trim(),
             text: root.getPropertyValue('--text-main').trim(),
-            logo: logo.backgroundImage
+            logo: logo ? getComputedStyle(logo).backgroundImage : null
           };
         });
         assert(css.scheme.includes('dark'), name + ': CSS did not advertise dark controls');
@@ -405,7 +462,7 @@ async function inspect(page, name, where) {
           name + ': original NEwBOO dark tokens missing: ' + JSON.stringify(css));
         assert(css.background === 'rgb(11, 17, 32)',
           name + ': still uses light page background');
-        assert(css.logo.includes('pandaolate-header-dark.png'),
+        assert(location === 'reader' ? css.logo === null : css.logo.includes('pandaolate-header-dark.png'),
           name + ': original dark PNG not selected');
         if (location === 'book') await inspectBookTocContrast(page, name + '-dark');
         await inspect(page, name + '-dark', location);
@@ -909,7 +966,8 @@ async function inspect(page, name, where) {
         return selection.toString();
       });
       const selectedQuote = await selectIssueQuote();
-      await page.locator('[data-free-issues] > summary').click();
+      assert(await page.locator('[data-free-issue-form]').isVisible(),
+        name + ': exact selection should open the issue form');
       assert(await page.locator('[data-free-issue-quote]').inputValue() === selectedQuote,
         name + ': S047 selected quotation does not match browser text');
       assert(await page.locator('[data-free-issue-block]').inputValue() === '1',
@@ -937,6 +995,9 @@ async function inspect(page, name, where) {
       // The selected quotation must have the immutable edition's UTF-16
       // offset; submission and replies use real PostgreSQL + the same CSRF.
       const chapterComments = page.locator('[data-chapter-comments]');
+      assert(await chapterComments.locator('[data-chapter-comment-form]').first().isHidden(),
+        name + ': comment form must be collapsed initially');
+      await chapterComments.locator('.reader-comment-compose > summary').click();
       assert(await chapterComments.count() === 1 &&
         await chapterComments.locator('[data-chapter-comment-form]').count() >= 1,
         name + ': signed free reader missing chapter discussion form');
@@ -1028,17 +1089,44 @@ async function inspect(page, name, where) {
       // Real browser: server-rendered chapter, CSRF POST, private library resume.
       await timedGoto(page, base + '/read/101');
       assert(await page.getByRole('heading', { name: 'Начало истории' }).isVisible(), name + ': private reader heading missing');
-      assert(await page.getByRole('button', { name: 'Сохранить после фрагмента 1' }).isVisible(), name + ': save control missing');
+      const manual = page.locator('[data-reader-bookmark]');
+      assert(await manual.count() === 1 && await manual.isHidden() &&
+        await page.locator('.chapter-content .reader-save-button').count() === 0,
+        name + ': repeated or visible manual bookmark');
+      await page.waitForFunction(() =>
+        document.querySelector('[data-free-piece-offsets]')?.dataset.freeProgressReady === '1');
+      const manifest = page.locator('[data-free-piece-offsets]');
+      assert(await manifest.getAttribute('data-free-progress-blocks') === sourceBlocks.map(
+        (length, i) => sourceBlocks.slice(0, i).reduce((sum, n) => sum + n + 2, 0) + ':' + length
+      ).join(','), name + ': private and public reader disagree on source blocks');
+      assert(await chapterComments.locator('.comment-card').filter({ hasText: 'Сценарий ' + name }).count() >= 1,
+        name + ': /read must show the exact free edition discussion');
+      assert(await chapterComments.locator('.reader-comment-compose textarea').isHidden(),
+        name + ': account comment form opened before interaction');
+      if (width === 1440) await require('./reader_surface_contract.cjs')(page, 'account');
       await inspect(page, name, 'private-reader');
       await reviewPrivateMatrix(page, { surface: 'reader', variant: 'private-free', width, out,
         check: async label => {
           assert(await page.getByRole('heading', { name: 'Начало истории' }).isVisible(),
             label + ': private chapter heading missing');
-          assert(await page.getByRole('button', { name: 'Сохранить после фрагмента 1' }).isVisible(),
-            label + ': save control missing');
+          assert(await manual.count() === 1 && await manual.isHidden(),
+            label + ': manual bookmark intrudes on the text');
+          await assertPrivateReaderPresentation(page, label);
         }
       });
-      await page.getByRole('button', { name: 'Сохранить после фрагмента 1' }).click();
+      const beforeThanks = page.url();
+      const thanks = page.locator('.reader-page__thanks');
+      await thanks.getByRole('button', { name: 'Спасибо', exact: true }).click();
+      await thanks.locator('[role=status]').filter({hasText: /Спасибо отправлено|Вы уже поблагодарили/}).waitFor();
+      assert(page.url() === beforeThanks && await thanks.locator('button').count() === 0,
+        name + ': thanks must stay on the chapter and prevent duplicate submission');
+      await manifest.press('Enter');
+      await manual.waitFor({state:'visible'});
+      await page.keyboard.press('Escape');
+      assert(await manual.isHidden(), name + ': bookmark did not close on Escape');
+      await page.locator('#p-1 .reader-piece__text').click();
+      assert(await manual.locator('[name=block_index]').inputValue() === '1', name + ': wrong place');
+      await page.getByRole('button', { name: 'Сохранить место здесь' }).click();
       await page.waitForURL('**/read/101#p-1');
       await timedGoto(page, base + '/me/library');
       assert(await page.locator('#continue-reading').getByRole('link', { name: 'Продолжить', exact: true }).isVisible(), name + ': resume card missing');
