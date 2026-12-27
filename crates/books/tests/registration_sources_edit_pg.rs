@@ -24,16 +24,16 @@ async fn s019_owner_can_edit_original_and_mirrors_without_claiming_other_books()
         .unwrap()
         .as_nanos();
     let owner: i64 = sqlx::query_scalar(
-        "INSERT INTO users(email_normalized,display_name,password_hash)
-         VALUES($1,'S019 editor','$argon2id$test') RETURNING id",
+        "INSERT INTO users(email_normalized,display_name,password_hash,can_create_books)
+         VALUES($1,'S019 editor','$argon2id$test',true) RETURNING id",
     )
     .bind(format!("s019-link-edit-{marker}@example.test"))
     .fetch_one(&pool)
     .await
     .unwrap();
     let outsider: i64 = sqlx::query_scalar(
-        "INSERT INTO users(email_normalized,display_name,password_hash)
-         VALUES($1,'S019 outside','$argon2id$test') RETURNING id",
+        "INSERT INTO users(email_normalized,display_name,password_hash,can_create_books)
+         VALUES($1,'S019 outside','$argon2id$test',true) RETURNING id",
     )
     .bind(format!("s019-link-outside-{marker}@example.test"))
     .fetch_one(&pool)

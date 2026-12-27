@@ -194,6 +194,11 @@ async fn s023_queue_http_worker_status_and_cancel_are_owner_scoped() {
         &"q".repeat(43),
     )
     .unwrap();
+    sqlx::query("UPDATE users SET can_create_books=true WHERE id=$1")
+        .bind(owner)
+        .execute(&pool)
+        .await
+        .unwrap();
     let book_id = authoring.create_owned_book(owner, &book).await.unwrap();
     let store = MemoryStore::default();
     // Run the real late-bound Axum/RIL instrumentation around this queue.

@@ -640,6 +640,11 @@ async fn enot_creation_links_are_atomic_and_replay_safe() {
         .unwrap();
         actors.push(actor);
     }
+    sqlx::query("UPDATE users SET can_create_books=true WHERE id=$1")
+        .bind(actors[0])
+        .execute(&pool)
+        .await
+        .unwrap();
     let (owner, target_owner) = (actors[0], actors[1]);
     let mut targets = Vec::new();
     for (suffix, visibility, level, held) in [
