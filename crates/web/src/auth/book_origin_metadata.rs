@@ -2,7 +2,7 @@
 use super::{deny, session_user, AuthState};
 use crate::{auth_cookies::private_response, guest_reading_pilot::GuestReadingPilot, pages};
 use axum::{
-    extract::{Form, Path, State},
+    extract::{DefaultBodyLimit, Form, Path, State},
     http::{HeaderMap, StatusCode},
     response::{Html, Redirect, Response},
     routing::get,
@@ -37,7 +37,10 @@ pub(super) struct OriginForm {
 
 pub(super) fn router() -> Router<AuthState> {
     Router::new()
-        .route("/me/books/{id}/settings/origin", get(edit).post(save))
+        .route(
+            "/me/books/{id}/settings/origin",
+            get(edit).post(save).layer(DefaultBodyLimit::max(256 * 1024)),
+        )
         .route("/me/books/{id}/settings", get(index))
         .merge(super::book_lifecycle::router())
         .merge(super::book_access_level::router())
@@ -87,16 +90,16 @@ pub(super) fn form(book_id: i64, book: &ManagedOriginMetadata, csrf: &str) -> St
         <label for="s020-section">Раздел каталога</label>
         <select id="s020-section" name="catalog_section">{sections}</select>
         <h2>Автор и темы книги</h2>
-        <p>До восьми значений через запятую для каждого поля.
+        <p>До 16 значений через запятую для каждого поля (до 200 символов на значение).
         Названия тем можно менять, не перепубликуя главы.</p>
         <label for="s020-author">Автор произведения</label>
         <input id="s020-author" name="author_name" maxlength="160" value="{}">
         <label for="s020-genres">Жанры</label>
-        <input id="s020-genres" name="genres" maxlength="400" value="{}">
+        <input id="s020-genres" name="genres" maxlength="3232" value="{}">
         <label for="s020-tags">Теги</label>
-        <input id="s020-tags" name="tags" maxlength="400" value="{}">
+        <input id="s020-tags" name="tags" maxlength="3232" value="{}">
         <label for="s020-fandoms">Фэндомы</label>
-        <input id="s020-fandoms" name="fandoms" maxlength="400" value="{}">
+        <input id="s020-fandoms" name="fandoms" maxlength="3232" value="{}">
         <button class="button" type="submit">Сохранить сведения</button>
         <button type="reset" class="ui-button ui-button--ghost">Отменить изменения</button></form>"#,
         pages::escape_html(csrf),

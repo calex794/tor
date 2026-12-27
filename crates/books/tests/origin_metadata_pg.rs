@@ -264,8 +264,8 @@ async fn s020_book_member_origin_metadata_preserves_access_and_publication() {
                 DiscoveryFields {
                     author_name: "  Новый автор ",
                     genres: "Фэнтези, фантастика, фэнтези",
-                    tags: "Магия, Романтика",
-                    fandoms: "Наруто",
+                    tags: "Магия, Романтика, Один, Два, Три, Четыре, Пять, Шесть, Семь, Восемь",
+                    fandoms: "Marvel Comics / Marvel Universe / Вселенная Марвел",
                 },
             )
             .await,
@@ -278,8 +278,17 @@ async fn s020_book_member_origin_metadata_preserves_access_and_publication() {
         .unwrap();
     assert_eq!(saved.author_name, "Новый автор");
     assert_eq!(saved.genres, vec!["фэнтези", "фантастика"]);
-    assert_eq!(saved.tags, vec!["магия", "романтика"]);
-    assert_eq!(saved.fandoms, vec!["наруто"]);
+    assert_eq!(
+        saved.tags,
+        vec![
+            "магия", "романтика", "один", "два", "три", "четыре", "пять", "шесть",
+            "семь", "восемь",
+        ]
+    );
+    assert_eq!(
+        saved.fandoms,
+        vec!["marvel comics / marvel universe / вселенная марвел"]
+    );
     assert_eq!(saved.original_language, "zh");
     assert_eq!(saved.release_year, Some(2024));
     assert_eq!(saved.catalog_section, "novels/chinese");

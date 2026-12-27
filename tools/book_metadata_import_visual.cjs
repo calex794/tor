@@ -27,9 +27,9 @@ async function verify(page, base, viewport) {
     title: 'Проверочный импорт <script>window.metadataInjected=true</script>',
     alternate_title: 'Fixture title',
     description: 'Первый абзац.\n\nВторой абзац.',
-    genres: ['Фэнтези', 'Приключения'],
-    tags: Array.from({ length: 10 }, (_, index) => 'Тег ' + (index + 1)),
-    fandoms: ['Marvel', 'DC', 'SCP'],
+    genres: Array.from({ length: 9 }, (_, index) => 'Жанр ' + (index + 1)),
+    tags: Array.from({ length: 16 }, (_, index) => 'Тег ' + (index + 1)),
+    fandoms: ['Marvel Comics / Marvel Universe / Вселенная Марвел', 'DC', 'SCP'],
     html_taxonomy_available: true,
   };
   let requests = 0;
@@ -39,7 +39,7 @@ async function verify(page, base, viewport) {
     const params = new URLSearchParams(route.request().postData());
     assert.equal(params.get('url'), data.translation_url);
     assert(params.get('csrf_token').length > 20);
-    await route.fulfill({ json: data });
+    await route.fulfill({ json: requests === 1 ? data : { ...data, tags: [...data.tags, 'Тег 17'] } });
   });
   try {
     await panel.locator('#book-metadata-url').fill(data.translation_url);
@@ -52,16 +52,24 @@ async function verify(page, base, viewport) {
     assert.equal(await fields('genres').inputValue(), data.genres.join(', '));
     assert.equal(await fields('fandoms').inputValue(), data.fandoms.join(', '));
     assert.equal(await fields('extra_source_1').inputValue(), data.translation_url);
-    assert.equal(await fields('tags').inputValue(), '', 'overflow must not truncate');
+    assert.equal(await fields('tags').inputValue(), data.tags.join(', '), 'all 16 tags must fit');
     assert.equal(await author.inputValue(), 'Автор введён вручную');
-    const choices = panel.locator('#book-metadata-select-tags');
-    assert.equal(await choices.locator('input[type="checkbox"]').count(), 10);
-    await choices.locator('input[type="checkbox"]').nth(9).check();
-    await choices.getByRole('button', { name: 'Добавить выбранные' }).click();
-    assert.equal(await fields('tags').inputValue(), 'Тег 10');
+    assert.equal(await panel.locator('#book-metadata-select-tags').count(), 0);
     assert.equal(await page.evaluate(() => window.metadataInjected), undefined);
     assert.equal(page.url(), base + '/me/books/new');
     assert.equal(requests, 1);
+    // A source with 17 candidates must not silently lose a tag.
+    await fields('tags').fill('');
+    await panel.locator('#book-metadata-fetch').click();
+    const choices = panel.locator('#book-metadata-select-tags');
+    await choices.waitFor({ state: 'visible' });
+    const checkboxes = choices.locator('input[type="checkbox"]');
+    assert.equal(await checkboxes.count(), 17);
+    assert.equal(await fields('tags').inputValue(), '');
+    for (let index = 1; index < 17; index++) await checkboxes.nth(index).check();
+    await choices.getByRole('button', { name: 'Добавить выбранные' }).click();
+    assert.equal(await fields('tags').inputValue(), [...data.tags.slice(1), 'Тег 17'].join(', '));
+    assert.equal(requests, 2);
     // The pre-existing real PG creation journey continues unchanged.
     for (const name of ['title', 'alt_title_2', 'description', 'genres',
       'tags', 'fandoms', 'extra_source_1', 'author_name']) await fields(name).fill('');

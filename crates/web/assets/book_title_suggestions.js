@@ -187,7 +187,7 @@
     candidates.append(original);
   };
   const validLabel = value => typeof value === 'string' && value.trim() !== ''
-    && Array.from(value.trim()).length <= 40 && !/[\u0000-\u001f\u007f,]/.test(value);
+    && Array.from(value.trim().toLowerCase().replace(/\s+/g, ' ')).length <= 200 && !/[\u0000-\u001f\u007f,]/.test(value);
   const mergedLabels = (original, selected) => {
     const all = [...(original.trim() ? original.split(',').map(s => s.trim()) : []), ...selected];
     if (!all.every(validLabel)) return null;
@@ -201,7 +201,7 @@
       }
     }
     const joined = result.join(', ');
-    return result.length <= 8 && joined.length <= 400 ? joined : null;
+    return result.length <= 16 && joined.length <= 3232 ? joined : null;
   };
   const taxonomy = (name, values, label) => {
     const control = field(name);
@@ -218,7 +218,7 @@
     const legend = document.createElement('legend');
     legend.textContent = label + ' — найдено ' + values.length;
     group.append(legend);
-    paragraph(group, 'Выберите подходящие значения. Лимит TOR: 8, до 40 символов каждое.');
+    paragraph(group, 'Выберите подходящие значения. Лимит TOR: 16, до 200 символов каждое.');
     const checks = [];
     for (const value of values) {
       const row = document.createElement('label');

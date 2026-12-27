@@ -571,9 +571,9 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       await source.fill('');
       const initialDescription = 'Первичная аннотация ' + viewport;
       await page.getByLabel('Аннотация книги (до 4000 символов)').fill(initialDescription);
-      await page.getByLabel('Жанры через запятую (до 8)').fill('Фэнтези, Приключения');
-      await page.getByLabel('Теги через запятую (до 8)').fill('Магия');
-      await page.getByLabel('Фэндомы через запятую (до 8)').fill('Наруто');
+      await page.getByLabel('Жанры через запятую (до 16)').fill('Фэнтези, Приключения');
+      await page.getByLabel('Теги через запятую (до 16)').fill('Магия');
+      await page.getByLabel('Фэндомы через запятую (до 16)').fill('Наруто');
       await createForm.locator('[name="team_id"]').selectOption(teamId);
       await createForm.locator('[name="project_status"]').selectOption('ongoing');
       await page.getByLabel('Ссылка на проект ВК').fill('https://vk.com/club123');

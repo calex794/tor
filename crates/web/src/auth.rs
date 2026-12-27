@@ -403,7 +403,9 @@ fn router_inner(
         )
         .route(
             "/me/books",
-            get(layer_routes::author_books).post(create_book),
+            get(layer_routes::author_books)
+                .post(create_book)
+                .layer(DefaultBodyLimit::max(256 * 1024)),
         )
         .route("/me/books/new", get(book_registration_http::new_page))
         .route(
