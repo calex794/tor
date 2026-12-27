@@ -15,6 +15,16 @@ fn common(w: &mut impl Write, s: &Summary) -> io::Result<()> {
         "За {} мин. учтено {} запросов. Пропущено повреждённых строк {}. Вне окна {}.",
         s.minutes, s.requests, s.invalid_lines, s.outside_window
     )?;
+    let c = &s.coverage;
+    writeln!(
+        w,
+        "Окно UTC: {} — {}; файлов: {}; пустых полных минут: {}.",
+        c.from_utc, c.to_utc, c.input_files, c.empty_full_minutes_utc.len()
+    )?;
+    if !c.observed_before_start || c.input_truncated_by_report || s.invalid_lines > 0 {
+        writeln!(w, "Внимание: полнота входных данных не подтверждена.")?;
+    }
+    writeln!(w, "Пустые минуты могут означать отсутствие запросов.")?;
     writeln!(w, "HTTP {:?}\nМаршруты {:?}", s.statuses, s.route_groups)
 }
 fn print(text: impl FnOnce(&mut io::StdoutLock<'_>) -> io::Result<()>, warn: bool) -> Result<bool> {
