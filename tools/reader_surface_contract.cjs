@@ -26,10 +26,43 @@ module.exports = async function inspectReader(page, mode) {
           const body = document.body.getBoundingClientRect();
           const gap = Math.min(frame.left - body.left, body.right - frame.right);
           const nav = all('.chapter-navigation, [data-paid-chapter-nav]');
+          const positions = nav.map(item => item.dataset.readerNav);
+          const destinations = node => [...node.children].map(el =>
+            [el.rel, el.getAttribute('href'), el.getAttribute('aria-disabled')]);
+          const brokenNav = nav.length !== 0 && (
+            positions.join() !== 'top,bottom' ||
+            JSON.stringify(destinations(nav[0])) !== JSON.stringify(destinations(nav[1])) ||
+            nav.some(row => {
+              const box = row.getBoundingClientRect();
+              const items = [...row.children];
+              const prev = row.querySelector('[rel="prev"], [data-paid-nav-prev]');
+              const next = row.querySelector('[rel="next"], [data-paid-nav-next]');
+              const col = (box.width - parseFloat(getComputedStyle(row).columnGap)) / 2;
+              return !items.length || items.length !== Number(!!prev) + Number(!!next) ||
+                Math.abs(box.width - frame.width) > 1 || items.some(item => {
+                  const r = item.getBoundingClientRect();
+                  const side = item === prev ? 'left' : 'right';
+                  return Math.abs(r[side] - frame[side]) > 1 || Math.abs(r.width - col) > 1 ||
+                    r.height < 44 || Math.abs(r.top - box.top) > 1 ||
+                    Math.abs(r.height - box.height) > 1 || item.scrollWidth > item.clientWidth + 1 ||
+                    (item.hasAttribute('aria-disabled') && item.hasAttribute('href'));
+                });
+            }));
+          const bar = document.querySelector('.reader-topbar');
+          const rect = bar.getBoundingClientRect();
+          const title = bar.querySelector('.reader-topbar__title').getBoundingClientRect();
+          const actions = bar.querySelector('.reader-topbar__actions').getBoundingClientRect();
+          const controls = [...bar.querySelectorAll('.reader-topbar__back, .reader-topbar__actions > button, .reader-topbar__actions > a, .reader-topbar__toc > summary')];
+          const badBar = getComputedStyle(bar).position !== 'sticky' ||
+            Math.abs(body.width - rect.width) > 1 || Math.abs(body.left - rect.left) > 1 ||
+            rect.height < 48 || rect.height > 56 || title.right > actions.left + 1 ||
+            controls.some(el => {
+              const b = el.getBoundingClientRect();
+              return b.width < 44 || b.height < 44 || b.right > rect.right + 1 || b.left < rect.left - 1;
+            });
           const groups = [
-            '.chapter-content', '.reader-page__thanks', '.reader-issues',
-            '.chapter-navigation, [data-paid-chapter-nav]',
-            '[data-chapter-comments], #paid-chapter-comments',
+            '[data-reader-nav="top"]', '.chapter-content', '.reader-page__thanks', '.reader-issues',
+            '[data-reader-nav="bottom"]', '[data-chapter-comments], #paid-chapter-comments',
           ].map(all);
           const ordered = groups.flat();
           const sequence = groups.every(items => items.length <= 1) &&
@@ -40,11 +73,19 @@ module.exports = async function inspectReader(page, mode) {
             overflow: Math.max(0, root.scrollWidth - root.clientWidth),
             toolbar: all('.reader-topbar').length,
             settings: all('[aria-label="Настройки чтения"][aria-expanded]').length,
-            duplicateNav: nav.length > 1,
+            brokenNav, badBar,
+            nativeControls: all('.reader-page button').some(button => {
+              if (!button.getClientRects().length) return false;
+              const css = getComputedStyle(button);
+              return css.borderStyle === 'outset' || css.borderStyle === 'inset';
+            }),
+            duplicated: all('.reader-topbar__chapter, .reader-resume__link, [data-paid-resume] a').length,
+            openComposer: all('.reader-comment-compose[open]').length,
             manual: all(".reader-save-button").length,
-            insideText: article.querySelectorAll("form, .reader-save-button").length,
+            insideText: article.querySelectorAll("form, button, .reader-save-button, [data-reader-bookmark], nav").length,
             empty: nav.some(item => !item.textContent.trim()),
-            framed: [article, ...article.querySelectorAll('.reader-piece')].some(item => {
+            framed: [article, ...article.querySelectorAll('.reader-piece'),
+              ...all('.reader-chapter-comments, .reader-chapter-comments .comments-block__empty')].some(item => {
               const css = getComputedStyle(item);
               return css.boxShadow !== 'none' || css.backgroundColor !== 'rgba(0, 0, 0, 0)' ||
                 ['Top', 'Right', 'Bottom', 'Left'].some(side => parseFloat(css['border' + side + 'Width']));
@@ -56,13 +97,26 @@ module.exports = async function inspectReader(page, mode) {
         });
         const label = [mode, theme, width, JSON.stringify(result)].join(' ');
         assert(result.sequence && result.overflow === 0 && result.toolbar === 1 && result.settings === 1 &&
-          !result.duplicateNav && !result.empty && !result.framed, label);
+          !result.brokenNav && !result.badBar && !result.nativeControls && !result.duplicated &&
+          !result.openComposer && !result.empty && !result.framed, label);
         assert(result.manual === (["paid", "account", "layer"].includes(mode) ? 1 : 0), label);
         assert.equal(result.insideText, 0, label);
         assert(result.font >= 18 && result.font <= 20 && Math.abs(result.line - 1.85) < 0.01, label);
         assert(result.width <= 860 && result.gap >= 15.9 &&
           (width < 1024 || result.width === 860), label);
         colors.set(theme, result.color);
+        if (theme === 'light' && [390, 1440].includes(width) &&
+            require('./manual_visual_review.cjs').manualVisualReviewEnabled()) {
+          const dir = process.env.TOR_READER_SHOTS || process.env.TOR_PAID_READER_SHOTS;
+          if (dir) {
+            require('node:fs').mkdirSync(dir, {recursive: true});
+            await page.screenshot({
+              path: require('node:path').join(dir, 'reader-v2-' + mode + '-' + width + '.png'),
+              fullPage: true,
+              mask: [page.locator('[data-paid-content], [data-layer-content], [data-layer-free-content]')],
+            });
+          }
+        }
       }
     }
     assert.notEqual(colors.get('light'), colors.get('dark'));

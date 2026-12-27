@@ -7,21 +7,20 @@ pub(crate) fn render(title: &str, description: &str, content: &str) -> Html<Stri
 }
 
 pub(super) fn with_head(title: &str, description: &str, content: &str, head: &str) -> Html<String> {
-    Html(
-        include_str!("../../templates/reader_layout.html")
-            .replace("<!--PAGE_TITLE-->", &escape_html(title))
-            .replace("<!--PAGE_DESCRIPTION-->", &escape_html(description))
-            .replace("<!--PAGE_SEO_HEAD-->", head)
-            .replace(
-                "<!--READER_SETTINGS-->",
-                include_str!("../../templates/reader_settings.html"),
-            )
-            .replace("<!--PAGE_CONTENT-->", content)
-            .replace(
-                "<!--READER_DISPLAY_ACTIONS-->",
-                include_str!("../../templates/reader_display_actions.html"),
-            ),
-    )
+    let html = include_str!("../../templates/reader_layout.html")
+        .replace("<!--PAGE_TITLE-->", &escape_html(title))
+        .replace("<!--PAGE_DESCRIPTION-->", &escape_html(description))
+        .replace("<!--PAGE_SEO_HEAD-->", head)
+        .replace(
+            "<!--READER_SETTINGS-->",
+            include_str!("../../templates/reader_settings.html"),
+        )
+        .replace("<!--PAGE_CONTENT-->", content)
+        .replace(
+            "<!--READER_DISPLAY_ACTIONS-->",
+            include_str!("../../templates/reader_display_actions.html"),
+        );
+    Html(versioned(html, crate::release_version::git_sha()))
 }
 
 // Public reading keeps the existing guest login dialog and explicitly
@@ -64,4 +63,87 @@ pub(super) fn navigation(previous: &str, next: &str, paid: bool) -> (String, Str
             r#"<nav class="chapter-navigation" data-reader-nav="bottom"{marker} aria-label="Главы под текстом">{previous}{next}</nav>"#
         ),
     )
+}
+
+// Only exact, server-owned asset attributes are rewritten. Keep ordinary links,
+// escaped chapter content and capability URLs byte-for-byte identical.
+fn versioned(html: String, release: Option<&str>) -> String {
+    let Some(sha) = release else {
+        return html;
+    };
+    let mut out = String::with_capacity(html.len() + 320);
+    let mut rest = html.as_str();
+    while let Some((before, after)) = rest.split_once("/assets/") {
+        out.push_str(before);
+        out.push_str("/assets/");
+        rest = after;
+        let Some((asset, _)) = after.split_once('"') else {
+            break;
+        };
+        let css = before.ends_with(r#"<link rel="stylesheet" href=""#)
+            && matches!(asset, "site.css" | "site-ui.css");
+        let script = (before.ends_with(r#"<script src=""#)
+            || before.ends_with(r#"<script defer src=""#)
+            || before.ends_with(r#"<script type="module" src=""#))
+            && matches!(
+                asset,
+                "appearance.js?reader=1"
+                    | "free-reader.js"
+                    | "free-s3-reader.js"
+                    | "text-issues.js"
+                    | "paid-reader.mjs"
+                    | "layer-reader.mjs"
+                    | "layer-free-reader.mjs"
+                    | "archive-progress.js"
+            );
+        if css || script {
+            out.push_str(asset);
+            out.push_str(if asset.contains('?') { "&amp;v=" } else { "?v=" });
+            out.push_str(sha);
+            rest = &after[asset.len()..];
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Static imports and S3's post-verification progress loader use the same
+/// executable identity. Build once per binary, outside the request hot path.
+pub(crate) fn versioned_script(source: &str) -> String {
+    let Some(sha) = crate::release_version::git_sha() else {
+        return source.to_owned();
+    };
+    let mut js = source.to_owned();
+    for path in [
+        "./paid-comments.mjs",
+        "/assets/paid-reader.mjs",
+        "/assets/free-progress-s3.js",
+        "/assets/archive-progress.js",
+    ] {
+        js = js.replace(&format!(r#""{path}""#), &format!(r#""{path}?v={sha}""#));
+    }
+    js
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn release_switch_and_rollback_change_only_reader_asset_keys() {
+        let template = include_str!("../../templates/reader_layout.html").replace(
+            "<!--PAGE_CONTENT-->",
+            r#"<script type="module" src="/assets/layer-reader.mjs"></script><a href="/assets/site.css">test</a>"#,
+        );
+        let render = |sha| versioned(template.clone(), Some(sha));
+        let first = render("aaa");
+        assert!(first.contains("site.css?v=aaa"));
+        assert!(first.contains("site-ui.css?v=aaa"));
+        assert!(first.contains("appearance.js?reader=1&amp;v=aaa"));
+        assert!(first.contains("layer-reader.mjs?v=aaa"));
+        assert!(first.contains(r#"<a href="/assets/site.css">"#));
+        assert_eq!(render("bbb"), first.replace("v=aaa", "v=bbb"));
+        assert_eq!(render("aaa"), first);
+        assert_eq!(versioned(template.clone(), None), template);
+    }
 }

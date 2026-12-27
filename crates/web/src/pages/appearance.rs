@@ -61,7 +61,12 @@ pub async fn appearance_script(query: axum::extract::RawQuery) -> impl IntoRespo
             (header::CACHE_CONTROL, "public, max-age=3600"),
         ],
         // The reader variant is presentation-only, including on guest previews.
-        if query.0.as_deref() == Some("reader=1") {
+        if query.0.as_deref().is_some_and(|q| {
+            q == "reader=1"
+                || q.strip_prefix("reader=1&v=").is_some_and(|v| {
+                    v.len() == 40 && v.bytes().all(|b| b.is_ascii_hexdigit())
+                })
+        }) {
             include_str!("../../assets/newboo-free-reader.js")
         } else {
             include_str!("../../assets/tor-appearance.js")

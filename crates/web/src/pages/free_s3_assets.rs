@@ -11,7 +11,14 @@ pub async fn free_s3_reader_script() -> impl IntoResponse {
             ),
             (header::CACHE_CONTROL, "public, max-age=3600"),
         ],
-        include_str!("../../assets/newboo-free-s3-reader.js"),
+        {
+            static JS: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+                crate::pages::reader_shell::versioned_script(include_str!(
+                    "../../assets/newboo-free-s3-reader.js"
+                ))
+            });
+            JS.as_str()
+        },
     )
 }
 
