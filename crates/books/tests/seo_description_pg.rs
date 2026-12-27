@@ -15,8 +15,8 @@ async fn seo02_author_create_is_idempotent_and_description_is_persisted() {
         .unwrap()
         .as_nanos();
     let user: i64 = sqlx::query_scalar(
-        "INSERT INTO users(email_normalized,display_name,password_hash)
-         VALUES($1,'SEO Author','$argon2id$test') RETURNING id",
+        "INSERT INTO users(email_normalized,display_name,password_hash,can_create_books)
+         VALUES($1,'SEO Author','$argon2id$test',true) RETURNING id",
     )
     .bind(format!("seo02-{stamp}@example.invalid"))
     .fetch_one(&pool)

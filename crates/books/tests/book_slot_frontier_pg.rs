@@ -68,9 +68,9 @@ fn chapter<'a>(
 
 async fn owner_and_book(pool: &PgPool, suffix: &str) -> (PgAuthoring, i64, i64) {
     let owner: i64 = sqlx::query_scalar(
-        "INSERT INTO users(email_normalized,display_name,password_hash)
-         VALUES($1,'Frontier owner','$argon2id$test')
-         ON CONFLICT(email_normalized) DO UPDATE SET display_name=EXCLUDED.display_name
+        "INSERT INTO users(email_normalized,display_name,password_hash,can_create_books)
+         VALUES($1,'Frontier owner','$argon2id$test',true)
+         ON CONFLICT(email_normalized) DO UPDATE SET display_name=EXCLUDED.display_name,can_create_books=true
          RETURNING id",
     )
     .bind(format!("s058-frontier-{suffix}@tor-ci.example"))

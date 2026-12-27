@@ -18,8 +18,8 @@ async fn s020_owner_status_cas_is_private_and_independent_of_visibility() {
         .unwrap()
         .as_nanos();
     let owner: i64 = sqlx::query_scalar(
-        "INSERT INTO users(email_normalized,display_name,password_hash)
-         VALUES($1,'S020 owner','$argon2id$test') RETURNING id",
+        "INSERT INTO users(email_normalized,display_name,password_hash,can_create_books)
+         VALUES($1,'S020 owner','$argon2id$test',true) RETURNING id",
     )
     .bind(format!("s020-project-{marker}@example.test"))
     .fetch_one(&pool)
