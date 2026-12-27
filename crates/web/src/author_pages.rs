@@ -214,7 +214,7 @@ mod tests {
     use tor_books::services::owned_book_list::{OwnedBookListRow, OwnedBooksPage};
 
     #[test]
-    fn new_book_selects_creation_and_reuses_escaped_csrf_for_both_forms() {
+    fn new_book_selects_creation_and_escapes_csrf_for_creation_form() {
         let html = new_book("<csrf>", "<command>", &[(7, "<script>".to_owned())]).0;
         assert!(html.contains("href=\"/me/books/new\" aria-current=\"page\""));
         assert_eq!(html.matches("aria-current=\"page\"").count(), 1);
@@ -222,8 +222,9 @@ mod tests {
         assert_eq!(
             html.matches("name=\"csrf_token\" value=\"&lt;csrf&gt;\"")
                 .count(),
-            2
+            1
         );
+        assert!(!html.contains("action=\"/logout\""));
         assert!(html.contains("name=\"command_key\" value=\"&lt;command&gt;\""));
         assert!(!html.contains("<!--ACCOUNT_NAVIGATION-->"));
         assert!(html.contains("<option value=\"7\">&lt;script&gt;</option>"));
@@ -326,7 +327,8 @@ mod tests {
         let empty = index(&OwnedBooksPage::default(), &covers, "<csrf>").0;
         assert!(empty.contains("У вас пока нет книг"));
         assert!(empty.contains(r#"href="/me/books" aria-current="page""#));
-        assert!(empty.contains(r#"name="csrf_token" value="&lt;csrf&gt;""#));
+        assert!(!empty.contains("action=\"/logout\""));
+        assert!(!empty.contains("method=\"post\""));
         assert!(!empty.contains(r#"class="author-workspace__book""#));
         let page = OwnedBooksPage {
             books: ["published", "moderation", "rejected", "unpublished"]
