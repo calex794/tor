@@ -77,6 +77,15 @@ pub(super) async fn preview(
         Ok(permit) => permit,
         Err(status) => return deny(status),
     };
+    match state
+        .authoring
+        .registration_source_exists(&book.canonical_url())
+        .await
+    {
+        Ok(true) => return deny(StatusCode::CONFLICT),
+        Ok(false) => {}
+        Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
+    }
     let page = match fetch::load(book).await {
         Ok(page) => page,
         Err(status) => {
