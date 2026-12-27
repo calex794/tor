@@ -39,7 +39,7 @@ fn request(
 
 #[tokio::test]
 #[ignore = "requires disposable TEST_DATABASE_URL ending in /tor_ci"]
-async fn s019_multiple_links_are_atomic_and_language_scoped() {
+async fn s019_multiple_links_are_atomic_across_languages() {
     let url = std::env::var("TEST_DATABASE_URL").expect("TEST_DATABASE_URL");
     assert!(url.ends_with("/tor_ci"), "CI database only");
     let pool = PgPool::connect(&url).await.unwrap();
@@ -60,7 +60,7 @@ async fn s019_multiple_links_are_atomic_and_language_scoped() {
     let mirror = format!("https://mirror.example.org/work/{marker}");
     let rulate_id = marker % 8_000_000_000 + 100000;
     let rulate = format!("https://tl.rulate.ru/book/{rulate_id}?utm_source=author");
-    let rulate_alternate = format!("http://www.tl.rulate.ru/book/{rulate_id}/?utm_source=author");
+    let rulate_alternate = format!("http://www.rulate.ru/book/{rulate_id}/?ref=other");
     let repo = PgAuthoring::new(pool.clone());
 
     let key = "a".repeat(43);
@@ -139,9 +139,25 @@ async fn s019_multiple_links_are_atomic_and_language_scoped() {
         &original,
         [&mirror, &rulate],
     );
-    assert!(
-        repo.create_owned_book(owner, &in_english).await.is_ok(),
-        "different translation languages remain independent"
+    assert_eq!(
+        repo.create_owned_book(owner, &in_english).await,
+        Err(AuthorError::Conflict),
+        "the same work cannot be registered in a different translation language"
+    );
+    assert!(repo.registration_source_exists(&rulate_alternate).await.unwrap());
+
+    let same_title = request(
+        owner,
+        &"f".repeat(43),
+        "en",
+        &format!("Книга с первоисточником {marker}"),
+        &another_original,
+        ["", ""],
+    );
+    assert_eq!(
+        repo.create_owned_book(owner, &same_title).await,
+        Err(AuthorError::Conflict),
+        "registered titles are checked across translation languages"
     );
 
     let old_url = format!("https://old-source.example.cn/work/{marker}");
