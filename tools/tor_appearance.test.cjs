@@ -249,9 +249,11 @@ test("UI-MOB-01: compact author navigation keeps native groups, links and safe l
     "../crates/web/templates/layout.html"), "utf8");
   assert(css.includes("UI-MOB-01: compact mobile author navigation"));
   assert(css.includes(".author-workspace .account-sidebar__header"));
-  assert(css.includes(".author-workspace .account-sidebar__logout"));
+  assert(!css.includes(".account-sidebar__logout"));
   assert(nav.includes('aria-label="Меню личного кабинета"'));
-  assert(nav.includes('method="post" action="/logout"'));
+  assert(!nav.includes('action="/logout"'));
+  assert(!nav.includes('account-sidebar__logout'));
+  assert(css.includes('.account-sidebar .workspace-nav-toggle__label { grid-column:1/-1;'));
   for (const link of ['/me/books', '/me/books/new', '/me/finance',
     '/me/library', '/me/settings/password'])
     assert(nav.includes('href="' + link + '"'));

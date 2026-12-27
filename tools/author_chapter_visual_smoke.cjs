@@ -71,8 +71,8 @@ async function inspectCompactAuthorNav(page, label) {
     (box ? box.height : 'missing') + 'px)');
   assert(await nav.locator('.account-sidebar__header').isHidden(),
     label + ': decorative author nav heading still consumes space');
-  assert(await nav.locator('.account-sidebar__logout').isHidden(),
-    label + ': redundant logout still consumes author nav space');
+  assert(await nav.locator('form[action="/logout"], .account-sidebar__logout').count() === 0,
+    label + ': logout must not exist in author navigation');
   const accountTrigger = page.locator('.site-account-menu__trigger');
   if (await accountTrigger.isVisible()) {
     await accountTrigger.click();
@@ -1139,7 +1139,13 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
         await inspect(reader, viewport, 'bookmark-removed');
 
         await reader.goto(base + '/me');
-        await reader.getByLabel('Меню личного кабинета').getByRole('button', { name: 'Выйти' }).click();
+        assert(await reader.locator('.account-sidebar form[action="/logout"]').count() === 0,
+          viewport + ': logout must not appear in account section navigation');
+        await reader.locator('.site-account-menu__trigger').click();
+        const headerLogoutForm = reader.locator('#tor-account-menu form[action="/logout"]');
+        assert(await headerLogoutForm.locator('input[name="csrf_token"]').count() === 1,
+          viewport + ': global logout must retain CSRF');
+        await headerLogoutForm.getByRole('button', { name: 'Выйти', exact: true }).click();
         await reader.waitForURL('**/login');
         await reader.goto(base + '/me/library');
         assert(new URL(reader.url()).pathname === '/login',

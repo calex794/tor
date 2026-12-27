@@ -365,7 +365,13 @@ async function discoveryToMeaningfulRead(browser, viewport, width, height, bookI
 
     // An existing account also retains the exact same chapter after login.
     await reader.goto(base + '/me');
-    await reader.getByLabel('Меню личного кабинета').getByRole('button', { name: 'Выйти' }).click();
+    assert(await reader.locator('.account-sidebar form[action="/logout"]').count() === 0,
+      viewport + ': logout must not appear in account section navigation');
+    await reader.locator('.site-account-menu__trigger').click();
+    const headerLogoutForm = reader.locator('#tor-account-menu form[action="/logout"]');
+    assert(await headerLogoutForm.locator('input[name="csrf_token"]').count() === 1,
+      viewport + ': global logout must retain CSRF');
+    await headerLogoutForm.getByRole('button', { name: 'Выйти', exact: true }).click();
     await reader.waitForURL(base + '/login');
     await reader.goto(base + href);
     await reader.getByRole('link', {
