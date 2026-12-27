@@ -21,13 +21,17 @@ pub struct BookCreationAccount {
     pub display_name: String,
     pub account_state: String,
     pub can_create_books: bool,
+    pub administrator: bool,
 }
 
 impl PgAccounts {
     /// Presentation and early request rejection only. Creation rechecks under a row lock.
     pub async fn book_creation_allowed(&self, user_id: i64) -> Result<bool, sqlx::Error> {
         sqlx::query_scalar(
-            "SELECT can_create_books FROM users WHERE id=$1 AND account_state='active'",
+            "SELECT u.can_create_books OR EXISTS(
+                 SELECT 1 FROM account_roles r WHERE r.user_id=u.id
+                 AND r.role='administrator' AND r.is_active)
+             FROM users u WHERE u.id=$1 AND u.account_state='active'",
         )
         .bind(user_id)
         .fetch_optional(self.pool())
@@ -43,7 +47,10 @@ impl PgAccounts {
     ) -> Result<Vec<BookCreationAccount>, sqlx::Error> {
         let id = search.parse::<i64>().ok().filter(|id| *id > 0);
         sqlx::query_as(
-            "SELECT u.id,u.display_name,u.account_state,u.can_create_books FROM users u
+            "SELECT u.id,u.display_name,u.account_state,u.can_create_books,
+                 EXISTS(SELECT 1 FROM account_roles r WHERE r.user_id=u.id
+                     AND r.role='administrator' AND r.is_active) AS administrator
+             FROM users u
              WHERE (u.id=$2 OR lower(u.display_name)=lower($3))
                AND EXISTS(SELECT 1 FROM sessions s JOIN users a ON a.id=s.user_id
                  JOIN account_roles r ON r.user_id=a.id
@@ -108,6 +115,17 @@ impl PgAccounts {
                 .fetch_optional(&mut *tx)
                 .await?
                 .ok_or(Missing)?;
+        // Administrators have implicit permission; do not alter their separate flag.
+        let target_admin: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM account_roles WHERE user_id=$1
+             AND role='administrator' AND is_active)",
+        )
+        .bind(target)
+        .fetch_one(&mut *tx)
+        .await?;
+        if target_admin {
+            return Err(Conflict);
+        }
         if current == enabled {
             tx.commit().await?;
             return Ok(());

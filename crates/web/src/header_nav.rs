@@ -345,7 +345,7 @@ pub(crate) fn render(html: String) -> String {
 /// Only presentation; protected endpoints and PostgreSQL independently authorize.
 pub(crate) fn can_create_books() -> bool {
     VISITOR
-        .try_with(|visitor| visitor.authenticated && visitor.can_create_books)
+        .try_with(|visitor| visitor.authenticated && (visitor.administrator || visitor.can_create_books))
         .unwrap_or(false)
 }
 
@@ -375,7 +375,7 @@ fn render_for(mut html: String, visitor: &Visitor) -> String {
             .to_uppercase()
             .collect::<String>();
         let initial = crate::pages::escape_html(&initial);
-        let (mobile_create, menu_create) = if visitor.can_create_books {
+        let (mobile_create, menu_create) = if visitor.administrator || visitor.can_create_books {
             (
                 r#"<a class="site-mobile-nav__link site-mobile-nav__link--create" href="/me/books/new">Создать книгу</a>"#,
                 r#"<a class="site-account-menu__item" href="/me/books/new">Создать книгу</a>"#,
@@ -455,7 +455,7 @@ fn render_for(mut html: String, visitor: &Visitor) -> String {
 </div>"#
                 )
             },
-            if visitor.can_create_books {
+            if visitor.administrator || visitor.can_create_books {
                 r#"<a class="site-nav__link" href="/me/library">Библиотека</a>
 <a class="button button--small site-nav__create" href="/me/books/new">Создать книгу</a>"#
             } else {

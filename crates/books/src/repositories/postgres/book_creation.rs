@@ -171,8 +171,9 @@ impl PgAuthoring {
             .begin()
             .await
             .map_err(|_| AuthorError::Unavailable)?;
-        // No administrator/author-role bypass: grant revocation and book creation
-        // serialize on the same account row, including requests from old tabs.
+        // Explicit grant revocation and creation serialize on the account row.
+        // Active administrators also have implicit permission; lock that role
+        // when it is the reason for admission, so demotion cannot race creation.
         let allowed: Option<bool> = sqlx::query_scalar(
             "SELECT can_create_books FROM users
              WHERE id=$1 AND account_state='active' FOR SHARE",
@@ -181,13 +182,24 @@ impl PgAuthoring {
         .fetch_optional(&mut *tx)
         .await
         .map_err(|_| AuthorError::Unavailable)?;
-        if allowed != Some(true) {
-            return Err(AuthorError::Forbidden);
-        }
+        let allowed = allowed.ok_or(AuthorError::Forbidden)?;
         if let Some(session) = session_digest
             && book_guest_reading::lock_session(&mut tx, session).await? != user_id
         {
             return Err(AuthorError::Forbidden);
+        }
+        if !allowed {
+            let administrator: Option<i64> = sqlx::query_scalar(
+                "SELECT user_id FROM account_roles
+                 WHERE user_id=$1 AND role='administrator' AND is_active FOR SHARE",
+            )
+            .bind(user_id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(|_| AuthorError::Unavailable)?;
+            if administrator != Some(user_id) {
+                return Err(AuthorError::Forbidden);
+            }
         }
         let claimed = sqlx::query_scalar::<_, i64>(
             "INSERT INTO book_create_commands (user_id, command_key, payload_hash)

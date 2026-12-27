@@ -90,7 +90,7 @@ async fn page(
     let mut body = format!(
         r#"<header class="ui-page-header"><div class="ui-page-header__content">
         <h1 class="ui-page-header__title">Пользователи</h1>
-        <p class="ui-page-header__text">Разрешение на создание новых книг выдаётся индивидуально.</p>
+        <p class="ui-page-header__text">Пользователям разрешение на создание новых книг выдаётся индивидуально. Администраторы имеют его автоматически.</p>
         </div></header>
         <form class="admin-form ui-form-panel" method="get" action="/odmen/users">
         <label>ID или точный ник пользователя
@@ -119,6 +119,19 @@ async fn page(
     let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
     let csrf = pages::escape_html(&csrf);
     for account in accounts {
+        if account.administrator {
+            write!(
+                body,
+                r#"<article class="admin-record"><h2>{} · ID {}</h2>
+                <p>Создание книг: разрешено администратору автоматически.
+                Состояние аккаунта: {}</p></article>"#,
+                pages::escape_html(&account.display_name),
+                account.id,
+                pages::escape_html(&account.account_state),
+            )
+            .expect("String");
+            continue;
+        }
         let checked = if account.can_create_books {
             " checked"
         } else {

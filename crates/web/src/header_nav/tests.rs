@@ -313,7 +313,7 @@ fn administrator_has_one_desktop_entry_but_no_admin_tools_in_account_menu() {
 }
 
 #[test]
-fn create_links_require_an_explicit_account_grant_even_for_admins() {
+fn create_links_require_an_explicit_grant_or_administrator_role() {
     let template = include_str!("../../templates/layout.html");
     for administrator in [false, true] {
         let visitor = Visitor {
@@ -321,8 +321,11 @@ fn create_links_require_an_explicit_account_grant_even_for_admins() {
             administrator,
             ..Visitor::default()
         };
-        let denied = render_for(template.to_owned(), &visitor);
-        assert!(!denied.contains(r#"href="/me/books/new""#));
+        let without_grant = render_for(template.to_owned(), &visitor);
+        assert_eq!(
+            without_grant.contains(r#"href="/me/books/new""#),
+            administrator
+        );
         let granted = render_for(
             template.to_owned(),
             &Visitor {
