@@ -89,7 +89,9 @@ class EdgeRouteContract(unittest.TestCase):
         self.assertNotIn("$http_x_forwarded_for", block)
         allowed = text.split('map "$tor_edge_scan:$tor_edge_route_allowed" $tor_edge_allowed {', 1)[1]
         self.assertNotIn("monitor", allowed.split("\n}", 1)[0])
-        self.assertIn('~^0:1:[^:]+:1$ monitoring;', text)
+        self.assertIn('~^0:1:[^:]+:1:[01]$ monitoring;', text)
+        self.assertIn('~^0:1:ai_crawler_claimed:0:[01]$ ai_crawler_claimed;', text)
+        self.assertIn('~^0:1:other:0:1$ local_peer;', text)
         private = text.split("log_format tor_security ", 1)[1].split(";", 1)[0]
         self.assertIn("ip=$remote_addr", private)
         for forbidden in ("$request_uri", "$args", "$http_user_agent", "$http_cookie",

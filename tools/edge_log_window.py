@@ -8,7 +8,8 @@ import re
 
 FIELDS = {"ts", "class", "route", "method", "allowed", "status", "limit",
           "rt", "urt", "upstream_status", "bytes"}
-CLASSES = {"scanner_candidate", "unmatched", "crawler_claimed", "allowed_other", "monitoring"}
+CLASSES = {"scanner_candidate", "unmatched", "crawler_claimed", "ai_crawler_claimed",
+           "allowed_other", "monitoring", "local_peer"}
 ROUTES = {"other", "auth", "admin", "operator", "account", "static",
           "discovery", "reading", "relay"}
 METHODS = {"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "other"}

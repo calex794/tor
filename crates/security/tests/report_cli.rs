@@ -90,3 +90,42 @@ fn cli_auto_rotation_reads_plain_and_gzip_without_changing_explicit_replay() {
     assert_eq!(run(&["--auto-rotate"]).status.code(), Some(2));
     fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn paired_text_report_uses_one_window_and_never_adds_overlapping_logs() {
+    let dir = std::env::temp_dir().join(format!("tor-security-pair-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let security = dir.join("security.log");
+    let edge = dir.join("edge.log");
+    let row = "ts=2026-12-20T11:59:30Z ip=192.0.2.1 method=GET status=200 route=local_peer limiter=- rt=0.07\n";
+    fs::write(&security, row).unwrap();
+    let event = r#"{"ts":"2026-12-20T11:59:30Z","class":"local_peer","route":"reading","method":"GET","allowed":"1","status":"200","limit":"-","rt":"0.070","urt":"0.069","upstream_status":"200","bytes":"0"}"#;
+    fs::write(&edge, format!("{event}\n")).unwrap();
+    let run = || {
+        Command::new(env!("CARGO_BIN_EXE_tor-security"))
+            .args(["report", "--hours", "24", "--at", "2026-12-20T12:00:00Z"])
+            .arg("--file")
+            .arg(&security)
+            .arg("--edge-file")
+            .arg(&edge)
+            .arg("--db")
+            .arg(dir.join("missing.mmdb"))
+            .arg("--text")
+            .output()
+            .unwrap()
+    };
+    let result = run();
+    assert!(result.status.success());
+    let text = String::from_utf8(result.stdout).unwrap();
+    assert!(text.contains("Мониторинг: 0; локальные диагностики: 1; прочие: 0."));
+    assert!(text.contains("наблюдаемые агрегаты совпадают"));
+    assert!(text.contains("пик 1 запр./мин.; P95 70 мс"));
+    assert!(!text.contains("192.0.2.1"));
+    fs::write(&edge, format!("{event}\n{event}\n")).unwrap();
+    let result = run();
+    assert_eq!(result.status.code(), Some(1));
+    assert!(String::from_utf8(result.stdout)
+        .unwrap()
+        .contains("РАСХОЖДЕНИЕ"));
+    fs::remove_dir_all(dir).unwrap();
+}
