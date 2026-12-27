@@ -98,6 +98,7 @@ class ReleaseBundleTests(unittest.TestCase):
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes((ROOT / "ops/security" / name).read_bytes())
         shutil.copy2(ROOT / "ops/release-retention.py", self.repo / "ops/release-retention.py")
+        shutil.copytree(ROOT / "ops/backup", self.repo / "ops/backup")
         shutil.rmtree(self.inbox)
         bundle.build(self.repo, self.bin, self.inbox, SHA)
         self.sign()
@@ -118,6 +119,12 @@ class ReleaseBundleTests(unittest.TestCase):
                         script.index(b"\nsystemctl restart tor-web.service\n"))
         self.assertLess(script.index(b"\nsystemctl restart tor-web.service\n"),
                         script.index(b"# TOR_RUST_METRICS_AUTO_START_BEGIN"))
+        self.assertNotIn(bundle.MANAGED_BACKUP_MARKER, script)
+        for name in (*bundle.MANAGED_BACKUP_FILES, "provision.py"):
+            self.assertIn(base64.b64encode((ROOT / "ops/backup" / name).read_bytes()), script)
+        self.assertLess(script.index(b"# TOR_RUST_METRICS_AUTO_START_END"),
+                        script.index(b"# TOR_MANAGED_BACKUP_AUTO_BEGIN"))
+        self.assertIn(b'&& $forward_release == 1 && $recovery == 0', script)
         subprocess.run(["bash", "-n", str(target / "go-live-postgres-vps.sh")],
                        check=True)
         with (self.inbox / "go-live-postgres-vps.sh").open("ab") as out:
