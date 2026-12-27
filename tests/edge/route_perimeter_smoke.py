@@ -252,6 +252,8 @@ http {{
             check("HEAD", "/reader/4", True)
             check("HEAD", "/books/2", True, {"User-Agent": "TOR-AvailabilityBot/1.0 forged"})
             check("HEAD", "/reader/4?monitor_fixture=ordinary", True, MONITOR)
+            check("GET", "/catalog", True, {"User-Agent": "GPTBot/1.0"})
+            check("GET", "/catalog", True, {"User-Agent": "Googlebot/2.1"})
 
             # Keep scanner signatures, unknown paths and method mismatches
             # independent from generated positive samples.
@@ -343,7 +345,8 @@ http {{
             assert summary["classes"]["allowed_other"]["upstream_time"]["samples"] > 0
             assert all(set(row) == FIELDS for row in records)
             assert all(row["class"] in {
-                "allowed_other", "crawler_claimed", "scanner_candidate", "unmatched", "monitoring",
+                "allowed_other", "crawler_claimed", "ai_crawler_claimed", "local_peer",
+                "scanner_candidate", "unmatched", "monitoring",
             } for row in records)
             assert all(row["upstream_status"] in ("-", "") for row in records
                        if row["allowed"] == "0")
@@ -352,11 +355,12 @@ http {{
             assert any(row["class"] == "unmatched" for row in records)
             assert any(row["class"] == "crawler_claimed" for row in records)
             assert records[1]["class"] == "monitoring"
-            assert records[2]["class"] == "allowed_other"
+            assert records[2]["class"] == "local_peer"
             assert records[3]["class"] == "allowed_other"
-            assert [r["class"] for r in records[monitor_start:monitor_start + 6]] == [
+            assert [r["class"] for r in records[monitor_start:monitor_start + 8]] == [
                 "monitoring", "monitoring", "monitoring",
-                "allowed_other", "allowed_other", "allowed_other",
+                "local_peer", "local_peer", "local_peer",
+                "ai_crawler_claimed", "crawler_claimed",
             ]
             assert summary["classes"]["monitoring"]["requests"] == 5
             from security_log_report import parse_line
@@ -369,10 +373,11 @@ http {{
             security = [parse_line(line) for line in private.splitlines()]
             assert len(security) == logged and all(row is not None for row in security)
             assert security[1]["route"] == "monitoring"
-            assert security[2]["route"] == "discovery"
+            assert security[2]["route"] == "local_peer"
             assert security[3]["route"] == "discovery"
-            assert [r["route"] for r in security[monitor_start:monitor_start + 6]] == [
-                "monitoring", "monitoring", "monitoring", "reading", "reading", "reading",
+            assert [r["route"] for r in security[monitor_start:monitor_start + 8]] == [
+                "monitoring", "monitoring", "monitoring",
+                "local_peer", "local_peer", "local_peer", "discovery", "discovery",
             ]
             assert any(row["route"] == "trap" and row["status"] == 404 for row in security)
             assert any(row["route"] == "auth"

@@ -55,6 +55,7 @@ map "$tor_edge_scan:$tor_edge_route_allowed" $tor_edge_allowed {
 # User-Agent is an unverified claim, never an identity or a limiter exemption.
 map $http_user_agent $tor_edge_agent {
     default other;
+    ~*(?:GPTBot|OAI-SearchBot|ChatGPT-User|ClaudeBot|Claude-SearchBot|Claude-User|PerplexityBot|Perplexity-User) ai_crawler_claimed;
     ~*(?:Googlebot|GoogleOther|bingbot|YandexBot|DuckDuckBot|Applebot|Baiduspider) crawler_claimed;
 }
 
@@ -67,12 +68,21 @@ map "$remote_addr|$server_addr|$request_method|$request_uri|$http_user_agent" $t
     "~^([^|]+)[|]\\1[|](?:GET|HEAD)[|](?:/|/catalog|/reader/[0-9]+|/books/[0-9]+)[|]TOR-AvailabilityBot/1[.]0$" 1;
 }
 
-map "$tor_edge_scan:$tor_edge_route_allowed:$tor_edge_agent:$tor_edge_monitor" $tor_edge_class {
+# Record ordinary local diagnostics separately; probes and denials still
+# have precedence. No peer is exempted from admission or rate limiting.
+map "$remote_addr|$server_addr" $tor_edge_local_peer {
+    default 0;
+    "~^([^|]+)[|]\\1$" 1;
+}
+
+map "$tor_edge_scan:$tor_edge_route_allowed:$tor_edge_agent:$tor_edge_monitor:$tor_edge_local_peer" $tor_edge_class {
     default allowed_other;
     ~^1: scanner_candidate;
     ~^0:0: unmatched;
-    ~^0:1:[^:]+:1$ monitoring;
-    "0:1:crawler_claimed:0" crawler_claimed;
+    ~^0:1:[^:]+:1:[01]$ monitoring;
+    ~^0:1:ai_crawler_claimed:0:[01]$ ai_crawler_claimed;
+    ~^0:1:crawler_claimed:0:[01]$ crawler_claimed;
+    ~^0:1:other:0:1$ local_peer;
 }
 
 map $uri $tor_edge_route {
@@ -123,6 +133,7 @@ map $tor_edge_class $tor_security_route {
     default $tor_security_base_route;
     scanner_candidate trap;
     monitoring monitoring;
+    local_peer local_peer;
 }
 log_format tor_security 'ts=$time_iso8601 ip=$remote_addr method=$tor_edge_method '
                         'status=$status route=$tor_security_route '
