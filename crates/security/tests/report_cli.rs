@@ -42,3 +42,51 @@ fn cli_reports_have_explicit_windows_and_no_raw_ip() {
     }
     fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn cli_auto_rotation_reads_plain_and_gzip_without_changing_explicit_replay() {
+    use flate2::{write::GzEncoder, Compression};
+    use std::io::Write;
+
+    let dir = std::env::temp_dir().join(format!("tor-security-rotate-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let file = dir.join("security.log");
+    let row = |day: &str| {
+        format!(
+        "ts=2026-12-{day}T11:59:30Z ip=192.0.2.1 method=GET status=200 route=reading limiter=- rt=0.07\n"
+    )
+    };
+    fs::write(&file, row("20")).unwrap();
+    fs::write(dir.join("security.log.1"), row("19")).unwrap();
+    let mut gz = GzEncoder::new(
+        fs::File::create(dir.join("security.log.2.gz")).unwrap(),
+        Compression::default(),
+    );
+    gz.write_all(row("18").as_bytes()).unwrap();
+    gz.finish().unwrap();
+    let run = |extra: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_tor-security"))
+            .args(["report", "--days", "3", "--at", "2026-12-20T12:00:00Z"])
+            .arg("--file")
+            .arg(&file)
+            .arg("--db")
+            .arg(dir.join("missing.mmdb"))
+            .args(extra)
+            .output()
+            .unwrap()
+    };
+    let manual = run(&[]);
+    assert!(manual.status.success());
+    let json: Value = serde_json::from_slice(&manual.stdout).unwrap();
+    assert_eq!(json["requests"], 1);
+    let automatic = run(&["--auto-rotate"]);
+    assert!(automatic.status.success());
+    let json: Value = serde_json::from_slice(&automatic.stdout).unwrap();
+    assert_eq!(json["requests"], 3);
+    assert_eq!(json["coverage"]["input_files"], 3);
+    let conflict = run(&["--auto-rotate", "--previous", "unused"]);
+    assert_eq!(conflict.status.code(), Some(2));
+    fs::write(dir.join("security.log.2"), row("18")).unwrap();
+    assert_eq!(run(&["--auto-rotate"]).status.code(), Some(2));
+    fs::remove_dir_all(dir).unwrap();
+}

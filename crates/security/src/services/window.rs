@@ -52,14 +52,14 @@ fn is_zero(x: &u64) -> bool {
 }
 
 #[derive(Serialize)]
-struct Coverage {
+pub struct Coverage {
     examined_lines: u64,
-    from_utc: String,
-    to_utc: String,
-    observed_before_start: bool,
-    empty_full_minutes_utc: Vec<String>,
-    input_truncated_by_report: bool,
-    input_files: usize,
+    pub from_utc: String,
+    pub to_utc: String,
+    pub observed_before_start: bool,
+    pub empty_full_minutes_utc: Vec<String>,
+    pub input_truncated_by_report: bool,
+    pub input_files: usize,
     note: &'static str,
 }
 
@@ -72,7 +72,7 @@ pub struct Summary {
     pub statuses: Counts,
     pub route_groups: Counts,
     pub limiter_results: Counts,
-    coverage: Coverage,
+    pub coverage: Coverage,
     per_minute: Vec<Minute>,
 }
 pub struct Window {
