@@ -171,6 +171,19 @@ impl PgAuthoring {
             .begin()
             .await
             .map_err(|_| AuthorError::Unavailable)?;
+        // No administrator/author-role bypass: grant revocation and book creation
+        // serialize on the same account row, including requests from old tabs.
+        let allowed: Option<bool> = sqlx::query_scalar(
+            "SELECT can_create_books FROM users
+             WHERE id=$1 AND account_state='active' FOR SHARE",
+        )
+        .bind(user_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(|_| AuthorError::Unavailable)?;
+        if allowed != Some(true) {
+            return Err(AuthorError::Forbidden);
+        }
         if let Some(session) = session_digest
             && book_guest_reading::lock_session(&mut tx, session).await? != user_id
         {

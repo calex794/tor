@@ -38,11 +38,16 @@ pub(super) async fn find(
     headers: HeaderMap,
     Query(query): Query<HintQuery>,
 ) -> Response {
-    match session_user(&state, &headers).await {
-        Ok(Some(_)) => (),
+    let actor = match session_user(&state, &headers).await {
+        Ok(Some(actor)) => actor,
         Ok(None) => return deny(StatusCode::UNAUTHORIZED),
         Err(status) => return deny(status),
     };
+    match state.accounts.book_creation_allowed(actor).await {
+        Ok(true) => {}
+        Ok(false) => return deny(StatusCode::FORBIDDEN),
+        Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
+    }
     let names = [
         query.title.as_deref().unwrap_or(""),
         query.original.as_deref().unwrap_or(""),
