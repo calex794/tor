@@ -15,7 +15,7 @@ async fn user_session(pool: &PgPool, label: &str, marker: u128) -> (i64, [u8; 32
          VALUES($1,'ENOT price fixture','$argon2id$test',$2) RETURNING id",
     )
     .bind(format!("enot-price-{label}-{marker}@example.test"))
-    .bind(label == "owner")
+    .bind(label == "owner" || label.ends_with("-owner"))
     .fetch_one(pool)
     .await
     .unwrap();

@@ -146,6 +146,13 @@ async fn ret01_historical_import_then_follow_sees_only_future_first_release_once
         &"a".repeat(43),
     )
     .unwrap();
+    assert_eq!(
+        pg(
+            &url,
+            &format!("UPDATE users SET can_create_books=true WHERE id={owner} RETURNING id"),
+        ),
+        owner.to_string()
+    );
     let book = author.create_owned_book(owner, &draft).await.unwrap();
     let source = parse_text(
         "history.txt",

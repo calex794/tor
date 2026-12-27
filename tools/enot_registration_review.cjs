@@ -1,5 +1,6 @@
 'use strict';
 const assert = require('node:assert/strict');
+const { manualVisualReviewEnabled } = require('./manual_visual_review.cjs');
 const { registerStaff, rejectAndResubmitRegistration } = require('./br060_archive_browser_pg.cjs');
 
 const base = 'http://127.0.0.1:3098';
@@ -46,12 +47,10 @@ async function verifyCreationPermission(owner, admin, book, viewport) {
   assert.equal((await owner.request.get(lookup)).status(), 403);
   const filename = 'book-creation-permission-' + viewport + '.png';
   await require('./ui_shell_audit.cjs').measureRegisteredCapture(admin, filename);
-  if (require('./manual_visual_review.cjs').manualVisualReviewEnabled()) {
-    await admin.screenshot({
-      path: require('node:path').join(process.env.TOR_AUTHOR_SHOTS || 'author-chapter-shots', filename),
-      fullPage: false, animations: 'disabled',
-    });
-  }
+  if (manualVisualReviewEnabled()) await admin.screenshot({
+    path: require('node:path').join(process.env.TOR_AUTHOR_SHOTS || 'author-chapter-shots', filename),
+    fullPage: false, animations: 'disabled',
+  });
   await grant.uncheck();
   await admin.getByRole('button', { name: 'Сохранить', exact: true }).click();
   await admin.waitForURL(/\/odmen\/users\?q=\d+$/);

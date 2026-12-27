@@ -58,6 +58,7 @@ async function screenshot(page, screen, step) {
         const profileUrl = base + '/users/' + encodeURIComponent(authorName);
 
         await register(owner, authorName, 'loop1.author.' + nonce + '@example.invalid');
+        require('./book_creation_permission_ci.cjs').grantBookCreationForIsolatedCi('loop1.author.' + nonce + '@example.invalid');
         await owner.goto(base + '/me/books');
         await owner.locator('.account-main').getByRole('link', { name: 'Создать книгу', exact: true }).click();
         await owner.waitForURL(base + '/me/books/new');
