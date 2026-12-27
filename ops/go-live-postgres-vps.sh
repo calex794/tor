@@ -1121,6 +1121,21 @@ TOR_RELEASE_RETENTION_PY
   fi
 fi
 
+# TOR_MANAGED_BACKUP_AUTO_BEGIN
+# A normal signed forward release installs the independent backup timer.
+# No package install, backup network I/O or database restart in the cutover.
+# Staging, diagnostics and recovery never provision it.
+if [[ ${TOR_RELEASE_SIGNED_V2:-0} == 1 && $forward_release == 1 && $recovery == 0 ]]; then
+  if ! /usr/bin/python3 -I - <<'TOR_MANAGED_BACKUP_PY'
+# TOR_MANAGED_BACKUP_PAYLOAD
+raise SystemExit("TOR_MANAGED_BACKUP_NOT_EMBEDDED")
+TOR_MANAGED_BACKUP_PY
+  then
+    echo "TOR_BACKUP_PROVISION_INCOMPLETE" >&2
+  fi
+fi
+# TOR_MANAGED_BACKUP_AUTO_END
+
 echo "TOR_PRODUCTION_OK $sha"
 echo "POSTGRES_READY_OK ($hist/$hist migrations, tor_app read-only schema history)"
 echo "AUTH_PAGES_OK /register /login"

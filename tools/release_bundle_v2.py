@@ -150,6 +150,17 @@ RUST_METRICS_MARKER = (
 )
 
 
+MANAGED_BACKUP_MARKER = (
+    b'# TOR_MANAGED_BACKUP_PAYLOAD\n'
+    b'raise SystemExit("TOR_MANAGED_BACKUP_NOT_EMBEDDED")\n'
+)
+
+MANAGED_BACKUP_FILES = (
+    "managed-backup.py", "tor-managed-backup-tools.service",
+    "tor-managed-backup.service", "tor-managed-backup.timer",
+)
+
+
 def read_source(path: Path, limit: int) -> bytes:
     with open_directory(path.parent) as fd:
         with open_regular(fd, path.name, limit) as source:
@@ -229,6 +240,30 @@ def copy_go_live(repo: Path, destination: Path):
             raise BundleError("unexpected metrics heredoc delimiter")
         compile(payload, "signed-rust-metrics", "exec")
         script = script.replace(RUST_METRICS_MARKER, payload, 1)
+    if b"# TOR_MANAGED_BACKUP_PAYLOAD" in script:
+        if script.count(MANAGED_BACKUP_MARKER) != 1:
+            raise BundleError("invalid managed backup marker")
+        provision = read_source(repo / "ops/backup/provision.py", 65536)
+        compile(provision, "backup-provision", "exec")
+        payloads = {}
+        for filename in MANAGED_BACKUP_FILES:
+            data = read_source(repo / "ops/backup" / filename, 65536)
+            if filename.endswith(".py"):
+                compile(data, filename, "exec")
+            payloads[filename] = base64.b64encode(data)
+        payload = (
+            b"import base64\n"
+            b"module = {'__name__': 'signed_backup_provision'}\n"
+            b"exec(compile(base64.b64decode(" + repr(base64.b64encode(provision)).encode("ascii")
+            + b"), 'backup-provision', 'exec'), module)\n"
+            b"payloads = " + repr(payloads).encode("ascii") + b"\n"
+            b"raise SystemExit(module['provision']({name: base64.b64decode(data) "
+            b"for name, data in payloads.items()}))\n"
+        )
+        if b"\nTOR_MANAGED_BACKUP_PY\n" in payload:
+            raise BundleError("unexpected backup heredoc delimiter")
+        compile(payload, "signed-managed-backup", "exec")
+        script = script.replace(MANAGED_BACKUP_MARKER, payload, 1)
     if len(script) > LIMITS[name]:
         raise BundleError("composed go-live script exceeds limit")
     with destination.open("xb") as output:
