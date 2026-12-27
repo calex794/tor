@@ -471,6 +471,7 @@ POST	/odmen/system-mail/probe	crates/web/src/auth/admin_mail_cost/mod.rs	probe_p
 POST	/odmen/system-mail/profile	crates/web/src/auth/admin_mail_cost/mod.rs	save_profile	action_review	
 POST	/odmen/system-mail/reconcile	crates/web/src/auth/admin_mail_cost/mod.rs	reconcile	action_review	
 POST	/odmen/system-mail/stop	crates/web/src/auth/admin_mail_cost/mod.rs	stop	action_review	
+POST	/odmen/users	crates/web/src/auth/admin_entry/users.rs	save	action_review	
 POST	/personal-books/new	crates/web/src/auth/personal_books.rs	create_book	action_review	
 POST	/personal-books/{id}/chapters/new	crates/web/src/auth/personal_books.rs	create_chapter	action_review	
 POST	/personal-books/{id}/chapters/{chapter_id}/edit	crates/web/src/auth/personal_books.rs	update_chapter	action_review	
@@ -500,3 +501,4 @@ POST	/me/settings/paid-opening	crates/web/src/auth/author_opening_settings.rs	sa
 POST	/me/books/{id}/settings/paid-opening	crates/web/src/auth/author_opening_settings.rs	save_book	action_review
 GET	/books/{id}/stats/reading	crates/web/src/auth.rs	book_reading_stats::page	screen	GET /books/{id}/stats/reading
 GET	/odmen/audience/commerce	crates/web/src/auth/audience_http.rs	commerce::page	screen	GET /odmen/audience/commerce
+GET	/odmen/users	crates/web/src/auth/admin_entry/users.rs	page	screen	GET /odmen/users

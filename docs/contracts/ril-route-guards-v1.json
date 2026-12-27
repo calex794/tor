@@ -3508,6 +3508,20 @@
       "source": "crates/web/src/auth.rs",
       "handler": "book_metadata_import::preview",
       "policy": "session"
+    },
+    {
+      "method": "GET",
+      "template": "/odmen/users",
+      "source": "crates/web/src/auth/admin_entry/users.rs",
+      "handler": "page",
+      "policy": "admin_book_creation"
+    },
+    {
+      "method": "POST",
+      "template": "/odmen/users",
+      "source": "crates/web/src/auth/admin_entry/users.rs",
+      "handler": "save",
+      "policy": "admin_book_creation"
     }
   ]
 }

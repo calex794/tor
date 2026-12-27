@@ -15,9 +15,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 INVENTORY = Path("docs/contracts/ril-route-guards-v1.json")
 METHODS = r"get|post|put|patch|delete|head|options|trace"
-POLICIES = {"admin_system_mail", "postbox_relay", "admin_editorial", "observation", "recovery", "public", "deny", "entry", "csrf_only", "session", "scoped", "owner", "token", "operator", "administrator", "admin_reader", "admin_mail", "admin_refund", "admin_refund_prepare", "admin_refund_approve", "admin_refund_reject", "admin_payout", "admin_share_reports", "admin_book_reports", "admin_comment_appeals", "admin_paid_comment_reports", "admin_paid_comment_appeals", "admin_free_comment_reports", "admin_free_comment_appeals", "support_requester", "support_admin", "admin_outbox_retry", "admin_g09", "admin_surprises", "admin_s3_connection", "admin_session_management", "admin_traffic_readonly", "admin_seo_rollout"}
+POLICIES = {"admin_book_creation", "admin_system_mail", "postbox_relay", "admin_editorial", "observation", "recovery", "public", "deny", "entry", "csrf_only", "session", "scoped", "owner", "token", "operator", "administrator", "admin_reader", "admin_mail", "admin_refund", "admin_refund_prepare", "admin_refund_approve", "admin_refund_reject", "admin_payout", "admin_share_reports", "admin_book_reports", "admin_comment_appeals", "admin_paid_comment_reports", "admin_paid_comment_appeals", "admin_free_comment_reports", "admin_free_comment_appeals", "support_requester", "support_admin", "admin_outbox_retry", "admin_g09", "admin_surprises", "admin_s3_connection", "admin_session_management", "admin_traffic_readonly", "admin_seo_rollout"}
 WRITES = {"POST", "PUT", "PATCH", "DELETE"}
-PROTECTED = {"admin_editorial", "session", "scoped", "owner", "administrator", "admin_reader", "admin_mail", "admin_refund", "admin_refund_prepare", "admin_refund_approve", "admin_refund_reject", "admin_payout", "admin_share_reports", "admin_book_reports", "admin_comment_appeals", "admin_paid_comment_reports", "admin_paid_comment_appeals", "admin_free_comment_reports", "admin_free_comment_appeals", "support_admin", "admin_outbox_retry", "admin_g09", "admin_surprises", "admin_s3_connection", "admin_session_management", "admin_traffic_readonly", "admin_seo_rollout"}
+PROTECTED = {"admin_book_creation", "admin_editorial", "session", "scoped", "owner", "administrator", "admin_reader", "admin_mail", "admin_refund", "admin_refund_prepare", "admin_refund_approve", "admin_refund_reject", "admin_payout", "admin_share_reports", "admin_book_reports", "admin_comment_appeals", "admin_paid_comment_reports", "admin_paid_comment_appeals", "admin_free_comment_reports", "admin_free_comment_appeals", "support_admin", "admin_outbox_retry", "admin_g09", "admin_surprises", "admin_s3_connection", "admin_session_management", "admin_traffic_readonly", "admin_seo_rollout"}
 ADMIN_MAIL_HANDLERS = {
     ("GET", "/odmen/mail", "admin_mail::index"): "users",
     ("GET", "/odmen/mail/users/{user_id}", "admin_mail::user"): "mailbox",
@@ -1607,6 +1607,46 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
         if not (audited_s3_connection and auth_guard and store_guard and connect_guard):
             errors.append(f"{label}: S3 connection missing live role, CSRF, password proof, fixed provider, or encrypted persistence")
     # AUTH-04b: only the exact reviewed administrative session routes.
+    creation_permission_route = (
+        entry["source"] == "crates/web/src/auth/admin_entry/users.rs"
+        and admin_key in {
+            ("GET", "/odmen/users", "page"),
+            ("POST", "/odmen/users", "save"),
+        }
+    )
+    if creation_permission_route and policy != "admin_book_creation":
+        errors.append(f"{label}: account creation permission policy downgraded")
+    if policy == "admin_book_creation":
+        administrator_guard = functions.get("administrator", "")
+        repository = functions.get("__book_creation_permission_repo", "")
+        evidence += "\n" + administrator_guard
+        guarded = (
+            "match administrator(&state, &headers).await" in body
+            and "Err(status) => return deny(status)" in body
+            and all(marker in administrator_guard for marker in (
+                "session_token(headers)", "session_token_digest(&token)",
+                "session_actor(&digest)", "!verified.administrator",
+                "StatusCode::UNAUTHORIZED", "StatusCode::FORBIDDEN",
+            ))
+        )
+        operation = (
+            ".search_book_creation_accounts(&digest, q)" if entry["method"] == "GET"
+            else ".set_book_creation_permission(&digest, form.user_id, form.expected, enabled)"
+        )
+        write_guard = entry["method"] == "GET" or all(marker in body for marker in (
+            "state.cookies.same_origin(&headers)", "state.cookies.valid_csrf(&headers, &form.csrf_token)",
+        ))
+        store_guard = all(marker in repository for marker in (
+            "pg_advisory_xact_lock(18001,1)", "role='administrator' AND is_active FOR SHARE",
+            "account_state='active' FOR SHARE", "expires_at>clock_timestamp() FOR SHARE",
+            "SELECT can_create_books FROM users WHERE id=$1 FOR UPDATE",
+            "UPDATE users SET can_create_books=$2 WHERE id=$1",
+            "INSERT INTO account_book_creation_events", "tx.commit().await?",
+        ))
+        if not (creation_permission_route and guarded and write_guard and store_guard
+                and operation in body
+                and body.index("administrator(&state, &headers).await") < body.index(operation)):
+            errors.append(f"{label}: creation permission lacks live administrator, CSRF, or atomic audit")
     admin_session_route = (
         entry["source"] == "crates/web/src/auth/admin_entry/sessions.rs"
         and admin_key in {
@@ -3624,6 +3664,12 @@ def check(root: Path = ROOT) -> list[str]:
         if entry.get("policy") == "admin_session_management":
             repository = root / "crates/accounts/src/repositories/admin_sessions.rs"
             source_cache[path]["__admin_session_repo"] = (
+                _strip_comments(_production(repository.read_text(encoding="utf-8")))
+                if repository.exists() else ""
+            )
+        if entry.get("policy") == "admin_book_creation":
+            repository = root / "crates/accounts/src/repositories/book_creation_permission.rs"
+            source_cache[path]["__book_creation_permission_repo"] = (
                 _strip_comments(_production(repository.read_text(encoding="utf-8")))
                 if repository.exists() else ""
             )
