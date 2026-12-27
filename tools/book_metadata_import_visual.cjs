@@ -42,9 +42,17 @@ async function verify(page, base, viewport) {
     requests++;
     assert.equal(route.request().method(), 'POST');
     const params = new URLSearchParams(route.request().postData());
-    assert.equal(params.get('url'), data.translation_url);
     assert(params.get('csrf_token').length > 20);
-    await route.fulfill({ json: requests === 1 ? data : { ...data, tags: [...data.tags, 'Тег 17'] } });
+    if (requests <= 2) {
+      assert.equal(params.get('url'), data.translation_url);
+      await route.fulfill({ json: requests === 1 ? data : { ...data, tags: [...data.tags, 'Тег 17'] } });
+    } else if (requests === 3) {
+      assert.equal(params.get('url'), 'https://tl.rulate.ru/book/123457');
+      await route.fulfill({ json: { ...data, translation_url: params.get('url'), title: 'Другая книга', alternate_title: 'Other book' } });
+    } else {
+      assert.equal(params.get('url'), 'https://tl.rulate.ru/book/123457');
+      await route.fulfill({ status: 502 });
+    }
   });
   try {
     await panel.locator('#book-metadata-url').fill(data.translation_url);
@@ -52,7 +60,8 @@ async function verify(page, base, viewport) {
     await page.waitForFunction(() => document.getElementById('book-metadata-status')
       .textContent.startsWith('Данные получены.'));
     assert.equal(await fields('title').inputValue(), data.title);
-    assert.equal(await fields('alt_title_2').inputValue(), data.alternate_title);
+    assert.equal(await fields('alt_title_1').inputValue(), data.alternate_title);
+    assert.equal(await fields('alt_title_2').inputValue(), '');
     assert.equal(await fields('description').inputValue(), data.description);
     assert.equal(await fields('genres').inputValue(), data.genres.join(', '));
     assert.equal(await fields('fandoms').inputValue(), data.fandoms.join(', '));
@@ -76,9 +85,23 @@ async function verify(page, base, viewport) {
     await choices.getByRole('button', { name: 'Добавить выбранные' }).click();
     assert.equal(await fields('tags').inputValue(), [...data.tags.slice(1), 'Тег 17'].join(', '));
     assert.equal(requests, 2);
+    // Switching to a different card must not populate even a currently empty field.
+    await fields('alt_title_1').fill('');
+    await panel.locator('#book-metadata-url').fill('https://tl.rulate.ru/book/123457');
+    await panel.locator('#book-metadata-fetch').click();
+    await page.waitForFunction(() => document.getElementById('book-metadata-status')
+      .textContent.startsWith('Другая книга не импортирована.'));
+    assert.equal(await fields('title').inputValue(), data.title);
+    assert.equal(await fields('alt_title_1').inputValue(), '');
+    assert.equal(await fields('extra_source_1').inputValue(), data.translation_url);
+    assert.equal(await fields('extra_source_2').inputValue(), '');
+    await panel.locator('#book-metadata-fetch').click();
+    await page.waitForFunction(() => document.getElementById('book-metadata-status')
+      .textContent.startsWith('Не удалось получить или распознать карточку Rulate.'));
+    assert.equal(requests, 4);
     // Keep imported synopsis and taxonomy for the real PG creation journey.
     // Clear only the synthetic shared identity and author fixture.
-    for (const name of ['title', 'alt_title_2', 'extra_source_1', 'author_name']) {
+    for (const name of ['title', 'alt_title_1', 'alt_title_2', 'extra_source_1', 'author_name']) {
       await fields(name).fill('');
     }
     await panel.locator('#book-metadata-url').fill('');
