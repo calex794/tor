@@ -92,6 +92,9 @@ class SharedCoverBrowserActionTests(unittest.TestCase):
             action.replace(SHELL, SHELL + "      if: false\n", 1),
             action.replace("DATABASE_URL: ${{ env.APP_URL }}", "DATABASE_URL: external", 1),
             action.replace("TOR_PASSWORD_RESET_ENABLED: '1'", "TOR_PASSWORD_RESET_ENABLED: '0'", 1),
+            action.replace("        TOR_AUTH_ENABLED: '1'\n",
+                           "        TOR_AUTH_ENABLED: '1'\n"
+                           "        TOR_BOOK_METADATA_IMPORT_ENABLED: '0'\n", 1),
             action.replace("AWS_EC2_METADATA_DISABLED: 'true'", "AWS_EC2_METADATA_DISABLED: 'false'", 1),
         ):
             with self.assertRaises(ValueError):
