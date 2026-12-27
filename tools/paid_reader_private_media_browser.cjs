@@ -190,9 +190,13 @@ async function caseInBrowser(browser, { mode, viewport }) {
   });
   await page.route("**/api/v1/me/progress/purchased**", route => {
     const u = new URL(route.request().url());
+    assert.equal(route.request().method(), "GET", "loading media cannot create progress");
+    assert.equal(u.searchParams.get("chapter_id"), CHAPTER);
+    assert.equal(u.searchParams.get("version_id"), VERSION);
+    assert.equal(u.searchParams.get("purchase_id"), PURCHASE);
     const result = u.pathname.endsWith("/complete")
       ? { available: false, completed: false }
-      : { revision: 0, version_id: VERSION, block_id: null };
+      : { chapter_id: CHAPTER, version_id: VERSION, revision: 0, block_id: null, char_offset: null };
     return route.fulfill({
       status: 200, contentType: "application/json", body: JSON.stringify(result),
     });
@@ -208,7 +212,13 @@ async function caseInBrowser(browser, { mode, viewport }) {
 
   try {
     await page.goto(SITE + "/read/paid/103?purchase_id=501", { waitUntil: "networkidle" });
-    await page.getByText("Защищённая загрузка завершена", { exact: false }).waitFor();
+    // An empty status alone is also the initial state. Wait for the
+    // decrypted text on both successful and rejected image deliveries.
+    const lead = page.locator("[data-paid-content] .reader-piece__text").first();
+    await lead.waitFor({ state: "visible" });
+    assert.equal(await lead.textContent(), "Текст перед иллюстрацией");
+    await page.waitForFunction(() => document.querySelector("[data-paid-status]")?.textContent === "");
+    assert.equal(await page.getByText("Защищённая загрузка завершена", { exact: false }).count(), 0);
     const frame = page.locator(".reader-paid__image-block .reader-content__image-frame");
     assert.equal(await frame.count(), 1, "one private figure should replace exact image marker");
     assert.equal((await page.locator(".reader-paid__image-block figcaption").textContent()),

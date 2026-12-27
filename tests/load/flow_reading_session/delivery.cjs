@@ -135,7 +135,10 @@ async function check(browser, kind, fault = '') {
           assert.ok(await page.locator('article').getByText('Последний абзац').isVisible());
           return respond({status:403});
         }
-        return json({revision:0, available:false});
+        assert.equal(url.searchParams.get('chapter_id'), '7');
+        return json(path.endsWith('/complete')
+          ? {available:false, completed:false}
+          : {chapter_id:'7', version_id:'23', revision:0, block_id:null, char_offset:null});
       }
       if (path === '/api/v1/reader/chapters/7/paid-comments' && req.method() === 'GET') {
         return json({items:[], next_cursor:null});
