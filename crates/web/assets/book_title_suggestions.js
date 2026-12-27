@@ -142,3 +142,199 @@
     });
   }
 })();
+
+
+// S019 metadata preview: independent of title suggestions and manual submit.
+(() => {
+  'use strict';
+  const panel = document.getElementById('book-metadata-import');
+  const form = document.querySelector('form[action="/me/books"]');
+  if (!panel || !form) return;
+  const url = document.getElementById('book-metadata-url');
+  const button = document.getElementById('book-metadata-fetch');
+  const status = document.getElementById('book-metadata-status');
+  const candidates = document.getElementById('book-metadata-candidates');
+  const field = name => form.elements.namedItem(name);
+  if (!url || !button || !status || !candidates || !field('csrf_token')) return;
+  panel.hidden = false;
+  let generation = 0;
+  let pending;
+  const setField = (control, value) => {
+    control.value = value;
+    control.dispatchEvent(new Event('input', { bubbles: true }));
+  };
+  const paragraph = (parent, value) => {
+    const node = document.createElement('p');
+    node.textContent = value;
+    parent.append(node);
+    return node;
+  };
+  const offer = (name, value, label) => {
+    const control = field(name);
+    if (!control || typeof value !== 'string' || !value.trim()) return;
+    if (!control.value.trim() && (control.maxLength < 0 || value.length <= control.maxLength)) {
+      setField(control, value);
+      return;
+    }
+    if (control.value === value) return;
+    paragraph(candidates, label + ': поле уже заполнено или превышен лимит. Исходное значение:');
+    const original = document.createElement('textarea');
+    original.className = 'ui-textarea';
+    original.readOnly = true;
+    original.rows = 3;
+    original.setAttribute('aria-label', label + ' — исходное значение');
+    original.value = value;
+    candidates.append(original);
+  };
+  const validLabel = value => typeof value === 'string' && value.trim() !== ''
+    && Array.from(value.trim().toLowerCase().replace(/\s+/g, ' ')).length <= 200 && !/[\u0000-\u001f\u007f,]/.test(value);
+  const mergedLabels = (original, selected) => {
+    const all = [...(original.trim() ? original.split(',').map(s => s.trim()) : []), ...selected];
+    if (!all.every(validLabel)) return null;
+    const result = [];
+    const seen = new Set();
+    for (const value of all) {
+      const key = value.toLowerCase().replace(/\s+/g, ' ');
+      if (!seen.has(key)) {
+        seen.add(key);
+        result.push(value);
+      }
+    }
+    const joined = result.join(', ');
+    return result.length <= 16 && joined.length <= 3232 ? joined : null;
+  };
+  const taxonomy = (name, values, label) => {
+    const control = field(name);
+    if (!control || !Array.isArray(values) || !values.length) return;
+    if (values.length > 128 || !values.every(value => typeof value === 'string')) return;
+    const full = mergedLabels('', values);
+    if (!control.value.trim() && full !== null) {
+      setField(control, full);
+      return;
+    }
+    const group = document.createElement('fieldset');
+    group.className = 'author-editor__panel';
+    group.id = 'book-metadata-select-' + name;
+    const legend = document.createElement('legend');
+    legend.textContent = label + ' — найдено ' + values.length;
+    group.append(legend);
+    paragraph(group, 'Выберите подходящие значения. Лимит TOR: 16, до 200 символов каждое.');
+    const checks = [];
+    for (const value of values) {
+      const row = document.createElement('label');
+      row.className = 'author-editor__check';
+      const check = document.createElement('input');
+      check.type = 'checkbox';
+      check.value = value;
+      check.disabled = !validLabel(value);
+      row.append(check, document.createTextNode(' ' + value
+        + (check.disabled ? ' (нужен короткий вариант вручную)' : '')));
+      checks.push(check);
+      group.append(row);
+    }
+    const message = paragraph(group, '');
+    message.setAttribute('role', 'status');
+    const apply = document.createElement('button');
+    apply.type = 'button';
+    apply.className = 'ui-button ui-button--secondary';
+    apply.textContent = 'Добавить выбранные';
+    apply.addEventListener('click', () => {
+      const selected = checks.filter(check => check.checked && !check.disabled).map(check => check.value);
+      if (!selected.length) {
+        message.textContent = 'Выберите хотя бы одно значение.';
+        return;
+      }
+      const merged = mergedLabels(control.value, selected);
+      if (merged === null) {
+        message.textContent = 'Не помещается в поле. Измените выбор или существующие значения.';
+        return;
+      }
+      setField(control, merged);
+      message.textContent = 'Значения добавлены в форму.';
+    });
+    group.append(apply);
+    candidates.append(group);
+  };
+  const applyPreview = data => {
+    if (!data || typeof data.title !== 'string' || !data.title.trim()
+      || !/^https:\/\/tl\.rulate\.ru\/book\/[1-9][0-9]*$/.test(data.translation_url)) {
+      throw new Error('invalid preview');
+    }
+    offer('title', data.title, 'Название');
+    // alternateName does not identify a language. Use the generic title field.
+    offer('alt_title_2', data.alternate_title, 'Дополнительное название');
+    offer('description', data.description, 'Описание');
+    taxonomy('genres', data.genres, 'Жанры');
+    taxonomy('tags', data.tags, 'Теги');
+    taxonomy('fandoms', data.fandoms, 'Фэндомы');
+    const links = [field('extra_source_1'), field('extra_source_2')].filter(Boolean);
+    if (!links.some(control => control.value === data.translation_url)) {
+      const empty = links.find(control => !control.value.trim());
+      if (empty) setField(empty, data.translation_url);
+      else paragraph(candidates, 'Дополнительные ссылки заняты: ' + data.translation_url);
+    }
+    if (data.cover_available) {
+      paragraph(candidates, 'Обложка найдена. После создания книги её можно загрузить с Rulate в настройках обложки.');
+    }
+    if (!data.description) paragraph(candidates, 'Полное описание не найдено; заполните вручную.');
+    if (!data.html_taxonomy_available) {
+      paragraph(candidates, 'Блок жанров, тегов и фэндомов недоступен. Проверьте значения вручную.');
+    }
+  };
+  url.addEventListener('input', () => {
+    generation++;
+    if (pending) pending.abort();
+    pending = undefined;
+    button.disabled = false;
+    candidates.replaceChildren();
+    status.textContent = '';
+  });
+  const load = async () => {
+    const value = url.value.trim();
+    if (!value) {
+      status.textContent = 'Вставьте ссылку на книгу Rulate.';
+      return;
+    }
+    if (pending) pending.abort();
+    const current = ++generation;
+    pending = new AbortController();
+    button.disabled = true;
+    candidates.replaceChildren();
+    status.textContent = 'Получаем данные…';
+    try {
+      const body = new URLSearchParams({ url: value, csrf_token: field('csrf_token').value });
+      const response = await fetch('/me/books/metadata-preview', {
+        method: 'POST', body, credentials: 'same-origin', cache: 'no-store',
+        redirect: 'error', signal: pending.signal,
+      });
+      if (current !== generation) return;
+      if (!response.ok) {
+        status.textContent = response.status === 400 ? 'Нужна ссылка на карточку книги Rulate.'
+          : response.status === 429 ? 'Слишком много запросов. Попробуйте позже.'
+          : response.status === 401 || response.status === 403 ? 'Обновите страницу и войдите в аккаунт.'
+          : 'Импорт сейчас недоступен. Книгу можно создать вручную.';
+        return;
+      }
+      const data = await response.json();
+      if (current !== generation) return;
+      applyPreview(data);
+      status.textContent = 'Данные получены. Проверьте форму и выбранные значения.';
+    } catch (error) {
+      if (current === generation) {
+        status.textContent = 'Импорт сейчас недоступен. Книгу можно создать вручную.';
+      }
+    } finally {
+      if (current === generation) {
+        pending = undefined;
+        button.disabled = false;
+      }
+    }
+  };
+  button.addEventListener('click', load);
+  url.addEventListener('keydown', event => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      if (!button.disabled) load();
+    }
+  });
+})();

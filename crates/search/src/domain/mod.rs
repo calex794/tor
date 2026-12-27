@@ -104,7 +104,8 @@ pub fn normalize_genre(raw: Option<&str>) -> Result<Option<String>, SearchError>
     if genre.is_empty() {
         return Ok(None);
     }
-    if genre.chars().count() > 40 || genre.contains(',') {
+    // Match the book metadata label limit; this is one search facet, not a list.
+    if genre.chars().count() > 200 || genre.contains(',') {
         return Err(SearchError::Invalid);
     }
     Ok(Some(genre))
@@ -182,6 +183,13 @@ mod tests {
         );
         assert_eq!(normalize_genre(Some("  ")), Ok(None));
         assert_eq!(normalize_genre(Some("a,b")), Err(SearchError::Invalid));
+        let fandom = "Marvel Comics / Marvel Universe / Вселенная Марвел";
+        assert_eq!(
+            normalize_genre(Some(fandom)),
+            Ok(Some(fandom.to_lowercase()))
+        );
+        assert!(normalize_genre(Some(&"я".repeat(200))).is_ok());
+        assert!(normalize_genre(Some(&"я".repeat(201))).is_err());
         assert_eq!(
             normalize_genre(Some("bad\nnews")),
             Err(SearchError::Invalid)

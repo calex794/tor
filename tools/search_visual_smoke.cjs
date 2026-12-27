@@ -411,9 +411,9 @@ async function draftBook(page, viewport) {
   await page.getByLabel('Название книги').fill(title);
   assert(await page.locator('#book-original-title').isVisible(), 'metadata must be visible in the unified form');
   await page.getByLabel('Автор произведения (необязательно)').fill('АвторПоиска');
-  await page.getByLabel('Жанры через запятую (до 8)').fill('Фэнтези, Приключения');
-  await page.getByLabel('Теги через запятую (до 8)').fill('f02tag-' + viewport);
-  await page.getByLabel('Фэндомы через запятую (до 8)').fill('f02fandom-' + viewport);
+  await page.getByLabel('Жанры через запятую (до 16)').fill('Фэнтези, Приключения');
+  await page.getByLabel('Теги через запятую (до 16)').fill('f02tag-' + viewport);
+  await page.getByLabel('Фэндомы через запятую (до 16)').fill('f02fandom-' + viewport);
   await page.getByLabel('Язык', { exact: true }).fill('ru');
   await page.getByRole('button', { name: 'Создать книгу' }).click();
   await page.waitForURL(/\/me\/books\/\d+$/);
