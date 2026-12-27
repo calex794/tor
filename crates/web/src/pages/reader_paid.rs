@@ -205,7 +205,6 @@ pub fn paid_reader_shell(
                <a class="reader-topbar__back" href="/me/purchases" aria-label="К приобретениям"><span aria-hidden="true">←</span><span class="reader-topbar__back-label">К приобретениям</span></a>
                <div class="reader-topbar__title">
                  <a class="reader-topbar__book" href="/books/{book_id}" title="{book}">{book}</a>
-                 <span class="reader-topbar__chapter" title="{chapter_label}">{chapter_label}</span>
                </div>
                <div class="reader-topbar__actions">
                  {toc_menu}

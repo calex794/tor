@@ -15,8 +15,8 @@ pub(super) fn panel(
     let Some(csrf) = csrf else {
         return format!(
             "<section class=\"reader-issues reader-free-issues\" id=\"text-issues\">\
-             <p><a class=\"text-link\" href=\"/read/{id}#text-issues\">\
-             Войти, чтобы сообщить автору</a></p></section>"
+             <p><a class=\"text-link\" aria-label=\"Войти, чтобы сообщить автору\" href=\"/read/{id}#text-issues\">\
+             Сообщить об ошибке</a></p></section>"
         );
     };
     let (message, open) = match feedback {
@@ -73,7 +73,7 @@ mod tests {
     #[test]
     fn s047_guest_does_not_receive_form_or_csrf() {
         let guest = panel(Some(101), 602, None, Some("sent"));
-        assert!(guest.contains("Войти, чтобы сообщить автору"));
+        assert!(guest.contains("Сообщить об ошибке"));
         assert!(!guest.contains("data-free-issue-form"));
         assert!(!guest.contains("csrf_token"));
         assert!(!guest.contains("Сообщение об ошибке отправлено"));

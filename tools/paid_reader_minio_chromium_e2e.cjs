@@ -308,7 +308,7 @@ async function run() {
           fixture.expected_book_title);
         const chapterLabel = "Глава " + fixture.expected_chapter_no + ". " +
           fixture.expected_chapter_title;
-        assert.equal(await page.locator(".reader-topbar__chapter").textContent(), chapterLabel);
+        assert.equal(await page.locator(".reader-topbar__chapter").count(), 0);
         assert.equal(await page.locator("#reader-title").textContent(), chapterLabel);
         assert.equal(await page.locator(".reader-page__meta").count(), 0);
         assert.match(await page.locator(".reader-topbar__book").getAttribute("href"),

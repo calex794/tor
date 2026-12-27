@@ -1,6 +1,6 @@
 /* Original NEwBOO discussion component, scoped to supported TOR features. */
 /* Shared comments component. Page-specific reader themes may layer on top. */
-.comments-block {
+.comments-block:where(:not(.reader-chapter-comments)) {
   display: grid;
   gap: 16px;
   min-width: 0;
@@ -61,7 +61,7 @@
   gap: 12px;
 }
 
-.comments-block__empty {
+:where(body:not(.reader-standalone)) .comments-block__empty {
   margin: 0;
   padding: 14px 16px;
   border: 1px dashed var(--border-dark);
@@ -82,7 +82,7 @@
   margin: 0;
 }
 
-.comment-card {
+:where(body:not(.reader-standalone)) .comment-card {
   position: relative;
   display: grid;
   gap: 9px;
@@ -430,7 +430,7 @@
 }
 
 @media (max-width: 640px) {
-  .comments-block {
+  .comments-block:where(:not(.reader-chapter-comments)) {
     gap: 14px;
     padding: 16px;
     border-radius: var(--radius-xl);
@@ -441,7 +441,7 @@
     justify-self: stretch;
   }
 
-  .comment-card {
+  :where(body:not(.reader-standalone)) .comment-card {
     padding: 12px 13px;
     border-radius: var(--radius-lg);
   }
@@ -573,3 +573,63 @@
 .mail-thread-messages--scroll > * { flex-shrink:0; }
 .mail-thread-messages--scroll:focus-visible { outline:2px solid var(--focus-ring-color,var(--primary-color)); outline-offset:2px; }
 #mail-latest { display:block; height:0; min-height:0; }
+
+/* Only the reader uses an unboxed thread. Keep book discussions unchanged. */
+.reader-standalone .reader-chapter-comments {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  margin: 24px 0;
+  gap: 10px 8px;
+  min-width: 0;
+}
+.reader-chapter-comments > * { grid-column: 1 / -1; min-width: 0; }
+.reader-standalone .reader-chapter-comments > .comments-block__title {
+  grid-area: 1 / 1;
+  margin: 0;
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  font-size: clamp(17px, 2vw, 20px);
+}
+.reader-chapter-comments > :is(.reader-comment-compose, .reader-chapter-comments__login) {
+  grid-area: 1 / 2;
+  margin: 0;
+  justify-self: end;
+}
+.reader-chapter-comments > .reader-comment-compose[open] {
+  grid-column: 1 / -1;
+  justify-self: stretch;
+}
+.reader-chapter-comments .comments-block__empty {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 15px;
+}
+.reader-chapter-comments .comment-card {
+  display: grid;
+  gap: 8px;
+  padding-block: 14px;
+  border-top: 1px solid var(--border-color);
+  overflow-wrap: anywhere;
+}
+.reader-chapter-comments :is(.comments-list, [role=status]):empty { display: none; }
+.reader-chapter-comments button,
+.reader-chapter-comments textarea,
+.reader-chapter-comments select {
+  box-sizing: border-box;
+  max-width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 12px;
+  font: inherit;
+  color: var(--text-main);
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+}
+.reader-chapter-comments button { cursor: pointer; justify-self: start; }
+.reader-chapter-comments button[type=submit] {
+  color: var(--bg-main);
+  background: var(--primary-color);
+}

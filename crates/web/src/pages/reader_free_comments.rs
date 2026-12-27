@@ -170,21 +170,19 @@ pub(super) fn panel(
     let form = csrf.map_or_else(
         || {
             format!(
-                "<p class=\"reader-chapter-comments__login\"><a class=\"text-link\" href=\"/login?next=/reader/{chapter_id}\">Войти, чтобы оставить комментарий</a></p>"
+                "<p class=\"reader-chapter-comments__login\"><a class=\"text-link\" aria-label=\"Войти, чтобы оставить комментарий\" href=\"/login?next=/reader/{chapter_id}\">Написать</a></p>"
             )
         },
         |csrf| {
             let form = submit_form(chapter_id, version_id, csrf, None);
             format!(
-                r#"<details class="reader-comment-compose"><summary>Написать комментарий</summary>{form}</details>"#
+                r#"<details class="reader-comment-compose"><summary>Написать</summary>{form}</details>"#
             )
         },
     );
     let mut list = String::new();
     if page.items.is_empty() {
-        list.push_str(
-            "<p class=\"comments-block__empty\">Комментариев к этой редакции пока нет.</p>",
-        );
+        list.push_str("<p class=\"comments-block__empty\">Комментариев пока нет</p>");
     } else {
         list.push_str("<div class=\"comments-list\">");
         for entry in &page.items {
@@ -205,9 +203,10 @@ pub(super) fn panel(
         "<section class=\"comments-block reader-chapter-comments\" id=\"chapter-comments\" \
          data-chapter-comments data-reader-comment-blocks=\"{blocks}\" \
          aria-labelledby=\"chapter-comments-title\">\
-         <div class=\"comments-block__head\"><div>\
-         <h2 class=\"comments-block__title\" id=\"chapter-comments-title\">Комментарии к главе</h2>\
-         </div></div>{status}{form}{list}</section>"
+         <h2 class=\"comments-block__title\" id=\"chapter-comments-title\">Комментарии · {}{more}</h2>\
+         {form}{status}{list}</section>",
+        page.items.len(),
+        more = if page.next_cursor.is_some() { "+" } else { "" },
     )
 }
 
@@ -235,11 +234,11 @@ mod tests {
     #[test]
     fn s011_guest_gets_public_exact_version_but_no_post_form_or_csrf() {
         let html = panel(Some(101), 602, None, Some(&page()), Some("sent"), "A\n\nB");
-        assert!(html.contains("Комментарии к главе"));
+        assert!(html.contains("Комментарии · 1"));
         assert!(!html.contains("редакции 602"));
         assert!(html.contains("data-anchor-block=\"2\""));
         assert!(html.contains("data-anchor-start=\"4\""));
-        assert!(html.contains("Войти, чтобы оставить комментарий"));
+        assert!(html.contains("Написать"));
         assert!(!html.contains("name=\"csrf_token\""));
         assert!(!html.contains("Комментарий опубликован."));
         assert!(html.contains("&lt;script&gt;"));
