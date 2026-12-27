@@ -71,8 +71,8 @@ async function inspectCompactAuthorNav(page, label) {
     (box ? box.height : 'missing') + 'px)');
   assert(await nav.locator('.account-sidebar__header').isHidden(),
     label + ': decorative author nav heading still consumes space');
-  assert(await nav.locator('.account-sidebar__logout').isHidden(),
-    label + ': redundant logout still consumes author nav space');
+  assert(await nav.locator('form[action="/logout"], .account-sidebar__logout').count() === 0,
+    label + ': logout must not exist in author navigation');
   const accountTrigger = page.locator('.site-account-menu__trigger');
   if (await accountTrigger.isVisible()) {
     await accountTrigger.click();
