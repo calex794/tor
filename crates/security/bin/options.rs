@@ -1,7 +1,7 @@
 use super::{Result, INVALID, READ, WINDOW};
-use tor_security::services::input;
 use std::{env, net::IpAddr, path::PathBuf};
 use time::OffsetDateTime;
+use tor_security::services::input;
 use tor_security::services::logs::timestamp;
 
 pub const DEFAULT_DB: &str = "/var/lib/tor-security-geo/ipinfo_lite.mmdb";
@@ -121,8 +121,8 @@ pub fn parse() -> Result<Options> {
     {
         return Err(INVALID);
     }
-    let default_window = windowed
-        && (name != "lookup" || end.is_some() || minutes.is_some() || auto_rotate);
+    let default_window =
+        windowed && (name != "lookup" || end.is_some() || minutes.is_some() || auto_rotate);
     let discover = auto_rotate || (!legacy && file.is_none() && paths.is_empty() && default_window);
     let path = file.or_else(|| {
         default_window.then(|| {

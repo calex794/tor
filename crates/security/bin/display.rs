@@ -19,7 +19,10 @@ fn common(w: &mut impl Write, s: &Summary) -> io::Result<()> {
     writeln!(
         w,
         "Окно UTC: {} — {}; файлов: {}; пустых полных минут: {}.",
-        c.from_utc, c.to_utc, c.input_files, c.empty_full_minutes_utc.len()
+        c.from_utc,
+        c.to_utc,
+        c.input_files,
+        c.empty_full_minutes_utc.len()
     )?;
     if !c.observed_before_start || c.input_truncated_by_report || s.invalid_lines > 0 {
         writeln!(w, "Внимание: полнота входных данных не подтверждена.")?;

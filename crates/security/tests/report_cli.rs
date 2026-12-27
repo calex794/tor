@@ -51,9 +51,11 @@ fn cli_auto_rotation_reads_plain_and_gzip_without_changing_explicit_replay() {
     let dir = std::env::temp_dir().join(format!("tor-security-rotate-{}", std::process::id()));
     fs::create_dir(&dir).unwrap();
     let file = dir.join("security.log");
-    let row = |day: &str| format!(
+    let row = |day: &str| {
+        format!(
         "ts=2026-12-{day}T11:59:30Z ip=192.0.2.1 method=GET status=200 route=reading limiter=- rt=0.07\n"
-    );
+    )
+    };
     fs::write(&file, row("20")).unwrap();
     fs::write(dir.join("security.log.1"), row("19")).unwrap();
     let mut gz = GzEncoder::new(
