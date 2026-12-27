@@ -87,7 +87,7 @@ def run(name, status="completed", conclusion="success", sha=SHA, run_id=10):
 
 
 class OneClickReleaseTests(unittest.TestCase):
-    def test_only_manual_main_run_can_contact_vps(self):
+    def test_only_explicit_main_dispatch_can_contact_vps(self):
         self.assertIn('name: "TOR — Обновить сайт"', UPDATE)
         self.assertIn("on:\n  workflow_dispatch:\n", UPDATE)
         self.assertIn("on:\n  workflow_call:\n", WORKFLOW)
@@ -116,8 +116,8 @@ class OneClickReleaseTests(unittest.TestCase):
         self.assertIn('--sha "$TARGET_SHA"', WORKFLOW)
 
     def test_dispatch_pins_main_and_cannot_switch_to_new_main(self):
-        self.assertNotIn("    inputs:", UPDATE)
-        self.assertIn("release_sha: ${{ github.sha }}", UPDATE)
+        self.assertIn("    inputs:\n      expected_sha:", UPDATE)
+        self.assertIn("release_sha: ${{ inputs.expected_sha || github.sha }}", UPDATE)
         self.assertIn('      release_sha:\n', WORKFLOW)
         sha_input = WORKFLOW.split("      release_sha:\n", 1)[1].split("      stage_only:", 1)[0]
         self.assertIn("required: true", sha_input)
