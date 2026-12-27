@@ -241,7 +241,11 @@ pub(crate) fn private_reader_with_transport(
     };
     let prev = chapter
         .previous_chapter_id
-        .map(|id| format!(r#"<a rel="prev" href="/read/{id}" aria-label="Предыдущая глава">Предыдущая</a>"#))
+        .map(|id| {
+            format!(
+                r#"<a rel="prev" href="/read/{id}" aria-label="Предыдущая глава">Предыдущая</a>"#
+            )
+        })
         .unwrap_or_default();
     let next = chapter
         .next_chapter_id

@@ -502,13 +502,12 @@ pub async fn paid_reader_script() -> impl IntoResponse {
         ],
         {
             static JS: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
-                let mut js =
-                    reader_shell::versioned_script(include_str!("../assets/newboo-paid-reader.mjs"));
+                let mut js = String::from(include_str!("../assets/newboo-paid-reader.mjs"));
                 js.push('\n');
                 js.push_str(include_str!("../assets/newboo-paid-source.mjs"));
                 js.push('\n');
                 reader_toc_assets::append(&mut js, include_str!("../assets/newboo-paid-toc.js"));
-                js
+                reader_shell::versioned_script(&js)
             });
             JS.as_str()
         },

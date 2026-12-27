@@ -98,7 +98,11 @@ fn versioned(html: String, release: Option<&str>) -> String {
             );
         if css || script {
             out.push_str(asset);
-            out.push_str(if asset.contains('?') { "&amp;v=" } else { "?v=" });
+            out.push_str(if asset.contains('?') {
+                "&amp;v="
+            } else {
+                "?v="
+            });
             out.push_str(sha);
             rest = &after[asset.len()..];
         }

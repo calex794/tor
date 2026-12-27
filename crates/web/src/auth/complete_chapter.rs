@@ -113,7 +113,10 @@ pub(super) async fn complete(
             }
             // The enhanced bottom link waits for this same committed write.
             // Avoid following a redirect and recording an extra chapter open.
-            if headers.get("x-reader-navigation").is_some_and(|v| v == "next") {
+            if headers
+                .get("x-reader-navigation")
+                .is_some_and(|v| v == "next")
+            {
                 return private_response(
                     StatusCode::NO_CONTENT,
                     &activity_cookies(&state, &headers).await,
