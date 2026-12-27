@@ -278,3 +278,35 @@
   max-width: 100%;
   min-width: 0;
 }
+
+/* Never reserve line height or displace text for a manual bookmark. */
+.reader-standalone [data-reader-bookmark] select {
+  max-width: 100%;
+  min-height: 44px;
+}
+.reader-standalone [data-reader-bookmark][data-block-index]:not([hidden]) {
+  position: fixed;
+  inset: auto auto max(18px, env(safe-area-inset-bottom)) 50%;
+  transform: translateX(-50%);
+  z-index: 20;
+  width: max-content;
+  max-width: calc(100vw - 32px);
+  margin: 0;
+}
+.reader-standalone .reader-private .reader-save-button {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  min-height: 44px;
+  max-width: 100%;
+  margin: 0;
+  padding: 10px 18px;
+  font: 700 14px/1.35 system-ui, sans-serif;
+  text-decoration: none;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  color: var(--text-main);
+  cursor: pointer;
+}
+.reader-standalone .reader-private .reader-save-button[hidden] { display: none; }

@@ -54,6 +54,7 @@ function html() {
   return '<!doctype html><html lang="ru"><head><meta charset="utf-8">' +
     '<meta name="viewport" content="width=device-width,initial-scale=1">' +
     '<link rel="stylesheet" href="/assets/site-ui.css"><title>Купленная глава</title>' +
+    '<script src="/assets/appearance.js?reader=1" defer></script>' +
     '</head><body><main class="reader-page reader-private reader-paid" data-paid-chapter-reader ' +
     'data-chapter-id="103" data-purchase-id="501" data-csrf-token="' + "c".repeat(43) +
     '" data-s3-origin="' + S3 + '"><div class="container reader-width">' +
@@ -229,7 +230,8 @@ async function testDevice(browser, name, width, height, tamper) {
       const finish = page.getByRole("button", { name: "Глава прочитана" });
       assert(await finish.isVisible(), name + ": missing separate completion action");
       assert.equal(completionPosts, 0, "decrypt or bookmark must not auto-complete");
-      await page.getByRole("button", { name: "Сохранить после фрагмента 1" }).click();
+      await page.locator("#p-1").click();
+      await page.getByRole("button", { name: "Сохранить место здесь" }).click();
       await page.getByText(name === "desktop"
         ? "Место чтения подтверждено после восстановления связи." : "Место сохранено.").waitFor();
       assert.equal(progressPuts, 1, name + ": lost-ACK must not blindly retry PUT");
@@ -284,7 +286,8 @@ async function testDevice(browser, name, width, height, tamper) {
         assert.equal(saved.expected_revision, 1);
         assert.equal(saved.block_id, 3);
         assert(saved.char_offset < "第二章".length);
-        await page.getByRole("button", { name: "Сохранить после фрагмента 3" }).click();
+        await page.locator("#p-3 .reader-piece__text").click();
+        await page.getByRole("button", { name: "Сохранить место здесь" }).click();
         assert.equal(completionPosts, 0, "last bookmark must not complete the edition");
         assert(saved.char_offset < "第二章".length, "end offset must be reserved for completion");
       }

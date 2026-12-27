@@ -220,3 +220,67 @@
   apply(false);
   root.dataset.freeSettingsReady = "1";
 })();
+
+// One transient fallback action for a whole chapter. The authenticated
+// renderer owns the form or purchase callback. This hook only picks a block.
+(() => {
+  "use strict";
+  const article = document.querySelector("[data-free-piece-offsets], [data-paid-content]");
+  if (!article) return;
+  const root = article.closest("[data-free-reader], [data-paid-chapter-reader]");
+  if (!root) return;
+  let bookmark = null;
+  const control = () => bookmark ??= root.querySelector("[data-reader-bookmark]");
+  const picker = control()?.querySelector('select[name="block_index"]');
+  let selected = null;
+  if (picker) {
+    control().hidden = true;
+    selected = document.createElement("input");
+    selected.type = "hidden";
+    selected.name = picker.name;
+    picker.closest("label").replaceWith(selected);
+  }
+  const close = () => {
+    if (bookmark && !bookmark.hidden) bookmark.hidden = true;
+  };
+  const show = (piece, keyboard) => {
+    const item = control();
+    const id = /^p-([1-9]\d{0,2})$/.exec(piece?.id || "")?.[1];
+    if (!item || !id || Number(id) > 200 || !article.contains(piece)) return;
+    if (selected) selected.value = id;
+    item.dataset.blockIndex = id;
+    item.hidden = false;
+    if (keyboard) (item.querySelector("button") || item).focus({preventScroll:true});
+  };
+  article.tabIndex = 0;
+  article.setAttribute("aria-keyshortcuts", "Enter");
+  article.setAttribute("aria-description", "Нажмите на абзац или нажмите Enter, чтобы сохранить место.");
+  document.addEventListener("click", event => {
+    if (control()?.contains(event.target)) return;
+    close();
+    if (!article.contains(event.target) || event.target.closest("a, button, summary, input, textarea") ||
+        !window.getSelection()?.isCollapsed) return;
+    show(event.target.closest(".reader-piece"), false);
+  });
+  document.addEventListener("keydown", event => {
+    if (event.key === "Escape" && control()?.contains(event.target)) {
+      article.focus({preventScroll:true});
+    }
+    if (event.key === "Escape") close();
+    if (event.key !== "Enter" || event.target !== article || event.repeat) return;
+    const pieces = article.querySelectorAll(".reader-piece");
+    if (!pieces.length) return;
+    const y = window.innerHeight * 0.32;
+    let low = 0, high = pieces.length - 1;
+    while (low < high) {
+      const mid = Math.ceil((low + high) / 2);
+      if (pieces[mid].getBoundingClientRect().top <= y) low = mid;
+      else high = mid - 1;
+    }
+    event.preventDefault();
+    show(pieces[low], true);
+  });
+  // Scroll events need no layout reads and no document-wide scan.
+  window.addEventListener("scroll", close, {passive:true});
+  window.addEventListener("pagehide", close);
+})();

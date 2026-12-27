@@ -406,15 +406,6 @@ export function renderPaidBlocks(container, text, onSave, onImage = null) {
       paragraph.textContent = media ? block.slice(cursor).trim() : block;
       section.append(paragraph);
     }
-    if (onSave) {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = "reader-save-button";
-      button.textContent = "Сохранить место здесь";
-      button.setAttribute("aria-label", "Сохранить после фрагмента " + (index + 1));
-      button.addEventListener("click", () => onSave(index + 1, block.length));
-      section.append(button);
-    }
     container.append(section);
     for (const [frame, id, alt] of mediaFrames) onImage(frame, id, alt);
   });
@@ -930,6 +921,20 @@ export async function startPaidReader(root) {
   const blocks = renderPaidBlocks(article, text, save, showPrivateImage);
   const last = blocks.findLastIndex(block => block.trim());
   requireValue(last >= 0);
+  const bookmark = document.createElement("button");
+  bookmark.hidden = true;
+  bookmark.type = "button";
+  bookmark.className = "reader-save-button";
+  bookmark.textContent = "Сохранить место здесь";
+  bookmark.setAttribute("data-reader-bookmark", "");
+  bookmark.addEventListener("click", () => {
+    const id = Number(bookmark.dataset.blockIndex);
+    if (Number.isInteger(id) && id > 0 && id <= last + 1) {
+      bookmark.hidden = true;
+      save(id, blocks[id - 1].length);
+    }
+  });
+  article.after(bookmark);
   const stopTracking = watchPaidPosition(article, blocks, stored, save);
   installPaidIssueReporter(root, article, blocks, chapter, purchase, versionId, csrf);
   void installPaidComments(root, article, blocks, chapter, purchase, versionId, csrf);
@@ -937,6 +942,7 @@ export async function startPaidReader(root) {
   // URLs from a previously authorized purchase that may have been refunded.
   window.addEventListener("pagehide", () => {
     stopTracking();
+    bookmark.remove();
     article.replaceChildren();
     status.textContent = "Защищённая глава закрыта.";
   }, { once: true });

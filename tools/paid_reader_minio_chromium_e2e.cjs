@@ -301,24 +301,7 @@ async function run() {
           fullPage: false, mask: [page.locator("[data-paid-content] .reader-piece__text")],
           maskColor: "#e5e7eb",
         });
-        // Compare the real control with the source NEwBOO 44px touch targets.
-        // A save action must look like a button, not an underlined text link.
-        const saveStyle = await page.locator(".reader-save-button").first()
-          .evaluate((button) => {
-            const style = getComputedStyle(button);
-            return {
-              height: button.getBoundingClientRect().height,
-              decoration: style.textDecorationLine,
-              display: style.display,
-              border: style.borderTopStyle,
-              fontWeight: Number(style.fontWeight),
-              background: style.backgroundColor,
-            };
-          });
-        assert(saveStyle.height >= 44 && saveStyle.decoration === "none" &&
-          saveStyle.display === "inline-flex" && saveStyle.border === "solid" &&
-          saveStyle.fontWeight >= 700 && saveStyle.background !== "rgba(0, 0, 0, 0)",
-          device + ": save-position button lost original reader styling");
+        await require("./reader_bookmark_contract.cjs")(page, device);
         // These are the original PostgreSQL titles in real Rust HTML, not
         // the chapter IDs, last-published V2, or test-only page labels.
         assert.equal(await page.locator(".reader-topbar__book").textContent(),
@@ -851,9 +834,8 @@ async function run() {
             "resumed link must target the exact purchased V1 block");
         }
         const blockIndex = device === "desktop" ? 1 : 2;
-        const saveButton = page.getByRole("button", {
-          name: "Сохранить после фрагмента " + blockIndex
-        });
+        await page.locator("#p-" + blockIndex).click();
+        const saveButton = page.getByRole("button", { name: "Сохранить место здесь" });
         await saveButton.click();
         await page.getByText("Место сохранено.").waitFor();
         const source = fixture.expected_markdown.split("\n\n");
@@ -871,11 +853,13 @@ async function run() {
         // The same saved position must be a no-op, not another CAS write or
         // a permanent error that prevents saving a later block.
         const putCount = progressPuts;
+        await page.locator("#p-" + blockIndex).click();
         await saveButton.click();
         assert.equal(progressPuts, putCount, "duplicate paid bookmark issued another PUT");
         await page.getByText("Место уже сохранено здесь или дальше.").waitFor();
         if (device === "mobile") {
-          await page.getByRole("button", { name: "Сохранить после фрагмента 1" }).click();
+          await page.locator("#p-1").click();
+          await saveButton.click();
           assert.equal(progressPuts, putCount, "older paid cursor issued a regressive PUT");
         }
         const section = page.locator("[data-paid-completion]");

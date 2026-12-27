@@ -1107,7 +1107,8 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
           viewport + ': account-only free reader failed');
         assert(await reader.getByRole('heading', { name: 'Вторая глава опубликована' }).isVisible(),
           viewport + ': saved free edition heading missing');
-        const savePlace = reader.getByRole('button', { name: 'Сохранить после фрагмента 1' });
+        await reader.locator('#p-1 .reader-piece__text').click();
+        const savePlace = reader.getByRole('button', { name: 'Сохранить место здесь' });
         assert(await savePlace.isVisible(), viewport + ': progress form absent');
         await savePlace.click();
         await reader.waitForURL(base + '/read/' + chapterId + '#p-1');

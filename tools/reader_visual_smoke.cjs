@@ -1089,7 +1089,10 @@ async function inspect(page, name, where) {
       // Real browser: server-rendered chapter, CSRF POST, private library resume.
       await timedGoto(page, base + '/read/101');
       assert(await page.getByRole('heading', { name: 'Начало истории' }).isVisible(), name + ': private reader heading missing');
-      assert(await page.getByRole('button', { name: 'Сохранить после фрагмента 1' }).isVisible(), name + ': save control missing');
+      const manual = page.locator('[data-reader-bookmark]');
+      assert(await manual.count() === 1 && await manual.isHidden() &&
+        await page.locator('.chapter-content .reader-save-button').count() === 0,
+        name + ': repeated or visible manual bookmark');
       await page.waitForFunction(() =>
         document.querySelector('[data-free-piece-offsets]')?.dataset.freeProgressReady === '1');
       const manifest = page.locator('[data-free-piece-offsets]');
@@ -1106,8 +1109,8 @@ async function inspect(page, name, where) {
         check: async label => {
           assert(await page.getByRole('heading', { name: 'Начало истории' }).isVisible(),
             label + ': private chapter heading missing');
-          assert(await page.getByRole('button', { name: 'Сохранить после фрагмента 1' }).isVisible(),
-            label + ': save control missing');
+          assert(await manual.count() === 1 && await manual.isHidden(),
+            label + ': manual bookmark intrudes on the text');
           await assertPrivateReaderPresentation(page, label);
         }
       });
@@ -1117,7 +1120,13 @@ async function inspect(page, name, where) {
       await thanks.locator('[role=status]').filter({hasText: /Спасибо отправлено|Вы уже поблагодарили/}).waitFor();
       assert(page.url() === beforeThanks && await thanks.locator('button').count() === 0,
         name + ': thanks must stay on the chapter and prevent duplicate submission');
-      await page.getByRole('button', { name: 'Сохранить после фрагмента 1' }).click();
+      await manifest.press('Enter');
+      await manual.waitFor({state:'visible'});
+      await page.keyboard.press('Escape');
+      assert(await manual.isHidden(), name + ': bookmark did not close on Escape');
+      await page.locator('#p-1 .reader-piece__text').click();
+      assert(await manual.locator('[name=block_index]').inputValue() === '1', name + ': wrong place');
+      await page.getByRole('button', { name: 'Сохранить место здесь' }).click();
       await page.waitForURL('**/read/101#p-1');
       await timedGoto(page, base + '/me/library');
       assert(await page.locator('#continue-reading').getByRole('link', { name: 'Продолжить', exact: true }).isVisible(), name + ': resume card missing');

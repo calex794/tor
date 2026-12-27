@@ -179,7 +179,8 @@ async function verify(browser, buyer, viewport) {
         chapter_id: String(chapter.id),
         version_id: String(chapter.version),
       });
-    const firstSave = page.locator("#p-1 .reader-save-button");
+    await page.locator("#p-1").click();
+    const firstSave = page.locator('[data-reader-bookmark][data-block-index="1"]');
     await firstSave.click();
     await page.waitForFunction(
       () => document.querySelector("[data-paid-resume]")?.textContent?.includes("Место сохранено."),

@@ -41,6 +41,8 @@ module.exports = async function inspectReader(page, mode) {
             toolbar: all('.reader-topbar').length,
             settings: all('[aria-label="Настройки чтения"][aria-expanded]').length,
             duplicateNav: nav.length > 1,
+            manual: all(".reader-save-button").length,
+            insideText: article.querySelectorAll("form, .reader-save-button").length,
             empty: nav.some(item => !item.textContent.trim()),
             framed: [article, ...article.querySelectorAll('.reader-piece')].some(item => {
               const css = getComputedStyle(item);
@@ -55,6 +57,8 @@ module.exports = async function inspectReader(page, mode) {
         const label = [mode, theme, width, JSON.stringify(result)].join(' ');
         assert(result.sequence && result.overflow === 0 && result.toolbar === 1 && result.settings === 1 &&
           !result.duplicateNav && !result.empty && !result.framed, label);
+        assert(result.manual === (["paid", "account"].includes(mode) ? 1 : 0), label);
+        assert.equal(result.insideText, 0, label);
         assert(result.font >= 18 && result.font <= 20 && Math.abs(result.line - 1.85) < 0.01, label);
         assert(result.width <= 860 && result.gap >= 15.9 &&
           (width < 1024 || result.width === 860), label);

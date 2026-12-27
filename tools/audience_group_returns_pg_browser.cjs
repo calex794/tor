@@ -316,7 +316,8 @@ async function exactBooks(page,kind,label,days,bookIds) {
     const manualFrozen=legacy.snapshot(users[2]);
     await retiredConsent(manualPage,true);
     assert.equal((await manualPage.goto(base+`/read/${manual.chapter}`)).status(),200);
-    await manualPage.getByRole('button',{name:'Сохранить после фрагмента 2',exact:true}).click();
+    await manualPage.locator('#p-2 .reader-piece__text').click();
+    await manualPage.getByRole('button',{name:'Сохранить место здесь',exact:true}).click();
     await manualPage.waitForURL(base+`/read/${manual.chapter}#p-2`);
     assert.equal(observationsFor(users[2],first.book),0);
     // The native position form calls PgReadingProgress::save_position. It

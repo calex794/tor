@@ -161,24 +161,26 @@ pub(crate) fn private_reader_with_transport(
         Some(DemandState::NotEligible) | None => String::new(),
     };
     let mut sections = String::new();
+    let mut choices = String::new();
     for (index, source) in blocks.iter().enumerate() {
         let block_index = index + 1;
         let markdown = tor_reading::domain::renderer::render(source);
         write!(
             sections,
-            r#"<section class="reader-piece" id="p-{block_index}" aria-label="Фрагмент {block_index}">
+            r#"<section class="reader-piece" id="p-{block_index}">
                  <div class="reader-piece__text reader-markdown">{markdown}</div>
-                 <form class="reader-piece__form" method="post" action="/read/{chapter_id}/place">
-                    <input type="hidden" name="csrf_token" value="{csrf}">
-                    <input type="hidden" name="version_id" value="{version_id}">
-                    <input type="hidden" name="block_index" value="{block_index}">
-                    <input type="hidden" name="char_offset" value="0">
-                    <button type="submit" class="reader-save-button" aria-label="Сохранить после фрагмента {block_index}">Сохранить место здесь</button>
-                 </form>
-               </section>"#,
-            csrf = escape_html(csrf),
-            version_id = chapter.version_id
-        ).expect("write reader block");
+               </section>"#
+        )
+        .expect("write reader block");
+        // This select is only visible without JS. Keep a single POST form
+        // and a short, escaped cue instead of repeating CSRF in every piece.
+        let cue: String = source.trim().chars().take(32).collect();
+        write!(
+            choices,
+            r#"<option value="{block_index}">{block_index}. {}</option>"#,
+            escape_html(&cue)
+        )
+        .expect("write bookmark choice");
     }
     let s3 = cfg!(feature = "s3-free") && chapter.body_markdown.is_empty();
     let s3_attributes = if s3 {
@@ -206,6 +208,21 @@ pub(crate) fn private_reader_with_transport(
         format!(
             "id=\"chapter-text\" data-flow-private-csrf=\"{}\" data-free-piece-offsets=\"1\" {manifest}",
             escape_html(csrf)
+        )
+    } else {
+        String::new()
+    };
+    let bookmark = if !s3 && !chapter.body_markdown.trim().is_empty() {
+        format!(
+            r#"<form method="post" action="/read/{chapter_id}/place" data-reader-bookmark>
+                 <input type="hidden" name="csrf_token" value="{}">
+                 <input type="hidden" name="version_id" value="{}">
+                 <label>Место чтения <select name="block_index">{choices}</select></label>
+                 <input type="hidden" name="char_offset" value="0">
+                 <button class="reader-save-button" type="submit">Сохранить место здесь</button>
+               </form>"#,
+            escape_html(csrf),
+            chapter.version_id
         )
     } else {
         String::new()
@@ -267,6 +284,7 @@ pub(crate) fn private_reader_with_transport(
                     {sections}
                 </article>
                 <p class="reader-free-progress__notice" data-free-progress-notice role="status" hidden></p>
+                {bookmark}
                 {complete_form}
                 <div class="reader-actions">
                 <p class="reader-page__thanks"><a class="text-link" href="/reader/{chapter_id}/thanks">Спасибо</a></p>
