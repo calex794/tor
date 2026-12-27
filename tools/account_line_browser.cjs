@@ -194,6 +194,7 @@ async function inspectTeamWorkspace(page, outsider, width, teamName) {
         if (shell === '.account-layout') {
           const sidebar=alice.page.locator('.account-sidebar');
           assert.equal(await sidebar.count(),1,route);
+          assert.equal(await sidebar.locator('form[action="/logout"], .account-sidebar__logout').count(),0,route+': no logout in section navigation');
           assert.equal(await alice.page.locator('.account-main').count(),1,route);
           const target=route.startsWith('/mail/group-')?'/mail/groups':
             /^\/me\/(free|paid)-comment-appeals$/.test(route)?'/me/comment-appeals':route;
@@ -302,7 +303,23 @@ async function inspectTeamWorkspace(page, outsider, width, teamName) {
       assert.equal(await alice.page.locator('.account-sidebar').count(),1);
       assert.equal(await alice.page.locator('.account-main').count(),1);
       assert.equal(await alice.page.locator('nav.dashboard-nav a[aria-current="page"]').count(),1);
-      assert.equal(await alice.page.locator('.account-sidebar form[action="/logout"]').count(),1);
+      const accountSidebar=alice.page.locator('.account-sidebar');
+      assert.equal(await accountSidebar.locator('form[action="/logout"], .account-sidebar__logout').count(),0);
+      if(width<=800) {
+        const sidebarBox=await accountSidebar.boundingBox();
+        const labelBox=await accountSidebar.locator('.workspace-nav-toggle__label').boundingBox();
+        assert(sidebarBox&&labelBox&&labelBox.width>=sidebarBox.width-24,
+          'section toggle must occupy the available width');
+      }
+      const accountTrigger=alice.page.locator('.site-account-menu__trigger');
+      await accountTrigger.click();
+      const logoutForm=alice.page.locator('#tor-account-menu form[action="/logout"]');
+      assert.equal(await logoutForm.count(),1);
+      assert(await logoutForm.locator('button').isVisible());
+      assert.equal(await logoutForm.getAttribute('method'),'post');
+      assert((await logoutForm.locator('input[name="csrf_token"]').inputValue()).length>0);
+      await alice.page.keyboard.press('Escape');
+      assert(await alice.page.locator('#tor-account-menu').isHidden());
       const achievementCards=alice.page.locator('.achievement-card');
       const achievementDetails=alice.page.locator('.me-home-achievements');
       assert(await achievementCards.count()>=1,'achievement details remain available');
