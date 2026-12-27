@@ -36,7 +36,7 @@
       <input type="hidden" name="csrf_token" value="<!--CSRF_TOKEN-->">
       <div class="book-settings-card__head">
         <h2>Основная обложка</h2>
-        <p>JPG, PNG или WebP, до 8 МиБ.</p>
+        <p>JPG, PNG или WebP, до 8 МиБ. Выберите файл или вставьте изображение из буфера обмена (Ctrl+V / ⌘V).</p>
       </div>
       <p class="book-covers-status" role="status" aria-live="polite"><!--COVER_STATUS--></p>
       <p class="author-covers-page__note">После загрузки файл проходит обработку и модерацию. Новая обложка появится у читателей только после одобрения.</p>
@@ -64,7 +64,7 @@
           </span>
           <span class="book-cover-picker__meta">
             <strong>Обложка 1</strong>
-            <small data-cover-picker-filename><!--FILE_LABEL--></small>
+            <small data-cover-picker-filename aria-live="polite"><!--FILE_LABEL--></small>
           </span>
           <span class="book-cover-picker__error" role="alert" data-cover-picker-error></span>
         </label>

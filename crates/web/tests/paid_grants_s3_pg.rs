@@ -602,7 +602,15 @@ async fn s034_paid_minio_actual_signed_get_from_postgres_purchase() {
     assert_eq!(visible_page.status(), StatusCode::OK);
     let visible_html = html_body(visible_page).await;
     assert!(visible_html.contains("data-toc-state=\"free\""));
-    assert_eq!(visible_html.matches("data-paid-chapter-nav").count(), 2);
+    // The standalone reader has one adjacent-chapter navigation below the text.
+    // Keep every entitlement and destination assertion; duplicate navigation
+    // is now a regression, not part of the purchased-reader contract.
+    assert_eq!(visible_html.matches("data-paid-chapter-nav").count(), 1);
+    assert_eq!(visible_html.matches("data-paid-toc>").count(), 1);
+    assert!(
+        visible_html.find("data-paid-content").unwrap()
+            < visible_html.find("data-paid-chapter-nav").unwrap()
+    );
     assert!(visible_html.contains("data-paid-nav-prev aria-disabled=\"true\""));
     assert!(visible_html.contains(&format!(
         "data-paid-nav-next rel=\"next\" href=\"/read/paid/{chapter_two}?purchase_id={purchase_two_id}\""
@@ -625,6 +633,8 @@ async fn s034_paid_minio_actual_signed_get_from_postgres_purchase() {
     let adjacent = paid_page(&app, chapter_two, purchase_two_id, &buyer_cookie).await;
     assert_eq!(adjacent.status(), StatusCode::OK);
     let adjacent_html = html_body(adjacent).await;
+    assert_eq!(adjacent_html.matches("data-paid-chapter-nav").count(), 1);
+    assert_eq!(adjacent_html.matches("data-paid-toc>").count(), 1);
     assert!(adjacent_html.contains(&format!(
         "data-paid-nav-prev rel=\"prev\" href=\"/read/paid/{chapter}?purchase_id={purchase_id}\""
     )));
