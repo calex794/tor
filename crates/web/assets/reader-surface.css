@@ -76,9 +76,16 @@
   font-family: inherit;
   line-height: inherit;
   color: inherit;
+}
+/* Reset only the wrappers here. :is() takes the highest specificity of
+   its alternatives, so including p in a shared margin reset masked the
+   paragraph spacing preference. Paid/Layer paragraphs carry a class. */
+.reader-standalone .reader-page .chapter-content :is(.reader-piece, .reader-piece__text):not(p) {
   margin: 0;
 }
-.reader-standalone .reader-page .chapter-content p {
+.reader-standalone .reader-page .chapter-content p,
+.reader-standalone .reader-page .chapter-content p.reader-piece__text {
+  margin: 0;
   margin-block-end: var(--reader-paragraph-gap, 1em);
 }
 .reader-standalone .chapter-content :is(pre, table) {

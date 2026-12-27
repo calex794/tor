@@ -53,12 +53,22 @@ module.exports = async function inspectReader(page, mode) {
     }
     assert.notEqual(colors.get('light'), colors.get('dark'));
     const paragraph = page.locator('.chapter-content p').first();
-    const before = await paragraph.evaluate(p => parseFloat(getComputedStyle(p).marginBlockEnd));
-    await open.click();
-    await page.locator('[data-reader-gap]').fill('150');
-    await page.keyboard.press('Escape');
-    const after = await paragraph.evaluate(p => parseFloat(getComputedStyle(p).marginBlockEnd));
-    assert(Math.abs(after - before * 1.5) < 0.1 && before > 0, mode + ': paragraph spacing');
+    const measureSpacing = () => paragraph.evaluate(p => {
+      const css = getComputedStyle(p);
+      return {margin: parseFloat(css.marginBlockEnd), font: parseFloat(css.fontSize)};
+    });
+    const before = await measureSpacing();
+    assert(before.font > 0 && Math.abs(before.margin - before.font) < 0.1,
+      mode + ': default paragraph spacing ' + JSON.stringify(before));
+    for (const percent of [0, 150, 200]) {
+      await open.click();
+      await page.locator('[data-reader-gap]').fill(String(percent));
+      await page.keyboard.press('Escape');
+      const after = await measureSpacing();
+      assert(Math.abs(after.margin - before.margin * percent / 100) < 0.1 &&
+        after.font === before.font, mode + ': paragraph spacing ' + percent + '% ' +
+        JSON.stringify({before, after}));
+    }
   } finally {
     await page.setViewportSize(size);
     await open.click();
