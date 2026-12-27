@@ -410,6 +410,7 @@ async function inspectBookIndex(page, viewport, width, height, count) {
         assert(titles.some(title => title.naturalHeight > title.lineHeight * 2 + 1 && title.clipped),
           'long-title fixture must exercise actual overflow on mobile');
       }
+      await require('./owner_book_card_contract.cjs').assertOwnerBookCards(page, size);
       await inspect(page, viewport + '-' + size + '-' + colorScheme, 'book-index-' + count);
     }
   }
