@@ -41,10 +41,15 @@ function geometry() {
   return { window, document, article, location, blocks, requestAnimationFrame, Node: {TEXT_NODE: 3} };
 }
 
-async function free({conflict = false, hash = ""} = {}) {
+async function free({conflict = false, hash = "", s3 = false} = {}) {
   const env = geometry();
   const {article, document, window, location} = env;
   location.hash = hash;
+  if (s3) {
+    delete article.dataset.freePieceOffsets;
+    article.dataset.freePrivateRevision = "3";
+    article.querySelectorAll()[1].dataset.mdStart = "10";
+  }
   const revision = {};
   const finish = new EventTarget();
   finish.querySelector = () => revision;
@@ -68,7 +73,7 @@ async function free({conflict = false, hash = ""} = {}) {
     window.scrollTo({top:880});
     window.dispatchEvent(new Event("pagehide"));
   }
-  return {article, window, puts, move, revision, notice};
+  return {article, window, puts, move, revision, notice, finish};
 }
 
 test("account: local offsets restore a UTF-16 position, preserve completion CAS and never save on load", async () => {
@@ -130,4 +135,34 @@ test("purchase: ambiguous PUT cannot adopt a newer receipt for a different versi
   }, "/progress", "purchase_id=9", place, "csrf");
   assert.equal(result, null);
   assert.deepEqual(calls, ["PUT", "GET"]);
+});
+
+test("S3: form uses the actual acknowledged revision and stays blocked on conflict", async () => {
+  for (const conflict of [false, true]) {
+    const {article, window, puts, move, revision, finish} = await free({s3:true, conflict});
+    assert.equal(article.dataset.freeProgressRestored, "1");
+    assert.equal(window.scrollY, 840);
+    assert.deepEqual(puts, []);
+    window.scrollTo({top:860});
+    window.dispatchEvent(new Event("pagehide"));
+    assert.deepEqual(puts, []);
+    move();
+    await ready();
+    assert.equal(puts.length, 1);
+    assert.equal(puts[0].expected_revision, 3);
+    assert.equal(revision.value, conflict ? "3" : "4");
+    assert.equal(finish.dispatchEvent(new Event("submit", {cancelable:true})), !conflict);
+  }
+});
+
+test("reserving the final UTF-16 offset does not split a surrogate pair", async () => {
+  for (const s3 of [true, false]) {
+    const {window, puts} = await free({s3, hash:"#p-1"});
+    window.dispatchEvent(new Event("wheel"));
+    window.scrollTo({top:0});
+    window.dispatchEvent(new Event("pagehide"));
+    await ready();
+    assert.equal(puts[0].block_id, 1);
+    assert.equal(puts[0].char_offset, 6);
+  }
 });

@@ -159,28 +159,20 @@
     if (last < 0) return;
     const form = document.createElement("form"), button = document.createElement("button");
     form.method = "post"; form.action = "/read/" + chapter + "/complete";
-    const fields = {};
     for (const [name, value] of Object.entries({ csrf_token: csrf, version_id: version,
       block_index: last + 1, char_offset: blocks[last].length,
       expected_revision: article.dataset.freePrivateRevision })) {
       const input = document.createElement("input"); input.type = "hidden";
-      input.name = name; input.value = String(value); fields[name] = input; form.append(input);
+      input.name = name; input.value = String(value); form.append(input);
     }
     button.type = "submit"; button.textContent = "Глава прочитана"; form.append(button);
-    form.addEventListener("submit", async event => {
-      event.preventDefault(); button.disabled = true;
-      try {
-        const response = await fetch("/api/v1/me/progress/free?chapter_id=" + chapter,
-          { credentials: "same-origin", cache: "no-store", redirect: "error" });
-        if (response.status !== 200) throw Error("progress unavailable");
-        const state = await response.json();
-        if (!Number.isSafeInteger(state.revision) || state.revision < 0) throw Error("invalid progress");
-        fields.expected_revision.value = String(state.revision); form.submit();
-      } catch {
-        button.disabled = false; button.textContent = "Повторить отметку о прочтении";
-      }
-    });
-    article.append(form);
+    button.className = "ui-button ui-button--primary";
+    // Bind this form to the same CAS owner as /read. Never fetch a newer
+    // revision at submit time: it might belong to a different device.
+    const wrap = document.createElement("div");
+    wrap.className = "reader-complete";
+    wrap.append(form);
+    article.after(wrap);
   };
   // Keep the existing same-origin image URL and two-request admission.
   // Limit settled live raster references, not Chromium's decoded cache or

@@ -154,17 +154,30 @@ async function run() {
     await require("./reader_surface_contract.cjs")(page, "layer");
     assert.equal(await page.locator(".chapter-navigation").count(), 0,
       "unavailable TOC must leave no empty or invented navigation");
-    await page.close();
+    assert.equal(await page.evaluate(() => sessionStorage.length), 0);
+    await page.locator("#layer-p-1").click();
+    await page.locator("[data-reader-bookmark]").click();
+    assert(await page.evaluate(() => {
+      const key = sessionStorage.key(0);
+      return sessionStorage.length === 1 && /^tor\.layer\.v1\.[a-f0-9]{64}\.\d+$/.test(key) &&
+        sessionStorage.getItem(key) === "1:0";
+    }), "only an opaque scope and numeric offset may persist");
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.reload();
+    await page.waitForFunction(() =>
+      document.querySelector("[data-layer-content]")?.dataset.layerProgressRestored === "1");
+    assert.equal(grantCalls, 2, "resume requires fresh Layer admission");
 
-    // Simulate revocation after the HTML shell was received but before POST.
+    // Keep the tab cursor and revoke admission before the next grant POST.
     access = false;
-    const revoked = await browser.newPage();
-    await revoked.goto(SITE + "/read/layer/" + chapter);
+    const revoked = page;
+    await revoked.reload();
     await revoked.locator("[data-layer-status]").filter({
       hasText: "Доступ к главе недоступен",
     }).waitFor({ timeout: 10000 });
     assert.equal(await revoked.locator("[data-layer-content]").textContent(), "");
-    assert.equal(grantCalls, 2);
+    assert.equal(await revoked.locator("[data-reader-bookmark]").count(), 0);
+    assert.equal(grantCalls, 3);
     assert.equal(unexpectedProgress, 0,
       "Layer must not fabricate a direct purchase to save progress");
     await revoked.close();

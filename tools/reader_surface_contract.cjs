@@ -57,7 +57,7 @@ module.exports = async function inspectReader(page, mode) {
         const label = [mode, theme, width, JSON.stringify(result)].join(' ');
         assert(result.sequence && result.overflow === 0 && result.toolbar === 1 && result.settings === 1 &&
           !result.duplicateNav && !result.empty && !result.framed, label);
-        assert(result.manual === (["paid", "account"].includes(mode) ? 1 : 0), label);
+        assert(result.manual === (["paid", "account", "layer"].includes(mode) ? 1 : 0), label);
         assert.equal(result.insideText, 0, label);
         assert(result.font >= 18 && result.font <= 20 && Math.abs(result.line - 1.85) < 0.01, label);
         assert(result.width <= 860 && result.gap >= 15.9 &&

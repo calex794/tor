@@ -802,7 +802,8 @@ export function watchPaidPosition(article, blocks, stored, save) {
     const node = textNode(i);
     const y = node ? top(node, stored.char_offset) : pieces[i].getBoundingClientRect().top;
     window.scrollTo({ top: window.scrollY + y - line(), behavior: "instant" });
-    article.dataset.paidProgressRestored = "1";
+    if (article.dataset.layerContent !== undefined) article.dataset.layerProgressRestored = "1";
+    else article.dataset.paidProgressRestored = "1";
   };
   if (stored.block_id) requestAnimationFrame(restore);
   const mark = () => { intent = performance.now() + 1800; };

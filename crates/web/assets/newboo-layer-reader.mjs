@@ -28,36 +28,90 @@ export async function startLayerReader(root) {
   // Render text nodes only: never interpret decrypted Markdown as HTML.
   // Purchased progress/completion APIs require a purchase_id and MUST NOT
   // be reused for a Layer-only subscription.
+  let blocks;
   if (root.dataset.paidVerifiedAssets === "same-origin-v1") {
     const loadImage = paidReader.privateImageLoader(root, chapter, versionId, null, csrf, s3Origin);
-    paidReader.renderPaidBlocks(article, text, null, loadImage);
-    window.addEventListener("pagehide", () => {
-      article.replaceChildren();
-      status.textContent = "Защищённая глава закрыта.";
-    }, { once: true });
-    window.addEventListener("pageshow", event => {
-      if (event.persisted) window.location.reload();
+    blocks = paidReader.renderPaidBlocks(article, text, null, loadImage);
+  } else {
+    const sections = document.createDocumentFragment();
+    blocks = readerBlocks(text);
+    blocks.forEach((block, index) => {
+      const section = document.createElement("section");
+      section.className = "reader-piece";
+      section.id = "layer-p-" + (index + 1);
+      const paragraph = document.createElement("p");
+      paragraph.className = "reader-piece__text reader-markdown";
+      paragraph.textContent = block;
+      section.append(paragraph);
+      sections.append(section);
     });
-    status.textContent = "";
-    startFlowReading(article, csrf, readingOffer);
-    return;
+    article.replaceChildren(sections);
   }
-  const sections = document.createDocumentFragment();
-  readerBlocks(text).forEach((block, index) => {
-    const section = document.createElement("section");
-    section.className = "reader-piece";
-    section.id = "layer-p-" + (index + 1);
-    const paragraph = document.createElement("p");
-    paragraph.className = "reader-piece__text reader-markdown";
-    paragraph.textContent = block;
-    section.append(paragraph);
-    sections.append(section);
-  });
-  article.replaceChildren(sections);
   status.textContent = "";
+  const stop = watchLayerPosition(article, blocks, root.dataset.layerTab, versionId, status);
+  window.addEventListener("pagehide", () => {
+    stop?.();
+    article.replaceChildren();
+    status.textContent = "Защищённая глава закрыта.";
+  }, { once: true });
+  window.addEventListener("pageshow", event => {
+    if (event.persisted) window.location.reload();
+  });
   startFlowReading(article, csrf, readingOffer);
 }
 
+// Only called after a fresh grant and verified render. Scope changes for
+// every chapter and login. The version comes from the grant, never storage.
+// sessionStorage is per tab. There is no cross-device Layer progress API.
+export function watchLayerPosition(article, blocks, scope, version, status) {
+  if (!/^[a-f0-9]{64}$/.test(scope || "") || !/^[1-9]\d{0,18}$/.test(version || "") ||
+      !blocks.length || typeof paidReader.watchPaidPosition !== "function") return;
+  const key = "tor.layer.v1." + scope + "." + version;
+  let previous;
+  try { previous = sessionStorage.getItem(key); } catch { return; }
+  const valid = (id, offset) => Number.isInteger(id) && id > 0 && id <= blocks.length &&
+    Number.isInteger(offset) && offset >= 0 && offset <= 100000 &&
+    offset < blocks[id - 1].length && !/[\uDC00-\uDFFF]/.test(blocks[id - 1][offset]);
+  const stored = {};
+  if (previous !== null) {
+    const match = /^([1-9]\d{0,2}):(\d{1,6})$/.exec(previous);
+    if (match && valid(Number(match[1]), Number(match[2]))) {
+      stored.block_id = Number(match[1]);
+      stored.char_offset = Number(match[2]);
+    }
+  }
+  let blocked = false;
+  const save = (id, offset, automatic) => {
+    if (blocked || !valid(id, offset)) return;
+    try {
+      if (sessionStorage.getItem(key) !== previous) {
+        blocked = true;
+        status.textContent = "Место чтения изменилось. Обновите страницу.";
+        return;
+      }
+      const next = id + ":" + offset;
+      if (next !== previous) sessionStorage.setItem(key, next);
+      previous = next;
+      if (!automatic) status.textContent = "Место чтения сохранено в этой вкладке.";
+    } catch {
+      blocked = true;
+      status.textContent = "Не удалось сохранить место чтения в этой вкладке.";
+    }
+  };
+  const button = document.createElement("button");
+  button.type = "button";
+  button.hidden = true;
+  button.className = "reader-save-button";
+  button.textContent = "Сохранить место в этой вкладке";
+  button.setAttribute("data-reader-bookmark", "");
+  button.addEventListener("click", () => {
+    button.hidden = true;
+    save(Number(button.dataset.blockIndex), 0, false);
+  });
+  article.after(button);
+  const stop = paidReader.watchPaidPosition(article, blocks, stored, save);
+  return () => { stop(); button.remove(); };
+}
 
 if (typeof document !== "undefined") {
   const root = document.querySelector("[data-layer-chapter-reader]");

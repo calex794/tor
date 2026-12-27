@@ -42,7 +42,8 @@
     }
   }
   const spanStart = span => localOffsets ? starts.get(span) : Number(span.dataset.mdStart);
-  const finishForm = localOffsets ? document.querySelector('.reader-complete form[action$="/complete"]') : null;
+  const accountReader = localOffsets || article.dataset.freePrivateRevision !== undefined;
+  const finishForm = accountReader ? document.querySelector('.reader-complete form[action$="/complete"]') : null;
   const revisionField = finishForm?.querySelector('[name="expected_revision"]');
   const notice = document.querySelector("[data-free-progress-notice]");
   // Archive mode must use the separately gated historical free-pin API.
@@ -92,6 +93,10 @@
     }
     return sourceStart + low;
   };
+  // The source offsets are UTF-16. Reserving the end of a block must
+  // not put the cursor between the two code units of an astral character.
+  const characterBoundary = (node, offset) =>
+    offset && /[\uDC00-\uDFFF]/.test(node.data?.[offset] || "") ? offset - 1 : offset;
   const currentPlace = () => {
     const anchor = window.innerHeight * 0.32;
     let low = 0, high = spans.length - 1;
@@ -112,7 +117,10 @@
     const offset = Math.max(0, Math.min(
       sourceOffset - blocks[i].start, Math.max(0, blocks[i].length - 1)
     ));
-    return { block_id: i + 1, char_offset: offset };
+    const span = spans[low];
+    const local = blocks[i].start + offset - spanStart(span);
+    const back = local > 0 ? local - characterBoundary(span.firstChild, local) : 0;
+    return { block_id: i + 1, char_offset: offset - back };
   };
   const validPlace = value => value &&
     Number.isInteger(value.block_id) && value.block_id >= 1 &&
@@ -134,7 +142,7 @@
     const local = Math.min(node.length,
       Math.max(0, sourceOffset - spanStart(span)));
     const range = document.createRange();
-    range.setStart(node, local);
+    range.setStart(node, characterBoundary(node, local));
     range.collapse(true);
     const rect = range.getBoundingClientRect();
     restoring = true;
@@ -203,7 +211,7 @@
             result.revision <= beforeRevision) throw new Error("invalid revision");
         setRevision(result.revision);
         saved = place;
-        if (localOffsets) announce("Место чтения сохранено.");
+        if (accountReader) announce("Место чтения сохранено.");
       } else if (response.status === 409 || response.status >= 500) {
         if (await reconcile(place, beforeRevision)) return;
         blocked = true; // Never overwrite a new cursor with stale revision.
@@ -241,7 +249,7 @@
     }
   });
   const captureIntent = () => { intentUntil = performance.now() + 1800; };
-  if (localOffsets) {
+  if (accountReader) {
     window.addEventListener("pointerdown", event => {
       if (event.clientX >= document.documentElement.clientWidth) captureIntent();
     }, { passive: true });
@@ -257,7 +265,7 @@
   const onScroll = () => {
     if (!enabled) { movedBeforeRead = true; return; }
     if (blocked || restoring || finishing ||
-        (localOffsets && (!intentUntil || performance.now() > intentUntil))) return;
+        (accountReader && (!intentUntil || performance.now() > intentUntil))) return;
     dirty = true;
     hasScrolled = true;
     window.clearTimeout(saveTimer);

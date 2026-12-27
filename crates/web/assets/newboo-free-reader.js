@@ -225,9 +225,9 @@
 // renderer owns the form or purchase callback. This hook only picks a block.
 (() => {
   "use strict";
-  const article = document.querySelector("[data-free-piece-offsets], [data-paid-content]");
+  const article = document.querySelector("[data-free-piece-offsets], [data-paid-content], [data-layer-content]");
   if (!article) return;
-  const root = article.closest("[data-free-reader], [data-paid-chapter-reader]");
+  const root = article.closest("[data-free-reader], [data-paid-chapter-reader], [data-layer-chapter-reader]");
   if (!root) return;
   let bookmark = null;
   const control = () => bookmark ??= root.querySelector("[data-reader-bookmark]");
@@ -245,7 +245,7 @@
   };
   const show = (piece, keyboard) => {
     const item = control();
-    const id = /^p-([1-9]\d{0,2})$/.exec(piece?.id || "")?.[1];
+    const id = /^(?:layer-)?p-([1-9]\d{0,2})$/.exec(piece?.id || "")?.[1];
     if (!item || !id || Number(id) > 200 || !article.contains(piece)) return;
     if (selected) selected.value = id;
     item.dataset.blockIndex = id;

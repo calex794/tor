@@ -9,6 +9,7 @@ pub fn layer_reader_shell(
     csrf: &str,
     s3_origin: &str,
     display_revision: i64,
+    tab_scope: &str,
 ) -> Html<String> {
     let chapter_id = anchor.chapter_id;
     let chapter_no = anchor.chapter_no;
@@ -57,6 +58,7 @@ pub fn layer_reader_shell(
     let body = format!(
         r#"<section class="section reader-page reader-private reader-paid"
                data-layer-chapter-reader data-chapter-id="{chapter_id}"
+               data-layer-tab="{tab_scope}"
                data-csrf-token="{csrf}" data-s3-origin="{s3_origin}" data-toc-revision="{display_revision}"
                aria-labelledby="reader-title">
              <header class="reader-topbar" aria-label="Панель чтения Layer">
@@ -83,6 +85,7 @@ pub fn layer_reader_shell(
              </div>
              <script type="module" src="/assets/layer-reader.mjs"></script>
            </section>"#,
+        tab_scope = escape_html(tab_scope),
         csrf = escape_html(csrf),
         s3_origin = escape_html(s3_origin),
     );
@@ -107,7 +110,9 @@ mod tests {
             book_title: "Книга <img src=x>".into(),
             ordinary_deleted: false,
         };
-        let html = layer_reader_shell(&anchor, "csrf_test", "https://private.example.test", 0).0;
+        let origin = "https://private.example.test";
+        let html = layer_reader_shell(&anchor, "csrf_test", origin, 0, "test-scope").0;
+        assert!(html.contains("data-layer-tab=\"test-scope\""));
         assert!(html.contains("data-layer-chapter-reader"));
         assert!(html.contains("data-chapter-id=\"42\""));
         assert!(html.contains("Глава 28."));
@@ -134,7 +139,8 @@ mod tests {
             book_title: "Удалённая книга".into(),
             ordinary_deleted: true,
         };
-        let html = layer_reader_shell(&anchor, "test", "https://private.example.test", 0).0;
+        let origin = "https://private.example.test";
+        let html = layer_reader_shell(&anchor, "test", origin, 0, "test-scope").0;
         assert!(html.contains("data-layer-archive=\"1\""));
         assert!(html.contains("Удалена с сайта · доступна вам в архиве Layer"));
         assert!(!html.contains("Текущая опубликованная редакция Layer"));
