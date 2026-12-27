@@ -171,6 +171,7 @@ impl PgAuthoring {
             .begin()
             .await
             .map_err(|_| AuthorError::Unavailable)?;
+        registration_links::lock_identity(&mut tx).await?;
         // Explicit grant revocation and creation serialize on the account row.
         // Active administrators also have implicit permission; lock that role
         // when it is the reason for admission, so demotion cannot race creation.
@@ -235,8 +236,18 @@ impl PgAuthoring {
                 .map_err(|_| AuthorError::Unavailable)?;
             return previous_id.ok_or(AuthorError::Unavailable);
         }
+        let existing_identity: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM books WHERE source_identity=$1 AND NOT is_deleted)",
+        )
+        .bind(&book.source_identity)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(|_| AuthorError::Unavailable)?;
+        if existing_identity {
+            return Err(AuthorError::Conflict);
+        }
         let source_claims = registration_links::check(&mut tx, book).await?;
-        if legacy_title_guard::exists(&mut tx, &book.target_language, &title_claims).await? {
+        if legacy_title_guard::exists(&mut tx, &title_claims).await? {
             return Err(AuthorError::Conflict);
         }
         let related = &book.creation_settings.related_book_ids;
