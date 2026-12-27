@@ -14,7 +14,12 @@ fn ratio(clicks: Option<i64>, impressions: Option<i64>) -> String {
 }
 fn period(body: &mut String, key: &str, p: &PeriodTotals, days: i32) {
     write!(body,"<section class=\"book-section-card\" data-testid=\"seo-{key}\"><h2>{}</h2><p>{} &mdash; {} (конец не включён)</p>",if key=="current"{"Текущий период"}else{"Предыдущий период"},escape_html(&p.from),escape_html(&p.until)).unwrap();
-    write!(body,"<p>Дней с итогами: {} / {days}; с лимитом строк: {}. Исключено строк URL: {}.</p><dl>",p.total_days,p.limited_days,p.omitted_rows).unwrap();
+    write!(
+        body,
+        "<p>Дней с итогами: {} / {days}; с лимитом строк: {}. Исключено строк URL: {}.</p><dl>",
+        p.total_days, p.limited_days, p.omitted_rows
+    )
+    .unwrap();
     for (metric, label, value) in [
         ("clicks", "Клики", number(p.clicks)),
         ("impressions", "Показы", number(p.impressions)),

@@ -150,7 +150,10 @@ async fn seo_topics_require_live_public_books_and_released_chapters() {
         assert_eq!(report.pages.len(), 3);
         assert!(report.pages.iter().all(|p| p.title.contains(&label)));
         for p in &report.pages {
-            assert!(snapshot.pages.iter().any(|original| original.path == p.path));
+            assert!(snapshot
+                .pages
+                .iter()
+                .any(|original| original.path == p.path));
             assert_eq!(p.clicks, 3);
         }
         let after = &report.pages[0].path;
@@ -164,7 +167,10 @@ async fn seo_topics_require_live_public_books_and_released_chapters() {
         .await
         .unwrap_err();
         assert_eq!(
-            invalid.as_database_error().and_then(|e| e.code()).as_deref(),
+            invalid
+                .as_database_error()
+                .and_then(|e| e.code())
+                .as_deref(),
             Some("23514")
         );
     }
@@ -193,18 +199,41 @@ async fn seo_topics_require_live_public_books_and_released_chapters() {
         .unwrap();
     assert_topic(&search, &kinds, &label, true).await;
     for provider in [Provider::Google, Provider::Yandex] {
-        assert_eq!(analytics.report(30, provider, None).await.unwrap().pages.len(), 3);
+        assert_eq!(
+            analytics
+                .report(30, provider, None)
+                .await
+                .unwrap()
+                .pages
+                .len(),
+            3
+        );
     }
     // A previous binary can refresh the parent daily snapshot without
     // knowing the new table. It must not leave stale topic rows visible.
-    sqlx::query("UPDATE flow_seo_daily SET measured_at=measured_at+interval '1 second'
-        WHERE source_id IN (SELECT id FROM flow_seo_sources WHERE origin=$1 AND provider='google')")
-        .bind(origin)
-        .execute(&pool)
+    sqlx::query(
+        "UPDATE flow_seo_daily SET measured_at=measured_at+interval '1 second'
+        WHERE source_id IN (SELECT id FROM flow_seo_sources WHERE origin=$1 AND provider='google')",
+    )
+    .bind(origin)
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert!(analytics
+        .report(30, Provider::Google, None)
         .await
-        .unwrap();
-    assert!(analytics.report(30, Provider::Google, None).await.unwrap().pages.is_empty());
-    assert_eq!(analytics.report(30, Provider::Yandex, None).await.unwrap().pages.len(), 3);
+        .unwrap()
+        .pages
+        .is_empty());
+    assert_eq!(
+        analytics
+            .report(30, Provider::Yandex, None)
+            .await
+            .unwrap()
+            .pages
+            .len(),
+        3
+    );
 
     sqlx::query("UPDATE books SET admin_hold=true WHERE id=$1")
         .bind(books[0])

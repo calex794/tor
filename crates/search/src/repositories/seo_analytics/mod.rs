@@ -212,16 +212,18 @@ impl SeoAnalyticsStore for PgSeoAnalytics {
                 .map_err(|_| E::InvalidResponse)?;
             // Each rejected distinct topic contributes one omitted row.
             // Provider property totals remain independent and untouched.
-            sqlx::query("UPDATE flow_seo_daily SET omitted_rows=omitted_rows+$3,
+            sqlx::query(
+                "UPDATE flow_seo_daily SET omitted_rows=omitted_rows+$3,
                 status=CASE WHEN total_impressions IS NULL AND $4 THEN 'no_data' ELSE status END
-                WHERE source_id=$1 AND day=$2::text::date")
-                .bind(job.source.id)
-                .bind(&job.day)
-                .bind(rejected)
-                .bind(inserted == 0 && rows.is_empty())
-                .execute(&mut *tx)
-                .await
-                .map_err(|_| E::Unavailable)?;
+                WHERE source_id=$1 AND day=$2::text::date",
+            )
+            .bind(job.source.id)
+            .bind(&job.day)
+            .bind(rejected)
+            .bind(inserted == 0 && rows.is_empty())
+            .execute(&mut *tx)
+            .await
+            .map_err(|_| E::Unavailable)?;
         }
         tx.commit().await.map_err(|_| E::Unavailable)
     }
