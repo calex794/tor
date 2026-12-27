@@ -16,6 +16,21 @@ pub(super) fn with_head(title: &str, description: &str, content: &str, head: &st
     )
 }
 
+// Public reading keeps the existing guest login dialog and explicitly
+// enabled discovery experiment. Private/paid/guest-fragment shells do not
+// acquire any additional scripts, and the original response CSP still applies.
+pub(super) fn public_with_head(
+    title: &str,
+    description: &str,
+    content: &str,
+    head: &str,
+) -> Html<String> {
+    let Html(html) = with_head(title, description, content, head);
+    let dialog = crate::header_nav::render("<!--HEADER_AUTH_DIALOG-->".to_owned());
+    let html = html.replacen("</body>", &format!("{dialog}\n</body>"), 1);
+    Html(super::surprise_assets::with_surprise_assets(html))
+}
+
 pub(super) fn free_controls(book: u64, chapter: Option<u64>, title: &str) -> String {
     include_str!("../../templates/reader_controls.html")
         .replace("<!--BOOK_ID-->", &book.to_string())

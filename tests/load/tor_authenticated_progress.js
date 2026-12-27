@@ -120,7 +120,10 @@ export function setup() {
       password: 'IsolatedStrongPassword2026',
       csrf_token: key,
     };
-    if (!profile.loginExisting) form.display_name = 'Perf Reader ' + n;
+    if (!profile.loginExisting) {
+      form.display_name = 'Perf Reader ' + n;
+      form.confirm_password = form.password;
+    }
     // The setup VU already holds the issued CSRF cookie. Do not add a
     // second explicit Cookie header: TOR rejects duplicated cookies.
     const admitted = http.post(base + endpoint, form, {

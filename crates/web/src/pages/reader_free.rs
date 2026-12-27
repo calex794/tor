@@ -249,7 +249,7 @@ pub(crate) fn reader_with_public_transport(
         &chapter.chapter_title,
         chapter.version_no,
     );
-    reader_shell::with_head(
+    reader_shell::public_with_head(
         &chapter.chapter_title,
         "Опубликованная бесплатная глава.",
         &html,

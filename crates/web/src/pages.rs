@@ -16,6 +16,7 @@ mod creators;
 pub use creators::creator_follows;
 mod referrals;
 mod session_security;
+mod surprise_assets;
 #[allow(unused_imports)] // Old public renderer remains available for existing callers.
 pub use account::{
     account_error_page, account_navigation, account_resume_cards, account_workspace, login_form,
@@ -92,24 +93,15 @@ pub(crate) fn layout_with_seo(
     content: &str,
     seo_markup: &str,
 ) -> Html<String> {
-    let mut html = include_str!("../templates/layout.html")
+    let html = include_str!("../templates/layout.html")
         .replace("<!--PAGE_TITLE-->", &escape_html(title))
         .replace("<!--PAGE_DESCRIPTION-->", &escape_html(description))
         .replace("<!--PAGE_SEO_HEAD-->", seo_markup)
         .replace("<!--PAGE_CONTENT-->", content);
-    if crate::auth::surprise_http::enabled() {
-        html = html
-            .replace(
-                "</head>",
-                "<link rel=\"stylesheet\" href=\"/assets/surprise.css\">\n</head>",
-            )
-            .replace(
-                "</body>",
-                "<script src=\"/assets/surprise.js\" defer></script>\n</body>",
-            );
-    }
+    let html = surprise_assets::with_surprise_assets(html);
     Html(site_theme::render(crate::header_nav::render(html)))
 }
+
 /// The S0 demo and the PostgreSQL book view share exactly one page shell.
 pub fn book_detail(book: &PublicBookCard) -> Html<String> {
     book_detail_body(book, None, None, false, None, false)

@@ -111,9 +111,10 @@ async function run() {
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
     const response = await page.goto(SITE + "/read/layer/" + chapter);
     assert.equal(response.status(), 200);
-    await page.locator("[data-layer-status]").filter({
-      hasText: "Защищённая загрузка завершена",
-    }).waitFor({ timeout: 20000 });
+    await page.waitForFunction(() =>
+      document.querySelector("[data-layer-status]")?.textContent === "" &&
+      document.querySelector("[data-layer-content]")?.textContent.length > 0,
+      null, { timeout: 20000 });
     const visible = await page.locator("[data-layer-content]").textContent();
     assert(visible.includes(fixture.expected_layer_markdown.split("\n\n")[0]));
     assert.equal(await page.locator("[data-purchase-id]").count(), 0);

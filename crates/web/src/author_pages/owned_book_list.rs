@@ -39,7 +39,19 @@ fn render_index(
         list.push_str(r#"<ul class="author-workspace__books">"#);
         for book in &page.books {
             let has_cover = u64::try_from(book.id).is_ok_and(|id| covers.contains(&id));
-            let cover = crate::pages::book_card_parts::mini_cover(book.id, has_cover);
+            let cover = if has_cover {
+                crate::pages::book_card_parts::mini_cover(book.id, true)
+            } else {
+                concat!(
+                    r#"<div class="book-mini-card__cover owner-book-cover--empty" "#,
+                    r#"role="img" aria-label="Нет обложки" title="Нет обложки">"#,
+                    r#"<svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" "#,
+                    r#"stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">"#,
+                    r#"<path d="M4 19V5a2 2 0 0 1 2-2h14v18H6a2 2 0 0 1 0-4h14"/>"#,
+                    r#"<path d="M8 7h8"/></svg></div>"#,
+                )
+                .to_owned()
+            };
             let status = match book.state.as_str() {
                 "published" => "",
                 "moderation" => "На модерации",
@@ -72,20 +84,20 @@ fn render_index(
             write!(
                 &mut list,
                 r#"<li class="author-workspace__book"><div class="author-workspace__book-summary">{cover}<div class="owner-book-copy">
-<h3><a class="author-book-link" href="{workspace}">{title}</a></h3>
-<div class="owner-book-meta"><span>Глав: {total} · платных: {paid}</span>{status_html}</div>
+<div class="owner-book-heading"><h3><a class="author-book-link" href="{workspace}">{title}</a></h3>{status_html}</div>
+<div class="owner-book-meta"><span>Глав: {total} · платных: {paid}</span>{date}</div>
 <div class="owner-book-bottom"><div class="owner-book-quick-actions author-workspace__actions">
 <a class="text-link" href="/me/books/{id}/chapters/new">+ Глава</a>
 <a class="text-link" href="/me/books/{id}/chapters/import">Импорт</a>
 <a class="text-link" href="/me/books/{id}/settings">Свойства</a>
 <a class="text-link" href="/books/{id}/stats/reading?days=7">Статистика</a>
-<details class="author-workspace__more"><summary aria-label="Другие действия">Ещё</summary>
-<div class="author-workspace__actions">
+</div><details class="author-workspace__more"><summary aria-label="Другие действия">Ещё</summary>
+<div class="author-workspace__actions owner-book-secondary-actions">
 <a class="text-link" href="/me/books/{id}/settings/delayed-publication">Расписание публикации</a>
 <a class="text-link" href="/me/books/{id}/recommendations">Рекомендации</a>
 <a class="text-link" href="/me/stats/continuations">Статистика продолжений</a>
-<a class="text-link" href="/me/books/{id}/settings/delete">Удаление книги</a>
-</div></details></div>{date}</div></div></div></li>"#,
+<a class="text-link owner-book-delete" href="/me/books/{id}/settings/delete">Удаление книги</a>
+</div></details></div></div></div></li>"#,
                 id = book.id,
                 title = escape_html(&book.title),
                 total = book.chapter_count,

@@ -101,9 +101,10 @@ async function oldBuyer(browser) {
           assert(/^[1-9]\d*$/.test(paidAnchorRevision),
             "archived TOC must carry the Book's persisted nonzero display revision");
         }
-        await page.locator("[data-layer-status]").filter({
-          hasText: "Защищённая загрузка завершена",
-        }).waitFor({ timeout: 30000 });
+        await page.waitForFunction(() =>
+          document.querySelector("[data-layer-status]")?.textContent === "" &&
+          document.querySelector("[data-layer-content]")?.textContent.length > 0,
+          null, { timeout: 30000 });
         assert((await page.locator("[data-layer-content]").textContent())
           .includes(item.expected), "encrypted PAID V1/V2 must decrypt only for old buyer");
         assert.equal(await page.locator("[data-purchase-id]").count(), 0,

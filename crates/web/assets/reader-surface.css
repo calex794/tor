@@ -113,6 +113,99 @@
   font-weight: 650;
 }
 .reader-standalone .reader-page .reader-piece__form { margin: 0; }
+/* The old private reader exposed bare browser controls and framed each
+   paragraph. Keep the error reporter identical in free and purchased
+   readers, including the expanded state on a narrow phone. */
+.reader-standalone .reader-page .reader-issues > form {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  margin: 8px 0 16px;
+}
+.reader-standalone .reader-page .reader-issues > p {
+  margin: 8px 0;
+  color: var(--text-muted);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.reader-standalone .reader-page .reader-issues form label {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  color: var(--text-main);
+  font-size: 14px;
+  font-weight: 650;
+}
+.reader-standalone .reader-page .reader-issues form :is(textarea, select) {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  color: var(--text-main);
+  background: var(--bg-secondary);
+  font: inherit;
+  font-size: 16px;
+  font-weight: 400;
+  line-height: 1.45;
+}
+.reader-standalone .reader-page .reader-issues form textarea {
+  min-height: 84px;
+  resize: vertical;
+}
+.reader-standalone .reader-page .reader-issues form textarea[readonly] {
+  min-height: 64px;
+}
+.reader-standalone .reader-page .reader-issues form button[type=submit] {
+  box-sizing: border-box;
+  min-height: 44px;
+  max-width: 100%;
+  justify-self: start;
+  padding: 10px 16px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  color: #fff;
+  background: var(--primary-color);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 650;
+}
+.reader-standalone .reader-page .reader-issues form button[disabled] {
+  opacity: .5;
+  cursor: not-allowed;
+}
+.reader-standalone .reader-page .reader-issues :is(summary, textarea, select, button):focus-visible {
+  outline: 2px solid var(--primary-color);
+  outline-offset: 2px;
+}
+.reader-standalone .reader-page .reader-complete {
+  margin: 16px 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  font-size: 14px;
+}
+.reader-standalone .reader-page .reader-complete button {
+  min-height: 44px;
+  max-width: 100%;
+}
+.reader-standalone .reader-page .reader-resume {
+  border: 0;
+  box-shadow: none;
+  margin: 4px 0 0;
+}
+@media (max-width: 640px) {
+  .reader-standalone .reader-page .reader-issues form button[type=submit] {
+    width: 100%;
+    justify-self: stretch;
+  }
+}
+
 @media (max-width: 640px) {
   .reader-standalone .reader-page .reader-topbar {
     gap: 4px;

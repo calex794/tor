@@ -1,15 +1,15 @@
 //! B-01/B-02: a real owner creates one draft, protected against retries.
 #[path = "authoring_pg/chapter_price_defaults.rs"]
 mod chapter_price_defaults;
+#[path = "authoring_pg/expanded_taxonomy.rs"]
+mod expanded_taxonomy;
 #[path = "authoring_pg/guest_reading.rs"]
 mod guest_reading;
 #[path = "authoring_pg/pg_outage.rs"]
 mod pg_outage;
 use sqlx::{PgPool, Row};
-use tor_books::{
-    repositories::postgres::PgAuthoring,
-    services::authoring::{new_book, AuthorError},
-};
+use tor_books::repositories::postgres::PgAuthoring;
+use tor_books::services::authoring::{new_book, AuthorError};
 
 #[tokio::test]
 #[ignore = "requires disposable TEST_DATABASE_URL ending in /tor_ci"]
