@@ -124,6 +124,8 @@ fn paired_text_report_uses_one_window_and_never_adds_overlapping_logs() {
     fs::write(&edge, format!("{event}\n{event}\n")).unwrap();
     let result = run();
     assert_eq!(result.status.code(), Some(1));
-    assert!(String::from_utf8(result.stdout).unwrap().contains("РАСХОЖДЕНИЕ"));
+    assert!(String::from_utf8(result.stdout)
+        .unwrap()
+        .contains("РАСХОЖДЕНИЕ"));
     fs::remove_dir_all(dir).unwrap();
 }

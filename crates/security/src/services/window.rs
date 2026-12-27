@@ -77,7 +77,11 @@ pub struct Summary {
 }
 impl Summary {
     pub fn peak_rpm(&self) -> u64 {
-        self.per_minute.iter().map(|m| m.requests).max().unwrap_or(0)
+        self.per_minute
+            .iter()
+            .map(|m| m.requests)
+            .max()
+            .unwrap_or(0)
     }
 
     /// The two logs overlap. Match counts, not identities or completeness.
