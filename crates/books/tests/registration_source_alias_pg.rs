@@ -192,16 +192,11 @@ async fn s019_arbitrary_source_url_aliases_block_different_titles() {
         },
     )
     .unwrap();
-    let english_id = repo.create_owned_book(owner, &in_english).await.unwrap();
-    let english_row = sqlx::query("SELECT visibility, source_identity FROM books WHERE id=$1")
-        .bind(english_id)
-        .fetch_one(&pool)
-        .await
-        .unwrap();
-    assert_eq!(english_row.get::<String, _>("visibility"), "draft");
-    assert!(english_row
-        .get::<String, _>("source_identity")
-        .starts_with("url:"));
+    assert_eq!(
+        repo.create_owned_book(owner, &in_english).await,
+        Err(AuthorError::Conflict),
+        "legacy URL claims also block a different translation language"
+    );
     let key3 = "e".repeat(43);
     let another_url = format!("http://www.qidian.com/book/{number}/");
     let duplicate = new_book(
@@ -214,7 +209,7 @@ async fn s019_arbitrary_source_url_aliases_block_different_titles() {
     assert_eq!(
         repo.create_owned_book(owner, &duplicate).await,
         Err(AuthorError::Conflict),
-        "new versions are also protected by the existing unique source identity"
+        "historical normalized URL remains protected across languages"
     );
     pool.close().await;
 }
