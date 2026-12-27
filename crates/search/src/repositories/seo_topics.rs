@@ -76,9 +76,7 @@ impl PgSearch {
         tx.commit().await.map_err(|_| SearchError::Unavailable)?;
         Ok(names
             .into_iter()
-            .filter_map(|name| {
-                CatalogTopic::new(kind, &name).filter(|topic| topic.name() == name)
-            })
+            .filter_map(|name| CatalogTopic::new(kind, &name).filter(|topic| topic.name() == name))
             .collect())
     }
 }

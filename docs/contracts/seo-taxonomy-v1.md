@@ -31,7 +31,9 @@ included. A timeout is HTTP 503; no stale map or private chapter text is served.
 Per-topic external-search metrics still require a separately reviewed provider
 allowlist and storage migration; never admit arbitrary query strings to analytics.
 
-Acceptance: domain canonicalization/negative cases; metadata tests for each
+Acceptance: the live PG sitemap fixture checks all three kinds, five public
+books, withdrawal and future-release exclusion, and rejects session scope.
+Domain canonicalization/negative cases; metadata tests for each
 kind, activation/anonymous/threshold boundaries; existing isolated PG HTTP
 test proves the actual topic H1 and guest access gates for all three kinds.
 Existing browser and architecture checks remain required. Do not deploy or

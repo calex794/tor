@@ -10,9 +10,9 @@ pub mod chapter_refresh;
 #[cfg(feature = "s3-free")]
 pub mod chapter_runtime;
 pub mod chapter_sitemap;
-mod topic_sitemap;
 pub(crate) mod reader_activity;
 pub mod runtime_policy;
+mod topic_sitemap;
 
 use super::{auth_cookies, author_chapter_http::FreeContent, pages, AppState};
 use axum::{

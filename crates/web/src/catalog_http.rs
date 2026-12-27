@@ -365,6 +365,10 @@ mod tests {
     #[test]
     fn b_18_exactly_twenty_books_and_page_query_is_validated() {
         assert_eq!(DEFAULT_PAGE_SIZE, 20);
+        assert_eq!(
+            DEFAULT_PAGE_SIZE,
+            tor_search::domain::seo_urls::TOPIC_FIRST_PAGE_SIZE
+        );
         let mut request = CatalogQuery::default();
         assert_eq!(requested_page(&request), Ok(1));
         request.page = Some(3);
