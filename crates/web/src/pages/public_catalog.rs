@@ -2,12 +2,12 @@
 use super::{escape_html, layout_with_seo, layout_with_support_widget, seo_head};
 use axum::response::Html;
 use std::{collections::HashSet, fmt::Write};
+use tor_search::domain::seo_urls::encode_catalog_component as encode_search_term;
 use tor_search::domain::{
     catalog_age::{CatalogAge, CatalogAgeAccess},
     catalog_card::CatalogCardMeta,
     catalog_extra::CatalogExtra,
 };
-use tor_search::domain::seo_urls::encode_catalog_component as encode_search_term;
 use tor_search::services::catalog_taxonomy::CatalogTaxonomyView;
 
 mod cards;

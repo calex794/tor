@@ -7,11 +7,11 @@ use axum::{
 };
 use serde::Deserialize;
 use tor_books::services::DEFAULT_PAGE_SIZE;
+use tor_search::domain::seo_urls::CatalogTopic;
 use tor_search::domain::{
     catalog_age::CatalogAge,
     catalog_extra::{CatalogExtra, CatalogExtraInput},
 };
-use tor_search::domain::seo_urls::CatalogTopic;
 use tor_search::services::catalog_taxonomy::CatalogTaxonomyView;
 
 #[derive(Default, Deserialize)]

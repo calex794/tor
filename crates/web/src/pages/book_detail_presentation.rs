@@ -159,7 +159,12 @@ fn render(
         .expect("String");
     }
     let mut terms = String::new();
-    taxonomy(&mut terms, "Фэндомы", CatalogTopicKind::Fandom, &metadata.fandoms);
+    taxonomy(
+        &mut terms,
+        "Фэндомы",
+        CatalogTopicKind::Fandom,
+        &metadata.fandoms,
+    );
     taxonomy(&mut terms, "Жанры", CatalogTopicKind::Genre, genres);
     taxonomy(&mut terms, "Теги", CatalogTopicKind::Tag, &metadata.tags);
     if !terms.is_empty() {
@@ -245,7 +250,9 @@ mod tests {
         assert!(html.contains("&lt;Тег&gt;"));
         assert!(html.contains("Marvel"));
         assert!(html.contains(r#"href="/catalog?fandom=marvel">Marvel</a>"#));
-        assert!(html.contains(r#"href="/catalog?genre=%D1%84%D1%8D%D0%BD%D1%82%D0%B5%D0%B7%D0%B8">Фэнтези</a>"#));
+        assert!(html.contains(
+            r#"href="/catalog?genre=%D1%84%D1%8D%D0%BD%D1%82%D0%B5%D0%B7%D0%B8">Фэнтези</a>"#
+        ));
         assert!(html.contains(r#"href="/catalog?tag=%3C%D1%82%D0%B5%D0%B3%3E">&lt;Тег&gt;</a>"#));
         assert!(!html.contains("<script>"));
         assert!(age_badge("basic").is_empty());

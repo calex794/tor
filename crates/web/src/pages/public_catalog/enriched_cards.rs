@@ -52,8 +52,11 @@ fn taxonomy(out: &mut String, kind: CatalogTopicKind, values: &[String]) {
         let label = escape_html(value);
         if let Some(topic) = CatalogTopic::new(kind, value) {
             let href = escape_html(&topic.path());
-            write!(out, r#"<a class="catalog-v5__term" href="{href}">{label}</a>"#)
-                .expect("String");
+            write!(
+                out,
+                r#"<a class="catalog-v5__term" href="{href}">{label}</a>"#
+            )
+            .expect("String");
         } else {
             write!(out, r#"<span class="catalog-v5__term">{label}</span>"#).expect("String");
         }

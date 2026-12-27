@@ -194,7 +194,8 @@ mod topic_tests {
 
     #[test]
     fn exact_topic_identity_reuses_catalog_normalization_and_encoding() {
-        let topic = CatalogTopic::new(CatalogTopicKind::Fandom, "  Marvel / МАРВЕЛ & Co  ").unwrap();
+        let topic =
+            CatalogTopic::new(CatalogTopicKind::Fandom, "  Marvel / МАРВЕЛ & Co  ").unwrap();
         assert_eq!(topic.name(), "marvel / марвел & co");
         let path = "/catalog?fandom=marvel%20%2F%20%D0%BC%D0%B0%D1%80%D0%B2%D0%B5%D0%BB%20%26%20co";
         assert!(topic.matches_path(path));
@@ -203,7 +204,10 @@ mod topic_tests {
         assert!(!topic.matches_path(&path.replace("%20", "+")));
         assert!(!topic.matches_path(&path.replace("%2F", "%2f")));
         let origin = TrustedSeoOrigin::from_config("https://pandaolate.ru").unwrap();
-        assert_eq!(origin.catalog_topic_url(&topic), format!("https://pandaolate.ru{path}"));
+        assert_eq!(
+            origin.catalog_topic_url(&topic),
+            format!("https://pandaolate.ru{path}")
+        );
         assert!(CatalogTopic::from_facets(Some("фэнтези"), Some("система"), None).is_none());
         assert!(CatalogTopic::from_facets(None, None, None).is_none());
         for value in ["", "a,b", "a\nb"] {
