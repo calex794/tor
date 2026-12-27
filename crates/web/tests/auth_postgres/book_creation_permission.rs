@@ -24,7 +24,11 @@ pub(super) async fn grant_and_verify(
 ) {
     let pool = lookup.pool();
     let user_digest = session_token_digest(session.split_once('=').unwrap().1);
-    let target = lookup.active_session_user(&user_digest).await.unwrap().unwrap();
+    let target = lookup
+        .active_session_user(&user_digest)
+        .await
+        .unwrap()
+        .unwrap();
     assert!(!private_html.contains(r#"href="/me/books/new""#));
     assert!(!lookup.book_creation_allowed(target).await.unwrap());
     let user_page = send(app, request("GET", "/me/books/new", "", session, ORIGIN)).await;
@@ -37,12 +41,22 @@ pub(super) async fn grant_and_verify(
         "title=Denied+draft&target_language=ru&command_key={}&csrf_token={user_csrf}",
         "a".repeat(43)
     );
-    let response = send(app, request("POST", "/me/books", &form, &user_cookies, ORIGIN)).await;
+    let response = send(
+        app,
+        request("POST", "/me/books", &form, &user_cookies, ORIGIN),
+    )
+    .await;
     assert_eq!(response.status(), StatusCode::FORBIDDEN);
     let metadata = format!("url=https%3A%2F%2Ftl.rulate.ru%2Fbook%2F123&csrf_token={user_csrf}");
     let denied = send(
         app,
-        request("POST", "/me/books/metadata-preview", &metadata, &user_cookies, ORIGIN),
+        request(
+            "POST",
+            "/me/books/metadata-preview",
+            &metadata,
+            &user_cookies,
+            ORIGIN,
+        ),
     )
     .await;
     assert_eq!(denied.status(), StatusCode::FORBIDDEN);
@@ -83,7 +97,13 @@ pub(super) async fn grant_and_verify(
     assert!(lookup.book_creation_allowed(admin).await.unwrap());
     let page = send(
         app,
-        request("GET", &format!("/odmen/users?q={target}"), "", &admin_session, ORIGIN),
+        request(
+            "GET",
+            &format!("/odmen/users?q={target}"),
+            "",
+            &admin_session,
+            ORIGIN,
+        ),
     )
     .await;
     assert_eq!(page.status(), StatusCode::OK);
@@ -94,9 +114,17 @@ pub(super) async fn grant_and_verify(
     let csrf = csrf_token(&html);
     let admin_cookies = format!("{admin_session}; {csrf_cookie}");
     assert_eq!(
-        change(app, &admin_cookies, target, csrf, false, true, "https://evil.example")
-            .await
-            .status(),
+        change(
+            app,
+            &admin_cookies,
+            target,
+            csrf,
+            false,
+            true,
+            "https://evil.example"
+        )
+        .await
+        .status(),
         StatusCode::FORBIDDEN
     );
     assert_eq!(
@@ -107,7 +135,9 @@ pub(super) async fn grant_and_verify(
     );
     assert!(lookup.book_creation_allowed(target).await.unwrap());
     assert_eq!(
-        send(app, request("GET", "/me/books/new", "", session, ORIGIN)).await.status(),
+        send(app, request("GET", "/me/books/new", "", session, ORIGIN))
+            .await
+            .status(),
         StatusCode::OK
     );
     assert_eq!(
@@ -117,7 +147,12 @@ pub(super) async fn grant_and_verify(
         StatusCode::SEE_OTHER
     );
     assert_eq!(
-        send(app, request("POST", "/me/books", &form, &user_cookies, ORIGIN)).await.status(),
+        send(
+            app,
+            request("POST", "/me/books", &form, &user_cookies, ORIGIN)
+        )
+        .await
+        .status(),
         StatusCode::FORBIDDEN
     );
     assert_eq!(

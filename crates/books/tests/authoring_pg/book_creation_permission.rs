@@ -31,11 +31,13 @@ async fn book_creation_grant_or_administrator_role_is_required() {
         author.create_owned_book(user, &first).await,
         Err(AuthorError::Forbidden)
     );
-    sqlx::query("INSERT INTO account_roles(user_id,role,is_active) VALUES($1,'administrator',true)")
-        .bind(user)
-        .execute(&pool)
-        .await
-        .unwrap();
+    sqlx::query(
+        "INSERT INTO account_roles(user_id,role,is_active) VALUES($1,'administrator',true)",
+    )
+    .bind(user)
+    .execute(&pool)
+    .await
+    .unwrap();
     let book_id = author.create_owned_book(user, &first).await.unwrap();
     let stored: bool = sqlx::query_scalar("SELECT can_create_books FROM users WHERE id=$1")
         .bind(user)

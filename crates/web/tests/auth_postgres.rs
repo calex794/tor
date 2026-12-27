@@ -20,6 +20,8 @@ mod a02_commit_failure;
 mod b04_cases;
 #[path = "auth_postgres/b06_cases.rs"]
 mod b06_cases;
+#[path = "auth_postgres/book_creation_permission.rs"]
+mod book_creation_permission;
 #[path = "auth_postgres/c06_cases.rs"]
 mod c06_cases;
 #[path = "auth_postgres/c11_cases.rs"]
@@ -34,8 +36,6 @@ mod h_author_index_cases;
 mod h_cover_cases;
 #[path = "auth_postgres/http_helpers.rs"]
 mod http_helpers;
-#[path = "auth_postgres/book_creation_permission.rs"]
-mod book_creation_permission;
 #[path = "auth_postgres/owner_toc_cases.rs"]
 mod owner_toc_cases;
 #[path = "auth_postgres/pg_outage.rs"]

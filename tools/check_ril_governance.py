@@ -1614,7 +1614,8 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
             ("POST", "/odmen/users", "save"),
         }
     )
-    if creation_permission_route and policy != "admin_book_creation":
+    audited_book_creation = creation_permission_route and policy == "admin_book_creation"
+    if creation_permission_route and not audited_book_creation:
         errors.append(f"{label}: account creation permission policy downgraded")
     if policy == "admin_book_creation":
         administrator_guard = functions.get("administrator", "")
@@ -1796,7 +1797,7 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
             or audited_s049 or audited_s049_book_admin or audited_s049_appeal_admin
             or audited_s049_paid_review or audited_s049_paid_appeal_admin
             or audited_s049_free_review or audited_s049_free_appeal_admin or audited_audience or audited_g09 or audited_surprises or audited_exposure or audited_editorial
-            or audited_ratio_admin or audited_rec_admin_pages or audited_continuation_admin or admin_entry_proof or audited_s3_connection or audited_admin_sessions or audited_traffic):
+            or audited_ratio_admin or audited_rec_admin_pages or audited_continuation_admin or admin_entry_proof or audited_s3_connection or audited_admin_sessions or audited_traffic or audited_book_creation):
         errors.append(f"{label}: admin/internal route requires separately reviewed role policy")
     if policy == "admin_free_comment_appeals":
         repo = _production((ROOT / "crates/social/src/repositories/free_comment_appeals.rs")
@@ -2940,12 +2941,20 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
             scoped = bool(
                 re.search(r"book_registration_http::submit\(\s*&state,\s*&headers,\s*actor,\s*&form,\s*&request", body)
                 and all(_contains_scoped_call(submit, {operation}) for operation in (
-                    "create_owned_book", "create_owned_book_with_session",
+                    "create_owned_book_with_session",
                     "create_owned_book_with_schedule_template",
+                    "create_owned_book_with_volume_discount",
                     "create_owned_book_with_opening_settings",
                 ))
                 and "session_token_digest(&token)" in submit
+                and not _contains_scoped_call(submit, {"create_owned_book"})
+                and "book_creation_allowed(actor).await" in body
                 and "book_guest_reading::lock_session(&mut tx, session).await? != user_id" in repo
+                and "SELECT can_create_books FROM users" in repo
+                and "WHERE id=$1 AND account_state='active' FOR SHARE" in repo
+                and "role='administrator' AND is_active FOR SHARE" in repo
+                and "if administrator != Some(user_id)" in repo
+                and repo.index("SELECT can_create_books FROM users") < repo.index("INSERT INTO book_create_commands")
                 and "author_delayed_template::select_revision(&mut tx, user_id, revision)" in repo
                 and "paid_opening_settings::insert_creation_settings(&mut tx, user_id, book_id, opening)" in repo
                 and "opening != PaidOpeningWrite::Off" in repo
