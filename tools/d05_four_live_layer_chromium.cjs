@@ -68,9 +68,13 @@ async function readOldBuyer(browser, viewport, label) {
       assert(!html.includes("X-Amz-Signature"), "shell must not embed signed S3 bearers");
       const selector = entry.kind === "free" ? "[data-layer-free-" : "[data-layer-";
       const status = page.locator(selector + "status]");
-      const success = entry.kind === "free" ? "Архивная редакция" : "Защищённая загрузка завершена";
-      await status.filter({ hasText: success }).waitFor({ timeout: 30000 });
       const content = page.locator(selector + "content] p");
+      if (entry.kind === "free")
+        await status.filter({ hasText: "Архивная редакция" }).waitFor({ timeout: 30000 });
+      else {
+        await content.first().waitFor({ timeout: 30000 });
+        await page.waitForFunction(() => document.querySelector("[data-layer-status]")?.textContent === "");
+      }
       const received = await content.allTextContents();
       assert.deepEqual(received, blocks(entry.expected_text),
         "exact frozen edition required; neither neighbor nor current replacement");

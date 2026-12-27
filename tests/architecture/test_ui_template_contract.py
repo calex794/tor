@@ -7,6 +7,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[2] / "crates/web/templates"
 SCRIPTS = {
     "layout.html": ["/assets/appearance.js"],
+    "reader_layout.html": ["/assets/appearance.js"],
     "auth_dialog.html": ["/assets/auth-dialog.js"],
     "author_cover_settings.html": ["/assets/cover-picker.js"],
     "author_import_chapters.html": ["/assets/chapter-import.js"],

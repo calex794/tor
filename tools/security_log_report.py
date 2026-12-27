@@ -15,7 +15,8 @@ import sys
 from edge_log_window import MAX_LINE, MinuteWindow, summarize_edge
 
 FIELDS = {"ts", "ip", "method", "status", "route", "limiter", "rt"}
-ROUTES = {"other", "auth", "trap", "admin", "account", "reading", "discovery", "static", "monitoring"}
+ROUTES = {"other", "auth", "trap", "admin", "account", "reading", "discovery", "static",
+          "monitoring", "local_peer"}
 METHODS = {"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "other"}
 MAX_SOURCES = 4096
 

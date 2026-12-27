@@ -44,6 +44,8 @@ async function runCase(options = {}) {
     }
   }
   const article = new Element("article");
+  article.after = node => { events.after = node; };
+  article.querySelectorAll = () => [];
   const comments = new Element("section");
   article.closest = () => options.comments ? { querySelector: () => comments } : null;
   article.dataset = {
@@ -361,4 +363,22 @@ test("DROP-06b: 50,000 astral symbols preserve UTF-16 progress offsets", async (
   assert.equal(result.failed, false);
   assert.equal(result.article.textContent.length, 100000);
   assert.equal(result.article.dataset.freeProgressVersion, "201");
+});
+
+test("account S3: completion follows verified text and keeps the original CAS revision", async () => {
+  const options = {csrf:"a".repeat(43), dataset:{freePrivateRevision:"19"}};
+  const result = await runCase(options);
+  assert.equal(result.failed, false);
+  assert.equal(result.article.children.some(node => node.tag === "form"), false);
+  assert.equal(result.after.className, "reader-complete");
+  const [form] = result.after.children;
+  assert.equal(form.action, "/read/101/complete");
+  assert.equal(form.children.find(node => node.name === "expected_revision").value, "19");
+  assert.equal(form.children.find(node => node.name === "version_id").value, "201");
+  assert.equal(form.children.find(node => node.name === "block_index").value, "2");
+  assert(!result.requests.some(request => request.url.includes("/complete")));
+  assert.equal((await runCase({...options, received:Buffer.from("invalid")})).after, undefined);
+  assert.equal((await runCase({...options, dataset:{
+    ...options.dataset, freePrivateCompleted:"true"
+  }})).after, undefined);
 });

@@ -16,6 +16,7 @@ mod creators;
 pub use creators::creator_follows;
 mod referrals;
 mod session_security;
+mod surprise_assets;
 #[allow(unused_imports)] // Old public renderer remains available for existing callers.
 pub use account::{
     account_error_page, account_navigation, account_resume_cards, account_workspace, login_form,
@@ -31,6 +32,7 @@ mod reader_free;
 mod reader_free_comments;
 mod reader_free_issues;
 mod reader_guest;
+pub(crate) mod reader_shell;
 pub use reader_free::{reader_with_login_link, reader_with_public_discussions};
 pub(crate) use reader_free::{reader_with_public_transport, FreeReaderTransport};
 pub(crate) use reader_guest::guest_chapter;
@@ -91,24 +93,15 @@ pub(crate) fn layout_with_seo(
     content: &str,
     seo_markup: &str,
 ) -> Html<String> {
-    let mut html = include_str!("../templates/layout.html")
+    let html = include_str!("../templates/layout.html")
         .replace("<!--PAGE_TITLE-->", &escape_html(title))
         .replace("<!--PAGE_DESCRIPTION-->", &escape_html(description))
         .replace("<!--PAGE_SEO_HEAD-->", seo_markup)
         .replace("<!--PAGE_CONTENT-->", content);
-    if crate::auth::surprise_http::enabled() {
-        html = html
-            .replace(
-                "</head>",
-                "<link rel=\"stylesheet\" href=\"/assets/surprise.css\">\n</head>",
-            )
-            .replace(
-                "</body>",
-                "<script src=\"/assets/surprise.js\" defer></script>\n</body>",
-            );
-    }
+    let html = surprise_assets::with_surprise_assets(html);
     Html(site_theme::render(crate::header_nav::render(html)))
 }
+
 /// The S0 demo and the PostgreSQL book view share exactly one page shell.
 pub fn book_detail(book: &PublicBookCard) -> Html<String> {
     book_detail_body(book, None, None, false, None, false)
@@ -453,15 +446,14 @@ pub(crate) mod site_theme;
 pub async fn newboo_stylesheet() -> impl IntoResponse {
     appearance::newboo_stylesheet().await
 }
-pub async fn appearance_script() -> impl IntoResponse {
-    appearance::appearance_script().await
+pub async fn appearance_script(query: axum::extract::RawQuery) -> impl IntoResponse {
+    appearance::appearance_script(query).await
 }
 
 pub async fn home_order_script() -> impl IntoResponse {
     appearance::home_order_script().await
 }
 
-/// Public free-reader display settings only.
 mod free_s3_assets;
 pub async fn free_s3_progress_script() -> impl IntoResponse {
     free_s3_assets::free_s3_progress_script().await
@@ -481,9 +473,7 @@ pub async fn free_reader_script() -> impl IntoResponse {
         ],
         {
             static JS: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
-                let mut js = String::from(include_str!("../assets/newboo-free-reader.js"));
-                js.push('\n');
-                js.push_str(include_str!("../assets/newboo-free-progress.js"));
+                let mut js = String::from(include_str!("../assets/newboo-free-progress.js"));
                 js.push('\n');
                 reader_toc_assets::append(&mut js, include_str!("../assets/newboo-free-toc.js"));
                 js.push('\n');

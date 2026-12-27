@@ -266,7 +266,8 @@ async function testViewport(browser, buyer, viewport) {
     const progressPath = "/api/v1/me/progress/purchased?chapter_id=" + chapter.id +
       "&purchase_id=" + purchase + "&version_id=" + chapter.version;
     await page.goto(SITE + readerPath);
-    await page.getByRole("button", { name: "Сохранить после фрагмента 1" }).click();
+    await page.locator("#p-1").click();
+    await page.getByRole("button", { name: "Сохранить место здесь" }).click();
     await page.getByText("Место сохранено.", { exact: true }).waitFor();
     const savedResponse = await context.request.get(SITE + progressPath);
     assert.equal(savedResponse.status(), 200);

@@ -64,6 +64,8 @@ def cases(edge):
                             urt=duration, **{"class": cls})
         yield event(True, 55, **{"class": "crawler_claimed"})
         yield event(True, 55, **{"class": "monitoring"})
+        yield event(True, 55, **{"class": "ai_crawler_claimed"})
+        yield event(True, 55, **{"class": "local_peer"})
         yield event(True, 55, allowed="0", **{"class": "monitoring"})
         yield event(True, 55, allowed="0")
         yield b'{"class":"unmatched",' + event(True, 58)[1:]
@@ -76,6 +78,7 @@ def cases(edge):
     else:
         yield event(False, 56, route="trap", ip="2001:db8::17")
         yield event(False, 56, 404, route="monitoring", ip="192.0.2.42")
+        yield event(False, 56, route="local_peer", ip="192.0.2.43")
         yield event(False, 55, 403, ip="::ffff:192.0.2.1")
         yield event(False, 55, ip="fe80::17%eth0")
         yield event(False, 55, rt="3600.1")
