@@ -1,10 +1,8 @@
 //! Shared account workspace; feature pages supply only their own content.
-use super::escape_html;
-
 /// Shared, accessible account navigation for the overview and notification pages.
-pub fn account_navigation(active: &str, csrf: &str) -> String {
-    let mut navigation = include_str!("../../../templates/account_nav.html")
-        .replace("<!--CSRF_TOKEN-->", &escape_html(csrf));
+pub fn account_navigation(active: &str, _csrf: &str) -> String {
+    // Logout belongs to the signed-in global header, not section navigation.
+    let mut navigation = include_str!("../../../templates/account_nav.html").to_owned();
     // The creation page itself is only rendered after a verified grant.
     if active != "/me/books/new" && !crate::header_nav::can_create_books() {
         navigation = navigation.replace(
@@ -111,7 +109,8 @@ mod tests {
             assert_eq!(html.matches("class=\"account-main\"").count(), 1);
             assert_eq!(html.matches("aria-current=").count(), 1);
             assert!(html.contains(&format!("href=\"{target}\" aria-current=")));
-            assert!(html.contains("value=\"&lt;csrf&gt;\""));
+            assert!(!html.contains("action=\"/logout\""));
+            assert!(!html.contains("class=\"account-sidebar__logout\""));
             assert!(!html.contains("href=\"/odmen"));
         }
         assert!(account_navigation("/me/rankings", "")
