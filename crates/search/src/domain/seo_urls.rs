@@ -71,7 +71,20 @@ pub enum CatalogTopicKind {
     Fandom,
 }
 
+pub const TOPIC_MIN_PUBLISHED_BOOKS: usize = 5;
+pub const TOPIC_FIRST_PAGE_SIZE: usize = 20;
+pub const TOPIC_SITEMAP_LIMIT: usize = 1_000;
+
 impl CatalogTopicKind {
+    pub fn parse(key: &str) -> Option<Self> {
+        match key {
+            "genre" => Some(Self::Genre),
+            "tag" => Some(Self::Tag),
+            "fandom" => Some(Self::Fandom),
+            _ => None,
+        }
+    }
+
     pub const fn key(self) -> &'static str {
         match self {
             Self::Genre => "genre",

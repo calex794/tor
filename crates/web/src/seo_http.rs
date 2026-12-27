@@ -10,6 +10,7 @@ pub mod chapter_refresh;
 #[cfg(feature = "s3-free")]
 pub mod chapter_runtime;
 pub mod chapter_sitemap;
+mod topic_sitemap;
 pub(crate) mod reader_activity;
 pub mod runtime_policy;
 
@@ -148,12 +149,20 @@ pub(super) async fn sitemap_xml(
             return auth_cookies::private_response(StatusCode::SERVICE_UNAVAILABLE, &[]);
         };
         return match map.prepare_index(search, parts).await {
-            Ok(xml) => xml_response(xml),
+            Ok(xml) => xml_response(topic_sitemap::append_index(
+                xml,
+                catalog_topic_origin().as_ref(),
+            )),
             Err(_) => auth_cookies::private_response(StatusCode::SERVICE_UNAVAILABLE, &[]),
         };
     }
-    xml_response(xml_for_index(&base_url(&origin), parts, 0))
+    xml_response(topic_sitemap::append_index(
+        xml_for_index(&base_url(&origin), parts, 0),
+        catalog_topic_origin().as_ref(),
+    ))
 }
+
+pub(super) use topic_sitemap::sitemap_topics;
 
 pub(super) async fn sitemap_books(
     State(state): State<AppState>,

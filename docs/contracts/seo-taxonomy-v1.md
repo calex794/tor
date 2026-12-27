@@ -22,11 +22,14 @@ taxonomy storage, migration, collector, edge path or crawler exemption.
   a released chapter; no paid body is exposed. Lowered availability disables
   indexability on the next render. No extra DB queries are added.
 
-First slice uses existing internal links for discovery. Do not claim taxonomy
-sitemap or per-topic external-search metrics yet: the existing sitemap and
-provider URL allowlist deliberately accept only their prior canonical paths.
-A bounded sitemap and explicit provider ingestion/reporting extension are
-separate reviewed changes; never admit arbitrary query strings to analytics.
+The sitemap index includes three independently bounded topic shards only while
+both book SEO and taxonomy SEO are active. Each shard checks up to 1,000 candidate
+labels ordered by reference count then name, and rechecks the first 20 anonymous
+BASIC books and released chapter evidence in a single bounded metadata query.
+This is deliberately initial coverage, not an assertion that all topics are
+included. A timeout is HTTP 503; no stale map or private chapter text is served.
+Per-topic external-search metrics still require a separately reviewed provider
+allowlist and storage migration; never admit arbitrary query strings to analytics.
 
 Acceptance: domain canonicalization/negative cases; metadata tests for each
 kind, activation/anonymous/threshold boundaries; existing isolated PG HTTP
