@@ -17,8 +17,10 @@ disaster-recovery paths do not install it. No extra sudo rule or root download.
 - Once the independent repository is approved, capture changed application
   configuration (including S3 origin and credentials) and refresh the
   configuration snapshot daily. Stream an encrypted restic logical PostgreSQL
-  snapshot daily; retry failures on the next timer. No plaintext temporary
-  archives or secret values in journal output. Retain all snapshots: no
+  snapshot daily; retry failures on the next timer. The pg_dump subprocess
+  runs with an empty inherited environment (only fixed PATH and locale), not
+  the restic/S3 credentials. No plaintext temporary archives or secret values
+  in journal output. Retain all snapshots: no
   automatic forget, prune, deletion or provider changes.
 - Existing manual backup timer is not silently overwritten or duplicated.
   The new schedule uses the same lock as the manual PG backup. Backup

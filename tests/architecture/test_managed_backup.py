@@ -78,6 +78,42 @@ class ManagedBackup(unittest.TestCase):
             backup.prepare_tools()
             command.assert_not_called()
 
+    def test_backup_config_first_then_pg_and_no_duplicate_hourly_dump(self):
+        calls = []
+        states = []
+        initial = {}
+        # The real database, filesystem and object provider are never contacted.
+        def invoke(args, **kw):
+            calls.append(args)
+            self.assertNotIn("fixture", args)
+            return b""
+        with patch.object(backup, "approved_environment",
+                          return_value=({"AWS_SECRET_ACCESS_KEY": "fixture"}, "approved")), \
+             patch.object(backup, "check_restic"), \
+             patch.object(backup, "configuration_archive", return_value=b"synthetic config"), \
+             patch.object(backup, "state_read", side_effect=lambda: dict(states[-1] if states else initial)), \
+             patch.object(backup, "state_write", side_effect=lambda state: states.append(dict(state))), \
+             patch.object(backup, "call", side_effect=invoke), \
+             patch.object(backup.os, "open", return_value=1), \
+             patch.object(backup.os, "fstat") as stat, \
+             patch.object(backup.os, "close"), \
+             patch.object(backup.fcntl, "flock"), \
+             patch.object(backup.time, "time", return_value=100000):
+            stat.return_value.st_mode = 0o100600
+            stat.return_value.st_uid = stat.return_value.st_gid = 0
+            stat.return_value.st_nlink = 1
+            backup.backup()
+            self.assertEqual(len(states), 2)
+            self.assertEqual(states[-1]["postgres_at"], 100000)
+            pg = next(args for args in calls if "--stdin-from-command" in args)
+            self.assertEqual(pg[pg.index("--") + 1:pg.index("--") + 3], ["/usr/bin/env", "-i"])
+            self.assertLess(next(i for i, args in enumerate(calls) if "tor-config.tar" in args),
+                            next(i for i, args in enumerate(calls) if "tor-pg18.dump" in args))
+            calls.clear()
+            backup.backup()
+            self.assertEqual(calls, [["restic", "snapshots", "--json"]])
+            self.assertEqual(len(states), 2)
+
     def test_units_do_not_gate_application_or_activate_wal(self):
         source = (ROOT / "ops/go-live-postgres-vps.sh").read_text()
         hook = source.split("# TOR_MANAGED_BACKUP_AUTO_BEGIN", 1)[1].split(

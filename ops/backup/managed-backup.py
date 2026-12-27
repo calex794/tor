@@ -219,7 +219,9 @@ def backup():
             call(["pg_isready", "-q", "-h", "/var/run/postgresql", "-p", "5432", "-d", "tor"],
                  label="postgres_not_ready")
             call(["restic", "backup", "--stdin-from-command", "--stdin-filename", "tor-pg18.dump",
-                  "--tag", "tor-pg18", "--", "runuser", "-u", "postgres", "--",
+                  "--tag", "tor-pg18", "--", "/usr/bin/env", "-i",
+                  "PATH=/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL=C",
+                  "/usr/sbin/runuser", "-u", "postgres", "--",
                   "/usr/lib/postgresql/18/bin/pg_dump", "--host=/var/run/postgresql",
                   "--port=5432", "--username=postgres", "--dbname=tor", "--format=custom",
                   "--no-owner", "--no-acl"], env=env, timeout=5400, label="postgres_backup_failed")
