@@ -363,6 +363,7 @@ async function readyCover(page, bookId, viewport, scheme) {
         await page.getByRole('button', { name: 'Создать учётную запись' }).click();
         await page.waitForURL('**/me');
         await setFixtureDisplayName(page, 'Автор обложки ' + viewport + scheme);
+        require('./book_creation_permission_ci.cjs').grantBookCreationForIsolatedCi('cover.browser.' + viewport + '.' + scheme + '@example.test');
 
         const accountNav = await openAccountNavigation(page);
         await accountNav.locator('summary').filter({ hasText: /^Книги и авторство$/ }).click();

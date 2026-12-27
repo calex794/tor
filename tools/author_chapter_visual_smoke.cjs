@@ -505,6 +505,7 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       await page.getByRole('button', { name: 'Создать учётную запись' }).click();
       await page.waitForURL('**/me');
       await setFixtureDisplayName(page, 'Автор ' + viewport);
+      require('./book_creation_permission_ci.cjs').grantBookCreationForIsolatedCi('author.chapter.' + viewport + '@example.test');
       await page.goto(base + '/me/settings');
       const authorPriceForm = page.locator('form[action="/me/settings/chapter-price"]');
       await authorPriceForm.locator('[name="price_pc"]').fill('1,25');

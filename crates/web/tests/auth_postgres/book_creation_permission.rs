@@ -1,0 +1,139 @@
+//! Creation permission: real live administrator POST, same-session grant/revoke.
+use super::*;
+use tor_accounts::services::security::{generate_session_token, session_token_digest};
+
+async fn change(
+    app: &Router,
+    cookies: &str,
+    target: i64,
+    csrf: &str,
+    expected: bool,
+    enabled: bool,
+    origin: &str,
+) -> Response {
+    let checked = if enabled { "&enabled=1" } else { "" };
+    let form = format!("user_id={target}&expected={expected}&csrf_token={csrf}{checked}");
+    send(app, request("POST", "/odmen/users", &form, cookies, origin)).await
+}
+
+pub(super) async fn grant_and_verify(
+    app: &Router,
+    lookup: &PgAccounts,
+    session: &str,
+    private_html: &str,
+) {
+    let pool = lookup.pool();
+    let user_digest = session_token_digest(session.split_once('=').unwrap().1);
+    let target = lookup.active_session_user(&user_digest).await.unwrap().unwrap();
+    assert!(!private_html.contains(r#"href="/me/books/new""#));
+    assert!(!lookup.book_creation_allowed(target).await.unwrap());
+    let user_page = send(app, request("GET", "/me/books/new", "", session, ORIGIN)).await;
+    assert_eq!(user_page.status(), StatusCode::FORBIDDEN);
+    let user_page = send(app, request("GET", "/me/books", "", session, ORIGIN)).await;
+    let user_csrf_cookie = cookie(&user_page, "tor-dev-csrf=");
+    let user_csrf = user_csrf_cookie.split_once('=').unwrap().1;
+    let user_cookies = format!("{session}; {user_csrf_cookie}");
+    let form = format!(
+        "title=Denied+draft&target_language=ru&command_key={}&csrf_token={user_csrf}",
+        "a".repeat(43)
+    );
+    let response = send(app, request("POST", "/me/books", &form, &user_cookies, ORIGIN)).await;
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    let metadata = format!("url=https%3A%2F%2Ftl.rulate.ru%2Fbook%2F123&csrf_token={user_csrf}");
+    let denied = send(
+        app,
+        request("POST", "/me/books/metadata-preview", &metadata, &user_cookies, ORIGIN),
+    )
+    .await;
+    assert_eq!(denied.status(), StatusCode::FORBIDDEN);
+    assert_eq!(
+        change(app, &user_cookies, target, user_csrf, false, true, ORIGIN)
+            .await
+            .status(),
+        StatusCode::FORBIDDEN
+    );
+
+    let admin_token = generate_session_token();
+    let admin_digest = session_token_digest(&admin_token);
+    let admin: i64 = sqlx::query_scalar(
+        "INSERT INTO users(email_normalized,display_name,password_hash)
+         VALUES($1,'Creation permission administrator','$argon2id$test') RETURNING id",
+    )
+    .bind(format!("creation-admin-{target}@example.test"))
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO account_roles(user_id,role,is_active) VALUES($1,'administrator',true)",
+    )
+    .bind(admin)
+    .execute(pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO sessions(user_id,token_hash,expires_at)
+         VALUES($1,$2,now()+INTERVAL '1 hour')",
+    )
+    .bind(admin)
+    .bind(admin_digest.as_slice())
+    .execute(pool)
+    .await
+    .unwrap();
+    let admin_session = format!("tor-dev-session={admin_token}");
+    assert!(lookup.book_creation_allowed(admin).await.unwrap());
+    let page = send(
+        app,
+        request("GET", &format!("/odmen/users?q={target}"), "", &admin_session, ORIGIN),
+    )
+    .await;
+    assert_eq!(page.status(), StatusCode::OK);
+    let csrf_cookie = cookie(&page, "tor-dev-csrf=");
+    let html = body_of(page).await;
+    assert!(html.contains("Разрешить создание книг"));
+    assert!(!html.contains(r#"name="enabled" value="1" checked"#));
+    let csrf = csrf_token(&html);
+    let admin_cookies = format!("{admin_session}; {csrf_cookie}");
+    assert_eq!(
+        change(app, &admin_cookies, target, csrf, false, true, "https://evil.example")
+            .await
+            .status(),
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        change(app, &admin_cookies, target, csrf, false, true, ORIGIN)
+            .await
+            .status(),
+        StatusCode::SEE_OTHER
+    );
+    assert!(lookup.book_creation_allowed(target).await.unwrap());
+    assert_eq!(
+        send(app, request("GET", "/me/books/new", "", session, ORIGIN)).await.status(),
+        StatusCode::OK
+    );
+    assert_eq!(
+        change(app, &admin_cookies, target, csrf, true, false, ORIGIN)
+            .await
+            .status(),
+        StatusCode::SEE_OTHER
+    );
+    assert_eq!(
+        send(app, request("POST", "/me/books", &form, &user_cookies, ORIGIN)).await.status(),
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        change(app, &admin_cookies, target, csrf, false, true, ORIGIN)
+            .await
+            .status(),
+        StatusCode::SEE_OTHER
+    );
+    let audit: Vec<bool> = sqlx::query_scalar(
+        "SELECT enabled FROM account_book_creation_events
+         WHERE user_id=$1 AND changed_by=$2 ORDER BY id",
+    )
+    .bind(target)
+    .bind(admin)
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    assert_eq!(audit, vec![true, false, true]);
+}

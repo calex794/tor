@@ -11,10 +11,11 @@ use tor_books::{
 
 async fn user_session(pool: &PgPool, label: &str, marker: u128) -> (i64, [u8; 32]) {
     let user: i64 = sqlx::query_scalar(
-        "INSERT INTO users(email_normalized,display_name,password_hash)
-         VALUES($1,'ENOT price fixture','$argon2id$test') RETURNING id",
+        "INSERT INTO users(email_normalized,display_name,password_hash,can_create_books)
+         VALUES($1,'ENOT price fixture','$argon2id$test',$2) RETURNING id",
     )
     .bind(format!("enot-price-{label}-{marker}@example.test"))
+    .bind(label == "owner")
     .fetch_one(pool)
     .await
     .unwrap();
