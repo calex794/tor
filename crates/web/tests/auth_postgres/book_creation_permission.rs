@@ -3,7 +3,9 @@
 mod book_creation_fixture;
 use super::*;
 use std::num::NonZeroU32;
-use tor_accounts::services::security::{generate_session_token, hash_password, session_token_digest};
+use tor_accounts::services::security::{
+    generate_session_token, hash_password, session_token_digest,
+};
 
 async fn change(
     app: &Router,
