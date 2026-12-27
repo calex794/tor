@@ -106,6 +106,10 @@ pub(super) fn registration_page(
     let (template, opening) = templates;
     let mut html = author_pages::new_book(csrf, key, teams);
     html.0 = html.0.replace(
+        "<!--BOOK_METADATA_IMPORT-->",
+        super::book_metadata_import::panel(),
+    );
+    html.0 = html.0.replace(
         "<!--AUTHOR_DEFAULT_CHAPTER_PRICE-->",
         &crate::pc_amount::amount(author_price_minor),
     );

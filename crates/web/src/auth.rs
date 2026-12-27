@@ -53,6 +53,7 @@ mod book_description;
 mod book_follow_actions;
 mod book_lifecycle;
 mod book_likes;
+pub(crate) mod book_metadata_import;
 mod book_ordinary_deletion;
 mod book_origin_metadata;
 mod book_ownership_finance;
@@ -143,11 +144,6 @@ mod free_author;
 pub(crate) use free_author::{
     router_with_free_author, router_with_paid_and_free_author, router_with_paid_reader_free_author,
 };
-
-type AuthorPublishers = (
-    Option<Arc<dyn author_chapter_http::PaidChapterPublisher>>,
-    Option<Arc<dyn author_chapter_http::FreeChapterPublisher>>,
-);
 
 fn router_inner(
     accounts: PgAccounts,
@@ -402,9 +398,15 @@ fn router_inner(
         )
         .route(
             "/me/books",
-            get(layer_routes::author_books).post(create_book),
+            get(layer_routes::author_books)
+                .post(create_book)
+                .layer(DefaultBodyLimit::max(256 * 1024)),
         )
         .route("/me/books/new", get(book_registration_http::new_page))
+        .route(
+            "/me/books/metadata-preview",
+            post(book_metadata_import::preview),
+        )
         .route(
             "/me/books/title-suggestions",
             get(book_title_suggestions::find),
@@ -518,10 +520,9 @@ async fn cover_settings(
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
     };
     let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
-    let mut response = private_response(
-        author_chapter_pages::cover_settings(&book, &csrf, latest.as_deref(), current),
-        &cookies,
-    );
+    let page = author_chapter_pages::cover_settings(&book, &csrf, latest.as_deref(), current);
+    let page = book_metadata_import::cover::settings(page, &state, (actor, id), &csrf).await;
+    let mut response = private_response(page, &cookies);
     response.headers_mut().insert(
         "content-security-policy",
         HeaderValue::from_static(

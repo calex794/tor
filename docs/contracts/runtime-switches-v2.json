@@ -62,6 +62,10 @@
       "disposition": "retire_after_migration",
       "reason": "Explicit data-changing placement cutover, requiring reader, verified worker and schema. Keep independent stop until migration acceptance."
     },
+    "TOR_BOOK_METADATA_IMPORT_ENABLED": {
+      "disposition": "retain",
+      "reason": "Default-on authenticated single-card Rulate metadata and saved-source cover import, only on explicit user action; no chapter crawling or automatic creation. Retain explicit 0 as emergency stop."
+    },
     "TOR_RECOMMENDATIONS_ENABLED": {
       "disposition": "retain",
       "reason": "Existing default-on catalogue recommendation surface; explicit 0 remains an emergency stop."
