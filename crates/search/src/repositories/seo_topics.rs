@@ -56,7 +56,11 @@ impl PgSearch {
              WHERE live.published >= $2
              ORDER BY f.name"
         );
-        let mut tx = self.pool.begin().await.map_err(|_| SearchError::Unavailable)?;
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|_| SearchError::Unavailable)?;
         sqlx::query("SET TRANSACTION READ ONLY")
             .execute(&mut *tx)
             .await
