@@ -2,7 +2,6 @@
 use super::{escape_html, layout_with_seo, layout_with_support_widget, seo_head};
 use axum::response::Html;
 use std::{collections::HashSet, fmt::Write};
-use tor_search::domain::seo_urls::encode_catalog_component as encode_search_term;
 use tor_search::domain::{
     catalog_age::{CatalogAge, CatalogAgeAccess},
     catalog_card::CatalogCardMeta,
@@ -258,6 +257,10 @@ pub fn catalog(books: &[PublicBookCard]) -> Html<String> {
     )
 }
 
+pub(super) fn encode_search_term(value: &str) -> String {
+    tor_search::domain::seo_urls::encode_catalog_component(value)
+}
+
 /// Presentation-only query state; rendering never makes independent PG reads.
 pub struct CatalogPageQuery<'a> {
     pub query: &'a str,
@@ -290,7 +293,8 @@ pub fn catalog_search_with_covers(
 ) -> Html<String> {
     catalog_search_observed(books, request, covers, None, CatalogDisplay::default())
 }
-pub fn catalog_search_observed(
+#[cfg(test)]
+fn catalog_search_observed(
     books: &[PublicBookCard],
     request: CatalogPageQuery<'_>,
     covers: &HashSet<u64>,
