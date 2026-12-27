@@ -49,6 +49,15 @@ fn indexing_active() -> bool {
         && trusted_origin().is_some()
 }
 
+/// A separate operator opt-in, layered on top of existing public book SEO.
+pub(super) fn catalog_topic_origin() -> Option<TrustedSeoOrigin> {
+    if indexing_active() && std::env::var("TOR_SEO_TAXONOMY_ENABLED").as_deref() == Ok("1") {
+        trusted_origin()
+    } else {
+        None
+    }
+}
+
 fn base_url(origin: &TrustedSeoOrigin) -> String {
     let book = BookUrl::from_id(1).expect("constant positive book id");
     origin
