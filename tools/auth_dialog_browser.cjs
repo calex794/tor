@@ -47,7 +47,7 @@ async function assertMobileHeader(page, member, label) {
     const trigger = page.locator('.site-mobile-menu__trigger');
     await trigger.click();
     assert.equal(await page.locator('.site-mobile-nav a[href="/me/books"]').isVisible(), member);
-    assert.equal(await page.locator('.site-mobile-nav a[href="/me/books/new"]').isVisible(), member);
+    assert.equal(await page.locator('.site-mobile-nav a[href="/me/books/new"]').count(), 0);
     assert.equal(await page.locator('.site-mobile-nav form[action="/logout"] button').isVisible(), member);
     assert.equal(await page.locator('.site-mobile-nav a[href="/login"]').isVisible(), !member);
     await trigger.click();
@@ -67,7 +67,8 @@ async function assertAccountDropdown(page, label) {
   assert.ok(await menu.isHidden(), label + ': closed by default');
   await trigger.click();
   await menu.waitFor({state:'visible'});
-  for (const href of ['/me', '/me/library', '/me/books', '/me/books/new', '/me/settings']) {
+  assert.equal(await menu.locator('a[href="/me/books/new"]').count(), 0);
+  for (const href of ['/me', '/me/library', '/me/books', '/me/settings']) {
     assert.ok(await menu.locator('a[href="' + href + '"]').isVisible(), label + ': missing ' + href);
   }
   assert.ok(await menu.locator('form[method="post"][action="/logout"] button').isVisible());
