@@ -52,14 +52,14 @@ pub(super) fn description(region: &str) -> Result<Option<String>, MetadataError>
     let mut skip: Option<(&str, usize)> = None;
     while let Some(token) = scanner.next()? {
         if let Some((name, depth)) = skip {
-            if let Token::Tag(tag) = token {
-                if tag.is(name) {
-                    if tag.closing && depth == 1 {
-                        skip = None;
-                        output.separator(3);
-                    } else {
-                        skip = Some((name, if tag.closing { depth - 1 } else { depth + 1 }));
-                    }
+            if let Token::Tag(tag) = token
+                && tag.is(name)
+            {
+                if tag.closing && depth == 1 {
+                    skip = None;
+                    output.separator(3);
+                } else {
+                    skip = Some((name, if tag.closing { depth - 1 } else { depth + 1 }));
                 }
             }
             continue;

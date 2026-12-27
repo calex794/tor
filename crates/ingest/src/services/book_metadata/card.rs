@@ -71,10 +71,10 @@ fn parse_taxonomy(region: &str) -> Result<Taxonomy, MetadataError> {
                     if active.is_some() {
                         return Err(MetadataError::InvalidCard);
                     }
-                    if tag.has_class("badge") {
-                        if let Some(kind) = tag.attr("href").and_then(taxonomy_kind) {
-                            active = Some((kind, Text::default()));
-                        }
+                    if tag.has_class("badge")
+                        && let Some(kind) = tag.attr("href").and_then(taxonomy_kind)
+                    {
+                        active = Some((kind, Text::default()));
                     }
                 }
             }

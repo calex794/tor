@@ -162,6 +162,7 @@ COVER_BROWSER_ENV = (
     "        TOR_COVER_S3_BUCKET: tor-private-cover-ci\n"
     "        TOR_COVER_EXPECT_LOSSY_WEBP: '1'\n"
     "        TOR_AUTH_ENABLED: '1'\n"
+    "        TOR_BOOK_METADATA_IMPORT_ENABLED: '1'\n"
     "        TOR_PUBLIC_ORIGIN: http://127.0.0.1:3098\n"
     "        TOR_LISTEN_ADDR: 127.0.0.1:3098\n"
     "        DATABASE_URL: ${{ env.APP_URL }}\n"

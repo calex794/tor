@@ -10,10 +10,10 @@ use tor_ingest::services::book_metadata::RulateBookRef;
 fn source_refs<'a>(links: impl IntoIterator<Item = &'a str>) -> Vec<RulateBookRef> {
     let mut result = Vec::new();
     for link in links {
-        if let Ok(book) = RulateBookRef::parse(link) {
-            if !result.contains(&book) {
-                result.push(book);
-            }
+        if let Ok(book) = RulateBookRef::parse(link)
+            && !result.contains(&book)
+        {
+            result.push(book);
         }
     }
     result
