@@ -176,7 +176,9 @@ def signed_releases(root):
                     "ops/security/provision-receiver.py", "ops/security/install-release.py",
                     "ops/security/prepare-rust-metrics.py", "ops/security/rust-metrics.py",
                     "ops/security/tor-rust-metrics.service", "ops/security/tor-rust-metrics.timer",
-                    "ops/release-retention.py"):
+                    "ops/release-retention.py",
+                    "ops/backup/provision.py",
+                    *(f"ops/backup/{name}" for name in bundle.MANAGED_BACKUP_FILES)):
             target = repo / rel
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(ROOT / rel, target)

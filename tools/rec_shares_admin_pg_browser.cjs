@@ -84,6 +84,7 @@ async function submit(page, button) {
       ['/odmen', '/odmen', 'landing'],
       ['/odmen/security/sessions', '/odmen/security/sessions', 'sessions'],
       ['/odmen/finance/refunds', '/odmen/finance/refunds', 'refunds'],
+      ['/odmen/users', '/odmen/users', 'users'],
       [PAGE, PAGE, 'recommendations'],
     ]) {
       await privateResponse(await page.goto(base + route));
@@ -164,7 +165,23 @@ async function submit(page, button) {
             const group=groups.nth(i);
             const open=await group.evaluate(node => node.open);
             initiallyOpen.push(open);
-            if (!open) await group.locator('summary').click();
+            if (!open) {
+              const summary = group.locator('summary');
+              assert.ok(await summary.isVisible(), name + ': missing disclosure');
+              // Native keyboard activation avoids unstable scroll positioning in
+              // the sticky desktop menu during the all-groups geometry sweep.
+              // Keep a representative real pointer interaction as well.
+              if (width === 1440 && scheme === 'light' && i === 0) {
+                await page.evaluate(() => {
+                  window.scrollTo({top: 0, behavior: 'instant'});
+                  document.querySelector('.admin-shell__nav').scrollTop = 0;
+                });
+                await summary.click();
+              } else {
+                await summary.press('Enter');
+              }
+              assert.ok(await group.evaluate(node => node.open), name + ': disclosure did not open');
+            }
             assert.ok(await group.locator('a').first().isVisible(), name + ': collapsed section cannot open');
           }
           const metrics = await nav.evaluate(node => {
@@ -191,7 +208,11 @@ async function submit(page, button) {
               name + ': desktop sidebar overlaps the work area ' + JSON.stringify(metrics));
           }
           for (let i=0; i<initiallyOpen.length; i++) {
-            if (!initiallyOpen[i]) await groups.nth(i).locator('summary').click();
+            if (!initiallyOpen[i]) {
+              const group = groups.nth(i);
+              await group.locator('summary').press('Enter');
+              assert.ok(!(await group.evaluate(node => node.open)), name + ': disclosure did not close');
+            }
           }
           assert.ok(await nav.locator('[aria-current]').isVisible(), name + ': active destination must stay visible');
           if (compact) {
