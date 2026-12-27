@@ -144,7 +144,10 @@ async fn s019_multiple_links_are_atomic_across_languages() {
         Err(AuthorError::Conflict),
         "the same work cannot be registered in a different translation language"
     );
-    assert!(repo.registration_source_exists(&rulate_alternate).await.unwrap());
+    assert!(repo
+        .registration_source_exists(&rulate_alternate)
+        .await
+        .unwrap());
 
     let same_title = request(
         owner,
