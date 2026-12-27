@@ -406,6 +406,7 @@ async function draftBook(page, viewport) {
   await page.getByLabel('Повторите пароль', { exact: true }).fill(await page.getByLabel('Пароль (8–128 символов)', { exact: true }).inputValue());
   await page.getByRole('button', { name: 'Создать учётную запись' }).click();
   await page.waitForURL('**/me');
+  require('./book_creation_permission_ci.cjs').grantBookCreationForIsolatedCi('f03.browser.' + viewport + '@example.test');
 
   await page.goto(base + '/me/books/new');
   await page.getByLabel('Название книги').fill(title);

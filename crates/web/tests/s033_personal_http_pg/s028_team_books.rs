@@ -1,6 +1,5 @@
 //! S028 Team Book link and member removal HTTP coverage on disposable PostgreSQL.
-#[path = "../support/book_creation_fixture.rs"]
-mod book_creation_fixture;
+use super::book_creation_fixture;
 use super::{body, cookie, csrf_from_page, send, signup, ORIGIN};
 use axum::http::{header, StatusCode};
 use std::time::{SystemTime, UNIX_EPOCH};
