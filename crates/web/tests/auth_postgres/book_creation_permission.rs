@@ -1,6 +1,9 @@
 //! Creation permission: real live administrator POST, same-session grant/revoke.
+#[path = "../support/book_creation_fixture.rs"]
+mod book_creation_fixture;
 use super::*;
-use tor_accounts::services::security::{generate_session_token, session_token_digest};
+use std::num::NonZeroU32;
+use tor_accounts::services::security::{generate_session_token, hash_password, session_token_digest};
 
 async fn change(
     app: &Router,
@@ -22,7 +25,7 @@ pub(super) async fn grant_and_verify(
     session: &str,
     private_html: &str,
 ) {
-    let pool = lookup.pool();
+    let url = std::env::var("TEST_DATABASE_URL").expect("disposable PostgreSQL");
     let user_digest = session_token_digest(session.split_once('=').unwrap().1);
     let target = lookup
         .active_session_user(&user_digest)
@@ -69,30 +72,23 @@ pub(super) async fn grant_and_verify(
 
     let admin_token = generate_session_token();
     let admin_digest = session_token_digest(&admin_token);
-    let admin: i64 = sqlx::query_scalar(
-        "INSERT INTO users(email_normalized,display_name,password_hash)
-         VALUES($1,'Creation permission administrator','$argon2id$test') RETURNING id",
-    )
-    .bind(format!("creation-admin-{target}@example.test"))
-    .fetch_one(pool)
-    .await
-    .unwrap();
-    sqlx::query(
-        "INSERT INTO account_roles(user_id,role,is_active) VALUES($1,'administrator',true)",
-    )
-    .bind(admin)
-    .execute(pool)
-    .await
-    .unwrap();
-    sqlx::query(
-        "INSERT INTO sessions(user_id,token_hash,expires_at)
-         VALUES($1,$2,now()+INTERVAL '1 hour')",
-    )
-    .bind(admin)
-    .bind(admin_digest.as_slice())
-    .execute(pool)
-    .await
-    .unwrap();
+    let admin = lookup
+        .register_with_session(
+            &format!("creation-admin-{target}@example.test"),
+            "Creation permission administrator",
+            &hash_password("CreationPermissionFixture2026").unwrap(),
+            &admin_digest,
+            NonZeroU32::new(3600).unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        book_creation_fixture::sql(
+            &url,
+            &format!("INSERT INTO account_roles(user_id,role,is_active) VALUES({admin},'administrator',true) RETURNING user_id"),
+        ),
+        admin.to_string()
+    );
     let admin_session = format!("tor-dev-session={admin_token}");
     assert!(lookup.book_creation_allowed(admin).await.unwrap());
     let page = send(
@@ -161,14 +157,14 @@ pub(super) async fn grant_and_verify(
             .status(),
         StatusCode::SEE_OTHER
     );
-    let audit: Vec<bool> = sqlx::query_scalar(
-        "SELECT enabled FROM account_book_creation_events
-         WHERE user_id=$1 AND changed_by=$2 ORDER BY id",
-    )
-    .bind(target)
-    .bind(admin)
-    .fetch_all(pool)
-    .await
-    .unwrap();
-    assert_eq!(audit, vec![true, false, true]);
+    let audit = book_creation_fixture::sql(
+        &url,
+        &format!("SELECT string_agg(enabled::text, ',' ORDER BY id) FROM account_book_creation_events WHERE user_id={target} AND changed_by={admin}"),
+    );
+    assert_eq!(audit, "true,false,true");
+    // This isolated bootstrap must not affect later administrator fixtures.
+    book_creation_fixture::sql(
+        &url,
+        &format!("UPDATE account_roles SET is_active=false WHERE user_id={admin} AND role='administrator'"),
+    );
 }

@@ -1,4 +1,6 @@
 //! S023 HTTP -> private object store -> PostgreSQL queue -> worker regression.
+#[path = "support/book_creation_fixture.rs"]
+mod book_creation_fixture;
 use async_trait::async_trait;
 use axum::{
     body::{to_bytes, Body},
@@ -194,11 +196,13 @@ async fn s023_queue_http_worker_status_and_cancel_are_owner_scoped() {
         &"q".repeat(43),
     )
     .unwrap();
-    sqlx::query("UPDATE users SET can_create_books=true WHERE id=$1")
-        .bind(owner)
-        .execute(&pool)
-        .await
-        .unwrap();
+    assert_eq!(
+        book_creation_fixture::sql(
+            &url,
+            &format!("UPDATE users SET can_create_books=true WHERE id={owner} RETURNING id"),
+        ),
+        owner.to_string()
+    );
     let book_id = authoring.create_owned_book(owner, &book).await.unwrap();
     let store = MemoryStore::default();
     // Run the real late-bound Axum/RIL instrumentation around this queue.

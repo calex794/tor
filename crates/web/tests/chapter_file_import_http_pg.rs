@@ -1,4 +1,6 @@
 //! H-09/S023: real owner HTTP -> PostgreSQL file import, no background jobs.
+#[path = "support/book_creation_fixture.rs"]
+mod book_creation_fixture;
 use axum::{
     body::{to_bytes, Body},
     http::{header, Request, StatusCode},
@@ -107,11 +109,13 @@ async fn h_09_owner_preview_and_confirm_are_private_and_replay_safe() {
         &"a".repeat(43),
     )
     .unwrap();
-    sqlx::query("UPDATE users SET can_create_books=true WHERE id=$1")
-        .bind(owner)
-        .execute(&pool)
-        .await
-        .unwrap();
+    assert_eq!(
+        book_creation_fixture::sql(
+            &url,
+            &format!("UPDATE users SET can_create_books=true WHERE id={owner} RETURNING id"),
+        ),
+        owner.to_string()
+    );
     let id = author.create_owned_book(owner, &book).await.unwrap();
     let app = tor_web::router_with_postgres_reading_auth(
         catalog,
@@ -500,11 +504,13 @@ async fn h_09_cpu_import_keeps_http_responsive_under_pool_pressure() {
         &"a".repeat(43),
     )
     .unwrap();
-    sqlx::query("UPDATE users SET can_create_books=true WHERE id=$1")
-        .bind(owner)
-        .execute(&pool)
-        .await
-        .unwrap();
+    assert_eq!(
+        book_creation_fixture::sql(
+            &url,
+            &format!("UPDATE users SET can_create_books=true WHERE id={owner} RETURNING id"),
+        ),
+        owner.to_string()
+    );
     let book_id = author.create_owned_book(owner, &book).await.unwrap();
     let app = tor_web::router_with_postgres_reading_auth(
         catalog,

@@ -588,11 +588,13 @@ async fn moderator_can_hold_and_release_book_without_publication_or_admin_privil
         &"t".repeat(43),
     )
     .unwrap();
-    sqlx::query("UPDATE users SET can_create_books=true WHERE id=$1")
-        .bind(book_owner)
-        .execute(&pool)
-        .await
-        .unwrap();
+    assert_eq!(
+        pg(
+            &url,
+            &format!("UPDATE users SET can_create_books=true WHERE id={book_owner} RETURNING id"),
+        ),
+        book_owner.to_string()
+    );
     let fresh = author
         .create_owned_book(book_owner, &registration)
         .await
