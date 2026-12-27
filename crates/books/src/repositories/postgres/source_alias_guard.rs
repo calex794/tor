@@ -17,37 +17,11 @@ pub(super) async fn source_url_exists(
            AND ($2::bigint IS NULL OR b.id<>$2)
            AND b.source_url <> ''
            AND regexp_replace(book_registration_normalized_source_url(b.source_url),
-               '^https://(tl[.])?rulate[.]ru/book/([1-9][0-9]*)([?].*)?$', 'https://tl.rulate.ru/book/\\2')
+               '^https://(tl[.])?rulate[.]ru/book/([1-9][0-9]*)([?].*)?$',
+               'https://tl.rulate.ru/book/\\2')
                = ANY(ARRAY(SELECT regexp_replace(candidate,
-               '^https://(tl[.])?rulate[.]ru/book/([1-9][0-9]*)([?].*)?
-         LIMIT 1",
-    )
-    .bind(canonical_urls)
-    .bind(excluded_book_id)
-    .fetch_optional(&mut **tx)
-    .await
-    .map_err(|_| AuthorError::Unavailable)?;
-    if found.is_some() {
-        return Ok(true);
-    }
-    let extra: Option<i64> = sqlx::query_scalar(
-        "SELECT l.book_id FROM book_registration_links AS l
-         JOIN books AS b ON b.id=l.book_id
-         WHERE NOT b.is_deleted
-           AND ($2::bigint IS NULL OR l.book_id<>$2)
-           AND regexp_replace(book_registration_normalized_source_url(l.source_url),
-               '^https://(tl[.])?rulate[.]ru/book/([1-9][0-9]*)([?].*)?$', 'https://tl.rulate.ru/book/\\2')
-               = ANY($1::text[])
-         LIMIT 1",
-    )
-    .bind(canonical_urls)
-    .bind(excluded_book_id)
-    .fetch_optional(&mut **tx)
-    .await
-    .map_err(|_| AuthorError::Unavailable)?;
-    Ok(extra.is_some())
-}
-, 'https://tl.rulate.ru/book/\\2')
+               '^https://(tl[.])?rulate[.]ru/book/([1-9][0-9]*)([?].*)?$',
+               'https://tl.rulate.ru/book/\\2')
                FROM unnest($1::text[]) AS candidates(candidate)))
          LIMIT 1",
     )
@@ -65,19 +39,11 @@ pub(super) async fn source_url_exists(
          WHERE NOT b.is_deleted
            AND ($2::bigint IS NULL OR l.book_id<>$2)
            AND regexp_replace(book_registration_normalized_source_url(l.source_url),
-               '^https://(tl[.])?rulate[.]ru/book/([1-9][0-9]*)([?].*)?$', 'https://tl.rulate.ru/book/\\2')
+               '^https://(tl[.])?rulate[.]ru/book/([1-9][0-9]*)([?].*)?$',
+               'https://tl.rulate.ru/book/\\2')
                = ANY(ARRAY(SELECT regexp_replace(candidate,
-               '^https://(tl[.])?rulate[.]ru/book/([1-9][0-9]*)([?].*)?
-         LIMIT 1",
-    )
-    .bind(canonical_urls)
-    .bind(excluded_book_id)
-    .fetch_optional(&mut **tx)
-    .await
-    .map_err(|_| AuthorError::Unavailable)?;
-    Ok(extra.is_some())
-}
-, 'https://tl.rulate.ru/book/\\2')
+               '^https://(tl[.])?rulate[.]ru/book/([1-9][0-9]*)([?].*)?$',
+               'https://tl.rulate.ru/book/\\2')
                FROM unnest($1::text[]) AS candidates(candidate)))
          LIMIT 1",
     )
