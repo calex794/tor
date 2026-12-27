@@ -19,7 +19,15 @@ mod taxonomy;
 static ADMISSION: Semaphore = Semaphore::const_new(2);
 
 fn enabled() -> bool {
-    std::env::var("TOR_BOOK_METADATA_IMPORT_ENABLED").as_deref() == Ok("1")
+    enabled_value(std::env::var("TOR_BOOK_METADATA_IMPORT_ENABLED"))
+}
+
+fn enabled_value(value: Result<String, std::env::VarError>) -> bool {
+    match value {
+        Ok(value) => value == "1",
+        Err(std::env::VarError::NotPresent) => true,
+        Err(std::env::VarError::NotUnicode(_)) => false,
+    }
 }
 
 pub(super) fn panel() -> &'static str {
@@ -113,4 +121,22 @@ async fn admit(accounts: &PgAccounts, actor: i64) -> Result<SemaphorePermit<'sta
         }
     }
     Ok(permit)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::enabled_value;
+    use std::{env::VarError, ffi::OsString};
+
+    #[test]
+    fn metadata_import_defaults_on_and_respects_explicit_stop() {
+        assert!(enabled_value(Err(VarError::NotPresent)));
+        assert!(enabled_value(Ok("1".into())));
+        for value in ["0", "", "true", "false", "2", " 1"] {
+            assert!(!enabled_value(Ok(value.into())), "{value:?}");
+        }
+        assert!(!enabled_value(Err(VarError::NotUnicode(OsString::from(
+            "invalid"
+        )))));
+    }
 }

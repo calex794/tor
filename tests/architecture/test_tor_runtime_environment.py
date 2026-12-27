@@ -277,7 +277,7 @@ stat() {
                               result.stderr)
                 self.db.write_text(DB_LINE + "\n")
 
-    def test_metadata_import_explicit_switch_is_admitted_without_automatic_activation(self):
+    def test_metadata_import_explicit_switch_is_admitted_without_rewriting(self):
         name = "TOR_BOOK_METADATA_IMPORT_ENABLED"
         for value in ("0", "1"):
             with self.subTest(value=value):

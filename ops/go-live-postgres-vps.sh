@@ -62,7 +62,7 @@ flags = {
     "TOR_DROP_U_SELECTED_READER_ENABLED", "TOR_DROP_U_SCHEDULED_TARIFF_ENABLED",
     "TOR_CHAPTER_IMPORT_PACK_DIRECT_ENABLED", "TOR_DROP_PACK_WORKER_ENABLED",
     "TOR_DROP_PACK_PLANNER_ENABLED", "TOR_DROP_PACK_CUTOVER_ENABLED",
-    # META-IMPORT: explicit, default-off, owner-requested metadata egress.
+    # META-IMPORT: default-on, user-requested metadata egress; explicit 0 stops it.
     "TOR_BOOK_METADATA_IMPORT_ENABLED",
     # AVAIL: compatible 0/1 overrides for default-on product capabilities.
     # This list does not admit financial, external delivery or storage cutover gates.

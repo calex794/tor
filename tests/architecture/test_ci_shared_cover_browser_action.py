@@ -68,7 +68,6 @@ class SharedCoverBrowserActionTests(unittest.TestCase):
             "cargo build -p tor-web --features s3-covers",
             "bash tools/ci_prepare_chromium.sh install-and-probe",
             "TOR_COVER_S3_BUCKET: tor-private-cover-ci",
-            "TOR_BOOK_METADATA_IMPORT_ENABLED: '1'",
             "DATABASE_URL: ${{ env.APP_URL }}",
             "TOR_PUBLIC_ORIGIN: http://127.0.0.1:3098",
             "AWS_EC2_METADATA_DISABLED: 'true'",
@@ -93,7 +92,9 @@ class SharedCoverBrowserActionTests(unittest.TestCase):
             action.replace(SHELL, SHELL + "      if: false\n", 1),
             action.replace("DATABASE_URL: ${{ env.APP_URL }}", "DATABASE_URL: external", 1),
             action.replace("TOR_PASSWORD_RESET_ENABLED: '1'", "TOR_PASSWORD_RESET_ENABLED: '0'", 1),
-            action.replace("TOR_BOOK_METADATA_IMPORT_ENABLED: '1'", "TOR_BOOK_METADATA_IMPORT_ENABLED: '0'", 1),
+            action.replace("        TOR_AUTH_ENABLED: '1'\n",
+                           "        TOR_AUTH_ENABLED: '1'\n"
+                           "        TOR_BOOK_METADATA_IMPORT_ENABLED: '0'\n", 1),
             action.replace("AWS_EC2_METADATA_DISABLED: 'true'", "AWS_EC2_METADATA_DISABLED: 'false'", 1),
         ):
             with self.assertRaises(ValueError):

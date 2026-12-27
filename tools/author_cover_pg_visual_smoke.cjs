@@ -317,7 +317,8 @@ async function readyCover(page, bookId, viewport, scheme) {
         }
         await page.getByLabel('Название книги').fill(title);
         await page.getByLabel('Язык', { exact: true }).fill('ru');
-        const rulateEnabled = process.env.TOR_BOOK_METADATA_IMPORT_ENABLED === '1';
+        const metadataFlag = process.env.TOR_BOOK_METADATA_IMPORT_ENABLED;
+        const rulateEnabled = metadataFlag === undefined || metadataFlag === '1';
         // Synthetic source only. No successful request to the external site in CI.
         const rulateSource = 'https://tl.rulate.ru/book/' + (9000000000
           + (viewport === 'desktop' ? 100 : 200) + (scheme === 'light' ? 1 : 2));

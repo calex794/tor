@@ -64,7 +64,7 @@
     },
     "TOR_BOOK_METADATA_IMPORT_ENABLED": {
       "disposition": "retain",
-      "reason": "Explicit default-off opt-in for authenticated single-card Rulate metadata and saved-source cover import; no chapter crawling or automatic creation. Retain the emergency stop."
+      "reason": "Default-on authenticated single-card Rulate metadata and saved-source cover import, only on explicit user action; no chapter crawling or automatic creation. Retain explicit 0 as emergency stop."
     },
     "TOR_RECOMMENDATIONS_ENABLED": {
       "disposition": "retain",

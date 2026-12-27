@@ -118,7 +118,6 @@ jobs:
           echo "CI_BROWSER_CHROMIUM_SETUP_SECONDS seconds=$((SECONDS-ci_chromium_setup_started))"
       - name: Browse chapter, TOC, mobile layout and locked URLs
         env:
-          TOR_BOOK_METADATA_IMPORT_ENABLED: '1'
           CLIENT_PERF_PROFILE: ${{ inputs.client_perf_profile || 'ci' }}
         run: |
           set -euo pipefail

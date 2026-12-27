@@ -3,8 +3,12 @@
 const assert = require('node:assert/strict');
 
 async function verify(page, base, viewport) {
-  if (process.env.TOR_BOOK_METADATA_IMPORT_ENABLED !== '1') return;
   const panel = page.locator('#book-metadata-import');
+  const flag = process.env.TOR_BOOK_METADATA_IMPORT_ENABLED;
+  if (flag !== undefined && flag !== '1') {
+    assert.equal(await panel.count(), 0, 'disabled importer must not expose the form');
+    return;
+  }
   await panel.waitFor({ state: 'visible' });
   const form = page.locator('form[action="/me/books"]');
   const fields = name => form.locator('[name="' + name + '"]');
