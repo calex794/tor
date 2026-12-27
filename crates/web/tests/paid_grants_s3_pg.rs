@@ -871,7 +871,13 @@ async fn s034_paid_minio_actual_signed_get_from_postgres_purchase() {
             .to_vec(),
     )
     .unwrap();
-    paid_reader_html_assertions::verify(&reader_html, chapter_two, purchase_two_id);
+    paid_reader_html_assertions::verify(
+        &reader_html,
+        chapter,
+        purchase_id,
+        chapter_two,
+        purchase_two_id,
+    );
     // Capture a genuine D-authorized Layer grant separately from the direct
     // purchase. The disposable Chromium fixture must never reuse V1 evidence.
     let (layer_buyer, layer_cookie) =
