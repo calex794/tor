@@ -33,12 +33,7 @@ const scripts = {
   "/assets/layer-reader.mjs":
     fs.readFileSync("crates/web/assets/newboo-layer-reader.mjs"),
 };
-const siteCss = fs.readFileSync("crates/web/assets/site.css");
-const newbooCss = [
-  "newboo-port.css", "newboo-home-carousel.css", "newboo-book-detail.css",
-  "newboo-comments.css", "newboo-support-widget.css",
-  "newboo-layer-storefront.css", "newboo-reader.css", "newboo-cover-picker.css",
-].map(name => fs.readFileSync("crates/web/assets/" + name)).join("\n");
+const {siteCss, newbooCss} = require("./reader_fixture_css.cjs");
 
 function send(reply, code, body, type, extra = {}) {
   reply.writeHead(code, {
@@ -74,6 +69,10 @@ const server = http.createServer(async (req, reply) => {
       send(reply, 200, html, "text/html; charset=utf-8", {
         "content-security-policy": fixture.layer_reader_csp,
       });
+    } else if (req.method === "GET" && url.pathname === "/assets/appearance.js") {
+      assert.equal(url.search, "?reader=1");
+      send(reply, 200, fs.readFileSync("crates/web/assets/newboo-free-reader.js"),
+        "application/javascript; charset=utf-8");
     } else if (req.method === "GET" && scripts[url.pathname]) {
       send(reply, 200, scripts[url.pathname], "application/javascript; charset=utf-8");
     } else if (req.method === "GET" && url.pathname === "/assets/site.css") {
@@ -152,6 +151,9 @@ async function run() {
     await page.keyboard.press("Escape");
     assert(!(await toc.evaluate(element => element.open)),
       "Escape must close Layer navigation");
+    await require("./reader_surface_contract.cjs")(page, "layer");
+    assert.equal(await page.locator(".chapter-navigation").count(), 0,
+      "unavailable TOC must leave no empty or invented navigation");
     await page.close();
 
     // Simulate revocation after the HTML shell was received but before POST.

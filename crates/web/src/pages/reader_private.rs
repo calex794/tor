@@ -2,6 +2,7 @@
 use super::{escape_html, reader_shell};
 use axum::response::Html;
 use std::fmt::Write;
+use tor_discussions::services::chapter_comments::ChapterCommentPage;
 use tor_reading::services::continuation_demand::DemandState;
 use tor_reading::services::progress::{
     reader_blocks, valid_text_place, ReadingPlace, SavedPlaceState,
@@ -48,6 +49,7 @@ pub fn private_reader_with_demand(
         PrivateReaderOptions {
             demand,
             issue: None,
+            comments: None,
         },
     )
 }
@@ -55,6 +57,7 @@ pub fn private_reader_with_demand(
 pub struct PrivateReaderOptions<'a> {
     pub demand: Option<DemandState>,
     pub issue: Option<&'a str>,
+    pub comments: Option<&'a ChapterCommentPage>,
 }
 
 pub fn private_reader_with_options(
@@ -87,6 +90,14 @@ pub(crate) fn private_reader_with_transport(
     options: PrivateReaderOptions<'_>,
 ) -> Html<String> {
     let demand = options.demand;
+    let discussion = super::reader_free_comments::panel(
+        Some(chapter_id),
+        chapter.version_id,
+        Some(csrf),
+        options.comments,
+        None,
+        &chapter.body_markdown,
+    );
     let issue_feedback = match options.issue {
         Some("sent") => {
             "<p class=\"reader-issue-feedback\" role=\"status\">Сообщение об ошибке отправлено автору.</p>"
@@ -193,7 +204,7 @@ pub(crate) fn private_reader_with_transport(
         let manifest =
             super::reader_free::progress_attributes(&blocks, chapter_id, chapter.version_id, csrf);
         format!(
-            "data-flow-private-csrf=\"{}\" data-free-piece-offsets=\"1\" {manifest}",
+            "id=\"chapter-text\" data-flow-private-csrf=\"{}\" data-free-piece-offsets=\"1\" {manifest}",
             escape_html(csrf)
         )
     } else {
@@ -257,6 +268,7 @@ pub(crate) fn private_reader_with_transport(
                 </article>
                 <p class="reader-free-progress__notice" data-free-progress-notice role="status" hidden></p>
                 {complete_form}
+                <div class="reader-actions">
                 <p class="reader-page__thanks"><a class="text-link" href="/reader/{chapter_id}/thanks">Спасибо</a></p>
                 <details class="reader-issues reader-free-issues" id="text-issues"{issue_open}>
                   <summary>Сообщить об ошибке</summary>
@@ -279,9 +291,11 @@ pub(crate) fn private_reader_with_transport(
                   </form>
                   <script defer src="/assets/text-issues.js"></script>
                 </details>
+                </div>
+                {demand_panel}
                 {navigation}
                 {book_finished_notice}
-                {demand_panel}
+                {discussion}
                 <p class="reader-page__return"><a class="text-link" href="/me/library">К моей библиотеке</a></p>
                 <!--EDITORIAL_PROMOTION-->
                 <!--READER_END_SHELF-->

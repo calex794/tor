@@ -674,6 +674,9 @@ export function installPaidIssueReporter(root, article, blocks, chapter, purchas
     const selection = window.getSelection();
     if (!selection || selection.isCollapsed || selection.rangeCount !== 1) return;
     const range = selection.getRangeAt(0);
+    if (!article.contains(range.commonAncestorContainer)) return;
+    selectionSource = null;
+    quote.value = "";
     if (range.startContainer.nodeType !== Node.TEXT_NODE ||
         range.endContainer.nodeType !== Node.TEXT_NODE ||
         range.startContainer !== range.endContainer) return;

@@ -26,7 +26,17 @@ module.exports = async function inspectReader(page, mode) {
           const body = document.body.getBoundingClientRect();
           const gap = Math.min(frame.left - body.left, body.right - frame.right);
           const nav = all('.chapter-navigation, [data-paid-chapter-nav]');
+          const groups = [
+            '.chapter-content', '.reader-page__thanks', '.reader-issues',
+            '.chapter-navigation, [data-paid-chapter-nav]',
+            '[data-chapter-comments], #paid-chapter-comments',
+          ].map(all);
+          const ordered = groups.flat();
+          const sequence = groups.every(items => items.length <= 1) &&
+            ordered.every((el, i) => !i ||
+              !!(ordered[i - 1].compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING));
           return {
+            sequence,
             overflow: Math.max(0, root.scrollWidth - root.clientWidth),
             toolbar: all('.reader-topbar').length,
             settings: all('[aria-label="Настройки чтения"][aria-expanded]').length,
@@ -43,7 +53,7 @@ module.exports = async function inspectReader(page, mode) {
           };
         });
         const label = [mode, theme, width, JSON.stringify(result)].join(' ');
-        assert(result.overflow === 0 && result.toolbar === 1 && result.settings === 1 &&
+        assert(result.sequence && result.overflow === 0 && result.toolbar === 1 && result.settings === 1 &&
           !result.duplicateNav && !result.empty && !result.framed, label);
         assert(result.font >= 18 && result.font <= 20 && Math.abs(result.line - 1.85) < 0.01, label);
         assert(result.width <= 860 && result.gap >= 15.9 &&

@@ -106,7 +106,7 @@ async function assertPrivateReaderPresentation(page, label) {
     });
     return { styled, count: document.querySelectorAll('.reader-private .reader-topbar').length,
       instruction: !!document.querySelector('.reader-private .reader-page__subtitle'),
-      thanks: document.querySelectorAll('.reader-private .reader-page__thanks a').length };
+      thanks: document.querySelectorAll('.reader-private .reader-page__thanks button').length };
   });
   assert(reading.styled && reading.count === 1 && !reading.instruction && reading.thanks === 1,
     label + ': card, duplicate toolbar, instruction or thanks regression');
@@ -1096,6 +1096,10 @@ async function inspect(page, name, where) {
       assert(await manifest.getAttribute('data-free-progress-blocks') === sourceBlocks.map(
         (length, i) => sourceBlocks.slice(0, i).reduce((sum, n) => sum + n + 2, 0) + ':' + length
       ).join(','), name + ': private and public reader disagree on source blocks');
+      assert(await chapterComments.locator('.comment-card').filter({ hasText: 'Сценарий ' + name }).count() >= 1,
+        name + ': /read must show the exact free edition discussion');
+      assert(await chapterComments.locator('.reader-comment-compose textarea').isHidden(),
+        name + ': account comment form opened before interaction');
       if (width === 1440) await require('./reader_surface_contract.cjs')(page, 'account');
       await inspect(page, name, 'private-reader');
       await reviewPrivateMatrix(page, { surface: 'reader', variant: 'private-free', width, out,
@@ -1107,6 +1111,12 @@ async function inspect(page, name, where) {
           await assertPrivateReaderPresentation(page, label);
         }
       });
+      const beforeThanks = page.url();
+      const thanks = page.locator('.reader-page__thanks');
+      await thanks.getByRole('button', { name: 'Спасибо', exact: true }).click();
+      await thanks.locator('[role=status]').filter({hasText: /Спасибо отправлено|Вы уже поблагодарили/}).waitFor();
+      assert(page.url() === beforeThanks && await thanks.locator('button').count() === 0,
+        name + ': thanks must stay on the chapter and prevent duplicate submission');
       await page.getByRole('button', { name: 'Сохранить после фрагмента 1' }).click();
       await page.waitForURL('**/read/101#p-1');
       await timedGoto(page, base + '/me/library');

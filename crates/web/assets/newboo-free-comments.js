@@ -23,6 +23,19 @@
   );
   if (!segments.length) return;
 
+  // /read renders each block separately. Its span offsets start at zero
+  // in each piece, unlike /reader and the S3 renderer.
+  const sourceStarts = new Map();
+  for (const span of segments) {
+    let base = 0;
+    if (article.dataset.freePieceOffsets === "1") {
+      const match = /^p-([1-9]\d*)$/.exec(span.closest(".reader-piece")?.id || "");
+      const block = match && blocks[Number(match[1]) - 1];
+      if (!block || Number(span.dataset.mdStart) > block.length) return;
+      base = block.start;
+    }
+    sourceStarts.set(span, base + Number(span.dataset.mdStart));
+  }
   const input = panel.querySelector("[data-chapter-comment-block]");
   const form = input?.closest("[data-chapter-comment-form]");
   const start = form?.querySelector("[data-chapter-comment-start]");
@@ -59,7 +72,7 @@
       clearAnchor("Выделите фразу непосредственно в тексте главы.");
       return;
     }
-    const mdOffset = Number(span.dataset.mdStart);
+    const mdOffset = sourceStarts.get(span);
     const from = mdOffset + range.startOffset;
     const to = mdOffset + range.endOffset;
     const selected = sel.toString();
@@ -102,14 +115,14 @@
     const sourceOffset = location.start + offset;
     let span = null;
     for (const candidate of segments) {
-      if (Number(candidate.dataset.mdStart) > sourceOffset) break;
+      if (sourceStarts.get(candidate) > sourceOffset) break;
       span = candidate;
     }
     if (!span) span = segments[0];
     const node = span.firstChild;
     if (!node) return false;
     const localOffset = Math.max(
-      0, Math.min(node.length, sourceOffset - Number(span.dataset.mdStart))
+      0, Math.min(node.length, sourceOffset - sourceStarts.get(span))
     );
     const range = document.createRange();
     range.setStart(node, localOffset);
