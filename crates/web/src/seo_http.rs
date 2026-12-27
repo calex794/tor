@@ -162,7 +162,9 @@ pub(super) async fn sitemap_xml(
     ))
 }
 
-pub(super) use topic_sitemap::sitemap_topics;
+pub(super) async fn sitemap_topics(state: State<AppState>, kind: Path<String>) -> Response {
+    topic_sitemap::sitemap_topics(state, kind).await
+}
 
 pub(super) async fn sitemap_books(
     State(state): State<AppState>,
