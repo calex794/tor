@@ -166,3 +166,5 @@ I: contracts + migration release + web composition
 | REL — ограниченная/полная бета | [план, 12 флагов, 10 барьеров выпуска](../contracts/release-profile-v1.md) · [JSON flags](../contracts/release-flags-v1.json) |
 
 `python3 tools/check_contracts.py` + негативные тесты в `tests/architecture/test_contracts.py` обязательны в каждом PR. Не объявлять `TODO` выполненным, пока Rust/PG/S3/Chromium не доказаны; реальный S3 provider/KEK и внешний payment provider требуют конфигурации/договоров, **не** существуют от самого markdown.
+
+**META-IMPORT (решение 27.12.2026):** [узкий импорт метаданных одной карточки Rulate](meta-import-v1.md) в штатную форму S019. Заморозка F021/S024 и G-03 (главы, обход сайтов и каталоги) сохраняется.
