@@ -1,12 +1,13 @@
 //! TOR F-02 catalogue HTTP projection, kept separate from routing shell.
 use super::{auth_cookies, cover_http, pages, public_cards, public_reader_http, AppState};
 use axum::{
-    extract::{Query, State},
+    extract::{OriginalUri, Query, State},
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
 };
 use serde::Deserialize;
 use tor_books::services::DEFAULT_PAGE_SIZE;
+use tor_search::domain::seo_urls::CatalogTopic;
 use tor_search::domain::{
     catalog_age::CatalogAge,
     catalog_extra::{CatalogExtra, CatalogExtraInput},
@@ -42,6 +43,17 @@ pub(super) struct CatalogQuery {
     price_min: Option<String>,
     price_max: Option<String>,
 }
+impl CatalogQuery {
+    fn topic(&self, path_and_query: &str) -> Option<CatalogTopic> {
+        CatalogTopic::from_facets(
+            self.genre.as_deref(),
+            self.tag.as_deref(),
+            self.fandom.as_deref(),
+        )
+        .filter(|topic| topic.matches_path(path_and_query))
+    }
+}
+
 /// Guard page-number presentation from impossible navigation states.
 fn requested_page(query: &CatalogQuery) -> Result<u32, StatusCode> {
     // Compatibility: old /catalog?after=... URLs were always the next page.
@@ -62,6 +74,7 @@ fn requested_page(query: &CatalogQuery) -> Result<u32, StatusCode> {
 
 pub(super) async fn catalog(
     State(state): State<AppState>,
+    OriginalUri(uri): OriginalUri,
     Query(query): Query<CatalogQuery>,
     headers: HeaderMap,
     issuer: Option<axum::Extension<std::sync::Arc<dyn tor_contracts::exposure::ObservationIssuer>>>,
@@ -202,8 +215,29 @@ pub(super) async fn catalog(
                 genres: item.genres,
             })
             .collect();
+        let topic = uri
+            .path_and_query()
+            .and_then(|path| query.topic(path.as_str()))
+            .filter(|_| !cards.is_empty());
+        let published_books = cards
+            .iter()
+            .filter(|card| {
+                metadata
+                    .get(&card.id)
+                    .is_some_and(|meta| meta.age == "basic" && meta.chapter_count > 0)
+            })
+            .count();
+        let topic_origin = super::seo_http::catalog_topic_origin();
+        let presentation = topic.as_ref().map(|topic| {
+            pages::catalog_topic::CatalogTopicPresentation::new(
+                topic,
+                digest.is_none(),
+                published_books,
+                topic_origin.as_ref(),
+            )
+        });
         let covers = cover_http::cover_card_ids(state.covers.as_ref(), &cards).await?;
-        let mut html = pages::catalog_search_observed(
+        let mut html = pages::catalog_search_observed_with_topic(
             &cards,
             pages::CatalogPageQuery {
                 query: query.q.as_deref().unwrap_or(""),
@@ -227,6 +261,7 @@ pub(super) async fn catalog(
                 metadata: Some(&metadata),
                 extra: Some(&extra),
             },
+            presentation.as_ref(),
         );
         let correction_markup = correction
             .as_deref()
@@ -301,6 +336,25 @@ mod tests {
     use super::*;
 
     #[test]
+    fn only_exact_single_facet_can_select_topic_presentation() {
+        let query = CatalogQuery {
+            tag: Some("система".to_owned()),
+            ..Default::default()
+        };
+        let path = "/catalog?tag=%D1%81%D0%B8%D1%81%D1%82%D0%B5%D0%BC%D0%B0";
+        assert!(query.topic(path).is_some());
+        for extra in ["&q=", "&sort=oldest", "&page=1", "&age=basic", "&unknown=1"] {
+            assert!(query.topic(&format!("{path}{extra}")).is_none());
+        }
+        let combined = CatalogQuery {
+            tag: Some("система".to_owned()),
+            genre: Some("фэнтези".to_owned()),
+            ..Default::default()
+        };
+        assert!(combined.topic(path).is_none());
+    }
+
+    #[test]
     fn corrected_query_is_a_safe_explicit_link() {
         let html = correction_link("Марвел & <tag>");
         assert!(html.contains("%20%26%20%3Ctag%3E"));
@@ -311,6 +365,10 @@ mod tests {
     #[test]
     fn b_18_exactly_twenty_books_and_page_query_is_validated() {
         assert_eq!(DEFAULT_PAGE_SIZE, 20);
+        assert_eq!(
+            DEFAULT_PAGE_SIZE,
+            tor_search::domain::seo_urls::TOPIC_FIRST_PAGE_SIZE
+        );
         let mut request = CatalogQuery::default();
         assert_eq!(requested_page(&request), Ok(1));
         request.page = Some(3);

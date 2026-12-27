@@ -12,6 +12,7 @@ pub mod chapter_runtime;
 pub mod chapter_sitemap;
 pub(crate) mod reader_activity;
 pub mod runtime_policy;
+mod topic_sitemap;
 
 use super::{auth_cookies, author_chapter_http::FreeContent, pages, AppState};
 use axum::{
@@ -47,6 +48,15 @@ pub(crate) fn preparation_generation() -> Option<i64> {
 fn indexing_active() -> bool {
     runtime_policy::SeoRuntimePolicy::from_environment(false).is_ok_and(|policy| policy.books)
         && trusted_origin().is_some()
+}
+
+/// A separate operator opt-in, layered on top of existing public book SEO.
+pub(super) fn catalog_topic_origin() -> Option<TrustedSeoOrigin> {
+    if indexing_active() && std::env::var("TOR_SEO_TAXONOMY_ENABLED").as_deref() == Ok("1") {
+        trusted_origin()
+    } else {
+        None
+    }
 }
 
 fn base_url(origin: &TrustedSeoOrigin) -> String {
@@ -139,11 +149,21 @@ pub(super) async fn sitemap_xml(
             return auth_cookies::private_response(StatusCode::SERVICE_UNAVAILABLE, &[]);
         };
         return match map.prepare_index(search, parts).await {
-            Ok(xml) => xml_response(xml),
+            Ok(xml) => xml_response(topic_sitemap::append_index(
+                xml,
+                catalog_topic_origin().as_ref(),
+            )),
             Err(_) => auth_cookies::private_response(StatusCode::SERVICE_UNAVAILABLE, &[]),
         };
     }
-    xml_response(xml_for_index(&base_url(&origin), parts, 0))
+    xml_response(topic_sitemap::append_index(
+        xml_for_index(&base_url(&origin), parts, 0),
+        catalog_topic_origin().as_ref(),
+    ))
+}
+
+pub(super) async fn sitemap_topics(state: State<AppState>, kind: Path<String>) -> Response {
+    topic_sitemap::sitemap_topics(state, kind).await
 }
 
 pub(super) async fn sitemap_books(

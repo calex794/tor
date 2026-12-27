@@ -6,7 +6,7 @@ use std::fmt::Write;
 use tor_search::{
     domain::{
         seo::{SeoBookFacts, SeoBookView, SeoDecision, SeoMode, SeoPage, SeoSite, SeoVisibility},
-        seo_urls::{BookUrl, TrustedSeoOrigin},
+        seo_urls::{BookUrl, CatalogTopic, TrustedSeoOrigin},
     },
     services::seo::SeoPolicy,
 };
@@ -93,6 +93,27 @@ pub(super) fn home_head() -> String {
 
 pub(super) fn catalog_head(description: &str) -> String {
     website_head("Каталог книг — Пандаолейт", description, "/catalog", None)
+}
+
+pub(super) fn catalog_topic_head(
+    topic: &CatalogTopic,
+    title: &str,
+    description: &str,
+    decision: &SeoDecision,
+    origin: Option<&TrustedSeoOrigin>,
+) -> String {
+    let path = topic.path();
+    let Some(origin) = origin.filter(|_| {
+        decision.indexable() && decision.canonical_path.as_deref() == Some(path.as_str())
+    }) else {
+        return default_head().to_owned();
+    };
+    let url = escape_html(&origin.catalog_topic_url(topic));
+    format!(
+        "<meta name=\"robots\" content=\"index,follow\">\n<link rel=\"canonical\" href=\"{url}\">{}{}\n<meta property=\"og:url\" content=\"{url}\">",
+        social_text("website", title, description),
+        social_image(None),
+    )
 }
 
 pub(crate) fn collection_head(

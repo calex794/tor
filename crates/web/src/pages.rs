@@ -50,14 +50,17 @@ pub use reader_paid::{
     paid_reader_shell, purchased_chapters_page, purchased_chapters_page_with_reader,
 };
 pub(crate) mod book_card_parts;
+pub(crate) mod catalog_topic;
 mod public_catalog;
 pub(crate) mod reader_toc_assets;
 pub(crate) mod seo_head;
 pub use public_catalog::{
-    catalog, catalog_search_observed, home, home_observed, CatalogDisplay, CatalogPageQuery,
-    PublicBookCard,
+    catalog, home, home_observed, CatalogDisplay, CatalogPageQuery, PublicBookCard,
 };
-pub(crate) use public_catalog::{completed_section, day_popularity_section, low_exposure_section};
+pub(crate) use public_catalog::{
+    catalog_search_observed_with_topic, completed_section, day_popularity_section,
+    low_exposure_section,
+};
 pub fn escape_html(value: &str) -> String {
     let mut escaped = String::with_capacity(value.len());
     for ch in value.chars() {

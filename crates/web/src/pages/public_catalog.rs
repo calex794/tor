@@ -258,15 +258,7 @@ pub fn catalog(books: &[PublicBookCard]) -> Html<String> {
 }
 
 pub(super) fn encode_search_term(value: &str) -> String {
-    let mut result = String::new();
-    for byte in value.bytes() {
-        if byte.is_ascii_alphanumeric() || b"-._~".contains(&byte) {
-            result.push(char::from(byte));
-        } else {
-            write!(result, "%{byte:02X}").expect("string write");
-        }
-    }
-    result
+    tor_search::domain::seo_urls::encode_catalog_component(value)
 }
 
 /// Presentation-only query state; rendering never makes independent PG reads.
@@ -301,12 +293,24 @@ pub fn catalog_search_with_covers(
 ) -> Html<String> {
     catalog_search_observed(books, request, covers, None, CatalogDisplay::default())
 }
-pub fn catalog_search_observed(
+#[cfg(test)]
+fn catalog_search_observed(
     books: &[PublicBookCard],
     request: CatalogPageQuery<'_>,
     covers: &HashSet<u64>,
     issuer: Option<&dyn ObservationIssuer>,
     display: CatalogDisplay<'_>,
+) -> Html<String> {
+    catalog_search_observed_with_topic(books, request, covers, issuer, display, None)
+}
+
+pub(crate) fn catalog_search_observed_with_topic(
+    books: &[PublicBookCard],
+    request: CatalogPageQuery<'_>,
+    covers: &HashSet<u64>,
+    issuer: Option<&dyn ObservationIssuer>,
+    display: CatalogDisplay<'_>,
+    topic: Option<&super::catalog_topic::CatalogTopicPresentation>,
 ) -> Html<String> {
     let surface = if request.query.trim().is_empty() {
         ExposureSurface::Catalog
@@ -355,6 +359,17 @@ pub fn catalog_search_observed(
         .replace("<!--ACTIVE_FILTERS-->", &format!("{active_filters}{count_markup}"))
         .replace("<!--PAGINATION-->", &pagination)
         .replace("<!--CATALOG_VIEW-->", &escape_html(display.view.unwrap_or("auto")));
+    if let Some(topic) = topic {
+        let content = content.replacen(
+            r#"<h1 class="catalog-v5__sr-only" id="catalog-title">Каталог</h1>"#,
+            &format!(
+                r#"<h1 class="catalog-topic-title" id="catalog-title">{}</h1>"#,
+                escape_html(&topic.title)
+            ),
+            1,
+        );
+        return layout_with_seo(&topic.title, &topic.description, &content, &topic.head);
+    }
     let description = "Поиск опубликованных книг на Пандаолейт.";
     layout_with_seo(
         "Каталог",

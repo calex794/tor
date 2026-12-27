@@ -4,6 +4,7 @@ use crate::book_follow_page::FollowBookControl;
 use axum::response::Html;
 use std::{fmt::Write as _, time::Duration};
 use tor_reading::services::PublicBookPresentation;
+use tor_search::domain::seo_urls::{CatalogTopic, CatalogTopicKind};
 
 const START: &str = "<!--BOOK_DETAIL_METADATA_START-->";
 const END: &str = "<!--BOOK_DETAIL_METADATA_END-->";
@@ -29,7 +30,7 @@ fn origin_label(language: &str) -> &str {
     }
 }
 
-fn taxonomy(out: &mut String, label: &str, values: &[String]) {
+fn taxonomy(out: &mut String, label: &str, kind: CatalogTopicKind, values: &[String]) {
     if !values.iter().any(|value| !value.trim().is_empty()) {
         return;
     }
@@ -39,12 +40,17 @@ fn taxonomy(out: &mut String, label: &str, values: &[String]) {
     )
     .expect("String");
     for value in values.iter().filter(|value| !value.trim().is_empty()) {
-        write!(
-            out,
-            r#"<span class="book-detail-v14__term">{}</span>"#,
-            escape_html(value)
-        )
-        .expect("String");
+        let text = escape_html(value);
+        if let Some(topic) = CatalogTopic::new(kind, value) {
+            let href = escape_html(&topic.path());
+            write!(
+                out,
+                r#"<a class="book-detail-v14__term" href="{href}">{text}</a>"#
+            )
+            .expect("String");
+        } else {
+            write!(out, r#"<span class="book-detail-v14__term">{text}</span>"#).expect("String");
+        }
     }
     out.push_str("</div>");
 }
@@ -153,9 +159,14 @@ fn render(
         .expect("String");
     }
     let mut terms = String::new();
-    taxonomy(&mut terms, "Фэндомы", &metadata.fandoms);
-    taxonomy(&mut terms, "Жанры", genres);
-    taxonomy(&mut terms, "Теги", &metadata.tags);
+    taxonomy(
+        &mut terms,
+        "Фэндомы",
+        CatalogTopicKind::Fandom,
+        &metadata.fandoms,
+    );
+    taxonomy(&mut terms, "Жанры", CatalogTopicKind::Genre, genres);
+    taxonomy(&mut terms, "Теги", CatalogTopicKind::Tag, &metadata.tags);
     if !terms.is_empty() {
         write!(
             out,
@@ -238,6 +249,11 @@ mod tests {
         assert!(html.contains("Фэнтези"));
         assert!(html.contains("&lt;Тег&gt;"));
         assert!(html.contains("Marvel"));
+        assert!(html.contains(r#"href="/catalog?fandom=marvel">Marvel</a>"#));
+        assert!(html.contains(
+            r#"href="/catalog?genre=%D1%84%D1%8D%D0%BD%D1%82%D0%B5%D0%B7%D0%B8">Фэнтези</a>"#
+        ));
+        assert!(html.contains(r#"href="/catalog?tag=%3C%D1%82%D0%B5%D0%B3%3E">&lt;Тег&gt;</a>"#));
         assert!(!html.contains("<script>"));
         assert!(age_badge("basic").is_empty());
         assert!(age_badge("adult").contains("18+"));

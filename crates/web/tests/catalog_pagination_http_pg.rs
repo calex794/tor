@@ -157,6 +157,14 @@ async fn s020_catalog_http_rechecks_session_and_age_without_seo_leak() {
              VALUES('ci:s020:http:{stamp}:{name}','ru','{term} {name}','public','{visibility}','{lifecycle}',{level},{actor},'novels/chinese','zh','completed')"
         ));
     }
+    let facet = term.to_lowercase();
+    sql(
+        &url,
+        &format!(
+            "UPDATE books SET genres=ARRAY['{facet}'], tags=ARRAY['{facet}'], fandoms=ARRAY['{facet}']
+             WHERE source_identity LIKE 'ci:s020:http:{stamp}:%'"
+        ),
+    );
     let path = format!("/catalog?q={term}&sort=oldest");
     let cookie = format!("tor-dev-session={session}");
     #[track_caller]
@@ -189,6 +197,25 @@ async fn s020_catalog_http_rechecks_session_and_age_without_seo_leak() {
     let (status, anonymous, _) = get_as(&app, &path, "").await;
     assert_eq!(status, StatusCode::OK);
     check(&term, &anonymous, &["basic"]);
+    for (kind, title) in [
+        ("genre", "Книги жанра"),
+        ("tag", "Книги с тегом"),
+        ("fandom", "Книги по фэндому"),
+    ] {
+        let topic_path = format!("/catalog?{kind}={facet}");
+        let (status, html, _) = get_as(&app, &topic_path, "").await;
+        assert_eq!(status, StatusCode::OK);
+        check(&term, &html, &["basic"]);
+        assert!(html.contains(&format!(
+            r#"<h1 class="catalog-topic-title" id="catalog-title">{title} «{facet}»</h1>"#
+        )));
+        // A single book with no released chapters is deliberately too thin.
+        assert!(html.contains("noindex, nofollow"));
+        assert!(!html.contains(r#"rel="canonical""#));
+        let (_, variant, _) = get_as(&app, &format!("{topic_path}&sort=newest"), "").await;
+        assert!(!variant.contains(r#"class="catalog-topic-title""#));
+        assert!(variant.contains("noindex, nofollow"));
+    }
     let (status, refined, _) = get_as(
         &app,
         &format!("{path}&min_chapters=0&max_chapters=0&original_language=zh&project_status=completed&translator=S020%20catalog%20reader"),
