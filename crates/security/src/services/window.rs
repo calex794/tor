@@ -75,6 +75,29 @@ pub struct Summary {
     pub coverage: Coverage,
     per_minute: Vec<Minute>,
 }
+impl Summary {
+    pub fn peak_rpm(&self) -> u64 {
+        self.per_minute
+            .iter()
+            .map(|m| m.requests)
+            .max()
+            .unwrap_or(0)
+    }
+
+    /// The two logs overlap. Match counts, not identities or completeness.
+    pub fn observed_counts_match(&self, other: &Self) -> bool {
+        self.coverage.from_utc == other.coverage.from_utc
+            && self.coverage.to_utc == other.coverage.to_utc
+            && self.requests == other.requests
+            && self.statuses == other.statuses
+            && self.per_minute.len() == other.per_minute.len()
+            && self
+                .per_minute
+                .iter()
+                .zip(&other.per_minute)
+                .all(|(a, b)| a.minute_utc == b.minute_utc && a.requests == b.requests)
+    }
+}
 pub struct Window {
     start: OffsetDateTime,
     end: OffsetDateTime,
@@ -185,8 +208,8 @@ pub struct Latency {
 #[derive(Serialize)]
 pub struct Timing {
     samples: u64,
-    max_ms: u64,
-    p95_ms: Option<u64>,
+    pub max_ms: u64,
+    pub p95_ms: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     p95_unavailable: Option<&'static str>,
 }

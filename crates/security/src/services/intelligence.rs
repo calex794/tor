@@ -211,6 +211,8 @@ pub struct IntelligenceReport {
     pub source: &'static str,
     pub monitoring_requests: u64,
     pub non_monitoring_requests: u64,
+    pub local_peer_requests: u64,
+    pub profile_requests: u64,
     pub distinct_sources: Option<usize>,
     pub tracked_sources: usize,
     pub untracked_source_requests: u64,
@@ -228,6 +230,7 @@ pub struct Intelligence<'a> {
     latency: Latency,
     untracked: u64,
     monitoring: u64,
+    local_peer: u64,
     breakdown: Breakdown,
 }
 impl<'a> Intelligence<'a> {
@@ -240,6 +243,7 @@ impl<'a> Intelligence<'a> {
             latency: Latency::default(),
             untracked: 0,
             monitoring: 0,
+            local_peer: 0,
             breakdown: Breakdown::default(),
         }
     }
@@ -257,6 +261,10 @@ impl<'a> Intelligence<'a> {
         // profiles. Other requests from the same IP still get evaluated.
         if row.route == "monitoring" {
             add(&mut self.monitoring, 1);
+            return;
+        }
+        if row.route == "local_peer" {
+            add(&mut self.local_peer, 1);
             return;
         }
         let ip = ip.to_canonical();
@@ -285,12 +293,15 @@ impl<'a> Intelligence<'a> {
         }
         let summary = self.window.finish();
         let non_monitoring_requests = summary.requests.saturating_sub(self.monitoring);
+        let profile_requests = non_monitoring_requests.saturating_sub(self.local_peer);
         IntelligenceReport {
             schema: "tor.security_intelligence.v1",
             request_time: self.latency.finish(),
-            breakdown: self.breakdown.finish(non_monitoring_requests),
+            breakdown: self.breakdown.finish(profile_requests),
             monitoring_requests: self.monitoring,
             non_monitoring_requests,
+            local_peer_requests: self.local_peer,
+            profile_requests,
             summary,
             db_epoch: self.geo.map(Geo::version),
             geo_state: if self.geo.is_some() {
@@ -302,7 +313,7 @@ impl<'a> Intelligence<'a> {
             distinct_sources: (self.untracked == 0).then_some(tracked_sources),
             tracked_sources,
             untracked_source_requests: self.untracked,
-            activity_note: "Non-monitoring source estimates. Trap repetition is a signal, not proof. Monitoring is excluded from profiles and geography. Untracked sources are UNKNOWN.",
+            activity_note: "Source estimates exclude marked monitoring and local peer requests, not all historical internal traffic. Trap repetition is a signal, not proof. Untracked sources are UNKNOWN.",
             privacy: "Aggregate only. SECURITY and EDGE totals may overlap.",
         }
     }
@@ -352,13 +363,19 @@ mod tests {
             report.ingest(&line("192.0.2.1", "monitoring"));
         }
         report.ingest(&line("192.0.2.2", "monitoring"));
+        for _ in 0..50 {
+            report.ingest(&line("192.0.2.1", "local_peer"));
+        }
+        report.ingest(&line("192.0.2.3", "local_peer"));
         for _ in 0..8 {
             report.ingest(&line("192.0.2.1", "trap"));
         }
         let out = report.finish();
-        assert_eq!(out.summary.requests, 109);
+        assert_eq!(out.summary.requests, 160);
         assert_eq!(out.monitoring_requests, 101);
-        assert_eq!(out.non_monitoring_requests, 8);
+        assert_eq!(out.non_monitoring_requests, 59);
+        assert_eq!(out.local_peer_requests, 51);
+        assert_eq!(out.profile_requests, 8);
         assert_eq!(out.distinct_sources, Some(1));
         assert_eq!(out.breakdown.by_country[UNKNOWN].requests, 8);
         assert_eq!(out.breakdown.by_activity[&Activity::Scanner].requests, 8);
