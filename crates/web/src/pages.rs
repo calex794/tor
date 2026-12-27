@@ -16,6 +16,7 @@ mod creators;
 pub use creators::creator_follows;
 mod referrals;
 mod session_security;
+mod surprise_assets;
 #[allow(unused_imports)] // Old public renderer remains available for existing callers.
 pub use account::{
     account_error_page, account_navigation, account_resume_cards, account_workspace, login_form,
@@ -97,25 +98,10 @@ pub(crate) fn layout_with_seo(
         .replace("<!--PAGE_DESCRIPTION-->", &escape_html(description))
         .replace("<!--PAGE_SEO_HEAD-->", seo_markup)
         .replace("<!--PAGE_CONTENT-->", content);
-    Html(site_theme::render(crate::header_nav::render(with_surprise_assets(html))))
+    let html = surprise_assets::with_surprise_assets(html);
+    Html(site_theme::render(crate::header_nav::render(html)))
 }
 
-// Keep the existing default-OFF discovery feature available on the public
-// reader without reintroducing the global navigation or changing CSP.
-fn with_surprise_assets(mut html: String) -> String {
-    if crate::auth::surprise_http::enabled() {
-        html = html
-            .replace(
-                "</head>",
-                "<link rel=\"stylesheet\" href=\"/assets/surprise.css\">\n</head>",
-            )
-            .replace(
-                "</body>",
-                "<script src=\"/assets/surprise.js\" defer></script>\n</body>",
-            );
-    }
-    html
-}
 /// The S0 demo and the PostgreSQL book view share exactly one page shell.
 pub fn book_detail(book: &PublicBookCard) -> Html<String> {
     book_detail_body(book, None, None, false, None, false)

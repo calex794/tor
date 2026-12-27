@@ -28,7 +28,7 @@ pub(super) fn public_with_head(
     let Html(html) = with_head(title, description, content, head);
     let dialog = crate::header_nav::render("<!--HEADER_AUTH_DIALOG-->".to_owned());
     let html = html.replacen("</body>", &format!("{dialog}\n</body>"), 1);
-    Html(super::with_surprise_assets(html))
+    Html(super::surprise_assets::with_surprise_assets(html))
 }
 
 pub(super) fn free_controls(book: u64, chapter: Option<u64>, title: &str) -> String {
