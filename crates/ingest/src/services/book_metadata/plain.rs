@@ -1,6 +1,6 @@
 //! Plain-text extraction from explicitly scoped Rulate metadata fragments.
-use super::MetadataError;
 use super::html::{Scanner, Tag, Token};
+use super::MetadataError;
 
 const MAX_TEXT_BYTES: usize = 128 * 1024;
 
@@ -184,6 +184,9 @@ mod tests {
     fn does_not_silently_truncate_to_the_form_limit() {
         let content = "а".repeat(4500);
         let html = format!("<p>{content}</p>");
-        assert_eq!(description(&html).unwrap().as_deref(), Some(content.as_str()));
+        assert_eq!(
+            description(&html).unwrap().as_deref(),
+            Some(content.as_str())
+        );
     }
 }

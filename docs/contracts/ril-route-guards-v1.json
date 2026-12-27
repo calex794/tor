@@ -3501,6 +3501,13 @@
       "source": "crates/web/src/auth/author_opening_settings.rs",
       "handler": "save_book",
       "policy": "owner"
+    },
+    {
+      "method": "POST",
+      "template": "/me/books/metadata-preview",
+      "source": "crates/web/src/auth.rs",
+      "handler": "book_metadata_import::preview",
+      "policy": "session"
     }
   ]
 }

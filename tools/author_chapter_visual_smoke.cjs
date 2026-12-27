@@ -540,6 +540,7 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       assert(page.url() === base + '/me/books/new', 'invalid book form navigated away');
       assert(await emptyTitle.evaluate(input => input.validity.valueMissing
         && document.activeElement === input), 'native required-title validation was lost');
+      await require('./book_metadata_import_visual.cjs').verify(page, base, viewport);
       await page.getByLabel('Название книги').fill('Новая книга ' + viewport);
       await page.getByLabel('Язык', { exact: true }).fill('ru');
       const createForm = page.locator('form[action="/me/books"]');

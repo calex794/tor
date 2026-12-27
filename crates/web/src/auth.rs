@@ -53,6 +53,7 @@ mod book_description;
 mod book_follow_actions;
 mod book_lifecycle;
 mod book_likes;
+mod book_metadata_import;
 mod book_ordinary_deletion;
 mod book_origin_metadata;
 mod book_ownership_finance;
@@ -405,6 +406,10 @@ fn router_inner(
             get(layer_routes::author_books).post(create_book),
         )
         .route("/me/books/new", get(book_registration_http::new_page))
+        .route(
+            "/me/books/metadata-preview",
+            post(book_metadata_import::preview),
+        )
         .route(
             "/me/books/title-suggestions",
             get(book_title_suggestions::find),

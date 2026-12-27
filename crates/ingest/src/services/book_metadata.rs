@@ -5,7 +5,7 @@ mod card;
 mod html;
 mod plain;
 
-const MAX_HTML_BYTES: usize = 8 * 1024 * 1024;
+pub const MAX_HTML_BYTES: usize = 8 * 1024 * 1024;
 const MAX_URL_BYTES: usize = 512;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -284,7 +284,10 @@ mod tests {
         );
         assert!(data.html_taxonomy_available);
         assert_eq!(data.tag_candidates.len(), 13);
-        assert_eq!(data.tag_candidates.last().map(String::as_str), Some("тег 13"));
+        assert_eq!(
+            data.tag_candidates.last().map(String::as_str),
+            Some("тег 13")
+        );
         assert_eq!(
             data.fandom_candidates,
             vec![

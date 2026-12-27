@@ -2,7 +2,7 @@
 //! recommendations, chapter list, profile, review or unrelated page content.
 use super::html::{self, Scanner, Token};
 use super::plain::{self, Text};
-use super::{MetadataError, rulate_path};
+use super::{rulate_path, MetadataError};
 
 pub(super) const MAX_TERMS: usize = 128;
 pub(super) const MAX_LABEL_CHARS: usize = 200;
@@ -28,8 +28,7 @@ enum Kind {
 }
 
 pub(super) fn extract(page: &str) -> Result<Fields, MetadataError> {
-    let Some(info) = html::unique_region(page, "div", |tag| tag.attr("id") == Some("Info"))?
-    else {
+    let Some(info) = html::unique_region(page, "div", |tag| tag.attr("id") == Some("Info"))? else {
         return Ok(Fields::default());
     };
     let description = match html::unique_region(info, "div", |tag| {

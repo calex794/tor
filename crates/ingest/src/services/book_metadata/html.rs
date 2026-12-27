@@ -311,7 +311,8 @@ mod tests {
 
     #[test]
     fn region_does_not_match_fake_or_duplicate_ids() {
-        let page = r#"<template><div id="Info">fake</div></template><DIV ID='Info'><div>real</div></DIV>"#;
+        let page =
+            r#"<template><div id="Info">fake</div></template><DIV ID='Info'><div>real</div></DIV>"#;
         let region = unique_region(page, "div", |tag| tag.attr("id") == Some("Info"));
         assert_eq!(region.unwrap(), Some("<div>real</div>"));
         let page = r#"<div id="Info">one<div id="Info">two</div></div>"#;

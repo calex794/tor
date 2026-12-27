@@ -1,0 +1,74 @@
+// Real creation form, real session/CSRF negative HTTP checks; intercept only
+// the successful upstream preview in browser CI. Never contact Rulate.
+const assert = require('node:assert/strict');
+
+async function verify(page, base, viewport) {
+  if (process.env.TOR_BOOK_METADATA_IMPORT_ENABLED !== '1') return;
+  const panel = page.locator('#book-metadata-import');
+  await panel.waitFor({ state: 'visible' });
+  const form = page.locator('form[action="/me/books"]');
+  const fields = name => form.locator('[name="' + name + '"]');
+  const endpoint = '/me/books/metadata-preview';
+  const failed = await page.evaluate(async endpoint => {
+    const csrf = document.querySelector('form[action="/me/books"] [name="csrf_token"]').value;
+    const post = (url, csrf_token) => fetch(endpoint, {
+      method: 'POST', body: new URLSearchParams({ url, csrf_token }),
+      credentials: 'same-origin',
+    }).then(response => response.status);
+    return [await post('https://tl.rulate.ru/book/123456', 'bad'),
+      await post('https://127.0.0.1/book/123456', csrf)];
+  }, endpoint);
+  assert.deepEqual(failed, [403, 400], viewport + ': server must refuse CSRF and invalid host');
+  const author = fields('author_name');
+  await author.fill('Автор введён вручную');
+  const routeUrl = base + endpoint;
+  const data = {
+    translation_url: 'https://tl.rulate.ru/book/123456',
+    title: 'Проверочный импорт <script>window.metadataInjected=true</script>',
+    alternate_title: 'Fixture title',
+    description: 'Первый абзац.\n\nВторой абзац.',
+    genres: ['Фэнтези', 'Приключения'],
+    tags: Array.from({ length: 10 }, (_, index) => 'Тег ' + (index + 1)),
+    fandoms: ['Marvel', 'DC', 'SCP'],
+    html_taxonomy_available: true,
+  };
+  let requests = 0;
+  await page.route(routeUrl, async route => {
+    requests++;
+    assert.equal(route.request().method(), 'POST');
+    const params = new URLSearchParams(route.request().postData());
+    assert.equal(params.get('url'), data.translation_url);
+    assert(params.get('csrf_token').length > 20);
+    await route.fulfill({ json: data });
+  });
+  try {
+    await panel.locator('#book-metadata-url').fill(data.translation_url);
+    await panel.locator('#book-metadata-fetch').click();
+    await page.waitForFunction(() => document.getElementById('book-metadata-status')
+      .textContent.startsWith('Данные получены.'));
+    assert.equal(await fields('title').inputValue(), data.title);
+    assert.equal(await fields('alt_title_2').inputValue(), data.alternate_title);
+    assert.equal(await fields('description').inputValue(), data.description);
+    assert.equal(await fields('genres').inputValue(), data.genres.join(', '));
+    assert.equal(await fields('fandoms').inputValue(), data.fandoms.join(', '));
+    assert.equal(await fields('extra_source_1').inputValue(), data.translation_url);
+    assert.equal(await fields('tags').inputValue(), '', 'overflow must not truncate');
+    assert.equal(await author.inputValue(), 'Автор введён вручную');
+    const choices = panel.locator('#book-metadata-select-tags');
+    assert.equal(await choices.locator('input[type="checkbox"]').count(), 10);
+    await choices.locator('input[type="checkbox"]').nth(9).check();
+    await choices.getByRole('button', { name: 'Добавить выбранные' }).click();
+    assert.equal(await fields('tags').inputValue(), 'Тег 10');
+    assert.equal(await page.evaluate(() => window.metadataInjected), undefined);
+    assert.equal(page.url(), base + '/me/books/new');
+    assert.equal(requests, 1);
+    // The pre-existing real PG creation journey continues unchanged.
+    for (const name of ['title', 'alt_title_2', 'description', 'genres',
+      'tags', 'fandoms', 'extra_source_1', 'author_name']) await fields(name).fill('');
+    await panel.locator('#book-metadata-url').fill('');
+  } finally {
+    await page.unroute(routeUrl);
+  }
+  console.log('TOR_META_IMPORT_FORM_OK ' + viewport);
+}
+module.exports = { verify };
