@@ -841,12 +841,10 @@ async fn b_02_legacy_book_titles_block_new_registration_without_rewriting_old_ro
         &en_key,
     )
     .unwrap();
-    assert!(
-        author
-            .create_owned_book(owner, &other_language)
-            .await
-            .is_ok(),
-        "a different target language remains a different edition"
+    assert_eq!(
+        author.create_owned_book(owner, &other_language).await,
+        Err(AuthorError::Conflict),
+        "a different target language must not allow a duplicate"
     );
 
     let deleted_title = format!("Исторически удалена {marker}");
