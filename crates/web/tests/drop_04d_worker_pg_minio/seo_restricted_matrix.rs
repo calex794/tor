@@ -547,7 +547,10 @@ async fn auth_read_restricted_matrix() {
     let general_app = base_app.layer(axum::Extension(general));
     pg(
         &f.url,
-        &format!("UPDATE users SET can_create_books=TRUE WHERE id={}", f.actor),
+        &format!(
+            "UPDATE users SET can_create_books=TRUE WHERE id={}",
+            f.actor
+        ),
     );
     let (status, _, html) = get(
         &general_app,
@@ -586,7 +589,10 @@ async fn auth_read_restricted_matrix() {
             f.actor
         ),
     );
-    assert_eq!(rows, "GeneralDefault:open:0\nGeneralRestricted:login_preview:1");
+    assert_eq!(
+        rows,
+        "GeneralDefault:open:0\nGeneralRestricted:login_preview:1"
+    );
     let new_id: i64 = pg(
         &f.url,
         &format!(

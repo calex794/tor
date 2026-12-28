@@ -232,5 +232,7 @@ pub(super) async fn close_general(f: &Fixture) {
         .unwrap()
         .is_none());
     denied(f).await;
-    println!("AUTH_READ_GENERAL_SCOPE_PASS: exact general scope, runtime admission, audited restore");
+    println!(
+        "AUTH_READ_GENERAL_SCOPE_PASS: exact general scope, runtime admission, audited restore"
+    );
 }
