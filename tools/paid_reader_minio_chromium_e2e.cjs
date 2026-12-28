@@ -573,6 +573,11 @@ async function run() {
             actionsWithinToolbar: actionsRect.left >= topbarRect.left &&
               actionsRect.right <= topbarRect.right,
             columnWidth: columnRect.width,
+            columnLeft: columnRect.left,
+            railPosition: getComputedStyle(topbar.querySelector(".reader-topbar__actions")).position,
+            railGap: actionsRect.left - columnRect.right,
+            railInViewport: actionsRect.top >= 0 && actionsRect.bottom <= innerHeight + 1 &&
+              actionsRect.right <= bodyRect.right + 1,
             bodyMargin: body.marginTop,
             background: body.backgroundColor,
             readerWidth: readerWidth.getBoundingClientRect().width,
@@ -595,8 +600,9 @@ async function run() {
           device + ": reader typography lost");
         assert(metrics.padding === 0 && metrics.border === "none",
           device + ": unexpected frame around the text");
-        assert(metrics.topbarPosition === "sticky" && metrics.topbarTop === 0,
-          device + ": standalone NEwBOO reader topbar not sticky");
+        assert(device === "desktop" ? metrics.topbarPosition === "relative" :
+          metrics.topbarPosition === "sticky" && metrics.topbarTop === 0,
+          device + ": unexpected reader toolbar positioning");
         // A stable root gutter reserves space even on a short page. Chromium's
         // clientWidth can still include that reservation. Use the actual root
         // layout rectangle and require the body and toolbar to fill it.
@@ -606,11 +612,16 @@ async function run() {
           metrics.rootWidth > 0 && metrics.rootWidth <= metrics.viewportWidth + 1 &&
           Math.abs(metrics.bodyLeft - metrics.rootLeft) <= 1 &&
           Math.abs(metrics.bodyWidth - metrics.rootWidth) <= 1 &&
-          Math.abs(metrics.toolbarLeft - metrics.bodyLeft) <= 1 &&
-          Math.abs(metrics.toolbarWidth - metrics.bodyWidth) <= 1 &&
-          metrics.toolbarWidth > metrics.columnWidth &&
-          metrics.titleWithinToolbar && metrics.actionsWithinToolbar,
-          device + ": NEwBOO reader toolbar must span the available viewport without clipping: " +
+          metrics.titleWithinToolbar && (device === "desktop" ? (
+            Math.abs(metrics.toolbarLeft - metrics.columnLeft) <= 1 &&
+            Math.abs(metrics.toolbarWidth - metrics.columnWidth) <= 1 &&
+            metrics.railPosition === "fixed" && metrics.railGap >= 16 && metrics.railInViewport
+          ) : (
+            Math.abs(metrics.toolbarLeft - metrics.bodyLeft) <= 1 &&
+            Math.abs(metrics.toolbarWidth - metrics.bodyWidth) <= 1 &&
+            metrics.toolbarWidth > metrics.columnWidth && metrics.actionsWithinToolbar
+          )),
+          device + ": reader toolbar must match its desktop or mobile composition without clipping: " +
           JSON.stringify(metrics));
         assert(metrics.stylesheets >= 2, device + ": layout stylesheets missing");
 
