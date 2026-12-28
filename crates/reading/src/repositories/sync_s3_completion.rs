@@ -191,11 +191,11 @@ impl PgReadingSync {
                  SELECT 1 FROM reader_purchased_positions old
                  WHERE old.user_id=$1 AND old.purchase_id=$2 AND old.version_id=$4 AND old.revision=$7
                ))
-             ON CONFLICT(user_id,purchase_id,version_id) DO UPDATE SET
+             ON CONFLICT(user_id,purchase_id) DO UPDATE SET
                  block_index=EXCLUDED.block_index,
                  char_offset=EXCLUDED.char_offset,
                  revision=saved.revision+1,updated_at=now()
-             WHERE saved.revision=$7
+             WHERE saved.version_id=$4 AND saved.revision=$7
                AND (saved.block_index < EXCLUDED.block_index
                  OR (saved.block_index=EXCLUDED.block_index
                      AND saved.char_offset <= EXCLUDED.char_offset))

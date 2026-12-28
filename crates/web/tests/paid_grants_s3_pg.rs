@@ -574,7 +574,9 @@ async fn s034_paid_minio_actual_signed_get_from_postgres_purchase() {
     // Direct purchases pin V1; Layer CURRENT follows independently verified V2.
     // A bare publication pointer cannot authorize B/G signing or a change.
     let list_before = private_get(&app, "/me/purchases", Some(&buyer_cookie)).await;
-    assert!(!html_body(list_before).await.contains("/me/purchases/upgrade"));
+    assert!(!html_body(list_before)
+        .await
+        .contains("/me/purchases/upgrade"));
     pg(
         &url,
         &format!("UPDATE chapter_publications SET version_id={v1} WHERE chapter_id={chapter}"),

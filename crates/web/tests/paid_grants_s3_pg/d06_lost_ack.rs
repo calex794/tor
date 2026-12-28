@@ -279,7 +279,10 @@ impl UpgradeBuyer {
         assert_eq!(ok.status(), StatusCode::SEE_OTHER);
         assert_eq!(
             ok.headers()[header::LOCATION],
-            format!("/read/paid/{}?purchase_id={}", self.chapter, self.purchase_id)
+            format!(
+                "/read/paid/{}?purchase_id={}",
+                self.chapter, self.purchase_id
+            )
         );
         assert_eq!(stale.status(), StatusCode::CONFLICT);
         assert!(html_body(stale).await.contains("Глава не обновлена"));

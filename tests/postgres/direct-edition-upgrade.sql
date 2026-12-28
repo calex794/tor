@@ -84,20 +84,23 @@ BEGIN
     IF tor_purchase_version_readable(buyer,first_id,ch,v1)
        OR NOT tor_purchase_version_readable(buyer,first_id,ch,v2)
        OR EXISTS (SELECT 1 FROM tor_direct_edition_offers WHERE purchase_id=first_id)
-       OR EXISTS (SELECT 1 FROM reader_purchased_positions WHERE purchase_id=first_id AND version_id=v2)
+       OR EXISTS (SELECT 1 FROM reader_purchased_positions WHERE purchase_id=first_id)
        OR NOT EXISTS (SELECT 1 FROM chapter_purchase_facts
                       WHERE id=first_id AND version_id=v1 AND amount_minor=175)
        OR (SELECT count(*) FROM chapter_purchase_facts WHERE user_id=buyer)<>1 THEN
         RAISE EXCEPTION 'expected one settlement, one V2 right and a fresh V2 cursor';
     END IF;
     INSERT INTO reader_purchased_positions(user_id,purchase_id,chapter_id,version_id,block_index,char_offset)
-    VALUES(buyer,first_id,ch,v2,1,2);
+    VALUES(buyer,first_id,ch,v2,1,2)
+    ON CONFLICT (user_id,purchase_id) DO UPDATE SET char_offset=EXCLUDED.char_offset;
     INSERT INTO chapter_purchase_first_exposures(purchase_id,user_id,chapter_id,version_id,object_kind)
     VALUES(first_id,buyer,ch,v2,'chapter') ON CONFLICT(purchase_id) DO NOTHING;
     IF NOT EXISTS (SELECT 1 FROM chapter_purchase_first_exposures
                    WHERE purchase_id=first_id AND version_id=v1 AND granted_at=first_issue)
+       OR NOT EXISTS (SELECT 1 FROM reader_prior_purchased_positions
+                      WHERE purchase_id=first_id AND version_id=v1 AND char_offset=7 AND revision=1)
        OR NOT EXISTS (SELECT 1 FROM reader_purchased_positions
-                      WHERE purchase_id=first_id AND version_id=v1 AND char_offset=7) THEN
+                      WHERE purchase_id=first_id AND version_id=v2 AND char_offset=2 AND revision=1) THEN
         RAISE EXCEPTION 'V1 first issuance or progress changed';
     END IF;
     v3 := pg_temp.publish_direct_fixture(ch,3);

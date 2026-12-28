@@ -61,8 +61,6 @@ FROM public.chapter_purchase_facts p;
 -- Existing V1 rows are already covered by the original edition above.
 ALTER TABLE public.reader_purchased_positions
     DROP CONSTRAINT reader_purchased_positions_purchase_id_user_id_chapter_id__fkey,
-    DROP CONSTRAINT reader_purchased_positions_pkey,
-    ADD PRIMARY KEY (user_id,purchase_id,version_id),
     ADD FOREIGN KEY (purchase_id,user_id,chapter_id,version_id)
         REFERENCES public.chapter_purchase_editions(purchase_id,user_id,chapter_id,version_id)
         ON DELETE RESTRICT;
@@ -71,6 +69,38 @@ ALTER TABLE public.chapter_purchase_first_exposures
     ADD FOREIGN KEY (purchase_id,user_id,chapter_id,version_id)
         REFERENCES public.chapter_purchase_editions(purchase_id,user_id,chapter_id,version_id)
         ON DELETE RESTRICT;
+
+-- Preserve the existing two-column CAS key, including older binaries during
+-- migration. Under the purchase lock, atomically archive a previous cursor
+-- only AFTER an actual selection. No cursor is fabricated for unopened text.
+CREATE TABLE public.reader_prior_purchased_positions (
+    LIKE public.reader_purchased_positions INCLUDING CONSTRAINTS,
+    PRIMARY KEY (user_id,purchase_id,version_id),
+    FOREIGN KEY (purchase_id,user_id,chapter_id,version_id)
+        REFERENCES public.chapter_purchase_editions(purchase_id,user_id,chapter_id,version_id)
+        ON DELETE RESTRICT
+);
+CREATE TRIGGER previous_positions_immutable
+    BEFORE UPDATE OR DELETE ON public.reader_prior_purchased_positions
+    FOR EACH ROW EXECUTE FUNCTION public.reject_purchase_history_mutation();
+CREATE FUNCTION public.archive_previous_purchase_position() RETURNS trigger
+LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
+BEGIN
+    WITH prior AS (
+        DELETE FROM public.reader_purchased_positions
+        WHERE purchase_id=NEW.purchase_id AND user_id=NEW.user_id
+          AND chapter_id=NEW.chapter_id AND version_id=NEW.previous_version_id
+        RETURNING user_id,purchase_id,chapter_id,version_id,block_index,char_offset,revision,updated_at
+    )
+    INSERT INTO public.reader_prior_purchased_positions
+        (user_id,purchase_id,chapter_id,version_id,block_index,char_offset,revision,updated_at)
+    SELECT user_id,purchase_id,chapter_id,version_id,block_index,char_offset,revision,updated_at FROM prior;
+    RETURN NEW;
+END $$;
+CREATE TRIGGER archive_previous_purchase_position
+    AFTER INSERT ON public.chapter_purchase_editions
+    FOR EACH ROW WHEN (NEW.previous_version_id IS NOT NULL)
+    EXECUTE FUNCTION public.archive_previous_purchase_position();
 
 -- Preserve S020 live-age, moderation, revocation and pinned visibility rules.
 CREATE OR REPLACE FUNCTION tor_purchase_version_readable(
@@ -193,7 +223,7 @@ CREATE TRIGGER check_direct_edition BEFORE INSERT ON public.chapter_purchase_edi
 DO $$
 BEGIN
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname='tor_app') THEN
-        GRANT SELECT,INSERT ON public.chapter_purchase_editions TO tor_app;
+        GRANT SELECT,INSERT ON public.chapter_purchase_editions,public.reader_prior_purchased_positions TO tor_app;
         GRANT SELECT ON public.tor_reader_purchases,public.tor_direct_edition_offers TO tor_app;
     END IF;
 END $$;

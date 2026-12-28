@@ -118,7 +118,10 @@ pub(super) async fn purchased_library(
     } else {
         // Native POST needs same-origin Referrer-Policy for a non-null Origin.
         let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
-        private_response(pages::purchases_with_offers(&owned, &offers, &csrf), &cookies)
+        private_response(
+            pages::purchases_with_offers(&owned, &offers, &csrf),
+            &cookies,
+        )
     };
     response
         .headers_mut()
