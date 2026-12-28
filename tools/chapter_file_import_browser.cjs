@@ -450,7 +450,7 @@ function makeDocxXml(xml) {
         });
         assert(await pendingAppend.count() === 1,
           name + ': lost-response replay must not create another chapter');
-        assert(await pendingAppend.getByText('Черновик (не виден читателям)', { exact: true }).isVisible(),
+        assert(await pendingAppend.getByText('Черновик', { exact: true }).isVisible(),
           name + ': append must remain private');
         const publicReader = await browser.newContext({ viewport: { width, height } });
         try {

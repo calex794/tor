@@ -54,7 +54,7 @@ pub(super) async fn verify_owner_only_group_surface(
         assert!(!html.contains("OWNER_TOC_DRAFT"));
         assert!(!html.contains("OWNER_TOC_SCHEDULE"));
         assert!(!html.contains("owner-toc-selection"));
-        assert!(!html.contains("Действия с группой глав"));
+        assert!(!html.contains("Групповые действия"));
         for url in [&author_route, &reader] {
             let response = send(app, request("GET", url, "", &session, ORIGIN)).await;
             assert_eq!(response.status(), StatusCode::NOT_FOUND, "{role:?} {url}");
