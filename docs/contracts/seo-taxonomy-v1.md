@@ -28,8 +28,22 @@ labels ordered by reference count then name, and rechecks the first 20 anonymous
 BASIC books and released chapter evidence in a single bounded metadata query.
 This is deliberately initial coverage, not an assertion that all topics are
 included. A timeout is HTTP 503; no stale map or private chapter text is served.
-Per-topic external-search metrics still require a separately reviewed provider
-allowlist and storage migration; never admit arbitrary query strings to analytics.
+SEO-TAXONOMY-02 adds per-topic search aggregates to the existing FLOW-07
+report. Both provider parsers admit only the exact canonical topic URL syntax.
+The store rechecks live public publication before keeping a topic; a topic
+whose eligibility falls below the threshold is hidden in the report without
+changing independent property totals. No raw search phrases, arbitrary
+filters, reader identity, or paid text are collected. A new empty
+`flow_seo_topic_pages` table shares the existing daily snapshot's foreign key
+and atomic replacement. No historical migration or retained page table is
+rewritten; old code continues to read the old table. Topic rows are fenced
+by the parent's measured_at so a refresh by a previous binary cannot
+leave stale topic metrics visible. PostgreSQL checks the
+encoded path against kind/name, and the live gate mirrors the first-page
+sitemap predicate. The 50,000-provider-row cap and existing SQL deadlines
+are unchanged. The ordinary and topic keys are merged before the report's
+existing 51-row boundary. Tests use both providers and a Unicode label,
+unknown-topic rejection, cursor traversal and live visibility withdrawal.
 
 Acceptance: the live PG sitemap fixture checks all three kinds, five public
 books, withdrawal and future-release exclusion, and rejects session scope.
