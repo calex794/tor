@@ -1,5 +1,5 @@
 //! S019: no duplicate book under a different name or provider URL.
-use sqlx::{PgPool, Row};
+use sqlx::PgPool;
 use tor_books::{
     repositories::postgres::PgAuthoring,
     services::{
@@ -204,6 +204,21 @@ async fn s019_arbitrary_source_url_aliases_block_different_titles() {
         "en",
         &format!("Alternative English title {nonce}"),
         &key3,
+    )
+    .unwrap();
+    // Native registration supplies the source URL as well as its hash.
+    // The historical row has an opaque identity, so the URL is essential.
+    let duplicate = with_registration_metadata(
+        duplicate,
+        RegistrationFields {
+            source_url: &another_url,
+            original_title: "",
+            original_language: "zh",
+            release_year: "",
+            project_status: "",
+            catalog_section: "",
+            alt_titles: ["", "", ""],
+        },
     )
     .unwrap();
     assert_eq!(
