@@ -346,9 +346,14 @@ let stage = 'launch';
           });
           const comment = page.locator('[data-chapter-comment-form]').first();
           assert.equal(await comment.locator('[name="anchor_block"]').inputValue(), '2');
-          assert(await comment.isHidden(), 'chapter composer starts collapsed');
-          await page.locator('.reader-comment-compose > summary').click();
-          await comment.locator('[name="body"]').fill('S349 anchored comment.');
+          const commentField = comment.locator('[name="body"]');
+          const commentSubmit = comment.locator('button[type="submit"]');
+          assert(await commentField.isVisible(), 'comment field must be available immediately');
+          assert(await commentSubmit.isHidden(), 'empty unfocused composer must stay compact');
+          await commentField.click();
+          assert(await commentSubmit.isVisible(), 'focused composer must show submission action');
+          await commentField.fill('S349 anchored comment.');
+          assert.equal(await comment.locator('[name="anchor_block"]').inputValue(), '2');
           const [commentResponse] = await Promise.all([
             page.waitForResponse(r => r.request().method() === 'POST' && new URL(r.url()).pathname.endsWith('/comments')),
             comment.evaluate(form => form.requestSubmit()),
