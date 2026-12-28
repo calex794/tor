@@ -521,17 +521,11 @@
   max-width:710px; margin:0 0 19px;
   color:var(--text-muted); font-size:13px; line-height:1.6;
 }
-.author-covers-page .book-covers-grid--single {
-  grid-template-columns:minmax(0,240px);
-}
 .author-covers-page .book-covers-form .book-covers-actions {
   display:flex; justify-content:flex-start; margin-top:22px;
 }
 @media (max-width:640px) {
   .author-covers-page .book-settings-page { padding:0; }
-  .author-covers-page .book-covers-grid--single {
-    grid-template-columns:minmax(0,1fr); max-width:250px;
-  }
   .author-covers-page .book-covers-form .book-covers-actions .ui-button {
     width:100%;
   }

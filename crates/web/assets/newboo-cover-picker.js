@@ -77,6 +77,12 @@
       input.dispatchEvent(new Event("change", { bubbles: true }));
     }
 
+    // The properties pane offers a native form reset; restore the initial
+    // approved image (or empty state) without contacting storage.
+    if (input.form) input.form.addEventListener("reset", () => {
+      restoreInitial();
+      error.textContent = "";
+    });
     pickers.push({ picker, input, error, paste });
     window.addEventListener("pagehide", event => {
       // A page kept in the back-forward cache still owns its preview.

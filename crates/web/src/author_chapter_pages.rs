@@ -18,7 +18,7 @@ pub fn detail_with_covers(
     chapters: &[OwnedChapterSummary],
     csrf: &str,
     uploads_enabled: bool,
-    latest_job: Option<&str>,
+    current_public_cover: bool,
 ) -> Html<String> {
     detail_with_covers_with_demand(
         book,
@@ -26,7 +26,7 @@ pub fn detail_with_covers(
         chapters,
         csrf,
         uploads_enabled,
-        latest_job,
+        current_public_cover,
         0,
     )
 }
@@ -38,7 +38,7 @@ pub fn detail_with_covers_with_demand(
     chapters: &[OwnedChapterSummary],
     csrf: &str,
     uploads_enabled: bool,
-    latest_job: Option<&str>,
+    current_public_cover: bool,
     demand_count: i64,
 ) -> Html<String> {
     detail_with_covers_with_demand_page(
@@ -48,7 +48,7 @@ pub fn detail_with_covers_with_demand(
         csrf,
         OwnerChapterPageOptions {
             uploads_enabled,
-            latest_job,
+            current_public_cover,
             demand_count,
             paid_editor_enabled: false,
             age_editor_enabled: false,
@@ -58,9 +58,9 @@ pub fn detail_with_covers_with_demand(
     )
 }
 
-pub struct OwnerChapterPageOptions<'a> {
+pub struct OwnerChapterPageOptions {
     pub uploads_enabled: bool,
-    pub latest_job: Option<&'a str>,
+    pub current_public_cover: bool,
     pub demand_count: i64,
     pub paid_editor_enabled: bool,
     pub age_editor_enabled: bool,
@@ -81,7 +81,29 @@ fn cover_status(latest_job: Option<&str>) -> &'static str {
         _ => "Обложка ещё не загружена.",
     }
 }
-/// Mirrors NEwBOO's covers settings template and picker, one real TOR slot.
+/// BOOK-PROPERTIES-V1: common navigation for the index and the cover pane.
+pub(crate) fn book_properties_navigation(id: i64, cover_enabled: bool, cover_active: bool) -> String {
+    let prefix = if cover_active {
+        format!("/me/books/{id}/settings")
+    } else {
+        String::new()
+    };
+    let cover = if cover_enabled {
+        format!("/me/books/{id}/settings/covers")
+    } else {
+        format!("{prefix}#bp-cover")
+    };
+    let current = if cover_active { r#" aria-current="page""# } else { "" };
+    format!(
+        r##"<nav class="bp-index" aria-label="Свойства книги">
+<a href="{prefix}#bp-main">Основное</a><a href="{prefix}#bp-origin">Оригинал и связи</a>
+<a href="{cover}"{current}>Обложка</a><a href="{prefix}#bp-access">Доступ и цены</a>
+<a href="{prefix}#bp-release">Публикация</a><a href="{prefix}#bp-team">Команда и права</a>
+<a href="{prefix}#bp-status">Статус и удаление</a></nav>"##
+    )
+}
+
+/// BOOK-PROPERTIES-V1 cover pane; one real moderated upload slot.
 pub fn cover_settings(
     book: &OwnedBook,
     csrf: &str,
@@ -102,6 +124,10 @@ pub fn cover_settings(
     let navigation = crate::pages::account_navigation(&nav_path, csrf);
     let html = include_str!("../templates/author_cover_settings.html")
         .replace("<!--ACCOUNT_NAVIGATION-->", &navigation)
+        .replace(
+            "<!--PROPERTIES_NAVIGATION-->",
+            &book_properties_navigation(book.id, true, true),
+        )
         .replace("<!--BOOK_TITLE-->", &title)
         .replace("<!--BOOK_ID-->", &book.id.to_string())
         .replace("<!--CSRF_TOKEN-->", &escape_html(csrf))
@@ -112,11 +138,11 @@ pub fn cover_settings(
             if current_public_cover { "hidden" } else { "" },
         )
         .replace(
-            "<!--CHANGE_LABEL-->",
+            "<!--CURRENT_COVER_STATE-->",
             if current_public_cover {
-                "Заменить"
+                "Текущая обложка доступна читателям."
             } else {
-                "Добавить"
+                "Нет доступной читателям обложки."
             },
         )
         .replace(
@@ -127,7 +153,7 @@ pub fn cover_settings(
                 "Файл не выбран"
             },
         );
-    layout("Обложки книги", "Изменение обложки своей книги.", &html)
+    layout("Свойства книги", "Изменение обложки своей книги.", &html)
 }
 /// H-09: private owner-only import preview (legacy draft view).
 pub fn import_chapters(book_id: i64, csrf: &str, command_key: &str) -> Html<String> {
@@ -558,7 +584,7 @@ pub fn detail(
     chapters: &[OwnedChapterSummary],
     csrf: &str,
 ) -> Html<String> {
-    detail_with_covers(book, published, chapters, csrf, false, None)
+    detail_with_covers(book, published, chapters, csrf, false, false)
 }
 #[cfg(test)]
 mod tests;
