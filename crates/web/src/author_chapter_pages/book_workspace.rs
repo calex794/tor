@@ -1,7 +1,7 @@
 //! Owner book workspace; rendering only, with the existing publication gates.
 use super::{
-    escape_html, layout, ChapterAccess, OwnedBook, OwnedChapterCursor,
-    OwnedChapterSummary, OwnerChapterPageOptions,
+    escape_html, layout, ChapterAccess, OwnedBook, OwnedChapterCursor, OwnedChapterSummary,
+    OwnerChapterPageOptions,
 };
 use axum::response::Html;
 use std::fmt::Write;
@@ -58,7 +58,10 @@ pub fn detail_with_covers_with_demand_page(
         book.id, book.id
     );
     let cover_link = if uploads_enabled {
-        format!(r#"<a href="/me/books/{}/settings/covers">Обложка</a>"#, book.id)
+        format!(
+            r#"<a href="/me/books/{}/settings/covers">Обложка</a>"#,
+            book.id
+        )
     } else {
         String::new()
     };

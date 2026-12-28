@@ -322,7 +322,8 @@ fn render_index(id: i64, title: &str, csrf: &str, data: Properties) -> Html<Stri
         <div class="bp-links"><a href="/me/books/{id}/settings/lifecycle">Жизненный цикл</a>{registration}{deletion}</div></section>
         </div></div></div></div></section>"##,
         navigation = pages::account_navigation(&format!("/me/books/{id}/settings"), csrf),
-        properties_navigation = crate::author_chapter_pages::book_properties_navigation(id, owner && cover, false),
+        properties_navigation =
+            crate::author_chapter_pages::book_properties_navigation(id, owner && cover, false),
         registration = if owner {
             format!(r#"<a href="/me/books/{id}/registration-status">Статус регистрации</a>"#)
         } else {

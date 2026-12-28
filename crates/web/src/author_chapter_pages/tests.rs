@@ -192,7 +192,12 @@ fn uploaded_cover_form_requires_csrf_and_never_claims_published_before_done() {
     assert!(!waiting.contains("enctype=\"multipart/form-data\""));
     assert!(!waiting.contains("Управлять обложкой"));
     assert!(!waiting.contains("aria-label=\"Обложки книги\""));
-    assert_eq!(waiting.matches("href=\"/me/books/42/settings/covers\"").count(), 1);
+    assert_eq!(
+        waiting
+            .matches("href=\"/me/books/42/settings/covers\"")
+            .count(),
+        1
+    );
     assert!(!disabled.contains("/me/books/42/settings/covers"));
     let settings = cover_settings(&book, "secret", Some("pending"), false).0;
     assert!(settings.contains("action=\"/me/books/42/cover\""));

@@ -82,7 +82,11 @@ fn cover_status(latest_job: Option<&str>) -> &'static str {
     }
 }
 /// BOOK-PROPERTIES-V1: common navigation for the index and the cover pane.
-pub(crate) fn book_properties_navigation(id: i64, cover_enabled: bool, cover_active: bool) -> String {
+pub(crate) fn book_properties_navigation(
+    id: i64,
+    cover_enabled: bool,
+    cover_active: bool,
+) -> String {
     let prefix = if cover_active {
         format!("/me/books/{id}/settings")
     } else {
@@ -93,7 +97,11 @@ pub(crate) fn book_properties_navigation(id: i64, cover_enabled: bool, cover_act
     } else {
         format!("{prefix}#bp-cover")
     };
-    let current = if cover_active { r#" aria-current="page""# } else { "" };
+    let current = if cover_active {
+        r#" aria-current="page""#
+    } else {
+        ""
+    };
     format!(
         r##"<nav class="bp-index" aria-label="Свойства книги">
 <a href="{prefix}#bp-main">Основное</a><a href="{prefix}#bp-origin">Оригинал и связи</a>
