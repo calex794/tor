@@ -277,7 +277,13 @@ async fn paid_author_post_creates_only_verified_v2_and_replays_without_second_re
         StatusCode::NOT_FOUND
     );
     price_default::verify_checkbox_and_legacy(
-        &app, &authoring, book, owner, &owner_session, &csrf, &command,
+        &app,
+        &authoring,
+        book,
+        owner,
+        &owner_session,
+        &csrf,
+        &command,
     )
     .await;
     assert_eq!(
