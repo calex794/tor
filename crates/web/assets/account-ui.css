@@ -693,3 +693,14 @@
   .inbox-page .inbox-card { grid-template-columns:minmax(0,1fr); gap:8px; padding:10px; }
   .inbox-card__state { justify-self:start; }
 }
+
+/* Secondary cabinet forms use the approved shared panels, not bare text. */
+.referral-page .book-section-card { display:grid; gap:8px; margin-block:12px; min-width:0; }
+.referral-page .book-section-card > .ui-input { width:100%; min-width:0; }
+.referral-page .book-section-card > p { margin:0; overflow-wrap:anywhere; }
+.referral-totals { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,135px),1fr)); gap:8px; }
+.referral-totals p { display:flex; flex-direction:column; gap:6px; margin:0; padding:10px 12px; border:1px solid var(--border-color); border-radius:var(--radius-md); background:var(--bg-secondary); font-size:12px; overflow-wrap:anywhere; }
+.referral-totals strong { font-size:20px; font-variant-numeric:tabular-nums; }
+.book-share-page .ui-form-panel { max-width:760px; }
+.security-sessions .book-section-card { margin-block:12px; }
+.security-sessions .book-section-card > p { color:var(--text-secondary); font-size:13px; overflow-wrap:anywhere; }

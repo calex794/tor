@@ -20,9 +20,9 @@ pub(super) fn form(book_id: i64, book: &ManagedBookDescription, csrf: &str) -> S
         r#"<form class="auth-form" method="post" action="/me/books/{book_id}/description">
         <input type="hidden" name="csrf_token" value="{}">
         <label for="book-description">Аннотация (до 4000 символов)</label>
-        <textarea id="book-description" name="description" rows="9" maxlength="4000">{}</textarea>
-        <button class="button" type="submit">Сохранить аннотацию</button>
-        <button type="reset" class="ui-button ui-button--ghost">Отменить изменения</button></form>"#,
+        <textarea class="ui-textarea" id="book-description" name="description" rows="9" maxlength="4000">{}</textarea>
+        <div class="ui-form-actions"><button class="ui-button ui-button--primary" type="submit">Сохранить аннотацию</button>
+        <button type="reset" class="ui-button ui-button--ghost">Отменить изменения</button></div></form>"#,
         pages::escape_html(csrf),
         pages::escape_html(&book.description),
     )
@@ -31,10 +31,10 @@ pub(super) fn form(book_id: i64, book: &ManagedBookDescription, csrf: &str) -> S
 fn render(book_id: i64, book: &ManagedBookDescription, csrf: &str) -> Html<String> {
     let fields = form(book_id, book, csrf);
     let content = format!(
-        r#"<div class="author-editor__panel">
-        <h1>Аннотация книги «{}»</h1>
-        {fields}<p><a href="/me/books/{book_id}/settings">Все настройки книги</a></p>
-        </div>"#,
+        r#"<header class="ui-page-header"><div class="ui-page-header__content">
+        <h1 class="ui-page-header__title">Аннотация</h1><p class="ui-page-header__text">{}</p></div>
+        <a class="ui-button ui-button--ghost" href="/me/books/{book_id}/settings">Свойства книги</a></header>
+        <div class="author-editor__panel">{fields}</div>"#,
         pages::escape_html(&book.title),
     );
     pages::private_account_layout(
@@ -121,5 +121,7 @@ mod tests {
         assert!(!html.contains("<img"));
         assert!(html.contains("/me/books/52/settings"));
         assert!(!html.contains("name=\"visibility\""));
+        assert!(html.contains("class=\"ui-textarea\" id=\"book-description\""));
+        assert!(html.contains("class=\"ui-form-actions\""));
     }
 }

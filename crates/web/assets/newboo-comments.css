@@ -684,3 +684,9 @@
   .mail-page .mail-workspace .mail-index-hint { display: none; }
   .mail-page .mail-message { max-width: 95%; }
 }
+
+/* Book-room conversation shares mail message and composer styles. */
+.book-room .mail-thread { max-width:860px; }
+.book-room__book { color:var(--text-muted); overflow-wrap:anywhere; }
+.book-room__join { max-width:620px; }
+.book-room__join p { margin:0 0 12px; }
