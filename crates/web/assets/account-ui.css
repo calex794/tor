@@ -673,3 +673,23 @@
   .account-main .me-home-panel { padding: 12px; }
   .account-main .author-workspace__empty { padding: 14px; }
 }
+
+/* Shared communication form: discussion inbox renders references, not comment bodies. */
+.inbox-page .inbox-empty { padding:20px 16px; text-align:start; border-style:solid; }
+.inbox-page .inbox-empty strong { font-size:14px; font-weight:600; }
+.inbox-page .inbox-card { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:10px 14px; padding:14px; box-shadow:none; align-items:start; }
+.inbox-page .inbox-card.is-unread { border-inline-start:3px solid var(--primary-color); }
+.inbox-card.is-read .notification-card__status { color:var(--text-muted); }
+.inbox-card__heading { display:grid; gap:5px; min-width:0; }
+.inbox-card__link { color:var(--text-main); font-size:14px; text-decoration:none; overflow-wrap:anywhere; }
+.inbox-card__link:hover { color:var(--primary-color); text-decoration:underline; }
+.inbox-card__state { margin:0; }
+.inbox-card__state .ui-button { max-width:100%; min-height:36px; white-space:normal; }
+.inbox-page .inbox-card > .comment-reply { grid-column:1/-1; }
+.inbox-page .inbox-card > .comment-reply[open] { padding-top:10px; border-top:1px solid var(--border-color); }
+.inbox-page .inbox-card .comments-form { margin-top:10px; }
+.inbox-pagination { display:flex; justify-content:center; margin:14px 0; }
+@media (max-width:760px) {
+  .inbox-page .inbox-card { grid-template-columns:minmax(0,1fr); gap:8px; padding:10px; }
+  .inbox-card__state { justify-self:start; }
+}
