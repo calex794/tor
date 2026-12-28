@@ -122,7 +122,13 @@ pub(super) async fn verify_checkbox_and_legacy(
 
 /// The read-only router must explain why protected publication is unavailable.
 pub(super) async fn verify_read_only_form(app: &Router, book: i64, session: &str, csrf: &str) {
-    let (status, page) = browse(app, &format!("/me/books/{book}/chapters/new"), session, csrf).await;
+    let (status, page) = browse(
+        app,
+        &format!("/me/books/{book}/chapters/new"),
+        session,
+        csrf,
+    )
+    .await;
     assert_eq!(status, StatusCode::OK);
     assert!(page.contains("Платная публикация временно недоступна."));
     assert!(page.contains("id=\"chapter-paid\" type=\"checkbox\" disabled"));
@@ -131,7 +137,13 @@ pub(super) async fn verify_read_only_form(app: &Router, book: i64, session: &str
 
 /// The writer exposes a native checkbox and the exact displayed default price.
 pub(super) async fn verify_paid_form(app: &Router, book: i64, session: &str, csrf: &str) {
-    let (status, page) = browse(app, &format!("/me/books/{book}/chapters/new"), session, csrf).await;
+    let (status, page) = browse(
+        app,
+        &format!("/me/books/{book}/chapters/new"),
+        session,
+        csrf,
+    )
+    .await;
     assert_eq!(status, StatusCode::OK);
     assert!(page.contains("type=\"checkbox\" name=\"access\" value=\"paid\""));
     assert!(page.contains("data-chapter-price value=\"1\""));
