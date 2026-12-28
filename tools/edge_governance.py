@@ -172,7 +172,7 @@ def snapshot(text, root=ROOT):
             or [e.words for e in entries[0].children] != [("return", "404")]
             or [e.words[0] for e in entries[1:]] != [
                 "limit_req_status", "limit_req_dry_run", "limit_req_log_level",
-                "limit_req", "limit_req", "access_log", "access_log"]
+                "limit_req", "limit_req", "access_log", "access_log", "access_log"]
             or directives(entries, "limit_req_dry_run") != [("on",)]
             or directives(entries, "limit_req_status") != [("429",)]
             or directives(entries, "limit_req") != [
@@ -180,7 +180,9 @@ def snapshot(text, root=ROOT):
                 ("zone=tor_edge_auth_per_ip", "burst=8", "nodelay")]
             or directives(entries, "access_log") != [
                 ("/var/log/nginx/tor-edge.log", "tor_edge_v1", "buffer=16k", "flush=1s"),
-                ("/var/log/nginx/tor-security.log", "tor_security", "buffer=16k", "flush=1s")]):
+                ("/var/log/nginx/tor-security.log", "tor_security", "buffer=16k", "flush=1s"),
+                ("/var/log/nginx/tor-wordpress-probe.log", "tor_wordpress_probe",
+                 "if=$tor_edge_wordpress_probe")]):
         findings.add("proxy_contract")
     manifest = exposure.fingerprint(root)
     evidence = json.dumps([ordered, manifest, actual, proxy], sort_keys=True).encode()
