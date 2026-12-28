@@ -76,11 +76,11 @@ BEGIN
         -- Reuse D's canonical purchase/pin/revocation policy. Never infer
         -- an owned V1 from the current publication or a Layer membership.
         PERFORM 1 FROM public.library_purchased_chapters l
-          JOIN public.tor_reader_purchases p
+          JOIN public.chapter_purchase_facts p
             ON p.id=l.purchase_id AND p.user_id=l.user_id
-           AND p.chapter_id=l.chapter_id AND p.original_version_id=l.active_version_id
-        WHERE l.user_id=actor AND l.chapter_id=chapter AND p.version_id=p_edition
-          AND public.tor_purchase_version_readable(actor,p.id,p.chapter_id,p.version_id)
+           AND p.chapter_id=l.chapter_id AND p.version_id=l.active_version_id
+        WHERE l.user_id=actor AND l.chapter_id=chapter
+          AND public.tor_purchase_version_readable(actor,p.id,p.chapter_id,p_edition)
         FOR SHARE OF l,p;
         IF NOT FOUND OR NOT EXISTS (
             SELECT 1 FROM public.library_purchased_chapters current_pin

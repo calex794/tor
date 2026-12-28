@@ -164,16 +164,16 @@ impl PgTextIssues {
             .map_err(|_| IssueError::Unavailable)?;
         let selected = sqlx::query_as::<_, (i64, String)>(
             "SELECT c.book_id,v.body_markdown
-             FROM tor_reader_purchases p
+             FROM chapter_purchase_facts p
              JOIN library_purchased_chapters l
                ON l.purchase_id=p.id AND l.user_id=p.user_id
-              AND l.chapter_id=p.chapter_id AND l.active_version_id=p.original_version_id
+              AND l.chapter_id=p.chapter_id AND l.active_version_id=p.version_id
              JOIN chapters c ON c.id=p.chapter_id AND c.access_level='paid'
              JOIN books b ON b.id=c.book_id
-             JOIN chapter_versions v ON v.chapter_id=c.id AND v.id=p.version_id
-             WHERE p.id=$1 AND p.user_id=$2 AND p.chapter_id=$3 AND p.version_id=$4
+             JOIN chapter_versions v ON v.chapter_id=c.id AND v.id=$4
+             WHERE p.id=$1 AND p.user_id=$2 AND p.chapter_id=$3
                AND tor_purchase_version_readable($2,p.id,c.id,v.id)
-             FOR SHARE OF b,c,v",
+             FOR SHARE OF p,b,c,v",
         )
         .bind(purchase_id)
         .bind(actor)
@@ -184,6 +184,17 @@ impl PgTextIssues {
         .map_err(|_| IssueError::Unavailable)?
         .ok_or(IssueError::NotVisible)?;
         let (book_id, source) = selected;
+        let readable: bool = sqlx::query_scalar("SELECT tor_purchase_version_readable($1,$2,$3,$4)")
+            .bind(actor)
+            .bind(purchase_id)
+            .bind(issue.chapter_id)
+            .bind(issue.version_id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(|_| IssueError::Unavailable)?;
+        if !readable {
+            return Err(IssueError::NotVisible);
+        }
         Self::insert_verified(tx, actor, issue, book_id, &source, Some(purchase_id)).await
     }
 

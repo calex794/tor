@@ -236,6 +236,10 @@ async function check(browser, kind, fault = '') {
     assert.equal(await page.locator('meta[name="tor-reading-offer"]').count(),
       Number(expectStart), label + ' unexpected render offer');
     const rendered = !fault || fault === 'lost-open';
+    if (fault === 'late-denial') {
+      assert.equal(await page.locator('[data-reader-bookmark]').count(), 0, label);
+      assert.equal(await page.locator('[data-paid-completion]').innerText(), '', label);
+    }
     const content = await article.innerText();
     assert.equal(content.includes('Первая строка главы'), rendered, label);
     assert.equal(content.includes('Последний абзац 🔎'), rendered, label);

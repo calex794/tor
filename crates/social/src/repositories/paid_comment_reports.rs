@@ -45,16 +45,16 @@ impl PgPaidCommentReports {
         }
         let mut tx = self.pool.begin().await?;
         let live: Option<i64> = sqlx::query_scalar(
-            "SELECT u.id FROM tor_reader_purchases p
+            "SELECT u.id FROM chapter_purchase_facts p
              JOIN library_purchased_chapters l ON l.purchase_id=p.id
                AND l.user_id=p.user_id AND l.chapter_id=p.chapter_id
-               AND l.active_version_id=p.original_version_id
+               AND l.active_version_id=p.version_id
              JOIN chapters ch ON ch.id=p.chapter_id AND ch.access_level='paid'
              JOIN users u ON u.id=p.user_id AND u.account_state='active'
              JOIN sessions s ON s.user_id=u.id AND s.token_hash=$5
                AND s.revoked_at IS NULL AND s.expires_at>now()
-             WHERE p.id=$1 AND p.user_id=$2 AND p.chapter_id=$3 AND p.version_id=$4
-               AND tor_purchase_version_readable($2,p.id,p.chapter_id,p.version_id)
+             WHERE p.id=$1 AND p.user_id=$2 AND p.chapter_id=$3
+               AND tor_purchase_version_readable($2,p.id,p.chapter_id,$4)
              FOR UPDATE OF u FOR SHARE OF p,ch,s",
         )
         .bind(purchase)
@@ -65,6 +65,16 @@ impl PgPaidCommentReports {
         .fetch_optional(&mut *tx)
         .await?;
         if live != Some(actor) {
+            return Err(BookShareError::Forbidden);
+        }
+        let readable: bool = sqlx::query_scalar("SELECT tor_purchase_version_readable($1,$2,$3,$4)")
+            .bind(actor)
+            .bind(purchase)
+            .bind(chapter)
+            .bind(version)
+            .fetch_one(&mut *tx)
+            .await?;
+        if !readable {
             return Err(BookShareError::Forbidden);
         }
         let visible: Option<i64> = sqlx::query_scalar(

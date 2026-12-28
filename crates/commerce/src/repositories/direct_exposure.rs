@@ -47,13 +47,13 @@ impl PgDirectFirstExposure {
             .map_err(|_| DeliveryError::Unavailable)?;
         let owned: Option<i64> = sqlx::query_scalar(
             "SELECT p.id
-             FROM tor_reader_purchases p
+             FROM chapter_purchase_facts p
              JOIN library_purchased_chapters l
                ON l.purchase_id=p.id AND l.user_id=p.user_id
-              AND l.chapter_id=p.chapter_id AND l.active_version_id=p.original_version_id
-             WHERE p.user_id=$1 AND p.chapter_id=$2 AND p.version_id=$3
+              AND l.chapter_id=p.chapter_id AND l.active_version_id=p.version_id
+             WHERE p.user_id=$1 AND p.chapter_id=$2
                AND ($4::BIGINT IS NULL OR p.id=$4)
-               AND tor_purchase_version_readable($1,p.id,p.chapter_id,p.version_id)
+               AND tor_purchase_version_readable($1,p.id,p.chapter_id,$3)
              FOR UPDATE OF p",
         )
         .bind(actor.get())

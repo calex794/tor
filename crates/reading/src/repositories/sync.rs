@@ -206,17 +206,19 @@ impl PgReadingSync {
             .map_err(|_| SyncError::Unavailable)?;
         // The D-owned purchase row is locked before rights are checked.
         // A refund's FK insertion needs KEY SHARE and waits for this commit.
-        // B moderation rows are locked too; a pinned V1 survives V2 release.
+        // Lock the immutable settlement, not the derived selected-edition view.
+        // B moderation rows are locked too; D checks the requested edition
+        // after the lock, including the legacy original-only schema.
         let edition = sqlx::query(
             "SELECT chapter.book_id, edition.body_markdown,
                     edition.storage_object_id::text AS object_id
-             FROM tor_reader_purchases AS purchase
+             FROM chapter_purchase_facts AS purchase
              JOIN chapters AS chapter ON chapter.id=purchase.chapter_id
              JOIN books AS book ON book.id=chapter.book_id
              JOIN chapter_versions AS edition ON edition.chapter_id=purchase.chapter_id
-                 AND edition.id=purchase.version_id
+                 AND edition.id=$4
              WHERE purchase.user_id=$1 AND purchase.id=$2
-               AND purchase.chapter_id=$3 AND purchase.version_id=$4
+               AND purchase.chapter_id=$3
              FOR UPDATE OF purchase FOR SHARE OF chapter,book,edition",
         )
         .bind(actor)

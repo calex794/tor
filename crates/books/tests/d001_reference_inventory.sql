@@ -43,6 +43,11 @@ WITH actual AS (
       ('chapter_purchase_commands',
        'chapter_purchase_commands_chapter_id_expected_version_id_fkey',
        ARRAY['chapter_id','expected_version_id'], ARRAY['chapter_id','id'], 'r', 'checkout-replay'),
+      -- The append-only selection chain retains every confirmed edition.
+      -- It is not a grant or permission for physical deletion.
+      ('chapter_purchase_editions',
+       'chapter_purchase_editions_chapter_id_version_id_fkey',
+       ARRAY['chapter_id','version_id'], ARRAY['chapter_id','id'], 'r', 'purchase-edition-pin'),
       ('chapter_purchase_facts',
        'chapter_purchase_facts_chapter_id_version_id_fkey',
        ARRAY['chapter_id','version_id'], ARRAY['chapter_id','id'], 'r', 'purchase-pin'),

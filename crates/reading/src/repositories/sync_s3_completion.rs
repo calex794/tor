@@ -33,8 +33,8 @@ impl PgReadingSync {
                         WHERE c.user_id=$1 AND c.book_id=chapter.book_id
                           AND c.chapter_id=$3
                     ) AS completed
-             FROM tor_reader_purchases purchase
-             JOIN chapter_versions edition ON edition.id=purchase.version_id
+             FROM chapter_purchase_facts purchase
+             JOIN chapter_versions edition ON edition.id=$4
                AND edition.chapter_id=purchase.chapter_id
              JOIN chapters chapter ON chapter.id=purchase.chapter_id
              JOIN storage_objects o ON o.id=edition.storage_object_id
@@ -43,7 +43,7 @@ impl PgReadingSync {
               AND m.storage_object_id=o.id AND m.parser_schema=1
               AND m.content_sha256=o.plaintext_sha256
              WHERE purchase.user_id=$1 AND purchase.id=$2
-               AND purchase.chapter_id=$3 AND purchase.version_id=$4
+               AND purchase.chapter_id=$3
                AND tor_purchase_version_readable($1,$2,$3,$4)
                AND o.object_kind='chapter' AND o.codec='gzip'
                AND o.state='attached'
@@ -108,10 +108,10 @@ impl PgReadingSync {
                     m.last_readable_block_index AS reader_end_block,
                     m.last_readable_char_offset AS reader_end_utf16,
                     encode(o.plaintext_sha256,'hex') AS plaintext_hash
-             FROM tor_reader_purchases purchase
+             FROM chapter_purchase_facts purchase
              JOIN chapters chapter ON chapter.id=purchase.chapter_id
              JOIN books book ON book.id=chapter.book_id
-             JOIN chapter_versions edition ON edition.id=purchase.version_id
+             JOIN chapter_versions edition ON edition.id=$4
                AND edition.chapter_id=purchase.chapter_id
              JOIN storage_objects o ON o.id=edition.storage_object_id
              JOIN chapter_reader_manifests m
@@ -119,7 +119,7 @@ impl PgReadingSync {
               AND m.storage_object_id=o.id AND m.parser_schema=1
               AND m.content_sha256=o.plaintext_sha256
              WHERE purchase.user_id=$1 AND purchase.id=$2
-               AND purchase.chapter_id=$3 AND purchase.version_id=$4
+               AND purchase.chapter_id=$3
                AND o.object_kind='chapter' AND o.codec='gzip'
                AND o.state='attached'
                AND o.object_aad=convert_to(
