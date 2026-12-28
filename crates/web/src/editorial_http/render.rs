@@ -121,7 +121,7 @@ pub(super) fn page(
     changed: Option<i64>,
 ) -> Html<String> {
     let mut content = String::from(
-        r#"<section class="section"><div class="container promotion-workspace"><header class="ui-page-header"><div><h1 class="ui-page-header__title">Редакционное продвижение</h1><p>Продвигайте собственные книги на главной, в карточках книг и после бесплатных глав. Размещения не связаны с оплатой.</p></div></header><section class="book-section-card" data-testid="editorial-runtime-state"><h2>Состояние функции</h2>"#,
+        r#"<section class="section"><div class="container promotion-workspace"><header class="ui-page-header promotion-workspace__header"><h1 class="ui-page-header__title">Редакционное продвижение</h1></header><section class="book-section-card" data-testid="editorial-runtime-state"><h2>Состояние функции</h2>"#,
     );
     if !enabled {
         content.push_str("<p role=\"status\">Публичные размещения сейчас отключены. Назначения можно подготовить и проверить.</p>");

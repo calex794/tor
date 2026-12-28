@@ -1,4 +1,5 @@
 "use strict";
+const { manualVisualReviewEnabled } = require('../../tools/manual_visual_review.cjs');
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -54,7 +55,7 @@ async function main() {
       await page.reload();
       await page.locator("#telegram").waitFor({state:"visible"});
       assert.equal(await page.locator("#telegram").getAttribute("href"), channel);
-      if (shots) await page.screenshot({path:path.join(shots,"desktop.png"),fullPage:true});
+      if (manualVisualReviewEnabled() && (shots)) await page.screenshot({path:path.join(shots,"desktop.png"),fullPage:true});
 
       const mobile = await browser.newContext({viewport:{width:390,height:844},deviceScaleFactor:1,isMobile:true,hasTouch:true});
       const phone = await mobile.newPage();
@@ -66,7 +67,7 @@ async function main() {
       await phone.locator('[data-dir="up"]').tap();
       await phone.locator("#pause").tap();
       assert.equal(await phone.locator("#pause").textContent(), "Продолжить");
-      if (shots) await phone.screenshot({path:path.join(shots,"mobile.png"),fullPage:true});
+      if (manualVisualReviewEnabled() && (shots)) await phone.screenshot({path:path.join(shots,"mobile.png"),fullPage:true});
       await mobile.close();
     }
     assert.deepEqual(errors, []);

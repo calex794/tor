@@ -67,6 +67,7 @@ if name == "cargo" and "paid_grants_s3_pg" in args:
                    "DROP_U_RESTRICTED_EXISTING_SOURCE_HTTP_SAME_ORIGIN_OK",
                    "DROP_U_ENCRYPTED_SEO_EXACT_SSR_AND_LIVE_MAP_OK",
                    "DROP_U_ENCRYPTED_SEO_REFRESH_WITHOUT_VISITOR_OK",
+                   "S060_ENCRYPTED_REBUILD_OK",
                    "DROP_U_ENCRYPTED_GUEST_PREFIX_LEASE_AND_BOUNDED_HTTP_OK",
                    "DROP_U_FREE_ASSET_EXACT_CURRENT_SAVED_CIPHERTEXT_OK",
                    "DROP_U_FREE_ASSET_VERIFIED_SERVER_SOURCE_OK",
@@ -124,6 +125,10 @@ if name == "cargo" and "paid_grants_s3_pg" in args:
         if os.environ.get("OMIT_EVIDENCE") != marker:
             print(marker)
 if name == "cargo" and "paid_grants_s3_pg" in args:
+    if (os.environ.get("GITHUB_HEAD_REF", "").startswith("f/seo-")
+            or os.environ.get("TOR_CI_DROP_U_READER_LOAD") == "1"):
+        if os.environ.get("OMIT_EVIDENCE") != "S060_CONCURRENT_READERS_OK":
+            print("S060_CONCURRENT_READERS_OK")
     if os.environ.get("OMIT_EVIDENCE") != "CI_S034_PRIMARY_REFUND_DENIAL_OK":
         print("CI_S034_PRIMARY_REFUND_DENIAL_OK")
     for _ in range(4):
@@ -229,12 +234,14 @@ class SharedPaidE2EAcceptanceTests(unittest.TestCase):
                                maxsplit=1)[0]
                 self.assertIn("foundation_evidence: ${{ steps.foundation.outputs.foundation_evidence }}", job)
                 self.assertEqual(job.count("        id: foundation\n"), 1)
-                self.assertIn(("image: public.ecr.aws/docker/library/postgres:18"
-                              if filename == "tor-integration.yml" else "image: postgres:18"), job)
+                self.assertNotIn("services:", job)
+                self.assertIn("runs-on: ubuntu-26.04", job)
+                self.assertIn("run: bash tools/ci_native_pg18.sh start", job)
+                self.assertIn("run: bash tools/ci_native_pg18.sh stop", job)
                 self.assertIn("    strategy:\n      fail-fast: false\n"
                               "      matrix:\n        lane: [paid, free, import]\n", job)
                 self.assertIn("TOR_PAID_E2E_LANE: ${{ matrix.lane }}", job)
-                self.assertIn("key: paid-e2e-no-debug-v1-${{ matrix.lane }}", job)
+                self.assertIn("key: paid-e2e-no-debug-v1-ubuntu26-pg18-${{ matrix.lane }}", job)
                 self.assertIn("CARGO_PROFILE_DEV_DEBUG: '0'", job)
                 self.assertIn("CARGO_PROFILE_TEST_DEBUG: '0'", job)
                 self.assertNotIn("CARGO_PROFILE_TEST_OPT_LEVEL", job)
@@ -258,7 +265,8 @@ class SharedPaidE2EAcceptanceTests(unittest.TestCase):
                 timeout = ("    timeout-minutes: ${{ (" + coverage_gate + " || "
                            + scale_gate + ") && 75 || 35 }}")
                 self.assertIn("TOR_CI_DROP_U_READER_LOAD:", job)
-                self.assertIn("TOR_CI_PG_CONTAINER_ID: ${{ job.services.postgres.id }}", job)
+                self.assertIn("TOR_CI_NATIVE_PG_ACCOUNTING:", job)
+                self.assertNotIn("job.services.postgres.id", job)
                 self.assertEqual(
                     re.findall(r"^    timeout-minutes:.*$", job, re.MULTILINE),
                     [timeout],
@@ -283,7 +291,10 @@ class SharedPaidE2EAcceptanceTests(unittest.TestCase):
                                 job.index("        id: foundation"))
                 self.assertLess(job.index("        id: foundation"), job.index(PAID_E2E_SCRIPTS[2]))
                 self.assertLess(job.index(PAID_E2E_SCRIPTS[2]), job.index("Save masked real NEwBOO"))
-                self.assertIn("        if: always()\n        uses: actions/upload-artifact@v4", job)
+                self.assertIn("      - name: Save masked real NEwBOO reader screenshots (1440/390, light/dark)\n"
+                              "        if: always() && env.TOR_VISUAL_REVIEW == '1' && "
+                              "github.event_name == 'workflow_dispatch'\n"
+                              "        uses: actions/upload-artifact@v4", job)
                 self.assertIn("path: ${{ runner.temp }}/tor-paid-reader-visual/*.png", job)
                 self.assertIn("        if: failure()\n        run: tail -n 80", job)
                 self.assertNotIn("continue-on-error:", job)
@@ -380,6 +391,17 @@ class SharedPaidE2EAcceptanceTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(receipt, "MOCK_LANE_paid\n")
         self.assertEqual(leftovers, [])
+
+    def test_seo_load_requires_both_reader_phases(self):
+        marker = "S060_CONCURRENT_READERS_OK"
+        for env in ({"GITHUB_HEAD_REF": "f/seo-load"}, {"TOR_CI_DROP_U_READER_LOAD": "1"}):
+            with self.subTest(env=env):
+                result, _, receipt, leftovers = self.invoke(
+                    PAID_E2E_SCRIPTS[2], override={**env, "OMIT_EVIDENCE": marker})
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertIn(marker, result.stderr)
+                self.assertIsNone(receipt)
+                self.assertEqual(leftovers, [])
 
     def test_expiry_wait_overlaps_author_tests_but_must_finish_before_receipt(self):
         result, calls, receipt, leftovers = self.invoke(
@@ -493,6 +515,7 @@ class SharedPaidE2EAcceptanceTests(unittest.TestCase):
             "DROP_U_RESTRICTED_EXISTING_SOURCE_HTTP_SAME_ORIGIN_OK",
             "DROP_U_ENCRYPTED_SEO_EXACT_SSR_AND_LIVE_MAP_OK",
             "DROP_U_ENCRYPTED_SEO_REFRESH_WITHOUT_VISITOR_OK",
+            "S060_ENCRYPTED_REBUILD_OK",
             "DROP_U_ENCRYPTED_GUEST_PREFIX_LEASE_AND_BOUNDED_HTTP_OK",
             "DROP_U_FREE_ASSET_EXACT_CURRENT_SAVED_CIPHERTEXT_OK",
             "DROP_U_FREE_ASSET_VERIFIED_SERVER_SOURCE_OK",

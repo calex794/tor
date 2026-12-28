@@ -1,6 +1,11 @@
 //! Shared account router and handler forms.
 use super::*;
 
+pub(super) type AuthorPublishers = (
+    Option<Arc<dyn author_chapter_http::PaidChapterPublisher>>,
+    Option<Arc<dyn author_chapter_http::FreeChapterPublisher>>,
+);
+
 /// Resolve actor from the session database, never client-supplied user IDs.
 pub(super) async fn session_user(
     state: &AuthState,
@@ -75,6 +80,13 @@ pub(super) struct LibraryQuery {
     pub(super) view: Option<String>,
     pub(super) layout: Option<String>,
     pub(super) limit: Option<u16>,
+    pub(super) shelf_q: Option<String>,
+    pub(super) shelf_state: Option<String>,
+    pub(super) shelf_favorite: Option<String>,
+    pub(super) shelf_age: Option<String>,
+    pub(super) shelf_sort: Option<String>,
+    pub(super) history_before: Option<i64>,
+    pub(super) all_before: Option<i64>,
 }
 
 #[derive(Deserialize)]

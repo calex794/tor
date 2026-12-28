@@ -23,8 +23,8 @@
   font-size: 14px;
   font-weight: 650;
   text-decoration: none;
-  color: var(--primary-color);
 }
+.bp-links a, .bp-sections > section > a { color: var(--primary-color); }
 .bp-index a { color: var(--text-main); }
 .bp-index a:hover, .bp-links a, .bp-sections > section > a:hover {
   background: color-mix(in srgb,var(--primary-color) 8%,var(--bg-surface));

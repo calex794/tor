@@ -96,7 +96,8 @@ class Client:
         require(token == self.cookie("tor-dev-csrf"), "CSRF cookie differs from form")
         form = urllib.parse.urlencode({
             "email": email, "display_name": display,
-            "password": "D04VeryStrongBuyerPassword2026", "csrf_token": token,
+            "password": "D04VeryStrongBuyerPassword2026",
+            "confirm_password": "D04VeryStrongBuyerPassword2026", "csrf_token": token,
         }).encode("utf-8")
         status, _, _ = self.call("POST", "/register", form, origin=BASE)
         require(status == 200, "Registration failed")

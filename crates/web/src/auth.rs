@@ -38,6 +38,7 @@ mod admin_mail_routes;
 mod admin_refund_review;
 #[cfg(feature = "s3-free")]
 mod admin_s3;
+mod admin_seo;
 mod admin_traffic;
 mod audience_http;
 pub(crate) mod auth_observation;
@@ -52,6 +53,7 @@ mod book_description;
 mod book_follow_actions;
 mod book_lifecycle;
 mod book_likes;
+pub(crate) mod book_metadata_import;
 mod book_ordinary_deletion;
 mod book_origin_metadata;
 mod book_ownership_finance;
@@ -90,7 +92,7 @@ mod layer_routes;
 mod layer_storefront;
 mod library_actions;
 mod library_page;
-mod login_limiter;
+pub(crate) mod login_limiter;
 mod mail;
 mod mail_api;
 mod mail_book_previews;
@@ -143,11 +145,6 @@ pub(crate) use free_author::{
     router_with_free_author, router_with_paid_and_free_author, router_with_paid_reader_free_author,
 };
 
-type AuthorPublishers = (
-    Option<Arc<dyn author_chapter_http::PaidChapterPublisher>>,
-    Option<Arc<dyn author_chapter_http::FreeChapterPublisher>>,
-);
-
 fn router_inner(
     accounts: PgAccounts,
     reader: PgReader,
@@ -180,10 +177,15 @@ fn router_inner(
         paid_author,
         free_author.clone(),
     );
+    let layer_pages_enabled = crate::product_defaults::enabled("TOR_LAYER_PAGES_ENABLED");
     let social_routes = personal_books::router(accounts.clone(), cookies.clone())
         .merge(teams::router(accounts.clone(), cookies.clone()))
         .merge(collections::router(accounts.clone(), cookies.clone()))
-        .merge(book_shares::router(accounts.clone(), cookies.clone()));
+        .merge(book_shares::router(
+            accounts.clone(),
+            cookies.clone(),
+            (paid_reader_available, layer_pages_enabled),
+        ));
     let cover_routes = storage
         .as_ref()
         .map(|store| author_cover_http::router(accounts.clone(), cookies.clone(), store.clone()));
@@ -204,7 +206,6 @@ fn router_inner(
         && std::env::var("TOR_BATCH_VOLUME_DISCOUNT_ENABLED").as_deref() == Ok("1");
     let checkout = tor_commerce::repositories::checkout::PgCheckout::new(accounts.pool().clone())
         .with_batch_volume_discount(volume_discount_enabled);
-    let layer_pages_enabled = crate::product_defaults::enabled("TOR_LAYER_PAGES_ENABLED");
     let layer_checkout_enabled =
         paid_checkout_enabled && layer_pages_enabled && layer_checkout_api::configured();
     let swap_browser_enabled = paid_checkout_enabled
@@ -284,6 +285,7 @@ fn router_inner(
         .route("/users/{target_user_id}/block", post(friendship::block))
         .merge(admin_mail_routes::router())
         .merge(admin_jobs::router())
+        .merge(admin_seo::router())
         .merge(admin_traffic::router())
         .merge(admin_refund_review::router())
         .merge(admin_creator_payouts::router())
@@ -380,6 +382,10 @@ fn router_inner(
             "/me/library/{id}/remove",
             post(library_actions::browser_remove),
         )
+        .route(
+            "/me/library/{id}/preferences",
+            post(library_actions::browser_preferences),
+        )
         .route("/api/v1/me/library", get(library_actions::api_list))
         .route(
             "/api/v1/me/library/{id}",
@@ -390,8 +396,17 @@ fn router_inner(
             "/odmen/audience/continuations",
             get(continuation_stats::administrator),
         )
-        .route("/me/books", get(author_books).post(create_book))
+        .route(
+            "/me/books",
+            get(layer_routes::author_books)
+                .post(create_book)
+                .layer(DefaultBodyLimit::max(256 * 1024)),
+        )
         .route("/me/books/new", get(book_registration_http::new_page))
+        .route(
+            "/me/books/metadata-preview",
+            post(book_metadata_import::preview),
+        )
         .route(
             "/me/books/title-suggestions",
             get(book_title_suggestions::find),
@@ -440,17 +455,6 @@ fn router_inner(
     crate::recommendation_http::instrument(app, Some(rec_runtime))
 }
 
-async fn author_books(State(state): State<AuthState>, headers: HeaderMap) -> Response {
-    let actor = match session_user(&state, &headers).await {
-        Ok(Some(actor)) => actor,
-        Ok(None) => return private_response(Redirect::to("/login"), &[]),
-        Err(status) => return deny(status),
-    };
-    match state.authoring.list_owned_books(actor).await {
-        Ok(books) => layer_routes::author_index(&state, actor, &books, &headers).await,
-        Err(_) => deny(StatusCode::SERVICE_UNAVAILABLE),
-    }
-}
 async fn create_book(
     State(state): State<AuthState>,
     headers: HeaderMap,
@@ -468,6 +472,11 @@ async fn create_book(
         Ok(None) => return deny(StatusCode::UNAUTHORIZED),
         Err(status) => return deny(status),
     };
+    match state.accounts.book_creation_allowed(actor).await {
+        Ok(true) => {}
+        Ok(false) => return deny(StatusCode::FORBIDDEN),
+        Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
+    }
     let Ok(request) = book_registration_http::request(actor, &form) else {
         return deny(StatusCode::BAD_REQUEST);
     };
@@ -511,10 +520,9 @@ async fn cover_settings(
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
     };
     let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
-    let mut response = private_response(
-        author_chapter_pages::cover_settings(&book, &csrf, latest.as_deref(), current),
-        &cookies,
-    );
+    let page = author_chapter_pages::cover_settings(&book, &csrf, latest.as_deref(), current);
+    let page = book_metadata_import::cover::settings(page, &state, (actor, id), &csrf).await;
+    let mut response = private_response(page, &cookies);
     response.headers_mut().insert(
         "content-security-policy",
         HeaderValue::from_static(

@@ -460,6 +460,13 @@ async fn swap_journey(width: u32) {
         browser.status.code(),
         String::from_utf8_lossy(&browser.stderr)
     );
+    // stdout is the exact URL-encoded replay. Report only known geometry
+    // records from stderr, never raw browser output on successful requests.
+    for line in String::from_utf8_lossy(&browser.stderr).lines() {
+        if line.starts_with("TOR_SHELL_AUDIT ") {
+            eprintln!("{line}");
+        }
+    }
     let submit = String::from_utf8(browser.stdout).unwrap();
     let submit = submit.trim();
     let repeated = send(&site, "POST", &cookie, ORIGIN, submit).await;

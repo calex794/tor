@@ -4,6 +4,7 @@ use super::paid_author_bootstrap::runtime::PaidS3Startup;
 use axum::Router;
 use std::env;
 use tor_accounts::repositories::PgAccounts;
+use tor_web::worker_runtime::{self, Worker};
 
 #[cfg(feature = "s3-paid")]
 mod schedule;
@@ -45,7 +46,9 @@ pub fn enabled(demo: bool) -> Result<bool, &'static str> {
     if enabled {
         return Err("G-09 requires --features s3-paid");
     }
-    schedule_opt_in(schedule_setting()?.as_deref(), enabled)?;
+    if !schedule_opt_in(schedule_setting()?.as_deref(), enabled)? {
+        worker_runtime::record_startup(Worker::G09Schedule, true, false, false);
+    }
     Ok(enabled)
 }
 

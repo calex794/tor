@@ -116,6 +116,7 @@ async fn run(
     // Avoid a retention sweep competing with the first HTTP requests.
     let mut next_prune = tokio::time::Instant::now() + PRUNE_PERIOD;
     let mut next_reading = next_prune;
+    let mut next_reach = next_prune;
     let mut quality = QualityWork::new();
     loop {
         if let Some(requested) = wait_for_step(state, &mut signal, &wake).await {
@@ -153,6 +154,25 @@ async fn run(
                 tracing::warn!("FLOW compact hourly cleanup incomplete");
             }
             next_prune = tokio::time::Instant::now() + PRUNE_PERIOD;
+        }
+        if tokio::time::Instant::now() >= next_reach {
+            let pause = match tokio::time::timeout(STEP_LIMIT, async {
+                store.refresh_reach().await?;
+                store.prune_reach().await
+            })
+            .await
+            {
+                Ok(Ok(512)) => IDLE,
+                Ok(Ok(_)) => PRUNE_PERIOD,
+                _ => {
+                    if let Some(health) = health.as_ref() {
+                        health.failed.fetch_add(1, Ordering::Release);
+                    }
+                    tracing::warn!("FLOW account reach maintenance incomplete");
+                    PRUNE_PERIOD
+                }
+            };
+            next_reach = tokio::time::Instant::now() + pause;
         }
     }
 }

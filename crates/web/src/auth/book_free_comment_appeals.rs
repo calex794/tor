@@ -25,8 +25,7 @@ pub(super) async fn author_page(State(s): State<ShareState>, headers: HeaderMap)
     };
     let (csrf, cookies) = s.cookies.csrf_for_page(&headers);
     let mut body = String::from(
-        r#"<section class="section"><div class="container">
-        <h1>Апелляции на скрытие комментариев бесплатных глав</h1>
+        r#"<h1>Апелляции на скрытие комментариев бесплатных глав</h1>
         <p>Только ваши собственные скрытые комментарии. Даже если глава больше
         не опубликована, апелляцию можно подать без доступа к её тексту.
         Обращение рассматривает другой администратор.</p>
@@ -51,8 +50,8 @@ pub(super) async fn author_page(State(s): State<ShareState>, headers: HeaderMap)
         ));
         body.push_str("</article>");
     }
-    body.push_str("</div></section>");
-    page("Апелляции на бесплатные комментарии", &body, &cookies)
+    let content = crate::pages::account_workspace("/me/free-comment-appeals", &csrf, "", &body);
+    page("Апелляции на бесплатные комментарии", &content, &cookies)
 }
 
 pub(super) async fn submit(
@@ -88,8 +87,7 @@ pub(super) async fn queue(State(s): State<ShareState>, headers: HeaderMap) -> Re
     };
     let (csrf, cookies) = s.cookies.csrf_for_page(&headers);
     let mut body = String::from(
-        r#"<section class="section"><div class="container">
-        <h1>Апелляции по комментариям бесплатных глав</h1>
+        r#"<h1>Апелляции по комментариям бесплатных глав</h1>
         <p>Только администратор, не принимавший исходного решения.
         Восстановление влияет только на видимость комментария, не на редакцию главы и права чтения.</p>
         <p><a href="/odmen/free-comment-reports">К очереди жалоб</a></p>"#,
@@ -121,8 +119,12 @@ pub(super) async fn queue(State(s): State<ShareState>, headers: HeaderMap) -> Re
         )
         .expect("bounded administrator free-appeal queue");
     }
-    body.push_str("</div></section>");
-    page("Апелляции по бесплатным комментариям", &body, &cookies)
+    super::admin_page(
+        "/odmen/free-comment-appeals",
+        "Апелляции по бесплатным комментариям",
+        &body,
+        &cookies,
+    )
 }
 
 pub(super) async fn decide(

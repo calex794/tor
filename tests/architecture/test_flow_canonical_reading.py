@@ -73,7 +73,16 @@ class FlowCanonicalReading(unittest.TestCase):
         ):
             with self.subTest(report=suffix):
                 source=read(base+suffix)
-                self.assertEqual(source.count('begin_report(ReportTimeout::'+profile+')'),1)
+                reports=[source]
+                if suffix=='/book_evidence.rs':
+                    calendar,signature,closed=source.partition('pub async fn closed_book_evidence(')
+                    self.assertTrue(signature)
+                    self.assertIn('pub async fn calendar_book_counts(',calendar)
+                    self.assertIn('async fn book_evidence(',closed)
+                    reports=[calendar,closed]
+                for report in reports:
+                    self.assertEqual(report.count('begin_report('),1)
+                    self.assertEqual(report.count('begin_report(ReportTimeout::'+profile+')'),1)
                 for duplicate in (isolation,statement,bounded,'self.pool.begin()'):
                     self.assertNotIn(duplicate,source)
         command='cargo test -p tor-reading --lib reuse16a_pg_profiles_and_pool_recovery -- --ignored --test-threads=1'

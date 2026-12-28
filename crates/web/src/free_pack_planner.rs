@@ -1,6 +1,7 @@
 //! DROP-R4c: opt-in, read-only SINGLE selection and offline PACK job planning.
 //! This planner never uploads, publishes, deletes, grants access or changes an
 //! active storage generation. Only the R4b3 fenced worker performs S3 writes.
+use crate::worker_runtime::{self, Outcome, Worker};
 use std::{sync::Arc, time::Duration};
 
 use sha2::{Digest, Sha256};
@@ -160,18 +161,27 @@ fn deterministic_pack_key(batch: &PackPlannerBatch) -> String {
 pub fn start_background<S: FreeChapterStore + 'static>(
     mut planner: DropPackPlanner<S>,
 ) -> JoinHandle<()> {
+    worker_runtime::started(Worker::DropPlanner);
     tokio::spawn(async move {
         let mut ticker = tokio::time::interval(Duration::from_secs(5));
         ticker.set_missed_tick_behavior(MissedTickBehavior::Delay);
         loop {
             ticker.tick().await;
+            let cycle = worker_runtime::cycle(Worker::DropPlanner);
             let planned = tokio::time::timeout(Duration::from_secs(300), planner.run_one()).await;
-            match planned {
-                Ok(Ok(PlannerResult::Idle)) => (),
-                Ok(Ok(PlannerResult::Scheduled(_))) => (),
-                Ok(Err(error)) => tracing::warn!(?error, "DROP planner admission unavailable"),
-                Err(_) => tracing::warn!("DROP planner source/read/build timeout"),
-            }
+            let outcome = match planned {
+                Ok(Ok(PlannerResult::Idle)) => Outcome::Idle,
+                Ok(Ok(PlannerResult::Scheduled(_))) => Outcome::Progress,
+                Ok(Err(error)) => {
+                    tracing::warn!(?error, "DROP planner admission unavailable");
+                    Outcome::Failure
+                }
+                Err(_) => {
+                    tracing::warn!("DROP planner source/read/build timeout");
+                    Outcome::Timeout
+                }
+            };
+            cycle.finish(outcome);
         }
     })
 }

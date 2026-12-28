@@ -26,6 +26,7 @@ use tor_books::{
 };
 
 mod analytics;
+mod publication;
 mod views;
 
 #[derive(Clone)]
@@ -78,6 +79,7 @@ pub(super) fn router(accounts: PgAccounts, cookies: CookiePolicy) -> Router {
         .route("/me/teams/{id}/analytics", get(analytics::page))
         .route("/me/teams/{id}/analytics.csv", get(analytics::export))
         .route("/me/teams/{id}/books", get(books_page).post(add_book))
+        .route("/me/teams/{id}/publication", post(publication::save))
         .route("/me/teams/{id}/books/{book_id}/remove", post(remove_book))
         .route(
             "/me/teams/{id}/members/{member_id}/remove",
@@ -252,13 +254,18 @@ async fn invite(
     let link = format!("/me/teams/invites/{token}");
     page(
         "Приглашение",
-        &format!(
-            "<section class=\"section\"><div class=\"container\"><h1>Приглашение создано</h1>\
+        &crate::pages::account_workspace(
+            "/me/teams",
+            form.csrf_token.as_deref().unwrap_or(""),
+            "author-workspace team-workspace",
+            &format!(
+                "<h1>Приглашение создано</h1>\
          <p>Передайте ссылку адресату. Она действует семь дней и не даёт прав на книги.</p>\
          <p><a href=\"{}\">Ссылка приглашения</a></p>\
-         <p><a href=\"/me/teams/{}\">Вернуться к команде</a></p></div></section>",
-            escape_html(&link),
-            team_id
+         <p><a href=\"/me/teams/{}\">Вернуться к команде</a></p>",
+                escape_html(&link),
+                team_id
+            ),
         ),
         &[],
     )
@@ -280,12 +287,12 @@ async fn invite_page(
     let (csrf, cookies) = s.cookies.csrf_for_page(&headers);
     let content = if invite.state == "pending" {
         format!(
-            "<form method=\"post\" action=\"/me/teams/invites/{}/accept\">\
+            "<form method=\"post\" action=\"/me/teams/invites/{}/accept\" class=\"author-editor__actions\">\
              <input type=\"hidden\" name=\"csrf_token\" value=\"{}\">\
-             <button type=\"submit\">Принять</button></form>\
-             <form method=\"post\" action=\"/me/teams/invites/{}/decline\">\
+             <button type=\"submit\" class=\"ui-button\">Принять</button></form>\
+             <form method=\"post\" action=\"/me/teams/invites/{}/decline\" class=\"author-editor__actions\">\
              <input type=\"hidden\" name=\"csrf_token\" value=\"{}\">\
-             <button type=\"submit\">Отклонить</button></form>",
+             <button type=\"submit\" class=\"ui-button ui-button--ghost\">Отклонить</button></form>",
             token,
             escape_html(&csrf),
             token,
@@ -296,11 +303,15 @@ async fn invite_page(
     };
     page(
         "Приглашение в команду",
-        &format!(
-            "<section class=\"section\"><div class=\"container\">\
-         <h1>Приглашение в команду {}</h1>{}</div></section>",
-            escape_html(&invite.team_name),
-            content
+        &crate::pages::account_workspace(
+            "/me/teams",
+            &csrf,
+            "author-workspace team-workspace",
+            &format!(
+                "<h1>Приглашение в команду {}</h1>{}",
+                escape_html(&invite.team_name),
+                content
+            ),
         ),
         &cookies,
     )
@@ -428,6 +439,7 @@ async fn books_page(
         .expect("HTML");
     }
     html.push_str("</section>");
+    html.push_str(&publication::controls(&s, actor, team_id, &headers, &csrf).await);
     let content = views::shell(&format!("/me/teams/{team_id}/books"), &csrf, &html);
     page("Книги команды", &content, &cookies)
 }

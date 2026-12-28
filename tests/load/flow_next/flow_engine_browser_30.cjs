@@ -63,8 +63,24 @@ function track(page) {
     } catch (_) { observed.malformed++; }
   });
 }
-async function lane(browser, index, start) {
+async function prepare(browser, index) {
   const page = await browser.newPage({viewport: {width: 1360, height: 960}});
+  if (process.env.TOR_FLOW_REACH_ENABLED === '1') {
+    const form = await page.request.get(origin + '/register');
+    const csrf = (await form.text()).match(/name="csrf_token" value="([^"]+)"/)?.[1];
+    if (form.status() !== 200 || !csrf) throw new Error('registration form unavailable');
+    const reply = await page.request.post(origin + '/register', {
+      form: {email: 'flow-reach-' + index + '@example.invalid', display_name: 'Reach Fixture ' + index,
+        password: require('node:crypto').randomBytes(20).toString('hex') + 'Z!', csrf_token: csrf},
+      headers: {Origin: origin}, maxRedirects: 0,
+    });
+    if (reply.status() !== 303 || !(await page.context().cookies()).some(c => c.name === 'tor-dev-session')) {
+      throw new Error('authenticated reach fixture unavailable');
+    }
+  }
+  return page;
+}
+async function lane(page, index, start) {
   track(page);
   for (let second = index; second < n; second += 2) {
     const due = start + 1000 * second;
@@ -139,8 +155,9 @@ function oracle(valid) {
 (async () => {
   const browsers = await Promise.all([0, 1].map(() => chromium.launch({headless: true})));
   try {
+    const pages = await Promise.all(browsers.map(prepare));
     const start = performance.now() + 2000;
-    await Promise.all(browsers.map((browser, index) => lane(browser, index, start)));
+    await Promise.all(pages.map((page, index) => lane(page, index, start)));
     // Include the bounded retry tail, without counting retries as new events.
     await pause(Math.max(0, start + 1000 * n + 3500 - performance.now()));
     const seen = new Set(rows.filter(row => row.status === 200).map(row => row.second));

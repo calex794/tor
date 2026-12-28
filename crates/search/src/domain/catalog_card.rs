@@ -34,6 +34,29 @@ impl CatalogCardMeta {
     }
 }
 
+/// Small, actor-scoped presentation batch for already selected library cards.
+#[derive(Clone, Debug)]
+pub struct LibraryCardMeta {
+    pub book_id: i64,
+    pub creator_name: Option<String>,
+    pub creator_handle: Option<String>,
+    pub catalog_section: String,
+    pub project_status: String,
+    pub age: String,
+    pub published: i64,
+    pub completed: i64,
+    pub new_chapters: i64,
+    pub following: bool,
+    pub work_sum: i64,
+    pub work_votes: i64,
+}
+
+impl LibraryCardMeta {
+    pub fn work_rating(&self) -> Option<String> {
+        display_rating(self.work_sum, self.work_votes)
+    }
+}
+
 /// Same rounded hundredths as F-05; no unvoted zero or overflow.
 fn display_rating(sum: i64, votes: i64) -> Option<String> {
     let (sum, votes) = (i128::from(sum), i128::from(votes));

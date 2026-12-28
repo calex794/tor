@@ -135,6 +135,41 @@ async fn html_health_matches_independent_interval_and_loss_oracle() {
             failed: true,
         },
     ];
+    // A long history of adjacent retired workers needs one interval union.
+    // Flags at both endpoints must retain half-open bucket semantics.
+    let daily_workers = (0..180_i64)
+        .map(|day| {
+            let start = START + day * 24 * H;
+            let end = start + 24 * H;
+            worker(start, end, Some(end))
+        })
+        .collect::<Vec<_>>();
+    let daily_flags = vec![
+        Flag {
+            worker: 0,
+            hour: -4320,
+            lost: true,
+            failed: false,
+        },
+        Flag {
+            worker: 179,
+            hour: -1,
+            lost: false,
+            failed: true,
+        },
+        Flag {
+            worker: 179,
+            hour: 0,
+            lost: true,
+            failed: true,
+        },
+        Flag {
+            worker: 0,
+            hour: -4321,
+            lost: true,
+            failed: true,
+        },
+    ];
     let scenarios = [
         ("empty", vec![], vec![]),
         ("complete", vec![full], vec![]),
@@ -164,12 +199,28 @@ async fn html_health_matches_independent_interval_and_loss_oracle() {
             vec![full, worker(-48 * H, 0, None)],
             flags,
         ),
+        (
+            "retired one-ms unresolved tail",
+            vec![full, worker(-2 * H, -H - 1, Some(-H))],
+            vec![],
+        ),
+        (
+            "empty retired interval",
+            vec![full, worker(-H + 1, -H + 1, Some(-H + 1))],
+            vec![],
+        ),
+        ("180 adjacent workers", daily_workers, daily_flags),
     ];
     for (name, workers, flags) in scenarios {
         load(&f, anchor, &workers, &flags).await;
         for days in [1, 7, 30, 90] {
+            let started = std::time::Instant::now();
             let (counts, health) = repo.observed_health_report(days, "UTC").await.unwrap();
             let health = health.unwrap();
+            eprintln!(
+                "TOR_HTML_HEALTH_ORACLE scenario={name:?} days={days} elapsed_ms={}",
+                started.elapsed().as_millis()
+            );
             assert_eq!(counts.current.until_epoch, anchor);
             assert_eq!(health.until_epoch, anchor);
             // Empty stored counters remain absent independently of health.

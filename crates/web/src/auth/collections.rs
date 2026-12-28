@@ -1,7 +1,7 @@
 //! S009: browser collection management. A collection is never a paid entitlement.
 use crate::{
     auth_cookies::{private_response, CookiePolicy},
-    pages::{escape_html, layout},
+    pages::{escape_html, layout, layout_with_seo, seo_head},
 };
 use axum::{
     extract::{DefaultBodyLimit, Form, Path, Query, State},
@@ -11,17 +11,17 @@ use axum::{
     Router,
 };
 use serde::Deserialize;
-use std::fmt::Write;
 use tor_accounts::{
     repositories::PgAccounts,
     services::security::{generate_session_token, session_token_digest},
 };
 use tor_social::repositories::{
-    book_collections::{CollectionBook, CollectionDetail, CollectionError, PgBookCollections},
-    collection_feedback::{CollectionFeedback, PgCollectionFeedback},
+    book_collections::{CollectionError, PgBookCollections},
+    collection_feedback::PgCollectionFeedback,
 };
 
 mod book_page;
+mod detail_page;
 
 #[derive(Clone)]
 struct CollectionState {
@@ -145,7 +145,10 @@ fn denied(code: StatusCode) -> Response {
     private_response(code, &[])
 }
 fn page(title: &str, body: &str, cookies: &[String]) -> Response {
-    let mut response = private_response(layout(title, "Подборки книг", body), cookies);
+    collection_response(layout(title, "Подборки книг", body), cookies)
+}
+fn collection_response(html: axum::response::Html<String>, cookies: &[String]) -> Response {
+    let mut response = private_response(html, cookies);
     response.headers_mut().insert(
         "x-robots-tag",
         HeaderValue::from_static("noindex, nofollow, noarchive"),
@@ -204,190 +207,43 @@ async fn detail(
     } else {
         None
     };
+    let book_ids: Vec<i64> = detail.books.iter().map(|book| book.id).collect();
+    let appearance = match s.collections.presentation(id, viewer, &book_ids).await {
+        Ok(value) => value,
+        Err(error) => return failed(error),
+    };
     let (csrf, cookies) = s.cookies.csrf_for_page(&h);
-    page(
-        "Подборка книг",
-        &detail_html(&detail, &csrf, q, &candidates, viewer, feedback.as_ref()),
-        &cookies,
-    )
-}
-fn detail_html(
-    data: &CollectionDetail,
-    csrf: &str,
-    q: &str,
-    candidates: &[CollectionBook],
-    viewer: Option<i64>,
-    feedback: Option<&CollectionFeedback>,
-) -> String {
-    let c = &data.collection;
-    let mut html=format!(
-        "<section class=\"section\"><div class=\"container\"><h1>{}</h1>         <p>{}</p><p>{}</p><ul>",
-        escape_html(&c.title),escape_html(&c.description),
-        if c.visibility=="private" {"Личная подборка"} else {"Публичная подборка"}
+    let body = detail_page::detail_html(
+        &detail,
+        &appearance,
+        &csrf,
+        q,
+        &candidates,
+        viewer,
+        feedback.as_ref(),
     );
-    for b in &data.books {
-        write!(
-            html,
-            "<li><a href=\"/books/{}\">{}</a></li>",
-            b.id,
-            escape_html(&b.title)
-        )
-        .expect("HTML");
+    // Never use an owner's private collection metadata or candidate list in the head.
+    if detail.collection.visibility == "public" {
+        // The existing cover projection additionally requires BASIC access.
+        let cover = detail
+            .books
+            .iter()
+            .find(|book| appearance.cover_book_ids.contains(&book.id))
+            .and_then(|book| u64::try_from(book.id).ok());
+        if let Ok(id) = u64::try_from(detail.collection.id) {
+            let description = if detail.collection.description.trim().is_empty() {
+                "Публичная подборка книг на Пандаолейт."
+            } else {
+                &detail.collection.description
+            };
+            let head = seo_head::collection_head(id, &detail.collection.title, description, cover);
+            return collection_response(
+                layout_with_seo("Подборка книг", description, &body, &head),
+                &cookies,
+            );
+        }
     }
-    html.push_str("</ul>");
-    if data.viewer_is_owner {
-        let private_selected = if c.visibility == "private" {
-            "selected"
-        } else {
-            ""
-        };
-        let public_selected = if c.visibility == "public" {
-            "selected"
-        } else {
-            ""
-        };
-        write!(
-            html,
-            r#"<h2>Изменить подборку</h2>
-            <form method="post" action="/collections/{}/edit">
-            <label>Название<input name="title" required maxlength="160" value="{}"></label>
-            <label>Видимость<select name="visibility">
-              <option value="private" {}>Личная</option>
-              <option value="public" {}>Публичная</option></select></label>
-            <input type="hidden" name="expected_revision" value="{}">
-            <input type="hidden" name="csrf_token" value="{}">
-            <button type="submit">Сохранить</button></form>"#,
-            c.id,
-            escape_html(&c.title),
-            private_selected,
-            public_selected,
-            c.revision,
-            escape_html(csrf)
-        )
-        .expect("HTML");
-        write!(
-            html,
-            r#"<h2>Найти книгу</h2><form method="get" action="/collections/{}">
-            <label>Название книги<input name="q" value="{}" minlength="2" maxlength="80" required></label>
-            <button type="submit">Найти</button></form>"#,
-            c.id, escape_html(q)
-        ).expect("HTML");
-        if !candidates.is_empty() {
-            write!(
-                html,
-                r#"<form method="post" action="/collections/{}/books">
-                <label>Книга<select name="book_id" required>"#,
-                c.id
-            )
-            .expect("HTML");
-            for book in candidates {
-                write!(
-                    html,
-                    r#"<option value="{}">{}</option>"#,
-                    book.id,
-                    escape_html(&book.title)
-                )
-                .expect("HTML");
-            }
-            write!(
-                html,
-                r#"</select></label>
-                <input type="hidden" name="expected_revision" value="{}">
-                <input type="hidden" name="csrf_token" value="{}">
-                <button type="submit">Добавить</button></form>"#,
-                c.revision,
-                escape_html(csrf)
-            )
-            .expect("HTML");
-        } else if !q.is_empty() {
-            html.push_str("<p>По запросу не найдено доступных книг.</p>");
-        }
-        for book in &data.books {
-            write!(html,
-                "<form method=\"post\" action=\"/collections/{}/books/{}/remove\">                 <input type=\"hidden\" name=\"expected_revision\" value=\"{}\">                 <input type=\"hidden\" name=\"csrf_token\" value=\"{}\">                 <button type=\"submit\">Убрать {}</button></form>",
-                 c.id,book.id,c.revision,escape_html(csrf),escape_html(&book.title)
-            ).expect("HTML");
-        }
-        write!(html,
-            "<form method=\"post\" action=\"/collections/{}/delete\">             <input type=\"hidden\" name=\"expected_revision\" value=\"{}\">             <input type=\"hidden\" name=\"csrf_token\" value=\"{}\">             <button type=\"submit\">Удалить подборку</button></form>",
-            c.id,c.revision,escape_html(csrf)
-        ).expect("HTML");
-    }
-    if let Some(feedback) = feedback {
-        html.push_str(r#"<section id="collection-feedback"><h2>Оценки и обсуждение</h2>"#);
-        let average = feedback
-            .average_rating
-            .map(|avg| format!("{avg:.1} из 5"))
-            .unwrap_or_else(|| "Нет оценок".to_owned());
-        write!(
-            html,
-            "<p>{} (оценок: {})</p>",
-            escape_html(&average),
-            feedback.rating_count
-        )
-        .expect("HTML");
-        if viewer.is_some() {
-            write!(
-                html,
-                r#"<form method="post" action="/collections/{}/rate">
-                <label>Ваша оценка<select name="rating">"#,
-                c.id
-            )
-            .expect("HTML");
-            for score in 1..=5 {
-                let selected = if feedback.viewer_rating == Some(score) {
-                    "selected"
-                } else {
-                    ""
-                };
-                write!(
-                    html,
-                    r#"<option value="{score}" {selected}>{score}</option>"#
-                )
-                .expect("HTML");
-            }
-            write!(
-                html,
-                r#"</select></label><input type="hidden" name="csrf_token" value="{}">
-                <button type="submit">Оценить подборку</button></form>
-                <form method="post" action="/collections/{}/comments">
-                <label>Комментарий<textarea name="body" maxlength="2000" required></textarea></label>
-                <input type="hidden" name="request_key" value="{}">
-                <input type="hidden" name="csrf_token" value="{}">
-                <button type="submit">Отправить комментарий</button></form>"#,
-                escape_html(csrf),
-                c.id,
-                generate_session_token(),
-                escape_html(csrf)
-            )
-            .expect("HTML");
-        }
-        html.push_str(r#"<ul class="collection-comments">"#);
-        for comment in &feedback.comments {
-            write!(
-                html,
-                "<li><strong>{}</strong>: {}</li>",
-                escape_html(&comment.author_name),
-                escape_html(&comment.body)
-            )
-            .expect("HTML");
-            if viewer == Some(comment.author_user_id) || viewer == Some(c.owner_user_id) {
-                write!(
-                    html,
-                    r#"<form method="post" action="/collections/{}/comments/{}/delete">
-                    <input type="hidden" name="csrf_token" value="{}">
-                    <button type="submit">Удалить комментарий</button></form>"#,
-                    c.id,
-                    comment.id,
-                    escape_html(csrf)
-                )
-                .expect("HTML");
-            }
-        }
-        html.push_str("</ul></section>");
-    }
-    html.push_str("<a href=\"/collections\">Все подборки</a></div></section>");
-    html
+    page("Подборка книг", &body, &cookies)
 }
 async fn create(
     State(s): State<CollectionState>,

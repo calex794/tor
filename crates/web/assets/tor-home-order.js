@@ -53,7 +53,61 @@
       '; Path=/; Max-Age=31536000; SameSite=Lax' +
       (window.location.protocol === 'https:' ? '; Secure' : '');
   }
+  function initReleaseTimes() {
+    const feed = document.querySelector('[data-release-feed]');
+    if (!feed) return;
+    const times = feed.querySelectorAll('time.home-update-time[datetime]');
+    if (!times.length || typeof Intl.RelativeTimeFormat !== 'function') return;
+    const relative = new Intl.RelativeTimeFormat('ru', { numeric: 'always' });
+    const dates = new Map(Array.from(times, node => [node, Date.parse(node.dateTime)]));
+    const visible = new Set();
+    let timer = null;
+
+    function update(node, now) {
+      const elapsedMinutes = Math.floor((now - dates.get(node)) / 60000);
+      let label = node.title;
+      if (Number.isFinite(elapsedMinutes) && elapsedMinutes >= 0) {
+        if (elapsedMinutes === 0) label = 'только что';
+        else if (elapsedMinutes < 60) label = relative.format(-elapsedMinutes, 'minute');
+        else if (elapsedMinutes < 1440) label = relative.format(-Math.floor(elapsedMinutes / 60), 'hour');
+        else label = relative.format(-Math.floor(elapsedMinutes / 1440), 'day');
+      }
+      if (node.textContent !== label) node.textContent = label;
+    }
+
+    function tick() {
+      if (document.hidden) return;
+      const now = Date.now();
+      for (const node of visible) update(node, now);
+    }
+
+    if (typeof IntersectionObserver === 'function') {
+      const observer = new IntersectionObserver(entries => {
+        for (const entry of entries) {
+          if (entry.isIntersecting) visible.add(entry.target);
+          else visible.delete(entry.target);
+        }
+        tick();
+      });
+      for (const node of dates.keys()) observer.observe(node);
+    } else {
+      for (const node of dates.keys()) visible.add(node);
+    }
+
+    function syncTimer() {
+      if (timer !== null) clearInterval(timer);
+      timer = null;
+      if (document.hidden) return;
+      tick();
+      timer = setInterval(tick, 60000);
+    }
+
+    document.addEventListener('visibilitychange', syncTimer);
+    syncTimer();
+  }
+
   function init() {
+    initReleaseTimes();
     const container = document.querySelector('[data-tor-home-blocks]');
     const picker = document.querySelector('[data-tor-home-order]');
     const list = picker?.querySelector('[data-tor-home-order-list]');

@@ -25,8 +25,8 @@ pub fn registration(
     {
         return Err("Не используйте свою электронную почту в публичном имени");
     }
-    if !(12..=128).contains(&password.chars().count()) || password.len() > 512 {
-        return Err("Пароль должен содержать от 12 до 128 символов");
+    if !(8..=128).contains(&password.chars().count()) || password.len() > 512 {
+        return Err("Пароль должен содержать от 8 до 128 символов");
     }
     Ok(NewAccount {
         email,
@@ -54,6 +54,21 @@ pub fn registration_with_optional_name(
     }
 }
 
+/// Browser registration requires an exact repeat, independently of HTML or JS.
+pub fn registration_confirmed(
+    email: &str,
+    display_name: Option<&str>,
+    password: &str,
+    confirmation: Option<&str>,
+) -> Result<NewAccount, &'static str> {
+    let account = registration_with_optional_name(email, display_name, password)?;
+    match confirmation {
+        None | Some("") => Err("Повторите пароль"),
+        Some(repeated) if repeated != password => Err("Пароли не совпадают"),
+        Some(_) => Ok(account),
+    }
+}
+
 /// The current password may be shorter (legacy users); the new one must
 /// meet the same policy as new registrations.
 pub fn password_change(
@@ -75,8 +90,8 @@ pub fn password_reset(new_password: &str, confirmation: &str) -> Result<(), &'st
     if new_password != confirmation {
         return Err("Подтверждение нового пароля не совпадает");
     }
-    if !(12..=128).contains(&new_password.chars().count()) || new_password.len() > 512 {
-        return Err("Новый пароль должен содержать от 12 до 128 символов");
+    if !(8..=128).contains(&new_password.chars().count()) || new_password.len() > 512 {
+        return Err("Новый пароль должен содержать от 8 до 128 символов");
     }
     Ok(())
 }
@@ -163,6 +178,24 @@ mod tests {
             "тот же длинный пароль"
         )
         .is_err());
+    }
+
+    #[test]
+    fn registration_confirmation_and_eight_character_policy() {
+        let email = "reader@example.com";
+        for password in ["Abcdef12", "я".repeat(8).as_str()] {
+            assert!(registration_confirmed(email, None, password, Some(password)).is_ok());
+            assert!(password_reset(password, password).is_ok());
+            assert!(password_change("old", password, password).is_ok());
+        }
+        let password = "Abcdef12";
+        assert!(registration_confirmed(email, None, password, None).is_err());
+        assert!(registration_confirmed(email, None, password, Some("")).is_err());
+        assert!(registration_confirmed(email, None, password, Some("Abcdef13")).is_err());
+        assert!(registration_confirmed(email, None, "Abcdef1", Some("Abcdef1")).is_err());
+        assert!(password_reset("Abcdef1", "Abcdef1").is_err());
+        assert!(password_reset(&"x".repeat(128), &"x".repeat(128)).is_ok());
+        assert!(password_reset(&"x".repeat(129), &"x".repeat(129)).is_err());
     }
 
     #[test]

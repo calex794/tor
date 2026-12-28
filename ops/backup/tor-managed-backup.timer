@@ -1,0 +1,13 @@
+# TOR_MANAGED_BACKUP_V1
+[Unit]
+Description=TOR default backup schedule
+
+[Timer]
+OnActiveSec=5min
+OnCalendar=hourly
+Persistent=true
+RandomizedDelaySec=1min
+Unit=tor-managed-backup.service
+
+[Install]
+WantedBy=timers.target

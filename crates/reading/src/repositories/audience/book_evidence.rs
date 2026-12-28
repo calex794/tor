@@ -5,6 +5,39 @@ use crate::services::audience::{
 use sqlx::{postgres::PgRow, Row};
 
 impl PgAudience {
+    /// Independent canonical counts for one public book. Never return user
+    /// IDs, and never broaden a historical window supplied by the browser.
+    pub async fn calendar_book_counts(
+        &self,
+        days: i32,
+        until_epoch: i64,
+        book: i64,
+        minimum: i32,
+    ) -> Result<Option<(i64, i64, i64)>, AudienceError> {
+        if book <= 0 || !matches!(days, 1 | 7 | 30 | 90) || minimum < 2 {
+            return Err(AudienceError::Invalid);
+        }
+        let mut tx = self.begin_report(ReportTimeout::StatementAndLock).await?;
+        let counts: Option<(i64, i64, i64)> = sqlx::query_as(concat!(
+            include_str!("book_evidence_source.sql"),
+            "SELECT count(DISTINCT user_id) AS readers,count(*) FILTER(WHERE kind=0) AS starts,
+                    count(*) FILTER(WHERE kind=1) AS completions
+             FROM evidence CROSS JOIN anchor
+             WHERE occurred_at>=at-span AND occurred_at<at
+             HAVING bool_and(verified) AND count(DISTINCT user_id)>=$4
+               AND $1=(floor(extract(epoch FROM now())/86400)::bigint+1)*86400"
+        ))
+        .bind(until_epoch)
+        .bind(days)
+        .bind(&[book][..])
+        .bind(i64::from(minimum))
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(unavailable)?;
+        tx.commit().await.map_err(unavailable)?;
+        Ok(counts)
+    }
+
     /// A bounded C-owned aggregate at an explicit shared completed-hour boundary.
     /// No exposure table, analytics profile, or reader identity leaves this port.
     pub async fn closed_book_evidence(
@@ -71,13 +104,16 @@ impl PgAudience {
         if until_epoch != latest && until_epoch != latest - 3600 {
             return Err(AudienceError::Invalid);
         }
-        let records = sqlx::query(include_str!("book_evidence.sql"))
-            .bind(until_epoch)
-            .bind(days)
-            .bind(&ids)
-            .fetch_all(&mut *tx)
-            .await
-            .map_err(unavailable)?;
+        let records = sqlx::query(concat!(
+            include_str!("book_evidence_source.sql"),
+            include_str!("book_evidence.sql")
+        ))
+        .bind(until_epoch)
+        .bind(days)
+        .bind(&ids)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(unavailable)?;
         if records.len() != ids.len() * 2 {
             return Err(AudienceError::Unavailable);
         }

@@ -245,3 +245,32 @@ BEGIN
     END IF;
 END
 $rec_recent_order$;
+
+-- S060: neither fresh installation nor upgrade enables a generation.
+DO $seo_rollout$
+BEGIN
+    IF EXISTS (SELECT 1 FROM seo_chapter_rollout)
+       OR EXISTS (SELECT 1 FROM seo_chapter_rollout_audit)
+       OR NOT EXISTS (
+           SELECT 1 FROM pg_index i
+           WHERE i.indexrelid=to_regclass('public.seo_recent_publications_idx')
+             AND i.indrelid='public.outbox_events'::regclass
+             AND i.indisvalid AND i.indisready AND NOT i.indisunique
+             AND i.indnkeyatts=2 AND i.indnatts=3
+             AND pg_get_expr(i.indpred,i.indrelid) LIKE '%ChapterPublished%'
+       ) THEN
+        RAISE EXCEPTION 'S060 migration changed the active map or left an invalid index';
+    END IF;
+    BEGIN
+        INSERT INTO seo_chapter_rollout(revision,active_generation,previous_generation)
+        VALUES(1,2,2);
+        RAISE EXCEPTION 'S060 accepted duplicate active/previous generation';
+    EXCEPTION WHEN check_violation THEN NULL;
+    END;
+    BEGIN
+        DELETE FROM seo_chapter_rollout_audit WHERE false;
+        RAISE EXCEPTION 'S060 audit mutation was not rejected';
+    EXCEPTION WHEN check_violation THEN NULL;
+    END;
+END
+$seo_rollout$;

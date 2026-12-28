@@ -1,4 +1,5 @@
 'use strict';
+const { manualVisualReviewEnabled } = require('./manual_visual_review.cjs');
 const { setFixtureDisplayName } = require('./browser_profile_fixture.cjs');
 // Loop 1: real browser and disposable PostgreSQL; no external email/push.
 const { chromium } = require('playwright');
@@ -17,7 +18,8 @@ function assert(condition, why) {
 async function register(page, name, address) {
   await page.goto(base + '/register');
   await page.getByLabel('Электронная почта').fill(address);
-  await page.getByLabel('Пароль (12–128 символов)').fill('LoopOneBrowser2026Pass');
+  await page.getByLabel('Пароль (8–128 символов)').fill('LoopOneBrowser2026Pass');
+  await page.getByLabel('Повторите пароль', { exact: true }).fill(await page.getByLabel('Пароль (8–128 символов)', { exact: true }).inputValue());
   await page.getByRole('button', { name: 'Создать учётную запись' }).click();
   await page.waitForURL(base + '/me');
   await setFixtureDisplayName(page, name);
@@ -31,7 +33,7 @@ async function screenshot(page, screen, step) {
   }));
   assert(width.html <= width.viewport + 1 && width.body <= width.viewport + 1,
     screen + '/' + step + ': horizontal overflow ' + JSON.stringify(width));
-  await page.screenshot({
+  if (manualVisualReviewEnabled()) await page.screenshot({
     path: path.join(shots, 'loop-01-' + screen + '-' + step + '.png'),
     fullPage: true,
   });
@@ -56,8 +58,9 @@ async function screenshot(page, screen, step) {
         const profileUrl = base + '/users/' + encodeURIComponent(authorName);
 
         await register(owner, authorName, 'loop1.author.' + nonce + '@example.invalid');
+        require('./book_creation_permission_ci.cjs').grantBookCreationForIsolatedCi('loop1.author.' + nonce + '@example.invalid');
         await owner.goto(base + '/me/books');
-        await owner.locator('#main').getByRole('link', { name: 'Создать книгу' }).click();
+        await owner.locator('.account-main').getByRole('link', { name: 'Создать книгу', exact: true }).click();
         await owner.waitForURL(base + '/me/books/new');
         await owner.getByLabel('Название книги').fill('Книга петли ' + nonce);
         await owner.getByLabel('Язык', { exact: true }).fill('ru');

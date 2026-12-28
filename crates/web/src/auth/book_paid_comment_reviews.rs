@@ -1,6 +1,6 @@
 //! S049: administrator-only queue for paid-edition comment complaints.
 //! Displays the reported E comment, never the private chapter itself.
-use super::{deny, page, session_user, status, ShareState};
+use super::{deny, session_user, status, ShareState};
 use axum::{
     extract::{Form, Path, Query, State},
     http::{HeaderMap, StatusCode},
@@ -47,8 +47,7 @@ pub(super) async fn queue(
     };
     let (csrf, cookies) = s.cookies.csrf_for_page(&headers);
     let mut body = String::from(
-        r#"<section class="section"><div class="container">
-        <h1>Жалобы на комментарии купленных глав</h1>
+        r#"<h1>Жалобы на комментарии купленных глав</h1>
         <p>Доступно только администратору. Признание жалобы обоснованной не скрывает комментарий.
         Отдельное действие «Скрыть комментарий» относится только к указанной редакции.
         Покупка и текст главы не меняются.</p>
@@ -116,8 +115,13 @@ pub(super) async fn queue(
         )
         .expect("bounded S049 paid comment cursor");
     }
-    body.push_str("</section></div></section>");
-    page("Жалобы на комментарии купленных глав", &body, &cookies)
+    body.push_str("</section>");
+    super::admin_page(
+        "/odmen/paid-comment-reports",
+        "Жалобы на комментарии купленных глав",
+        &body,
+        &cookies,
+    )
 }
 
 pub(super) async fn decide(

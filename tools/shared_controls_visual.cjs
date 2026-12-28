@@ -1,3 +1,4 @@
+const { manualVisualReviewEnabled } = require('./manual_visual_review.cjs');
 // H-01/UI-01: exercise the production author templates in the real page shell.
 // The fixture never submits forms or bypasses a server permission check.
 const assert = require('node:assert/strict');
@@ -98,7 +99,7 @@ async function checkSharedControls(browser, base, out) {
             await page.locator(input).focus();
             await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
             await page.evaluate(() => new Promise(resolve => requestAnimationFrame(resolve)));
-            await page.screenshot({ path: path.join(out,
+            if (manualVisualReviewEnabled()) await page.screenshot({ path: path.join(out,
               `shared-controls-${name}-${width}-${colorScheme}.png`), fullPage: true });
           }
         }

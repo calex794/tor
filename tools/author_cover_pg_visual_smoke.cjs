@@ -1,6 +1,8 @@
+const { manualVisualReviewEnabled } = require('./manual_visual_review.cjs');
 // H-web-11: actual Chromium owner journey. No HTML fixture, bypassCSP or fake S3.
 const { randomBytes } = require('node:crypto');
 const { setFixtureDisplayName } = require('./browser_profile_fixture.cjs');
+const { openAccountNavigation } = require('./workspace_navigation.cjs');
 // Runs only with the disposable PostgreSQL and private loopback MinIO in CI.
 const { chromium } = require('playwright');
 const fs = require('node:fs');
@@ -51,7 +53,8 @@ async function shot(page, viewport, scheme, state) {
   const {assertFormControl,assertFormPanel}=require('./enot_form_roles.cjs');
   await assertFormPanel(page,'.book-covers-form',viewport+'/cover/'+scheme+'/panel');
   await assertFormControl(page,'.book-covers-actions button[type="submit"]',null,viewport+'/cover/'+scheme+'/upload');
-  await page.screenshot({
+  await require('./ui_shell_audit.cjs').measureRegisteredCapture(page, ['cover-owner', viewport, scheme, state].join('-') + '.png');
+  if (manualVisualReviewEnabled()) await page.screenshot({
     path: path.join(output, ['cover-owner', viewport, scheme, state].join('-') + '.png'),
     fullPage: true,
   });
@@ -74,6 +77,72 @@ async function actualPng(page) {
   return Buffer.from(data.split(',')[1], 'base64');
 }
 
+
+// Paste events use the actual browser FileList and production handler. Keep
+// native file selection covered separately, and submit the pasted file through
+// the real owner/CSRF/worker/moderation journey below.
+async function assertCoverPaste(page, file) {
+  const original = await page.locator('[data-cover-picker-image]').getAttribute('src');
+  const currentUrl = page.url();
+  const result = await page.evaluate(async bytes => {
+    const input = document.querySelector('[data-cover-picker-input]');
+    const error = document.querySelector('[data-cover-picker-error]');
+    const image = document.querySelector('[data-cover-picker-image]');
+    const png = new Uint8Array(bytes);
+    function paste(target, files = [], text = '') {
+      const data = new DataTransfer();
+      for (const file of files) data.items.add(file);
+      if (text) data.setData('text/plain', text);
+      const event = new ClipboardEvent('paste', {
+        clipboardData: data, bubbles: true, cancelable: true,
+      });
+      target.dispatchEvent(event);
+      return event.defaultPrevented;
+    }
+    const start = input.files[0].name;
+    const textIgnored = !paste(document.body, [], 'https://example.invalid/cover.png') &&
+      input.files[0].name === start;
+    const editor = document.createElement('textarea');
+    document.body.append(editor);
+    const editorIgnored = !paste(editor, [new File([png], 'editor.png', {type:'image/png'})]) &&
+      input.files[0].name === start;
+    editor.remove();
+    const wrongType = paste(document.body, [new File([png], 'wrong.gif', {type:'image/gif'})]) &&
+      error.textContent.includes('JPG') && input.files[0].name === start;
+    const tooBig = paste(document.body, [
+      new File([new Uint8Array(8 * 1024 * 1024 + 1)], 'big.png', {type:'image/png'}),
+    ]) && error.textContent.includes('8 МиБ') && input.files[0].name === start;
+    const multi = paste(document.body, [
+      new File([png], 'one.png', {type:'image/png'}),
+      new File([png], 'two.png', {type:'image/png'}),
+    ]) && error.textContent.includes('одно') && input.files[0].name === start;
+    const valid = paste(document.body, [new File([png], 'ci-pasted-cover.png', {type:'image/png'})]);
+    const selected = input.files[0];
+    const actual = new Uint8Array(await selected.arrayBuffer());
+    const multipart = new FormData(input.form).get('cover');
+    return {
+      textIgnored, editorIgnored, wrongType, tooBig, multi, valid,
+      oneFile: input.files.length === 1,
+      bytesMatch: actual.length === png.length && actual.every((value, i) => value === png[i]),
+      multipartMatch: multipart instanceof File && multipart.name === selected.name &&
+        multipart.size === selected.size && multipart.type === selected.type,
+      name: selected.name, error: error.textContent, src: image.getAttribute('src'),
+    };
+  }, Array.from(file));
+  for (const key of ['textIgnored','editorIgnored','wrongType','tooBig','multi','valid',
+    'oneFile','bytesMatch','multipartMatch']) assert(result[key], 'Clipboard cover contract: ' + key);
+  assert(result.name === 'ci-pasted-cover.png' && result.error === '',
+    'Valid clipboard image did not replace file or clear the previous error');
+  assert(result.src.startsWith('blob:') && result.src !== original,
+    'Clipboard image did not replace the local preview');
+  await page.waitForFunction(() => {
+    const image = document.querySelector('[data-cover-picker-image]');
+    return !image.hidden && image.complete && image.naturalWidth === 80 && image.naturalHeight === 120;
+  });
+  assert(await page.locator('[data-cover-picker-filename]').innerText() === result.name,
+    'Clipboard filename missing');
+  assert(page.url() === currentUrl, 'Clipboard paste must not navigate or upload automatically');
+}
 
 const ciDb = process.env.APP_URL;
 if (process.env.GITHUB_ACTIONS !== 'true' || !ciDb) {
@@ -119,7 +188,9 @@ async function verifyModeratorWorkbench(reviewer, owner, viewport, scheme, width
     }));
     assert(metrics.doc <= metrics.width + 1 && metrics.body <= metrics.width + 1,
       viewport + '/' + scheme + ': moderator queue overflows: ' + JSON.stringify(metrics));
-    await reviewer.screenshot({
+    await require('./ui_shell_audit.cjs').measureRegisteredCapture(reviewer,
+      ['moderator-workbench', viewport, scheme, url.split('/').pop()].join('-') + '.png');
+    if (manualVisualReviewEnabled()) await reviewer.screenshot({
       path: path.join(output, ['moderator-workbench', viewport, scheme,
         url.split('/').pop()].join('-') + '.png'),
       fullPage: false,
@@ -190,31 +261,26 @@ async function approveReadyCover(reviewer, owner, bookId, viewport, scheme) {
   assert(previewBytes.subarray(0, 4).toString() === 'RIFF' &&
     previewBytes.subarray(8, 12).toString() === 'WEBP',
     'moderator preview was not a decoded WebP');
-  // First POST is a private no-write confirmation page. The staged cover
-  // must still be inaccessible through the public URL after this click.
-  const [review] = await Promise.all([
-    reviewer.waitForResponse(r =>
-      r.request().method() === 'POST' && /\/moderation\/covers\/\d+\/decision$/.test(r.url())),
-    form.locator('button[name=action][value=approve]').click(),
-  ]);
-  assert(review.status() === 200,
-    viewport + '/' + scheme + ': cover review did not open confirmation');
-  assert(await reviewer.getByRole('heading', {
-    name: /Подтверждение решения по обложке/,
-  }).count() === 1, 'missing explicit second-step cover confirmation');
+  // Inspect the protected image before making one final decision.
   assert((await owner.context().request.get(base + prefix)).status() === 404,
-    'review preview published a staged cover before confirmation');
-  const [decided] = await Promise.all([
+    'viewing the candidate must not publish the staged cover');
+  assert(await form.locator('input[name=confirmed][type=hidden]').inputValue() === 'yes',
+    'one-step approval must carry explicit final intent');
+  const approval = form.getByRole('button', { name: 'Одобрить обложку', exact: true });
+  assert(await approval.isVisible(), 'one-step approval must be available in the queue');
+  assert(await form.locator('details.moderation-review-confirm').evaluate(node => !node.open),
+    'the rejection form must start collapsed');
+  const [decided, redirected] = await Promise.all([
     reviewer.waitForResponse(r =>
       r.request().method() === 'POST' && /\/moderation\/covers\/\d+\/decision$/.test(r.url())),
-    reviewer.getByRole('button', { name: 'Одобрить обложку' }).focus()
-      .then(() => reviewer.keyboard.press('Enter')),
+    reviewer.waitForNavigation({ url: base + '/moderation/covers', waitUntil: 'load' }),
+    approval.focus().then(() => reviewer.keyboard.press('Enter')),
   ]);
   assert(decided.status() === 303,
     viewport + '/' + scheme + ': site moderator cover approval refused');
-  // The 303 response precedes the browser's redirect navigation. Wait for
-  // that navigation to finish before opening the private decision history.
-  await reviewer.waitForURL(base + '/moderation/covers', { waitUntil: 'load' });
+  // The queue URL is unchanged by the redirect. Wait for a new navigation,
+  // armed before submission, rather than matching the already-loaded URL.
+  assert(redirected && redirected.status() === 200, 'cover queue redirect did not complete');
   assert((await owner.context().request.get(base + prefix)).status() === 200,
     'approved cover was not published through its B-owned slot');
 
@@ -274,7 +340,8 @@ async function readyCover(page, bookId, viewport, scheme) {
     const moderatorMail = 'cover.site.reviewer.' + process.env.GITHUB_RUN_ID + '@example.invalid';
     await moderator.goto(base + '/register');
     await moderator.getByLabel('Электронная почта').fill(moderatorMail);
-    await moderator.getByLabel('Пароль (12–128 символов)').fill(randomBytes(24).toString('hex'));
+    await moderator.getByLabel('Пароль (8–128 символов)').fill(randomBytes(24).toString('hex'));
+    await moderator.getByLabel('Повторите пароль', { exact: true }).fill(await moderator.getByLabel('Пароль (8–128 символов)', { exact: true }).inputValue());
     await moderator.getByRole('button', { name: 'Создать учётную запись' }).click();
     await moderator.waitForURL('**/me');
     await setFixtureDisplayName(moderator, 'Независимый модератор обложек');
@@ -291,12 +358,17 @@ async function readyCover(page, bookId, viewport, scheme) {
         await page.goto(base + '/register');
         await page.getByLabel('Электронная почта')
           .fill('cover.browser.' + viewport + '.' + scheme + '@example.test');
-        await page.getByLabel('Пароль (12–128 символов)').fill(randomBytes(24).toString('hex'));
+        await page.getByLabel('Пароль (8–128 символов)').fill(randomBytes(24).toString('hex'));
+        await page.getByLabel('Повторите пароль', { exact: true }).fill(await page.getByLabel('Пароль (8–128 символов)', { exact: true }).inputValue());
         await page.getByRole('button', { name: 'Создать учётную запись' }).click();
         await page.waitForURL('**/me');
         await setFixtureDisplayName(page, 'Автор обложки ' + viewport + scheme);
+        require('./book_creation_permission_ci.cjs').grantBookCreationForIsolatedCi('cover.browser.' + viewport + '.' + scheme + '@example.test');
 
-        await page.locator('#main').getByRole('link', { name: 'Мои книги' }).click();
+        const accountNav = await openAccountNavigation(page);
+        await accountNav.locator('summary').filter({ hasText: /^Книги и авторство$/ }).click();
+        await accountNav.getByRole('link', { name: 'Мои книги', exact: true }).click();
+        await page.waitForURL('**/me/books');
         // S019: exercise the header action at both viewport sizes.
         if (viewport === 'desktop') {
           const create = page.getByRole('navigation', { name: 'Основная навигация' })
@@ -312,6 +384,14 @@ async function readyCover(page, bookId, viewport, scheme) {
         }
         await page.getByLabel('Название книги').fill(title);
         await page.getByLabel('Язык', { exact: true }).fill('ru');
+        const metadataFlag = process.env.TOR_BOOK_METADATA_IMPORT_ENABLED;
+        const rulateEnabled = metadataFlag === undefined || metadataFlag === '1';
+        // Synthetic source only. No successful request to the external site in CI.
+        const rulateSource = 'https://tl.rulate.ru/book/' + (9000000000
+          + (viewport === 'desktop' ? 100 : 200) + (scheme === 'light' ? 1 : 2));
+        if (rulateEnabled) {
+          await page.locator('form[action="/me/books"] [name="extra_source_1"]').fill(rulateSource);
+        }
         await page.getByRole('button', { name: 'Создать книгу' }).click();
         await page.waitForURL(/\/me\/books\/\d+$/);
         const bookId = page.url().split('/').pop();
@@ -489,6 +569,30 @@ async function readyCover(page, bookId, viewport, scheme) {
         const csp = response.headers()['content-security-policy'];
         assert(csp && csp.includes("script-src 'self'") && csp.includes("img-src 'self' blob:"),
           'Page-specific restrictive CSP lost');
+        if (rulateEnabled) {
+          const importer = page.locator('#rulate-cover-import');
+          assert(await importer.isVisible(), 'Saved Rulate source must enable cover import');
+          assert(await importer.locator('[name="rulate_book"]').inputValue() === rulateSource,
+            'Cover importer must be bound to the saved book source');
+          const csrf = await importer.locator('[name="csrf_token"]').inputValue();
+          const upload = (token, source) => context.request.post(base + '/me/books/' + bookId + '/cover', {
+            headers: { Origin: base },
+            multipart: { csrf_token: token, rulate_book: source },
+            maxRedirects: 0,
+          });
+          assert((await upload('invalid', rulateSource)).status() === 403,
+            'Rulate cover import accepted invalid CSRF');
+          assert((await upload(csrf, 'https://127.0.0.1/book/1')).status() === 400,
+            'Rulate cover import accepted an external host');
+          assert((await upload(csrf, 'https://tl.rulate.ru/book/9000000001')).status() === 400,
+            'Rulate cover import accepted a source not saved on this book');
+          assert(await page.getByText('Обложка ещё не загружена.', { exact: true }).isVisible(),
+            'Rejected imports must not register an image');
+          console.log('TOR_RULATE_COVER_NEGATIVE_OK ' + viewport + '/' + scheme);
+        } else {
+          assert(await page.locator('#rulate-cover-import').count() === 0,
+            'Disabled metadata import exposed an active cover form');
+        }
         await shot(page, viewport, scheme, 'empty');
 
         const file = await actualPng(page);
@@ -501,6 +605,7 @@ async function readyCover(page, bookId, viewport, scheme) {
         });
         assert(await page.locator('[data-cover-picker-filename]').innerText()
           === 'ci-real-cover.png', 'NEwBOO local preview did not update');
+        await assertCoverPaste(page, file);
         await shot(page, viewport, scheme, 'selected');
 
         await page.getByRole('button', { name: 'Загрузить обложку' }).click();

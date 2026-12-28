@@ -66,15 +66,19 @@ fn render(id: i64, book: &OrdinaryDeletionView, csrf: &str) -> Html<String> {
         )
     };
     let html = format!(
-        "<section class=\"section auth-section\"><div class=\"container\">
-         <div class=\"auth-card\"><h1>Удаление книги «{title}»</h1>
+        "<div class=\"author-editor__panel\"><h1>Удаление книги «{title}»</h1>
          <p>{warning}</p>{form}
-         <p><a href=\"/me/books\">Мои книги</a></p></div></div></section>"
+         <p><a href=\"/me/books\">Мои книги</a></p></div>"
     );
-    pages::layout(
+    pages::private_account_layout(
         "Удаление книги",
         "Защищённое действие владельца книги.",
-        &html,
+        &pages::account_workspace(
+            &format!("/me/books/{id}/settings/delete"),
+            csrf,
+            "author-workspace author-editor",
+            &html,
+        ),
     )
 }
 

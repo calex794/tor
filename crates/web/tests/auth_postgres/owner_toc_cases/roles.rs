@@ -18,7 +18,7 @@ pub(super) async fn verify_owner_only_group_surface(
     let register_html = body_of(register).await;
     let csrf = csrf_token(&register_html);
     let form = format!(
-        "email={}&display_name=Book08Reader&password=LongSecurePassword2026&csrf_token={csrf}",
+        "email={}&display_name=Book08Reader&password=LongSecurePassword2026&confirm_password=LongSecurePassword2026&csrf_token={csrf}",
         email.replace('@', "%40")
     );
     let response = send(

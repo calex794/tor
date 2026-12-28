@@ -62,7 +62,8 @@ async fn inbox(State(state): State<AuthState>, headers: HeaderMap) -> Response {
         Err(error) => return deny(super::super::mail::status(error)),
     };
     let (csrf_token, cookies) = state.cookies.csrf_for_page(&headers);
-    let csrf_token = escape_html(&csrf_token);
+    let raw_csrf = csrf_token;
+    let csrf_token = escape_html(&raw_csrf);
     let mut body = String::from(
         "<header class=\"ui-page-header\"><h1>Приглашения в группы</h1><a href=\"/mail/groups\">К группам</a></header>",
     );
@@ -72,7 +73,7 @@ async fn inbox(State(state): State<AuthState>, headers: HeaderMap) -> Response {
     for invite in &invites {
         write!(
             body,
-            r#"<article class="me-now-card"><h2>{}</h2><p>Приглашает: {}</p><p>Доступ к сообщениям появится только после принятия.</p><form method="post" action="/mail/group-invitations/{}/accept"><input type="hidden" name="csrf_token" value="{}"><button type="submit">Принять</button></form><form method="post" action="/mail/group-invitations/{}/decline"><input type="hidden" name="csrf_token" value="{}"><button type="submit">Отклонить</button></form></article>"#,
+            r#"<article class="me-now-card"><h2>{}</h2><p>Приглашает: {}</p><p>Доступ к сообщениям появится только после принятия.</p><form method="post" action="/mail/group-invitations/{}/accept" class="author-editor__actions"><input type="hidden" name="csrf_token" value="{}"><button type="submit" class="ui-button">Принять</button></form><form method="post" action="/mail/group-invitations/{}/decline" class="author-editor__actions"><input type="hidden" name="csrf_token" value="{}"><button type="submit" class="ui-button ui-button--ghost">Отклонить</button></form></article>"#,
             escape_html(&invite.title),
             escape_html(&invite.inviter_name),
             invite.id,
@@ -82,7 +83,8 @@ async fn inbox(State(state): State<AuthState>, headers: HeaderMap) -> Response {
         )
         .expect("invitation card");
     }
-    let mut response = private_response(shell(&body), &cookies);
+    let mut response =
+        private_response(shell("/mail/group-invitations", &raw_csrf, &body), &cookies);
     secure(&mut response, false);
     response
 }
@@ -119,9 +121,10 @@ async fn invite_page(
         Err(error) => return deny(super::super::mail::status(error)),
     };
     let (csrf_token, cookies) = state.cookies.csrf_for_page(&headers);
-    let csrf_token = escape_html(&csrf_token);
+    let raw_csrf = csrf_token;
+    let csrf_token = escape_html(&raw_csrf);
     let mut body = format!(
-        r#"<header class="ui-page-header"><h1>Пригласить в {}</h1><a href="/mail/groups/{id}">К переписке</a></header><p>Приглашение действует 7 дней. До подтверждения пользователь не получает доступ к сообщениям.</p><form method="post" action="/mail/groups/{id}/invite"><label for="group-invite-user">Получатель</label><select id="group-invite-user" name="invited_user_id" required><option value="">Выберите собеседника</option>"#,
+        r#"<header class="ui-page-header"><h1>Пригласить в {}</h1><a href="/mail/groups/{id}">К переписке</a></header><p>Приглашение действует 7 дней. До подтверждения пользователь не получает доступ к сообщениям.</p><form method="post" action="/mail/groups/{id}/invite" class="auth-form"><label for="group-invite-user">Получатель</label><select id="group-invite-user" name="invited_user_id" required class="ui-select"><option value="">Выберите собеседника</option>"#,
         escape_html(&group.title),
     );
     let former = match store.former_members(actor, id).await {
@@ -167,7 +170,7 @@ async fn invite_page(
     }
     write!(
         body,
-        r#"</select><input type="hidden" name="csrf_token" value="{csrf_token}"><button type="submit">Отправить приглашение</button></form>"#,
+        r#"</select><input type="hidden" name="csrf_token" value="{csrf_token}"><button type="submit" class="ui-button">Отправить приглашение</button></form>"#,
     )
     .expect("invite form");
     if choices == 0 {
@@ -180,13 +183,13 @@ async fn invite_page(
         for (invitation_id, name) in sent {
             write!(
                 body,
-                r#"<article class="me-now-card"><strong>{}</strong><form method="post" action="/mail/groups/{id}/invite/{invitation_id}/revoke"><input type="hidden" name="csrf_token" value="{csrf_token}"><button type="submit">Отозвать</button></form></article>"#,
+                r#"<article class="me-now-card"><strong>{}</strong><form method="post" action="/mail/groups/{id}/invite/{invitation_id}/revoke" class="author-editor__actions"><input type="hidden" name="csrf_token" value="{csrf_token}"><button type="submit" class="ui-button ui-button--ghost">Отозвать</button></form></article>"#,
                 escape_html(&name),
             )
             .expect("revoke form");
         }
     }
-    let mut response = private_response(shell(&body), &cookies);
+    let mut response = private_response(shell("/mail/groups/invite", &raw_csrf, &body), &cookies);
     secure(&mut response, false);
     response
 }

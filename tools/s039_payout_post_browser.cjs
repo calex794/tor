@@ -1,3 +1,4 @@
+const { manualVisualReviewEnabled } = require('./manual_visual_review.cjs');
 // S039: native author/admin forms against the real Axum server and disposable PG18.
 // Internal wallet posting only; no provider, retained database or real funds.
 const { chromium } = require('playwright');
@@ -43,7 +44,8 @@ async function register(page, device, role) {
   const email = 's039-browser-' + device + '-' + role + '-' + stamp + '@tor-ci.example';
   await page.goto(base + '/register');
   await page.getByLabel('Электронная почта').fill(email);
-  await page.getByLabel('Пароль (12–128 символов)').fill(password);
+  await page.getByLabel('Пароль (8–128 символов)').fill(password);
+  await page.getByLabel('Повторите пароль', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Создать учётную запись' }).click();
   await page.waitForURL(base + '/me');
   return id("SELECT id FROM users WHERE email_normalized='" + email + "'");
@@ -100,6 +102,23 @@ async function device(browser, label, width, height) {
     const action = '/odmen/finance/payouts/' + first + '/post';
     const form = adminPage.locator('form[action="' + action + '"]');
     assert.equal(await form.count(), 1);
+    const formGeometry = await form.evaluate(node => {
+      const box = node.getBoundingClientRect();
+      const controls = [...node.querySelectorAll('textarea,input[type="password"],button[type="submit"]')];
+      return {
+        grid: getComputedStyle(node).display === 'grid',
+        controls: controls.length,
+        fitted: controls.every(control => {
+          const rect = control.getBoundingClientRect();
+          const style = control.matches('textarea') ? 'ui-textarea' :
+            control.matches('button') ? 'ui-button' : 'ui-input';
+          return control.classList.contains(style) && rect.height >= 36 &&
+            rect.width > 0 && rect.left >= box.left - 1 && rect.right <= box.right + 1;
+        }),
+      };
+    });
+    assert.ok(formGeometry.grid && formGeometry.controls === 3 && formGeometry.fitted,
+      label + ': payout form geometry ' + JSON.stringify(formGeometry));
     assert.equal(await form.locator('[name="amount_minor"], [name="amount_rub"], [name="amount_pc"]').count(), 0);
     await form.getByLabel('Основание внутреннего списания').fill('S039 browser internal ' + label);
     const data = await form.evaluate(element => Object.fromEntries(new FormData(element)));
@@ -155,7 +174,8 @@ async function device(browser, label, width, height) {
       viewport: document.documentElement.clientWidth,
     }));
     assert(geometry.document <= geometry.viewport + 1, label + ': receipt overflows viewport');
-    await adminPage.locator('main').screenshot({
+    await require('./ui_shell_audit.cjs').measureRegisteredCapture(adminPage, 's039-internal-post-' + label + '.png');
+    if (manualVisualReviewEnabled()) await adminPage.locator('main').screenshot({
       path: path.join(shots, 's039-internal-post-' + label + '.png'),
     });
     await authorPage.goto(base + '/me/finance?tab=payouts');

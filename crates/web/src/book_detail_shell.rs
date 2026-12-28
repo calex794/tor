@@ -104,10 +104,10 @@ pub(super) fn decorate(html: Html<String>, uri: &Uri) -> Html<String> {
     );
     // The existing account renderer has already proved the session. Do not
     // infer login from a cookie or add a new notification authority.
-    if body.contains(r#"class="book-v14-account""#) {
+    if body.contains(r#"class="site-account-menu book-v14-account""#) {
         body = body.replacen(
-            r#"<details class="book-v14-account">"#,
-            r#"<a class="book-v14-alerts" href="/me/library?view=updates" aria-label="Обновления книг" title="Обновления книг"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9m-8 12a2 2 0 0 0 4 0"/></svg></a><details class="book-v14-account">"#,
+            r#"<div class="site-account-menu book-v14-account">"#,
+            r#"<a class="book-v14-alerts" href="/me/library?view=updates" aria-label="Обновления книг" title="Обновления книг"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9m-8 12a2 2 0 0 0 4 0"/></svg></a><div class="site-account-menu book-v14-account">"#,
             1,
         );
     }
@@ -158,7 +158,7 @@ mod tests {
     fn real_book_shell_uses_native_navigation_and_no_fake_legal_targets() {
         let uri: Uri = "/books/42".parse().unwrap();
         let html = Html(
-            r#"<a class="site-nav__link" href="/catalog">Каталог</a><div class="site-header__auth"><details class="book-v14-account"></details></div><footer class="site-footer">Old</footer>"#.to_owned()
+            r#"<a class="site-nav__link" href="/catalog">Каталог</a><div class="site-header__auth"><div class="site-account-menu book-v14-account"></div></div><footer class="site-footer">Old</footer>"#.to_owned()
         );
         let body = decorate(html, &uri).0;
         assert!(body.contains(r#"action="/catalog" method="get""#));

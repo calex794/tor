@@ -10,7 +10,10 @@ import sys
 from pathlib import Path
 from typing import Iterable
 
-from ci_test_map import PAID_E2E_LANES, SUITE_JOB_IDS, acceptance_event
+from ci_test_map import (
+    PAID_E2E_LANES, SUITE_JOB_IDS, acceptance_event, integration_mode,
+    is_draft_pr, read_ci_event,
+)
 from paid_e2e_profile import resolve_profile, verify_paid_log
 
 
@@ -110,7 +113,9 @@ def verify_foundation_log(job_id: str, log: Iterable[str], sha: str,
     raise GateError(f"{job_id}: missing foundation evidence for {', '.join(pending)}")
 
 
-def verify(event_name: str, needs: dict, sha: str) -> dict:
+def verify(event_name: str, needs: dict, sha: str, *, mode="full", require_full=False) -> dict:
+    if mode != "full":
+        raise GateError("draft quick checks are not merge acceptance; mark ready for review")
     import_load_chapters(event_name)
     required_dependencies = {"select", "preflight", *SUITE_JOB_IDS.values()}
     if not isinstance(needs, dict) or set(needs) != required_dependencies:
@@ -147,6 +152,9 @@ def verify(event_name: str, needs: dict, sha: str) -> dict:
         if (not isinstance(selected, dict) or set(selected) != set(SUITE_JOB_IDS)
                 or any(type(flag) is not bool for flag in selected.values())):
             raise GateError("selector must return one boolean for every known suite")
+
+    if require_full and not all(selected.values()):
+        raise GateError("ready PR requires every integration suite")
 
     # Only a successfully selected ordinary PR can accept controlled time.
     # A reduced receipt must never authorize main, manual or fallback CI.
@@ -232,7 +240,16 @@ def main() -> int:
             return 0
         if len(sys.argv) != 1:
             raise GateError("expected import-load-chapters, record-foundation JOB LOG, record-paid-lane LANE or no arguments")
-        report = verify(event, json.loads(os.environ["TOR_CI_NEEDS_JSON"]), sha)
+        payload = read_ci_event(os.environ)
+        mode = integration_mode(os.environ["GITHUB_EVENT_NAME"],
+                                os.environ.get("GITHUB_HEAD_REF", ""), payload)
+        needs = json.loads(os.environ["TOR_CI_NEEDS_JSON"])
+        preflight = needs.get("preflight", {}) if isinstance(needs, dict) else {}
+        outputs = preflight.get("outputs", {}) if isinstance(preflight, dict) else {}
+        if not isinstance(outputs, dict) or outputs.get("mode") != mode:
+            raise GateError("missing or inconsistent quick/full gate evidence")
+        report = verify(event, needs, sha, mode=mode,
+                        require_full=event == "pull_request" and not is_draft_pr(event, payload))
     except (OSError, subprocess.SubprocessError, KeyError, TypeError, ValueError) as exc:
         print(f"TOR_CI_REQUIRED_BLOCKED: {exc}", file=sys.stderr)
         return 1

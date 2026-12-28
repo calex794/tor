@@ -5,7 +5,9 @@ use std::fmt::Write as _;
 use tor_discussions::repositories::public_book_comments::ReceivedReply;
 use tor_recommendations::repositories::ReaderAchievements;
 mod account_resume;
+mod workspace;
 pub use account_resume::account_resume_cards;
+pub use workspace::{account_navigation, account_workspace};
 
 fn auth_next_markup(next: Option<&str>) -> (String, String) {
     let Some(next) = next else {
@@ -102,7 +104,12 @@ pub fn password_change_form(csrf: &str, message: Option<&str>) -> Html<String> {
     private_account_layout(
         "Смена пароля",
         "Настройки безопасности учётной записи.",
-        &body,
+        &account_workspace(
+            "/me/settings/password",
+            csrf,
+            "account-settings-page",
+            &body,
+        ),
     )
 }
 
@@ -201,53 +208,6 @@ pub fn my_account_with_achievements_refunds_and_swap(
     )
 }
 
-/// Shared, accessible account navigation for the overview and notification pages.
-pub fn account_navigation(active: &str, csrf: &str) -> String {
-    let mut navigation = include_str!("../../templates/account_nav.html")
-        .replace("<!--CSRF_TOKEN-->", &escape_html(csrf));
-    let (target, current, title) = match active {
-        "/me" => (active, "page", "Обзор"),
-        "/me/library" => (active, "page", "Библиотека"),
-        "/collections" => (active, "page", "Подборки"),
-        "/notifications" => (active, "page", "Уведомления"),
-        "/mail" => (active, "page", "Личная почта"),
-        "/me/inbox" => (active, "page", "Обсуждения"),
-        "/me/books" => (active, "page", "Мои книги"),
-        "/me/books/new" => (active, "page", "Создать книгу"),
-        "/me/stats/continuations" => (active, "page", "Статистика"),
-        path if path.starts_with("/me/books/") => ("/me/books", "location", "Мои книги"),
-        "/me/layers" => ("/me/books", "location", "Мои книги"),
-        "/me/teams" => (active, "page", "Мои команды"),
-        path if path.starts_with("/me/teams/") => ("/me/teams", "location", "Мои команды"),
-        "/me/finance" => (active, "page", "Финансы автора"),
-        "/me/creators" => (active, "page", "Подписки на авторов"),
-        "/personal-books" => (active, "page", "Личные книги"),
-        "/me/rankings" => (active, "page", "Мой рейтинг"),
-        "/me/referrals" => (active, "page", "Приглашения"),
-        "/me/comment-appeals" => (active, "page", "Апелляции по комментариям"),
-        "/me/settings" => (active, "page", "Настройки профиля"),
-        "/me/notification-settings" => (active, "page", "Настройки уведомлений"),
-        "/me/settings/password" => (active, "page", "Сменить пароль"),
-        "/me/security/sessions" => (active, "page", "Устройства и сеансы"),
-        "/me/recommendations" => (active, "page", "Рекомендации"),
-        _ => return navigation.replace("<!--WORKSPACE_CURRENT-->", "Мои разделы"),
-    };
-    navigation = navigation.replace("<!--WORKSPACE_CURRENT-->", title);
-    let needle = format!("class=\"dashboard-nav__item\" href=\"{target}\"");
-    let selected = format!(
-        "class=\"dashboard-nav__item is-active\" href=\"{target}\" aria-current=\"{current}\""
-    );
-    navigation = navigation.replacen(&needle, &selected, 1);
-    if target == "/me/teams" {
-        navigation = navigation.replacen(
-            "<details class=\"account-nav-group\">",
-            "<details class=\"account-nav-group\" open>",
-            1,
-        );
-    }
-    navigation
-}
-
 fn render_my_account(
     name: &str,
     csrf: &str,
@@ -305,10 +265,20 @@ pub fn private_account_layout(title: &str, description: &str, content: &str) -> 
 
 fn reader_achievements(snapshot: Option<&ReaderAchievements>) -> String {
     let Some(snapshot) = snapshot else {
-        return "<p class=\"ui-section-header__text\">Достижения появятся после подтверждённого чтения.</p>"
-            .to_owned();
+        return String::new();
     };
-    let mut cards = String::from("<div class=\"me-block-grid achievement-grid\">");
+    let earned = snapshot
+        .badges
+        .iter()
+        .filter(|badge| badge.unlocked_on.is_some())
+        .count();
+    let mut cards = format!(
+        "<details class=\"me-home-achievements\"><summary><span id=\"me-achievements-title\">Достижения</span>\
+         <span class=\"me-home-achievements__stats\">{earned}/{} · Прочитано глав: {}</span></summary>\
+         <div class=\"me-block-grid achievement-grid\">",
+        snapshot.badges.len(),
+        snapshot.completed_chapters,
+    );
     for badge in &snapshot.badges {
         let definition = badge.definition;
         let done = badge.unlocked_on.is_some();
@@ -348,15 +318,19 @@ fn reader_achievements(snapshot: Option<&ReaderAchievements>) -> String {
         }
         cards.push_str("</article>");
     }
-    cards.push_str("</div>");
+    cards.push_str("</div></details>");
     cards
 }
 
 fn received_replies(replies: &[ReceivedReply], csrf: &str) -> String {
     if replies.is_empty() {
-        return "<p class=\"ui-section-header__text\">Ответов пока нет. Когда другой читатель ответит на ваш комментарий, здесь появится ссылка на обсуждение.</p>".to_owned();
+        return String::new();
     }
-    let mut html = String::from("<div class=\"me-now-list\">");
+    let mut html = String::from(
+        "<section class=\"me-home-panel me-home-replies\" aria-labelledby=\"me-replies-title\">\
+         <header class=\"me-home-panel__heading\"><h2 id=\"me-replies-title\">Последние ответы вам</h2>\
+         <a href=\"/me/inbox\">Все обсуждения</a></header><div class=\"me-now-list\">",
+    );
     for reply in replies.iter().take(10) {
         // The existing descending cursor includes this exact reply on arrival.
         let cursor = reply
@@ -388,7 +362,7 @@ fn received_replies(replies: &[ReceivedReply], csrf: &str) -> String {
         )
         .expect("String");
     }
-    html.push_str("</div>");
+    html.push_str("</div></section>");
     html
 }
 
@@ -409,9 +383,10 @@ mod tests {
         assert!(html.contains("&lt;img src=x onerror=alert(1)&gt;"));
         assert!(!html.contains("<img src=x"));
         assert!(!html.contains("<!--RECEIVED_REPLIES-->"));
-        assert!(my_account("Reader", "csrf", &[])
-            .0
-            .contains("Ответов пока нет"));
+        assert!(html.contains("id=\"me-replies-title\""));
+        let empty = my_account("Reader", "csrf", &[]).0;
+        assert!(!empty.contains("id=\"me-replies-title\""));
+        assert!(!empty.contains("Ответов пока нет"));
     }
 
     #[test]
@@ -440,7 +415,7 @@ mod tests {
             assert!(html.contains("name=\"website\""));
             assert!(html.contains("auth-form__website-trap"));
             assert!(!html.contains("<!--AUTH_PANDA-->"));
-            let trusted = r#"<script src="/assets/tor-appearance.js"></script>"#;
+            let trusted = r#"<script src="/assets/appearance.js"></script>"#;
             assert_eq!(html.matches(trusted).count(), 1);
             assert!(!html.replacen(trusted, "", 1).contains("<script"));
         }
@@ -452,12 +427,12 @@ mod tests {
             "csrf-value",
             "Читатель <b>",
             "reader@example.test",
-            Some("Пароль должен содержать от 12 до 128 символов"),
+            Some("Пароль должен содержать от 8 до 128 символов"),
         )
         .0;
         assert!(html.contains("novalidate"));
         assert!(html.contains("name=\"csrf_token\" value=\"csrf-value\""));
-        assert!(html.contains("Пароль должен содержать от 12 до 128 символов"));
+        assert!(html.contains("Пароль должен содержать от 8 до 128 символов"));
         assert!(!html.contains("Читатель &lt;b&gt;"));
         assert!(!html.contains("Читатель <b>"));
         assert!(!html.contains("name=\"display_name\""));
@@ -485,6 +460,9 @@ mod tests {
         };
         let page = my_account_with_achievements("Reader", "csrf", &[], 0, &achievements).0;
         assert!(page.contains("Достижения"));
+        assert!(page.contains("<details class=\"me-home-achievements\"><summary>"));
+        assert!(page.contains("1/2 · Прочитано глав: 1"));
+        assert!(!page.contains("<details class=\"me-home-achievements\" open"));
         assert!(page.contains("class=\"me-block-grid achievement-grid\""));
         assert!(page.contains("class=\"achievement-card is-unlocked\""));
         assert!(page.contains("<progress value=\"1\" max=\"10\""));
@@ -500,31 +478,38 @@ mod tests {
     }
 
     #[test]
-    fn original_dashboard_sections_keep_only_implemented_routes() {
+    fn profile_v5_overview_has_one_navigation_and_no_duplicate_tiles() {
         let html = my_account("<Читатель>", "csrf-token", &[]).0;
         assert!(html.contains("class=\"me-page\""));
-        assert!(html.contains("class=\"me-overview\""));
+        assert!(html.contains("class=\"me-home\""));
         assert!(html.contains("class=\"account-main\""));
         assert!(html.contains("class=\"account-sidebar\""));
         assert!(html.contains("href=\"/me\" aria-current=\"page\""));
-        assert_eq!(html.matches("action=\"/logout\"").count(), 1);
-        assert!(html.contains("class=\"me-block-grid\""));
-        assert!(html.contains("class=\"dashboard-tile dashboard-tile--reader\""));
-        assert!(html.contains("Работа с книгами"));
-        assert!(html.contains("Чтение"));
-        assert!(html.contains("Сейчас"));
+        // This pure renderer has no verified-session header; the live header
+        // provides logout independently of the account sidebar.
+        assert!(!html.contains("action=\"/logout\""));
+        assert!(!html.contains("class=\"account-sidebar__logout\""));
+        assert!(html.contains("id=\"me-resume-title\""));
+        assert!(html.contains("id=\"me-updates-title\""));
+        assert!(!html.contains("class=\"account-sidebar__header\""));
+        assert!(!html.contains("class=\"dashboard-nav__group-label\""));
+        assert!(!html.contains("class=\"dashboard-tile "));
+        assert!(!html.contains("id=\"me-reading-title\""));
+        assert!(!html.contains("id=\"me-work-title\""));
+        assert!(!html.contains("Вы вошли как"));
+        assert!(!html.contains("Учётная запись активна"));
+        assert!(!html.contains("Чтение, библиотека и работа с книгами"));
+        assert!(!html.contains("id=\"me-now-title\""));
         for route in [
             "/me/library",
             "/collections",
             "/me/settings",
             "/me/books",
-            "/me/books/new",
             "/me/teams",
             "/catalog",
         ] {
             assert!(html.contains(&format!("href=\"{route}\"")));
         }
-        assert!(html.contains("name=\"csrf_token\" value=\"csrf-token\""));
         assert!(html.contains("&lt;Читатель&gt;"));
         assert!(!html.contains("<Читатель>"));
         assert!(!html.contains("Приватность"));

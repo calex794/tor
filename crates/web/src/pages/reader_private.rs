@@ -1,7 +1,8 @@
 //! Private, account-only reader UI. No client-side or inferred access grants.
-use super::{escape_html, layout};
+use super::{escape_html, reader_shell};
 use axum::response::Html;
 use std::fmt::Write;
+use tor_discussions::services::chapter_comments::ChapterCommentPage;
 use tor_reading::services::continuation_demand::DemandState;
 use tor_reading::services::progress::{
     reader_blocks, valid_text_place, ReadingPlace, SavedPlaceState,
@@ -48,6 +49,7 @@ pub fn private_reader_with_demand(
         PrivateReaderOptions {
             demand,
             issue: None,
+            comments: None,
         },
     )
 }
@@ -55,6 +57,7 @@ pub fn private_reader_with_demand(
 pub struct PrivateReaderOptions<'a> {
     pub demand: Option<DemandState>,
     pub issue: Option<&'a str>,
+    pub comments: Option<&'a ChapterCommentPage>,
 }
 
 pub fn private_reader_with_options(
@@ -87,6 +90,14 @@ pub(crate) fn private_reader_with_transport(
     options: PrivateReaderOptions<'_>,
 ) -> Html<String> {
     let demand = options.demand;
+    let discussion = super::reader_free_comments::panel(
+        Some(chapter_id),
+        chapter.version_id,
+        Some(csrf),
+        options.comments,
+        None,
+        &chapter.body_markdown,
+    );
     let issue_feedback = match options.issue {
         Some("sent") => {
             "<p class=\"reader-issue-feedback\" role=\"status\">Сообщение об ошибке отправлено автору.</p>"
@@ -116,9 +127,8 @@ pub(crate) fn private_reader_with_transport(
             .to_owned()
     } else {
         finish.map_or_else(String::new, |place| {
-        format!(
-            r#"<div class="reader-complete">
-              <p>Закончили главу? Отметьте её прочитанной, чтобы добавить книгу в личный рейтинг.</p>
+            format!(
+                r#"<div class="reader-complete">
               <form method="post" action="/read/{chapter_id}/complete">
                 <input type="hidden" name="csrf_token" value="{csrf}">
                 <input type="hidden" name="version_id" value="{version_id}">
@@ -128,11 +138,11 @@ pub(crate) fn private_reader_with_transport(
                 <button type="submit" class="ui-button ui-button--primary">Глава прочитана</button>
               </form>
             </div>"#,
-            csrf = escape_html(csrf),
-            version_id = chapter.version_id,
-            block_index = place.block_index,
-            char_offset = place.char_offset,
-        )
+                csrf = escape_html(csrf),
+                version_id = chapter.version_id,
+                block_index = place.block_index,
+                char_offset = place.char_offset,
+            )
         })
     };
     let demand_panel = match demand {
@@ -151,24 +161,26 @@ pub(crate) fn private_reader_with_transport(
         Some(DemandState::NotEligible) | None => String::new(),
     };
     let mut sections = String::new();
+    let mut choices = String::new();
     for (index, source) in blocks.iter().enumerate() {
         let block_index = index + 1;
         let markdown = tor_reading::domain::renderer::render(source);
         write!(
             sections,
-            r#"<section class="reader-piece" id="p-{block_index}" aria-label="Фрагмент {block_index}">
+            r#"<section class="reader-piece" id="p-{block_index}">
                  <div class="reader-piece__text reader-markdown">{markdown}</div>
-                 <form class="reader-piece__form" method="post" action="/read/{chapter_id}/place">
-                    <input type="hidden" name="csrf_token" value="{csrf}">
-                    <input type="hidden" name="version_id" value="{version_id}">
-                    <input type="hidden" name="block_index" value="{block_index}">
-                    <input type="hidden" name="char_offset" value="0">
-                    <button type="submit" class="reader-save-button" aria-label="Сохранить после фрагмента {block_index}">Сохранить место здесь</button>
-                 </form>
-               </section>"#,
-            csrf = escape_html(csrf),
-            version_id = chapter.version_id
-        ).expect("write reader block");
+               </section>"#
+        )
+        .expect("write reader block");
+        // This select is only visible without JS. Keep a single POST form
+        // and a short, escaped cue instead of repeating CSRF in every piece.
+        let cue: String = source.trim().chars().take(32).collect();
+        write!(
+            choices,
+            r#"<option value="{block_index}">{block_index}. {}</option>"#,
+            escape_html(&cue)
+        )
+        .expect("write bookmark choice");
     }
     let s3 = cfg!(feature = "s3-free") && chapter.body_markdown.is_empty();
     let s3_attributes = if s3 {
@@ -178,7 +190,7 @@ pub(crate) fn private_reader_with_transport(
         } else {
             "free-grant?format=source"
         };
-        sections=format!("<p role=\"status\">Загружаем текст главы…</p><noscript><a href=\"/api/v1/chapters/{chapter_id}/{source}\">Открыть текст без JavaScript</a></noscript><script defer src=\"/assets/newboo-free-s3-reader.js\"></script>");
+        sections=format!("<p role=\"status\">Загружаем текст главы…</p><noscript><a href=\"/api/v1/chapters/{chapter_id}/{source}\">Открыть текст без JavaScript</a></noscript><script defer src=\"/assets/free-s3-reader.js\"></script>");
         let pack_attr = if pack_reader {
             " data-free-pack-reader=\"1\""
         } else {
@@ -191,7 +203,27 @@ pub(crate) fn private_reader_with_transport(
         };
         format!("id=\"chapter-text\" data-free-s3-chapter=\"{chapter_id}\" data-free-s3-version=\"{}\" data-free-s3-csrf=\"{}\" data-free-private-revision=\"{expected_revision}\" data-free-private-completed=\"{completed}\"{pack_attr}{same_origin_attr}",chapter.version_id,escape_html(csrf))
     } else if !chapter.body_markdown.trim().is_empty() {
-        format!("data-flow-private-csrf=\"{}\"", escape_html(csrf))
+        let manifest =
+            super::reader_free::progress_attributes(&blocks, chapter_id, chapter.version_id, csrf);
+        format!(
+            "id=\"chapter-text\" data-flow-private-csrf=\"{}\" data-free-piece-offsets=\"1\" {manifest}",
+            escape_html(csrf)
+        )
+    } else {
+        String::new()
+    };
+    let bookmark = if !s3 && !chapter.body_markdown.trim().is_empty() {
+        format!(
+            r#"<form method="post" action="/read/{chapter_id}/place" data-reader-bookmark>
+                 <input type="hidden" name="csrf_token" value="{}">
+                 <input type="hidden" name="version_id" value="{}">
+                 <label>Место чтения <select name="block_index">{choices}</select></label>
+                 <input type="hidden" name="char_offset" value="0">
+                 <button class="reader-save-button" type="submit">Сохранить место здесь</button>
+               </form>"#,
+            escape_html(csrf),
+            chapter.version_id
+        )
     } else {
         String::new()
     };
@@ -205,7 +237,7 @@ pub(crate) fn private_reader_with_transport(
             "Прочитайте новую версию и сохраните место заново."
         )
         .to_owned(),
-        _ => "Место ещё не сохранено".to_owned(),
+        _ => String::new(),
     };
     let prev = chapter
         .previous_chapter_id
@@ -221,37 +253,45 @@ pub(crate) fn private_reader_with_transport(
             }
         })
         .unwrap_or_default();
-    let navigation = format!(
-        r#"<nav class="chapter-navigation" aria-label="Переход между главами">{prev}{next}</nav>"#
-    );
+    let navigation = if prev.is_empty() && next.is_empty() {
+        String::new()
+    } else {
+        format!(
+            r#"<nav class="chapter-navigation" aria-label="Переход между главами">{prev}{next}</nav>"#
+        )
+    };
+    let controls =
+        reader_shell::free_controls(chapter.book_id, Some(chapter_id), &chapter.book_title);
+    let issue_open = if issue_feedback.is_empty() {
+        ""
+    } else {
+        " open"
+    };
     let book_finished_notice = if chapter.book_completed && chapter.next_chapter_id.is_none() {
         "<p class=\"reader-next-state\">Книга завершена. Новых глав не ожидается.</p>"
     } else {
         ""
     };
     let body = format!(
-        r#"<section data-free-reader class="section reader-page reader-private" aria-labelledby="reader-title">
+        r#"<section data-free-reader class="section reader-page reader-private reader-public" aria-labelledby="reader-title">
+            {controls}
             <div class="container reader-width">
-                <nav class="breadcrumbs" aria-label="Навигационная цепочка">
-                    <a href="/me/library">Моя библиотека</a>
-                    <span aria-hidden="true">/</span>
-                    <a href="/books/{book_id}">{book_title}</a>
-                </nav>
-                <p class="eyebrow">Читаю с сохранением · Версия {version_no}</p>
-                <h1 id="reader-title">{chapter_title}</h1>
-                <p class="reader-page__subtitle">После нужного фрагмента нажмите «Сохранить место здесь». 
-                  При следующем входе книга появится в библиотеке.</p>
-                <div class="reader-resume" role="status">{saved_link}</div>
-                {navigation}
+                <div class="reader-page__header">
+                  <h1 class="reader-page__title" id="reader-title">{chapter_title}</h1>
+                  <div class="reader-resume" role="status">{saved_link}</div>
+                </div>
                 <article {s3_attributes} class="chapter-content reader-private__content reader-markdown" aria-label="Текст главы">
                     {sections}
                 </article>
-                <!--EDITORIAL_PROMOTION-->
-                <!--READER_END_SHELF-->
-                <section class="reader-issues" id="text-issues">
-                  <h2>Предложить исправление</h2>
+                <p class="reader-free-progress__notice" data-free-progress-notice role="status" hidden></p>
+                {bookmark}
+                {complete_form}
+                <div class="reader-actions">
+                <p class="reader-page__thanks"><a class="text-link" href="/reader/{chapter_id}/thanks">Спасибо</a></p>
+                <details class="reader-issues reader-free-issues" id="text-issues"{issue_open}>
+                  <summary>Сообщить об ошибке</summary>
                   {issue_feedback}
-                  <p>Выделите цитату в одном фрагменте и укажите правильный вариант.</p>
+                  <p>Выделите цитату в тексте и укажите правильный вариант.</p>
                   <form method="post" action="/read/{chapter_id}/text-issues">
                     <input type="hidden" name="csrf_token" value="{csrf}">
                     <input type="hidden" name="version_id" value="{version_id}">
@@ -267,23 +307,24 @@ pub(crate) fn private_reader_with_transport(
                     </select></label>
                     <button type="submit">Отправить автору</button>
                   </form>
-                  <script defer src="/assets/newboo-text-issues.js"></script>
-                </section>
-                {complete_form}
-                {book_finished_notice}
+                  <script defer src="/assets/text-issues.js"></script>
+                </details>
+                </div>
                 {demand_panel}
-                <p class="reader-page__thanks"><a class="text-link" href="/reader/{chapter_id}/thanks">Сказать «Спасибо» за главу</a></p>
                 {navigation}
+                {book_finished_notice}
+                {discussion}
                 <p class="reader-page__return"><a class="text-link" href="/me/library">К моей библиотеке</a></p>
-            </div></section>"#,
-        book_id = chapter.book_id,
-        book_title = escape_html(&chapter.book_title),
-        version_no = chapter.version_no,
+                <!--EDITORIAL_PROMOTION-->
+                <!--READER_END_SHELF-->
+            </div>
+            <script src="/assets/free-reader.js" defer></script>
+        </section>"#,
         version_id = chapter.version_id,
         csrf = escape_html(csrf),
         chapter_title = escape_html(&chapter.chapter_title)
     );
-    layout(
+    reader_shell::render(
         &chapter.chapter_title,
         "Чтение с сохранением места в личной библиотеке.",
         &body,

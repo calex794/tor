@@ -392,7 +392,7 @@ pub(super) async fn page(State(state): State<AuthState>, headers: HeaderMap) -> 
         pages::layout(
             "Мой рейтинг",
             "Личное сравнение прочитанных книг.",
-            &content,
+            &pages::account_workspace("/me/rankings", &csrf, "ranking-panel", &content),
         ),
         &cookies,
     )

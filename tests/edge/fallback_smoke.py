@@ -167,9 +167,9 @@ http {{
             for asset in ("index.html", "plain.txt", "missing", "../config.json"):
                 if asset.startswith(".."):
                     continue  # Not within the reserved prefix after URI normalization.
-                assert request(port, "/_tor-fallback/" + asset)[0] == 404
+                assert request(port, "/_fallback/" + asset)[0] == 404
             for asset, mime in (("style.css", "text/css"), ("game.js", "javascript"), ("config.json", "application/json")):
-                status, headers, body = request(port, "/_tor-fallback/" + asset)
+                status, headers, body = request(port, "/_fallback/" + asset)
                 assert status == 200 and mime in headers["content-type"] and body
                 assert headers["cache-control"] == "no-store"
             print("HTTP: live upstream, original 502/503/504, API/write exclusions, internal paths and CSP passed", flush=True)

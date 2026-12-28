@@ -1,4 +1,7 @@
 //! Two opt-in shelves share one deadline, one cover lookup and existing SSR authority.
+mod admission;
+pub(crate) use admission::{snapshot as pool_pressure, PoolPressure};
+
 use crate::{cover_http, pages, AppState};
 use axum::response::Html;
 use std::{collections::HashSet, sync::Arc, time::Duration};
@@ -292,6 +295,21 @@ pub(super) async fn select(
     period: Period,
     visible: Visibility,
 ) -> Selection {
+    let postgres = state.postgres.as_ref();
+    if postgres.is_some_and(admission::skip_optional) {
+        return Selection {
+            day: Vec::new(),
+            discovery: Vec::new(),
+            rank: Vec::new(),
+            rising: Vec::new(),
+            completed: Vec::new(),
+            active: Vec::new(),
+            groups: groups::Groups::default(),
+            period,
+            rank_ready: false,
+            selection_elapsed: Duration::ZERO,
+        };
+    }
     let day_enabled = state.optional_home_shelves.day.is_some() && visible.shows("day");
     let discovery_enabled = state.optional_home_shelves.discovery.is_some()
         && digest.is_some()
@@ -439,7 +457,7 @@ pub(super) async fn attach(
     let remaining_budget = TOTAL_BUDGET.saturating_sub(selection_elapsed);
     let started = Instant::now();
     let cover_budget = remaining_budget.min(Duration::from_millis(30));
-    let covers = tokio::time::timeout(cover_budget, async {
+    let cover_work = tokio::time::timeout(cover_budget, async {
         let Some(delivery) = state.covers.as_ref() else {
             return Ok(HashSet::new());
         };
@@ -450,11 +468,14 @@ pub(super) async fn attach(
             ids.extend(delivery.available_card_ids(rest).await?);
         }
         Ok::<_, tor_ingest::domain::cover::CoverError>(ids)
-    })
-    .await
-    .ok()
-    .and_then(Result::ok)
-    .unwrap_or_default();
+    });
+    let rating_work = tokio::time::timeout(
+        cover_budget,
+        groups::package_ratings(state, &groups.packages),
+    );
+    let (covers, ratings) = tokio::join!(cover_work, rating_work);
+    let covers = covers.ok().and_then(Result::ok).unwrap_or_default();
+    let ratings = ratings.unwrap_or_default();
     let html = insert_shelves(html, &day, &discovery, &covers, issuer);
     let html = Html(html.0.replacen(
         rank_panel::MARKER,
@@ -471,7 +492,7 @@ pub(super) async fn attach(
         html.0
             .replacen(
                 "<!--HOME_PACKAGES-->",
-                &groups::packages(&groups.packages, &covers),
+                &groups::packages(&groups.packages, &covers, &ratings),
                 1,
             )
             .replacen(

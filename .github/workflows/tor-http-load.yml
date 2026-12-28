@@ -7,6 +7,10 @@ on:
       - tools/perf01_report.py
       - tests/architecture/test_perf01_report.py
       - crates/search/src/repositories/catalog.rs
+      # Changes to optional HOME fanout and its admission can alter the HTTP mix.
+      - crates/web/src/homepage_updates/optional_shelves.rs
+      - crates/web/src/homepage_updates/optional_shelves/admission.rs
+      - crates/web/src/homepage_updates/groups.rs
       - migrations/202610300021_public_catalog_exact_projection.sql
       # Workflow wiring is checked by unconditional Repository rules.
       # It cannot change the HTTP load harness and must not start a 35m load job.

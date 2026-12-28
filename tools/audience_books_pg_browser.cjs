@@ -1,30 +1,27 @@
 'use strict';
+const { captureManualReview } = require('./manual_visual_review.cjs');
 // Historical book report fixtures, with real ordinary navigation and C progress.
 // Current activity must not populate the retired consent-based measurements.
 const {chromium} = require('playwright');
 const {randomBytes} = require('node:crypto');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
-const preview = require('./ci_browser_preview.cjs');
 
 const db = require('./legacy_analytics_fixture.cjs')();
 const base = process.env.TOR_AUDIENCE_BASE || 'http://127.0.0.1:3108';
-const shots = process.env.TOR_AUDIENCE_SHOTS || '/tmp/audience-browser-shots';
 const parsed = new URL(db);
 if (parsed.protocol !== 'postgresql:' || parsed.hostname !== '127.0.0.1'
     || parsed.port !== '5432' || parsed.pathname !== '/tor_ci_legacy_analytics'
     || !/^http:\/\/127\.0\.0\.1:\d+$/.test(base)) {
   throw new Error('Book-report acceptance requires disposable loopback legacy analytics baseline 191');
 }
-fs.mkdirSync(shots, {recursive:true});
 const metrics = ['issued', 'impressions', 'clicks', 'book-opens', 'starts'];
 
 const {sql,scalar,csrf,privateResponse,chapter,read} = require('./audience_report_pg_helpers.cjs')({db,base});
 async function register(page, email) {
   await page.goto(base+'/register');
   await page.getByLabel('Электронная почта').fill(email);
-  await page.getByLabel('Пароль (12–128 символов)').fill('AudienceBooksPassword2026');
+  await page.getByLabel('Пароль (8–128 символов)').fill('AudienceBooksPassword2026');
+  await page.getByLabel('Повторите пароль', { exact: true }).fill(await page.getByLabel('Пароль (8–128 символов)', { exact: true }).inputValue());
   await page.getByRole('button', {name:'Создать учётную запись'}).click();
   await page.waitForURL('**/me');
   return scalar(`SELECT id FROM users WHERE email_normalized='${email}'`);
@@ -129,8 +126,7 @@ async function periods(page, days) {
     const zero = create('zero','Новая книга без наблюдений '+run);
     sql(`UPDATE books SET admin_hold=true WHERE id=${fixture('hidden').book}`);
     await adminPage.goto(base+'/me');
-    await adminPage.locator('a[href="/odmen/audience"]').click();
-    await adminPage.waitForURL('**/odmen/audience');
+    await require('./admin_workspace_browser_helpers.cjs').openAudienceFromAccount(adminPage, base);
     const booksLink = adminPage.getByTestId('audience-books-link');
     assert.equal(await booksLink.getAttribute('href'), '/odmen/audience/books?days=7');
     await booksLink.click();
@@ -177,8 +173,7 @@ async function periods(page, days) {
       assert.ok(await adminPage.evaluate(() => document.documentElement.scrollWidth <= innerWidth+1),
         'book report must fit the viewport');
       await retired.marked(adminPage,['audience-books-current','audience-books-previous']);
-      await adminPage.screenshot({path:path.join(shots,`audience-books-${width}.png`),fullPage:true});
-      await preview(adminPage,`audience-books-${width}`);
+      await captureManualReview(adminPage, process.env.TOR_AUDIENCE_SHOTS || '/tmp/audience-browser-shots', `audience-books-${width}.png`, {fullPage:true});
     }
     for (const days of [1,30,90]) {
       await filter(adminPage,days,genre,tag);

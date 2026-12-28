@@ -1,12 +1,19 @@
 'use strict';
 const assert = require('node:assert/strict');
+const { manualVisualReviewEnabled } = require('./manual_visual_review.cjs');
 const { registerStaff, rejectAndResubmitRegistration } = require('./br060_archive_browser_pg.cjs');
 
 const base = 'http://127.0.0.1:3098';
 
-async function askSupport(owner, reviewer, admin, book, viewport) {
-  const question = 'Книга ' + book + '. Где уточнить состояние работы?';
+function supportTranscript(book) {
+  const question = 'Книга ' + book + '. Где уточнить состояние работы после отказа в регистрации и как отправить книгу на повторную проверку?';
+  assert(Array.from(question.replace(/\s/gu, '')).length >= 50, 'support fixture must meet requester minimum');
   const answer = 'Откройте настройки книги ' + book + ' и укажите состояние работы.';
+  return { question, answer };
+}
+
+async function askSupport(owner, reviewer, admin, book, viewport) {
+  const { question, answer } = supportTranscript(book);
   const supportLink = owner.getByRole('link', { name: 'напишите в поддержку', exact: true });
   assert((await supportLink.locator('..').innerText()).includes('номер книги ' + book));
   await supportLink.press('Enter');
@@ -30,6 +37,35 @@ async function askSupport(owner, reviewer, admin, book, viewport) {
     'a support reply must not publish the book');
 }
 
+async function verifyCreationPermission(owner, admin, book, viewport) {
+  const name = 'Автор ' + viewport;
+  const lookup = base + '/odmen/users?q=' + encodeURIComponent(name);
+  assert.equal((await admin.goto(lookup)).status(), 200);
+  const grant = admin.getByLabel('Разрешить создание книг', { exact: true });
+  assert.equal(await grant.count(), 1);
+  assert.equal(await grant.isChecked(), true);
+  assert.equal((await owner.request.get(lookup)).status(), 403);
+  const filename = 'book-creation-permission-' + viewport + '.png';
+  await require('./ui_shell_audit.cjs').measureRegisteredCapture(admin, filename);
+  if (manualVisualReviewEnabled()) await admin.screenshot({
+    path: require('node:path').join(process.env.TOR_AUTHOR_SHOTS || 'author-chapter-shots', filename),
+    fullPage: false, animations: 'disabled',
+  });
+  await grant.uncheck();
+  await admin.getByRole('button', { name: 'Сохранить', exact: true }).click();
+  await admin.waitForURL(/\/odmen\/users\?q=\d+$/);
+  assert.equal(await grant.isChecked(), false);
+  assert.equal((await owner.request.get(base + '/me/books/new')).status(), 403);
+  assert.equal((await owner.request.get(base + '/me/books/' + book)).status(), 200);
+  await grant.check();
+  await Promise.all([
+    admin.waitForNavigation(),
+    admin.getByRole('button', { name: 'Сохранить', exact: true }).click(),
+  ]);
+  assert.equal(await grant.isChecked(), true);
+  assert.equal((await owner.request.get(base + '/me/books/new')).status(), 200);
+}
+
 async function reviewWithSupport(browser, owner, book, viewport) {
   assert.match(book, /^[1-9]\d{0,18}$/);
   assert.equal(new URL(owner.url()).origin, base);
@@ -41,6 +77,7 @@ async function reviewWithSupport(browser, owner, book, viewport) {
     const admin = await adminContext.newPage();
     await registerStaff(reviewer, 'moderator');
     await registerStaff(admin, 'administrator');
+    await verifyCreationPermission(owner, admin, book, viewport);
     await rejectAndResubmitRegistration(owner, reviewer, book, () =>
       askSupport(owner, reviewer, admin, book, viewport));
     // Keep only the ephemeral staff sessions in memory until the restart check.
@@ -55,4 +92,4 @@ async function reviewWithSupport(browser, owner, book, viewport) {
   }
 }
 
-module.exports = { reviewWithSupport };
+module.exports = { reviewWithSupport, supportTranscript };

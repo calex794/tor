@@ -15,6 +15,8 @@ mod home_discovery;
 pub use home_discovery::{Comparison, HomeDiscoveryCard, ReturnSample};
 mod interests;
 mod maintenance;
+mod maintenance_error;
+pub use maintenance_error::MaintenanceError;
 mod observations;
 mod organic;
 mod preference_retention;
@@ -37,7 +39,17 @@ pub(super) const REVISION_STRIDE: i64 = 1_000_000_000;
 pub struct PgRecommendations {
     pub(super) pool: PgPool,
 }
+
+/// Worker-only access keeps diagnostic categories out of the public feedback API.
+pub struct Maintenance<'a> {
+    pool: &'a PgPool,
+}
+
 impl PgRecommendations {
+    pub fn maintenance(&self) -> Maintenance<'_> {
+        Maintenance { pool: &self.pool }
+    }
+
     pub fn new(pool: PgPool) -> Self {
         Self { pool }
     }

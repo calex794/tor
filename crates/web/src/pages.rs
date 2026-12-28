@@ -16,13 +16,15 @@ mod creators;
 pub use creators::creator_follows;
 mod referrals;
 mod session_security;
+mod surprise_assets;
 #[allow(unused_imports)] // Old public renderer remains available for existing callers.
 pub use account::{
-    account_error_page, account_navigation, account_resume_cards, login_form, login_form_with_next,
-    my_account, my_account_with_achievements, my_account_with_achievements_and_swap,
-    my_account_with_achievements_refunds_and_swap, my_account_with_follow_updates,
-    password_change_form, private_account_layout, registration_form, registration_form_with_error,
-    registration_form_with_error_and_next, registration_form_with_next,
+    account_error_page, account_navigation, account_resume_cards, account_workspace, login_form,
+    login_form_with_next, my_account, my_account_with_achievements,
+    my_account_with_achievements_and_swap, my_account_with_achievements_refunds_and_swap,
+    my_account_with_follow_updates, password_change_form, private_account_layout,
+    registration_form, registration_form_with_error, registration_form_with_error_and_next,
+    registration_form_with_next,
 };
 pub use referrals::referrals_page;
 pub use session_security::active_sessions;
@@ -30,6 +32,7 @@ mod reader_free;
 mod reader_free_comments;
 mod reader_free_issues;
 mod reader_guest;
+pub(crate) mod reader_shell;
 pub use reader_free::{reader_with_login_link, reader_with_public_discussions};
 pub(crate) use reader_free::{reader_with_public_transport, FreeReaderTransport};
 pub(crate) use reader_guest::guest_chapter;
@@ -47,14 +50,17 @@ pub use reader_paid::{
     paid_reader_shell, purchased_chapters_page, purchased_chapters_page_with_reader,
 };
 pub(crate) mod book_card_parts;
+pub(crate) mod catalog_topic;
 mod public_catalog;
 pub(crate) mod reader_toc_assets;
-mod seo_head;
+pub(crate) mod seo_head;
 pub use public_catalog::{
-    catalog, catalog_search_observed, home, home_observed, CatalogDisplay, CatalogPageQuery,
-    PublicBookCard,
+    catalog, home, home_observed, CatalogDisplay, CatalogPageQuery, PublicBookCard,
 };
-pub(crate) use public_catalog::{completed_section, day_popularity_section, low_exposure_section};
+pub(crate) use public_catalog::{
+    catalog_search_observed_with_topic, completed_section, day_popularity_section,
+    low_exposure_section,
+};
 pub fn escape_html(value: &str) -> String {
     let mut escaped = String::with_capacity(value.len());
     for ch in value.chars() {
@@ -78,36 +84,27 @@ pub(super) fn layout_with_support_widget(
     description: &str,
     content: &str,
 ) -> Html<String> {
-    let html = layout(title, description, content);
+    let html = layout_with_seo(title, description, content, &seo_head::home_head());
     Html(html.0.replace(
         "</body>",
-        "<script src=\"/assets/newboo-support-widget.js\" defer></script>\n</body>",
+        "<script src=\"/assets/support-widget.js\" defer></script>\n</body>",
     ))
 }
-fn layout_with_seo(
+pub(crate) fn layout_with_seo(
     title: &str,
     description: &str,
     content: &str,
     seo_markup: &str,
 ) -> Html<String> {
-    let mut html = include_str!("../templates/layout.html")
+    let html = include_str!("../templates/layout.html")
         .replace("<!--PAGE_TITLE-->", &escape_html(title))
         .replace("<!--PAGE_DESCRIPTION-->", &escape_html(description))
         .replace("<!--PAGE_SEO_HEAD-->", seo_markup)
         .replace("<!--PAGE_CONTENT-->", content);
-    if crate::auth::surprise_http::enabled() {
-        html = html
-            .replace(
-                "</head>",
-                "<link rel=\"stylesheet\" href=\"/assets/surprise.css\">\n</head>",
-            )
-            .replace(
-                "</body>",
-                "<script src=\"/assets/surprise.js\" defer></script>\n</body>",
-            );
-    }
+    let html = surprise_assets::with_surprise_assets(html);
     Html(site_theme::render(crate::header_nav::render(html)))
 }
+
 /// The S0 demo and the PostgreSQL book view share exactly one page shell.
 pub fn book_detail(book: &PublicBookCard) -> Html<String> {
     book_detail_body(book, None, None, false, None, false)
@@ -398,13 +395,13 @@ fn book_detail_body(
         )
         .replace("<!--CHAPTERS-->", toc.unwrap_or(""))
         .replace("<!--BOOK_DISCUSSION-->", &discussion);
-    // The current release has no authorized SEO-owner/approval projection wired
-    // to H. Keep real book pages noindex; the F policy controls future activation.
+    // Keep the existing SEO policy; social previews do not enable indexing.
     let seo = seo_head::disabled_book_head(
         book.id,
         first_free.is_some(),
         &book.title,
         &meta_description,
+        has_cover,
     );
     layout_with_seo(&book.title, &meta_description, &content, &seo)
 }
@@ -427,8 +424,7 @@ pub fn bookmark_prompt(book: &tor_reading::services::PublicBookPage, csrf: &str)
         &html,
     )
 }
-
-mod library;
+pub(crate) mod library;
 pub use library::library_revision_cards;
 pub use library::my_library_with_updates_and_layers_and_purchased_only_selected;
 mod library_saved_free;
@@ -453,15 +449,14 @@ pub(crate) mod site_theme;
 pub async fn newboo_stylesheet() -> impl IntoResponse {
     appearance::newboo_stylesheet().await
 }
-pub async fn appearance_script() -> impl IntoResponse {
-    appearance::appearance_script().await
+pub async fn appearance_script(query: axum::extract::RawQuery) -> impl IntoResponse {
+    appearance::appearance_script(query).await
 }
 
 pub async fn home_order_script() -> impl IntoResponse {
     appearance::home_order_script().await
 }
 
-/// Public free-reader display settings only.
 mod free_s3_assets;
 pub async fn free_s3_progress_script() -> impl IntoResponse {
     free_s3_assets::free_s3_progress_script().await
@@ -481,9 +476,7 @@ pub async fn free_reader_script() -> impl IntoResponse {
         ],
         {
             static JS: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
-                let mut js = String::from(include_str!("../assets/newboo-free-reader.js"));
-                js.push('\n');
-                js.push_str(include_str!("../assets/newboo-free-progress.js"));
+                let mut js = String::from(include_str!("../assets/newboo-free-progress.js"));
                 js.push('\n');
                 reader_toc_assets::append(&mut js, include_str!("../assets/newboo-free-toc.js"));
                 js.push('\n');
@@ -531,7 +524,7 @@ pub async fn paid_comments_script() -> impl IntoResponse {
             ),
             (header::CACHE_CONTROL, "public, max-age=3600"),
         ],
-        include_str!("../assets/newboo-paid-comments.mjs"),
+        include_str!("../assets/paid-comments.mjs"),
     )
 }
 

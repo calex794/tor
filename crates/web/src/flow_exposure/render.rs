@@ -57,6 +57,11 @@ pub(super) fn page_with_shadow(
         q.days
     )
     .expect("String");
+    write!(
+        body,
+        r#"<p><a href="/odmen/audience/exposure?view=account-reach&amp;days={}">Охват карточек по аккаунтам</a></p>"#,
+        q.days
+    ).expect("String");
     match dataset {
         Some("compact") => body.push_str(r#"<p data-testid="exposure-dataset">FLOW COMPACT. Пакеты и часовые агрегаты новой аналитики; полнота сбора определяется по отдельным закрытым часам. <a href="/odmen/audience/exposure?dataset=legacy">Архив LEGACY</a>.</p>"#),
         Some("legacy") => body.push_str(r#"<p data-testid="exposure-dataset">LEGACY — отдельный исторический источник. <a href="/odmen/audience/exposure?dataset=compact">FLOW COMPACT</a>.</p>"#),
@@ -81,6 +86,7 @@ pub(super) fn page_with_shadow(
             for book in &report.rows {
                 write!(body,r#"<article class="book-section-card audience-book-row" data-testid="exposure-row" data-book-id="{}"><h2><a href="/books/{}">{}</a></h2><p data-testid="exposure-class">{}</p>"#,book.id,book.id,e(&book.title),class_label(book.counts.classification())).expect("String");
                 metrics(&mut body,book.counts);
+                write!(body,r#"<p><a href="/odmen/audience/exposure?view=account-reach&amp;days={}&amp;book={}">Охват карточки по аккаунтам</a></p>"#,q.days,book.id).expect("String");
                 if window == ReportWindow::Closed { reading::row(&mut body, q.days, report.until_epoch, book, health, reading); }
                 write!(body,"<p>Предыдущий период: подтверждённых показов — {}. Сравнение описательное; причинный эффект продвижения не установлен.</p></article>",known(book.previous.known_views())).expect("String");
             }

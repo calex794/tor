@@ -5,7 +5,7 @@ use crate::{auth_cookies::private_response, pages};
 use axum::{
     extract::{Form, Path, Query, State},
     http::{HeaderMap, HeaderValue, StatusCode},
-    response::{Html, Redirect, Response},
+    response::{Redirect, Response},
     routing::{get, post},
     Router,
 };
@@ -53,6 +53,7 @@ pub(super) struct VisibilityForm {
     expected_status: String,
     expected_revision: i64,
     new_status: String,
+    confirmed: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -166,6 +167,7 @@ fn render(rows: &[ModerationBook], csrf: &str) -> String {
                <input type="hidden" name="expected_revision" value="{revision}">
                <label for="visibility-status-{id}">Видимость на сайте</label>
                <select class="ui-select" id="visibility-status-{id}" name="new_status">{choices}</select>
+               <label><input type="checkbox" name="confirmed" value="yes"> Подтверждаю блокировку книги (только при выборе блокировки)</label>
                <button class="ui-button" type="submit">Сохранить видимость</button></form></article>"#,
             id = row.id,
             current = pages::escape_html(&row.visibility_status),
@@ -186,11 +188,8 @@ fn render(rows: &[ModerationBook], csrf: &str) -> String {
         )
         .expect("String");
     }
-    pages::layout(
-        "Модерация книг",
-        "Контроль видимости и удержаний без изменения публикации и покупок.",
-        &format!(
-            r#"<section class="me-page moderation-workspace"><div class="container">
+    format!(
+        r#"<section class="me-page moderation-workspace"><div class="container">
               <h1>Контроль книг модератором</h1>
               <nav class="moderation-queues" aria-label="Очереди модератора">
                 <a href="/moderation/books/registrations">Регистрация</a>
@@ -207,9 +206,7 @@ fn render(rows: &[ModerationBook], csrf: &str) -> String {
               <p>Удержание не меняет авторскую публикацию и не создаёт
               административное право на платные главы.</p>
               {list}</div></section>"#
-        ),
     )
-    .0
 }
 
 /// Open the workbench on real requests, never on emergency controls.
@@ -246,18 +243,28 @@ pub(super) async fn page(
         return deny(StatusCode::UNAUTHORIZED);
     };
     let digest = session_token_digest(&token);
-    match state.accounts.session_actor(&digest).await {
-        Ok(Some(actor)) if actor.moderator || actor.administrator => {}
+    let administrator = match state.accounts.session_actor(&digest).await {
+        Ok(Some(actor)) if actor.moderator || actor.administrator => actor.administrator,
         Ok(Some(_)) => return deny(StatusCode::FORBIDDEN),
         Ok(None) => return deny(StatusCode::UNAUTHORIZED),
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
-    }
+    };
     let rows = match state.accounts.moderation_books(&digest, query.before).await {
         Ok(rows) => rows,
         Err(error) => return deny(error_code(error)),
     };
     let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
-    let mut response = private_response(Html(render(&rows, &pages::escape_html(&csrf))), &cookies);
+    let content = render(&rows, &pages::escape_html(&csrf));
+    let mut response = private_response(
+        pages::admin_shell::moderation_layout(
+            administrator,
+            "/moderation/books/control",
+            "Модерация книг",
+            "Контроль видимости и удержаний без изменения публикации и покупок.",
+            &content,
+        ),
+        &cookies,
+    );
     response.headers_mut().insert(
         "x-robots-tag",
         HeaderValue::from_static("noindex, nofollow"),
@@ -315,6 +322,11 @@ pub(super) async fn submit_visibility(
         Ok(None) => return deny(StatusCode::UNAUTHORIZED),
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
     }
+    if form.new_status == "blocked"
+        && super::moderation_confirm::require_confirmation(form.confirmed.as_deref()).is_err()
+    {
+        return decision_error(StatusCode::BAD_REQUEST, "/moderation/books/control");
+    }
     match state
         .accounts
         .moderate_book_visibility(
@@ -340,12 +352,12 @@ pub(super) async fn deletion_queue(
         return deny(StatusCode::UNAUTHORIZED);
     };
     let digest = session_token_digest(&token);
-    match state.accounts.session_actor(&digest).await {
-        Ok(Some(actor)) if actor.moderator || actor.administrator => {}
+    let administrator = match state.accounts.session_actor(&digest).await {
+        Ok(Some(actor)) if actor.moderator || actor.administrator => actor.administrator,
         Ok(Some(_)) => return deny(StatusCode::FORBIDDEN),
         Ok(None) => return deny(StatusCode::UNAUTHORIZED),
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
-    }
+    };
     let registration_count = match state
         .accounts
         .moderation_registration_pending_count(&digest)
@@ -386,19 +398,31 @@ pub(super) async fn deletion_queue(
         Err(error) => return deny(error_code(error)),
     };
     let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
+    let content = render_deletion_queue(
+        &rows,
+        &csrf,
+        registration_count,
+        cover_count,
+        deletion_count,
+        DeletionQueueFilters {
+            search: query.q.as_deref(),
+            level: query.level.as_deref(),
+            wait: query.wait.as_deref(),
+        },
+    );
     let mut response = private_response(
-        Html(render_deletion_queue(
-            &rows,
-            &csrf,
-            registration_count,
-            cover_count,
-            deletion_count,
-            DeletionQueueFilters {
-                search: query.q.as_deref(),
-                level: query.level.as_deref(),
-                wait: query.wait.as_deref(),
+        pages::admin_shell::moderation_layout_with_counts(
+            administrator,
+            "/moderation/books/deletions",
+            "Модерация удаления книг",
+            "Одобрение заявок на обычное удаление книги.",
+            &content,
+            pages::admin_shell::AttentionCounts {
+                registrations: Some(registration_count),
+                covers: Some(cover_count),
+                deletions: Some(deletion_count),
             },
-        )),
+        ),
         &cookies,
     );
     response.headers_mut().insert(
@@ -428,21 +452,9 @@ pub(super) async fn review_deletion(
         Ok(None) => return deny(StatusCode::UNAUTHORIZED),
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
     }
-    let confirmed = match super::moderation_confirm::was_confirmed(form.confirmed.as_deref()) {
-        Ok(confirmed) => confirmed,
-        Err(status) => return decision_error(status, "/moderation/books/deletions"),
-    };
-    if !confirmed {
-        return super::moderation_confirm::confirmation_page(
-            super::moderation_confirm::ReviewIntent {
-                kind: "deletion",
-                subject_id: id,
-                revision: form.request_revision,
-                action: &form.decision,
-                reason: form.reason.trim(),
-                csrf: &form.csrf_token,
-            },
-        );
+    if let Err(status) = super::moderation_confirm::require_confirmation(form.confirmed.as_deref())
+    {
+        return decision_error(status, "/moderation/books/deletions");
     }
     match state
         .accounts
@@ -527,11 +539,13 @@ mod deletion_queue_tests {
         assert!(page.contains("Удаление (3)"));
         assert!(page.contains("value=\"approve\""));
         assert!(page.contains("moderation-review-confirm"));
+        assert!(page.contains("type=\"checkbox\" name=\"confirmed\" value=\"yes\" required"));
+        assert!(!page.contains("Продолжить одобрение удаления"));
         assert!(page.contains("name=\"level\""));
         assert!(page.contains("name=\"wait\""));
         assert!(page.contains("value=\"reject\""));
         assert!(page.contains("name=\"request_revision\" value=\"2\""));
-        let response = private_response(Html(page), &[]);
+        let response = private_response(axum::response::Html(page), &[]);
         assert_eq!(
             response.headers()[axum::http::header::CONTENT_TYPE],
             "text/html; charset=utf-8",

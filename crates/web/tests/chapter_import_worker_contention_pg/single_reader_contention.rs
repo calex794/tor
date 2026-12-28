@@ -278,6 +278,13 @@ async fn perf_static_single_import_and_reader_routes_share_three_connections() {
              SELECT {chapter},id FROM version"
         ),
     );
+    assert_eq!(
+        isolated_psql(
+            &url,
+            &format!("UPDATE users SET can_create_books=true WHERE id={owner} RETURNING id"),
+        ),
+        owner.to_string()
+    );
     let mut drafts = Vec::new();
     for phase in ["alone", "mixed"] {
         let key = generate_session_token();

@@ -31,13 +31,11 @@ fn csrf(state: &AuthState, headers: &HeaderMap, token: &str) -> Result<(), Statu
     Ok(())
 }
 
-fn shell(body: &str) -> Html<String> {
+fn shell(active: &str, csrf: &str, body: &str) -> Html<String> {
     layout(
         "Групповая почта",
         "Личные групповые переписки.",
-        &format!(
-            r#"<section class="me-page mail-page"><div class="container"><nav class="dashboard-nav" aria-label="Разделы кабинета"><a class="dashboard-nav__item" href="/me">Обзор</a><a class="dashboard-nav__item" href="/mail">Личная почта</a><a class="dashboard-nav__item is-active" href="/mail/groups">Группы</a><a class="dashboard-nav__item" href="/notifications">Уведомления</a></nav>{body}</div></section>"#
-        ),
+        &crate::pages::account_workspace(active, csrf, "mail-page", body),
     )
 }
 

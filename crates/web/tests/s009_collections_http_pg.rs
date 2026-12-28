@@ -78,7 +78,7 @@ async fn signup(app: &Router, email: &str) -> String {
     let csrf_cookie = cookie(&first, "tor-dev-csrf=");
     let csrf = field(&html(first).await, "csrf_token");
     let register = format!(
-        "email={}&display_name=CollectionReader&password=LongSecurePassword2026&csrf_token={csrf}",
+        "email={}&display_name=CollectionReader&password=LongSecurePassword2026&confirm_password=LongSecurePassword2026&csrf_token={csrf}",
         email.replace('@', "%40")
     );
     let result = send(app, "POST", "/register", &csrf_cookie, &register).await;
@@ -152,7 +152,11 @@ async fn s009_collections_real_http_create_select_hide_publish_replay_and_delete
 
     let guest_index = send(&app, "GET", "/collections", "", "").await;
     assert_eq!(guest_index.status(), StatusCode::OK);
-    assert!(!html(guest_index).await.contains("name=\"request_key\""));
+    let guest_index = html(guest_index).await;
+    assert!(!guest_index.contains("name=\"request_key\""));
+    assert!(
+        guest_index.contains("property=\"og:url\" content=\"https://pandaolate.ru/collections\"")
+    );
 
     let index = send(&app, "GET", "/collections", &owner, "").await;
     assert_eq!(index.status(), StatusCode::OK);
@@ -225,6 +229,21 @@ async fn s009_collections_real_http_create_select_hide_publish_replay_and_delete
         "INSERT INTO books(source_identity,target_language,title,visibility,access_level,owner_user_id)
          VALUES('ci:s009:adult:{unique}','ru','S009Adult{unique}','public','adult',{owner_id}) RETURNING id"
     )).parse().unwrap();
+    let profile_name = format!("S009Profile{unique}");
+    pg(&format!(
+        "UPDATE users SET display_name='{profile_name}' WHERE id={owner_id};
+         INSERT INTO book_members(book_id,user_id,role,is_active,share_percent)
+         VALUES({book},{owner_id},'owner',TRUE,100),({restricted},{owner_id},'owner',TRUE,100)
+         ON CONFLICT(book_id,user_id) DO NOTHING"
+    ));
+    let profile_path = format!("/users/{profile_name}");
+    let guest_profile = send(&app, "GET", &profile_path, "", "").await;
+    assert_eq!(guest_profile.status(), StatusCode::OK);
+    let guest_profile = html(guest_profile).await;
+    assert!(guest_profile.contains("tor-profile-hero"));
+    assert!(guest_profile.contains(&title));
+    assert!(!guest_profile.contains(&format!("S009Adult{unique}")));
+    assert!(!guest_profile.contains("PrivateShelves"));
     let restricted_path = format!("/collections?book_id={restricted}&mode=add");
     assert_eq!(
         send(&app, "GET", &restricted_path, &cookies, "")
@@ -319,6 +338,10 @@ async fn s009_collections_real_http_create_select_hide_publish_replay_and_delete
     )
     .await;
     assert!(!after_add.contains(&format!(r#"<option value="{book}">"#)));
+    let private_head = after_add.split_once("</head>").unwrap().0;
+    assert!(!private_head.contains("property=\"og:"));
+    assert!(!private_head.contains("name=\"twitter:"));
+    assert!(!private_head.contains("PrivateShelves"));
     let public_reverse = html(send(&app, "GET", &containing, "", "").await).await;
     assert!(!public_reverse.contains("PrivateShelves"));
     let own_after_add = html(send(&app, "GET", &add_page, &cookies, "").await).await;
@@ -364,8 +387,61 @@ async fn s009_collections_real_http_create_select_hide_publish_replay_and_delete
             .status(),
         StatusCode::SEE_OTHER
     );
+    let profile = html(send(&app, "GET", &profile_path, "", "").await).await;
+    assert!(profile.contains("PublicShelves"));
+    assert!(profile.contains("data-profile-collection="));
+    let profile_head = profile.split_once("</head>").unwrap().0;
+    assert!(profile_head.contains("property=\"og:image\""));
+    assert!(!profile_head.contains("PrivateShelves"));
+    assert!(profile.contains("Книг: 1"));
+    assert!(!profile.contains("PrivateFromBook"));
+    assert!(!profile.contains("Оценка коллекции"));
+    let team = pg(&format!(
+        "INSERT INTO translation_teams(owner_user_id,name,description)
+         VALUES({owner_id},'PrivateTeam{unique}','Internal roster') RETURNING id"
+    ));
+    pg(&format!(
+        "INSERT INTO translation_team_books(team_id,book_id,added_by_user_id)
+         VALUES({team},{book},{owner_id})"
+    ));
+    let profile = html(send(&app, "GET", &profile_path, "", "").await).await;
+    assert!(!profile.contains(&format!("PrivateTeam{unique}")));
+    assert!(!profile.contains("Internal roster"));
+    // Disposable fixture: a restricted member of a public collection is
+    // counted only for a currently eligible visitor.
+    let public_id: i64 = path.trim_start_matches("/collections/").parse().unwrap();
+    pg(&format!(
+        "INSERT INTO social_book_collection_items(collection_id,book_id)
+         VALUES({public_id},{restricted});
+         UPDATE users SET adult_enabled=TRUE WHERE id={owner_id}"
+    ));
+    let adult_profile = html(send(&app, "GET", &profile_path, &cookies, "").await).await;
+    assert!(adult_profile.contains("Книг: 2"));
+    let guest_profile = html(send(&app, "GET", &profile_path, "", "").await).await;
+    assert!(guest_profile.contains("Книг: 1"));
+    assert!(!guest_profile.contains("Книг: 2"));
+    pg(&format!(
+        "UPDATE users SET adult_enabled=FALSE WHERE id={owner_id}"
+    ));
+    let revoked = html(send(&app, "GET", &profile_path, &cookies, "").await).await;
+    assert!(revoked.contains("Книг: 1"));
+    assert!(!revoked.contains("Книг: 2"));
+    pg(&format!(
+        "DELETE FROM social_book_collection_items
+         WHERE collection_id={public_id} AND book_id={restricted}"
+    ));
     let public_html = html(send(&app, "GET", &path, "", "").await).await;
     assert!(public_html.contains("PublicShelves"));
+    let public_head = public_html.split_once("</head>").unwrap().0;
+    assert!(public_head.contains("property=\"og:title\" content=\"PublicShelves\""));
+    assert!(public_head.contains("property=\"og:image\""));
+    assert!(public_head.contains("https://pandaolate.ru/assets/brand/social-preview.png"));
+    assert!(public_head.contains(&format!("content=\"https://pandaolate.ru{path}\"")));
+    assert!(!public_head.contains("PrivateShelves"));
+    assert!(public_head.contains("noindex, nofollow"));
+    assert!(public_html.contains("tor-public-hero"));
+    assert!(public_html.contains("tor-public-books"));
+    assert!(!public_html.contains("tor-collection-manage"));
     assert!(public_html.contains(&title));
     assert!(
         !public_html.contains("name=\"expected_revision\""),
@@ -409,6 +485,9 @@ async fn s009_collections_real_http_create_select_hide_publish_replay_and_delete
     assert!(html(send(&app, "GET", &path, "", "").await)
         .await
         .contains("5.0 из 5"));
+    let rated_profile = html(send(&app, "GET", &profile_path, "", "").await).await;
+    assert!(rated_profile.contains("Оценка коллекции 5.0 из 5"));
+    assert!(rated_profile.contains("Оценок: 1"));
 
     let comment = format!(
         "body=%3Cscript%3Ealert%281%29%3C%2Fscript%3E&request_key={other_key}&csrf_token={other_csrf}"
@@ -511,6 +590,9 @@ async fn s009_collections_real_http_create_select_hide_publish_replay_and_delete
     assert!(!html(send(&app, "GET", &path, "", "").await)
         .await
         .contains(&title));
+    let hidden_book_profile = html(send(&app, "GET", &profile_path, "", "").await).await;
+    assert!(hidden_book_profile.contains("Книг: 0"));
+    assert!(!hidden_book_profile.contains(&title));
     let delete = format!("expected_revision=3&csrf_token={csrf}");
     assert_eq!(
         send(&app, "POST", &format!("{path}/delete"), &cookies, &delete)
@@ -525,4 +607,6 @@ async fn s009_collections_real_http_create_select_hide_publish_replay_and_delete
     assert!(!html(send(&app, "GET", "/collections", "", "").await)
         .await
         .contains("PublicShelves"));
+    let deleted_profile = html(send(&app, "GET", &profile_path, "", "").await).await;
+    assert!(!deleted_profile.contains("PublicShelves"));
 }

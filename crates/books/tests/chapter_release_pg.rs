@@ -13,9 +13,9 @@ async fn private_chapter_is_never_public_until_exact_version_release() {
     let pool = PgPool::connect(&url).await.expect("PostgreSQL");
     let author = PgAuthoring::new(pool.clone());
     let owner: i64 = sqlx::query_scalar(
-        "INSERT INTO users(email_normalized,display_name,password_hash)
-         VALUES('b06-owner@tor-ci.example','B06 Owner','$argon2id$test')
-         ON CONFLICT(email_normalized) DO UPDATE SET display_name=EXCLUDED.display_name
+        "INSERT INTO users(email_normalized,display_name,password_hash,can_create_books)
+         VALUES('b06-owner@tor-ci.example','B06 Owner','$argon2id$test',true)
+         ON CONFLICT(email_normalized) DO UPDATE SET display_name=EXCLUDED.display_name,can_create_books=true
          RETURNING id",
     )
     .fetch_one(&pool)

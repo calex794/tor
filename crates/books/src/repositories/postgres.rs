@@ -57,6 +57,7 @@ mod mail_aliases;
 mod origin_metadata;
 pub use origin_metadata::{ManagedOriginMetadata, OriginFields};
 mod owned_book_hash;
+mod owned_book_pages;
 mod owned_chapter_pages;
 mod paid_opening_authorization;
 pub use paid_opening_authorization::PaidOpeningAuthorization;

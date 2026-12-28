@@ -44,9 +44,28 @@ fn empty_library_has_one_onboarding_state_and_csp_safe_navigation() {
     assert!(!html.contains("После подписки новые главы появятся здесь"));
     assert!(html.contains("href=\"/me/library?view=saved\""));
     assert!(html.contains("aria-current=\"page\""));
-    let trusted = r#"<script src="/assets/tor-appearance.js"></script>"#;
+    let trusted = r#"<script src="/assets/appearance.js"></script>"#;
     assert_eq!(html.matches(trusted).count(), 1);
     assert!(!html.replacen(trusted, "", 1).contains("<script"));
+}
+
+#[test]
+fn explicit_empty_saved_tab_does_not_claim_entire_library_is_empty() {
+    let updates = blank_updates();
+    let purchases = blank_purchased();
+    let html = my_library_with_updates_and_layers_and_purchased_only_selected(
+        &[],
+        &blank_saved(),
+        "csrf",
+        (false, false),
+        false,
+        (&updates, &[]),
+        (&purchases, Some("saved"), None),
+    )
+    .0;
+    assert!(html.contains("Пока нет сохранённых книг"));
+    assert!(html.contains("id=\"saved-books\""));
+    assert!(!html.contains("Ваша книжная полка пока пуста"));
 }
 
 #[test]
@@ -128,7 +147,7 @@ fn ui13_library_header_shows_actions_without_decorative_copy() {
     assert_eq!(html.matches("href=\"/library/shared\"").count(), 1);
     assert!(html.contains("href=\"/catalog\""));
     assert!(html.contains("class=\"library-quick-links\"></div>"));
-    for tab in ["reading", "saved", "updates", "purchased"] {
+    for tab in ["reading", "saved", "updates", "purchased", "history", "all"] {
         assert!(html.contains(&format!("href=\"/me/library?view={tab}\"")));
     }
     assert!(html.contains("aria-label=\"Разделы библиотеки\""));
@@ -138,6 +157,32 @@ fn ui13_library_header_shows_actions_without_decorative_copy() {
     for group in ["Библиотека", "Отслеживание", "Аккаунт"] {
         assert!(html.contains(&format!("class=\"library-v10__nav-label\">{group}</span>")));
     }
-    assert!(html.contains("class=\"library-v10__main\"><!--LIBRARY_DISPLAY_CONTROLS-->"));
+    assert!(html.contains("<!--LIBRARY_DISPLAY_CONTROLS-->"));
+    assert!(html.contains("library-account-back\" href=\"/me\""));
+    assert!(html.contains("id=\"library-workspace-nav-toggle\""));
+    assert!(html.contains("aria-controls=\"library-workspace-nav\""));
+    assert!(!html.contains("aria-controls=\"library-workspace-nav\" checked"));
     assert!(html.contains("class=\"library-v10__results\""));
+}
+
+#[test]
+fn friend_recommendations_use_the_same_private_workspace() {
+    let empty = friend_recommendations("", None, (true, true)).0;
+    assert!(empty.contains("class=\"container library-shell\""));
+    assert!(empty.contains("class=\"library-v10__layout\""));
+    assert!(empty.contains("library-v10__sidebar\""));
+    assert!(empty.contains("href=\"/library/shared\" aria-current=\"page\""));
+    assert!(empty.contains("library-account-back\" href=\"/me\""));
+    assert!(empty.contains("href=\"/me/library\">Моя библиотека</a>"));
+    assert!(empty.contains("Рекомендаций пока нет"));
+    assert!(empty.contains("href=\"/me/purchases\""));
+    assert!(empty.contains("href=\"/me/library/layers\""));
+    assert!(!empty.contains("<!--LIBRARY_DISPLAY_CONTROLS-->"));
+    assert!(!empty.contains("<!--LIBRARY_NAV_COUNT:"));
+    let populated =
+        friend_recommendations("<article>Совет друга</article>", None, (false, false)).0;
+    assert!(populated.contains("<article>Совет друга</article>"));
+    assert!(!populated.contains("Рекомендаций пока нет"));
+    assert!(!populated.contains("href=\"/me/purchases\""));
+    assert!(!populated.contains("href=\"/me/library/layers\""));
 }

@@ -87,7 +87,8 @@ pub(super) async fn checkout_and_verify(
     assert_eq!(purchased.status(), StatusCode::OK);
     let receipt_html = html_body(purchased).await;
     assert!(receipt_html.contains("Покупка завершена"));
-    assert!(receipt_html.contains("2 глав куплено"));
+    assert!(receipt_html.contains("Приобретено глав — 2."));
+    assert!(receipt_html.contains("href=\"/me/purchases\">Мои приобретения</a>"));
     assert!(!receipt_html.contains(paid_marker));
     let purchase_id = scalar(
         url,

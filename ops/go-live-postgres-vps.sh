@@ -56,11 +56,14 @@ import sys
 from pathlib import Path
 
 flags = {
+    "TOR_AUTH_TRUST_NGINX_REAL_IP",
     "TOR_PAID_GRANTS_ENABLED", "TOR_PAID_AUTHOR_PUBLISH_ENABLED",
     "TOR_PAID_AUTHOR_S3_ONLY_ENABLED", "TOR_FREE_PACK_READER_ENABLED",
     "TOR_DROP_U_SELECTED_READER_ENABLED", "TOR_DROP_U_SCHEDULED_TARIFF_ENABLED",
     "TOR_CHAPTER_IMPORT_PACK_DIRECT_ENABLED", "TOR_DROP_PACK_WORKER_ENABLED",
     "TOR_DROP_PACK_PLANNER_ENABLED", "TOR_DROP_PACK_CUTOVER_ENABLED",
+    # META-IMPORT: default-on, user-requested metadata egress; explicit 0 stops it.
+    "TOR_BOOK_METADATA_IMPORT_ENABLED",
     # AVAIL: compatible 0/1 overrides for default-on product capabilities.
     # This list does not admit financial, external delivery or storage cutover gates.
     "TOR_RECOMMENDATIONS_ENABLED", "TOR_EDITORIAL_PROMOTION_ENABLED",
@@ -98,7 +101,7 @@ chapter_seo_generation = "TOR_CHAPTER_SEO_RENDER_GENERATION"
 guest_reading_pilot = "TOR_GUEST_READING_PILOT_BOOK_ID"
 allowed = flags | buckets | origins | keyring | {
     seo_mode, seo_ready, chapter_seo_worker, chapter_seo_ready, chapter_seo_generation,
-    guest_reading_pilot
+    guest_reading_pilot, "TOR_ADMISSION_MODE", "TOR_METRICS_TOKEN",
 } | {
     "AWS_REGION", "AWS_ENDPOINT_URL_S3", "AWS_ACCESS_KEY_ID",
     "AWS_SECRET_ACCESS_KEY", "TOR_S3_ADMIN_MASTER_KEY",
@@ -223,6 +226,11 @@ def validate(values, locations):
     for name, value in values.items():
         if name in flags or name in {seo_ready, chapter_seo_worker, chapter_seo_ready}:
             setting(value in {"0", "1"}, name, "expected-boolean-01")
+        elif name == "TOR_ADMISSION_MODE":
+            setting(value in {"off", "observe", "enforce"}, name, "invalid-admission-mode")
+        elif name == "TOR_METRICS_TOKEN":
+            setting(re.fullmatch(r"[A-Za-z0-9_-]{32,256}", value),
+                    name, "invalid-metrics-token")
         elif name == chapter_seo_generation:
             setting(re.fullmatch(r"[1-9][0-9]{0,18}", value)
                     and int(value) <= 9223372036854775807,
@@ -925,6 +933,28 @@ SYSTEMD
 fi
 
 
+# TOR_RUST_METRICS_AUTO_PREPARE_BEGIN
+# The signed V2 executor has already authenticated this embedded payload and
+# holds the global release lock. Prepare the private settings before the
+# existing web restart, never trigger another web restart. Recovery and
+# staging must not install or activate this companion.
+rust_metrics_prepared=0
+if [[ ${TOR_RELEASE_SIGNED_V2:-0} == 1 && $forward_release == 1 && $recovery == 0 ]]; then
+  if /usr/bin/python3 -I - "$release/go-live-postgres-vps.sh" <<'TOR_RUST_METRICS_PY'
+# TOR_RUST_METRICS_PAYLOAD
+raise SystemExit("TOR_RUST_METRICS_NOT_EMBEDDED")
+TOR_RUST_METRICS_PY
+  then
+    rust_metrics_prepared=1
+  else
+    echo "TOR_RUST_METRICS_SETUP_INCOMPLETE stage=prepare" >&2
+  fi
+  # The independent runtime guard is still mandatory even on companion
+  # failure; an invalid environment must never be used for cutover.
+  validate_runtime_configuration "$secret_dir" "$dropin_dir" diagnostic >/dev/null
+fi
+# TOR_RUST_METRICS_AUTO_PREPARE_END
+
 tmp="/opt/tor/.go-live-$$"
 ln -s "$release" "$tmp"
 mv -Tf "$tmp" /opt/tor/current
@@ -975,6 +1005,137 @@ mv -fT "$pg_active_tmp" "$pg_active_marker"
 
 trap - ERR
 [[ -z $backup_dropin ]] || rm -f "$backup_dropin"
+
+# TOR_RUST_METRICS_AUTO_START_BEGIN
+# Web and HTTPS are ready. Activate only the isolated metrics companion.
+# A failure is visible but cannot roll back a healthy site; the next normal
+# signed release retries it. The existing daemon-reload loaded the units.
+if [[ $rust_metrics_prepared == 1 ]]; then
+  if timeout 25s systemctl enable --now tor-rust-metrics.timer >/dev/null 2>&1 &&
+     timeout 35s systemctl start tor-rust-metrics.service >/dev/null 2>&1 &&
+     systemctl is-active --quiet tor-rust-metrics.timer; then
+    echo "TOR_RUST_METRICS_AUTO_READY"
+  else
+    echo "TOR_RUST_METRICS_SETUP_INCOMPLETE stage=start" >&2
+  fi
+fi
+# TOR_RUST_METRICS_AUTO_START_END
+
+# TOR_SECURITY_LOG_ACCESS_BEGIN
+# Signed v2 has already activated the managed Nginx includes. Restrict only
+# these two fixed logs and numbered rotations, never the whole Nginx directory.
+# A companion/rotation problem must not undo an otherwise healthy web release.
+if [[ ${TOR_RELEASE_SIGNED_V2:-0} == 1 ]]; then
+  if ! /usr/bin/python3 -I - <<'TOR_LOG_PY'
+import grp
+import os
+import pwd
+import re
+import stat
+import subprocess
+
+root = "/var/log/nginx"
+stems = ("tor-edge.log", "tor-security.log")
+try:
+    adm = grp.getgrnam("adm").gr_gid
+    nginx = pwd.getpwnam("www-data").pw_uid
+    if os.path.realpath(root) != root:
+        raise ValueError
+    d = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        info = os.fstat(d)
+        if info.st_uid != 0 or info.st_mode & 0o022:
+            raise ValueError
+        if not (info.st_mode & 0o001 or
+                (info.st_gid == adm and info.st_mode & 0o010)):
+            raise ValueError
+        names = set(os.listdir(d))
+        if not set(stems).issubset(names):
+            raise ValueError
+        for name in sorted(names):
+            if not any(name == stem or re.fullmatch(
+                    re.escape(stem) + r"\.(?:[1-9]|[12][0-9]|3[01])(?:\.gz)?", name)
+                    for stem in stems):
+                continue
+            fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=d)
+            try:
+                info = os.fstat(fd)
+                if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1
+                        or info.st_uid not in (0, nginx) or info.st_mode & 0o022):
+                    raise ValueError
+                os.fchmod(fd, 0o640)
+                os.fchown(fd, info.st_uid, adm)
+            finally:
+                os.close(fd)
+    finally:
+        os.close(d)
+except (OSError, KeyError, ValueError):
+    print("TOR_SECURITY_LOG_ACCESS_REFUSED")
+    raise SystemExit(1)
+print("TOR_SECURITY_LOG_ACCESS_OK")
+# Standard Debian/Ubuntu Nginx wildcard rotation covers both logs. Do not
+# install a duplicate rule or rotate production files as part of activation.
+try:
+    checked = subprocess.run(
+        ["/usr/sbin/logrotate", "--debug", "/etc/logrotate.conf"],
+        env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C"},
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=15, check=False,
+    )
+    covered = checked.returncode == 0 and all(
+        ("considering log " + root + "/" + stem).encode() in checked.stdout
+        for stem in stems
+    )
+except (OSError, subprocess.SubprocessError):
+    covered = False
+print("TOR_SECURITY_LOG_ROTATION_COVERED" if covered else "TOR_SECURITY_LOG_ROTATION_REVIEW")
+TOR_LOG_PY
+  then
+    echo "TOR_SECURITY_LOG_OPERATIONS_INCOMPLETE" >&2
+  fi
+fi
+# TOR_SECURITY_LOG_ACCESS_END
+
+# The v2 builder embeds the fixed receiver and provisioning code into this
+# already signed script. Only normal verified activation may install the
+# exact narrow sudoers rule. No checkout, VPS download or separate root action.
+# Recovery, manual v1 activation and read-only checks never provision it.
+if [[ ${TOR_RELEASE_SIGNED_V2:-0} == 1 && $forward_release == 1 && $recovery == 0 ]]; then
+  if ! /usr/bin/python3 -I - <<'TOR_SECURITY_RECEIVER_PY'
+# TOR_SECURITY_RECEIVER_PAYLOAD
+raise SystemExit("TOR_SECURITY_RECEIVER_NOT_EMBEDDED")
+TOR_SECURITY_RECEIVER_PY
+  then
+    echo "TOR_SECURITY_RECEIVER_SETUP_INCOMPLETE" >&2
+  fi
+fi
+
+# Provision only; removal is a separate fixed command after COMMITTED and
+# the workflow's independent HTTPS check. Recovery and staging cannot prune.
+if [[ ${TOR_RELEASE_SIGNED_V2:-0} == 1 && $forward_release == 1 && $recovery == 0 ]]; then
+  if ! /usr/bin/python3 -I - <<'TOR_RELEASE_RETENTION_PY'
+# TOR_RELEASE_RETENTION_PAYLOAD
+raise SystemExit("TOR_RELEASE_RETENTION_NOT_EMBEDDED")
+TOR_RELEASE_RETENTION_PY
+  then
+    echo "TOR_RETENTION_RECEIVER_SETUP_INCOMPLETE" >&2
+  fi
+fi
+
+# TOR_MANAGED_BACKUP_AUTO_BEGIN
+# A normal signed forward release installs the independent backup timer.
+# No package install, backup network I/O or database restart in the cutover.
+# Staging, diagnostics and recovery never provision it.
+if [[ ${TOR_RELEASE_SIGNED_V2:-0} == 1 && $forward_release == 1 && $recovery == 0 ]]; then
+  if ! /usr/bin/python3 -I - <<'TOR_MANAGED_BACKUP_PY'
+# TOR_MANAGED_BACKUP_PAYLOAD
+raise SystemExit("TOR_MANAGED_BACKUP_NOT_EMBEDDED")
+TOR_MANAGED_BACKUP_PY
+  then
+    echo "TOR_BACKUP_PROVISION_INCOMPLETE" >&2
+  fi
+fi
+# TOR_MANAGED_BACKUP_AUTO_END
+
 echo "TOR_PRODUCTION_OK $sha"
 echo "POSTGRES_READY_OK ($hist/$hist migrations, tor_app read-only schema history)"
 echo "AUTH_PAGES_OK /register /login"

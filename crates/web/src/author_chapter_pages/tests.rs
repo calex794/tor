@@ -155,10 +155,12 @@ fn paid_controls_only_appear_in_enabled_author_pages() {
     assert!(enabled.contains("/me/books/42/chapters/illustrated"));
     assert!(!disabled.contains("/me/books/42/chapters/illustrated"));
     let illustrated = illustrated_chapter(42, "csrf", "command").0;
+    assert!(illustrated.contains("class=\"container account-layout\""));
+    assert!(illustrated.contains("href=\"/me/books\" aria-current=\"page\""));
     assert!(illustrated.contains("enctype=\"multipart/form-data\""));
     assert!(illustrated.contains("name=\"illustration\""));
     assert!(illustrated.contains("name=\"csrf_token\" value=\"csrf\""));
-    let trusted = r#"<script src="/assets/tor-appearance.js"></script>"#;
+    let trusted = r#"<script src="/assets/appearance.js"></script>"#;
     assert_eq!(illustrated.matches(trusted).count(), 1);
     assert!(!illustrated.replacen(trusted, "", 1).contains("<script"));
 }
@@ -231,7 +233,7 @@ fn cover_settings_uses_owner_navigation_without_weakening_upload_guards() {
     assert!(page.contains("data-cover-slots-form"));
     assert!(page.contains("data-cover-picker-input"));
     assert!(page.contains("data-cover-picker-image"));
-    assert!(page.contains("src=\"/assets/newboo-cover-picker.js\""));
+    assert!(page.contains("src=\"/assets/cover-picker.js\""));
     assert_eq!(page.matches("data-cover-picker-input").count(), 1);
     assert_eq!(page.matches("data-cover-picker-image").count(), 1);
     assert!(page.contains("Обложка ожидает обработки."));
@@ -277,8 +279,9 @@ fn release_form_escapes_chapter_body_and_pins_version() {
         page.0
             .matches("name=\"csrf_token\" value=\"token\"")
             .count(),
-        3
+        2
     );
+    assert!(!page.0.contains("action=\"/logout\""));
     assert!(!page.0.contains("cancel-schedule"));
     assert!(!page.0.contains("смогут читать все"));
     for (status, label, cancellable) in [
@@ -307,7 +310,7 @@ fn release_form_escapes_chapter_body_and_pins_version() {
         assert_eq!(page.contains("/cancel-schedule"), cancellable);
         assert_eq!(
             page.matches("name=\"csrf_token\" value=\"token\"").count(),
-            if cancellable { 4 } else { 3 }
+            if cancellable { 3 } else { 2 }
         );
     }
 }
@@ -368,8 +371,9 @@ fn edit_form_escapes_title_and_textarea_breakout() {
         page.0
             .matches("name=\"csrf_token\" value=\"token\"")
             .count(),
-        2
+        1
     );
+    assert!(!page.0.contains("action=\"/logout\""));
     let paid = edit_published_paid_chapter(
         1,
         3,
@@ -543,7 +547,7 @@ fn chapter_import_preserves_owner_shell_preview_and_explicit_confirmation() {
     ));
     assert!(page.contains("id=\"chapter-import-restart\" class=\"ui-button\" href=\"/me/books/42/chapters/import\" hidden"));
     assert!(page.contains("role=\"status\" aria-live=\"polite\""));
-    assert!(page.contains("src=\"/assets/newboo-chapter-import.js\""));
+    assert!(page.contains("src=\"/assets/chapter-import.js\""));
     let file_step = page.find("id=\"author-import-file-heading\"").unwrap();
     let preview_step = page.find("id=\"author-import-preview-heading\"").unwrap();
     let confirm_step = page.find("id=\"author-import-confirm-heading\"").unwrap();

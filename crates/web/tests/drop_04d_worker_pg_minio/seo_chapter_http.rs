@@ -155,6 +155,29 @@ async fn auth_read_seo_http_single_and_pack_share_live_map() {
             assert_eq!(status, StatusCode::OK);
             assert_eq!(headers[header::CACHE_CONTROL], "no-store");
             assert!(xml.contains(&format!("<loc>{canonical}</loc>")));
+            // Simulate deployment while the configured target already has
+            // a real receipt but the pinned map has no eligible URLs. Neither
+            // root discovery nor direct shard reads may leak the target.
+            let pinned = GENERATION - 1;
+            pg(
+                &f.url,
+                &format!(
+                    "INSERT INTO seo_chapter_rollout(revision,active_generation)
+                     VALUES(1,{pinned})"
+                ),
+            );
+            let (code, _, index) = send(&app, Method::GET, "/sitemap.xml", "guest").await;
+            assert_eq!(code, StatusCode::OK);
+            assert!(!index.contains("/sitemaps/chapters/"));
+            let (code, _, xml) = send(&app, Method::GET, &shard, "Googlebot").await;
+            assert_eq!(code, StatusCode::OK);
+            assert!(!xml.contains(&canonical));
+            pg(
+                &f.url,
+                &format!("DELETE FROM seo_chapter_rollout WHERE active_generation={pinned}"),
+            );
+            let (_, _, restored) = send(&app, Method::GET, &shard, "guest").await;
+            assert!(restored.contains(&canonical));
             let alias = format!("{path}?comment=ok");
             let (_, headers, body) = send(&app, Method::GET, &alias, "guest").await;
             assert_eq!(headers["x-robots-tag"], "noindex, nofollow");

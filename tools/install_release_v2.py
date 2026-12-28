@@ -139,9 +139,28 @@ def require_healthy_baseline(lock_fd, expected=None):
     return sha
 
 
-def bootstrap(source, sha, vhost, pin):
+def require_bootstrap_ancestry(sha, baseline, helper_sha):
+    """Prove the selected bundle and approved helper without a moving-head race."""
+    for name, candidate, active in (
+        ("release", sha, baseline), ("helper", helper_sha, sha)
+    ):
+        if name == "helper" and candidate == active:
+            continue
+        try:
+            executor.require_forward(candidate, active)
+        except executor.ancestry.AncestryError as exc:
+            # All AncestryError messages originate in the fixed verifier.
+            raise InstallError(f"{name} ancestry refused: {exc}") from None
+        except (ValueError, OSError, RuntimeError) as exc:
+            # Never include HTTP response bodies, credentials or command output.
+            raise InstallError(f"{name} ancestry unavailable: {type(exc).__name__}") from None
+
+
+def bootstrap(source, sha, vhost, pin, helper_sha=None):
     files = source_files(source)
     bundle.validate_sha(sha)
+    helper_sha = sha if helper_sha is None else helper_sha
+    bundle.validate_sha(helper_sha)
     if not re.fullmatch(r"[0-9a-f]{64}", pin):
         raise InstallError("explicit approved vhost hash required")
     if vhost.parent not in (Path("/etc/nginx/sites-available"), Path("/etc/nginx/conf.d")):
@@ -157,13 +176,13 @@ def bootstrap(source, sha, vhost, pin):
     executor.command("visudo", "-c")
     edge.trusted(edge.SIGNERS)
     with executor.release_lock() as lock_fd:
-        executor.require_main(sha)
         if os.path.lexists(MARKER):
             raise InstallError("v2 already configured; do not re-bootstrap")
         record = coordinated.Journal().load()
         if record is not None and record.state not in coordinated.TERMINAL:
             raise InstallError("unfinished transaction; root recovery required")
         baseline = require_healthy_baseline(lock_fd)
+        require_bootstrap_ancestry(sha, baseline, helper_sha)
         # Bootstrap snapshot is separate from application releases: may adopt
         # even if that SHA exists as a legacy v1 app directory.
         staged = STATE / "bootstrap-bundles"
@@ -202,6 +221,7 @@ def bootstrap(source, sha, vhost, pin):
             # Recheck after staging and vhost inspection, immediately before
             # replacing the legacy recovery route. No automatic v1 downgrade.
             require_healthy_baseline(lock_fd, baseline)
+            require_bootstrap_ancestry(sha, baseline, helper_sha)
             install_helpers(HELPERS, files)
             disable_v1(WRAPPER, BACKUP, files["wrapper.sh"])
             # After this point an interrupted bootstrap blocks all regular
@@ -210,22 +230,27 @@ def bootstrap(source, sha, vhost, pin):
                 adoption.adopt(store, target, sha, edge.SIGNERS, vhost, pin, nginx)
             nginx.test()
             nginx.probe(sha, store.releases / sha)
-            executor.require_main(sha)
             require_healthy_baseline(lock_fd, baseline)
+            require_bootstrap_ancestry(sha, baseline, helper_sha)
             publish_marker(MARKER)
     print("TOR_V2_BOOTSTRAPPED " + sha)
 
 
 def main():
     try:
-        if os.geteuid() != 0 or len(sys.argv) != 4:
-            raise InstallError("root and three explicit approvals required")
+        if os.geteuid() != 0 or len(sys.argv) not in (4, 5):
+            raise InstallError("root and explicit release/vhost approvals required")
         source = Path(__file__).resolve().parent
         os.umask(0o077)
         os.environ.clear()
         os.environ.update(executor.SAFE_ENV)
-        bootstrap(source, sys.argv[1], Path(sys.argv[2]), sys.argv[3])
+        bootstrap(source, sys.argv[1], Path(sys.argv[2]), sys.argv[3],
+                  sys.argv[4] if len(sys.argv) == 5 else None)
         return 0
+    except InstallError as exc:
+        # InstallError uses fixed operator-facing reasons, not raw subprocess data.
+        print("TOR_V2_BOOTSTRAP_REFUSED: " + str(exc), file=sys.stderr)
+        return 1
     except (ValueError, OSError, subprocess.SubprocessError) as exc:
         print("TOR_V2_BOOTSTRAP_REFUSED: " + type(exc).__name__, file=sys.stderr)
         return 1

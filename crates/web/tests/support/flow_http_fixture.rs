@@ -105,7 +105,7 @@ pub(super) async fn registration(app: &Router, url: &str, email: &str) -> (Brows
     assert_eq!(page.status(), StatusCode::OK);
     browser.accept(&page);
     let body = format!(
-        "email={email}&display_name=FLOW+test&password=FlowVisitsPassword2026&csrf_token={}",
+        "email={email}&display_name=FLOW+test&password=FlowVisitsPassword2026&confirm_password=FlowVisitsPassword2026&csrf_token={}",
         browser.cookies["tor-dev-csrf"]
     );
     let response = browser.request(app, "POST", "/register", &body, &[]).await;

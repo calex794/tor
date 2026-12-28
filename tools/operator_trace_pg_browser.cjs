@@ -1,4 +1,5 @@
 'use strict';
+const { manualVisualReviewEnabled } = require('./manual_visual_review.cjs');
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const { chromium } = require('playwright');
@@ -29,9 +30,49 @@ const { chromium } = require('playwright');
       assert.equal(overview.headers()['cache-control'], 'no-store');
       const workers = page.locator('section[aria-labelledby="worker-readiness"]');
       assert.ok(await workers.isVisible());
+      const maintenance = ['security-cleanup', 'preference-cleanup', 'analytics-retirement', 'contextual-build'];
+      const auxiliary = ['ranking', 'achievements', 'referral', 'social-notifications',
+        'support-cleanup', 'moderation-bell'];
+      const remaining = ['seo-analytics', 'mail-handoff', 'g09-schedule',
+        'drop-pack', 'drop-planner', 'drop-activation', 'flow-aggregate', 'flow-public-pages'];
       assert.deepEqual(await workers.locator('[data-worker]').evaluateAll(
         rows => rows.map(row => row.getAttribute('data-worker')),
-      ), ['moderation', 'covers', 'import', 'schedule', 'guest-prefix', 'chapter-seo', 'scheduled-tariff']);
+      ), ['moderation', 'covers', 'import', 'schedule', 'guest-prefix', 'chapter-seo',
+        'scheduled-tariff', ...maintenance, ...auxiliary, ...remaining]);
+      for (const key of auxiliary) {
+        const row = workers.locator(`[data-worker="${key}"]`);
+        assert.ok(await row.isVisible());
+        const text = await row.innerText();
+        assert.ok(text.includes('Запущен в текущем процессе') ||
+          text.includes('Не выполнены условия запуска') ||
+          text.includes('Отключён настройкой'), 'auxiliary startup evidence missing: ' + key);
+        if (text.includes('Запущен в текущем процессе')) {
+          assert.ok(text.includes('Завершено циклов'));
+        }
+      }
+      assert.ok((await workers.innerText()).includes('Реестр AVAIL: 25'));
+      for (const key of remaining) {
+        const row = workers.locator(`[data-worker="${key}"]`);
+        assert.ok(await row.isVisible());
+        const text = await row.innerText();
+        if (key.startsWith('flow-')) {
+          assert.ok(text.includes('Запущен в текущем процессе'), key);
+          assert.ok(text.includes('Завершено циклов'), key);
+        } else {
+          assert.ok(text.includes('Отключён настройкой') ||
+            text.includes('Не выполнены условия запуска') ||
+            text.includes('Проверка схемы или хранилища не пройдена') ||
+            text.includes('Запущен в текущем процессе'), key);
+          if (!text.includes('Запущен в текущем процессе')) {
+            assert.ok(!text.includes('Завершено циклов'), key + ': fabricated cycle');
+          }
+        }
+      }
+      for (const key of maintenance) {
+        const row = workers.locator(`[data-worker="${key}"]`);
+        assert.ok((await row.innerText()).includes('Запущен в текущем процессе'));
+        assert.ok((await row.innerText()).includes('Завершено циклов'));
+      }
       const tariff = await workers.locator('[data-worker="scheduled-tariff"]').innerText();
       assert.ok(tariff.includes('Отключён настройкой'));
       assert.ok(tariff.includes('Автоматическое открытие платных глав'));
@@ -56,7 +97,7 @@ const { chromium } = require('playwright');
       assert.ok(flowText.includes('не равны уникальным людям'));
       assert.ok(!flowText.includes('недоступны'));
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false);
-      await page.screenshot({ path: path.join(process.env.TOR_S059_OUTPUT, `${label}-flow.png`), fullPage: true });
+      if (manualVisualReviewEnabled()) await page.screenshot({ path: path.join(process.env.TOR_S059_OUTPUT, `${label}-flow.png`), fullPage: true });
       const response = await page.goto(`${origin}/ops/traces`);
       assert.equal(response.status(), 200);
       await page.locator('input[name="id"]').fill(id);
@@ -71,7 +112,7 @@ const { chromium } = require('playwright');
       for (const secret of [password, 'SELECT ', 'S059 dataset', 'CLIENT-SUPPLIED-TRACE', 'PRIVATE-PAID-MARKER'])
         assert.ok(!text.includes(secret), 'diagnostics leaked content');
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false);
-      await page.screenshot({ path: path.join(process.env.TOR_S059_OUTPUT, `${label}.png`), fullPage: true });
+      if (manualVisualReviewEnabled()) await page.screenshot({ path: path.join(process.env.TOR_S059_OUTPUT, `${label}.png`), fullPage: true });
     }
     await context.close();
     console.log('S059 real PostgreSQL operator browser PASS (desktop/mobile)');

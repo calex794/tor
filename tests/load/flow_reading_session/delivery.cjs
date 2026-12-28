@@ -16,14 +16,14 @@ const body = Buffer.from(text);
 const digest = sha(body);
 const src = file => readFileSync(join(__dirname, '../../../crates/web/assets', file), 'utf8');
 const scripts = new Map([
-  ['newboo-free-s3-reader.js', src('newboo-free-s3-reader.js')],
-  ['newboo-paid-reader.mjs', src('newboo-paid-reader.mjs') + '\n' + src('newboo-paid-source.mjs')],
-  ['newboo-paid-comments.mjs', src('newboo-paid-comments.mjs')],
-  ['newboo-layer-reader.mjs', src('newboo-layer-reader.mjs')],
-  ['newboo-layer-free-reader.mjs', src('newboo-layer-free-reader.mjs')],
+  ['free-s3-reader.js', src('newboo-free-s3-reader.js')],
+  ['paid-reader.mjs', src('newboo-paid-reader.mjs') + '\n' + src('newboo-paid-source.mjs')],
+  ['paid-comments.mjs', src('paid-comments.mjs')],
+  ['layer-reader.mjs', src('newboo-layer-reader.mjs')],
+  ['layer-free-reader.mjs', src('newboo-layer-free-reader.mjs')],
   // Progress scripts are independent of text rendering.
-  ['newboo-free-progress-s3.js', ''],
-  ['newboo-archive-progress.js', ''],
+  ['free-progress-s3.js', ''],
+  ['archive-progress.js', ''],
   ['flow-observations.js', '(() => {\n' + src('flow_reading_core.js') + '\n' +
     src('flow_reading.js') + '\n})();']
 ]);
@@ -35,14 +35,14 @@ function shell(kind) {
     return '<main data-paid-chapter-reader data-purchase-id="61" ' + root + selected + '>' +
       '<div data-paid-status></div><article data-paid-content></article>' +
       '<div data-paid-resume></div><div data-paid-completion></div></main>' +
-      '<script type="module" src="/assets/newboo-paid-reader.mjs"></script>';
+      '<script type="module" src="/assets/paid-reader.mjs"></script>';
   }
   if (kind.startsWith('layer-')) {
     const archive = kind === 'layer-archive' || kind === 'layer-pack';
     const name = archive ? 'layer-free' : 'layer';
     return '<main data-' + (archive ? 'layer-free' : 'layer-chapter') + '-reader ' + root + selected + '>' +
       '<div data-' + name + '-status></div><article data-' + name + '-content></article></main>' +
-      '<script type="module" src="/assets/newboo-' + name + '-reader.mjs"></script>';
+      '<script type="module" src="/assets/' + name + '-reader.mjs"></script>';
   }
   return '<main data-free-reader><article id="chapter-text" data-free-s3-chapter="7" data-free-s3-version="23"' +
     (kind === 'guest' ? '' : ' data-free-s3-csrf="' + csrf + '"') +
@@ -51,7 +51,7 @@ function shell(kind) {
     (kind === 'restricted' ? ' data-free-same-origin="1"' : '') +
     (kind === 'selected' ? ' data-free-asset-source="1"' : '') +
     (['cipher', 'guest', 'saved'].includes(kind) ? ' data-free-cipher-origin="' + origin + '"' : '') +
-    '></article></main><script defer src="/assets/newboo-free-s3-reader.js"></script>';
+    '></article></main><script defer src="/assets/free-s3-reader.js"></script>';
 }
 
 async function check(browser, kind, fault = '') {
@@ -135,7 +135,10 @@ async function check(browser, kind, fault = '') {
           assert.ok(await page.locator('article').getByText('Последний абзац').isVisible());
           return respond({status:403});
         }
-        return json({revision:0, available:false});
+        assert.equal(url.searchParams.get('chapter_id'), '7');
+        return json(path.endsWith('/complete')
+          ? {available:false, completed:false}
+          : {chapter_id:'7', version_id:'23', revision:0, block_id:null, char_offset:null});
       }
       if (path === '/api/v1/reader/chapters/7/paid-comments' && req.method() === 'GET') {
         return json({items:[], next_cursor:null});
@@ -207,7 +210,17 @@ async function check(browser, kind, fault = '') {
         else await page.locator('[data-free-open-confirmed="' + (fault ? '0' : '1') + '"]').waitFor();
       } else {
         const marker = page.locator('[data-paid-status],[data-layer-status],[data-layer-free-status]');
-        await marker.filter({hasText:fault ? /недоступ|не удалось/i : /завершена|защищённое чтение/i}).waitFor();
+        if (fault) await marker.filter({hasText:/недоступ|не удалось/i}).waitFor();
+        else if (kind === 'layer-archive' || kind === 'layer-pack')
+          await marker.filter({hasText:/защищённое чтение/i}).waitFor();
+        else {
+          // Verified rendering, not the removed success banner, is the oracle.
+          await article.getByText('Последний абзац').waitFor();
+          await page.waitForFunction(() => {
+            const status = document.querySelector('[data-paid-status],[data-layer-status]');
+            return status && status.textContent === '';
+          });
+        }
       }
     }
     if (expectStart) {

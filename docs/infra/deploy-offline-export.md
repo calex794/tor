@@ -1,12 +1,13 @@
 # DEPLOY-06d — autonomous signed release export
 
-The existing manual main-only "TOR — Обновить сайт" workflow has four
-mutually exclusive modes:
+Normal updates use the separate input-free manual main-only workflow
+"TOR — Обновить сайт". For offline export or staging, open the manual
+main-only "TOR — Обслуживание VPS" workflow, provide an exact reviewed
+main SHA, and select one mode:
 
-* ordinary update: all boolean inputs false;
-* stage_only=true: transfer the negotiated protocol without activation;
-* prepare_v2=true: sign and transfer without activation to an existing VPS;
-* export_v2=true: sign and retain the complete bundle without SSH or SCP,
+* `stage`: transfer the negotiated protocol without activation;
+* `prepare-v2`: sign and transfer without activation to an existing VPS;
+* `export-v2`: sign and retain the complete bundle without SSH or SCP,
   even if no previous VPS or deployment host variables exist.
 
 The export still uses the protected tor-staging environment, pinned-main

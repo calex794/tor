@@ -145,12 +145,12 @@ fn render(page: &InboxPage, csrf: &str) -> axum::response::Html<String> {
         format!("<a class=\"button\" href=\"/me/inbox?filter={}&amp;after={after}\">Следующие ответы</a>", page.filter.as_str())
     });
     let body = format!(
-        "<section class=\"me-page\"><div class=\"container\"><nav class=\"dashboard-nav\" aria-label=\"Разделы кабинета\"><a class=\"dashboard-nav__item\" href=\"/me\">Обзор</a><a class=\"dashboard-nav__item is-active\" href=\"/me/inbox\" aria-current=\"page\">Обсуждения</a><a class=\"dashboard-nav__item\" href=\"/me/library\">Библиотека</a></nav><header class=\"ui-page-header\"><div><p class=\"ui-page-header__kicker\">Личный кабинет</p><h1 class=\"ui-page-header__title\">Входящие обсуждения</h1><p class=\"ui-page-header__text\">Ответы на ваши комментарии в доступных книгах.</p></div></header><nav aria-label=\"Фильтр ответов\"><a href=\"/me/inbox?filter=all\">Все</a> · <a href=\"/me/inbox?filter=unread\">Непрочитанные</a> · <a href=\"/me/inbox?filter=read\">Прочитанные</a></nav><section class=\"me-section\">{cards}{next_link}</section></div></section>"
+        "<header class=\"ui-page-header\"><div><p class=\"ui-page-header__kicker\">Личный кабинет</p><h1 class=\"ui-page-header__title\">Входящие обсуждения</h1><p class=\"ui-page-header__text\">Ответы на ваши комментарии в доступных книгах.</p></div></header><nav aria-label=\"Фильтр ответов\"><a href=\"/me/inbox?filter=all\">Все</a> · <a href=\"/me/inbox?filter=unread\">Непрочитанные</a> · <a href=\"/me/inbox?filter=read\">Прочитанные</a></nav><section class=\"me-section\">{cards}{next_link}</section>"
     );
     pages::layout(
         "Входящие обсуждения",
         "Полученные ответы на комментарии",
-        &body,
+        &pages::account_workspace("/me/inbox", csrf, "", &body),
     )
 }
 

@@ -55,7 +55,8 @@ async fn inbox(State(state): State<AuthState>, headers: HeaderMap) -> Response {
         Err(error) => return deny(super::super::mail::status(error)),
     };
     let (csrf_token, cookies) = state.cookies.csrf_for_page(&headers);
-    let csrf_token = escape_html(&csrf_token);
+    let raw_csrf = csrf_token;
+    let csrf_token = escape_html(&raw_csrf);
     let mut body = String::from(
         r#"<header class="ui-page-header"><h1>Передача управления группами</h1><a href="/mail/groups">К группам</a></header><p>Роль владельца меняется только после вашего принятия. Предложение действует семь дней. Получив управление, вы сможете передать его дальше, но не сможете выйти из группы до передачи или её разрешённого удаления.</p><h2>Предложения вам</h2>"#,
     );
@@ -92,7 +93,7 @@ async fn inbox(State(state): State<AuthState>, headers: HeaderMap) -> Response {
         )
         .expect("outgoing creator offer");
     }
-    let mut response = private_response(shell(&body), &cookies);
+    let mut response = private_response(shell("/mail/group-transfers", &raw_csrf, &body), &cookies);
     secure(&mut response, false);
     response
 }

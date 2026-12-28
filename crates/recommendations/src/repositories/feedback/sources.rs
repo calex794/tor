@@ -76,7 +76,7 @@ pub(super) async fn book_sources(
     tx: &mut Transaction<'_, Postgres>,
     generation: &str,
     seed: i64,
-) -> Result<(), FeedbackError> {
+) -> Result<(), sqlx::Error> {
     // Exact pinned content coefficients: genres 180 (max3), tags120 (max5),
     // same language10 only after overlap. There is no canonical author ID in
     // current B metadata: do not confuse owner/display name with author identity.

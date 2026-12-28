@@ -1,11 +1,14 @@
 //! Catalogue-only presentation. Every displayed row was checked in the live metadata batch.
-use super::{encode_search_term, escape_html, Observer, PublicBookCard};
+use super::{escape_html, Observer, PublicBookCard};
 use crate::pages::book_card_parts::mini_cover;
 use std::{
     collections::{BTreeMap, HashSet},
     fmt::Write,
 };
-use tor_search::domain::{catalog_card::CatalogCardMeta, seo_urls::BookUrl};
+use tor_search::domain::{
+    catalog_card::CatalogCardMeta,
+    seo_urls::{BookUrl, CatalogTopic, CatalogTopicKind},
+};
 
 fn cover_badges(meta: &CatalogCardMeta) -> String {
     let mut out = String::new();
@@ -40,19 +43,23 @@ fn cover_badges(meta: &CatalogCardMeta) -> String {
     out
 }
 
-fn taxonomy(out: &mut String, kind: &str, values: &[String]) {
+fn taxonomy(out: &mut String, kind: CatalogTopicKind, values: &[String]) {
     for value in values
         .iter()
         .filter(|value| !value.trim().is_empty())
         .take(8)
     {
-        let term = encode_search_term(value);
         let label = escape_html(value);
-        write!(
-            out,
-            r#"<a class="catalog-v5__term" href="/catalog?{kind}={term}">{label}</a>"#
-        )
-        .expect("String");
+        if let Some(topic) = CatalogTopic::new(kind, value) {
+            let href = escape_html(&topic.path());
+            write!(
+                out,
+                r#"<a class="catalog-v5__term" href="{href}">{label}</a>"#
+            )
+            .expect("String");
+        } else {
+            write!(out, r#"<span class="catalog-v5__term">{label}</span>"#).expect("String");
+        }
     }
 }
 
@@ -133,9 +140,9 @@ fn detail(meta: &CatalogCardMeta, book: &PublicBookCard, href: &str) -> String {
         .expect("String");
     }
     out.push_str(r#"<div class="catalog-v5__terms">"#);
-    taxonomy(&mut out, "genre", &book.genres);
-    taxonomy(&mut out, "tag", &meta.tags);
-    taxonomy(&mut out, "fandom", &meta.fandoms);
+    taxonomy(&mut out, CatalogTopicKind::Genre, &book.genres);
+    taxonomy(&mut out, CatalogTopicKind::Tag, &meta.tags);
+    taxonomy(&mut out, CatalogTopicKind::Fandom, &meta.fandoms);
     out.push_str("</div></div>");
     out
 }

@@ -88,7 +88,7 @@
         const input = form.elements.namedItem(name);
         if (input && value) input.value = value;
       }
-      form.querySelector('input[type="password"]').value = '';
+      form.querySelectorAll('input[type="password"]').forEach(input => { input.value = ''; });
       slot.replaceChildren(form);
       status.textContent = '';
       if (dialog.open) form.querySelector('input:not([type="hidden"]):not([name="website"])')?.focus();
@@ -181,11 +181,11 @@
       if (response.status === 403) {
         await loadForm(mode, saved);
       } else {
-        form.querySelector('input[type="password"]').value = '';
+        form.querySelectorAll('input[type="password"]').forEach(input => { input.value = ''; });
       }
       showError(message || 'Не удалось завершить действие. Проверьте данные и повторите попытку.');
     } catch (_) {
-      form.querySelector('input[type="password"]').value = '';
+      form.querySelectorAll('input[type="password"]').forEach(input => { input.value = ''; });
       showError('Не удалось подтвердить результат. Обновите страницу или откройте отдельную страницу входа.');
     } finally {
       clearTimeout(timeout);

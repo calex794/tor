@@ -37,6 +37,8 @@ fn admin_reports_remain_cookie_free_without_a_preexisting_csrf_token() {
         include_str!("../../templates/layout.html").to_owned(),
         &Visitor {
             authenticated: true,
+            can_create_books: true,
+            administrator: false,
             display_name: None,
             search_scope: None,
             search_enabled: false,
@@ -87,19 +89,20 @@ fn dialog_is_guest_public_only() {
         },
     );
     assert_eq!(guest.matches("id=\"tor-auth-dialog\"").count(), 1);
-    assert!(guest.contains("/assets/tor-auth-dialog.js"));
+    assert!(guest.contains("/assets/auth-dialog.js"));
     assert!(guest.contains(&format!("integrity=\"{}\"", dialog_integrity())));
     assert!(!guest.contains("<!--AUTH_DIALOG_INTEGRITY-->"));
     let signed_in = render_for(
         template.to_owned(),
         &Visitor {
             authenticated: true,
+            can_create_books: true,
             auth_dialog: true,
             ..Visitor::default()
         },
     );
     assert!(!signed_in.contains("id=\"tor-auth-dialog\""));
-    assert!(!signed_in.contains("/assets/tor-auth-dialog.js"));
+    assert!(!signed_in.contains("/assets/auth-dialog.js"));
 }
 
 #[test]
@@ -162,6 +165,7 @@ fn header_name_is_escaped_and_not_taken_from_guest_context() {
     let name = "<script>alert(1)</script>";
     let visitor = Visitor {
         authenticated: true,
+        can_create_books: true,
         display_name: Some(name.to_owned()),
         ..Visitor::default()
     };
@@ -197,6 +201,8 @@ fn guest_and_verified_headers_are_mutually_exclusive() {
         template.to_owned(),
         &Visitor {
             authenticated: true,
+            can_create_books: true,
+            administrator: false,
             display_name: None,
             search_scope: None,
             search_enabled: false,
@@ -210,21 +216,123 @@ fn guest_and_verified_headers_are_mutually_exclusive() {
     assert!(signed_in.contains("name=\"csrf_token\" value=\"csrf-token\""));
     assert!(signed_in.contains("action=\"/logout\""));
     let signed_in_header = signed_in.split("</header>").next().unwrap();
+    assert!(!signed_in_header.contains(r#"class="site-nav__link" href="/me/books""#));
+    assert_eq!(
+        signed_in_header.matches("id=\"tor-account-menu\"").count(),
+        1
+    );
+    assert_eq!(
+        signed_in_header
+            .matches("popovertarget=\"tor-account-menu\"")
+            .count(),
+        1
+    );
+    assert!(!guest_header.contains("tor-account-menu"));
+    let menu = signed_in_header
+        .split("id=\"tor-account-menu\"")
+        .nth(1)
+        .unwrap()
+        .split("</nav>")
+        .next()
+        .unwrap();
     for path in [
         "/me/books/new",
         "/me/library",
         "/me",
         "/me/books",
-        "/catalog",
+        "/me/library?view=saved",
+        "/me/library?view=purchased",
+        "/me/creators",
+        "/notifications",
+        "/me/settings",
+        "/support",
     ] {
         assert_eq!(
-            signed_in_header
-                .matches(&format!("href=\"{path}\""))
-                .count(),
-            2,
-            "{path}: exactly one link in each navigation"
+            menu.matches(&format!("href=\"{path}\"")).count(),
+            1,
+            "{path}"
         );
     }
+    assert!(menu.contains("method=\"post\" action=\"/logout\""));
+    assert!(menu.contains("popover=\"auto\""));
+    assert_eq!(signed_in_header.matches("href=\"/catalog\"").count(), 2);
     assert!(!signed_in.contains("<!--HEADER_"));
     assert!(!guest.contains("<!--HEADER_"));
+}
+
+#[test]
+fn book_header_reuses_the_account_popover_without_nested_disclosures() {
+    let template = include_str!("../../templates/layout.html");
+    let html = render_for(
+        template.replace(
+            "<body>",
+            "<body class=\"book-detail-page book-detail-v14\">",
+        ),
+        &Visitor {
+            authenticated: true,
+            can_create_books: true,
+            display_name: Some("Читатель".to_owned()),
+            csrf: Some("csrf-token".to_owned()),
+            ..Visitor::default()
+        },
+    );
+    assert!(html.contains("class=\"site-account-menu book-v14-account\""));
+    assert_eq!(html.matches("id=\"tor-account-menu\"").count(), 1);
+    assert!(!html.contains("<details class=\"book-v14-account\""));
+    assert_eq!(html.matches("action=\"/logout\"").count(), 2);
+}
+
+#[test]
+fn administrator_has_one_desktop_entry_but_no_admin_tools_in_account_menu() {
+    let template = include_str!("../../templates/layout.html");
+    let regular = render_for(
+        template.to_owned(),
+        &Visitor {
+            authenticated: true,
+            can_create_books: true,
+            ..Visitor::default()
+        },
+    );
+    assert!(!regular.contains(r#"href="/odmen""#));
+    let administrator = render_for(
+        template.to_owned(),
+        &Visitor {
+            authenticated: true,
+            can_create_books: true,
+            administrator: true,
+            ..Visitor::default()
+        },
+    );
+    assert_eq!(
+        administrator
+            .matches(r#"class="site-account-menu__item" href="/odmen""#)
+            .count(),
+        1
+    );
+    assert!(!administrator.contains(r#"href="/odmen/security/traffic""#));
+}
+
+#[test]
+fn create_links_require_an_explicit_grant_or_administrator_role() {
+    let template = include_str!("../../templates/layout.html");
+    for administrator in [false, true] {
+        let visitor = Visitor {
+            authenticated: true,
+            administrator,
+            ..Visitor::default()
+        };
+        let without_grant = render_for(template.to_owned(), &visitor);
+        assert_eq!(
+            without_grant.contains(r#"href="/me/books/new""#),
+            administrator
+        );
+        let granted = render_for(
+            template.to_owned(),
+            &Visitor {
+                can_create_books: true,
+                ..visitor
+            },
+        );
+        assert!(granted.contains(r#"href="/me/books/new""#));
+    }
 }

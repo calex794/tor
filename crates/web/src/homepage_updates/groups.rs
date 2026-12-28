@@ -1,9 +1,15 @@
 //! Small public previews, not individual book cards or paid entitlements.
 use super::visibility::Visibility;
 use crate::{pages, AppState};
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::fmt::Write;
-use tor_commerce::repositories::layer_storefront::{self, LayerHomePreview};
+use tor_commerce::{
+    domain::layer_feedback::LayerRatingSummary,
+    repositories::{
+        layer_feedback::PgLayerFeedback,
+        layer_storefront::{self, LayerHomePreview},
+    },
+};
 use tor_search::repositories::showcases::PgShowcases;
 use tor_social::repositories::book_collections::{CollectionHomePreview, PgBookCollections};
 
@@ -59,11 +65,7 @@ pub(super) async fn select(
     };
     // Collection previews already apply live age and preference filters before
     // counting and selecting covers. The legacy package filter stays Basic-only.
-    let ids = result
-        .packages
-        .iter()
-        .flat_map(|package| package.book_ids.iter().copied())
-        .collect::<Vec<_>>();
+    let ids = package_keys(&result.packages);
     match PgShowcases::new(pool)
         .with_session_digest(digest)
         .home_preview_ids(&ids)
@@ -81,6 +83,18 @@ pub(super) async fn select(
     result
 }
 
+fn package_keys(packages: &[LayerHomePreview]) -> Vec<i64> {
+    let mut ids = packages
+        .iter()
+        .flat_map(|package| package.book_ids.iter().copied())
+        .collect::<Vec<_>>();
+    // Deduplicate only the authorization lookup keys. The package's own
+    // order, composition and displayed count remain unchanged.
+    ids.sort_unstable();
+    ids.dedup();
+    ids
+}
+
 fn previews(ids: &[i64], covers: &HashSet<u64>) -> String {
     let mut html = String::from(r#"<div class="home-group-covers" aria-hidden="true">"#);
     for id in ids.iter().take(4) {
@@ -91,7 +105,28 @@ fn previews(ids: &[i64], covers: &HashSet<u64>) -> String {
     html
 }
 
-pub(super) fn packages(rows: &[LayerHomePreview], covers: &HashSet<u64>) -> String {
+/// Load ratings only after the package selection and viewer visibility pass.
+/// The caller runs this beside the optional cover batch under its existing
+/// remaining time budget; an unavailable rating must not hide a card.
+pub(super) async fn package_ratings(
+    state: &AppState,
+    rows: &[LayerHomePreview],
+) -> BTreeMap<i64, LayerRatingSummary> {
+    let Some(catalog) = state.postgres.as_ref() else {
+        return BTreeMap::new();
+    };
+    let ids = rows.iter().map(|row| row.id).collect::<Vec<_>>();
+    PgLayerFeedback::new(catalog.pool().clone())
+        .public_basic_summaries(&ids)
+        .await
+        .unwrap_or_default()
+}
+
+pub(super) fn packages(
+    rows: &[LayerHomePreview],
+    covers: &HashSet<u64>,
+    ratings: &BTreeMap<i64, LayerRatingSummary>,
+) -> String {
     if rows.is_empty() {
         return String::new();
     }
@@ -104,9 +139,19 @@ pub(super) fn packages(rows: &[LayerHomePreview], covers: &HashSet<u64>) -> Stri
             "lifetime" => "Бессрочный доступ",
             _ => continue,
         };
+        let rating = ratings
+            .get(&row.id)
+            .filter(|value| value.count > 0 && (1.0..=5.0).contains(&value.average))
+            .map_or_else(String::new, |value| {
+                let average = value.average;
+                format!(
+                    r#"<small class="home-group-rating" aria-label="Оценка пакета {average:.2} из 5" title="Оценок: {}">★ {average:.2}</small>"#,
+                    value.count
+                )
+            });
         write!(
             html,
-            r#"<a class="home-group-card" href="/layers/{id}">{images}<strong>{title}</strong><small>{owner}</small><small>Доступных книг: {count}</small><small>{term}</small><span class="home-group-action">Открыть пакет</span></a>"#,
+            r#"<a class="home-group-card" href="/layers/{id}">{images}<strong>{title}</strong><small>{owner}</small><small>Доступных книг: {count}</small>{rating}<small>{term}</small><span class="home-group-action">Открыть пакет</span></a>"#,
             id = row.id,
             images = previews(&row.book_ids, covers),
             title = pages::escape_html(&row.title),
@@ -146,6 +191,26 @@ mod tests {
     use super::*;
 
     #[test]
+    fn overlapping_packages_share_lookup_keys_and_keep_display_order() {
+        let packages = (1..=8)
+            .map(|id| LayerHomePreview {
+                id,
+                title: String::new(),
+                owner_name: String::new(),
+                term_kind: "prepaid_30d".into(),
+                visible_count: 7,
+                book_ids: vec![30, 20, 10, id],
+            })
+            .collect::<Vec<_>>();
+        let keys = package_keys(&packages);
+        assert_eq!(keys, vec![1, 2, 3, 4, 5, 6, 7, 8, 10, 20, 30]);
+        for package in packages {
+            assert_eq!(package.book_ids, vec![30, 20, 10, package.id]);
+            assert_eq!(package.visible_count, 7);
+        }
+    }
+
+    #[test]
     fn previews_are_escaped_group_links_not_book_observations() {
         let package = LayerHomePreview {
             id: 8,
@@ -155,7 +220,25 @@ mod tests {
             visible_count: 7,
             book_ids: vec![21],
         };
-        let html = packages(&[package], &HashSet::from([21]));
+        let html = packages(
+            std::slice::from_ref(&package),
+            &HashSet::from([21]),
+            &BTreeMap::new(),
+        );
+        assert!(!html.contains("Оценка пакета"));
+        let rated = packages(
+            &[package],
+            &HashSet::from([21]),
+            &BTreeMap::from([(
+                8,
+                LayerRatingSummary {
+                    count: 2,
+                    average: 3.5,
+                },
+            )]),
+        );
+        assert!(rated.contains("Оценка пакета 3.50 из 5"));
+        assert!(rated.contains("Оценок: 2"));
         assert!(html.contains("/layers/8"));
         assert!(html.contains("&lt;unsafe&gt;"));
         assert!(html.contains("&lt;nick&gt;"));

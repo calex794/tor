@@ -75,18 +75,20 @@ pub(super) async fn form(
         <h1>Пожаловаться на книгу или комментарий</h1><p>{}</p>
         <p>Обращение рассматривает администратор сайта. Отправка ничего не скрывает автоматически.</p>
         {sent}
-        <form method="post" action="/books/{id}/report">
-        <label>Причина <select name="reason" required>
+        <form method="post" action="/books/{id}/report" class="auth-form">
+        <label for="book-report-reason">Причина</label>
+        <select name="reason" required id="book-report-reason" class="ui-select">
         <option value="spam">Спам</option>
         <option value="abuse">Оскорбления или угрозы</option>
         <option value="misleading">Недостоверное описание</option>
         <option value="other">Другое</option>
-        </select></label>
-        <label>Подробности <textarea name="details" maxlength="500"></textarea></label>
+        </select>
+        <label for="book-report-details">Подробности</label>
+        <textarea name="details" maxlength="500" id="book-report-details" rows="4" class="ui-textarea"></textarea>
         {}
         <input type="hidden" name="command_key" value="{}">
         <input type="hidden" name="csrf_token" value="{}">
-        <button type="submit">Отправить жалобу</button></form>
+        <button type="submit" class="ui-button">Отправить жалобу</button></form>
         <p><a href="/books/{id}">Вернуться к книге</a></p>
         </div></section>"#,
         super::escape_html(&title),
@@ -158,8 +160,7 @@ pub(super) async fn queue(
     };
     let (csrf, cookies) = s.cookies.csrf_for_page(&headers);
     let mut body = String::from(
-        r#"<section class="section"><div class="container">
-        <h1>Жалобы на книги и комментарии</h1>
+        r#"<h1>Жалобы на книги и комментарии</h1>
         <p>Только администратор сайта рассматривает жалобы на книги и комментарии.
         Решение по жалобе само по себе не скрывает контент.</p>"#,
     );
@@ -233,8 +234,13 @@ pub(super) async fn queue(
         )
         .expect("bounded S049 history cursor");
     }
-    body.push_str("</section></div></section>");
-    page("Рассмотрение жалоб на книги", &body, &cookies)
+    body.push_str("</section>");
+    super::admin_page(
+        "/odmen/book-reports",
+        "Рассмотрение жалоб на книги",
+        &body,
+        &cookies,
+    )
 }
 
 pub(super) async fn decide(

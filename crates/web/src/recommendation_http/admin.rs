@@ -183,7 +183,7 @@ pub(super) async fn page(State(state): State<Runtime>, headers: HeaderMap) -> Re
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
     };
     let mut body = String::from(
-        "<section class=\"section\"><div class=\"container\"><h1>Настройки рекомендаций</h1>\
+        "<h1>Настройки рекомендаций</h1>\
          <p data-testid=\"recommendation-model-retired\">Прежний подбор по истории чтения и сбор событий прекращены. \
          Сейчас показываются новые доступные книги с учётом ваших явных скрытий.</p>\
          <p><a href=\"/odmen/audience\">Исторические отчёты аудитории</a></p>\
@@ -197,11 +197,15 @@ pub(super) async fn page(State(state): State<Runtime>, headers: HeaderMap) -> Re
             html::escape_html(&title),
         );
     }
-    body.push_str("</ul><p><a data-testid=\"contextual-manage-link\" href=\"/odmen/recommendations/contextual\">\u{41a}\u{43e}\u{43d}\u{442}\u{435}\u{43a}\u{441}\u{442}\u{43d}\u{430}\u{44f} \u{43c}\u{43e}\u{434}\u{435}\u{43b}\u{44c} \u{440}\u{435}\u{43a}\u{43e}\u{43c}\u{435}\u{43d}\u{434}\u{430}\u{446}\u{438}\u{439}</a></p></div></section>");
+    body.push_str("</ul><p><a data-testid=\"contextual-manage-link\" href=\"/odmen/recommendations/contextual\">\u{41a}\u{43e}\u{43d}\u{442}\u{435}\u{43a}\u{441}\u{442}\u{43d}\u{430}\u{44f} \u{43c}\u{43e}\u{434}\u{435}\u{43b}\u{44c} \u{440}\u{435}\u{43a}\u{43e}\u{43c}\u{435}\u{43d}\u{434}\u{430}\u{446}\u{438}\u{439}</a></p>");
     body.push_str("<p><a href=\"/odmen/recommendations\">Единая административная панель рекомендаций и долей</a></p>");
     body.push_str("<p><a href=\"/odmen/recommendations/shelf-preview\">Предпросмотр полки после бесплатной главы</a></p>");
     pages::secure_page(
-        html::layout("Настройки рекомендаций", "Явные настройки книг", &body),
+        html::layout(
+            "Настройки рекомендаций",
+            "Явные настройки книг",
+            &html::admin_shell::render("/odmen/recommendations/manage", &body),
+        ),
         &[],
     )
 }

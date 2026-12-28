@@ -19,6 +19,8 @@ mod fixtures;
 mod flow_next_journal;
 #[path = "exposure_pg/flow_next_storage.rs"]
 mod flow_next_storage;
+#[path = "exposure_pg/reach_storage.rs"]
+mod reach_storage;
 #[path = "exposure_pg/reading_installed.rs"]
 mod reading_installed;
 #[path = "exposure_pg/reading_quality.rs"]
@@ -143,6 +145,7 @@ async fn events_are_atomic_restart_safe_and_never_create_reader_identity() {
     assert_eq!(forbidden, 0);
     flow_next_storage::compare_storage(&f).await;
     flow_next_journal::compare_journal(&f).await;
+    reach_storage::compare_storage(&f).await;
     f.cleanup().await;
 }
 

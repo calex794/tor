@@ -307,7 +307,7 @@ pub(super) async fn page(
     };
     let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
     let mut body = String::from(
-        "<section class=\"section\"><div class=\"container\"><h1>Рекомендации</h1>\
+        "<h1>Рекомендации</h1>\
          <p>«Не интересно» скрывает книгу только для вас на 30 дней. \
          Вернуть книгу можно в списке ниже. Это явный выбор в вашей учётной записи; \
          он не включает учёт посещений и чтения.</p>",
@@ -354,7 +354,6 @@ pub(super) async fn page(
             html::escape_html(&last.book_id)
         );
     }
-    body.push_str("<p><a href=\"/me\">В кабинет</a></p></div></section>");
     if state.enabled
         && let Ok(feed) =
             api::load(&state, Some((user_id, digest)), Surface::Library, None, 10).await
@@ -362,7 +361,11 @@ pub(super) async fn page(
         body.push_str(&panel(&feed, &csrf));
     }
     secure_page(
-        html::layout("Рекомендации", "Скрытые книги и личный выбор", &body),
+        html::layout(
+            "Рекомендации",
+            "Скрытые книги и личный выбор",
+            &html::account_workspace("/me/recommendations", &csrf, "", &body),
+        ),
         &cookies,
     )
 }
@@ -577,12 +580,13 @@ mod tests {
     }
 
     #[test]
-    fn free_reader_shelf_stays_after_navigation_and_before_discussion() {
+    fn free_reader_shelf_follows_navigation_and_discussion() {
         let html = include_str!("../../templates/reader.html");
         let nav = html.rfind("<!--CHAPTER_NAVIGATION-->").unwrap();
         let shelf = html.find("<!--READER_END_SHELF-->").unwrap();
         let discussion = html.find("<!--FREE_CHAPTER_COMMENTS-->").unwrap();
-        assert!(nav < shelf && shelf < discussion);
-        assert!(html.contains("<!--EDITORIAL_PROMOTION-->"));
+        let promo = html.find("<!--EDITORIAL_PROMOTION-->").unwrap();
+        assert_eq!(html.matches("<!--CHAPTER_NAVIGATION-->").count(), 1);
+        assert!(nav < discussion && discussion < promo && promo < shelf);
     }
 }

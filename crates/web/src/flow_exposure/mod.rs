@@ -31,6 +31,7 @@ pub use compact_worker::CompactWorker;
 pub use control::ObservationCollector;
 use gate::Gate;
 pub use gate::QueueProbe;
+mod reach_report;
 mod reading;
 pub(crate) use reading::{
     delivered, ReadingDelivery, ReadingPage, ReadingSource, ScopedReading, ScopedReadingDelivery,
@@ -196,6 +197,21 @@ impl Runtime {
             keys,
             editorial_enabled && self.guard.is_some(),
         ));
+        self
+    }
+
+    /// Standalone compact observations with a separate, operator-gated key.
+    /// No policy or an expired lease keeps the existing exact-only path.
+    pub async fn with_account_reach(
+        mut self,
+        key: tor_recommendations::domain::flow_engine::audience::AccountReachKey,
+    ) -> Self {
+        if self.compact.is_some() {
+            self.disable_legacy();
+            if let Some(collector) = self.compact.as_mut() {
+                collector.configure_reach(key).await;
+            }
+        }
         self
     }
 

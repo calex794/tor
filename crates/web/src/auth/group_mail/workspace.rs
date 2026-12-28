@@ -105,7 +105,7 @@ pub(super) fn render_index(
         body.push_str(r#"<button class="ui-button ui-button--primary" type="submit">Создать группу</button></form>"#);
     }
     body.push_str("</section></div>");
-    shell(&body)
+    shell("/mail/groups", csrf, &body)
 }
 
 pub(super) fn render_detail(
@@ -176,6 +176,7 @@ pub(super) fn render_detail(
             )
             .expect("group message cursor");
     }
+    let raw_csrf = csrf;
     let csrf = escape_html(csrf);
     write!(
         body,
@@ -229,7 +230,7 @@ pub(super) fn render_detail(
         .expect("leave form");
     }
     body.push_str(r#"</div></details><p id="group-live-status" role="status"></p></section></div><script defer src="/assets/mail.js"></script>"#);
-    shell(&body)
+    shell("/mail/groups/thread", raw_csrf, &body)
 }
 
 #[cfg(test)]

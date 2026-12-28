@@ -468,7 +468,7 @@ async fn audience_admin_live_authority_real_c_progress_replay_and_database_failu
             "",
         )
         .await;
-        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.status(), StatusCode::OK, "audience period {days}");
         private(&response);
         assert!(page(response).await.contains("audience-current"));
     }

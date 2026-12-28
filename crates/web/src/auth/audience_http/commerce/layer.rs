@@ -38,11 +38,11 @@ pub(super) fn section(
     let title = report.map_or("Нет готовых данных", |r| r.title.as_str());
     write!(
         body,
-        r#"<h2>Layer — {}</h2><form method="get" action="/odmen/audience/commerce">
+        r#"<h2>Layer — {}</h2><form class="admin-report-filters" method="get" action="/odmen/audience/commerce">
         <input type="hidden" name="days" value="{days}">
-        <label for="layer-sales-id">ID пакета</label>
-        <input id="layer-sales-id" name="layer_id" type="number" min="1" value="{id}" required>
-        <button class="button" type="submit">Показать пакет</button></form>
+        <div class="admin-report-field"><label for="layer-sales-id">ID пакета</label>
+        <input class="ui-input" id="layer-sales-id" name="layer_id" type="number" min="1" value="{id}" required></div>
+        <button class="ui-button" type="submit">Показать пакет</button></form>
         <p><a href="/odmen/audience/commerce?days={days}">Все пакеты</a></p>
         <p>Покупки — оплаченные периоды, включая продления, не число покупателей.
         Оборот — списания из кошелька в PC. Отзывы доступа считаются по дате отзыва;
@@ -53,7 +53,7 @@ pub(super) fn section(
     if report.is_none_or(|r| r.current.is_none() || r.previous.is_none()) {
         body.push_str("<p role=\"status\">Сводка Layer недоступна или ожидает обработки.</p>");
     }
-    body.push_str(r#"<div class="admin-table-scroll" role="region" tabindex="0" aria-label="Продажи Layer"><table data-testid="flow-layer-sales"><thead><tr><th>Период (UTC)</th><th>30 дней, покупок</th><th>30 дней, оборот</th><th>Бессрочных покупок</th><th>Бессрочные, оборот</th><th>Отзыв: возврат</th><th>Отзыв: chargeback</th><th>Отзыв: мошенничество</th><th>Отзыв: правовая блокировка</th></tr></thead><tbody>"#);
+    body.push_str(r#"<div class="admin-table-scroll" role="region" tabindex="0" aria-label="Продажи Layer"><table class="admin-table--flow" data-testid="flow-layer-sales"><thead><tr><th scope="col">Период (UTC)</th><th scope="col">30 дней, покупок</th><th scope="col">30 дней, оборот</th><th scope="col">Бессрочных покупок</th><th scope="col">Бессрочные, оборот</th><th scope="col">Отзыв: возврат</th><th scope="col">Отзыв: chargeback</th><th scope="col">Отзыв: мошенничество</th><th scope="col">Отзыв: правовая блокировка</th></tr></thead><tbody>"#);
     row(body, "Текущий", report.and_then(|r| r.current));
     row(body, "Предыдущий", report.and_then(|r| r.previous));
     body.push_str("</tbody></table></div>");

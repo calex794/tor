@@ -92,7 +92,7 @@ pub(super) async fn page(
         Err(response) => return *response,
     };
     let mut body = format!(
-        "<section class=\"section\"><div class=\"container\"><h1>Аналитика команды: {}</h1>\
+        "<h1>Аналитика команды: {}</h1>\
          <p>Период UTC: {} — {} ({} дней)</p>\
          <p>Открытия глав не доказывают прочтение. Новые зарегистрированные \
          читатели учитываются при первом открытии книги, не все активные \
@@ -164,8 +164,18 @@ pub(super) async fn page(
     for book in &report.rows {
         write_row(&mut body, &book.title, &book.numbers);
     }
-    body.push_str("</tbody></table></div></div></section>");
-    render_team_page("Аналитика команды", &body, &[])
+    body.push_str("</tbody></table></div>");
+    let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
+    render_team_page(
+        "Аналитика команды",
+        &crate::pages::account_workspace(
+            &format!("/me/teams/{team_id}/analytics"),
+            &csrf,
+            "author-workspace team-workspace",
+            &body,
+        ),
+        &cookies,
+    )
 }
 
 fn write_row(

@@ -153,6 +153,58 @@ async fn initial_book_registration_requires_site_approval_and_keeps_private_revi
     })
     .await
     .expect("deactivate the fixture moderator role");
+    // The owner with a live administrator role can review their own registration.
+    // Use a separate Book so the independent-reviewer assertions remain intact.
+    let own_book: i64 = pg(
+        &url,
+        &format!(
+            "INSERT INTO books
+             (source_identity,target_language,title,visibility,visibility_status,
+              registration_requires_review,owner_user_id,access_level)
+             VALUES('ci:mod-reg-own:{nonce}','ru','Admin own book',
+                    'draft','pending_moderation',true,{admin},'basic')
+             RETURNING id"
+        ),
+    )
+    .parse()
+    .unwrap();
+    let own_path = format!("/moderation/books/{own_book}/registration");
+    let own_page = html(
+        request(
+            &app,
+            "GET",
+            &format!("{queue_path}?q={own_book}"),
+            &admin_cookie,
+            ORIGIN,
+            "",
+        )
+        .await,
+    )
+    .await;
+    assert!(own_page.contains(&format!("action=\"{own_path}\"")));
+    assert!(!own_page.contains("Заявку должен рассмотреть другой модератор"));
+    assert_eq!(
+        request(
+            &app,
+            "POST",
+            &own_path,
+            &admin_cookie,
+            ORIGIN,
+            &format!("{body}&confirmed=yes"),
+        )
+        .await
+        .status(),
+        StatusCode::SEE_OTHER
+    );
+    assert_eq!(
+        pg(
+            &url,
+            &format!(
+                "SELECT reviewer_user_id || ':' || outcome FROM book_registration_decisions WHERE book_id={own_book}"
+            )
+        ),
+        format!("{admin}:approved")
+    );
     let queue = request(&app, "GET", queue_path, &admin_cookie, ORIGIN, "").await;
     assert_eq!(queue.status(), StatusCode::OK);
     assert_eq!(queue.headers()[header::CACHE_CONTROL], "no-store");
@@ -328,20 +380,21 @@ async fn initial_book_registration_requires_site_approval_and_keeps_private_revi
         ),
         "draft:pending_moderation"
     );
-    // Step one only renders a private human confirmation, without mutation.
+    // A legacy unfinished form must fail closed rather than mutate or render a second page.
     let confirmation = request(&app, "POST", &decision_path, &admin_cookie, ORIGIN, &body).await;
-    assert_eq!(confirmation.status(), StatusCode::OK);
+    assert_eq!(confirmation.status(), StatusCode::BAD_REQUEST);
     assert_eq!(confirmation.headers()[header::CACHE_CONTROL], "no-store");
     let confirm_html = html(confirmation).await;
-    assert!(confirm_html.contains("name=\"confirmed\" value=\"yes\""));
-    assert!(confirm_html.contains("Подтверждение решения"));
+    assert!(!confirm_html.contains("name=\"confirmed\" value=\"yes\""));
+    assert!(!confirm_html.contains("Подтверждение решения"));
+    assert!(confirm_html.contains("Вернуться в очередь"));
     assert_eq!(
         pg(
             &url,
             &format!("SELECT visibility_status FROM books WHERE id={book}")
         ),
         "pending_moderation",
-        "first POST must not approve registration"
+        "unfinished legacy POST must not approve registration"
     );
     let confirmed_body = format!("{body}&confirmed=yes");
     assert_eq!(
@@ -425,7 +478,7 @@ async fn initial_book_registration_requires_site_approval_and_keeps_private_revi
             &rejected_path,
             &admin_cookie,
             ORIGIN,
-            &format!("csrf_token={csrf}&expected_revision=1&action=reject")
+            &format!("csrf_token={csrf}&expected_revision=1&action=reject&confirmed=yes")
         )
         .await
         .status(),
@@ -442,10 +495,10 @@ async fn initial_book_registration_requires_site_approval_and_keeps_private_revi
         &reject_body,
     )
     .await;
-    assert_eq!(rejected_preview.status(), StatusCode::OK);
+    assert_eq!(rejected_preview.status(), StatusCode::BAD_REQUEST);
     let rejected_html = html(rejected_preview).await;
-    assert!(rejected_html.contains("Incorrect book"));
-    assert!(rejected_html.contains("name=\"confirmed\" value=\"yes\""));
+    assert!(!rejected_html.contains("Incorrect book"));
+    assert!(!rejected_html.contains("name=\"confirmed\" value=\"yes\""));
     assert_eq!(
         request(
             &app,

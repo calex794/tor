@@ -2,6 +2,10 @@
 
 Base: main 6261a59b40b31256e3e5e7c27ee0446d896b58b6. Independent from working HOME-UNIFIED #1890; never merge this evidence branch wholesale. No installed migration, runtime, route, feature flag, pool, limit, or VPS change.
 
+## 2026-12-15 audience identity decision
+
+The owner approved revisiting the blanket identity exclusion. See [F-12 audience identity/HLL candidate](../../../docs/contracts/flow-next-audience-identity-v1.md). The exact existing proof/manifest format and legacy retirement barriers remain unchanged. The new candidate separates a private page-level audience binding from the proof and permits synthetic HLL experiments; no real collection, guest identifier, production flags or rollout is authorized. Earlier numbered stages are historical evidence, not superseded measurements. HLL-01..07 extend the existing approximate metric gates without weakening mixed HTTP, exact parity, retention or load acceptance.
+
 ## Why now
 
 HOME-UNIFIED-22 measured 65,000 newly durable card opportunities in the first 10-second 100 RPS quiet interval; the existing 100,000-proof cap subsequently filled and durable opportunities stopped increasing. A complete HTML strip is not evidence of complete FLOW analytics. Existing contract: 900-second TTL; 60% of a card visible continuously for 1,000 ms in a foreground tab; independent opaque proof per occurrence; no actor identity or billing authority.

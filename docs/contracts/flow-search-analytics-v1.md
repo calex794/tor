@@ -44,16 +44,20 @@ restart does not reset completed dates. Hourly refresh requeues seven recent
 dates, no more often than 15 minutes, and coalesces running jobs. A provider's
 own late adjustment is reflected by atomic replacement, not incremental addition.
 
-Only HTTPS configured-origin canonical `/`, `/catalog`, `/books/{positive_id}`
-and `/reader/{positive_id}` rows survive. Query strings, fragments, user info,
-foreign origins, noncanonical IDs, private paths and ambiguous encodings are
-omitted, never persisted. Strict caps reject negative, fractional counts,
-non-finite positions, inconsistent duplicates and malformed JSON.
+Only HTTPS configured-origin canonical `/`, `/catalog`, `/books/{positive_id}`,
+`/reader/{positive_id}` and the three exact single-facet topic URL shapes from
+[SEO-TAXONOMY](seo-taxonomy-v1.md) are admitted. Topic candidates must also
+match an existing live public taxonomy label with five eligible published
+BASIC books in the first twenty anonymous cards before persistence. Arbitrary
+query strings, mixed filters, fragments, user info, foreign origins,
+noncanonical IDs, private paths and ambiguous encodings are omitted, never
+persisted. Strict caps reject negative, fractional counts, non-finite
+positions, inconsistent duplicates and malformed JSON.
 
 ## Storage and concurrency
 
-F/search owns `flow_seo_sources`, `flow_seo_daily`, `flow_seo_pages` and
-`flow_seo_jobs`. One enabled exact property per provider. No new reader events,
+F/search owns `flow_seo_sources`, `flow_seo_daily`, `flow_seo_pages`,
+`flow_seo_topic_pages` and `flow_seo_jobs`. One enabled exact property per provider. No new reader events,
 collector consent scopes, shared tracking identity or business outbox producer.
 
 Claim uses SKIP LOCKED plus a 180 second lease and monotonic epoch. Network I/O
@@ -67,7 +71,11 @@ complete source/day in one transaction. Failures and stale writers cannot erase
 or overwrite the previous valid snapshot. Error codes and exponential retry are
 bounded (maximum one hour). Read transactions are repeatable-read/read-only,
 750 ms SQL and 100 ms lock. Write SQL uses 3 seconds, 100 ms lock. Indexed live
-numeric-ID joins precede LIMIT 51; keyset pages display 50 rows, no OFFSET scans.
+numeric-ID joins and live topic eligibility precede LIMIT 51; keyset pages
+display 50 rows, no OFFSET scans. Topic cursors encode the full path, including
+literal percent signs, rather than decoding the facet twice. Each rejected
+distinct topic adds one omitted row (duplicate provider rows may already have
+been coalesced). Previously imported dates are not automatically requeued.
 
 A coverage gap is not zero traffic. A successful explicit numeric zero differs
 from an absent total. Current/previous deltas require complete totals for both

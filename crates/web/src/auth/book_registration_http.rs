@@ -21,6 +21,11 @@ pub(super) async fn new_page(State(state): State<AuthState>, headers: HeaderMap)
         Ok(None) => return private_response(Redirect::to("/login?next=/me/books/new"), &[]),
         Err(status) => return deny(status),
     };
+    match state.accounts.book_creation_allowed(actor).await {
+        Ok(true) => {}
+        Ok(false) => return deny(StatusCode::FORBIDDEN),
+        Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
+    }
     let pool = state.accounts.pool().clone();
     let mut teams: Vec<(i64, String)> = match PgTranslationTeams::new(pool.clone())
         .list_owned(actor)
@@ -142,13 +147,6 @@ pub(super) async fn submit(
         form.batch_discount_override_percent.as_deref(),
     )?;
     let opening = super::author_opening_settings::creation_selection(form)?;
-    if template.is_none()
-        && volume.is_none()
-        && opening == PaidOpeningWrite::Off
-        && book.creation_settings.guest_reading == GuestReadingPolicy::default()
-    {
-        return state.authoring.create_owned_book(actor, book).await;
-    }
     let token = state
         .cookies
         .session_token(headers)

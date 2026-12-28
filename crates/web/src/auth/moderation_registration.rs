@@ -4,7 +4,7 @@ use crate::{auth_cookies::private_response, pages};
 use axum::{
     extract::{Form, Path, Query, State},
     http::{HeaderMap, HeaderValue, StatusCode},
-    response::{Html, Redirect, Response},
+    response::{Redirect, Response},
     routing::{get, post},
     Router,
 };
@@ -84,7 +84,7 @@ fn render_age_summary(summary: &ModerationQueueAgeSummary) -> String {
           <li>Удаление:
             <a href="/moderation/books/deletions?wait=gte24">от 24 ч: {deletions_24}</a>,
             <a href="/moderation/books/deletions?wait=gte72">от 72 ч: {deletions_72}</a>
-            (без заявок на собственные книги)</li>
+            (собственные заявки доступны только администраторам)</li>
         </ul></details>"#
     )
 }
@@ -139,18 +139,19 @@ fn render(
         }
         write!(
             cards,
-            r#"<details class="moderation-review-confirm" open>
-            <summary>Проверить заявку на регистрацию книги #{book}</summary>
-            <p>Сверьте название и ревизию. При отказе укажите, что нужно исправить. Одобрение не публикует авторский черновик.</p>
+            r#"<p>Одобрение регистрации не публикует авторский черновик.</p>
             <form method="post" action="/moderation/books/{book}/registration" class="admin-form">
               <input type="hidden" name="csrf_token" value="{token}">
               <input type="hidden" name="expected_revision" value="{rev}">
-              <label for="registration-reason-{book}">Причина отказа (обязательна)</label>
-              <textarea class="ui-textarea" id="registration-reason-{book}" name="reason"
-                        maxlength="2000" rows="2"></textarea>
-              <div class="moderation-review-actions"><button class="ui-button" type="submit" name="action" value="approve">Продолжить одобрение</button>
-              <button class="ui-button ui-button--ghost" type="submit" name="action" value="reject">Продолжить отказ</button>
-            </div></form></details></article>"#,
+              <input type="hidden" name="confirmed" value="yes">
+              <div class="moderation-review-actions"><button class="ui-button" type="submit" name="action" value="approve" formnovalidate>Одобрить регистрацию</button></div>
+              <details class="moderation-review-confirm">
+                <summary>Отклонить регистрацию</summary>
+                <label for="registration-reason-{book}">Причина отказа (обязательна)</label>
+                <textarea class="ui-textarea" id="registration-reason-{book}" name="reason"
+                          maxlength="2000" rows="2" required></textarea>
+                <button class="ui-button ui-button--ghost" type="submit" name="action" value="reject">Подтвердить отказ</button>
+              </details></form></article>"#,
             book = item.book_id,
             rev = item.revision,
         )
@@ -174,11 +175,8 @@ fn render(
         )
         .expect("String");
     }
-    pages::layout(
-        "Модерация регистрации книг",
-        "Закрытая очередь утверждения регистрации.",
-        &format!(
-            r#"<section class="me-page moderation-workspace"><div class="container">
+    format!(
+        r#"<section class="me-page moderation-workspace"><div class="container">
             <h1>Кабинет модератора</h1>
             <nav class="moderation-queues" aria-label="Очереди модератора">
               <a href="/moderation/books/registrations" aria-current="page">Регистрация ({count})</a>
@@ -218,9 +216,7 @@ fn render(
             {cards}
             <p><a href="/moderation/books/control">Контроль и удержания книг</a></p>
             </div></section>"#
-        ),
     )
-    .0
 }
 
 pub(super) async fn queue(
@@ -232,12 +228,12 @@ pub(super) async fn queue(
         return deny(StatusCode::UNAUTHORIZED);
     };
     let digest = session_token_digest(&token);
-    match state.accounts.session_actor(&digest).await {
-        Ok(Some(actor)) if actor.moderator || actor.administrator => {}
+    let administrator = match state.accounts.session_actor(&digest).await {
+        Ok(Some(actor)) if actor.moderator || actor.administrator => actor.administrator,
         Ok(Some(_)) => return deny(StatusCode::FORBIDDEN),
         Ok(None) => return deny(StatusCode::UNAUTHORIZED),
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
-    }
+    };
     let count = match state
         .accounts
         .moderation_registration_pending_count(&digest)
@@ -282,20 +278,32 @@ pub(super) async fn queue(
         Err(e) => return deny(error_code(e)),
     };
     let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
+    let content = render(
+        &rows,
+        count,
+        &csrf,
+        covers_count,
+        deletions_count,
+        RegistrationQueueFilters {
+            search: query.q.as_deref(),
+            level: query.level.as_deref(),
+            wait: query.wait.as_deref(),
+        },
+        &age_summary,
+    );
     let mut response = private_response(
-        Html(render(
-            &rows,
-            count,
-            &csrf,
-            covers_count,
-            deletions_count,
-            RegistrationQueueFilters {
-                search: query.q.as_deref(),
-                level: query.level.as_deref(),
-                wait: query.wait.as_deref(),
+        pages::admin_shell::moderation_layout_with_counts(
+            administrator,
+            "/moderation/books/registrations",
+            "Модерация регистрации книг",
+            "Закрытая очередь утверждения регистрации.",
+            &content,
+            pages::admin_shell::AttentionCounts {
+                registrations: Some(count),
+                covers: Some(covers_count),
+                deletions: Some(deletions_count),
             },
-            &age_summary,
-        )),
+        ),
         &cookies,
     );
     response.headers_mut().insert(
@@ -325,34 +333,19 @@ pub(super) async fn decide(
         Ok(None) => return deny(StatusCode::UNAUTHORIZED),
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
     }
-    let confirmed = match super::super::moderation_confirm::was_confirmed(form.confirmed.as_deref())
+    if let Err(status) =
+        super::super::moderation_confirm::require_confirmation(form.confirmed.as_deref())
     {
-        Ok(confirmed) => confirmed,
-        Err(status) => return super::decision_error(status, "/moderation/books/registrations"),
-    };
-    if !confirmed {
-        let reason = form.reason.as_deref().unwrap_or("").trim();
-        if id <= 0
-            || form.expected_revision <= 0
-            || !matches!(form.action.as_str(), "approve" | "reject")
-            || reason.len() > 2000
-            || (form.action == "reject" && reason.is_empty())
-        {
-            return super::decision_error(
-                StatusCode::BAD_REQUEST,
-                "/moderation/books/registrations",
-            );
-        }
-        return super::super::moderation_confirm::confirmation_page(
-            super::super::moderation_confirm::ReviewIntent {
-                kind: "registration",
-                subject_id: id,
-                revision: form.expected_revision,
-                action: &form.action,
-                reason,
-                csrf: &form.csrf_token,
-            },
-        );
+        return super::decision_error(status, "/moderation/books/registrations");
+    }
+    let reason = form.reason.as_deref().unwrap_or("").trim();
+    if id <= 0
+        || form.expected_revision <= 0
+        || !matches!(form.action.as_str(), "approve" | "reject")
+        || reason.len() > 2000
+        || (form.action == "reject" && reason.is_empty())
+    {
+        return super::decision_error(StatusCode::BAD_REQUEST, "/moderation/books/registrations");
     }
     match state
         .accounts
@@ -379,12 +372,12 @@ pub(super) async fn history(
         return deny(StatusCode::UNAUTHORIZED);
     };
     let digest = session_token_digest(&token);
-    match state.accounts.session_actor(&digest).await {
-        Ok(Some(actor)) if actor.moderator || actor.administrator => {}
+    let administrator = match state.accounts.session_actor(&digest).await {
+        Ok(Some(actor)) if actor.moderator || actor.administrator => actor.administrator,
         Ok(Some(_)) => return deny(StatusCode::FORBIDDEN),
         Ok(None) => return deny(StatusCode::UNAUTHORIZED),
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
-    }
+    };
     let approval = match state
         .accounts
         .private_book_registration_approver(&digest, id)
@@ -403,14 +396,14 @@ pub(super) async fn history(
         None => "<p>Подтверждённое первоначальное одобрение отсутствует.</p>".to_owned(),
     };
     private_response(
-        pages::layout(
+        pages::admin_shell::moderation_history_layout(
+            administrator,
+            "/moderation/books/registrations",
             "История регистрации книги",
             "Только модераторы сайта и администраторы.",
             &format!(
-                "<section class=\"me-page moderation-workspace\"><div class=\"container\">
-                 <h1>Системная история регистрации книги #{id}</h1>{info}
-                 <a href=\"/moderation/books/registrations\">Очередь регистрации</a>
-                 </div></section>"
+                "<h1>Системная история регистрации книги #{id}</h1>{info}
+                 <a href=\"/moderation/books/registrations\">Очередь регистрации</a>"
             ),
         ),
         &[],
@@ -446,6 +439,10 @@ mod tests {
         assert!(!body.contains("<script>"));
         assert!(body.contains("Регистрация (1)"));
         assert!(body.contains("moderation-review-confirm"));
+        assert!(body.contains("name=\"confirmed\" value=\"yes\""));
+        assert!(body.contains("formnovalidate>Одобрить регистрацию"));
+        assert!(body.contains("rows=\"2\" required"));
+        assert!(!body.contains("Продолжить одобрение"));
         assert_eq!(body.matches("class=\"mod-tools\"").count(), 1);
         assert!(body.contains("/moderation/books/alerts"));
         assert!(body.contains("/moderation/layers/covers"));
@@ -459,7 +456,7 @@ mod tests {
         assert!(body.contains("Удаление (3)"));
         assert!(body.contains("/moderation/books/51/registration"));
         assert!(!body.contains("reviewer_user_id"));
-        let response = private_response(Html(body), &[]);
+        let response = private_response(axum::response::Html(body), &[]);
         assert_eq!(
             response.headers()[axum::http::header::CONTENT_TYPE],
             "text/html; charset=utf-8",

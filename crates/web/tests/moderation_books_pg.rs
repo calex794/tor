@@ -480,6 +480,21 @@ async fn moderator_can_hold_and_release_book_without_publication_or_admin_privil
             &app,
             "POST",
             &visibility_action,
+            &admin_cookie,
+            ORIGIN,
+            &blocked_form
+        )
+        .await
+        .status(),
+        StatusCode::BAD_REQUEST,
+        "an unconfirmed block must not change visibility"
+    );
+    let blocked_form = format!("{blocked_form}&confirmed=yes");
+    assert_eq!(
+        request(
+            &app,
+            "POST",
+            &visibility_action,
             &mod_cookie,
             ORIGIN,
             &blocked_form
@@ -573,6 +588,13 @@ async fn moderator_can_hold_and_release_book_without_publication_or_admin_privil
         &"t".repeat(43),
     )
     .unwrap();
+    assert_eq!(
+        pg(
+            &url,
+            &format!("UPDATE users SET can_create_books=true WHERE id={book_owner} RETURNING id"),
+        ),
+        book_owner.to_string()
+    );
     let fresh = author
         .create_owned_book(book_owner, &registration)
         .await

@@ -71,17 +71,17 @@ pub(super) fn body(view: &CostAdminView, csrf: &str) -> String {
          Резервации учитываются даже при неопределённом результате. \
          Бесплатная квота не является лимитом регистраций.</p>\
          <h2>Денежные пороги (рубли за месяц)</h2>\
-         <form method=\"post\" action=\"/odmen/system-mail\">\
+         <form method=\"post\" action=\"/odmen/system-mail\" class=\"admin-form\">\
          <input type=\"hidden\" name=\"csrf_token\" value=\"{csrf}\">\
          <input type=\"hidden\" name=\"revision\" value=\"{}\">\
-         <label>Первое предупреждение <input type=\"number\" name=\"warning_1\" min=\"1\" max=\"100000\" value=\"{}\" required></label>\
-         <label>Второе предупреждение <input type=\"number\" name=\"warning_2\" min=\"1\" max=\"100000\" value=\"{}\" required></label>\
-         <label>Пауза новостей <input type=\"number\" name=\"news_pause\" min=\"1\" max=\"100000\" value=\"{}\" required></label>\
-         <label>Бюджет Postbox <input type=\"number\" name=\"monthly_limit\" min=\"1\" max=\"100000\" value=\"{}\" required></label>\
-         <button type=\"submit\">Сохранить пороги</button></form>\
-         <form method=\"post\" action=\"/odmen/system-mail/stop\">\
+         <label>Первое предупреждение <input class=\"ui-input\" type=\"number\" name=\"warning_1\" min=\"1\" max=\"100000\" value=\"{}\" required></label>\
+         <label>Второе предупреждение <input class=\"ui-input\" type=\"number\" name=\"warning_2\" min=\"1\" max=\"100000\" value=\"{}\" required></label>\
+         <label>Пауза новостей <input class=\"ui-input\" type=\"number\" name=\"news_pause\" min=\"1\" max=\"100000\" value=\"{}\" required></label>\
+         <label>Бюджет Postbox <input class=\"ui-input\" type=\"number\" name=\"monthly_limit\" min=\"1\" max=\"100000\" value=\"{}\" required></label>\
+         <button type=\"submit\" class=\"ui-button\">Сохранить пороги</button></form>\
+         <form method=\"post\" action=\"/odmen/system-mail/stop\" class=\"admin-form\">\
          <input type=\"hidden\" name=\"csrf_token\" value=\"{csrf}\">\
-         <button type=\"submit\">Остановить отправку</button></form>\
+         <button type=\"submit\" class=\"ui-button ui-button--ghost\">Остановить отправку</button></form>\
          <p>Остановка запрещает новые допуски; уже начатая отправка может завершиться. \
          Включение почты требует отдельного подтверждения. \
          Пороговые предупреждения отображаются здесь, внешняя доставка уведомлений не подключена.</p>\
@@ -120,17 +120,17 @@ fn reconciliation_form(view: &CostAdminView, escaped_csrf: &str) -> String {
          Если бесплатная квота неизвестна, укажите 0. Не уменьшайте учтённые расходы. \
          SHA-256 связывает запись с проверенным документом, но не подтверждает его достоверность. \
          Сверка не включает отправку и не заменяет проверку после восстановления.</p>\
-         <form method=\"post\" action=\"/odmen/system-mail/reconcile\" autocomplete=\"off\">\
+         <form method=\"post\" action=\"/odmen/system-mail/reconcile\" class=\"admin-form\" autocomplete=\"off\">\
          <input type=\"hidden\" name=\"csrf_token\" value=\"{escaped_csrf}\">\
          <input type=\"hidden\" name=\"revision\" value=\"{}\">\
-         <label>Месяц (МСК) <input type=\"month\" name=\"month\" value=\"{month}\" required></label>\
-         <label>Подтверждённая бесплатная квота <input type=\"number\" name=\"free_allowance\" min=\"0\" max=\"2000\" value=\"{free}\" required></label>\
-         <label>Учтённые внешние расходы (копейки) <input type=\"number\" name=\"baseline_kopecks\" min=\"0\" value=\"{baseline}\" required></label>\
-         <label>Верхний тариф за 1000 писем (копейки) <input type=\"number\" name=\"rate_per_thousand\" min=\"8032\" value=\"{rate}\" required></label>\
-         <label>Накопленные попытки <input type=\"number\" name=\"reserved_attempts\" min=\"0\" value=\"{attempts}\" required></label>\
-         <label>SHA-256 проверенных материалов <input name=\"evidence_sha256\" minlength=\"64\" maxlength=\"64\" pattern=\"[0-9a-fA-F]{{64}}\" required></label>\
-         <label><input type=\"checkbox\" name=\"reviewed\" value=\"yes\" required> Я проверил расходы, тариф и восстановленную историю независимо от этой базы.</label>\
-         <button type=\"submit\">Сохранить сверку без включения отправки</button></form>",
+         <label>Месяц (МСК) <input class=\"ui-input\" type=\"month\" name=\"month\" value=\"{month}\" required></label>\
+         <label>Подтверждённая бесплатная квота <input class=\"ui-input\" type=\"number\" name=\"free_allowance\" min=\"0\" max=\"2000\" value=\"{free}\" required></label>\
+         <label>Учтённые внешние расходы (копейки) <input class=\"ui-input\" type=\"number\" name=\"baseline_kopecks\" min=\"0\" value=\"{baseline}\" required></label>\
+         <label>Верхний тариф за 1000 писем (копейки) <input class=\"ui-input\" type=\"number\" name=\"rate_per_thousand\" min=\"8032\" value=\"{rate}\" required></label>\
+         <label>Накопленные попытки <input class=\"ui-input\" type=\"number\" name=\"reserved_attempts\" min=\"0\" value=\"{attempts}\" required></label>\
+         <label>SHA-256 проверенных материалов <input class=\"ui-input\" name=\"evidence_sha256\" minlength=\"64\" maxlength=\"64\" pattern=\"[0-9a-fA-F]{{64}}\" required></label>\
+         <label><span><input type=\"checkbox\" name=\"reviewed\" value=\"yes\" required> Я проверил расходы, тариф и восстановленную историю независимо от этой базы.</span></label>\
+         <button type=\"submit\" class=\"ui-button\">Сохранить сверку без включения отправки</button></form>",
         view.revision,
     )
 }
