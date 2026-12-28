@@ -49,7 +49,13 @@ async function inspect(page, viewport, name) {
     sizes.doc <= sizes.window + 1 && sizes.body <= sizes.window + 1,
     viewport + '/' + name + ': horizontal overflow ' + JSON.stringify(sizes)
   );
-  assert(await page.locator('h1').isVisible(), viewport + '/' + name + ': missing heading');
+  if (name === 'creator-followed') {
+    const section = page.getByRole('region', {name: 'Подписки на авторов', exact: true});
+    assert(await section.isVisible() && await section.locator('h1').count() === 0,
+      viewport + '/' + name + ': missing named workspace or duplicate heading');
+  } else {
+    assert(await page.locator('h1').isVisible(), viewport + '/' + name + ': missing heading');
+  }
   const role=name.startsWith('book-index-')||name.startsWith('author-form-')?'page':
     name.startsWith('book-workspace-')?'book':null;
   if(role) await require('./enot_typography_roles.cjs').assertHeadingRole(
