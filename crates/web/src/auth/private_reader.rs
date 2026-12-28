@@ -122,6 +122,13 @@ pub(super) async fn page(
     } else {
         pages::private_reader_with_options(id, &chapter, &csrf, saved, revision, completed, options)
     };
+    let html = crate::author_chapter_http::reader_link::decorate(
+        state.accounts.pool().clone(),
+        actor,
+        (chapter.book_id as i64, chapter_id),
+        html,
+    )
+    .await;
     let html = state
         .editorial
         .attach(

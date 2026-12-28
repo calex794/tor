@@ -342,10 +342,14 @@ async function run() {
         assert(await discussion.evaluate(section =>
           !!(document.querySelector("[data-paid-chapter-nav]").compareDocumentPosition(section)
             & Node.DOCUMENT_POSITION_FOLLOWING)), "discussion must follow chapter navigation");
-        assert(await discussion.locator(".reader-comment-compose textarea").isHidden());
-        await discussion.locator(".reader-comment-compose > summary").click();
-        assert(await discussion.locator(".reader-comment-compose textarea").isVisible());
-        await discussion.locator(".reader-comment-compose > summary").click();
+        const commentField = discussion.locator(".reader-comment-compose textarea");
+        const commentSubmit = discussion.locator(".reader-comment-compose button[type=submit]");
+        assert(await commentField.isVisible() && await commentSubmit.isHidden());
+        assert.equal(await discussion.locator(".reader-comment-compose summary").count(), 0);
+        await commentField.click();
+        assert(await commentSubmit.isVisible());
+        await commentField.evaluate(element => element.blur());
+        assert(await commentSubmit.isHidden());
         // The same sticky TOC must still work at the end of the text.
         await navigation.scrollIntoViewIfNeeded();
         const footerToc = page.locator("[data-paid-toc]");

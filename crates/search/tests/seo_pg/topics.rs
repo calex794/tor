@@ -1,7 +1,12 @@
 //! Topic sitemap must use the same live public first-page facts as the SSR catalogue.
 use sqlx::PgPool;
 use tor_search::{
-    domain::seo_urls::{CatalogTopicKind, TOPIC_MIN_PUBLISHED_BOOKS},
+    domain::{
+        seo_analytics::{Metrics, PageMetrics, Provider, Snapshot, SourceKey},
+        seo_urls::{CatalogTopic, CatalogTopicKind, TOPIC_MIN_PUBLISHED_BOOKS},
+    },
+    repositories::seo_analytics::PgSeoAnalytics,
+    services::seo_analytics::SeoAnalyticsStore,
     PgSearch,
 };
 
@@ -16,7 +21,7 @@ async fn seo_topics_require_live_public_books_and_released_chapters() {
         .unwrap();
     assert_eq!(database, "tor_ci");
 
-    let label: String = sqlx::query_scalar("SELECT 'seo-topic-'||gen_random_uuid()::text")
+    let label: String = sqlx::query_scalar("SELECT 'seo-тема & '||gen_random_uuid()::text")
         .fetch_one(&pool)
         .await
         .unwrap();
@@ -86,6 +91,89 @@ async fn seo_topics_require_live_public_books_and_released_chapters() {
         }
     }
     assert_topic(&search, &kinds, &label, true).await;
+    let analytics = PgSeoAnalytics::new(pool.clone());
+    let origin = "https://flow-seo-topic-ci.test";
+    sqlx::query("DELETE FROM flow_seo_sources WHERE origin=$1")
+        .bind(origin)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let mut pages: Vec<_> = kinds
+        .iter()
+        .map(|kind| PageMetrics {
+            path: CatalogTopic::new(*kind, &label).unwrap().path(),
+            metrics: Metrics {
+                clicks: 3,
+                impressions: 20,
+                position: Some(4.0),
+            },
+        })
+        .collect();
+    pages.push(PageMetrics {
+        path: "/catalog?tag=not-a-public-topic".into(),
+        metrics: Metrics {
+            clicks: 1,
+            impressions: 2,
+            position: None,
+        },
+    });
+    let snapshot = Snapshot {
+        totals: Some(Metrics {
+            clicks: 30,
+            impressions: 100,
+            position: Some(5.0),
+        }),
+        pages,
+        provider_rows: 4,
+        omitted_rows: 0,
+        limit_reached: false,
+    };
+    for provider in [Provider::Google, Provider::Yandex] {
+        let property = match provider {
+            Provider::Google => format!("{origin}/"),
+            Provider::Yandex => "https:flow-seo-topic-ci.test:443".into(),
+        };
+        let source = analytics
+            .configure(SourceKey {
+                provider,
+                property,
+                origin: origin.into(),
+            })
+            .await
+            .unwrap();
+        analytics.request_refresh(provider).await.unwrap();
+        let job = analytics.claim(&source).await.unwrap().unwrap();
+        analytics.finish(&job, &snapshot).await.unwrap();
+        let report = analytics.report(30, provider, None).await.unwrap();
+        assert_eq!(report.current.clicks, Some(30));
+        assert_eq!(report.current.omitted_rows, 1);
+        assert_eq!(report.pages.len(), 3);
+        assert!(report.pages.iter().all(|p| p.title.contains(&label)));
+        for p in &report.pages {
+            assert!(snapshot
+                .pages
+                .iter()
+                .any(|original| original.path == p.path));
+            assert_eq!(p.clicks, 3);
+        }
+        let after = &report.pages[0].path;
+        let next = analytics.report(30, provider, Some(after)).await.unwrap();
+        assert_eq!(next.pages.len(), 2);
+        let invalid = sqlx::query(
+            "UPDATE flow_seo_topic_pages SET path=path||'&q=invalid' WHERE source_id=$1",
+        )
+        .bind(source.id)
+        .execute(&pool)
+        .await
+        .unwrap_err();
+        assert_eq!(
+            invalid
+                .as_database_error()
+                .and_then(|e| e.code())
+                .as_deref(),
+            Some("23514")
+        );
+    }
     assert!(search
         .with_session_digest(Some([1; 32]))
         .seo_catalog_topics(CatalogTopicKind::Genre)
@@ -99,12 +187,53 @@ async fn seo_topics_require_live_public_books_and_released_chapters() {
         .await
         .unwrap();
     assert_topic(&search, &kinds, &label, false).await;
+    for provider in [Provider::Google, Provider::Yandex] {
+        let report = analytics.report(30, provider, None).await.unwrap();
+        assert!(report.pages.is_empty());
+        assert_eq!(report.current.clicks, Some(30));
+    }
     sqlx::query("UPDATE chapters SET reader_released_at=NULL WHERE id=$1")
         .bind(chapters[0])
         .execute(&pool)
         .await
         .unwrap();
     assert_topic(&search, &kinds, &label, true).await;
+    for provider in [Provider::Google, Provider::Yandex] {
+        assert_eq!(
+            analytics
+                .report(30, provider, None)
+                .await
+                .unwrap()
+                .pages
+                .len(),
+            3
+        );
+    }
+    // A previous binary can refresh the parent daily snapshot without
+    // knowing the new table. It must not leave stale topic rows visible.
+    sqlx::query(
+        "UPDATE flow_seo_daily SET measured_at=measured_at+interval '1 second'
+        WHERE source_id IN (SELECT id FROM flow_seo_sources WHERE origin=$1 AND provider='google')",
+    )
+    .bind(origin)
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert!(analytics
+        .report(30, Provider::Google, None)
+        .await
+        .unwrap()
+        .pages
+        .is_empty());
+    assert_eq!(
+        analytics
+            .report(30, Provider::Yandex, None)
+            .await
+            .unwrap()
+            .pages
+            .len(),
+        3
+    );
 
     sqlx::query("UPDATE books SET admin_hold=true WHERE id=$1")
         .bind(books[0])
@@ -112,6 +241,19 @@ async fn seo_topics_require_live_public_books_and_released_chapters() {
         .await
         .unwrap();
     assert_topic(&search, &kinds, &label, false).await;
+    for provider in [Provider::Google, Provider::Yandex] {
+        assert!(analytics
+            .report(30, provider, None)
+            .await
+            .unwrap()
+            .pages
+            .is_empty());
+    }
+    sqlx::query("DELETE FROM flow_seo_sources WHERE origin=$1")
+        .bind(origin)
+        .execute(&pool)
+        .await
+        .unwrap();
 
     let mut tx = pool.begin().await.unwrap();
     sqlx::query("DELETE FROM chapter_publications WHERE chapter_id=ANY($1)")

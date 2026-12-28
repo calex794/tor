@@ -155,6 +155,7 @@ mod tests {
         assert!(!rendered.contains("<script>alert(1)</script>"));
         assert!(rendered.contains("value=\"on_hiatus\" selected"));
         assert!(rendered.contains("name=\"expected_revision\" value=\"4\""));
+        assert!(rendered.contains("name=\"csrf_token\" value=\"csrf\""));
         assert!(!rendered.contains("name=\"visibility\""));
         assert!(!rendered.contains("name=\"access_level\""));
         assert!(!rendered.contains("value=\"pending_deletion\""));
@@ -164,10 +165,10 @@ mod tests {
             ..book
         };
         let protected = render(42, &pending, "csrf").0;
-        // The account shell contains exactly one allowed POST: logout.
-        // The protected book editor must remain entirely read-only.
-        assert_eq!(protected.matches("method=\"post\"").count(), 1);
-        assert!(protected.contains("method=\"post\" action=\"/logout\""));
+        // No mutation form belongs in the read-only editor or its sidebar.
+        // The verified-session header is rendered independently in live HTTP.
+        assert_eq!(protected.matches("method=\"post\"").count(), 0);
+        assert!(!protected.contains("action=\"/logout\""));
         let (_, editor) = protected
             .split_once("<div class=\"account-main\">")
             .unwrap();

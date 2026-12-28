@@ -33,7 +33,7 @@ mod reader_free_comments;
 mod reader_free_issues;
 mod reader_guest;
 pub(crate) mod reader_shell;
-pub use reader_free::{reader_with_login_link, reader_with_public_discussions};
+pub use reader_free::reader_with_login_link;
 pub(crate) use reader_free::{reader_with_public_transport, FreeReaderTransport};
 pub(crate) use reader_guest::guest_chapter;
 mod reader_private;

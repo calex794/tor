@@ -57,6 +57,13 @@
   overflow-wrap: anywhere;
   margin: 0;
 }
+.reader-standalone .reader-page__title > .reader-owner-edit-title {
+  color: inherit;
+  text-decoration: none;
+}
+.reader-standalone .reader-page__title > .reader-owner-edit-title:is(:hover, :focus-visible) {
+  text-decoration: underline;
+}
 .reader-standalone .reader-page :is(.chapter-content, .reader-piece, .reader-piece:target) {
   border: 0;
   border-radius: 0;

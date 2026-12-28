@@ -1,5 +1,6 @@
 'use strict';
 const assert = require('node:assert/strict');
+const { manualVisualReviewEnabled } = require('./manual_visual_review.cjs');
 
 // Exercise the actual settings buttons. Do not copy any chapter text into logs.
 module.exports = async function inspectReader(page, mode) {
@@ -80,7 +81,13 @@ module.exports = async function inspectReader(page, mode) {
               return css.borderStyle === 'outset' || css.borderStyle === 'inset';
             }),
             duplicated: all('.reader-topbar__chapter, .reader-resume__link, [data-paid-resume] a').length,
-            openComposer: all('.reader-comment-compose[open]').length,
+            badComposer: all('.reader-comment-compose').some(composer => {
+              const field = composer.querySelector('textarea');
+              return !field || !field.getClientRects().length ||
+                field.getBoundingClientRect().height < 44 ||
+                field.getBoundingClientRect().right > composer.getBoundingClientRect().right + 1 ||
+                !!composer.querySelector('summary');
+            }),
             manual: all(".reader-save-button").length,
             insideText: article.querySelectorAll("form, button, .reader-save-button, [data-reader-bookmark], nav").length,
             empty: nav.some(item => !item.textContent.trim()),
@@ -98,7 +105,7 @@ module.exports = async function inspectReader(page, mode) {
         const label = [mode, theme, width, JSON.stringify(result)].join(' ');
         assert(result.sequence && result.overflow === 0 && result.toolbar === 1 && result.settings === 1 &&
           !result.brokenNav && !result.badBar && !result.nativeControls && !result.duplicated &&
-          !result.openComposer && !result.empty && !result.framed, label);
+          !result.badComposer && !result.empty && !result.framed, label);
         assert(result.manual === (["paid", "account", "layer"].includes(mode) ? 1 : 0), label);
         assert.equal(result.insideText, 0, label);
         assert(result.font >= 18 && result.font <= 20 && Math.abs(result.line - 1.85) < 0.01, label);
@@ -106,11 +113,11 @@ module.exports = async function inspectReader(page, mode) {
           (width < 1024 || result.width === 860), label);
         colors.set(theme, result.color);
         if (theme === 'light' && [390, 1440].includes(width) &&
-            require('./manual_visual_review.cjs').manualVisualReviewEnabled()) {
+            manualVisualReviewEnabled()) {
           const dir = process.env.TOR_READER_SHOTS || process.env.TOR_PAID_READER_SHOTS;
           if (dir) {
             require('node:fs').mkdirSync(dir, {recursive: true});
-            await page.screenshot({
+            if (manualVisualReviewEnabled()) await page.screenshot({
               path: require('node:path').join(dir, 'reader-v2-' + mode + '-' + width + '.png'),
               fullPage: true,
               mask: [page.locator('[data-paid-content], [data-layer-content], [data-layer-free-content]')],

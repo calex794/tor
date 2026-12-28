@@ -308,9 +308,12 @@ async function verify(browser, buyer, viewport) {
       }
     }
     const composer = comments.locator(".reader-comment-compose");
-    assert(await composer.locator("form").isHidden(), "paid comment form must start collapsed");
-    await composer.locator("summary").click();
-    assert(await composer.locator("form").isVisible(), "paid comment disclosure must be usable");
+    const commentField = composer.locator("textarea");
+    const commentSubmit = composer.locator("button[type=submit]");
+    assert(await commentField.isVisible() && await commentSubmit.isHidden(),
+      "paid comment field must be directly usable and initially compact");
+    await commentField.click();
+    assert(await commentSubmit.isVisible(), "direct comment entry did not reveal send");
     await comments.getByLabel("Текст комментария").fill(ownBody + spoiled(rootSecret));
     await comments.getByRole("button", {name:"Отправить"}).click();
     await assertOwnCommentVisible(ownBody, 1);

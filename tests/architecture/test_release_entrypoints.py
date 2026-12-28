@@ -43,9 +43,9 @@ class ReleaseEntrypoints(unittest.TestCase):
         self.assertIn("TOR_DEPLOY_SSH_KEY: ${{ secrets.TOR_DEPLOY_SSH_KEY }}", ENGINE)
         self.assertIn("TOR_DEPLOY_KNOWN_HOSTS: ${{ secrets.TOR_DEPLOY_KNOWN_HOSTS }}", ENGINE)
 
-    def test_only_update_has_no_inputs_and_activates(self):
-        self.assertNotIn("    inputs:", UPDATE)
-        self.assertIn("release_sha: ${{ github.sha }}", UPDATE)
+    def test_update_has_optional_exact_sha_guard_and_activates(self):
+        self.assertIn("    inputs:\n      expected_sha:", UPDATE)
+        self.assertIn("release_sha: ${{ inputs.expected_sha || github.sha }}", UPDATE)
         for mode in ("stage_only", "prepare_v2", "export_v2"):
             self.assertIn(f"{mode}: false", UPDATE)
         self.assertIn("release_sha: ${{ inputs.release_sha }}", MAINTENANCE)

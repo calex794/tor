@@ -485,7 +485,10 @@ mod tests {
         assert!(html.contains("class=\"account-main\""));
         assert!(html.contains("class=\"account-sidebar\""));
         assert!(html.contains("href=\"/me\" aria-current=\"page\""));
-        assert_eq!(html.matches("action=\"/logout\"").count(), 1);
+        // This pure renderer has no verified-session header; the live header
+        // provides logout independently of the account sidebar.
+        assert!(!html.contains("action=\"/logout\""));
+        assert!(!html.contains("class=\"account-sidebar__logout\""));
         assert!(html.contains("id=\"me-resume-title\""));
         assert!(html.contains("id=\"me-updates-title\""));
         assert!(!html.contains("class=\"account-sidebar__header\""));
@@ -507,7 +510,6 @@ mod tests {
         ] {
             assert!(html.contains(&format!("href=\"{route}\"")));
         }
-        assert!(html.contains("name=\"csrf_token\" value=\"csrf-token\""));
         assert!(html.contains("&lt;Читатель&gt;"));
         assert!(!html.contains("<Читатель>"));
         assert!(!html.contains("Приватность"));

@@ -36,8 +36,6 @@
 .account-nav-group summary:hover { background:var(--bg-secondary); }
 .account-nav-group:has(.dashboard-nav__item.is-active) > summary { background:color-mix(in srgb,var(--primary-color) 10%,var(--bg-surface)); color:var(--primary-color); }
 .account-nav-group__items { display:grid; gap:2px; padding:3px 0 4px 8px; }
-.account-sidebar__logout { margin:18px 8px 0; padding-top:14px; border-top:1px solid var(--border-color); }
-.account-sidebar__logout .ui-button { width:100%; font-size:13px; }
 .account-main .ui-page-header { margin-bottom:var(--tor-space-5); }
 .account-main .ui-section-header__title { font-size:var(--tor-type-section); line-height:1.25; }
 .account-main .me-block-grid { grid-template-columns:repeat(auto-fit,minmax(230px,1fr)); }
@@ -189,9 +187,9 @@
   .notifications-preferences-grid { grid-template-columns:minmax(0,1fr); }
 }
 @media (max-width:800px) {
-  .account-sidebar { position:relative; top:auto; padding:8px; display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:start; gap:var(--tor-space-2); }
+  .account-sidebar { position:relative; top:auto; padding:8px; display:grid; grid-template-columns:minmax(0,1fr); align-items:start; gap:var(--tor-space-2); }
   .account-sidebar__header { display:none; }
-  .account-sidebar .workspace-nav-toggle__label { grid-column:1; grid-row:1; border:0; padding-inline:var(--tor-space-2); }
+  .account-sidebar .workspace-nav-toggle__label { grid-column:1/-1; grid-row:1; border:0; padding-inline:var(--tor-space-2); }
   .account-sidebar .dashboard-nav { grid-column:1/-1; grid-template-columns:minmax(0,1fr); gap:4px; }
   .account-sidebar .dashboard-nav__group-label { padding:8px; }
   .account-nav-primary { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:4px; padding:4px 0; overflow:visible; }
@@ -202,8 +200,6 @@
   .account-nav-group[open] { grid-column:1/-1; }
   .account-nav-group summary { min-height:44px; padding-inline:8px; }
   .account-nav-group__items { grid-template-columns:repeat(2,minmax(0,1fr)); gap:3px; }
-  .account-sidebar__logout { grid-column:2; grid-row:1; margin:0; padding:0; border:0; }
-  .account-sidebar__logout .ui-button { width:auto; min-height:44px; }
   .account-main .me-role-card { min-height:0; padding:12px 16px; }
   .account-main .me-role-card__content { gap:4px; }
   .account-main .me-role-card__value { font-size:20px; }
@@ -565,14 +561,11 @@
 }
 
 
-/* UI-MOB-01: compact mobile author navigation. The global signed-in header
-   already exposes Logout; do not duplicate its button and ornamental heading
-   above the actual author books/chapters/actions. Native details and links stay. */
+/* UI-MOB-01: compact mobile author navigation. Keep native details and links;
+   logout is handled by the global signed-in header for every account workspace. */
 @media (max-width:800px) {
   .author-workspace .account-sidebar { padding:8px 10px 9px; }
-  .author-workspace .account-sidebar__header,
-  .author-workspace .account-sidebar__logout { display:none; }
-  .author-workspace .account-sidebar .workspace-nav-toggle__label { grid-column:1/-1; }
+  .author-workspace .account-sidebar__header { display:none; }
   .author-workspace .account-sidebar .dashboard-nav { gap:3px; }
   .author-workspace .account-nav-primary { padding:2px 0 4px; }
   .author-workspace .account-nav-groups { gap:6px; }

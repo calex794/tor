@@ -130,6 +130,7 @@ export async function installPaidComments(root, article, blocks, chapter, purcha
   form.className = "comments-form";
   const input = node("textarea");
   input.placeholder = "Написать комментарий";
+  input.rows = 3;
   input.setAttribute("aria-label", "Текст комментария");
   input.required = true;
   input.maxLength = 2000;
@@ -137,10 +138,13 @@ export async function installPaidComments(root, article, blocks, chapter, purcha
   submit.type = "submit";
   // Do not accept a click while an entitlement-backed list is loading.
   submit.disabled = true;
-  form.append(node("p", "Чтобы скрыть спойлер, заключите текст в ||двойные черты||."), input, submit);
-  const composer = node("details");
+  const help = node("p", "Чтобы скрыть спойлер, заключите текст в ||двойные черты||.");
+  help.className = "reader-comment-help";
+  selectionLabel.className = "reader-chapter-comments__anchor";
+  form.append(input, selectionLabel, help, submit);
+  const composer = node("div");
   composer.className = "reader-comment-compose";
-  composer.append(node("summary", "Написать"), selectionLabel, form);
+  composer.append(form);
   section.append(composer, status, empty, entries, more);
   const boundary = root.querySelector("[data-paid-chapter-nav]") ||
     root.querySelector("[data-paid-completion]") || article;
@@ -236,7 +240,6 @@ export async function installPaidComments(root, article, blocks, chapter, purcha
       reply.addEventListener("click", () => {
         parentId = item.id; anchor = null;
         selectionLabel.textContent = "Ответ на комментарий №" + item.id;
-        composer.open = true;
         input.focus();
       });
       card.append(reply);

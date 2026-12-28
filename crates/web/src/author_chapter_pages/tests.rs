@@ -279,8 +279,9 @@ fn release_form_escapes_chapter_body_and_pins_version() {
         page.0
             .matches("name=\"csrf_token\" value=\"token\"")
             .count(),
-        3
+        2
     );
+    assert!(!page.0.contains("action=\"/logout\""));
     assert!(!page.0.contains("cancel-schedule"));
     assert!(!page.0.contains("смогут читать все"));
     for (status, label, cancellable) in [
@@ -309,7 +310,7 @@ fn release_form_escapes_chapter_body_and_pins_version() {
         assert_eq!(page.contains("/cancel-schedule"), cancellable);
         assert_eq!(
             page.matches("name=\"csrf_token\" value=\"token\"").count(),
-            if cancellable { 4 } else { 3 }
+            if cancellable { 3 } else { 2 }
         );
     }
 }
@@ -370,8 +371,9 @@ fn edit_form_escapes_title_and_textarea_breakout() {
         page.0
             .matches("name=\"csrf_token\" value=\"token\"")
             .count(),
-        2
+        1
     );
+    assert!(!page.0.contains("action=\"/logout\""));
     let paid = edit_published_paid_chapter(
         1,
         3,

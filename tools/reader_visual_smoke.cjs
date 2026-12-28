@@ -1025,9 +1025,13 @@ async function inspect(page, name, where) {
       // The selected quotation must have the immutable edition's UTF-16
       // offset; submission and replies use real PostgreSQL + the same CSRF.
       const chapterComments = page.locator('[data-chapter-comments]');
-      assert(await chapterComments.locator('[data-chapter-comment-form]').first().isHidden(),
-        name + ': comment form must be collapsed initially');
-      await chapterComments.locator('.reader-comment-compose > summary').click();
+      const commentField = chapterComments.locator('.reader-comment-compose textarea');
+      const commentSubmit = chapterComments.locator('.reader-comment-compose button[type=submit]');
+      assert(await commentField.isVisible() && await commentSubmit.isHidden(),
+        name + ': compact comment field must be visible without an extra disclosure');
+      assert(await chapterComments.locator('.reader-comment-compose summary').count() === 0);
+      await commentField.click();
+      assert(await commentSubmit.isVisible(), name + ': comment field did not activate directly');
       assert(await chapterComments.count() === 1 &&
         await chapterComments.locator('[data-chapter-comment-form]').count() >= 1,
         name + ': signed free reader missing chapter discussion form');
@@ -1131,8 +1135,9 @@ async function inspect(page, name, where) {
       ).join(','), name + ': private and public reader disagree on source blocks');
       assert(await chapterComments.locator('.comment-card').filter({ hasText: 'Сценарий ' + name }).count() >= 1,
         name + ': /read must show the exact free edition discussion');
-      assert(await chapterComments.locator('.reader-comment-compose textarea').isHidden(),
-        name + ': account comment form opened before interaction');
+      assert(await chapterComments.locator('.reader-comment-compose textarea').isVisible() &&
+        await chapterComments.locator('.reader-comment-compose button[type=submit]').isHidden(),
+        name + ': account comments must offer one compact input');
       if (width === 1440) await require('./reader_surface_contract.cjs')(page, 'account');
       await inspect(page, name, 'private-reader');
       await reviewPrivateMatrix(page, { surface: 'reader', variant: 'private-free', width, out,
@@ -1195,20 +1200,20 @@ async function inspect(page, name, where) {
       await page.route(target, stopAtBoundary);
       await Promise.all([page.waitForRequest(target), topNext.click()]);
       await bottomNext.scrollIntoViewIfNeeded();
-      assert.equal(posts, 0, 'top link or scroll confirmed a read');
+      assert(posts === 0, 'top link or scroll confirmed a read');
       await page.route('**/read/101/complete', route => route.abort(), {times: 1});
       await bottomNext.click();
       await page.locator('[data-free-progress-notice]').filter({hasText:'Не удалось подтвердить прочтение'}).waitFor();
-      assert.equal(posts, 1);
-      assert.equal(new URL(page.url()).pathname, '/read/101');
+      assert(posts === 1, 'failed completion sent unexpected requests');
+      assert(new URL(page.url()).pathname === '/read/101', 'failed completion left the chapter');
       await timedGoto(page, base + '/read/101');
       await page.locator('[data-free-progress-ready="1"]').waitFor();
       const completionPost = page.waitForResponse(r => isCompletion(r.request()));
       const nextRequest = page.waitForRequest(target);
       await bottomNext.click();
-      assert.equal((await completionPost).status(), 204);
+      assert((await completionPost).status() === 204, 'completion did not succeed');
       await nextRequest;
-      assert.equal(posts, 2, 'successful click issued duplicate requests');
+      assert(posts === 2, 'successful click issued duplicate requests');
       await page.unroute(target, stopAtBoundary);
       await timedGoto(page, base + '/read/101');
       assert(await page.getByText('Глава уже отмечена прочитанной').isVisible(),
@@ -1242,7 +1247,13 @@ async function inspect(page, name, where) {
       await page.emulateMedia({ colorScheme: 'dark' });
       await chooseSiteTheme(page, base, 'light');
       await timedGoto(page, base + '/me');
-      await page.getByLabel('Меню личного кабинета').getByRole('button', { name: 'Выйти' }).click();
+      assert(await page.locator('.account-sidebar form[action="/logout"]').count() === 0,
+        name + ': logout must not appear beside account section navigation');
+      await page.locator('.site-account-menu__trigger').click();
+      const logoutForm = page.locator('#tor-account-menu form[action="/logout"]');
+      assert(await logoutForm.locator('input[name="csrf_token"]').count() === 1,
+        name + ': header logout must retain CSRF');
+      await logoutForm.getByRole('button', { name: 'Выйти', exact: true }).click();
       await page.waitForURL('**/login');
       await assertSiteTheme(page, 'light', name + ': logout/login page');
       await page.getByLabel('Электронная почта').fill('visual.' + name + '@example.test');

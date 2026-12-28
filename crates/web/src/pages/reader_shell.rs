@@ -48,6 +48,28 @@ pub(super) fn free_controls(book: u64, chapter: Option<u64>, title: &str) -> Str
         .replace("<!--BOOK_TITLE-->", &escape_html(title))
 }
 
+/// Add a shortcut only after the HTTP caller verifies live ownership.
+pub(crate) fn with_owner_editor_link(
+    Html(html): Html<String>,
+    book: i64,
+    chapter: i64,
+) -> Html<String> {
+    for heading in [
+        r#"<h1 class="reader-page__title" id="reader-title">"#,
+        r#"<h1 id="reader-title" class="reader-page__title">"#,
+    ] {
+        if let Some((before, rest)) = html.split_once(heading)
+            && let Some((title, after)) = rest.split_once("</h1>")
+            && !title.contains('<')
+        {
+            return Html(format!(
+                "{before}{heading}<a class=\"reader-owner-edit-title\" href=\"/me/books/{book}/chapters/{chapter}/edit\" title=\"Редактировать главу\">{title}</a></h1>{after}"
+            ));
+        }
+    }
+    Html(html)
+}
+
 /// Repeat exactly the same server-authorized adjacent destinations. A missing
 /// neighbour leaves its grid track vacant. Only the bottom can complete a read.
 pub(super) fn navigation(previous: &str, next: &str, paid: bool) -> (String, String) {
@@ -132,6 +154,17 @@ pub(crate) fn versioned_script(source: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn owner_shortcut_wraps_only_the_escaped_chapter_title() {
+        let html = Html(
+            r#"<h1 class="reader-page__title" id="reader-title">A &lt; B</h1><p>text</p>"#
+                .to_owned(),
+        );
+        let linked = with_owner_editor_link(html, 7, 42).0;
+        assert!(linked.contains(r#"href="/me/books/7/chapters/42/edit""#));
+        assert!(linked.contains(">A &lt; B</a></h1><p>text</p>"));
+    }
 
     #[test]
     fn release_switch_and_rollback_change_only_reader_asset_keys() {

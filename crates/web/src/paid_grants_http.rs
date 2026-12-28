@@ -18,6 +18,7 @@ mod toc_window;
 pub use paid_source::{with_paid_verified_asset_source, with_paid_verified_source};
 
 use crate::{
+    author_chapter_http::reader_link::decorate as owner_title,
     auth_cookies::{private_response, CookiePolicy},
     pages,
 };
@@ -191,8 +192,7 @@ fn status(error: DeliveryError) -> StatusCode {
 fn deny(code: StatusCode) -> Response {
     private_response(code, &[])
 }
-/// The page contains only a generic reader shell. D is checked here and
-/// again in the POST; the browser never receives a bearer grant in HTML.
+/// The generic shell and subsequent POST both require D; no bearer grant in HTML.
 async fn paid_reader(
     State(state): State<GrantState>,
     Path(raw_chapter): Path<String>,
@@ -238,8 +238,7 @@ async fn paid_reader(
         }
         Err(error) => return deny(status(error)),
     };
-    // Metadata is also scoped by D's canonical SQL policy. A concurrent
-    // refund/hold between checks must not expose stale paid-page details.
+    // D's metadata policy also rechecks concurrent refunds/holds before exposing details.
     let details = match state
         .entitlement
         .readable_purchase_detail(actor_id, chapter_id, purchase_id)
@@ -258,8 +257,7 @@ async fn paid_reader(
         Ok(toc) => toc,
         Err(error) => return deny(status(error)),
     };
-    // Never allow free/public metadata to satisfy ownership. D must still
-    // confirm that the original pinned paid version is readable.
+    // Public metadata cannot replace D's exact pinned paid entitlement check.
     if !toc.chapters.iter().any(|row| {
         row.chapter_id == chapter_id.get()
             && matches!(
@@ -275,6 +273,8 @@ async fn paid_reader(
     }
     let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
     let shell = pages::paid_reader_shell(&details, &toc, &csrf, s3_origin, display_revision);
+    let ids = (details.book_id, details.chapter_id);
+    let shell = owner_title(state.accounts.pool().clone(), actor, ids, shell).await;
     let shell = match paid_source::mark_shell(shell, source.is_some(), Some(pinned.version_id)) {
         Ok(shell) => shell,
         Err(status) => return deny(status),

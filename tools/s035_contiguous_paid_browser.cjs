@@ -286,7 +286,11 @@ async function testViewport(browser, buyer, viewport) {
       pg("UPDATE chapter_publications SET version_id=" + v2 +
         " WHERE chapter_id=" + chapter.id);
       await page.goto(SITE + "/me");
-      await page.getByLabel("Меню личного кабинета").getByRole("button", { name: "Выйти", exact: true }).click();
+      assert.equal(await page.locator('.account-sidebar form[action="/logout"]').count(), 0);
+      await page.locator(".site-account-menu__trigger").click();
+      const logoutForm = page.locator('#tor-account-menu form[action="/logout"]');
+      assert.equal(await logoutForm.locator('input[name="csrf_token"]').count(), 1);
+      await logoutForm.getByRole("button", { name: "Выйти", exact: true }).click();
       await page.waitForURL("**/login");
       const revoked = await context.request.get(SITE + progressPath);
       assert.equal(revoked.status(), 401);

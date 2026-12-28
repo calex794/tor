@@ -71,8 +71,8 @@ async function inspectCompactAuthorNav(page, label) {
     (box ? box.height : 'missing') + 'px)');
   assert(await nav.locator('.account-sidebar__header').isHidden(),
     label + ': decorative author nav heading still consumes space');
-  assert(await nav.locator('.account-sidebar__logout').isHidden(),
-    label + ': redundant logout still consumes author nav space');
+  assert(await nav.locator('form[action="/logout"], .account-sidebar__logout').count() === 0,
+    label + ': logout must not exist in author navigation');
   const accountTrigger = page.locator('.site-account-menu__trigger');
   if (await accountTrigger.isVisible()) {
     await accountTrigger.click();
@@ -951,8 +951,19 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       await page.waitForURL(base + '/reader/' + chapterId);
       assert(await page.getByText('PUBLIC B06 new').isVisible(),
         viewport + ': title-to-reader navigation lost the published chapter');
-      await page.goto(base + '/me/books/' + bookId +
-        '/chapters/' + chapterId + '/edit');
+      const editorHref = '/me/books/' + bookId + '/chapters/' + chapterId + '/edit';
+      const ownerTitle = page.locator('#reader-title a.reader-owner-edit-title');
+      assert(await ownerTitle.getAttribute('href') === editorHref,
+        viewport + ': owner chapter title must return to the editor');
+      await ownerTitle.click();
+      await page.waitForURL(base + editorHref);
+      assert(await page.getByRole('button', { name: 'Сохранить изменения' }).isVisible(),
+        viewport + ': owner title did not open the editor');
+      await page.goto(base + '/read/' + chapterId);
+      assert(await ownerTitle.getAttribute('href') === editorHref,
+        viewport + ': account reader lost the owner shortcut');
+      await ownerTitle.click();
+      await page.waitForURL(base + editorHref);
       await inspect(page, viewport, 'published-editor-title-link');
       await inspectAuthorEditor(page, viewport, width, height, 'edit-published');
       const release = await page.goto(base + '/me/books/' + bookId +
@@ -984,6 +995,8 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
         await guest.waitForURL(base + href);
         assert(await guest.getByText('PUBLIC B06 new').isVisible(),
           viewport + ': guest cannot read the real published chapter');
+        assert(await guest.locator('#reader-title a').count() === 0,
+          viewport + ': guest received an owner editor link');
 
         const reader = await readerContext.newPage();
         const readerEmail = 'reader.chapter.' + viewport + '@example.test';
@@ -1106,6 +1119,8 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
         const privateReader = await reader.goto(base + '/read/' + chapterId);
         assert(privateReader && privateReader.status() === 200,
           viewport + ': account-only free reader failed');
+        assert(await reader.locator('#reader-title a.reader-owner-edit-title').count() === 0,
+          viewport + ': non-owner received an editor link');
         assert(await reader.getByRole('heading', { name: 'Вторая глава опубликована' }).isVisible(),
           viewport + ': saved free edition heading missing');
         await reader.locator('#p-1 .reader-piece__text').click();
@@ -1139,7 +1154,13 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
         await inspect(reader, viewport, 'bookmark-removed');
 
         await reader.goto(base + '/me');
-        await reader.getByLabel('Меню личного кабинета').getByRole('button', { name: 'Выйти' }).click();
+        assert(await reader.locator('.account-sidebar form[action="/logout"]').count() === 0,
+          viewport + ': logout must not appear in account section navigation');
+        await reader.locator('.site-account-menu__trigger').click();
+        const headerLogoutForm = reader.locator('#tor-account-menu form[action="/logout"]');
+        assert(await headerLogoutForm.locator('input[name="csrf_token"]').count() === 1,
+          viewport + ': global logout must retain CSRF');
+        await headerLogoutForm.getByRole('button', { name: 'Выйти', exact: true }).click();
         await reader.waitForURL('**/login');
         await reader.goto(base + '/me/library');
         assert(new URL(reader.url()).pathname === '/login',

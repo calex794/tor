@@ -577,7 +577,7 @@
 /* Only the reader uses an unboxed thread. Keep book discussions unchanged. */
 .reader-standalone .reader-chapter-comments {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
   align-items: start;
   margin: 24px 0;
   gap: 10px 8px;
@@ -585,21 +585,55 @@
 }
 .reader-chapter-comments > * { grid-column: 1 / -1; min-width: 0; }
 .reader-standalone .reader-chapter-comments > .comments-block__title {
-  grid-area: 1 / 1;
   margin: 0;
   display: flex;
   align-items: center;
-  min-height: 44px;
+  min-height: 32px;
   font-size: clamp(17px, 2vw, 20px);
 }
 .reader-chapter-comments > :is(.reader-comment-compose, .reader-chapter-comments__login) {
-  grid-area: 1 / 2;
   margin: 0;
-  justify-self: end;
-}
-.reader-chapter-comments > .reader-comment-compose[open] {
-  grid-column: 1 / -1;
   justify-self: stretch;
+}
+.reader-comment-compose > form > label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.reader-standalone .reader-comment-compose textarea {
+  width: 100%;
+  min-height: 44px;
+  height: 44px;
+  font-size: 16px;
+  resize: vertical;
+}
+.reader-standalone .reader-comment-compose:focus-within textarea,
+.reader-standalone .reader-comment-compose:has(textarea:not(:placeholder-shown)) textarea {
+  min-height: 92px;
+}
+.reader-comment-compose:not(:focus-within):not(:has(textarea:not(:placeholder-shown)))
+  > form > :is(.reader-comment-help, .reader-chapter-comments__anchor, .reader-comment-reset, button[type=submit]) {
+  display: none;
+}
+.reader-comment-compose > form > :is(.reader-comment-help, .reader-chapter-comments__anchor) {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+.reader-standalone .reader-chapter-comments .reader-chapter-comments__login a {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  background: var(--bg-secondary);
+  color: var(--text-muted);
+  font-size: 16px;
+  font-weight: 400;
 }
 .reader-chapter-comments .comments-block__empty {
   margin: 0;
