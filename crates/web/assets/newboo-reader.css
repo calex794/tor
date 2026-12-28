@@ -71,7 +71,7 @@
   margin-top: 28px;
   text-align: center;
 }
-.reader-page .reader-page__return a,
+.reader-page .reader-page__return a:not(.button),
 .reader-private .reader-resume__link {
   color: var(--primary-color);
 }
