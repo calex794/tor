@@ -306,8 +306,7 @@ async function run() {
         // the chapter IDs, last-published V2, or test-only page labels.
         assert.equal(await page.locator(".reader-topbar__book").textContent(),
           fixture.expected_book_title);
-        const chapterLabel = "Глава " + fixture.expected_chapter_no + ". " +
-          fixture.expected_chapter_title;
+        const chapterLabel = fixture.expected_chapter_title;
         assert.equal(await page.locator(".reader-topbar__chapter").count(), 0);
         assert.equal(await page.locator("#reader-title").textContent(), chapterLabel);
         assert.equal(await page.locator(".reader-page__meta").count(), 0);
@@ -362,6 +361,8 @@ async function run() {
           device + ": locked chapter clickable in footer TOC");
         assert.equal(await footerToc.locator('[aria-current="page"]').count(), 1,
           device + ": footer TOC lost selected edition");
+        assert.equal(await footerToc.locator('[aria-current="page"] .reader-paid__toc-title').textContent(),
+          fixture.expected_chapter_title, device + ": paid TOC changed the authored title");
         const footerGeometry = await footerToc.locator(".reader-paid__toc-menu")
           .evaluate((element) => {
             const bounds = element.getBoundingClientRect();
@@ -384,6 +385,10 @@ async function run() {
           device + ": paid TOC grid should use 3 desktop or 1 mobile column");
         assert(await footerToc.locator("[data-paid-toc-close]").isVisible(),
           device + ": modal close control must be accessible without the trigger");
+        const closeBox = await footerToc.locator("[data-paid-toc-close]").boundingBox();
+        assert(closeBox && closeBox.width >= 44 && closeBox.width <= 48 &&
+          closeBox.height >= 44 && closeBox.height <= 48,
+          device + ": paid TOC close control is not compact");
         assert(footerGeometry.top >= -1,
           device + ": footer menu begins outside the visible viewport");
         if (manualVisualReviewEnabled()) await page.screenshot({
