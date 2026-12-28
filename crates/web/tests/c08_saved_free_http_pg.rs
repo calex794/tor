@@ -639,7 +639,7 @@ async fn c_08_saved_free_v1_is_private_after_v2_and_pending_deletion() {
     )
     .await;
     assert!(paid_only_card.contains("Paid-only &lt;unsafe&gt;"));
-    assert!(paid_only_card.contains("Книги с покупками"));
+    assert!(paid_only_card.contains("<h2>Доступные книги</h2>"));
     assert!(paid_only_card.contains("чтение временно недоступно"));
     assert!(!paid_only_card.contains(&format!("action=\"/me/library/{paid_only_book}/remove\"")));
 
@@ -727,7 +727,7 @@ async fn c_08_saved_free_v1_is_private_after_v2_and_pending_deletion() {
     )
     .await;
     assert!(fresh_bought.contains("Paid-only &lt;unsafe&gt;"));
-    assert!(fresh_bought.contains("Книги с покупками"));
+    assert!(fresh_bought.contains("<h2>Доступные книги</h2>"));
     assert!(!fresh_bought.contains(&format!("action=\"/me/library/{paid_only_book}/remove\"")));
     let paid_list_path = format!("/me/library/{paid_only_book}/saved");
     let paid_list_response = call(&app, "GET", &paid_list_path, &new_reader_cookie, "").await;
