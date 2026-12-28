@@ -276,16 +276,10 @@ async fn paid_author_post_creates_only_verified_v2_and_replays_without_second_re
         send(&app, book, &other_session, &csrf, &command, true, "Paid").await,
         StatusCode::NOT_FOUND
     );
-    assert_eq!(
-        price_default::send_default(&app, book, &owner_session, &csrf, &command).await,
-        StatusCode::SEE_OTHER
-    );
-    price_default::configure(&authoring, owner, &owner_session, 1, 200).await;
-    assert_eq!(
-        price_default::send_checkbox(&app, book, &owner_session, &csrf, &command).await,
-        StatusCode::SEE_OTHER,
-        "checkbox replay uses the price displayed when the form was opened"
-    );
+    price_default::verify_checkbox_and_legacy(
+        &app, &authoring, book, owner, &owner_session, &csrf, &command,
+    )
+    .await;
     assert_eq!(
         send(&app, book, &owner_session, &csrf, &command, true, "Paid").await,
         StatusCode::SEE_OTHER,

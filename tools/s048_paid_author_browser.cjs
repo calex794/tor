@@ -61,6 +61,10 @@ function cookies(session) {
         assert(!await price.isVisible(), device + ': unchecked price remained editable');
         await paid.check();
         assert.equal(await price.inputValue(), '3,25', device + ': toggling lost custom price');
+        await price.fill('not a price');
+        await paid.uncheck();
+        assert(await price.evaluate(input => input.checkValidity()),
+          device + ': hidden price must not prevent free submission');
         const response = await page.goto(bookPage);
         assert.equal(response.status(), 200, device + ': owner book page unavailable');
         assert.equal(await page.locator(editSelector).count(), 1,

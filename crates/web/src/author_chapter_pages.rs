@@ -175,7 +175,7 @@ pub fn new_chapter(
           <label class="author-editor__check"><input id="chapter-paid" type="checkbox" name="access" value="paid" data-chapter-paid-toggle><strong>Платная глава</strong></label>
           <div class="author-editor__field author-editor__price-active">
             <label for="chapter-price">Цена (PC)</label>
-            <input class="ui-input" id="chapter-price" name="paid_price_pc" type="text" inputmode="decimal" pattern="[0-9]+([.,][0-9]{1,2})?" maxlength="20" data-chapter-price value="0">
+            <input class="ui-input" id="chapter-price" name="paid_price_pc" type="text" inputmode="decimal" maxlength="20" data-chapter-price value="0">
           </div>
           <div class="author-editor__field author-editor__price-inactive">
             <label for="chapter-price-inactive">Цена (PC)</label>

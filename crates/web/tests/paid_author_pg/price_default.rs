@@ -71,8 +71,8 @@ pub(super) async fn send_default(
         .status()
 }
 
-/// Replay the same save through the native checkbox form, not the legacy selector.
-pub(super) async fn send_checkbox(
+/// Publish through the native checkbox form.
+async fn send_checkbox(
     app: &Router,
     book: i64,
     session: &str,
@@ -96,4 +96,26 @@ pub(super) async fn send_checkbox(
         .await
         .unwrap()
         .status()
+}
+
+pub(super) async fn verify_checkbox_and_legacy(
+    app: &Router,
+    repo: &tor_books::repositories::postgres::PgAuthoring,
+    book: i64,
+    owner: i64,
+    session: &str,
+    csrf: &str,
+    command: &str,
+) {
+    assert_eq!(
+        send_checkbox(app, book, session, csrf, command).await,
+        StatusCode::SEE_OTHER,
+        "native paid checkbox must publish a real protected chapter"
+    );
+    configure(repo, owner, session, 1, 200).await;
+    assert_eq!(
+        send_default(app, book, session, csrf, command).await,
+        StatusCode::SEE_OTHER,
+        "old form replay preserves the originally displayed price"
+    );
 }

@@ -664,7 +664,7 @@
 .author-chapter-editor .author-editor__publication:not(:has(.author-editor__field)) { display: none; }
 
 /* Native checkbox + CSS keeps the private chapter form script-free. */
-.author-chapter-editor .author-editor__paid-controls { display:grid; grid-template-columns:minmax(0,1fr) minmax(100px,160px); gap:8px; align-items:center; }
+.author-chapter-editor .author-editor__paid-controls { grid-column:1/-1; display:grid; grid-template-columns:minmax(0,1fr) minmax(100px,160px); gap:8px; align-items:center; }
 .author-chapter-editor .author-editor__paid-controls > p { grid-column:1/-1; margin:0; }
 .author-chapter-editor .author-editor__paid-controls .ui-input { width:100%; min-width:0; box-sizing:border-box; }
 .author-chapter-editor .author-editor__price-inactive { display:none; }
