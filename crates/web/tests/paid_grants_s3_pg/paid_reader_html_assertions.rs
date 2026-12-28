@@ -27,8 +27,8 @@ pub(super) fn verify(
     assert!(!reader_html.contains("class=\"site-footer\""));
     assert!(reader_html.contains("Невбу &lt;img src=x onerror=window.__xss=true&gt; книга"));
     assert!(reader_html.contains(CHAPTER_TITLE));
-    assert!(reader_html.contains(">Редакция «V1»</h1>"));
-    assert!(!reader_html.contains("Глава 1. Редакция «V1»"));
+    assert!(reader_html.contains(&format!(">{CHAPTER_TITLE}</h1>")));
+    assert!(!reader_html.contains(&format!("Глава 1. {CHAPTER_TITLE}")));
     // The pinned revision remains identifiable in the current TOC entry,
     // not in a redundant technical subtitle above the reading surface.
     assert!(!reader_html.contains("Купленная редакция 1"));
@@ -41,7 +41,8 @@ pub(super) fn verify(
     assert!(current.contains(&format!("data-toc-id=\"{chapter}\"")));
     assert!(current.contains("aria-current=\"page\""));
     assert!(current.contains("Читаю · редакция 1"));
-    assert!(current.contains("class=\"reader-paid__toc-title\">Редакция «V1»</span>"));
+    let toc_title = format!(r#"class="reader-paid__toc-title">{CHAPTER_TITLE}</span>"#);
+    assert!(current.contains(&toc_title));
     assert!(!reader_html.contains("<img src=x"));
     assert!(!reader_html.contains(MARKDOWN));
     assert!(!reader_html.contains("dek_b64u"));
