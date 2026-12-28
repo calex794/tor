@@ -14,6 +14,7 @@ mod paid_source;
 mod request_auth;
 mod text_issues;
 mod toc_window;
+mod upgrade;
 pub use paid_source::{with_paid_verified_asset_source, with_paid_verified_source};
 
 use crate::{
@@ -301,53 +302,6 @@ async fn paid_reader(
     crate::recommendation_http::visits::book_response(response, details.book_id, 1)
 }
 
-/// The only entry point to the paid reader. It never derives a grant from
-/// history/progress and shows only purchases still approved by canonical D.
-async fn purchased_library(
-    State(state): State<GrantState>,
-    Query(query): Query<PurchaseListQuery>,
-    headers: HeaderMap,
-) -> Response {
-    if state.reader_s3_origin.is_none() {
-        return deny(StatusCode::NOT_FOUND);
-    }
-    let Some(session) = state.cookies.session_token(&headers) else {
-        return deny(StatusCode::UNAUTHORIZED);
-    };
-    let actor = match state
-        .accounts
-        .active_session_user(&session_token_digest(&session))
-        .await
-    {
-        Ok(Some(actor)) => actor,
-        Ok(None) => return deny(StatusCode::UNAUTHORIZED),
-        Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
-    };
-    let Ok(actor) = PositiveId::new(actor) else {
-        return deny(StatusCode::SERVICE_UNAVAILABLE);
-    };
-    let after = match query.after {
-        Some(raw) => match positive(&raw) {
-            Some(id) => Some(id),
-            None => return deny(StatusCode::UNPROCESSABLE_ENTITY),
-        },
-        None => None,
-    };
-    let owned = match state.entitlement.readable_purchases(actor, after).await {
-        Ok(owned) => owned,
-        Err(error) => return deny(status(error)),
-    };
-    let mut response = private_response(pages::purchased_chapters_page(&owned), &[]);
-    response.headers_mut().insert(
-        header::REFERRER_POLICY,
-        HeaderValue::from_static("no-referrer"),
-    );
-    response
-        .headers_mut()
-        .insert("x-robots-tag", HeaderValue::from_static("noindex"));
-    response
-}
-
 /// A-only administrative reading of current unsealed B editions.
 /// This router is enabled by authenticated PostgreSQL wiring, not by paid
 /// grants, and must never mount paid buyer or S3 delivery routes.
@@ -509,7 +463,8 @@ fn router_inner(
                 "/api/v1/reader/chapters/{chapter_id}/paid-comments/report",
                 post(paid_comment_reports::submit).layer(DefaultBodyLimit::max(4096)),
             )
-            .route("/me/purchases", get(purchased_library));
+            .route("/me/purchases", get(upgrade::purchased_library))
+            .route("/me/purchases/upgrade", post(upgrade::confirm));
     }
     app.layer(DefaultBodyLimit::max(512))
         .with_state(state)

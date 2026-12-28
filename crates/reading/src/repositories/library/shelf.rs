@@ -213,8 +213,8 @@ impl PgLibrary {
              ), purchased AS MATERIALIZED (
                  SELECT DISTINCT b.id AS book_id
                  FROM library_purchased_chapters l JOIN actor u ON u.id=l.user_id
-                 JOIN chapter_purchase_facts p ON p.id=l.purchase_id AND p.user_id=l.user_id
-                   AND p.chapter_id=l.chapter_id AND p.version_id=l.active_version_id
+                 JOIN tor_reader_purchases p ON p.id=l.purchase_id AND p.user_id=l.user_id
+                   AND p.chapter_id=l.chapter_id AND p.original_version_id=l.active_version_id
                  JOIN chapters c ON c.id=l.chapter_id JOIN books b ON b.id=c.book_id
                  WHERE tor_purchase_version_readable($1,p.id,p.chapter_id,p.version_id) ",
             shelf_eligibility!(),

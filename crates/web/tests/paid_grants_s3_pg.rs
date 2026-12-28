@@ -514,7 +514,8 @@ async fn s034_paid_minio_actual_signed_get_from_postgres_purchase() {
     );
     // D-06: independently purchased V1 for a dedicated buyer, so the
     // discarded response/retry cannot consume the main buyer's signing quota.
-    d06_lost_ack::verify_isolated_buyer(&app, &url, &accounts, chapter, v1, &csrf).await;
+    let changing_buyer =
+        d06_lost_ack::verify_isolated_buyer(&app, &url, &accounts, chapter, v1, &csrf).await;
     let purchased = post_grant(
         &app,
         chapter,
@@ -561,8 +562,9 @@ async fn s034_paid_minio_actual_signed_get_from_postgres_purchase() {
     let v2 = scalar(
         &url,
         &format!(
-            "INSERT INTO chapter_versions(chapter_id,version_no,body_markdown) \
-             VALUES({chapter},2,'New V2, not purchased') RETURNING id"
+            "INSERT INTO chapter_versions(chapter_id,version_no,body_markdown,content_sha256) \
+             VALUES({chapter},2,'New V2, not purchased', \
+               sha256(convert_to('New V2, not purchased','UTF8'))) RETURNING id"
         ),
     );
     pg(
@@ -570,7 +572,13 @@ async fn s034_paid_minio_actual_signed_get_from_postgres_purchase() {
         &format!("UPDATE chapter_publications SET version_id={v2} WHERE chapter_id={chapter}"),
     );
     // Direct purchases pin V1; Layer CURRENT follows independently verified V2.
-    // A bare publication pointer cannot authorize B/G signing.
+    // A bare publication pointer cannot authorize B/G signing or a change.
+    let list_before = private_get(&app, "/me/purchases", Some(&buyer_cookie)).await;
+    assert!(!html_body(list_before).await.contains("/me/purchases/upgrade"));
+    pg(
+        &url,
+        &format!("UPDATE chapter_publications SET version_id={v1} WHERE chapter_id={chapter}"),
+    );
     let pinned_v2 = ChapterVersionRef {
         chapter_id: PositiveId::new(chapter).unwrap(),
         version_id: PositiveId::new(v2).unwrap(),
@@ -592,10 +600,15 @@ async fn s034_paid_minio_actual_signed_get_from_postgres_purchase() {
             book,
             pinned_v2,
             &v2_object,
-            PaidPublication::KeepCurrent,
+            PaidPublication::Publish {
+                expected_current: Some(v1),
+            },
         )
         .await
         .unwrap();
+    changing_buyer
+        .confirm_new_edition(&app, &url, &csrf, &stranger_cookie, v2)
+        .await;
     // S065/C-12: switch sealed V2 to V1 and decrypt its PNG without a purchase.
     s065_admin_browser::verify(&app, &accounts, &url, chapter, v2, v1, &stranger_cookie).await;
     let visible_page = paid_page(&app, chapter, purchase_id, &buyer_cookie).await;

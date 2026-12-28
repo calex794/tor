@@ -8,6 +8,7 @@ use tor_commerce::services::reader_views::{
 };
 
 mod acquisitions;
+pub(crate) use acquisitions::{edition_changed, purchases_with_offers};
 pub use acquisitions::{purchased_chapters_page, purchased_chapters_page_with_reader};
 
 /// NEwBOO-like mixed table of contents: paid purchases are D-scoped,

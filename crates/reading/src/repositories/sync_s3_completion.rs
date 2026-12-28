@@ -33,7 +33,7 @@ impl PgReadingSync {
                         WHERE c.user_id=$1 AND c.book_id=chapter.book_id
                           AND c.chapter_id=$3
                     ) AS completed
-             FROM chapter_purchase_facts purchase
+             FROM tor_reader_purchases purchase
              JOIN chapter_versions edition ON edition.id=purchase.version_id
                AND edition.chapter_id=purchase.chapter_id
              JOIN chapters chapter ON chapter.id=purchase.chapter_id
@@ -108,7 +108,7 @@ impl PgReadingSync {
                     m.last_readable_block_index AS reader_end_block,
                     m.last_readable_char_offset AS reader_end_utf16,
                     encode(o.plaintext_sha256,'hex') AS plaintext_hash
-             FROM chapter_purchase_facts purchase
+             FROM tor_reader_purchases purchase
              JOIN chapters chapter ON chapter.id=purchase.chapter_id
              JOIN books book ON book.id=chapter.book_id
              JOIN chapter_versions edition ON edition.id=purchase.version_id
@@ -189,9 +189,9 @@ impl PgReadingSync {
              WHERE tor_purchase_version_readable($1,$2,$3,$4)
                AND ($7=0 OR EXISTS(
                  SELECT 1 FROM reader_purchased_positions old
-                 WHERE old.user_id=$1 AND old.purchase_id=$2 AND old.revision=$7
+                 WHERE old.user_id=$1 AND old.purchase_id=$2 AND old.version_id=$4 AND old.revision=$7
                ))
-             ON CONFLICT(user_id,purchase_id) DO UPDATE SET
+             ON CONFLICT(user_id,purchase_id,version_id) DO UPDATE SET
                  block_index=EXCLUDED.block_index,
                  char_offset=EXCLUDED.char_offset,
                  revision=saved.revision+1,updated_at=now()

@@ -156,7 +156,7 @@ GET	/me/library/{id}/saved	crates/web/src/auth/saved_free_chapters.rs	list	scree
 GET	/me/notification-settings	crates/web/src/auth/settings_routes.rs	notification_settings::page	screen	GET /me/notification-settings
 GET	/me/paid-comment-appeals	crates/web/src/auth/book_shares.rs	paid_comment_appeals::author_page	screen	GET /me/paid-comment-appeals
 GET	/me/purchases	crates/web/src/auth/purchased_library.rs	page	screen	GET /me/purchases
-GET	/me/purchases	crates/web/src/paid_grants_http.rs	purchased_library	screen	GET /me/purchases
+GET	/me/purchases	crates/web/src/paid_grants_http.rs	upgrade::purchased_library	screen	GET /me/purchases
 GET	/me/rankings	crates/web/src/auth.rs	rankings::page	screen	GET /me/rankings
 GET	/me/recommendations	crates/web/src/recommendation_http/mod.rs	pages::page	screen	GET /me/recommendations
 GET	/me/referrals	crates/web/src/auth/referral_routes.rs	referral_dashboard::page	screen	GET /me/referrals
@@ -405,6 +405,7 @@ POST	/me/notification-email/request	crates/web/src/auth/settings_routes.rs	notif
 POST	/me/notification-email/revoke	crates/web/src/auth/settings_routes.rs	notification_settings::revoke_email_consent	action_review	
 POST	/me/notification-settings	crates/web/src/auth/settings_routes.rs	notification_settings::save	action_review	
 POST	/me/paid-comment-appeals/{hide_event_id}	crates/web/src/auth/book_shares.rs	paid_comment_appeals::submit	action_review	
+POST	/me/purchases/upgrade	crates/web/src/paid_grants_http.rs	upgrade::confirm	action_review	""
 POST	/me/rankings/choice	crates/web/src/auth.rs	rankings::browser_choice	action_review	
 POST	/me/rankings/resume	crates/web/src/auth.rs	rankings::browser_resume	action_review	
 POST	/me/recommendations/consent	crates/web/src/recommendation_http/mod.rs	pages::consent	action_review	

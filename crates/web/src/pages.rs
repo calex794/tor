@@ -46,6 +46,7 @@ pub use paywall::{paid_chapter_paywall, paid_chapter_paywall_checkout};
 mod checkout_page;
 pub use checkout_page::{chapter_purchase_form, chapter_purchase_problem, package_only_notice};
 mod reader_paid;
+pub(crate) use reader_paid::{edition_changed, purchases_with_offers};
 pub use reader_paid::{
     paid_reader_shell, purchased_chapters_page, purchased_chapters_page_with_reader,
 };

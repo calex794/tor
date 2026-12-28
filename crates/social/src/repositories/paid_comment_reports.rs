@@ -45,10 +45,10 @@ impl PgPaidCommentReports {
         }
         let mut tx = self.pool.begin().await?;
         let live: Option<i64> = sqlx::query_scalar(
-            "SELECT u.id FROM chapter_purchase_facts p
+            "SELECT u.id FROM tor_reader_purchases p
              JOIN library_purchased_chapters l ON l.purchase_id=p.id
                AND l.user_id=p.user_id AND l.chapter_id=p.chapter_id
-               AND l.active_version_id=p.version_id
+               AND l.active_version_id=p.original_version_id
              JOIN chapters ch ON ch.id=p.chapter_id AND ch.access_level='paid'
              JOIN users u ON u.id=p.user_id AND u.account_state='active'
              JOIN sessions s ON s.user_id=u.id AND s.token_hash=$5

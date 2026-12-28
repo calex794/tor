@@ -164,10 +164,10 @@ impl PgTextIssues {
             .map_err(|_| IssueError::Unavailable)?;
         let selected = sqlx::query_as::<_, (i64, String)>(
             "SELECT c.book_id,v.body_markdown
-             FROM chapter_purchase_facts p
+             FROM tor_reader_purchases p
              JOIN library_purchased_chapters l
                ON l.purchase_id=p.id AND l.user_id=p.user_id
-              AND l.chapter_id=p.chapter_id AND l.active_version_id=p.version_id
+              AND l.chapter_id=p.chapter_id AND l.active_version_id=p.original_version_id
              JOIN chapters c ON c.id=p.chapter_id AND c.access_level='paid'
              JOIN books b ON b.id=c.book_id
              JOIN chapter_versions v ON v.chapter_id=c.id AND v.id=p.version_id

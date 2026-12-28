@@ -210,7 +210,7 @@ impl PgReadingSync {
         let edition = sqlx::query(
             "SELECT chapter.book_id, edition.body_markdown,
                     edition.storage_object_id::text AS object_id
-             FROM chapter_purchase_facts AS purchase
+             FROM tor_reader_purchases AS purchase
              JOIN chapters AS chapter ON chapter.id=purchase.chapter_id
              JOIN books AS book ON book.id=chapter.book_id
              JOIN chapter_versions AS edition ON edition.chapter_id=purchase.chapter_id
@@ -268,10 +268,10 @@ impl PgReadingSync {
              WHERE tor_purchase_version_readable($1, $2, $3, $4) \
                AND ($7 = 0 OR EXISTS ( \
                   SELECT 1 FROM reader_purchased_positions AS old \
-                  WHERE old.user_id = $1 AND old.purchase_id = $2 \
+                  WHERE old.user_id = $1 AND old.purchase_id = $2 AND old.version_id = $4 \
                     AND old.revision = $7 \
                )) \
-             ON CONFLICT (user_id, purchase_id) DO UPDATE SET \
+             ON CONFLICT (user_id, purchase_id, version_id) DO UPDATE SET \
                block_index = EXCLUDED.block_index, \
                char_offset = EXCLUDED.char_offset, \
                revision = saved.revision + 1, updated_at = now() \
