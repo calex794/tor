@@ -422,7 +422,9 @@ fn c_14_public_continuation_distinguishes_read_access_and_missing_release() {
     assert_eq!(chapter.continuation(), PublicContinuation::ReadNow(31));
     let free = reader(&chapter).0;
     assert!(free.contains("href=\"/reader/31\""));
-    assert!(free.contains("Следующая глава</a>"));
+    assert_eq!(free.matches("data-reader-nav=").count(), 2);
+    assert_eq!(free.matches("Следующая</a>").count(), 2);
+    assert!(!free.contains("rel=\"prev\""));
     assert!(!free.contains("пока нет"));
 
     chapter.next_chapter_is_paid = true;
@@ -442,6 +444,11 @@ fn c_14_public_continuation_distinguishes_read_access_and_missing_release() {
     let waiting = reader(&chapter).0;
     assert!(waiting.contains("Следующих опубликованных глав пока нет"));
     assert!(!waiting.contains("href=\"/reader/31\""));
+    assert!(!waiting.contains("data-reader-nav="));
+    chapter.previous_chapter_id = Some(29);
+    let last = reader(&chapter).0;
+    assert_eq!(last.matches("Предыдущая</a>").count(), 2);
+    assert!(!last.contains("rel=\"next\""));
 }
 
 #[test]

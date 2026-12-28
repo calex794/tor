@@ -21,6 +21,7 @@ mod free_editor;
 mod new_chapter_page;
 mod paid_editor;
 mod publisher;
+pub(crate) mod reader_link;
 mod schedule;
 pub(crate) use publisher::{FreeChapterPublisher, FreeContent, PaidChapterPublisher};
 #[derive(Clone)]

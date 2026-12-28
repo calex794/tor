@@ -10,6 +10,40 @@ use crate::services::{
 use sqlx::Row;
 
 impl PgAuthoring {
+    /// Display-only owner shortcut, never an entitlement or a write grant.
+    /// The chapter editor independently rechecks all current owner rights.
+    pub async fn can_open_published_chapter_editor(
+        &self,
+        actor: i64,
+        book: i64,
+        chapter: i64,
+    ) -> Result<bool, AuthorError> {
+        if actor <= 0 || book <= 0 || chapter <= 0 {
+            return Ok(false);
+        }
+        sqlx::query_scalar(
+            "SELECT EXISTS (
+                SELECT 1 FROM books b
+                JOIN users u ON u.id=b.owner_user_id AND u.account_state='active'
+                JOIN chapters c ON c.book_id=b.id
+                JOIN chapter_publications p ON p.chapter_id=c.id
+                WHERE b.id=$1 AND c.id=$2 AND b.owner_user_id=$3
+                  AND b.visibility='public' AND b.visibility_status='active'
+                  AND c.visibility='public'
+                  AND NOT b.admin_hold AND NOT b.is_deleted
+                  AND NOT c.admin_hold AND NOT c.is_deleted
+                  AND c.author_draft_archived_at IS NULL
+                  AND (c.reader_released_at IS NULL OR c.reader_released_at<=now())
+            )",
+        )
+        .bind(book)
+        .bind(chapter)
+        .bind(actor)
+        .fetch_one(&self.pool)
+        .await
+        .map_err(|_| AuthorError::Unavailable)
+    }
+
     /// Suggest the next chapter number to the authenticated book owner.
     /// NEwBOO auto-numbers chapters; TOR keeps an editable numeric field but
     /// must not force an author to manually correct the default "1".

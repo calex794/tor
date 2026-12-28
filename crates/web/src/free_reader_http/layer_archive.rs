@@ -257,7 +257,14 @@ pub(super) async fn script() -> impl IntoResponse {
             ),
             (header::CACHE_CONTROL, "public, max-age=3600"),
         ],
-        include_str!("../../assets/newboo-layer-free-reader.mjs"),
+        {
+            static JS: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+                crate::pages::reader_shell::versioned_script(include_str!(
+                    "../../assets/newboo-layer-free-reader.mjs"
+                ))
+            });
+            JS.as_str()
+        },
     )
 }
 

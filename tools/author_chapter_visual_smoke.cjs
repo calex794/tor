@@ -951,8 +951,19 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       await page.waitForURL(base + '/reader/' + chapterId);
       assert(await page.getByText('PUBLIC B06 new').isVisible(),
         viewport + ': title-to-reader navigation lost the published chapter');
-      await page.goto(base + '/me/books/' + bookId +
-        '/chapters/' + chapterId + '/edit');
+      const editorHref = '/me/books/' + bookId + '/chapters/' + chapterId + '/edit';
+      const ownerTitle = page.locator('#reader-title a.reader-owner-edit-title');
+      assert(await ownerTitle.getAttribute('href') === editorHref,
+        viewport + ': owner chapter title must return to the editor');
+      await ownerTitle.click();
+      await page.waitForURL(base + editorHref);
+      assert(await page.getByRole('button', { name: 'Сохранить изменения' }).isVisible(),
+        viewport + ': owner title did not open the editor');
+      await page.goto(base + '/read/' + chapterId);
+      assert(await ownerTitle.getAttribute('href') === editorHref,
+        viewport + ': account reader lost the owner shortcut');
+      await ownerTitle.click();
+      await page.waitForURL(base + editorHref);
       await inspect(page, viewport, 'published-editor-title-link');
       await inspectAuthorEditor(page, viewport, width, height, 'edit-published');
       const release = await page.goto(base + '/me/books/' + bookId +
@@ -984,6 +995,8 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
         await guest.waitForURL(base + href);
         assert(await guest.getByText('PUBLIC B06 new').isVisible(),
           viewport + ': guest cannot read the real published chapter');
+        assert(await guest.locator('#reader-title a').count() === 0,
+          viewport + ': guest received an owner editor link');
 
         const reader = await readerContext.newPage();
         const readerEmail = 'reader.chapter.' + viewport + '@example.test';
@@ -1106,6 +1119,8 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
         const privateReader = await reader.goto(base + '/read/' + chapterId);
         assert(privateReader && privateReader.status() === 200,
           viewport + ': account-only free reader failed');
+        assert(await reader.locator('#reader-title a.reader-owner-edit-title').count() === 0,
+          viewport + ': non-owner received an editor link');
         assert(await reader.getByRole('heading', { name: 'Вторая глава опубликована' }).isVisible(),
           viewport + ': saved free edition heading missing');
         await reader.locator('#p-1 .reader-piece__text').click();
@@ -1165,7 +1180,7 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
           viewport + ': reader lost saved place after logout and login');
         await resume.click();
         await reader.waitForURL(base + '/read/' + chapterId + '#p-1');
-        assert(await reader.getByRole('link', { name: 'Перейти к сохранённому месту' }).isVisible(),
+        assert(await reader.locator('#p-1:target').count() === 1 && await reader.locator('.reader-resume__link').count() === 0,
           viewport + ': saved anchor not available after return');
         assert(await reader.getByText('PUBLIC B06 new').isVisible(),
           viewport + ': resumed reader text differs from author publication');

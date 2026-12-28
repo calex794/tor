@@ -57,6 +57,13 @@ pub(super) async fn layer_reader(
         display_revision,
         &scope,
     );
+    let shell = crate::author_chapter_http::reader_link::decorate(
+        tor_books::repositories::postgres::PgAuthoring::new(state.accounts.pool().clone()),
+        actor,
+        (anchor.book_id, anchor.chapter_id),
+        shell,
+    )
+    .await;
     let shell = match paid_source::mark_shell(shell, source.is_some(), None) {
         Ok(shell) => shell,
         Err(status) => return deny(status),

@@ -111,6 +111,17 @@ pub(super) async fn complete(
                     tracing::warn!("achievement delivery queued after completed chapter");
                 }
             }
+            // The enhanced bottom link waits for this same committed write.
+            // Avoid following a redirect and recording an extra chapter open.
+            if headers
+                .get("x-reader-navigation")
+                .is_some_and(|v| v == "next")
+            {
+                return private_response(
+                    StatusCode::NO_CONTENT,
+                    &activity_cookies(&state, &headers).await,
+                );
+            }
             // Keep the reader at the chapter they actually finished. On the
             // current frontier the now-eligible continuation request appears
             // immediately below the completion confirmation; rankings remain

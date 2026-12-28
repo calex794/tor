@@ -51,7 +51,7 @@
     if (item.chapter_id === chapterId) row.classList.add("archive-toc__row--current");
     const title = document.createElement("span");
     title.className = "archive-toc__title";
-    title.textContent = "Глава " + item.chapter_no + ". " + item.title;
+    title.textContent = item.title;
     const choices = document.createElement("span");
     choices.className = "archive-toc__choices";
     if (item.saved_free_version_no != null) {

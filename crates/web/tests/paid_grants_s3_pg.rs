@@ -602,16 +602,19 @@ async fn s034_paid_minio_actual_signed_get_from_postgres_purchase() {
     assert_eq!(visible_page.status(), StatusCode::OK);
     let visible_html = html_body(visible_page).await;
     assert!(visible_html.contains("data-toc-state=\"free\""));
-    // The standalone reader has one adjacent-chapter navigation below the text.
-    // Keep every entitlement and destination assertion; duplicate navigation
-    // is now a regression, not part of the purchased-reader contract.
+    // Two positions share the same pinned V1. Only one is a completion target.
+    assert_eq!(visible_html.matches("data-reader-nav=").count(), 2);
+    assert!(
+        visible_html.find("data-reader-nav=\"top\"").unwrap()
+            < visible_html.find("data-paid-content").unwrap()
+    );
     assert_eq!(visible_html.matches("data-paid-chapter-nav").count(), 1);
     assert_eq!(visible_html.matches("data-paid-toc>").count(), 1);
     assert!(
         visible_html.find("data-paid-content").unwrap()
             < visible_html.find("data-paid-chapter-nav").unwrap()
     );
-    assert!(visible_html.contains("data-paid-nav-prev aria-disabled=\"true\""));
+    assert!(!visible_html.contains("data-paid-nav-prev"));
     assert!(visible_html.contains(&format!(
         "data-paid-nav-next rel=\"next\" href=\"/read/paid/{chapter_two}?purchase_id={purchase_two_id}\""
     )));

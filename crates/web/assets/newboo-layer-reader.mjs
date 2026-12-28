@@ -80,10 +80,11 @@ export function watchLayerPosition(article, blocks, scope, version, status) {
       stored.char_offset = Number(match[2]);
     }
   }
-  let blocked = false;
+  let blocked = false, noticeTimer;
   const save = (id, offset, automatic) => {
     if (blocked || !valid(id, offset)) return;
     try {
+      if (noticeTimer) clearTimeout(noticeTimer);
       if (sessionStorage.getItem(key) !== previous) {
         blocked = true;
         status.textContent = "Место чтения изменилось. Обновите страницу.";
@@ -92,7 +93,10 @@ export function watchLayerPosition(article, blocks, scope, version, status) {
       const next = id + ":" + offset;
       if (next !== previous) sessionStorage.setItem(key, next);
       previous = next;
-      if (!automatic) status.textContent = "Место чтения сохранено в этой вкладке.";
+      status.textContent = "Место чтения сохранено в этой вкладке.";
+      if (typeof window !== "undefined") {
+        noticeTimer = window.setTimeout(() => { status.textContent = ""; }, 2500);
+      }
     } catch {
       blocked = true;
       status.textContent = "Не удалось сохранить место чтения в этой вкладке.";
@@ -110,7 +114,7 @@ export function watchLayerPosition(article, blocks, scope, version, status) {
   });
   article.after(button);
   const stop = paidReader.watchPaidPosition(article, blocks, stored, save);
-  return () => { stop(); button.remove(); };
+  return () => { stop(); if (noticeTimer) clearTimeout(noticeTimer); button.remove(); };
 }
 
 if (typeof document !== "undefined") {
@@ -179,7 +183,7 @@ function installLayerToc(root) {
       item.chapter_id;
     const title = document.createElement("span");
     title.className = "reader-paid__toc-title";
-    title.textContent = "Глава " + item.chapter_no + ". " + item.title;
+    title.textContent = item.title;
     const badge = document.createElement("span");
     badge.className = "reader-paid__toc-badge reader-paid__toc-badge--" +
       (item.access_level === "layer" ? "owned" : "free");
@@ -190,14 +194,14 @@ function installLayerToc(root) {
     return row;
   }
   const article = root.querySelector("[data-layer-content]");
-  let nav = null;
+  let nav = null, topNav = null;
   let expired = false;
   function showAdjacent() {
     if (!article?.childElementCount || expired) return;
     const adjacent = document.createDocumentFragment();
     for (const [row, rel, label] of [
-      [current.previousElementSibling, "prev", "Предыдущая глава"],
-      [current.nextElementSibling, "next", "Следующая глава"],
+      [current.previousElementSibling, "prev", "Предыдущая"],
+      [current.nextElementSibling, "next", "Следующая"],
     ]) {
       // Only reuse a link rendered from the server-checked TOC window.
       const source = row?.querySelector("a[href]");
@@ -206,15 +210,22 @@ function installLayerToc(root) {
       link.rel = rel;
       link.href = source.getAttribute("href");
       link.textContent = label;
+      link.setAttribute("aria-label", label + " глава");
       adjacent.append(link);
     }
     if (!adjacent.childElementCount) return;
     if (!nav) {
       nav = document.createElement("nav");
       nav.className = "chapter-navigation";
-      nav.setAttribute("aria-label", "Переход между главами");
+      topNav = nav.cloneNode(false);
+      topNav.dataset.readerNav = "top";
+      topNav.setAttribute("aria-label", "Главы над текстом");
+      nav.dataset.readerNav = "bottom";
+      nav.setAttribute("aria-label", "Главы под текстом");
+      article.before(topNav);
       article.after(nav);
     }
+    topNav.replaceChildren(adjacent.cloneNode(true));
     nav.replaceChildren(adjacent);
   }
   async function load(side) {
@@ -233,6 +244,7 @@ function installLayerToc(root) {
       if ([401, 403, 404, 409].includes(reply.status)) {
         expired = true;
         nav?.remove();
+        topNav?.remove();
         list.replaceChildren(current);
         before = null;
         after = null;
@@ -318,17 +330,10 @@ function installLayerToc(root) {
       }
     }
   });
-  // Observe the last piece only after a successful grant. Long chapters
-  // need no TOC traffic until the reader opens it or nears the end.
+  // Both positions depend on the authorized window, including on long
+  // chapters. Never request it before the text grant has succeeded.
   return () => {
     showAdjacent();
-    if (opened || !article?.lastElementChild || typeof IntersectionObserver !== "function") return;
-    const observer = new IntersectionObserver(entries => {
-      if (!entries.some(entry => entry.isIntersecting)) return;
-      observer.disconnect();
-      void initialWindow();
-    }, { rootMargin: "600px 0px" });
-    observer.observe(article.lastElementChild);
-    window.addEventListener("pagehide", () => observer.disconnect(), { once: true });
+    void initialWindow();
   };
 }

@@ -227,10 +227,33 @@ async function screenshot(page, name) {
       const chapter = await badgePage.goto(base + '/read/101', { waitUntil: 'networkidle' });
       assert(chapter && chapter.status() === 200,
         viewport + ': trusted free chapter unavailable');
-      assert(await badgePage.getByRole('button', { name: 'Глава прочитана' }).isVisible(),
-        viewport + ': server-validated chapter completion button missing');
-      await badgePage.getByRole('button', { name: 'Глава прочитана' }).click();
-      await badgePage.waitForURL('**/read/101#continuation');
+      await badgePage.locator('[data-free-progress-ready="1"]').waitFor();
+      const bottomNext = badgePage.locator('[data-reader-nav="bottom"] a[rel="next"]');
+      const topNext = badgePage.locator('[data-reader-nav="top"] a[rel="next"]');
+      const nextHref = await bottomNext.getAttribute('href');
+      assert(nextHref && await topNext.getAttribute('href') === nextHref,
+        viewport + ': inconsistent adjacent chapter links');
+      assert(await badgePage.locator('form[action="/read/101/complete"]').count() === 1 &&
+        await badgePage.locator('form[action="/read/101/complete"]').isHidden(),
+        viewport + ': enhanced navigation must retain the server-validated completion form');
+      assert(pg('SELECT count(*) FROM reader_chapter_completions WHERE user_id=' + badgeUid) === '0',
+        viewport + ': opening a chapter must not grant completion');
+      // Keep the paid neighbour out of this isolated achievement scenario.
+      const target = new URL(nextHref, base).href;
+      const stopAtBoundary = route => route.fulfill({ status: 204 });
+      await badgePage.route(target, stopAtBoundary);
+      await bottomNext.scrollIntoViewIfNeeded();
+      const completionPost = badgePage.waitForResponse(r =>
+        r.request().method() === 'POST' && new URL(r.url()).pathname === '/read/101/complete');
+      const nextRequest = badgePage.waitForRequest(target);
+      await bottomNext.click();
+      assert((await completionPost).status() === 204,
+        viewport + ': lower navigation did not confirm completion');
+      await nextRequest;
+      await badgePage.unroute(target, stopAtBoundary);
+      assert(pg('SELECT count(*) FROM reader_chapter_completions WHERE user_id=' + badgeUid) === '1',
+        viewport + ': missing or duplicate completion fact');
+      await badgePage.goto(base + '/read/101', { waitUntil: 'networkidle' });
       const rankings = badgePage.getByRole('link', { name: 'Мои рейтинги' });
       assert(await rankings.isVisible(),
         viewport + ': completed chapter must offer a voluntary rankings link');

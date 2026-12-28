@@ -874,6 +874,12 @@ export async function startPaidReader(root) {
     root, chapter, versionId, purchase, csrf, s3Origin
   );
   let pending = null, finishing = false, queued = null;
+  let noticeTimer;
+  const feedback = (text, success) => {
+    window.clearTimeout(noticeTimer);
+    resume.textContent = text;
+    if (success) noticeTimer = window.setTimeout(() => { resume.textContent = ""; }, 3000);
+  };
   let progressBlocked = false;
   // The C-owned cursor is monotonic: an identical or older button click must
   // never issue a second CAS PUT and incorrectly block later progress.
@@ -894,7 +900,7 @@ export async function startPaidReader(root) {
         (blockId < acknowledgedPlace.blockId ||
          (blockId === acknowledgedPlace.blockId &&
           charOffset <= acknowledgedPlace.charOffset))) {
-      if (!automatic) resume.textContent = "Место уже сохранено здесь или дальше.";
+      if (!automatic) feedback("Место уже сохранено здесь или дальше.", true);
       return;
     }
     pending = savePaidProgressWithReconcile(
@@ -906,11 +912,11 @@ export async function startPaidReader(root) {
       if (result) {
         revision = result.revision;
         acknowledgedPlace = { blockId, charOffset };
-        resume.textContent = result.recovered
-          ? "Место чтения подтверждено после восстановления связи." : "Место сохранено.";
+        feedback(result.recovered
+          ? "Место чтения подтверждено после восстановления связи." : "Место сохранено.", true);
       } else {
         progressBlocked = true;
-        resume.textContent = "Не удалось подтвердить сохранение. Обновите страницу и проверьте доступ.";
+        feedback("Не удалось подтвердить сохранение. Обновите страницу и проверьте доступ.", false);
       }
     }).finally(() => {
       pending = null;
@@ -950,18 +956,16 @@ export async function startPaidReader(root) {
   window.addEventListener("pageshow", (event) => {
     if (event.persisted) window.location.reload();
   });
-  if (stored.block_id && document.getElementById("p-" + stored.block_id)) {
-    const anchor = document.createElement("a");
-    anchor.href = "#p-" + stored.block_id;
-    anchor.textContent = "К сохранённому месту";
-    resume.replaceChildren(anchor);
-  } else {
-    resume.textContent = "";
-  }
+  resume.textContent = "";
   // A bookmark or download is not proof of completion. Only this separate,
   // user-initiated action may request a C completion from a G-sealed anchor.
   const finishUrl = "/api/v1/me/progress/purchased/complete";
-  const capability = await api(finishUrl + "?" + lookup.toString());
+  const capability = await api(finishUrl + "?" + lookup.toString()).catch(() => null);
+  if (!capability) {
+    status.textContent = "Не удалось проверить отметку прочтения. Обновите страницу.";
+    startFlowReading(article, csrf, readingOffer);
+    return;
+  }
   completion.hidden = false;
   if (capability.completed) {
     completion.textContent = "Глава уже отмечена прочитанной.";
@@ -970,12 +974,14 @@ export async function startPaidReader(root) {
   } else {
     const button = document.createElement("button");
     button.type = "button";
-    button.className = "button reader-paid__finish";
+    button.className = "reader-finish reader-paid__finish";
     button.textContent = "Глава прочитана";
     const message = document.createElement("span");
     message.setAttribute("role", "status");
     message.setAttribute("aria-live", "polite");
-    button.addEventListener("click", async () => {
+    const next = root.querySelector('[data-reader-nav="bottom"] a[rel="next"]');
+    const finish = async () => {
+      if (finishing || progressBlocked) return;
       button.disabled = true;
       message.textContent = "Сохраняем прочтение…";
       finishing = true;
@@ -995,6 +1001,10 @@ export async function startPaidReader(root) {
           }),
         });
         requireValue(result.status === "completed" || result.status === "already_completed");
+        if (next) {
+          window.location.assign(next.href);
+          return;
+        }
         completion.replaceChildren(document.createTextNode("Глава отмечена прочитанной. "));
         const ranking = document.createElement("a");
         ranking.href = "/me/rankings";
@@ -1006,8 +1016,22 @@ export async function startPaidReader(root) {
         finishing = false;
         message.textContent = "Не удалось отметить главу. Проверьте доступ и повторите.";
       }
-    });
-    completion.replaceChildren(button, message);
+    };
+    if (next) {
+      next.addEventListener("click", event => {
+        if (!event.isTrusted || event.defaultPrevented || event.button !== 0 ||
+            event.metaKey || event.shiftKey || event.ctrlKey || event.altKey ||
+            article.getBoundingClientRect().bottom > window.innerHeight + 1 ||
+            next.getBoundingClientRect().top >= window.innerHeight) return;
+        event.preventDefault();
+        if (progressBlocked) message.textContent = "Обновите страницу перед отметкой о прочтении.";
+        else void finish();
+      });
+      completion.replaceChildren(message);
+    } else {
+      button.addEventListener("click", finish);
+      completion.replaceChildren(button, message);
+    }
   }
   status.textContent = "";
   startFlowReading(article, csrf, readingOffer);

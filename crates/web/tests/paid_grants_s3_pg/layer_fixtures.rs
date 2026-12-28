@@ -143,7 +143,9 @@ pub(super) async fn assert_layer_s3_grants(
     assert!(!body.contains("ciphertext_url"));
     assert!(body.contains("data-layer-toc-modal"));
     assert!(body.contains("data-layer-toc-close"));
-    assert!(body.contains("Глава 1."));
+    assert!(body.contains(&format!(">{CHAPTER_TITLE}</h1>")));
+    assert!(body.contains("data-toc-no=\"1\""));
+    assert!(!body.contains(&format!("Глава 1. {CHAPTER_TITLE}")));
     assert_eq!(
         private_get(app, &toc_page, Some(cookie)).await.status(),
         StatusCode::CONFLICT,

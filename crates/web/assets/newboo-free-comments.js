@@ -101,7 +101,7 @@
     document.addEventListener("selectionchange", recordAnchor);
     const reset = document.createElement("button");
     reset.type = "button";
-    reset.className = "ui-button ui-button--ghost";
+    reset.className = "ui-button ui-button--ghost reader-comment-reset";
     reset.textContent = "Комментировать всю главу";
     reset.addEventListener("click", () => clearAnchor());
     status?.insertAdjacentElement("afterend", reset);

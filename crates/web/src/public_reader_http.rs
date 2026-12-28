@@ -378,25 +378,22 @@ pub(super) async fn reader_page(
     } else {
         None
     };
-    let html = if matches!(transport, pages::FreeReaderTransport::Legacy(false)) {
-        pages::reader_with_public_discussions(
-            &chapter,
-            Some(id),
-            progress_csrf.as_deref(),
-            query.issue.as_deref(),
-            discussion.as_ref(),
-            query.comment.as_deref(),
-        )
+    let html = pages::reader_with_public_transport(
+        &chapter,
+        Some(id),
+        progress_csrf.as_deref(),
+        query.issue.as_deref(),
+        discussion.as_ref(),
+        query.comment.as_deref(),
+        transport,
+    );
+    let html = if let (Some(actor), Some(catalog)) = (verified_open_actor, state.postgres.as_ref())
+    {
+        let ids = (chapter.book_id as i64, id as i64);
+        let authoring = tor_books::repositories::postgres::PgAuthoring::new(catalog.pool());
+        crate::author_chapter_http::reader_link::decorate(authoring, actor, ids, html).await
     } else {
-        pages::reader_with_public_transport(
-            &chapter,
-            Some(id),
-            progress_csrf.as_deref(),
-            query.issue.as_deref(),
-            discussion.as_ref(),
-            query.comment.as_deref(),
-            transport,
-        )
+        html
     };
     let html = if let Some(editorial) = &state.editorial {
         editorial

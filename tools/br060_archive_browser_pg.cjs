@@ -709,8 +709,8 @@ async function main() {
     assert.equal(await middleToc.locator('.archive-toc__row--current').count(), 1);
     const currentArchiveTitle = await middleToc
       .locator('.archive-toc__row--current .archive-toc__title').textContent();
-    assert(currentArchiveTitle?.includes('Глава 500.'),
-      'archived current row mismatch: ' + JSON.stringify(currentArchiveTitle));
+    assert.equal(currentArchiveTitle, 'Archive extra 500',
+      'archived current row changed the authored title');
     const archiveApi = '/api/v1/me/library/saved/' + midChapter + '/toc/window';
     const archiveWindow = await fresh.evaluate(async url => {
       const reply = await fetch(url, { credentials: 'same-origin' });

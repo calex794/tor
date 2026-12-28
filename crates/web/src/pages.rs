@@ -33,7 +33,7 @@ mod reader_free_comments;
 mod reader_free_issues;
 mod reader_guest;
 pub(crate) mod reader_shell;
-pub use reader_free::{reader_with_login_link, reader_with_public_discussions};
+pub use reader_free::reader_with_login_link;
 pub(crate) use reader_free::{reader_with_public_transport, FreeReaderTransport};
 pub(crate) use reader_guest::guest_chapter;
 mod reader_private;
@@ -507,7 +507,7 @@ pub async fn paid_reader_script() -> impl IntoResponse {
                 js.push_str(include_str!("../assets/newboo-paid-source.mjs"));
                 js.push('\n');
                 reader_toc_assets::append(&mut js, include_str!("../assets/newboo-paid-toc.js"));
-                js
+                reader_shell::versioned_script(&js)
             });
             JS.as_str()
         },

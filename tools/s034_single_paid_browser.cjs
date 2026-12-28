@@ -212,14 +212,9 @@ async function verify(browser, buyer, viewport) {
 
     const reopenedV1 = await page.reload({ waitUntil: "domcontentloaded" });
     assert.equal(reopenedV1.status(), 200);
-    await page.waitForFunction(
-      () => Boolean(document.querySelector('[data-paid-resume] a[href="#p-1"]')),
-      null, { timeout: 30000 }
-    );
-    const savedLink = page.locator('[data-paid-resume] a[href="#p-1"]');
-    assert.equal(await savedLink.textContent(), "К сохранённому месту");
-    await savedLink.click();
-    assert.equal(new URL(page.url()).hash, "#p-1");
+    await page.locator('[data-paid-progress-restored="1"]').waitFor();
+    assert.equal(await page.locator('[data-paid-resume] a').count(), 0);
+    assert.equal(new URL(page.url()).hash, "");
     const positionAfter = await context.request.get(progressUrl);
     assert.equal(positionAfter.status(), 200);
     const restoredV1 = await positionAfter.json();
@@ -313,9 +308,12 @@ async function verify(browser, buyer, viewport) {
       }
     }
     const composer = comments.locator(".reader-comment-compose");
-    assert(await composer.locator("form").isHidden(), "paid comment form must start collapsed");
-    await composer.locator("summary").click();
-    assert(await composer.locator("form").isVisible(), "paid comment disclosure must be usable");
+    const commentField = composer.locator("textarea");
+    const commentSubmit = composer.locator("button[type=submit]");
+    assert(await commentField.isVisible() && await commentSubmit.isHidden(),
+      "paid comment field must be directly usable and initially compact");
+    await commentField.click();
+    assert(await commentSubmit.isVisible(), "direct comment entry did not reveal send");
     await comments.getByLabel("Текст комментария").fill(ownBody + spoiled(rootSecret));
     await comments.getByRole("button", {name:"Отправить"}).click();
     await assertOwnCommentVisible(ownBody, 1);

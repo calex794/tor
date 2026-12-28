@@ -297,9 +297,12 @@ async function openDialog(page, mobile = false) {
       has: mobile.getByText('Комментарий к главе', { exact: true })
     });
     await comment.waitFor({state:'attached'});
-    assert(await comment.isHidden(), 'reader comment form should start collapsed');
-    await compose.locator('summary').click();
-    await comment.waitFor({state:'visible'});
+    const field = comment.locator('textarea');
+    const submit = comment.locator('button[type=submit]');
+    assert(await field.isVisible() && await submit.isHidden(),
+      'reader must offer one direct compact comment field after login');
+    await field.click();
+    assert(await submit.isVisible(), 'focusing the comment field must reveal send');
     assert.equal(mobile.url(), reader);
     assert.equal(await mobile.locator('#tor-auth-dialog').count(), 0);
     await mobile.goto(base + '/');
