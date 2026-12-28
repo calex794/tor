@@ -89,7 +89,7 @@ pub(super) fn render_index(
         ] {
             write!(
                 body,
-                r#"<label for="{field}">{caption}</label><select id="{field}" name="{field}" {required}><option value="">Выберите собеседника</option>"#
+                r#"<label for="{field}">{caption}</label><select class="ui-select" id="{field}" name="{field}" {required}><option value="">Выберите собеседника</option>"#
             )
             .expect("group peer selector");
             for (id, name) in contacts {
@@ -142,7 +142,7 @@ pub(super) fn render_detail(
     body.push_str("</ul></div>");
     write!(
         body,
-        r#"<div class="mail-thread-messages" id="group-messages" data-group-id="{id}" data-actor-id="{actor}" data-last-id="{last}" aria-label="Сообщения группы"><p class="mail-thread-empty">Сообщений пока нет.</p>"#
+        r#"<div class="mail-thread-messages mail-thread-messages--scroll" id="group-messages" role="region" tabindex="0" data-group-id="{id}" data-actor-id="{actor}" data-last-id="{last}" aria-label="Сообщения группы"><p class="mail-thread-empty">Сообщений пока нет.</p>"#
     )
     .expect("group transcript");
     for message in messages {
@@ -193,7 +193,7 @@ pub(super) fn render_detail(
         if members.len() > 1 {
             write!(
                 body,
-                r#"<form method="post" action="/mail/groups/{id}/transfer"><label for="group-new-creator">Новый создатель группы</label><select id="group-new-creator" name="new_creator_id" required><option value="">Выберите участника</option>"#
+                r#"<form method="post" action="/mail/groups/{id}/transfer"><label for="group-new-creator">Новый создатель группы</label><select class="ui-select" id="group-new-creator" name="new_creator_id" required><option value="">Выберите участника</option>"#
             )
             .expect("creator transfer form");
             for (member_id, name) in members {

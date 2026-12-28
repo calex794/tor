@@ -58,3 +58,27 @@ Public team membership, collaborative project lists, package-native ratings/comm
 - Apply exact Rustfmt corrections from the first integrated preflight. Reuse the bounded public offer and basic-visible-book contract for a creator package shelf, honoring the existing layer page switch. No synthetic package rating, no exposure of paid text.
 - Private personal-book list, editor, chapter list and reader use the shared responsive panel and form components. Existing no-store/noindex, owner-only checks, routes and CSRF are unchanged. Existing PostgreSQL HTTP tests gain markup and privacy assertions.
 - Package ratings, team publication policy and full visual acceptance are still open. No new migration or main/VPS operation in this slice.
+
+## Consolidated remaining-design candidate
+
+Reference files: COLLECTIONS-V1, COLLECTION-V1, CABINET-V5/LIBRARY-V11,
+AUTHOR-V5, BOOK-PROPERTIES-V1, PACKAGE-V2 and ADMIN-V1. The existing
+166-screen inventory remains the acceptance checklist, not evidence that
+every route has passed this revision.
+
+- Collections: native server-side search, all/mine filtering, bounded
+  keyset pagination, actual viewer-visible counts, verified basic-cover
+  previews and compact creation. No client-side filtering of private data.
+- Library: distinguish normal/compact lists from cover cards, including
+  narrow screens and long titles.
+- Cabinet, author, communication, public profiles, personal books, package,
+  book properties and administration: shared component density, controls,
+  cover sizing and responsive layout. Keep live routes, forms, CSRF and
+  authorization intact.
+- Book V14 and reader TOC have independent candidates already open;
+  do not duplicate their patches here. Home/catalogue/search and other
+  previously integrated surfaces still require final viewport comparison.
+
+Acceptance requires the existing PostgreSQL/route checks and browser
+visual pass on the combined head; do not mark historical screenshots
+as acceptance of the new CSS. No production rollout is implied.

@@ -91,12 +91,16 @@ pub(super) fn index(
     if error == Some("blocked") {
         body.push_str("<p role=\"alert\">Переписка заблокирована.</p>");
     }
-    write!(
-        body,
-        r#"<div class="mail-workspace mail-workspace--index">{}<section class="mail-thread mail-index-hint"><h2>Выберите диалог</h2><p>Откройте переписку из списка. Новый диалог можно начать из профиля пользователя.</p></section></div>"#,
-        conversation_list(Some(rows), limit, None)
-    )
-    .expect("mail index");
+    if rows.is_empty() {
+        body.push_str(r#"<section class="mail-thread mail-index-hint"><h2>Диалогов пока нет.</h2><p>Начать переписку можно из профиля пользователя.</p></section>"#);
+    } else {
+        write!(
+            body,
+            r#"<div class="mail-workspace mail-workspace--index">{}<section class="mail-thread mail-index-hint"><h2>Выберите диалог</h2><p>Откройте переписку из списка.</p></section></div>"#,
+            conversation_list(Some(rows), limit, None)
+        )
+        .expect("mail index");
+    }
     shell("/mail", csrf, &body)
 }
 

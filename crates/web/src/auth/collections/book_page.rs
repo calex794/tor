@@ -11,6 +11,8 @@ pub(super) struct IndexQuery {
     pub(super) book_id: Option<i64>,
     mode: Option<String>,
     before: Option<i64>,
+    q: Option<String>,
+    scope: Option<String>,
 }
 
 pub(super) async fn filtered(
@@ -137,58 +139,137 @@ pub(super) async fn filtered(
     }
 }
 
-// Keep the existing bounded collection catalogue and its visibility authority.
-pub(super) async fn general(s: &CollectionState, h: &HeaderMap, viewer: Option<i64>) -> Response {
-    let collections = match s.collections.list(viewer).await {
+// COLLECTIONS-V1: native filters, compact creation and real preview cards.
+pub(super) async fn general(
+    s: &CollectionState,
+    h: &HeaderMap,
+    viewer: Option<i64>,
+    query: IndexQuery,
+) -> Response {
+    let scope = query.scope.as_deref().unwrap_or("all");
+    let search = query.q.as_deref().unwrap_or("").trim();
+    if !matches!(scope, "all" | "mine")
+        || (scope == "mine" && viewer.is_none())
+        || search.chars().count() > 160
+        || search.contains('\0')
+        || query.before.is_some_and(|id| id <= 0)
+    {
+        return denied(StatusCode::BAD_REQUEST);
+    }
+    let collections = match s
+        .collections
+        .list_for_index(viewer, scope == "mine", search, query.before)
+        .await
+    {
         Ok(v) => v,
         Err(e) => return failed(e),
     };
     let (csrf, cookies) = s.cookies.csrf_for_page(h);
+    let search_html = escape_html(search);
     let mut html = String::from(
-        r#"<header class="ui-page-header"><div class="ui-page-header__content">
-        <h1 class="ui-page-header__title">Подборки книг</h1></div></header>"#,
+        r#"<header class="ui-page-header"><div class="ui-page-header__content"><h1 class="ui-page-header__title">Подборки книг</h1></div></header>"#,
     );
-    if collections.is_empty() {
-        html.push_str(r#"<section class="book-section-card collection-empty"><h2>Подборок пока нет.</h2><p>Создайте подборку, чтобы собирать книги по темам.</p></section>"#);
-    }
-    html.push_str(r#"<div class="tor-collection-list">"#);
-    for c in &collections {
-        let visibility = if c.visibility == "private" {
-            "Личная"
+    write!(
+        html,
+        r#"<form class="tor-collection-toolbar" action="/collections" method="get"><label class="tor-collection-search">Поиск по названию<input class="ui-input" type="search" name="q" value="{search_html}" maxlength="160" placeholder="Название подборки"></label><button class="ui-button ui-button--primary" name="scope" value="{scope}" type="submit">Найти</button><div class="tor-collection-scopes" role="group" aria-label="Раздел подборок">"#
+    )
+    .expect("String");
+    for (value, label) in [("all", "Все подборки"), ("mine", "Мои подборки")] {
+        if value == "mine" && viewer.is_none() {
+            continue;
+        }
+        let current = if value == scope {
+            r#" aria-pressed="true""#
         } else {
-            "Публичная"
+            r#" aria-pressed="false""#
         };
         write!(
             html,
-            r#"<article class="tor-collection-tile"><span class="tor-public-kicker">{visibility}</span>
-            <h2><a href="/collections/{}">{}</a></h2><p>{}</p></article>"#,
-            c.id,
-            escape_html(&c.title),
-            escape_html(&c.description)
+            r#"<button class="ui-button ui-button--ghost" name="scope" value="{value}" type="submit"{current}>{label}</button>"#
         )
-        .expect("HTML");
+        .expect("String");
     }
-    html.push_str("</div>");
+    html.push_str("</div></form>");
     if viewer.is_some() {
+        let open = if collections.is_empty() && search.is_empty() && query.before.is_none() {
+            " open"
+        } else {
+            ""
+        };
         write!(
             html,
-            r#"<section class="tor-public-panel collection-create"><h2>Новая подборка</h2>
-            <p class="ui-page-header__text">Подборка не открывает доступ к платным главам.</p>
-            <form class="auth-form" action="/collections" method="post">
-            <label>Название<input class="ui-input" name="title" required maxlength="160"></label>
-            <label>Видимость<select class="ui-select" name="visibility">
-            <option value="private">Личная</option><option value="public">Публичная</option></select></label>
-            <input type="hidden" name="request_key" value="{}">
-            <input type="hidden" name="csrf_token" value="{}">
-            <button class="ui-button ui-button--primary" type="submit">Создать</button></form></section>"#,
-            generate_session_token(),
+            r#"<details class="tor-public-panel collection-create"{open}><summary>+ Новая подборка</summary><form class="auth-form tor-collection-create-form" action="/collections" method="post"><label>Название<input class="ui-input" name="title" required maxlength="160"></label><label>Видимость<select class="ui-select" name="visibility"><option value="private">Личная</option><option value="public">Публичная</option></select></label><input type="hidden" name="request_key" value="{}"><input type="hidden" name="csrf_token" value="{}"><button class="ui-button ui-button--primary" type="submit">Создать</button><p class="tor-public-kicker">Подборка не открывает доступ к платным главам.</p></form></details>"#,
+            escape_html(&generate_session_token()),
             escape_html(&csrf)
         )
         .expect("HTML");
     } else {
-        html.push_str(
-            r#"<p><a class="ui-button ui-button--ghost" href="/login">Войти для создания</a></p>"#,
-        );
+        html.push_str(r#"<p><a class="ui-button ui-button--ghost" href="/login">Войти для создания</a></p>"#);
+    }
+    if collections.is_empty() {
+        let message = if search.is_empty() && query.before.is_none() {
+            "Подборок пока нет."
+        } else {
+            "Подборки не найдены."
+        };
+        write!(
+            html,
+            r#"<p class="ui-empty-state tor-collection-index-empty">{message}</p>"#
+        )
+        .expect("String");
+    } else {
+        html.push_str(r#"<div class="tor-collection-list tor-collection-cards">"#);
+        for card in collections.iter().take(50) {
+            let c = &card.collection;
+            let visibility = if c.visibility == "private" {
+                "Личная"
+            } else {
+                "Публичная"
+            };
+            let own = if viewer == Some(c.owner_user_id) {
+                " · Моя"
+            } else {
+                ""
+            };
+            write!(
+                html,
+                r#"<article class="tor-collection-tile tor-collection-card" data-collection-id="{}"><a class="tor-collection-card__art" href="/collections/{}" aria-label="Открыть подборку {}">"#,
+                c.id,
+                c.id,
+                escape_html(&c.title)
+            )
+            .expect("String");
+            if card.cover_book_ids.is_empty() {
+                html.push_str(r#"<span class="tor-collection-card__placeholder" aria-hidden="true">▤</span>"#);
+            } else {
+                for id in &card.cover_book_ids {
+                    html.push_str(r#"<div class="tor-collection-card__cover" aria-hidden="true">"#);
+                    html.push_str(&crate::pages::book_card_parts::mini_cover(*id, true));
+                    html.push_str("</div>");
+                }
+            }
+            write!(
+                html,
+                r#"</a><div class="tor-collection-card__body"><p class="tor-public-kicker">{visibility}{own} · Книг: {}</p><h2><a href="/collections/{}">{}</a></h2>"#,
+                card.visible_books,
+                c.id,
+                escape_html(&c.title)
+            )
+            .expect("String");
+            if !c.description.is_empty() {
+                write!(html, "<p>{}</p>", escape_html(&c.description)).expect("String");
+            }
+            html.push_str("</div></article>");
+        }
+        html.push_str("</div>");
+        if collections.len() > 50 {
+            write!(
+                html,
+                r#"<form class="tor-collection-pagination" action="/collections" method="get"><input type="hidden" name="q" value="{search_html}"><input type="hidden" name="scope" value="{scope}"><input type="hidden" name="before" value="{}"><button class="ui-button ui-button--ghost" type="submit">Следующие подборки</button></form>"#,
+                collections[49].collection.id
+            )
+            .expect("String");
+        }
     }
     let content = if viewer.is_some() {
         crate::pages::account_workspace(

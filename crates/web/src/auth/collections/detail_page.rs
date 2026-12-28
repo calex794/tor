@@ -84,7 +84,12 @@ pub(super) fn detail_html(
     }
     html.push_str("</div></section>");
     if data.viewer_is_owner {
-        html.push_str(r#"<details class="tor-public-panel tor-collection-manage" open><summary>Управление коллекцией</summary>"#);
+        let open = if q.is_empty() { "" } else { " open" };
+        write!(
+            html,
+            r#"<details class="tor-public-panel tor-collection-manage"{open}><summary>Управление коллекцией</summary>"#
+        )
+        .expect("HTML");
         let private_selected = if c.visibility == "private" {
             "selected"
         } else {

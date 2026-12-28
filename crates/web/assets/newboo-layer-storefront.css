@@ -63,3 +63,16 @@
 .layer-feedback__comment { border-top: 1px solid var(--border-color); padding: 12px 0; min-width: 0; }
 .layer-feedback__comment h3 { margin: 0 0 6px; overflow-wrap: anywhere; }
 .layer-feedback__comment p { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* PACKAGE-V2: readable covers, compact purchase rail, no checkout changes. */
+.tor-public-surface .layers-public-layout { grid-template-columns: minmax(0,1fr) minmax(250px,292px); gap: 14px; }
+.tor-public-surface .layer-panel { padding: 16px; box-shadow: none; }
+.tor-public-surface .layer-storefront-books { grid-template-columns: repeat(auto-fill,minmax(min(100%,138px),1fr)); gap: 10px; margin-top: 12px; }
+.tor-public-surface .layer-storefront-book { padding: 8px; background: var(--bg-surface); }
+.tor-public-surface .layer-storefront-book__title { font-size: 13px; line-height: 1.4; font-weight: 650; }
+.tor-public-surface .layer-offer__box { padding: 14px; min-height: 96px; }
+@media (max-width: 900px) { .tor-public-surface .layers-public-layout { grid-template-columns: minmax(0,1fr); } }
+@media (max-width: 640px) {
+  .tor-public-surface .layer-panel { padding: 12px; }
+  .tor-public-surface .layer-storefront-books { grid-template-columns: repeat(auto-fill,minmax(min(100%,120px),1fr)); gap: 8px; }
+}
