@@ -126,6 +126,7 @@ def seed(root: Path) -> None:
         "mail_feedback": [
             b'{"eventType":"Delivery"}', b"\x00", b"\x01",
             b"FZM:\x00", b"FZM:\x01", b"FZM:\x02",
+        ],
         "finance_commands": [
             b"\x00", b"\xff" * 64, bytes(range(128)),
             (2**63 - 1).to_bytes(8, "little", signed=True) * 3,
