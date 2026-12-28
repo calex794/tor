@@ -130,8 +130,6 @@ fn personalize_book_detail(
     let owner_actions = if is_owner {
         format!(
             "<nav class=\"book-owner-actions\" aria-label=\"Управление книгой\">\
-             <a class=\"ui-button ui-button--small\" href=\"/me/books/{book_id}/chapters/new\">Добавить главу</a>\
-             <a class=\"ui-button ui-button--ghost ui-button--small\" href=\"/me/books/{book_id}/chapters/import\">Импорт глав</a>\
              <a class=\"ui-button ui-button--ghost ui-button--small\" href=\"/me/books/{book_id}/description\">Аннотация</a>\
              <a class=\"ui-button ui-button--ghost ui-button--small\" href=\"/me/books/{book_id}/settings\">Свойства книги</a>\
              <a class=\"ui-button ui-button--ghost ui-button--small\" href=\"/me/books/{book_id}\">Управление книгой</a>\
@@ -140,9 +138,20 @@ fn personalize_book_detail(
     } else {
         String::new()
     };
+    let chapter_actions = if is_owner {
+        format!(
+            "<nav class=\"book-chapter-actions\" aria-label=\"Действия с главами\">\
+             <a class=\"ui-button ui-button--small\" href=\"/me/books/{book_id}/chapters/new\">Добавить главу</a>\
+             <a class=\"ui-button ui-button--ghost ui-button--small\" href=\"/me/books/{book_id}/chapters/import\">Импорт глав</a>\
+             </nav>"
+        )
+    } else {
+        String::new()
+    };
     let content = html
         .replace("<!--BOOK_FOLLOW_ACTION-->", follow)
-        .replace("<!--BOOK_OWNER_ACTIONS-->", &owner_actions);
+        .replace("<!--BOOK_OWNER_ACTIONS-->", &owner_actions)
+        .replace("<!--BOOK_OWNER_CHAPTER_ACTIONS-->", &chapter_actions);
 
     // Remove all owner-only per-chapter markers for guests and other users.
     // Do not put owner controls into an otherwise public cacheable page.
@@ -233,7 +242,7 @@ pub(super) async fn attach(
 mod tests {
     use super::*;
 
-    const DETAIL: &str = "<!--BOOK_FOLLOW_ACTION--><!--BOOK_OWNER_ACTIONS-->\
+    const DETAIL: &str = "<!--BOOK_FOLLOW_ACTION--><!--BOOK_OWNER_ACTIONS--><!--BOOK_OWNER_CHAPTER_ACTIONS-->\
          <ol><li>Бесплатная<!--BOOK_OWNER_EDIT:12--></li>\
          <li>Платная<!--BOOK_OWNER_EDIT:paid:13--></li></ol>";
 
