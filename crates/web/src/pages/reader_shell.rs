@@ -87,9 +87,20 @@ pub(super) fn navigation(previous: &str, next: &str, paid: bool) -> (String, Str
     )
 }
 
+/// Version the trusted ordinary layout before inserting request-local content.
+pub(super) fn site_template() -> &'static str {
+    static TEMPLATE: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+        versioned(
+            include_str!("../../templates/layout.html").to_owned(),
+            crate::release_version::git_sha(),
+        )
+    });
+    TEMPLATE.as_str()
+}
+
 // Only exact, server-owned asset attributes are rewritten. Keep ordinary links,
 // escaped chapter content and capability URLs byte-for-byte identical.
-pub(super) fn versioned(html: String, release: Option<&str>) -> String {
+fn versioned(html: String, release: Option<&str>) -> String {
     let Some(sha) = release else {
         return html;
     };
