@@ -70,3 +70,30 @@ pub(super) async fn send_default(
         .unwrap()
         .status()
 }
+
+/// Replay the same save through the native checkbox form, not the legacy selector.
+pub(super) async fn send_checkbox(
+    app: &Router,
+    book: i64,
+    session: &str,
+    csrf: &str,
+    command: &str,
+) -> StatusCode {
+    let form = format!(
+        "number=1&title=Paid&body=Paid%20chapter%20V2&access=paid&paid_price_pc=1&command_key={command}&csrf_token={csrf}"
+    );
+    app.clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!("/me/books/{book}/chapters"))
+                .method("POST")
+                .header(header::ORIGIN, ORIGIN)
+                .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+                .header(header::COOKIE, cookie(session, csrf))
+                .body(Body::from(form))
+                .unwrap(),
+        )
+        .await
+        .unwrap()
+        .status()
+}

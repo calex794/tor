@@ -321,9 +321,10 @@ async function inspectAuthorEditor(page, viewport, width, height, kind) {
           'chapter number and title must share one row');
         assert(bodyBox && bodyBox.y < 844, 'chapter text must start on first screen');
         assert(await form.locator('legend').count() === 0, 'redundant chapter panel headings returned');
-        const count = await form.locator('[data-author-chapter-count]').innerText();
-        assert(count.replace(/\s/g, '') === (await body.inputValue()).length + '/50000',
-          'chapter character counter is out of sync');
+        assert(await body.getAttribute('maxlength') === '50000',
+          'native chapter character limit missing');
+        assert((await form.locator('.author-editor__body-hint').innerText()).includes('50 000'),
+          'chapter character limit hint missing');
         const nav = page.locator('.author-editor-nav').first();
         if (await nav.count()) {
           const navBox = await nav.boundingBox();
@@ -771,6 +772,10 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       await page.getByRole('link', { name: 'Добавить главу' }).click();
       await page.waitForURL('**/chapters/new');
       const chapterNumber = page.getByLabel('Номер главы');
+      assert(await page.getByRole('checkbox', { name: 'Платная глава' }).isDisabled(),
+        viewport + ': paid publication must be visibly unavailable for a draft book');
+      assert(await page.getByText('Платные главы доступны после публикации книги.').isVisible(),
+        viewport + ': unavailable paid publication reason missing');
       assert(await chapterNumber.inputValue() === '1',
         viewport + ': first auto-number preview must be 1');
       assert(await chapterNumber.getAttribute('readonly') !== null,

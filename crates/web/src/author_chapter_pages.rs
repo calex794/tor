@@ -168,22 +168,38 @@ pub fn new_chapter(
     is_public: bool,
     next_number: i32,
 ) -> Html<String> {
-    // No paid-control is presented unless the private S3 writer and
-    // owner-only publishing flow are explicitly enabled for this book.
+    // The checkbox remains visible when protected publication is unavailable.
+    // Only an enabled publisher may expose a successful paid submission.
     let access_fields = if paid_enabled {
-        r#"<div class="author-editor__field"><label for="chapter-access">Доступ к главе</label>
-        <select class="ui-select" id="chapter-access" name="access">
-          <option value="free">Бесплатная</option>
-          <option value="paid">Платная</option>
-          <!--DEFAULT_PAID_PRICE_OPTION-->
-        </select></div>
-        <div class="author-editor__field"><label for="chapter-price">Цена (PC)</label>
-        <input class="ui-input" id="chapter-price" name="price_pc" type="text" inputmode="decimal" pattern="[0-9]+([.,][0-9]{1,2})?" maxlength="20" value="0" required>
-        <!--DEFAULT_PAID_PRICE_FIELD-->
-        <p>Платная глава сначала шифруется и проверяется в закрытом хранилище. При отложенном выпуске она остаётся недоступной до слота расписания книги.</p></div>"#
+        r#"<div class="author-editor__paid-controls is-wide">
+          <label class="author-editor__check"><input id="chapter-paid" type="checkbox" name="access" value="paid" data-chapter-paid-toggle><strong>Платная глава</strong></label>
+          <div class="author-editor__field author-editor__price-active">
+            <label for="chapter-price">Цена (PC)</label>
+            <input class="ui-input" id="chapter-price" name="paid_price_pc" type="text" inputmode="decimal" pattern="[0-9]+([.,][0-9]{1,2})?" maxlength="20" data-chapter-price value="0">
+          </div>
+          <div class="author-editor__field author-editor__price-inactive">
+            <label for="chapter-price-inactive">Цена (PC)</label>
+            <input class="ui-input" id="chapter-price-inactive" type="text" placeholder="—" disabled>
+          </div>
+        </div>"#.to_owned()
     } else {
-        r#"<input type="hidden" name="access" value="free">
-        <input type="hidden" name="price_amount" value="0">"#
+        let reason = if is_public {
+            "Платная публикация временно недоступна."
+        } else {
+            "Платные главы доступны после публикации книги."
+        };
+        format!(
+            r#"<div class="author-editor__paid-controls is-wide">
+              <label class="author-editor__check"><input id="chapter-paid" type="checkbox" disabled aria-describedby="chapter-paid-unavailable"><strong>Платная глава</strong></label>
+              <div class="author-editor__field">
+                <label for="chapter-price-inactive">Цена (PC)</label>
+                <input class="ui-input" id="chapter-price-inactive" type="text" placeholder="—" disabled>
+              </div>
+              <p class="author-editor__hint" id="chapter-paid-unavailable">{reason}</p>
+            </div>
+            <input type="hidden" name="access" value="free">
+            <input type="hidden" name="price_amount" value="0">"#
+        )
     };
     let illustrated_link = if paid_enabled {
         format!(
@@ -201,23 +217,21 @@ pub fn new_chapter(
         .replace("<!--CSRF_TOKEN-->", &escape_html(csrf))
         .replace("<!--COMMAND_KEY-->", &escape_html(command_key))
         .replace("<!--NEXT_NUMBER-->", &next_number.to_string())
-        .replace("<!--CHAPTER_ACCESS-->", access_fields)
+        .replace("<!--CHAPTER_ACCESS-->", &access_fields)
         .replace(
             "<!--SCHEDULE_OPTION-->",
             if is_public {
                 r#"<div class="author-editor__field is-wide"><label class="author-editor__check"><input type="checkbox" name="is_delayed_publication" value="1">
                    <strong>Отложенная публикация</strong></label>
+                   <details class="author-workspace__more"><summary>Условия отложенной публикации</summary>
                    <p class="account-profile__hint">Для бесплатной главы после сохранения назначьте UTC-время.
                    Для платной главы заранее включите расписание книги:
-                   шифрованная версия будет открыта только в ближайший слот.</p></div>"#
+                   шифрованная версия будет открыта только в ближайший слот.</p></details></div>"#
             } else {
                 ""
             },
         )
-        .replace(
-            "<!--CHAPTER_HEADING-->",
-            if paid_enabled { "Новая глава" } else { "Новая бесплатная глава" },
-        )
+        .replace("<!--CHAPTER_HEADING-->", "Новая глава")
         .replace(
             "<!--CHAPTER_INFO-->",
             if is_public {
@@ -231,7 +245,7 @@ pub fn new_chapter(
     layout("Добавить главу", "Публикация главы автором", &html)
 }
 
-/// The default is an explicit paid choice, not a change to the free selection.
+/// Prefill the displayed PC price; only the paid checkbox selects paid access.
 pub fn new_chapter_with_price(
     book_id: i64,
     csrf: &str,
@@ -249,25 +263,15 @@ pub fn new_chapter_with_price(
         is_public,
         next_number,
     );
-    let price_pc = crate::pc_amount::amount(price_minor);
-    let (option, field) = if paid_enabled && price_minor > 0 {
-        (
-            format!(
-                r#"<option value="paid_default">Платная по настройке ({price_pc} PC)</option>"#
-            ),
-            format!(
-                r#"<input type="hidden" name="default_price_amount" value="{price_minor}">
-                <p>Для варианта «Платная по настройке» оставьте 0 в поле собственной цены. Выбранная цена — {price_pc} PC</p>"#
-            ),
-        )
+    if paid_enabled && price_minor > 0 {
+        let price_pc = crate::pc_amount::amount(price_minor);
+        Html(html.0.replace(
+            r#"data-chapter-price value="0""#,
+            &format!(r#"data-chapter-price value="{price_pc}""#),
+        ))
     } else {
-        (String::new(), String::new())
-    };
-    Html(
-        html.0
-            .replace("<!--DEFAULT_PAID_PRICE_OPTION-->", &option)
-            .replace("<!--DEFAULT_PAID_PRICE_FIELD-->", &field),
-    )
+        html
+    }
 }
 
 /// Initial end-to-end paid author scenario: one image at the end of the

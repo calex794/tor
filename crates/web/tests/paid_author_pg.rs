@@ -237,8 +237,9 @@ async fn paid_author_post_creates_only_verified_v2_and_replays_without_second_re
     )
     .await;
     assert_eq!(status, StatusCode::OK);
-    assert!(!page.contains("<option value=\"paid\">"));
-    assert!(!page.contains("paid_default"));
+    assert!(page.contains("Платная публикация временно недоступна."));
+    assert!(page.contains("id=\"chapter-paid\" type=\"checkbox\" disabled"));
+    assert!(!page.contains("name=\"paid_price_pc\""));
 
     let author = PgPaidAuthorPublisher::new(
         catalog.clone(),
@@ -265,8 +266,8 @@ async fn paid_author_post_creates_only_verified_v2_and_replays_without_second_re
     )
     .await;
     assert_eq!(status, StatusCode::OK);
-    assert!(page.contains("<option value=\"paid\">"));
-    assert!(page.contains("<option value=\"paid_default\">Платная по настройке (1 PC)</option>"));
+    assert!(page.contains("type=\"checkbox\" name=\"access\" value=\"paid\""));
+    assert!(page.contains("data-chapter-price value=\"1\""));
     assert_eq!(
         send(&app, book, &owner_session, &csrf, &command, false, "Paid").await,
         StatusCode::FORBIDDEN
@@ -280,6 +281,11 @@ async fn paid_author_post_creates_only_verified_v2_and_replays_without_second_re
         StatusCode::SEE_OTHER
     );
     price_default::configure(&authoring, owner, &owner_session, 1, 200).await;
+    assert_eq!(
+        price_default::send_checkbox(&app, book, &owner_session, &csrf, &command).await,
+        StatusCode::SEE_OTHER,
+        "checkbox replay uses the price displayed when the form was opened"
+    );
     assert_eq!(
         send(&app, book, &owner_session, &csrf, &command, true, "Paid").await,
         StatusCode::SEE_OTHER,

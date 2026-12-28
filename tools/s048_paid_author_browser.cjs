@@ -44,6 +44,23 @@ function cookies(session) {
         assert(!(await stranger.content()).includes(previous),
           device + ': public book page contains paid plaintext');
         const page = await context.newPage();
+        const newChapter = await page.goto(origin + '/me/books/' + book + '/chapters/new');
+        assert.equal(newChapter.status(), 200, device + ': paid new chapter unavailable');
+        const paid = page.getByRole('checkbox', { name: 'Платная глава' });
+        const price = page.locator('#chapter-price');
+        const inactivePrice = page.locator('#chapter-price-inactive');
+        assert(await paid.isEnabled() && !await paid.isChecked(), device + ': paid checkbox must default to free');
+        assert(!await price.isVisible() && await inactivePrice.isDisabled(),
+          device + ': free selection must not expose editable price');
+        const displayedPrice = await price.inputValue();
+        assert(displayedPrice === '2', device + ': configured default price not prefilled');
+        await paid.check();
+        assert(await price.isVisible() && await price.isEnabled(), device + ': paid price not editable');
+        await price.fill('3,25');
+        await paid.uncheck();
+        assert(!await price.isVisible(), device + ': unchecked price remained editable');
+        await paid.check();
+        assert.equal(await price.inputValue(), '3,25', device + ': toggling lost custom price');
         const response = await page.goto(bookPage);
         assert.equal(response.status(), 200, device + ': owner book page unavailable');
         assert.equal(await page.locator(editSelector).count(), 1,
