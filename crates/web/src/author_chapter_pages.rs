@@ -387,7 +387,7 @@ fn edit_chapter_mode(
         .replace(
             "<!--EDIT_EYEBROW-->",
             if published {
-                "Опубликованная глава"
+                "Опубликовано"
             } else {
                 "Черновик"
             },
