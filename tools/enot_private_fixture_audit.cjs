@@ -26,7 +26,13 @@ module.exports = async function fixtureAudit(context, base, out, name, width, he
   try {
     try {
       assert.equal((await page.goto(base+'/collections')).status(),200);
-      const form = page.locator('form[action="/collections"][method="post"]');
+      const creation = page.locator('details.collection-create');
+      assert.equal(await creation.count(),1,'collection creation disclosure missing');
+      if (!(await creation.evaluate(node=>node.open))) {
+        await creation.locator('summary').click();
+      }
+      assert.ok(await creation.evaluate(node=>node.open),'creation disclosure did not open');
+      const form = creation.locator('form[action="/collections"][method="post"]');
       await form.locator('[name=title]').fill('Подборка для визуального осмотра '+name);
       await form.locator('[name=visibility]').selectOption('private');
       await Promise.all([page.waitForURL(/\/collections\/[1-9][0-9]*$/),
@@ -39,6 +45,10 @@ module.exports = async function fixtureAudit(context, base, out, name, width, he
         check:async label => {
           const manage=page.locator('.tor-collection-manage');
           assert.ok(await manage.isVisible(),label+': owner management missing');
+          if (!(await manage.evaluate(node=>node.open))) {
+            await manage.locator('summary').click();
+          }
+          assert.ok(await manage.evaluate(node=>node.open),label+': management disclosure did not open');
           // A grid item blockifies inline-flex to flex. Closed details also
           // hide the delete control; require shared classes on all actions
           // and inspect computed geometry only on the visible buttons.
