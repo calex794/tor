@@ -180,7 +180,8 @@ class ManagedPitr(unittest.TestCase):
                 remote.assert_not_called()
 
     def test_failed_health_invalidates_last_success(self):
-        with patch.object(pitr.os, "geteuid", return_value=0), \
+        with patch.object(pitr.os, "umask"), \
+             patch.object(pitr.os, "geteuid", return_value=0), \
              patch.dict(pitr.os.environ, {}, clear=True), \
              patch.object(pitr.sys, "argv", ["managed-pitr.py", "health"]), \
              patch.object(pitr.time, "time", return_value=NOW), \
