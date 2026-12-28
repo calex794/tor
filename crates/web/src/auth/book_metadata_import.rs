@@ -77,9 +77,21 @@ pub(super) async fn preview(
         Ok(permit) => permit,
         Err(status) => return deny(status),
     };
+    match state
+        .authoring
+        .registration_source_exists(&book.canonical_url())
+        .await
+    {
+        Ok(true) => return deny(StatusCode::CONFLICT),
+        Ok(false) => {}
+        Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
+    }
     let page = match fetch::load(book).await {
         Ok(page) => page,
-        Err(status) => return deny(status),
+        Err(status) => {
+            tracing::warn!(book_url = %book.canonical_url(), status = %status, "Rulate metadata fetch failed");
+            return deny(status);
+        }
     };
     // Retain admission during blocking work even if the browser disconnects.
     let parsed = tokio::task::spawn_blocking(move || {
@@ -87,8 +99,16 @@ pub(super) async fn preview(
         parse_rulate_card(book, &page)
     })
     .await;
-    let Ok(Ok(data)) = parsed else {
-        return deny(StatusCode::BAD_GATEWAY);
+    let data = match parsed {
+        Ok(Ok(data)) => data,
+        Ok(Err(error)) => {
+            tracing::warn!(book_url = %book.canonical_url(), ?error, "Rulate metadata card parse failed");
+            return deny(StatusCode::BAD_GATEWAY);
+        }
+        Err(error) => {
+            tracing::warn!(book_url = %book.canonical_url(), ?error, "Rulate metadata parse task failed");
+            return deny(StatusCode::BAD_GATEWAY);
+        }
     };
     private_response(
         Json(serde_json::json!({

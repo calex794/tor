@@ -159,6 +159,7 @@
   panel.hidden = false;
   let generation = 0;
   let pending;
+  let appliedSource;
   const setField = (control, value) => {
     control.value = value;
     control.dispatchEvent(new Event('input', { bubbles: true }));
@@ -255,14 +256,34 @@
     group.append(apply);
     candidates.append(group);
   };
+  // alternateName is not language-tagged. Recognize conservative script
+  // candidates; preserve uncertain names in the generic alternative slot.
+  const offerAlternate = value => {
+    if (typeof value !== 'string' || !value.trim()) return;
+    const letters = Array.from(value).filter(ch => /\p{L}/u.test(ch));
+    const language = field('original_language')?.value;
+    if (letters.length && letters.every(ch => /[A-Za-z]/.test(ch))) {
+      offer('alt_title_1', value, 'Английское название');
+    } else if (letters.length && (
+      (language === 'zh' && letters.every(ch => /\p{Script=Han}/u.test(ch))) ||
+      (language === 'ja' && letters.every(ch => /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(ch))) ||
+      (language === 'ko' && letters.every(ch => /[\p{Script=Han}\p{Script=Hangul}]/u.test(ch)))
+    )) {
+      offer('original_title', value, 'Оригинальное название');
+    } else {
+      offer('alt_title_2', value, 'Дополнительное название');
+    }
+  };
   const applyPreview = data => {
     if (!data || typeof data.title !== 'string' || !data.title.trim()
       || !/^https:\/\/tl\.rulate\.ru\/book\/[1-9][0-9]*$/.test(data.translation_url)) {
       throw new Error('invalid preview');
     }
+    if (appliedSource && appliedSource !== data.translation_url) {
+      return false;
+    }
     offer('title', data.title, 'Название');
-    // alternateName does not identify a language. Use the generic title field.
-    offer('alt_title_2', data.alternate_title, 'Дополнительное название');
+    offerAlternate(data.alternate_title);
     offer('description', data.description, 'Описание');
     taxonomy('genres', data.genres, 'Жанры');
     taxonomy('tags', data.tags, 'Теги');
@@ -280,6 +301,8 @@
     if (!data.html_taxonomy_available) {
       paragraph(candidates, 'Блок жанров, тегов и фэндомов недоступен. Проверьте значения вручную.');
     }
+    appliedSource = data.translation_url;
+    return true;
   };
   url.addEventListener('input', () => {
     generation++;
@@ -287,8 +310,12 @@
     pending = undefined;
     button.disabled = false;
     candidates.replaceChildren();
-    status.textContent = '';
+    status.textContent = appliedSource && url.value.trim()
+      ? 'В форме сохранены данные предыдущего импорта. Для другой книги откройте новую форму.' : '';
   });
+  const showError = message => {
+    status.textContent = message + (appliedSource ? ' В форме сохранены данные предыдущего импорта.' : '');
+  };
   const load = async () => {
     const value = url.value.trim();
     if (!value) {
@@ -309,19 +336,26 @@
       });
       if (current !== generation) return;
       if (!response.ok) {
-        status.textContent = response.status === 400 ? 'Нужна ссылка на карточку книги Rulate.'
+        showError(response.status === 400 ? 'Нужна ссылка на карточку книги Rulate.'
           : response.status === 429 ? 'Слишком много запросов. Попробуйте позже.'
-          : response.status === 401 || response.status === 403 ? 'Обновите страницу и войдите в аккаунт.'
-          : 'Импорт сейчас недоступен. Книгу можно создать вручную.';
+          : response.status === 401 || response.status === 403 ? 'Обновите страницу и проверьте право создания книг.'
+          : response.status === 409 ? 'Эта книга уже зарегистрирована в TOR.'
+          : response.status === 404 ? 'Карточка книги или сервис импорта недоступны.'
+          : response.status === 502 ? 'Не удалось получить или распознать карточку Rulate.'
+          : response.status === 503 ? 'Сервис импорта временно недоступен.'
+          : 'Импорт сейчас недоступен. Книгу можно создать вручную.');
         return;
       }
       const data = await response.json();
       if (current !== generation) return;
-      applyPreview(data);
+      if (!applyPreview(data)) {
+        showError('Другая книга не импортирована. Откройте новую форму создания книги.');
+        return;
+      }
       status.textContent = 'Данные получены. Проверьте форму и выбранные значения.';
     } catch (error) {
       if (current === generation) {
-        status.textContent = 'Импорт сейчас недоступен. Книгу можно создать вручную.';
+        showError('Не удалось получить ответ сервиса импорта. Книгу можно создать вручную.');
       }
     } finally {
       if (current === generation) {
