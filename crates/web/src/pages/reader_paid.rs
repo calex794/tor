@@ -16,10 +16,7 @@ fn paid_book_toc(edition: &ReadablePurchase, toc: &MixedBookToc) -> String {
     let mut entries = String::new();
     for chapter in &toc.chapters {
         let title = escape_html(&chapter.title);
-        let label = format!(
-            "<span class=\"reader-paid__toc-title\">Глава {}. {title}</span>",
-            chapter.chapter_no
-        );
+        let label = format!("<span class=\"reader-paid__toc-title\">{title}</span>");
         let position_attributes = format!(
             "data-toc-id=\"{}\" data-toc-no=\"{}\"",
             chapter.chapter_id, chapter.chapter_no
@@ -171,7 +168,7 @@ pub fn paid_reader_shell(
     // scoped S3 links, DEKs or a client-supplied title in this HTML shell.
     let book = escape_html(&edition.book_title);
     let chapter = escape_html(&edition.chapter_title);
-    let chapter_label = format!("Глава {}. {chapter}", edition.chapter_no);
+    let chapter_label = chapter;
     let (top_nav, bottom_nav) = paid_chapter_nav(edition, toc);
     let body = format!(
         r#"<section class="section reader-page reader-private reader-paid" data-paid-chapter-reader
@@ -279,6 +276,8 @@ mod tests {
         let html = paid_book_toc(&edition, &toc);
         assert!(html.contains("data-paid-toc-modal"));
         assert!(html.contains("data-paid-toc-close"));
+        assert!(html.contains("class=\"reader-paid__toc-title\">Current</span>"));
+        assert!(!html.contains("Глава 2. Current"));
         assert!(html.contains("data-paid-toc-scroll"));
         assert!(html.contains("data-toc-id=\"23\""));
         assert!(html.contains("aria-current=\"page\""));
@@ -410,7 +409,8 @@ mod tests {
         assert!(body.contains("data-reader-width"));
         assert!(body.contains("data-reader-theme=\"sepia\""));
         assert!(!body.contains("data-reader-toc-url"));
-        assert!(body.contains("Глава 2. Вторая &quot;глава&quot;"));
+        assert!(body.contains(">Вторая &quot;глава&quot;</h1>"));
+        assert!(!body.contains("Глава 2. Вторая &quot;глава&quot;"));
         assert!(body.contains("Книга &lt;script&gt;опасно&lt;/script&gt;"));
         assert!(!body.contains("<script>опасно</script>"));
         assert!(!body.contains("Оплаченная книга"));
