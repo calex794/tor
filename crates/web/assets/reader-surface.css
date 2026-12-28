@@ -470,15 +470,15 @@
   }
   .reader-standalone .reader-end-actions > .reader-complete:has(> form[hidden]) { display: none; }
   .reader-standalone .reader-end-actions .reader-actions > .reader-page__thanks {
-    grid-area: 1 / 2;
-    justify-self: center;
+    grid-area: 1 / 1;
+    justify-self: start;
     max-width: 100%;
     z-index: auto;
   }
-  .reader-standalone .reader-end-actions:not(:has(> .reader-complete:not(:has(> form[hidden]))))
-    .reader-actions > .reader-page__thanks {
-    grid-area: 1 / 1;
-    justify-self: start;
+  .reader-standalone .reader-end-actions > .reader-complete:not(:has(> form[hidden]))
+    + .reader-actions > .reader-page__thanks {
+    grid-column: 2;
+    justify-self: center;
   }
   .reader-standalone .reader-end-actions .reader-actions > .reader-issues {
     grid-area: 1 / 3;

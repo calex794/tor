@@ -91,13 +91,23 @@ module.exports = async function inspectReader(page, mode) {
             actions.right > rect.right + 1
           ));
           const row = document.querySelector('.reader-end-actions');
-          const finish = row?.querySelector('.reader-finish');
+          const completion = document.querySelector('.reader-complete');
+          const finish = completion?.querySelector('.reader-finish');
           const thanks = row?.querySelector('.reader-page__thanks :is(a, button)');
           const report = row?.querySelector('.reader-issues > summary');
           const visible = el => el && el.getClientRects().length > 0;
           const sameRow = (a, b) => Math.abs(a.getBoundingClientRect().top - b.getBoundingClientRect().top) <= 1;
-          const badEndActions = desktop && visible(finish) && visible(thanks) && visible(report) &&
-            !report.parentElement.open && (!sameRow(finish, thanks) || !sameRow(finish, report));
+          // With a next chapter the completion form is hidden. "Thanks"
+          // must take the vacant left edge, including when no form exists.
+          const badEndActions = desktop && !!row && (
+            (completion && completion.parentElement !== row) ||
+            !visible(thanks) || !visible(report) ||
+            (!visible(completion) && Math.abs(thanks.getBoundingClientRect().left - frame.left) > 1) ||
+            (visible(finish) && (!sameRow(finish, thanks) ||
+              finish.getBoundingClientRect().right > thanks.getBoundingClientRect().left)) ||
+            (!report.parentElement.open && (!sameRow(thanks, report) ||
+              thanks.getBoundingClientRect().right > report.getBoundingClientRect().left))
+          );
           const groups = [
             '[data-reader-nav="top"]', '.chapter-content', '.reader-page__thanks', '.reader-issues',
             '[data-reader-nav="bottom"]', '[data-chapter-comments], #paid-chapter-comments',
@@ -107,7 +117,7 @@ module.exports = async function inspectReader(page, mode) {
             ordered.every((el, i) => !i ||
               !!(ordered[i - 1].compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING));
           return {
-            sequence,
+            sequence, endRows: all('.reader-end-actions').length,
             overflow: Math.max(0, root.scrollWidth - root.clientWidth),
             toolbar: all('.reader-topbar').length,
             settings: all('[aria-label="Настройки чтения"][aria-expanded]').length,
@@ -140,6 +150,7 @@ module.exports = async function inspectReader(page, mode) {
           };
         });
         const label = [mode, theme, width, JSON.stringify(result)].join(' ');
+        if (mode === 'account') assert.equal(result.endRows, 1, label);
         assert(result.sequence && result.overflow === 0 && result.toolbar === 1 && result.settings === 1 &&
           !result.brokenNav && !result.badBar && !result.badEndActions && !result.nativeControls && !result.duplicated &&
           !result.badComposer && !result.empty && !result.framed, label);
