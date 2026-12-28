@@ -2,10 +2,7 @@
 //! Historical source_identity is immutable; chapter, purchase and access rights
 //! never change when an active Book member updates these URLs.
 use super::PgAuthoring;
-use crate::services::{
-    authoring::AuthorError,
-    book_registration::edited_link_claims,
-};
+use crate::services::{authoring::AuthorError, book_registration::edited_link_claims};
 use sqlx::Row;
 
 pub struct ManagedBookSourceLinks {
