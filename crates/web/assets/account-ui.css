@@ -580,6 +580,11 @@
 
 /* Creator subscriptions share the private account workspace. */
 .creator-follow-workspace { min-width:0; overflow-wrap:anywhere; }
+/* The selected workspace navigation already supplies the visible page label. */
+.creator-follow-workspace__heading {
+  position:absolute; width:1px; height:1px; padding:0; margin:0;
+  overflow:hidden; clip-path:inset(50%); white-space:nowrap; border:0;
+}
 .creator-follow-list { list-style:none; margin:0; padding:0; display:grid; gap:var(--tor-space-3); grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr)); }
 .creator-follow-card { min-width:0; margin:0; display:grid; gap:var(--tor-space-2); align-content:start; }
 .creator-follow-card h2,.creator-follow-card p { margin:0; }
