@@ -317,9 +317,9 @@ async function inspect(page, name, where) {
         name + ': paid content leaked into public TOC');
       assert(await page.locator('[data-free-toc-modal][role="dialog"]').isVisible(),
         name + ': centered TOC modal was not shown');
-      assert.equal(await page.locator('[data-free-toc-list] [aria-current="page"]').textContent(),
+      assert(await page.locator('[data-free-toc-list] [aria-current="page"]').textContent() ===
         await page.locator('#reader-title').textContent(), name + ': TOC changed the authored title');
-      assert.equal(await page.locator('[data-free-toc-status]').textContent(), '',
+      assert(await page.locator('[data-free-toc-status]').textContent() === '',
         name + ': technical row count must not remain after loading');
       const tocViewport = page.viewportSize();
       for (const checkWidth of (name === 'mobile' ? [320, 390] : [1440])) {

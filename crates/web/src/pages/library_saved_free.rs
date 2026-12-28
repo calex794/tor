@@ -317,12 +317,13 @@ pub(crate) fn saved_free_reader_with_transport(
         ""
     };
     let title = escape_html(&chapter.chapter_title);
+    let book = escape_html(&chapter.book_title);
     let toc_markup = toc.map_or_else(String::new, |(page, paid, before, after)| {
         archive_toc_markup(chapter, page, paid, before, after)
     });
     let content = format!(
         "<section class=\"section reader-page\" data-free-reader><div class=\"container\">\
-         <p class=\"eyebrow\">Сохранённая редакция {}</p>{toc_markup}\
+         <p class=\"eyebrow\">{book} · Сохранённая редакция {}</p>{toc_markup}\
          <h1>{title}</h1>\
          <p>Текст закреплён в личной библиотеке. Текущая версия книги может отличаться.</p>{resume}\
          <article class=\"reader-content\" {progress_attributes}>{body}</article>\
@@ -386,7 +387,7 @@ mod tests {
         };
         let saved = SavedFreeChapter {
             book_id: 123,
-            book_title: "Book".into(),
+            book_title: "Book <A>".into(),
             chapter_id: 38,
             chapter_no: 1805,
             chapter_title: "<unsafe> & original".into(),
@@ -424,6 +425,7 @@ mod tests {
         assert!(html.contains("data-archive-toc-id=\"38\""));
         assert!(html.contains("data-archive-toc-no=\"1805\""));
         assert!(html.contains("class=\"archive-toc__title\">&lt;unsafe&gt; &amp; original</span>"));
+        assert!(html.contains("Book &lt;A&gt; · Сохранённая редакция 1"));
         assert!(html.contains("<h1>&lt;unsafe&gt; &amp; original</h1>"));
         assert!(!html.contains("Глава 1805."));
         assert!(html.contains("href=\"/me/library/saved/38\" aria-current=\"page\""));
