@@ -75,9 +75,10 @@ every route has passed this revision.
   book properties and administration: shared component density, controls,
   cover sizing and responsive layout. Keep live routes, forms, CSRF and
   authorization intact.
-- Book V14 and reader TOC have independent candidates already open;
-  do not duplicate their patches here. Home/catalogue/search and other
-  previously integrated surfaces still require final viewport comparison.
+- Book V14 and reader TOC are included in this consolidated candidate.
+  The compact direct-purchase TOC must not alter Layer/archive layout.
+  Home/catalogue/search and other previously integrated surfaces still
+  require final viewport comparison.
 
 Acceptance requires the existing PostgreSQL/route checks and browser
 visual pass on the combined head; do not mark historical screenshots

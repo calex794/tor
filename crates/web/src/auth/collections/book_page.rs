@@ -174,7 +174,8 @@ pub(super) async fn general(
         r#"<form class="tor-collection-toolbar" action="/collections" method="get"><label class="tor-collection-search">Поиск по названию<input class="ui-input" type="search" name="q" value="{search_html}" maxlength="160" placeholder="Название подборки"></label><button class="ui-button ui-button--primary" name="scope" value="{scope}" type="submit">Найти</button><div class="tor-collection-scopes" role="group" aria-label="Раздел подборок">"#
     )
     .expect("String");
-    for (value, label) in [("all", "Все подборки"), ("mine", "Мои подборки")] {
+    for (value, label) in [("all", "Все подборки"), ("mine", "Мои подборки")]
+    {
         if value == "mine" && viewer.is_none() {
             continue;
         }
@@ -204,7 +205,9 @@ pub(super) async fn general(
         )
         .expect("HTML");
     } else {
-        html.push_str(r#"<p><a class="ui-button ui-button--ghost" href="/login">Войти для создания</a></p>"#);
+        html.push_str(
+            r#"<p><a class="ui-button ui-button--ghost" href="/login">Войти для создания</a></p>"#,
+        );
     }
     if collections.is_empty() {
         let message = if search.is_empty() && query.before.is_none() {
@@ -240,7 +243,9 @@ pub(super) async fn general(
             )
             .expect("String");
             if card.cover_book_ids.is_empty() {
-                html.push_str(r#"<span class="tor-collection-card__placeholder" aria-hidden="true">▤</span>"#);
+                html.push_str(
+                    r#"<span class="tor-collection-card__placeholder" aria-hidden="true">▤</span>"#,
+                );
             } else {
                 for id in &card.cover_book_ids {
                     html.push_str(r#"<div class="tor-collection-card__cover" aria-hidden="true">"#);

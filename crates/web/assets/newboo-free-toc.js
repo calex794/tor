@@ -44,9 +44,7 @@
     if (entry.chapter_id === currentId) {
       row.classList.add("reader-free-toc__row--current");
       node.setAttribute("aria-current", "page");
-      const badge = document.createElement("small");
-      badge.textContent = "Читается";
-      row.append(node, badge);
+      row.append(node);
     } else {
       node.href = "/reader/" + entry.chapter_id;
       const badge = document.createElement("small");
