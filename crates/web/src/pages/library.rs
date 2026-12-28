@@ -168,11 +168,11 @@ fn purchase_only_book_cards(
         );
         let navigation = if paid_reader_available {
             format!(
-                "<p><a href=\"/me/library/{}/saved\">Купленные главы</a></p>",
+                "<p><a href=\"/me/library/{}/saved\">Доступные главы</a></p>",
                 book.book_id
             )
         } else {
-            "<p>Купленные главы — чтение временно недоступно</p>".to_owned()
+            "<p>Главы — чтение временно недоступно</p>".to_owned()
         };
         let art = book_art(
             book.book_id,
@@ -190,14 +190,14 @@ fn purchase_only_book_cards(
         .next_cursor
         .map(|id| {
             format!(
-                "<p><a href=\"/me/library?purchased_after={id}\">Другие книги с покупками</a></p>"
+                "<p><a href=\"/me/library?purchased_after={id}\">Другие доступные книги</a></p>"
             )
         })
         .unwrap_or_default();
     format!(
-        "<section class=\"section\" aria-label=\"Книги с покупками\">\
-         <h2>Книги с покупками</h2>\
-         <p>Ваши оплаченные главы остаются в библиотеке независимо от закладок.</p>\
+        "<section class=\"section\" aria-label=\"Доступные книги\">\
+         <h2>Доступные книги</h2>\
+         <p>Доступ к главам сохраняется независимо от закладок.</p>\
          <p class=\"library-v10__page-count\">Показано на странице: {count}</p>\
          <div class=\"library-books-grid\">{cards}</div>{next}</section>"
     )
@@ -279,7 +279,7 @@ fn my_library_inner(
             "saved" => format!("<div class=\"library-pane\" id=\"saved-books\"><div class=\"library-pane-head\"><h2>Сохранённые книги</h2></div><div class=\"library-books-grid\">{saved_html}</div></div>"),
             "updates" => updates_html.to_owned(),
             "purchased" => if purchased_only_html.is_empty() {
-                "<div class=\"library-placeholder\"><h2>Книг с покупками пока нет</h2><p>Здесь появятся книги с доступными приобретёнными главами.</p></div>".to_owned()
+                "<div class=\"library-placeholder\"><h2>Здесь пока нет книг</h2><p>Здесь появятся книги с доступными вам главами.</p></div>".to_owned()
             } else {
                 purchased_only_html.to_owned()
             },
