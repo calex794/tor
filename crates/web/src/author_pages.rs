@@ -94,6 +94,15 @@ pub fn layers_index_for_owner(
 }
 
 pub fn new_book(csrf: &str, command_key: &str, teams: &[(i64, String)]) -> Html<String> {
+    new_book_with_guest_reading(csrf, command_key, teams, false)
+}
+
+pub(crate) fn new_book_with_guest_reading(
+    csrf: &str,
+    command_key: &str,
+    teams: &[(i64, String)],
+    guest_reading: bool,
+) -> Html<String> {
     let mut options = String::new();
     for (id, name) in teams {
         write!(
@@ -117,7 +126,7 @@ pub fn new_book(csrf: &str, command_key: &str, teams: &[(i64, String)]) -> Html<
         )
         .replace(
             "<!--GUEST_READING_FIELDS-->",
-            &guest_reading_fields(GuestReadingPolicy::default()),
+            &guest_fields(GuestReadingPolicy::default(), guest_reading, false),
         );
     layout("Создать книгу", "Новая книга в вашем кабинете.", &content)
 }
@@ -128,11 +137,6 @@ pub(crate) fn project_details_fields(details: &ProjectDetails) -> String {
         .replace("<!--PROJECT_VK_URL-->", &escape_html(vk_url))
         .replace("<!--PROJECT_TELEGRAM_URL-->", &escape_html(telegram_url))
         .replace("<!--PROJECT_COMMENT-->", &escape_html(comment))
-}
-
-/// New-book registration always remains in the open-only preparation mode.
-pub(crate) fn guest_reading_fields(policy: GuestReadingPolicy) -> String {
-    guest_fields(policy, false, false)
 }
 
 pub(crate) fn guest_reading_fields_for_policy(
@@ -229,6 +233,15 @@ mod tests {
         assert!(!html.contains("<!--ACCOUNT_NAVIGATION-->"));
         assert!(html.contains("<option value=\"7\">&lt;script&gt;</option>"));
         assert!(!html.contains("<!--TEAM_OPTIONS-->"));
+    }
+
+    #[test]
+    fn general_registration_enables_choice_but_defaults_to_open() {
+        let html = new_book_with_guest_reading("csrf", "command", &[], true).0;
+        assert!(html.contains("value=\"open\" selected"));
+        assert!(html.contains("value=\"login_preview\">"));
+        assert!(!html.contains("value=\"login_preview\" disabled"));
+        assert!(html.contains("value=\"20\" selected"));
     }
 
     #[test]

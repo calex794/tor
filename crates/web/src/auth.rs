@@ -458,6 +458,7 @@ fn router_inner(
 async fn create_book(
     State(state): State<AuthState>,
     headers: HeaderMap,
+    guest: Option<axum::Extension<crate::guest_reading_pilot::GuestReadingPilot>>,
     Form(form): Form<NewBookForm>,
 ) -> Response {
     if !state.cookies.same_origin(&headers)
@@ -480,6 +481,11 @@ async fn create_book(
     let Ok(request) = book_registration_http::request(actor, &form) else {
         return deny(StatusCode::BAD_REQUEST);
     };
+    if request.creation_settings.guest_reading.mode() != "open"
+        && !(state.free_content.is_some() && guest.is_some_and(|scope| scope.0.allows_creation()))
+    {
+        return deny(StatusCode::FORBIDDEN);
+    }
     let created = book_registration_http::submit(&state, &headers, actor, &form, &request).await;
     match created {
         Ok(id) => private_response(Redirect::to(&format!("/me/books/{id}")), &[]),

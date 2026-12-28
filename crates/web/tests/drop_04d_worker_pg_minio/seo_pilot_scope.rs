@@ -181,3 +181,56 @@ pub(super) async fn restore(f: &Fixture) {
     );
     println!("AUTH_READ_DB_SCOPE_PASS: exact validated scope, direct SQL denial, closed restore");
 }
+
+const GENERAL: &str = "books_guest_read_general_scope";
+const INSTALL_GENERAL: &str = include_str!("../../../../ops/auth-read-general-scope.sql");
+const CLOSE_GENERAL: &str = include_str!("../../../../ops/auth-read-general-close.sql");
+
+pub(super) async fn install_general(f: &Fixture) -> GuestReadingPilot {
+    assert!(GuestReadingPilot::prepare_general(&f.catalog, true)
+        .await
+        .unwrap()
+        .is_none());
+    // A name alone is not admission. Leave the closed fence in place.
+    ddl(
+        f,
+        &format!("ALTER TABLE public.books ADD CONSTRAINT {GENERAL} CHECK (TRUE)"),
+    );
+    assert!(GuestReadingPilot::prepare_general(&f.catalog, true)
+        .await
+        .is_err());
+    ddl(
+        f,
+        &format!("ALTER TABLE public.books DROP CONSTRAINT {GENERAL}"),
+    );
+    ddl(f, INSTALL_GENERAL);
+    denied(f).await;
+    assert!(GuestReadingPilot::prepare_general(&f.catalog, false)
+        .await
+        .is_err());
+    GuestReadingPilot::prepare_general(&f.catalog, true)
+        .await
+        .unwrap()
+        .unwrap()
+}
+
+pub(super) fn reject_early_general_close(f: &Fixture) {
+    rejected(f, MIGRATOR, CLOSE_GENERAL, CLOSED);
+    assert_eq!(
+        super::pg(
+            &f.url,
+            &format!("SELECT count(*) FROM pg_constraint WHERE conname='{GENERAL}'"),
+        ),
+        "1"
+    );
+}
+
+pub(super) async fn close_general(f: &Fixture) {
+    ddl(f, CLOSE_GENERAL);
+    assert!(GuestReadingPilot::prepare_general(&f.catalog, true)
+        .await
+        .unwrap()
+        .is_none());
+    denied(f).await;
+    println!("AUTH_READ_GENERAL_SCOPE_PASS: exact general scope, runtime admission, audited restore");
+}
