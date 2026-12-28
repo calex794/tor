@@ -55,7 +55,8 @@ function cookies(session) {
           device + ': owner settings action missing or duplicated');
         assert.equal(await stranger.locator(settingsSelector).count(), 0,
           device + ': reader received owner settings action');
-        await page.getByRole('link', { name: 'Вид читателя', exact: true }).click();
+        assert.equal(await page.getByRole('link', { name: 'Вид читателя', exact: true }).count(), 0);
+        await page.goto(bookPage + '?view=reader#chapters');
         assert.equal(await page.locator(editSelector).count(), 0,
           device + ': owner reader-mode exposes paid edit');
         assert.equal(await page.locator(settingsSelector).count(), 0,

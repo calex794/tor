@@ -643,3 +643,10 @@
 .me-home-achievements > summary:focus-visible { outline:2px solid var(--focus-ring-color); outline-offset:2px; }
 .me-home-achievements__stats { margin-inline-start:8px; color:var(--text-muted); }
 .me-home-achievements .achievement-grid { margin-top:var(--tor-space-2); grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr)); }
+
+/* Shared owner editor: keep both chapter-navigation controls compact. */
+.author-editor__book { margin: 0 0 4px; overflow-wrap: anywhere; }
+.author-editor-nav { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; align-items: stretch; gap: 8px; max-width: 420px; margin-block: 12px; }
+.author-editor-nav > .ui-button { min-width: 0; min-height: 44px; padding-inline: 8px; justify-content: center; }
+.author-editor-nav__arrow { display: flex; align-items: center; justify-content: center; min-height: 44px; font-size: 1.25rem; }
+.author-editor-nav__arrow[aria-disabled="true"] { color: var(--text-muted); }

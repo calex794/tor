@@ -72,7 +72,7 @@ pub(super) async fn verify_shared_owner_toc(
         let html = body_of(response).await;
         assert!(!html.contains("OWNER_TOC_"));
         assert!(!html.contains("Управление главами"));
-        assert!(!html.contains("Действия с группой глав"));
+        assert!(!html.contains("Групповые действия"));
         assert!(!html.contains("owner-toc-selection"));
         assert!(!html.contains("<!--BOOK_TOC_ITEMS_"));
     }
@@ -82,10 +82,10 @@ pub(super) async fn verify_shared_owner_toc(
     let html = body_of(response).await;
     assert!(html.contains("OWNER_TOC_DRAFT"));
     assert!(html.contains("OWNER_TOC_SCHEDULE"));
-    assert!(html.contains("Черновик (не виден читателям)"));
+    assert!(html.contains(">Черновик</span>"));
     assert!(html.contains("Отложена:"));
     assert!(html.contains("Управлять отложкой"));
-    assert!(html.contains("Действия с группой глав"));
+    assert!(html.contains("Групповые действия"));
     assert!(html.contains("owner-toc-selection"));
     assert!(html.contains(&format!(
         "value=\"{start}\" aria-label=\"Выбрать главу {start}\""
@@ -126,7 +126,7 @@ pub(super) async fn verify_shared_owner_toc(
     let preview = body_of(preview).await;
     assert!(!preview.contains("OWNER_TOC_"));
     assert!(!preview.contains("Управлять отложкой"));
-    assert!(!preview.contains("Действия с группой глав"));
+    assert!(!preview.contains("Групповые действия"));
     assert!(!preview.contains("owner-toc-selection"));
     assert!(preview.contains("Вернуться к управлению главами"));
     let next = format!("{path}?limit=1&after={}.{}", start, saved[0].chapter_id);

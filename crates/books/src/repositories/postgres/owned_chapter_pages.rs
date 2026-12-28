@@ -44,6 +44,68 @@ impl PgAuthoring {
         .map_err(|_| AuthorError::Unavailable)
     }
 
+    /// Immediate neighbors in the owner's canonical display order. A neighbor
+    /// that cannot be edited must not masquerade as the end of the book.
+    /// No text or new edit/read permission is returned.
+    pub async fn owned_editor_navigation(
+        &self,
+        actor: i64,
+        book: i64,
+        chapter: i64,
+        session_digest: &[u8; 32],
+        paid_editor: bool,
+    ) -> Result<(String, Option<i64>, Option<i64>, bool), AuthorError> {
+        sqlx::query_as(
+            "SELECT b.title,
+                    CASE WHEN prev.access_level='free' OR
+                         ($5 AND prev.access_level='paid' AND prev.visibility='public')
+                         THEN prev.id END,
+                    CASE WHEN nxt.access_level='free' OR
+                         ($5 AND nxt.access_level='paid' AND nxt.visibility='public')
+                         THEN nxt.id END,
+                    nxt.id IS NOT NULL
+             FROM books b
+             JOIN users u ON u.id=b.owner_user_id AND u.account_state='active'
+             JOIN sessions s ON s.user_id=u.id AND s.token_hash=$4
+                 AND s.revoked_at IS NULL AND s.expires_at>now()
+             JOIN chapters c ON c.book_id=b.id AND c.id=$3
+             LEFT JOIN LATERAL (
+                 SELECT n.id,n.access_level,n.visibility FROM chapters n
+                 WHERE n.book_id=b.id AND NOT n.is_deleted AND NOT n.admin_hold
+                   AND n.author_draft_archived_at IS NULL
+                   AND n.visibility IN ('draft','public')
+                   AND (COALESCE(n.display_order_key,n.chapter_no::BIGINT * 4294967296),n.id)
+                     < (COALESCE(c.display_order_key,c.chapter_no::BIGINT * 4294967296),c.id)
+                 ORDER BY COALESCE(n.display_order_key,n.chapter_no::BIGINT * 4294967296) DESC,n.id DESC
+                 LIMIT 1
+             ) prev ON true
+             LEFT JOIN LATERAL (
+                 SELECT n.id,n.access_level,n.visibility FROM chapters n
+                 WHERE n.book_id=b.id AND NOT n.is_deleted AND NOT n.admin_hold
+                   AND n.author_draft_archived_at IS NULL
+                   AND n.visibility IN ('draft','public')
+                   AND (COALESCE(n.display_order_key,n.chapter_no::BIGINT * 4294967296),n.id)
+                     > (COALESCE(c.display_order_key,c.chapter_no::BIGINT * 4294967296),c.id)
+                 ORDER BY COALESCE(n.display_order_key,n.chapter_no::BIGINT * 4294967296),n.id
+                 LIMIT 1
+             ) nxt ON true
+             WHERE b.id=$1 AND b.owner_user_id=$2
+               AND NOT b.is_deleted AND NOT b.admin_hold
+               AND NOT c.is_deleted AND NOT c.admin_hold
+               AND c.author_draft_archived_at IS NULL
+               AND c.visibility IN ('draft','public')",
+        )
+        .bind(book)
+        .bind(actor)
+        .bind(chapter)
+        .bind(session_digest.as_slice())
+        .bind(paid_editor)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|_| AuthorError::Unavailable)?
+        .ok_or(AuthorError::Missing)
+    }
+
     /// Suggest the next chapter number to the authenticated book owner.
     /// NEwBOO auto-numbers chapters; TOR keeps an editable numeric field but
     /// must not force an author to manually correct the default "1".

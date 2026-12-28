@@ -437,3 +437,30 @@
     });
   });
 })();
+
+// Only the existing owner edit form: warn before losing unsaved title or text.
+// Never store chapter contents, and never interfere with a valid form submit.
+document.addEventListener("DOMContentLoaded", function () {
+  const form = document.getElementById("author-edit-chapter-form");
+  if (!form) return;
+  const fields = [form.elements.namedItem("title"), form.elements.namedItem("body")];
+  if (fields.some(field => !field)) return;
+  const original = fields.map(field => field.value);
+  function warn(event) {
+    event.preventDefault();
+    event.returnValue = "";
+  }
+  function refresh() {
+    if (fields.some((field, index) => field.value !== original[index])) {
+      window.addEventListener("beforeunload", warn);
+    } else {
+      window.removeEventListener("beforeunload", warn);
+    }
+  }
+  form.addEventListener("input", refresh);
+  form.addEventListener("change", refresh);
+  form.addEventListener("submit", function () {
+    window.removeEventListener("beforeunload", warn);
+  });
+  window.addEventListener("pageshow", refresh);
+});

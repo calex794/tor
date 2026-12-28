@@ -844,7 +844,7 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       await page.waitForURL(base + '/me/books/' + bookId);
       assert(await page.getByText('Вторая глава опубликована').isVisible(),
         viewport + ': second saved chapter missing in author list');
-      assert(!(await page.content()).includes('Черновик (не виден читателям)'),
+      assert(await page.locator('.owner-toc-status').filter({ hasText: 'Черновик' }).count() === 0,
         viewport + ': saved free chapter must be released immediately');
       assert(await page.getByRole('link', { name: 'Выпустить главу' }).count() === 0,
         viewport + ': released free chapter still asks for confirmation');
@@ -861,6 +861,33 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       assert(href && /^\/reader\/\d+$/.test(href),
         viewport + ': released chapter reader link invalid');
       await inspect(page, viewport, 'second-public-toc');
+
+      // The shared editor uses actual neighbor identities; the final arrow
+      // only opens a blank creation form and does not create/publish anything.
+      await page.goto(base + firstEditHref);
+      const editorNav = page.locator('.author-editor-nav');
+      assert(await editorNav.count() === 2, viewport + ': editor navigation missing');
+      const nextEditor = editorNav.first().getByRole('link', { name: 'Следующая глава', exact: true });
+      const secondEditorHref = await nextEditor.getAttribute('href');
+      assert(secondEditorHref === href.replace('/reader/', '/me/books/' + bookId + '/chapters/') + '/edit',
+        viewport + ': next editor did not resolve the actual adjacent chapter');
+      await nextEditor.click();
+      await page.waitForURL(base + secondEditorHref);
+      await editorNav.last().getByRole('link', { name: 'Предыдущая глава', exact: true }).click();
+      await page.waitForURL(base + firstEditHref);
+      await editorNav.first().getByRole('link', { name: 'Следующая глава', exact: true }).click();
+      await page.waitForURL(base + secondEditorHref);
+      const createNext = editorNav.last().getByRole('link', { name: 'Создать следующую главу', exact: true });
+      await createNext.click();
+      await page.waitForURL(base + '/me/books/' + bookId + '/chapters/new');
+      assert(await page.getByLabel('Номер главы').inputValue() === '3',
+        viewport + ': final arrow did not open auto-numbered creation');
+      assert(await page.getByLabel('Название главы').inputValue() === '' &&
+        await page.getByLabel('Текст главы').inputValue() === '',
+        viewport + ': creation form was not blank');
+      await page.goto(base + '/books/' + bookId);
+      assert(await page.locator('#chapters .owner-toc-row').count() === 2,
+        viewport + ': navigation unexpectedly created a chapter');
       await inspectRealBookAppearances(page, viewport, bookId, href);
       await secondLink.click();
       await page.waitForURL(/\/reader\/\d+$/);

@@ -17,6 +17,7 @@ use tor_books::{
     services::authoring::{save_chapter, AuthorError, ChapterAccess, SaveChapterRequest},
 };
 mod chapter_import;
+mod editor_navigation;
 mod free_editor;
 mod new_chapter_page;
 mod paid_editor;
@@ -410,6 +411,7 @@ async fn edit_chapter(
     } else {
         crate::author_chapter_pages::edit_chapter(id, chapter_id, &chapter, &csrf, &command_key)
     };
+    let page = editor_navigation::decorate(&state, actor, id, chapter_id, &headers, page).await;
     private_response(page, &cookies)
 }
 /// Two tabs can open the same revision, but only one may save it.
