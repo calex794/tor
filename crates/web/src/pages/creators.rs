@@ -76,7 +76,8 @@ mod tests {
         let page = creator_follows(&[], None, "csrf").0;
         assert!(page.contains(r#"href="/me/creators" aria-current="page""#));
         assert!(page.contains("creator-follow-empty"));
-        assert!(page.contains(r#"<h1 class="creator-follow-workspace__heading">Подписки на авторов</h1>"#));
+        assert!(page
+            .contains(r#"<h1 class="creator-follow-workspace__heading">Подписки на авторов</h1>"#));
         assert!(!page.contains(r#"class="ui-page-header__title">Подписки на авторов"#));
         assert!(page.contains(r#"href="/catalog">Перейти в каталог"#));
         assert!(!page.contains(r#"class="creator-follow-list""#));
