@@ -1066,8 +1066,15 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
         assert(await reader.getByRole('button', { name: 'Отписаться от автора' }).isVisible(),
           viewport + ': account-follow did not persist');
         await reader.goto(base + '/me/creators');
-        assert(await reader.getByRole('heading', { name: 'Подписки на авторов' }).isVisible(),
-          viewport + ': private followed-creators page missing');
+        const followed = reader.locator('.creator-follow-workspace');
+        assert(await followed.isVisible(), viewport + ': private followed-creators page missing');
+        assert(await followed.getByRole('heading', { name: 'Подписки на авторов', exact: true }).count() === 1,
+          viewport + ': accessible section heading missing');
+        const heading = await followed.locator('h1').boundingBox();
+        assert(heading && heading.width <= 1 && heading.height <= 1,
+          viewport + ': duplicate visible author-follow heading');
+        assert(await reader.locator('a[href="/me/creators"][aria-current="page"]').count() === 1,
+          viewport + ': current author-follow navigation missing');
         assert(await reader.getByText('Автор ' + viewport).isVisible(),
           viewport + ': authoritative owner not in reader follows');
         assert(await reader.getByRole('link', { name: 'Новая книга ' + viewport }).isVisible(),
