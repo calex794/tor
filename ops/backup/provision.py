@@ -14,6 +14,10 @@ FILES = {
     "tor-managed-backup-tools.service": (UNITS / "tor-managed-backup-tools.service", 0o644),
     "tor-managed-backup.service": (UNITS / "tor-managed-backup.service", 0o644),
     "tor-managed-backup.timer": (UNITS / "tor-managed-backup.timer", 0o644),
+    "backup-s3-offsite.sh": (LIB / "backup-s3-offsite.sh", 0o644),
+    "managed-objects.py": (LIB / "managed-objects.py", 0o644),
+    "tor-managed-objects.service": (UNITS / "tor-managed-objects.service", 0o644),
+    "tor-managed-objects.timer": (UNITS / "tor-managed-objects.timer", 0o644),
 }
 ENV = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C", "HOME": "/root"}
 
@@ -86,10 +90,14 @@ def provision(payloads):
             publish(path, payloads[name], mode)
         command("systemd-analyze", "verify", str(UNITS / "tor-managed-backup.timer"),
                 str(UNITS / "tor-managed-backup.service"),
-                str(UNITS / "tor-managed-backup-tools.service"))
+                str(UNITS / "tor-managed-backup-tools.service"),
+                str(UNITS / "tor-managed-objects.service"),
+                str(UNITS / "tor-managed-objects.timer"))
         command("systemctl", "daemon-reload")
         command("systemctl", "enable", "--now", "tor-managed-backup.timer")
         command("systemctl", "is-active", "--quiet", "tor-managed-backup.timer")
+        command("systemctl", "enable", "--now", "tor-managed-objects.timer")
+        command("systemctl", "is-active", "--quiet", "tor-managed-objects.timer")
         print("TOR_BACKUP_TIMER_PROVISIONED external_backup_not_yet_proved")
         return 0
     except (OSError, ValueError, subprocess.SubprocessError):
