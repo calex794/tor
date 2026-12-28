@@ -229,17 +229,7 @@ async fn paid_author_post_creates_only_verified_v2_and_replays_without_second_re
         StatusCode::SERVICE_UNAVAILABLE,
         "paid reader must not automatically enable paid author writes"
     );
-    let (status, page) = browse(
-        &grants_only,
-        &format!("/me/books/{book}/chapters/new"),
-        &owner_session,
-        &csrf,
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK);
-    assert!(page.contains("Платная публикация временно недоступна."));
-    assert!(page.contains("id=\"chapter-paid\" type=\"checkbox\" disabled"));
-    assert!(!page.contains("name=\"paid_price_pc\""));
+    price_default::verify_read_only_form(&grants_only, book, &owner_session, &csrf).await;
 
     let author = PgPaidAuthorPublisher::new(
         catalog.clone(),
@@ -258,16 +248,7 @@ async fn paid_author_post_creates_only_verified_v2_and_replays_without_second_re
         author,
     )
     .unwrap();
-    let (status, page) = browse(
-        &app,
-        &format!("/me/books/{book}/chapters/new"),
-        &owner_session,
-        &csrf,
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK);
-    assert!(page.contains("type=\"checkbox\" name=\"access\" value=\"paid\""));
-    assert!(page.contains("data-chapter-price value=\"1\""));
+    price_default::verify_paid_form(&app, book, &owner_session, &csrf).await;
     assert_eq!(
         send(&app, book, &owner_session, &csrf, &command, false, "Paid").await,
         StatusCode::FORBIDDEN
