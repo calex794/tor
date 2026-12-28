@@ -89,7 +89,7 @@ pub(super) fn navigation(previous: &str, next: &str, paid: bool) -> (String, Str
 
 // Only exact, server-owned asset attributes are rewritten. Keep ordinary links,
 // escaped chapter content and capability URLs byte-for-byte identical.
-fn versioned(html: String, release: Option<&str>) -> String {
+pub(super) fn versioned(html: String, release: Option<&str>) -> String {
     let Some(sha) = release else {
         return html;
     };
@@ -164,6 +164,21 @@ mod tests {
         let linked = with_owner_editor_link(html, 7, 42).0;
         assert!(linked.contains(r#"href="/me/books/7/chapters/42/edit""#));
         assert!(linked.contains(">A &lt; B</a></h1><p>text</p>"));
+    }
+
+    #[test]
+    fn ordinary_layout_stylesheets_are_release_scoped_too() {
+        let template = include_str!("../../templates/layout.html").to_owned();
+        let first = versioned(template.clone(), Some("aaa"));
+        assert!(first.contains(r#"href="/assets/site.css?v=aaa""#));
+        assert!(first.contains(r#"href="/assets/site-ui.css?v=aaa""#));
+        assert!(!first.contains(r#"href="/assets/site-ui.css""#));
+        assert_eq!(
+            versioned(template.clone(), Some("bbb")),
+            first.replace("v=aaa", "v=bbb")
+        );
+        assert_eq!(versioned(template.clone(), Some("aaa")), first);
+        assert_eq!(versioned(template.clone(), None), template);
     }
 
     #[test]
