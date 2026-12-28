@@ -7,6 +7,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { execFileSync } = require("node:child_process");
 const { chromium } = require("playwright");
+const { firstExposureRows, trackFirstExposures } = require("./paid_first_exposure.cjs");
 const verifyHomePaidResume = require("./s034_paid_home_resume.cjs");
 const verifyRevokedGrant = require("./s034_revoked_grant_retry.cjs");
 const SITE = "http://127.0.0.1:3098";
@@ -110,6 +111,17 @@ async function verify(browser, buyer, viewport) {
     pg("UPDATE reader_wallet_accounts SET balance_minor=600 WHERE user_id=" + buyer.id);
 
     const submitted = page.waitForResponse((r) => r.url() === route && r.request().method() === "POST");
+    // The redirect immediately starts the real reader. Take the checkout
+    // snapshot before forwarding its first text request, with no mock response.
+    let beforeGrant;
+    await page.route(SITE + "/api/v1/reader/chapters/" + chapter.id + "/delivery-grants",
+      async request => {
+        try {
+          beforeGrant = firstExposureRows(pg, buyer.id);
+        } finally {
+          await request.continue();
+        }
+      }, { times: 1 });
     // Race the identical command against an actual click in the native form.
     const duplicate = post(form);
     await page.getByRole("button", { name: "Подтвердить покупку за", exact: false }).click();
@@ -161,6 +173,9 @@ async function verify(browser, buyer, viewport) {
     assert.equal(purchases(), 1);
     const purchase = number("SELECT id FROM chapter_purchase_facts WHERE user_id=" + buyer.id);
     assert.equal(new URL(page.url()).searchParams.get("purchase_id"), String(purchase));
+    const checkExposure = trackFirstExposures([chapter], new Map([[String(chapter.id), String(purchase)]]));
+    checkExposure(beforeGrant, 0);
+    checkExposure(firstExposureRows(pg, buyer.id), 1);
     // The owner must see the exact pinned paid edition in the real library.
     const purchasedHref = "/read/paid/" + chapter.id + "?purchase_id=" + purchase;
     const fromReader = path => context.request.get(SITE + "/reader/" + chapter.id + path,
@@ -603,6 +618,7 @@ async function verify(browser, buyer, viewport) {
     assert(!revokedHomeHtml.includes(
       'data-ret-purchased-book="' + fixture.book_id + '"'),
       "refunded purchase must not remain a Home purchased-only shortcut");
+    checkExposure(firstExposureRows(pg, buyer.id), 1);
     assert.equal(balance(), 600 - price, "revocation alone must never pretend to refund money");
     assert.equal(purchases(), 1);
     const width = viewport.width === 1440 ? "desktop" : "mobile";
