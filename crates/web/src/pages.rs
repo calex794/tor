@@ -354,7 +354,7 @@ fn book_detail_body(
     };
     let discussion = if toc.is_some() {
         format!(
-            "<nav class=\"book-detail-v14__section-links\" aria-label=\"Обсуждение книги\"><a href=\"/books/{}/comments\" aria-label=\"Читать и оставить комментарий\">Комментарии</a><a href=\"/books/{}/room\">Книжный чат</a></nav>",
+            "<nav class=\"book-detail-v14__section-links\" aria-label=\"Обсуждение книги\"><a href=\"/books/{}/comments\" aria-label=\"Комментарии — Читать и оставить комментарий\">Комментарии</a><a href=\"/books/{}/room\">Книжный чат</a></nav>",
             book.id, book.id
         )
     } else {
