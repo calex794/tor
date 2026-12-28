@@ -34,6 +34,18 @@ class ManagedAlerts(unittest.TestCase):
                 with self.assertRaises(alerts.backup.Refused):
                     alerts.parse(raw)
 
+    def test_legacy_six_checks_still_deliver_and_report_missing_release(self):
+        raw = b"\n".join(line for line in CONFIG.splitlines()
+                         if not line.startswith(b"TOR_DR_HC_RELEASE="))
+        enrolled = alerts.parse(raw)
+        self.assertEqual(set(enrolled), set(alerts.REQUIRED_COMPONENTS))
+        with patch.object(alerts, "ping", return_value=True) as ping, \
+             contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(alerts.deliver(enrolled, ALL_OK), 1)
+            self.assertEqual(ping.call_count, 6)
+            self.assertIn("component=RELEASE state=BLOCKED delivery=NOT_ENROLLED",
+                          out.getvalue())
+
     def test_absent_or_invalid_config_does_not_observe_or_send(self):
         with patch.object(alerts.os, "umask"), \
              patch.object(alerts.os, "geteuid", return_value=0), \

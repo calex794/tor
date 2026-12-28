@@ -22,9 +22,9 @@ signer digests; and the installed release_bundle_v2.py verifier version.
 No private signing key, database dump or application secret is included
 by this job. The archive is streamed through restic --stdin-from-command
 with a stable filename tor-release-SHA.tar and release/manifest/signer tags.
-An incomplete tar command is not accepted. The remote catalog must confirm
-a new matching snapshot ID; subsequent checks confirm that exact ID is
-still listed. No automatic forget, prune, deletion, activation or rollback.
+An incomplete tar command is not accepted. The successful Restic JSON summary and the remote catalog must confirm
+the same new matching snapshot ID; subsequent checks confirm that exact ID
+is still listed. No automatic forget, prune, deletion, activation or rollback.
 
 The live release lock is held only while observing identity. No remote
 network I/O or large staging copy holds it. If a rapid deployment/retention

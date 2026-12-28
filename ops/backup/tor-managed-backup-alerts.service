@@ -13,6 +13,8 @@ ExecStart=/usr/bin/python3 -I /usr/local/libexec/tor-managed-backup/managed-aler
 NoNewPrivileges=true
 ProtectHome=true
 ProtectSystem=strict
+# The release status probe briefly uses the existing local deployment lock.
+ReadWritePaths=/run/lock
 PrivateTmp=true
 TimeoutStartSec=3min
 Nice=10

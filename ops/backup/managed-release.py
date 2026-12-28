@@ -16,7 +16,6 @@ import sys
 import tempfile
 import time
 
-sys.dont_write_bytecode = True
 SPEC = importlib.util.spec_from_file_location(
     "managed_backup", Path(__file__).with_name("managed-backup.py"))
 backup = importlib.util.module_from_spec(SPEC)
@@ -48,6 +47,7 @@ def trusted(path, directory=False):
 def modules():
     # Reuse the installed release protocol, not arbitrary modules from
     # the current checkout or files from an unverified archive.
+    sys.dont_write_bytecode = True
     for path in (*MODULES.parents, MODULES):
         trusted(path, True)
     for path in MODULES.iterdir():
@@ -122,6 +122,24 @@ def matching(rows, receipt):
             and row.get("paths") in ([path], [path[1:]])}
 
 
+def new_snapshot(raw, before, after, receipt):
+    # Restic's successful JSON summary identifies the newly created snapshot.
+    # A simultaneous upload by another host is not our backup receipt.
+    messages = [json.loads(line) for line in raw.splitlines() if line.strip()]
+    require(bool(messages) and all(isinstance(msg, dict) for msg in messages)
+            and messages[-1].get("message_type") == "summary",
+            "release_backup_summary_missing")
+    summaries = [msg for msg in messages if msg.get("message_type") == "summary"]
+    identifier = messages[-1].get("snapshot_id")
+    require(len(summaries) == 1 and isinstance(identifier, str)
+            and re.fullmatch(r"[0-9a-f]{8,64}", identifier)
+            and not messages[-1].get("dry_run", False), "release_backup_summary_invalid")
+    found = {item for item in matching(after, receipt) - matching(before, receipt)
+             if item.startswith(identifier)}
+    require(len(found) == 1, "release_snapshot_receipt_missing_or_ambiguous")
+    return next(iter(found))
+
+
 def previous_snapshot(state, pin, receipt, rows):
     if state.get("approval") != pin or state.get("receipt") != receipt:
         return None
@@ -170,9 +188,10 @@ def snapshot_archive(env, pin, source, bundle, receipt, signers, total, before):
         # must trust its independently retained counterpart, not this copy.
         tool = MODULES / "release_bundle_v2.py"
         trusted(tool)
-        write(stage / "release_bundle_v2.py", backup.read_file(tool, 0o644))
+        write(stage / "release_bundle_v2.py", backup.read_file(tool, 0o600))
         require(backup.approved_environment()[1] == pin, "release_repository_changed")
-        args = ["restic", "backup", "--stdin-from-command", "--stdin-filename", filename(receipt)]
+        args = ["restic", "backup", "--json", "--stdin-from-command",
+                "--stdin-filename", filename(receipt)]
         for tag in tags(receipt):
             args.extend(("--tag", tag))
         args.extend(("--", "/usr/bin/env", "-i", "PATH=/usr/bin:/bin", "LC_ALL=C",
@@ -181,11 +200,10 @@ def snapshot_archive(env, pin, source, bundle, receipt, signers, total, before):
                      "release-files", "allowed_signers", "receipt.json", "release_bundle_v2.py"))
         # No shell pipeline: restic refuses a nonzero tar exit. A complete
         # archive goes straight into the approved encrypted repository.
-        backup.call(args, env=env, timeout=5400, label="release_backup_failed")
+        summary = backup.call(args, env=env, capture=True, timeout=5400,
+                              label="release_backup_failed")
     require(backup.approved_environment()[1] == pin, "release_repository_changed")
-    new = matching(catalog(env), receipt) - matching(before, receipt)
-    require(len(new) == 1, "release_snapshot_receipt_missing_or_ambiguous")
-    return next(iter(new))
+    return new_snapshot(summary, before, catalog(env), receipt)
 
 
 def archive():
