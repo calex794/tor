@@ -123,7 +123,7 @@ pub(super) async fn page(
         pages::private_reader_with_options(id, &chapter, &csrf, saved, revision, completed, options)
     };
     let html = crate::author_chapter_http::reader_link::decorate(
-        state.accounts.pool().clone(),
+        tor_books::repositories::postgres::PgAuthoring::new(state.accounts.pool().clone()),
         actor,
         (chapter.book_id as i64, chapter_id),
         html,

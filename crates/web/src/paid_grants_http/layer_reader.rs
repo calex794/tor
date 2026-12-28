@@ -58,7 +58,7 @@ pub(super) async fn layer_reader(
         &scope,
     );
     let shell = crate::author_chapter_http::reader_link::decorate(
-        state.accounts.pool().clone(),
+        tor_books::repositories::postgres::PgAuthoring::new(state.accounts.pool().clone()),
         actor,
         (anchor.book_id, anchor.chapter_id),
         shell,

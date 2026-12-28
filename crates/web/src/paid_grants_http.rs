@@ -1,5 +1,4 @@
-//! S034 / C-06: authenticated, fail-closed HTTP grant for a purchased V1.
-//! The browser supplies only the chapter and optional owned purchase id.
+//! S034 / C-06: authenticated V1 grant from a chapter and optional owned purchase id.
 //! D authorizes; B resolves; G signs, or an opt-in source returns verified text.
 mod admin_history;
 mod admin_reader;
@@ -42,6 +41,7 @@ use tor_books::repositories::{
     admin_unsealed_text::PgAdminUnsealedText,
     paid_assets::PgPaidAssets,
     paid_storage::{PgAdminPaidStorage, PgPaidStorage},
+    postgres::PgAuthoring,
 };
 use tor_commerce::repositories::{
     admin_reader_audit::{AdminReadAction, PgAdminChapterAccessAudit},
@@ -274,7 +274,8 @@ async fn paid_reader(
     let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
     let shell = pages::paid_reader_shell(&details, &toc, &csrf, s3_origin, display_revision);
     let ids = (details.book_id, details.chapter_id);
-    let shell = owner_title(state.accounts.pool().clone(), actor, ids, shell).await;
+    let authoring = PgAuthoring::new(state.accounts.pool().clone());
+    let shell = owner_title(authoring, actor, ids, shell).await;
     let shell = match paid_source::mark_shell(shell, source.is_some(), Some(pinned.version_id)) {
         Ok(shell) => shell,
         Err(status) => return deny(status),

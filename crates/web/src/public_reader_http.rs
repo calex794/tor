@@ -390,7 +390,8 @@ pub(super) async fn reader_page(
     let html = if let (Some(actor), Some(catalog)) = (verified_open_actor, state.postgres.as_ref())
     {
         let ids = (chapter.book_id as i64, id as i64);
-        crate::author_chapter_http::reader_link::decorate(catalog.pool(), actor, ids, html).await
+        let authoring = tor_books::repositories::postgres::PgAuthoring::new(catalog.pool());
+        crate::author_chapter_http::reader_link::decorate(authoring, actor, ids, html).await
     } else {
         html
     };
