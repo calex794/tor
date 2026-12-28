@@ -29,9 +29,11 @@ disaster-recovery paths do not install it. No extra sudo rule or root download.
   forward update. See [managed S3 backup](tor-managed-object-backup.md).
   DR-AUTO-03 also provisions the physical-backup and WAL-health timers,
   gated on an independently approved existing PostgreSQL archive.
-  See [managed PITR](tor-managed-pitr.md). Historical key custody,
-  external alerts, restore tests and independent release retention remain
-  explicit I-11 stages.
+  See [managed PITR](tor-managed-pitr.md). DR-AUTO-04 provisions independent
+  outbound backup health signals, with explicit destination enrollment:
+  [external monitoring](tor-managed-backup-alerts.md). Historical key custody,
+  actual alert delivery acceptance, restore tests and independent release
+  retention remain explicit I-11 stages.
 
 ## One-time external configuration
 
