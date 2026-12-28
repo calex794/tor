@@ -65,10 +65,35 @@ pub(super) fn panel_observed(
         tor_contracts::exposure::ExposureSurface,
     )>,
 ) -> String {
+    panel_with_notice(feed, csrf, observer, true)
+}
+
+/// Library recommendations must offer other books, not repeat the visible
+/// reading/saved/history cards. No additional queries or tracking.
+pub(super) fn library_panel(mut feed: Feed, csrf: &str, occupied: &[i64]) -> String {
+    feed.items
+        .retain(|item| book_id(&item.book_id).is_ok_and(|id| !occupied.contains(&id)));
+    panel_with_notice(&feed, csrf, None, false)
+}
+
+fn panel_with_notice(
+    feed: &Feed,
+    csrf: &str,
+    observer: Option<(
+        &dyn tor_contracts::exposure::ObservationIssuer,
+        tor_contracts::exposure::ExposureSurface,
+    )>,
+    show_notice: bool,
+) -> String {
     if feed.items.is_empty() {
         return String::new();
     }
-    let mut out=format!("<section class=\"section\" data-rec-panel data-rec-csrf=\"{}\"><div class=\"container\"><h2>Что почитать дальше</h2><p>Рекомендация не предоставляет доступ к платным главам.</p><div class=\"book-grid\">",html::escape_html(csrf));
+    let notice = if show_notice {
+        "<p>Рекомендация не предоставляет доступ к платным главам.</p>"
+    } else {
+        ""
+    };
+    let mut out=format!("<section class=\"section\" data-rec-panel data-rec-csrf=\"{}\"><div class=\"container\"><h2>Что почитать дальше</h2>{notice}<div class=\"book-grid\">",html::escape_html(csrf));
     for item in &feed.items {
         // Reject malformed identifiers before building a URL, even for internal DTOs.
         let Ok(id) = book_id(&item.book_id) else {
@@ -487,6 +512,31 @@ mod tests {
         assert!(!result.contains("?ticket="));
         assert!(!result.contains("data-rec-ticket"));
         assert!(!result.contains("<script"));
+    }
+
+    #[test]
+    fn library_panel_does_not_repeat_visible_books_or_show_access_disclaimer() {
+        let make_feed = || Feed {
+            items: [12, 13]
+                .into_iter()
+                .map(|id| FeedItem {
+                    book_id: id.to_string(),
+                    title: format!("Book {id}"),
+                    reason: "new_release".into(),
+                    source: "catalog".into(),
+                    algorithm_version: "recommendations_v1",
+                    ticket: None,
+                    feedback_revision: Some(0),
+                })
+                .collect(),
+            ..Feed::empty()
+        };
+        let html = library_panel(make_feed(), "csrf", &[12]);
+        assert!(!html.contains(r#"href="/books/12""#));
+        assert!(html.contains(r#"href="/books/13""#));
+        assert!(html.contains("Не интересно"));
+        assert!(!html.contains("Рекомендация не предоставляет"));
+        assert!(library_panel(make_feed(), "csrf", &[12, 13]).is_empty());
     }
 
     #[test]
