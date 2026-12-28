@@ -216,7 +216,7 @@ img.book-cover-xl { display: block; height: auto; object-fit: cover; }
 @media (max-width: 700px) {
   .book-detail-v14__collections { grid-column: 1 / -1; grid-area: collections; }
   .book-detail-v14 .book-hero-card:has(.book-detail-v14__collections), .book-detail-v14 .book-hero-card:has(.book-detail-v14__collections):not(:has(.book-detail-v14__right > section)) {
-    grid-template-areas: "crumb crumb" "cover info" "actions actions" "secondary secondary" "ratings ratings" "description description" "owner owner" "purchase purchase" "chapters chapters" "related related" "discussion discussion" "collections collections" "right right";
+    grid-template-areas: "crumb crumb" "cover info" "actions actions" "secondary secondary" "ratings ratings" "description description" "owner owner" "purchase purchase" "chapters chapters" "related related" "collections collections" "right right";
   }
 }
 
@@ -497,7 +497,7 @@ body:has(.book-detail-v14) .site-appearance { display: none; }
 @media (max-width: 700px) {
   .book-detail-v14 .book-hero-card, .book-detail-v14 .book-hero-card:not(:has(.book-detail-v14__right > section)) {
     grid-template-columns: 108px minmax(0,1fr);
-    grid-template-areas: "crumb crumb" "cover info" "actions actions" "secondary secondary" "ratings ratings" "description description" "owner owner" "purchase purchase" "chapters chapters" "related related" "discussion discussion" "right right";
+    grid-template-areas: "crumb crumb" "cover info" "actions actions" "secondary secondary" "ratings ratings" "description description" "owner owner" "purchase purchase" "chapters chapters" "related related" "right right";
     grid-template-rows: auto; gap: 12px;
   }
   .book-detail-v14__left, .book-detail-v14__center { display: contents; }
@@ -516,7 +516,6 @@ body:has(.book-detail-v14) .site-appearance { display: none; }
   .book-detail-v14__center > .ui-button { grid-area: purchase; }
   .book-detail-v14 .chapter-toc { grid-area: chapters; }
   .book-detail-v14 .book-related { grid-area: related; }
-  .book-detail-v14__center > section[aria-label="Комментарии"] { grid-area: discussion; }
   .book-detail-v14__center > section[aria-label="Способ покупки платных глав"] { grid-column: 1 / -1; }
   .book-detail-v14 .book-hero-card__title { font-size: var(--tor-type-compact-page); }
   .book-detail-v14 .book-hero-card__facts, .book-detail-v14 .book-hero-card__credits { font-size: 11px; }
