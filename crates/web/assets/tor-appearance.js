@@ -464,3 +464,18 @@ document.addEventListener("DOMContentLoaded", function () {
   });
   window.addEventListener("pageshow", refresh);
 });
+
+// Count UTF-16 code units, matching the native textarea maxlength constraint.
+document.addEventListener("DOMContentLoaded", function () {
+  document.querySelectorAll(".author-chapter-editor .author-editor__form").forEach(function (form) {
+    const body = form.elements.namedItem("body");
+    const count = form.querySelector("[data-author-chapter-count]");
+    if (!body || !count) return;
+    function update() {
+      count.textContent = body.value.length.toLocaleString("ru-RU") + " / " + body.maxLength.toLocaleString("ru-RU");
+    }
+    body.addEventListener("input", update);
+    window.addEventListener("pageshow", update);
+    update();
+  });
+});
