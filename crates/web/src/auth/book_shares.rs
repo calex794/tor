@@ -262,10 +262,14 @@ async fn share_page(
         escape_html(&title)
     );
     if query.sent.as_deref() == Some("1") {
-        body.push_str("<p class=\"ui-section-header__text\" role=\"status\">Рекомендация отправлена.</p>");
+        body.push_str(
+            "<p class=\"ui-section-header__text\" role=\"status\">Рекомендация отправлена.</p>",
+        );
     }
     if friends.is_empty() {
-        body.push_str("<p class=\"notifications-empty-state\">Нет доступных друзей для отправки.</p>");
+        body.push_str(
+            "<p class=\"notifications-empty-state\">Нет доступных друзей для отправки.</p>",
+        );
     } else {
         write!(
             body,

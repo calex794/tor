@@ -21,6 +21,36 @@ for (const event of ['push','pull_request','schedule','workflow_call']) {
 assert.equal(enabled({GITHUB_ACTIONS:'true',GITHUB_EVENT_NAME:'workflow_dispatch'}), false);
 assert.equal(enabled({TOR_VISUAL_REVIEW:'1',GITHUB_ACTIONS:'true',
   GITHUB_EVENT_NAME:'workflow_dispatch'}), true);
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tor-visual-review-'));
+try {
+  const eventPath = path.join(dir, 'event.json');
+  const repo = 'calex794/tor';
+  const env = {TOR_VISUAL_REVIEW:'1', GITHUB_ACTIONS:'true',
+    GITHUB_EVENT_NAME:'pull_request', GITHUB_REPOSITORY:repo,
+    GITHUB_EVENT_PATH:eventPath};
+  function event(head, base, labels) {
+    fs.writeFileSync(eventPath, JSON.stringify({pull_request:{
+      head:{repo:{full_name:head}}, base:{repo:{full_name:base}}, labels
+    }}));
+  }
+  event(repo,repo,[{name:'visual-review'}]);
+  assert.equal(enabled(env),true);
+  assert.equal(enabled({...env,TOR_VISUAL_REVIEW:'0'}),false);
+  assert.equal(enabled({...env,GITHUB_EVENT_NAME:'push'}),false);
+  event(repo,repo,[]);
+  assert.equal(enabled(env),false);
+  event('fork/tor',repo,[{name:'visual-review'}]);
+  assert.equal(enabled(env),false);
+  event(repo,'other/tor',[{name:'visual-review'}]);
+  assert.equal(enabled(env),false);
+  fs.writeFileSync(eventPath,'invalid json');
+  assert.equal(enabled(env),false);
+} finally {
+  fs.rmSync(dir,{recursive:true,force:true});
+}
 const {captureManualReview} = require('./tools/manual_visual_review.cjs');
 delete process.env.TOR_VISUAL_REVIEW;
 captureManualReview({screenshot(){throw new Error('automatic capture attempted');}},
@@ -60,7 +90,7 @@ captureManualReview({screenshot(){throw new Error('automatic capture attempted')
                         self.assertIn("manualVisualReviewEnabled()", line,
                                       f"{relative}:{number}: unassessed capture")
 
-    def test_automatic_workflows_do_not_enable_manual_capture(self):
+    def test_workflows_require_explicit_capture_opt_in(self):
         workflows = ROOT / ".github/workflows"
         approved = {"visual-smoke.yml", "tor-reader-visual.yml", "tor-cover-browser.yml"}
         for file in workflows.glob("*.yml"):
@@ -75,10 +105,17 @@ captureManualReview({screenshot(){throw new Error('automatic capture attempted')
         opt_in = {"tor-integration.yml", "tor-pg-rec-browser.yml", "tor-pg-runtime.yml",
                   "tor-paid-grant-e2e.yml"}
         guard = "TOR_VISUAL_REVIEW: ${{ github.event_name == 'workflow_dispatch' && inputs.visual_review && '1' || '0' }}"
+        pr_guard = (
+            "TOR_VISUAL_REVIEW: ${{ ((github.event_name == 'workflow_dispatch' && inputs.visual_review) || "
+            "(github.event_name == 'pull_request' && "
+            "github.event.pull_request.head.repo.full_name == github.repository && "
+            "github.event.pull_request.base.repo.full_name == github.repository && "
+            "contains(github.event.pull_request.labels.*.name, 'visual-review'))) && '1' || '0' }}"
+        )
         for file in workflows.glob("*.yml"):
             source = file.read_text(encoding="utf-8")
             if file.name in opt_in:
-                self.assertIn(guard, source)
+                self.assertIn(pr_guard if file.name == "tor-integration.yml" else guard, source)
                 self.assertIn("      visual_review:\n", source)
                 mode = source.split("      visual_review:\n", 1)[1].split("permissions:", 1)[0]
                 self.assertIn("        type: boolean\n", mode)

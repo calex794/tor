@@ -37,10 +37,14 @@ revocation. No account or role is added for these checks.
 ## On-demand visual evidence
 
 The viewport capture registry records screenshots used for deliberate design review.
-Ordinary push/PR checks no longer produce these artifacts. For a fresh inventory,
-manually dispatch TOR integration CI with `visual_review=true`; alternatively
-run the appropriate dedicated manual visual suite. This is separate from release
-acceptance and does not deploy to the VPS. See [browser capture policy](../../infra/browser-capture-policy.md).
+Ordinary push/PR checks do not produce these artifacts. For a fresh inventory,
+manually dispatch TOR integration CI with `visual_review=true`, or apply the
+`visual-review` label to a same-repository PR before its next Integration CI
+run. The labeled run reuses the ordinary fixture journeys, not production
+accounts or data; forks are excluded. Remove the label after review.
+Alternatively run the appropriate dedicated manual visual suite. Capturing
+images does not establish visual acceptance and does not deploy to the VPS.
+See [browser capture policy](../../infra/browser-capture-policy.md).
 
 ### Shared-shell geometry audit
 

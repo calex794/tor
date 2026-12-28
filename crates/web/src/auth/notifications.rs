@@ -226,7 +226,11 @@ pub(super) async fn page(
         } else {
             "Уведомлений пока нет."
         };
-        write!(cards, "<div class=\"notifications-empty-state\"><strong>{empty}</strong></div>").expect("notification empty state");
+        write!(
+            cards,
+            "<div class=\"notifications-empty-state\"><strong>{empty}</strong></div>"
+        )
+        .expect("notification empty state");
     }
     let older = if rows.len() == 50 {
         rows.last().map_or_else(String::new, |row| {

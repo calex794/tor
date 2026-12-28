@@ -14,10 +14,14 @@ saved it. Diagnostic data and performance JSON remain available.
 - Explicit design review is separate: dispatch the visual-smoke, reader
   visual or cover-browser workflow manually, or explicitly select
   `visual_review=true` when dispatching Integration CI / PostgreSQL REC13 /
-  PostgreSQL runtime / paid S3 grant end-to-end. The registered REC/FLOW inventory pairs are retained
-  only in these review runs, not on push or PR. Local visual review can opt in
-  using TOR_VISUAL_REVIEW=1. The helper also rejects automatic CI events.
-  The same shared functional assertions still run in either mode.
+  PostgreSQL runtime / paid S3 grant end-to-end. An explicitly labeled
+  `visual-review` same-repository PR can also capture registered images in its
+  next normal Integration CI run; apply the label before pushing the candidate.
+  Ordinary PRs, forks, pushes and schedules do not capture review images.
+  Local visual review can opt in using TOR_VISUAL_REVIEW=1. The helper checks
+  the event and label independently. Only existing disposable fixture pages
+  and existing masking rules are used. Remove the label after the requested
+  review. The same shared functional assertions still run in either mode.
 - Do not silently report a captured image when only layout was checked.
 
 Architecture tests reject new unclassified screenshot calls. Do not remove

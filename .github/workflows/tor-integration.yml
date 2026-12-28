@@ -32,7 +32,7 @@ on:
         required: false
         type: string
 env:
-  TOR_VISUAL_REVIEW: ${{ github.event_name == 'workflow_dispatch' && inputs.visual_review && '1' || '0' }}
+  TOR_VISUAL_REVIEW: ${{ ((github.event_name == 'workflow_dispatch' && inputs.visual_review) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.base.repo.full_name == github.repository && contains(github.event.pull_request.labels.*.name, 'visual-review'))) && '1' || '0' }}
 permissions:
   contents: read
 concurrency:
@@ -927,7 +927,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
       - name: Preserve screenshots for visual review
-        if: always() && env.TOR_VISUAL_REVIEW == '1' && github.event_name == 'workflow_dispatch'
+        if: always() && env.TOR_VISUAL_REVIEW == '1'
         uses: actions/upload-artifact@v4
         with:
           name: tor-real-pg-reader-desktop-mobile
@@ -1000,7 +1000,7 @@ jobs:
           TOR_SCREENSHOT_DIR="$RUNNER_TEMP/tor-shots" node tools/operator_trace_visual_smoke.cjs
           TOR_SCREENSHOT_DIR="$RUNNER_TEMP/tor-shots" node tools/newboo_cover_visual_smoke.cjs
       - name: Upload browser proof
-        if: always() && env.TOR_VISUAL_REVIEW == '1' && github.event_name == 'workflow_dispatch'
+        if: always() && env.TOR_VISUAL_REVIEW == '1'
         uses: actions/upload-artifact@v4
         with:
           name: tor-responsive-screenshots
@@ -1063,7 +1063,7 @@ jobs:
           tail -n 140 "$RUNNER_TEMP/minio.log" 2>/dev/null || true
           tail -n 140 "$RUNNER_TEMP/cover-web.log" 2>/dev/null || true
       - name: Save real browser screenshots
-        if: always() && env.TOR_VISUAL_REVIEW == '1' && github.event_name == 'workflow_dispatch'
+        if: always() && env.TOR_VISUAL_REVIEW == '1'
         uses: actions/upload-artifact@v4
         with:
           name: tor-owner-cover-real-pg-s3-390-1440
@@ -1546,7 +1546,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Save masked real NEwBOO reader screenshots (1440/390, light/dark)
-        if: always() && env.TOR_VISUAL_REVIEW == '1' && github.event_name == 'workflow_dispatch'
+        if: always() && env.TOR_VISUAL_REVIEW == '1'
         uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.lane == 'paid' && 'tor-s034-real-rust-reader-newboo-1440-390' || format('tor-paid-e2e-{0}-visual', matrix.lane) }}
