@@ -846,7 +846,7 @@
       "method": "POST",
       "template": "/me/books",
       "source": "crates/web/src/auth.rs",
-      "handler": "create_book",
+      "handler": "book_registration_http::create_book",
       "policy": "owner"
     },
     {
