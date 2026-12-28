@@ -274,3 +274,5 @@ BEGIN
     END;
 END
 $seo_rollout$;
+
+\ir wallet-entry-matrix.sql
