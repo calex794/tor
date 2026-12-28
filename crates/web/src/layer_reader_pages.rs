@@ -20,7 +20,7 @@ pub fn layer_reader_shell(
     } else {
         ""
     };
-    let chapter_label = format!("Глава {chapter_no}. {title}");
+    let chapter_label = title;
     let toc = format!(
         r#"<details class="reader-topbar__toc" data-layer-toc>
               <summary aria-label="Открыть оглавление">Оглавление</summary>
@@ -114,7 +114,8 @@ mod tests {
         assert!(html.contains("data-layer-tab=\"test-scope\""));
         assert!(html.contains("data-layer-chapter-reader"));
         assert!(html.contains("data-chapter-id=\"42\""));
-        assert!(html.contains("Глава 28."));
+        assert!(html.contains(">Заголовок &lt;script&gt;alert(1)&lt;/script&gt;</h1>"));
+        assert!(!html.contains("Глава 28."));
         assert!(html.contains("data-layer-toc-modal"));
         assert!(html.contains("data-layer-toc-close"));
         assert!(html.contains("data-toc-no=\"28\""));
