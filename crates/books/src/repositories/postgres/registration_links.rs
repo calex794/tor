@@ -79,7 +79,11 @@ impl super::PgAuthoring {
     /// Metadata preview can disclose a conflict, never the existing book's data.
     pub async fn registration_source_exists(&self, url: &str) -> Result<bool, AuthorError> {
         let links = crate::services::book_registration::edited_link_claims([url, "", ""])?;
-        let mut tx = self.pool.begin().await.map_err(|_| AuthorError::Unavailable)?;
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|_| AuthorError::Unavailable)?;
         conflicts(&mut tx, &links, None).await
     }
 }
