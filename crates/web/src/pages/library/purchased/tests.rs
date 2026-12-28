@@ -66,7 +66,9 @@ fn bought_only_deleted_book_stays_in_library_without_remove_bookmark_action() {
         (&only_bought, Some("purchased"), None),
     )
     .0;
-    assert!(html.contains("aria-label=\"Книги с покупками\""));
+    assert!(html.contains("aria-label=\"Доступные книги\""));
+    assert!(html.contains("Другие доступные книги"));
+    assert!(!html.contains("с покупками"));
     assert!(html.contains("href=\"/me/library/88/saved\""));
     assert!(html.contains("href=\"/me/library/77/saved\""));
     assert!(html.contains("href=\"/me/library?purchased_after=77\""));
@@ -91,4 +93,33 @@ fn bought_only_deleted_book_stays_in_library_without_remove_bookmark_action() {
     .0;
     assert!(unavailable.contains("чтение временно недоступно"));
     assert!(!unavailable.contains("href=\"/me/library/88/saved\""));
+}
+
+#[test]
+fn empty_acquisitions_use_neutral_library_copy() {
+    let saved = SavedBookPage {
+        items: vec![],
+        next_cursor: None,
+    };
+    let books = PurchasedOnlyBookPage {
+        items: vec![],
+        next_cursor: None,
+    };
+    let updates = FollowedReleasePage {
+        items: vec![],
+        next_cursor: None,
+    };
+    let html = my_library_with_updates_and_layers_and_purchased_only_selected(
+        &[],
+        &saved,
+        "csrf",
+        (true, false),
+        false,
+        (&updates, &[]),
+        (&books, Some("purchased"), None),
+    )
+    .0;
+    assert!(html.contains("Здесь пока нет книг"));
+    assert!(html.contains("Здесь появятся книги с доступными вам главами."));
+    assert!(!html.contains("с покупками"));
 }
