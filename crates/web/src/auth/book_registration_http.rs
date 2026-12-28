@@ -88,38 +88,7 @@ pub(super) async fn new_page(
     )
 }
 
-pub(super) async fn create_book(
-    State(state): State<AuthState>,
-    headers: HeaderMap,
-    guest: Option<axum::Extension<crate::guest_reading_pilot::GuestReadingPilot>>,
-    Form(form): Form<NewBookForm>,
-) -> Response {
-    if !state.cookies.same_origin(&headers)
-        || !state
-            .cookies
-            .valid_csrf(&headers, form.csrf_token.as_deref().unwrap_or(""))
-    {
-        return deny(StatusCode::FORBIDDEN);
-    }
-    let actor = match session_user(&state, &headers).await {
-        Ok(Some(actor)) => actor,
-        Ok(None) => return deny(StatusCode::UNAUTHORIZED),
-        Err(status) => return deny(status),
-    };
-    match state.accounts.book_creation_allowed(actor).await {
-        Ok(true) => {}
-        Ok(false) => return deny(StatusCode::FORBIDDEN),
-        Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
-    }
-    let Ok(request) = request(actor, &form) else {
-        return deny(StatusCode::BAD_REQUEST);
-    };
-    if request.creation_settings.guest_reading.mode() != "open"
-        && !(state.free_content.is_some() && guest.is_some_and(|scope| scope.0.allows_creation()))
-    {
-        return deny(StatusCode::FORBIDDEN);
-    }
-    let created = submit(&state, &headers, actor, &form, &request).await;
+pub(super) fn creation_response(created: Result<i64, AuthorError>) -> Response {
     match created {
         Ok(id) => private_response(Redirect::to(&format!("/me/books/{id}")), &[]),
         Err(AuthorError::Invalid) => deny(StatusCode::BAD_REQUEST),
