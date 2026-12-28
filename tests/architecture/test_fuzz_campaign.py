@@ -65,7 +65,7 @@ class FuzzCampaignTests(unittest.TestCase):
     def test_workflow_separate_and_public_safe(self):
         workflow = (ROOT / ".github/workflows/tor-fuzz-campaign.yml").read_text()
         smoke = (ROOT / ".github/workflows/tor-rust-fuzz.yml").read_text()
-        for marker in ("  schedule:", "43 0 * * *", "shard: [0, 1, 2, 3]",
+        for marker in ("  schedule:", "45 6 * * *", "shard: [0, 1, 2, 3]",
                        "fail-fast: false", "contents: read", "persist-credentials: false",
                        "actions/cache/restore@v4", "actions/cache/save@v4",
                        "tor-fuzz-long-v1-", "fuzz/tools/corpus_state.py snapshot",
