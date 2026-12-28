@@ -387,7 +387,8 @@ pub(super) async fn reader_page(
         query.comment.as_deref(),
         transport,
     );
-    let html = if let (Some(actor), Some(catalog)) = (verified_open_actor, state.postgres.as_ref()) {
+    let html = if let (Some(actor), Some(catalog)) = (verified_open_actor, state.postgres.as_ref())
+    {
         let ids = (chapter.book_id as i64, id as i64);
         crate::author_chapter_http::reader_link::decorate(catalog.pool(), actor, ids, html).await
     } else {

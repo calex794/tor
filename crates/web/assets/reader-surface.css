@@ -351,7 +351,6 @@
 .reader-standalone :is(.reader-issues, .reader-chapter-comments) { scroll-margin-top: 85px; }
 .reader-standalone .reader-comment-compose textarea {
   box-sizing: border-box;
-  width: 100%;
   max-width: 100%;
   min-width: 0;
 }
