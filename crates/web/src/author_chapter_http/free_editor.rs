@@ -27,6 +27,7 @@ pub(super) async fn page(
     } else {
         crate::author_chapter_pages::edit_chapter(book, chapter, &owned.chapter, &csrf, &key)
     };
+    let html = super::editor_navigation(state, actor, book, chapter, headers, html).await;
     Ok(Some(private_response(html, &cookies)))
 }
 

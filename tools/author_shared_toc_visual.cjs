@@ -33,7 +33,7 @@ async function verifyOwnerToc(page, base, book, chapter, scheduledUtc, viewport,
   await row.getByRole('checkbox').check();
   const [picked] = await Promise.all([
     page.waitForResponse(r => r.url().includes('/settings/chapter-order?toc_chapter=') && r.request().method() === 'GET'),
-    page.getByRole('button', { name: 'К действиям с выбранными главами' }).click(),
+    page.getByRole('button', { name: 'Групповые действия', exact: true }).click(),
   ]);
   assert(picked.status() === 200, viewport + ': selected TOC chapters did not reach the owner action form');
   assert(await page.getByLabel('Номера глав или диапазон').inputValue() === '1, 3',
@@ -43,7 +43,7 @@ async function verifyOwnerToc(page, base, book, chapter, scheduledUtc, viewport,
   await verifyPublishedSelection(page, viewport);
   await page.goto(publicUrl);
 
-  await page.getByRole('link', { name: 'Действия с группой глав', exact: true }).press('Enter');
+  await page.getByRole('button', { name: 'Групповые действия', exact: true }).press('Enter');
   await page.waitForURL(base + '/me/books/' + book + '/settings/chapter-order');
   const chapterActions = page.getByRole('navigation', { name: 'Разделы работы с главами' });
   assert(await chapterActions.getByRole('link', { name: 'Архив черновиков', exact: true }).isVisible(),
@@ -148,7 +148,9 @@ async function verifyOwnerToc(page, base, book, chapter, scheduledUtc, viewport,
     viewport + ': archive conflict lost the selection');
   await page.goto(publicUrl);
 
-  await page.getByRole('link', { name: 'Вид читателя', exact: true }).click();
+  assert(await page.getByRole('link', { name: 'Вид читателя', exact: true }).count() === 0,
+    viewport + ': redundant reader-mode switch returned');
+  await page.goto(publicUrl + '?view=reader#chapters');
   await page.waitForURL(publicUrl + '?view=reader#chapters');
   await verifyReaderToc(page, viewport);
   await page.getByRole('link', { name: 'Вернуться к управлению главами' }).click();
@@ -194,7 +196,7 @@ async function verifyReaderToc(page, viewport) {
     viewport + ': reader received private chapter properties');
   assert(await page.locator('#chapters .owner-toc-list').count() === 0,
     viewport + ': reader received the private TOC');
-  assert(await page.getByRole('link', { name: 'Действия с группой глав', exact: true }).count() === 0,
+  assert(await page.getByRole('button', { name: 'Групповые действия', exact: true }).count() === 0,
     viewport + ': reader received the owner-only group actions link');
 }
 
