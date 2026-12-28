@@ -108,6 +108,25 @@ def seed(root: Path) -> None:
             b"\xff\x00\x01\x00\x7f",
             b"\x00" + b"x" * 513,
         ],
+        "reading_progress": [
+            b"1", b"0001", b"9223372036854775808", b"\xff" * 32,
+            "A😀\x00书\x00 ".encode(), b"\x00" * 24,
+        ],
+        "recommendation_feedback": [
+            b"A" * 43, b"0", b"1", b"\xff" * 32, b"\x00" * 32, b"subject",
+        ],
+        "search_filters": [
+            b"Book\x00 RU \x00Science Fiction\x001", b"\x00en\x00genre",
+            b"9223372036854775808", b"title", b"\xff" * 32, b"q\x00ru\x00g\x0001",
+        ],
+        "editorial_commands": [
+            b"\x00" * 45, b"\xff" * 45, b"\x00\x00\x05", b"\x00\x00\x06",
+            b"\x00\x01\x03", b"\x00\x08\x03",
+        ],
+        "mail_feedback": [
+            b'{"eventType":"Delivery"}', b"\x00", b"\x01",
+            b"FZM:\x00", b"FZM:\x01", b"FZM:\x02",
+        ],
         "finance_commands": [
             b"\x00", b"\xff" * 64, bytes(range(128)),
             (2**63 - 1).to_bytes(8, "little", signed=True) * 3,
