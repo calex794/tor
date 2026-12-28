@@ -65,7 +65,7 @@ function cookies(session) {
         await page.locator(editSelector).click();
         await page.waitForURL(editor);
         if(process.env.TOR_PAID_READER_SHOTS) await require('./enot_reader_audit.cjs')(context,origin,process.env.TOR_PAID_READER_SHOTS,device,width,width===390?844:900,[['/me/books/{id}/chapters/illustrated','/me/books/'+book+'/chapters/illustrated']],'existing-author');
-        assert.equal(await page.getByLabel('Текст главы (Markdown, до 50 000 символов)').inputValue(),
+        assert.equal(await page.getByLabel('Текст главы', { exact: true }).inputValue(),
           previous, device + ': expected exact current protected edition');
         assert(await page.getByLabel('Название главы').getAttribute('readonly') !== null,
           device + ': paid chapter title not frozen');
@@ -77,12 +77,12 @@ function cookies(session) {
         const sizes = await page.evaluate(() =>
           [document.documentElement.scrollWidth, document.documentElement.clientWidth]);
         assert(sizes[0] <= sizes[1] + 1, device + ': horizontal overflow');
-        await page.getByLabel('Текст главы (Markdown, до 50 000 символов)').fill(next);
+        await page.getByLabel('Текст главы', { exact: true }).fill(next);
         await page.getByRole('button', { name: 'Сохранить изменения', exact: true }).click();
         await page.waitForURL(issuesPage);
         const edited = await page.goto(editor);
         assert.equal(edited.status(), 200, device + ': updated editor unavailable');
-        assert.equal(await page.getByLabel('Текст главы (Markdown, до 50 000 символов)').inputValue(),
+        assert.equal(await page.getByLabel('Текст главы', { exact: true }).inputValue(),
           next, device + ': paid revision not published and reloaded');
       } finally {
         await otherContext.close();
