@@ -302,13 +302,14 @@ pub(super) async fn append(State(state): State<Runtime>, request: Request, next:
         let Some(occupied) = parts.extensions.get::<super::LibraryOccupied>() else {
             return Response::from_parts(parts, Body::from(bytes));
         };
-        pages::library_panel(feed, &csrf, &occupied.0)
+        let panel = pages::library_panel(feed, &csrf, &occupied.0);
+        if panel.is_empty() {
+            return Response::from_parts(parts, Body::from(bytes));
+        }
+        panel
     } else {
         pages::panel_observed(&feed, &csrf, observer)
     };
-    if panel.is_empty() {
-        return Response::from_parts(parts, Body::from(bytes));
-    }
     let mut html = original.to_owned();
     if editorial_slot {
         html = html.replace("<!--READER_END_ORGANIC_CARDS-->", &panel);
