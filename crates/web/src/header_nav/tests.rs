@@ -227,6 +227,7 @@ fn guest_and_verified_headers_are_mutually_exclusive() {
             .count(),
         1
     );
+    assert!(!signed_in_header.contains("site-account-menu__chevron"));
     assert!(!guest_header.contains("tor-account-menu"));
     let menu = signed_in_header
         .split("id=\"tor-account-menu\"")

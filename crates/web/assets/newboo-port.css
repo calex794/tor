@@ -1741,7 +1741,6 @@ img.home-spotlight-card__cover {
 }
 .site-account-menu .site-account-menu__trigger { display: none; cursor: pointer; anchor-name: --tor-account-trigger; }
 .site-account-menu .site-account-menu__fallback { display: inline-flex; }
-.site-account-menu__chevron { flex: 0 0 14px; }
 .site-account-menu__panel {
   display: none; box-sizing: border-box; position: fixed; inset: auto;
   top: 76px; right: 12px; margin: 0;
@@ -1755,7 +1754,6 @@ img.home-spotlight-card__cover {
   .site-account-menu .site-account-menu__trigger { display: inline-flex; }
   .site-account-menu .site-account-menu__fallback { display: none; }
   .site-account-menu__panel:popover-open { display: block; }
-  .site-account-menu:has(.site-account-menu__panel:popover-open) .site-account-menu__chevron { transform: rotate(180deg); }
 }
 @supports (top: anchor(bottom)) {
   .site-account-menu__panel {
