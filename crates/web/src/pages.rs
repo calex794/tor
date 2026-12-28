@@ -96,7 +96,15 @@ pub(crate) fn layout_with_seo(
     content: &str,
     seo_markup: &str,
 ) -> Html<String> {
-    let html = include_str!("../templates/layout.html")
+    // Use the same release-scoped stylesheet keys as the standalone reader.
+    // Version the trusted template before substituting any page content.
+    static TEMPLATE: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+        reader_shell::versioned(
+            include_str!("../templates/layout.html").to_owned(),
+            crate::release_version::git_sha(),
+        )
+    });
+    let html = TEMPLATE
         .replace("<!--PAGE_TITLE-->", &escape_html(title))
         .replace("<!--PAGE_DESCRIPTION-->", &escape_html(description))
         .replace("<!--PAGE_SEO_HEAD-->", seo_markup)
