@@ -10,6 +10,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { execFileSync } = require("node:child_process");
 const { chromium } = require("playwright");
+const { firstExposureRows, trackFirstExposures } = require("./paid_first_exposure.cjs");
 
 const SITE = "http://127.0.0.1:3098";
 const S3 = "http://127.0.0.1:9000";
@@ -170,6 +171,8 @@ async function testViewport(browser, buyer, viewport) {
       purchaseIds.set(String(chapter.id), purchases[i][2]);
     }
     assert.notEqual(purchases[0][2], purchases[1][2]);
+    const checkExposure = trackFirstExposures(fixture.chapters, purchaseIds);
+    checkExposure(firstExposureRows(pg, buyer.id), 0);
     assert.equal(
       count("SELECT balance_minor FROM reader_wallet_accounts WHERE user_id=" + buyer.id),
       250,
@@ -211,6 +214,7 @@ async function testViewport(browser, buyer, viewport) {
     await acquisitions.click();
     await page.waitForURL("**/me/purchases");
     await checkAcquisitions(page, viewport);
+    checkExposure(firstExposureRows(pg, buyer.id), 0);
     for (let index = 0; index < fixture.chapters.length; index++) {
       const chapter = fixture.chapters[index];
       const expectedText = contentMarkers[index];
@@ -249,6 +253,7 @@ async function testViewport(browser, buyer, viewport) {
         "real reader must obtain an authenticated purchase grant");
       assert(s3Responses.length > beforeS3,
         "real reader must fetch its encrypted private MinIO object");
+      checkExposure(firstExposureRows(pg, buyer.id), index + 1);
       await page.goto(SITE + "/me/purchases");
     }
     assert(s3Responses.length >= 2 && grantResponses.filter((s) => s === 200).length >= 2);
@@ -320,6 +325,9 @@ async function testViewport(browser, buyer, viewport) {
         "relogin after V2 must preserve the exact V1 cursor and revision");
       assert.equal(count("SELECT balance_minor FROM reader_wallet_accounts WHERE user_id=" +
         buyer.id), 250, "resuming V1 must not charge again");
+      checkExposure(firstExposureRows(pg, buyer.id), fixture.chapters.length);
+      assert.equal(count("SELECT count(*) FROM reader_wallet_entries " +
+        "WHERE user_id=" + buyer.id + " AND kind='chapter_purchase'"), 2);
       console.log("C06 contiguous Chromium PASS: " + viewport.name +
         " purchased V1 cursor survives V2 publication and real logout/login");
     } finally {
