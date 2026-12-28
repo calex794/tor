@@ -98,8 +98,10 @@ class ReleaseBundleTests(unittest.TestCase):
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes((ROOT / "ops/security" / name).read_bytes())
         shutil.copy2(ROOT / "ops/release-retention.py", self.repo / "ops/release-retention.py")
-        shutil.copytree(ROOT / "ops/backup", self.repo / "ops/backup")
-        shutil.copy2(ROOT / "ops/backup-s3-offsite.sh", self.repo / "ops/backup-s3-offsite.sh")
+        for rel in (*bundle.MANAGED_BACKUP_SOURCES.values(), "ops/backup/provision.py"):
+            target = self.repo / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(ROOT / rel, target)
         shutil.rmtree(self.inbox)
         bundle.build(self.repo, self.bin, self.inbox, SHA)
         self.sign()
