@@ -304,6 +304,11 @@ async function inspect(page, name, where) {
       // H/S047: TOC is loaded from the real bounded, free+paid metadata API.
       assert(await page.locator('[data-free-toc-list] li').count() === 0,
         name + ': free TOC loaded before opening');
+      if (name !== 'mobile') {
+        await page.locator('[data-free-toc] > summary').hover();
+        assert(!(await page.locator('[data-free-toc]').evaluate(el => el.open)),
+          name + ': hovering the TOC trigger must not open it');
+      }
       await page.locator('[data-free-toc] > summary').click();
       await page.waitForFunction(() =>
         document.querySelectorAll('[data-free-toc-list] li').length >= 2);
@@ -321,6 +326,8 @@ async function inspect(page, name, where) {
         await page.locator('#reader-title').textContent(), name + ': TOC changed the authored title');
       assert(await page.locator('[data-free-toc-status]').textContent() === '',
         name + ': technical row count must not remain after loading');
+      assert(await page.locator('[data-free-toc-list] .reader-free-toc__row--current small').count() === 0,
+        name + ': redundant current-chapter label');
       const tocViewport = page.viewportSize();
       for (const checkWidth of (name === 'mobile' ? [320, 390] : [1440])) {
         await page.setViewportSize({ width: checkWidth, height });
@@ -343,6 +350,38 @@ async function inspect(page, name, where) {
           geometry.modalRight <= geometry.viewport + 1 &&
           geometry.modalHeight < 360,
           name + '/' + checkWidth + ': TOC layout broken ' + JSON.stringify(geometry));
+        if (checkWidth === 1440) {
+          const backdrop = page.locator('[data-free-toc-backdrop]');
+          await page.locator('[data-free-toc-close]').hover();
+          const idle = await backdrop.evaluate(el => getComputedStyle(el).backgroundColor);
+          await page.mouse.move(2, 2);
+          const hovered = await backdrop.evaluate(el => ({
+            color: getComputedStyle(el).backgroundColor, hovered: el.matches(':hover'),
+          }));
+          assert(idle === 'rgba(18, 22, 29, 0.45)' && hovered.hovered && hovered.color === idle,
+            name + ': TOC backdrop must remain translucent on hover ' + JSON.stringify(hovered));
+          // Temporarily reduce the rendered metadata window to exercise the
+          // small-book CSS without changing the server fixture or paging state.
+          const small = await page.locator('[data-free-toc-modal]').evaluate(modal => {
+            const list = modal.querySelector('[data-free-toc-list]');
+            const rows = [...list.children];
+            const measure = () => ({
+              width: modal.getBoundingClientRect().width,
+              columns: getComputedStyle(list).gridTemplateColumns.split(' ').length,
+            });
+            try {
+              list.replaceChildren(rows[0]);
+              const one = measure();
+              list.replaceChildren(...rows.slice(0, 2));
+              return { one, two: measure() };
+            } finally {
+              list.replaceChildren(...rows);
+            }
+          });
+          assert(small.one.columns === 1 && small.one.width <= 420 &&
+            small.two.columns === 2 && small.two.width <= 720,
+            name + ': compact TOC sizing broken ' + JSON.stringify(small));
+        }
       }
       await page.setViewportSize(tocViewport);
       await page.locator('[data-free-toc-close]').click();

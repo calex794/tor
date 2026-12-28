@@ -100,6 +100,8 @@ const server = http.createServer(async (req, reply) => {
   }
 });
 
+let phase = "startup";
+
 async function run() {
   await new Promise((resolve, reject) => {
     server.once("error", reject);
@@ -108,6 +110,7 @@ async function run() {
   const browser = await chromium.launch({ headless: true });
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    phase = "initial-admission";
     const response = await page.goto(SITE + "/read/layer/" + chapter);
     assert.equal(response.status(), 200);
     await page.waitForFunction(() =>
@@ -119,6 +122,7 @@ async function run() {
     assert.equal(await page.locator("[data-purchase-id]").count(), 0);
     assert.equal(await page.locator("[data-paid-completion]").count(), 0);
     assert.equal(grantCalls, 1);
+    phase = "toc-open-layout";
     const toc = page.locator("[data-layer-toc]");
     assert.equal(await toc.count(), 1, "Layer navigation must exist");
     assert.equal(await toc.locator('[data-toc-state="current"]').count(), 1,
@@ -142,6 +146,7 @@ async function run() {
     assert(geometry.left >= 0 && geometry.right <= geometry.width + 1 &&
       geometry.top >= 0 && geometry.bottom <= geometry.height + 1 &&
       geometry.columns === 3, "Layer TOC modal must fit the desktop viewport");
+    phase = "toc-dismiss-focus";
     await toc.locator("[data-layer-toc-close]").click();
     assert(!(await toc.evaluate(element => element.open)), "Layer modal did not close");
     assert(await toc.locator("summary").evaluate(
@@ -151,10 +156,12 @@ async function run() {
     await page.keyboard.press("Escape");
     assert(!(await toc.evaluate(element => element.open)),
       "Escape must close Layer navigation");
+    phase = "reader-surface";
     await require("./reader_surface_contract.cjs")(page, "layer");
     assert.equal(await page.locator(".chapter-navigation").count(), 0,
       "unavailable TOC must leave no empty or invented navigation");
     assert.equal(await page.evaluate(() => sessionStorage.length), 0);
+    phase = "bookmark-resume";
     await page.locator("#layer-p-1").click();
     await page.locator("[data-reader-bookmark]").click();
     assert(await page.evaluate(() => {
@@ -169,6 +176,7 @@ async function run() {
     assert.equal(grantCalls, 2, "resume requires fresh Layer admission");
 
     // Keep the tab cursor and revoke admission before the next grant POST.
+    phase = "revoked-admission";
     access = false;
     const revoked = page;
     await revoked.reload();
@@ -188,7 +196,8 @@ async function run() {
 }
 
 run().catch(() => {
-  // CI reports failure without printing grants, cookies or plaintext.
+  // Only a fixed phase label: never print grants, cookies or plaintext.
+  console.error("LAYER_READER_BROWSER_FAILED phase=" + phase);
   process.exitCode = 1;
   server.close();
 });

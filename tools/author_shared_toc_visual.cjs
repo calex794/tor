@@ -3,6 +3,42 @@ function assert(ok, message) {
   if (!ok) throw new Error(message);
 }
 
+async function verifyBookGeometry(page, label) {
+  const metrics = await page.locator('.book-detail-v14').evaluate(root => {
+    const rect = el => el.getBoundingClientRect();
+    const hero = root.querySelector('.book-hero-card');
+    const rail = root.querySelector('.book-detail-v14__left');
+    const cover = root.querySelector('.book-cover-xl');
+    const column = root.querySelector('.book-hero-card__cover-col');
+    const section = root.querySelector('#chapters');
+    const list = section.querySelector('.chapter-toc__list');
+    const crumb = hero.querySelector('.breadcrumbs__current');
+    const css = getComputedStyle(section);
+    const available = section.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight);
+    return {
+      viewport: innerWidth,
+      overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      cover: rect(cover).width, height: rect(cover).height, column: rect(column).width,
+      expectedCover: innerWidth > 700 ? rect(rail).width :
+        parseFloat(getComputedStyle(hero).gridTemplateColumns),
+      list: rect(list).width, available,
+      crumbVisible: rect(crumb).width > 1 && getComputedStyle(crumb).position !== 'absolute',
+      center: rect(root.querySelector('.book-detail-v14__center')).width,
+      hasRight: !!root.querySelector('.book-detail-v14__right > section'),
+      chapterNav: !!section.querySelector('.book-detail-v14__section-links a[href$="/comments"]'),
+      chatNav: !!section.querySelector('.book-detail-v14__section-links a[href$="/room"]'),
+    };
+  });
+  assert(metrics.overflow <= 1 &&
+    Math.abs(metrics.cover / metrics.height - 2 / 3) < 0.035 &&
+    Math.abs(metrics.cover - metrics.column) <= 1 &&
+    Math.abs(metrics.cover - metrics.expectedCover) <= 1 &&
+    Math.abs(metrics.list - metrics.available) <= 1 &&
+    metrics.crumbVisible && metrics.chapterNav && metrics.chatNav &&
+    (metrics.viewport <= 980 || metrics.hasRight || metrics.center <= 801),
+    label + ': V14 book geometry regressed ' + JSON.stringify(metrics));
+}
+
 async function verifyOwnerToc(page, base, book, chapter, scheduledUtc, viewport, inspect) {
   const publicUrl = base + '/books/' + book;
   const response = await page.goto(publicUrl);
@@ -27,6 +63,13 @@ async function verifyOwnerToc(page, base, book, chapter, scheduledUtc, viewport,
     viewport + ': book properties action has an incorrect destination');
   assert(!(await page.content()).includes('PRIVATE S058 browser content'),
     viewport + ': TOC contains private chapter body');
+  await verifyBookGeometry(page, viewport + '/owner');
+  const chapterActionsNav = page.locator('#chapters .book-chapter-actions');
+  assert(await chapterActionsNav.locator('a[href="/me/books/' + book + '/chapters/new"]').isVisible() &&
+    await chapterActionsNav.locator('a[href="/me/books/' + book + '/chapters/import"]').isVisible(),
+    viewport + ': chapter actions must belong to the chapter panel');
+  assert(await page.locator('#chapters .book-owner-actions').count() === 0,
+    viewport + ': book properties must stay separate from chapter actions');
   await inspect(page, viewport, 'shared-owner-toc');
 
   await page.getByRole('checkbox', { name: 'Выбрать главу 1', exact: true }).check();
@@ -191,6 +234,7 @@ async function verifyPublishedSelection(page, viewport) {
 }
 
 async function verifyReaderToc(page, viewport) {
+  await verifyBookGeometry(page, viewport + '/reader');
   assert(await page.locator('#chapters').getByText('S058 scheduled draft', { exact: false }).count() === 0,
     viewport + ': private title leaked into reader TOC');
   assert(await page.locator('#chapters a[href^="/me/books/"][href*="/chapters/"][href*="/edit"]').count() === 0,

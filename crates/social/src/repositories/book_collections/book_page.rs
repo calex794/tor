@@ -312,3 +312,93 @@ impl PgBookCollections {
             .map_err(CollectionError::from)
     }
 }
+
+/// A bounded collection catalogue card; only viewer-visible books are counted,
+/// and only verified, publicly served basic covers are returned.
+#[derive(Debug)]
+pub struct CollectionIndexCard {
+    pub collection: BookCollection,
+    pub visible_books: i64,
+    pub cover_book_ids: Vec<i64>,
+}
+
+impl PgBookCollections {
+    pub async fn list_for_index(
+        &self,
+        viewer: Option<i64>,
+        mine: bool,
+        search: &str,
+        before: Option<i64>,
+    ) -> Result<Vec<CollectionIndexCard>, CollectionError> {
+        if search.chars().count() > 160
+            || search.contains('\0')
+            || before.is_some_and(|id| id <= 0)
+            || (mine && viewer.is_none())
+        {
+            return Err(CollectionError::Invalid);
+        }
+        let mut tx = self.pool.begin().await?;
+        sqlx::query("SET LOCAL statement_timeout = '750ms'")
+            .execute(&mut *tx)
+            .await?;
+        let rows = sqlx::query(
+            "WITH page AS MATERIALIZED (
+                 SELECT c.id,c.owner_user_id,c.title,c.description,c.visibility,c.revision
+                 FROM social_book_collections c
+                 LEFT JOIN users viewer ON viewer.id=$1 AND viewer.account_state='active'
+                 WHERE c.deleted_at IS NULL
+                   AND (c.visibility='public' OR c.owner_user_id=viewer.id)
+                   AND (NOT $2::boolean OR c.owner_user_id=viewer.id)
+                   AND ($3='' OR strpos(lower(c.title),lower($3))>0)
+                   AND ($4::bigint IS NULL OR c.id<$4)
+                 ORDER BY c.id DESC LIMIT 51
+             )
+             SELECT p.*,preview.visible_books,preview.cover_book_ids
+             FROM page p
+             LEFT JOIN users viewer ON viewer.id=$1 AND viewer.account_state='active'
+             CROSS JOIN LATERAL (
+                 SELECT count(*)::bigint AS visible_books,
+                        (COALESCE(array_agg(b.id ORDER BY b.id DESC) FILTER (
+                            WHERE b.access_level='basic' AND EXISTS (
+                                SELECT 1 FROM book_cover_slots s
+                                JOIN cover_variant_jobs j ON j.id=s.job_id AND j.book_id=b.id
+                                JOIN cover_variants v ON v.job_id=j.id AND v.variant_name='card'
+                                WHERE s.book_id=b.id AND NOT s.is_withdrawn
+                                  AND b.owner_user_id=j.actor_user_id AND j.status='done'
+                            )
+                        ),ARRAY[]::bigint[]))[1:4] AS cover_book_ids
+                 FROM social_book_collection_items i
+                 JOIN books b ON b.id=i.book_id
+                 WHERE i.collection_id=p.id
+                   AND b.visibility='public' AND b.visibility_status='active'
+                   AND b.lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')
+                   AND NOT b.is_deleted AND NOT b.admin_hold
+                   AND (b.access_level='basic'
+                        OR (b.access_level='adult' AND viewer.adult_enabled)
+                        OR (b.access_level='pro_adult' AND EXISTS (
+                            SELECT 1 FROM user_level_grants g WHERE g.user_id=viewer.id
+                              AND g.level='pro_adult' AND g.is_active
+                        )))
+             ) preview
+             ORDER BY p.id DESC",
+        )
+        .bind(viewer.unwrap_or(0))
+        .bind(mine)
+        .bind(search)
+        .bind(before)
+        .fetch_all(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        rows.into_iter()
+            .map(|row| {
+                let visible_books = row.try_get("visible_books")?;
+                let cover_book_ids = row.try_get("cover_book_ids")?;
+                Ok(CollectionIndexCard {
+                    collection: row_collection(row)?,
+                    visible_books,
+                    cover_book_ids,
+                })
+            })
+            .collect()
+    }
+}

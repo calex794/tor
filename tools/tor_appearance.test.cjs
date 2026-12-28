@@ -190,7 +190,14 @@ test("UI-07: catalog and book detail keep working content without decorative int
     "<!--PRIMARY_ACTION-->", "<!--CHAPTERS-->", "<!--EDITORIAL_PROMOTION-->"])
     assert(book.includes(slot));
   assert(css.includes("UI-07: compact public catalog and book detail"));
-  assert(css.includes(":root .book-detail-page .book-hero-card__title"));
+  const v14 = fs.readFileSync(
+    path.join(__dirname, "../crates/web/assets/newboo-book-detail.css"), "utf8"
+  );
+  assert(book.includes("book-detail-v14"));
+  assert(css.includes(":root .book-detail-page:not(.book-detail-v14) .book-hero-card__title"));
+  assert(!css.includes(":root .book-detail-page .book-hero-card__title"),
+    "legacy title styles must not override the approved V14 layout");
+  assert.match(v14, /\.book-detail-v14 \.book-hero-card__title\s*\{[^}]*font-size:\s*var\(--tor-type-book\)/);
 });
 
 
