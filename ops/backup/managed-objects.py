@@ -117,8 +117,11 @@ def check_remotes(cfg, remotes):
                 and endpoint.scheme == "https" and endpoint.hostname
                 and not endpoint.username and not endpoint.password
                 and not endpoint.query and not endpoint.fragment
-                and endpoint.path in ("", "/"), "unapproved_remote_credentials_or_endpoint")
-    require(source["access_key_id"] != dest["access_key_id"],
+                and endpoint.path in ("", "/")
+                and remote.get("no_check_certificate", "false").lower() == "false",
+                "unapproved_remote_credentials_or_endpoint")
+    require(source["access_key_id"] != dest["access_key_id"]
+            and source["secret_access_key"] != dest["secret_access_key"],
             "shared_object_credentials")
     require(bool(crypt.get("password"))
             and crypt.get("filename_encryption", "standard") == "standard"
@@ -128,7 +131,7 @@ def check_remotes(cfg, remotes):
 
 def full_due(now, state, pin):
     at = state.get("verified_at")
-    return state.get("approval") != pin or not isinstance(at, int) or at > now or now - at >= DAY
+    return state.get("approval") != pin or type(at) is not int or at > now or now - at >= DAY
 
 
 def write_input(path, data):
@@ -174,20 +177,23 @@ def objects():
                           rb"[0-9]{8}T[0-9]{6}Z-[0-9a-f]{16}\.age)$", output)
         require(match, "object_verification_receipt_missing")
         state.update(verified_at=finished, key_archive=match.group(1).decode("ascii"))
-        print("TOR_OBJECTS_AND_KEYS_VERIFIED")
     else:
         require(b"TOR_DR03_S3_COPY_OK" in output.splitlines(),
                 "object_copy_receipt_missing")
     state.update(copied_at=finished)
     backup.state_write(state, STATE_NAME)
+    if verify:
+        print("TOR_OBJECTS_AND_KEYS_VERIFIED")
     print("TOR_OBJECTS_COPY_OK")
 
 
 def component(now, state, pin, field, limit):
+    if not state:
+        return "STALE"
     if state.get("approval") != pin:
         return "BLOCKED"
     at = state.get(field)
-    if not isinstance(at, int) or at > now:
+    if type(at) is not int or at > now:
         return "STALE"
     return "OK" if now - at <= limit else "STALE"
 
@@ -205,7 +211,13 @@ def status():
         try:
             pin = authorize()
             state = backup.state_read(filename)
-            rows.extend((name, component(now, state, pin, field, limit)) for name, field, limit in fields)
+            group = [(name, component(now, state, pin, field, limit))
+                     for name, field, limit in fields]
+            if filename == "last-success.json" and group[0][1] == "OK":
+                current = hashlib.sha256(backup.configuration_archive()).hexdigest()
+                if current != state.get("configuration_sha256"):
+                    group[0] = ("CONFIG", "STALE")
+            rows.extend(group)
         except (OSError, ValueError, UnicodeError):
             rows.extend((name, "BLOCKED") for name, _, _ in fields)
     for name, value in rows:

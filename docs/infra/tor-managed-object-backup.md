@@ -86,7 +86,7 @@ historical keys must preserve earlier usable copies.
 
 The status command reports CONFIG, POSTGRES, S3_COPY and S3_VERIFY separately
 as OK, STALE or BLOCKED and returns nonzero unless all are fresh under their
-current approval. It reads local evidence only; it is not an external
+current approval. A changed application configuration is STALE until copied. It reads local evidence only; it is not an external
 monitoring/restore test. Config/PG freshness threshold is 26 hours, object
 copy 2 hours and full verification 26 hours. The private
 /var/lib/tor-managed-backup/objects-success.json includes the last sealed key

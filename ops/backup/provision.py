@@ -86,6 +86,13 @@ def provision(payloads):
         directory(LIB.parent)
         directory(LIB)
         directory(UNITS)
+        # Preflight existing files before publishing any new version.
+        for path, mode in FILES.values():
+            if os.path.lexists(path):
+                trusted(path)
+                if (stat.S_IMODE(path.stat().st_mode) != mode
+                        or MARKER not in path.read_bytes().splitlines(keepends=True)[:3]):
+                    raise ValueError("unmanaged_file")
         for name, (path, mode) in FILES.items():
             publish(path, payloads[name], mode)
         command("systemd-analyze", "verify", str(UNITS / "tor-managed-backup.timer"),
