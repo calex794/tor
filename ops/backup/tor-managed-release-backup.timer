@@ -1,0 +1,13 @@
+# TOR_MANAGED_BACKUP_V1
+[Unit]
+Description=TOR default signed release offsite archive check
+
+[Timer]
+OnActiveSec=3min
+OnCalendar=*-*-* *:00/15:00
+RandomizedDelaySec=30s
+Persistent=true
+Unit=tor-managed-release-backup.service
+
+[Install]
+WantedBy=timers.target

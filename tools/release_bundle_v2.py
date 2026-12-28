@@ -165,6 +165,8 @@ MANAGED_BACKUP_FILES = (
     "tor-managed-pitr-health.service", "tor-managed-pitr-health.timer",
     "managed-alerts.py", "tor-managed-backup-alerts.service",
     "tor-managed-backup-alerts.timer",
+    "managed-release.py", "tor-managed-release-backup.service",
+    "tor-managed-release-backup.timer",
 )
 MANAGED_BACKUP_SOURCES = {
     name: ("ops/" + name if name in ("backup-s3-offsite.sh",

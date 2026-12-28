@@ -1,0 +1,24 @@
+# TOR_MANAGED_BACKUP_V1
+[Unit]
+Description=TOR committed signed V2 release offsite archive
+Wants=network-online.target tor-managed-backup-tools.service
+After=network-online.target tor-managed-backup-tools.service
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+UMask=0077
+StateDirectory=tor-managed-backup
+StateDirectoryMode=0700
+RuntimeDirectory=tor-managed-release-backup
+RuntimeDirectoryMode=0700
+ExecStart=/usr/bin/python3 -I /usr/local/libexec/tor-managed-backup/managed-release.py backup
+NoNewPrivileges=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/run/lock
+PrivateTmp=true
+TimeoutStartSec=2h
+Nice=10
+IOSchedulingClass=idle

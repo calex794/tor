@@ -31,9 +31,10 @@ disaster-recovery paths do not install it. No extra sudo rule or root download.
   gated on an independently approved existing PostgreSQL archive.
   See [managed PITR](tor-managed-pitr.md). DR-AUTO-04 provisions independent
   outbound backup health signals, with explicit destination enrollment:
-  [external monitoring](tor-managed-backup-alerts.md). Historical key custody,
-  actual alert delivery acceptance, restore tests and independent release
-  retention remain explicit I-11 stages.
+  [external monitoring](tor-managed-backup-alerts.md). DR-AUTO-05 adds
+  [signed release retention offsite](tor-managed-release-backup.md).
+  Historical key custody, independent trust custody, actual alert delivery
+  acceptance and restore tests remain explicit I-11 stages.
 
 ## One-time external configuration
 

@@ -27,6 +27,9 @@ FILES = {
     "managed-alerts.py": (LIB / "managed-alerts.py", 0o644),
     "tor-managed-backup-alerts.service": (UNITS / "tor-managed-backup-alerts.service", 0o644),
     "tor-managed-backup-alerts.timer": (UNITS / "tor-managed-backup-alerts.timer", 0o644),
+    "managed-release.py": (LIB / "managed-release.py", 0o644),
+    "tor-managed-release-backup.service": (UNITS / "tor-managed-release-backup.service", 0o644),
+    "tor-managed-release-backup.timer": (UNITS / "tor-managed-release-backup.timer", 0o644),
 }
 ENV = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C", "HOME": "/root"}
 
@@ -114,14 +117,16 @@ def provision(payloads):
                 str(UNITS / "tor-managed-pitr-health.service"),
                 str(UNITS / "tor-managed-pitr-health.timer"),
                 str(UNITS / "tor-managed-backup-alerts.service"),
-                str(UNITS / "tor-managed-backup-alerts.timer"))
+                str(UNITS / "tor-managed-backup-alerts.timer"),
+                str(UNITS / "tor-managed-release-backup.service"),
+                str(UNITS / "tor-managed-release-backup.timer"))
         command("systemctl", "daemon-reload")
         command("systemctl", "enable", "--now", "tor-managed-backup.timer")
         command("systemctl", "is-active", "--quiet", "tor-managed-backup.timer")
         command("systemctl", "enable", "--now", "tor-managed-objects.timer")
         command("systemctl", "is-active", "--quiet", "tor-managed-objects.timer")
         for timer in ("tor-managed-pitr.timer", "tor-managed-pitr-health.timer",
-                      "tor-managed-backup-alerts.timer"):
+                      "tor-managed-backup-alerts.timer", "tor-managed-release-backup.timer"):
             command("systemctl", "enable", "--now", timer)
             command("systemctl", "is-active", "--quiet", timer)
         print("TOR_BACKUP_TIMER_PROVISIONED external_backup_not_yet_proved")

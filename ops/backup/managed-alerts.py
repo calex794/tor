@@ -23,14 +23,17 @@ PING_HOST = "hc-ping.com"
 GROUPS = (
     ("managed-objects.py", ("CONFIG", "POSTGRES", "S3_COPY", "S3_VERIFY")),
     ("managed-pitr.py", ("PITR_HEALTH",)),
+    ("managed-release.py", ("RELEASE",)),
 )
-COMPONENTS = ("HOST", "CONFIG", "POSTGRES", "S3_COPY", "S3_VERIFY", "PITR_HEALTH")
+REQUIRED_COMPONENTS = ("HOST", "CONFIG", "POSTGRES", "S3_COPY", "S3_VERIFY", "PITR_HEALTH")
+COMPONENTS = (*REQUIRED_COMPONENTS, "RELEASE")
 NAMES = {"TOR_DR_HC_" + name: name for name in COMPONENTS}
 SCHEDULES = (
     ("tor-managed-backup", ("CONFIG", "POSTGRES")),
     ("tor-managed-objects", ("S3_COPY", "S3_VERIFY")),
     ("tor-managed-pitr", ("PITR_HEALTH",)),
     ("tor-managed-pitr-health", ("PITR_HEALTH",)),
+    ("tor-managed-release-backup", ("RELEASE",)),
 )
 UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 EVIDENCE = "LOCAL_EVIDENCE_ONLY remote_restore_not_proved"
@@ -47,7 +50,8 @@ def parse(raw):
                 and UUID.fullmatch(value) and value != "00000000-0000-0000-0000-000000000000",
                 "invalid_alert_configuration")
         checks[NAMES[key]] = value
-    require(set(checks) == set(COMPONENTS) and len(set(checks.values())) == len(COMPONENTS),
+    require(set(REQUIRED_COMPONENTS) <= checks.keys() <= set(COMPONENTS)
+            and len(set(checks.values())) == len(checks),
             "incomplete_or_shared_alert_identity")
     return checks
 
@@ -146,6 +150,11 @@ def ping(identity, success):
 def deliver(checks, result):
     delivered = True
     for name in COMPONENTS:
+        if name not in checks:
+            # Preserve the six established checks when adding a new one.
+            print("TOR_BACKUP_ALERT component=" + name + " state=BLOCKED delivery=NOT_ENROLLED")
+            delivered = False
+            continue
         value = result.get(name, "BLOCKED")
         try:
             ok = ping(checks[name], value == "OK")

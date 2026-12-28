@@ -74,7 +74,9 @@ A successful TOR_RECOVERY_RELEASE_STAGED does NOT mean a usable TOR,
 compatible Linux executable, correct Cargo features, recovered PostgreSQL,
 backup freshness, independent trust custody or safe activation. It proves
 only the selected offline release bytes match the supplied pins and signature.
-Actual offsite release retention is a separate operator task.
+DR-AUTO-05 adds an [automatic offsite copy of the observed committed V2
+release](tor-managed-release-backup.md). Independent manifest and signer
+custody and actual recovery verification remain operator tasks.
 
 ## Next stages — no auto-deployment
 
