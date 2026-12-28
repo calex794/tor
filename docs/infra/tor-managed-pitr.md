@@ -11,7 +11,8 @@ of these jobs. No production acceptance is claimed.
 - Backup scheduler checks the actual pgBackRest repo1 catalog hourly and
   requires an accepted baseline full backup for the exact PG18 system ID.
   A full is due after seven days; otherwise a differential is due after
-  24 hours since the latest valid backup. A failure is retried at the
+  24 hours since the latest valid backup. Catalog entries marked as erroneous
+  never count as successful backups. A failure is retried at the
   next hourly check; no new success is claimed without a new catalog receipt.
 - WAL health runs every five minutes and uses the existing DR-04 evaluator:
   active archive settings, latest WAL success/failure, ready backlog
@@ -83,8 +84,10 @@ For example (run only after real external acceptance, never in CI):
 Changes to repo config or cluster require explicit new approval. Do not
 reuse approval on a replacement cluster or auto-generate a new one on deploy.
 The approved first full and WAL must exist remotely before timers do work.
-Do not enable overlapping legacy manual timers. Existing pgBackRest locking
-is retained, and the managed backup service uses no private /tmp.
+Remove or deliberately migrate the legacy manual timer files (full, diff
+and health) before approval. The managed wrapper refuses when these fixed
+legacy timers remain installed. Existing pgBackRest locking is retained,
+and the managed backup service uses no private /tmp.
 
 ## Operator status
 

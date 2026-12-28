@@ -33,6 +33,11 @@ CONFIG = Path("/etc/pgbackrest/pgbackrest.conf")
 INCLUDES = CONFIG.parent / "conf.d"
 APPROVAL = backup.ROOT / "offsite-pitr-approved.json"
 STATE_NAME = "pitr-health.json"
+LEGACY_TIMERS = tuple(
+    Path(directory) / ("tor-pgbackrest-" + name + ".timer")
+    for directory in ("/etc/systemd/system", "/usr/lib/systemd/system", "/run/systemd/system")
+    for name in ("full", "diff", "health")
+)
 DAY = 86400
 WEEK = 7 * DAY
 PG = {
@@ -133,6 +138,8 @@ def read_config():
 
 
 def approved():
+    require(not any(os.path.lexists(path) for path in LEGACY_TIMERS),
+            "legacy_pitr_timer_review_required")
     require(os.path.lexists(APPROVAL) and os.path.lexists(CONFIG),
             "pitr_external_acceptance_required")
     raw = read_config()
@@ -200,6 +207,7 @@ def pgbackrest(*args, capture=False, timeout=60):
 def current_catalog(data, system_id, now):
     require(isinstance(data, list) and len(data) == 1, "invalid_pitr_catalog")
     stanza = data[0]
+    require(isinstance(stanza, dict), "invalid_pitr_catalog")
     require(stanza.get("name") == "tor" and stanza.get("status", {}).get("code") == 0,
             "pitr_repository_unhealthy")
     dbs = stanza.get("db", [])
@@ -208,15 +216,21 @@ def current_catalog(data, system_id, now):
           and str(d.get("system-id")) == system_id]
     require(len(db) == 1 and type(db[0].get("id")) is int, "pitr_repository_cluster_mismatch")
     selected = []
-    for item in stanza.get("backup", []):
+    items = stanza.get("backup", [])
+    require(isinstance(items, list), "invalid_pitr_backup_catalog")
+    for item in items:
+        require(isinstance(item, dict), "invalid_pitr_backup_receipt")
         ref = item.get("database", {})
         if ref.get("id") != db[0]["id"] or ref.get("repo-key") != 1:
             continue
         stop = item.get("timestamp", {}).get("stop")
-        require(item.get("error") is False and item.get("type") in ("full", "diff", "incr")
-                and type(stop) is int and 0 < stop <= now + 300,
+        require(type(item.get("error")) is bool
+                and item.get("type") in ("full", "diff", "incr")
+                and type(stop) is int and 0 < stop <= now + 300
+                and isinstance(item.get("label"), str) and item["label"],
                 "invalid_pitr_backup_receipt")
-        selected.append(item)
+        if not item["error"]:
+            selected.append(item)
     require(any(b["type"] == "full" for b in selected), "pitr_initial_full_required")
     # Only current-cluster receipts participate in the schedule and health.
     return [{**stanza, "backup": selected}]
@@ -281,16 +295,21 @@ def check_health():
 
 def local_status():
     # Freshness of a local observation, not an external proof of restore.
-    pin, _ = approved()
-    s = backup.state_read(STATE_NAME)
-    at = s.get("checked_at")
-    now = int(time.time())
-    if s.get("approval") != pin or s.get("status") != "OK":
+    try:
+        pin, _ = approved()
+        s = backup.state_read(STATE_NAME)
+        at = s.get("checked_at")
+        now = int(time.time())
+        if not s:
+            value = "STALE"
+        elif s.get("approval") != pin or s.get("status") != "OK":
+            value = "BLOCKED"
+        elif type(at) is not int or at > now or now - at > 10 * 60:
+            value = "STALE"
+        else:
+            value = "OK"
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
         value = "BLOCKED"
-    elif type(at) is not int or at > now or now - at > 10 * 60:
-        value = "STALE"
-    else:
-        value = "OK"
     print("PITR_HEALTH=" + value)
     print("LOCAL_EVIDENCE_ONLY remote_restore_not_proved")
     return 0 if value == "OK" else 1
