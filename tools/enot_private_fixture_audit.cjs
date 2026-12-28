@@ -29,7 +29,7 @@ module.exports = async function fixtureAudit(context, base, out, name, width, he
       const creation = page.locator('details.collection-create');
       assert.equal(await creation.count(),1,'collection creation disclosure missing');
       if (!(await creation.evaluate(node=>node.open))) {
-        await creation.locator('summary').click();
+        await creation.locator(':scope > summary').click();
       }
       assert.ok(await creation.evaluate(node=>node.open),'creation disclosure did not open');
       const form = creation.locator('form[action="/collections"][method="post"]');
@@ -46,7 +46,7 @@ module.exports = async function fixtureAudit(context, base, out, name, width, he
           const manage=page.locator('.tor-collection-manage');
           assert.ok(await manage.isVisible(),label+': owner management missing');
           if (!(await manage.evaluate(node=>node.open))) {
-            await manage.locator('summary').click();
+            await manage.locator(':scope > summary').click();
           }
           assert.ok(await manage.evaluate(node=>node.open),label+': management disclosure did not open');
           // A grid item blockifies inline-flex to flex. Closed details also
