@@ -1,0 +1,3 @@
+# Keep formatting stable while changing language edition.
+# Review the 2024 style edition independently of semantic migration.
+style_edition = "2021"

@@ -1,0 +1,410 @@
+'use strict';
+const { captureManualReview } = require('./manual_visual_review.cjs');
+const { assertShellGeometry } = require('./shared_shell_geometry.cjs');
+// Actual no-JS browser acceptance for REC/ATTN share controls and rollback.
+// Strictly isolated loopback tor_ci, no private-data export or live deployment.
+const {chromium} = require('playwright');
+const {execFileSync} = require('node:child_process');
+const assert = require('node:assert/strict');
+const db = process.env.APP_URL || '';
+const base = process.env.TOR_REC_BASE || 'http://127.0.0.1:3108';
+const parsed = new URL(db);
+assert.equal(parsed.protocol, 'postgresql:');
+assert.equal(parsed.username, 'tor_app');
+assert.equal(parsed.hostname, '127.0.0.1');
+assert.equal(parsed.port, '5432');
+assert.equal(parsed.pathname, '/tor_ci');
+assert.match(base, /^http:\/\/127\.0\.0\.1:\d+$/);
+const PAGE = '/odmen/recommendations';
+
+function sql(query) {
+  return execFileSync('psql',
+    ['-XAtq', '-v', 'ON_ERROR_STOP=1', '--dbname', db, '-c', query],
+    {encoding: 'utf8', env: {...process.env, PGOPTIONS: '-c statement_timeout=5000 -c lock_timeout=2000'}}).trim();
+}
+function snapshot() {
+  const parts = sql("SELECT revision||'|'||author_pct||'|'||teammate_pct||'|'||" +
+    "other_authors_pct||'|'||no_team_author_pct||'|'||no_team_other_authors_pct" +
+    " FROM rec_shelf_share_policy WHERE singleton").split('|').map(Number);
+  assert.equal(parts.length, 6);
+  assert.ok(parts.every(Number.isSafeInteger));
+  return {revision: parts[0], shares: parts.slice(1)};
+}
+async function privateResponse(response, status = 200) {
+  assert.equal(response.status(), status);
+  const headers = await response.allHeaders();
+  assert.equal(headers['cache-control'], 'no-store');
+  assert.match(headers['x-robots-tag'], /noindex/);
+}
+async function submit(page, button) {
+  const [response] = await Promise.all([
+    page.waitForResponse(r => r.url() === base + PAGE && r.request().method() === 'POST'),
+    button.click()
+  ]);
+  await privateResponse(response, 303);
+  await page.waitForURL(url => url.pathname === PAGE);
+  await page.waitForLoadState('load');
+}
+(async () => {
+  const stamp = Date.now();
+  const email = 'rec-share-browser-' + stamp + '@example.invalid';
+  let browser, actor;
+  try {
+    assert.equal(sql('SELECT count(*) FROM _sqlx_migrations WHERE version=202612079483 AND success'), '1');
+    browser = await chromium.launch({headless: true});
+    const guest = await browser.newContext({javaScriptEnabled: false, viewport: {width: 390, height: 900}});
+    const guestPage = await guest.newPage();
+    await privateResponse(await guestPage.goto(base + PAGE), 401);
+    assert.equal((await guestPage.goto(base + '/odmen')).status(), 404);
+    assert.equal(await guestPage.locator('.admin-shell__nav').count(), 0);
+    assert.equal(await guestPage.getByTestId('admin-release-version').count(), 0);
+
+    const ctx = await browser.newContext({javaScriptEnabled: false, viewport: {width: 390, height: 900}});
+    const page = await ctx.newPage();
+    await page.goto(base + '/register');
+    await page.getByLabel('Электронная почта').fill(email);
+    await page.getByLabel('Пароль (8–128 символов)').fill('RecommendationShareBrowser2026');
+    await page.getByLabel('Повторите пароль', { exact: true }).fill(await page.getByLabel('Пароль (8–128 символов)', { exact: true }).inputValue());
+    await page.getByRole('button', {name: 'Создать учётную запись'}).click();
+    await page.waitForURL('**/me');
+    actor = Number(sql("SELECT id FROM users WHERE email_normalized='" + email + "'"));
+    assert.ok(Number.isSafeInteger(actor) && actor > 0);
+    await privateResponse(await page.goto(base + PAGE), 403);
+    assert.equal((await page.goto(base + '/odmen')).status(), 404);
+    assert.equal(await page.locator('.admin-shell__nav').count(), 0);
+    assert.equal(await page.getByTestId('admin-release-version').count(), 0);
+    assert.equal((await page.goto(base + '/me')).status(),200);
+    assert.equal(await page.locator('#tor-account-menu a[href="/odmen"]').count(),0);
+    sql("INSERT INTO account_roles(user_id,role) VALUES(" + actor + ",'administrator')");
+    assert.equal((await page.goto(base + '/me')).status(),200);
+    assert.equal(await page.locator('.account-sidebar a[href^="/odmen"]').count(),0);
+    assert.equal(await page.locator('#tor-account-menu a[href="/odmen"]').count(),1);
+    // Reuse the authorized session; GET-only, no session revocation or mail reads.
+    for (const [route, current, name] of [
+      ['/odmen', '/odmen', 'landing'],
+      ['/odmen/security/sessions', '/odmen/security/sessions', 'sessions'],
+      ['/odmen/finance/refunds', '/odmen/finance/refunds', 'refunds'],
+      ['/odmen/users', '/odmen/users', 'users'],
+      [PAGE, PAGE, 'recommendations'],
+    ]) {
+      await privateResponse(await page.goto(base + route));
+      const nav = page.locator('.admin-shell__nav');
+      assert.equal(await nav.count(), 1);
+      assert.equal(await nav.locator('[aria-current]').count(), 1);
+      assert.equal(await nav.locator('[aria-current]').getAttribute('href'), current);
+      if (name === 'landing') {
+        const version = page.getByTestId('admin-release-version');
+        assert.equal(await version.count(), 1);
+        assert.ok(await version.isVisible());
+        assert.match(await version.innerText(), /^Версия проекта: \d+\.\d+\.\d+/);
+        const expectedSha = process.env.TOR_TEST_BUILD_SHA;
+        const sha = version.locator('[data-build-sha]');
+        if (expectedSha) {
+          assert.match(expectedSha, /^[0-9a-f]{40}$/);
+          assert.equal(await sha.getAttribute('data-build-sha'), expectedSha);
+          assert.equal(await sha.innerText(), expectedSha.slice(0, 8));
+        } else if (await sha.count()) {
+          const fullSha = await sha.getAttribute('data-build-sha');
+          assert.match(fullSha, /^[0-9a-f]{40}$/);
+          assert.equal(await sha.innerText(), fullSha.slice(0, 8));
+        } else {
+          assert.match(await version.innerText(), /сборка не определена/);
+        }
+        const attention = page.getByTestId('admin-attention-covers');
+        const count = attention.locator('[data-attention-known]');
+        const pending = sql("SELECT count(*) FROM book_cover_review_requests WHERE state='pending'");
+        assert.equal(await count.getAttribute('data-attention-known'), 'true');
+        assert.equal(await count.innerText(), pending, 'landing must show the real pending count');
+        for (const [testId, expected] of [
+          ['admin-attention-registrations', sql("SELECT count(*) FROM books WHERE registration_requires_review AND visibility_status='pending_moderation' AND registration_approval_decision_id IS NULL AND NOT is_deleted")],
+          ['admin-attention-deletions', sql("SELECT count(*) FROM book_ordinary_deletion_requests r JOIN books b ON b.id=r.book_id WHERE b.lifecycle_status='pending_deletion' AND b.lifecycle_revision=r.request_revision AND NOT b.is_deleted AND NOT EXISTS (SELECT 1 FROM book_ordinary_deletion_decisions d WHERE d.book_id=r.book_id AND d.request_revision=r.request_revision)")],
+        ]) {
+          const value = page.getByTestId(testId).locator('[data-attention-known]');
+          assert.equal(await value.getAttribute('data-attention-known'), 'true');
+          assert.equal(await value.innerText(), expected, testId + ': exact private queue count');
+        }
+        for (const [label, href] of [
+          ['Открыть очередь обложек','/moderation/covers'],
+          ['Рассмотреть заявки','/moderation/books/registrations'],
+          ['Проверить заявки на удаление','/moderation/books/deletions'],
+          ['Перейти к обращениям','/odmen/support'],
+        ]) {
+          assert.equal(await page.getByRole('link',{name:label,exact:true}).getAttribute('href'),href);
+        }
+        assert.equal(await nav.locator('summary').filter({hasText:'Инфраструктура и безопасность'}).count(),1);
+        assert.equal(await page.getByText('Рабочие направления',{exact:true}).count(),0);
+        assert.equal(await page.locator('.admin-dashboard-shortcuts a').count(),3);
+      }
+      for (const width of [320, 390, 768, 1440]) {
+        await page.setViewportSize({width, height: 900});
+        for (const scheme of ['light', 'dark']) {
+          await page.emulateMedia({colorScheme: scheme});
+          await assertShellGeometry(page, name + '/' + width + '/' + scheme, '.admin-shell__layout');
+          await require('./ui_shell_audit.cjs').measureRegisteredScreen(page, 'GET ' + new URL(page.url()).pathname);
+          const toggle = page.locator('#admin-workspace-nav-toggle');
+          const compact = width <= 800;
+          if (compact) {
+            const label = page.locator('label[for="admin-workspace-nav-toggle"]');
+            assert.ok(await nav.isHidden(), 'mobile admin menu must start collapsed');
+            const title = await nav.locator('[aria-current]').textContent();
+            assert.equal((await label.locator('.workspace-nav-toggle__current').textContent()).trim(), title.trim());
+            assert.ok((await label.boundingBox()).height >= 43.9);
+            await toggle.focus();
+            await page.keyboard.press('Space');
+            assert.ok(await nav.isVisible(), 'keyboard cannot open admin navigation');
+          } else {
+            assert.ok(await nav.isVisible(), 'desktop/landing navigation hidden');
+          }
+          const groups = nav.locator('details.admin-shell__nav-group');
+          assert.deepEqual((await groups.locator('summary').allTextContents()).map(value=>value.trim()), [
+            'Модерация', 'Жалобы и апелляции', 'Пользователи', 'Книги и финансы',
+            'Продвижение', 'Аналитика', 'Инфраструктура и безопасность',
+          ]);
+          const initiallyOpen = [];
+          for (let i=0; i<await groups.count(); i++) {
+            const group=groups.nth(i);
+            const open=await group.evaluate(node => node.open);
+            initiallyOpen.push(open);
+            if (!open) {
+              const summary = group.locator('summary');
+              assert.ok(await summary.isVisible(), name + ': missing disclosure');
+              // Native keyboard activation avoids unstable scroll positioning in
+              // the sticky desktop menu during the all-groups geometry sweep.
+              // Keep a representative real pointer interaction as well.
+              if (width === 1440 && scheme === 'light' && i === 0) {
+                await page.evaluate(() => {
+                  window.scrollTo({top: 0, behavior: 'instant'});
+                  document.querySelector('.admin-shell__nav').scrollTop = 0;
+                });
+                await summary.click();
+              } else {
+                await summary.press('Enter');
+              }
+              assert.ok(await group.evaluate(node => node.open), name + ': disclosure did not open');
+            }
+            assert.ok(await group.locator('a').first().isVisible(), name + ': collapsed section cannot open');
+          }
+          const metrics = await nav.evaluate(node => {
+            const box = node.getBoundingClientRect();
+            const links = [...node.querySelectorAll('a')].map(a => a.getBoundingClientRect());
+            const active = node.querySelector('[aria-current]').getBoundingClientRect();
+            return {
+              viewport: innerWidth, doc: document.documentElement.scrollWidth,
+              navWidth: box.width, navOverflow: node.scrollWidth - node.clientWidth,
+              allLinksInNav: links.every(r => r.left >= box.left - 1 && r.right <= box.right + 1),
+              activeInNav: active.left >= box.left - 1 && active.right <= box.right + 1,
+              linkHeights: links.map(r => r.height),
+              contentLeft: document.querySelector('.admin-shell__content').getBoundingClientRect().left,
+              navRight: box.right,
+            };
+          });
+          assert.ok(metrics.doc <= metrics.viewport + 1, name + ': overflow ' + JSON.stringify(metrics));
+          assert.ok(metrics.navWidth <= metrics.viewport + 1);
+          assert.ok(metrics.linkHeights.every(h => h >= 43.9), name + ': undersized navigation link');
+          assert.ok(metrics.navOverflow <= 1 && metrics.allLinksInNav && metrics.activeInNav,
+            name + '/' + width + ': hidden navigation destination ' + JSON.stringify(metrics));
+          if (!compact) {
+            assert.ok(metrics.navWidth <= 250 && metrics.contentLeft >= metrics.navRight + 8,
+              name + ': desktop sidebar overlaps the work area ' + JSON.stringify(metrics));
+          }
+          for (let i=0; i<initiallyOpen.length; i++) {
+            if (!initiallyOpen[i]) {
+              const group = groups.nth(i);
+              await group.locator('summary').press('Enter');
+              assert.ok(!(await group.evaluate(node => node.open)), name + ': disclosure did not close');
+            }
+          }
+          assert.ok(await nav.locator('[aria-current]').isVisible(), name + ': active destination must stay visible');
+          if (compact) {
+            await toggle.focus();
+            await page.keyboard.press('Space');
+            assert.ok(await nav.isHidden(), 'keyboard cannot close admin navigation');
+            await page.evaluate(() => window.scrollTo(0,0));
+          }
+        }
+      }
+    }
+    // Real authenticated moderator GETs, preserving existing REC save/rollback isolation.
+    sql("INSERT INTO account_roles(user_id,role) VALUES(" + actor + ",'moderator')");
+    for (const [route,name] of [
+      ['/moderation/books/registrations','registrations'],
+      ['/moderation/covers','covers'],
+      ['/moderation/books/deletions','deletions'],
+      ['/moderation/books/control','control'],
+    ]) {
+      const target = route + (name === 'control' ? '' : '?q=missing-review-' + stamp + '&level=basic&wait=lt24');
+      await privateResponse(await page.goto(base + target));
+      const nav = page.locator('.moderation-queues');
+      const adminNav = page.locator('.admin-shell__nav');
+      assert.equal(await adminNav.count(),1);
+      assert.equal(await adminNav.locator('[aria-current]').getAttribute('href'),route);
+      assert.equal(await nav.locator('[aria-current="page"]').getAttribute('href'), route);
+      assert.equal(await nav.isVisible(),false,'legacy moderation menu must not duplicate admin navigation');
+      assert.equal(await page.locator('.mod-tools').isVisible(),false);
+      for (const width of [390,1440]) {
+        await page.setViewportSize({width,height:900});
+        for (const scheme of ['light','dark']) {
+          await page.emulateMedia({colorScheme:scheme});
+          const geometry = await page.locator('.moderation-workspace').evaluate(node => ({
+            viewport:innerWidth, doc:document.documentElement.scrollWidth,
+            links:[...node.querySelectorAll('.moderation-queues a')].map(a=>a.getBoundingClientRect().height),
+            controls:[...node.querySelectorAll('.admin-report-filters select,.admin-report-filters input:not([type=hidden]),.admin-report-filters button')].map(a=>a.getBoundingClientRect().height),
+          }));
+          assert.ok(geometry.doc<=geometry.viewport+1 &&
+            geometry.links.length===4 && geometry.links.every(h=>h===0) && geometry.controls.every(h=>h>=43.9),
+            name+'/'+width+'/'+scheme+': '+JSON.stringify(geometry));
+          if(name !== 'control') {
+            assert.equal(await adminNav.locator('[data-queue-count]').count(),3);
+            assert.equal(await page.locator('.admin-report-filters select[name="level"]').inputValue(),'basic');
+            assert.equal(await page.locator('.admin-report-filters select[name="wait"]').inputValue(),'lt24');
+            assert.ok(await page.locator('.admin-report-empty').isVisible());
+          } else {
+            assert.equal(await page.locator('form[action$="/visibility"]:not(.admin-record form)').count(),0);
+          }
+        }
+      }
+    }
+    // Read-only specialized views: same authenticated role and real data.
+    for (const [route,name] of [
+      ['/moderation/books/reviews?kind=cover&outcome=rejected','reviews'],
+      ['/moderation/books/alerts','alerts'],
+      ['/moderation/layers/covers','package-covers'],
+    ]) {
+      const response = await page.goto(base+route);
+      assert.equal(response.status(),200);
+      assert.equal((await response.allHeaders())['cache-control'],'no-store');
+      const workspace = page.locator('.moderation-workspace');
+      assert.equal(await workspace.count(),1);
+      assert.equal(await page.locator('.admin-shell__nav [aria-current]').getAttribute('href'),route.split('?')[0]);
+      const current = workspace.locator('.moderation-queues [aria-current="page"]');
+      assert.equal(await current.count(),1);
+      assert.equal(await current.getAttribute('href'),route.split('?')[0]);
+      if(name === 'reviews') {
+        assert.equal(await workspace.locator('select[name="kind"]').inputValue(),'cover');
+        assert.equal(await workspace.locator('select[name="outcome"]').inputValue(),'rejected');
+      }
+      for(const width of [390,1440]) {
+        await page.setViewportSize({width,height:900});
+        for(const scheme of ['light','dark']) {
+          await page.emulateMedia({colorScheme:scheme});
+          assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),name+' overflow');
+          assert.ok(await workspace.locator('.moderation-queues').isHidden(),'legacy queue menu must be hidden only for admins');
+        }
+      }
+    }
+    sql("DELETE FROM account_roles WHERE user_id="+actor+" AND role='moderator'");
+    await page.emulateMedia({colorScheme: 'light'});
+    await page.setViewportSize({width: 390, height: 900});
+    await privateResponse(await page.goto(base + PAGE));
+    const initial = snapshot();
+    const first = page.locator('[data-testid="rec-share-policy"]');
+    assert.equal(Number(await first.getAttribute('data-revision')), initial.revision);
+    assert.equal(await page.locator('[data-testid="rec-policy-history"]').count(), 1);
+    assert.equal(await page.locator('[data-flow-proof]').count(), 0);
+
+    for (const width of [390, 1440]) {
+      await page.setViewportSize({width, height: 900});
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+      await captureManualReview(page, process.env.TOR_REC_SHOTS || '/tmp/rec-shares-admin-shots', `rec-share-admin-${width}.png`, {fullPage:true,animations:'disabled'});
+    }
+    const enhanced = await browser.newContext({storageState:await ctx.storageState(),viewport:{width:390,height:900}});
+    try {
+      const editable = await enhanced.newPage();
+      await privateResponse(await editable.goto(base+PAGE));
+      const group = editable.locator('[data-share-group="with-team"]');
+      const field = group.locator('input[name="author_pct"]');
+      const saved = Number(await field.inputValue());
+      await field.fill(String(saved===100?99:saved+1));
+      await group.locator('[data-share-warning]').getByText(/Сумма должна равняться/).waitFor();
+      assert.equal(await group.getAttribute('data-share-invalid'),'true');
+      assert.notEqual(await group.locator('[data-share-sum]').innerText(),'100%');
+      await field.fill(String(saved));
+      assert.equal(await group.locator('[data-share-sum]').innerText(),'100%');
+      assert.equal(await group.getAttribute('data-share-invalid'),'false');
+      assert.deepEqual(snapshot(),initial,'local arithmetic must not persist changes');
+    } finally {await enhanced.close();}
+
+    const alt = initial.shares.join(',') === '0,70,30,100,0' ?
+      [50, 40, 10, 70, 30] : [0, 70, 30, 100, 0];
+    const names = ['author_pct', 'teammate_pct', 'other_authors_pct',
+      'no_team_author_pct', 'no_team_other_authors_pct'];
+    const form = page.locator('[data-testid="rec-shares-form"]');
+    assert.equal(await form.locator('[data-share-sum]').count(),2);
+    for (const value of await form.locator('[data-share-sum]').allTextContents()) assert.equal(value,'100%');
+    const invalid = form.locator('input[name="author_pct"]');
+    const original = Number(await invalid.inputValue());
+    await invalid.fill(String(original===100?99:original+1));
+    const [rejected] = await Promise.all([
+      page.waitForResponse(r=>r.url()===base+PAGE&&r.request().method()==='POST'),
+      form.getByRole('button',{name:'Сохранить доли'}).click(),
+    ]);
+    await privateResponse(rejected,422);
+    await page.getByTestId('rec-share-invalid').waitFor();
+    assert.deepEqual(snapshot(),initial,'invalid total cannot persist');
+    await privateResponse(await page.goto(base+PAGE));
+    for (let i = 0; i < names.length; i++) {
+      await form.locator('input[name="' + names[i] + '"]').fill(String(alt[i]));
+    }
+    await submit(page, form.getByRole('button', {name: 'Сохранить доли'}));
+    const changed = snapshot();
+    assert.equal(changed.revision, initial.revision + 1);
+    assert.deepEqual(changed.shares, alt);
+    assert.equal(await page.locator('[data-flow-proof]').count(), 0);
+    assert.equal(Number(await page.locator('[data-testid="rec-share-policy"]').getAttribute('data-revision')), changed.revision);
+
+    await form.getByText('Восстановить исходные доли',{exact:true}).click();
+    await submit(page,form.getByRole('button',{name:'Восстановить 50/40/10 и 70/30'}));
+    assert.deepEqual(snapshot().shares,[50,40,10,70,30]);
+    const rollback = page.getByRole('button', {name: 'Вернуть ревизию ' + initial.revision, exact: true});
+    assert.equal(await rollback.count(), 1);
+    await submit(page, rollback);
+    const restored = snapshot();
+    assert.equal(restored.revision, initial.revision + 3);
+    assert.deepEqual(restored.shares, initial.shares);
+    assert.equal(sql('SELECT count(*) FROM rec_shelf_share_policy_audit WHERE revision IN (' +
+      (initial.revision + 1) + ',' + (initial.revision + 2) + ',' + (initial.revision + 3) + ')'), '3');
+
+    // A real moderator keeps moderation rights but must lose the admin shell
+    // and all administrative links after only the administrator grant is revoked.
+    sql("INSERT INTO account_roles(user_id,role) VALUES(" + actor + ",'moderator')");
+    sql("DELETE FROM account_roles WHERE user_id=" + actor + " AND role='administrator'");
+    assert.equal((await page.goto(base + '/me')).status(),200);
+    assert.equal(await page.locator('#tor-account-menu a[href="/odmen"]').count(),0);
+    assert.equal(await page.locator('.account-sidebar a[href^="/odmen"]').count(),0);
+    for (const route of ['/moderation/books/registrations','/moderation/covers',
+      '/moderation/books/deletions','/moderation/books/control','/moderation/books/reviews',
+      '/moderation/books/alerts','/moderation/layers/covers']) {
+      assert.equal((await page.goto(base+route)).status(),200,route+': remaining moderator role must retain access');
+      assert.equal(await page.locator('.moderation-workspace').count(),1);
+      assert.equal(await page.locator('.admin-shell__nav').count(),0,route+': admin-only navigation must disappear');
+      assert.ok(await page.locator('.moderation-queues').isVisible(),route+': moderator queue navigation must remain available');
+    }
+    assert.equal((await page.goto(base+'/odmen')).status(),404);
+    sql("DELETE FROM account_roles WHERE user_id=" + actor);
+    await privateResponse(await page.goto(base + PAGE), 403);
+    const moderationDenied = await page.goto(base + '/moderation/books/registrations');
+    assert.equal(moderationDenied.status(), 403);
+    assert.equal(await page.locator('.moderation-workspace').count(),0);
+    for(const route of ['/moderation/books/reviews','/moderation/books/alerts','/moderation/layers/covers']) {
+      assert.equal((await page.goto(base+route)).status(),403);
+      assert.equal(await page.locator('.moderation-workspace').count(),0);
+    }
+    // Refund denial uses the common status-only private response (no HTML or robots tag).
+    // Keep the authorized refund-page noindex check above and verify denial separately.
+    const refundDenied = await page.goto(base + '/odmen/finance/refunds');
+    assert.equal(refundDenied.status(), 403);
+    assert.equal((await refundDenied.allHeaders())['cache-control'], 'no-store');
+    assert.equal(await refundDenied.text(), '');
+    assert.equal(await page.locator('.admin-shell__nav').count(), 0);
+    assert.equal((await page.goto(base + '/odmen')).status(), 404);
+    assert.equal(await page.locator('.admin-shell__nav').count(), 0);
+    console.log('REC_SHARES_ADMIN_BROWSER_PASS guest/reader denied; no-JS 390/1440; CAS save; audit rollback; ACL revoked; no FLOW proofs');
+  } finally {
+    if (browser) await browser.close();
+    if (actor) {
+      sql("DELETE FROM account_roles WHERE user_id=" + actor);
+      sql("DELETE FROM sessions WHERE user_id=" + actor);
+      sql("DELETE FROM users WHERE id=" + actor);
+    }
+  }
+})().catch(error => { console.error(error); process.exitCode = 1; });

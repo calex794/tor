@@ -1,0 +1,14 @@
+[
+  {
+    "id": "HTML01",
+    "description": "Swap home and catalogue dimensions",
+    "before": "SUM(html_requests) FILTER (WHERE surface_code=0)::bigint AS views_0,\n        SUM(html_requests) FILTER (WHERE surface_code=1)::bigint AS views_1,",
+    "after": "SUM(html_requests) FILTER (WHERE surface_code=1)::bigint AS views_0,\n        SUM(html_requests) FILTER (WHERE surface_code=0)::bigint AS views_1,"
+  },
+  {
+    "id": "HTML02",
+    "description": "Swap organic and referral dimensions",
+    "before": "SUM(html_requests) FILTER (WHERE acquisition_hint=0)::bigint AS source_0,\n        SUM(html_requests) FILTER (WHERE acquisition_hint=1)::bigint AS source_1,",
+    "after": "SUM(html_requests) FILTER (WHERE acquisition_hint=1)::bigint AS source_0,\n        SUM(html_requests) FILTER (WHERE acquisition_hint=0)::bigint AS source_1,"
+  }
+]

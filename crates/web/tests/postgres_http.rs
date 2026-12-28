@@ -31,8 +31,15 @@ async fn pg_live_http_and_private_books() {
     let (home_status, home_html) = get(app.clone(), "/").await;
     assert_eq!(home_status, StatusCode::OK);
     assert!(home_html.contains("Недавно добавленные"));
-    assert!(home_html.contains("home-spotlight-card"));
+    assert_eq!(home_html.matches("role=\"search\"").count(), 1);
     assert!(home_html.contains("home-shelf__track"));
+    assert!(!home_html.contains("home-spotlight-card"));
+    assert!(!home_html.contains("home-showcase"));
+    assert!(
+        home_html.find("id=\"tor-header-search\"").unwrap()
+            < home_html.find("home-shelf__track").unwrap(),
+        "the authorized book shelf must follow compact search"
+    );
     assert!(!home_html.contains("TOR CI hidden"));
     assert!(!home_html.contains("TOR CI held"));
 
@@ -54,6 +61,47 @@ async fn public_reading_http_renders_safe_markdown_and_blocks_paid_text() {
         .await
         .expect("tor_app");
     let app = tor_web::router_with_postgres_reading(catalog, reader);
+    let (status, window) = get(
+        app.clone(),
+        "/api/v1/books/1/toc/window?around_chapter_id=103&limit=3",
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(window.contains(r#""chapter_no":3"#), "{window}");
+    assert!(window.contains(r#""access_level":"paid""#), "{window}");
+    assert!(!window.contains("PRIVATE-PAID-MARKER"));
+    for path in [
+        "/api/v1/books/1/toc/window",
+        "/api/v1/books/1/toc/window?around_chapter_id=0",
+        "/api/v1/books/1/toc/window?around_chapter_id=101&after=1.101",
+        "/api/v1/books/1/toc/window?around_chapter_id=101&limit=101",
+        "/api/v1/books/1/toc/window?before=bad",
+        "/api/v1/books/1/toc/window?after=1.0",
+    ] {
+        assert_eq!(
+            get(app.clone(), path).await.0,
+            StatusCode::BAD_REQUEST,
+            "{path}"
+        );
+    }
+    assert_eq!(
+        get(
+            app.clone(),
+            "/api/v1/books/1/toc/window?around_chapter_id=102"
+        )
+        .await
+        .0,
+        StatusCode::NOT_FOUND,
+    );
+    assert_eq!(
+        get(
+            app.clone(),
+            "/api/v1/books/2/toc/window?around_chapter_id=101"
+        )
+        .await
+        .0,
+        StatusCode::NOT_FOUND,
+    );
     let (status, json) = get(app.clone(), "/api/v1/books/1/toc?limit=1").await;
     assert_eq!(status, StatusCode::OK);
     assert!(json.contains("\"chapter_no\":1"));
@@ -86,9 +134,14 @@ async fn public_reading_http_renders_safe_markdown_and_blocks_paid_text() {
     assert!(!page_two.contains("PRIVATE-PAID-MARKER"));
     let (status, book) = get(app.clone(), "/books/1").await;
     assert_eq!(status, StatusCode::OK);
-    assert!(book.contains("Глава 1. Начало истории"));
+    assert!(book.contains("book-detail-v14__number\">1</span>"));
+    assert!(book.contains("book-detail-v14__chapter-name\">Начало истории</span>"));
     assert!(book.contains("href=\"/reader/101\""));
-    assert!(book.contains("Платная · пока недоступна"));
+    assert!(book.contains("href=\"/reader/103\""));
+    assert!(book.contains("chapter-toc__item--paid"));
+    assert!(book.contains("book-detail-v14__read\" href=\"/reader/101\""));
+    assert!(!book.contains("book-detail-v14__read\" href=\"/reader/103\""));
+    assert!(!book.contains("Платная · нужен доступ"));
     assert!(!book.contains("PRIVATE-PAID-MARKER"));
     assert!(!book.contains("Секретный черновик"));
     assert!(!book.contains("Запланированная глава"));
@@ -97,9 +150,17 @@ async fn public_reading_http_renders_safe_markdown_and_blocks_paid_text() {
     assert!(html.contains("<strong>"));
     assert!(html.contains("&lt;script&gt;"));
     assert!(!html.contains("<script>"));
-    assert!(html.contains("href=\"/reader/108\""));
+    assert!(html.contains("href=\"/reader/103\""));
+    assert!(html.contains("Следующая глава — платная"));
+    assert!(!html.contains("href=\"/reader/108\""));
     assert!(!html.contains("PRIVATE-PAID-MARKER"));
-    for denied in [102, 103, 104, 105, 106, 107] {
+    let (status, locked) = get(app.clone(), "/reader/103").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(locked.contains("Платная глава"));
+    assert!(locked.contains("href=\"/login\""));
+    assert!(locked.contains("href=\"/books/1#chapters\""));
+    assert!(!locked.contains("PRIVATE-PAID-MARKER"));
+    for denied in [102, 104, 105, 106, 107] {
         assert_eq!(
             get(app.clone(), &format!("/reader/{denied}")).await.0,
             StatusCode::NOT_FOUND
@@ -135,7 +196,7 @@ async fn c_10_denied_reader_api_has_no_text_or_shared_cache() {
         let code = reply.status();
         assert_eq!(
             code,
-            if path == "/reader/101" {
+            if path == "/reader/101" || path == "/reader/103" {
                 StatusCode::OK
             } else {
                 StatusCode::NOT_FOUND
@@ -145,12 +206,25 @@ async fn c_10_denied_reader_api_has_no_text_or_shared_cache() {
         assert_eq!(reply.headers()["cache-control"], "no-store", "{path}");
         assert_eq!(reply.headers()["x-content-type-options"], "nosniff");
         let policy = reply.headers()["content-security-policy"].to_str().unwrap();
-        assert!(policy.contains("script-src 'none'"));
+        if path == "/reader/103" {
+            assert_eq!(reply.headers()["x-robots-tag"], "noindex, nofollow");
+        }
+        if path == "/reader/101" {
+            assert!(policy.contains("script-src 'self'"));
+            assert!(policy.contains("connect-src 'self'"));
+        } else {
+            assert!(policy.contains("script-src 'none'"));
+            assert!(!policy.contains("connect-src 'self'"));
+        }
         assert!(policy.contains("frame-ancestors 'none'"));
         let body = to_bytes(reply.into_body(), 256 * 1024).await.unwrap();
         let text = String::from_utf8(body.to_vec()).unwrap();
         assert!(!text.contains("PRIVATE-PAID-MARKER"));
         assert!(!text.contains("PRIVATE-DRAFT-MARKER"));
+        if path == "/reader/103" {
+            assert!(text.contains("Платная глава"));
+            assert!(text.contains("href=\"/login\""));
+        }
         if code == StatusCode::NOT_FOUND && path == "/books/2" {
             // Browser-only book 404 uses the NEwBOO recovery page, never a private body.
             assert!(text.contains("Страница не найдена"));
@@ -159,8 +233,15 @@ async fn c_10_denied_reader_api_has_no_text_or_shared_cache() {
         } else if code == StatusCode::NOT_FOUND {
             // Reader and API errors must still have empty bodies.
             assert!(text.is_empty(), "protected read error must not expose data");
-        } else {
+        } else if path == "/reader/101" {
+            // Only the published free chapter renders its escaped body.
             assert!(text.contains("&lt;script&gt;"));
+            assert!(!text.contains("<script>"));
+        } else {
+            // Paid metadata cannot borrow or expose the free or paid body.
+            assert_eq!(path, "/reader/103");
+            assert!(text.contains("Для чтения нужен доступ"));
+            assert!(!text.contains("&lt;script&gt;"));
             assert!(!text.contains("<script>"));
         }
     }
@@ -225,14 +306,29 @@ async fn f_03_http_author_and_genre_facets_do_not_leak() {
     assert!(author.contains("TOR CI public"));
     assert!(!author.contains("TOR CI hidden"));
     let (status, html) = get(
-        app,
+        app.clone(),
         "/catalog?genre=%D1%84%D1%8D%D0%BD%D1%82%D0%B5%D0%B7%D0%B8",
     )
     .await;
     assert_eq!(status, StatusCode::OK);
     assert!(html.contains("TOR CI public"));
-    assert!(html.contains("Жюль"));
+    // V5 cards show authorized genres rather than the original author.
+    assert!(html.contains("class=\"book-mini-card__meta\""));
+    assert!(!html.contains("Жюль"));
     assert!(!html.contains("TOR CI hidden"));
+    assert!(!html.contains("TOR CI held"));
+    // Removing the original author's display must not remove author search.
+    let (status, by_author) = get(
+        app,
+        "/catalog?q=%D0%96%D1%8E%D0%BB%D1%8C&sort=relevance&view=list",
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(by_author.contains("data-catalog-view=\"list\""));
+    assert!(by_author.contains("href=\"/books/1\""));
+    assert!(by_author.contains("TOR CI public"));
+    assert!(!by_author.contains("TOR CI hidden"));
+    assert!(!by_author.contains("TOR CI held"));
 }
 
 #[tokio::test]
@@ -459,3 +555,144 @@ async fn f_03_nfkc_search_normalization_works_through_public_http() {
     assert_eq!(code, StatusCode::OK);
     assert!(legacy.starts_with('['));
 }
+
+#[tokio::test]
+#[ignore = "requires disposable isolated PostgreSQL tor_ci; never run on production"]
+async fn seo_11_anonymous_page_access_tracks_publish_hold_unhold_and_revoke() {
+    use std::process::Command;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn sql(url: &str, query: &str) -> String {
+        assert!(url.ends_with("/tor_ci"), "production database forbidden");
+        let out = Command::new("psql")
+            .args([
+                "-X",
+                "-A",
+                "-t",
+                "-q",
+                "-v",
+                "ON_ERROR_STOP=1",
+                "--dbname",
+                url,
+                "--command",
+                query,
+            ])
+            .output()
+            .expect("psql for isolated fixture");
+        assert!(
+            out.status.success(),
+            "fixture query failed: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8(out.stdout).unwrap().trim().to_owned()
+    }
+
+    let url = std::env::var("TEST_DATABASE_URL").expect("isolated PG test URL");
+    assert!(url.ends_with("/tor_ci"));
+    let catalog = PgCatalog::connect(&url).await.expect("tor_app pool");
+    let reader = tor_reading::repositories::PgReader::connect(&url)
+        .await
+        .expect("tor_app reader");
+    let app = tor_web::router_with_postgres_reading(catalog, reader);
+    let nonce = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let book: i64 = sql(
+        &url,
+        &format!(
+            "INSERT INTO books(source_identity,target_language,title,visibility,access_level)
+             VALUES('ci:seo:availability:{nonce}','ru','SEO доступность {nonce}','public','basic') RETURNING id"
+        ),
+    ).parse().expect("book id");
+    let chapter: i64 = sql(
+        &url,
+        &format!(
+            "INSERT INTO chapters(book_id,chapter_no,title,visibility,access_level,price_amount)
+             VALUES({book},1,'Открытая глава','public','free',0) RETURNING id"
+        ),
+    )
+    .parse()
+    .expect("chapter id");
+    let version: i64 = sql(
+        &url,
+        &format!(
+            "INSERT INTO chapter_versions(chapter_id,version_no,body_markdown)
+             VALUES({chapter},1,'SEO-AVAILABILITY-PUBLIC-{nonce}') RETURNING id"
+        ),
+    )
+    .parse()
+    .expect("chapter version id");
+    sql(
+        &url,
+        &format!(
+            "INSERT INTO chapter_publications(chapter_id,version_id) VALUES({chapter},{version})"
+        ),
+    );
+    let detail = format!("/books/{book}");
+    let read = format!("/reader/{chapter}");
+
+    let (status, html) = get(app.clone(), &detail).await;
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "published book must be publicly reachable"
+    );
+    assert!(html.contains("SEO доступность"));
+    let (status, html) = get(app.clone(), &read).await;
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "free published chapter must be reachable"
+    );
+    assert!(html.contains("SEO-AVAILABILITY-PUBLIC-"));
+
+    // A moderation hold must change HTTP immediately, not wait for a
+    // sitemap rebuild or any SEO projection to be refreshed.
+    sql(
+        &url,
+        &format!("UPDATE books SET admin_hold=true WHERE id={book}"),
+    );
+    let (status, html) = get(app.clone(), &detail).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert!(html.contains("noindex, nofollow"));
+    assert!(!html.contains("SEO-AVAILABILITY-PUBLIC-"));
+    let (status, html) = get(app.clone(), &read).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert!(!html.contains("SEO-AVAILABILITY-PUBLIC-"));
+
+    // Restoring a book makes its canonical public URLs reachable again.
+    sql(
+        &url,
+        &format!("UPDATE books SET admin_hold=false WHERE id={book}"),
+    );
+    assert_eq!(get(app.clone(), &detail).await.0, StatusCode::OK);
+    assert_eq!(get(app.clone(), &read).await.0, StatusCode::OK);
+
+    // Book revocation and chapter revocation are independent authorities.
+    sql(
+        &url,
+        &format!("UPDATE chapters SET visibility='draft' WHERE id={chapter}"),
+    );
+    assert_eq!(get(app.clone(), &detail).await.0, StatusCode::OK);
+    let (status, html) = get(app.clone(), &read).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert!(!html.contains("SEO-AVAILABILITY-PUBLIC-"));
+
+    sql(
+        &url,
+        &format!("UPDATE books SET visibility='draft' WHERE id={book}"),
+    );
+    let (status, html) = get(app.clone(), &detail).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert!(html.contains("noindex, nofollow"));
+    assert!(!html.contains("SEO-AVAILABILITY-PUBLIC-"));
+    let (status, html) = get(app.clone(), &read).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert!(!html.contains("SEO-AVAILABILITY-PUBLIC-"));
+    // User-specific purchased-version read paths are not changed by SEO.
+}
+
+// S020: public related-book cards are part of the mandatory real HTTP + PG suite.
+#[path = "public_related_http_pg.rs"]
+mod public_related_http_pg;

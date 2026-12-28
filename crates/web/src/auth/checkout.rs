@@ -1,5 +1,6 @@
 //! D-04: controlled internal-wallet checkout API. No external payment flow.
 //! The route is disabled unless TOR_PAID_CHECKOUT_ENABLED=1 was set at startup.
+mod batch;
 use super::{deny, session_user, AuthState};
 use crate::auth_cookies::private_response;
 use axum::{
@@ -31,7 +32,7 @@ struct BuyReceipt {
     replayed: bool,
 }
 
-fn positive(raw: &str) -> Result<PositiveId, StatusCode> {
+pub(super) fn positive(raw: &str) -> Result<PositiveId, StatusCode> {
     if raw.is_empty() || raw.len() > 19 || !raw.bytes().all(|c| c.is_ascii_digit()) {
         return Err(StatusCode::UNPROCESSABLE_ENTITY);
     }
@@ -41,7 +42,7 @@ fn positive(raw: &str) -> Result<PositiveId, StatusCode> {
     PositiveId::new(id).map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)
 }
 
-fn checkout_status(error: CheckoutError) -> StatusCode {
+pub(super) fn checkout_status(error: CheckoutError) -> StatusCode {
     match error {
         CheckoutError::InsufficientBalance
         | CheckoutError::StaleOffer
@@ -75,17 +76,15 @@ pub(super) async fn buy(
     }
     // The key belongs in the HTTP header, never in the JSON body. Actor and
     // wallet IDs are server-derived exclusively from the revocable session.
-    let key = match headers
+    let Some(key) = headers
         .get("idempotency-key")
         .and_then(|value| value.to_str().ok())
         .and_then(|raw| IdempotencyKey::parse(raw).ok())
-    {
-        Some(key) => key,
-        None => return deny(StatusCode::UNPROCESSABLE_ENTITY),
+    else {
+        return deny(StatusCode::UNPROCESSABLE_ENTITY);
     };
-    let actor = match PositiveId::new(actor) {
-        Ok(actor) => actor,
-        Err(_) => return deny(StatusCode::UNPROCESSABLE_ENTITY),
+    let Ok(actor) = PositiveId::new(actor) else {
+        return deny(StatusCode::UNPROCESSABLE_ENTITY);
     };
     let (chapter_id, version_id) = match (
         positive(&input.chapter_id),
@@ -98,11 +97,10 @@ pub(super) async fn buy(
         Ok(price) if price.get() > 0 => price,
         _ => return deny(StatusCode::UNPROCESSABLE_ENTITY),
     };
-    let wallet = match WalletId::new(actor.get()) {
-        Ok(wallet) => wallet,
-        Err(_) => return deny(StatusCode::UNPROCESSABLE_ENTITY),
+    let Ok(wallet) = WalletId::new(actor.get()) else {
+        return deny(StatusCode::UNPROCESSABLE_ENTITY);
     };
-    let command = match PurchaseCommand::new(
+    let Ok(command) = PurchaseCommand::new(
         actor,
         wallet,
         ChapterVersionRef {
@@ -111,9 +109,8 @@ pub(super) async fn buy(
         },
         price,
         key,
-    ) {
-        Ok(command) => command,
-        Err(_) => return deny(StatusCode::UNPROCESSABLE_ENTITY),
+    ) else {
+        return deny(StatusCode::UNPROCESSABLE_ENTITY);
     };
     match state.checkout.checkout_once(&command).await {
         Ok(receipt) => private_response(
@@ -128,6 +125,32 @@ pub(super) async fn buy(
         ),
         Err(error) => deny(checkout_status(error)),
     }
+}
+
+/// Explicitly guard a paid batch at the route boundary; the domain service
+/// accepts only this server-derived actor and the authenticated wallet.
+pub(super) async fn buy_batch(
+    State(state): State<AuthState>,
+    headers: HeaderMap,
+    Json(input): Json<batch::BatchSelection>,
+) -> Response {
+    if !state.paid_checkout_enabled {
+        return deny(StatusCode::NOT_FOUND);
+    }
+    let actor = match session_user(&state, &headers).await {
+        Ok(Some(actor)) => actor,
+        Ok(None) => return deny(StatusCode::UNAUTHORIZED),
+        Err(error) => return deny(error),
+    };
+    if !state.cookies.same_origin(&headers)
+        || !headers
+            .get("x-csrf-token")
+            .and_then(|value| value.to_str().ok())
+            .is_some_and(|token| state.cookies.valid_csrf(&headers, token))
+    {
+        return deny(StatusCode::FORBIDDEN);
+    }
+    batch::buy_for_actor(&state, actor, &headers, input).await
 }
 
 #[cfg(test)]

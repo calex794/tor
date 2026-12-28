@@ -2,8 +2,15 @@
 //! Subject keys must be pseudonyms from a trusted, keyed HMAC computed elsewhere.
 //! This crate never takes an IP, URI, cookie, account ID, or free-form route label.
 
+mod flow;
+pub mod html_health;
+mod observed_flow;
+pub use observed_flow::{observation_hour, ObservedFlowCount};
 mod paths;
 mod rollup;
+pub use flow::{
+    FlowCountRow, FlowHourlyCount, FlowPageview, FlowVisitWindows, FLOW_SOURCES, FLOW_SURFACES,
+};
 pub use paths::{
     Hygiene, PathAnalyzer, PathAssessment, PathReasons, PathReport, PATH_VERSION, PATH_WINDOW,
 };
@@ -204,6 +211,7 @@ impl SketchSnapshot {
         self.transitions[from.index()][to.index()][gap.index()]
     }
 
+    #[must_use]
     pub fn with_dropped(mut self, dropped: u64) -> Self {
         self.dropped_events = dropped;
         self
@@ -269,11 +277,11 @@ impl BehaviorSketch {
             let slot = &mut self.snapshot.transitions[previous.route.index()][event.route.index()]
                 [gap.index()];
             *slot = slot.saturating_add(1);
-        } else if self.current.len() >= self.max_subjects {
-            if let Some((_, oldest)) = self.recency.pop_first() {
-                self.current.remove(&oldest);
-                self.snapshot.evicted_subjects = self.snapshot.evicted_subjects.saturating_add(1);
-            }
+        } else if self.current.len() >= self.max_subjects
+            && let Some((_, oldest)) = self.recency.pop_first()
+        {
+            self.current.remove(&oldest);
+            self.snapshot.evicted_subjects = self.snapshot.evicted_subjects.saturating_add(1);
         }
 
         self.counter = self.counter.saturating_add(1);

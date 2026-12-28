@@ -1,0 +1,62 @@
+[
+  {
+    "id": "R01",
+    "description": "Treat unproved starts as verified",
+    "before": "CASE WHEN e.id IS NULL THEN 2 ELSE 0 END AS kind",
+    "after": "CASE WHEN e.id IS NULL THEN 0 ELSE 0 END AS kind"
+  },
+  {
+    "id": "R02",
+    "description": "Admit unproved completion facts",
+    "before": "WHERE c.completed_at<a.at AND c.verified",
+    "after": "WHERE c.completed_at<a.at AND TRUE"
+  },
+  {
+    "id": "R03",
+    "description": "Use latest rather than earliest completion",
+    "before": "min(c.completed_at) AS occurred_at",
+    "after": "max(c.completed_at) AS occurred_at"
+  },
+  {
+    "id": "R04",
+    "description": "Forget first completions older than the two windows",
+    "before": "WHERE c.completed_at<a.at AND c.verified",
+    "after": "WHERE c.completed_at>=a.at-a.span*2 AND c.completed_at<a.at AND c.verified"
+  },
+  {
+    "id": "R05",
+    "description": "Double confirmed starts",
+    "before": "count(*) FILTER(WHERE e.kind=0) AS starts",
+    "after": "2*count(*) FILTER(WHERE e.kind=0) AS starts"
+  },
+  {
+    "id": "R06",
+    "description": "Exclude inclusive period start",
+    "before": "ON e.occurred_at>=p.from_at AND e.occurred_at<p.until_at",
+    "after": "ON e.occurred_at>p.from_at AND e.occurred_at<p.until_at"
+  },
+  {
+    "id": "R07",
+    "description": "Include exclusive period end",
+    "before": "ON e.occurred_at>=p.from_at AND e.occurred_at<p.until_at",
+    "after": "ON e.occurred_at>=p.from_at AND e.occurred_at<=p.until_at"
+  },
+  {
+    "id": "R08",
+    "description": "Include removed books in first-pair report",
+    "before": "SELECT DISTINCT c.user_id,c.book_id FROM reader_chapter_completions c\n    JOIN reader_return_public_books b ON b.id=c.book_id CROSS JOIN anchor a",
+    "after": "SELECT DISTINCT c.user_id,c.book_id FROM reader_chapter_completions c\n    CROSS JOIN anchor a"
+  },
+  {
+    "id": "R09",
+    "description": "Hide unmatched start hours",
+    "before": "FILTER(WHERE e.kind=2)::integer AS start_unknown_hours",
+    "after": "FILTER(WHERE FALSE)::integer AS start_unknown_hours"
+  },
+  {
+    "id": "R10",
+    "description": "Hide unmatched completion hours",
+    "before": "FILTER(WHERE e.kind=3)::integer AS completion_unknown_hours",
+    "after": "FILTER(WHERE FALSE)::integer AS completion_unknown_hours"
+  }
+]

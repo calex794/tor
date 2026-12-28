@@ -1,11 +1,12 @@
 //! H-10: restore NEwBOO's native taxonomy dropdowns from public-only data.
 use super::escape_html;
-use tor_search::repositories::catalog::TaxonomyOptions;
+use std::fmt::Write as _;
+use tor_search::services::catalog_taxonomy::CatalogTaxonomyView;
 
 /// Replace only the three recognized, already escaped catalogue inputs.
 pub(super) fn apply(
     mut html: String,
-    options: Option<&TaxonomyOptions>,
+    options: Option<&CatalogTaxonomyView>,
     genre: Option<&str>,
     tag: Option<&str>,
     fandom: Option<&str>,
@@ -60,18 +61,22 @@ pub(super) fn apply(
                 let chosen = selected == Some(value.as_str());
                 seen_selected |= chosen;
                 let attr = if chosen { " selected" } else { "" };
-                select.push_str(&format!(
+                write!(
+                    select,
                     "<option value=\"{escaped}\"{attr}>{escaped}</option>"
-                ));
+                )
+                .expect("String");
             }
         }
         // Cursor pages need not refetch taxonomy. Preserve the selected value
         // even when it is outside the bounded first-page options.
         if let Some(value) = selected.filter(|_| !seen_selected) {
             let escaped = escape_html(value);
-            select.push_str(&format!(
+            write!(
+                select,
                 "<option value=\"{escaped}\" selected>{escaped}</option>"
-            ));
+            )
+            .expect("String");
         }
         select.push_str("</select>");
         html.replace_range(start..end, &select);
@@ -89,7 +94,7 @@ mod tests {
 
     #[test]
     fn h_10_catalog_dropdowns_preserve_selected_options() {
-        let options = TaxonomyOptions {
+        let options = CatalogTaxonomyView {
             genres: vec!["Фэнтези".into(), "Фантастика".into()],
             tags: vec!["Попаданцы".into()],
             fandoms: vec!["Аниме".into()],
@@ -115,7 +120,7 @@ mod tests {
 
     #[test]
     fn h_11_taxonomy_escapes_untrusted_pg_and_query_values() {
-        let options = TaxonomyOptions {
+        let options = CatalogTaxonomyView {
             genres: vec!["\" onclick=\"x".into()],
             tags: vec!["<script>x</script>".into()],
             fandoms: vec![],

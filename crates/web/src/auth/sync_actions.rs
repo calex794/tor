@@ -1,7 +1,7 @@
 //! Revision-checked cross-device position API. No paid text is serialized.
 #![forbid(unsafe_code)]
 
-use super::{deny, session_user, AuthState};
+use super::{deny, session_security::activity_cookies, session_user, AuthState};
 use crate::auth_cookies::private_response;
 use axum::{
     extract::{Query, State},
@@ -14,12 +14,17 @@ use tor_reading::domain::renderer::valid_reader_length;
 use tor_reading::services::{
     progress::{is_completed_place, reader_blocks, valid_text_place, ReadingPlace},
     sync::{positive_id, StoredProgress, SyncError, SyncReceipt},
-    PublicReadingRepository,
 };
 
 #[derive(Deserialize)]
 pub(super) struct FreeLookup {
     chapter_id: String,
+}
+
+#[derive(Deserialize)]
+pub(super) struct ArchivedFreeLookup {
+    chapter_id: String,
+    version_id: String,
 }
 
 #[derive(Deserialize)]
@@ -120,27 +125,65 @@ pub(super) async fn get_free(
     let actor = match session_user(&state, &headers).await {
         Ok(Some(actor)) => actor,
         Ok(None) => return deny(StatusCode::UNAUTHORIZED),
-        Err(error) => return deny(error),
+        Err(error) => {
+            if error == StatusCode::SERVICE_UNAVAILABLE {
+                progress_probe("active_session");
+            }
+            return deny(error);
+        }
     };
     let chapter_id = match id(&query.chapter_id) {
         Ok(id) => id,
         Err(error) => return deny(error),
     };
-    let chapter = match state.reader.public_chapter(chapter_id as u64).await {
+    // The authenticated sync route must use the exact active session, just
+    // like /read/{id}. An anonymous/basic-only chapter lookup falsely denies
+    // adults with verified live age permission.
+    let Some(token) = state.cookies.session_token(&headers) else {
+        return deny(StatusCode::UNAUTHORIZED);
+    };
+    let digest = tor_accounts::services::security::session_token_digest(&token);
+    let Ok(reader_chapter_id) = u64::try_from(chapter_id) else {
+        return deny(StatusCode::UNPROCESSABLE_ENTITY);
+    };
+    let chapter = match state
+        .reader
+        .public_chapter_for_session(reader_chapter_id, Some(&digest))
+        .await
+    {
         Ok(Some(chapter)) => chapter,
         Ok(None) => return deny(StatusCode::NOT_FOUND),
-        Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
+        Err(_) => {
+            progress_probe("chapter_access");
+            return deny(StatusCode::SERVICE_UNAVAILABLE);
+        }
     };
     if !valid_reader_length(&chapter.body_markdown) {
         return deny(StatusCode::PAYLOAD_TOO_LARGE);
     }
-    let version_id = match i64::try_from(chapter.version_id) {
-        Ok(id) => id,
-        Err(_) => return deny(StatusCode::NOT_FOUND),
+    let Ok(version_id) = i64::try_from(chapter.version_id) else {
+        return deny(StatusCode::NOT_FOUND);
     };
     match state.sync.free_state(actor, chapter_id).await {
         Ok(saved) => private_response(Json(actual_state(chapter_id, version_id, saved)), &[]),
-        Err(error) => deny(status(error)),
+        Err(error) => {
+            let code = status(error);
+            if code == StatusCode::SERVICE_UNAVAILABLE {
+                progress_probe("position_read");
+            }
+            deny(code)
+        }
+    }
+}
+
+fn progress_probe(phase: &'static str) {
+    // Fixed labels on a disposable CI runner only; no account or chapter identifiers.
+    static DIAGNOSTIC: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if *DIAGNOSTIC.get_or_init(|| {
+        std::env::var("GITHUB_ACTIONS").as_deref() == Ok("true")
+            && std::env::var("TOR_FLOW_SCALE_DIAGNOSTIC_LOG").as_deref() == Ok("1")
+    }) {
+        eprintln!("free progress unavailable phase={phase}");
     }
 }
 
@@ -161,7 +204,21 @@ pub(super) async fn put_free(
         (Ok(chapter_id), Ok(version_id)) => (chapter_id, version_id),
         (Err(error), _) | (_, Err(error)) => return deny(error),
     };
-    let chapter = match state.reader.public_chapter(chapter_id as u64).await {
+    // The authenticated sync route must use the exact active session, just
+    // like /read/{id}. An anonymous/basic-only chapter lookup falsely denies
+    // adults with verified live age permission.
+    let Some(token) = state.cookies.session_token(&headers) else {
+        return deny(StatusCode::UNAUTHORIZED);
+    };
+    let digest = tor_accounts::services::security::session_token_digest(&token);
+    let Ok(reader_chapter_id) = u64::try_from(chapter_id) else {
+        return deny(StatusCode::UNPROCESSABLE_ENTITY);
+    };
+    let chapter = match state
+        .reader
+        .public_chapter_for_session(reader_chapter_id, Some(&digest))
+        .await
+    {
         Ok(Some(chapter)) => chapter,
         Ok(None) => return deny(StatusCode::NOT_FOUND),
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
@@ -169,30 +226,113 @@ pub(super) async fn put_free(
     if !valid_reader_length(&chapter.body_markdown) {
         return deny(StatusCode::PAYLOAD_TOO_LARGE);
     }
-    if chapter.version_id != version_id as u64 {
+    if i64::try_from(chapter.version_id).ok() != Some(version_id) {
         return deny(StatusCode::CONFLICT);
     }
     let place = ReadingPlace {
         block_index: command.block_id,
         char_offset: command.char_offset,
     };
-    if valid_text_place(place, &reader_blocks(&chapter.body_markdown)).is_err() {
-        return deny(StatusCode::UNPROCESSABLE_ENTITY);
+    match state
+        .sync
+        .free_source_position(chapter_id, version_id, place)
+        .await
+    {
+        Ok((true, _)) => (),
+        Ok(_) => return deny(StatusCode::UNPROCESSABLE_ENTITY),
+        Err(error) => return deny(status(error)),
     }
     match state
         .sync
-        .save_free(
+        .save_free_for_session(
             actor,
             chapter_id,
             version_id,
             place,
             command.expected_revision,
+            Some(&digest),
         )
         .await
     {
         Ok(receipt) => private_response(
             Json(response(chapter_id, version_id, Some(place), Some(receipt))),
-            &[],
+            &activity_cookies(&state, &headers).await,
+        ),
+        Err(error) => deny(status(error)),
+    }
+}
+
+/// Read a CAS receipt from the exact immutable saved-free edition only.
+/// A previous public V2 position may supply revision, never an archive grant.
+pub(super) async fn get_archived_free(
+    State(state): State<AuthState>,
+    headers: HeaderMap,
+    Query(query): Query<ArchivedFreeLookup>,
+) -> Response {
+    let actor = match session_user(&state, &headers).await {
+        Ok(Some(actor)) => actor,
+        Ok(None) => return deny(StatusCode::UNAUTHORIZED),
+        Err(error) => return deny(error),
+    };
+    let (chapter_id, version_id) = match (id(&query.chapter_id), id(&query.version_id)) {
+        (Ok(chapter_id), Ok(version_id)) => (chapter_id, version_id),
+        (Err(error), _) | (_, Err(error)) => return deny(error),
+    };
+    let Some(token) = state.cookies.session_token(&headers) else {
+        return deny(StatusCode::UNAUTHORIZED);
+    };
+    let digest = tor_accounts::services::security::session_token_digest(&token);
+    match state
+        .sync
+        .archived_free_state(actor, chapter_id, version_id, &digest)
+        .await
+    {
+        Ok(saved) => private_response(Json(actual_state(chapter_id, version_id, saved)), &[]),
+        Err(error) => deny(status(error)),
+    }
+}
+
+/// Save only deliberate scroll progress. No new completion/ranking evidence.
+pub(super) async fn put_archived_free(
+    State(state): State<AuthState>,
+    headers: HeaderMap,
+    Json(command): Json<FreeSave>,
+) -> Response {
+    let actor = match session_user(&state, &headers).await {
+        Ok(Some(actor)) => actor,
+        Ok(None) => return deny(StatusCode::UNAUTHORIZED),
+        Err(error) => return deny(error),
+    };
+    if !csrf(&state, &headers) {
+        return deny(StatusCode::FORBIDDEN);
+    }
+    let (chapter_id, version_id) = match (id(&command.chapter_id), id(&command.version_id)) {
+        (Ok(chapter_id), Ok(version_id)) => (chapter_id, version_id),
+        (Err(error), _) | (_, Err(error)) => return deny(error),
+    };
+    let Some(token) = state.cookies.session_token(&headers) else {
+        return deny(StatusCode::UNAUTHORIZED);
+    };
+    let digest = tor_accounts::services::security::session_token_digest(&token);
+    let place = ReadingPlace {
+        block_index: command.block_id,
+        char_offset: command.char_offset,
+    };
+    match state
+        .sync
+        .save_archived_free(
+            actor,
+            chapter_id,
+            version_id,
+            place,
+            command.expected_revision,
+            &digest,
+        )
+        .await
+    {
+        Ok(receipt) => private_response(
+            Json(response(chapter_id, version_id, Some(place), Some(receipt))),
+            &activity_cookies(&state, &headers).await,
         ),
         Err(error) => deny(status(error)),
     }
@@ -282,20 +422,18 @@ pub(super) async fn put_purchased(
                 // This exact C fact is durable before F sees it. A busy
                 // comparison stays in the outbox for the background worker.
                 if let Ok(Some(event_id)) = state.sync.completion_event_id(actor, chapter_id).await
-                {
-                    if state
+                    && state
                         .rankings
                         .accept_completed_chapter(&event_id)
                         .await
                         .is_err()
-                    {
-                        tracing::warn!("paid chapter ranking delivery remains queued");
-                    }
+                {
+                    tracing::warn!("paid chapter ranking delivery remains queued");
                 }
             }
             private_response(
                 Json(response(chapter_id, version_id, Some(place), Some(receipt))),
-                &[],
+                &activity_cookies(&state, &headers).await,
             )
         }
         Err(error) => deny(status(error)),

@@ -6,9 +6,13 @@ use sha2::{Digest, Sha256};
 use std::{
     collections::HashMap,
     io::Cursor,
+    num::NonZeroU32,
     sync::{Arc, Mutex},
 };
-use tor_books::repositories::cover_slots::PgCoverSlots;
+use tor_accounts::services::security::{
+    generate_session_token, hash_password, session_token_digest,
+};
+use tor_books::repositories::{cover_review::PgCoverReview, cover_slots::PgCoverSlots};
 use tor_ingest::{
     domain::cover::CoverError,
     repositories::cover_jobs::PgCoverJobs,
@@ -18,6 +22,30 @@ use tor_ingest::{
     },
 };
 use tor_web::cover_worker::PgBookCoverBridge;
+
+fn assign_fixture_role(url: &str, sql: &str) {
+    assert!(url.ends_with("/tor_ci") && url.contains("127.0.0.1"));
+    let assigned = std::process::Command::new("psql")
+        .args([
+            "-X",
+            "-A",
+            "-t",
+            "-q",
+            "-v",
+            "ON_ERROR_STOP=1",
+            "--dbname",
+            url,
+            "--command",
+            sql,
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        assigned.status.success(),
+        "disposable moderator role fixture failed: {}",
+        String::from_utf8_lossy(&assigned.stderr)
+    );
+}
 
 #[derive(Clone, Default)]
 pub(super) struct MemoryCoverStore {
@@ -82,7 +110,7 @@ impl CoverObjectStore for MemoryCoverStore {
             .lock()
             .unwrap()
             .get(key)
-            .is_some_and(|bytes| bytes.len() as i64 == size && digest(bytes) == *sha))
+            .is_some_and(|bytes| i64::try_from(bytes.len()) == Ok(size) && digest(bytes) == *sha))
     }
 }
 
@@ -225,7 +253,7 @@ pub(super) async fn upload_and_show(
     assert!(settings_html.contains("Обложка 1"));
     assert!(settings_html.contains("data-cover-picker-input"));
     assert!(settings_html.contains("name=\"cover\""));
-    assert!(settings_html.contains("/assets/newboo-cover-picker.js"));
+    assert!(settings_html.contains("/assets/cover-picker.js"));
     assert!(!settings_html.contains("cover_file_2"));
     assert!(settings_html.contains("Обложка ожидает обработки."));
     let anonymous_settings = send(
@@ -254,44 +282,154 @@ pub(super) async fn upload_and_show(
         .unwrap();
     let pool = catalog.pool();
     let jobs = PgCoverJobs::new(pool.clone());
-    let slots = PgCoverSlots::new(pool);
+    let slots = PgCoverSlots::new(pool.clone());
+    let reviews = PgCoverReview::new(pool.clone());
     let bridge = PgBookCoverBridge::new(slots.clone());
     let worker = CoverWorker {
         jobs: &jobs,
         storage: store,
         books: &bridge,
     };
+    // Real separate active site-moderator session. The owner and worker cannot
+    // publish a processed image without an independent approved review.
+    let accounts = tor_accounts::repositories::PgAccounts::from_pool(pool.clone());
+    let reviewer_token = generate_session_token();
+    let reviewer = accounts
+        .register_with_session(
+            &format!("cover-reviewer-{book_id}@tor-ci.example"),
+            "Cover site moderator",
+            &hash_password("CoverTestReviewer2026!").unwrap(),
+            &session_token_digest(&reviewer_token),
+            NonZeroU32::new(3600).unwrap(),
+        )
+        .await
+        .unwrap();
+    let role_sql = format!(
+        "INSERT INTO account_roles(user_id,role,is_active)
+         VALUES({reviewer},'moderator',TRUE)"
+    );
+    let url = std::env::var("TEST_DATABASE_URL").unwrap();
+    assert!(url.ends_with("/tor_ci") && url.contains("127.0.0.1"));
+    assign_fixture_role(&url, &role_sql);
+    let reviewer_digest = session_token_digest(&reviewer_token);
+    let mut candidate = None;
     for _ in 0..16 {
-        if slots.current_slot(book_id).await.unwrap().is_some() {
+        if let Some(review) = reviews
+            .pending(&reviewer_digest, None)
+            .await
+            .unwrap()
+            .into_iter()
+            .find(|review| review.book_id == book_id)
+        {
+            candidate = Some(review);
             break;
         }
-        match worker.run_one().await.unwrap() {
+        let processed = worker.run_one().await.unwrap();
+        match processed {
             WorkerResult::Idle => panic!("queued image was never processed"),
             WorkerResult::Attached | WorkerResult::Superseded | WorkerResult::RetryOrQuarantine => {
             }
         }
     }
+    let candidate = candidate.expect("worker must submit a private candidate");
+    assert_eq!(slots.current_slot(book_id).await.unwrap(), None);
     assert_eq!(
-        jobs.latest_for_author(book_id, {
-            // Only the owner row may provide a status: prove an arbitrary actor cannot see it.
-            assert!(jobs
-                .latest_for_author(book_id, 99999)
-                .await
-                .unwrap()
-                .is_none());
-            let user = tor_accounts::repositories::PgAccounts::from_pool(catalog.pool());
-            user.find_user("tor_ci_account@example.com")
-                .await
-                .unwrap()
-                .unwrap()
-                .id
-        })
+        send(
+            app,
+            request(
+                "GET",
+                &format!("/covers/{book_id}/main.webp"),
+                "",
+                "",
+                ORIGIN,
+            )
+        )
+        .await
+        .status(),
+        StatusCode::NOT_FOUND,
+        "processed image must stay private until site approval"
+    );
+    // Only the owner row may provide a status: prove an arbitrary actor cannot see it.
+    assert!(jobs
+        .latest_for_author(book_id, 99999)
         .await
         .unwrap()
-        .as_deref(),
+        .is_none());
+    let owner = {
+        let user = tor_accounts::repositories::PgAccounts::from_pool(catalog.pool());
+        let record = user
+            .find_user("tor_ci_account@example.com")
+            .await
+            .unwrap()
+            .unwrap();
+        record.id
+    };
+    assert_eq!(
+        jobs.latest_for_author(book_id, owner)
+            .await
+            .unwrap()
+            .as_deref(),
         Some("done")
     );
-    assert!(slots.current_slot(book_id).await.unwrap().is_some());
+    let queue = send(
+        app,
+        request(
+            "GET",
+            "/moderation/covers",
+            "",
+            &format!("tor-dev-session={reviewer_token}"),
+            ORIGIN,
+        ),
+    )
+    .await;
+    assert_eq!(queue.status(), StatusCode::OK);
+    assert_eq!(
+        queue.headers()[header::CONTENT_TYPE],
+        "text/html; charset=utf-8"
+    );
+    let reviewer_csrf_cookie = cookie(&queue, "tor-dev-csrf=");
+    let queue_body = body_of(queue).await;
+    assert!(queue_body.contains(&format!("/moderation/covers/{}/decision", candidate.id)));
+    let reviewer_csrf = csrf_token(&queue_body).to_owned();
+    let reviewer_cookie = format!("tor-dev-session={reviewer_token}; {reviewer_csrf_cookie}");
+    let decision_path = format!("/moderation/covers/{}/decision", candidate.id);
+    let first = send(
+        app,
+        request(
+            "POST",
+            &decision_path,
+            &format!("csrf_token={reviewer_csrf}&expected_slot_revision=0&action=approve"),
+            &reviewer_cookie,
+            ORIGIN,
+        ),
+    )
+    .await;
+    assert_eq!(first.status(), StatusCode::BAD_REQUEST);
+    assert!(body_of(first).await.contains("Вернуться в очередь"));
+    assert_eq!(
+        slots.current_slot(book_id).await.unwrap(),
+        None,
+        "unfinished legacy review must not publish an unapproved image"
+    );
+    let decision = send(
+        app,
+        request(
+            "POST",
+            &decision_path,
+            &format!(
+                "csrf_token={reviewer_csrf}&expected_slot_revision=0&action=approve&confirmed=yes"
+            ),
+            &reviewer_cookie,
+            ORIGIN,
+        ),
+    )
+    .await;
+    assert_eq!(decision.status(), StatusCode::SEE_OTHER);
+    assert_eq!(
+        slots.current_slot(book_id).await.unwrap(),
+        Some((candidate.job_id, 1)),
+        "only the audited moderator decision may attach the public cover"
+    );
 
     let pub_page = send(
         app,
@@ -328,7 +466,10 @@ pub(super) async fn upload_and_show(
         .await,
     )
     .await;
-    assert!(owned.contains("Обложка готова."));
+    assert!(
+        owned.contains("Обложка одобрена модератором."),
+        "owner must see the independently approved cover, not just a processed job"
+    );
     let settings = send(
         app,
         request(
@@ -344,4 +485,263 @@ pub(super) async fn upload_and_show(
     assert!(body_of(settings)
         .await
         .contains(&format!("src=\"/covers/{book_id}/main.webp\"")));
+
+    // MOD-COVER: a site moderator can remove an already approved cover,
+    // without unpublishing its Book or deleting immutable private objects.
+    let remove_path = format!("/moderation/books/{book_id}/cover-withdraw");
+    let history_path = format!("/moderation/books/{book_id}/cover-history");
+    let private_history = send(
+        app,
+        request("GET", &history_path, "", &reviewer_cookie, ORIGIN),
+    )
+    .await;
+    assert_eq!(private_history.status(), StatusCode::OK);
+    let history_body = body_of(private_history).await;
+    assert!(history_body.contains("Снять действующую обложку"));
+    assert!(history_body.contains("expected_slot_revision"));
+    assert_eq!(
+        send(
+            app,
+            request(
+                "POST",
+                &remove_path,
+                &format!("csrf_token={csrf}&expected_slot_revision=1&reason=Policy"),
+                cookies,
+                ORIGIN
+            )
+        )
+        .await
+        .status(),
+        StatusCode::FORBIDDEN,
+        "Book owner is not a site moderator"
+    );
+    assert_eq!(
+        send(
+            app,
+            request(
+                "POST",
+                &remove_path,
+                &format!("csrf_token={reviewer_csrf}&expected_slot_revision=1&reason="),
+                &reviewer_cookie,
+                ORIGIN
+            )
+        )
+        .await
+        .status(),
+        StatusCode::BAD_REQUEST
+    );
+    let confirmation = send(
+        app,
+        request(
+            "POST",
+            &remove_path,
+            &format!("csrf_token={reviewer_csrf}&expected_slot_revision=1&reason=Policy"),
+            &reviewer_cookie,
+            ORIGIN,
+        ),
+    )
+    .await;
+    assert_eq!(confirmation.status(), StatusCode::BAD_REQUEST);
+    assert!(body_of(confirmation).await.contains("Вернуться в очередь"));
+    assert_eq!(
+        slots.current_slot(book_id).await.unwrap(),
+        Some((candidate.job_id, 1))
+    );
+    assign_fixture_role(
+        &url,
+        &format!("INSERT INTO account_roles(user_id,role,is_active) VALUES({owner},'moderator',true),({owner},'administrator',true) ON CONFLICT(user_id,role) DO UPDATE SET is_active=true"),
+    );
+    let confirmed = format!(
+        "csrf_token={csrf}&expected_slot_revision=1&action=withdraw&reason=Policy&confirmed=yes"
+    );
+    assert_eq!(
+        send(
+            app,
+            request("POST", &remove_path, &confirmed, cookies, ORIGIN)
+        )
+        .await
+        .status(),
+        StatusCode::SEE_OTHER
+    );
+    assert_eq!(
+        slots.current_slot(book_id).await.unwrap(),
+        Some((candidate.job_id, 2))
+    );
+    assert_eq!(
+        reviews
+            .current_active(&reviewer_digest, book_id)
+            .await
+            .unwrap(),
+        None
+    );
+    for kind in ["card.webp", "main.webp"] {
+        assert_eq!(
+            send(
+                app,
+                request("GET", &format!("/covers/{book_id}/{kind}"), "", "", ORIGIN)
+            )
+            .await
+            .status(),
+            StatusCode::NOT_FOUND
+        );
+    }
+    let public_after = send(
+        app,
+        request("GET", &format!("/books/{book_id}"), "", "", ORIGIN),
+    )
+    .await;
+    assert_eq!(public_after.status(), StatusCode::OK);
+    assert!(!body_of(public_after)
+        .await
+        .contains(&format!(r#"src="/covers/{book_id}/main.webp""#)));
+    let history_after = body_of(
+        send(
+            app,
+            request("GET", &history_path, "", &reviewer_cookie, ORIGIN),
+        )
+        .await,
+    )
+    .await;
+    assert!(history_after.contains("withdrawn"));
+    assert!(history_after.contains("Действующая обложка отсутствует"));
+    assert_eq!(
+        send(
+            app,
+            request("POST", &remove_path, &confirmed, cookies, ORIGIN)
+        )
+        .await
+        .status(),
+        StatusCode::CONFLICT,
+        "stale/duplicate moderator withdrawal cannot revoke a later cover"
+    );
+    let all_reviews = reviews
+        .private_history(&reviewer_digest, book_id)
+        .await
+        .unwrap();
+    assert_eq!(all_reviews.len(), 2);
+    assert!(all_reviews.iter().any(|item| item.outcome == "approved"));
+    assert!(all_reviews
+        .iter()
+        .any(|item| { item.outcome == "withdrawn" && item.reviewer_user_id == owner }));
+    assign_fixture_role(
+        &url,
+        &format!("UPDATE account_roles SET is_active=false WHERE user_id={owner} AND role='administrator'"),
+    );
+    // A fresh reviewed replacement must recover from withdrawal. Without
+    // resetting is_withdrawn on approval, the slot advances but remains hidden.
+    let replacement = DynamicImage::ImageRgb8(RgbImage::from_pixel(80, 120, Rgb([90, 30, 160])));
+    let mut encoded = Cursor::new(Vec::new());
+    replacement
+        .write_to(&mut encoded, ImageFormat::Png)
+        .unwrap();
+    let uploaded = send(
+        app,
+        upload_request(
+            &path,
+            csrf,
+            cookies,
+            ORIGIN,
+            "image/png",
+            &encoded.into_inner(),
+        ),
+    )
+    .await;
+    assert_eq!(uploaded.status(), StatusCode::SEE_OTHER);
+    let mut replacement_review = None;
+    for _ in 0..16 {
+        if let Some(review) = reviews
+            .pending(&reviewer_digest, None)
+            .await
+            .unwrap()
+            .into_iter()
+            .find(|review| review.book_id == book_id && review.expected_slot_revision == 2)
+        {
+            replacement_review = Some(review);
+            break;
+        }
+        let processed = worker.run_one().await.unwrap();
+        match processed {
+            WorkerResult::Idle => panic!("new cover candidate must reach site moderation"),
+            WorkerResult::Attached | WorkerResult::Superseded | WorkerResult::RetryOrQuarantine => {
+            }
+        }
+    }
+    let replacement_review = replacement_review.expect("replacement cover pending review");
+    let own_cover_path = format!("/moderation/covers/{}/decision", replacement_review.id);
+    let queue_path = format!("/moderation/covers?q={book_id}");
+    let moderator_queue =
+        body_of(send(app, request("GET", &queue_path, "", cookies, ORIGIN)).await).await;
+    assert!(!moderator_queue.contains(&own_cover_path));
+    assert!(moderator_queue.contains("Её должен рассмотреть другой модератор"));
+    let decision_body =
+        format!("csrf_token={csrf}&expected_slot_revision=2&action=approve&confirmed=yes");
+    assert_eq!(
+        send(
+            app,
+            request("POST", &own_cover_path, &decision_body, cookies, ORIGIN)
+        )
+        .await
+        .status(),
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        slots.current_slot(book_id).await.unwrap(),
+        Some((candidate.job_id, 2))
+    );
+    assign_fixture_role(
+        &url,
+        &format!("UPDATE account_roles SET is_active=true WHERE user_id={owner} AND role='administrator'"),
+    );
+    let admin_queue =
+        body_of(send(app, request("GET", &queue_path, "", cookies, ORIGIN)).await).await;
+    assert!(admin_queue.contains(&own_cover_path));
+    assert_eq!(
+        send(
+            app,
+            request("POST", &own_cover_path, &decision_body, cookies, ORIGIN)
+        )
+        .await
+        .status(),
+        StatusCode::SEE_OTHER
+    );
+    let history = reviews
+        .private_history(&reviewer_digest, book_id)
+        .await
+        .unwrap();
+    assert!(history.iter().any(|item| {
+        item.outcome == "approved"
+            && item.job_id == replacement_review.job_id
+            && item.reviewer_user_id == owner
+    }));
+    assign_fixture_role(
+        &url,
+        &format!("UPDATE account_roles SET is_active=false WHERE user_id={owner} AND role IN ('administrator','moderator')"),
+    );
+    assert_eq!(
+        slots.current_slot(book_id).await.unwrap(),
+        Some((replacement_review.job_id, 3))
+    );
+    assert_eq!(
+        reviews
+            .current_active(&reviewer_digest, book_id)
+            .await
+            .unwrap(),
+        Some(3)
+    );
+    assert_eq!(
+        send(
+            app,
+            request(
+                "GET",
+                &format!("/covers/{book_id}/main.webp"),
+                "",
+                "",
+                ORIGIN
+            )
+        )
+        .await
+        .status(),
+        StatusCode::OK,
+        "new approval must restore same-origin public coverage"
+    );
 }

@@ -1,40 +1,30 @@
 name: TOR isolated encrypted S3 backup recovery
 on:
-  pull_request:
-  push:
-    branches: [main]
   workflow_dispatch:
-
 permissions:
   contents: read
 concurrency:
-  group: tor-disaster-recovery-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   select:
     uses: ./.github/workflows/ci-selection.yml
     with:
       caller: backup_recovery
   sealed-remote-copy:
+    permissions:
+      contents: read
+      actions: read
     needs: select
     if: ${{ !cancelled() && (needs.select.result != 'success' || fromJSON(needs.select.outputs.suites || '{"backup_recovery":true}').backup_recovery) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 35
-    services:
-      postgres:
-        image: postgres:18
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: tor-ci-postgres
-          POSTGRES_DB: postgres
-        ports: ['5432:5432']
-        options: >-
-          --health-cmd "pg_isready -U postgres"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 12
+    outputs:
+      foundation_evidence: ${{ steps.foundation.outputs.foundation_evidence }}
     env:
       PGHOST: 127.0.0.1
+      PGPORT: 5432
+      TOR_CI_NATIVE_PG_NOBLE: '1'
       PGUSER: postgres
       PGDATABASE: postgres
       PGPASSWORD: tor-ci-postgres
@@ -47,8 +37,13 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Prepare signed native PG18 packages on Ubuntu 24.04
+        run: bash tools/ci_prepare_noble_pg18.sh
+      - name: Start clean native PostgreSQL 18
+        run: bash tools/ci_native_pg18.sh start
       - uses: dtolnay/rust-toolchain@stable
         with:
+          toolchain: '1.100.1'
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
       - name: Validate repository boundaries and test-only helper syntax
@@ -57,6 +52,9 @@ jobs:
           bash -n tools/tor_dr_s3_backup_smoke.sh
           node --check tools/tor_dr_archive_crypto.cjs
       - name: Start pinned MinIO backup vault on loopback with verified SHA-256
+        shell: python3 tools/ci_smart_abort.py bash -e {0}
+        env:
+          TOR_CI_SMART_ABORT_TOKEN: ${{ github.event_name == 'pull_request' && github.token || '' }}
         run: |
           set -euo pipefail
           release=minio.linux-amd64.RELEASE.2025-09-07T16-13-09Z
@@ -87,10 +85,12 @@ jobs:
             exit 1
           fi
       - name: Create disposable PostgreSQL roles, database and SQLx schema
+        shell: python3 tools/ci_smart_abort.py bash -e {0}
+        env:
+          TOR_CI_SMART_ABORT_TOKEN: ${{ github.event_name == 'pull_request' && github.token || '' }}
         run: |
           set -euo pipefail
-          sudo apt-get update -qq
-          sudo apt-get install -y postgresql-client
+          bash tools/ci_prepare_pg_client.sh
           psql -X -v ON_ERROR_STOP=1 <<'SQL'
           CREATE ROLE tor_migrator LOGIN PASSWORD 'tor-ci-migrate';
           CREATE ROLE tor_app LOGIN PASSWORD 'tor-ci-app';
@@ -108,11 +108,26 @@ jobs:
           SQL
           DATABASE_URL="$MIGRATOR_URL" cargo run -p tor-migrations --bin tor-migrate
       - name: Build real TOR binary off VPS
+        shell: python3 tools/ci_smart_abort.py bash -e {0}
+        env:
+          TOR_CI_SMART_ABORT_TOKEN: ${{ github.event_name == 'pull_request' && github.token || '' }}
         run: cargo build -p tor-web
       - name: Encrypted archive to independent MinIO, destroy local copy and restore
-        run: bash tools/tor_dr_s3_backup_smoke.sh
+        shell: python3 tools/ci_smart_abort.py bash -e {0}
+        env:
+          TOR_CI_SMART_ABORT_TOKEN: ${{ github.event_name == 'pull_request' && github.token || '' }}
+        id: foundation
+        run: |
+          set -euo pipefail
+          foundation_log="$(mktemp "$RUNNER_TEMP/tor-fnd07.XXXXXXXX")"
+          trap 'rm -f "$foundation_log"' EXIT
+          bash tools/tor_dr_s3_backup_smoke.sh | tee "$foundation_log"
+          python3 tools/verify_ci_gate.py record-foundation sealed-remote-copy "$foundation_log"
       - name: Diagnostic service state without backup contents or keys
         if: failure()
         run: |
           curl -fsS --max-time 3 http://127.0.0.1:9010/minio/health/ready || true
           echo "TOR recovery CI failed; no secret, archive or database files are published"
+      - name: Stop disposable native PostgreSQL
+        if: always()
+        run: bash tools/ci_native_pg18.sh stop

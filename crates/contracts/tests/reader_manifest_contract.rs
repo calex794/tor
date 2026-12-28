@@ -39,7 +39,8 @@ fn exactly_200_anchors_cover_thousands_of_paragraphs() {
     assert_eq!(blocks.join("\n\n"), md);
     let manifest = ReaderVersionManifestV1::from_markdown(&md).unwrap();
     assert_eq!(manifest.block_utf16_lengths.len(), 200);
-    assert!(manifest.is_completed_place(200, blocks.last().unwrap().encode_utf16().count() as i32));
+    let offset = i32::try_from(blocks.last().unwrap().encode_utf16().count()).unwrap();
+    assert!(manifest.is_completed_place(200, offset));
     assert!(!manifest.valid_place(201, 0));
 }
 

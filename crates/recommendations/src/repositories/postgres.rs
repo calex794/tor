@@ -73,7 +73,7 @@ pub(super) struct AnswerEvidence {
     outcome: &'static str,
 }
 
-fn outcome_name(value: Outcome) -> &'static str {
+const fn outcome_name(value: Outcome) -> &'static str {
     match value {
         Outcome::AWins => "a_wins",
         Outcome::BWins => "b_wins",
@@ -101,9 +101,18 @@ impl PgRanking {
         }
         let rows = sqlx::query(
             "SELECT b.id,b.title,r.tier,r.comparisons_count
-             FROM user_book_rank AS r JOIN books AS b ON b.id=r.book_id
+             FROM user_book_rank AS r
+             JOIN books AS b ON b.id=r.book_id
+             JOIN users AS u ON u.id=r.user_id AND u.account_state='active'
              WHERE r.user_id=$1
-               AND b.visibility='public' AND NOT b.admin_hold AND NOT b.is_deleted
+               AND b.visibility='public' AND b.visibility_status='active'
+               AND NOT b.admin_hold AND NOT b.is_deleted
+               AND (b.access_level='basic'
+                 OR (b.access_level='adult' AND u.adult_enabled)
+                 OR (b.access_level='pro_adult' AND EXISTS (
+                   SELECT 1 FROM user_level_grants AS age
+                   WHERE age.user_id=u.id AND age.level='pro_adult' AND age.is_active
+                 )))
              ORDER BY r.tier ASC,b.id::text ASC LIMIT 500",
         )
         .bind(user_id)
@@ -119,7 +128,8 @@ impl PgRanking {
                     book_id: row.try_get("id")?,
                     title: row.try_get("title")?,
                     tier: row.try_get("tier")?,
-                    comparisons_count: count as u64,
+                    comparisons_count: u64::try_from(count)
+                        .map_err(|_| RankingStoreError::Invalid)?,
                 })
             })
             .collect()
@@ -179,15 +189,27 @@ impl PgRanking {
             let question = before
                 .next_question()?
                 .ok_or(RankingStoreError::Exhausted)?;
-            // Lock both visible book rows until commit: revocation cannot race
-            // with an accepted comparison on a hidden/held/deleted book.
+            // Lock both Book rows and the actor's age facts in the same
+            // transaction as the comparison write. A stale form cannot answer
+            // a pair after 18+/21+ revocation, even if the ranking is retained.
             let allowed: Vec<i64> = sqlx::query_scalar(
-                "SELECT id FROM books WHERE id IN ($1,$2)
-                 AND visibility='public' AND NOT admin_hold AND NOT is_deleted
-                 FOR SHARE",
+                "SELECT b.id FROM books AS b
+                 JOIN users AS u ON u.id=$3 AND u.account_state='active'
+                 WHERE b.id IN ($1,$2)
+                   AND b.visibility='public' AND b.visibility_status='active'
+                   AND NOT b.admin_hold AND NOT b.is_deleted
+                   AND (b.access_level='basic'
+                     OR (b.access_level='adult' AND u.adult_enabled)
+                     OR (b.access_level='pro_adult' AND EXISTS (
+                       SELECT 1 FROM user_level_grants AS age
+                       WHERE age.user_id=u.id AND age.level='pro_adult'
+                         AND age.is_active FOR SHARE OF age
+                     )))
+                 FOR SHARE OF b,u",
             )
             .bind(question.book_a_id)
             .bind(question.book_b_id)
+            .bind(user_id)
             .fetch_all(&mut *tx)
             .await?;
             if allowed.len() != 2 {
@@ -247,7 +269,7 @@ pub(super) async fn load_snapshot(
         return Err(RankingStoreError::Invalid);
     }
     let mut result = RankingSnapshot::empty(user_id)?;
-    result.revision = revision as u64;
+    result.revision = u64::try_from(revision).map_err(|_| RankingStoreError::Invalid)?;
     let ranks = sqlx::query(
         "SELECT book_id,tier,comparisons_count FROM user_book_rank
          WHERE user_id=$1 ORDER BY tier,book_id::text LIMIT 501",
@@ -266,7 +288,7 @@ pub(super) async fn load_snapshot(
         result.ranks.push(BookRank {
             book_id: row.try_get("book_id")?,
             tier: row.try_get("tier")?,
-            comparisons_count: count as u64,
+            comparisons_count: u64::try_from(count).map_err(|_| RankingStoreError::Invalid)?,
         });
     }
     let state = sqlx::query(
@@ -286,8 +308,9 @@ pub(super) async fn load_snapshot(
             placing_book_id: row.try_get("placing_book_id")?,
             low_position: row.try_get("low_position")?,
             high_position: row.try_get("high_position")?,
-            state_version: state_version as u64,
-            placement_epoch: placement_epoch as u64,
+            state_version: u64::try_from(state_version).map_err(|_| RankingStoreError::Invalid)?,
+            placement_epoch: u64::try_from(placement_epoch)
+                .map_err(|_| RankingStoreError::Invalid)?,
         });
     }
     let deferred = sqlx::query(
@@ -436,4 +459,25 @@ pub(super) async fn persist(
         return Err(RankingStoreError::Stale);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ranking_outcome_labels_are_const_and_exact() {
+        const LABELS: [&str; 6] = [
+            outcome_name(Outcome::AWins),
+            outcome_name(Outcome::BWins),
+            outcome_name(Outcome::Tie),
+            outcome_name(Outcome::Skip),
+            outcome_name(Outcome::DeferA),
+            outcome_name(Outcome::DeferB),
+        ];
+        assert_eq!(
+            LABELS,
+            ["a_wins", "b_wins", "tie", "skip", "defer_a", "defer_b"]
+        );
+    }
 }

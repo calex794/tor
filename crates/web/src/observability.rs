@@ -4,6 +4,7 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use std::{
+    fmt::Write as _,
     sync::{
         atomic::{AtomicU64, Ordering},
         OnceLock,
@@ -19,19 +20,21 @@ use tor_observability::{
     },
 };
 
+#[cfg(unix)]
+use tor_observability::services::publisher::TracePublisher;
+
 static METRICS: OnceLock<HttpMetrics> = OnceLock::new();
 static LOGIN_METRICS: OnceLock<LoginMetrics> = OnceLock::new();
 static TRACES: OnceLock<TraceBuffer> = OnceLock::new();
 static TRACE_SEQUENCE: AtomicU64 = AtomicU64::new(1);
 #[cfg(unix)]
-static PUBLISHER: OnceLock<tor_observability::services::publisher::TracePublisher> =
-    OnceLock::new();
+static PUBLISHER: OnceLock<TracePublisher> = OnceLock::new();
 
 #[cfg(unix)]
-fn publisher() -> &'static tor_observability::services::publisher::TracePublisher {
+fn publisher() -> &'static TracePublisher {
     PUBLISHER.get_or_init(|| {
         let configured = std::env::var_os("TOR_TRACE_STORE_SOCKET").map(std::path::PathBuf::from);
-        tor_observability::services::publisher::TracePublisher::new(configured)
+        TracePublisher::new(configured)
     })
 }
 
@@ -39,7 +42,12 @@ fn publisher() -> &'static tor_observability::services::publisher::TracePublishe
 #[derive(Clone, Copy)]
 pub(crate) struct TraceId(pub(crate) u128);
 
+/// Internal response marker: a new durable job carries this HTTP parent ID.
+#[derive(Clone, Copy)]
+pub(crate) struct CorrelatedJobEnqueued;
+
 pub(crate) fn new_trace_id() -> TraceId {
+    // The upper half of the trace ID intentionally uses the low 64 clock bits.
     let tick = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
@@ -48,23 +56,32 @@ pub(crate) fn new_trace_id() -> TraceId {
     TraceId(((tick as u128) << 64) | u128::from(sequence))
 }
 
+fn duration_us(elapsed: Duration) -> u64 {
+    u64::try_from(elapsed.as_micros()).unwrap_or(u64::MAX)
+}
+
 pub(crate) fn finish_trace(
     id: TraceId,
     family: &str,
     status: u16,
     elapsed: Duration,
     sqlx: Option<SqlEvidence>,
+    correlated_job: bool,
 ) -> RequestTrace {
     let trace = RequestTrace {
         trace_id: id.0,
         route: RouteGroup::from_ril_family(family),
         status: StatusGroup::from_http(status),
-        duration_us: elapsed.as_micros().min(u64::MAX as u128) as u64,
+        duration_us: duration_us(elapsed),
         sqlx,
     };
-    let retained = TRACES
-        .get_or_init(TraceBuffer::default)
-        .record(trace.clone());
+    let buffer = TRACES.get_or_init(TraceBuffer::default);
+    let retained = if correlated_job {
+        buffer.record_correlated(trace.clone());
+        true
+    } else {
+        buffer.record(trace.clone())
+    };
     #[cfg(unix)]
     if retained {
         let _ = publisher().try_publish(&trace);
@@ -72,6 +89,16 @@ pub(crate) fn finish_trace(
     #[cfg(not(unix))]
     let _ = retained;
     trace
+}
+
+/// Emit a post-response worker attempt on a bounded non-blocking channel.
+pub(crate) fn publish_background_trace(
+    trace: &tor_observability::services::trace::background::BackgroundTrace,
+) {
+    #[cfg(unix)]
+    let _ = publisher().try_publish_background(trace);
+    #[cfg(not(unix))]
+    let _ = trace;
 }
 
 /// The operator can inspect these without an HTTP route or user identity.
@@ -87,7 +114,7 @@ pub(crate) fn http_summary() -> tor_observability::services::HttpSummary {
 #[cfg(unix)]
 pub(crate) fn trace_delivery_counts(
 ) -> Option<tor_observability::services::publisher::PublisherCounts> {
-    PUBLISHER.get().map(|publisher| publisher.counts())
+    PUBLISHER.get().map(TracePublisher::counts)
 }
 
 pub(crate) fn record_http(family: &str, status: u16, elapsed: Duration) {
@@ -138,35 +165,75 @@ fn authorized(headers: &HeaderMap, token: Option<&str>) -> bool {
 
 fn collected_metrics(metrics: &HttpMetrics) -> String {
     let mut text = metrics.prometheus();
+    crate::admission::append_metrics(&mut text);
     text.push_str(
         &LOGIN_METRICS
             .get_or_init(LoginMetrics::default)
             .prometheus(),
     );
+    text.push_str("# HELP tor_auth_observation_dropped_total Private auth diagnostic events discarded (no identity labels).\n");
+    text.push_str("# TYPE tor_auth_observation_dropped_total counter\n");
+    writeln!(
+        text,
+        "tor_auth_observation_dropped_total {}",
+        crate::auth::auth_observation::dropped_count()
+    )
+    .expect("String");
+    // Counts queue quality, not people or sessions; no user-derived labels.
+    // An absent recorder is unknown, never proof of zero audience.
+    text.push_str("# HELP tor_flow_observer_active Process-local FLOW recorder initialized.\n");
+    text.push_str("# TYPE tor_flow_observer_active gauge\n");
+    if let Some((candidates, dropped)) = crate::ril::flow_capture_counters() {
+        text.push_str("tor_flow_observer_active 1\n");
+        text.push_str("# HELP tor_flow_html_candidates_total Eligible HTML requests offered to FLOW queue; not people.\n");
+        text.push_str("# TYPE tor_flow_html_candidates_total counter\n");
+        writeln!(text, "tor_flow_html_candidates_total {candidates}").expect("String");
+        text.push_str("# HELP tor_flow_html_enqueue_dropped_total Eligible HTML events lost before queue acceptance.\n");
+        text.push_str("# TYPE tor_flow_html_enqueue_dropped_total counter\n");
+        writeln!(text, "tor_flow_html_enqueue_dropped_total {dropped}").expect("String");
+    } else {
+        text.push_str("tor_flow_observer_active 0\n");
+    }
+    let (login_traps, registration_traps, route_traps) = crate::auth::honeypot::counts();
+    text.push_str("# HELP tor_auth_honeypot_login_total Filled hidden login forms; no user labels.\n# TYPE tor_auth_honeypot_login_total counter\n");
+    writeln!(text, "tor_auth_honeypot_login_total {login_traps}").expect("String");
+    text.push_str("# HELP tor_auth_honeypot_register_total Filled hidden registration forms; no user labels.\n# TYPE tor_auth_honeypot_register_total counter\n");
+    writeln!(
+        text,
+        "tor_auth_honeypot_register_total {registration_traps}"
+    )
+    .expect("String");
+    text.push_str("# HELP tor_auth_honeypot_route_total Requests to the decoy route; no path labels.\n# TYPE tor_auth_honeypot_route_total counter\n");
+    writeln!(text, "tor_auth_honeypot_route_total {route_traps}").expect("String");
+    text.push_str("# HELP tor_security_scanner_rejected_total Requests stopped at the TOR HTTP scanner guard; not unique bots.\n");
+    text.push_str("# TYPE tor_security_scanner_rejected_total counter\n");
+    writeln!(
+        text,
+        "tor_security_scanner_rejected_total {}",
+        crate::flow_runtime::scanner_guard::rejected_total()
+    )
+    .expect("String");
     #[cfg(unix)]
     {
-        let counts = PUBLISHER.get().map(|p| p.counts()).unwrap_or_default();
+        let counts = PUBLISHER
+            .get()
+            .map(TracePublisher::counts)
+            .unwrap_or_default();
         text.push_str(
             "# HELP tor_trace_export_sent_total Successfully acknowledged trace frames.\n\
              # TYPE tor_trace_export_sent_total counter\n",
         );
-        text.push_str(&format!("tor_trace_export_sent_total {}\n", counts.sent));
+        writeln!(text, "tor_trace_export_sent_total {}", counts.sent).expect("String");
         text.push_str(
             "# HELP tor_trace_export_failed_total Trace-store socket or database failures.\n\
              # TYPE tor_trace_export_failed_total counter\n",
         );
-        text.push_str(&format!(
-            "tor_trace_export_failed_total {}\n",
-            counts.failed
-        ));
+        writeln!(text, "tor_trace_export_failed_total {}", counts.failed).expect("String");
         text.push_str(
             "# HELP tor_trace_export_dropped_total Queue saturation and invalid frames.\n\
              # TYPE tor_trace_export_dropped_total counter\n",
         );
-        text.push_str(&format!(
-            "tor_trace_export_dropped_total {}\n",
-            counts.dropped
-        ));
+        writeln!(text, "tor_trace_export_dropped_total {}", counts.dropped).expect("String");
     }
     text
 }
@@ -212,6 +279,13 @@ mod tests {
     use super::*;
     use axum::body::to_bytes;
 
+    #[test]
+    fn duration_conversion_saturates_without_wrapping() {
+        assert_eq!(duration_us(Duration::ZERO), 0);
+        assert_eq!(duration_us(Duration::from_micros(1)), 1);
+        assert_eq!(duration_us(Duration::from_secs(u64::MAX)), u64::MAX);
+    }
+
     fn headers(token: &str) -> HeaderMap {
         let mut headers = HeaderMap::new();
         headers.insert(
@@ -246,6 +320,9 @@ mod tests {
         let response = endpoint(headers(&secret), Some(&secret), &metrics);
         let body = to_bytes(response.into_body(), 100_000).await.unwrap();
         let text = String::from_utf8(body.to_vec()).unwrap();
+        assert!(text.contains("tor_admission_observe "));
+        assert_eq!(text.matches("tor_admission_total{").count(), 20);
+        assert!(!text.contains(&secret));
         assert!(text.contains("tor_auth_login_outcomes_total{outcome=\"lookup_unavailable\"}"));
         assert!(text.contains("tor_auth_login_outcomes_total{outcome=\"rate_limited\"}"));
         for forbidden in ["email=", "user_id", "cookie=", "request_id", "sql_text"] {
@@ -273,6 +350,9 @@ mod tests {
         )
         .unwrap();
         assert!(text.contains("tor_http_request_duration_seconds_count"));
+        assert!(text.contains("tor_flow_observer_active "));
+        assert!(!text.contains("tor_flow_html_candidates_total{"));
+        assert!(!text.contains("tor_flow_html_enqueue_dropped_total{"));
         assert!(!text.contains(&secret));
         assert!(!text.contains("authorization"));
     }

@@ -1,7 +1,8 @@
-"""Guard the real manual-only TOR VPS workflow without contacting a VPS."""
+"""Ensure retired TOR staging workflow cannot deploy; test extracted legacy script."""
 
 from pathlib import Path
 import os
+import re
 import subprocess
 import textwrap
 import unittest
@@ -46,18 +47,68 @@ def run_approval(install: bool, confirmation: str, sha: str = GOOD_SHA):
 
 
 class ManualVpsReleaseTests(unittest.TestCase):
-    def test_only_manual_run_on_main_may_contact_vps(self):
+    def test_legacy_job_is_permanently_inert_even_on_manual_dispatch(self):
+        # The retired workflow is kept only to exercise the old shell rollback
+        # behavior. It must never reach SSH or receive environment secrets.
         self.assertIn("on:\n  workflow_dispatch:", WORKFLOW)
         self.assertNotIn("  workflow_run:", WORKFLOW)
         self.assertNotIn("  push:", WORKFLOW)
         self.assertNotIn("TOR_AUTO_DEPLOY", WORKFLOW)
-        self.assertIn(
+        self.assertIn("\n  stage:\n", WORKFLOW)
+        self.assertIn("    if: ${{ false }}", WORKFLOW)
+        self.assertNotIn(
             "if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'",
             WORKFLOW,
         )
         self.assertIn("TARGET_SHA: ${{ github.sha }}", WORKFLOW)
         self.assertIn("AUTO_INSTALL: ${{ inputs.install }}", WORKFLOW)
         self.assertIn("INSTALL_CONFIRM_SHA: ${{ inputs.confirm_sha }}", WORKFLOW)
+
+
+    def test_retired_workflow_has_no_other_runnable_jobs(self):
+        jobs_source = WORKFLOW.split("\njobs:\n", 1)[1]
+        job_keys = re.findall(r"^  ([A-Za-z0-9_-]+):$", jobs_source, re.MULTILINE)
+        self.assertEqual(job_keys, ["stage"])
+        self.assertEqual(WORKFLOW.count("    if: ${{ false }}"), 1)
+
+    def test_only_expected_release_workflows_reference_deploy_secrets(self):
+        workflows = ROOT / ".github/workflows"
+        candidates = {
+            path.name for path in workflows.glob("*.yml")
+            if (
+                "TOR_DEPLOY_SSH_KEY" in path.read_text(encoding="utf-8")
+                or "environment: tor-staging" in path.read_text(encoding="utf-8")
+            )
+        }
+        self.assertEqual(candidates, {
+            "tor-one-click-release.yml",
+            "tor-vps-staging.yml",
+            "tor-update-site.yml",
+            "tor-release-maintenance.yml",
+        })
+        for name in ("tor-update-site.yml", "tor-release-maintenance.yml"):
+            caller = (workflows / name).read_text(encoding="utf-8")
+            self.assertIn("uses: ./.github/workflows/tor-one-click-release.yml", caller)
+            self.assertNotIn("environment: tor-staging", caller)
+            self.assertNotIn("    runs-on:", caller)
+            self.assertNotIn("    steps:", caller)
+            self.assertNotIn("secrets: inherit", caller)
+            secret_block = caller.split("    secrets:\n", 1)[1].split("    with:\n", 1)[0]
+            expected = (
+                "      TOR_DEPLOY_SSH_KEY: ${{ secrets.TOR_DEPLOY_SSH_KEY }}\n"
+                "      TOR_DEPLOY_KNOWN_HOSTS: ${{ secrets.TOR_DEPLOY_KNOWN_HOSTS }}\n"
+            )
+            if name == "tor-update-site.yml":
+                expected += "      IPINFO_TOKEN: ${{ secrets.IPINFO_TOKEN }}\n"
+            self.assertEqual(secret_block, expected)
+        self.assertEqual({
+            path.name for path in workflows.glob("*.yml")
+            if "IPINFO_TOKEN" in path.read_text(encoding="utf-8")
+        }, {"tor-update-site.yml", "tor-one-click-release.yml"})
+        active = (workflows / "tor-one-click-release.yml").read_text(encoding="utf-8")
+        self.assertIn("check_one_click_release_ci.py", active)
+        self.assertIn("sudo -n /usr/local/sbin/tor-one-click-release", active)
+        self.assertIn("    if: ${{ false }}", WORKFLOW)
 
     def test_verification_precedes_checkout_and_transfer(self):
         self.assertLess(

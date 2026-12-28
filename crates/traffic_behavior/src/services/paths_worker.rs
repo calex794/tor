@@ -35,7 +35,8 @@ impl PathRecorder {
             .spawn(move || {
                 let mut analyzer = PathAnalyzer::new(max_subjects);
                 loop {
-                    match receiver.recv_timeout(Duration::from_secs(60)) {
+                    let received = receiver.recv_timeout(Duration::from_secs(60));
+                    match received {
                         Ok(Message::Event(event)) => {
                             let _ = analyzer.record(event);
                         }
@@ -46,7 +47,8 @@ impl PathRecorder {
                             let _ = reply.send(analyzer.forget_subject(key));
                         }
                         Err(RecvTimeoutError::Timeout) => {
-                            let now = origin.elapsed().as_millis().min(u64::MAX as u128) as u64;
+                            let now =
+                                u64::try_from(origin.elapsed().as_millis()).unwrap_or(u64::MAX);
                             analyzer.prune_idle(now);
                         }
                         Err(RecvTimeoutError::Disconnected) => break,

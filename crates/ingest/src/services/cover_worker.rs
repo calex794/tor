@@ -3,7 +3,9 @@
 use crate::domain::cover::{CoverClaim, CoverError, CoverVariant};
 use crate::services::{
     cover_jobs::{BookCoverAttach, CoverJobs, CoverObjectStore},
-    image_pipeline::{process_cover, MAX_SOURCE_BYTES, RECIPE_VERSION},
+    image_pipeline::{
+        process_cover_with_recipe, LEGACY_RECIPE_VERSION, MAX_SOURCE_BYTES, RECIPE_VERSION,
+    },
 };
 use sha2::{Digest, Sha256};
 
@@ -25,7 +27,12 @@ fn sha256(bytes: &[u8]) -> [u8; 32] {
     Sha256::digest(bytes).into()
 }
 fn hex_digest(bytes: &[u8; 32]) -> String {
-    bytes.iter().map(|value| format!("{value:02x}")).collect()
+    use std::fmt::Write as _;
+    let mut encoded = String::with_capacity(64);
+    for value in bytes {
+        write!(encoded, "{value:02x}").expect("writing to String");
+    }
+    encoded
 }
 
 impl<J: CoverJobs, S: CoverObjectStore + ?Sized, B: BookCoverAttach> CoverWorker<'_, J, S, B> {
@@ -64,8 +71,9 @@ impl<J: CoverJobs, S: CoverObjectStore + ?Sized, B: BookCoverAttach> CoverWorker
     }
 
     async fn process_claim(&self, claim: &CoverClaim) -> Result<bool, CoverError> {
-        if claim.recipe_version != RECIPE_VERSION
-            || !(1..=MAX_SOURCE_BYTES as i64).contains(&claim.source_size)
+        let source_size = usize::try_from(claim.source_size).map_err(|_| CoverError::Invalid)?;
+        if (claim.recipe_version != RECIPE_VERSION && claim.recipe_version != LEGACY_RECIPE_VERSION)
+            || !(1..=MAX_SOURCE_BYTES).contains(&source_size)
         {
             return Err(CoverError::Invalid);
         }
@@ -75,20 +83,25 @@ impl<J: CoverJobs, S: CoverObjectStore + ?Sized, B: BookCoverAttach> CoverWorker
                 .storage
                 .get_bounded(&claim.source_key, MAX_SOURCE_BYTES)
                 .await?;
-            if source.len() as i64 != claim.source_size || sha256(&source) != claim.source_sha256 {
+            if source.len() != source_size || sha256(&source) != claim.source_sha256 {
                 return Err(CoverError::Invalid);
             }
             let mime = claim.source_mime.clone();
+            let recipe = claim.recipe_version.clone();
             // Decode/crop/WebP is CPU-intensive; never run it on Tokio's executor.
-            let images = tokio::task::spawn_blocking(move || process_cover(&source, &mime))
-                .await
-                .map_err(|_| CoverError::Unavailable)?
-                .map_err(|_| CoverError::Invalid)?;
+            // Use the job's recorded recipe: old queued jobs must stay lossless.
+            let images = tokio::task::spawn_blocking(move || {
+                process_cover_with_recipe(&source, &mime, &recipe)
+            })
+            .await
+            .map_err(|_| CoverError::Unavailable)?
+            .map_err(|_| CoverError::Invalid)?;
             if images.len() != 2 {
                 return Err(CoverError::Invalid);
             }
             let mut pair = Vec::with_capacity(2);
             for variant in images {
+                let size = i64::try_from(variant.bytes.len()).map_err(|_| CoverError::Invalid)?;
                 let hash = sha256(&variant.bytes);
                 let key = format!(
                     "staging/covers/variants/{}/{}/{}-{}.webp",
@@ -98,18 +111,14 @@ impl<J: CoverJobs, S: CoverObjectStore + ?Sized, B: BookCoverAttach> CoverWorker
                     hex_digest(&hash)
                 );
                 self.storage.put_verified(&key, &variant.bytes).await?;
-                if !self
-                    .storage
-                    .exists_verified(&key, &hash, variant.bytes.len() as i64)
-                    .await?
-                {
+                if !self.storage.exists_verified(&key, &hash, size).await? {
                     return Err(CoverError::Unavailable);
                 }
                 pair.push(CoverVariant {
                     name: variant.name.to_owned(),
                     storage_key: key,
                     sha256: hash,
-                    size_bytes: variant.bytes.len() as i64,
+                    size_bytes: size,
                 });
             }
             let pair: [CoverVariant; 2] = pair.try_into().map_err(|_| CoverError::Invalid)?;

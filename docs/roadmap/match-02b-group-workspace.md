@@ -1,0 +1,6 @@
+# MATCH-02B — group mail workspace
+
+H-08/H-11/H-12 · E-08/S057. Based on green #1484; separate follow-up, not part of integration-only #1486.
+- Reuse the direct-mail two-pane workspace, list rows, message/composer roles and mobile back link. Group index retains native create form and existing paging; desktop thread has actor-scoped bounded list (30), mobile uses separate list/thread. Only actual title and creator/member state shown; existing projection has no preview, time or unread counter.
+- Optional sidebar list uses existing repository membership filter, after mandatory group/message/member authorization. Explicit unavailable state and current authorized group fallback. Existing sender escaping, membership checks, polling IDs, native forms, CSRF/Origin, idempotency, invitations, transfer, leave, disband and history preserved.
+- Extract group presentation into a small workspace module, without new SQL, APIs, schema or CSS assets. Add real PostgreSQL/Chromium checks for selected group, responsive sidebar, list/back navigation, nonmember list isolation and message placement. Existing negative and group management scenarios retained. CI and visual acceptance pending. No deployment.

@@ -1,10 +1,11 @@
 //! Pure SEO policy. Rendering, SQL and access control belong to other layers.
 
-use crate::domain::seo::SeoChapterAccess;
 use crate::domain::seo::{
     SeoBookFacts, SeoBookView, SeoCatalogView, SeoDecision, SeoMode, SeoPage, SeoReason, SeoRobots,
     SeoSite, SeoVisibility,
 };
+use crate::domain::seo::{SeoChapterAccess, SeoChapterGuestText};
+use crate::domain::seo_urls::{BookUrl, CatalogTopic, ChapterUrl, TOPIC_MIN_PUBLISHED_BOOKS};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SeoPolicy {
@@ -29,7 +30,10 @@ impl SeoPolicy {
                     return denied(SeoReason::DuplicateView);
                 }
                 match self.book_gate(book) {
-                    Ok(()) => indexable(format!("/books/{}", book.book_id)),
+                    Ok(()) => match BookUrl::from_id(book.book_id) {
+                        Some(url) => indexable(url.path()),
+                        None => denied(SeoReason::InvalidIdentity),
+                    },
                     Err(reason) => denied(reason),
                 }
             }
@@ -46,8 +50,14 @@ impl SeoPolicy {
                 if !chapter.has_public_version {
                     return denied(SeoReason::ChapterHasNoPublicVersion);
                 }
+                if chapter.guest_text != SeoChapterGuestText::Full {
+                    return denied(SeoReason::ChapterNotGuestFull);
+                }
                 match self.book_gate(chapter.book) {
-                    Ok(()) => indexable(format!("/reader/{}", chapter.chapter_id)),
+                    Ok(()) => match ChapterUrl::from_id(chapter.chapter_id) {
+                        Some(url) => indexable(url.path()),
+                        None => denied(SeoReason::InvalidIdentity),
+                    },
                     Err(reason) => denied(reason),
                 }
             }
@@ -58,6 +68,28 @@ impl SeoPolicy {
             | SeoPage::SeoArtifact
             | SeoPage::Unknown => denied(SeoReason::ExcludedRoute),
         }
+    }
+
+    /// Independently reviewed topic scope: only the exact anonymous first page
+    /// with at least five live public BASIC books with released chapters.
+    /// The sitemap uses the same live first-page threshold.
+    pub fn decide_catalog_topic(
+        self,
+        topic: &CatalogTopic,
+        canonical: bool,
+        anonymous: bool,
+        published_books: usize,
+    ) -> SeoDecision {
+        if !anonymous
+            || self.site != SeoSite::Pandaolate
+            || published_books < TOPIC_MIN_PUBLISHED_BOOKS
+        {
+            return denied(SeoReason::ExcludedRoute);
+        }
+        if !canonical {
+            return denied(SeoReason::DuplicateView);
+        }
+        self.sitewide(&topic.path())
     }
 
     fn sitewide(self, path: &str) -> SeoDecision {

@@ -1,7 +1,8 @@
 //! A normal Save to an already public book releases a free chapter in one
 //! atomic owner-only transaction. The historical private/draft commands remain
 //! separate for books that are not yet published.
-use super::PgAuthoring;
+use super::{chapter_outbox::enqueue_chapter_first_release, PgAuthoring};
+use crate::repositories::chapter_number;
 use crate::services::authoring::{
     valid_command_key, AuthorError, ChapterAccess, SaveChapter, SavedChapter,
 };
@@ -20,7 +21,7 @@ impl PgAuthoring {
             || input.book_id <= 0
             || input.chapter_id.is_some()
             || input.expected_revision != 0
-            || input.number <= 0
+            || input.number < 0
             || input.access != ChapterAccess::Free
             || input.price_amount != 0
             || !(1..=200).contains(&input.title.chars().count())
@@ -94,9 +95,10 @@ impl PgAuthoring {
                 .try_get("payload_hash")
                 .map_err(|_| AuthorError::Unavailable)?;
             if old_hash.as_slice() != payload_hash.as_slice() {
+                tx.rollback().await.map_err(|_| AuthorError::Unavailable)?;
                 return Err(AuthorError::Conflict);
             }
-            return Ok(SavedChapter {
+            let saved = SavedChapter {
                 chapter_id: row
                     .try_get::<Option<i64>, _>("chapter_id")
                     .map_err(|_| AuthorError::Unavailable)?
@@ -109,16 +111,24 @@ impl PgAuthoring {
                     .try_get::<Option<i64>, _>("saved_revision")
                     .map_err(|_| AuthorError::Unavailable)?
                     .ok_or(AuthorError::Unavailable)?,
-            });
+            };
+            // SQLx rollback-on-drop is asynchronous. Explicitly release the
+            // book FOR UPDATE lock before returning an HTTP replay/conflict:
+            // otherwise the following FK check for a late subscriber can
+            // wait on an idle-in-transaction connection in a single-thread
+            // Tokio test or under a busy runtime.
+            tx.rollback().await.map_err(|_| AuthorError::Unavailable)?;
+            return Ok(saved);
         }
 
+        let number = chapter_number::assign(&mut tx, input.book_id, input.number).await?;
         let chapter_id: i64 = sqlx::query_scalar(
             "INSERT INTO chapters
                  (book_id,chapter_no,title,visibility,access_level,price_amount,edit_revision)
              VALUES ($1,$2,$3,'public','free',0,1) RETURNING id",
         )
         .bind(input.book_id)
-        .bind(input.number)
+        .bind(number)
         .bind(&input.title)
         .fetch_one(&mut *tx)
         .await
@@ -145,14 +155,16 @@ impl PgAuthoring {
             .await
             .map_err(|_| AuthorError::Unavailable)?;
         sqlx::query(
-            "INSERT INTO chapter_first_release_events(chapter_id,version_id)
-             VALUES($1,$2)",
+            "INSERT INTO chapter_first_release_events
+             (chapter_id,version_id,creator_user_id) VALUES($1,$2,$3)",
         )
         .bind(chapter_id)
         .bind(version_id)
+        .bind(actor)
         .execute(&mut *tx)
         .await
         .map_err(|_| AuthorError::Unavailable)?;
+        enqueue_chapter_first_release(&mut tx, input.book_id, chapter_id, version_id).await?;
         sqlx::query(
             "UPDATE chapter_save_commands SET chapter_id=$3,version_id=$4,saved_revision=1
              WHERE user_id=$1 AND command_key=$2",

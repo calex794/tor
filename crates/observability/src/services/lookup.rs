@@ -49,7 +49,8 @@ pub fn encode_reply(result: &LookupResult) -> Option<Vec<u8>> {
             let bytes = wire::encode(trace).ok()?;
             body.push(1);
             body.extend_from_slice(&at.to_be_bytes());
-            body.extend_from_slice(&(bytes.len() as u16).to_be_bytes());
+            let length = u16::try_from(bytes.len()).ok()?;
+            body.extend_from_slice(&length.to_be_bytes());
             body.extend_from_slice(&bytes);
         }
     }
@@ -97,8 +98,9 @@ pub fn request(socket: &Path, id: u128) -> Result<LookupResult, LookupError> {
         .set_write_timeout(Some(Duration::from_millis(850)))
         .map_err(|_| LookupError)?;
     let bytes = query_frame(id);
+    let length = u32::try_from(bytes.len()).map_err(|_| LookupError)?;
     stream
-        .write_all(&(bytes.len() as u32).to_be_bytes())
+        .write_all(&length.to_be_bytes())
         .map_err(|_| LookupError)?;
     stream.write_all(&bytes).map_err(|_| LookupError)?;
     let mut length = [0_u8; 4];

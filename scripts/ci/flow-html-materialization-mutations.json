@@ -1,0 +1,26 @@
+[
+  {
+    "id": "RIL01",
+    "description": "Shift event hour forward by one hour",
+    "before": "SELECT $1,to_timestamp(t.hour_epoch),t.surface,t.source,t.n",
+    "after": "SELECT $1,to_timestamp(t.hour_epoch+3600),t.surface,t.source,t.n"
+  },
+  {
+    "id": "RIL02",
+    "description": "Bypass durable receipt on replay",
+    "before": "if inserted.is_none() {\n        return Ok(());\n    }",
+    "after": "if inserted.is_none() && id.is_empty() {\n        return Ok(());\n    }"
+  },
+  {
+    "id": "RIL03",
+    "description": "Double materialized HTML requests",
+    "before": "SELECT bucket,surface_code,acquisition_hint,html_requests\n        FROM ril_flush_flow_observed WHERE batch_id=$1",
+    "after": "SELECT bucket,surface_code,acquisition_hint,html_requests*2\n        FROM ril_flush_flow_observed WHERE batch_id=$1"
+  },
+  {
+    "id": "RIL04",
+    "description": "Suppress pre-materialization discards",
+    "before": "b.flow_observed_discarded + COALESCE((",
+    "after": "0*b.flow_observed_discarded + COALESCE(("
+  }
+]

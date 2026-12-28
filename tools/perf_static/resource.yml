@@ -1,0 +1,52 @@
+# PERF-STATIC-12a: bounded lexical scope, not borrow checking or data flow.
+id: tor-resource-binding
+language: Rust
+severity: warning
+message: Simple local resource-like acquisition; inventory only.
+rule:
+  kind: let_declaration
+  all:
+    - has:
+        field: pattern
+        kind: identifier
+    - has:
+        field: value
+        regex: '(?s)^(?:r#)?[A-Za-z_][A-Za-z0-9_]*(?:\s*\.\s*(?:r#)?[A-Za-z_][A-Za-z0-9_]*)*\s*\.\s*(?:(?:begin|acquire|lock|read|write)\s*\(\s*\)\s*\.\s*await\b|(?:lock|read|write)\s*\(\s*\)\s*\.\s*(?:unwrap|expect)\s*\()'
+    - inside:
+        kind: block
+---
+id: tor-resource-release
+language: Rust
+severity: warning
+message: Explicit direct resource-like release; inventory only.
+rule:
+  any:
+    - kind: expression_statement
+    - kind: let_declaration
+  regex: '(?s)^(?:let\s+_\s*=\s*)?(?:(?:::)?(?:std\s*::\s*mem\s*::\s*|core\s*::\s*mem\s*::\s*)?drop\s*\(\s*(?:r#)?[A-Za-z_][A-Za-z0-9_]*\s*\)|(?:r#)?[A-Za-z_][A-Za-z0-9_]*\s*\.\s*(?:commit|rollback|close)\s*\(\s*\)\s*\.\s*await(?:\s*\.\s*(?:unwrap|expect|map_err)\s*\(.*\))?\s*\??)\s*;$'
+  inside:
+    kind: block
+---
+id: tor-resource-await
+language: Rust
+severity: warning
+message: Await in nearest lexical block with a resource-like local binding.
+rule:
+  kind: await_expression
+  inside:
+    kind: block
+    has:
+      kind: let_declaration
+      all:
+        - has:
+            field: pattern
+            kind: identifier
+        - has:
+            field: value
+            regex: '(?s)^(?:r#)?[A-Za-z_][A-Za-z0-9_]*(?:\s*\.\s*(?:r#)?[A-Za-z_][A-Za-z0-9_]*)*\s*\.\s*(?:(?:begin|acquire|lock|read|write)\s*\(\s*\)\s*\.\s*await\b|(?:lock|read|write)\s*\(\s*\)\s*\.\s*(?:unwrap|expect)\s*\()'
+    stopBy:
+      any:
+        - kind: block
+        - kind: function_item
+        - kind: closure_expression
+        - kind: async_block

@@ -1,0 +1,266 @@
+//! B-12: private author chapter pages resolve stable chapter identities to display-order keys.
+//! The repository always scopes the query to the authenticated book owner.
+use super::PgAuthoring;
+use crate::services::{
+    author_toc::{OwnerTocChapter, OwnerTocPage},
+    authoring::{
+        AuthorError, ChapterAccess, OwnedChapterCursor, OwnedChapterPage, OwnedChapterSummary,
+    },
+};
+use sqlx::Row;
+
+impl PgAuthoring {
+    /// Suggest the next chapter number to the authenticated book owner.
+    /// NEwBOO auto-numbers chapters; TOR keeps an editable numeric field but
+    /// must not force an author to manually correct the default "1".
+    ///
+    /// Include soft-deleted chapters: TOR has a permanent unique(book_id,
+    /// chapter_no) constraint, unlike NEwBOO's reusable deleted numbers.
+    /// This is a display suggestion, not a reserved number; concurrent
+    /// submissions are still protected by the creation transaction's 409.
+    pub async fn next_owned_chapter_number(
+        &self,
+        user_id: i64,
+        book_id: i64,
+    ) -> Result<i32, AuthorError> {
+        if user_id <= 0 || book_id <= 0 {
+            return Err(AuthorError::Missing);
+        }
+        let next: Option<i64> = sqlx::query_scalar(
+            "SELECT COALESCE((
+                 SELECT c.chapter_no::BIGINT FROM chapters c
+                 WHERE c.book_id=b.id ORDER BY c.chapter_no DESC LIMIT 1
+             ),0)+1
+             FROM books b
+             WHERE b.id=$1 AND b.owner_user_id=$2
+               AND NOT b.is_deleted AND NOT b.admin_hold",
+        )
+        .bind(book_id)
+        .bind(user_id)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|_| AuthorError::Unavailable)?;
+        i32::try_from(next.ok_or(AuthorError::Missing)?).map_err(|_| AuthorError::Conflict)
+    }
+
+    /// Author UI requests one bounded page; no offset scan for long novels.
+    pub async fn list_owned_chapters_page(
+        &self,
+        user_id: i64,
+        book_id: i64,
+        after: Option<OwnedChapterCursor>,
+    ) -> Result<OwnedChapterPage, AuthorError> {
+        self.list_owned_chapters_page_with_limit(user_id, book_id, after, 100)
+            .await
+    }
+
+    /// The old internal list API retains its 200-row bound for compatibility.
+    pub(super) async fn list_owned_chapters_page_with_limit(
+        &self,
+        user_id: i64,
+        book_id: i64,
+        after: Option<OwnedChapterCursor>,
+        page_size: usize,
+    ) -> Result<OwnedChapterPage, AuthorError> {
+        if user_id <= 0 || book_id <= 0 {
+            return Err(AuthorError::Missing);
+        }
+        if !(1..=200).contains(&page_size) {
+            return Err(AuthorError::Invalid);
+        }
+        let (after_number, after_id) = match after {
+            None => (0_i32, 0_i64),
+            Some(cursor) if cursor.number > 0 && cursor.id > 0 => (cursor.number, cursor.id),
+            Some(_) => return Err(AuthorError::Invalid),
+        };
+        let limit = i64::try_from(page_size + 1).map_err(|_| AuthorError::Invalid)?;
+        let rows = sqlx::query(
+            "SELECT c.id,c.chapter_no,c.title,c.access_level,c.visibility
+             FROM chapters c JOIN books b ON b.id=c.book_id
+             WHERE c.book_id=$1 AND b.owner_user_id=$2
+               AND NOT c.is_deleted AND c.author_draft_archived_at IS NULL AND NOT b.is_deleted
+               AND NOT c.admin_hold AND NOT b.admin_hold
+               AND (COALESCE(c.display_order_key,c.chapter_no::BIGINT * 4294967296),c.id)>
+                   (CASE WHEN b.chapter_display_order_revision=0 OR $4=0 THEN $3::BIGINT * 4294967296
+                         ELSE (SELECT COALESCE(a.display_order_key,a.chapter_no::BIGINT * 4294967296)
+                               FROM chapters a WHERE a.id=$4 AND a.book_id=$1 AND a.chapter_no=$3)
+                    END,$4)
+             ORDER BY COALESCE(c.display_order_key,c.chapter_no::BIGINT * 4294967296),c.id LIMIT $5",
+        )
+        .bind(book_id)
+        .bind(user_id)
+        .bind(after_number)
+        .bind(after_id)
+        .bind(limit)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|_| AuthorError::Unavailable)?;
+        let has_more = rows.len() > page_size;
+        let chapters: Vec<OwnedChapterSummary> = rows
+            .into_iter()
+            .take(page_size)
+            .map(|row| {
+                let access: String = row
+                    .try_get("access_level")
+                    .map_err(|_| AuthorError::Unavailable)?;
+                let access = match access.as_str() {
+                    "free" => ChapterAccess::Free,
+                    "paid" => ChapterAccess::Paid,
+                    _ => return Err(AuthorError::Unavailable),
+                };
+                let visibility: String = row
+                    .try_get("visibility")
+                    .map_err(|_| AuthorError::Unavailable)?;
+                let published = match visibility.as_str() {
+                    "public" => true,
+                    "draft" => false,
+                    _ => return Err(AuthorError::Unavailable),
+                };
+                Ok(OwnedChapterSummary {
+                    id: row.try_get("id").map_err(|_| AuthorError::Unavailable)?,
+                    number: row
+                        .try_get("chapter_no")
+                        .map_err(|_| AuthorError::Unavailable)?,
+                    title: row.try_get("title").map_err(|_| AuthorError::Unavailable)?,
+                    access,
+                    published,
+                })
+            })
+            .collect::<Result<_, AuthorError>>()?;
+        let next = if has_more {
+            chapters.last().map(|chapter| OwnedChapterCursor {
+                number: chapter.number,
+                id: chapter.id,
+            })
+        } else {
+            None
+        };
+        Ok(OwnedChapterPage { chapters, next })
+    }
+
+    /// The public book's private owner view. Recheck the live session, current
+    /// owner, public/age gate and all holds in the actual metadata query.
+    /// A keyset page is bounded to 100 rows plus one lookahead; no text is read.
+    pub async fn public_owner_toc_page(
+        &self,
+        actor: i64,
+        book: i64,
+        session_digest: &[u8; 32],
+        after: Option<(OwnedChapterCursor, i64)>,
+        page_size: u16,
+    ) -> Result<OwnerTocPage, AuthorError> {
+        if actor <= 0 || book <= 0 || !(1..=100).contains(&page_size) {
+            return Err(AuthorError::Invalid);
+        }
+        let (number, id, revision) = match after {
+            None => (0, 0, 0),
+            Some((cursor, revision)) if cursor.number > 0 && cursor.id > 0 && revision >= 0 => {
+                (cursor.number, cursor.id, revision)
+            }
+            Some(_) => return Err(AuthorError::Invalid),
+        };
+        let rows = sqlx::query(
+            "SELECT c.id,c.chapter_no,c.title,c.access_level,c.visibility,
+                    b.chapter_display_order_revision,
+                    (c.visibility='public' AND p.chapter_id IS NOT NULL AND
+                     (c.reader_released_at IS NULL OR c.reader_released_at<=now())) AS reader_visible,
+                    to_char(COALESCE(s.scheduled_at,
+                       CASE WHEN c.reader_released_at>now() THEN c.reader_released_at END)
+                       AT TIME ZONE 'UTC','YYYY-MM-DD HH24:MI') AS scheduled_utc,
+                    COALESCE(s.status='claimed',false) AS schedule_claimed
+             FROM books b JOIN users u ON u.id=b.owner_user_id
+             JOIN sessions sess ON sess.user_id=u.id AND sess.token_hash=$3
+               AND sess.revoked_at IS NULL AND sess.expires_at>now()
+             JOIN chapters c ON c.book_id=b.id
+             LEFT JOIN chapter_publications p ON p.chapter_id=c.id
+             LEFT JOIN chapter_working_drafts d ON d.chapter_id=c.id
+             LEFT JOIN chapter_scheduled_releases s ON s.chapter_id=c.id AND s.book_id=b.id
+               AND s.owner_user_id=$2 AND s.status IN ('pending','claimed')
+               AND c.visibility='draft' AND s.expected_revision=c.edit_revision
+               AND s.version_id=d.version_id
+             WHERE b.id=$1 AND b.owner_user_id=$2 AND u.account_state='active'
+               AND b.visibility='public' AND b.visibility_status='active'
+               AND NOT b.is_deleted AND NOT b.admin_hold
+               AND (b.access_level='basic' OR (b.access_level='adult' AND u.adult_enabled)
+                    OR (b.access_level='pro_adult' AND EXISTS (
+                        SELECT 1 FROM user_level_grants ag WHERE ag.user_id=u.id
+                          AND ag.level='pro_adult' AND ag.is_active)))
+               AND NOT c.is_deleted AND NOT c.admin_hold AND c.author_draft_archived_at IS NULL
+               AND c.visibility IN ('draft','public')
+               AND ($5=0 OR b.chapter_display_order_revision=$7)
+               AND (COALESCE(c.display_order_key,c.chapter_no::BIGINT * 4294967296),c.id)>
+                   (CASE WHEN b.chapter_display_order_revision=0 OR $5=0 THEN $4::BIGINT * 4294967296
+                         ELSE (SELECT COALESCE(a.display_order_key,a.chapter_no::BIGINT * 4294967296)
+                               FROM chapters a WHERE a.id=$5 AND a.book_id=$1 AND a.chapter_no=$4)
+                    END,$5)
+             ORDER BY COALESCE(c.display_order_key,c.chapter_no::BIGINT * 4294967296),c.id LIMIT $6",
+        )
+        .bind(book)
+        .bind(actor)
+        .bind(session_digest.as_slice())
+        .bind(number)
+        .bind(id)
+        .bind(i64::from(page_size) + 1)
+        .bind(revision)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|_| AuthorError::Unavailable)?;
+        let page_revision = rows
+            .first()
+            .map(|row| row.try_get::<i64, _>("chapter_display_order_revision"))
+            .transpose()
+            .map_err(|_| AuthorError::Unavailable)?
+            .unwrap_or(revision);
+        let has_more = rows.len() > usize::from(page_size);
+        let chapters = rows
+            .into_iter()
+            .take(usize::from(page_size))
+            .map(|row| {
+                let access: String = row
+                    .try_get("access_level")
+                    .map_err(|_| AuthorError::Unavailable)?;
+                let access = match access.as_str() {
+                    "free" => ChapterAccess::Free,
+                    "paid" => ChapterAccess::Paid,
+                    _ => return Err(AuthorError::Unavailable),
+                };
+                let visibility: String = row
+                    .try_get("visibility")
+                    .map_err(|_| AuthorError::Unavailable)?;
+                Ok(OwnerTocChapter {
+                    chapter: OwnedChapterSummary {
+                        id: row.try_get("id").map_err(|_| AuthorError::Unavailable)?,
+                        number: row
+                            .try_get("chapter_no")
+                            .map_err(|_| AuthorError::Unavailable)?,
+                        title: row.try_get("title").map_err(|_| AuthorError::Unavailable)?,
+                        access,
+                        published: visibility == "public",
+                    },
+                    reader_visible: row
+                        .try_get("reader_visible")
+                        .map_err(|_| AuthorError::Unavailable)?,
+                    scheduled_utc: row
+                        .try_get("scheduled_utc")
+                        .map_err(|_| AuthorError::Unavailable)?,
+                    schedule_claimed: row
+                        .try_get("schedule_claimed")
+                        .map_err(|_| AuthorError::Unavailable)?,
+                })
+            })
+            .collect::<Result<Vec<_>, AuthorError>>()?;
+        let next = if has_more {
+            chapters.last().map(|entry| OwnedChapterCursor {
+                number: entry.chapter.number,
+                id: entry.chapter.id,
+            })
+        } else {
+            None
+        };
+        Ok(OwnerTocPage {
+            chapters,
+            next,
+            display_order_revision: page_revision,
+        })
+    }
+}

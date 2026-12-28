@@ -9,6 +9,9 @@ use crate::{
 use rusqlite::{params, Connection};
 use std::{fmt, fs, path::Path};
 
+#[cfg(unix)]
+mod background;
+
 #[derive(Debug)]
 pub enum StoreError {
     Sqlite(rusqlite::Error),
@@ -38,6 +41,14 @@ impl From<std::io::Error> for StoreError {
     }
 }
 pub type StoreResult<T> = Result<T, StoreError>;
+
+fn sql_integer(value: u64) -> StoreResult<i64> {
+    i64::try_from(value).map_err(|_| StoreError::Invalid)
+}
+
+fn nonnegative(value: i64) -> StoreResult<u64> {
+    u64::try_from(value).map_err(|_| StoreError::Invalid)
+}
 
 #[derive(Clone, Copy, Debug)]
 pub struct StorePolicy {
@@ -130,10 +141,10 @@ impl TraceStore {
         {
             return Err(StoreError::Invalid);
         }
-        if let Ok(meta) = fs::symlink_metadata(path) {
-            if !meta.is_file() || meta.file_type().is_symlink() {
-                return Err(StoreError::Invalid);
-            }
+        if let Ok(meta) = fs::symlink_metadata(path)
+            && (!meta.is_file() || meta.file_type().is_symlink())
+        {
+            return Err(StoreError::Invalid);
         }
         let conn = Connection::open(path)?;
         conn.execute_batch(
@@ -143,9 +154,16 @@ impl TraceStore {
              PRAGMA busy_timeout=2000;",
         )?;
         conn.execute_batch(CREATE_SCHEMA)?;
-        let page_size: u64 = conn.query_row("PRAGMA page_size", [], |row| row.get(0))?;
-        let pages = policy.max_file_bytes / page_size;
-        let current_pages: u64 = conn.query_row("PRAGMA page_count", [], |row| row.get(0))?;
+        #[cfg(unix)]
+        conn.execute_batch(background::SCHEMA)?;
+        // SQLite INTEGER and rusqlite 0.41 use signed 64-bit values.
+        let page_size: i64 = conn.query_row("PRAGMA page_size", [], |row| row.get(0))?;
+        let current_pages: i64 = conn.query_row("PRAGMA page_count", [], |row| row.get(0))?;
+        if page_size <= 0 || current_pages < 0 {
+            return Err(StoreError::Invalid);
+        }
+        let max_bytes = i64::try_from(policy.max_file_bytes).map_err(|_| StoreError::Invalid)?;
+        let pages = max_bytes / page_size;
         if pages < current_pages {
             return Err(StoreError::Invalid);
         }
@@ -168,9 +186,9 @@ impl TraceStore {
         let (sqlx_known, queries, query_us, uncaptured) = match &trace.sqlx {
             Some(sql) => (
                 1_i64,
-                sql.observed_queries as i64,
-                sql.observed_elapsed_us as i64,
-                sql.uncaptured_spans as i64,
+                sql_integer(sql.observed_queries)?,
+                sql_integer(sql.observed_elapsed_us)?,
+                sql_integer(sql.uncaptured_spans)?,
             ),
             None => (0, 0, 0, 0),
         };
@@ -184,28 +202,28 @@ impl TraceStore {
                 now_unix,
                 trace.route as i64,
                 trace.status as i64,
-                trace.duration_us as i64,
+                sql_integer(trace.duration_us)?,
                 sqlx_known,
                 queries,
                 query_us,
                 uncaptured
             ],
         )?;
-        if inserted > 0 {
-            if let Some(sql) = &trace.sqlx {
-                for (ordinal, span) in sql.spans.iter().enumerate() {
-                    tx.execute(
-                        "INSERT INTO query_spans
+        if inserted > 0
+            && let Some(sql) = &trace.sqlx
+        {
+            for (ordinal, span) in sql.spans.iter().enumerate() {
+                tx.execute(
+                    "INSERT INTO query_spans
                          (trace_id,ordinal,completed_at_us,elapsed_us)
                          VALUES (?1,?2,?3,?4)",
-                        params![
-                            id,
-                            ordinal as i64,
-                            span.completed_at_us as i64,
-                            span.elapsed_us as i64
-                        ],
-                    )?;
-                }
+                    params![
+                        id,
+                        i64::try_from(ordinal).map_err(|_| StoreError::Invalid)?,
+                        sql_integer(span.completed_at_us)?,
+                        sql_integer(span.elapsed_us)?
+                    ],
+                )?;
             }
         }
         tx.execute(
@@ -233,20 +251,21 @@ impl TraceStore {
               trace_id DESC LIMIT -1 OFFSET ?1)",
             params![i64::from(self.policy.max_rows)],
         )?;
-        Ok(Maintenance { expired, evicted })
+        #[cfg(unix)]
+        let (child_expired, child_evicted) = self.maintain_background(now_unix)?;
+        #[cfg(not(unix))]
+        let (child_expired, child_evicted) = (0, 0);
+        Ok(Maintenance {
+            expired: expired + child_expired,
+            evicted: evicted + child_evicted,
+        })
     }
 
     pub fn search(&self, filter: SearchFilter) -> StoreResult<SearchPage> {
-        if filter
-            .min_duration_us
-            .is_some_and(|us| us > i64::MAX as u64)
-        {
-            return Err(StoreError::Invalid);
-        }
+        let min_duration = filter.min_duration_us.map(sql_integer).transpose()?;
         let route = filter.route.map(|r| r as i64);
         let status = filter.status.map(|s| s as i64);
         let id = filter.trace_id.map(|v| format!("{v:032x}"));
-        let min_duration = filter.min_duration_us.map(|v| v as i64);
         let where_sql = "WHERE (?1 IS NULL OR route_group=?1)
             AND (?2 IS NULL OR status_group=?2)
             AND (?3 IS NULL OR trace_id=?3)
@@ -320,16 +339,21 @@ impl TraceStore {
                      WHERE trace_id=?1 ORDER BY ordinal",
                 )?;
                 let entries = spans.query_map(params![id], |r| {
-                    Ok(SqlSpan {
-                        completed_at_us: r.get::<_, i64>(0)? as u64,
-                        elapsed_us: r.get::<_, i64>(1)? as u64,
-                    })
+                    Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?))
                 })?;
+                let mut decoded = Vec::new();
+                for entry in entries {
+                    let (completed_at, elapsed) = entry?;
+                    decoded.push(SqlSpan {
+                        completed_at_us: nonnegative(completed_at)?,
+                        elapsed_us: nonnegative(elapsed)?,
+                    });
+                }
                 Some(SqlEvidence {
-                    observed_queries: count as u64,
-                    observed_elapsed_us: elapsed as u64,
-                    spans: entries.collect::<Result<_, _>>()?,
-                    uncaptured_spans: missing as u64,
+                    observed_queries: nonnegative(count)?,
+                    observed_elapsed_us: nonnegative(elapsed)?,
+                    spans: decoded,
+                    uncaptured_spans: nonnegative(missing)?,
                 })
             };
             let trace_id = u128::from_str_radix(&id, 16).map_err(|_| StoreError::Invalid)?;
@@ -339,14 +363,14 @@ impl TraceStore {
                     trace_id,
                     route,
                     status,
-                    duration_us: duration as u64,
+                    duration_us: nonnegative(duration)?,
                     sqlx,
                 },
             });
         }
         Ok(SearchPage {
-            matches: matches as u64,
-            archived: archived as u64,
+            matches: nonnegative(matches)?,
+            archived: nonnegative(archived)?,
             items,
         })
     }

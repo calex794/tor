@@ -1,0 +1,26 @@
+[
+  {
+    "id": "HC01",
+    "description": "Accept proof one millisecond short",
+    "before": "p.confirmed @> int8range(h.b,h.b+3600000,'[)')\n              AND NOT (p.unresolved && int8range(h.b,h.b+3600000,'[)'))",
+    "after": "p.confirmed @> int8range(h.b,h.b+3599999,'[)')\n              AND NOT (p.unresolved && int8range(h.b,h.b+3599999,'[)'))"
+  },
+  {
+    "id": "HC02",
+    "description": "Ignore unresolved overlapping epochs",
+    "before": "p.confirmed @> int8range(h.b,h.b+3600000,'[)')\n              AND NOT (p.unresolved && int8range(h.b,h.b+3600000,'[)'))",
+    "after": "p.confirmed @> int8range(h.b,h.b+3600000,'[)')"
+  },
+  {
+    "id": "HC03",
+    "description": "Suppress known lost hours",
+    "before": "coalesce(d.loss,false) AS loss,coalesce(d.error,false) AS error",
+    "after": "false AS loss,coalesce(d.error,false) AS error"
+  },
+  {
+    "id": "HC04",
+    "description": "Require all workers to report error",
+    "before": "bool_or(d.had_error) AS error",
+    "after": "bool_and(d.had_error) AS error"
+  }
+]

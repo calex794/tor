@@ -1,0 +1,6 @@
+# MATCH-02C — support workspace
+
+E-11/S050/S051 · H-08/H-11/H-12. Reuse shared mail presentation from MATCH-02A/B without merging support, private mail or group authorization.
+- User: bounded single-column conversation, clear open/closed state, guest notice and native form. Operator: two-pane existing authorized ticket list and selected transcript at desktop; narrow screen uses separate list and detail. Existing list preview, read and closed states; no fake timestamps or counts. Optional sidebar uses the existing bounded admin list (30) with batched display-name resolution; failure explicit, forbidden/unauthorized denied.
+- SSR and operator polling/send receipt use the same message direction, escaped plain text, timestamp and stable identifiers. Preserve guest capability claim, role checks, CSRF/Origin, revision, closed/reopened behavior, read action, pagination, retained input and idempotency. No new endpoint, SQL, schema or asset bundle; existing widget unchanged.
+- Extend real PostgreSQL/Chromium support journey with selected row, responsive sidebar, actual return/reopen navigation, sender alignment in SSR/AJAX, native no-JS operator send and requester view. Existing guest isolation, XSS, login claim, closed/reopened and ACL assertions retained. CI/manual visual acceptance pending; no deployment.

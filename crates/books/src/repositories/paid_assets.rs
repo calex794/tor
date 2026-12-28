@@ -4,17 +4,17 @@
 use crate::services::authoring::AuthorError;
 use async_trait::async_trait;
 use sqlx::{PgPool, Row};
-use tor_contracts::paid_delivery::ChapterAssetPort;
+use tor_contracts::paid_delivery::{ChapterAssetPort, FreeEditionAssetPort};
 use tor_contracts::paid_delivery::{
     ChapterVersionRef, ContentCodec, DeliveryError, EncryptedObjectKind, EncryptedObjectRef,
     ObjectId, ObjectRef,
 };
 
 fn write_error(error: sqlx::Error) -> AuthorError {
-    if let sqlx::Error::Database(ref db) = error {
-        if matches!(db.code().as_deref(), Some("23503" | "23505" | "23514")) {
-            return AuthorError::Conflict;
-        }
+    if let sqlx::Error::Database(ref db) = error
+        && matches!(db.code().as_deref(), Some("23503" | "23505" | "23514"))
+    {
+        return AuthorError::Conflict;
     }
     AuthorError::Unavailable
 }
@@ -169,12 +169,68 @@ impl PgPaidAssets {
         Ok(())
     }
 
+    /// A retried owner upload may reuse only the exact same immutable
+    /// image bytes, MIME and ordinal. A different image in the same slot is
+    /// never an overwrite, even before chapter publication.
+    pub async fn existing_draft_upload(
+        &self,
+        actor: i64,
+        pinned: ChapterVersionRef,
+        ordinal: i16,
+        mime: &str,
+        digest: &[u8; 32],
+    ) -> Result<Option<ObjectId>, AuthorError> {
+        if actor <= 0 || !(1..=64).contains(&ordinal) {
+            return Err(AuthorError::Invalid);
+        }
+        let row: Option<(String, String, Vec<u8>)> = sqlx::query_as(
+            "SELECT a.storage_object_id::text, a.media_type,
+                    o.plaintext_sha256
+             FROM chapter_version_assets a
+             JOIN chapters c ON c.id=a.chapter_id
+             JOIN books b ON b.id=c.book_id
+             JOIN storage_objects o ON o.id=a.storage_object_id
+             WHERE a.chapter_id=$1 AND a.version_id=$2 AND a.ordinal=$3
+               AND b.owner_user_id=$4
+               AND NOT c.admin_hold AND NOT c.is_deleted
+               AND NOT b.admin_hold AND NOT b.is_deleted
+               AND o.state='attached' AND o.object_kind='chapter_asset'",
+        )
+        .bind(pinned.chapter_id.get())
+        .bind(pinned.version_id.get())
+        .bind(ordinal)
+        .bind(actor)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(write_error)?;
+        match row {
+            None => Ok(None),
+            Some((id, previous_mime, previous_digest)) => {
+                if previous_mime != mime || previous_digest.as_slice() != digest {
+                    return Err(AuthorError::Conflict);
+                }
+                Ok(Some(
+                    ObjectId::parse(&id).map_err(|_| AuthorError::Unavailable)?,
+                ))
+            }
+        }
+    }
+
     /// B resolves only a verified image of the exact immutable edition.
     /// This method is not an entitlement; C must confirm D before use.
     pub async fn encrypted_for_pinned(
         &self,
         pinned: ChapterVersionRef,
         object_id: &ObjectId,
+    ) -> Result<Option<EncryptedObjectRef>, DeliveryError> {
+        self.encrypted_for_scope(pinned, object_id, None).await
+    }
+
+    async fn encrypted_for_scope(
+        &self,
+        pinned: ChapterVersionRef,
+        object_id: &ObjectId,
+        free_body: Option<&ObjectId>,
     ) -> Result<Option<EncryptedObjectRef>, DeliveryError> {
         let row = sqlx::query(
             "SELECT o.sha256_ciphertext,o.size_bytes,o.object_nonce,
@@ -188,7 +244,26 @@ impl PgPaidAssets {
              WHERE a.chapter_id=$1 AND a.version_id=$2
                AND a.storage_object_id=$3::uuid
                AND v.storage_object_id IS NOT NULL
-               AND c.access_level='paid'
+               AND (
+                 ($4::uuid IS NULL AND (c.access_level='paid' OR (c.access_level='free' AND
+                    paid_opening_exact_historical_body(c.id,v.id,v.storage_object_id))))
+                 OR ($4::uuid IS NOT NULL AND v.storage_object_id=$4::uuid
+                    AND v.body_markdown IS NULL AND o.verified_at IS NOT NULL
+                    AND o.attached_at IS NOT NULL
+                    AND EXISTS (
+                      SELECT 1 FROM storage_objects body
+                      JOIN chapter_encrypted_release_events released
+                        ON released.chapter_id=v.chapter_id AND released.version_id=v.id
+                       AND released.storage_object_id=body.id
+                      JOIN chapter_reader_manifests m
+                        ON m.chapter_id=v.chapter_id AND m.version_id=v.id
+                       AND m.storage_object_id=body.id AND m.content_sha256=v.content_sha256
+                      WHERE body.id=$4::uuid AND body.state='attached'
+                        AND body.object_kind='chapter' AND body.codec='gzip'
+                        AND body.verified_at IS NOT NULL AND body.attached_at IS NOT NULL
+                        AND body.plaintext_sha256=v.content_sha256
+                    ))
+               )
                AND NOT c.admin_hold AND NOT c.is_deleted
                AND NOT b.admin_hold AND NOT b.is_deleted
                AND (c.reader_released_at IS NULL OR c.reader_released_at<=now())
@@ -205,6 +280,7 @@ impl PgPaidAssets {
         .bind(pinned.chapter_id.get())
         .bind(pinned.version_id.get())
         .bind(object_id.as_str())
+        .bind(free_body.map(ObjectId::as_str))
         .fetch_optional(&self.pool)
         .await
         .map_err(|_| DeliveryError::Unavailable)?;
@@ -251,5 +327,17 @@ impl ChapterAssetPort for PgPaidAssets {
         object_id: &ObjectId,
     ) -> Result<Option<EncryptedObjectRef>, DeliveryError> {
         self.encrypted_for_pinned(pinned, object_id).await
+    }
+}
+
+#[async_trait]
+impl FreeEditionAssetPort for PgPaidAssets {
+    async fn encrypted_free_edition_asset(
+        &self,
+        pinned: ChapterVersionRef,
+        body: &ObjectId,
+        asset: &ObjectId,
+    ) -> Result<Option<EncryptedObjectRef>, DeliveryError> {
+        self.encrypted_for_scope(pinned, asset, Some(body)).await
     }
 }

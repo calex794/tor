@@ -48,10 +48,20 @@ pub struct SeoBookFacts {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SeoChapterFacts {
     pub chapter_id: u64,
+    /// Full only with a positive B/C guest authorization fact. A signed-in
+    /// full response, FREE price or public book alone is not that fact.
+    pub guest_text: SeoChapterGuestText,
     pub book: SeoBookFacts,
     pub visibility: SeoVisibility,
     pub access: SeoChapterAccess,
     pub has_public_version: bool,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum SeoChapterGuestText {
+    Full,
+    Excerpt,
+    Unknown,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -92,7 +102,7 @@ pub enum SeoRobots {
 }
 
 impl SeoRobots {
-    pub fn meta(self) -> &'static str {
+    pub const fn meta(self) -> &'static str {
         match self {
             Self::IndexFollow => "index,follow",
             Self::NoIndexFollow => "noindex,follow",
@@ -112,6 +122,7 @@ pub enum SeoReason {
     ChapterNotPublic,
     ChapterNotFree,
     ChapterHasNoPublicVersion,
+    ChapterNotGuestFull,
     ShadowDisabled,
     DifferentIndexOwner,
     DuplicateView,
@@ -151,5 +162,23 @@ pub fn seo_route_class(method: &str, template: &str) -> SeoRouteClass {
         ("GET", "/books/{id}") => SeoRouteClass::Book,
         ("GET", "/reader/{id}") => SeoRouteClass::Chapter,
         _ => SeoRouteClass::Excluded,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn robots_labels_are_const_and_exact() {
+        const LABELS: [&str; 3] = [
+            SeoRobots::IndexFollow.meta(),
+            SeoRobots::NoIndexFollow.meta(),
+            SeoRobots::NoIndexNoFollow.meta(),
+        ];
+        assert_eq!(
+            LABELS,
+            ["index,follow", "noindex,follow", "noindex,nofollow"]
+        );
     }
 }

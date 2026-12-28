@@ -161,7 +161,7 @@ fn invalid_size_empty_and_missing_material_fail_closed() {
         seal_chapter(version(), object_id(), &"a".repeat(50_001), &kek),
         Err(CryptoError::InvalidMaterial)
     ));
-    let mut zipped = gzip_markdown("data".as_bytes()).unwrap();
+    let mut zipped = gzip_markdown(b"data").unwrap();
     assert_eq!(&zipped[4..8], &[0_u8; 4], "deterministic gzip mtime");
     zipped[4] = 1;
     assert_ne!(&zipped[4..8], &[0_u8; 4]);

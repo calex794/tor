@@ -1,16 +1,11 @@
 //! Run manually as tor_migrator after taking a backup; never from tor-web.
-use sqlx::postgres::PgPoolOptions;
-use std::{env, error::Error, time::Duration};
-use tor_migrations::repositories::MIGRATOR;
+use std::{env, error::Error};
+use tor_migrations::repositories::{migration_pool_options, MIGRATOR};
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn Error>> {
     let url = env::var("DATABASE_URL")?;
-    let pool = PgPoolOptions::new()
-        .max_connections(1)
-        .acquire_timeout(Duration::from_secs(5))
-        .connect(&url)
-        .await?;
+    let pool = migration_pool_options().connect(&url).await?;
     let role: String = sqlx::query_scalar("SELECT current_user")
         .fetch_one(&pool)
         .await?;

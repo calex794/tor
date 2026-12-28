@@ -1,11 +1,24 @@
 name: TOR PostgreSQL reader browser
 on:
-  pull_request:
-  push:
-    branches: [main]
   workflow_dispatch:
+    inputs:
+      client_perf_profile:
+        description: Client resource evidence (headed runs include extended private TOC)
+        type: choice
+        default: ci
+        options:
+          - ci
+          - headed-smoke
+          - headed-30m
+          - headed-60m
+env:
+  # This dedicated manual workflow is an explicit design review.
+  TOR_VISUAL_REVIEW: '1'
 permissions:
   contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   select:
     uses: ./.github/workflows/ci-selection.yml
@@ -14,23 +27,12 @@ jobs:
   reader-browser:
     needs: select
     if: ${{ !cancelled() && (needs.select.result != 'success' || fromJSON(needs.select.outputs.suites || '{"reader_browser":true}').reader_browser) }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    services:
-      postgres:
-        image: postgres:18
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: tor-reader-ci-superuser
-          POSTGRES_DB: postgres
-        ports: ['5432:5432']
-        options: >-
-          --health-cmd "pg_isready -U postgres"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 12
+    runs-on: ubuntu-26.04
+    timeout-minutes: ${{ (inputs.client_perf_profile || 'ci') == 'ci' && 30 || 100 }}
     env:
       PGHOST: 127.0.0.1
+      PGPORT: 5432
+      TOR_CI_PLAYWRIGHT_VERSION: '1.61.0'
       PGUSER: postgres
       PGDATABASE: postgres
       PGPASSWORD: tor-reader-ci-superuser
@@ -40,15 +42,22 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Start clean preinstalled PostgreSQL 18
+        run: bash tools/ci_native_pg18.sh start
+      - name: Prepare authenticated Ubuntu mirror fallback
+        run: bash tools/ci_prepare_ubuntu_mirror.sh
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: '1.100.1'
       - uses: Swatinem/rust-cache@v2
+        with:
+          key: native-pg18-ubuntu26-v1
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
       - name: PostgreSQL client and disposable roles
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y postgresql-client
+          bash tools/ci_prepare_pg_client.sh
           psql -X -v ON_ERROR_STOP=1 <<'SQL'
           CREATE ROLE tor_migrator LOGIN PASSWORD 'tor-reader-ci-migrator';
           CREATE ROLE tor_app LOGIN PASSWORD 'tor-reader-ci-app';
@@ -68,9 +77,9 @@ jobs:
         run: |
           DATABASE_URL="$MIGRATION_URL" cargo run -p tor-migrations --bin tor-migrate
           PGPASSWORD=tor-reader-ci-app PGUSER=tor_app PGDATABASE=tor_ci psql -X -v ON_ERROR_STOP=1 <<'SQL'
-          INSERT INTO books(id,source_identity,target_language,title,visibility)
-          VALUES(1,'ci:visual:public','ru','Книга для браузерной приёмки','public'),
-                (2,'ci:visual:private','ru','Закрытая книга','draft');
+          INSERT INTO books(id,source_identity,target_language,title,visibility,access_level)
+          VALUES(1,'ci:visual:public','ru','Книга для браузерной приёмки','public','basic'),
+                (2,'ci:visual:private','ru','Закрытая книга','draft','basic');
           INSERT INTO chapters(id,book_id,chapter_no,title,visibility,access_level,price_amount)
           VALUES(101,1,1,'Начало истории','public','free',0),
                 (102,1,2,'Черновик','draft','free',0),
@@ -82,19 +91,38 @@ jobs:
           INSERT INTO chapter_publications(chapter_id,version_id)
           VALUES(101,201),(102,202),(103,203);
           SQL
-          # Fixed-ID book fixtures require a sequence correction by the migrator role.
+          # Fixed IDs for all three tables do not advance generated sequences.
+          # Correct only disposable tor_ci sequences using the migrator role.
           psql -X -v ON_ERROR_STOP=1 "$MIGRATION_URL" -c "SELECT setval(pg_get_serial_sequence('books','id'), GREATEST((SELECT max(id) FROM books),1), TRUE)"
+          psql -X -v ON_ERROR_STOP=1 "$MIGRATION_URL" -c "SELECT setval(pg_get_serial_sequence('chapters','id'), GREATEST((SELECT max(id) FROM chapters),1), TRUE)"
+          psql -X -v ON_ERROR_STOP=1 "$MIGRATION_URL" -c "SELECT setval(pg_get_serial_sequence('chapter_versions','id'), GREATEST((SELECT max(id) FROM chapter_versions),1), TRUE)"
       - name: Build the real PostgreSQL-backed server
-        run: cargo build -p tor-web
+        run: |
+          cargo build -p tor-web
+          cargo build -p tor-observability --bin tor-trace-store
       - name: Install Chromium
         run: |
-          npm install --no-save playwright@1.56.1
-          npx playwright install --with-deps chromium
+          ci_chromium_setup_started=$SECONDS
+          # Prefer the same lean headless-shell installation as REC13.
+          # Validate a real Chromium launch; missing OS libraries trigger the
+          # existing dependency-install path rather than a skipped browser test.
+          bash tools/ci_prepare_chromium.sh install
+          chromium_probe() {
+            node -e 'const p=require("playwright"); if(require("playwright/package.json").version !== (process.env.TOR_CI_PLAYWRIGHT_VERSION || "1.56.1")) process.exit(1); p.chromium.launch({headless:true}).then(browser=>browser.close()).catch(error=>{console.error(error);process.exit(1)})'
+          }
+          if ! chromium_probe; then
+            echo "Headless Chromium needs OS libraries; use verified Ubuntu fallback"
+            npx playwright install --with-deps --only-shell chromium
+          fi
+          chromium_probe
+          echo "CI_BROWSER_CHROMIUM_SETUP_SECONDS seconds=$((SECONDS-ci_chromium_setup_started))"
       - name: Browse chapter, TOC, mobile layout and locked URLs
+        env:
+          CLIENT_PERF_PROFILE: ${{ inputs.client_perf_profile || 'ci' }}
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/reader-shots"
-          TOR_AUTH_ENABLED=1 TOR_PUBLIC_ORIGIN=http://127.0.0.1:3098 DATABASE_URL="$APP_URL" TOR_LISTEN_ADDR=127.0.0.1:3098 ./target/debug/tor-web > "$RUNNER_TEMP/tor-reader.log" 2>&1 &
+          TOR_AUTH_ENABLED=1 TOR_PAID_CHECKOUT_ENABLED=1 TOR_BATCH_VOLUME_DISCOUNT_ENABLED=1 TOR_EDITORIAL_PROMOTION_ENABLED=1 TOR_PUBLIC_ORIGIN=http://127.0.0.1:3098 DATABASE_URL="$APP_URL" TOR_LISTEN_ADDR=127.0.0.1:3098 ./target/debug/tor-web > "$RUNNER_TEMP/tor-reader.log" 2>&1 &
           server=$!
           trap 'kill "$server" 2>/dev/null || true' EXIT
           for attempt in $(seq 1 30); do
@@ -102,17 +130,112 @@ jobs:
             sleep 1
           done
           curl -fsS http://127.0.0.1:3098/readyz
-          TOR_READER_SHOTS="$RUNNER_TEMP/reader-shots" node tools/reader_visual_smoke.cjs
-          TOR_AUTHOR_SHOTS="$RUNNER_TEMP/reader-shots" node tools/author_chapter_visual_smoke.cjs
-          TOR_HOME_SHOTS="$RUNNER_TEMP/reader-shots" node tools/home_spotlight_visual_smoke.cjs
-          TOR_SEARCH_SHOTS="$RUNNER_TEMP/reader-shots" node tools/search_visual_smoke.cjs
-          TOR_RANKING_SHOTS="$RUNNER_TEMP/reader-shots" node tools/ranking_visual_smoke.cjs
-          TOR_PAID_READER_SHOTS="$RUNNER_TEMP/reader-shots" node tools/paid_reader_browser_smoke.cjs
-      - name: Preserve screenshots for visual review
+          ci_timed_browser() {
+            local scenario="$1" started=$SECONDS result
+            shift
+            if node "$scenario" "$@"; then
+              result=0
+            else
+              result=$?
+            fi
+            echo "CI_BROWSER_SCENARIO_SECONDS scenario=$scenario seconds=$((SECONDS-started)) exit=$result"
+            return "$result"
+          }
+          node --test tools/client_perf_metrics.test.cjs
+          TOR_CLIENT_PERF_DIR="$RUNNER_TEMP/client-perf" node tools/client_perf_browser.cjs
+          node --test tools/client_perf_assets_ab.test.cjs
+          TOR_CLIENT_PERF_DIR="$RUNNER_TEMP/client-perf" node tools/client_perf_assets_ab.cjs
+          node --test tools/reuse_toc_dialog.test.cjs
+          export TOR_CLIENT_PERF_EXPECT_PRIVATE_COUNT=1000
+          if [[ "$CLIENT_PERF_PROFILE" != ci ]]; then
+            export TOR_CLIENT_PERF_EXPECT_PRIVATE_COUNT=10000
+            TOR_CLIENT_PERF_PROFILE=extended TOR_CLIENT_PERF_DIR="$RUNNER_TEMP/client-perf" node tools/client_perf_private_toc.cjs
+          else
+          TOR_CLIENT_PERF_DIR="$RUNNER_TEMP/client-perf" node tools/client_perf_private_toc.cjs
+          fi
+          TOR_CLIENT_PERF_DIR="$RUNNER_TEMP/client-perf" node tools/client_perf_media.cjs
+          TOR_CLIENT_PERF_DIR="$RUNNER_TEMP/client-perf" node tools/client_perf_free_media.cjs
+          TOR_READER_SHOTS="$RUNNER_TEMP/reader-shots" ci_timed_browser tools/reader_visual_smoke.cjs
+          node --check tools/br060_archive_browser_pg.cjs
+          TOR_READER_SHOTS="$RUNNER_TEMP/reader-shots" ci_timed_browser tools/br060_archive_browser_pg.cjs
+          TOR_AUTHOR_SHOTS="$RUNNER_TEMP/reader-shots" ci_timed_browser tools/author_chapter_visual_smoke.cjs
+          TOR_READER_SHOTS="$RUNNER_TEMP/reader-shots" ci_timed_browser tools/loop_01_browser_smoke.cjs
+          TOR_AUTHOR_SHOTS="$RUNNER_TEMP/reader-shots" ci_timed_browser tools/chapter_file_import_browser.cjs
+          TOR_HOME_SHOTS="$RUNNER_TEMP/reader-shots" ci_timed_browser tools/home_spotlight_visual_smoke.cjs
+          TOR_READER_SHOTS="$RUNNER_TEMP/reader-shots" ci_timed_browser tools/auth_dialog_browser.cjs
+          TOR_SEARCH_SHOTS="$RUNNER_TEMP/reader-shots" ci_timed_browser tools/search_visual_smoke.cjs
+          TOR_RANKING_SHOTS="$RUNNER_TEMP/reader-shots" ci_timed_browser tools/ranking_visual_smoke.cjs
+          TOR_CLIENT_PERF_DIR="$RUNNER_TEMP/client-perf" TOR_PAID_READER_SHOTS="$RUNNER_TEMP/reader-shots" ci_timed_browser tools/paid_reader_browser_smoke.cjs
+          node --check tools/mail_browser_pg.cjs
+          node --check tools/support_browser_pg.cjs
+          node --check tools/batch_checkout_chromium_pg.cjs
+          node --check tools/referral_share_browser_smoke.cjs
+          TOR_READER_SHOTS="$RUNNER_TEMP/reader-shots" ci_timed_browser tools/batch_checkout_chromium_pg.cjs
+          TOR_REFERRAL_SHOTS="$RUNNER_TEMP/reader-shots" ci_timed_browser tools/referral_share_browser_smoke.cjs
+          node --check tools/editorial_pg_browser.cjs
+          TOR_EDITORIAL_BASE=http://127.0.0.1:3098 TOR_EDITORIAL_SHOTS="$RUNNER_TEMP/reader-shots" ci_timed_browser tools/editorial_pg_browser.cjs
+          node --check tools/s039_payout_post_browser.cjs
+          TOR_READER_SHOTS="$RUNNER_TEMP/reader-shots" ci_timed_browser tools/s039_payout_post_browser.cjs
+          # Scale fixtures run last, after the small-catalog functional tests.
+          TOR_CLIENT_PERF_DIR="$RUNNER_TEMP/client-perf" node tools/client_perf_scale.cjs
+          export TOR_CLIENT_PERF_DIR="$RUNNER_TEMP/client-perf"
+          case "$CLIENT_PERF_PROFILE" in
+            ci) export TOR_CLIENT_PERF_HEADED=0 TOR_CLIENT_PERF_IDLE_MS=5000 ;;
+            headed-smoke) export TOR_CLIENT_PERF_HEADED=1 TOR_CLIENT_PERF_IDLE_MS=5000 ;;
+            headed-30m) export TOR_CLIENT_PERF_HEADED=1 TOR_CLIENT_PERF_IDLE_MS=1800000 ;;
+            headed-60m) export TOR_CLIENT_PERF_HEADED=1 TOR_CLIENT_PERF_IDLE_MS=3600000 ;;
+            *) echo "Invalid client perf profile" >&2; exit 2 ;;
+          esac
+          if [[ "$TOR_CLIENT_PERF_HEADED" == 1 ]]; then
+            npx playwright install --with-deps chromium
+            command -v xvfb-run
+            xvfb-run -a node tools/client_perf_session.cjs
+          else
+          TOR_CLIENT_PERF_DIR="$RUNNER_TEMP/client-perf" node tools/client_perf_session.cjs
+          fi
+          node --test tools/client_perf_acceptance.test.cjs
+          node tools/client_perf_acceptance.cjs
+      - name: S059 real SQL delay, operator diagnostics and writer recovery
+        run: python3 tools/operator_trace_pg_smoke.py
+      - name: Preserve S059 measured acceptance
         if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: s059-real-pg-diagnostics
+          path: |
+            ${{ runner.temp }}/s059-pg/report.json
+            ${{ runner.temp }}/s059-pg/*.png
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Preserve client performance evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tor-client-perf
+          path: ${{ runner.temp }}/client-perf/*.json
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Preserve screenshots for visual review
+        if: always() && env.TOR_VISUAL_REVIEW == '1' && github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4
         with:
           name: tor-real-pg-reader-desktop-mobile
           path: ${{ runner.temp }}/reader-shots/*.png
           if-no-files-found: warn
           retention-days: 14
+      - name: Stop disposable native PostgreSQL
+        if: always()
+        run: bash tools/ci_native_pg18.sh stop
+
+      - name: Seal current shell audit receipt set
+        if: always() && !cancelled()
+        run: touch "$RUNNER_TEMP/tor-shell-audit.log"
+      - name: Retain redacted HTML shell audit receipts
+        if: always() && !cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tor-ui-shell-${{ github.job }}-${{ strategy.job-index || 0 }}
+          path: ${{ runner.temp }}/tor-shell-audit.log
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7

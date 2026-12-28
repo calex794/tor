@@ -1,0 +1,136 @@
+{
+  "schema": "tor_fuzz_mutation_calibration_v1",
+  "reviewed_against": "fcce262a3f97e587c84ed78b0de6ca1a569cd199",
+  "mutants": [
+    {
+      "id": "ttl-max",
+      "group": "contracts",
+      "target": "delivery_contracts",
+      "path": "crates/contracts/src/paid_delivery.rs",
+      "before": "pub const MAX_SIGNED_GET_TTL: Duration = Duration::from_secs(120);",
+      "after": "pub const MAX_SIGNED_GET_TTL: Duration = Duration::from_secs(121);",
+      "property": "Exact upper TTL independent of production constant",
+      "kind": "standard"
+    },
+    {
+      "id": "bookmark-completion",
+      "group": "contracts",
+      "target": "reader_manifest",
+      "path": "crates/contracts/src/reader_manifest.rs",
+      "before": "            && char_offset == self.last_readable_char_offset",
+      "after": "            && char_offset <= self.last_readable_char_offset",
+      "property": "Premature completion inside final block",
+      "kind": "standard"
+    },
+    {
+      "id": "bookmark-utf16-max",
+      "group": "contracts",
+      "target": "reader_manifest",
+      "path": "crates/contracts/src/reader_manifest.rs",
+      "before": "block_utf16_lengths.iter().any(|len| *len > 100_000)",
+      "after": "block_utf16_lengths.iter().any(|len| *len >= 100_000)",
+      "property": "Valid UTF-16 boundary beyond raw smoke size",
+      "kind": "boundary"
+    },
+    {
+      "id": "preview-cap",
+      "group": "contracts",
+      "target": "reader_preview",
+      "path": "crates/contracts/src/guest_prefix.rs",
+      "before": "pub const MAX_PREFIX_SCALARS: usize = 2_000;",
+      "after": "pub const MAX_PREFIX_SCALARS: usize = 1_000;",
+      "property": "Guest scalar policy and shared oracle constant",
+      "kind": "standard"
+    },
+    {
+      "id": "append-equality",
+      "group": "imports",
+      "target": "import_text",
+      "path": "crates/books/src/services/chapter_file_import.rs",
+      "before": "        && chapters[0].number > last_number",
+      "after": "        && chapters[0].number >= last_number",
+      "property": "Append must not replace existing chapter",
+      "kind": "standard"
+    },
+    {
+      "id": "import-filename-path",
+      "group": "imports",
+      "target": "import_text",
+      "path": "crates/books/src/services/chapter_file_import.rs",
+      "before": "        && !filename.contains('/')",
+      "after": "        && !filename.starts_with('/')",
+      "property": "Independent filename policy; relative nested path",
+      "kind": "standard"
+    },
+    {
+      "id": "import-title-max",
+      "group": "imports",
+      "target": "import_text",
+      "path": "crates/books/src/services/chapter_file_import.rs",
+      "before": "title.chars().count() > 200",
+      "after": "title.chars().count() >= 200",
+      "property": "Exact title scalar boundary",
+      "kind": "standard"
+    },
+    {
+      "id": "zip-member-cap",
+      "group": "imports",
+      "target": "import_zip",
+      "path": "crates/books/src/services/zip_import.rs",
+      "before": "const MAX_MEMBERS: usize = 100;",
+      "after": "const MAX_MEMBERS: usize = 99;",
+      "property": "Valid ZIP member count boundary",
+      "kind": "boundary"
+    },
+    {
+      "id": "docx-entry-cap",
+      "group": "imports",
+      "target": "import_docx",
+      "path": "crates/books/src/services/docx_import.rs",
+      "before": "const MAX_ENTRIES: usize = 256;",
+      "after": "const MAX_ENTRIES: usize = 255;",
+      "property": "Valid DOCX member count boundary",
+      "kind": "boundary"
+    },
+    {
+      "id": "crypto-plaintext-cap",
+      "group": "storage",
+      "target": "crypto_envelope",
+      "path": "crates/storage/src/services/crypto.rs",
+      "before": "const MAX_CHAPTER_CHARS: usize = 50_000;",
+      "after": "const MAX_CHAPTER_CHARS: usize = 49_999;",
+      "property": "Valid crypto plaintext scalar limit",
+      "kind": "boundary"
+    },
+    {
+      "id": "encrypted-pack-cap",
+      "group": "storage",
+      "target": "encrypted_pack",
+      "path": "crates/storage/src/services/encrypted_pack.rs",
+      "before": "if members.is_empty() || members.len() > MAX_PROOF_MEMBERS {",
+      "after": "if members.is_empty() || members.len() >= MAX_PROOF_MEMBERS {",
+      "property": "Valid encrypted PACK member count boundary",
+      "kind": "boundary"
+    },
+    {
+      "id": "free-sidecar-digest",
+      "group": "storage",
+      "target": "free_pack_proof",
+      "path": "crates/storage/src/services/free_pack_proof.rs",
+      "before": "        || sha256_bytes(sidecar) != target.manifest_sha256",
+      "after": "        || (sidecar.is_empty() && sha256_bytes(sidecar) != target.manifest_sha256)",
+      "property": "Independent authoritative sidecar digest",
+      "kind": "standard"
+    },
+    {
+      "id": "entitlement-hold",
+      "group": "contracts",
+      "target": "direct_entitlement",
+      "path": "crates/commerce/src/services/entitlements.rs",
+      "before": "if record.admin_hold {",
+      "after": "if record.admin_hold && record.legal_blocked {",
+      "property": "Administrative hold independent of legal block",
+      "kind": "standard"
+    }
+  ]
+}

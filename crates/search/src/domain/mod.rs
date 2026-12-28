@@ -1,4 +1,10 @@
+pub mod catalog_age;
+pub mod catalog_card;
+pub mod catalog_extra;
+pub mod public_pages;
 pub mod seo;
+pub mod seo_analytics;
+pub mod seo_urls;
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SearchBook {
     pub id: u64,
@@ -22,6 +28,7 @@ pub enum CatalogSort {
     Newest,
     Title,
     Author,
+    Relevance,
 }
 
 impl CatalogSort {
@@ -31,15 +38,17 @@ impl CatalogSort {
             Some("newest") => Ok(Self::Newest),
             Some("title") => Ok(Self::Title),
             Some("author") => Ok(Self::Author),
+            Some("relevance") => Ok(Self::Relevance),
             _ => Err(SearchError::Invalid),
         }
     }
-    pub fn as_str(self) -> &'static str {
+    pub const fn as_str(self) -> &'static str {
         match self {
             Self::Oldest => "oldest",
             Self::Newest => "newest",
             Self::Title => "title",
             Self::Author => "author",
+            Self::Relevance => "relevance",
         }
     }
 }
@@ -95,7 +104,8 @@ pub fn normalize_genre(raw: Option<&str>) -> Result<Option<String>, SearchError>
     if genre.is_empty() {
         return Ok(None);
     }
-    if genre.chars().count() > 40 || genre.contains(',') {
+    // Match the book metadata label limit; this is one search facet, not a list.
+    if genre.chars().count() > 200 || genre.contains(',') {
         return Err(SearchError::Invalid);
     }
     Ok(Some(genre))
@@ -173,6 +183,13 @@ mod tests {
         );
         assert_eq!(normalize_genre(Some("  ")), Ok(None));
         assert_eq!(normalize_genre(Some("a,b")), Err(SearchError::Invalid));
+        let fandom = "Marvel Comics / Marvel Universe / Вселенная Марвел";
+        assert_eq!(
+            normalize_genre(Some(fandom)),
+            Ok(Some(fandom.to_lowercase()))
+        );
+        assert!(normalize_genre(Some(&"я".repeat(200))).is_ok());
+        assert!(normalize_genre(Some(&"я".repeat(201))).is_err());
         assert_eq!(
             normalize_genre(Some("bad\nnews")),
             Err(SearchError::Invalid)
@@ -194,12 +211,28 @@ mod tests {
     }
 
     #[test]
+    fn catalog_sort_labels_are_const_and_stable() {
+        const LABELS: [&str; 5] = [
+            CatalogSort::Oldest.as_str(),
+            CatalogSort::Newest.as_str(),
+            CatalogSort::Title.as_str(),
+            CatalogSort::Author.as_str(),
+            CatalogSort::Relevance.as_str(),
+        ];
+        assert_eq!(LABELS, ["oldest", "newest", "title", "author", "relevance"]);
+    }
+
+    #[test]
     fn f_02_rejects_unknown_order_and_keeps_legacy_query_policy() {
         assert_eq!(CatalogSort::parse(None), Ok(CatalogSort::Oldest));
         assert_eq!(CatalogSort::parse(Some("oldest")), Ok(CatalogSort::Oldest));
         assert_eq!(CatalogSort::parse(Some("newest")), Ok(CatalogSort::Newest));
         assert_eq!(CatalogSort::parse(Some("title")), Ok(CatalogSort::Title));
         assert_eq!(CatalogSort::parse(Some("author")), Ok(CatalogSort::Author));
+        assert_eq!(
+            CatalogSort::parse(Some("relevance")),
+            Ok(CatalogSort::Relevance)
+        );
         for invalid in ["", "latest", "newest;drop", "NEWEST"] {
             assert_eq!(CatalogSort::parse(Some(invalid)), Err(SearchError::Invalid));
         }

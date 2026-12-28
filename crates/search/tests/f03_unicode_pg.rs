@@ -50,8 +50,8 @@ async fn f_03_nfkc_and_yo_e_search_match_without_exposing_private_rows() {
     ] {
         let id: i64 = sqlx::query_scalar(
             "INSERT INTO books (source_identity,target_language,title,author_name,genres,
-                                visibility,admin_hold,is_deleted)
-             VALUES ($1,'ru',$2,$3,ARRAY['f03-nfkc-test'],$4,$5,$6)
+                                visibility,admin_hold,is_deleted,access_level)
+             VALUES ($1,'ru',$2,$3,ARRAY['f03-nfkc-test'],$4,$5,$6,'basic')
              ON CONFLICT (source_identity,target_language)
              DO UPDATE SET title=EXCLUDED.title,author_name=EXCLUDED.author_name,
                            genres=EXCLUDED.genres,visibility=EXCLUDED.visibility,
@@ -93,7 +93,7 @@ async fn f_03_nfkc_and_yo_e_search_match_without_exposing_private_rows() {
             .await
             .unwrap();
         assert_eq!(page.items.len(), 1, "unexpected normalized results for {q}");
-        assert_eq!(page.items[0].id as i64, visible_id);
+        assert_eq!(page.items[0].id, u64::try_from(visible_id).unwrap());
         assert_eq!(
             search
                 .count_faceted(q, Some("ru"), Some("f03-nfkc-test"))
@@ -114,7 +114,7 @@ async fn f_03_nfkc_and_yo_e_search_match_without_exposing_private_rows() {
         .await
         .unwrap();
     assert_eq!(lexical.items.len(), 1);
-    assert_eq!(lexical.items[0].id as i64, visible_id);
+    assert_eq!(lexical.items[0].id, u64::try_from(visible_id).unwrap());
 
     // Removing visibility immediately changes both the matches and exact total.
     sqlx::query("UPDATE books SET admin_hold=TRUE WHERE id=$1")

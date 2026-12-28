@@ -20,13 +20,28 @@ use tor_ingest::{
     repositories::cover_jobs::PgCoverJobs,
     services::{
         cover_jobs::CoverObjectStore,
-        image_pipeline::{validate_cover_source, MAX_SOURCE_BYTES, RECIPE_VERSION},
+        image_pipeline::{
+            validate_cover_source, LEGACY_RECIPE_VERSION, MAX_SOURCE_BYTES, RECIPE_VERSION,
+        },
     },
 };
 
 use crate::auth_cookies::{private_response, CookiePolicy};
 
+mod package_cover;
+
 const MAX_MULTIPART_BYTES: usize = MAX_SOURCE_BYTES + 64 * 1024;
+
+/// New book-cover uploads use WebP q85 by default. Operators can set
+/// TOR_COVER_LOSSY_WEBP_ENABLED=0 to opt out for subsequently enqueued jobs.
+/// Unrecognized values fail closed to legacy lossless. Workers always replay
+/// the recipe stamped on the job, independently of subsequent flag changes.
+fn cover_recipe_for_flag(value: Option<&str>) -> &'static str {
+    match value {
+        None | Some("1") => RECIPE_VERSION,
+        _ => LEGACY_RECIPE_VERSION,
+    }
+}
 
 #[derive(Clone)]
 struct CoverUploadState {
@@ -37,6 +52,7 @@ struct CoverUploadState {
     storage: Arc<dyn CoverObjectStore>,
     cookies: CookiePolicy,
     pending: Arc<Semaphore>,
+    package_processing: Arc<Semaphore>,
 }
 
 pub(crate) fn router(
@@ -53,9 +69,12 @@ pub(crate) fn router(
         storage,
         cookies,
         pending: Arc::new(Semaphore::new(2)),
+        // A timed-out blocking image decode still holds this second permit.
+        package_processing: Arc::new(Semaphore::new(2)),
     };
     Router::new()
         .route("/me/books/{id}/cover", post(upload_cover))
+        .route("/me/layers/{id}/cover", post(package_cover::upload))
         .layer(DefaultBodyLimit::max(MAX_MULTIPART_BYTES))
         .with_state(state)
 }
@@ -96,6 +115,7 @@ async fn upload_cover(
     };
     let mut csrf = None;
     let mut source = None;
+    let mut rulate = None;
     let mut fields = 0;
     loop {
         let field = match multipart.next_field().await {
@@ -118,7 +138,7 @@ async fn upload_cover(
                 }
                 csrf = Some(value);
             }
-            Some("cover") if source.is_none() && csrf.is_some() => {
+            Some("cover") if source.is_none() && rulate.is_none() && csrf.is_some() => {
                 let mime = match field.content_type() {
                     Some("image/jpeg") => "image/jpeg",
                     Some("image/png") => "image/png",
@@ -131,6 +151,13 @@ async fn upload_cover(
                 };
                 source = Some((mime, bytes));
             }
+            Some("rulate_book") if source.is_none() && rulate.is_none() && csrf.is_some() => {
+                let value = match field.text().await {
+                    Ok(value) if value.len() <= 512 => value,
+                    _ => return deny(StatusCode::BAD_REQUEST),
+                };
+                rulate = Some(value);
+            }
             _ => return deny(StatusCode::BAD_REQUEST),
         }
     }
@@ -140,8 +167,23 @@ async fn upload_cover(
     {
         return deny(StatusCode::FORBIDDEN);
     }
-    let Some((mime, bytes)) = source else {
-        return deny(StatusCode::BAD_REQUEST);
+    let (mime, bytes) = match (source, rulate) {
+        (Some(source), None) => source,
+        (None, Some(url)) => {
+            match crate::auth::book_metadata_import::cover::download(
+                &state.accounts,
+                &state.authoring,
+                actor,
+                id,
+                &url,
+            )
+            .await
+            {
+                Ok(source) => source,
+                Err(status) => return deny(status),
+            }
+        }
+        _ => return deny(StatusCode::BAD_REQUEST),
     };
     // The original NEwBOO validator rejects disguised, animated, oversized
     // and metadata-bearing images before the trusted S3 PUT.
@@ -152,6 +194,9 @@ async fn upload_cover(
     ) {
         return deny(StatusCode::UNSUPPORTED_MEDIA_TYPE);
     }
+    let Ok(source_bytes) = i64::try_from(bytes.len()) else {
+        return deny(StatusCode::PAYLOAD_TOO_LARGE);
+    };
     let checksum: [u8; 32] = Sha256::digest(&bytes).into();
     let key = format!("staging/covers/sources/{id}/{}", generate_session_token());
     match tokio::time::timeout(
@@ -174,18 +219,28 @@ async fn upload_cover(
     };
     let source_id = match state
         .jobs
-        .register_verified_source(id, actor, &key, mime, bytes.len() as i64, &checksum)
+        .register_verified_source(id, actor, &key, mime, source_bytes, &checksum)
         .await
     {
         Ok(source_id) => source_id,
         Err(CoverError::Forbidden) => return deny(StatusCode::NOT_FOUND),
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
     };
-    match state
+    let queued = state
         .jobs
-        .enqueue(source_id, id, actor, expected_revision, RECIPE_VERSION)
-        .await
-    {
+        .enqueue(
+            source_id,
+            id,
+            actor,
+            expected_revision,
+            cover_recipe_for_flag(
+                std::env::var("TOR_COVER_LOSSY_WEBP_ENABLED")
+                    .ok()
+                    .as_deref(),
+            ),
+        )
+        .await;
+    match queued {
         Ok(_) => private_response(
             Redirect::to(&format!("/me/books/{id}/settings/covers")),
             &[],
@@ -198,6 +253,15 @@ async fn upload_cover(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn new_cover_uploads_default_to_lossy_with_explicit_lossless_opt_out() {
+        assert_eq!(cover_recipe_for_flag(None), RECIPE_VERSION);
+        assert_eq!(cover_recipe_for_flag(Some("1")), RECIPE_VERSION);
+        assert_eq!(cover_recipe_for_flag(Some("0")), LEGACY_RECIPE_VERSION);
+        assert_eq!(cover_recipe_for_flag(Some("yes")), LEGACY_RECIPE_VERSION);
+        assert_eq!(cover_recipe_for_flag(Some("")), LEGACY_RECIPE_VERSION);
+    }
 
     #[test]
     fn uploads_are_bounded_and_use_only_server_generated_staging_keys() {

@@ -1,0 +1,7 @@
+# MATCH-02A — direct mail workspace and shared message roles
+
+H-01/H-11/H-12 · E-08/S057. Independent candidate based on main, not another dependent ENOT branch. NEwBOO mail detail/index and conversation sidebar are the structural references.
+- Desktop direct mailbox and conversation side by side; mobile list and thread separate, with a persistent return link. Personal rows use existing authorized preview/time/block status. No fake unread counts: the existing projection has no per-thread unread counter.
+- Both direct and group SSR and polling use the same incoming/outgoing message roles; retain escaped text, book-preview ACL, history cursors and native composer. Optional direct sidebar reuses the bounded actor-scoped mailbox (30 rows), with explicit unavailable state; already authorized conversation remains usable. No change to API, CSRF, Origin, replay, membership or block checks.
+- Shared styles extend existing newboo-comments.css (no CSS asset bundle change). Existing actual PostgreSQL/Chromium mail suite exercises outgoing/incoming placement on 390/1440, selected row, mobile return, both SSR/polling, alongside old replay, privacy, XSS, long messages and group management tests.
+- Scope: direct mailbox/thread and shared message presentation. Group two-panel list and management, support user/operator conversation, unread projection, detailed action menu and full visual acceptance are separate remaining MATCH-02 work. CI/manual review pending. No deployment.

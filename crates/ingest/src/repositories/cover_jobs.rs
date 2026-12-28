@@ -25,6 +25,24 @@ impl PgCoverJobs {
         Self { pool }
     }
 
+    /// Read-only startup probe; no job is claimed and no storage is touched.
+    pub async fn probe_worker_schema(&self) -> Result<(), CoverError> {
+        sqlx::query(
+            "SELECT j.id,j.source_object_id,j.book_id,j.actor_user_id,j.recipe_version,
+                    j.expected_slot_revision,j.status,j.lease_epoch,j.locked_until,
+                    j.attempts,j.run_after,j.last_error_code,j.updated_at,
+                    s.id,s.storage_key,s.content_type,s.size_bytes,s.content_sha256,s.status,
+                    v.job_id,v.variant_name,v.storage_key,v.content_sha256,v.size_bytes
+             FROM cover_variant_jobs j
+             CROSS JOIN cover_upload_objects s
+             CROSS JOIN cover_variants v LIMIT 0",
+        )
+        .execute(&self.pool)
+        .await
+        .map_err(|_| CoverError::Unavailable)?;
+        Ok(())
+    }
+
     /// Bounded output for operators. A 'running' row is NOT proof of a live worker.
     pub async fn queue_counts(&self) -> Result<CoverQueueCounts, CoverError> {
         let (pending, running, ready, dead, overdue_pending, expired_lease, repeated_attempts): (
@@ -152,6 +170,7 @@ impl PgCoverJobs {
                 AND s.status='verified' AND b.owner_user_id=$3
                 AND NOT b.admin_hold AND NOT b.is_deleted
                 AND COALESCE(p.revision,0)=$4
+             FOR SHARE OF s
              ON CONFLICT (source_object_id,recipe_version) DO NOTHING
              RETURNING id",
         )
@@ -166,13 +185,15 @@ impl PgCoverJobs {
         if let Some(id) = inserted {
             return Ok(id);
         }
-        // Idempotent replay of an identical source/recipe is allowed even
-        // after the slot revision changes. Cross-actor/source replay is not.
+        // A duplicate recipe is idempotent only while its source is
+        // verified. A source share lock serializes replay with retirement.
         sqlx::query_scalar::<_, i64>(
             "SELECT j.id FROM cover_variant_jobs j
+             JOIN cover_upload_objects s ON s.id=j.source_object_id
              WHERE j.source_object_id=$1 AND j.book_id=$2
                AND j.actor_user_id=$3 AND j.expected_slot_revision=$4
-               AND j.recipe_version=$5",
+               AND j.recipe_version=$5 AND s.status='verified'
+             FOR SHARE OF s",
         )
         .bind(source_id)
         .bind(book_id)

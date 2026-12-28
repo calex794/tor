@@ -58,6 +58,6 @@ fn rankings_never_provide_unmeasured_database_or_money_costs() {
         assert_eq!(item.db_queries, None);
         assert_eq!(item.db_time_ms, None);
         assert_eq!(item.monetary_cost, None);
-        assert!(!item.route_family.contains("?"));
+        assert!(!item.route_family.contains('?'));
     }
 }

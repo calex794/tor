@@ -1,41 +1,30 @@
 name: TOR S3-34 purchased edition disaster recovery
 on:
-  pull_request:
-  push:
-    branches: [main]
   workflow_dispatch:
-
 permissions:
   contents: read
 concurrency:
-  group: tor-s334-recovery-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   select:
     uses: ./.github/workflows/ci-selection.yml
     with:
       caller: purchased_recovery
   purchased-v1-recovery:
+    permissions:
+      contents: read
+      actions: read
     needs: select
     if: ${{ !cancelled() && (needs.select.result != 'success' || fromJSON(needs.select.outputs.suites || '{"purchased_recovery":true}').purchased_recovery) }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 35
-    services:
-      postgres:
-        image: postgres:18
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: tor-ci-postgres
-          POSTGRES_DB: postgres
-        ports: ['5432:5432']
-        options: >-
-          --health-cmd "pg_isready -U postgres"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 12
+    outputs:
+      foundation_evidence: ${{ steps.foundation.outputs.foundation_evidence }}
     env:
       GITHUB_ACTIONS: 'true'
       PGHOST: 127.0.0.1
+      PGPORT: 5432
       PGUSER: postgres
       PGDATABASE: postgres
       PGPASSWORD: tor-ci-postgres
@@ -50,10 +39,15 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Start clean native PostgreSQL 18
+        run: bash tools/ci_native_pg18.sh start
       - uses: dtolnay/rust-toolchain@stable
         with:
+          toolchain: '1.100.1'
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
+        with:
+          key: purchased-v1-recovery-ubuntu26-pg18
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -65,10 +59,12 @@ jobs:
           node --check tools/paid_grant_webcrypto_e2e.mjs
           cargo fmt --all -- --check
       - name: Prepare isolated PostgreSQL roles and SQLx schema
+        shell: python3 tools/ci_smart_abort.py bash -e {0}
+        env:
+          TOR_CI_SMART_ABORT_TOKEN: ${{ github.event_name == 'pull_request' && github.token || '' }}
         run: |
           set -euo pipefail
-          sudo apt-get update -qq
-          sudo apt-get install -y postgresql-client
+          bash tools/ci_prepare_pg_client.sh
           psql -X -v ON_ERROR_STOP=1 <<'SQL'
           CREATE ROLE tor_migrator LOGIN PASSWORD 'tor-ci-migrate';
           CREATE ROLE tor_app LOGIN PASSWORD 'tor-ci-app';
@@ -86,6 +82,9 @@ jobs:
           SQL
           DATABASE_URL="$MIGRATOR_URL" cargo run -p tor-migrations --bin tor-migrate
       - name: Start upstream checksum-verified private MinIO on loopback
+        shell: python3 tools/ci_smart_abort.py bash -e {0}
+        env:
+          TOR_CI_SMART_ABORT_TOKEN: ${{ github.event_name == 'pull_request' && github.token || '' }}
         run: |
           set -euo pipefail
           release=minio.linux-amd64.RELEASE.2025-09-07T16-13-09Z
@@ -116,22 +115,38 @@ jobs:
             exit 1
           fi
       - name: Create isolated recovery KEK, seed paid V1 and publish V2
+        shell: python3 tools/ci_smart_abort.py bash -e {0}
+        env:
+          TOR_CI_SMART_ABORT_TOKEN: ${{ github.event_name == 'pull_request' && github.token || '' }}
         run: |
           set -euo pipefail
           openssl rand -out "$RUNNER_TEMP/s334-content-kek.bin" 32
-          chmod 600 "$RUNNER_TEMP/s334-content-kek.bin"
+          openssl rand -out "$RUNNER_TEMP/s334-content-kek-v2.bin" 32
+          chmod 600 "$RUNNER_TEMP/s334-content-kek.bin" "$RUNNER_TEMP/s334-content-kek-v2.bin"
           cargo test -p tor-web --features s3-paid \
             --test s334_paid_restore_pg_s3 s3_34_seed_paid_v1_and_publish_v2 \
             -- --ignored --exact --test-threads=1
       - name: Restore PostgreSQL, V1 ciphertext and KEK; decrypt through WebCrypto
+        shell: python3 tools/ci_smart_abort.py bash -e {0}
+        env:
+          TOR_CI_SMART_ABORT_TOKEN: ${{ github.event_name == 'pull_request' && github.token || '' }}
+        id: foundation
         run: |
           set -euo pipefail
-          bash tools/tor_s334_paid_restore_smoke.sh
+          foundation_log="$(mktemp "$RUNNER_TEMP/tor-fnd07.XXXXXXXX")"
+          trap 'rm -f "$foundation_log"' EXIT
+          bash tools/tor_s334_paid_restore_smoke.sh | tee "$foundation_log"
+          python3 tools/verify_ci_gate.py record-foundation purchased-v1-recovery "$foundation_log"
       - name: Remove ephemeral recovery KEK and bearer grants
         if: always()
         run: |
           rm -f "$RUNNER_TEMP/s334-content-kek.bin" \
-                "$RUNNER_TEMP/s334-state.json" "$RUNNER_TEMP/s334-webcrypto.json"
+                "$RUNNER_TEMP/s334-content-kek-v2.bin" \
+                "$RUNNER_TEMP/s334-state.json" "$RUNNER_TEMP/s334-webcrypto.json" \
+                "$RUNNER_TEMP/s334-webcrypto-v2.json"
       - name: MinIO health only on failure
         if: failure()
         run: curl -fsS --max-time 3 http://127.0.0.1:9000/minio/health/ready || true
+      - name: Stop disposable native PostgreSQL
+        if: always()
+        run: bash tools/ci_native_pg18.sh stop
