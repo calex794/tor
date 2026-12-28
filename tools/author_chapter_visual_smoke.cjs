@@ -1095,11 +1095,11 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
         await reader.goto(base + '/me/creators');
         const followed = reader.locator('.creator-follow-workspace');
         assert(await followed.isVisible(), viewport + ': private followed-creators page missing');
-        assert(await followed.getByRole('heading', { name: 'Подписки на авторов', exact: true }).count() === 1,
-          viewport + ': accessible section heading missing');
-        const heading = await followed.locator('h1').boundingBox();
-        assert(heading && heading.width <= 1 && heading.height <= 1,
-          viewport + ': duplicate visible author-follow heading');
+        assert(await followed.getAttribute('aria-label') === 'Подписки на авторов',
+          viewport + ': accessible section label missing');
+        assert(await followed.locator('h1').count() === 0 &&
+          await followed.getByRole('heading', { name: 'Подписки на авторов', exact: true }).count() === 0,
+          viewport + ': duplicate author-follow heading must not exist in HTML');
         assert(await reader.locator('a[href="/me/creators"][aria-current="page"]').count() === 1,
           viewport + ': current author-follow navigation missing');
         assert(await reader.getByText('Автор ' + viewport).isVisible(),
@@ -1111,6 +1111,9 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
         await reader.waitForURL(base + '/me/creators');
         assert(await reader.getByText(/Вы пока не подписаны на авторов/).isVisible(),
           viewport + ': unsubscribe did not deactivate the follow');
+        assert(await followed.locator('h1').count() === 0 &&
+          await followed.getByRole('heading', { name: 'Подписки на авторов', exact: true }).count() === 0,
+          viewport + ': empty author-follow page must not render a duplicate heading');
         await reader.goto(base + '/books/' + bookId);
         assert(await reader.getByRole('button', { name: 'Следить за автором' }).isVisible(),
           viewport + ': re-follow after unsubscribe unavailable');
