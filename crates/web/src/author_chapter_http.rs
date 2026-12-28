@@ -17,6 +17,7 @@ use tor_books::{
     services::authoring::{save_chapter, AuthorError, ChapterAccess, SaveChapterRequest},
 };
 mod chapter_import;
+mod editor_navigation;
 mod free_editor;
 mod new_chapter_page;
 mod paid_editor;
@@ -332,33 +333,6 @@ async fn create_chapter(
         }
     }
 }
-/// Navigation is decoration of an already authorized editor, not an access grant.
-async fn editor_navigation(
-    state: &AuthorChapterState,
-    actor: i64,
-    book: i64,
-    chapter: i64,
-    headers: &HeaderMap,
-    html: axum::response::Html<String>,
-) -> axum::response::Html<String> {
-    let navigation = if let Some(token) = state.cookies.session_token(headers) {
-        state
-            .authoring
-            .owned_editor_navigation(
-                actor,
-                book,
-                chapter,
-                &session_token_digest(&token),
-                state.paid_author.is_some(),
-            )
-            .await
-            .ok()
-    } else {
-        None
-    };
-    crate::author_chapter_pages::with_editor_navigation(html, book, navigation)
-}
-
 /// Prepopulate a draft editor only after resolving the active database session.
 async fn edit_chapter(
     State(state): State<AuthorChapterState>,
@@ -437,7 +411,7 @@ async fn edit_chapter(
     } else {
         crate::author_chapter_pages::edit_chapter(id, chapter_id, &chapter, &csrf, &command_key)
     };
-    let page = editor_navigation(&state, actor, id, chapter_id, &headers, page).await;
+    let page = editor_navigation::decorate(&state, actor, id, chapter_id, &headers, page).await;
     private_response(page, &cookies)
 }
 /// Two tabs can open the same revision, but only one may save it.

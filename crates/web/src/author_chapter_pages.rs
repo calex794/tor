@@ -426,9 +426,8 @@ pub(crate) fn with_editor_navigation(
 ) -> Html<String> {
     let (book_link, nav) = if let Some((title, previous, next, has_next)) = navigation {
         let title = escape_html(&title);
-        let book_link = format!(
-            r#"<p class="author-editor__book"><a href="/me/books/{book}">{title}</a></p>"#
-        );
+        let book_link =
+            format!(r#"<p class="author-editor__book"><a href="/me/books/{book}">{title}</a></p>"#);
         let previous = previous.map_or_else(
             || r#"<span class="author-editor-nav__arrow" aria-disabled="true" aria-label="Нет доступной предыдущей главы">←</span>"#.to_owned(),
             |id| format!(r#"<a class="ui-button ui-button--ghost author-editor-nav__arrow" rel="prev" href="/me/books/{book}/chapters/{id}/edit" aria-label="Предыдущая глава" title="Предыдущая глава">←</a>"#),
@@ -459,10 +458,28 @@ mod editor_navigation_tests {
 
     #[test]
     fn editor_navigation_distinguishes_last_from_unavailable_neighbor() {
-        let shell = || Html("<!--AUTHOR_EDITOR_BOOK--><!--AUTHOR_EDITOR_NAV--><!--AUTHOR_EDITOR_NAV-->".to_owned());
-        let next = with_editor_navigation(shell(), 7, Some(("<book>".into(), Some(11), Some(42), true))).0;
-        assert_eq!(next.matches("href=\"/me/books/7/chapters/42/edit\"").count(), 2);
-        assert_eq!(next.matches("href=\"/me/books/7/chapters/11/edit\"").count(), 2);
+        let shell = || {
+            Html(
+                "<!--AUTHOR_EDITOR_BOOK--><!--AUTHOR_EDITOR_NAV--><!--AUTHOR_EDITOR_NAV-->"
+                    .to_owned(),
+            )
+        };
+        let next = with_editor_navigation(
+            shell(),
+            7,
+            Some(("<book>".into(), Some(11), Some(42), true)),
+        )
+        .0;
+        assert_eq!(
+            next.matches("href=\"/me/books/7/chapters/42/edit\"")
+                .count(),
+            2
+        );
+        assert_eq!(
+            next.matches("href=\"/me/books/7/chapters/11/edit\"")
+                .count(),
+            2
+        );
         assert!(next.contains("&lt;book&gt;"));
         assert!(!next.contains("<book>"));
         assert!(!next.contains("/chapters/new"));
@@ -470,7 +487,8 @@ mod editor_navigation_tests {
         let last = with_editor_navigation(shell(), 7, Some(("Book".into(), None, None, false))).0;
         assert_eq!(last.matches("/me/books/7/chapters/new").count(), 2);
         assert!(!last.contains("rel=\"prev\""));
-        let unavailable = with_editor_navigation(shell(), 7, Some(("Book".into(), None, None, true))).0;
+        let unavailable =
+            with_editor_navigation(shell(), 7, Some(("Book".into(), None, None, true))).0;
         assert!(!unavailable.contains("/chapters/new"));
         assert!(!unavailable.contains("rel=\"next\""));
         assert_eq!(with_editor_navigation(shell(), 7, None).0, "");
