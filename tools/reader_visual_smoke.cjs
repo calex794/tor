@@ -1172,6 +1172,56 @@ async function inspect(page, name, where) {
       assert(await page.locator('.library-reading-card .library-book-art__glyph').count() === 1,
         name + ': missing cover must preserve the illustrated fallback');
       await inspect(page, name, 'library-saved');
+
+      // A populated reading card (not an empty library or saved-book tile)
+      // must stack its cover, metadata and action inside the card at all
+      // four widths. The old mobile row flex-basis became a height in cards.
+      const resumeLink = page.locator('#continue-reading')
+        .getByRole('link', { name: 'Продолжить', exact: true });
+      const resumeHref = await resumeLink.getAttribute('href');
+      const resumeLayouts = page.getByRole('navigation', { name: 'Вид личной библиотеки' });
+      await resumeLayouts.getByRole('link', { name: 'Карточки', exact: true }).click();
+      await page.waitForURL(url => url.searchParams.get('layout') === 'cards');
+      assert(await page.locator('section.library-v2').getAttribute('data-tor-library-layout') === 'cards',
+        name + ': populated reading cards layout not selected');
+      assert(await resumeLink.getAttribute('href') === resumeHref,
+        name + ': cards layout changed the saved reading target');
+      await reviewPrivateMatrix(page, { surface: 'library-resume', variant: 'cards', width, out,
+        check: async label => {
+          assert(await page.locator('#continue-reading .library-reading-card').count() === 1,
+            label + ': expected populated reading card');
+          const geometry = await page.locator('#continue-reading .library-reading-card').evaluate(card => {
+            const rect = node => {
+              const { left, right, top, bottom, width, height } = node.getBoundingClientRect();
+              return { left, right, top, bottom, width, height };
+            };
+            const cover = card.querySelector('.library-book-art');
+            const copy = card.querySelector('.library-reading-card__copy');
+            const action = card.querySelector(':scope > a.button');
+            const style = getComputedStyle(card);
+            return {
+              card: rect(card), cover: rect(cover), copy: rect(copy), action: rect(action),
+              direction: style.flexDirection, wrap: style.flexWrap,
+              actionBasis: getComputedStyle(action).flexBasis,
+              scrollWidth: card.scrollWidth, clientWidth: card.clientWidth
+            };
+          });
+          const { card, cover, copy, action } = geometry;
+          const inside = child => child.left >= card.left - 1 && child.right <= card.right + 1 &&
+            child.top >= card.top - 1 && child.bottom <= card.bottom + 1;
+          assert(geometry.direction === 'column' && geometry.wrap === 'nowrap' &&
+            geometry.actionBasis === 'auto' &&
+            inside(cover) && inside(copy) && inside(action) &&
+            cover.bottom <= copy.top + 1 && copy.bottom <= action.top + 1 &&
+            action.height >= 44 && action.height <= 80 &&
+            geometry.scrollWidth <= geometry.clientWidth + 1,
+            label + ': broken reading card geometry ' + JSON.stringify(geometry));
+        }
+      });
+      await resumeLayouts.getByRole('link', { name: 'Обычный', exact: true }).click();
+      await page.waitForURL(url => url.searchParams.get('layout') === 'standard');
+      assert(await resumeLink.getAttribute('href') === resumeHref,
+        name + ': restoring layout changed the saved reading target');
       checkpoint = reportPhase('private_library', name, checkpoint);
       await page.locator('#continue-reading').getByRole('link', { name: 'Продолжить', exact: true }).click();
       await page.waitForURL('**/read/101#p-1');
