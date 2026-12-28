@@ -354,6 +354,11 @@ async function run() {
         await navigation.scrollIntoViewIfNeeded();
         const footerToc = page.locator("[data-paid-toc]");
         assert.equal(await footerToc.count(), 1, device + ": single persistent TOC");
+        if (device === "desktop") {
+          await footerToc.locator("summary").hover();
+          assert(!(await footerToc.evaluate(element => element.open)),
+            device + ": hovering the purchased TOC trigger must not open it");
+        }
         await footerToc.locator("summary").click();
         assert(await footerToc.evaluate((element) => element.open),
           device + ": footer TOC cannot open");
@@ -395,6 +400,36 @@ async function run() {
           device + ": paid TOC close control is not compact");
         assert(footerGeometry.top >= -1,
           device + ": footer menu begins outside the visible viewport");
+        if (device === "desktop") {
+          const backdrop = footerToc.locator("[data-paid-toc-backdrop]");
+          await footerToc.locator("[data-paid-toc-close]").hover();
+          const idle = await backdrop.evaluate(el => getComputedStyle(el).backgroundColor);
+          await page.mouse.move(2, 2);
+          const hovered = await backdrop.evaluate(el => ({
+            color: getComputedStyle(el).backgroundColor, hovered: el.matches(":hover"),
+          }));
+          assert(idle === "rgba(18, 22, 29, 0.45)" && hovered.hovered && hovered.color === idle,
+            device + ": paid TOC backdrop must remain translucent on hover " + JSON.stringify(hovered));
+          const small = await footerToc.locator(".reader-paid__toc-menu").evaluate(modal => {
+            const list = modal.querySelector(".reader-paid__toc-list");
+            const rows = [...list.children];
+            const measure = () => ({
+              width: modal.getBoundingClientRect().width,
+              columns: getComputedStyle(list).gridTemplateColumns.split(" ").length,
+            });
+            try {
+              list.replaceChildren(rows[0]);
+              const one = measure();
+              list.replaceChildren(...rows.slice(0, 2));
+              return { one, two: measure() };
+            } finally {
+              list.replaceChildren(...rows);
+            }
+          });
+          assert(small.one.columns === 1 && small.one.width <= 420 &&
+            small.two.columns === 2 && small.two.width <= 720,
+            device + ": compact paid TOC sizing broken " + JSON.stringify(small));
+        }
         if (manualVisualReviewEnabled()) await page.screenshot({
           path: path.join(screenshotRoot, "s065-reader-bottom-toc-" + device + ".png"),
           fullPage: true, mask: [page.locator("[data-paid-content] .reader-piece__text")],
