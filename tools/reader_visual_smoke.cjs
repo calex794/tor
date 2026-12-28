@@ -317,6 +317,34 @@ async function inspect(page, name, where) {
         name + ': paid content leaked into public TOC');
       assert(await page.locator('[data-free-toc-modal][role="dialog"]').isVisible(),
         name + ': centered TOC modal was not shown');
+      assert.equal(await page.locator('[data-free-toc-list] [aria-current="page"]').textContent(),
+        await page.locator('#reader-title').textContent(), name + ': TOC changed the authored title');
+      assert.equal(await page.locator('[data-free-toc-status]').textContent(), '',
+        name + ': technical row count must not remain after loading');
+      const tocViewport = page.viewportSize();
+      for (const checkWidth of (name === 'mobile' ? [320, 390] : [1440])) {
+        await page.setViewportSize({ width: checkWidth, height });
+        const geometry = await page.locator('[data-free-toc-modal]').evaluate(modal => {
+          const head = modal.querySelector('.reader-free-toc__head');
+          const title = head.querySelector('strong');
+          const close = head.querySelector('[data-free-toc-close]');
+          const rect = element => element.getBoundingClientRect();
+          return { width: rect(close).width, height: rect(close).height,
+            titleWidth: rect(title).width, titleRight: rect(title).right,
+            closeLeft: rect(close).left, closeRight: rect(close).right,
+            headHeight: rect(head).height, modalHeight: rect(modal).height,
+            modalRight: rect(modal).right, viewport: innerWidth };
+        });
+        assert(geometry.width >= 44 && geometry.width <= 48 &&
+          geometry.height >= 44 && geometry.height <= 48 &&
+          geometry.titleWidth >= 100 && geometry.headHeight <= 112 &&
+          geometry.titleRight <= geometry.closeLeft + 1 &&
+          geometry.closeRight <= geometry.modalRight + 1 &&
+          geometry.modalRight <= geometry.viewport + 1 &&
+          geometry.modalHeight < 360,
+          name + '/' + checkWidth + ': TOC layout broken ' + JSON.stringify(geometry));
+      }
+      await page.setViewportSize(tocViewport);
       await page.locator('[data-free-toc-close]').click();
       assert(!(await page.locator('[data-free-toc-modal]').isVisible()),
         name + ': TOC close button must hide the modal');
