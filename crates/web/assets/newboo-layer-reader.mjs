@@ -183,7 +183,7 @@ function installLayerToc(root) {
       item.chapter_id;
     const title = document.createElement("span");
     title.className = "reader-paid__toc-title";
-    title.textContent = "Глава " + item.chapter_no + ". " + item.title;
+    title.textContent = item.title;
     const badge = document.createElement("span");
     badge.className = "reader-paid__toc-badge reader-paid__toc-badge--" +
       (item.access_level === "layer" ? "owned" : "free");
