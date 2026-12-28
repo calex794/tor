@@ -18,6 +18,10 @@ module.exports = async function inspectReader(page, mode) {
       await page.keyboard.press('Escape');
       for (const width of [320, 390, 768, 1024, 1440, 1920]) {
         await page.setViewportSize({ width, height: size.height });
+        await page.evaluate(() => {
+          window.scrollTo({top: 0, left: 0, behavior: 'instant'});
+          return new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        });
         const result = await page.evaluate(() => {
           const root = document.documentElement;
           const all = selector => [...document.querySelectorAll(selector)];
@@ -52,15 +56,48 @@ module.exports = async function inspectReader(page, mode) {
           const bar = document.querySelector('.reader-topbar');
           const rect = bar.getBoundingClientRect();
           const title = bar.querySelector('.reader-topbar__title').getBoundingClientRect();
-          const actions = bar.querySelector('.reader-topbar__actions').getBoundingClientRect();
-          const controls = [...bar.querySelectorAll('.reader-topbar__back, .reader-topbar__actions > button, .reader-topbar__actions > a, .reader-topbar__toc > summary')];
-          const badBar = getComputedStyle(bar).position !== 'sticky' ||
+          const actionNode = bar.querySelector('.reader-topbar__actions');
+          const actions = actionNode.getBoundingClientRect();
+          const back = bar.querySelector('.reader-topbar__back');
+          const heading = document.querySelector('#reader-title');
+          const headingRect = heading.getBoundingClientRect();
+          const controls = [...actionNode.querySelectorAll(':scope > button, :scope > a, :scope > .reader-topbar__toc > summary')];
+          const inside = (b, parent) => b.width >= 44 && b.height >= 44 &&
+            b.left >= parent.left - 1 && b.right <= parent.right + 1 &&
+            b.top >= parent.top - 1 && b.bottom <= parent.bottom + 1;
+          const desktop = matchMedia('(min-width: 1024px)').matches;
+          const rail = matchMedia('(min-width: 1280px) and (min-height: 360px)').matches;
+          const badControls = !inside(back.getBoundingClientRect(), rect) || controls.length !== 3 ||
+            controls.some(el => !inside(el.getBoundingClientRect(), actions));
+          const badBar = badControls || (desktop ? (
+            getComputedStyle(bar).position !== 'relative' ||
+            Math.abs(rect.left - frame.left) > 1 || Math.abs(rect.width - frame.width) > 1 ||
+            Math.abs(title.left - frame.left) > 1 || Math.abs(headingRect.left - frame.left) > 1 ||
+            !['start', 'left'].includes(getComputedStyle(heading).textAlign) ||
+            headingRect.top < rect.bottom - 1 || getComputedStyle(bar).borderBottomWidth !== '0px' ||
+            (rail ? (
+              getComputedStyle(actionNode).position !== 'fixed' ||
+              getComputedStyle(actionNode).flexDirection !== 'column' ||
+              actions.left < frame.right + 16 || actions.right > body.right + 1 ||
+              actions.top < 0 || actions.bottom > innerHeight + 1 || actions.width > 64
+            ) : (
+              getComputedStyle(actionNode).position === 'fixed' || title.right > actions.left + 1 ||
+              actions.right > rect.right + 1
+            ))
+          ) : (
+            getComputedStyle(bar).position !== 'sticky' ||
             Math.abs(body.width - rect.width) > 1 || Math.abs(body.left - rect.left) > 1 ||
             rect.height < 48 || rect.height > 56 || title.right > actions.left + 1 ||
-            controls.some(el => {
-              const b = el.getBoundingClientRect();
-              return b.width < 44 || b.height < 44 || b.right > rect.right + 1 || b.left < rect.left - 1;
-            });
+            actions.right > rect.right + 1
+          ));
+          const row = document.querySelector('.reader-end-actions');
+          const finish = row?.querySelector('.reader-finish');
+          const thanks = row?.querySelector('.reader-page__thanks :is(a, button)');
+          const report = row?.querySelector('.reader-issues > summary');
+          const visible = el => el && el.getClientRects().length > 0;
+          const sameRow = (a, b) => Math.abs(a.getBoundingClientRect().top - b.getBoundingClientRect().top) <= 1;
+          const badEndActions = desktop && visible(finish) && visible(thanks) && visible(report) &&
+            !report.parentElement.open && (!sameRow(finish, thanks) || !sameRow(finish, report));
           const groups = [
             '[data-reader-nav="top"]', '.chapter-content', '.reader-page__thanks', '.reader-issues',
             '[data-reader-nav="bottom"]', '[data-chapter-comments], #paid-chapter-comments',
@@ -74,7 +111,7 @@ module.exports = async function inspectReader(page, mode) {
             overflow: Math.max(0, root.scrollWidth - root.clientWidth),
             toolbar: all('.reader-topbar').length,
             settings: all('[aria-label="Настройки чтения"][aria-expanded]').length,
-            brokenNav, badBar,
+            brokenNav, badBar, badEndActions, desktop, rail,
             nativeControls: all('.reader-page button').some(button => {
               if (!button.getClientRects().length) return false;
               const css = getComputedStyle(button);
@@ -104,11 +141,12 @@ module.exports = async function inspectReader(page, mode) {
         });
         const label = [mode, theme, width, JSON.stringify(result)].join(' ');
         assert(result.sequence && result.overflow === 0 && result.toolbar === 1 && result.settings === 1 &&
-          !result.brokenNav && !result.badBar && !result.nativeControls && !result.duplicated &&
+          !result.brokenNav && !result.badBar && !result.badEndActions && !result.nativeControls && !result.duplicated &&
           !result.badComposer && !result.empty && !result.framed, label);
         assert(result.manual === (["paid", "account", "layer"].includes(mode) ? 1 : 0), label);
         assert.equal(result.insideText, 0, label);
-        assert(result.font >= 18 && result.font <= 20 && Math.abs(result.line - 1.85) < 0.01, label);
+        assert((width >= 1024 ? Math.abs(result.font - 22) < 0.01 :
+          result.font >= 18 && result.font <= 20) && Math.abs(result.line - 1.85) < 0.01, label);
         assert(result.width <= 860 && result.gap >= 15.9 &&
           (width < 1024 || result.width === 860), label);
         colors.set(theme, result.color);
@@ -127,6 +165,27 @@ module.exports = async function inspectReader(page, mode) {
       }
     }
     assert.notEqual(colors.get('light'), colors.get('dark'));
+    // The widest supported text preference must still leave the fixed
+    // desktop rail outside the chapter. Check the actual control at the
+    // breakpoint, not just the default 860px width.
+    await page.setViewportSize({width: 1280, height: size.height});
+    await open.click();
+    await page.locator('[data-reader-width]').fill('980');
+    await page.keyboard.press('Escape');
+    const wide = await page.evaluate(() => {
+      const article = document.querySelector('.chapter-content').getBoundingClientRect();
+      const rail = document.querySelector('.reader-topbar__actions');
+      const box = rail.getBoundingClientRect();
+      return {width:article.width, gap:box.left - article.right,
+        position:getComputedStyle(rail).position, right:box.right,
+        viewport:document.body.getBoundingClientRect().right};
+    });
+    if (size.height >= 360) assert(wide.width === 980 && wide.position === 'fixed' &&
+      wide.gap >= 16 && wide.right <= wide.viewport + 1, JSON.stringify(wide));
+    await open.click();
+    await page.locator('[data-reader-settings-reset]').click();
+    await page.keyboard.press('Escape');
+    await page.setViewportSize(size);
     const paragraph = page.locator('.chapter-content p').first();
     const measureSpacing = () => paragraph.evaluate(p => {
       const css = getComputedStyle(p);

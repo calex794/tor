@@ -386,3 +386,176 @@
   cursor: pointer;
 }
 .reader-standalone .reader-private .reader-save-button[hidden] { display: none; }
+
+/* Desktop reading composition. Keep the existing single set of controls
+   and the mobile sticky bar. The side rail appears only when the widest
+   user-selected text column (980px) has sufficient lateral clearance. */
+.reader-standalone .reader-end-actions { display: contents; }
+
+@media (min-width: 1024px) {
+  .reader-standalone .reader-page .reader-topbar {
+    position: relative;
+    inset-block-start: auto;
+    width: calc(100% - 32px);
+    max-width: var(--paid-reader-width, var(--free-reader-width, 860px));
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "back actions" "book actions";
+    align-items: center;
+    gap: 8px 16px;
+    min-height: 0;
+    margin: 0 auto 12px;
+    padding: clamp(24px, 3vw, 48px) 0 0;
+    border: 0;
+    background: transparent;
+  }
+  .reader-standalone .reader-page .reader-topbar__back {
+    grid-area: back;
+    justify-self: start;
+    padding-inline: 0;
+    color: var(--primary-color);
+  }
+  .reader-standalone .reader-page .reader-topbar__title {
+    grid-area: book;
+    align-self: end;
+    text-align: start;
+  }
+  .reader-standalone .reader-page .reader-topbar__book {
+    color: var(--text-muted);
+    font-size: 15px;
+    font-weight: 650;
+    line-height: 1.45;
+    letter-spacing: .025em;
+    white-space: normal;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow-wrap: anywhere;
+  }
+  .reader-standalone .reader-page .reader-topbar__actions { grid-area: actions; }
+  .reader-standalone .reader-page .reader-page__header {
+    margin-bottom: 24px;
+    text-align: start;
+  }
+  .reader-standalone .reader-page .reader-page__title {
+    font-size: clamp(32px, 3vw, 40px);
+    line-height: 1.22;
+    text-align: start;
+    text-wrap: pretty;
+  }
+  .reader-standalone .reader-page .chapter-content {
+    font-size: var(--paid-font-size, calc(22px * var(--free-font-scale, 1)));
+  }
+  .reader-standalone .reader-page .reader-page__subtitle {
+    margin-inline: 0;
+  }
+  .reader-standalone .reader-page .chapter-navigation[data-reader-nav=top] {
+    margin-bottom: 26px;
+  }
+
+  /* Keep the completion form in its original DOM/tab order, with all
+     available actions sharing a row. An expanded report gets its own row. */
+  .reader-standalone .reader-page .reader-end-actions {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    align-items: start;
+    gap: 8px 16px;
+    margin: 0 0 20px;
+    padding-top: 10px;
+    border-top: 1px solid var(--border-color);
+  }
+  .reader-standalone .reader-end-actions > .reader-actions { display: contents; }
+  .reader-standalone .reader-page .reader-end-actions > .reader-complete {
+    grid-area: 1 / 1;
+    margin: 0;
+  }
+  .reader-standalone .reader-end-actions > .reader-complete:has(> form[hidden]) { display: none; }
+  .reader-standalone .reader-end-actions .reader-actions > .reader-page__thanks {
+    grid-area: 1 / 2;
+    justify-self: center;
+    max-width: 100%;
+    z-index: auto;
+  }
+  .reader-standalone .reader-end-actions:not(:has(> .reader-complete:not(:has(> form[hidden]))))
+    .reader-actions > .reader-page__thanks {
+    grid-area: 1 / 1;
+    justify-self: start;
+  }
+  .reader-standalone .reader-end-actions .reader-actions > .reader-issues {
+    grid-area: 1 / 3;
+  }
+  .reader-standalone .reader-end-actions .reader-actions > .reader-issues[open] {
+    grid-area: 2 / 1 / 3 / -1;
+  }
+  .reader-standalone .reader-page .reader-width > .reader-actions {
+    padding-top: 10px;
+    border-top: 1px solid var(--border-color);
+  }
+  .reader-standalone .reader-page .reader-width > .reader-actions > .reader-issues[open] {
+    grid-row: 2;
+  }
+
+  /* Paid reports and completion controls are installed only after the
+     existing verified delivery. Arrange those siblings without changing
+     their creation, handlers, access or edition-specific logic. */
+  .reader-standalone [data-paid-chapter-reader] > .reader-width:has(> [data-paid-issues]):has(> [data-paid-completion] > .reader-finish) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 16px;
+  }
+  .reader-standalone [data-paid-chapter-reader] > .reader-width:has(> [data-paid-issues]):has(> [data-paid-completion] > .reader-finish) > * {
+    grid-column: 1 / -1;
+    min-width: 0;
+  }
+  .reader-standalone [data-paid-chapter-reader] > .reader-width:has(> [data-paid-completion] > .reader-finish) > [data-paid-issues]:not([open]) {
+    grid-column: 1;
+    margin: 0;
+  }
+  .reader-standalone [data-paid-chapter-reader] > .reader-width:has(> [data-paid-issues]) > [data-paid-completion]:has(> .reader-finish) {
+    grid-column: 2;
+    margin: 0;
+    text-align: end;
+  }
+}
+
+@media (min-width: 1280px) and (min-height: 360px) {
+  .reader-standalone .reader-page .reader-topbar {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "back" "book";
+  }
+  .reader-standalone .reader-page .reader-topbar__actions {
+    position: fixed;
+    /* Do not transform/filter the rail: its TOC descendants must remain
+       viewport-fixed, not relative to the rail. */
+    inset: max(16px, calc(50% - 78px)) max(20px, env(safe-area-inset-right)) auto auto;
+    grid-area: auto;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    box-sizing: border-box;
+    width: 58px;
+    padding: 6px;
+    border: 1px solid var(--border-color);
+    border-radius: 16px;
+    background: var(--bg-surface);
+  }
+  .reader-standalone .reader-page .reader-topbar__actions > :is(button, a),
+  .reader-standalone .reader-page .reader-topbar__actions > .reader-topbar__toc > summary {
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    padding: 0;
+  }
+  .reader-standalone .reader-page .reader-topbar__actions > :is(.reader-topbar__toc, a) {
+    min-width: 0;
+  }
+  .reader-standalone .reader-page .reader-topbar__actions > .reader-topbar__toc > summary,
+  .reader-standalone .reader-page .reader-topbar__actions > a {
+    font-size: 0;
+  }
+  .reader-standalone .reader-page .reader-topbar__actions > .reader-topbar__toc > summary::before,
+  .reader-standalone .reader-page .reader-topbar__actions > a::before {
+    content: "≡";
+    font-size: 22px;
+  }
+}
