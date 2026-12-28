@@ -67,13 +67,14 @@ impl PgPaidCommentReports {
         if live != Some(actor) {
             return Err(BookShareError::Forbidden);
         }
-        let readable: bool = sqlx::query_scalar("SELECT tor_purchase_version_readable($1,$2,$3,$4)")
-            .bind(actor)
-            .bind(purchase)
-            .bind(chapter)
-            .bind(version)
-            .fetch_one(&mut *tx)
-            .await?;
+        let readable: bool =
+            sqlx::query_scalar("SELECT tor_purchase_version_readable($1,$2,$3,$4)")
+                .bind(actor)
+                .bind(purchase)
+                .bind(chapter)
+                .bind(version)
+                .fetch_one(&mut *tx)
+                .await?;
         if !readable {
             return Err(BookShareError::Forbidden);
         }

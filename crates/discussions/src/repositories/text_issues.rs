@@ -184,14 +184,15 @@ impl PgTextIssues {
         .map_err(|_| IssueError::Unavailable)?
         .ok_or(IssueError::NotVisible)?;
         let (book_id, source) = selected;
-        let readable: bool = sqlx::query_scalar("SELECT tor_purchase_version_readable($1,$2,$3,$4)")
-            .bind(actor)
-            .bind(purchase_id)
-            .bind(issue.chapter_id)
-            .bind(issue.version_id)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(|_| IssueError::Unavailable)?;
+        let readable: bool =
+            sqlx::query_scalar("SELECT tor_purchase_version_readable($1,$2,$3,$4)")
+                .bind(actor)
+                .bind(purchase_id)
+                .bind(issue.chapter_id)
+                .bind(issue.version_id)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(|_| IssueError::Unavailable)?;
         if !readable {
             return Err(IssueError::NotVisible);
         }
