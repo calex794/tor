@@ -38,6 +38,7 @@ def seed(root: Path) -> None:
             "A😀Б\r\n\r\n书\n\n ".encode(),
             ("x\n\n" * 401).encode(),
             b"\xff\x00\n\nx",
+            b"FZR:\x00", b"FZR:\x01", b"FZR:\x02", b"final block",
         ],
         "reader_preview": [
             b"# Heading\n\n**bold** and _emphasis_",
@@ -48,6 +49,7 @@ def seed(root: Path) -> None:
             "Beginning. 👩‍💻 e\u0301 书. Ending.".encode(),
             b"[" * 2048,
             b"\xff\x00",
+            b"FZG:\x00\x00", b"FZG:\x01\x00", b"FZG:\x02\x00", b"FZG:\x01\x01",
         ],
         "encrypted_pack": [
             b"\x00",

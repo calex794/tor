@@ -118,8 +118,8 @@
       "owner": "tor-contracts",
       "priority": "P0",
       "origin": "Immutable B-owned Markdown-derived reader geometry and untrusted bookmark coordinates; manifest itself is not a grant.",
-      "seed_count": 4,
-      "corpus_schema": "reader_manifest-bytes-v1",
+      "seed_count": 8,
+      "corpus_schema": "reader_manifest-bytes-v2",
       "harness": "fuzz/fuzz_targets/reader_manifest.rs",
       "production": [
         {
@@ -136,22 +136,24 @@
         "At most 200 blocks after grouping normalized paragraphs.",
         "UTF-16 offsets 0–100000; accepted manifest must have a nonblank readable block."
       ],
-      "generation": "Lossy UTF-8, normalize CRLF/CR; mutate block and offset from first eight bytes; check all generated block endpoints.",
+      "generation": "Lossy UTF-8, normalize CRLF/CR; mutate block and offset from first eight bytes; check all generated block endpoints. Compact FZR: descriptors generate exactly 99999/100000/100001 UTF-16 units.",
       "oracles": [
         "Join blocks equals normalized text, UTF-16 lengths and last nonblank block agree.",
         "Manifest acceptance and endpoint bounds match reference geometry.",
-        "Completion matches exact last readable block endpoint; arbitrary coordinate result compared to expected."
+        "Completion matches exact last readable block endpoint; arbitrary coordinate result compared to expected.",
+        "Interior and arbitrary completion coordinates must equal the exact last nonblank endpoint, not merely be valid."
       ],
       "controls": [
         "Blank/CRLF, supplementary Unicode, >400 paragraph seed, invalid UTF-8 replacement input.",
         "Each accepted manifest checks block boundaries, -1 offsets and i32 extremes.",
-        "Independent grouping model for every input; explicit 199/200/201 paragraphs and 99999/100000/100001 UTF-16 units."
+        "Independent grouping model for every input; explicit 199/200/201 paragraphs and 99999/100000/100001 UTF-16 units.",
+        "Three actual UTF-16 boundary descriptors and short final-block seed."
       ],
       "gaps": [
         "Browser parity, tor-reading progress validators and DB revision/entitlement remain outside target.",
         "No browser parser equivalence, tor-reading progress validators or database revision/entitlement checks."
       ],
-      "next": "FUZZ-07: measure source coverage after exact-head controls pass; address remaining target-specific gaps in subsequent FUZZ-09/10/12/13 work.",
+      "next": "Repeat unchanged 25-case calibration and retain exact CI.",
       "harness_evidence": [
         {
           "path": "fuzz/fuzz_targets/reader_manifest.rs",
@@ -160,7 +162,9 @@
             "ReaderVersionManifestV1::from_markdown(&source)",
             "manifest.valid_place(",
             "manifest.is_completed_place(",
-            "i32::from_le_bytes"
+            "i32::from_le_bytes",
+            "data.strip_prefix(b\"FZR:\")",
+            "manifest.is_completed_place(block, length - 1)"
           ]
         },
         {
@@ -185,8 +189,8 @@
       "owner": "tor-contracts",
       "priority": "P0",
       "origin": "Author/import Markdown and stored guest visible-text projection; rendering only after separate authorization.",
-      "seed_count": 8,
-      "corpus_schema": "reader_preview-bytes-v1",
+      "seed_count": 12,
+      "corpus_schema": "reader_preview-bytes-v2",
       "harness": "fuzz/fuzz_targets/reader_preview.rs",
       "production": [
         {
@@ -214,15 +218,17 @@
         "Protected/source length <=50000 Unicode scalar values; safe link <=2048 bytes and restricted URL grammar.",
         "Guest output allowed 10/20/30/50%; <=2000 scalars and <=8000 bytes, strict prefix below full text, grapheme-aware boundaries."
       ],
-      "generation": "Lossy UTF-8 Markdown; protected encoding maps every nonwhitespace scalar to one synthetic private-use glyph; first byte supplies an arbitrary percentage; hand-parse generated HTML.",
+      "generation": "Lossy UTF-8 Markdown; protected encoding maps every nonwhitespace scalar to one synthetic private-use glyph; first byte supplies an arbitrary percentage; hand-parse generated HTML. FZG: compact plain text near the 2000-scalar cap.",
       "oracles": [
         "Balanced restricted HTML tags and attributes; offset within UTF-16 source; no links or plaintext glyphs in protected text.",
-        "Guest prefix bounds, percentage rejection and stored/constructed projection agreement."
+        "Guest prefix bounds, percentage rejection and stored/constructed projection agreement.",
+        "Independent fixed 2000 scalar/8000 byte policy and exact unformatted prefix, not upper bounds copied from production constants."
       ],
       "controls": [
         "Headings, emphasis, links, literal HTML, image syntax, fenced blocks, emoji/combining characters, repeated bracket and invalid byte seeds.",
         "Checks all four allowed percentages whenever projection construction succeeds.",
-        "Positive safe links, negative URL grammar, failing encoder, exact 50000/50001 scalar bounds and plain guest prefix controls."
+        "Positive safe links, negative URL grammar, failing encoder, exact 50000/50001 scalar bounds and plain guest prefix controls.",
+        "Four compact plain-text prefix fixtures around the 50 percent cap including emoji."
       ],
       "gaps": [
         "HTML oracle remains restricted-string based; independent grapheme and full browser semantics still needed.",
@@ -230,7 +236,7 @@
         "No direct independent grapheme/visible-text oracle; 50000-scalar limit unreachable in current smoke.",
         "Stored prefix/digest binding and web response authorization remain separate."
       ],
-      "next": "FUZZ-07: measure source coverage after exact-head controls pass; address remaining target-specific gaps in subsequent FUZZ-09/10/12/13 work.",
+      "next": "Repeat existing preview-cap mutation; browser parity remains runtime evidence.",
       "harness_evidence": [
         {
           "path": "fuzz/fuzz_targets/reader_preview.rs",
@@ -239,7 +245,9 @@
             "render(&source)",
             "render_protected(&source",
             "GuestPrefix::from_source(source)",
-            "excerpt_from_projection("
+            "excerpt_from_projection(",
+            "fn check_plain_prefix(",
+            "data.strip_prefix(b\"FZG:\")"
           ]
         },
         {
