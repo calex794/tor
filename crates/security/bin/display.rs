@@ -83,8 +83,15 @@ fn report_body(w: &mut impl Write, r: &IntelligenceReport) -> io::Result<()> {
         let item = &d.by_asn[key].totals;
         writeln!(
             w,
-            "{}  {}  из них от источников с признаками сканирования {}",
-            key, item.requests, item.scanner_source_requests
+            "{}  {}  IP {}  404 {}  ловушки {}  запросы от источников: сканеры {} / кандидаты {} / много 404 {}",
+            key,
+            item.requests,
+            item.tracked_sources,
+            item.http_404,
+            item.trap_hits,
+            item.scanner_source_requests,
+            item.scanner_candidate_source_requests,
+            item.error_heavy_source_requests
         )?;
     }
     for (network, g) in &d.by_network {
@@ -105,7 +112,11 @@ fn report_body(w: &mut impl Write, r: &IntelligenceReport) -> io::Result<()> {
     }
     writeln!(
         w,
-        "Доля запросов от возможных сканеров {}",
+        "Категории поведения относятся к источникам, не к отдельным атакам."
+    )?;
+    writeln!(
+        w,
+        "Доля запросов от возможных сканеров (без кандидатов) {}",
         d.scanner_source_request_percent
             .map_or_else(|| "—".into(), |x| format!("{x:.2}%"))
     )

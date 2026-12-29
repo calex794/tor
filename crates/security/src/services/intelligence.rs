@@ -22,14 +22,25 @@ pub struct Group {
     pub tracked_sources: u64,
     pub request_percent: Option<f64>,
     pub scanner_source_requests: u64,
+    pub scanner_candidate_source_requests: u64,
+    pub error_heavy_source_requests: u64,
     pub http_404: u64,
     pub trap_hits: u64,
 }
 impl Group {
     fn record(&mut self, evidence: &Evidence, tracked: bool) {
         add(&mut self.requests, evidence.requests);
-        if tracked && evidence.classify() == Activity::Scanner {
-            add(&mut self.scanner_source_requests, evidence.requests);
+        if tracked {
+            match evidence.classify() {
+                Activity::Scanner => add(&mut self.scanner_source_requests, evidence.requests),
+                Activity::ScannerCandidate => {
+                    add(&mut self.scanner_candidate_source_requests, evidence.requests);
+                }
+                Activity::ErrorHeavy => {
+                    add(&mut self.error_heavy_source_requests, evidence.requests);
+                }
+                _ => {}
+            }
         }
         add(&mut self.tracked_sources, u64::from(tracked));
         add(&mut self.http_404, evidence.http_404);
@@ -313,7 +324,7 @@ impl<'a> Intelligence<'a> {
             distinct_sources: (self.untracked == 0).then_some(tracked_sources),
             tracked_sources,
             untracked_source_requests: self.untracked,
-            activity_note: "Source estimates exclude marked monitoring and local peer requests, not all historical internal traffic. Trap repetition is a signal, not proof. Untracked sources are UNKNOWN.",
+            activity_note: "Source estimates exclude marked monitoring and local peer requests, not all historical internal traffic. Behavior policy v2: sparse traps and error-heavy sources are reported separately. Source classifications are signals, not proof or blocking decisions. Untracked sources are UNKNOWN.",
             privacy: "Aggregate only. SECURITY and EDGE totals may overlap.",
         }
     }
@@ -349,10 +360,39 @@ mod tests {
         assert_eq!(out.distinct_sources, Some(2));
         assert_eq!(out.breakdown.by_country[UNKNOWN].requests, 109);
         assert_eq!(out.breakdown.by_activity[&Activity::Scanner].requests, 9);
-        assert_eq!(out.breakdown.by_activity[&Activity::Unknown].requests, 100);
+        assert_eq!(out.breakdown.by_activity[&Activity::ErrorHeavy].requests, 100);
         assert_eq!(out.breakdown.by_network[&Network::Unknown].requests, 109);
         let json = serde_json::to_string(&out).unwrap();
         assert!(!json.contains("192.0.2.1") && !json.contains("2001:db8::1"));
+    }
+
+    #[test]
+    fn distributed_probes_remain_visible_without_promoting_all_errors_to_scans() {
+        let networks = Networks::default();
+        let mut report = Intelligence::new(window(), None, &networks);
+        for n in 1..=15 {
+            report.ingest(&line(&format!("192.0.2.{n}"), "trap"));
+        }
+        for _ in 0..100 {
+            report.ingest(&line("198.51.100.1", "other"));
+        }
+        let healthy = line("198.51.100.2", "reading").replace("status=404", "status=200");
+        for _ in 0..100 {
+            report.ingest(&healthy);
+        }
+        let out = report.finish();
+        let d = &out.breakdown;
+        assert_eq!(out.summary.requests, 215);
+        assert_eq!(d.by_activity[&Activity::ScannerCandidate].requests, 15);
+        assert_eq!(d.by_activity[&Activity::ErrorHeavy].requests, 100);
+        assert_eq!(d.by_activity[&Activity::Unknown].requests, 100);
+        assert_eq!(d.by_country[UNKNOWN].scanner_candidate_source_requests, 15);
+        assert_eq!(d.by_country[UNKNOWN].error_heavy_source_requests, 100);
+        assert_eq!(d.by_country[UNKNOWN].trap_hits, 15);
+        assert_eq!(d.scanner_source_request_percent, Some(0.0));
+        let json = serde_json::to_string(&out).unwrap();
+        assert!(json.contains("SCANNER_CANDIDATE") && json.contains("ERROR_HEAVY"));
+        assert!(!json.contains("192.0.2.") && !json.contains("198.51.100."));
     }
 
     #[test]

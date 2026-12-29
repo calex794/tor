@@ -6,6 +6,10 @@ pub enum Activity {
     Reader,
     Crawler,
     Scanner,
+    #[serde(rename = "SCANNER_CANDIDATE")]
+    ScannerCandidate,
+    #[serde(rename = "ERROR_HEAVY")]
+    ErrorHeavy,
     Automation,
     #[default]
     Unknown,
@@ -36,8 +40,17 @@ impl Evidence {
         let broad_sweep = self.unique_paths.is_some_and(|x| x >= 40)
             && self.peak_rpm.is_some_and(|x| x >= 30)
             && self.http_404 >= self.requests - self.requests / 10;
-        if repeated_traps || broad_sweep {
+        // A smaller number of traps can corroborate an error-heavy sweep.
+        let corroborated_traps = self.requests >= 10
+            && self.probes >= 3
+            && self.http_404 >= self.requests - self.requests / 5;
+        if repeated_traps || broad_sweep || corroborated_traps {
             return Scanner;
+        }
+        // Keep sparse and distributed probe evidence visible without claiming
+        // a verified identity or marking every request as a malicious probe.
+        if self.probes > 0 {
+            return ScannerCandidate;
         }
         match (self.verified_reader, self.verified_crawler) {
             (true, false) => Reader,
@@ -47,6 +60,12 @@ impl Evidence {
                     && self.automation_hints >= self.requests.div_ceil(2) =>
             {
                 Automation
+            }
+            (false, false)
+                if self.requests >= 20
+                    && self.http_404 >= self.requests - self.requests / 5 =>
+            {
+                ErrorHeavy
             }
             _ => Unknown,
         }

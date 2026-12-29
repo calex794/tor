@@ -30,7 +30,7 @@ fn trust_is_independent_of_network_and_errors() {
     for _ in 0..100 {
         data.observe(404, false);
     }
-    assert_eq!(data.classify(), Activity::Unknown);
+    assert_eq!(data.classify(), Activity::ErrorHeavy);
     data.unique_paths = Some(80);
     data.peak_rpm = Some(80);
     assert_eq!(data.classify(), Activity::Scanner);
@@ -51,6 +51,32 @@ fn trust_is_independent_of_network_and_errors() {
     data.observe(404, true);
     assert_eq!(data.requests, u64::MAX);
 }
+#[test]
+fn sparse_and_corroborated_probes_are_separate_from_plain_errors() {
+    let source = |requests, http_404, probes| Evidence {
+        requests,
+        http_404,
+        probes,
+        ..Evidence::default()
+    };
+    assert_eq!(source(1, 1, 1).classify(), Activity::ScannerCandidate);
+    assert_eq!(
+        source(1000, 1, 1).classify(),
+        Activity::ScannerCandidate
+    );
+    assert_eq!(source(10, 8, 3).classify(), Activity::Scanner);
+    assert_eq!(source(10, 7, 3).classify(), Activity::ScannerCandidate);
+    assert_eq!(source(9, 9, 3).classify(), Activity::ScannerCandidate);
+    assert_eq!(source(19, 19, 0).classify(), Activity::Unknown);
+    assert_eq!(source(20, 16, 0).classify(), Activity::ErrorHeavy);
+    assert_eq!(source(20, 15, 0).classify(), Activity::Unknown);
+    assert_eq!(source(329, 3, 0).classify(), Activity::Unknown);
+    assert_eq!(
+        source(u64::MAX, u64::MAX, 0).classify(),
+        Activity::ErrorHeavy
+    );
+}
+
 #[test]
 fn oversized_torn_and_invalid_utf8_records_are_single_failures() {
     let input = [
