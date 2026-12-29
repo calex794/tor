@@ -128,7 +128,7 @@ pub(super) async fn verify_isolated_buyer(
     chapter: i64,
     version: i64,
     csrf: &str,
-) {
+) -> UpgradeBuyer {
     use tor_commerce::{
         domain::money::{
             CheckoutRepository, IdempotencyKey, MoneyMinor, PurchaseCommand, WalletId,
@@ -175,4 +175,129 @@ pub(super) async fn verify_isolated_buyer(
     let grant = decode(response).await;
     assert_eq!(grant["version_id"], version.to_string());
     assert_retry_preserves_evidence(url, buyer, purchase_id, &original);
+    UpgradeBuyer {
+        buyer,
+        cookie,
+        purchase_id,
+        chapter,
+        version,
+        original,
+    }
+}
+
+/// Separate from the main V1 reader, who must keep reading the old text.
+pub(super) struct UpgradeBuyer {
+    buyer: i64,
+    cookie: String,
+    purchase_id: i64,
+    chapter: i64,
+    version: i64,
+    original: (String, String),
+}
+
+impl UpgradeBuyer {
+    async fn submit(
+        &self,
+        app: &Router,
+        session: &str,
+        tokens: (&str, &str),
+        origin: &str,
+        offered: i64,
+    ) -> Response {
+        let form = format!(
+            "csrf_token={}&purchase_id={}&chapter_id={}&previous_version_id={}&offered_version_id={}",
+            tokens.1, self.purchase_id, self.chapter, self.version, offered
+        );
+        let request = Request::builder()
+            .uri("/me/purchases/upgrade")
+            .method("POST")
+            .header(header::ORIGIN, origin)
+            .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+            .header(
+                header::COOKIE,
+                format!("tor-dev-session={session}; tor-dev-csrf={}", tokens.0),
+            )
+            .body(Body::from(form))
+            .unwrap();
+        app.clone().oneshot(request).await.unwrap()
+    }
+
+    pub(super) async fn confirm_new_edition(
+        self,
+        app: &Router,
+        url: &str,
+        csrf: &str,
+        stranger: &str,
+        offered: i64,
+    ) {
+        let list = private_get(app, "/me/purchases", Some(&self.cookie)).await;
+        assert_eq!(list.status(), StatusCode::OK);
+        assert_eq!(list.headers()[header::CACHE_CONTROL], "no-store");
+        assert_eq!(list.headers()[header::REFERRER_POLICY], "same-origin");
+        let page = html_body(list).await;
+        assert!(page.contains("Есть новая версия · редакция 2"));
+        assert!(page.contains("Обновить бесплатно"));
+        assert!(page.contains(&format!(r#"name="offered_version_id" value="{offered}""#)));
+        assert!(!page.contains("New V2, not purchased"));
+        let tokens = (csrf, csrf);
+        assert_eq!(
+            self.submit(app, stranger, tokens, ORIGIN, offered)
+                .await
+                .status(),
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            self.submit(app, &self.cookie, (csrf, "invalid"), ORIGIN, offered)
+                .await
+                .status(),
+            StatusCode::FORBIDDEN
+        );
+        assert_eq!(
+            self.submit(app, &self.cookie, tokens, "https://other.invalid", offered)
+                .await
+                .status(),
+            StatusCode::FORBIDDEN
+        );
+        assert_eq!(
+            self.submit(app, &self.cookie, tokens, ORIGIN, self.version)
+                .await
+                .status(),
+            StatusCode::CONFLICT
+        );
+        let cookie = Some(self.cookie.as_str());
+        let old = post_grant(app, self.chapter, cookie, Some(csrf), ORIGIN, "{}").await;
+        assert_eq!(decode(old).await["version_id"], self.version.to_string());
+        let (one, two) = tokio::join!(
+            self.submit(app, &self.cookie, tokens, ORIGIN, offered),
+            self.submit(app, &self.cookie, tokens, ORIGIN, offered)
+        );
+        let (ok, stale) = if one.status() == StatusCode::SEE_OTHER {
+            (one, two)
+        } else {
+            (two, one)
+        };
+        assert_eq!(ok.status(), StatusCode::SEE_OTHER);
+        assert_eq!(
+            ok.headers()[header::LOCATION],
+            format!(
+                "/read/paid/{}?purchase_id={}",
+                self.chapter, self.purchase_id
+            )
+        );
+        assert_eq!(stale.status(), StatusCode::CONFLICT);
+        assert!(html_body(stale).await.contains("Глава не обновлена"));
+        let updated_list = private_get(app, "/me/purchases", Some(&self.cookie)).await;
+        let refreshed = html_body(updated_list).await;
+        assert!(refreshed.contains("Редакция 2"));
+        assert!(!refreshed.contains("/me/purchases/upgrade"));
+        let grant = post_grant(app, self.chapter, cookie, Some(csrf), ORIGIN, "{}").await;
+        assert_eq!(grant.status(), StatusCode::OK);
+        assert_eq!(decode(grant).await["version_id"], offered.to_string());
+        assert_retry_preserves_evidence(url, self.buyer, self.purchase_id, &self.original);
+        let facts = pg(url, &format!(
+            "SELECT count(*),min(version_id) FROM chapter_purchase_facts WHERE user_id={} AND chapter_id={}",
+            self.buyer, self.chapter
+        ));
+        assert_eq!(facts, format!("1|{}", self.version));
+    }
 }

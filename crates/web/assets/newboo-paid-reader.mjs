@@ -870,6 +870,20 @@ export async function startPaidReader(root) {
   requireValue(stored.chapter_id === chapter && stored.version_id === versionId &&
     Number.isSafeInteger(stored.revision) && stored.revision >= 0);
   revision = stored.revision;
+  // Do not render protected text, load images, install progress/comment
+  // handlers or start FLOW until the final access check has succeeded.
+  // A denial, network error or unavailable server must all fail closed.
+  const finishUrl = "/api/v1/me/progress/purchased/complete";
+  const capability = await api(finishUrl + "?" + lookup.toString()).catch(() => null);
+  if (!capability || typeof capability.available !== "boolean" ||
+      typeof capability.completed !== "boolean") {
+    article.replaceChildren();
+    resume.replaceChildren();
+    completion.replaceChildren();
+    completion.hidden = true;
+    status.textContent = "Не удалось открыть главу. Проверьте доступ и повторите попытку.";
+    return;
+  }
   const showPrivateImage = privateImageLoader(
     root, chapter, versionId, purchase, csrf, s3Origin
   );
@@ -959,21 +973,6 @@ export async function startPaidReader(root) {
   resume.textContent = "";
   // A bookmark or download is not proof of completion. Only this separate,
   // user-initiated action may request a C completion from a G-sealed anchor.
-  const finishUrl = "/api/v1/me/progress/purchased/complete";
-  const capability = await api(finishUrl + "?" + lookup.toString()).catch(() => null);
-  if (!capability) {
-    // Restore the fail-closed boundary: a late permission denial must not
-    // retain protected text, submit progress or mint a reading offer.
-    progressBlocked = true;
-    queued = null;
-    stopTracking();
-    bookmark.remove();
-    article.replaceChildren();
-    resume.replaceChildren();
-    completion.replaceChildren();
-    status.textContent = "Не удалось открыть главу. Проверьте доступ и повторите попытку.";
-    return;
-  }
   completion.hidden = false;
   if (capability.completed) {
     completion.textContent = "Глава уже отмечена прочитанной.";

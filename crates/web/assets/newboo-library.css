@@ -66,6 +66,12 @@
 .library-v2.paid-library .paid-library__item,
 .library-v2.paid-library .paid-library__unavailable { min-width: 0; overflow-wrap: anywhere; }
 .library-v2.paid-library .button { min-height: 44px; max-width: 100%; }
+.library-v2 .paid-library__update { margin-top: 6px; font-size: 14px; line-height: 1.5; }
+.library-v2 .paid-library__update summary {
+  padding-block: 12px; color: var(--primary-color); font-weight: 650; cursor: pointer;
+}
+.library-v2 .paid-library__update p { margin: 0 0 10px; color: var(--text-muted); }
+.library-v2 .paid-library__update .button { white-space: normal; }
 .auth-card.reader-access-page { overflow-wrap: anywhere; line-height: 1.5; }
 .reader-access-page .purchase-amount {
   display: flex; align-items: center; justify-content: space-between;

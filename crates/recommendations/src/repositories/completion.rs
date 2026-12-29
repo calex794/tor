@@ -28,8 +28,8 @@ impl PgRanking {
                        AND e.payload->>'authority'='C-verified-purchased-position'
                        AND e.payload->>'purchase_id'=c.purchase_id::text
                        AND EXISTS (
-                           SELECT 1 FROM chapter_purchase_facts AS purchase
-                           WHERE purchase.id=c.purchase_id
+                           SELECT 1 FROM chapter_purchase_editions AS purchase
+                           WHERE purchase.purchase_id=c.purchase_id
                              AND purchase.user_id=c.user_id
                              AND purchase.chapter_id=c.chapter_id
                              AND purchase.version_id=c.first_version_id
@@ -86,8 +86,8 @@ impl PgRanking {
                        AND e.payload->>'authority'='C-verified-purchased-position'
                        AND e.payload->>'purchase_id'=c.purchase_id::text
                        AND EXISTS (
-                           SELECT 1 FROM chapter_purchase_facts AS purchase
-                           WHERE purchase.id=c.purchase_id
+                           SELECT 1 FROM chapter_purchase_editions AS purchase
+                           WHERE purchase.purchase_id=c.purchase_id
                              AND purchase.user_id=c.user_id
                              AND purchase.chapter_id=c.chapter_id
                              AND purchase.version_id=c.first_version_id

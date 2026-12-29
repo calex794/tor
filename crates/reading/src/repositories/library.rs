@@ -208,9 +208,9 @@ impl PgLibrary {
                     (b.lifecycle_status='pending_deletion') AS pending_deletion, \
                     (b.lifecycle_status='ordinary_deleted') AS ordinary_deleted \
              FROM library_purchased_chapters AS l \
-             JOIN chapter_purchase_facts AS p \
+             JOIN tor_reader_purchases AS p \
                ON p.id=l.purchase_id AND p.user_id=l.user_id \
-              AND p.chapter_id=l.chapter_id AND p.version_id=l.active_version_id \
+              AND p.chapter_id=l.chapter_id AND p.original_version_id=l.active_version_id \
              JOIN chapters AS c ON c.id=l.chapter_id \
              JOIN books AS b ON b.id=c.book_id \
              JOIN users AS viewer ON viewer.id=l.user_id AND viewer.account_state='active' \
@@ -417,9 +417,9 @@ impl PgLibrary {
                ON free_version.chapter_id=f.chapter_id AND free_version.id=f.version_id \
              LEFT JOIN library_purchased_chapters l \
                ON l.user_id=$1 AND l.chapter_id=c.id \
-             LEFT JOIN chapter_purchase_facts paid \
+             LEFT JOIN tor_reader_purchases paid \
                ON paid.id=l.purchase_id AND paid.user_id=l.user_id \
-              AND paid.chapter_id=l.chapter_id AND paid.version_id=l.active_version_id \
+              AND paid.chapter_id=l.chapter_id AND paid.original_version_id=l.active_version_id \
               AND tor_purchase_version_readable($1,paid.id,paid.chapter_id,paid.version_id) \
              LEFT JOIN chapter_versions paid_version \
                ON paid_version.chapter_id=paid.chapter_id AND paid_version.id=paid.version_id \
