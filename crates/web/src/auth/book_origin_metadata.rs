@@ -435,7 +435,11 @@ pub(super) async fn index(
         Ok(None) => return deny(StatusCode::NOT_FOUND),
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
     };
-    let links = match state.authoring.manageable_book_source_links(actor, id).await {
+    let links = match state
+        .authoring
+        .manageable_book_source_links(actor, id)
+        .await
+    {
         Ok(Some(links)) => links,
         Ok(None) => return deny(StatusCode::NOT_FOUND),
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
@@ -573,9 +577,7 @@ mod tests {
         assert!(enabled.contains(r#"action="/me/books/42/cover""#));
         assert!(enabled.contains(r#"for="cover-file""#));
         assert!(!html.contains("data-cover-picker-input"));
-        assert!(
-            enabled.find("id=\"bp-main\"").unwrap() < enabled.find("id=\"bp-cover\"").unwrap()
-        );
+        assert!(enabled.find("id=\"bp-main\"").unwrap() < enabled.find("id=\"bp-cover\"").unwrap());
         assert!(
             enabled.find("id=\"bp-cover\"").unwrap() < enabled.find("id=\"bp-origin\"").unwrap()
         );

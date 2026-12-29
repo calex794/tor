@@ -24,10 +24,7 @@ pub(crate) fn validate_input(bytes: &[u8], declared_content_type: &str) -> Resul
 
 /// Remove only known, nonessential metadata before any image decoder sees it.
 /// The same structural, MIME, size, dimension and animation checks still run.
-pub(crate) fn strip_import_metadata(
-    bytes: &[u8],
-    mime: &str,
-) -> Result<Option<Vec<u8>>, Error> {
+pub(crate) fn strip_cover_metadata(bytes: &[u8], mime: &str) -> Result<Option<Vec<u8>>, Error> {
     let mut strip = MetadataStripper::default();
     check_input(bytes, mime, Some(&mut strip))?;
     strip.finish(bytes)
@@ -56,8 +53,7 @@ impl MetadataStripper {
             if let Some(offset) = self.webp_flags {
                 self.output[offset] &= !self.webp_mask;
             }
-            let size = u32::try_from(self.output.len() - 8)
-                .map_err(|_| Error::InvalidContainer)?;
+            let size = u32::try_from(self.output.len() - 8).map_err(|_| Error::InvalidContainer)?;
             self.output[4..8].copy_from_slice(&size.to_le_bytes());
         }
         Ok(Some(self.output))
@@ -158,7 +154,10 @@ fn check_png(bytes: &[u8], mut strip: Option<&mut MetadataStripper>) -> Result<(
         if matches!(kind, b"acTL" | b"fcTL" | b"fdAT") {
             return Err(Error::AnimationForbidden);
         }
-        if matches!(kind, b"eXIf" | b"iCCP" | b"tEXt" | b"iTXt" | b"zTXt" | b"tIME") {
+        if matches!(
+            kind,
+            b"eXIf" | b"iCCP" | b"tEXt" | b"iTXt" | b"zTXt" | b"tIME"
+        ) {
             discard_metadata(&mut strip, bytes, offset, end)?;
             offset = end;
             continue;

@@ -198,15 +198,27 @@ pub(super) async fn upload_and_show(
         .status(),
         StatusCode::FORBIDDEN
     );
-    assert_eq!(
-        send(
-            app,
-            upload_request(&path, csrf, cookies, ORIGIN, "image/png", b"<svg>bad</svg>")
-        )
-        .await
-        .status(),
-        StatusCode::UNSUPPORTED_MEDIA_TYPE
-    );
+    let rejected = send(
+        app,
+        upload_request(&path, csrf, cookies, ORIGIN, "image/png", b"<svg>bad</svg>"),
+    )
+    .await;
+    assert_eq!(rejected.status(), StatusCode::SEE_OTHER);
+    let error_url = format!("/me/books/{book_id}/settings?cover_error=invalid-image#bp-cover");
+    assert_eq!(rejected.headers()[header::LOCATION], error_url);
+    let error_page = send(
+        app,
+        request(
+            "GET",
+            error_url.split('#').next().unwrap(),
+            "",
+            cookies,
+            ORIGIN,
+        ),
+    )
+    .await;
+    assert_eq!(error_page.status(), StatusCode::OK);
+    assert!(body_of(error_page).await.contains("Не удалось обработать обложку."));
     // The non-owner cannot alter a seeded book, even with their own valid session.
     let denied = "/me/books/901/cover";
     assert_eq!(
@@ -227,9 +239,16 @@ pub(super) async fn upload_and_show(
         .status(),
         StatusCode::NOT_FOUND
     );
+    // Ordinary metadata must not prevent a real owner upload from reaching
+    // the existing worker and independent moderation flow.
+    let mut tagged = source[..source.len() - 12].to_vec();
+    tagged.extend_from_slice(&[0, 0, 0, 0]);
+    tagged.extend_from_slice(b"eXIf");
+    tagged.extend_from_slice(&[0, 0, 0, 0]);
+    tagged.extend_from_slice(&source[source.len() - 12..]);
     let posted = send(
         app,
-        upload_request(&path, csrf, cookies, ORIGIN, "image/png", &source),
+        upload_request(&path, csrf, cookies, ORIGIN, "image/png", &tagged),
     )
     .await;
     assert_eq!(posted.status(), StatusCode::SEE_OTHER);
@@ -238,6 +257,9 @@ pub(super) async fn upload_and_show(
         format!("/me/books/{book_id}/settings#bp-cover")
     );
     assert_eq!(posted.headers()[header::CACHE_CONTROL], "no-store");
+    assert!(store.objects.lock().unwrap().iter().any(|(key, value)| {
+        key.starts_with(&format!("staging/covers/sources/{book_id}/")) && value == &source
+    }));
     let settings = send(
         app,
         request(

@@ -432,7 +432,10 @@ fn router_inner(
             "/me/books/{id}/settings/sources",
             get(book_sources::edit).post(book_sources::save),
         )
-        .route("/me/books/{id}/settings/covers", get(book_origin_metadata::index))
+        .route(
+            "/me/books/{id}/settings/covers",
+            get(book_origin_metadata::index),
+        )
         .route("/read/{id}", get(private_reader::page))
         .route("/read/{id}/place", post(save_place))
         .route("/read/{id}/complete", post(complete_chapter::complete))

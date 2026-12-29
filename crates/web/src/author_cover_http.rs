@@ -22,8 +22,7 @@ use tor_ingest::{
     services::{
         cover_jobs::CoverObjectStore,
         image_pipeline::{
-            prepare_imported_cover, validate_cover_source, LEGACY_RECIPE_VERSION, MAX_SOURCE_BYTES,
-            RECIPE_VERSION,
+            prepare_cover_source, LEGACY_RECIPE_VERSION, MAX_SOURCE_BYTES, RECIPE_VERSION,
         },
     },
 };
@@ -146,11 +145,11 @@ async fn upload_cover(
                     Some("image/jpeg") => "image/jpeg",
                     Some("image/png") => "image/png",
                     Some("image/webp") => "image/webp",
-                    _ => return deny(StatusCode::UNSUPPORTED_MEDIA_TYPE),
+                    _ => return cover::upload_failure(id, StatusCode::UNSUPPORTED_MEDIA_TYPE),
                 };
                 let bytes = match field.bytes().await {
                     Ok(value) if !value.is_empty() && value.len() <= MAX_SOURCE_BYTES => value,
-                    _ => return deny(StatusCode::PAYLOAD_TOO_LARGE),
+                    _ => return cover::upload_failure(id, StatusCode::PAYLOAD_TOO_LARGE),
                 };
                 source = Some((mime, bytes));
             }
@@ -182,24 +181,21 @@ async fn upload_cover(
         }
         _ => return deny(StatusCode::BAD_REQUEST),
     };
-    // Strip ordinary imported metadata, then require the existing native
-    // validator. Manual uploads retain their strict original contract.
+    // Both input paths discard ordinary metadata before strict validation.
+    // The existing worker and moderation queue receive only validated bytes.
     let validated = tokio::task::spawn_blocking(move || {
-        if imported {
-            prepare_imported_cover(&bytes, mime).map(|cleaned| cleaned.map_or(bytes, Bytes::from))
-        } else {
-            validate_cover_source(&bytes, mime).map(|()| bytes)
-        }
+        prepare_cover_source(&bytes, mime).map(|cleaned| cleaned.map_or(bytes, Bytes::from))
     })
     .await;
     let bytes = match validated {
         Ok(Ok(bytes)) => bytes,
         failure => {
-            if imported {
-                tracing::warn!(book_id = id, result = ?failure, "Rulate image failed native cover validation");
-                return cover::import_failure(id, StatusCode::UNSUPPORTED_MEDIA_TYPE);
-            }
-            return deny(StatusCode::UNSUPPORTED_MEDIA_TYPE);
+            tracing::warn!(book_id = id, imported, result = ?failure, "Book image failed native cover validation");
+            return if imported {
+                cover::import_failure(id, StatusCode::UNSUPPORTED_MEDIA_TYPE)
+            } else {
+                cover::upload_failure(id, StatusCode::UNSUPPORTED_MEDIA_TYPE)
+            };
         }
     };
     let Ok(source_bytes) = i64::try_from(bytes.len()) else {

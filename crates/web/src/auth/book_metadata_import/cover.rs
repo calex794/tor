@@ -48,9 +48,18 @@ async fn saved_sources(
 #[derive(Deserialize, Default)]
 pub(in crate::auth) struct ImportFeedback {
     rulate_error: Option<String>,
+    cover_error: Option<String>,
 }
 
 impl ImportFeedback {
+    fn upload_message(&self) -> &'static str {
+        match self.cover_error.as_deref() {
+            Some("invalid-image") => "Не удалось обработать обложку. Выберите обычный JPG, PNG или WebP до 8 МиБ, без анимации, размером до 5000 пикселей по каждой стороне.",
+            Some("too-large") => "Обложка пуста или превышает допустимый размер 8 МиБ.",
+            _ => "",
+        }
+    }
+
     fn message(&self) -> Option<&'static str> {
         let message = match self.rulate_error.as_deref() {
             Some("unavailable") => "Не удалось скачать страницу или изображение с Rulate. Попробуйте позже или выберите файл вручную.",
@@ -76,6 +85,20 @@ pub(crate) fn import_failure(id: i64, status: StatusCode) -> Response {
     crate::auth_cookies::private_response(
         Redirect::to(&format!(
             "/me/books/{id}/settings?rulate_error={code}#bp-cover"
+        )),
+        &[],
+    )
+}
+
+pub(crate) fn upload_failure(id: i64, status: StatusCode) -> Response {
+    let code = if status == StatusCode::PAYLOAD_TOO_LARGE {
+        "too-large"
+    } else {
+        "invalid-image"
+    };
+    crate::auth_cookies::private_response(
+        Redirect::to(&format!(
+            "/me/books/{id}/settings?cover_error={code}#bp-cover"
         )),
         &[],
     )
@@ -130,8 +153,11 @@ pub(in crate::auth) async fn owner_panel(
     } else {
         String::new()
     };
-    Ok(crate::author_chapter_pages::cover_form(book, csrf, latest.as_deref(), current)
-        .replace("<!--RULATE_COVER_IMPORT-->", &content))
+    Ok(
+        crate::author_chapter_pages::cover_form(book, csrf, latest.as_deref(), current)
+            .replace("<!--COVER_ERROR-->", feedback.upload_message())
+            .replace("<!--RULATE_COVER_IMPORT-->", &content),
+    )
 }
 
 /// Called only after the native upload handler's owner/session/CSRF checks.
@@ -215,6 +241,7 @@ mod tests {
             &sources,
             &ImportFeedback {
                 rulate_error: Some("unavailable".into()),
+                ..ImportFeedback::default()
             },
         );
         assert!(failed.contains(r#"class="rulate-cover-feedback" role="alert""#));
@@ -225,6 +252,7 @@ mod tests {
             &sources,
             &ImportFeedback {
                 rulate_error: Some("<script>bad</script>".into()),
+                ..ImportFeedback::default()
             },
         );
         assert!(!unknown.contains("<script>"));

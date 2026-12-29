@@ -2,9 +2,9 @@
 use image::{DynamicImage, ImageFormat, Rgb, RgbImage, Rgba, RgbaImage};
 use std::io::Cursor;
 use tor_ingest::services::image_pipeline::{
-    prepare_imported_cover, process_cover, process_cover_with_recipe, validate_cover_source,
-    ImagePipelineError as Error, COVER_CARD, COVER_MAIN,
-    LEGACY_RECIPE_VERSION, MAX_SOURCE_BYTES, RECIPE_VERSION,
+    prepare_cover_source, process_cover, process_cover_with_recipe, validate_cover_source,
+    ImagePipelineError as Error, COVER_CARD, COVER_MAIN, LEGACY_RECIPE_VERSION, MAX_SOURCE_BYTES,
+    RECIPE_VERSION,
 };
 
 fn encode(image: &DynamicImage, format: ImageFormat) -> Vec<u8> {
@@ -232,18 +232,18 @@ fn imported_jpeg_discards_metadata_without_reencoding() {
         validate_cover_source(&tagged, "image/jpeg"),
         Err(Error::MetadataForbidden)
     );
-    let cleaned = prepare_imported_cover(&tagged, "image/jpeg")
+    let cleaned = prepare_cover_source(&tagged, "image/jpeg")
         .unwrap()
         .unwrap();
     assert_eq!(cleaned, jpeg);
-    assert_eq!(prepare_imported_cover(&cleaned, "image/jpeg").unwrap(), None);
+    assert_eq!(prepare_cover_source(&cleaned, "image/jpeg").unwrap(), None);
     assert_eq!(
-        prepare_imported_cover(&tagged, "image/png"),
+        prepare_cover_source(&tagged, "image/png"),
         Err(Error::ContentTypeMismatch)
     );
     tagged.push(0);
     assert_eq!(
-        prepare_imported_cover(&tagged, "image/jpeg"),
+        prepare_cover_source(&tagged, "image/jpeg"),
         Err(Error::TrailingData)
     );
 }
@@ -263,7 +263,7 @@ fn imported_png_discards_metadata_but_not_animation_or_trailing_bytes() {
         Err(Error::MetadataForbidden)
     );
     assert_eq!(
-        prepare_imported_cover(&tagged, "image/png").unwrap(),
+        prepare_cover_source(&tagged, "image/png").unwrap(),
         Some(png.clone())
     );
     let mut animated = before_iend;
@@ -272,12 +272,12 @@ fn imported_png_discards_metadata_but_not_animation_or_trailing_bytes() {
     animated.extend_from_slice(&[0, 0, 0, 0]);
     animated.extend_from_slice(&png[png.len() - 12..]);
     assert_eq!(
-        prepare_imported_cover(&animated, "image/png"),
+        prepare_cover_source(&animated, "image/png"),
         Err(Error::AnimationForbidden)
     );
     tagged.push(0);
     assert_eq!(
-        prepare_imported_cover(&tagged, "image/png"),
+        prepare_cover_source(&tagged, "image/png"),
         Err(Error::TrailingData)
     );
 }
@@ -304,7 +304,7 @@ fn imported_webp_discards_exif_and_clears_only_its_feature_flag() {
         validate_cover_source(&tagged, "image/webp"),
         Err(Error::MetadataForbidden)
     );
-    let cleaned = prepare_imported_cover(&tagged, "image/webp")
+    let cleaned = prepare_cover_source(&tagged, "image/webp")
         .unwrap()
         .unwrap();
     assert_eq!(cleaned[20] & 0x08, 0);
@@ -320,7 +320,7 @@ fn imported_webp_discards_exif_and_clears_only_its_feature_flag() {
     let size = (tagged.len() - 8) as u32;
     tagged[4..8].copy_from_slice(&size.to_le_bytes());
     assert_eq!(
-        prepare_imported_cover(&tagged, "image/webp"),
+        prepare_cover_source(&tagged, "image/webp"),
         Err(Error::AnimationForbidden)
     );
 }
