@@ -164,6 +164,19 @@ http {{
                 status, headers, body = request(port, url, method, accept)
                 assert status == 502 and "text/plain" in headers["content-type"], (url, status, headers)
                 assert b"service temporarily unavailable" in body
+            # A real document navigation to a private page is not a game
+            # and not a bare browser error. API and background requests stay plain.
+            document = {"Accept": "text/html", "Sec-Fetch-Dest": "document"}
+            for url, method in (("/me", "GET"), ("/odmen", "GET"), ("/login", "POST")):
+                status, headers, body = request(port, url, method=method, headers=document)
+                assert status == 502 and "text/html" in headers["content-type"]
+                assert headers["cache-control"] == "no-store"
+                assert headers["x-robots-tag"] == "noindex, nofollow"
+                assert b'class="edge-error-card"' in body and b">502</p>" in body
+                assert b'id="board"' not in body
+            for url in ("/api/v1/books", "/support/messages", "/layers/42/cover/main.webp"):
+                status, headers, body = request(port, url, headers=document)
+                assert status == 502 and "text/plain" in headers["content-type"]
             for asset in ("index.html", "plain.txt", "missing", "../config.json"):
                 if asset.startswith(".."):
                     continue  # Not within the reserved prefix after URI normalization.
