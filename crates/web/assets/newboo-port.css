@@ -1822,7 +1822,8 @@ img.home-spotlight-card__cover {
 .tor-public-surface .tor-public-book__link:hover .tor-public-book__title { color: var(--primary-color); }
 .tor-collection-manage form { max-width: 660px; }
 .tor-personal .tor-personal-form { max-width: 760px; }
-.tor-personal-reader .tor-public-panel { max-width: 860px; margin-inline: auto; border: 0; box-shadow: none; padding: 12px 0; }
+.tor-personal-reader > .container.reader-width { width: var(--tor-shell-width); }
+.tor-personal-reader .tor-public-panel { max-width: 860px; margin-inline: auto; border: 0; box-shadow: none; }
 @media (max-width: 760px) {
   .tor-collection-index .collection-create .tor-collection-create-form { grid-template-columns: minmax(0,1fr); align-items: stretch; }
   .tor-collection-create-form > button { justify-self: start; }

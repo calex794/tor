@@ -24,18 +24,20 @@ pub(super) async fn author_page(State(s): State<ShareState>, headers: HeaderMap)
     };
     let (csrf, cookies) = s.cookies.csrf_for_page(&headers);
     let mut body = String::from(
-        r#"<h1>Обжалование скрытых комментариев</h1>
-        <p>Доступны только ваши комментарии к книгам, скрытые решением модератора сайта или администратора.
-        Апелляцию рассматривает администратор, не принимавший исходное решение. Подача не восстанавливает комментарий автоматически.</p>
-        <p><a href="/me/paid-comment-appeals">Апелляции по комментариям купленных глав</a> · <a href="/me/free-comment-appeals">Апелляции по бесплатным главам</a></p>"#,
+        r#"<header class="ui-page-header"><div class="ui-page-header__content"><h1 class="ui-page-header__title">Обжалование скрытых комментариев</h1><p class="ui-page-header__text">Доступны только ваши комментарии к книгам, скрытые решением модератора сайта или администратора.
+        Апелляцию рассматривает администратор, не принимавший исходное решение. Подача не восстанавливает комментарий автоматически.</p></div></header>
+        "#,
     );
+    body.push_str(&super::appeal_markup::author_tabs(AppealTarget::Book));
     if rows.is_empty() {
-        body.push_str("<p>Таких решений по вашим комментариям нет.</p>");
+        body.push_str(
+            "<p class=\"review-queue__empty\">Таких решений по вашим комментариям нет.</p>",
+        );
     }
     for item in rows {
         write!(
             body,
-            "<article class=\"me-now-card\"><h2>Комментарий #{}</h2><p>Книга #{} · решение #{}</p>",
+            "<article class=\"me-now-card review-queue__record\"><h2>Комментарий #{}</h2><p>Книга #{} · решение #{}</p>",
             item.comment_id, item.book_id, item.hide_event_id
         )
         .expect("bounded appeal history markup");
@@ -48,7 +50,8 @@ pub(super) async fn author_page(State(s): State<ShareState>, headers: HeaderMap)
         ));
         body.push_str("</article>");
     }
-    let content = crate::pages::account_workspace("/me/comment-appeals", &csrf, "", &body);
+    let content =
+        crate::pages::account_workspace("/me/comment-appeals", &csrf, "review-queue", &body);
     page("Апелляции по комментариям", &content, &cookies)
 }
 
@@ -85,19 +88,17 @@ pub(super) async fn queue(State(s): State<ShareState>, headers: HeaderMap) -> Re
     };
     let (csrf, cookies) = s.cookies.csrf_for_page(&headers);
     let mut body = String::from(
-        r#"<h1>Апелляции по скрытым комментариям книг</h1>
-        <p>Только администратор. Сотрудник, скрывший комментарий, не вправе пересматривать своё решение.
-        Восстановление — отдельное явное решение, не следствие подачи обращения.</p>
-        <p><a href="/odmen/book-reports">К очереди жалоб</a></p>
-        <p><a href="/odmen/paid-comment-appeals">Апелляции по купленным главам</a></p>"#,
+        r#"<header class="ui-page-header"><div class="ui-page-header__content"><h1 class="ui-page-header__title">Апелляции по скрытым комментариям книг</h1><p class="ui-page-header__text">Только администратор. Сотрудник, скрывший комментарий, не вправе пересматривать своё решение.
+        Восстановление — отдельное явное решение, не следствие подачи обращения.</p></div></header>
+        <nav class="review-queue__nav" aria-label="Связанные разделы"><a class="ui-button ui-button--ghost" href="/odmen/book-reports">К очереди жалоб</a><a class="ui-button ui-button--ghost" href="/odmen/paid-comment-appeals">Апелляции по купленным главам</a></nav>"#,
     );
     if rows.is_empty() {
-        body.push_str("<p>Ожидающих апелляций нет.</p>");
+        body.push_str("<p class=\"review-queue__empty\">Ожидающих апелляций нет.</p>");
     }
     for item in rows {
         write!(
             body,
-            r#"<article class="me-now-card"><h2>Апелляция #{}</h2>
+            r#"<article class="me-now-card review-queue__record"><h2>Апелляция #{}</h2>
             <p>Книга #{} · комментарий #{} · исходное решение #{}
             · автор #{} · скрыл сотрудник #{}</p>
             <p>Обоснование: {}</p>

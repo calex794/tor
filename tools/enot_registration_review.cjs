@@ -43,6 +43,17 @@ async function verifyCreationPermission(owner, admin, book, viewport) {
   assert.equal((await admin.goto(lookup)).status(), 200);
   const grant = admin.getByLabel('Разрешить создание книг', { exact: true });
   assert.equal(await grant.count(), 1);
+  assert.ok(await grant.evaluate(input => {
+    const row = input.closest('label.ui-check-row');
+    const caption = row?.querySelector('span');
+    if (!caption) return false;
+    const rect = input.getBoundingClientRect(), label = caption.getBoundingClientRect();
+    const box = row.getBoundingClientRect();
+    return box.height >= 44 && rect.width >= 16 && rect.width <= 22 &&
+      rect.height >= 16 && rect.height <= 22 && rect.right + 4 <= label.left &&
+      label.right <= box.right + 1 &&
+      Math.abs((rect.top + rect.bottom) - (label.top + label.bottom)) <= 4;
+  }), 'permission checkbox must sit beside its caption');
   assert.equal(await grant.isChecked(), true);
   assert.equal((await owner.request.get(lookup)).status(), 403);
   const filename = 'book-creation-permission-' + viewport + '.png';

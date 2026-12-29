@@ -495,12 +495,12 @@ pub(super) async fn history(
             r#"<section class="admin-record"><h2>Снять действующую обложку</h2>
              <p>Книга останется опубликованной, на сайте появится заглушка.
              Старые публичные копии передаются отдельной системе очистки.</p>
-             <form method="post" action="/moderation/books/{book_id}/cover-withdraw" class="admin-form">
+             <form method="post" action="/moderation/books/{book_id}/cover-withdraw" class="admin-form moderation-cover-withdraw">
              <input type="hidden" name="csrf_token" value="{}">
              <input type="hidden" name="expected_slot_revision" value="{revision}">
              <label for="cover-withdraw-reason">Причина снятия (обязательна)</label>
              <textarea class="ui-textarea" id="cover-withdraw-reason" name="reason" maxlength="2000" required></textarea>
-             <label><input type="checkbox" name="confirmed" value="yes" required> Подтверждаю снятие действующей обложки</label>
+             <label class="moderation-control__confirm"><input type="checkbox" name="confirmed" value="yes" required><span>Подтверждаю снятие действующей обложки</span></label>
              <button class="ui-button ui-button--ghost" type="submit">Снять действующую обложку</button></form></section>"#,
             pages::escape_html(&csrf)
         ),

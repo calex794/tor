@@ -252,23 +252,23 @@ async fn invite(
         return team_error(error);
     }
     let link = format!("/me/teams/invites/{token}");
-    page(
-        "Приглашение",
-        &crate::pages::account_workspace(
-            "/me/teams",
-            form.csrf_token.as_deref().unwrap_or(""),
-            "author-workspace team-workspace",
-            &format!(
-                "<h1>Приглашение создано</h1>\
-         <p>Передайте ссылку адресату. Она действует семь дней и не даёт прав на книги.</p>\
-         <p><a href=\"{}\">Ссылка приглашения</a></p>\
-         <p><a href=\"/me/teams/{}\">Вернуться к команде</a></p>",
-                escape_html(&link),
-                team_id
-            ),
-        ),
-        &[],
-    )
+    let content = format!(
+        r#"<section class="book-section-card" aria-labelledby="team-invite-title">
+        <h1 class="ui-page-header__title" id="team-invite-title">Приглашение создано</h1>
+        <p>Передайте ссылку адресату. Она действует семь дней и не даёт прав на книги.</p>
+        <div class="ui-form-actions">
+        <a class="ui-button ui-button--primary" rel="noreferrer" href="{}">Ссылка приглашения</a>
+        <a class="ui-button ui-button--ghost" href="/me/teams/{team_id}">Вернуться к команде</a>
+        </div></section>"#,
+        escape_html(&link),
+    );
+    let workspace = crate::pages::account_workspace(
+        "/me/teams",
+        form.csrf_token.as_deref().unwrap_or(""),
+        "author-workspace team-workspace",
+        &content,
+    );
+    crate::header_nav::with_verified_header(|| page("Приглашение", &workspace, &[]))
 }
 
 async fn invite_page(

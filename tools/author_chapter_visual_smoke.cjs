@@ -771,8 +771,11 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       await page.getByRole('link', { name: 'Аннотация книги', exact: true }).click();
       assert(await page.getByLabel('Аннотация (до 4000 символов)').inputValue() === description,
         viewport + ': description did not survive save and reload');
-      await page.getByRole('link', { name: 'Все настройки книги', exact: true }).click();
-      await page.waitForURL(base + '/me/books/' + bookId + '/settings');
+      const propertiesLink = page.getByRole('link', { name: 'Свойства книги', exact: true });
+      assert(await propertiesLink.getAttribute('href') === '/me/books/' + bookId + '/settings',
+        viewport + ': description editor must link back to this book');
+      await propertiesLink.click();
+      await page.waitForURL(bookSettings);
       // This actor owns the Book. Chapter controls remain owner-only.
       await page.goto(base + '/me/books/' + bookId);
       await page.getByRole('link', { name: 'Добавить главу' }).click();

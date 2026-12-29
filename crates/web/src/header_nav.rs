@@ -336,6 +336,19 @@ async fn with_visitor(
     response
 }
 
+/// Only after handler authorization. Keep an existing session-aware header,
+/// otherwise use a neutral menu just for this render (no roles or new CSRF).
+pub(crate) fn with_verified_header<T>(render: impl FnOnce() -> T) -> T {
+    if VISITOR.try_with(|v| v.authenticated).unwrap_or(false) {
+        return render();
+    }
+    let visitor = Visitor {
+        authenticated: true,
+        ..Visitor::default()
+    };
+    VISITOR.sync_scope(visitor, render)
+}
+
 /// Public/demo renders have no verified session context and always show guest links.
 pub(crate) fn render(html: String) -> String {
     let visitor = VISITOR.try_with(Clone::clone).unwrap_or_default();

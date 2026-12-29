@@ -47,6 +47,10 @@ async function main(){
         assert.equal(response.status(),200);
         assert.equal(page.url(),origin+routePath);
         await assertSharedStyles(page);
+        assert.equal(await page.locator('.site-header a[href="/login"]').count(),0);
+        assert.equal(await page.locator('.site-header .site-account-menu__trigger').count(),1);
+        assert.equal(await page.locator('.site-header input[name=csrf_token]').count(),0);
+        assert.equal(await page.locator('.admin-shell__content .book-section-card h1').count(),1);
         if(index===0)assert.equal(await page.locator('input[name=challenge]').count(),1);
         else assert.equal(await page.getByText('SMTP принял письмо',{exact:false}).first().isVisible(),true);
         for(const [kind,width,height] of [['desktop',1440,900],['mobile',390,844]]){

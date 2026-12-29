@@ -161,6 +161,10 @@ fn paid_controls_explain_unavailability_and_require_enabled_author() {
     assert!(enabled.contains("/me/books/42/chapters/illustrated"));
     assert!(!disabled.contains("/me/books/42/chapters/illustrated"));
     let illustrated = illustrated_chapter(42, "csrf", "command").0;
+    assert!(illustrated.contains("ui-page-header--stackable"));
+    assert!(illustrated.contains("до 49 500 символов"));
+    assert!(illustrated.contains(r#"maxlength="49500""#));
+    assert!(illustrated.contains(r#"href="/me/books/42/chapters/new""#));
     assert!(illustrated.contains("class=\"container account-layout\""));
     assert!(illustrated.contains("href=\"/me/books\" aria-current=\"page\""));
     assert!(illustrated.contains("enctype=\"multipart/form-data\""));

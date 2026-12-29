@@ -59,12 +59,14 @@ pub(super) fn form(id: i64, book: &OwnedBookTitles, csrf: &str) -> String {
 fn render(id: i64, book: &OwnedBookTitles, csrf: &str) -> Html<String> {
     let fields = form(id, book, csrf);
     let content = format!(
-        r#"<div class="author-editor__panel">
-        <h1>Названия книги «{}»</h1>
-        <p>Изменения проверяются на повторы во всех названиях книг с тем же языком перевода.
-        Совпадение с чужой закрытой книгой не раскрывает её данные.</p>
-        {fields}<p><a href="/me/books/{id}/settings">Все настройки книги</a></p>
-        </div>"#,
+        r#"<header class="ui-page-header ui-page-header--stackable">
+        <div class="ui-page-header__content"><h1 class="ui-page-header__title">Названия книги</h1>
+        <p class="ui-page-header__text">{}</p></div>
+        <a class="ui-button ui-button--ghost" href="/me/books/{id}/settings">Свойства книги</a>
+        </header><div class="author-editor__panel">
+        <p class="author-editor__hint">При сохранении мы проверяем основное, оригинальное и альтернативные названия независимо от языка перевода.
+        При совпадении с чужой закрытой книгой её данные останутся скрыты.</p>
+        {fields}</div>"#,
         pages::escape_html(&book.title),
     );
     pages::private_account_layout(
@@ -151,6 +153,9 @@ mod tests {
         assert!(html.contains("&lt;script&gt;"));
         assert!(!html.contains("<script>bad</script>"));
         assert!(html.contains("&lt;img"));
+        assert!(html.contains("независимо от языка перевода"));
+        assert!(!html.contains("с тем же языком перевода"));
+        assert!(html.contains(r#"href="/me/books/42/settings">Свойства книги"#));
         assert!(html.contains("name=\"expected_revision\" value=\"3\""));
         assert!(!html.contains("name=\"visibility\""));
         assert!(!html.contains("name=\"access_level\""));

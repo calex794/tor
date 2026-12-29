@@ -193,7 +193,10 @@ fn admin_page(active: &str, title: &str, body: &str, cookies: &[String]) -> Resp
         layout(
             title,
             "Администрирование",
-            &crate::pages::admin_shell::render(active, body),
+            &crate::pages::admin_shell::render(
+                active,
+                &format!(r#"<div class="review-queue">{body}</div>"#),
+            ),
         ),
         cookies,
     )
@@ -257,20 +260,24 @@ async fn share_page(
     };
     let (csrf, cookies) = s.cookies.csrf_for_page(&h);
     let mut body = format!(
-        "<section class=\"section\"><div class=\"container\"><h1>Посоветовать книгу другу</h1>
-         <p>{}</p><p>Рекомендация не передаёт право на чтение платных глав. Для книг 18+/21+ получателю необходим действующий возрастной допуск.</p>",
+        "<section class=\"section book-share-page\"><div class=\"container\"><header class=\"ui-page-header\"><div class=\"ui-page-header__content\"><h1 class=\"ui-page-header__title\">Посоветовать книгу другу</h1>
+         <a href=\"/books/{id}\">{}</a></div></header><div class=\"ui-form-panel\"><p class=\"auth-form__help\">Рекомендация не передаёт право на чтение платных глав. Для книг 18+/21+ получателю необходим действующий возрастной допуск.</p>",
         escape_html(&title)
     );
     if query.sent.as_deref() == Some("1") {
-        body.push_str("<p role=\"status\">Рекомендация отправлена.</p>");
+        body.push_str(
+            "<p class=\"ui-section-header__text\" role=\"status\">Рекомендация отправлена.</p>",
+        );
     }
     if friends.is_empty() {
-        body.push_str("<p>Нет доступных друзей для отправки.</p>");
+        body.push_str(
+            "<p class=\"notifications-empty-state\">Нет доступных друзей для отправки.</p>",
+        );
     } else {
         write!(
             body,
-            r#"<form method="post" action="/books/{id}/share">
-            <label>Кому<select name="recipient_user_id" required>"#
+            r#"<form class="auth-form" method="post" action="/books/{id}/share">
+            <label>Кому<select class="ui-select" name="recipient_user_id" required>"#
         )
         .expect("HTML");
         for friend in &friends {
@@ -285,17 +292,17 @@ async fn share_page(
         write!(
             body,
             r#"</select></label>
-            <label>Сообщение<textarea name="message" maxlength="500"></textarea></label>
+            <label>Сообщение<textarea class="ui-textarea" name="message" maxlength="500" rows="4"></textarea></label>
             <input type="hidden" name="command_key" value="{}">
             <input type="hidden" name="csrf_token" value="{}">
-            <button type="submit">Отправить рекомендацию</button></form>"#,
+            <button class="ui-button ui-button--primary" type="submit">Отправить рекомендацию</button></form>"#,
             generate_session_token(),
             escape_html(&csrf)
         )
         .expect("HTML");
     }
     body.push_str(
-        r#"<p><a href="/library/shared">Полученные рекомендации</a></p></div></section>"#,
+        r#"<p><a class="ui-button ui-button--ghost" href="/library/shared">Полученные рекомендации</a></p></div></div></section>"#,
     );
     page("Поделиться книгой", &body, &cookies)
 }

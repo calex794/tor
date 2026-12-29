@@ -275,14 +275,11 @@ async fn page(State(state): State<OperatorState>, headers: HeaderMap) -> Respons
     } else {
         "/odmen"
     };
-    let mut response = private_response(
-        pages::layout(
-            "G-09 — аудит хранения",
-            "Операторская панель",
-            &pages::admin_shell::render(parent, &body),
-        ),
-        &cookies,
-    );
+    let content = pages::admin_shell::render(parent, &body);
+    let page = crate::header_nav::with_verified_header(|| {
+        pages::layout("G-09 — аудит хранения", "Операторская панель", &content)
+    });
+    let mut response = private_response(page, &cookies);
     response.headers_mut().insert(
         "x-robots-tag",
         HeaderValue::from_static("noindex, nofollow"),

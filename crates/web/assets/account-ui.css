@@ -684,3 +684,76 @@
   .account-main .me-home-panel { padding: 12px; }
   .account-main .author-workspace__empty { padding: 14px; }
 }
+
+/* Shared communication form: discussion inbox renders references, not comment bodies. */
+.inbox-page .inbox-empty { padding:20px 16px; text-align:start; border-style:solid; }
+.inbox-page .inbox-empty strong { font-size:14px; font-weight:600; }
+.inbox-page .inbox-card { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:10px 14px; padding:14px; box-shadow:none; align-items:start; }
+.inbox-page .inbox-card.is-unread { border-inline-start:3px solid var(--primary-color); }
+.inbox-card.is-read .notification-card__status { color:var(--text-muted); }
+.inbox-card__heading { display:grid; gap:5px; min-width:0; }
+.inbox-card__link { color:var(--text-main); font-size:14px; text-decoration:none; overflow-wrap:anywhere; }
+.inbox-card__link:hover { color:var(--primary-color); text-decoration:underline; }
+.inbox-card__state { margin:0; }
+.inbox-card__state .ui-button { max-width:100%; min-height:36px; white-space:normal; }
+.inbox-page .inbox-card > .comment-reply { grid-column:1/-1; }
+.inbox-page .inbox-card > .comment-reply[open] { padding-top:10px; border-top:1px solid var(--border-color); }
+.inbox-page .inbox-card .comments-form { margin-top:10px; }
+.inbox-pagination { display:flex; justify-content:center; margin:14px 0; }
+@media (max-width:760px) {
+  .inbox-page .inbox-card { grid-template-columns:minmax(0,1fr); gap:8px; padding:10px; }
+  .inbox-card__state { justify-self:start; }
+}
+
+/* Secondary cabinet forms use the approved shared panels, not bare text. */
+.referral-page .book-section-card { display:grid; gap:8px; margin-block:12px; min-width:0; }
+.referral-page .book-section-card > .ui-input { width:100%; min-width:0; }
+.referral-page .book-section-card > p { margin:0; overflow-wrap:anywhere; }
+.referral-totals { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,135px),1fr)); gap:8px; }
+.referral-totals p { display:flex; flex-direction:column; gap:6px; margin:0; padding:10px 12px; border:1px solid var(--border-color); border-radius:var(--radius-md); background:var(--bg-secondary); font-size:12px; overflow-wrap:anywhere; }
+.referral-totals strong { font-size:20px; font-variant-numeric:tabular-nums; }
+.book-share-page .ui-form-panel { max-width:760px; }
+.security-sessions .book-section-card { margin-block:12px; }
+.security-sessions .book-section-card > p { color:var(--text-secondary); font-size:13px; overflow-wrap:anywhere; }
+
+/* UI-FINAL: common presentation of moderation queues and private appeals. */
+.review-queue__empty { padding:14px 16px; border:1px solid var(--border-color); border-radius:var(--radius-md); background:var(--bg-surface); color:var(--text-muted); font-size:var(--tor-type-hint); list-style:none; overflow-wrap:anywhere; }
+.review-queue__nav { display:flex; flex-wrap:wrap; gap:8px; margin-block:0 12px; }
+.review-queue__record { display:grid; min-width:0; gap:8px; margin-block:0 10px; padding:14px 16px; box-shadow:none; overflow-wrap:anywhere; }
+.review-queue__record :is(h2,h3) { margin:0; font-size:var(--tor-type-section); }
+.review-queue__record :is(p,blockquote) { margin:0; }
+.review-queue__record blockquote { padding:10px 12px; border-inline-start:3px solid var(--border-color); background:var(--bg-secondary); white-space:pre-wrap; }
+.review-queue__form { display:grid; min-width:0; gap:8px; margin-top:4px; padding-top:10px; border-top:1px solid var(--border-color); }
+.review-queue__form label { display:grid; min-width:0; gap:8px; color:var(--text-secondary); font-size:var(--tor-type-label); }
+.review-queue__form .ui-button { justify-self:start; }
+.review-queue__history { display:grid; gap:8px; margin-top:20px; }
+.review-queue__history > :is(h2,p) { margin:0; }
+.moderation-control__record { min-width:0; overflow-wrap:anywhere; }
+.moderation-control__reviewer { color:var(--text-muted); font-size:var(--tor-type-hint); }
+.moderation-control__links { display:flex; flex-wrap:wrap; gap:6px; }
+.moderation-control__record .moderation-control__hold { margin-block:10px; }
+.moderation-control__record .moderation-control__visibility { max-width:none; padding-top:10px; border-top:1px solid var(--border-color); }
+.moderation-control__visibility .moderation-control__confirm { display:flex; align-items:flex-start; gap:8px; }
+.moderation-cover-withdraw .moderation-control__confirm,
+:is(.admin-form,.package-sale__book) label.ui-check-row { display:flex; gap:8px; min-height:44px; align-items:center; }
+.moderation-cover-withdraw .moderation-control__confirm input { margin:0; }
+.moderation-control__confirm input { flex:0 0 18px; width:18px; height:18px; min-height:18px; margin:2px 0 0; appearance:auto; accent-color:var(--primary-color); }
+:is(.admin-form,.package-sale__book) .ui-check-row input { flex:0 0 18px; width:18px; height:18px; min-height:18px; margin:0; appearance:auto; accent-color:var(--primary-color); }
+.moderation-control__help { color:var(--text-secondary); font-size:var(--tor-type-hint); line-height:1.55; }
+.admin-mail-tabs { gap:8px; }
+.admin-mail-tabs .notifications-tab.is-active { color:var(--bg-surface); background:var(--text-main); border-color:var(--text-main); }
+.admin-mail-list { display:grid; gap:8px; }
+.finance-history { display:grid; gap:8px; margin-top:14px; }
+.finance-history > :is(h2,ul,p) { margin:0; }
+.finance-history > .me-block-grid { grid-template-columns:minmax(0,1fr); list-style:none; padding:0; }
+.finance-history .review-queue__empty { margin:0; }
+@media (max-width:660px) {
+  .review-queue__record { padding:12px; }
+  .review-queue__form > .ui-button { justify-self:stretch; }
+  .moderation-control__links > .ui-button { flex:1 1 100%; }
+}
+
+.ui-check-row span { min-width:0; overflow-wrap:anywhere; }
+.package-sale__book :is(.ui-select,.ui-input) { min-width:0; max-width:100%; }
+.mail-title-preview { max-width:48rem; margin-inline:auto; }
+.mail-title-preview .ui-page-header { margin-bottom:0; }

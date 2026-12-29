@@ -323,13 +323,15 @@ pub(crate) fn saved_free_reader_with_transport(
     });
     let content = format!(
         "<section class=\"section reader-page\" data-free-reader><div class=\"container\">\
-         <p class=\"eyebrow\">{book} · Сохранённая редакция {}</p>{toc_markup}\
+         <div class=\"reader-width saved-reader\">\
+         <header class=\"reader-page__header\">\
+         <p class=\"eyebrow\">{book} · Сохранённая редакция {}</p>\
          <h1>{title}</h1>\
-         <p>Текст закреплён в личной библиотеке. Текущая версия книги может отличаться.</p>{resume}\
-         <article class=\"reader-content\" {progress_attributes}>{body}</article>\
-         {progress_notice}\
-         <p><a href=\"/me/library/{}/saved\">К сохранённым главам</a></p>\
-         {script}</div></section>",
+         <p class=\"reader-page__subtitle\">Текст закреплён в личной библиотеке. Текущая версия книги может отличаться.</p>{resume}</header>\
+         <article class=\"reader-content reader-markdown\" {progress_attributes}>{body}</article>\
+         {progress_notice}{toc_markup}\
+         <p class=\"reader-page__return\"><a class=\"ui-button ui-button--ghost\" href=\"/me/library/{}/saved\">К сохранённым главам</a></p>\
+         </div>{script}</div></section>",
         chapter.version_no, chapter.book_id
     );
     layout(
@@ -421,6 +423,8 @@ mod tests {
         };
         let html = saved_free_reader_with_toc(&saved, "csrf", &page, true).0;
         assert!(html.contains("data-archive-toc-modal"));
+        assert!(html.contains(r#"class="reader-width saved-reader""#));
+        assert!(html.contains(r#"class="reader-content reader-markdown""#));
         assert!(html.contains("archive-toc__row--current"));
         assert!(html.contains("data-archive-toc-id=\"38\""));
         assert!(html.contains("data-archive-toc-no=\"1805\""));
@@ -459,6 +463,7 @@ mod tests {
         )
         .0;
         assert!(!ordinary.contains("data-archive-toc-modal"));
+        assert!(ordinary.contains(r#"class="reader-content reader-markdown""#));
     }
 
     #[test]

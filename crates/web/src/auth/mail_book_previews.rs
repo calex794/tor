@@ -256,7 +256,14 @@ pub(super) async fn page(
         "Превью книги",
         "Доступно участникам книжного проекта.",
         &format!(
-            r#"<section class="me-page"><div class="container"><header class="ui-page-header"><h1>{}</h1></header><p>Просмотр доступен участнику книжного проекта.</p><a href="/mail">Вернуться к переписке</a></div></section>"#,
+            r#"<section class="me-page"><div class="container">
+            <div class="book-section-card mail-title-preview">
+            <header class="ui-page-header ui-page-header--stackable">
+            <div class="ui-page-header__content">
+            <h1 class="ui-page-header__title">{}</h1>
+            <p class="ui-page-header__text">Просмотр доступен участнику книжного проекта.</p></div>
+            <a class="ui-button ui-button--ghost" href="/mail">Вернуться к переписке</a>
+            </header></div></div></section>"#,
             escape_html(&title),
         ),
     );
