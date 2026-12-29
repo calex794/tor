@@ -330,6 +330,25 @@ http {{
                     headers["X-Forwarded-For"] = "203.0.113.99"
                 check(method, uri, False, headers)
 
+            # Browser 404 is static in the same location, so both edge logs
+            # retain the denial. Forged document headers cannot dress probes.
+            document = {"Accept": "text/html", "Sec-Fetch-Dest": "document"}
+            for uri, branded in (
+                ("/not-a-tor-route", True), ("/catalog/not-a-route", True),
+                ("/api/v1/no-such-resource", False), ("/assets/missing-fixture.js", False),
+                ("/wp-admin", False), ("/.env", False),
+            ):
+                before = len(upstream.calls)
+                status, headers, body = request(port, uri, headers=document)
+                logged += 1
+                denied.append(("GET", uri))
+                assert status == 404 and len(upstream.calls) == before
+                assert (b'class="edge-error-card"' in body) == branded
+                if branded:
+                    assert "text/html" in headers["content-type"]
+                    assert b"noindex,nofollow" in body
+            wordpress_denied.append(("GET", "/wp-admin"))
+
             # The dedicated log is unbuffered and carries no request data.
             wordpress_rows = wordpress_log.read_text(encoding="utf-8").splitlines()
             assert len(wordpress_rows) == len(wordpress_denied), wordpress_rows

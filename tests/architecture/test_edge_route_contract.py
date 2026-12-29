@@ -70,6 +70,8 @@ class EdgeRouteContract(unittest.TestCase):
     def test_proxy_policy_is_not_an_unconditional_proxy(self):
         text = (ROOT / "ops/edge/nginx-proxy.conf").read_text(encoding="utf-8")
         self.assertIn("if ($tor_edge_allowed = 0) { return 404; }", text)
+        self.assertIn("if ($tor_edge_browser_miss = 1) { return 404 $tor_edge_missing_html; }", text)
+        self.assertIn("~*^0:0:0:(?:GET|HEAD):document:.*text/html 1;", render_http(route_pairs()))
         self.assertIn("limit_req_dry_run on;", text)
         self.assertNotIn("proxy_pass", text)
         self.assertNotIn("limit_req_dry_run off;", text)

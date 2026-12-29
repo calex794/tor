@@ -32,3 +32,13 @@ canvas { display: block; width: 100%; height: auto; aspect-ratio: 1; background:
 .up { grid-area: 1 / 2; } .left { grid-area: 2 / 1; } .down { grid-area: 2 / 2; } .right { grid-area: 2 / 3; }
 footer { border-top: 1px solid var(--line); padding: 20px 0; }
 @media (max-width: 760px) { .intro { grid-template-columns: 1fr; padding: 28px 0; } .panel { width: 100%; max-width: 420px; justify-self: center; } }
+
+/* Compact NEwBOO error card; independent of the Rust service. */
+.edge-error-page { max-width: 1080px; }
+.edge-error-page .brand { color: var(--ink); text-decoration: none; }
+.edge-error-card { max-width: 680px; margin: 32px auto 56px; padding: 40px; text-align: center; overflow-wrap: anywhere; }
+.edge-error-card .eyebrow { font-size: 34px; line-height: 1; margin: 0 0 10px; }
+.edge-error-card h1 { font: 800 28px/1.15 system-ui, sans-serif; letter-spacing: normal; margin: 0 0 12px; }
+.edge-error-card .actions { justify-content: center; }
+.edge-error-card a { color: var(--accent); }
+@media (max-width: 560px) { .edge-error-card { padding: 26px 18px; } .edge-error-card .actions { flex-direction: column; align-items: stretch; } }
