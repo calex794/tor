@@ -11,6 +11,48 @@ from ui_shell_coverage import shell_coverage
 from ui_viewport_coverage import manifest, read_rows
 
 
+def measurement(family, width):
+    """Synthetic geometry for validator tests only. Never used for UI acceptance."""
+    standalone = family in {"confirmation", "operator", "reader-standalone"}
+    mobile = width <= 800
+    gutter = 14 if width <= 640 else 20
+    span = min(1344, width - gutter * 2)
+    outer = {"x": (width - span) / 2, "width": span}
+    shape = dict(documentMain=1, siteHeader=int(not standalone), siteFooter=int(not standalone),
+                 account=0, library=0, admin=0, standalone=family == "reader-standalone",
+                 readerMarker=family.startswith("reader"), operator=family == "operator",
+                 authCard=int(family in {"auth", "confirmation"}), homeMarker=family == "home",
+                 contextReturn=family == "task")
+    data = dict(shape=shape, viewportWidth=width, body={"x": 0, "width": width},
+                clientWidth=width, scrollWidth=width, mainPresent=True, scrollbarGutter="stable",
+                gutter=gutter, header=None if standalone else outer, footer=None if standalone else outer,
+                operator=shape["operator"], standaloneReader=shape["standalone"],
+                authCard=outer if shape["authCard"] else None, shells=[], readers=[])
+    if family == "operator":
+        data.update(operatorMain=outer, operatorHeader=outer, operatorFooter=outer)
+    if family == "moderation":
+        shape.update(moderation=1, moderationNav=1)
+    if family in {"account", "library", "admin"}:
+        for part in ("", "Main", "Nav", "Current"):
+            shape[family + part] = 1
+        shape[family + "Back"] = True
+        shape[family + "Toggle"] = mobile
+    if family in {"account", "library"}:
+        shape.update(workspaceColumns=True, accountAdminLinks=0, libraryResults=int(family == "library"))
+        shape[family + "Sidebar"] = 1
+        shape[family + "ParentCurrent"] = True
+        nav, gap = (215, 16) if width <= 1100 else (238, 24)
+        data.update(workspace=outer,
+                    sidebar=outer if mobile else dict(x=outer["x"], width=nav),
+                    content=outer if mobile else dict(x=outer["x"] + nav + gap, width=span - nav - gap),
+                    vertical=dict(top=20 if mobile else 32, bottomPadding=56, sidebarTop=0,
+                                  contentTop=72 if mobile else 0, mobileGap=16 if mobile else -56,
+                                  atTop=True))
+        if width == 1440:
+            data["breakpoints"] = [measurement(family, w) for w in (320, 768, 800, 801, 1024, 1100, 1101)]
+    return data
+
+
 class ShellCoverageTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -27,7 +69,8 @@ class ShellCoverageTests(unittest.TestCase):
     def record(self, screen, width, issues=()):
         return {"screen": screen, "width": width, "family": self.families[screen],
                 "sha": self.sha, "run": self.run, "issues": list(issues),
-                "result": "fail" if issues else "pass", "geometry": {"shape": {}}}
+                "result": "fail" if issues else "pass",
+                "geometry": measurement(self.families[screen], width)}
 
     def check(self):
         return shell_coverage([self.log], self.sha, self.run)
@@ -54,6 +97,46 @@ class ShellCoverageTests(unittest.TestCase):
                 self.write([{**row, key: value}])
                 with self.assertRaises(ValueError):
                     self.check()
+
+    def test_empty_or_inconsistent_pass_never_counts_even_in_local_log_mode(self):
+        for key, value in (("shape", {}), ("body", None), ("header", {"x": 0, "width": 1}),
+                           ("footer", {}), ("vertical", None), ("content", None),
+                           ("viewportWidth", 390), ("clientWidth", 0), ("scrollWidth", 1450),
+                           ("gutter", 14), ("breakpoints", []), ("standaloneReader", True)):
+            with self.subTest(key=key):
+                row = self.record("GET /me", 1440)
+                row["geometry"][key] = value
+                self.write([row])
+                with self.assertRaises(ValueError):
+                    self.check()
+        row["geometry"] = {"shape": {}}
+        self.write([row, self.record("GET /me", 1440)])
+        with self.assertRaises(ValueError):
+            shell_coverage([self.log])
+
+    def test_all_workspace_samples_replayed_and_not_just_counted(self):
+        for screen in ("GET /me/library", "GET /me/books/{id}/settings/covers"):
+            for mutation in ("duplicate", "overflow", "missing", "grid", "top", "nav", "scroll"):
+                with self.subTest(screen=screen, mutation=mutation):
+                    row = self.record(screen, 1440)
+                    samples = row["geometry"]["breakpoints"]
+                    if mutation == "duplicate":
+                        samples[0] = samples[1]
+                    elif mutation == "overflow":
+                        samples[0]["scrollWidth"] = 420
+                    elif mutation == "missing":
+                        samples.pop()
+                    elif mutation == "grid":
+                        samples[3]["sidebar"]["width"] = 238
+                    elif mutation == "top":
+                        samples[2]["vertical"]["top"] = 32
+                    elif mutation == "nav":
+                        samples[0]["shape"][row["family"] + "Toggle"] = False
+                    else:
+                        samples[-1]["vertical"]["atTop"] = False
+                    self.write([row])
+                    with self.assertRaisesRegex(ValueError, "unsubstantiated pass"):
+                        self.check()
 
     def test_gate_is_wired_into_real_browser_jobs_and_preflight(self):
         workflow = (ROOT / ".github/workflows/tor-integration.yml").read_text(encoding="utf-8")

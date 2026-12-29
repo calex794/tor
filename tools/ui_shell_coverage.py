@@ -2,8 +2,26 @@
 """Verify registered HTML shell receipts from ONE Integration CI run."""
 import argparse
 import json
+import subprocess
 from pathlib import Path
 from ui_viewport_coverage import manifest, read_rows
+
+
+def replay(records):
+    """Run the same pure layout rules again, without trusting the producer's verdict."""
+    if not records:
+        return
+    validator = Path(__file__).with_name("ui_shell_measurements.cjs")
+    result = subprocess.run(
+        ["node", str(validator)], input=json.dumps(records, allow_nan=False),
+        capture_output=True, text=True, timeout=30, check=True,
+    )
+    errors = json.loads(result.stdout)
+    if errors:
+        index, codes = errors[0]
+        record = records[index]
+        raise ValueError(f"unsubstantiated pass {record['screen']} {record['width']}: "
+                         + ", ".join(codes))
 
 
 def shell_coverage(logs, sha=None, run=None):
@@ -11,6 +29,7 @@ def shell_coverage(logs, sha=None, run=None):
     expected = {(row["screen_id"], width) for row in manifest() for width in (1440, 390)}
     if set(families) != {key[0] for key in expected}:
         raise ValueError("shell contract differs from viewport registry")
+    records = []
     observed = {}
     findings = {}
     for logfile in logs:
@@ -18,23 +37,30 @@ def shell_coverage(logs, sha=None, run=None):
             if "TOR_SHELL_AUDIT " not in line:
                 continue
             row = json.loads(line.split("TOR_SHELL_AUDIT ", 1)[1])
+            if (not isinstance(row, dict) or not isinstance(row.get("screen"), str)
+                    or type(row.get("width")) is not int):
+                raise ValueError("invalid audit target")
             key = row["screen"], row["width"]
             if key not in expected:
                 raise ValueError(f"Unknown audit pair {key}")
-            if row["result"] not in ("pass", "fail"):
+            if row.get("result") not in ("pass", "fail"):
                 raise ValueError(f"Invalid audit result {key}")
-            if sha is not None:
-                if row.get("sha") != sha or row.get("run") != run:
-                    raise ValueError(f"stale or foreign checkout receipt {key}")
-                if row.get("family") != families[key[0]]:
-                    raise ValueError(f"wrong shell contract family {key}")
-                issues = row.get("issues")
-                if (not isinstance(issues, list) or not all(isinstance(s, str) for s in issues)
-                        or bool(issues) != (row["result"] == "fail")
-                        or not isinstance(row.get("geometry", {}).get("shape"), dict)):
-                    raise ValueError(f"malformed structural receipt {key}")
+            if sha is not None and (row.get("sha") != sha or row.get("run") != run):
+                raise ValueError(f"stale or foreign checkout receipt {key}")
+            if row.get("family") != families[key[0]]:
+                raise ValueError(f"wrong shell contract family {key}")
+            issues = row.get("issues")
+            if (not isinstance(issues, list) or not all(isinstance(s, str) and s for s in issues)
+                    or bool(issues) != (row["result"] == "fail")
+                    or not isinstance(row.get("geometry"), dict)
+                    or not isinstance(row["geometry"].get("shape"), dict)):
+                raise ValueError(f"malformed structural receipt {key}")
+            # Explicit failures remain failures, even if a later record passes.
+            if row["result"] == "pass":
+                records.append({k: row[k] for k in ("screen", "width", "geometry")})
             observed.setdefault(key, set()).add(row["result"])
             findings.setdefault(key, set()).update(row.get("issues", []))
+    replay(records)
     missing = expected - observed.keys()
     failed = {key for key, results in observed.items() if "fail" in results}
     passed = expected - missing - failed

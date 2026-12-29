@@ -4,12 +4,8 @@
 // to the same registered screen/viewport pairs used for visual review.
 const fs = require('node:fs');
 const path = require('node:path');
-const {contract,validateShape,validateWorkspaceGeometry}=require('./ui_shell_contract.cjs');
-// Probe real representative pages around the same CSS breakpoints. Keep
-// the registered 390/1440 receipts and do not duplicate navigation or POST.
-const breakpointScreens=new Set(['GET /me','GET /me/rankings','GET /me/referrals',
-  'GET /me/books','GET /me/library','GET /me/books/{id}/settings','GET /mail','GET /notifications']);
-const breakpointWidths=[320,768,800,801,1024,1100,1101];
+const {contract}=require('./ui_shell_contract.cjs');
+const {aligned,checkReceipt,workspaceFamily,breakpointWidths}=require('./ui_shell_measurements.cjs');
 let registry;
 function registeredCaptures() {
   if (!registry) {
@@ -30,10 +26,6 @@ function matchesRoute(template, actual) {
   const seen = actual.split('/');
   return parts.length === seen.length && parts.every((part, i) =>
     /^\{[a-z_]+\}$/.test(part) ? Boolean(seen[i]) : part === seen[i]);
-}
-function aligned(actual, expected) {
-  return actual && expected && Math.abs(actual.x - expected.x) <= 1 &&
-    Math.abs(actual.width - expected.width) <= 1;
 }
 async function measureRegisteredCapture(page, filename, write = console.log) {
   const target = registeredCaptures().get(filename);
@@ -143,6 +135,7 @@ async function measureTarget(page, target, write) {
       workspaceColumns:columns
     };
     return {
+      viewportWidth:window.innerWidth, workspace, sidebar:sr, content:cr,
       shape, vertical, body: rect(document.body), header, footer, shells,
       readers: main ? Array.from(main.querySelectorAll('.reader-width')).map(rect).filter(Boolean) : [],
       authCard: rect(main && main.querySelector('.auth-card')),
@@ -159,41 +152,8 @@ async function measureTarget(page, target, write) {
     };
   }, {spec, screen: target.screen, width});
   const data=await measure(target.width);
-  const issues = validateShape(spec,data.shape,target.width);
-  issues.push(...validateWorkspaceGeometry(spec.family,data.vertical,target.width));
-  if (!data.body) issues.push('document-body');
-  if (data.scrollbarGutter !== 'stable') issues.push('scrollbar-gutter');
-  if (data.scrollWidth > data.clientWidth + 1) issues.push('horizontal-overflow');
-  if (!data.mainPresent) issues.push('main');
-  const width = Math.min(1344, data.body.width - 2 * data.gutter);
-  const expected = {x: data.body.x + (data.body.width - width) / 2, width};
-  const centeredWithin = rect => rect && rect.width > 0 && rect.width <= data.body.width + 1 &&
-    Math.abs(rect.x + rect.width / 2 - data.body.x - data.body.width / 2) <= 1;
-  const standaloneConfirmation = spec.family === 'confirmation';
-  if (standaloneConfirmation) {
-    // The proof page deliberately omits the general shell and its scripts.
-    if (data.header || data.footer) issues.push('unexpected-confirmation-shell');
-    if (!centeredWithin(data.authCard)) issues.push('confirmation-card');
-  } else if (target.screen === 'GET /ops/overview' || target.screen === 'GET /ops/traces') {
-    // Operator pages deliberately retain their independent authentication,
-    // CSP and inline assets, but their actual main/header/footer must align.
-    if (!data.operator || data.header || data.footer) issues.push('operator-isolation');
-    if (!aligned(data.operatorMain, expected)) issues.push('operator-main');
-    if (!aligned(data.operatorHeader, expected)) issues.push('operator-header');
-    if (!aligned(data.operatorFooter, expected)) issues.push('operator-footer');
-  } else if (data.standaloneReader) {
-    if (data.header || data.footer) issues.push('unexpected-reader-shell');
-  } else {
-    if (!aligned(data.header, expected)) issues.push('header');
-    if (!aligned(data.footer, expected)) issues.push('footer');
-  }
-  for (let i = 0; i < data.shells.length; i++) {
-    if (!aligned(data.shells[i], expected)) issues.push('outer-content-' + i);
-  }
-  for (let i = 0; i < data.readers.length; i++) {
-    if (!centeredWithin(data.readers[i])) issues.push('reader-content-' + i);
-  }
-  if (target.width===1440 && breakpointScreens.has(target.screen)) {
+  // Resize the same rendered document. No navigation or form resubmission.
+  if (target.width===1440 && workspaceFamily(spec.family)) {
     const original=page.viewportSize();
     const scroll=await page.evaluate(()=>({x:window.scrollX,y:window.scrollY}));
     data.breakpoints=[];
@@ -201,20 +161,14 @@ async function measureTarget(page, target, write) {
       for (const width of breakpointWidths) {
         await page.setViewportSize({width,height:original.height});
         await page.evaluate(()=>window.scrollTo({top:0,left:0,behavior:'instant'}));
-        const sample=await measure(width);
-        const failures=[
-          ...validateShape(spec,sample.shape,width),
-          ...validateWorkspaceGeometry(spec.family,sample.vertical,width),
-        ];
-        if (sample.scrollWidth>sample.clientWidth+1) failures.push('horizontal-overflow');
-        data.breakpoints.push({width,vertical:sample.vertical,issues:failures});
-        issues.push(...failures.map(issue=>'viewport-'+width+'-'+issue));
+        data.breakpoints.push(await measure(width));
       }
     } finally {
       await page.setViewportSize(original);
       await page.evaluate(({x,y})=>window.scrollTo({left:x,top:y,behavior:'instant'}),scroll);
     }
   }
+  const issues=checkReceipt(target.screen,target.width,data);
   const record = 'TOR_SHELL_AUDIT ' + JSON.stringify({
     screen: target.screen, width: target.width, family:spec.family,
     sha:process.env.GITHUB_SHA||null, run:process.env.GITHUB_RUN_ID||null,
