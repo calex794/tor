@@ -12,7 +12,7 @@ fn cover_status(latest_job: Option<&str>) -> &'static str {
         Some("moderation_legacy") => "Обложка опубликована до введения модерации.",
         Some("superseded") => "Обложка заменена более новой версией.",
         Some("dead") => "Ошибка обработки обложки. Загрузите другой файл.",
-        _ => "Обложка ещё не загружена.",
+        _ => "",
     }
 }
 /// BOOK-PROPERTIES-V1 cover pane; one real moderated upload slot.
@@ -41,20 +41,5 @@ pub(crate) fn cover_form(
             "<!--PLACEHOLDER_HIDDEN-->",
             if current_public_cover { "hidden" } else { "" },
         )
-        .replace(
-            "<!--CURRENT_COVER_STATE-->",
-            if current_public_cover {
-                "Текущая обложка доступна читателям."
-            } else {
-                "Нет доступной читателям обложки."
-            },
-        )
-        .replace(
-            "<!--FILE_LABEL-->",
-            if current_public_cover {
-                "Текущая обложка"
-            } else {
-                "Файл не выбран"
-            },
-        )
+        .replace("<!--FILE_LABEL-->", "")
 }

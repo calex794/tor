@@ -282,8 +282,8 @@ pub(super) async fn upload_and_show(
     assert!(csp.contains("frame-ancestors 'none'"));
     let settings_html = body_of(settings).await;
     assert!(settings_html.contains("book-cover-picker__frame"));
-    assert!(settings_html.contains("Основная обложка"));
-    assert!(settings_html.contains("Отправить на модерацию"));
+    assert!(settings_html.contains(">Обложка</h2>"));
+    assert!(settings_html.contains(">Сохранить</button>"));
     assert!(!settings_html.contains("class=\"bp-index\""));
     assert_eq!(settings_html.matches("class=\"bp-tabs\"").count(), 1);
     assert_eq!(settings_html.matches("data-bp-tab=").count(), 8);

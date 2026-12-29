@@ -22,12 +22,11 @@ function fixtureHtml() {
   const panel = template
     .replaceAll('<!--BOOK_ID-->', '42')
     .replaceAll('<!--CSRF_TOKEN-->', 'ci-visual-only')
-    .replaceAll('<!--COVER_STATUS-->', 'Обложка ещё не загружена.')
+    .replaceAll('<!--COVER_STATUS-->', '')
     .replaceAll('<!--COVER_IMAGE-->',
       '<img class="book-cover-picker__image" data-cover-picker-image alt="" hidden>')
     .replaceAll('<!--PLACEHOLDER_HIDDEN-->', '')
-    .replaceAll('<!--CURRENT_COVER_STATE-->', 'Нет доступной читателям обложки.')
-    .replaceAll('<!--FILE_LABEL-->', 'Файл не выбран');
+    .replaceAll('<!--FILE_LABEL-->', '');
   return '<section class="me-page author-workspace author-editor bp author-covers-page">' +
     '<div class="container account-layout"><div class="account-main">' +
     '<header class="ui-page-header ui-page-header--stackable"><div class="ui-page-header__content">' +
@@ -76,12 +75,9 @@ async function checkLayout(page, label) {
     label + ': TOR must not expose fake cover slots');
   assert(measured.title === 'Свойства книги' && measured.navigation === 0 &&
     measured.embedded === 1, label + ': cover must be inside one-column properties');
-  assert(measured.controls.width >= 120 && measured.input.width >= 120 &&
-    measured.controls.left >= measured.frame.right - 1 &&
-    measured.input.left >= measured.controls.left - 1 &&
-    measured.input.right <= measured.controls.right + 1 &&
-    measured.input.height >= 43.9 && measured.inputOpacity === '1',
-    label + ': preview and native chooser geometry ' + JSON.stringify(measured));
+  assert(measured.controls.width >= 120 && measured.input.width <= 1 &&
+    measured.controls.left >= measured.frame.right - 1 && measured.inputOpacity === '0',
+    label + ': preview and hidden native chooser geometry ' + JSON.stringify(measured));
   assert(measured.formAction === '/me/books/42/cover' && measured.formMethod === 'post' &&
     measured.formEncoding === 'multipart/form-data' && measured.csrfCount === 1 &&
     measured.resetCount === 1, label + ': upload/reset form contract changed');
@@ -147,7 +143,7 @@ async function checkLayout(page, label) {
         await page.locator('.book-covers-form button[type="reset"]').click();
         assert(await page.locator('[data-cover-picker-image]').isHidden() &&
           await page.locator('[data-cover-picker-placeholder]').isVisible() &&
-          await page.locator('[data-cover-picker-filename]').innerText() === 'Файл не выбран' &&
+          await page.locator('[data-cover-picker-filename]').textContent() === '' &&
           await page.locator('[data-cover-picker-input]').evaluate(input => input.files.length) === 0,
           key + ': reset did not restore the empty cover state');
         await checkLayout(page, key + '/reset');

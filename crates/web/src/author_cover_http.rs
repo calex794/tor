@@ -117,7 +117,8 @@ async fn upload_cover(
     };
     let mut csrf = None;
     let mut source = None;
-    let mut rulate = None;
+    let mut link = None;
+    let mut seen_file = false;
     let mut fields = 0;
     loop {
         let field = match multipart.next_field().await {
@@ -126,7 +127,7 @@ async fn upload_cover(
             Err(_) => return deny(StatusCode::BAD_REQUEST),
         };
         fields += 1;
-        if fields > 2 {
+        if fields > 3 {
             return deny(StatusCode::BAD_REQUEST);
         }
         match field.name() {
@@ -140,25 +141,37 @@ async fn upload_cover(
                 }
                 csrf = Some(value);
             }
-            Some("cover") if source.is_none() && rulate.is_none() && csrf.is_some() => {
+            Some("cover") if !seen_file && csrf.is_some() => {
+                seen_file = true;
+                let empty_selection = field.file_name() == Some("");
                 let mime = match field.content_type() {
-                    Some("image/jpeg") => "image/jpeg",
-                    Some("image/png") => "image/png",
-                    Some("image/webp") => "image/webp",
-                    _ => return cover::upload_failure(id, StatusCode::UNSUPPORTED_MEDIA_TYPE),
+                    Some("image/jpeg") => Some("image/jpeg"),
+                    Some("image/png") => Some("image/png"),
+                    Some("image/webp") => Some("image/webp"),
+                    _ => None,
                 };
                 let bytes = match field.bytes().await {
-                    Ok(value) if !value.is_empty() && value.len() <= MAX_SOURCE_BYTES => value,
+                    Ok(value) if value.len() <= MAX_SOURCE_BYTES => value,
                     _ => return cover::upload_failure(id, StatusCode::PAYLOAD_TOO_LARGE),
+                };
+                if empty_selection && bytes.is_empty() {
+                    continue;
+                }
+                if bytes.is_empty() {
+                    return cover::upload_failure(id, StatusCode::PAYLOAD_TOO_LARGE);
+                }
+                let Some(mime) = mime else {
+                    return cover::upload_failure(id, StatusCode::UNSUPPORTED_MEDIA_TYPE);
                 };
                 source = Some((mime, bytes));
             }
-            Some("rulate_book") if source.is_none() && rulate.is_none() && csrf.is_some() => {
+            Some("cover_url" | "rulate_book") if link.is_none() && csrf.is_some() => {
+                let legacy = field.name() == Some("rulate_book");
                 let value = match field.text().await {
-                    Ok(value) if value.len() <= 512 => value,
-                    _ => return deny(StatusCode::BAD_REQUEST),
+                    Ok(value) if value.len() <= if legacy { 512 } else { 2048 } => value,
+                    _ => return cover::upload_failure(id, StatusCode::BAD_REQUEST),
                 };
-                rulate = Some(value);
+                link = Some((value.trim().to_owned(), legacy));
             }
             _ => return deny(StatusCode::BAD_REQUEST),
         }
@@ -169,17 +182,26 @@ async fn upload_cover(
     {
         return deny(StatusCode::FORBIDDEN);
     }
-    let imported = rulate.is_some();
-    let (mime, bytes) = match (source, rulate) {
+    let link = link.filter(|(url, legacy)| *legacy || !url.is_empty());
+    let imported = link.is_some();
+    let (mime, bytes) = match (source, link) {
         (Some(source), None) => source,
-        (None, Some(url)) => {
-            match cover::download(&state.accounts, &state.authoring, actor, id, &url).await {
+        (None, Some((url, legacy))) => {
+            let result = if legacy {
+                cover::download(&state.accounts, &state.authoring, actor, id, &url).await
+            } else {
+                cover::download_link(&state.accounts, &state.authoring, actor, id, &url).await
+            };
+            match result {
                 Ok(source) => source,
+                Err(DownloadError::Rejected(StatusCode::BAD_REQUEST)) if !legacy => {
+                    return cover::upload_failure(id, StatusCode::BAD_REQUEST);
+                }
                 Err(DownloadError::Rejected(status)) => return deny(status),
                 Err(DownloadError::Remote(status)) => return cover::import_failure(id, status),
             }
         }
-        _ => return deny(StatusCode::BAD_REQUEST),
+        _ => return cover::upload_failure(id, StatusCode::UNPROCESSABLE_ENTITY),
     };
     // Both input paths discard ordinary metadata before strict validation.
     // The existing worker and moderation queue receive only validated bytes.

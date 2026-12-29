@@ -36,8 +36,8 @@ fn uploaded_cover_form_requires_csrf_and_never_claims_published_before_done() {
     assert!(settings.contains("book-cover-picker__frame"));
     assert!(settings.contains("data-cover-picker-input"));
     assert!(settings.contains("bp-cover-info"));
-    assert!(settings.contains("Новая обложка"));
-    assert!(settings.contains("Отправить на модерацию"));
+    assert!(settings.contains(">Сохранить</button>"));
+    assert!(!settings.contains("Отправить на модерацию"));
     assert!(settings.contains("type=\"reset\""));
     assert!(settings.contains("Обложка ожидает обработки."));
     assert!(!settings.contains("/covers/42/main.webp"));
@@ -49,7 +49,7 @@ fn uploaded_cover_form_requires_csrf_and_never_claims_published_before_done() {
     assert!(rejected.contains("Модератор отклонил обложку."));
     assert!(rejected.contains("src=\"/covers/42/main.webp\""));
     assert!(ready.contains("src=\"/covers/42/main.webp\""));
-    assert!(ready.contains("Текущая обложка доступна читателям."));
+    assert!(!ready.contains("Нет доступной читателям обложки."));
     assert!(ready.contains("ожидает модератора"));
 }
 
@@ -79,7 +79,7 @@ fn embedded_cover_form_preserves_native_upload_guards() {
     assert!(page.contains(r#"<label class="book-cover-picker__frame" for="cover-file""#));
     assert!(page.contains(r#"aria-labelledby="cover-file-label""#));
     assert!(page.contains("Обложка ожидает обработки."));
-    assert!(page.contains("Новая обложка станет видна читателям после обработки и модерации."));
+    assert!(page.contains(">Сохранить</button>"));
     assert!(page.contains("&lt;script&gt;cover&lt;/script&gt;"));
     assert!(!page.contains("<script>cover</script>"));
     assert!(page.contains("/covers/42/main.webp"));
