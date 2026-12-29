@@ -1,6 +1,6 @@
 //! S020: directed promotional related-book management.
 //! Search is full main-title equality only; no private candidate information.
-use super::{book_titles::settings_header, deny, session_user, AuthState};
+use super::{book_origin_metadata::properties_tabs, deny, session_user, AuthState};
 use crate::{auth_cookies::private_response, pages};
 use axum::{
     extract::{Form, Path, State},
@@ -10,10 +10,14 @@ use axum::{
     Router,
 };
 use serde::Deserialize;
-use std::fmt::Write as _;
+use std::{collections::HashSet, fmt::Write as _};
 use tor_books::{
     repositories::postgres::{ManagedRelatedBooks, RelatedBookCard},
     services::authoring::AuthorError,
+};
+use tor_recommendations::repositories::{
+    feedback::{BookPageShelves, BookShelfCard},
+    PgRecommendations,
 };
 
 #[derive(Deserialize)]
@@ -47,12 +51,48 @@ fn error_response(error: AuthorError) -> Response {
     }
 }
 
+async fn automatic_shelves(
+    state: &AuthState,
+    actor: i64,
+    id: i64,
+) -> Option<BookPageShelves> {
+    if !crate::product_defaults::enabled("TOR_RECOMMENDATIONS_ENABLED") {
+        return None;
+    }
+    PgRecommendations::new(state.accounts.pool().clone())
+        .book_page_shelves(Some(actor), id)
+        .await
+        .ok()
+}
+
+fn automatic_list(cards: &[BookShelfCard], seen: &mut HashSet<i64>) -> String {
+    let mut list = String::new();
+    for card in cards {
+        if card.id <= 0 || !seen.insert(card.id) {
+            continue;
+        }
+        write!(
+            list,
+            r#"<li><a href="/books/{}">{}</a></li>"#,
+            card.id,
+            pages::escape_html(&card.title),
+        )
+        .expect("String");
+    }
+    if list.is_empty() {
+        "<p>Нет доступных книг.</p>".to_owned()
+    } else {
+        format!(r#"<ul class="bp-promo-list">{list}</ul>"#)
+    }
+}
+
 fn render(
     id: i64,
     book: &ManagedRelatedBooks,
     csrf: &str,
     candidates: &[RelatedBookCard],
     info: &str,
+    shelves: Option<&BookPageShelves>,
 ) -> Html<String> {
     let mut current = String::new();
     for link in &book.linked {
@@ -92,12 +132,29 @@ fn render(
     } else {
         format!("<h2>Точные совпадения</h2><ul>{options}</ul>")
     };
-    let header = settings_header(id, "Связанные книги", &book.title);
+    let mut seen: HashSet<i64> = book.linked.iter().map(|card| card.id).collect();
+    seen.insert(id);
+    let (team, author) = match shelves {
+        Some(shelves) => (
+            automatic_list(&shelves.team, &mut seen),
+            automatic_list(&shelves.creator_top, &mut seen),
+        ),
+        None => (
+            "<p>Автоматическая подборка сейчас недоступна.</p>".to_owned(),
+            "<p>Автоматическая подборка сейчас недоступна.</p>".to_owned(),
+        ),
+    };
+    let tabs = properties_tabs(id, true);
     let content = format!(
-        r#"{header}<div class="author-editor__panel">
+        r#"<header class="ui-page-header ui-page-header--stackable book-settings-header">
+         <div class="ui-page-header__content"><h1 class="ui-page-header__title">Свойства книги</h1>
+         <p class="ui-page-header__text">{title} · №{id}</p></div>
+         <div class="ui-page-header__actions"><a class="ui-button ui-button--ghost" href="/me/books/{id}">К книге</a></div></header>
+         <div class="bp-layout" data-bp-default="promo">{tabs}<div class="bp-sections">
+         <section id="bp-promo" class="book-section-card"><h2>Связанные книги</h2>
          <p>Связи односторонние: выбранные книги рекомендуются только на странице этой книги. Добавлять можно только существующие публичные книги.
          Скрытые и заблокированные книги никогда не появляются среди кандидатов.</p>
-         <h2>Связи</h2><ul>{current}</ul>
+         <ul class="bp-promo-list">{current}</ul>
          <form method="post" class="auth-form"
                action="/me/books/{id}/settings/related/search">
          <input type="hidden" name="csrf_token" value="{csrf}">
@@ -105,17 +162,21 @@ fn render(
          <input id="related-name" name="title" maxlength="200" required class="ui-input">
          <button type="submit" class="ui-button">Найти по названию</button>
          </form><p>{info}</p>{options}
-         </div>"#,
+         <h2>Другие книги переводчика</h2>{author}
+         <h2>Книги команды</h2>{team}
+         <p>Автоматические подборки зависят от доступности книг для конкретного читателя.</p>
+         </section></div></div>"#,
+        title = pages::escape_html(&book.title),
         csrf = pages::escape_html(csrf),
         info = pages::escape_html(info),
     );
     pages::private_account_layout(
-        "Связанные книги",
-        "Управление связанными книгами",
+        "Свойства книги",
+        "Промо",
         &pages::account_workspace(
             &format!("/me/books/{id}/settings/related"),
             csrf,
-            "author-workspace author-editor book-property-editor",
+            "author-workspace author-editor bp book-property-editor",
             &content,
         ),
     )
@@ -137,7 +198,11 @@ pub(super) async fn page(
         Err(error) => return error_response(error),
     };
     let (csrf, set_cookies) = state.cookies.csrf_for_page(&headers);
-    private_response(render(id, &book, &csrf, &[], ""), &set_cookies)
+    let shelves = automatic_shelves(&state, actor, id).await;
+    private_response(
+        render(id, &book, &csrf, &[], "", shelves.as_ref()),
+        &set_cookies,
+    )
 }
 
 pub(super) async fn search(
@@ -190,7 +255,11 @@ pub(super) async fn search(
     } else {
         "Найдено несколько книг с одинаковым названием. Выберите нужную."
     };
-    private_response(render(id, &book, &csrf, &matches, info), &cookies)
+    let shelves = automatic_shelves(&state, actor, id).await;
+    private_response(
+        render(id, &book, &csrf, &matches, info, shelves.as_ref()),
+        &cookies,
+    )
 }
 
 pub(super) async fn add(
@@ -267,7 +336,24 @@ mod tests {
                 title: "<img src=x onerror=alert(1)>".to_owned(),
             }],
         };
-        let html = render(17, &example, "secret", &[], "").0;
+        let shelves = BookPageShelves {
+            creator_top: vec![BookShelfCard {
+                id: 61,
+                title: "Другая & книга".to_owned(),
+            }],
+            team: vec![BookShelfCard {
+                id: 52,
+                title: "Не повторять связь".to_owned(),
+            }],
+            ..BookPageShelves::default()
+        };
+        let html = render(17, &example, "secret", &[], "", Some(&shelves)).0;
+        assert!(html.contains("data-bp-default=\"promo\""));
+        assert_eq!(html.matches("data-bp-tab=").count(), 8);
+        assert!(html.contains("Другие книги переводчика"));
+        assert!(html.contains("Книги команды"));
+        assert!(html.contains("Другая &amp; книга"));
+        assert!(!html.contains("Не повторять связь"));
         assert!(html.contains("&lt;script&gt;unsafe&lt;/script&gt;"));
         assert!(html.contains("&lt;img"));
         assert!(!html.contains("<img src=x"));

@@ -223,7 +223,10 @@ pub(super) async fn save(
             .await
     };
     match result {
-        Ok(_) => private_response(Redirect::to(&format!("/me/books/{book_id}/settings")), &[]),
+        Ok(_) => private_response(
+            Redirect::to(&format!("/me/books/{book_id}/settings#bp-origin")),
+            &[],
+        ),
         Err(AuthorError::Conflict) => deny(StatusCode::CONFLICT),
         Err(AuthorError::Invalid) => deny(StatusCode::BAD_REQUEST),
         Err(AuthorError::Missing | AuthorError::Forbidden) => deny(StatusCode::NOT_FOUND),
@@ -243,6 +246,44 @@ struct Properties {
     opening: String,
     owner: bool,
     age_editor: bool,
+    cover_default: bool,
+}
+
+/// Native fragment navigation: the properties page and the promo page share one
+/// horizontal bar; the existing account sidebar remains the only vertical menu.
+pub(super) fn properties_tabs(id: i64, promo: bool) -> String {
+    let prefix = if promo {
+        format!("/me/books/{id}/settings")
+    } else {
+        String::new()
+    };
+    let mut tabs = String::from(r#"<nav class="bp-tabs" aria-label="Разделы свойств книги">"#);
+    for (pane, label) in [
+        ("main", "Основное"),
+        ("cover", "Обложка"),
+        ("origin", "Оригинал и источники"),
+        ("access", "Доступ и цены"),
+        ("release", "Публикация"),
+        ("team", "Команда и права"),
+        ("status", "Статус"),
+    ] {
+        write!(
+            tabs,
+            r#"<a data-bp-tab="{pane}" href="{prefix}#bp-{pane}">{label}</a>"#
+        )
+        .expect("String");
+    }
+    let current = if promo {
+        r#" aria-current="page""#
+    } else {
+        ""
+    };
+    write!(
+        tabs,
+        r#"<a data-bp-tab="promo" href="/me/books/{id}/settings/related"{current}>Промо</a></nav>"#
+    )
+    .expect("String");
+    tabs
 }
 
 fn render_index(id: i64, title: &str, csrf: &str, data: Properties) -> Html<String> {
@@ -257,6 +298,7 @@ fn render_index(id: i64, title: &str, csrf: &str, data: Properties) -> Html<Stri
         opening,
         owner,
         age_editor,
+        cover_default,
     } = data;
     let role = if owner {
         "Владелец"
@@ -301,14 +343,13 @@ fn render_index(id: i64, title: &str, csrf: &str, data: Properties) -> Html<Stri
         <h1 class="ui-page-header__title">Свойства книги</h1>
         <p class="ui-page-header__text">{title} · №{id}</p><small>{role}</small></div>
         <div class="ui-page-header__actions"><a class="ui-button ui-button--ghost" href="/me/books/{id}">К книге</a></div></header>
-        <div class="bp-layout"><div class="bp-sections">
+        <div class="bp-layout" data-bp-default="{default_pane}">{tabs}<div class="bp-sections">
         <section id="bp-main" class="book-section-card"><h2>Названия и аннотация</h2>
         <h3>Названия книги</h3>{titles}
         <h3>Аннотация книги</h3>{description}</section>
         <section id="bp-cover">{cover}</section>
-        <section id="bp-origin" class="book-section-card"><h2>Оригинал и связи</h2>
-        {origin}<div class="bp-source-fields"><h3>Ссылки на источники</h3>{sources}</div>
-        <div class="bp-links"><a href="/me/books/{id}/settings/related">Связанные книги</a></div></section>
+        <section id="bp-origin" class="book-section-card"><h2>Оригинал и источники</h2>
+        {origin}<div class="bp-source-fields"><h3>Ссылки на источники</h3>{sources}</div></section>
         <section id="bp-access" class="book-section-card"><h2>Доступ и цены</h2>{restricted}{age}{guest}{price}</section>
         <section id="bp-release" class="book-section-card"><h2>Публикация</h2>
         <div class="bp-links"><a href="/me/books/{id}/settings/project-status">Состояние работы</a>
@@ -319,6 +360,8 @@ fn render_index(id: i64, title: &str, csrf: &str, data: Properties) -> Html<Stri
         <div class="bp-links"><a href="/me/books/{id}/settings/lifecycle">Жизненный цикл</a>{registration}{deletion}</div></section>
         </div></div></div></div></section>"##,
         navigation = pages::account_navigation(&format!("/me/books/{id}/settings"), csrf),
+        tabs = properties_tabs(id, false),
+        default_pane = if cover_default { "cover" } else { "main" },
         registration = if owner {
             format!(r#"<a href="/me/books/{id}/registration-status">Статус регистрации</a>"#)
         } else {
@@ -469,6 +512,7 @@ pub(super) async fn index(
         opening,
         owner,
         age_editor: state.age_editor_enabled,
+        cover_default: cover_alias,
     };
     let mut response = private_response(render_index(id, &book.title, &csrf, data), &cookies);
     if has_cover_editor {
@@ -573,6 +617,20 @@ mod tests {
         .0;
         assert!(enabled.contains("/me/books/42/settings/ownership"));
         assert!(!enabled.contains("class=\"bp-index\""));
+        assert_eq!(enabled.matches("class=\"bp-tabs\"").count(), 1);
+        assert_eq!(enabled.matches("data-bp-tab=").count(), 8);
+        assert!(enabled.contains("data-bp-default=\"main\""));
+        assert!(
+            enabled.contains(r#"data-bp-tab="promo" href="/me/books/42/settings/related">Промо"#)
+        );
+        let origin = enabled
+            .split("id=\"bp-origin\"")
+            .nth(1)
+            .unwrap()
+            .split("</section>")
+            .next()
+            .unwrap();
+        assert!(!origin.contains("/settings/related"));
         assert_eq!(enabled.matches("data-cover-picker-input").count(), 1);
         assert!(enabled.contains(r#"action="/me/books/42/cover""#));
         assert!(enabled.contains(r#"for="cover-file""#));

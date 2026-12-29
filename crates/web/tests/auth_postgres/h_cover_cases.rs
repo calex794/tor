@@ -285,6 +285,9 @@ pub(super) async fn upload_and_show(
     assert!(settings_html.contains("Основная обложка"));
     assert!(settings_html.contains("Отправить на модерацию"));
     assert!(!settings_html.contains("class=\"bp-index\""));
+    assert_eq!(settings_html.matches("class=\"bp-tabs\"").count(), 1);
+    assert_eq!(settings_html.matches("data-bp-tab=").count(), 8);
+    assert!(settings_html.contains("data-bp-default=\"cover\""));
     for section in ["bp-main", "bp-cover", "bp-origin", "bp-access"] {
         assert!(settings_html.contains(&format!("id=\"{section}\"")));
     }
@@ -311,6 +314,7 @@ pub(super) async fn upload_and_show(
     )
     .await;
     assert_eq!(unified.matches("data-cover-picker-input").count(), 1);
+    assert!(unified.contains("data-bp-default=\"main\""));
     assert!(unified.contains("id=\"source-original\""));
     assert_eq!(settings_html.matches("data-cover-picker-input").count(), 1);
     let public_image = format!(r#"src="/covers/{book_id}/main.webp""#);

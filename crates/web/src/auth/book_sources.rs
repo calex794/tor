@@ -143,7 +143,10 @@ pub(super) async fn save(
         )
         .await
     {
-        Ok(_) => private_response(Redirect::to(&format!("/me/books/{book_id}/settings")), &[]),
+        Ok(_) => private_response(
+            Redirect::to(&format!("/me/books/{book_id}/settings#bp-origin")),
+            &[],
+        ),
         Err(AuthorError::Missing) => deny(StatusCode::NOT_FOUND),
         Err(AuthorError::Forbidden) => deny(StatusCode::FORBIDDEN),
         Err(AuthorError::Conflict) => problem(book_id, StatusCode::CONFLICT),

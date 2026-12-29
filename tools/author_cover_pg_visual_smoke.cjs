@@ -29,6 +29,12 @@ async function shot(page, viewport, scheme, state) {
     viewport + '/' + scheme + ': cover settings activated unrelated sidebar destination');
   assert(await page.locator('.bp-index').count() === 0,
     'Properties must not retain a second sidebar');
+  assert(await page.locator('.bp-tabs').count() === 1 &&
+    await page.locator('.bp-tabs a').count() === 8,
+    'Properties must use one horizontal tab bar');
+  assert(await page.locator('.bp-sections > section:visible').count() === 1 &&
+    await page.locator('#bp-cover').isVisible(),
+    'Cover shortcut and legacy URL must open only the cover pane');
   const sections = await page.locator('.bp-sections > section').evaluateAll(nodes =>
     nodes.map(node => node.id).join(','));
   assert(sections === 'bp-main,bp-cover,bp-origin,bp-access,bp-release,bp-team,bp-status',

@@ -81,11 +81,47 @@
 .bp-sections .auth-form textarea { min-width: 0; max-width: 100%; resize: vertical; }
 .bp-sections .auth-form :is(button,.ui-button) { max-width: 100%; white-space: normal; }
 
-/* BOOK-PROPERTIES-V2: one continuous column, no secondary navigation rail. */
+/* BOOK-PROPERTIES-V2: horizontal native links, one selected pane, no second sidebar. */
 /* If the shared sidebar is absent, do not auto-place the main content in its narrow track. */
 .bp.author-covers-page .account-layout > .account-main:only-child { grid-column: 1 / -1; }
 .bp-layout { display: grid; grid-template-columns: minmax(0,1fr); gap: 14px; align-items: start; }
 .bp-layout > * { min-width: 0; }
+.bp-tabs {
+  display: flex; flex-wrap: nowrap; gap: 4px; min-width: 0; max-width: 100%;
+  overflow-x: auto; padding: 4px 4px 7px; border-bottom: 1px solid var(--border-color);
+}
+.bp-tabs a {
+  display: inline-flex; align-items: center; flex: 0 0 auto; min-height: 42px;
+  padding: 8px 12px; border-radius: 8px; color: var(--text-main);
+  font-size: 14px; font-weight: 650; white-space: nowrap; text-decoration: none;
+}
+.bp-tabs a:hover { background: color-mix(in srgb,var(--primary-color) 8%,var(--bg-surface)); }
+/* Without :has() all forms remain usable; modern browsers select the target
+   or the pane containing a legacy inner fragment such as book-paid-opening. */
+@supports selector(:has(:target)) {
+  .bp-layout[data-bp-default] .bp-sections > section { display: none; }
+  .bp-layout[data-bp-default] .bp-sections > section:is(:target,:has(:target)),
+  .bp-layout[data-bp-default="main"]:not(:has(.bp-sections :target)) #bp-main,
+  .bp-layout[data-bp-default="cover"]:not(:has(.bp-sections :target)) #bp-cover,
+  .bp-layout[data-bp-default="promo"]:not(:has(.bp-sections :target)) #bp-promo { display: block; }
+  .bp-layout:has(#bp-main:target, #bp-main :target) .bp-tabs [data-bp-tab="main"],
+  .bp-layout:has(#bp-cover:target, #bp-cover :target) .bp-tabs [data-bp-tab="cover"],
+  .bp-layout:has(#bp-origin:target, #bp-origin :target) .bp-tabs [data-bp-tab="origin"],
+  .bp-layout:has(#bp-access:target, #bp-access :target) .bp-tabs [data-bp-tab="access"],
+  .bp-layout:has(#bp-release:target, #bp-release :target) .bp-tabs [data-bp-tab="release"],
+  .bp-layout:has(#bp-team:target, #bp-team :target) .bp-tabs [data-bp-tab="team"],
+  .bp-layout:has(#bp-status:target, #bp-status :target) .bp-tabs [data-bp-tab="status"],
+  .bp-layout:has(#bp-promo:target, #bp-promo :target) .bp-tabs [data-bp-tab="promo"],
+  .bp-layout[data-bp-default="main"]:not(:has(.bp-sections :target)) .bp-tabs [data-bp-tab="main"],
+  .bp-layout[data-bp-default="cover"]:not(:has(.bp-sections :target)) .bp-tabs [data-bp-tab="cover"],
+  .bp-layout[data-bp-default="promo"]:not(:has(.bp-sections :target)) .bp-tabs [data-bp-tab="promo"] {
+    color: var(--primary-color);
+    background: color-mix(in srgb,var(--primary-color) 12%,var(--bg-surface));
+  }
+}
+.bp-sections > section { scroll-margin-block-start: 160px; }
+.bp-promo-list { display: grid; gap: 8px; padding-inline-start: 20px; }
+.bp-promo-list li { overflow-wrap: anywhere; }
 .bp-cover-pane { display: grid; gap: 14px; min-width: 0; }
 .bp .bp-cover-grid { display: grid; grid-template-columns: 160px minmax(0,1fr); gap: 20px; align-items: start; cursor: default; }
 .bp .bp-cover-grid .book-cover-picker__frame { display: flex; border: 1px solid var(--border-color); border-radius: 8px; cursor: pointer; margin: 0; }

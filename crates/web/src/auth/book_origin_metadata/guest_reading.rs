@@ -158,7 +158,10 @@ async fn save(
             .await
     };
     match result {
-        Ok(_) => private_response(Redirect::to(&format!("/me/books/{id}/settings")), &[]),
+        Ok(_) => private_response(
+            Redirect::to(&format!("/me/books/{id}/settings#bp-access")),
+            &[],
+        ),
         Err(AuthorError::Invalid) => deny(StatusCode::BAD_REQUEST),
         Err(AuthorError::Forbidden) => deny(StatusCode::FORBIDDEN),
         Err(AuthorError::Missing) => deny(StatusCode::NOT_FOUND),

@@ -641,6 +641,24 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       await page.goto(bookSettings);
       const bookPanels = page.locator('.bp-sections');
       assert(await page.locator('.bp-index').count() === 0, 'secondary property navigation returned');
+      const propertyTabs = page.locator('.bp-tabs');
+      assert(await propertyTabs.count() === 1 && await propertyTabs.locator('a').count() === 8,
+        'properties must have one horizontal navigation bar including Promo');
+      const horizontal = await propertyTabs.evaluate(nav => {
+        const style = getComputedStyle(nav);
+        const tops = [...nav.querySelectorAll('a')].map(a => a.getBoundingClientRect().top);
+        return style.display === 'flex' && style.flexDirection === 'row' &&
+          Math.max(...tops) - Math.min(...tops) <= 1;
+      });
+      assert(horizontal, 'property tabs must remain horizontal');
+      assert(await bookPanels.locator(':scope > section:visible').count() === 1 &&
+        await bookPanels.locator('#bp-main').isVisible(), 'main properties tab is not selected');
+      for (const pane of ['cover', 'origin', 'access', 'release', 'team', 'status', 'main']) {
+        await propertyTabs.locator('[data-bp-tab="' + pane + '"]').click();
+        await page.waitForURL(bookSettings + '#bp-' + pane);
+        assert(await bookPanels.locator(':scope > section:visible').count() === 1 &&
+          await bookPanels.locator('#bp-' + pane).isVisible(), 'wrong visible property pane: ' + pane);
+      }
       const sectionOrder = await bookPanels.locator(':scope > section').evaluateAll(nodes =>
         nodes.map(node => node.id).join(','));
       assert(sectionOrder === 'bp-main,bp-cover,bp-origin,bp-access,bp-release,bp-team,bp-status',
@@ -680,21 +698,28 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       });
       await openingSettings.book(page, bookSettings, bookId);
       await inspect(page, viewport, 'book-paid-opening-settings');
-      await page.goto(bookSettings);
+      await page.goto(bookSettings + '#bp-access');
       const bookPriceForm = page.locator('form[action="/me/books/' + bookId + '/settings/chapter-price"]');
       assert(await bookPriceForm.locator('[name="price_pc"]').inputValue() === '1,75',
         viewport + ': creation override missing');
       await bookPriceForm.locator('[name="price_pc"]').fill('');
       await bookPriceForm.getByRole('button', { name: 'Сохранить цену книги' }).click();
-      await page.waitForURL(bookSettings);
+      await page.waitForURL(bookSettings + '#bp-access');
       assert((await bookPriceForm.innerText()).includes('Действующее значение: 1,25 PC'),
         viewport + ': book did not return to account inheritance');
       await bookPriceForm.locator('[name="price_pc"]').fill('0');
       await bookPriceForm.getByRole('button', { name: 'Сохранить цену книги' }).click();
-      await page.waitForURL(bookSettings);
+      await page.waitForURL(bookSettings + '#bp-access');
       assert((await bookPriceForm.innerText()).includes('Действующее значение: 0 PC'),
         viewport + ': explicit opt-out was treated as inheritance');
-      await page.goto(base + '/me/books/' + bookId + '/settings/related');
+      await propertyTabs.locator('[data-bp-tab="promo"]').click();
+      await page.waitForURL(bookSettings + '/related');
+      assert(await page.locator('.bp-tabs [data-bp-tab="promo"][aria-current="page"]').count() === 1 &&
+        await page.locator('#bp-promo').isVisible(), 'Promo must use the shared property navigation');
+      for (const heading of ['Связанные книги', 'Другие книги переводчика', 'Книги команды']) {
+        assert(await page.locator('#bp-promo').getByRole('heading', { name: heading, exact: true }).isVisible(),
+          'missing Promo section: ' + heading);
+      }
       assert(await page.locator('a[href="/books/' + relatedId + '"]').count() >= 1,
         viewport + ': related selection was not persisted with creation');
       const projectSettings = base + '/me/books/' + bookId + '/settings/project-status';
