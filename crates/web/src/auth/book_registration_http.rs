@@ -15,7 +15,11 @@ use tor_books::services::{
 use tor_contracts::guest_reading::GuestReadingPolicy;
 
 /// Authenticated registration form with a feature-scoped script policy.
-pub(super) async fn new_page(State(state): State<AuthState>, headers: HeaderMap) -> Response {
+pub(super) async fn new_page(
+    State(state): State<AuthState>,
+    headers: HeaderMap,
+    guest: Option<axum::Extension<crate::guest_reading_pilot::GuestReadingPilot>>,
+) -> Response {
     let actor = match session_user(&state, &headers).await {
         Ok(Some(actor)) => actor,
         Ok(None) => return private_response(Redirect::to("/login?next=/me/books/new"), &[]),
@@ -76,8 +80,25 @@ pub(super) async fn new_page(State(state): State<AuthState>, headers: HeaderMap)
         &cookies,
         price.price_minor,
         volume,
-        (template.as_ref(), opening),
+        (
+            template.as_ref(),
+            opening,
+            state.free_content.is_some() && guest.is_some_and(|scope| scope.0.allows_creation()),
+        ),
     )
+}
+
+pub(super) fn creation_response(created: Result<i64, AuthorError>) -> Response {
+    match created {
+        Ok(id) => private_response(Redirect::to(&format!("/me/books/{id}")), &[]),
+        Err(AuthorError::Invalid) => deny(StatusCode::BAD_REQUEST),
+        Err(AuthorError::Forbidden) => deny(StatusCode::FORBIDDEN),
+        Err(AuthorError::Missing) => deny(StatusCode::NOT_FOUND),
+        Err(AuthorError::Conflict) => {
+            private_response((StatusCode::CONFLICT, author_pages::create_conflict()), &[])
+        }
+        Err(AuthorError::Unavailable) => deny(StatusCode::SERVICE_UNAVAILABLE),
+    }
 }
 
 pub(super) fn request(

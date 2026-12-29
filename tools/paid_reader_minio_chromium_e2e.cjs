@@ -354,6 +354,11 @@ async function run() {
         await navigation.scrollIntoViewIfNeeded();
         const footerToc = page.locator("[data-paid-toc]");
         assert.equal(await footerToc.count(), 1, device + ": single persistent TOC");
+        if (device === "desktop") {
+          await footerToc.locator("summary").hover();
+          assert(!(await footerToc.evaluate(element => element.open)),
+            device + ": hovering the purchased TOC trigger must not open it");
+        }
         await footerToc.locator("summary").click();
         assert(await footerToc.evaluate((element) => element.open),
           device + ": footer TOC cannot open");
@@ -395,6 +400,36 @@ async function run() {
           device + ": paid TOC close control is not compact");
         assert(footerGeometry.top >= -1,
           device + ": footer menu begins outside the visible viewport");
+        if (device === "desktop") {
+          const backdrop = footerToc.locator("[data-paid-toc-backdrop]");
+          await footerToc.locator("[data-paid-toc-close]").hover();
+          const idle = await backdrop.evaluate(el => getComputedStyle(el).backgroundColor);
+          await page.mouse.move(2, 2);
+          const hovered = await backdrop.evaluate(el => ({
+            color: getComputedStyle(el).backgroundColor, hovered: el.matches(":hover"),
+          }));
+          assert(idle === "rgba(18, 22, 29, 0.45)" && hovered.hovered && hovered.color === idle,
+            device + ": paid TOC backdrop must remain translucent on hover " + JSON.stringify(hovered));
+          const small = await footerToc.locator(".reader-paid__toc-menu").evaluate(modal => {
+            const list = modal.querySelector(".reader-paid__toc-list");
+            const rows = [...list.children];
+            const measure = () => ({
+              width: modal.getBoundingClientRect().width,
+              columns: getComputedStyle(list).gridTemplateColumns.split(" ").length,
+            });
+            try {
+              list.replaceChildren(rows[0]);
+              const one = measure();
+              list.replaceChildren(...rows.slice(0, 2));
+              return { one, two: measure() };
+            } finally {
+              list.replaceChildren(...rows);
+            }
+          });
+          assert(small.one.columns === 1 && small.one.width <= 420 &&
+            small.two.columns === 2 && small.two.width <= 720,
+            device + ": compact paid TOC sizing broken " + JSON.stringify(small));
+        }
         if (manualVisualReviewEnabled()) await page.screenshot({
           path: path.join(screenshotRoot, "s065-reader-bottom-toc-" + device + ".png"),
           fullPage: true, mask: [page.locator("[data-paid-content] .reader-piece__text")],
@@ -573,6 +608,11 @@ async function run() {
             actionsWithinToolbar: actionsRect.left >= topbarRect.left &&
               actionsRect.right <= topbarRect.right,
             columnWidth: columnRect.width,
+            columnLeft: columnRect.left,
+            railPosition: getComputedStyle(topbar.querySelector(".reader-topbar__actions")).position,
+            railGap: actionsRect.left - columnRect.right,
+            railInViewport: actionsRect.top >= 0 && actionsRect.bottom <= innerHeight + 1 &&
+              actionsRect.right <= bodyRect.right + 1,
             bodyMargin: body.marginTop,
             background: body.backgroundColor,
             readerWidth: readerWidth.getBoundingClientRect().width,
@@ -595,8 +635,9 @@ async function run() {
           device + ": reader typography lost");
         assert(metrics.padding === 0 && metrics.border === "none",
           device + ": unexpected frame around the text");
-        assert(metrics.topbarPosition === "sticky" && metrics.topbarTop === 0,
-          device + ": standalone NEwBOO reader topbar not sticky");
+        assert(device === "desktop" ? metrics.topbarPosition === "relative" :
+          metrics.topbarPosition === "sticky" && metrics.topbarTop === 0,
+          device + ": unexpected reader toolbar positioning");
         // A stable root gutter reserves space even on a short page. Chromium's
         // clientWidth can still include that reservation. Use the actual root
         // layout rectangle and require the body and toolbar to fill it.
@@ -606,11 +647,16 @@ async function run() {
           metrics.rootWidth > 0 && metrics.rootWidth <= metrics.viewportWidth + 1 &&
           Math.abs(metrics.bodyLeft - metrics.rootLeft) <= 1 &&
           Math.abs(metrics.bodyWidth - metrics.rootWidth) <= 1 &&
-          Math.abs(metrics.toolbarLeft - metrics.bodyLeft) <= 1 &&
-          Math.abs(metrics.toolbarWidth - metrics.bodyWidth) <= 1 &&
-          metrics.toolbarWidth > metrics.columnWidth &&
-          metrics.titleWithinToolbar && metrics.actionsWithinToolbar,
-          device + ": NEwBOO reader toolbar must span the available viewport without clipping: " +
+          metrics.titleWithinToolbar && (device === "desktop" ? (
+            Math.abs(metrics.toolbarLeft - metrics.columnLeft) <= 1 &&
+            Math.abs(metrics.toolbarWidth - metrics.columnWidth) <= 1 &&
+            metrics.railPosition === "fixed" && metrics.railGap >= 16 && metrics.railInViewport
+          ) : (
+            Math.abs(metrics.toolbarLeft - metrics.bodyLeft) <= 1 &&
+            Math.abs(metrics.toolbarWidth - metrics.bodyWidth) <= 1 &&
+            metrics.toolbarWidth > metrics.columnWidth && metrics.actionsWithinToolbar
+          )),
+          device + ": reader toolbar must match its desktop or mobile composition without clipping: " +
           JSON.stringify(metrics));
         assert(metrics.stylesheets >= 2, device + ": layout stylesheets missing");
 

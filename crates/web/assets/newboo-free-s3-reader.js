@@ -172,7 +172,9 @@
     const wrap = document.createElement("div");
     wrap.className = "reader-complete";
     wrap.append(form);
-    article.after(wrap);
+    const actions = article.parentElement?.querySelector(":scope > .reader-end-actions");
+    if (actions) actions.prepend(wrap);
+    else article.after(wrap);
   };
   // Keep the existing same-origin image URL and two-request admission.
   // Limit settled live raster references, not Chromium's decoded cache or

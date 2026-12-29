@@ -170,7 +170,7 @@ async fn index(
     if let Some(book) = query.book_id {
         return book_page::filtered(&s, &h, viewer, book, query).await;
     }
-    book_page::general(&s, &h, viewer).await
+    book_page::general(&s, &h, viewer, query).await
 }
 async fn detail(
     State(s): State<CollectionState>,

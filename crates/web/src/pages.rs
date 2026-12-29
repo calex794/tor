@@ -96,7 +96,7 @@ pub(crate) fn layout_with_seo(
     content: &str,
     seo_markup: &str,
 ) -> Html<String> {
-    let html = include_str!("../templates/layout.html")
+    let html = reader_shell::site_template()
         .replace("<!--PAGE_TITLE-->", &escape_html(title))
         .replace("<!--PAGE_DESCRIPTION-->", &escape_html(description))
         .replace("<!--PAGE_SEO_HEAD-->", seo_markup)
@@ -168,7 +168,7 @@ fn book_detail_with_chapters_cover_internal(
         .expect("writing String");
     }
     let section = format!(
-        "<section class=\"book-section-card chapter-toc\" id=\"chapters\" aria-labelledby=\"toc-title\"><div class=\"book-detail-v14__toc-tab\"><h2 class=\"book-section-card__title\" id=\"toc-title\">Главы</h2></div><!--BOOK_TOC_ITEMS_START-->{items}<!--BOOK_TOC_ITEMS_END--></section>"
+        "<section class=\"book-section-card chapter-toc\" id=\"chapters\" aria-labelledby=\"toc-title\"><div class=\"book-detail-v14__toc-tab\"><h2 class=\"book-section-card__title\" id=\"toc-title\">Главы</h2><!--BOOK_DISCUSSION--></div><!--BOOK_OWNER_CHAPTER_ACTIONS--><!--BOOK_TOC_ITEMS_START-->{items}<!--BOOK_TOC_ITEMS_END--></section>"
     );
     // The CTA is only a chapter already verified as public and free by PgReader.
     // A paid TOC link only opens a public metadata paywall, never a grant.
@@ -354,7 +354,7 @@ fn book_detail_body(
     };
     let discussion = if toc.is_some() {
         format!(
-            "<section class=\"book-section-card\" aria-label=\"Комментарии\"><h2>Комментарии</h2><a class=\"text-link\" href=\"/books/{}/comments\">Читать и оставить комментарий</a> · <a class=\"text-link\" href=\"/books/{}/room\">Книжный чат</a></section>",
+            "<nav class=\"book-detail-v14__section-links\" aria-label=\"Обсуждение книги\"><a href=\"/books/{}/comments\" aria-label=\"Комментарии — Читать и оставить комментарий\">Комментарии</a><a href=\"/books/{}/room\">Книжный чат</a></nav>",
             book.id, book.id
         )
     } else {
@@ -392,6 +392,10 @@ fn book_detail_body(
             } else {
                 String::new()
             },
+        )
+        .replace(
+            "<!--BOOK_OWNER_CHAPTER_ACTIONS-->",
+            toc.map_or("<!--BOOK_OWNER_CHAPTER_ACTIONS-->", |_| ""),
         )
         .replace("<!--CHAPTERS-->", toc.unwrap_or(""))
         .replace("<!--BOOK_DISCUSSION-->", &discussion);

@@ -1,11 +1,13 @@
-//! Operator-admitted single existing-book policy editor, not reader authority.
-//! Default off. Reader enforcement never depends on this capability.
+//! Admitted guest-reading policy editor, not reader authority.
+//! General scope is automatic after the verified database transition.
+//! Reader enforcement never depends on this capability.
 use std::{env, time::Duration};
 use tor_books::repositories::{postgres::PgAuthoring, PgCatalog};
 
 #[derive(Clone, Copy)]
 pub struct GuestReadingPilot {
-    book_id: i64,
+    // None represents the admitted general scope; Some is the old pilot.
+    book_id: Option<i64>,
 }
 
 fn parse(raw: Option<&str>) -> Result<Option<i64>, &'static str> {
@@ -52,11 +54,37 @@ impl GuestReadingPilot {
         if !matches!(ready, Ok(Ok(true))) {
             return Err("Guest reading pilot requires reviewed schema and eligible public book");
         }
-        Ok(Self { book_id })
+        Ok(Self {
+            book_id: Some(book_id),
+        })
+    }
+
+    /// Absent general scope preserves the existing closed/pilot behavior.
+    /// An installed but invalid scope, or unavailable verified runtime,
+    /// refuses startup instead of starting an incompatible reader.
+    pub async fn prepare_general(
+        catalog: &PgCatalog,
+        runtime_ready: bool,
+    ) -> Result<Option<Self>, &'static str> {
+        let authoring = PgAuthoring::new(catalog.pool());
+        let scope = tokio::time::timeout(
+            Duration::from_secs(4),
+            authoring.probe_guest_reading_general_scope(),
+        )
+        .await;
+        match scope {
+            Ok(Ok(None)) => Ok(None),
+            Ok(Ok(Some(true))) if runtime_ready => Ok(Some(Self { book_id: None })),
+            _ => Err("Guest reading general scope requires reviewed schema and verified runtime"),
+        }
     }
 
     pub(crate) fn allows(self, book_id: i64) -> bool {
-        self.book_id == book_id
+        book_id > 0 && self.book_id.is_none_or(|selected| selected == book_id)
+    }
+
+    pub(crate) fn allows_creation(self) -> bool {
+        self.book_id.is_none()
     }
 }
 
@@ -72,8 +100,14 @@ mod tests {
         for value in ["", "-1", "+1", "01", " 1", "9223372036854775808"] {
             assert!(parse(Some(value)).is_err());
         }
-        let pilot = GuestReadingPilot { book_id: 42 };
+        let pilot = GuestReadingPilot { book_id: Some(42) };
         assert!(pilot.allows(42));
         assert!(!pilot.allows(41));
+        assert!(!pilot.allows_creation());
+        let general = GuestReadingPilot { book_id: None };
+        assert!(general.allows(42));
+        assert!(general.allows(41));
+        assert!(!general.allows(0));
+        assert!(general.allows_creation());
     }
 }
