@@ -253,7 +253,9 @@ fn cover_settings_uses_owner_navigation_without_weakening_upload_guards() {
     assert!(page.contains("href=\"/me/books\" aria-current=\"location\""));
     assert!(!page.contains("<!--ACCOUNT_NAVIGATION-->"));
     assert!(page.contains("class=\"account-main\""));
-    assert!(page.contains("author-covers-page__breadcrumbs"));
+    assert!(page.contains(r#"<h1 class="ui-page-header__title">Свойства книги</h1>"#));
+    assert!(page.contains(r#"href="/me/books/42">К книге</a>"#));
+    assert!(!page.contains("author-covers-page__breadcrumbs"));
     assert!(page.contains("class=\"bp-index\""));
     assert!(page.contains("aria-current=\"page\">Обложка</a>"));
     assert!(page.contains("/me/books/42/settings#bp-main"));
