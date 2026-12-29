@@ -717,9 +717,8 @@
 .moderation-control__links { display:flex; flex-wrap:wrap; gap:6px; }
 .moderation-control__record .moderation-control__hold { margin-block:10px; }
 .moderation-control__record .moderation-control__visibility { max-width:none; padding-top:10px; border-top:1px solid var(--border-color); }
-.moderation-control__visibility .moderation-control__confirm,
-.moderation-cover-withdraw .moderation-control__confirm { display:flex; align-items:flex-start; gap:8px; }
-.moderation-cover-withdraw .moderation-control__confirm { min-height:44px; align-items:center; }
+.moderation-control__visibility .moderation-control__confirm { display:flex; align-items:flex-start; gap:8px; }
+.moderation-cover-withdraw .moderation-control__confirm { display:flex; gap:8px; min-height:44px; align-items:center; }
 .moderation-cover-withdraw .moderation-control__confirm input { margin:0; }
 .moderation-control__confirm input { flex:0 0 18px; width:18px; height:18px; min-height:18px; margin:2px 0 0; appearance:auto; accent-color:var(--primary-color); }
 .moderation-control__help { color:var(--text-secondary); font-size:var(--tor-type-hint); line-height:1.55; }
