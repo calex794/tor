@@ -96,7 +96,7 @@ pub(crate) fn layout_with_seo(
     content: &str,
     seo_markup: &str,
 ) -> Html<String> {
-    let html = include_str!("../templates/layout.html")
+    let html = reader_shell::site_template()
         .replace("<!--PAGE_TITLE-->", &escape_html(title))
         .replace("<!--PAGE_DESCRIPTION-->", &escape_html(description))
         .replace("<!--PAGE_SEO_HEAD-->", seo_markup)

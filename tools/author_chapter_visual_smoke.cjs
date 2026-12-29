@@ -49,7 +49,13 @@ async function inspect(page, viewport, name) {
     sizes.doc <= sizes.window + 1 && sizes.body <= sizes.window + 1,
     viewport + '/' + name + ': horizontal overflow ' + JSON.stringify(sizes)
   );
-  assert(await page.locator('h1').isVisible(), viewport + '/' + name + ': missing heading');
+  if (name === 'creator-followed') {
+    const section = page.getByRole('region', {name: 'Подписки на авторов', exact: true});
+    assert(await section.isVisible() && await section.locator('h1').count() === 0,
+      viewport + '/' + name + ': missing named workspace or duplicate heading');
+  } else {
+    assert(await page.locator('h1').isVisible(), viewport + '/' + name + ': missing heading');
+  }
   const role=name.startsWith('book-index-')||name.startsWith('author-form-')?'page':
     name.startsWith('book-workspace-')?'book':null;
   if(role) await require('./enot_typography_roles.cjs').assertHeadingRole(
@@ -310,6 +316,27 @@ async function inspectAuthorEditor(page, viewport, width, height, kind) {
             assert(border[0] === color && border[1] === '3px' && border[2] === '1px',
               'unexpected new-book panel accent: ' + panel + '/' + colorScheme);
           }
+        }
+      }
+      if (!creation && await page.locator('.author-chapter-editor').count()) {
+        const number = await form.locator('input[name="number"]').boundingBox();
+        const titleBox = await title.boundingBox();
+        const body = form.locator('textarea[name="body"]');
+        const bodyBox = await body.boundingBox();
+        assert(number && titleBox && Math.abs(number.y - titleBox.y) < 2,
+          'chapter number and title must share one row');
+        assert(bodyBox && bodyBox.y < 844, 'chapter text must start on first screen');
+        assert(await form.locator('legend').count() === 0, 'redundant chapter panel headings returned');
+        assert(await body.getAttribute('maxlength') === '50000',
+          'native chapter character limit missing');
+        assert((await form.locator('.author-editor__body-hint').innerText()).includes('50 000'),
+          'chapter character limit hint missing');
+        const nav = page.locator('.author-editor-nav').first();
+        if (await nav.count()) {
+          const navBox = await nav.boundingBox();
+          const mainBox = await page.locator('.account-main').boundingBox();
+          assert(navBox && mainBox && Math.abs(navBox.width - mainBox.width) < 2,
+            'chapter navigation must span editor width');
         }
       }
       if (creation && size === 390) {
@@ -751,6 +778,10 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       await page.getByRole('link', { name: 'Добавить главу' }).click();
       await page.waitForURL('**/chapters/new');
       const chapterNumber = page.getByLabel('Номер главы');
+      assert(await page.getByRole('checkbox', { name: 'Платная глава' }).isDisabled(),
+        viewport + ': paid publication must be visibly unavailable for a draft book');
+      assert(await page.getByText('Платные главы доступны после публикации книги.').isVisible(),
+        viewport + ': unavailable paid publication reason missing');
       assert(await chapterNumber.inputValue() === '1',
         viewport + ': first auto-number preview must be 1');
       assert(await chapterNumber.getAttribute('readonly') !== null,
@@ -771,7 +802,7 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       await inspect(page, viewport, 'chapter-saved');
       await page.getByRole('link', { name: 'Редактировать', exact: true }).click();
       await page.waitForURL(/\/chapters\/\d+\/edit$/);
-      assert(await page.getByRole('heading', { name: 'Редактировать главу' }).isVisible(),
+      assert(await page.getByRole('heading', { name: 'Глава для проверки', exact: true }).isVisible(),
         viewport + ': missing draft editor');
       assert(await page.locator('h1 a[href^="/reader/"]').count() === 0,
         viewport + ': unpublished draft must not advertise an unreadable reader page');
@@ -1095,11 +1126,11 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
         await reader.goto(base + '/me/creators');
         const followed = reader.locator('.creator-follow-workspace');
         assert(await followed.isVisible(), viewport + ': private followed-creators page missing');
-        assert(await followed.getByRole('heading', { name: 'Подписки на авторов', exact: true }).count() === 1,
-          viewport + ': accessible section heading missing');
-        const heading = await followed.locator('h1').boundingBox();
-        assert(heading && heading.width <= 1 && heading.height <= 1,
-          viewport + ': duplicate visible author-follow heading');
+        assert(await followed.getAttribute('aria-label') === 'Подписки на авторов',
+          viewport + ': accessible section label missing');
+        assert(await followed.locator('h1').count() === 0 &&
+          await followed.getByRole('heading', { name: 'Подписки на авторов', exact: true }).count() === 0,
+          viewport + ': duplicate author-follow heading must not exist in HTML');
         assert(await reader.locator('a[href="/me/creators"][aria-current="page"]').count() === 1,
           viewport + ': current author-follow navigation missing');
         assert(await reader.getByText('Автор ' + viewport).isVisible(),
@@ -1111,6 +1142,9 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
         await reader.waitForURL(base + '/me/creators');
         assert(await reader.getByText(/Вы пока не подписаны на авторов/).isVisible(),
           viewport + ': unsubscribe did not deactivate the follow');
+        assert(await followed.locator('h1').count() === 0 &&
+          await followed.getByRole('heading', { name: 'Подписки на авторов', exact: true }).count() === 0,
+          viewport + ': empty author-follow page must not render a duplicate heading');
         await reader.goto(base + '/books/' + bookId);
         assert(await reader.getByRole('button', { name: 'Следить за автором' }).isVisible(),
           viewport + ': re-follow after unsubscribe unavailable');

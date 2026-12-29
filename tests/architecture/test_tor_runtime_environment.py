@@ -760,7 +760,7 @@ stat() {
         self.assertIn("parameter=TOR_PAID_GRANTS_ENABLED reason=missing-TOR_CONTENT_KEK_V1",
                       result.stderr)
 
-    def test_paid_author_shorthand_does_not_infer_grants_or_override_legacy_off(self):
+    def test_paid_author_defaults_after_grants_without_overriding_explicit_flags(self):
         grants = "TOR_PAID_GRANTS_ENABLED"
         author = "TOR_PAID_AUTHOR_PUBLISH_ENABLED"
         modern = "TOR_PAID_AUTHOR_S3_ONLY_ENABLED"
@@ -776,9 +776,10 @@ stat() {
                 self.install(keys + "".join(f"{key}={value}\n"
                                             for key, value in selected.items()))
                 original = self.runtime.read_bytes()
-                effective_write = write == "1" if write is not None else s3 == "1"
+                effective_s3 = s3 == "1" if s3 is not None else read == "1" and write is None
+                effective_write = write == "1" if write is not None else effective_s3
                 expected = ((not effective_write or read == "1")
-                            and (s3 != "1" or effective_write))
+                            and (not effective_s3 or effective_write))
                 result = self.guard(diagnostic=True)
                 self.assertEqual(result.returncode == 0, expected, result.stderr)
                 self.assertEqual(self.runtime.read_bytes(), original)
@@ -786,6 +787,18 @@ stat() {
         self.assertIn("reason=paid-author-not-enabled", self.guard(diagnostic=True).stderr)
         self.install(keys + f"{modern}=1\n")
         self.assertIn("reason=paid-grants-not-enabled", self.guard(diagnostic=True).stderr)
+
+    def test_canonical_plan_preserves_explicit_paid_author_stop(self):
+        self.install(f"TOR_CONTENT_KEK_V1={V1}\n"
+                     "TOR_PAID_S3_BUCKET=paid-private-ci\n"
+                     "TOR_PAID_S3_PUBLIC_ORIGIN=https://storage.example.invalid\n"
+                     "TOR_PAID_GRANTS_ENABLED=1\nTOR_PAID_AUTHOR_PUBLISH_ENABLED=0\n")
+        original = self.runtime.read_bytes()
+        self.assertEqual(self.guard().returncode, 0)
+        result = self.guard(diagnostic="canonical")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("TOR_RUNTIME_CANONICAL_OK", result.stdout)
+        self.assertEqual(self.runtime.read_bytes(), original)
 
     def test_drop_u_flags_default_off_strict_and_disjoint(self):
         names = ("TOR_DROP_U_SELECTED_READER_ENABLED",
@@ -830,7 +843,8 @@ stat() {
             reason = "requires-" if required.endswith("_ENABLED") else "missing-"
             self.assertIn("parameter=" + reader + " reason=" + reason + required,
                           result.stderr)
-        self.install(content({**values, tariff: "1"}))
+        self.install(content({**values, tariff: "1",
+                              "TOR_PAID_AUTHOR_S3_ONLY_ENABLED": "0"}))
         result = self.guard(diagnostic=True)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("parameter=" + tariff + " reason=requires-TOR_PAID_AUTHOR_S3_ONLY_ENABLED",

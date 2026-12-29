@@ -160,9 +160,15 @@ MANAGED_BACKUP_FILES = (
     "tor-managed-backup.service", "tor-managed-backup.timer",
     "backup-s3-offsite.sh", "managed-objects.py",
     "tor-managed-objects.service", "tor-managed-objects.timer",
+    "managed-pitr.py", "check-pgbackrest-archive-health.py",
+    "tor-managed-pitr.service", "tor-managed-pitr.timer",
+    "tor-managed-pitr-health.service", "tor-managed-pitr-health.timer",
+    "managed-alerts.py", "tor-managed-backup-alerts.service",
+    "tor-managed-backup-alerts.timer",
 )
 MANAGED_BACKUP_SOURCES = {
-    name: ("ops/backup-s3-offsite.sh" if name == "backup-s3-offsite.sh"
+    name: ("ops/" + name if name in ("backup-s3-offsite.sh",
+                                    "check-pgbackrest-archive-health.py")
            else "ops/backup/" + name)
     for name in MANAGED_BACKUP_FILES
 }

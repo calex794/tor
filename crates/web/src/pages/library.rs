@@ -240,7 +240,7 @@ fn my_library_inner(
             };
             let art = book_art(item.book_id, !item.archived_saved, confirmed_covers);
             let meta = card_metadata::marker(item.book_id, !item.archived_saved, false);
-            write!(cards, "<article class=\"library-reading-card\">{art}<div class=\"library-reading-card__copy\"><span class=\"library-status\">{mode}</span><h3>{book}</h3>{meta}<p>Глава {}. {chapter}</p><p class=\"library-card__place\">{hint}</p></div><a class=\"button\" href=\"{target}\">Продолжить</a></article>", item.chapter_no).expect("write HTML");
+            write!(cards, "<article class=\"library-reading-card\">{art}<div class=\"library-reading-card__copy\"><span class=\"library-status\">{mode}</span><h3>{book}</h3>{meta}<p>{chapter}</p><p class=\"library-card__place\">{hint}</p></div><a class=\"button\" href=\"{target}\">Продолжить</a></article>").expect("write HTML");
         }
     }
     let saved_html = shelf_ui::saved_cards(saved, shelf, csrf, confirmed_covers);
@@ -547,6 +547,8 @@ mod archived_continue_tests {
         )
         .0;
         assert!(current.contains("href=\"/read/71#p-3\""));
+        assert!(current.contains("<p>Сохранённая глава</p>"));
+        assert!(!current.contains("Глава 2. Сохранённая глава"));
         assert!(!current.contains("href=\"/me/library/saved/71"));
     }
 }

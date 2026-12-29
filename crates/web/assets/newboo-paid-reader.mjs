@@ -962,8 +962,16 @@ export async function startPaidReader(root) {
   const finishUrl = "/api/v1/me/progress/purchased/complete";
   const capability = await api(finishUrl + "?" + lookup.toString()).catch(() => null);
   if (!capability) {
-    status.textContent = "Не удалось проверить отметку прочтения. Обновите страницу.";
-    startFlowReading(article, csrf, readingOffer);
+    // Restore the fail-closed boundary: a late permission denial must not
+    // retain protected text, submit progress or mint a reading offer.
+    progressBlocked = true;
+    queued = null;
+    stopTracking();
+    bookmark.remove();
+    article.replaceChildren();
+    resume.replaceChildren();
+    completion.replaceChildren();
+    status.textContent = "Не удалось открыть главу. Проверьте доступ и повторите попытку.";
     return;
   }
   completion.hidden = false;

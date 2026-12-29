@@ -574,11 +574,6 @@
 
 /* Creator subscriptions share the private account workspace. */
 .creator-follow-workspace { min-width:0; overflow-wrap:anywhere; }
-/* The selected workspace navigation already supplies the visible page label. */
-.creator-follow-workspace__heading {
-  position:absolute; width:1px; height:1px; padding:0; margin:0;
-  overflow:hidden; clip-path:inset(50%); white-space:nowrap; border:0;
-}
 .creator-follow-list { list-style:none; margin:0; padding:0; display:grid; gap:var(--tor-space-3); grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr)); }
 .creator-follow-card { min-width:0; margin:0; display:grid; gap:var(--tor-space-2); align-content:start; }
 .creator-follow-card h2,.creator-follow-card p { margin:0; }
@@ -644,6 +639,28 @@
 .author-editor-nav > .ui-button { min-width: 0; min-height: 44px; padding-inline: 8px; justify-content: center; }
 .author-editor-nav__arrow { display: flex; align-items: center; justify-content: center; min-height: 44px; font-size: 1.25rem; }
 .author-editor-nav__arrow[aria-disabled="true"] { color: var(--text-muted); }
+
+/* Compact chapter forms only; other author forms retain their shared panels. */
+.author-chapter-editor .account-main > .ui-page-header { margin-bottom: 12px; }
+.author-chapter-editor .ui-page-header__text { margin: 4px 0 0; }
+.author-chapter-editor .author-editor__form { gap: 12px; }
+.author-chapter-editor .author-editor-nav { width: 100%; max-width: none; }
+.author-chapter-editor .author-editor__identity { display: grid; grid-template-columns: minmax(88px, 110px) minmax(0, 1fr); gap: 8px; align-items: start; }
+.author-chapter-editor .author-editor__identity > p { grid-column: 1 / -1; margin: 0; }
+.author-chapter-editor .author-editor__identity input { min-width: 0; width: 100%; box-sizing: border-box; }
+.author-chapter-editor .author-editor__body-hint { display: flex; justify-content: space-between; gap: 8px; color: var(--text-muted); font-size: var(--tor-type-hint); }
+.author-chapter-editor .author-editor__guidance { display: grid; gap: 4px; }
+.author-chapter-editor .author-editor__publication:not(:has(.author-editor__field)) { display: none; }
+
+/* Native checkbox + CSS keeps the private chapter form script-free. */
+.author-chapter-editor .author-editor__paid-controls { grid-column:1/-1; display:grid; grid-template-columns:minmax(0,1fr) minmax(100px,160px); gap:8px; align-items:center; }
+.author-chapter-editor .author-editor__paid-controls > p { grid-column:1/-1; margin:0; }
+.author-chapter-editor .author-editor__paid-controls .ui-input { width:100%; min-width:0; box-sizing:border-box; }
+.author-chapter-editor .author-editor__price-inactive { display:none; }
+@supports selector(:has(*)) {
+  .author-chapter-editor .author-editor__paid-controls:has([data-chapter-paid-toggle]:not(:checked)) .author-editor__price-active { display:none; }
+  .author-chapter-editor .author-editor__paid-controls:has([data-chapter-paid-toggle]:not(:checked)) .author-editor__price-inactive { display:grid; }
+}
 
 /* CABINET-V5 / AUTHOR-V5: use the common shell, but keep the work area dense. */
 .account-main > .ui-page-header { margin-bottom: 14px; }
