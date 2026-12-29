@@ -301,11 +301,7 @@ fn render_index(id: i64, title: &str, csrf: &str, data: Properties) -> Html<Stri
         <h1 class="ui-page-header__title">Свойства книги</h1>
         <p class="ui-page-header__text">{title} · №{id}</p><small>{role}</small></div>
         <a class="ui-button ui-button--ghost" href="/me/books/{id}">Вернуться к книге</a></header>
-        <nav class="bp-index" aria-label="Свойства книги">
-        <a href="#bp-main">Основное</a><a href="#bp-origin">Оригинал и связи</a>
-        <a href="#bp-cover">Обложка</a><a href="#bp-access">Доступ и цены</a>
-        <a href="#bp-release">Публикация</a><a href="#bp-team">Команда и права</a>
-        <a href="#bp-status">Статус и удаление</a></nav>
+        <div class="bp-layout">{properties_navigation}
         <div class="bp-sections">
         <section id="bp-main" class="book-section-card"><h2>Названия и аннотация</h2>
         <p>Сохраняйте каждую форму отдельно. После сохранения страница обновится.</p>
@@ -323,9 +319,16 @@ fn render_index(id: i64, title: &str, csrf: &str, data: Properties) -> Html<Stri
         <section id="bp-team" class="book-section-card"><h2>Команда и права</h2>
         <div class="bp-links"><a href="/me/teams">Мои команды</a>{rights}</div></section>
         <section id="bp-status" class="book-section-card"><h2>Статус и удаление</h2>
-        <div class="bp-links"><a href="/me/books/{id}/settings/lifecycle">Жизненный цикл</a>{deletion}</div></section>
-        </div></div></div></section>"##,
+        <div class="bp-links"><a href="/me/books/{id}/settings/lifecycle">Жизненный цикл</a>{registration}{deletion}</div></section>
+        </div></div></div></div></section>"##,
         navigation = pages::account_navigation(&format!("/me/books/{id}/settings"), csrf),
+        properties_navigation =
+            crate::author_chapter_pages::book_properties_navigation(id, owner && cover, false),
+        registration = if owner {
+            format!(r#"<a href="/me/books/{id}/registration-status">Статус регистрации</a>"#)
+        } else {
+            String::new()
+        },
         title = pages::escape_html(title)
     );
     pages::private_account_layout("Свойства книги", "Настройки книги", &content)

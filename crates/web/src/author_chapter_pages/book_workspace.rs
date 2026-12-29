@@ -1,7 +1,7 @@
 //! Owner book workspace; rendering only, with the existing publication gates.
 use super::{
-    cover_status, escape_html, layout, ChapterAccess, OwnedBook, OwnedChapterCursor,
-    OwnedChapterSummary, OwnerChapterPageOptions,
+    escape_html, layout, ChapterAccess, OwnedBook, OwnedChapterCursor, OwnedChapterSummary,
+    OwnerChapterPageOptions,
 };
 use axum::response::Html;
 use std::fmt::Write;
@@ -11,11 +11,11 @@ pub fn detail_with_covers_with_demand_page(
     published: bool,
     chapters: &[OwnedChapterSummary],
     csrf: &str,
-    options: OwnerChapterPageOptions<'_>,
+    options: OwnerChapterPageOptions,
 ) -> Html<String> {
     let OwnerChapterPageOptions {
         uploads_enabled,
-        latest_job,
+        current_public_cover,
         demand_count,
         paid_editor_enabled,
         age_editor_enabled,
@@ -57,12 +57,14 @@ pub fn detail_with_covers_with_demand_page(
 <h2>Статистика книги</h2><p><a href="/books/{}/stats/reading?days=7">Чтение, возвраты и продажи</a> · <a href="/books/{}/stats">Все показатели и CSV</a></p></section>"#,
         book.id, book.id
     );
-    if uploads_enabled {
-        write!(extras, r#"<section class="author-book-workspace__panel" aria-label="Обложки книги">
-<h2>Обложки книги</h2><p class="author-book-workspace__hint">{}</p>
-<a class="ui-button ui-button--ghost" href="/me/books/{}/settings/covers">Управлять обложкой</a></section>"#,
-            cover_status(latest_job), book.id).expect("write String");
-    }
+    let cover_link = if uploads_enabled {
+        format!(
+            r#"<a href="/me/books/{}/settings/covers">Обложка</a>"#,
+            book.id
+        )
+    } else {
+        String::new()
+    };
     if published {
         write!(extras, "<section class=\"author-book-workspace__panel\" aria-label=\"Ожидание продолжения\"><h2>Читатели ждут продолжения</h2><p>Запросов после последней опубликованной главы: <strong>{demand_count}</strong></p><p class=\"author-book-workspace__hint\">Только подтверждённые читатели текущей границы книги.</p></section>").expect("write String");
     }
@@ -77,12 +79,9 @@ pub fn detail_with_covers_with_demand_page(
             "Книга ещё не открыта читателям. Сохранение глав и публикация — отдельные действия.",
         )
     };
-    // A job's moderation outcome is not a complete inventory of older covers.
+    // Use the existing public-slot authority, not the latest upload job.
     // Never insert a private/pending source into the public <img> element.
-    let cover_preview = if matches!(
-        latest_job,
-        Some("moderation_approved" | "moderation_legacy")
-    ) {
+    let cover_preview = if current_public_cover {
         format!(
             r#"<img src="/covers/{}/main.webp" alt="Обложка книги «{}»" loading="lazy">"#,
             book.id,
@@ -157,6 +156,7 @@ pub fn detail_with_covers_with_demand_page(
             ),
         )
         .replace("<!--IMPORT_ACTION-->", &import)
+        .replace("<!--COVER_SETTINGS_LINK-->", &cover_link)
         .replace("<!--AGE_SETTINGS_LINK-->", &age_link)
         .replace("<!--EXTRA_PANELS-->", &extras);
     layout(&book.title, "Управление своей книгой", &body)
