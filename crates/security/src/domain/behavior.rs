@@ -6,6 +6,11 @@ pub enum Activity {
     Reader,
     Crawler,
     Scanner,
+    #[serde(rename = "SCANNER_CANDIDATE")]
+    ScannerCandidate,
+    #[serde(rename = "ERROR_HEAVY")]
+    ErrorHeavy,
+    Burst,
     Automation,
     #[default]
     Unknown,
@@ -26,18 +31,33 @@ pub struct Evidence {
 }
 
 impl Evidence {
+    pub const BURST_RPM: u64 = 120;
+
+    pub fn is_burst(&self) -> bool {
+        self.peak_rpm.is_some_and(|rpm| rpm >= Self::BURST_RPM)
+    }
+
     pub fn classify(&self) -> Activity {
         use Activity::*;
         if self.requests == 0 {
             return Unknown;
         }
         // Deliberately conservative heuristics, never a blocking decision.
-        let repeated_traps = self.probes >= 8 && self.probes >= self.requests.div_ceil(4);
+        let repeated_traps = self.probes >= 3 && self.probes >= self.requests.div_ceil(4);
         let broad_sweep = self.unique_paths.is_some_and(|x| x >= 40)
             && self.peak_rpm.is_some_and(|x| x >= 30)
             && self.http_404 >= self.requests - self.requests / 10;
-        if repeated_traps || broad_sweep {
+        // A smaller number of traps can corroborate an error-heavy sweep.
+        let corroborated_traps = self.requests >= 10
+            && self.probes >= 3
+            && self.http_404 >= self.requests - self.requests / 5;
+        if repeated_traps || broad_sweep || corroborated_traps {
             return Scanner;
+        }
+        // Keep sparse and distributed probe evidence visible without claiming
+        // a verified identity or marking every request as a malicious probe.
+        if self.probes > 0 {
+            return ScannerCandidate;
         }
         match (self.verified_reader, self.verified_crawler) {
             (true, false) => Reader,
@@ -48,6 +68,12 @@ impl Evidence {
             {
                 Automation
             }
+            (false, false)
+                if self.requests >= 20 && self.http_404 >= self.requests - self.requests / 5 =>
+            {
+                ErrorHeavy
+            }
+            (false, false) if self.is_burst() => Burst,
             _ => Unknown,
         }
     }

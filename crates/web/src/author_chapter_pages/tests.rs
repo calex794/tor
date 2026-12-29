@@ -272,6 +272,8 @@ fn cover_settings_uses_owner_navigation_without_weakening_upload_guards() {
     assert!(page.contains("src=\"/assets/cover-picker.js\""));
     assert_eq!(page.matches("data-cover-picker-input").count(), 1);
     assert_eq!(page.matches("data-cover-picker-image").count(), 1);
+    assert!(page.contains(r#"<label class="book-cover-picker__frame" for="cover-file""#));
+    assert!(page.contains(r#"aria-labelledby="cover-file-label""#));
     assert!(page.contains("Обложка ожидает обработки."));
     assert!(page.contains("Новая обложка станет видна читателям после обработки и модерации."));
     assert!(page.contains("&lt;script&gt;cover&lt;/script&gt;"));
