@@ -30,11 +30,11 @@ async function shot(page, viewport, scheme, state) {
   assert(await page.locator('.bp-index').count() === 0,
     'Properties must not retain a second sidebar');
   assert(await page.locator('.bp-tabs').count() === 1 &&
-    await page.locator('.bp-tabs a').count() === 8,
+    await page.locator('.bp-tabs a').count() === 6,
     'Properties must use one horizontal tab bar');
-  assert(await page.locator('.bp-sections > section:visible').count() === 1 &&
-    await page.locator('#bp-cover').isVisible(),
-    'Cover shortcut and legacy URL must open only the cover pane');
+  assert(await page.locator('.bp-sections > section:visible').count() === 2 &&
+    await page.locator('#bp-main').isVisible() && await page.locator('#bp-cover').isVisible(),
+    'Cover shortcut and legacy URL must open the combined main and cover tab');
   const sections = await page.locator('.bp-sections > section').evaluateAll(nodes =>
     nodes.map(node => node.id).join(','));
   assert(sections === 'bp-main,bp-cover,bp-origin,bp-access,bp-release,bp-team,bp-status',
@@ -527,7 +527,7 @@ async function readyCover(page, bookId, viewport, scheme) {
         await page.getByLabel('Год выпуска').fill('2024');
         await page.getByLabel('Раздел каталога').selectOption('novels/chinese');
         await page.getByRole('button', { name: 'Сохранить сведения' }).click();
-        await page.waitForURL(base + '/me/books/' + bookId + '/settings');
+        await page.waitForURL(base + '/me/books/' + bookId + '/settings#bp-origin');
         await page.goto(base + '/me/books/' + bookId + '/settings/origin');
         assert(await page.getByLabel('Язык оригинала (например, zh, en)').inputValue() === 'zh',
           'S020: original language persists');
@@ -537,21 +537,19 @@ async function readyCover(page, bookId, viewport, scheme) {
           'S020: catalog section persists');
         // S020: a real member-scoped settings index, annotation and status roundtrip.
         await page.goto(base + '/me/books/' + bookId + '/settings');
-        assert(await page.getByRole('link', { name: 'Аннотация книги' }).count() === 1,
-          'S020: settings index lists the annotation editor');
-        await page.getByRole('link', { name: 'Аннотация книги' }).click();
+        assert(await page.getByLabel('Аннотация (до 4000 символов)').isVisible(),
+          'S020: main tab embeds the actual annotation editor');
         const annotation = 'Редакторская аннотация ' + viewport + ' ' + scheme;
         await page.getByLabel('Аннотация (до 4000 символов)').fill(annotation);
         await page.getByRole('button', { name: 'Сохранить аннотацию' }).click();
         await page.waitForURL(base + '/me/books/' + bookId + '/settings');
-        await page.getByRole('link', { name: 'Аннотация книги' }).click();
         assert(await page.getByLabel('Аннотация (до 4000 символов)').inputValue() === annotation,
           'S020: annotation persists and scoped redirect works');
-        await page.goto(base + '/me/books/' + bookId + '/settings');
+        await page.goto(base + '/me/books/' + bookId + '/settings#bp-release');
         await page.getByRole('link', { name: 'Состояние работы' }).click();
         await page.getByLabel('Состояние работы').selectOption('paused');
         await page.getByRole('button', { name: 'Сохранить', exact: true }).click();
-        await page.waitForURL(base + '/me/books/' + bookId + '/settings');
+        await page.waitForURL(base + '/me/books/' + bookId + '/settings#bp-release');
         await page.getByRole('link', { name: 'Состояние работы' }).click();
         assert(await page.getByLabel('Состояние работы').inputValue() === 'paused',
           'S020: project status persists after member-scoped redirect');
@@ -607,7 +605,7 @@ async function readyCover(page, bookId, viewport, scheme) {
           page.getByRole('button', { name: 'Сохранить ссылки' }).click(),
         ]);
         assert(linksSaved.status() === 303, 'S019: member may save URLs');
-        await page.waitForURL(base + '/me/books/' + sourceBookId + '/settings');
+        await page.waitForURL(base + '/me/books/' + sourceBookId + '/settings#bp-origin');
         await page.goto(base + '/me/books/' + sourceBookId + '/settings/sources');
         assert(await page.getByLabel('Дополнительная ссылка на произведение')
           .inputValue() === editedMirror, 'S019: saved mirror must survive reload');

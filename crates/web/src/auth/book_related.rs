@@ -1,5 +1,5 @@
 //! S020: directed promotional related-book management.
-//! Search is full main-title equality only; no private candidate information.
+//! Search uses a full main title or exact ID; no private candidate information.
 use super::{book_origin_metadata::properties_tabs, deny, session_user, AuthState};
 use crate::{auth_cookies::private_response, pages};
 use axum::{
@@ -51,11 +51,7 @@ fn error_response(error: AuthorError) -> Response {
     }
 }
 
-async fn automatic_shelves(
-    state: &AuthState,
-    actor: i64,
-    id: i64,
-) -> Option<BookPageShelves> {
+async fn automatic_shelves(state: &AuthState, actor: i64, id: i64) -> Option<BookPageShelves> {
     if !crate::product_defaults::enabled("TOR_RECOMMENDATIONS_ENABLED") {
         return None;
     }
@@ -114,15 +110,13 @@ fn render(
     }
     let mut options = String::new();
     for link in candidates {
+        if book.linked.iter().any(|entry| entry.id == link.id) {
+            continue;
+        }
         write!(
             options,
-            r#"<li>{title}
-                <form method="post" action="/me/books/{id}/settings/related/add" class="author-editor__actions">
-                <input type="hidden" name="csrf_token" value="{csrf}">
-                <input type="hidden" name="target_id" value="{target}">
-                <button type="submit" class="ui-button">Связать</button></form></li>"#,
+            r#"<option value="{target}">{title} · №{target}</option>"#,
             title = pages::escape_html(&link.title),
-            csrf = pages::escape_html(csrf),
             target = link.id,
         )
         .expect("String");
@@ -130,7 +124,15 @@ fn render(
     let options = if options.is_empty() {
         String::new()
     } else {
-        format!("<h2>Точные совпадения</h2><ul>{options}</ul>")
+        format!(
+            r#"<form class="auth-form" method="post" action="/me/books/{id}/settings/related/add">
+            <input type="hidden" name="csrf_token" value="{csrf}">
+            <label for="related-target">Выберите найденную книгу</label>
+            <select class="ui-input" id="related-target" name="target_id" required>
+            <option value="">Выберите книгу</option>{options}</select>
+            <button type="submit" class="ui-button">Добавить книгу</button></form>"#,
+            csrf = pages::escape_html(csrf),
+        )
     };
     let mut seen: HashSet<i64> = book.linked.iter().map(|card| card.id).collect();
     seen.insert(id);
@@ -158,12 +160,12 @@ fn render(
          <form method="post" class="auth-form"
                action="/me/books/{id}/settings/related/search">
          <input type="hidden" name="csrf_token" value="{csrf}">
-         <label for="related-name">Полное название публичной книги</label>
+         <label for="related-name">Полное название или ID публичной книги</label>
          <input id="related-name" name="title" maxlength="200" required class="ui-input">
-         <button type="submit" class="ui-button">Найти по названию</button>
+         <button type="submit" class="ui-button">Найти</button>
          </form><p>{info}</p>{options}
-         <h2>Другие книги переводчика</h2>{author}
          <h2>Книги команды</h2>{team}
+         <h2>Другие книги переводчика</h2>{author}
          <p>Автоматические подборки зависят от доступности книг для конкретного читателя.</p>
          </section></div></div>"#,
         title = pages::escape_html(&book.title),
@@ -236,24 +238,16 @@ pub(super) async fn search(
         Ok(rows) => rows,
         Err(error) => return error_response(error),
     };
-    if matches.len() == 1 {
-        if let Err(error) = state
-            .authoring
-            .add_related_book(actor, id, matches[0].id)
-            .await
-        {
-            return error_response(error);
-        }
-        return private_response(
-            Redirect::to(&format!("/me/books/{id}/settings/related")),
-            &[],
-        );
-    }
     let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
     let info = if matches.is_empty() {
-        "Книга с таким полным названием не найдена."
+        "Публичная книга с таким названием или ID не найдена."
+    } else if matches
+        .iter()
+        .all(|candidate| book.linked.iter().any(|entry| entry.id == candidate.id))
+    {
+        "Найденные книги уже добавлены."
     } else {
-        "Найдено несколько книг с одинаковым названием. Выберите нужную."
+        "Выберите книгу из результатов поиска."
     };
     let shelves = automatic_shelves(&state, actor, id).await;
     private_response(
@@ -349,7 +343,7 @@ mod tests {
         };
         let html = render(17, &example, "secret", &[], "", Some(&shelves)).0;
         assert!(html.contains("data-bp-default=\"promo\""));
-        assert_eq!(html.matches("data-bp-tab=").count(), 8);
+        assert_eq!(html.matches("data-bp-tab=").count(), 6);
         assert!(html.contains("Другие книги переводчика"));
         assert!(html.contains("Книги команды"));
         assert!(html.contains("Другая &amp; книга"));
@@ -358,5 +352,13 @@ mod tests {
         assert!(html.contains("&lt;img"));
         assert!(!html.contains("<img src=x"));
         assert!(html.contains("related/remove"));
+        let candidate = RelatedBookCard {
+            id: 53,
+            title: "<unsafe>".into(),
+        };
+        let result = render(17, &example, "secret", &[candidate], "", None).0;
+        assert!(result.contains(r#"name="target_id" required"#));
+        assert!(result.contains(r#"<option value="53">&lt;unsafe&gt; · №53</option>"#));
+        assert!(!result.contains("<unsafe>"));
     }
 }

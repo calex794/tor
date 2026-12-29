@@ -162,6 +162,19 @@ async fn s020_related_books_are_bilateral_and_never_expose_private_targets() {
         .unwrap();
     assert_eq!(found.len(), 1);
     assert_eq!(found[0].id, b);
+    let by_id = repo
+        .find_related_candidates(owner, a, &b.to_string())
+        .await
+        .unwrap();
+    assert_eq!(by_id.len(), 1);
+    assert_eq!(by_id[0].id, b);
+    for unavailable in [a, hidden, held] {
+        assert!(repo
+            .find_related_candidates(owner, a, &unavailable.to_string())
+            .await
+            .unwrap()
+            .is_empty());
+    }
     // NEwBOO public-candidate invariant: a member can manage historical
     // relations but cannot discover or add a newly pending-deletion target.
     sqlx::query("UPDATE books SET lifecycle_status='pending_deletion' WHERE id=$1")

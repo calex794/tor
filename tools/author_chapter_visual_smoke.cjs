@@ -642,7 +642,7 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       const bookPanels = page.locator('.bp-sections');
       assert(await page.locator('.bp-index').count() === 0, 'secondary property navigation returned');
       const propertyTabs = page.locator('.bp-tabs');
-      assert(await propertyTabs.count() === 1 && await propertyTabs.locator('a').count() === 8,
+      assert(await propertyTabs.count() === 1 && await propertyTabs.locator('a').count() === 6,
         'properties must have one horizontal navigation bar including Promo');
       const horizontal = await propertyTabs.evaluate(nav => {
         const style = getComputedStyle(nav);
@@ -651,12 +651,14 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
           Math.max(...tops) - Math.min(...tops) <= 1;
       });
       assert(horizontal, 'property tabs must remain horizontal');
-      assert(await bookPanels.locator(':scope > section:visible').count() === 1 &&
-        await bookPanels.locator('#bp-main').isVisible(), 'main properties tab is not selected');
-      for (const pane of ['cover', 'origin', 'access', 'release', 'team', 'status', 'main']) {
+      assert(await bookPanels.locator(':scope > section:visible').count() === 2 &&
+        await bookPanels.locator('#bp-main').isVisible() && await bookPanels.locator('#bp-cover').isVisible(),
+        'main and cover must share the default tab');
+      for (const pane of ['origin', 'access', 'release', 'team', 'main']) {
         await propertyTabs.locator('[data-bp-tab="' + pane + '"]').click();
         await page.waitForURL(bookSettings + '#bp-' + pane);
-        assert(await bookPanels.locator(':scope > section:visible').count() === 1 &&
+        const count = pane === 'main' || pane === 'release' ? 2 : 1;
+        assert(await bookPanels.locator(':scope > section:visible').count() === count &&
           await bookPanels.locator('#bp-' + pane).isVisible(), 'wrong visible property pane: ' + pane);
       }
       const sectionOrder = await bookPanels.locator(':scope > section').evaluateAll(nodes =>
@@ -722,6 +724,20 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       }
       assert(await page.locator('a[href="/books/' + relatedId + '"]').count() >= 1,
         viewport + ': related selection was not persisted with creation');
+      const linked = () => page.locator('#bp-promo .bp-promo-list li').filter({
+        has: page.locator('form[action$="/settings/related/remove"] input[name="target_id"][value="' + relatedId + '"]'),
+      });
+      assert(await linked().count() === 1, 'manual link missing');
+      await linked().getByRole('button', { name: 'Удалить связь' }).click();
+      await page.waitForURL(bookSettings + '/related');
+      assert(await linked().count() === 0, 'manual removal not persisted');
+      await page.locator('#related-name').fill(relatedId);
+      await page.locator('form[action$="/settings/related/search"]').getByRole('button', {name:'Найти',exact:true}).click();
+      assert(await linked().count() === 0, 'search must not create links');
+      await page.locator('#related-target').selectOption(relatedId);
+      await page.getByRole('button', {name:'Добавить книгу',exact:true}).click();
+      await page.waitForURL(bookSettings + '/related');
+      assert(await linked().count() === 1, 'explicit ID selection not persisted');
       const projectSettings = base + '/me/books/' + bookId + '/settings/project-status';
       await page.goto(projectSettings);
       assert(await page.getByLabel('Ссылка на проект ВК').inputValue() === 'https://vk.com/club123',
@@ -737,7 +753,7 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       await page.getByLabel('Ссылка на проект в Telegram').fill('https://t.me/project_updated');
       await page.getByLabel('Комментарий к состоянию проекта').fill('Выпуск приостановлен');
       await page.getByRole('button', { name: 'Сохранить', exact: true }).click();
-      await page.waitForURL(base + '/me/books/' + bookId + '/settings');
+      await page.waitForURL(base + '/me/books/' + bookId + '/settings#bp-release');
       await page.goto(projectSettings);
       assert(await page.getByLabel('Состояние работы').inputValue() === 'paused'
         && await page.getByLabel('Ссылка на проект ВК').inputValue() === ''

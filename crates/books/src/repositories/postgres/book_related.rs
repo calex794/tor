@@ -143,7 +143,7 @@ impl PgAuthoring {
         Ok(Some(ManagedRelatedBooks { title, linked }))
     }
 
-    /// Exact main-title match only, as in NEwBOO; never suggest private books.
+    /// Exact main-title or numeric ID match; never suggest private books.
     pub async fn find_related_candidates(
         &self,
         actor: i64,
@@ -161,17 +161,19 @@ impl PgAuthoring {
         if needle.is_empty() || needle.chars().count() > 200 {
             return Err(AuthorError::Invalid);
         }
+        let target_id = title.trim().parse::<i64>().ok().filter(|id| *id > 0);
         let rows = sqlx::query(
             "SELECT id, title FROM books
              WHERE id<>$1
                AND visibility='public' AND visibility_status='active'
                AND lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')
                AND NOT admin_hold AND NOT is_deleted
-               AND book_registration_legacy_title_key(title)=$2
+               AND (book_registration_legacy_title_key(title)=$2 OR id=$3)
              ORDER BY id LIMIT 20",
         )
         .bind(book_id)
         .bind(needle)
+        .bind(target_id)
         .fetch_all(&self.pool)
         .await
         .map_err(|_| AuthorError::Unavailable)?;

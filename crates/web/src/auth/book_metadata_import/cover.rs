@@ -63,9 +63,13 @@ impl ImportFeedback {
 
     fn message(&self) -> Option<&'static str> {
         let message = match self.rulate_error.as_deref() {
-            Some("unavailable") => "Не удалось скачать изображение. Проверьте ссылку или выберите файл вручную.",
+            Some("unavailable") => {
+                "Не удалось скачать изображение. Проверьте ссылку или выберите файл вручную."
+            }
             Some("missing") => "По ссылке не найдена доступная обложка поддерживаемого формата.",
-            Some("invalid-image") => "Изображение по ссылке не прошло проверку. Выберите JPG, PNG или WebP вручную.",
+            Some("invalid-image") => {
+                "Изображение по ссылке не прошло проверку. Выберите JPG, PNG или WebP вручную."
+            }
             _ => return None,
         };
         Some(message)

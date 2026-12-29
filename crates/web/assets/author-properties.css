@@ -101,19 +101,17 @@
 @supports selector(:has(:target)) {
   .bp-layout[data-bp-default] .bp-sections > section { display: none; }
   .bp-layout[data-bp-default] .bp-sections > section:is(:target,:has(:target)),
-  .bp-layout[data-bp-default="main"]:not(:has(.bp-sections :target)) #bp-main,
-  .bp-layout[data-bp-default="cover"]:not(:has(.bp-sections :target)) #bp-cover,
+  .bp-layout:is([data-bp-default="main"],[data-bp-default="cover"]):not(:has(.bp-sections :target)) :is(#bp-main,#bp-cover),
+  .bp-layout:has(#bp-main:target,#bp-main :target,#bp-cover:target,#bp-cover :target) :is(#bp-main,#bp-cover),
+  .bp-layout:has(#bp-release:target,#bp-release :target,#bp-status:target,#bp-status :target) :is(#bp-release,#bp-status),
   .bp-layout[data-bp-default="promo"]:not(:has(.bp-sections :target)) #bp-promo { display: block; }
-  .bp-layout:has(#bp-main:target, #bp-main :target) .bp-tabs [data-bp-tab="main"],
-  .bp-layout:has(#bp-cover:target, #bp-cover :target) .bp-tabs [data-bp-tab="cover"],
-  .bp-layout:has(#bp-origin:target, #bp-origin :target) .bp-tabs [data-bp-tab="origin"],
-  .bp-layout:has(#bp-access:target, #bp-access :target) .bp-tabs [data-bp-tab="access"],
-  .bp-layout:has(#bp-release:target, #bp-release :target) .bp-tabs [data-bp-tab="release"],
-  .bp-layout:has(#bp-team:target, #bp-team :target) .bp-tabs [data-bp-tab="team"],
-  .bp-layout:has(#bp-status:target, #bp-status :target) .bp-tabs [data-bp-tab="status"],
-  .bp-layout:has(#bp-promo:target, #bp-promo :target) .bp-tabs [data-bp-tab="promo"],
-  .bp-layout[data-bp-default="main"]:not(:has(.bp-sections :target)) .bp-tabs [data-bp-tab="main"],
-  .bp-layout[data-bp-default="cover"]:not(:has(.bp-sections :target)) .bp-tabs [data-bp-tab="cover"],
+  .bp-layout:has(#bp-main:target,#bp-main :target,#bp-cover:target,#bp-cover :target) .bp-tabs [data-bp-tab="main"],
+  .bp-layout:has(#bp-origin:target,#bp-origin :target) .bp-tabs [data-bp-tab="origin"],
+  .bp-layout:has(#bp-access:target,#bp-access :target) .bp-tabs [data-bp-tab="access"],
+  .bp-layout:has(#bp-release:target,#bp-release :target,#bp-status:target,#bp-status :target) .bp-tabs [data-bp-tab="release"],
+  .bp-layout:has(#bp-team:target,#bp-team :target) .bp-tabs [data-bp-tab="team"],
+  .bp-layout:has(#bp-promo:target,#bp-promo :target) .bp-tabs [data-bp-tab="promo"],
+  .bp-layout:is([data-bp-default="main"],[data-bp-default="cover"]):not(:has(.bp-sections :target)) .bp-tabs [data-bp-tab="main"],
   .bp-layout[data-bp-default="promo"]:not(:has(.bp-sections :target)) .bp-tabs [data-bp-tab="promo"] {
     color: var(--primary-color);
     background: color-mix(in srgb,var(--primary-color) 12%,var(--bg-surface));
