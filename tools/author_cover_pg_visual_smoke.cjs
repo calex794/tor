@@ -326,6 +326,29 @@ async function approveReadyCover(reviewer, owner, bookId, viewport, scheme) {
     'Public Book page exposed the private reviewer identity');
 }
 
+async function verifyCoverReset(page, file) {
+  const form = page.locator('.book-covers-form');
+  const input = form.locator('[data-cover-picker-input]');
+  const state = () => form.evaluate(node => {
+    const image = node.querySelector('[data-cover-picker-image]');
+    return {
+      src: image.getAttribute('src'), hidden: image.hidden,
+      placeholder: node.querySelector('[data-cover-picker-placeholder]').hidden,
+      label: node.querySelector('[data-cover-picker-filename]').textContent,
+      error: node.querySelector('[data-cover-picker-error]').textContent,
+      files: node.querySelector('[data-cover-picker-input]').files.length,
+    };
+  });
+  const before = await state();
+  await input.setInputFiles({name: 'reset.png', mimeType: 'image/png', buffer: file});
+  const preview = await state();
+  assert(preview.files === 1 && preview.src?.startsWith('blob:') && !preview.hidden,
+    'Native selection must display a local preview before reset');
+  await form.getByRole('button', { name: 'Отменить изменения', exact: true }).click();
+  assert(JSON.stringify(await state()) === JSON.stringify(before),
+    'Reset must restore the previous approved cover or empty state and clear the file');
+}
+
 async function readyCover(page, bookId, viewport, scheme) {
   for (let i = 0; i < 50; i++) {
     const response = await page.goto(base + '/me/books/' + bookId + '/settings/covers');
@@ -608,6 +631,7 @@ async function readyCover(page, bookId, viewport, scheme) {
         await shot(page, viewport, scheme, 'empty');
 
         const file = await actualPng(page);
+        await verifyCoverReset(page, file);
         await page.locator('[data-cover-picker-input]').setInputFiles({
           name: 'ci-real-cover.png', mimeType: 'image/png', buffer: file,
         });
@@ -625,6 +649,7 @@ async function readyCover(page, bookId, viewport, scheme) {
         await verifyModeratorWorkbench(moderator, page, viewport, scheme, width, height);
         await approveReadyCover(moderator, page, bookId, viewport, scheme);
         await readyCover(page, bookId, viewport, scheme);
+        await verifyCoverReset(page, file);
         await shot(page, viewport, scheme, 'ready');
         if (scheme === 'light') {
           await require('./enot_reader_audit.cjs')(moderatorContext, base, output, viewport, width, height, [
