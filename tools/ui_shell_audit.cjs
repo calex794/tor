@@ -4,7 +4,12 @@
 // to the same registered screen/viewport pairs used for visual review.
 const fs = require('node:fs');
 const path = require('node:path');
-const {contract,validateShape}=require('./ui_shell_contract.cjs');
+const {contract,validateShape,validateWorkspaceGeometry}=require('./ui_shell_contract.cjs');
+// Probe real representative pages around the same CSS breakpoints. Keep
+// the registered 390/1440 receipts and do not duplicate navigation or POST.
+const breakpointScreens=new Set(['GET /me','GET /me/rankings','GET /me/referrals',
+  'GET /me/books','GET /me/library','GET /me/books/{id}/settings','GET /mail','GET /notifications']);
+const breakpointWidths=[320,768,800,801,1024,1100,1101];
 let registry;
 function registeredCaptures() {
   if (!registry) {
@@ -54,7 +59,7 @@ async function measureTarget(page, target, write) {
   if (!viewport || viewport.width !== target.width) return;
   const spec = contract().get(target.screen);
   if (!spec) throw Error('No shell contract: '+target.screen);
-  const data = await page.evaluate(({spec,screen,width}) => {
+  const measure = width => page.evaluate(({spec,screen,width}) => {
     const rect = node => {
       if (!node || !node.getClientRects().length) return null;
       const {x, width, height} = node.getBoundingClientRect();
@@ -90,7 +95,17 @@ async function measureTarget(page, target, write) {
     const sidebar=q('.account-layout > .account-sidebar, .library-v10__layout > .library-v10__sidebar');
     const content=q('.account-layout > .account-main, .library-v10__layout > .library-v10__main');
     const sr=rect(sidebar), cr=rect(content);
-    const workspace=rect(q('.account-layout, .library-v10__layout'));
+    const workspaceNode=q('.account-layout, .library-v10__layout');
+    const workspace=rect(workspaceNode);
+    const vertical=(()=>{
+      if (!workspaceNode || !sidebar || !content || !main) return null;
+      const w=workspaceNode.getBoundingClientRect(), s=sidebar.getBoundingClientRect();
+      const c=content.getBoundingClientRect(), m=main.getBoundingClientRect();
+      const outer=workspaceNode.closest('.me-page,.library-v2') || workspaceNode.parentElement;
+      return {top:w.top-m.top, bottomPadding:parseFloat(getComputedStyle(outer).paddingBottom),
+        sidebarTop:s.top-w.top, contentTop:c.top-w.top, mobileGap:c.top-s.bottom,
+        atTop:Math.abs(window.scrollY)<=1};
+    })();
     const columns = Boolean(sr&&cr&&workspace&&(width<=800
       ? Math.abs(sr.x-cr.x)<=1&&Math.abs(sr.width-cr.width)<=1
       : Math.abs(sr.width-(width<=1100?215:238))<=1&&
@@ -128,7 +143,7 @@ async function measureTarget(page, target, write) {
       workspaceColumns:columns
     };
     return {
-      shape, body: rect(document.body), header, footer, shells,
+      shape, vertical, body: rect(document.body), header, footer, shells,
       readers: main ? Array.from(main.querySelectorAll('.reader-width')).map(rect).filter(Boolean) : [],
       authCard: rect(main && main.querySelector('.auth-card')),
       mainPresent: Boolean(main),
@@ -142,8 +157,10 @@ async function measureTarget(page, target, write) {
       scrollWidth: document.documentElement.scrollWidth,
       clientWidth: document.documentElement.clientWidth
     };
-  }, {spec, screen: target.screen, width: target.width});
+  }, {spec, screen: target.screen, width});
+  const data=await measure(target.width);
   const issues = validateShape(spec,data.shape,target.width);
+  issues.push(...validateWorkspaceGeometry(spec.family,data.vertical,target.width));
   if (!data.body) issues.push('document-body');
   if (data.scrollbarGutter !== 'stable') issues.push('scrollbar-gutter');
   if (data.scrollWidth > data.clientWidth + 1) issues.push('horizontal-overflow');
@@ -175,6 +192,28 @@ async function measureTarget(page, target, write) {
   }
   for (let i = 0; i < data.readers.length; i++) {
     if (!centeredWithin(data.readers[i])) issues.push('reader-content-' + i);
+  }
+  if (target.width===1440 && breakpointScreens.has(target.screen)) {
+    const original=page.viewportSize();
+    const scroll=await page.evaluate(()=>({x:window.scrollX,y:window.scrollY}));
+    data.breakpoints=[];
+    try {
+      for (const width of breakpointWidths) {
+        await page.setViewportSize({width,height:original.height});
+        await page.evaluate(()=>window.scrollTo({top:0,left:0,behavior:'instant'}));
+        const sample=await measure(width);
+        const failures=[
+          ...validateShape(spec,sample.shape,width),
+          ...validateWorkspaceGeometry(spec.family,sample.vertical,width),
+        ];
+        if (sample.scrollWidth>sample.clientWidth+1) failures.push('horizontal-overflow');
+        data.breakpoints.push({width,vertical:sample.vertical,issues:failures});
+        issues.push(...failures.map(issue=>'viewport-'+width+'-'+issue));
+      }
+    } finally {
+      await page.setViewportSize(original);
+      await page.evaluate(({x,y})=>window.scrollTo({left:x,top:y,behavior:'instant'}),scroll);
+    }
   }
   const record = 'TOR_SHELL_AUDIT ' + JSON.stringify({
     screen: target.screen, width: target.width, family:spec.family,

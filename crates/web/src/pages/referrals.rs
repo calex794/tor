@@ -26,7 +26,7 @@ pub fn referrals_page(
                      Создать новую ссылку вместо заблокированной нельзя.</p>"
             .to_owned(),
         None => format!(
-            "<p class=\"ui-section-header__text\">У вас пока нет ссылки для приглашений.</p>\
+            "<h2 class=\"ui-empty-state__title\">У вас пока нет ссылки для приглашений.</h2>\
              <form method=\"post\" action=\"/me/referrals\">\
                <input type=\"hidden\" name=\"csrf_token\" value=\"{}\">\
                {}\

@@ -1,7 +1,7 @@
 'use strict';
 const test=require('node:test');
 const assert=require('node:assert/strict');
-const {contract,validateShape}=require('./ui_shell_contract.cjs');
+const {contract,validateShape,validateWorkspaceGeometry}=require('./ui_shell_contract.cjs');
 const general={documentMain:1,siteHeader:1,siteFooter:1,account:0,library:0,admin:0};
 const account={...general,account:1,accountSidebar:1,accountMain:1,accountNav:1,
   accountCurrent:1,accountParentCurrent:true,accountAdminLinks:0,accountBack:true,
@@ -41,4 +41,22 @@ test('standalone reader may omit site chrome but not its reader or isolation',()
   assert.deepEqual(validateShape(spec,reader,390),[]);
   assert(validateShape(spec,{...reader,siteHeader:1},390).includes('standalone-reader-site-shell'));
   assert(validateShape(spec,{...reader,readerMarker:false},390).includes('standalone-reader-shell'));
+});
+
+test('workspace vertical contract detects legacy ranking and author offsets',()=>{
+  const desktop={top:32,bottomPadding:56,contentTop:0,sidebarTop:0,atTop:true};
+  const mobile={top:20,bottomPadding:56,sidebarTop:0,mobileGap:16,atTop:true};
+  for (const family of ['account','library']) {
+    assert.deepEqual(validateWorkspaceGeometry(family,desktop,1440),[]);
+    assert.deepEqual(validateWorkspaceGeometry(family,mobile,800),[]);
+    assert.deepEqual(validateWorkspaceGeometry(family,desktop,801),[]);
+    for (const top of [12,60]) assert(validateWorkspaceGeometry(family,{...desktop,top},1440).includes('workspace-top'));
+    assert(validateWorkspaceGeometry(family,{...desktop,bottomPadding:28},1440).includes('workspace-bottom-padding'));
+    assert(validateWorkspaceGeometry(family,{...desktop,contentTop:28},1440).includes('workspace-content-top'));
+    assert(validateWorkspaceGeometry(family,{...desktop,sidebarTop:28},1440).includes('workspace-sidebar-top'));
+    assert(validateWorkspaceGeometry(family,{...mobile,mobileGap:24},390).includes('workspace-mobile-gap'));
+    assert.deepEqual(validateWorkspaceGeometry(family,{...desktop,atTop:false,sidebarTop:100},1440),[]);
+    assert.deepEqual(validateWorkspaceGeometry(family,null,390),['workspace-vertical-missing']);
+  }
+  assert.deepEqual(validateWorkspaceGeometry('reader-standalone',null,390),[]);
 });

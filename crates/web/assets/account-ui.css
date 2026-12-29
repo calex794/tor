@@ -36,7 +36,9 @@
 .account-nav-group summary:hover { background:var(--bg-secondary); }
 .account-nav-group:has(.dashboard-nav__item.is-active) > summary { background:color-mix(in srgb,var(--primary-color) 10%,var(--bg-surface)); color:var(--primary-color); }
 .account-nav-group__items { display:grid; gap:2px; padding:3px 0 4px 8px; }
-.account-main .ui-page-header { margin-bottom:var(--tor-space-5); }
+.account-main .ui-page-header:not(.author-book-workspace__hero) { margin-bottom:var(--tor-space-4); }
+.account-main .ui-page-header:not(.author-book-workspace__hero) .ui-page-header__title { margin:0; }
+.account-main .ui-page-header:not(.author-book-workspace__hero) .ui-page-header__title + .ui-page-header__text { margin-top:var(--tor-space-2); }
 .account-main .ui-section-header__title { font-size:var(--tor-type-section); line-height:1.25; }
 .account-main .me-block-grid { grid-template-columns:repeat(auto-fit,minmax(230px,1fr)); }
 .author-workspace .ui-page-header .ui-button { flex-shrink:0; min-height:44px; }
@@ -560,17 +562,6 @@
 }
 
 
-/* UI-MOB-01: compact mobile author navigation. Keep native details and links;
-   logout is handled by the global signed-in header for every account workspace. */
-@media (max-width:800px) {
-  .author-workspace .account-sidebar { padding:8px 10px 9px; }
-  .author-workspace .account-sidebar__header { display:none; }
-  .author-workspace .account-sidebar .dashboard-nav { gap:3px; }
-  .author-workspace .account-nav-primary { padding:2px 0 4px; }
-  .author-workspace .account-nav-groups { gap:6px; }
-  .author-workspace .account-nav-group { margin-top:0; padding-top:0; }
-}
-
 /* Team names/descriptions are user content; preserve the account grid on narrow screens. */
 .team-workspace .ui-page-header__text, .team-workspace .author-editor__hint { overflow-wrap:anywhere; }
 .team-workspace .team-description { white-space:pre-wrap; }
@@ -646,7 +637,6 @@
 .author-editor-nav__arrow[aria-disabled="true"] { color: var(--text-muted); }
 
 /* Compact chapter forms only; other author forms retain their shared panels. */
-.author-chapter-editor .account-main > .ui-page-header { margin-bottom: 12px; }
 .author-chapter-editor .ui-page-header__text { margin: 4px 0 0; }
 .author-chapter-editor .author-editor__form { gap: 12px; }
 .author-chapter-editor .author-editor-nav { width: 100%; max-width: none; }
@@ -668,7 +658,6 @@
 }
 
 /* CABINET-V5 / AUTHOR-V5: use the common shell, but keep the work area dense. */
-.account-main > .ui-page-header { margin-bottom: 14px; }
 .account-main .ui-page-header__content { min-width: 0; overflow-wrap: anywhere; }
 .account-main .me-home-panel { padding: 16px; }
 .account-main .me-now-item__copy { min-width: 0; overflow-wrap: anywhere; }
@@ -681,13 +670,11 @@
 .account-main .notifications-settings-card__summary { padding: 12px 14px; }
 .account-main .notifications-settings-card__body { padding: 4px 14px 14px; }
 .account-main .notifications-settings-card .auth-form { max-width: 620px; }
-.account-main .author-workspace__empty { padding: 20px; }
 .account-main :is(.author-workspace__actions,.author-book-actions) { gap: 8px; flex-wrap: wrap; }
 @media (max-width: 760px) {
   .account-main .notification-card { padding: 10px; }
   .account-main .notifications-toolbar { flex-wrap: wrap; }
   .account-main .me-home-panel { padding: 12px; }
-  .account-main .author-workspace__empty { padding: 14px; }
 }
 
 /* Shared communication form: discussion inbox renders references, not comment bodies. */
@@ -762,3 +749,17 @@
 .package-sale__book :is(.ui-select,.ui-input) { min-width:0; max-width:100%; }
 .mail-title-preview { max-width:48rem; margin-inline:auto; }
 .mail-title-preview .ui-page-header { margin-bottom:0; }
+
+/* CABINET-V5: existing feature states share one quiet panel; specialized
+   library onboarding and public/reader/admin surfaces keep their own roles. */
+.account-main :is(.ui-empty-state,.review-queue__empty,.notifications-empty-state,.author-workspace__empty,.collection-empty) {
+  min-width:0; padding:var(--tor-panel-padding);
+  border:1px solid var(--border-color); border-radius:var(--radius-md);
+  background:var(--bg-surface); box-shadow:none; overflow-wrap:anywhere;
+}
+.account-main :is(.ui-empty-state__title,.notifications-empty-state > strong,.author-workspace__empty > h3,.collection-empty > h2) {
+  font-size:var(--tor-type-small-heading); line-height:1.35;
+}
+.account-main .ranking-actions { margin-top:var(--tor-space-3); }
+.account-main .ui-empty-state > .ui-form-actions { margin-top:var(--tor-space-3); }
+.referral-totals > p { min-width:0; }

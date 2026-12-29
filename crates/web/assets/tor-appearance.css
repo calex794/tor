@@ -338,12 +338,11 @@
 
 /* UI-08: author books, workspace and new-book form start with actions and real data.
    Preserve the existing navigation, publication status, notices and POST controls. */
-:root .author-books-page { padding-block: 12px 28px; }
 :root .author-books-page .account-main > .ui-page-header {
-  align-items: center; gap: 10px; margin-bottom: 12px;
+  align-items: center; gap: 10px;
 }
 :root .author-books-page .ui-page-header__title {
-  margin: 0; font-size: var(--tor-type-page); line-height: 1.2;
+  font-size: var(--tor-type-page); line-height: 1.2;
 }
 :root .author-books-page .author-workspace__list-heading { margin-bottom: 10px; }
 :root .author-books-page .author-workspace__list-heading h2 { font-size: 16px; }
@@ -413,10 +412,6 @@
 :root .author-book-workspace .author-book-workspace__panel-heading { margin-bottom: 12px; }
 :root .author-book-workspace .author-book-workspace__settings-group { padding: 14px; }
 
-:root .author-new-book-page .account-main > .ui-page-header { margin-bottom: 12px; }
-:root .author-new-book-page .ui-page-header__title {
-  margin: 0 0 6px; font-size: var(--tor-type-page);
-}
 :root .author-new-book-page .author-editor__form { gap: 16px; }
 :root .author-new-book-page .author-editor__panel { padding: 16px; }
 /* DESIGN CLEANUP: quiet category accents, scoped to the creation form. */
@@ -426,7 +421,6 @@
 .author-new-book-page :is(#book-opening-panel, #book-schedule-panel, #book-guest-reading-panel) { border-left: 3px solid #7fa99b; }
 :root .author-new-book-page .author-editor__fields { gap: 12px 16px; }
 @media (max-width: 620px) {
-  :root .author-books-page { padding-top: 8px; }
   :root .author-books-page .account-main > .ui-page-header {
     flex-direction: row; align-items: center; flex-wrap: wrap;
   }
