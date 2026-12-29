@@ -28,17 +28,20 @@ impl SourceProfile {
         if self.rate_incomplete {
             return;
         }
-        let count = if let Some(count) = self.minute_counts.get_mut(&minute) {
-            count
-        } else if *remaining > 0 {
-            *remaining -= 1;
-            self.minute_counts.entry(minute).or_default()
-        } else {
-            // A missing minute could contain the true peak. Never publish or
-            // classify using a partial per-source peak.
-            self.rate_incomplete = true;
-            self.evidence.peak_rpm = None;
-            return;
+        use std::collections::btree_map::Entry;
+        let count = match self.minute_counts.entry(minute) {
+            Entry::Occupied(entry) => entry.into_mut(),
+            Entry::Vacant(entry) if *remaining > 0 => {
+                *remaining -= 1;
+                entry.insert(0)
+            }
+            Entry::Vacant(_) => {
+                // A missing minute could contain the true peak. Never publish
+                // or classify using a partial per-source peak.
+                self.rate_incomplete = true;
+                self.evidence.peak_rpm = None;
+                return;
+            }
         };
         add(count, 1);
         self.evidence.peak_rpm = Some(self.evidence.peak_rpm.unwrap_or(0).max(*count));
