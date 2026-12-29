@@ -68,7 +68,9 @@ pub(crate) fn import_failure(id: i64, status: StatusCode) -> Response {
         _ => "unavailable",
     };
     crate::auth_cookies::private_response(
-        Redirect::to(&format!("/me/books/{id}/settings/covers?rulate_error={code}")),
+        Redirect::to(&format!(
+            "/me/books/{id}/settings/covers?rulate_error={code}"
+        )),
         &[],
     )
 }

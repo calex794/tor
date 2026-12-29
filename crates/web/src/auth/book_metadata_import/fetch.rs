@@ -122,7 +122,12 @@ async fn request(
         .send()
         .await
         .map_err(|error| {
-            tracing::warn!(?kind, connect = error.is_connect(), timeout = error.is_timeout(), "Rulate HTTP request failed");
+            tracing::warn!(
+                ?kind,
+                connect = error.is_connect(),
+                timeout = error.is_timeout(),
+                "Rulate HTTP request failed"
+            );
             UPSTREAM
         })?;
     if response.status() != StatusCode::OK {
