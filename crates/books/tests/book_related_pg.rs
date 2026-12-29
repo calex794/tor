@@ -307,7 +307,10 @@ async fn s020_related_books_are_bilateral_and_never_expose_private_targets() {
     .fetch_one(&pool)
     .await
     .unwrap();
-    assert_eq!(reverse_count, 1, "reverse edge requires a separate authorized add");
+    assert_eq!(
+        reverse_count, 1,
+        "reverse edge requires a separate authorized add"
+    );
     sqlx::query("UPDATE books SET lifecycle_status='pending_deletion' WHERE id=$1")
         .bind(b)
         .execute(&pool)
@@ -642,12 +645,13 @@ async fn s020_related_books_are_bilateral_and_never_expose_private_targets() {
         .await
         .unwrap()
         .is_none());
-    let count: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM book_related_directed_links WHERE source_book_id=$1")
-            .bind(a)
-            .fetch_one(&pool)
-            .await
-            .unwrap();
+    let count: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM book_related_directed_links WHERE source_book_id=$1",
+    )
+    .bind(a)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
     assert_eq!(count, 0);
     pool.close().await;
 }

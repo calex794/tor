@@ -218,7 +218,9 @@ pub(super) async fn upload_and_show(
     )
     .await;
     assert_eq!(error_page.status(), StatusCode::OK);
-    assert!(body_of(error_page).await.contains("Не удалось обработать обложку."));
+    assert!(body_of(error_page)
+        .await
+        .contains("Не удалось обработать обложку."));
     // The non-owner cannot alter a seeded book, even with their own valid session.
     let denied = "/me/books/901/cover";
     assert_eq!(

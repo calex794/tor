@@ -299,7 +299,14 @@ mod tests {
             team: books,
         };
         let markers = "<!--BOOK_CREATOR_RANDOM--><!--BOOK_TEAM_SHELF--><!--BOOK_CREATOR_TOP-->";
-        let html = render(Html(markers.into()), &shelves, &HashSet::from([3]), None, &[1, 2]).0;
+        let html = render(
+            Html(markers.into()),
+            &shelves,
+            &HashSet::from([3]),
+            None,
+            &[1, 2],
+        )
+        .0;
         assert_eq!(html.matches("class=\"book-detail-cover-card\"").count(), 33);
         assert!(html.contains("&amp;Название 3"));
         assert!(html.contains("/covers/3/card.webp"));
