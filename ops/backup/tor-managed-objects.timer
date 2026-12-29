@@ -1,0 +1,13 @@
+# TOR_MANAGED_BACKUP_V1
+[Unit]
+Description=TOR default independent S3 copy schedule
+
+[Timer]
+OnActiveSec=10min
+OnCalendar=hourly
+Persistent=true
+RandomizedDelaySec=5min
+Unit=tor-managed-objects.service
+
+[Install]
+WantedBy=timers.target
