@@ -93,6 +93,7 @@ pub fn layers_index_for_owner(
     layout("Мои пакеты", "Ваши книжные пакеты и их состав.", &content)
 }
 
+#[cfg(test)]
 pub fn new_book(csrf: &str, command_key: &str, teams: &[(i64, String)]) -> Html<String> {
     new_book_with_guest_reading(csrf, command_key, teams, false)
 }
