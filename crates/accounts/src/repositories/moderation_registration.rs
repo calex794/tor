@@ -1,10 +1,14 @@
 //! MOD-REG-01: registration approval is not a generic visibility edit.
 //! Audit and the first approver stay server-private, never in public Book DTOs.
 use super::{
-    moderation_books::{current_moderator, ModerationBooksError},
+    moderation_books::{current_moderator, current_site_reviewer, ModerationBooksError},
     PgAccounts,
 };
 use sqlx::Row;
+
+fn can_review_registration(owner: Option<i64>, reviewer: i64, administrator: bool) -> bool {
+    administrator || owner != Some(reviewer)
+}
 
 #[derive(Debug)]
 pub struct RegistrationCandidate {
@@ -88,7 +92,7 @@ impl PgAccounts {
             .begin()
             .await
             .map_err(|_| ModerationBooksError::Unavailable)?;
-        let reviewer = current_moderator(&mut tx, session).await?;
+        let (reviewer, administrator) = current_site_reviewer(&mut tx, session).await?;
         let rows = sqlx::query(
             "SELECT id,title,owner_user_id,visibility_status_revision
              FROM books
@@ -121,7 +125,7 @@ impl PgAccounts {
                     .try_get("owner_user_id")
                     .map_err(|_| ModerationBooksError::Unavailable)?;
                 Ok(RegistrationCandidate {
-                    can_review: owner_user_id != Some(reviewer),
+                    can_review: can_review_registration(owner_user_id, reviewer, administrator),
                     book_id: r
                         .try_get("id")
                         .map_err(|_| ModerationBooksError::Unavailable)?,
@@ -146,6 +150,13 @@ impl PgAccounts {
             .begin()
             .await
             .map_err(|_| ModerationBooksError::Unavailable)?;
+        sqlx::query(
+            "SELECT set_config('statement_timeout','200ms',true),
+                    set_config('lock_timeout','25ms',true)",
+        )
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| ModerationBooksError::Unavailable)?;
         current_moderator(&mut tx, session).await?;
         let count: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM books
@@ -185,7 +196,7 @@ impl PgAccounts {
             .begin()
             .await
             .map_err(|_| ModerationBooksError::Unavailable)?;
-        let reviewer = current_moderator(&mut tx, session).await?;
+        let (reviewer, administrator) = current_site_reviewer(&mut tx, session).await?;
         let row = sqlx::query(
             "SELECT owner_user_id,visibility_status,visibility_status_revision,
                     registration_requires_review,registration_approval_decision_id,
@@ -200,7 +211,7 @@ impl PgAccounts {
         let owner: Option<i64> = row
             .try_get("owner_user_id")
             .map_err(|_| ModerationBooksError::Unavailable)?;
-        if owner == Some(reviewer) {
+        if !can_review_registration(owner, reviewer, administrator) {
             return Err(ModerationBooksError::Denied);
         }
         let before: String = row
@@ -345,5 +356,18 @@ impl PgAccounts {
             })
         })
         .transpose()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::can_review_registration;
+
+    #[test]
+    fn only_administrators_may_review_their_own_registration() {
+        assert!(!can_review_registration(Some(7), 7, false));
+        assert!(can_review_registration(Some(7), 7, true));
+        assert!(can_review_registration(Some(8), 7, false));
+        assert!(can_review_registration(None, 7, false));
     }
 }

@@ -87,12 +87,12 @@ impl PgPaidChapterComments {
                AND l.active_version_id=p.version_id
              JOIN chapters ch ON ch.id=p.chapter_id AND ch.access_level='paid'
              JOIN books b ON b.id=ch.book_id
-             JOIN chapter_versions v ON v.id=p.version_id AND v.chapter_id=p.chapter_id
+             JOIN chapter_versions v ON v.id=$4 AND v.chapter_id=p.chapter_id
              JOIN users u ON u.id=p.user_id AND u.account_state='active'
              JOIN sessions s ON s.user_id=u.id AND s.token_hash=$5
                AND s.revoked_at IS NULL AND s.expires_at>now()
-             WHERE p.id=$1 AND p.user_id=$2 AND p.chapter_id=$3 AND p.version_id=$4
-               AND tor_purchase_version_readable($2,p.id,p.chapter_id,p.version_id)
+             WHERE p.id=$1 AND p.user_id=$2 AND p.chapter_id=$3
+               AND tor_purchase_version_readable($2,p.id,p.chapter_id,$4)
              FOR SHARE OF p,ch,b,v,u,s",
         )
         .bind(purchase)
@@ -107,6 +107,19 @@ impl PgPaidChapterComments {
             Ok(None) => return CreateResult::NotFound,
             Err(_) => return CreateResult::Unavailable,
         };
+        // Recheck the requested edition after waiting on the settlement lock.
+        match sqlx::query_scalar::<_, bool>("SELECT tor_purchase_version_readable($1,$2,$3,$4)")
+            .bind(actor)
+            .bind(purchase)
+            .bind(c.chapter_id)
+            .bind(c.version_id)
+            .fetch_one(&mut *tx)
+            .await
+        {
+            Ok(true) => {}
+            Ok(false) => return CreateResult::NotFound,
+            Err(_) => return CreateResult::Unavailable,
+        }
         if c.anchor.is_some_and(|a| !exact_anchor(&source, a)) {
             return CreateResult::Invalid;
         }
@@ -243,8 +256,8 @@ impl PgPaidChapterComments {
                JOIN users u ON u.id=p.user_id AND u.account_state='active'
                JOIN sessions s ON s.user_id=u.id AND s.token_hash=$5
                  AND s.revoked_at IS NULL AND s.expires_at>now()
-               WHERE p.id=$1 AND p.user_id=$2 AND p.chapter_id=$3 AND p.version_id=$4
-                 AND tor_purchase_version_readable($2,p.id,p.chapter_id,p.version_id)
+               WHERE p.id=$1 AND p.user_id=$2 AND p.chapter_id=$3
+                 AND tor_purchase_version_readable($2,p.id,p.chapter_id,$4)
              )
              SELECT EXISTS(SELECT 1 FROM allowed),
                     hit.id,hit.parent_id,hit.body,hit.block_key,hit.start_utf16,hit.end_utf16

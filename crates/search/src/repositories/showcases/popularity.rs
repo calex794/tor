@@ -5,8 +5,14 @@ use crate::domain::SearchError;
 use std::time::Duration;
 
 mod cache;
+mod generation;
 mod live;
+mod period_batch;
+mod rank_cache;
 pub use cache::DayPopularityCache;
+pub use generation::{HomeRankEntry, HomeRankGeneration, HomeRankPeriod};
+pub use period_batch::{PeriodScore, MAX_PERIOD_SCORE_BATCH};
+pub use rank_cache::HomeRanksCache;
 
 const MAX_DAY_CANDIDATES: i64 = 512;
 
@@ -17,6 +23,69 @@ pub const DAY_POPULARITY_SQL: &str = concat!(
 ",
     verified_free_reader_source!(
         "c.completed_at>=to_timestamp(($1::bigint-86400)::double precision)
+                 AND c.completed_at<to_timestamp($1::bigint::double precision)",
+        "c.user_id IS DISTINCT FROM valid.owner_user_id"
+    ),
+    "GROUP BY c.book_id
+     HAVING COUNT(DISTINCT c.user_id)>=3
+     ORDER BY readers DESC,c.book_id DESC LIMIT $2"
+);
+
+// Acceptance-only reference queries. Never execute these historical scans
+// from the homepage or its request-triggered cache refresh. Both queries share
+// the existing eligibility predicate; independent fixtures exercise that gate.
+pub const PERIOD_POPULARITY_REFERENCE_SQL: &str = concat!(
+    "SELECT c.book_id,
+       COUNT(DISTINCT c.user_id) FILTER (
+         WHERE c.completed_at>=to_timestamp(($1::bigint-86400)::double precision)),
+       COUNT(DISTINCT c.user_id) FILTER (
+         WHERE c.completed_at>=to_timestamp(($1::bigint-604800)::double precision)),
+       COUNT(DISTINCT c.user_id) FILTER (
+         WHERE c.completed_at>=to_timestamp(($1::bigint-2592000)::double precision)),
+       COUNT(DISTINCT c.user_id)
+",
+    verified_free_reader_source!(
+        "c.completed_at<to_timestamp($1::bigint::double precision)
+         AND c.book_id=ANY($2::bigint[])",
+        "c.user_id IS DISTINCT FROM valid.owner_user_id"
+    ),
+    "GROUP BY c.book_id ORDER BY c.book_id"
+);
+
+/// A compact last-seen candidate evaluated against the reference above.
+/// The query is also used by the bounded offline refresh candidate.
+/// All four windows end at the same exclusive watermark. A single maximum
+/// per eligible book/account suffices for nested windows, but NOT for disjoint
+/// growth windows or an arbitrary historical interval.
+pub const PERIOD_POPULARITY_LAST_SEEN_SQL: &str = concat!(
+    "WITH pairs AS (
+       SELECT c.book_id,c.user_id,MAX(c.completed_at) AS last_seen
+",
+    verified_free_reader_source!(
+        "c.completed_at<to_timestamp($1::bigint::double precision)
+         AND c.book_id=ANY($2::bigint[])",
+        "c.user_id IS DISTINCT FROM valid.owner_user_id"
+    ),
+    "GROUP BY c.book_id,c.user_id
+     )
+     SELECT book_id,
+       COUNT(*) FILTER (
+         WHERE last_seen>=to_timestamp(($1::bigint-86400)::double precision)),
+       COUNT(*) FILTER (
+         WHERE last_seen>=to_timestamp(($1::bigint-604800)::double precision)),
+       COUNT(*) FILTER (
+         WHERE last_seen>=to_timestamp(($1::bigint-2592000)::double precision)),
+       COUNT(*)
+     FROM pairs GROUP BY book_id ORDER BY book_id"
+);
+
+// Same verified reader predicate and exclusive clock boundary as the day rank.
+// Unique readers are counted across the whole week, never summed per day.
+const WEEK_POPULARITY_SQL: &str = concat!(
+    "SELECT c.book_id,COUNT(DISTINCT c.user_id) AS readers
+",
+    verified_free_reader_source!(
+        "c.completed_at>=to_timestamp(($1::bigint-604800)::double precision)
                  AND c.completed_at<to_timestamp($1::bigint::double precision)",
         "c.user_id IS DISTINCT FROM valid.owner_user_id"
     ),
@@ -44,12 +113,31 @@ impl PgShowcases {
         if self.session_digest.is_some() {
             return Err(SearchError::Invalid);
         }
-        tokio::time::timeout(Duration::from_secs(2), self.day_popularity_inner())
+        self.popularity_snapshot(DAY_POPULARITY_SQL).await
+    }
+
+    pub(super) async fn week_popularity_snapshot(
+        &self,
+    ) -> Result<DayPopularitySnapshot, SearchError> {
+        self.popularity_snapshot(WEEK_POPULARITY_SQL).await
+    }
+
+    async fn popularity_snapshot(
+        &self,
+        sql: &'static str,
+    ) -> Result<DayPopularitySnapshot, SearchError> {
+        if self.session_digest.is_some() {
+            return Err(SearchError::Invalid);
+        }
+        tokio::time::timeout(Duration::from_secs(2), self.popularity_inner(sql))
             .await
             .map_err(|_| SearchError::Unavailable)?
     }
 
-    async fn day_popularity_inner(&self) -> Result<DayPopularitySnapshot, SearchError> {
+    async fn popularity_inner(
+        &self,
+        sql: &'static str,
+    ) -> Result<DayPopularitySnapshot, SearchError> {
         let mut tx = self
             .pool
             .begin()
@@ -72,7 +160,7 @@ impl PgShowcases {
                 .fetch_one(&mut *tx)
                 .await
                 .map_err(|_| SearchError::Unavailable)?;
-        let ranked: Vec<(i64, i64)> = sqlx::query_as(DAY_POPULARITY_SQL)
+        let ranked: Vec<(i64, i64)> = sqlx::query_as(sql)
             .bind(until_epoch)
             .bind(MAX_DAY_CANDIDATES)
             .fetch_all(&mut *tx)

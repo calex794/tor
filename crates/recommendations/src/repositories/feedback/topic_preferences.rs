@@ -32,11 +32,11 @@ impl PgRecommendations {
             let historical: bool = sqlx::query_scalar(
                 "SELECT current_database()='tor_ci_legacy_analytics'
                    AND current_user='tor_app'
-                   AND count(*)=197 AND bool_and(success)
+                   AND count(*)=198 AND bool_and(success)
                    AND count(*) FILTER (WHERE version<=202611163827)=192
                    AND max(version) FILTER (WHERE version<=202611163827)=202611163827
                    AND array_agg(version ORDER BY version) FILTER (WHERE version>202611163827)
-                       =ARRAY[202999100310,202999100311,202999100312,202999100314,202999100834]::bigint[]
+                       =ARRAY[202999100310,202999100311,202999100312,202999100314,202999100834,202999219564]::bigint[]
                    AND to_regclass('public.rec_topic_preferences') IS NULL
                    AND to_regclass('public.rec_analytics_invalidations') IS NOT NULL
                    AND to_regprocedure('public.rec_retire_analytics_batch(integer)') IS NULL

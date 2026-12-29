@@ -3,6 +3,26 @@
 use super::*;
 
 pub(super) async fn verify(app: &Router, chapter: i64, version: i64, session: &str, saved: bool) {
+    verify_inner(app, chapter, version, session, saved, true, false).await;
+}
+
+pub(super) async fn verify_flow(app: &Router, chapter: i64, version: i64, session: &str) {
+    verify_inner(app, chapter, version, session, false, true, false).await;
+}
+
+pub(super) async fn verify_restricted(app: &Router, chapter: i64, version: i64, session: &str) {
+    verify_inner(app, chapter, version, session, false, true, true).await;
+}
+
+async fn verify_inner(
+    app: &Router,
+    chapter: i64,
+    version: i64,
+    session: &str,
+    saved: bool,
+    flow: bool,
+    restricted: bool,
+) {
     assert_eq!(ORIGIN, "http://127.0.0.1:3098");
     let listener = tokio::net::TcpListener::bind("127.0.0.1:3098")
         .await
@@ -21,6 +41,8 @@ pub(super) async fn verify(app: &Router, chapter: i64, version: i64, session: &s
         "version": version.to_string(),
         "session": session,
         "saved": saved,
+        "flow": flow,
+        "restricted": restricted,
         "text": TEXT_V2,
     });
     let script =
@@ -52,11 +74,19 @@ pub(super) async fn verify(app: &Router, chapter: i64, version: i64, session: &s
         output.status.code()
     );
     let stdout = String::from_utf8_lossy(&output.stdout);
-    let marker = if saved {
+    let marker = if restricted {
+        "FLOW_V3_RESTRICTED_LIVE_BROWSER_OK"
+    } else if saved {
         "DROP_U_CHROMIUM_SAVED_AFTER_PAID_OK"
     } else {
         "DROP_U_CHROMIUM_CURRENT_GUEST_AND_CONFIRMED_PIN_OK"
     };
     assert!(stdout.lines().any(|line| line == marker));
+    if flow && !restricted {
+        assert!(stdout
+            .lines()
+            .any(|line| line == "FLOW_V3_ENCRYPTED_LIVE_BROWSER_OK"));
+        println!("FLOW_V3_ENCRYPTED_LIVE_BROWSER_OK");
+    }
     println!("{marker}");
 }

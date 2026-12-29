@@ -6,6 +6,7 @@ use axum::{
     http::{HeaderMap, Method, StatusCode},
     response::{Redirect, Response},
 };
+use tor_discussions::repositories::public_chapter_comments::PgPublicChapterComments;
 use tor_reading::domain::renderer::valid_reader_length;
 use tor_reading::repositories::free_open_capture::PgFreeOpenCapture;
 
@@ -95,7 +96,16 @@ pub(super) async fn page(
         tracing::warn!(?error, "book statistics open not recorded");
     }
     let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
+    // The discussion is optional, never a fallback to an unrelated edition.
+    // Recheck the session and the exact free version like /reader/{id}.
+    let comments = PgPublicChapterComments::new(state.accounts.pool().clone())
+        .list_free_for_session(chapter_id, version_id, None, 25, Some(&digest))
+        .await;
+    if comments.is_err() {
+        tracing::warn!("chapter discussion unavailable");
+    }
     let options = pages::PrivateReaderOptions {
+        comments: comments.as_ref().ok().and_then(Option::as_ref),
         demand,
         issue: query.issue.as_deref(),
     };
@@ -112,6 +122,13 @@ pub(super) async fn page(
     } else {
         pages::private_reader_with_options(id, &chapter, &csrf, saved, revision, completed, options)
     };
+    let html = crate::author_chapter_http::reader_link::decorate(
+        tor_books::repositories::postgres::PgAuthoring::new(state.accounts.pool().clone()),
+        actor,
+        (chapter.book_id as i64, chapter_id),
+        html,
+    )
+    .await;
     let html = state
         .editorial
         .attach(
@@ -136,13 +153,22 @@ pub(super) async fn page(
     // C-08: the authenticated private reader also opens the exact displayed
     // FREE edition. A bodyless S3 shell is NOT a verified open and must wait
     // for the browser SHA-checked confirmation endpoint.
-    if method == Method::GET
-        && !chapter.body_markdown.is_empty()
-        && let Err(error) = PgFreeOpenCapture::new(state.accounts.pool().clone())
+    if method == Method::GET && !chapter.body_markdown.is_empty() {
+        match PgFreeOpenCapture::new(state.accounts.pool().clone())
             .record_for_session(actor, chapter_id, version_id, Some(&digest))
             .await
-    {
-        tracing::warn!(?error, "private exact FREE open not recorded");
+        {
+            Ok(true) if !chapter.body_markdown.trim().is_empty() => {
+                response
+                    .extensions_mut()
+                    .insert(crate::flow_exposure::ReadingPage {
+                        edition: version_id,
+                        binding: digest,
+                    });
+            }
+            Err(error) => tracing::warn!(?error, "private exact FREE open not recorded"),
+            Ok(_) => {}
+        }
     }
     crate::recommendation_http::visits::book_response(response, chapter.book_id, 1)
 }

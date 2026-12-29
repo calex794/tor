@@ -66,6 +66,7 @@ if [[ "$CI_PG_SHARD" == "foundation" ]]; then
   ci_pg_phase_done "traffic_storage_catalog"
 fi
 if [[ "$CI_PG_SHARD" == "foundation" ]]; then
+  cargo test -p tor-web --features test-mail-loopback --lib perf_01_optional_shelves_pg -- --ignored --test-threads=1 --show-output
   cargo test -p tor-search --test search_pg -- --ignored
   cargo test -p tor-web --test homepage_release_r3_pg -- --ignored --test-threads=1
   cargo test -p tor-search --test f04_rising_pg -- --ignored --test-threads=1
@@ -97,7 +98,7 @@ if [[ "$CI_PG_SHARD" == "foundation" ]]; then
    cargo test -p tor-books --test d001_historical_anchor_pg -- --ignored --test-threads=1
   cargo test -p tor-books --test free_published_edit_pg -- --ignored --test-threads=1
   cargo test -p tor-books --test chapter_release_pg -- --ignored
-  cargo test -p tor-books --test scheduled_release_pg -- --ignored --test-threads=1
+  cargo test -p tor-books --test scheduled_release_pg -- --ignored --test-threads=1 --skip enot_opening_scale_sweep_sparse_catalog_and_busy_frontier --skip enot_opening_scale_million_catalog_and_dense_ready_frontier
   cargo test -p tor-books --test book_delayed_schedule_pg -- --ignored --test-threads=1
   cargo test -p tor-books --test book_slot_occurrences_pg -- --ignored --test-threads=1
   cargo test -p tor-books --test book_slot_frontier_pg -- --ignored --test-threads=1

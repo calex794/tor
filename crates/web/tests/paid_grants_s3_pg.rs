@@ -136,9 +136,15 @@ fn scalar(url: &str, sql: &str) -> i64 {
     pg(url, sql).parse().expect("one integer PG result")
 }
 
+// Shared only by this disposable PostgreSQL test process and its private browser fixture.
+fn fixture_password() -> &'static str {
+    static PASSWORD: std::sync::LazyLock<String> = std::sync::LazyLock::new(generate_session_token);
+    PASSWORD.as_str()
+}
+
 async fn user(accounts: &PgAccounts, email: &str) -> (i64, String) {
     let token = generate_session_token();
-    let password = hash_password("S034RealStorageE2EPassword2026").unwrap();
+    let password = hash_password(fixture_password()).unwrap();
     let id = accounts
         .register_with_session(
             email,
@@ -460,7 +466,7 @@ async fn s034_paid_minio_actual_signed_get_from_postgres_purchase() {
     )
     .await;
     s034_live_chromium::verify_new_buyers(
-        &app,
+        (&app, &short_store, &kek),
         &accounts,
         &url,
         book,
@@ -508,7 +514,8 @@ async fn s034_paid_minio_actual_signed_get_from_postgres_purchase() {
     );
     // D-06: independently purchased V1 for a dedicated buyer, so the
     // discarded response/retry cannot consume the main buyer's signing quota.
-    d06_lost_ack::verify_isolated_buyer(&app, &url, &accounts, chapter, v1, &csrf).await;
+    let changing_buyer =
+        d06_lost_ack::verify_isolated_buyer(&app, &url, &accounts, chapter, v1, &csrf).await;
     let purchased = post_grant(
         &app,
         chapter,
@@ -555,8 +562,9 @@ async fn s034_paid_minio_actual_signed_get_from_postgres_purchase() {
     let v2 = scalar(
         &url,
         &format!(
-            "INSERT INTO chapter_versions(chapter_id,version_no,body_markdown) \
-             VALUES({chapter},2,'New V2, not purchased') RETURNING id"
+            "INSERT INTO chapter_versions(chapter_id,version_no,body_markdown,content_sha256) \
+             VALUES({chapter},2,'New V2, not purchased', \
+               sha256(convert_to('New V2, not purchased','UTF8'))) RETURNING id"
         ),
     );
     pg(
@@ -564,7 +572,15 @@ async fn s034_paid_minio_actual_signed_get_from_postgres_purchase() {
         &format!("UPDATE chapter_publications SET version_id={v2} WHERE chapter_id={chapter}"),
     );
     // Direct purchases pin V1; Layer CURRENT follows independently verified V2.
-    // A bare publication pointer cannot authorize B/G signing.
+    // A bare publication pointer cannot authorize B/G signing or a change.
+    let list_before = private_get(&app, "/me/purchases", Some(&buyer_cookie)).await;
+    assert!(!html_body(list_before)
+        .await
+        .contains("/me/purchases/upgrade"));
+    pg(
+        &url,
+        &format!("UPDATE chapter_publications SET version_id={v1} WHERE chapter_id={chapter}"),
+    );
     let pinned_v2 = ChapterVersionRef {
         chapter_id: PositiveId::new(chapter).unwrap(),
         version_id: PositiveId::new(v2).unwrap(),
@@ -586,19 +602,34 @@ async fn s034_paid_minio_actual_signed_get_from_postgres_purchase() {
             book,
             pinned_v2,
             &v2_object,
-            PaidPublication::KeepCurrent,
+            PaidPublication::Publish {
+                expected_current: Some(v1),
+            },
         )
         .await
         .unwrap();
-    // S065/C-12: real MinIO+Chromium switches current sealed V2 to
-    // historical sealed V1 and decrypts its attached PNG, without a purchase.
+    changing_buyer
+        .confirm_new_edition(&app, &url, &csrf, &stranger_cookie, v2)
+        .await;
+    // S065/C-12: switch sealed V2 to V1 and decrypt its PNG without a purchase.
     s065_admin_browser::verify(&app, &accounts, &url, chapter, v2, v1, &stranger_cookie).await;
     let visible_page = paid_page(&app, chapter, purchase_id, &buyer_cookie).await;
     assert_eq!(visible_page.status(), StatusCode::OK);
     let visible_html = html_body(visible_page).await;
     assert!(visible_html.contains("data-toc-state=\"free\""));
-    assert_eq!(visible_html.matches("data-paid-chapter-nav").count(), 2);
-    assert!(visible_html.contains("data-paid-nav-prev aria-disabled=\"true\""));
+    // Two positions share the same pinned V1. Only one is a completion target.
+    assert_eq!(visible_html.matches("data-reader-nav=").count(), 2);
+    assert!(
+        visible_html.find("data-reader-nav=\"top\"").unwrap()
+            < visible_html.find("data-paid-content").unwrap()
+    );
+    assert_eq!(visible_html.matches("data-paid-chapter-nav").count(), 1);
+    assert_eq!(visible_html.matches("data-paid-toc>").count(), 1);
+    assert!(
+        visible_html.find("data-paid-content").unwrap()
+            < visible_html.find("data-paid-chapter-nav").unwrap()
+    );
+    assert!(!visible_html.contains("data-paid-nav-prev"));
     assert!(visible_html.contains(&format!(
         "data-paid-nav-next rel=\"next\" href=\"/read/paid/{chapter_two}?purchase_id={purchase_two_id}\""
     )));
@@ -608,7 +639,8 @@ async fn s034_paid_minio_actual_signed_get_from_postgres_purchase() {
     assert!(visible_html.contains(&format!(
         "href=\"/read/paid/{chapter_two}?purchase_id={purchase_two_id}\""
     )));
-    assert!(visible_html.contains("1,75 ₽"));
+    assert!(visible_html.contains("1,75 PC"));
+    assert!(!visible_html.contains("1,75 ₽"));
     assert!(!visible_html.contains(&format!("href=\"/reader/{locked_chapter}\"")));
     assert!(!visible_html.contains("Unpurchased body never in TOC"));
     assert!(!visible_html.contains("SECRET_DRAFT_CHAPTER"));
@@ -619,6 +651,8 @@ async fn s034_paid_minio_actual_signed_get_from_postgres_purchase() {
     let adjacent = paid_page(&app, chapter_two, purchase_two_id, &buyer_cookie).await;
     assert_eq!(adjacent.status(), StatusCode::OK);
     let adjacent_html = html_body(adjacent).await;
+    assert_eq!(adjacent_html.matches("data-paid-chapter-nav").count(), 1);
+    assert_eq!(adjacent_html.matches("data-paid-toc>").count(), 1);
     assert!(adjacent_html.contains(&format!(
         "data-paid-nav-prev rel=\"prev\" href=\"/read/paid/{chapter}?purchase_id={purchase_id}\""
     )));
@@ -855,7 +889,13 @@ async fn s034_paid_minio_actual_signed_get_from_postgres_purchase() {
             .to_vec(),
     )
     .unwrap();
-    paid_reader_html_assertions::verify(&reader_html, chapter_two, purchase_two_id);
+    paid_reader_html_assertions::verify(
+        &reader_html,
+        chapter,
+        purchase_id,
+        chapter_two,
+        purchase_two_id,
+    );
     // Capture a genuine D-authorized Layer grant separately from the direct
     // purchase. The disposable Chromium fixture must never reuse V1 evidence.
     let (layer_buyer, layer_cookie) =
@@ -893,67 +933,15 @@ async fn s034_paid_minio_actual_signed_get_from_postgres_purchase() {
         &csrf,
     )
     .await;
-    pg(
+    s034_live_chromium::verify_primary_revocation(
+        (&app, &short_store, &kek),
+        &accounts,
         &url,
-        &format!("UPDATE books SET admin_hold=true WHERE id={book}"),
-    );
-    assert_eq!(
-        paid_page(&app, chapter, purchase_id, &buyer_cookie)
-            .await
-            .status(),
-        StatusCode::FORBIDDEN,
-    );
-    let held_list = private_get(&app, "/me/purchases", Some(&buyer_cookie)).await;
-    assert!(!html_body(held_list)
-        .await
-        .contains(&format!("purchase_id={purchase_id}")));
-    assert_eq!(
-        post_grant(
-            &app,
-            chapter,
-            Some(&buyer_cookie),
-            Some(&csrf),
-            ORIGIN,
-            "{}"
-        )
-        .await
-        .status(),
-        StatusCode::FORBIDDEN
-    );
-    pg(
-        &url,
-        &format!("UPDATE books SET admin_hold=false WHERE id={book}"),
-    );
-    pg(
-        &url,
-        &format!(
-            "INSERT INTO chapter_purchase_revocations(purchase_id,reversal_reference,reason) \
-             VALUES({purchase_id},'ci:s034-minio-refund','refund')"
-        ),
-    );
-    assert_eq!(
-        paid_page(&app, chapter, purchase_id, &buyer_cookie)
-            .await
-            .status(),
-        StatusCode::FORBIDDEN,
-    );
-    let refunded_list = private_get(&app, "/me/purchases", Some(&buyer_cookie)).await;
-    assert!(!html_body(refunded_list)
-        .await
-        .contains(&format!("purchase_id={purchase_id}")));
-    assert_eq!(
-        post_grant(
-            &app,
-            chapter,
-            Some(&buyer_cookie),
-            Some(&csrf),
-            ORIGIN,
-            "{}"
-        )
-        .await
-        .status(),
-        StatusCode::FORBIDDEN
-    );
+        book,
+        (chapter, purchase_id, v1),
+        (&buyer_cookie, &csrf),
+    )
+    .await;
     let revoked_finish = request_completion(
         &app,
         "POST",

@@ -1,3 +1,4 @@
+use super::read_source::ReadSource;
 use super::*;
 use crate::domain::exposure_health::ExposureHealth;
 use sqlx::{Postgres, Transaction};
@@ -123,8 +124,11 @@ impl PgExposure {
         validate(filter, book)?;
         let mut tx = self.pool.begin().await?;
         limits(&mut tx).await?;
-        let report = report_in(&mut tx, filter, true, book).await?;
-        let health = PgExposureHealth::report_in(&mut tx, filter.days, report.until_epoch).await?;
+        let report = report_in(&mut tx, filter, true, book, self.read_source).await?;
+        let health = self
+            .read_source
+            .health(&mut tx, filter.days, report.until_epoch)
+            .await?;
         tx.commit().await?;
         Ok((report, health))
     }
@@ -137,6 +141,15 @@ impl PgExposure {
     ) -> Result<ExposureReport, ExposureError> {
         self.report_with_anchor(filter, false, Some(book)).await
     }
+    /// Historical or descriptive closed report without a completeness claim.
+    pub async fn report_campaign_book_closed(
+        &self,
+        filter: &ExposureFilter,
+        book: i64,
+    ) -> Result<ExposureReport, ExposureError> {
+        self.report_with_anchor(filter, true, Some(book)).await
+    }
+
     async fn report_with_anchor(
         &self,
         filter: &ExposureFilter,
@@ -146,7 +159,7 @@ impl PgExposure {
         validate(filter, book)?;
         let mut tx = self.pool.begin().await?;
         limits(&mut tx).await?;
-        let report = report_in(&mut tx, filter, closed, book).await?;
+        let report = report_in(&mut tx, filter, closed, book, self.read_source).await?;
         tx.commit().await?;
         Ok(report)
     }
@@ -171,15 +184,16 @@ async fn report_in(
     filter: &ExposureFilter,
     closed: bool,
     book: Option<i64>,
+    source: ReadSource,
 ) -> Result<ExposureReport, ExposureError> {
     // All five report SQL strings below use fixed SQL, fixed column lists,
     // and literal aggregate prefixes/operators. Filter values are bound by bind().
     let totals=format!("{BASE} SELECT extract(epoch FROM now())::bigint AS checked_at_epoch,(SELECT extract(epoch FROM until)::bigint FROM bounds) AS until_epoch,count(*) AS books,{}, {},count(*) FILTER(WHERE class='low') AS low_books,count(*) FILTER(WHERE class='unknown') AS unknown_books FROM classified",sum_columns(""),sum_columns("previous_"));
-    let total = bind(sqlx::AssertSqlSafe(totals), filter, closed, book)
+    let total = bind(source.sql(&totals), filter, closed, book)
         .fetch_one(&mut **tx)
         .await?;
     let detail=format!("{BASE} SELECT * FROM classified WHERE id>$9 AND ($10::text IS NULL OR class=$10) ORDER BY id LIMIT 51");
-    let rows = bind(sqlx::AssertSqlSafe(detail), filter, closed, book)
+    let rows = bind(source.sql(&detail), filter, closed, book)
         .bind(filter.after)
         .bind(filter.class.map(ObservationClass::as_str))
         .fetch_all(&mut **tx)
@@ -208,7 +222,7 @@ async fn report_in(
           ) g GROUP BY g.kind,g.label ORDER BY g.kind COLLATE "C",g.label COLLATE "C" LIMIT 100"#,
         sum_columns("")
     );
-    let groups = bind(sqlx::AssertSqlSafe(grouped), filter, closed, book)
+    let groups = bind(source.sql(&grouped), filter, closed, book)
         .fetch_all(&mut **tx)
         .await?
         .into_iter()
@@ -238,7 +252,7 @@ async fn report_in(
         period_columns("", false),
         period_columns("previous_", true)
     );
-    let placement_rows = bind(sqlx::AssertSqlSafe(placement_sql), filter, closed, book)
+    let placement_rows = bind(source.sql(&placement_sql), filter, closed, book)
         .fetch_all(&mut **tx)
         .await?;
     // Five fixed surfaces x two sources; fail instead of silently truncating
@@ -274,7 +288,7 @@ async fn report_in(
           ARRAY(SELECT label FROM genre_classes WHERE class='low' ORDER BY label COLLATE "C" LIMIT 20) AS low_labels
           FROM genre_classes"#
     );
-    let genre = bind(sqlx::AssertSqlSafe(genre_sql), filter, closed, book)
+    let genre = bind(source.sql(&genre_sql), filter, closed, book)
         .fetch_one(&mut **tx)
         .await?;
     Ok(ExposureReport {

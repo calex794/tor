@@ -443,10 +443,10 @@ async fn obs09_private_s3_postgres_worker_http_and_tamper_denial() {
         &cover_body,
     )
     .await;
-    assert_eq!(preview.status(), StatusCode::OK);
+    assert_eq!(preview.status(), StatusCode::BAD_REQUEST);
     assert_eq!(preview.headers()[header::CACHE_CONTROL], "no-store");
     let preview_html = to_bytes(preview.into_body(), 262144).await.unwrap();
-    assert!(String::from_utf8_lossy(&preview_html).contains("name=\"confirmed\" value=\"yes\""));
+    assert!(!String::from_utf8_lossy(&preview_html).contains("name=\"confirmed\" value=\"yes\""));
     assert_eq!(slots.current_slot(BOOK_ID).await.unwrap(), None);
     // Simultaneous final HTTP POSTs: PostgreSQL row locks and the slot CAS
     // must yield exactly one approval and one stale request (409).

@@ -175,14 +175,18 @@ fn snapshot_counts_reject_overflow_before_summing_or_persisting() {
 async fn google_wire_separates_property_totals_discards_noncanonical_and_uses_final_pages() {
     let (client,f,task)=server(Provider::Google,vec![(StatusCode::OK,google_total()),(StatusCode::OK,json!({"responseAggregationType":"byPage","rows":[
         {"keys":["https://example.com/books/7"],"clicks":3,"impressions":20,"position":5},
+        {"keys":["https://example.com/catalog?genre=fantasy"],"clicks":4,"impressions":30,"position":6},
+        {"keys":["https://example.com/catalog?genre=fantasy&user=DO_NOT_STORE"],"clicks":1,"impressions":2},
         {"keys":["https://example.com/books/7?user=DO_NOT_STORE"],"clicks":1,"impressions":2},
         {"keys":["https://evil.com/books/7"],"clicks":1,"impressions":2}
     ]}))]).await;
     let result = client.collect("2026-11-08").await.unwrap();
     assert_eq!(result.totals.as_ref().unwrap().clicks, 10);
-    assert_eq!(result.pages.len(), 1);
+    assert_eq!(result.pages.len(), 2);
     assert_eq!(result.pages[0].metrics.clicks, 3);
-    assert_eq!(result.omitted_rows, 2);
+    assert_eq!(result.pages[1].path, "/catalog?genre=fantasy");
+    assert_eq!(result.pages[1].metrics.clicks, 4);
+    assert_eq!(result.omitted_rows, 3);
     assert!(!format!("{result:?}").contains("DO_NOT_STORE"));
     let req = f.requests.lock().unwrap();
     assert_eq!(req.len(), 2);
@@ -244,7 +248,9 @@ async fn missing_and_rejected_sources_are_not_zero_or_success() {
 }
 #[tokio::test]
 async fn yandex_keeps_provider_date_uses_url_web_scope_and_ignores_queries() {
-    let response = json!({"count":2,"text_indicator_to_statistics":[
+    let response = json!({"count":3,"text_indicator_to_statistics":[
+      {"text_indicator":{"type":"URL","value":"https://example.com/catalog?fandom=marvel"},"statistics":[
+        {"date":"2026-11-08","field":"CLICKS","value":4.0},{"date":"2026-11-08","field":"IMPRESSIONS","value":20.0}]},
       {"text_indicator":{"type":"URL","value":"https://example.com/books/7"},"popular_complementary_indicator":{"type":"QUERY","value":"DO_NOT_STORE_QUERY"},"statistics":[
         {"date":"2026-11-08","field":"CLICKS","value":2.0},{"date":"2026-11-08","field":"IMPRESSIONS","value":10.0},{"date":"2026-11-08","field":"POSITION","value":3.0},
         {"date":"2026-11-07","field":"CLICKS","value":9.0}]},
@@ -258,7 +264,9 @@ async fn yandex_keeps_provider_date_uses_url_web_scope_and_ignores_queries() {
     .await;
     let result = client.collect("2026-11-08").await.unwrap();
     assert_eq!(result.pages[0].metrics.clicks, 2);
-    assert_eq!(result.pages.len(), 1);
+    assert_eq!(result.pages.len(), 2);
+    assert_eq!(result.pages[1].path, "/catalog?fandom=marvel");
+    assert_eq!(result.pages[1].metrics.clicks, 4);
     assert_eq!(result.omitted_rows, 1);
     assert_eq!(result.totals.unwrap().clicks, 20);
     assert!(!format!("{:?}", result.pages).contains("QUERY"));

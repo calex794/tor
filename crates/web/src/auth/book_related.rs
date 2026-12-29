@@ -59,10 +59,10 @@ fn render(
         write!(
             current,
             r#"<li><a href="/books/{target}">{title}</a>
-              <form method="post" action="/me/books/{id}/settings/related/remove">
+              <form method="post" action="/me/books/{id}/settings/related/remove" class="author-editor__actions">
               <input type="hidden" name="csrf_token" value="{csrf}">
               <input type="hidden" name="target_id" value="{target}">
-              <button type="submit">Удалить связь</button></form></li>"#,
+              <button type="submit" class="ui-button ui-button--ghost">Удалить связь</button></form></li>"#,
             target = link.id,
             title = pages::escape_html(&link.title),
             csrf = pages::escape_html(csrf),
@@ -77,10 +77,10 @@ fn render(
         write!(
             options,
             r#"<li>{title}
-                <form method="post" action="/me/books/{id}/settings/related/add">
+                <form method="post" action="/me/books/{id}/settings/related/add" class="author-editor__actions">
                 <input type="hidden" name="csrf_token" value="{csrf}">
                 <input type="hidden" name="target_id" value="{target}">
-                <button type="submit">Связать</button></form></li>"#,
+                <button type="submit" class="ui-button">Связать</button></form></li>"#,
             title = pages::escape_html(&link.title),
             csrf = pages::escape_html(csrf),
             target = link.id,
@@ -93,8 +93,7 @@ fn render(
         format!("<h2>Точные совпадения</h2><ul>{options}</ul>")
     };
     let content = format!(
-        r#"<section class="section auth-section"><div class="container">
-         <div class="auth-card author-card">
+        r#"<div class="author-editor__panel">
          <h1>Связанные книги: {title}</h1>
          <p>Связи двусторонние. Добавлять можно только существующие публичные книги.
          Скрытые и заблокированные книги никогда не появляются среди кандидатов.</p>
@@ -103,16 +102,25 @@ fn render(
                action="/me/books/{id}/settings/related/search">
          <input type="hidden" name="csrf_token" value="{csrf}">
          <label for="related-name">Полное название публичной книги</label>
-         <input id="related-name" name="title" maxlength="200" required>
-         <button type="submit">Найти по названию</button>
+         <input id="related-name" name="title" maxlength="200" required class="ui-input">
+         <button type="submit" class="ui-button">Найти по названию</button>
          </form><p>{info}</p>{options}
          <p><a href="/me/books/{id}/settings">Все настройки книги</a></p>
-         </div></div></section>"#,
+         </div>"#,
         title = pages::escape_html(&book.title),
         csrf = pages::escape_html(csrf),
         info = pages::escape_html(info),
     );
-    pages::layout("Связанные книги", "Управление связанными книгами", &content)
+    pages::private_account_layout(
+        "Связанные книги",
+        "Управление связанными книгами",
+        &pages::account_workspace(
+            &format!("/me/books/{id}/settings/related"),
+            csrf,
+            "author-workspace author-editor",
+            &content,
+        ),
+    )
 }
 
 pub(super) async fn page(

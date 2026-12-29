@@ -15,22 +15,38 @@ pub(super) struct DescriptionForm {
     csrf_token: Option<String>,
 }
 
-fn render(book_id: i64, book: &ManagedBookDescription, csrf: &str) -> Html<String> {
-    let content = format!(
-        r#"<section class="section auth-section"><div class="container"><div class="auth-card author-card">
-        <h1>Аннотация книги «{}»</h1>
-        <form class="auth-form" method="post" action="/me/books/{book_id}/description">
+pub(super) fn form(book_id: i64, book: &ManagedBookDescription, csrf: &str) -> String {
+    format!(
+        r#"<form class="auth-form" method="post" action="/me/books/{book_id}/description">
         <input type="hidden" name="csrf_token" value="{}">
         <label for="book-description">Аннотация (до 4000 символов)</label>
-        <textarea id="book-description" name="description" rows="9" maxlength="4000">{}</textarea>
-        <button class="button" type="submit">Сохранить аннотацию</button>
-        </form><p><a href="/me/books/{book_id}/settings">Все настройки книги</a></p>
-        </div></div></section>"#,
-        pages::escape_html(&book.title),
+        <textarea class="ui-textarea" id="book-description" name="description" rows="9" maxlength="4000">{}</textarea>
+        <div class="ui-form-actions"><button class="ui-button ui-button--primary" type="submit">Сохранить аннотацию</button>
+        <button type="reset" class="ui-button ui-button--ghost">Отменить изменения</button></div></form>"#,
         pages::escape_html(csrf),
         pages::escape_html(&book.description),
+    )
+}
+
+fn render(book_id: i64, book: &ManagedBookDescription, csrf: &str) -> Html<String> {
+    let fields = form(book_id, book, csrf);
+    let content = format!(
+        r#"<header class="ui-page-header"><div class="ui-page-header__content">
+        <h1 class="ui-page-header__title">Аннотация</h1><p class="ui-page-header__text">{}</p></div>
+        <a class="ui-button ui-button--ghost" href="/me/books/{book_id}/settings">Свойства книги</a></header>
+        <div class="author-editor__panel">{fields}</div>"#,
+        pages::escape_html(&book.title),
     );
-    pages::layout("Аннотация книги", "Редактирование аннотации.", &content)
+    pages::private_account_layout(
+        "Аннотация книги",
+        "Редактирование аннотации.",
+        &pages::account_workspace(
+            &format!("/me/books/{book_id}/description"),
+            csrf,
+            "author-workspace author-editor",
+            &content,
+        ),
+    )
 }
 
 pub(super) async fn edit(
@@ -105,5 +121,7 @@ mod tests {
         assert!(!html.contains("<img"));
         assert!(html.contains("/me/books/52/settings"));
         assert!(!html.contains("name=\"visibility\""));
+        assert!(html.contains("class=\"ui-textarea\" id=\"book-description\""));
+        assert!(html.contains("class=\"ui-form-actions\""));
     }
 }

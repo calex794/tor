@@ -17,8 +17,8 @@ pub use tariff_scheduled_tick::{
     run_verified_scheduled_tariff_tick, ScheduledTariffTick, ScheduledTariffTickStop,
 };
 pub use tariff_scheduled_worker::{
-    start_scheduled_tariff_background, ScheduledTariffCycle, ScheduledTariffPlanning,
-    ScheduledTariffWorker,
+    start_scheduled_tariff_background, ScheduledTariffBatch, ScheduledTariffCycle,
+    ScheduledTariffPlanning, ScheduledTariffWorker,
 };
 pub use tariff_transition::{open_verified_scheduled_tariff, switch_verified_manual_tariff};
 #[cfg(feature = "s3-free")]

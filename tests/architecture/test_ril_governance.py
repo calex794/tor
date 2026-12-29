@@ -49,6 +49,57 @@ class RilGovernanceTests(unittest.TestCase):
     def test_current_registration_and_guards_are_consistent(self):
         self.assertEqual([], check(self.root))
 
+    def test_seo_rollout_requires_a_live_admin(self):
+        self.mutate("crates/web/src/auth/admin_seo.rs", "!actor.administrator", "false")
+        self.assert_detected("S060 requires administrator")
+
+    def test_seo_rollout_requires_a_revision_and_audit(self):
+        self.mutate("crates/search/src/repositories/seo_rollout.rs",
+                    "INSERT INTO seo_chapter_rollout_audit", "SELECT")
+        self.assert_detected("S060 requires administrator")
+
+    def test_seo_rollout_cannot_skip_csrf(self):
+        self.mutate("crates/web/src/auth/admin_seo.rs",
+                    "state.cookies.valid_csrf(&headers, csrf)", "true")
+        self.assert_detected("missing Origin+CSRF rejection")
+
+    def test_library_preferences_require_actor_bound_call(self):
+        self.mutate("crates/web/src/auth/library_actions.rs",
+                    ".set_shelf_preference(actor, &digest, book_id, preference)",
+                    ".set_shelf_preference(1, &digest, book_id, preference)")
+        self.assert_detected("POST /me/library/{id}/preferences [library_actions::browser_preferences]: missing actor-bound scoped repository call")
+
+    def test_library_favorite_requires_actor_bound_call(self):
+        self.mutate("crates/web/src/auth/library_actions.rs",
+                    ".set_shelf_favorite(actor, &digest, book_id, favorite)",
+                    ".set_shelf_favorite(1, &digest, book_id, favorite)")
+        self.assert_detected("POST /me/library/{id}/preferences [library_actions::browser_preferences]: missing actor-bound scoped repository call")
+
+    def test_library_favorite_cannot_overwrite_reading_state(self):
+        self.mutate("crates/reading/src/repositories/library/shelf.rs",
+                    "ELSE li.reading_state END", "ELSE NULL END",
+                    start="async fn set_shelf_fields(")
+        self.assert_detected("POST /me/library/{id}/preferences [library_actions::browser_preferences]: missing actor-bound scoped repository call")
+
+    def test_library_favorite_requires_session_bound_delegate(self):
+        self.mutate("crates/reading/src/repositories/library/shelf.rs",
+                    "session_digest,\n            book_id,",
+                    "&[0; 32],\n            book_id,",
+                    start="pub async fn set_shelf_favorite(")
+        self.assert_detected("POST /me/library/{id}/preferences [library_actions::browser_preferences]: missing actor-bound scoped repository call")
+
+    def test_library_preferences_require_live_session(self):
+        self.mutate("crates/reading/src/repositories/library/shelf.rs",
+                    "sess.revoked_at IS NULL", "TRUE",
+                    start="async fn set_shelf_fields(")
+        self.assert_detected("POST /me/library/{id}/preferences [library_actions::browser_preferences]: missing actor-bound scoped repository call")
+
+    def test_library_preferences_require_eligibility(self):
+        self.mutate("crates/reading/src/repositories/library/shelf.rs",
+                    "shelf_eligibility!()", '"AND TRUE"',
+                    start="async fn set_shelf_fields(")
+        self.assert_detected("POST /me/library/{id}/preferences [library_actions::browser_preferences]: missing actor-bound scoped repository call")
+
     def test_refund_rejection_requires_live_role(self):
         self.mutate("crates/web/src/auth/admin_refund_review/rejection.rs",
                     "if !verified.administrator", "if false")
@@ -619,6 +670,48 @@ class RilGovernanceTests(unittest.TestCase):
         )
         self.assert_detected("missing actor-bound scoped repository call")
 
+    def test_team_publication_requires_actor_bound_owner(self):
+        self.mutate(
+            "crates/web/src/auth/teams/publication.rs",
+            ".set_team_public(actor, &digest, team_id, public)",
+            ".set_team_public(7, &digest, team_id, public)",
+        )
+        self.assert_detected("missing actor-bound scoped repository call")
+
+    def test_team_publication_requires_book_owner(self):
+        self.mutate(
+            "crates/books/src/repositories/translation_team_publication.rs",
+            "WHERE b.id=$2 AND b.owner_user_id=$1",
+            "WHERE b.id=$2",
+        )
+        self.assert_detected("missing actor-bound scoped repository call")
+
+    def test_layer_feedback_rejects_unbound_actor(self):
+        self.mutate(
+            "crates/web/src/auth/layer_storefront.rs",
+            ".save_rating(actor, &digest, layer.get(), score)",
+            ".save_rating(7, &digest, layer.get(), score)",
+            start="pub(super) async fn feedback_form(",
+        )
+        self.assert_detected("missing actor-bound scoped repository call")
+
+    def test_layer_feedback_rejects_unbound_digest(self):
+        self.mutate(
+            "crates/web/src/auth/layer_storefront.rs",
+            ".add_comment(actor, &digest, layer.get(), body, key)",
+            ".add_comment(actor, &[0; 32], layer.get(), body, key)",
+            start="pub(super) async fn feedback_form(",
+        )
+        self.assert_detected("missing actor-bound scoped repository call")
+
+    def test_layer_feedback_rejects_unscoped_moderation(self):
+        self.mutate(
+            "crates/commerce/src/repositories/layer_feedback.rs",
+            "AND (author_user_id=$3 OR $3=$4)",
+            "AND TRUE",
+        )
+        self.assert_detected("missing actor-bound scoped repository call")
+
     def test_layer_json_api_must_charge_authenticated_actor(self):
         self.mutate(
             "crates/web/src/auth/layer_checkout_api.rs",
@@ -1091,6 +1184,31 @@ class RilGovernanceTests(unittest.TestCase):
                 finally:
                     target.write_text(original, encoding="utf-8")
 
+    def test_s049_admin_queue_presentation_import_is_independent_of_session(self):
+        for name in ("free", "paid"):
+            path = f"crates/web/src/auth/book_{name}_comment_reviews.rs"
+            target = self.root / path
+            original = target.read_text(encoding="utf-8")
+            self.assertIn("use super::{deny, session_user, status, ShareState};", original)
+            # Old and new presentation imports retain the same live helper.
+            try:
+                self.mutate(path, "deny, session_user, status",
+                            "deny, page, session_user, status")
+                self.assertEqual([], check(self.root))
+            finally:
+                target.write_text(original, encoding="utf-8")
+            for before, after in (
+                ("deny, session_user, status", "deny, unchecked_session_user, status"),
+                ("deny, session_user, status", "deny, session_user as unchecked, status"),
+                ("!s.cookies.same_origin(&headers)", "false"),
+            ):
+                with self.subTest(name=name, before=before, after=after):
+                    try:
+                        self.mutate(path, before, after)
+                        self.assert_detected("S049 must reject failed shared session gate")
+                    finally:
+                        target.write_text(original, encoding="utf-8")
+
     def test_notification_preferences_save_is_actor_scoped(self):
         self.mutate(
             "crates/web/src/auth/notifications.rs",
@@ -1176,6 +1294,28 @@ class RilGovernanceTests(unittest.TestCase):
         row["policy"] = "session"
         path.write_text(json.dumps(data), encoding="utf-8")
         self.assert_detected("operator-only read-only traffic aggregates lack live guard")
+
+    def test_admin_overview_requires_live_initial_role(self):
+        self.mutate(
+            "crates/web/src/auth/admin_entry.rs",
+            "if !verified.administrator", "if false",
+        )
+        self.assert_detected("missing independent administrator role guard")
+
+    def test_admin_overview_requires_live_role_after_queue_counts(self):
+        self.mutate(
+            "crates/web/src/auth/admin_entry.rs",
+            "Ok(Some(actor)) if actor.administrator => {}",
+            "Ok(Some(_)) => {}",
+        )
+        self.assert_detected("missing independent administrator role guard")
+
+    def test_package_cover_queue_requires_live_moderator_role(self):
+        self.mutate(
+            "crates/web/src/auth/package_covers.rs",
+            "if !(actor.moderator || actor.administrator)", "if false",
+        )
+        self.assert_detected("moderator route lacks live A role guard")
 
     def test_admin_sessions_require_live_role(self):
         self.mutate(

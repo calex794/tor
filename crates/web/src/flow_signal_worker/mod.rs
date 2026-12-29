@@ -1,4 +1,5 @@
 //! Bounded background composition of aggregate owner reports. GET only reads the journal.
+use crate::worker_runtime::{self, Outcome, Worker};
 use std::time::Duration;
 use tokio::task::JoinHandle;
 use tor_accounts::repositories::PgAccounts;
@@ -58,7 +59,7 @@ impl SignalWorker {
             journal: PgFlowSignals::new(pool.clone()),
             html: PgFlowAudience::new(pool.clone()),
             reading: PgAudience::new(pool.clone()),
-            exposure: PgExposure::new(pool.clone()),
+            exposure: crate::flow_exposure::configured_read_store(PgExposure::new(pool.clone())),
             seo: PgSeoAnalytics::new(pool.clone()),
             pages: PgPublicPages::new(pool),
             sources,
@@ -101,11 +102,8 @@ impl SignalWorker {
             yandex.ok().and_then(Result::ok),
         ));
         let started = std::time::Instant::now();
-        let exposure = tokio::time::timeout(
-            OWNER_BUDGET,
-            self.exposure.signal_summary_closed_with_health(days),
-        )
-        .await;
+        let exposure =
+            tokio::time::timeout(OWNER_BUDGET, self.exposure.signal_summary_for_policy(days)).await;
         if std::env::var("GITHUB_ACTIONS").as_deref() == Ok("true")
             && std::env::var("TOR_CI_PERF02_POOL_TIMING").as_deref() == Ok("1")
         {
@@ -124,7 +122,17 @@ impl SignalWorker {
             );
         }
         let exposure = exposure.ok().and_then(Result::ok);
-        observations.extend(evidence::exposure(days, &self.sources, exposure));
+        let compact = self.exposure.compact_reads();
+        let card_signals = match exposure {
+            Some((None, health)) => {
+                evidence::exposure_coverage(days, &self.sources, health, compact)
+            }
+            Some((Some(summary), health)) => {
+                evidence::exposure(days, &self.sources, Some((summary, health)), compact)
+            }
+            None => evidence::exposure(days, &self.sources, None, compact),
+        };
+        observations.extend(card_signals);
         self.journal.record_round(lease, &observations).await?;
         Ok(true)
     }
@@ -150,6 +158,9 @@ impl SignalWorker {
 
 pub fn start(accounts: Option<PgAccounts>) -> Vec<JoinHandle<()>> {
     let Some(accounts) = accounts else {
+        for worker in [Worker::FlowAggregate, Worker::FlowPublicPages] {
+            worker_runtime::record_startup(worker, false, false, false);
+        }
         return Vec::new();
     };
     let sources = SignalSources::from_environment();
@@ -159,32 +170,53 @@ pub fn start(accounts: Option<PgAccounts>) -> Vec<JoinHandle<()>> {
         .and_then(|origin| PublicPageProbe::new(origin).ok());
     let worker = SignalWorker::new(&accounts, sources);
     let signals = worker.clone();
+    worker_runtime::started(Worker::FlowAggregate);
     let aggregate = tokio::spawn(async move {
         let mut interval = tokio::time::interval(Duration::from_secs(30));
         interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         let mut index = 0usize;
         loop {
             interval.tick().await;
-            if signals.run_once([1, 7, 30, 90][index]).await.is_err() {
-                tracing::warn!("FLOW aggregate signal round unavailable");
-            }
+            let cycle = worker_runtime::cycle(Worker::FlowAggregate);
+            let mut outcome = match signals.run_once([1, 7, 30, 90][index]).await {
+                Ok(true) => Outcome::Progress,
+                Ok(false) => Outcome::Idle,
+                Err(_) => {
+                    tracing::warn!("FLOW aggregate signal round unavailable");
+                    Outcome::Failure
+                }
+            };
             index = (index + 1) % 4;
-            if index == 0 {
-                let _ = signals.journal.prune().await;
+            if index == 0 && signals.journal.prune().await.is_err() {
+                outcome = outcome.merge(Outcome::Failure);
             }
+            cycle.finish(outcome);
         }
     });
+    worker_runtime::started(Worker::FlowPublicPages);
     let pages = tokio::spawn(async move {
         let mut interval = tokio::time::interval(Duration::from_secs(60));
         interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         loop {
             interval.tick().await;
+            let cycle = worker_runtime::cycle(Worker::FlowPublicPages);
+            let mut outcome = Outcome::Idle;
             if let Some(probe) = &probe {
-                let _ = probe.check_once(&worker.pages).await;
+                outcome = match probe.check_once(&worker.pages).await {
+                    Ok(true) => Outcome::Progress,
+                    Ok(false) => Outcome::Idle,
+                    Err(_) => Outcome::Failure,
+                };
             }
-            if worker.pages_once(probe.as_ref()).await.is_err() {
-                tracing::warn!("FLOW public-page signal round unavailable");
-            }
+            let recorded = match worker.pages_once(probe.as_ref()).await {
+                Ok(true) => Outcome::Progress,
+                Ok(false) => Outcome::Idle,
+                Err(_) => {
+                    tracing::warn!("FLOW public-page signal round unavailable");
+                    Outcome::Failure
+                }
+            };
+            cycle.finish(outcome.merge(recorded));
         }
     });
     vec![aggregate, pages]

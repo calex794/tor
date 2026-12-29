@@ -92,7 +92,8 @@ let stage = 'launch';
       assert.equal(await page.locator(editorLink).count(), 1);
       assert.equal(await page.locator(settingsLink).count(), 1);
       assert(!(await page.content()).includes(config.marker), 'TOC must not inline chapter body');
-      await page.getByRole('link', { name: 'Вид читателя', exact: true }).click();
+      assert.equal(await page.getByRole('link', { name: 'Вид читателя', exact: true }).count(), 0);
+      await page.goto(bookPage + '?view=reader#chapters');
       assert.equal(await page.locator(editorLink).count(), 0, 'reader view must hide edit');
       assert.equal(await page.locator(settingsLink).count(), 0, 'reader view must hide settings');
       await page.getByRole('link', { name: 'Вернуться к управлению главами', exact: true }).click();
@@ -346,7 +347,14 @@ let stage = 'launch';
           });
           const comment = page.locator('[data-chapter-comment-form]').first();
           assert.equal(await comment.locator('[name="anchor_block"]').inputValue(), '2');
-          await comment.locator('[name="body"]').fill('S349 anchored comment.');
+          const commentField = comment.locator('[name="body"]');
+          const commentSubmit = comment.locator('button[type="submit"]');
+          assert(await commentField.isVisible(), 'comment field must be available immediately');
+          assert(await commentSubmit.isHidden(), 'empty unfocused composer must stay compact');
+          await commentField.click();
+          assert(await commentSubmit.isVisible(), 'focused composer must show submission action');
+          await commentField.fill('S349 anchored comment.');
+          assert.equal(await comment.locator('[name="anchor_block"]').inputValue(), '2');
           const [commentResponse] = await Promise.all([
             page.waitForResponse(r => r.request().method() === 'POST' && new URL(r.url()).pathname.endsWith('/comments')),
             comment.evaluate(form => form.requestSubmit()),
@@ -364,6 +372,7 @@ let stage = 'launch';
             return document.querySelector('#issue-quote')?.value === 'New chapter';
           });
           const issue = page.locator('.reader-issues form');
+          assert(await issue.isVisible(), 'an exact selected quote opens the correction form');
           assert.equal(await issue.locator('[name="block_index"]').inputValue(), '2');
           await issue.locator('[name="suggested_text"]').fill('Corrected chapter');
           const [issueResponse] = await Promise.all([
@@ -399,16 +408,23 @@ let stage = 'launch';
       assert.deepEqual(networkErrors, [], 'all direct S3 GETs must finish successfully');
       assert(directGets >= 1,
         'browser must download the private chapter from the storage origin; canceled GETs=' + canceledGets);
-      if (process.env.TOR_PAID_READER_SHOTS && config.mode === 'read') {
+      if ((process.env.TOR_PAID_READER_SHOTS || (config.admin && !config.history)) && config.mode === 'read') {
         const surface = config.admin ? (config.history ? 'admin-v1' : 'admin-current')
           : config.archived ? 'archive' : config.saved ? 'saved-v1' : config.progress ? 'private' : 'public';
         const widths = surface === 'public' ? [config.width || 390] : [390, 1440];
-        fs.mkdirSync(process.env.TOR_PAID_READER_SHOTS, { recursive: true });
+        const screenshots = process.env.TOR_PAID_READER_SHOTS &&
+          require('../../../../tools/manual_visual_review.cjs').manualVisualReviewEnabled();
+        if (screenshots) fs.mkdirSync(process.env.TOR_PAID_READER_SHOTS, { recursive: true });
         for (const width of [320, 768, ...widths]) {
           await page.setViewportSize({ width, height: width === 1440 ? 900 : 844 });
           const documentWidth = await page.evaluate(() => document.documentElement.scrollWidth);
           assert(documentWidth <= width + 1, `S349 ${surface} overflows at ${width}px`);
-          if (widths.includes(width)) {
+          if (surface === 'admin-current' && widths.includes(width)) {
+            // stdout is a JSON-only response consumed by the Rust test.
+            await require('../../../../tools/ui_shell_audit.cjs').measureRegisteredScreen(
+              page, 'GET /read/odmen/{chapter_id}', console.error);
+          }
+          if (screenshots && widths.includes(width)) {
             await page.screenshot({ path: path.join(process.env.TOR_PAID_READER_SHOTS,
               `s349-free-${surface}-${width}.png`), fullPage: true });
           }

@@ -11,9 +11,9 @@ impl PgExposureHealth {
             let mut tx = self.pool.begin().await?;
             settings(&mut tx).await?;
             let row = sqlx::query("SELECT * FROM flow_observation_epochs WHERE epoch=$1 FOR UPDATE")
-                .bind(epoch).fetch_one(&mut *tx).await?;
+                .bind(epoch).fetch_one(&mut *tx).await.map_err(super::super::prewrite_lock_error)?;
             let now = now_ms(&mut tx).await?;
-            live(&row, now)?;
+            live(&row, now, self.compact_mode)?;
             let pending: Option<i64> = row.try_get("pending_cut_ms")?;
             let cut = pending.unwrap_or(now);
             sqlx::query("UPDATE flow_observation_epochs SET lease_until_ms=$2+30000,pending_cut_ms=$3,pending_target=coalesce(pending_target,0) WHERE epoch=$1")
@@ -43,9 +43,10 @@ impl PgExposureHealth {
                 sqlx::query("SELECT * FROM flow_observation_epochs WHERE epoch=$1 FOR UPDATE")
                     .bind(cut.lease.epoch)
                     .fetch_one(&mut *tx)
-                    .await?;
+                    .await
+                    .map_err(super::super::prewrite_lock_error)?;
             let now = now_ms(&mut tx).await?;
-            live(&row, now)?;
+            live(&row, now, self.compact_mode)?;
             let confirmed: i64 = row.try_get("confirmed_ms")?;
             let pending: Option<i64> = row.try_get("pending_cut_ms")?;
             let old_target: Option<i64> = row.try_get("pending_target")?;
@@ -59,7 +60,7 @@ impl PgExposureHealth {
             flag(
                 &mut tx,
                 cut.lease.epoch,
-                confirmed.saturating_sub(902_000),
+                confirmed.saturating_sub(self.grace_ms()),
                 now,
                 lost,
                 failed,
@@ -97,7 +98,10 @@ impl PgExposureHealth {
         .await
     }
 }
-fn live(row: &sqlx::postgres::PgRow, now: i64) -> Result<(), ExposureError> {
+fn live(row: &sqlx::postgres::PgRow, now: i64, compact_mode: bool) -> Result<(), ExposureError> {
+    if row.try_get::<bool, _>("compact_mode")? != compact_mode {
+        return Err(ExposureError::Invalid);
+    }
     let confirmed: i64 = row.try_get("confirmed_ms")?;
     if row.try_get::<bool, _>("retired")?
         || row.try_get::<i64, _>("lease_until_ms")? <= now

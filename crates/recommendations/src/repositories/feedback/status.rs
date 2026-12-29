@@ -14,12 +14,42 @@ impl PgRecommendations {
         if chapter <= 0 {
             return Err(FeedbackError::Invalid);
         }
-        Ok(
-            sqlx::query_scalar("SELECT book_id FROM rec_public_chapter_links WHERE chapter_id=$1")
-                .bind(chapter)
-                .fetch_optional(&self.pool)
-                .await?,
-        )
+        // A security-barrier join through rec_public_chapter_links can scan
+        // the entire catalogue even for one chapter. Resolve its PK first,
+        // then probe the identical public Book authority by the selected ID.
+        // Keep the chapter/publication and Book predicates in one snapshot.
+        let work = async {
+            let mut tx = self
+                .pool
+                .begin_with(
+                    "BEGIN READ ONLY;
+                     SET LOCAL statement_timeout='200ms';
+                     SET LOCAL lock_timeout='25ms'",
+                )
+                .await?;
+            let book = sqlx::query_scalar(
+                "WITH target AS MATERIALIZED (
+                   SELECT c.book_id FROM chapters c
+                   JOIN chapter_publications p ON p.chapter_id=c.id
+                   WHERE c.id=$1 AND c.visibility='public'
+                     AND NOT c.admin_hold AND NOT c.is_deleted
+                     AND (c.reader_released_at IS NULL OR c.reader_released_at<=now())
+                 )
+                 SELECT target.book_id FROM target
+                 JOIN LATERAL (
+                   SELECT b.id FROM rec_public_books b
+                   WHERE b.id=target.book_id OFFSET 0
+                 ) visible ON true",
+            )
+            .bind(chapter)
+            .fetch_optional(&mut *tx)
+            .await?;
+            tx.commit().await?;
+            Ok::<_, FeedbackError>(book)
+        };
+        tokio::time::timeout(std::time::Duration::from_millis(300), work)
+            .await
+            .map_err(|_| FeedbackError::Unavailable)?
     }
     /// One background refresh per hour at most, retaining the last active generation.
     pub async fn schedule_due_refresh(&self) -> Result<(), FeedbackError> {

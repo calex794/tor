@@ -45,6 +45,7 @@ main() {
 
   # Fresh installation.
   apply tor_migrations_fresh "${migrations[@]}"
+  PGDATABASE=tor_migrations_fresh python3 tests/postgres/quality_guardian_smoke.py
   psql -X -v ON_ERROR_STOP=1 -d tor_migrations_fresh -f tests/postgres/migrations-smoke.sql
 
   # Data installed before the remaining additive migrations must survive.

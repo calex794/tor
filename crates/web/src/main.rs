@@ -23,15 +23,7 @@ use tor_web::worker_runtime::{self, Worker};
 /// No schema changes happen during HTTP startup.
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn Error>> {
-    // Read the actual compiled profile without loading credentials or services.
-    if env::args().nth(1).as_deref() == Some("--release-capabilities") {
-        println!(
-            "TOR_RELEASE_CAPABILITIES s3-covers={} s3-free={} s3-paid={} s3-chapter-import={}",
-            cfg!(feature = "s3-covers"),
-            cfg!(feature = "s3-free"),
-            cfg!(feature = "s3-paid"),
-            cfg!(feature = "s3-chapter-import"),
-        );
+    if tor_web::release_version::print_cli_information(env::args().nth(1).as_deref()) {
         return Ok(());
     }
     let bind = env::var("TOR_LISTEN_ADDR").unwrap_or_else(|_| "127.0.0.1:3000".to_owned());
@@ -48,12 +40,13 @@ async fn main() -> Result<(), Box<dyn Error>> {
     // S3-only paid author writes require explicit independent operator consent.
     // This does not modify any deployed flag or production storage.
     let paid_flags = paid_author_bootstrap::from_environment(demo)?;
-    #[cfg(not(feature = "s3-paid"))]
-    let _ = paid_flags;
+    paid_author_bootstrap::record_tariff_startup(paid_flags.scheduled_tariff, false);
+    #[cfg(feature = "s3-paid")]
+    let mut pending_tariff = None;
     let g09_operator_enabled = g09_bootstrap::enabled(demo)?;
-    let guest_prefix_mode = guest_prefix_bootstrap::requested(demo)?;
+    let guest_prefix_mode = guest_prefix_bootstrap::requested(demo, paid_flags.scheduled_tariff)?;
     let mut pending_guest_prefix = None;
-    let seo_worker_config = chapter_seo_bootstrap::requested(demo)?;
+    let seo_worker_config = chapter_seo_bootstrap::requested(demo, paid_flags.scheduled_tariff)?;
     let seo_worker_requested = seo_worker_config.is_some();
     let mut pending_seo_worker = None;
     let guest_pilot_id = tor_web::guest_reading_pilot::requested()?;
@@ -423,7 +416,12 @@ async fn main() -> Result<(), Box<dyn Error>> {
                     paid_flags,
                     paid_s3.as_ref(),
                     (&mut pending_guest_prefix, &mut pending_seo_worker),
-                )?;
+                )
+                .await?;
+                #[cfg(feature = "s3-paid")]
+                {
+                    pending_tariff = paid.scheduled_tariff;
+                }
                 #[cfg(feature = "s3-paid")]
                 let scheduled_paid = paid.signer.is_some() && paid.author.is_some();
                 #[cfg(not(feature = "s3-paid"))]
@@ -505,19 +503,21 @@ async fn main() -> Result<(), Box<dyn Error>> {
         chapter_import_requested,
         pending_chapter_import_worker.is_some(),
     );
-    worker_runtime::record_startup(
-        Worker::Schedule,
-        env::var("TOR_SCHEDULED_RELEASE_WORKER_ENABLED").as_deref() == Ok("0"),
-        schedule_mode.0,
-        pending_scheduled_release_worker.is_some(),
-    );
-    worker_runtime::record_startup(
-        Worker::GuestPrefix,
-        env::var("TOR_GUEST_PREFIX_WORKER_ENABLED").as_deref() == Ok("0"),
-        guest_prefix_mode.0,
-        pending_guest_prefix.is_some(),
-    );
+    book_schedule_worker::record_startup(schedule_mode, pending_scheduled_release_worker.is_some());
+    guest_prefix_bootstrap::record_startup(guest_prefix_mode, pending_guest_prefix.is_some());
     worker_runtime::record_chapter_seo_startup(seo_worker_requested, pending_seo_worker.is_some());
+    use Worker::{Achievements, SocialNotifications};
+    worker_runtime::record_auxiliary_startup(
+        [
+            (Worker::Ranking, pending_ranking_consumer.is_some()),
+            (Achievements, pending_achievements_consumer.is_some()),
+            (Worker::Referral, pending_referral_consumer.is_some()),
+            (SocialNotifications, pending_social_notifications.is_some()),
+            (Worker::SupportCleanup, pending_support_cleanup.is_some()),
+            (Worker::ModerationBell, pending_overdue_bell.is_some()),
+        ],
+        bell_delivery_enabled,
+    );
     let listener = tokio::net::TcpListener::bind(address).await?;
     // Bounded background task, fenced by PostgreSQL SKIP LOCKED and lease_epoch.
     let _cover_worker = if let Some((catalog, storage)) = pending_cover_worker {
@@ -561,14 +561,12 @@ async fn main() -> Result<(), Box<dyn Error>> {
             tor_web::chapter_import_worker::start_chapter_import_worker_background(catalog, storage)
         }
     });
-    // C completion events remain durable if the server restarts.
-    // Only the authenticated PostgreSQL runtime consumes them.
+    // Only authenticated PostgreSQL consumes durable completion events.
     let _ranking_consumer =
         pending_ranking_consumer.map(tor_web::ranking_consumer::start_rankings_consumer);
     let _achievements_consumer = pending_achievements_consumer
         .map(tor_web::achievement_consumer::start_achievements_consumer);
-    // Registrations and their outbox facts were committed atomically.
-    // Replay pending facts after restart; only the authenticated PG runtime runs this.
+    // Replay atomically committed registration outbox facts after restart.
     let _referral_consumer =
         pending_referral_consumer.map(tor_web::referral_consumer::start_referral_consumer);
     let _social_notification_consumer =
@@ -582,6 +580,8 @@ async fn main() -> Result<(), Box<dyn Error>> {
         tor_web::flow_runtime::Backgrounds::start(pending_security_retention.clone())?;
     backgrounds.extend(pending_guest_prefix.map(guest_prefix_bootstrap::start));
     backgrounds.extend(pending_seo_worker.map(chapter_seo_bootstrap::start));
+    #[cfg(feature = "s3-paid")]
+    backgrounds.extend(pending_tariff.map(paid_author_bootstrap::runtime::start_tariff));
     let (app, observations) =
         tor_web::flow_exposure::start_managed(app, pending_security_retention.clone()).await;
     let account_retention =
@@ -592,6 +592,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
             .flatten(),
     );
     // Current VPS releases replace the TOR binary, not Nginx configuration.
+    let app = tor_web::admission::from_environment(app, &mut backgrounds)?;
     // Apply the cheap scanner guard after all routes and FLOW wrappers merge.
     let app = tor_web::flow_runtime::scanner_guard::protect(app);
     tor_web::flow_runtime::serve(listener, app, html_collector, observations, backgrounds).await?;

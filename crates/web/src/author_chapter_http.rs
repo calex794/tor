@@ -17,10 +17,12 @@ use tor_books::{
     services::authoring::{save_chapter, AuthorError, ChapterAccess, SaveChapterRequest},
 };
 mod chapter_import;
+mod editor_navigation;
 mod free_editor;
 mod new_chapter_page;
 mod paid_editor;
 mod publisher;
+pub(crate) mod reader_link;
 mod schedule;
 pub(crate) use publisher::{FreeChapterPublisher, FreeContent, PaidChapterPublisher};
 #[derive(Clone)]
@@ -40,6 +42,8 @@ struct ChapterForm {
     command_key: String,
     access: Option<String>,
     price_amount: Option<i64>,
+    price_pc: Option<String>,
+    paid_price_pc: Option<String>,
     default_price_amount: Option<i64>,
     save_as_draft: Option<String>,
     is_delayed_publication: Option<String>,
@@ -195,10 +199,12 @@ async fn create_chapter(
         Some("1") => 0,
         _ => return deny(StatusCode::BAD_REQUEST),
     };
-    let Ok((access, price_amount)) = tor_books::services::chapter_price_defaults::selected_price(
-        form.access.as_deref().unwrap_or("free"),
+    let Ok((access, price_amount)) = crate::pc_amount::chapter_selection(
+        form.access.as_deref(),
         form.price_amount,
+        form.price_pc.as_deref(),
         form.default_price_amount,
+        form.paid_price_pc.as_deref(),
     ) else {
         return deny(StatusCode::BAD_REQUEST);
     };
@@ -403,6 +409,7 @@ async fn edit_chapter(
     } else {
         crate::author_chapter_pages::edit_chapter(id, chapter_id, &chapter, &csrf, &command_key)
     };
+    let page = editor_navigation::decorate(&state, actor, id, chapter_id, &headers, page).await;
     private_response(page, &cookies)
 }
 /// Two tabs can open the same revision, but only one may save it.

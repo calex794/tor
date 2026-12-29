@@ -1,7 +1,12 @@
 //! The original NEwBOO public catalogue layout, sourced from real TOR read data.
-use super::{escape_html, layout, layout_with_support_widget};
+use super::{escape_html, layout_with_seo, layout_with_support_widget, seo_head};
 use axum::response::Html;
 use std::{collections::HashSet, fmt::Write};
+use tor_search::domain::{
+    catalog_age::{CatalogAge, CatalogAgeAccess},
+    catalog_card::CatalogCardMeta,
+    catalog_extra::CatalogExtra,
+};
 use tor_search::services::catalog_taxonomy::CatalogTaxonomyView;
 
 mod cards;
@@ -10,10 +15,15 @@ mod catalog_filters;
 mod catalog_pagination;
 mod catalog_taxonomy_selects;
 mod day_top;
-use cards::book_cards;
+mod enriched_cards;
+mod extra_filters;
+mod home_shelves;
+use cards::{book_cards, catalog_cards};
 pub(crate) use day_top::{
     discovery_section as low_exposure_section, section as day_popularity_section,
 };
+pub(crate) use home_shelves::completed_section;
+use home_shelves::{recent_release_section, rising_section};
 use tor_contracts::exposure::{ExposureSurface, ObservationIssuer};
 type Observer<'a> = Option<(&'a dyn ObservationIssuer, ExposureSurface)>;
 
@@ -179,37 +189,9 @@ fn home_body(
     );
     Html(page.0.replacen(
         "</head>",
-        "  <script defer src=\"/assets/tor-home-order.js\"></script>\n</head>",
+        "  <script defer src=\"/assets/home-order.js\"></script>\n</head>",
         1,
     ))
-}
-
-fn recent_release_section(
-    books: &[PublicBookCard],
-    covers: &HashSet<u64>,
-    observer: Observer<'_>,
-) -> String {
-    if books.is_empty() {
-        return String::new();
-    }
-    format!(
-        "<section class=\"section home-release-section\" aria-labelledby=\"home-releases\"><div class=\"container\"><div class=\"home-section-header-row\"><header class=\"ui-section-header\"><h2 id=\"home-releases\" class=\"ui-section-header__title\">Обновились</h2></header></div>{}</div></section>",
-        book_cards(books, true, "Недавно вышли новые главы", covers, observer)
-    )
-}
-
-fn rising_section(
-    books: &[PublicBookCard],
-    covers: &HashSet<u64>,
-    observer: Observer<'_>,
-) -> String {
-    if books.is_empty() {
-        return String::new();
-    }
-    format!(
-        "<section class=\"section home-rising-section\" aria-labelledby=\"home-rising\"><div class=\"container\"><div class=\"home-section-header-row\"><header class=\"ui-section-header\"><h2 id=\"home-rising\" class=\"ui-section-header__title\">Набирают читателей</h2></header></div>{}</div></section>",
-        book_cards(books, true, "Книги с ростом числа читателей", covers, observer)
-    )
 }
 
 pub fn home_observed(
@@ -259,27 +241,24 @@ pub fn catalog(books: &[PublicBookCard]) -> Html<String> {
     let content = include_str!("../../templates/catalog.html")
         .replace(
             "<!--PUBLIC_BOOKS-->",
-            &book_cards(books, false, "", &HashSet::new(), None),
+            &catalog_cards(books, &HashSet::new(), None),
         )
         .replace("<!--SEARCH_FORM-->", "")
-        .replace("<!--ACTIVE_FILTERS-->", "");
-    layout(
+        .replace("<!--ACTIVE_FILTERS-->", "")
+        .replace("<!--SEARCH_CORRECTION-->", "")
+        .replace("<!--PAGINATION-->", "")
+        .replace("<!--CATALOG_VIEW-->", "auto");
+    let description = "Опубликованные книги и переводы на Пандаолейт.";
+    layout_with_seo(
         "Каталог",
-        "Опубликованные книги и переводы на Пандаолейт.",
+        description,
         &content,
+        &seo_head::catalog_head(description),
     )
 }
 
-fn encode_search_term(value: &str) -> String {
-    let mut result = String::new();
-    for byte in value.bytes() {
-        if byte.is_ascii_alphanumeric() || b"-._~".contains(&byte) {
-            result.push(char::from(byte));
-        } else {
-            write!(result, "%{byte:02X}").expect("string write");
-        }
-    }
-    result
+pub(super) fn encode_search_term(value: &str) -> String {
+    tor_search::domain::seo_urls::encode_catalog_component(value)
 }
 
 /// Presentation-only query state; rendering never makes independent PG reads.
@@ -297,19 +276,41 @@ pub struct CatalogPageQuery<'a> {
     pub options: Option<&'a CatalogTaxonomyView>,
 }
 
+#[derive(Clone, Copy, Default)]
+pub struct CatalogDisplay<'a> {
+    pub view: Option<&'a str>,
+    pub age: Option<CatalogAge>,
+    pub age_access: CatalogAgeAccess,
+    pub metadata: Option<&'a std::collections::BTreeMap<u64, CatalogCardMeta>>,
+    pub extra: Option<&'a CatalogExtra>,
+}
+
 #[cfg(test)]
 pub fn catalog_search_with_covers(
     books: &[PublicBookCard],
     request: CatalogPageQuery<'_>,
     covers: &HashSet<u64>,
 ) -> Html<String> {
-    catalog_search_observed(books, request, covers, None)
+    catalog_search_observed(books, request, covers, None, CatalogDisplay::default())
 }
-pub fn catalog_search_observed(
+#[cfg(test)]
+fn catalog_search_observed(
     books: &[PublicBookCard],
     request: CatalogPageQuery<'_>,
     covers: &HashSet<u64>,
     issuer: Option<&dyn ObservationIssuer>,
+    display: CatalogDisplay<'_>,
+) -> Html<String> {
+    catalog_search_observed_with_topic(books, request, covers, issuer, display, None)
+}
+
+pub(crate) fn catalog_search_observed_with_topic(
+    books: &[PublicBookCard],
+    request: CatalogPageQuery<'_>,
+    covers: &HashSet<u64>,
+    issuer: Option<&dyn ObservationIssuer>,
+    display: CatalogDisplay<'_>,
+    topic: Option<&super::catalog_topic::CatalogTopicPresentation>,
 ) -> Html<String> {
     let surface = if request.query.trim().is_empty() {
         ExposureSurface::Catalog
@@ -317,9 +318,9 @@ pub fn catalog_search_observed(
         ExposureSurface::Search
     };
     let observer = issuer.map(|issuer| (issuer, surface));
-    let active_filters = catalog_active_filters::render(&request);
-    let pagination = catalog_pagination::render(&request);
-    let controls = catalog_filters::render(&request);
+    let active_filters = catalog_active_filters::render_with_view(&request, display);
+    let pagination = catalog_pagination::render_with_view(&request, display);
+    let controls = catalog_filters::render(&request, display);
     let CatalogPageQuery {
         query,
         language,
@@ -342,20 +343,39 @@ pub fn catalog_search_observed(
                     || language.is_some()
                     || genre.is_some()
                     || tag.is_some()
-                    || fandom.is_some())
+                    || fandom.is_some()
+                    || display.age.is_some()
+                    || display.extra.is_some_and(|extra| !extra.is_empty()))
             {
                 "<div class=\"ui-empty-state\"><h3>Книги не найдены</h3><p>Попробуйте изменить условия поиска.</p></div>".to_owned()
             } else {
-                book_cards(books, false, "", covers, observer)
+                match display.metadata {
+                    Some(metadata) => enriched_cards::render(books, covers, observer, metadata),
+                    None => catalog_cards(books, covers, observer),
+                }
             },
         )
         .replace("<!--SEARCH_FORM-->", &controls)
         .replace("<!--ACTIVE_FILTERS-->", &format!("{active_filters}{count_markup}"))
-        .replace("<!--PAGINATION-->", &pagination);
-    layout(
+        .replace("<!--PAGINATION-->", &pagination)
+        .replace("<!--CATALOG_VIEW-->", &escape_html(display.view.unwrap_or("auto")));
+    if let Some(topic) = topic {
+        let content = content.replacen(
+            r#"<h1 class="catalog-v5__sr-only" id="catalog-title">Каталог</h1>"#,
+            &format!(
+                r#"<h1 class="catalog-topic-title" id="catalog-title">{}</h1>"#,
+                escape_html(&topic.title)
+            ),
+            1,
+        );
+        return layout_with_seo(&topic.title, &topic.description, &content, &topic.head);
+    }
+    let description = "Поиск опубликованных книг на Пандаолейт.";
+    layout_with_seo(
         "Каталог",
-        "Поиск опубликованных книг на Пандаолейт.",
+        description,
         &content,
+        &seo_head::catalog_head(description),
     )
 }
 
@@ -386,9 +406,10 @@ mod home_tests {
     #[test]
     fn recent_home_puts_real_books_directly_after_search_without_duplicate_carousel() {
         let html = home_recent(&[book(8, "Последняя книга"), book(3, "Ранняя")]).0;
-        let search = html.find("id=\"home-search-query\"").expect("search");
+        let search = html.find("id=\"tor-header-search\"").expect("search");
         let first_book = html.find("href=\"/books/8\"").expect("book");
         assert!(search < first_book);
+        assert_eq!(html.matches("role=\"search\"").count(), 1);
         assert_eq!(html.matches("href=\"/books/8\"").count(), 1);
         assert!(html.contains("Недавно добавленные"));
         assert!(html.contains("Ранняя"));
@@ -517,28 +538,6 @@ mod home_tests {
     }
 
     #[test]
-    fn h_10_cards_match_original_public_neboo_author_only_metadata() {
-        let mut card = book(42, "Пробная новелла");
-        card.author_name = Some("Имя автора".into());
-        card.genres = vec!["Детектив".into()];
-        let html = catalog(&[card]).0;
-        assert!(html.contains("book-mini-card__cover book-shimmer"));
-        assert!(html.contains("<div class=\"book-mini-card__meta\">Имя автора</div>"));
-        assert!(!html.contains("Язык: ru"));
-        assert!(!html.contains("Жанры:"));
-        assert!(!html.contains("Лайков:"));
-    }
-
-    #[test]
-    fn h_11_card_author_is_html_escaped() {
-        let mut card = book(43, "Название");
-        card.author_name = Some("<img src=x onerror=evil()>".into());
-        let html = catalog(&[card]).0;
-        assert!(html.contains("&lt;img src=x onerror=evil()&gt;"));
-        assert!(!html.contains("<img src=x"));
-    }
-
-    #[test]
     fn releases_render_once_and_escape_untrusted_text() {
         let mut release = book(91, "<script>bad</script>");
         release.author_name = Some("<img src=x>".into());
@@ -546,7 +545,8 @@ mod home_tests {
         assert!(html.contains("Обновились"));
         assert!(html.contains("href=\"/books/91\""));
         assert!(html.contains("&lt;script&gt;bad&lt;/script&gt;"));
-        assert!(html.contains("&lt;img src=x&gt;"));
+        // The home update row does not present the original author as translator.
+        assert!(!html.contains("&lt;img src=x&gt;"));
         assert!(!html.contains("<script>bad</script>"));
         assert_eq!(html.matches("home-release-section").count(), 1);
         let empty = home_recent_with_updates(&[book(2, "Новая")], &HashSet::new(), &[]).0;
@@ -578,3 +578,6 @@ mod home_tests {
         assert!(html.contains("Опубликованные книги"));
     }
 }
+
+#[cfg(test)]
+mod catalog_v5_tests;

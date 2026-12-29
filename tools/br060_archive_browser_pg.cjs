@@ -1,4 +1,5 @@
 'use strict';
+const { manualVisualReviewEnabled } = require('./manual_visual_review.cjs');
 const { setFixtureDisplayName } = require('./browser_profile_fixture.cjs');
 // BR-060: actual Chromium + Rust HTTP + disposable PostgreSQL, no route mocks.
 // Owner submits one password-confirmed deletion request; an independent site
@@ -44,7 +45,8 @@ function id(value) {
 async function register(page, email, name) {
   await page.goto(base + '/register');
   await page.getByLabel('Электронная почта').fill(email);
-  await page.getByLabel('Пароль (12–128 символов)').fill(password);
+  await page.getByLabel('Пароль (8–128 символов)').fill(password);
+  await page.getByLabel('Повторите пароль', { exact: true }).fill(await page.getByLabel('Пароль (8–128 символов)', { exact: true }).inputValue());
   await Promise.all([
     page.waitForURL(base + '/me'),
     page.getByRole('button', { name: 'Создать учётную запись' }).click(),
@@ -72,18 +74,14 @@ async function approveRegistration(owner, reviewer, book, priorDecisions = 0) {
   const form = reviewer.locator('form[action="/moderation/books/' + book + '/registration"]');
   await form.waitFor({ state: 'visible' });
   assert.equal(await form.count(), 1);
-  const [preview] = await Promise.all([
-    reviewer.waitForResponse(r => r.url() === reviewPath && r.request().method() === 'POST'),
-    form.getByRole('button', { name: 'Продолжить одобрение', exact: true }).click(),
-  ]);
-  assert.equal(preview.status(), 200, 'moderator must see confirmation first');
+  assert.equal(await form.locator('input[name=confirmed][type=hidden]').inputValue(), 'yes');
   assert.equal(pg('SELECT COUNT(*) FROM book_registration_decisions WHERE book_id=' + book),
     String(priorDecisions));
   assert.equal((await owner.goto(base + '/books/' + book)).status(), 404,
-    'review preview must not approve or publish');
+    'viewing the queue must not approve or publish');
   const [decision] = await Promise.all([
     reviewer.waitForResponse(r => r.url() === reviewPath && r.request().method() === 'POST'),
-    reviewer.getByRole('button', { name: 'Одобрить регистрацию', exact: true }).click(),
+    form.getByRole('button', { name: 'Одобрить регистрацию', exact: true }).click(),
   ]);
   assert.equal(decision.status(), 303, 'independent site review must succeed');
   assert.equal(pg("SELECT COUNT(*) FROM book_registration_decisions WHERE book_id=" + book +
@@ -115,16 +113,18 @@ async function rejectAndResubmitRegistration(owner, reviewer, book, afterRejecti
   await reviewer.getByLabel('Поиск по названию или ID книги').fill(book);
   await reviewer.getByRole('button', { name: 'Найти', exact: true }).click();
   const form = reviewer.locator('form[action="/moderation/books/' + book + '/registration"]');
-  await form.getByLabel('Причина отказа (обязательна)', { exact: true }).fill(reason);
-  const [preview] = await Promise.all([
-    reviewer.waitForResponse(r => r.url() === review && r.request().method() === 'POST'),
-    form.getByRole('button', { name: 'Продолжить отказ', exact: true }).click(),
-  ]);
-  assert.equal(preview.status(), 200);
+  const rejectionDetails = form.locator('details.moderation-review-confirm');
+  assert(await rejectionDetails.evaluate(node => !node.open));
+  await rejectionDetails.locator('summary').click();
+  const reasonInput = form.getByLabel('Причина отказа (обязательна)', { exact: true });
+  assert.equal(await reasonInput.getAttribute('required'), '');
+  await form.getByRole('button', { name: 'Подтвердить отказ', exact: true }).click();
   assert.equal(pg('SELECT COUNT(*) FROM book_registration_decisions WHERE book_id=' + book), '0');
+  assert.equal(reviewer.url().split('?')[0], base + '/moderation/books/registrations');
+  await reasonInput.fill(reason);
   const [rejection] = await Promise.all([
     reviewer.waitForResponse(r => r.url() === review && r.request().method() === 'POST'),
-    reviewer.getByRole('button', { name: 'Отклонить регистрацию', exact: true }).click(),
+    form.getByRole('button', { name: 'Подтвердить отказ', exact: true }).click(),
   ]);
   assert.equal(rejection.status(), 303);
   assert.equal((await owner.goto(status)).status(), 200);
@@ -168,7 +168,7 @@ async function rejectAndResubmitRegistration(owner, reviewer, book, afterRejecti
 
 async function createPublishedBook(owner, reviewer) {
   await owner.goto(base + '/me/books');
-  await owner.locator('#main').getByRole('link', { name: 'Создать книгу' }).click();
+  await owner.locator('.account-main').getByRole('link', { name: 'Создать книгу', exact: true }).click();
   await owner.waitForURL(base + '/me/books/new');
   await owner.getByLabel('Название книги').fill('Архивная книга BR-060 ' + nonce);
   await owner.getByLabel('Язык', { exact: true }).fill('ru');
@@ -287,6 +287,101 @@ async function createMultiBatchBook(owner, reviewer, reader) {
 
 }
 
+// Real server markup and real actor-scoped cursor API, on both grid widths.
+// The independent PG map is the oracle; no cursor replies are intercepted.
+async function sweepRealArchive(page, root, expected, middle) {
+  const close = root.locator('[data-archive-toc-close]');
+  const trigger = root.locator('summary');
+  const scroller = root.locator('[data-archive-toc-scroll]');
+  const visited = new Set();
+  let peakRows = 0, pages = 0;
+  async function rows() {
+    const list = await root.locator('.archive-toc__row').evaluateAll(nodes =>
+      nodes.map(node => ({
+        number:Number(node.dataset.archiveTocNo),
+        id:node.dataset.archiveTocId,
+        links:[...node.querySelectorAll('a[href]')].map(a=>a.getAttribute('href')),
+        current:!!node.querySelector('a[aria-current="page"]'),
+        text:node.textContent,
+      })));
+    assert(list.length > 0 && list.length <= 340, 'archive live TOC cap');
+    peakRows=Math.max(peakRows,list.length);
+    list.forEach((row,index)=>{
+      assert.equal(row.id,expected.get(row.number),'archive PG identity mismatch');
+      if(index)assert.equal(row.number,list[index-1].number+1,'archive gap or duplicate');
+      assert.deepEqual(row.links,['/me/library/saved/'+row.id],'archive exact V1 link');
+      assert.equal(row.current,row.number===middle,'archive current marker');
+      assert(row.text.includes('Закреплённая бесплатная V1') &&
+        !row.text.includes('ARCHIVE_HISTORY_V1_') &&
+        !row.text.includes('BR060_UNPINNED_FREE_V2'),'archive body or wrong pinned edition');
+      visited.add(row.number);
+    });
+    return list;
+  }
+  async function open() {
+    await trigger.click();
+    await page.waitForFunction(()=>{
+      const root=document.querySelector('[data-archive-toc]');
+      return root.open && document.activeElement===root.querySelector('[data-archive-toc-close]') &&
+        document.body.style.overflow==='hidden';
+    });
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+  }
+  async function dismiss() {
+    await close.click();
+    await page.waitForFunction(()=>{
+      const root=document.querySelector('[data-archive-toc]');
+      return !root.open && root.querySelector('.archive-toc__list').children.length===50 &&
+        document.activeElement===root.querySelector('summary') &&
+        document.body.style.overflow!=='hidden';
+    });
+  }
+  const edge=(list,side)=>(side==='before'?list[0]:list.at(-1)).number;
+  async function advance(list,side) {
+    const previous=edge(list,side);
+    await scroller.evaluate(async (el,side)=>{
+      const end=el.scrollHeight-el.clientHeight;
+      if(side==='before'?el.scrollTop<=1:el.scrollTop>=end-1){
+        el.scrollTop=end/2;
+        await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+      }
+      el.scrollTop=side==='before'?0:el.scrollHeight;
+    },side);
+    await page.waitForFunction(({side,previous})=>{
+      const list=document.querySelector('.archive-toc__list');
+      const row=side==='before'?list.firstElementChild:list.lastElementChild;
+      const n=Number(row?.dataset.archiveTocNo);
+      return side==='before'?n<previous:n>previous;
+    },{side,previous},{timeout:15000});
+    pages++;
+    const next=await rows();
+    if(side==='before')assert(next.at(-1).number>=previous-1,'backward archive page gap');
+    else assert(next[0].number<=previous+1,'forward archive page gap');
+    return next;
+  }
+  async function sweep(list,side,target){
+    for(let n=0;n<Math.ceil(expected.size/60)+3;n++){
+      if(edge(list,side)===target)return list;
+      list=await advance(list,side);
+    }
+    throw Error('archive cursor sweep failed to reach edge');
+  }
+  await open();
+  let list=await rows();
+  assert.equal(list.length,50);
+  list=await sweep(list,'after',expected.size);
+  list=await sweep(list,'before',1);
+  assert.equal(visited.size,expected.size,'real archive chapters missing');
+  // Reverse once more after eviction, then close and reopen at pinned edition.
+  list=await advance(list,'after');
+  await dismiss();
+  await open();
+  assert.equal((await rows()).length,50);
+  assert.equal(await root.locator('a[aria-current="page"]').count(),1);
+  await dismiss();
+  return {chapters:expected.size,visited:visited.size,peakRows,pages};
+}
+
 async function finalizeOrdinaryDelete(owner, reviewer, reader, book) {
   const url = base + '/me/books/' + book + '/settings/delete';
   const workspace = await owner.goto(base + '/me/books/' + book);
@@ -357,25 +452,25 @@ async function finalizeOrdinaryDelete(owner, reviewer, reader, book) {
   }
   const revision = await form.locator('[name=request_revision]').inputValue();
   assert.match(revision, /^[1-9]\d*$/);
-  // A first click only displays consequences; no persistent state is changed.
+  // Expand the in-place destructive decision, then explicitly confirm it.
   const decisionUrl = base + '/moderation/books/' + book + '/deletion';
-  const [preview] = await Promise.all([
-    reviewer.waitForResponse(response =>
-      response.url() === decisionUrl && response.request().method() === 'POST'),
-    form.locator('button[name=decision][value=approve]').click(),
-  ]);
-  assert.equal(preview.status(), 200, 'deletion approval confirmation was not displayed');
+  const details = reviewer.locator('details.moderation-review-confirm').filter({ has: form });
+  assert(await details.evaluate(node => !node.open));
+  await details.locator('summary').click();
+  const confirmation = form.locator('input[type=checkbox][name=confirmed][value=yes]');
+  assert(await confirmation.isVisible());
+  assert.equal(await confirmation.isChecked(), false);
+  assert.equal(await confirmation.getAttribute('required'), '');
+  await form.getByRole('button', { name: 'Подтвердить удаление', exact: true }).click();
+  assert.equal(reviewer.url(), base + '/moderation/books/deletions');
   assert.equal(pg('SELECT lifecycle_status FROM books WHERE id=' + book), 'pending_deletion',
-    'the confirmation preview cannot finalize deletion');
-  assert.equal(pg('SELECT COUNT(*) FROM book_ordinary_deletion_decisions WHERE book_id=' + book), '0',
-    'the preview cannot append an approval decision');
-  assert.equal(await reviewer.getByRole('heading', {
-    name: /Подтверждение решения по удалению книги/,
-  }).count(), 1, 'confirmation screen must identify deletion action');
+    'unchecked confirmation cannot finalize deletion');
+  assert.equal(pg('SELECT COUNT(*) FROM book_ordinary_deletion_decisions WHERE book_id=' + book), '0');
+  await confirmation.check();
   const [decision] = await Promise.all([
     reviewer.waitForResponse(response =>
       response.url() === decisionUrl && response.request().method() === 'POST'),
-    reviewer.getByRole('button', { name: 'Подтвердить удаление' }).click(),
+    form.getByRole('button', { name: 'Подтвердить удаление', exact: true }).click(),
   ]);
   assert.equal(decision.status(), 303, 'independent moderation approval refused');
   assert.equal(pg('SELECT lifecycle_status FROM books WHERE id=' + book), 'ordinary_deleted');
@@ -394,10 +489,29 @@ async function checkViewport(page, screen) {
     viewport: document.documentElement.clientWidth,
   }));
   assert(result.width <= result.viewport + 1, screen + ' horizontal overflow');
+  const surface = await page.locator('.saved-reader').evaluate(column => {
+    const text = column.querySelector('article.reader-markdown');
+    const toc = column.querySelector('[data-archive-toc]');
+    const trigger = toc.querySelector('summary').getBoundingClientRect();
+    const back = column.querySelector('.reader-page__return a').getBoundingClientRect();
+    const rect = text.getBoundingClientRect();
+    const shell = column.closest('.container').getBoundingClientRect();
+    return {
+      centered: Math.abs(rect.left + rect.right - shell.left - shell.right) <= 2,
+      width: rect.width,
+      triggerVisible: trigger.top >= 0 && trigger.bottom <= innerHeight + 1 &&
+        trigger.left >= 0 && trigger.right <= document.documentElement.clientWidth + 1,
+      bounded: getComputedStyle(toc).position === 'sticky' && trigger.bottom <= back.top,
+    };
+  });
+  assert(surface.centered && surface.width <= 820 && surface.width >= 280,
+    screen + ' saved chapter must use the centered reading column');
+  assert(surface.triggerVisible && surface.bounded, screen + ' archive trigger must stay above the return link');
   const root = process.env.TOR_READER_SHOTS;
   if (root) {
     await fs.mkdir(root, { recursive: true });
-    await page.screenshot({
+    await require('./ui_shell_audit.cjs').measureRegisteredCapture(page, 'br060-archived-v1-' + screen + '.png');
+    if (manualVisualReviewEnabled()) await page.screenshot({
       path: path.join(root, 'br060-archived-v1-' + screen + '.png'),
       fullPage: true,
     });
@@ -429,6 +543,7 @@ async function main() {
     const owner = await ownerContext.newPage();
     const reader = await readerContext.newPage();
     await register(owner, address('owner'), 'Владелец BR-060');
+    require('./book_creation_permission_ci.cjs').grantBookCreationForIsolatedCi(address('owner'));
     await register(reader, readerMail, 'Читатель BR-060');
     const reviewer = await reviewerContext.newPage();
     const reviewerMail = address('reviewer');
@@ -457,23 +572,23 @@ async function main() {
       'WHERE u.email_normalized=\'' + readerMail + '\' AND p.chapter_id=' + chapter
     );
     assert.equal(pin, '1', 'bookmark must pin exact V1 before author replaces it');
-    // A 160-chapter archived book exercises both real keyset directions.
+    // A 1000-chapter archived book exercises both real keyset directions.
     // These are disposable fixture pins created BEFORE the moderated deletion.
     pg('INSERT INTO chapters(book_id,chapter_no,title,visibility,access_level) ' +
       'SELECT ' + book + ',n,\'Archive extra \'||n,\'public\',\'free\' ' +
-      'FROM generate_series(2,160) AS n');
+      'FROM generate_series(2,1000) AS n');
     pg('INSERT INTO chapter_versions(chapter_id,version_no,body_markdown) ' +
       'SELECT id,1,\'ARCHIVE_HISTORY_V1_\'||chapter_no ' +
-      'FROM chapters WHERE book_id=' + book + ' AND chapter_no BETWEEN 2 AND 160');
+      'FROM chapters WHERE book_id=' + book + ' AND chapter_no BETWEEN 2 AND 1000');
     pg('INSERT INTO chapter_publications(chapter_id,version_id) ' +
       'SELECT c.id,v.id FROM chapters c ' +
       'JOIN chapter_versions v ON v.chapter_id=c.id ' +
-      'WHERE c.book_id=' + book + ' AND c.chapter_no BETWEEN 2 AND 160');
+      'WHERE c.book_id=' + book + ' AND c.chapter_no BETWEEN 2 AND 1000');
     pg('INSERT INTO reader_saved_free_chapters(user_id,chapter_id,version_id) ' +
       'SELECT li.user_id,c.id,p.version_id FROM reader_library_items li ' +
       'JOIN chapters c ON c.book_id=li.book_id ' +
       'JOIN chapter_publications p ON p.chapter_id=c.id ' +
-      'WHERE li.book_id=' + book + ' AND c.chapter_no BETWEEN 2 AND 160 ' +
+      'WHERE li.book_id=' + book + ' AND c.chapter_no BETWEEN 2 AND 1000 ' +
       'AND li.user_id=(SELECT id FROM users WHERE email_normalized=\'' +
         readerMail + '\') ON CONFLICT DO NOTHING');
 
@@ -601,7 +716,7 @@ async function main() {
     await fresh.setViewportSize(archivedMobileViewport);
     assert(!(await fresh.content()).includes('BR060_UNPINNED_FREE_V2'));
     const midChapter = id(pg('SELECT id FROM chapters WHERE book_id=' +
-      book + ' AND chapter_no=80'));
+      book + ' AND chapter_no=500'));
     const midUrl = base + '/me/library/saved/' + midChapter;
     assert.equal((await fresh.goto(midUrl, { waitUntil: 'networkidle' })).status(), 200);
     const middleToc = fresh.locator('[data-archive-toc]');
@@ -612,14 +727,14 @@ async function main() {
     assert.equal(await middleToc.locator('.archive-toc__row--current').count(), 1);
     const currentArchiveTitle = await middleToc
       .locator('.archive-toc__row--current .archive-toc__title').textContent();
-    assert(currentArchiveTitle?.includes('Глава 80.'),
-      'archived current row mismatch: ' + JSON.stringify(currentArchiveTitle));
+    assert.equal(currentArchiveTitle, 'Archive extra 500',
+      'archived current row changed the authored title');
     const archiveApi = '/api/v1/me/library/saved/' + midChapter + '/toc/window';
     const archiveWindow = await fresh.evaluate(async url => {
       const reply = await fetch(url, { credentials: 'same-origin' });
       return { code: reply.status, cache: reply.headers.get('cache-control'),
         data: await reply.json() };
-    }, archiveApi + '?before=80.' + midChapter + '&limit=60');
+    }, archiveApi + '?before=500.' + midChapter + '&limit=60');
     assert.equal(archiveWindow.code, 200);
     assert.equal(archiveWindow.cache, 'no-store');
     assert.equal(archiveWindow.data.items.length, 60);
@@ -627,41 +742,26 @@ async function main() {
       'private TOC must not deliver archived body text');
     const invalidArchive = await fresh.evaluate(async url =>
       (await fetch(url, { credentials: 'same-origin' })).status,
-    archiveApi + '?before=080.' + midChapter);
+    archiveApi + '?before=0500.' + midChapter);
     assert.equal(invalidArchive, 400, 'noncanonical cursor must be rejected');
     const wideArchive = await fresh.evaluate(async url =>
       (await fetch(url, { credentials: 'same-origin' })).status,
-    archiveApi + '?before=80.' + midChapter + '&limit=61');
+    archiveApi + '?before=500.' + midChapter + '&limit=61');
     assert.equal(wideArchive, 400, 'archive pages must be bounded at 60');
-    await middleToc.locator('summary').click();
-    const viewport = middleToc.locator('[data-archive-toc-scroll]');
-    await viewport.evaluate(el => {
-      el.scrollTop = 0;
-      el.dispatchEvent(new Event('scroll'));
-    });
-    await fresh.waitForFunction(() =>
-      document.querySelectorAll('.archive-toc__row').length > 50, null, { timeout: 15000 });
-    const previousLoaded = await middleToc.locator('.archive-toc__row').count();
-    assert(previousLoaded > 50, 'scrolling up did not load earlier saved editions');
-    assert((await middleToc.locator('.archive-toc__title').allTextContents())
-      .some(text => text.startsWith('Глава 1.')),
-      'first archived chapter must be reachable without leaving the modal');
-    await viewport.evaluate(el => {
-      el.scrollTop = el.scrollHeight;
-      el.dispatchEvent(new Event('scroll'));
-    });
-    await fresh.waitForFunction(count =>
-      document.querySelectorAll('.archive-toc__row').length > count,
-    previousLoaded, { timeout: 15000 });
-    const headings = await middleToc.locator('.archive-toc__title').allTextContents();
-    assert(headings.some(text => text.startsWith('Глава 160.')),
-      'last archived chapter must be reachable without a separate archive page');
-    assert.equal(await middleToc.locator('.archive-toc__row').count(), 160);
-    const keys = await middleToc.locator('[data-archive-toc-id]')
-      .evaluateAll(rows => rows.map(row => row.dataset.archiveTocId));
-    assert.equal(new Set(keys).size, keys.length, 'pagination duplicated archived chapters');
-    await middleToc.locator('[data-archive-toc-close]').click();
-    console.log('BR-060 archive TOC PASS: 160 pinned chapters, private JSON, both edges, mobile');
+    const expected = new Map(pg('SELECT chapter_no::text || \':\' || id::text ' +
+      'FROM chapters WHERE book_id=' + book + ' ORDER BY chapter_no')
+      .split('\n').map(line => {
+        const [number, chapterId] = line.split(':');
+        return [Number(number), id(chapterId)];
+      }));
+    assert.equal(expected.size, 1000, 'real archive fixture chapter count');
+    for (const [device, width, height] of [['mobile',390,844],['desktop',1440,900]]) {
+      await fresh.setViewportSize({width,height});
+      const result = await sweepRealArchive(fresh, middleToc, expected, 500);
+      console.log('TOR_CLIENT_PERF_ARCHIVE_REAL ' + JSON.stringify({device,...result}));
+    }
+    await fresh.setViewportSize(archivedMobileViewport);
+    console.log('BR-060 archive TOC PASS: 1000 pinned chapters, private JSON, both edges, mobile and desktop');
 
 
     // Another signed-in user has neither a Book shelf item nor the old V1.

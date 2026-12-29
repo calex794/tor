@@ -133,6 +133,36 @@ async fn underexposed_selection_requires_confirmed_evidence_and_live_weighted_re
         selected(&store, actor, &digest, &snapshot).await,
         vec![strong, weak]
     );
+    // A strong supplied signal must never add an excluded or unqualified
+    // participant, break a relevance tier or alter the served shelf.
+    use tor_recommendations::repositories::feedback::ReturnSample;
+    let high = Some(ReturnSample {
+        returned: 20,
+        eligible: 20,
+    });
+    let low = Some(ReturnSample {
+        returned: 0,
+        eligible: 20,
+    });
+    let signals = std::collections::BTreeMap::from([
+        (strong, [low; 2]),
+        (weak, [high; 2]),
+        (unrelated, [high; 2]),
+        (unknown, [high; 2]),
+        (observed, [high; 2]),
+        (blocked, [high; 2]),
+    ]);
+    let order = store
+        .compare_discovery(actor, &digest, &snapshot, &signals)
+        .await
+        .unwrap();
+    assert_eq!(
+        order
+            .iter()
+            .map(|r| (r.book_id, r.baseline, r.shadow))
+            .collect::<Vec<_>>(),
+        [(strong, 1, 1), (weak, 2, 2)]
+    );
     snapshot.healthy = false;
     assert!(selected(&store, actor, &digest, &snapshot).await.is_empty());
     snapshot.healthy = true;
@@ -163,6 +193,12 @@ async fn underexposed_selection_requires_confirmed_evidence_and_live_weighted_re
         selected(&store, actor, &digest, &snapshot).await,
         vec![weak]
     );
+    let order = store
+        .compare_discovery(actor, &digest, &snapshot, &signals)
+        .await
+        .unwrap();
+    assert_eq!(order.len(), 1);
+    assert_eq!(order[0].book_id, weak);
     sqlx::query("UPDATE chapters SET admin_hold=true WHERE book_id=$1")
         .bind(weak)
         .execute(&pool)

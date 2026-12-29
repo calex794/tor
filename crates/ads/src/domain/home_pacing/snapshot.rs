@@ -1,5 +1,5 @@
 use super::{evaluate, Evidence, Target};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 const MAX_TARGETS: usize = 256;
 
@@ -13,9 +13,42 @@ pub struct CampaignTarget {
     pub daily_views: u64,
 }
 
+/// Numeric, process-local positive readership evidence. The C and F
+/// aggregate owners qualify these IDs before publication. This does not
+/// grant access, alter an editorial target or represent a user's profile.
+#[derive(Clone, Debug)]
+pub struct OrganicReadingSnapshot {
+    captured_at: i64,
+    books: BTreeSet<i64>,
+}
+
+impl OrganicReadingSnapshot {
+    pub fn new(captured_at: i64, ids: Vec<i64>) -> Option<Self> {
+        if captured_at <= 0 || ids.len() > 20 || ids.iter().any(|id| *id <= 0) {
+            return None;
+        }
+        let count = ids.len();
+        let books: BTreeSet<_> = ids.into_iter().collect();
+        (books.len() == count).then_some(Self { captured_at, books })
+    }
+
+    fn weight(&self, book: i64, now: i64) -> u32 {
+        if now >= self.captured_at
+            && now.saturating_sub(self.captured_at) <= 120
+            && now / 86400 == self.captured_at / 86400
+            && self.books.contains(&book)
+        {
+            2
+        } else {
+            1
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct PacingSnapshot {
     entries: BTreeMap<i64, (CampaignTarget, Evidence)>,
+    reading: Option<OrganicReadingSnapshot>,
 }
 
 impl PacingSnapshot {
@@ -38,7 +71,21 @@ impl PacingSnapshot {
                 return None;
             }
         }
-        Some(Self { entries })
+        Some(Self {
+            entries,
+            reading: None,
+        })
+    }
+
+    pub fn with_reading(mut self, reading: OrganicReadingSnapshot) -> Self {
+        self.reading = Some(reading);
+        self
+    }
+
+    /// Only organic weights can use this optional signal. A missing, old,
+    /// or insufficient sample keeps the original positive lottery weight.
+    pub fn organic_weight(&self, book: i64, now: i64) -> u32 {
+        self.reading.as_ref().map_or(1, |r| r.weight(book, now))
     }
 
     /// The repository has separately proved current schedule and revision
@@ -67,6 +114,25 @@ impl PacingSnapshot {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reading_boost_is_bounded_fresh_and_never_disables_a_candidate() {
+        let day = 1_800_000_000 / 86400 * 86400;
+        let now = day + 1000;
+        let signal = OrganicReadingSnapshot::new(now, vec![7, 9]).unwrap();
+        let snapshot = PacingSnapshot::default().with_reading(signal);
+        assert_eq!(snapshot.organic_weight(7, now), 2);
+        assert_eq!(snapshot.organic_weight(9, now + 120), 2);
+        assert_eq!(snapshot.organic_weight(7, now + 121), 1);
+        assert_eq!(snapshot.organic_weight(7, now - 1), 1);
+        assert_eq!(snapshot.organic_weight(8, now), 1);
+        let boundary = OrganicReadingSnapshot::new(day + 86399, vec![7]).unwrap();
+        assert_eq!(boundary.weight(7, day + 86400), 1);
+        assert!(OrganicReadingSnapshot::new(now, vec![7, 7]).is_none());
+        assert!(OrganicReadingSnapshot::new(now, vec![0]).is_none());
+        assert!(OrganicReadingSnapshot::new(now, (1..=21).collect()).is_none());
+        assert_eq!(PacingSnapshot::default().organic_weight(7, now), 1);
+    }
 
     #[test]
     fn only_a_fresh_matching_revision_target_and_scope_adjust_weight() {

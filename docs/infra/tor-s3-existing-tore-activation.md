@@ -162,6 +162,15 @@ path-style or virtual-hosted-style URLs. The full-feature authenticated
 runtime requires this setting whenever `TOR_FREE_S3_BUCKET` is present.
 Read-only `--check-runtime` refuses a missing origin before any migration.
 Enabled paid grants also require the paid bucket, origin and KEK V1.
+After the paid provider/reader and recovery acceptance, an operator may enable
+`TOR_PAID_GRANTS_ENABLED=1` with that configuration. With both
+`TOR_PAID_AUTHOR_PUBLISH_ENABLED` and `TOR_PAID_AUTHOR_S3_ONLY_ENABLED`
+absent, paid chapter publication then defaults to the encrypted S3-only
+writer. No separate author opt-in is needed. The explicit author stop
+(`TOR_PAID_AUTHOR_PUBLISH_ENABLED=0`, with S3-only unset or 0) remains
+read-only. Existing explicit legacy/modern selectors are not rewritten.
+Do not enable grants merely because the FREE S3 probe passed; the paid
+origin, KEK backup and paid delivery acceptance remain separate.
 The first full-profile CI startup exposed the previously unnamed
 `NotPresent` error; CI reproduces that missing-origin failure before testing
 a valid isolated MinIO configuration. A passing configuration check does

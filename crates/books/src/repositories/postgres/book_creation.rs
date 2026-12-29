@@ -143,11 +143,6 @@ impl PgAuthoring {
         }
         book.creation_settings.validate()?;
         let guest = book.creation_settings.guest_reading;
-        // The first rollout admits only a selected existing book. Even if
-        // an operator later removes the global SQL fence, creation stays open.
-        if guest.mode() != "open" {
-            return Err(AuthorError::Forbidden);
-        }
         if (guest != GuestReadingPolicy::default() || opening != PaidOpeningWrite::Off)
             && session_digest.is_none()
         {
@@ -171,10 +166,41 @@ impl PgAuthoring {
             .begin()
             .await
             .map_err(|_| AuthorError::Unavailable)?;
+        // Restricted initial settings require the exact general DB scope.
+        // A missing closed fence or a single-book pilot is not sufficient.
+        if guest.mode() != "open" && !book_guest_reading::general_scope_in_tx(&mut tx).await? {
+            return Err(AuthorError::Forbidden);
+        }
+        registration_links::lock_identity(&mut tx).await?;
+        // Explicit grant revocation and creation serialize on the account row.
+        // Active administrators also have implicit permission; lock that role
+        // when it is the reason for admission, so demotion cannot race creation.
+        let allowed: Option<bool> = sqlx::query_scalar(
+            "SELECT can_create_books FROM users
+             WHERE id=$1 AND account_state='active' FOR SHARE",
+        )
+        .bind(user_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(|_| AuthorError::Unavailable)?;
+        let allowed = allowed.ok_or(AuthorError::Forbidden)?;
         if let Some(session) = session_digest
             && book_guest_reading::lock_session(&mut tx, session).await? != user_id
         {
             return Err(AuthorError::Forbidden);
+        }
+        if !allowed {
+            let administrator: Option<i64> = sqlx::query_scalar(
+                "SELECT user_id FROM account_roles
+                 WHERE user_id=$1 AND role='administrator' AND is_active FOR SHARE",
+            )
+            .bind(user_id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(|_| AuthorError::Unavailable)?;
+            if administrator != Some(user_id) {
+                return Err(AuthorError::Forbidden);
+            }
         }
         let claimed = sqlx::query_scalar::<_, i64>(
             "INSERT INTO book_create_commands (user_id, command_key, payload_hash)
@@ -210,8 +236,18 @@ impl PgAuthoring {
                 .map_err(|_| AuthorError::Unavailable)?;
             return previous_id.ok_or(AuthorError::Unavailable);
         }
+        let existing_identity: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM books WHERE source_identity=$1 AND NOT is_deleted)",
+        )
+        .bind(&book.source_identity)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(|_| AuthorError::Unavailable)?;
+        if existing_identity {
+            return Err(AuthorError::Conflict);
+        }
         let source_claims = registration_links::check(&mut tx, book).await?;
-        if legacy_title_guard::exists(&mut tx, &book.target_language, &title_claims).await? {
+        if legacy_title_guard::exists(&mut tx, &title_claims).await? {
             return Err(AuthorError::Conflict);
         }
         let related = &book.creation_settings.related_book_ids;

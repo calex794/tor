@@ -46,7 +46,8 @@ class FlowObservationHours(unittest.TestCase):
         self.assertIn('audience_observed_pg_helpers.cjs',browser)
         self.assertIn('observed.report(adminPage,90',browser)
         self.assertIn('observed.counts(captureFrom)',browser)
-        self.assertIn('audience-observed-table-',browser)
+        self.assertIn("checkSeriesLayout(adminPage.getByTestId('audience-observed-table'), width)", browser)
+        self.assertIn("checkSeriesLayout(adminPage.getByTestId('audience-hours-table'), width)", browser)
 
 if __name__=='__main__':
     unittest.main()

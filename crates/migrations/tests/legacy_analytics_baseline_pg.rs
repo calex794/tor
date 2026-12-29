@@ -1,6 +1,6 @@
 //! An explicit pre-retirement database for retained collector regressions.
 //! Current-schema business tests must never use this database. The historical
-//! browser/HTTP collector fixtures use an explicit additive reader overlay.
+//! browser/HTTP collector fixtures use an explicit additive reader/account compatibility overlay.
 use sqlx::{
     migrate::Migrator,
     postgres::{PgConnectOptions, PgPoolOptions},
@@ -11,12 +11,13 @@ use tor_migrations::repositories::MIGRATOR;
 // Includes the independent anonymous observation projection, not the barrier.
 const LEGACY_LAST_VERSION: i64 = 202611163827;
 const RETIREMENT_VERSION: i64 = 202611168903;
-const READER_OVERLAY: [i64; 5] = [
+const COMPATIBILITY_OVERLAY: [i64; 6] = [
     202999100310,
     202999100311,
     202999100312,
     202999100314,
     202999100834,
+    202999219564,
 ];
 
 #[tokio::test]
@@ -50,21 +51,21 @@ async fn prepare_explicit_legacy_analytics_baseline_with_sqlx_ledger() -> Result
                 .iter()
                 .filter(|migration| {
                     migration.version <= LEGACY_LAST_VERSION
-                        || READER_OVERLAY.contains(&migration.version)
+                        || COMPATIBILITY_OVERLAY.contains(&migration.version)
                 })
                 .cloned()
                 .collect(),
         ),
         ..Migrator::DEFAULT
     };
-    assert_eq!(baseline.migrations.len(), 192 + READER_OVERLAY.len());
+    assert_eq!(baseline.migrations.len(), 192 + COMPATIBILITY_OVERLAY.len());
     assert_eq!(baseline.migrations[191].version, LEGACY_LAST_VERSION);
     assert_eq!(
         baseline.migrations[192..]
             .iter()
             .map(|migration| migration.version)
             .collect::<Vec<_>>(),
-        READER_OVERLAY
+        COMPATIBILITY_OVERLAY
     );
     assert!(MIGRATOR.version_exists(RETIREMENT_VERSION));
     assert!(!baseline.version_exists(RETIREMENT_VERSION));
@@ -80,7 +81,7 @@ async fn prepare_explicit_legacy_analytics_baseline_with_sqlx_ledger() -> Result
     .await?;
 
     // SQLx rejects every unlisted migration. Keep the 192 historical checksums
-    // plus the explicit reader-only overlay; no ad hoc SQL or disabled fences.
+    // plus the explicit reader/account compatibility overlay; no ad hoc SQL or disabled fences.
     baseline.run(&pool).await?;
     baseline.run(&pool).await?;
     let installed: Vec<(i64, Vec<u8>, bool)> =
@@ -98,7 +99,7 @@ async fn prepare_explicit_legacy_analytics_baseline_with_sqlx_ledger() -> Result
          WHERE version >= $1 AND NOT (version=ANY($2::bigint[])))",
     )
     .bind(RETIREMENT_VERSION)
-    .bind(READER_OVERLAY.as_slice())
+    .bind(COMPATIBILITY_OVERLAY.as_slice())
     .fetch_one(&pool)
     .await?;
     assert!(
@@ -121,7 +122,7 @@ async fn prepare_explicit_legacy_analytics_baseline_with_sqlx_ledger() -> Result
         "legacy baseline requires the primitives and no installed barrier objects"
     );
     println!(
-        "TOR_LEGACY_ANALYTICS_SQLX_OK 192/192 reader_overlay=5/5 database=tor_ci_legacy_analytics barrier=absent"
+        "TOR_LEGACY_ANALYTICS_SQLX_OK 192/192 compatibility_overlay=6/6 database=tor_ci_legacy_analytics barrier=absent"
     );
     pool.close().await;
     Ok(())

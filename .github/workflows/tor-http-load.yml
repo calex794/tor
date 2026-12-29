@@ -7,6 +7,10 @@ on:
       - tools/perf01_report.py
       - tests/architecture/test_perf01_report.py
       - crates/search/src/repositories/catalog.rs
+      # Changes to optional HOME fanout and its admission can alter the HTTP mix.
+      - crates/web/src/homepage_updates/optional_shelves.rs
+      - crates/web/src/homepage_updates/optional_shelves/admission.rs
+      - crates/web/src/homepage_updates/groups.rs
       - migrations/202610300021_public_catalog_exact_projection.sql
       # Workflow wiring is checked by unconditional Repository rules.
       # It cannot change the HTTP load harness and must not start a 35m load job.
@@ -18,11 +22,11 @@ on:
         options: ['25', '50', '100', '250', '500']
         default: '25'
       diagnostics:
-        description: 'Run isolated 300-500 RPS and route profiling (no production)'
+        description: 'Run isolated 60s mixed stages at 250-500 RPS and short route profiles'
         type: boolean
         default: true
       stage_seconds:
-        description: 'Seconds at each rate'
+        description: 'Seconds at each baseline rate'
         type: choice
         options: ['10', '15', '30', '60']
         default: '15'
@@ -298,6 +302,7 @@ jobs:
           TOR_AUTH_ENABLED: '1'
           TOR_PUBLIC_ORIGIN: http://127.0.0.1:3089
           TOR_PAID_CHECKOUT_ENABLED: '1'
+          TOR_FLOW_SCALE_DIAGNOSTIC_LOG: '1'
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/tor-load/progress"
@@ -308,6 +313,8 @@ jobs:
           cleanup() {
             if [[ -n "$monitor_pid" ]]; then kill "$monitor_pid" 2>/dev/null || true; fi
             kill "$server_pid" 2>/dev/null || true
+            grep -E '^free progress unavailable phase=(active_session|chapter_access|position_read)$' \
+              "$RUNNER_TEMP/tor-load/progress/server.log" | sort | uniq -c || true
           }
           trap cleanup EXIT
           ready=0
@@ -462,7 +469,7 @@ jobs:
             echo 'The trusted test-only PostgreSQL revocation validates loss of access;'
             echo '**it is not an HTTP refund or a financial refund-load measurement.**'
           } >> "$GITHUB_STEP_SUMMARY"
-      - name: Diagnose 300-500 RPS and isolate expensive routes
+      - name: Diagnose 250-500 RPS and isolate expensive routes
         if: ${{ github.event_name == 'pull_request' || inputs.diagnostics }}
         env:
           DATABASE_URL: ${{ env.TEST_DATABASE_URL }}
@@ -489,7 +496,8 @@ jobs:
           done
           if [[ "$ready" != 1 ]]; then cat "$RUNNER_TEMP/tor-load/diagnostic/server.log"; exit 1; fi
           # Host-wide CPU/IO signals and per-process CPU/RSS. Nothing logs SQL text.
-          pidstat -h -u -r -d -C 'tor-web|k6|postgres' 1             > "$RUNNER_TEMP/tor-load/diagnostic/pidstat.txt" 2>&1 &
+          pidstat -h -u -r -d -w -C 'tor-web|k6|postgres' 1 \
+            > "$RUNNER_TEMP/tor-load/diagnostic/pidstat.txt" 2>&1 &
           monitors+=("$!")
           vmstat 1 > "$RUNNER_TEMP/tor-load/diagnostic/vmstat.txt" 2>&1 &
           monitors+=("$!")
@@ -512,11 +520,13 @@ jobs:
           monitors+=("$!")
           echo -e "profile\ttarget_rps\toutcome" > "$RUNNER_TEMP/tor-load/diagnostic/results.tsv"
           run_diag() {
-            local profile="$1" rate="$2" outcome
-            echo "::group::TOR $profile target $rate RPS"
+            local profile="$1" rate="$2" seconds="${3:-$STAGE_SECONDS}" outcome
+            echo "::group::TOR $profile target $rate RPS ($seconds s)"
             date -u +'%FT%TZ' | tee -a "$RUNNER_TEMP/tor-load/diagnostic/stages.txt"
-            echo "$profile target=$rate" >> "$RUNNER_TEMP/tor-load/diagnostic/stages.txt"
-            if TOR_LOAD_PROFILE="$profile" TARGET_RPS="$rate" k6 run               --summary-export "$RUNNER_TEMP/tor-load/diagnostic/summary-$profile-$rate.json"               tests/load/tor_http.js 2>&1 |
+            echo "$profile target=$rate seconds=$seconds" >> "$RUNNER_TEMP/tor-load/diagnostic/stages.txt"
+            if TOR_LOAD_PROFILE="$profile" TARGET_RPS="$rate" STAGE_SECONDS="$seconds" k6 run \
+                --summary-export "$RUNNER_TEMP/tor-load/diagnostic/summary-$profile-$rate.json" \
+                tests/load/tor_http.js 2>&1 |
                 tee "$RUNNER_TEMP/tor-load/diagnostic/k6-$profile-$rate.log"; then
               outcome=PASS
             else
@@ -525,7 +535,8 @@ jobs:
             printf '%s\t%s\t%s\n' "$profile" "$rate" "$outcome"               >> "$RUNNER_TEMP/tor-load/diagnostic/results.tsv"
             echo "::endgroup::"
           }
-          for rate in 300 350 400; do run_diag mixed "$rate"; done
+          # Compare the same observation window on both sides of saturation.
+          for rate in 250 300 350 400 500; do run_diag mixed "$rate" 60; done
           for rate in 100 250 500; do run_diag catalog "$rate"; done
           for profile in health cheap catalog_cursor search search_rare; do
             run_diag "$profile" 500
@@ -538,7 +549,7 @@ jobs:
             echo
             echo 'PASS means no dropped iterations, <1% HTTP errors, and p95 below 500ms.'
             echo 'FAIL at higher rates is a measured limitation, not a pass.'
-            echo 'Process CPU, memory, IO and PostgreSQL wait samples are saved as artifacts.'
+            echo 'Artifacts include CPU, memory, IO, context switches and PostgreSQL wait samples.'
           } >> "$GITHUB_STEP_SUMMARY"
           cat "$RUNNER_TEMP/tor-load/diagnostic/results.tsv"
       - name: Compare 100k dense first-page catalogue with cheap cursor
@@ -559,6 +570,7 @@ jobs:
             --json "$RUNNER_TEMP/tor-load/perf01-evidence.json" \
             --markdown "$RUNNER_TEMP/tor-load/perf01-summary.md"
           cat "$RUNNER_TEMP/tor-load/perf01-summary.md" >> "$GITHUB_STEP_SUMMARY"
+          cat "$RUNNER_TEMP/tor-load/perf01-summary.md"
       - name: Preserve isolated benchmark evidence
         if: always()
         uses: actions/upload-artifact@v4

@@ -149,7 +149,36 @@ def signed_releases(root):
         repo = sources / sha
         fallback = repo / "ops" / "fallback"
         shutil.copytree(ROOT / "ops" / "fallback", fallback)
-        for rel in (*bundle.SYSTEMD.values(), *bundle.SCRIPTS.values(), *bundle.INSTALL.values()):
+        perimeter = repo / "ops" / "edge"
+        shutil.copytree(ROOT / "ops" / "edge", perimeter)
+        proxy = perimeter / "nginx-proxy.conf"
+        proxy.write_text(proxy.read_text().replace("/var/log/nginx/tor-edge.log",
+                                                   str(root / "perimeter.log"))
+                         .replace("/var/log/nginx/tor-security.log",
+                                  str(root / "security.log")))
+        if sha == B:
+            # One fixture-only admitted route proves that the signed route
+            # map changes with the release, rather than only the game asset.
+            http = perimeter / "nginx-http.conf"
+            opening = 'map "$request_method:$uri" $tor_edge_route_allowed {'
+            content = http.read_text()
+            assert content.count(opening) == 1
+            http.write_text(content.replace(opening, opening +
+                "\n    ~^GET:/edge-release-fixture$ 1;"))
+        if sha == A:
+            # First release uses the pre-cutover signed namespace; do not
+            # rewrite it during prepare, activation or rollback.
+            for name in ("nginx-http.conf", "nginx-server.conf",
+                         "site/index.html", "site/game.js"):
+                path = fallback / name
+                path.write_text(path.read_text().replace("/_fallback/", "/_tor-fallback/"))
+        for rel in (*bundle.SYSTEMD.values(), *bundle.SCRIPTS.values(), *bundle.INSTALL.values(),
+                    "ops/security/provision-receiver.py", "ops/security/install-release.py",
+                    "ops/security/prepare-rust-metrics.py", "ops/security/rust-metrics.py",
+                    "ops/security/tor-rust-metrics.service", "ops/security/tor-rust-metrics.timer",
+                    "ops/release-retention.py",
+                    "ops/backup/provision.py",
+                    *bundle.MANAGED_BACKUP_SOURCES.values()):
             target = repo / rel
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(ROOT / rel, target)
@@ -162,7 +191,7 @@ def signed_releases(root):
         if sha == D:
             server = fallback / "nginx-server.conf"
             text = server.read_text()
-            location = "location = /_tor-fallback/game.js {"
+            location = "location = /_fallback/game.js {"
             assert text.count(location) == 1
             server.write_text(text.replace(location, location + "\n    return 403;"))
         dest = incoming / sha
@@ -186,19 +215,26 @@ def expect_error(call, expected):
 def assert_live(store, nginx, sha):
     assert store.active_sha() == sha
     nginx.probe(sha, store.releases / sha)
-    status, headers, body = request("/_tor-fallback/game.js")
+    prefix = "/_tor-fallback" if sha == A else "/_fallback"
+    other = "/_fallback" if sha == A else "/_tor-fallback"
+    assert edge.release_fallback_prefix(store.releases / sha) == prefix
+    status, headers, body = request(prefix + "/game.js")
     assert status == 200 and headers[edge.MARKER.lower()] == sha
+    assert request(other + "/game.js")[0] != 200 or not request(other + "/game.js")[1].get(edge.MARKER.lower())
     assert headers["strict-transport-security"] == HSTS
     assert body == (store.releases / sha / "site/game.js").read_bytes()
     offline = request("/catalog")
     game_response(offline, 502)
     assert offline[1]["strict-transport-security"] == HSTS
     assert request("/internal/metrics")[0] == 404
-    assert request("/_tor-fallback/index.html")[0] == 404
+    assert request(prefix + "/index.html")[0] == 404
+    for path in ("/wp-login.php", "/.env", "/assets/edge-missing.js"):
+        assert request(path)[0] == 404, path
+    assert request("/catalog", method="POST")[0] == 404
+    assert request("/edge-release-fixture")[0] == (502 if sha == B else 404)
     for path, accept, method in (
         ("/api/v1/books", "application/json", "GET"),
         ("/odmen", "text/html", "GET"),
-        ("/catalog", "text/html", "POST"),
     ):
         status, headers, body = request(path, accept, method)
         assert status == 502 and "text/plain" in headers["content-type"]
@@ -226,11 +262,12 @@ def interface_admission(root, vhost, store, nginx, staged):
         vhost.write_bytes(admission.render(local, ipv4))
         nginx.test()
         nginx.reload()
+        prefix = edge.release_fallback_prefix(store.releases / A)
         for route, expected in (("/catalog", 200), ("/readyz", 403),
                                 ("/healthz", 403), ("/metrics", 404),
                                 ("/internal/metrics", 404),
-                                ("/_tor-fallback/index.html", 404),
-                                ("/_tor-fallback/game.js", 200)):
+                                (prefix + "/index.html", 404),
+                                (prefix + "/game.js", 200)):
             status, headers, body = request(route, ipv4=ipv4)
             assert status == expected, (route, status, expected)
             assert headers.get("strict-transport-security") == HSTS, route
@@ -295,7 +332,7 @@ def main():
                     assert vhost.read_bytes() == original
                     assert vhost.stat().st_mode & 0o777 == 0o640
                     assert not os.path.lexists(store.current)
-                    assert request("/_tor-fallback/game.js")[0] == 502
+                    assert request("/_fallback/game.js")[0] == 502
                     assert request("/catalog")[0] == 502
                 backup = adopt(A)
                 assert backup.read_bytes() == original
@@ -312,7 +349,7 @@ def main():
                 assert_live(store, nginx, B)
                 assert (store.releases / A / "site/game.js").read_bytes() != (
                     store.releases / B / "site/game.js").read_bytes()
-                assert request("/_tor-fallback/config.json")[2] == persistent
+                assert request("/_fallback/config.json")[2] == persistent
                 print("PASS: real signed A-to-B switch and persistent settings", flush=True)
 
                 for sha in (C, D):
@@ -338,6 +375,24 @@ def main():
 
             backend = start_backend(3000)
             assert wait_status("/catalog", 200)[2] == b"catalog fixture"
+            assert request("/readyz")[0] == 200
+            assert request("/wp-login.php")[0] == 404
+            assert request("/catalog")[0] == 200
+            # Flush the managed log and verify independent delivery evidence.
+            records = []
+            for _ in range(30):
+                log = root / "perimeter.log"
+                records = [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
+                denied = any(r["allowed"] == "0" and r["status"] == "404"
+                             and r["upstream_status"] in ("", "-") for r in records)
+                allowed = any(r["allowed"] == "1" and r["status"] == "200"
+                              and r["upstream_status"] == "200" for r in records)
+                if denied and allowed:
+                    break
+                time.sleep(0.1)
+            else:
+                raise AssertionError("signed perimeter log lacks denial or upstream evidence")
+            print("PASS: signed EDGE route changes, rollback and upstream evidence", flush=True)
             status, headers, body = request("/api/v1/books", "application/json")
             assert status == 503 and body == b'{"code":"PROVIDER_NOT_CONFIGURED"}'
             assert "application/json" in headers["content-type"]

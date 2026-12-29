@@ -1,3 +1,4 @@
+const { manualVisualReviewEnabled } = require('./manual_visual_review.cjs');
 // H-09/S023: actual desktop+mobile owner file -> preview -> PG draft import.
 const { chromium } = require('playwright');
 const fs = require('node:fs');
@@ -59,7 +60,8 @@ async function inspectImportWorkspace(page, name, width, height) {
       await assertFormPanel(page,'section[aria-labelledby="author-import-file-heading"]',formLabel+'/file-panel');
       await assertFormPanel(page,'.author-import-page__confirm',formLabel+'/confirm-panel');
       if (size === 1440 || size === 390) {
-        await page.screenshot({
+        await require('./ui_shell_audit.cjs').measureRegisteredCapture(page, 'chapter-import-' + name + '-' + size + '-' + scheme + '.png');
+        if (manualVisualReviewEnabled()) await page.screenshot({
           path: path.join(out, 'chapter-import-' + name + '-' + size + '-' + scheme + '.png'),
           fullPage: true,
         });
@@ -192,11 +194,22 @@ function makeDocxXml(xml) {
         await page.goto(base + '/register');
         await page.getByLabel('Электронная почта')
           .fill('h09.import.' + name + '@example.test');
-        await page.getByLabel('Пароль (12–128 символов)').fill('H09ImportBrowser2026');
+        await page.getByLabel('Пароль (8–128 символов)').fill('H09ImportBrowser2026');
+    await page.getByLabel('Повторите пароль', { exact: true }).fill(await page.getByLabel('Пароль (8–128 символов)', { exact: true }).inputValue());
         await page.getByRole('button', { name: 'Создать учётную запись' }).click();
         await page.waitForURL('**/me');
-        await page.locator('#main').getByRole('link', { name: 'Мои книги' }).click();
-        await page.locator('#main').getByRole('link', { name: 'Создать книгу' }).click();
+        assert((await page.request.get(base + '/me/books/new')).status() === 403,
+          name + ': ungranted fixture unexpectedly allowed to create books');
+        require('./book_creation_permission_ci.cjs').grantBookCreationForIsolatedCi('h09.import.' + name + '@example.test');
+        await page.reload();
+        const navigation = await require('./workspace_navigation.cjs').openAccountNavigation(page);
+        const authorGroup = navigation.locator('details').filter({ has: page.locator('a[href="/me/books"]') });
+        assert(await authorGroup.count() === 1, 'author navigation group missing');
+        if (!(await authorGroup.evaluate(node => node.open))) await authorGroup.locator('summary').click();
+        await authorGroup.getByRole('link', { name: 'Мои книги', exact: true }).click();
+        await page.waitForURL('**/me/books');
+        await page.locator('.account-main').getByRole('link', { name: 'Создать книгу', exact: true }).click();
+        await page.waitForURL('**/me/books/new');
         await page.getByLabel('Название книги').fill('Импортированный сборник ' + name);
         await page.getByLabel('Язык', { exact: true }).fill('ru');
         await page.getByRole('button', { name: 'Создать книгу' }).click();
@@ -229,7 +242,8 @@ function makeDocxXml(xml) {
           name + ': preview lost chapters');
         assert(await page.evaluate(() => window.importX === undefined),
           name + ': imported title executed as HTML');
-        await page.screenshot({
+        await require('./ui_shell_audit.cjs').measureRegisteredCapture(page, 'chapter-import-' + name + '-preview.png');
+        if (manualVisualReviewEnabled()) await page.screenshot({
           path: path.join(out, 'chapter-import-' + name + '-preview.png'),
           fullPage: true,
         });
@@ -247,7 +261,8 @@ function makeDocxXml(xml) {
           name + ': chapter two missing after import');
         assert(await page.getByRole('link', { name: 'Редактировать', exact: true }).count() === 2,
           name + ': imported draft chapters cannot be edited');
-        await page.screenshot({
+        await require('./ui_shell_audit.cjs').measureRegisteredCapture(page, 'chapter-import-' + name + '-saved.png');
+        if (manualVisualReviewEnabled()) await page.screenshot({
           path: path.join(out, 'chapter-import-' + name + '-saved.png'),
           fullPage: true,
         });
@@ -269,7 +284,7 @@ function makeDocxXml(xml) {
           name + ': CP1251 title was decoded incorrectly');
         await page.getByRole('button', { name: 'Подтвердить и создать главы' }).click();
         await page.waitForURL(base + '/me/books/' + id);
-        assert(await page.getByText(/№3/).isVisible(),
+        assert(await page.locator('.author-chapter-row__number').filter({ hasText: /^№3$/ }).isVisible(),
           name + ': decoded chapter was not saved');
 
         // Original 350001-byte CP1251 can expand beyond 700000 UTF-8 bytes.
@@ -311,7 +326,7 @@ function makeDocxXml(xml) {
         await page.getByText(/Найдено глав: 1/).waitFor();
         await page.getByRole('button', { name: 'Подтвердить и создать главы' }).click();
         await page.waitForURL(base + '/me/books/' + id);
-        assert(await page.getByText(/№4/).isVisible(),
+        assert(await page.locator('.author-chapter-row__number').filter({ hasText: /^№4$/ }).isVisible(),
           name + ': extracted DOCX chapter not saved');
 
         // A ZIP with out-of-order member names must preview in natural order.
@@ -446,19 +461,20 @@ function makeDocxXml(xml) {
           assert(await publicPage.getByRole('heading', {
             name: 'Импортированный сборник ' + name,
           }).isVisible(), name + ': public imported Book title missing');
+          const chapterRow = number => publicPage.locator('#chapters .chapter-toc__item').filter({
+            has: publicPage.locator('.book-detail-v14__number').getByText(String(number), { exact: true }),
+          });
           for (const number of [1, 2, 3, 4, 5, 10]) {
-            assert(await publicPage.getByRole('link', {
-              name: new RegExp('Глава ' + number + '(?![0-9])'),
-            }).isVisible(), name + ': imported chapter ' + number + ' missing in public TOC');
+            assert(await chapterRow(number).locator('a.book-detail-v14__read').isVisible(),
+              name + ': imported chapter ' + number + ' missing in public TOC');
           }
-          assert(await publicPage.getByRole('link', {
-            name: /Глава 6(?![0-9])/, // rejected ZIP must not create a chapter
-          }).count() === 0, name + ': rejected unsafe ZIP leaked into publication');
+          assert(await chapterRow(6).count() === 0,
+            name + ': rejected unsafe ZIP leaked into publication');
           assert(await publicPage.getByRole('link', { name: 'Импорт глав', exact: true }).count() === 0,
             name + ': guest received owner import link');
-          assert(await publicPage.getByRole('link', { name: /Глава 11(?![0-9])/ }).count() === 0,
+          assert(await chapterRow(11).count() === 0,
             name + ': appended draft leaked into public TOC');
-          const first = publicPage.getByRole('link', { name: /Глава 1(?![0-9])/ });
+          const first = chapterRow(1).locator('a.book-detail-v14__read');
           const readHref = await first.getAttribute('href');
           assert(new RegExp('^/reader/[1-9][0-9]*$').test(readHref || ''),
             name + ': imported chapter points to invalid public reader route');
@@ -466,7 +482,8 @@ function makeDocxXml(xml) {
           await publicPage.waitForURL(base + readHref);
           assert(await publicPage.getByText('Первый', { exact: false }).isVisible(),
             name + ': imported TXT chapter body missing from public reader');
-          await publicPage.screenshot({
+          await require('./ui_shell_audit.cjs').measureRegisteredCapture(publicPage, 'chapter-import-' + name + '-public-reader.png');
+          if (manualVisualReviewEnabled()) await publicPage.screenshot({
             path: path.join(out, 'chapter-import-' + name + '-public-reader.png'),
             fullPage: true,
           });

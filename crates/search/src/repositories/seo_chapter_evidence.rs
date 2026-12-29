@@ -418,11 +418,15 @@ impl PgSearch {
 // Shared live intersection for index discovery and individual shard reads.
 // All interpolated fragments are fixed; the renderer generation is bound.
 fn live_verified_chapter_from() -> String {
+    verified_from("$1")
+}
+
+pub(super) fn verified_from(generation_bind: &'static str) -> String {
     let fact_hash = fact_hash();
     let joins = format!(
         "{SOURCE_JOINS}
          JOIN seo_chapter_delivery_evidence evidence
-           ON evidence.chapter_id=c.id AND evidence.render_generation=$1
+           ON evidence.chapter_id=c.id AND evidence.render_generation={generation_bind}
           AND evidence.book_id=b.id AND evidence.version_id=v.id
           AND evidence.policy_revision=b.guest_policy_revision"
     );

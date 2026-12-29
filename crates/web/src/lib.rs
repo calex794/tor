@@ -1,7 +1,7 @@
 use axum::{
     extract::{OriginalUri, Path, Query, State},
     http::StatusCode,
-    response::{Html, IntoResponse, Response},
+    response::{IntoResponse, Response},
     routing::get,
     Json, Router,
 };
@@ -9,10 +9,11 @@ use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use tor_books::{
     repositories::PgCatalog,
-    services::{CatalogError, GetPublicBook, ListPublicBooks, PublicBookRepository},
+    services::{CatalogError, ListPublicBooks, PublicBookRepository},
 };
 use tor_reading::{repositories::PgReader, services::ReadingError};
 pub mod achievement_consumer;
+pub mod admission;
 mod auth;
 pub use auth::security_retention::start as start_account_security_retention;
 mod auth_cookies;
@@ -21,6 +22,11 @@ mod author_chapter_images;
 mod author_chapter_pages;
 mod author_cover_http;
 mod author_pages;
+mod book_detail_collections;
+mod book_detail_http;
+mod book_detail_shell;
+mod book_detail_shelves;
+mod book_detail_toc;
 mod book_error_pages;
 mod book_follow_page;
 mod book_rating_context;
@@ -47,6 +53,7 @@ pub mod flow_signal_worker;
 pub mod guest_prefix_worker;
 pub mod guest_reading_pilot;
 mod header_nav;
+mod header_search;
 mod homepage_updates;
 mod layer_reader_assets;
 mod layer_reader_pages;
@@ -88,6 +95,8 @@ mod pages;
 pub mod paid_author_assets;
 #[cfg(feature = "s3-paid")]
 pub mod paid_author_publish;
+mod pc_amount;
+pub mod release_version;
 #[cfg(feature = "s3-free")]
 pub use free_s3_router::router_with_postgres_reading_auth_free_s3;
 mod paid_grants_http;
@@ -128,6 +137,7 @@ struct AppState {
     reader: Option<PgReader>,
     search: Option<tor_search::PgSearch>,
     paid_batch_browser_enabled: bool,
+    paid_reader_browser_enabled: bool,
     paid_checkout_browser: bool,
     private_admin_reader_enabled: bool,
     private_admin_sealed_reader_enabled: bool,
@@ -260,97 +270,16 @@ async fn book_toc(
 async fn book_error(state: &AppState, status: StatusCode) -> Response {
     book_error_pages::public_book_error(state, status).await
 }
+// Keep the reviewed route handler identity; composition lives in its module.
 async fn book_detail(
-    State(state): State<AppState>,
-    Path(id): Path<u64>,
-    OriginalUri(uri): OriginalUri,
-    Query(query): Query<TocQuery>,
+    state: State<AppState>,
+    id: Path<u64>,
+    uri: OriginalUri,
+    query: Query<TocQuery>,
     headers: axum::http::HeaderMap,
     observation: editorial_http::display::Issuer,
 ) -> Response {
-    // Require the canonical numeric spelling before consulting public book data.
-    if !tor_search::domain::seo_urls::BookUrl::from_id(id)
-        .is_some_and(|book_url| book_url.matches_path(uri.path()))
-    {
-        return auth_cookies::private_response(StatusCode::NOT_FOUND, &[]);
-    }
-    if let Some(reader) = state.reader.as_ref() {
-        let limit = query.limit.unwrap_or(100);
-        let digest = public_reader_http::reader_session_digest(&state, &headers);
-        let book = match reader
-            .public_book_page_for_session(id, limit, query.after.as_deref(), digest.as_ref())
-            .await
-        {
-            Ok(Some(book)) => book,
-            Ok(None) => return book_error(&state, StatusCode::NOT_FOUND).await,
-            Err(error) => {
-                let status = reading_status(error);
-                return book_error_pages::toc_error(&state, status, id, &query).await;
-            }
-        };
-        let has_cover = if let Some(delivery) = state.covers.as_ref() {
-            match delivery.available_card_ids(&[book.id]).await {
-                Ok(ids) => ids.contains(&book.id),
-                Err(_) => return book_error(&state, StatusCode::SERVICE_UNAVAILABLE).await,
-            }
-        } else {
-            false
-        };
-        if let Some(catalog) = state.postgres.as_ref() {
-            let id = match i64::try_from(book.id) {
-                Ok(id) => id,
-                Err(_) => return book_error(&state, StatusCode::NOT_FOUND).await,
-            };
-            let (stars, count) =
-                match book_rating_context::for_book(catalog, id, digest.as_ref()).await {
-                    Ok(Some(context)) => context,
-                    Ok(None) => return book_error(&state, StatusCode::NOT_FOUND).await,
-                    Err(status) => return book_error(&state, status).await,
-                };
-            let html = if state.paid_batch_browser_enabled {
-                pages::book_detail_with_chapters_cover_stars_batch(
-                    &book, limit, has_cover, &stars, true,
-                )
-            } else {
-                pages::book_detail_with_chapters_cover_stars(&book, limit, has_cover, &stars)
-            };
-            let html =
-                match package_purchase_link::attach(&state, &headers, catalog, id, html).await {
-                    Ok(html) => html,
-                    Err(status) => return book_error(&state, status).await,
-                };
-            let html = match book_related_public::attach(catalog, book.id, count, html).await {
-                Ok(html) => html,
-                Err(status) => return book_error(&state, status).await,
-            };
-            let html = editorial_http::display::book(&state, &headers, id, html, observation).await;
-            let html = seo_http::decorate_book(&state, book.id, uri.query().is_none(), html).await;
-            return cover_http::book_html(&state, &headers, book.id, html, &query).await;
-        }
-        let html = pages::book_detail_with_chapters_cover(&book, limit, has_cover);
-        let html = Html(html.0.replace("<!--BOOK_LIKES-->", ""));
-        let html = seo_http::decorate_book(&state, book.id, uri.query().is_none(), html).await;
-        return cover_http::book_html(&state, &headers, book.id, html, &query).await;
-    }
-    let repo = state.books.as_ref();
-    let book = match GetPublicBook::new(repo).execute(id).await {
-        Ok(Some(book)) => book,
-        Ok(None) => return book_error(&state, StatusCode::NOT_FOUND).await,
-        Err(_) => return book_error(&state, StatusCode::SERVICE_UNAVAILABLE).await,
-    };
-    let html = pages::book_detail(&pages::PublicBookCard {
-        id: book.id(),
-        title: book.title().into(),
-        language: book.key().target_language().into(),
-        author_name: None,
-        genres: Vec::new(),
-    });
-    Html(
-        html.0
-            .replace("<!--BOOK_FOLLOW_ACTION-->", "")
-            .replace("<!--BOOK_LIKES-->", ""),
-    )
-    .into_response()
+    book_detail_http::book_detail(state, id, uri, query, headers, observation).await
 }
 async fn denied_reader_api(Path(_id): Path<u64>) -> Response {
     auth_cookies::private_response(StatusCode::NOT_FOUND, &[])
@@ -462,9 +391,14 @@ fn make_router_with_paid_checkout(
     let public_pages = Router::new()
         .route("/", get(homepage_updates::page))
         .route("/catalog", get(catalog_http::catalog))
+        .route(
+            "/api/v1/search/suggestions",
+            get(header_search::suggestions),
+        )
         .route("/robots.txt", get(seo_http::robots_txt))
         .route("/sitemap.xml", get(seo_http::sitemap_xml))
         .route("/sitemaps/books/{bucket}", get(seo_http::sitemap_books))
+        .route("/sitemaps/topics/{kind}", get(seo_http::sitemap_topics))
         .route(
             "/sitemaps/chapters/{bucket}",
             get(seo_http::sitemap_chapters),
@@ -484,11 +418,8 @@ fn make_router_with_paid_checkout(
             get(toc_window_http::book_toc_window),
         )
         .route("/api/v1/chapters/{id}/read", get(denied_reader_api))
-        .route("/assets/newboo-text-issues.js", get(text_issue_script))
-        .route(
-            "/assets/newboo-free-reader.js",
-            get(pages::free_reader_script),
-        )
+        .route("/assets/text-issues.js", get(text_issue_script))
+        .route("/assets/free-reader.js", get(pages::free_reader_script))
         .route("/favicon.ico", get(site_icons::favicon_ico))
         .route("/favicon.svg", get(site_icons::favicon_svg))
         .route("/favicon-32x32.png", get(site_icons::favicon_png))
@@ -496,35 +427,30 @@ fn make_router_with_paid_checkout(
         .route("/icon-192.png", get(site_icons::android_icon))
         .route("/site.webmanifest", get(site_icons::manifest))
         .route(
-            "/assets/newboo-free-s3-reader.js",
+            "/assets/brand/social-preview.png",
+            get(site_icons::social_preview),
+        )
+        .route(
+            "/assets/free-s3-reader.js",
             get(pages::free_s3_reader_script),
         )
         .route(
-            "/assets/newboo-free-progress-s3.js",
+            "/assets/free-progress-s3.js",
             get(pages::free_s3_progress_script),
         )
         .route("/assets/site.css", get(pages::stylesheet))
-        .route("/assets/tor-appearance.js", get(pages::appearance_script))
-        .route("/assets/tor-home-order.js", get(pages::home_order_script))
-        .route("/assets/newboo.css", get(pages::newboo_stylesheet))
+        .route("/assets/appearance.js", get(pages::appearance_script))
+        .route("/assets/home-order.js", get(pages::home_order_script))
+        .route("/assets/site-ui.css", get(pages::newboo_stylesheet))
+        .route("/assets/paid-reader.mjs", get(pages::paid_reader_script))
         .route(
-            "/assets/newboo-paid-reader.mjs",
-            get(pages::paid_reader_script),
-        )
-        .route(
-            "/assets/newboo-paid-comments.mjs",
+            "/assets/paid-comments.mjs",
             get(pages::paid_comments_script),
         )
+        .route("/assets/layer-reader.mjs", get(layer_reader_assets::script))
+        .route("/assets/cover-picker.js", get(pages::cover_picker_script))
         .route(
-            "/assets/newboo-layer-reader.mjs",
-            get(layer_reader_assets::script),
-        )
-        .route(
-            "/assets/newboo-cover-picker.js",
-            get(pages::cover_picker_script),
-        )
-        .route(
-            "/assets/newboo-chapter-import.js",
+            "/assets/chapter-import.js",
             get(chapter_import_assets::script),
         )
         .route(
@@ -559,6 +485,7 @@ fn make_router_with_paid_checkout(
     let rec_runtime = follow_control.as_ref().map(|control| {
         let (accounts, cookies) = control.browser_context();
         recommendation_http::Runtime::new(accounts.clone(), cookies.clone())
+            .with_covers(covers.clone())
     });
     let editorial = editorial_http::display::configured(postgres.as_ref(), follow_control.as_ref());
     let optional_home_shelves = homepage_updates::optional_shelves::configured(postgres.as_ref());
@@ -568,6 +495,7 @@ fn make_router_with_paid_checkout(
             postgres,
             reader,
             search,
+            paid_reader_browser_enabled: active_auth && modes.paid_browser,
             paid_checkout_browser: active_auth
                 && modes.paid_browser
                 && std::env::var("TOR_PAID_CHECKOUT_ENABLED").as_deref() == Ok("1"),

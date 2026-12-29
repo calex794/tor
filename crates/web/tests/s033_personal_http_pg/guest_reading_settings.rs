@@ -1,4 +1,5 @@
 //! AUTH-READ: prepare initial and existing-book preferences without opening rollout.
+use super::book_creation_fixture;
 use super::{body, cookie, csrf_from_page, request, send, signup, ORIGIN};
 use axum::http::{header, HeaderValue, StatusCode};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -45,6 +46,13 @@ async fn owner_prepares_guest_preferences_on_private_draft_without_seo_or_activa
         .await
         .unwrap()
         .unwrap();
+    assert_eq!(
+        book_creation_fixture::sql(
+            &url,
+            &format!("UPDATE users SET can_create_books=true WHERE id={owner_id} RETURNING id"),
+        ),
+        owner_id.to_string()
+    );
     let new_page = send(&app, "GET", "/me/books/new", &owner, "").await;
     let csrf_cookie = cookie(&new_page, "tor-dev-csrf=");
     let csrf = csrf_from_page(&body(new_page).await);

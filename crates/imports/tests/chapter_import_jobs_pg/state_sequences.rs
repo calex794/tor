@@ -60,32 +60,75 @@ impl Fixture {
             .await
             .unwrap();
         assert!(created);
-        Self { pool, jobs, owner, stranger, book, job, key, hash, fingerprint, trace }
+        Self {
+            pool,
+            jobs,
+            owner,
+            stranger,
+            book,
+            job,
+            key,
+            hash,
+            fingerprint,
+            trace,
+        }
     }
 
     async fn verify(&self, status: &str, attempts: i32, epoch: i64, leased: bool) {
-        let row = self.jobs.status_for_owner(self.owner, self.book, self.job)
-            .await.unwrap().unwrap();
+        let row = self
+            .jobs
+            .status_for_owner(self.owner, self.book, self.job)
+            .await
+            .unwrap()
+            .unwrap();
         assert_eq!(row.status, status);
         assert_eq!(row.attempts, attempts);
         assert_eq!(row.saved_count, 0);
-        assert_eq!(self.jobs.status_for_owner(self.stranger, self.book, self.job)
-            .await.unwrap(), None);
+        assert_eq!(
+            self.jobs
+                .status_for_owner(self.stranger, self.book, self.job)
+                .await
+                .unwrap(),
+            None
+        );
         let facts: (i64, bool, Vec<u8>, Vec<u8>, Vec<u8>) = sqlx::query_as(
             "SELECT lease_epoch,COALESCE(locked_until>now(),false),
                     source_sha256,approved_fingerprint,parent_trace_id
              FROM chapter_import_jobs WHERE id=$1",
-        ).bind(self.job).fetch_one(&self.pool).await.unwrap();
-        assert_eq!(facts, (epoch, leased, self.hash.to_vec(), self.fingerprint.to_vec(),
-                           self.trace.to_be_bytes().to_vec()));
+        )
+        .bind(self.job)
+        .fetch_one(&self.pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            facts,
+            (
+                epoch,
+                leased,
+                self.hash.to_vec(),
+                self.fingerprint.to_vec(),
+                self.trace.to_be_bytes().to_vec()
+            )
+        );
         let count: i64 = sqlx::query_scalar("SELECT count(*) FROM chapters WHERE book_id=$1")
-            .bind(self.book).fetch_one(&self.pool).await.unwrap();
+            .bind(self.book)
+            .fetch_one(&self.pool)
+            .await
+            .unwrap();
         assert_eq!(count, 0);
     }
 
     async fn claim(&self, attempts: i32, epoch: i64) {
-        let claim = self.jobs.claim_next().await.unwrap().expect("runnable fixture");
-        assert_eq!((claim.job_id, claim.book_id, claim.actor_id), (self.job, self.book, self.owner));
+        let claim = self
+            .jobs
+            .claim_next()
+            .await
+            .unwrap()
+            .expect("runnable fixture");
+        assert_eq!(
+            (claim.job_id, claim.book_id, claim.actor_id),
+            (self.job, self.book, self.owner)
+        );
         assert_eq!((claim.attempts, claim.epoch), (attempts, epoch));
         assert_eq!(claim.source_key, self.key);
         assert_eq!(claim.source_sha256, self.hash);
@@ -95,7 +138,11 @@ impl Fixture {
     }
 
     async fn stale(&self, epoch: i64) {
-        assert!(!self.jobs.fail_if_current(self.job, epoch, false, "stale").await.unwrap());
+        assert!(!self
+            .jobs
+            .fail_if_current(self.job, epoch, false, "stale")
+            .await
+            .unwrap());
     }
 }
 
@@ -106,33 +153,69 @@ async fn scenario(pool: PgPool, tag: &str, seed: u64) {
     let mut epoch = 1;
     f.claim(attempts, epoch).await;
     for _ in 0..(seed >> 8) % 3 {
-        assert!(f.jobs.fail_if_current(f.job, epoch, true, "temporary").await.unwrap());
+        assert!(f
+            .jobs
+            .fail_if_current(f.job, epoch, true, "temporary")
+            .await
+            .unwrap());
         f.verify("queued", attempts, epoch, false).await;
-        sqlx::query("UPDATE chapter_import_jobs SET run_after=now()-interval '1 second' WHERE id=$1")
-            .bind(f.job).execute(&f.pool).await.unwrap();
+        sqlx::query(
+            "UPDATE chapter_import_jobs SET run_after=now()-interval '1 second' WHERE id=$1",
+        )
+        .bind(f.job)
+        .execute(&f.pool)
+        .await
+        .unwrap();
         attempts += 1;
         epoch += 1;
         f.claim(attempts, epoch).await;
         f.stale(epoch - 1).await;
     }
-    sqlx::query("UPDATE chapter_import_jobs SET locked_until=now()-interval '1 second' WHERE id=$1")
-        .bind(f.job).execute(&f.pool).await.unwrap();
+    sqlx::query(
+        "UPDATE chapter_import_jobs SET locked_until=now()-interval '1 second' WHERE id=$1",
+    )
+    .bind(f.job)
+    .execute(&f.pool)
+    .await
+    .unwrap();
     f.verify("running", attempts, epoch, false).await;
     f.stale(epoch).await;
     attempts += 1;
     epoch += 1;
     f.claim(attempts, epoch).await;
     f.stale(epoch - 1).await;
-    assert_eq!(f.jobs.cancel_source_for_owner(f.stranger, f.book, f.job).await.unwrap(), None);
+    assert_eq!(
+        f.jobs
+            .cancel_source_for_owner(f.stranger, f.book, f.job)
+            .await
+            .unwrap(),
+        None
+    );
     if seed % 2 == 0 {
-        assert_eq!(f.jobs.cancel_source_for_owner(f.owner, f.book, f.job).await.unwrap(), Some(f.key.clone()));
+        assert_eq!(
+            f.jobs
+                .cancel_source_for_owner(f.owner, f.book, f.job)
+                .await
+                .unwrap(),
+            Some(f.key.clone())
+        );
         f.verify("cancelled", attempts, epoch + 1, false).await;
     } else {
-        assert!(f.jobs.fail_if_current(f.job, epoch, false, "import_conflict").await.unwrap());
+        assert!(f
+            .jobs
+            .fail_if_current(f.job, epoch, false, "import_conflict")
+            .await
+            .unwrap());
         f.verify("failed", attempts, epoch, false).await;
     }
     f.stale(epoch).await;
-    assert_eq!(f.jobs.latest_active_for_owner(f.owner, f.book).await.unwrap(), None);
+    assert_eq!(
+        f.jobs
+            .latest_active_for_owner(f.owner, f.book)
+            .await
+            .unwrap(),
+        None
+    );
 }
 
 #[tokio::test]
@@ -144,13 +227,18 @@ async fn fuzz_14a_queue_state_sequences() {
         "refuse every non-fixture database"
     );
     let pool = PgPool::connect(&url).await.unwrap();
-    let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+    let nonce = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
     tokio::time::timeout(Duration::from_secs(60), async {
         for (index, seed) in SEEDS.into_iter().enumerate() {
             eprintln!("FUZZ-14A queue case={index} seed={seed:016x}");
             scenario(pool.clone(), &format!("{nonce}-{index}"), seed).await;
         }
-    }).await.expect("bounded queue lifecycle");
+    })
+    .await
+    .expect("bounded queue lifecycle");
     pool.close().await;
     println!("FUZZ-14A_QUEUE_OK sequences=4 jobs=4");
 }

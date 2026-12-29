@@ -4,9 +4,8 @@ use super::*;
 pub(super) fn offer_form_html(layer: i64, offer: &LayerOwnerOfferState, csrf: &str) -> String {
     let old = match (offer.price_minor, offer.term_kind) {
         (Some(price), Some(kind)) => format!(
-            "Текущая цена: {},{:02} ₽; {}.",
-            price / 100,
-            price % 100,
+            "Текущая цена: {} PC; {}.",
+            crate::pc_amount::amount(price),
             if kind == LayerTermKind::Lifetime {
                 "бессрочно"
             } else {
@@ -15,9 +14,9 @@ pub(super) fn offer_form_html(layer: i64, offer: &LayerOwnerOfferState, csrf: &s
         ),
         _ => "Цена ещё не опубликована.".to_owned(),
     };
-    let price_value = offer.price_minor.map_or_else(String::new, |price| {
-        format!("{},{:02}", price / 100, price % 100)
-    });
+    let price_value = offer
+        .price_minor
+        .map_or_else(String::new, crate::pc_amount::amount);
     let options = if offer.term_kind == Some(LayerTermKind::Lifetime) {
         r#"<option value="lifetime">Бессрочно, включая будущие книги</option>"#
     } else {
@@ -38,9 +37,9 @@ pub(super) fn offer_form_html(layer: i64, offer: &LayerOwnerOfferState, csrf: &s
          <form method="post" action="/me/layers/{layer}/offer" class="author-layer-card__form">
            <div class="author-layer-card__fields">
              <div class="author-layer-card__field">
-               <label for="layer-price">Цена в рублях</label>
-               <input id="layer-price" name="price_rub" type="text"
-                      inputmode="decimal" placeholder="Например, 149,00"
+               <label for="layer-price">Цена (PC)</label>
+               <input id="layer-price" name="price_pc" type="text"
+                      inputmode="decimal" maxlength="18" placeholder="Например, 149"
                       pattern="[0-9]+([,.][0-9]{{1,2}})?" required
                       value="{price_value}">
              </div>

@@ -125,7 +125,7 @@ fn hidden_package_is_read_only_even_with_current_books_and_offer() {
     assert!(html.contains("Пакет скрыт от новых покупок"));
     assert!(!html.contains("action=\"/me/layers/9/books\""));
     assert!(!html.contains("action=\"/me/layers/9/offer\""));
-    assert!(!html.contains("name=\"price_rub\""));
+    assert!(!html.contains("name=\"price_pc\""));
 }
 
 #[test]

@@ -217,7 +217,7 @@ fn fits_pending_capacity(live: i64, incoming: usize) -> bool {
 // the live epoch across commit only, never across aggregate/proof contention.
 // If the worker retired in between, the whole transaction rolls back: 503,
 // not an expired proof (410) or an invented observation.
-async fn epoch_fence(
+pub(super) async fn epoch_fence(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     epoch: Option<i64>,
     lock: bool,
@@ -245,6 +245,7 @@ async fn epoch_fence(
 /// has not committed a proof bit or a view, but the worker's epoch may still
 /// be healthy; the HTTP layer must not treat this as a collector-wide outage.
 fn hourly_write_error(error: sqlx::Error) -> ExposureError {
+    log_sqlstate("legacy_hourly", &error);
     if error
         .as_database_error()
         .and_then(|database| database.code())

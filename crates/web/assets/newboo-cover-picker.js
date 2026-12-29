@@ -2,6 +2,12 @@
  * Only the cover picker; no external requests or inline executable content. */
 (() => {
   "use strict";
+  const allowedTypes = new Set(["image/jpeg", "image/png", "image/webp"]);
+  const invalidMessage = "Выберите изображение JPG, PNG или WebP до 8 МиБ.";
+  const valid = file => file && file.size > 0 && file.size <= 8 * 1024 * 1024 &&
+    allowedTypes.has(file.type);
+  const pickers = [];
+
   for (const picker of document.querySelectorAll("[data-cover-picker]")) {
     const input = picker.querySelector("[data-cover-picker-input]");
     const image = picker.querySelector("[data-cover-picker-image]");
@@ -9,21 +15,42 @@
     const filename = picker.querySelector("[data-cover-picker-filename]");
     const error = picker.querySelector("[data-cover-picker-error]");
     if (!input || !image || !placeholder || !filename || !error) continue;
+    const initial = {
+      src: image.getAttribute("src"),
+      imageHidden: image.hidden,
+      placeholderHidden: placeholder.hidden,
+      filename: filename.textContent,
+      selected: picker.classList.contains("book-cover-picker--selected"),
+    };
     let preview = null;
+    function releasePreview() {
+      if (preview) URL.revokeObjectURL(preview);
+      preview = null;
+    }
+    function restoreInitial() {
+      releasePreview();
+      if (initial.src === null) image.removeAttribute("src");
+      else image.setAttribute("src", initial.src);
+      image.hidden = initial.imageHidden;
+      placeholder.hidden = initial.placeholderHidden;
+      filename.textContent = initial.filename;
+      picker.classList.toggle("book-cover-picker--selected", initial.selected);
+    }
+
     input.addEventListener("change", () => {
-      if (preview) {
-        URL.revokeObjectURL(preview);
-        preview = null;
-      }
-      const file = input.files && input.files.length ? input.files[0] : null;
+      const file = input.files && input.files.length === 1 ? input.files[0] : null;
       error.textContent = "";
-      if (!file) return;
-      if (file.size > 8 * 1024 * 1024 || file.size === 0 ||
-          !["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
-        error.textContent = "Выберите изображение JPG, PNG или WebP до 8 МиБ.";
-        input.value = "";
+      if (!file) {
+        restoreInitial();
         return;
       }
+      if (!valid(file)) {
+        input.value = "";
+        restoreInitial();
+        error.textContent = invalidMessage;
+        return;
+      }
+      releasePreview();
       preview = URL.createObjectURL(file);
       image.src = preview;
       image.hidden = false;
@@ -31,8 +58,64 @@
       filename.textContent = file.name;
       picker.classList.add("book-cover-picker--selected");
     });
-    window.addEventListener("pagehide", () => {
-      if (preview) URL.revokeObjectURL(preview);
-    }, { once: true });
+
+    function paste(file) {
+      // Reject before replacing the current selection. The same file input,
+      // multipart form, server validation and moderation own all uploads.
+      if (!valid(file)) {
+        error.textContent = invalidMessage;
+        return;
+      }
+      try {
+        const transfer = new DataTransfer();
+        transfer.items.add(file);
+        input.files = transfer.files;
+      } catch {
+        error.textContent = "Не удалось вставить изображение. Выберите файл вручную.";
+        return;
+      }
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+
+    // The properties pane offers a native form reset; restore the initial
+    // approved image (or empty state) without contacting storage.
+    if (input.form) input.form.addEventListener("reset", () => {
+      restoreInitial();
+      error.textContent = "";
+    });
+    pickers.push({ picker, input, error, paste });
+    window.addEventListener("pagehide", event => {
+      // A page kept in the back-forward cache still owns its preview.
+      if (!event.persisted) releasePreview();
+    });
   }
+
+  if (!pickers.length) return;
+  document.addEventListener("paste", event => {
+    if (event.defaultPrevented || !event.clipboardData) return;
+    const target = event.target;
+    // Do not steal normal text editing, even if the clipboard also has an image.
+    if (target instanceof Element &&
+        (target.isContentEditable || target.closest("textarea, input:not([type=file]), [role=textbox]"))) return;
+    const active = pickers.find(entry => entry.picker.contains(target)) ||
+      (pickers.length === 1 ? pickers[0] : null);
+    if (!active || active.input.disabled) return;
+
+    // Read only data explicitly supplied by the user's paste event.
+    // Never read the clipboard proactively or download HTML/image URLs.
+    let files = Array.from(event.clipboardData.files || []);
+    if (!files.length) {
+      files = Array.from(event.clipboardData.items || [])
+        .filter(item => item.kind === "file")
+        .map(item => item.getAsFile()).filter(Boolean);
+    }
+    const images = files.filter(file => file.type.startsWith("image/"));
+    if (!images.length) return;
+    event.preventDefault();
+    if (images.length !== 1) {
+      active.error.textContent = "Вставьте только одно изображение обложки.";
+      return;
+    }
+    active.paste(images[0]);
+  });
 })();

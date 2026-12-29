@@ -327,3 +327,63 @@ async fn d_09_reject_audit_failure_rolls_back_terminal_state() {
     );
     f.finish().await;
 }
+
+#[tokio::test]
+#[ignore = "requires disposable tor_ci PostgreSQL"]
+async fn d_09_terminal_payout_decision_requires_reason_in_database() {
+    let f = fixture("decision_reason").await;
+    // The old CHECK compared char_length(NULL) with a range. PostgreSQL
+    // accepts UNKNOWN in CHECK constraints, so a separate invariant is needed.
+    for state in ["rejected", "posted"] {
+        let mut tx = f.pool.begin().await.unwrap();
+        let error = sqlx::query(
+            "UPDATE finance_creator_payout_requests
+             SET state=$2,decided_at=clock_timestamp(),
+                 decision_actor_id=$3,decision_reason=NULL
+             WHERE id=$1",
+        )
+        .bind(f.request)
+        .bind(state)
+        .bind(f.admin)
+        .execute(&mut *tx)
+        .await
+        .expect_err("a terminal financial decision without a reason must fail");
+        let db = error
+            .as_database_error()
+            .expect("PostgreSQL constraint error");
+        assert_eq!(db.code().as_deref(), Some("23514"));
+        assert_eq!(db.constraint(), Some("mig_safety_payout_terminal_reason"));
+        tx.rollback().await.unwrap();
+    }
+
+    let finance = PgCreatorFinance::new(f.pool.clone());
+    let state: String =
+        sqlx::query_scalar("SELECT state FROM finance_creator_payout_requests WHERE id=$1")
+            .bind(f.request)
+            .fetch_one(&f.pool)
+            .await
+            .unwrap();
+    assert_eq!(state, "pending");
+    assert_eq!(
+        finance.totals(f.applicant).await.unwrap().reserved_minor,
+        600
+    );
+
+    PgCreatorPayoutAdmin::new(f.pool.clone())
+        .reject_once(&f.digest, f.request, "Verified rejection")
+        .await
+        .unwrap();
+    assert_eq!(finance.totals(f.applicant).await.unwrap().reserved_minor, 0);
+    assert_eq!(
+        finance.totals(f.applicant).await.unwrap().available_minor,
+        1000
+    );
+    let balance: i64 =
+        sqlx::query_scalar("SELECT balance_minor FROM reader_wallet_accounts WHERE user_id=$1")
+            .bind(f.applicant)
+            .fetch_one(&f.pool)
+            .await
+            .unwrap();
+    assert_eq!(balance, 1000);
+    f.finish().await;
+}

@@ -144,7 +144,7 @@ fn review_body(
     let evidence = hex::encode(snapshot.evidence());
     let challenge = hex::encode(challenge);
     Some(format!(
-        "<section class=\"section\"><div class=\"container\"><h1>Подтверждение активации</h1>\
+        "<section class=\"book-section-card\"><h1>Подтверждение активации</h1>\
          <p>Профиль {identity}, отправитель {sender}. Месяц {month} (МСК).</p>\
          <p>Ревизия политики: {}. Попыток: {}. Бесплатная квота: {}.\
          Базовые расходы: {}. Тариф за 1000: {}. Оценка: {}. Бюджет: {}.</p>\
@@ -160,7 +160,7 @@ fn review_body(
          {delivery}\
          <label>Текущий пароль <input class=\"ui-input\" type=\"password\" name=\"current_password\" maxlength=\"512\" autocomplete=\"current-password\" required></label>\
          <button class=\"ui-button\" type=\"submit\">{button}</button></form>\
-         <p><a href=\"/odmen/system-mail\">Вернуться к системной почте</a></p></div></section>",
+         <p><a href=\"/odmen/system-mail\">Вернуться к системной почте</a></p></section>",
         snapshot.policy_revision(),
         usage.reserved_attempts,
         usage.free_allowance,
@@ -216,14 +216,11 @@ pub(super) async fn review(
     ) else {
         return deny(StatusCode::CONFLICT);
     };
-    private_response(
-        pages::layout(
-            "Активация почты",
-            "Подтверждение параметров",
-            &pages::admin_shell::render("/odmen/system-mail", &body),
-        ),
-        &[],
-    )
+    let content = pages::admin_shell::render("/odmen/system-mail", &body);
+    let page = crate::header_nav::with_verified_header(|| {
+        pages::layout("Активация почты", "Подтверждение параметров", &content)
+    });
+    private_response(page, &[])
 }
 
 pub(super) async fn confirm(
@@ -401,18 +398,15 @@ fn test_result(result: OperatorTestResult) -> Response {
         OperatorTestResult::Unavailable => "Результат не подтверждён. Письмо могло быть принято, расходы могли быть учтены. Не повторяйте автоматически.",
     };
     let body = format!(
-        "<section class=\"section\"><div class=\"container\"><h1>Тестовое письмо</h1><p>{message}</p>\
+        "<section class=\"book-section-card\"><h1>Тестовое письмо</h1><p role=\"status\">{message}</p>\
          <p>Обычная очередь не включалась. Проверьте результат у провайдера, остановите бюджетный допуск и выполните сверку перед новой активацией.</p>\
-         <p><a href=\"/odmen/system-mail\">Вернуться к системной почте</a></p></div></section>"
+         <p><a href=\"/odmen/system-mail\">Вернуться к системной почте</a></p></section>"
     );
-    private_response(
-        pages::layout(
-            "Тестовое письмо",
-            "Результат попытки",
-            &pages::admin_shell::render("/odmen/system-mail", &body),
-        ),
-        &[],
-    )
+    let content = pages::admin_shell::render("/odmen/system-mail", &body);
+    let page = crate::header_nav::with_verified_header(|| {
+        pages::layout("Тестовое письмо", "Результат попытки", &content)
+    });
+    private_response(page, &[])
 }
 
 #[cfg(test)]

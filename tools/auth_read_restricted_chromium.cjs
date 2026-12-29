@@ -113,6 +113,11 @@ let stage = 'configuration';
         const box = await cta.boundingBox();
         assert.ok(box && box.x >= 0 && box.x + box.width <= width + 1);
 
+        if (javascript && width === 1440) {
+          stage = mode + ' guest reader settings';
+          await require('./reader_surface_contract.cjs')(page, 'excerpt');
+          assert.equal(await page.locator('[data-free-progress-chapter],[data-free-s3-chapter]').count(), 0);
+        }
         stage = mode + ' real login from preview';
         await loginFrom(cta, '/reader/' + config.restricted);
         await page.locator('#chapter-text[data-free-same-origin="1"]').waitFor();
@@ -143,11 +148,16 @@ let stage = 'configuration';
         assert.equal(direct.headers()['location'], undefined);
         assert.ok((await direct.text()).includes(marker));
 
+        stage = mode + ' return to book before logout';
+        assert.equal(await page.locator('.site-header,.site-footer').count(), 0);
+        const back = page.locator('.reader-topbar__back');
+        assert.equal(await back.getAttribute('href'), book);
+        await back.click();
+        await page.waitForURL(base + book);
         stage = mode + ' actual logout';
-        if (width <= 640) await page.locator('.site-mobile-menu__trigger').click();
-        const logout = width <= 640
-          ? page.locator('.site-mobile-nav form[action="/logout"] button')
-          : page.locator('.site-header__auth form[action="/logout"] button');
+        await page.locator('.site-account-menu__trigger').click();
+        const logout = page.locator('#tor-account-menu form[action="/logout"] button');
+        assert.equal(await logout.isVisible(), true);
         const [loggedOut] = await Promise.all([
           page.waitForResponse(r => r.request().method() === 'POST'
             && new URL(r.url()).pathname === '/logout'),

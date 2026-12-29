@@ -174,13 +174,6 @@ impl PgAccounts {
         Ok(())
     }
 
-    pub async fn active_session_user(&self, digest: &[u8; 32]) -> Result<Option<i64>, sqlx::Error> {
-        Ok(self
-            .session_actor(digest)
-            .await?
-            .map(|actor| actor.actor.user_id.get()))
-    }
-
     /// Register and establish the first session atomically. A failed session
     /// write rolls back user creation, avoiding a stranded registration.
     pub async fn register_with_session(

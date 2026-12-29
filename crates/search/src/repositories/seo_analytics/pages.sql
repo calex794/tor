@@ -31,7 +31,22 @@ WITH visible_keys AS MATERIALIZED (
   ) cb ON true
   WHERE v.path IN ('/','/catalog') OR b.id IS NOT NULL OR cb.id IS NOT NULL
   ORDER BY v.path LIMIT 51
-)
+), visible_topics AS MATERIALIZED (
+  SELECT path,
+    CASE topic_kind WHEN 'genre' THEN 'Книги жанра'
+      WHEN 'tag' THEN 'Книги с тегом' ELSE 'Книги по фэндому' END
+      || ' «' || topic_name || '»' AS title
+  FROM (
+    SELECT DISTINCT ON (p.path) p.path,p.topic_kind,p.topic_name
+    FROM flow_seo_topic_pages p
+    JOIN flow_seo_daily d ON d.source_id=p.source_id AND d.day=p.day
+      AND d.measured_at=p.snapshot_at
+    WHERE p.source_id=$1 AND p.day >= $2::text::date AND p.day < $3::text::date AND p.path>$4
+    ORDER BY p.path
+  ) topic_keys
+  WHERE public.flow_seo_topic_live(topic_kind,topic_name)
+  ORDER BY path LIMIT 51
+), ordinary AS (
 SELECT v.path,v.title,
   sum(p.clicks)::bigint AS clicks,
   sum(p.impressions)::bigint AS impressions,
@@ -43,4 +58,22 @@ JOIN flow_seo_pages p
   ON p.source_id=$1 AND p.path=v.path
   AND p.day >= $2::text::date AND p.day < $3::text::date
 GROUP BY v.path,v.title
-ORDER BY v.path
+), topics AS (
+SELECT v.path,v.title,
+  sum(p.clicks)::bigint AS clicks,
+  sum(p.impressions)::bigint AS impressions,
+  CASE WHEN count(*) FILTER(WHERE p.impressions>0 AND p.position IS NULL)=0
+    THEN sum(p.position*p.impressions)/nullif(sum(p.impressions),0) END AS position,
+  count(DISTINCT p.day) AS measured_days
+FROM visible_topics v
+JOIN flow_seo_topic_pages p
+  ON p.source_id=$1 AND p.path=v.path
+  AND p.day >= $2::text::date AND p.day < $3::text::date
+JOIN flow_seo_daily d ON d.source_id=p.source_id AND d.day=p.day
+  AND d.measured_at=p.snapshot_at
+GROUP BY v.path,v.title
+)
+SELECT * FROM ordinary
+UNION ALL
+SELECT * FROM topics
+ORDER BY path LIMIT 51

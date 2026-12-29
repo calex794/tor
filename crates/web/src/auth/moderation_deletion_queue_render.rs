@@ -42,8 +42,8 @@ pub(super) fn render_deletion_queue(
             r#"<article class="admin-record"><h2>{title}</h2>
                <p>Книга #{book} · Владелец #{owner} · Заявка #{revision}</p>
                <p><a href="/moderation/books/{book}/history">История решений по книге</a></p>
-               <details class="moderation-review-confirm" open>
-                 <summary>Проверить заявку на удаление книги #{book}</summary>
+               <details class="moderation-review-confirm">
+                 <summary>Рассмотреть удаление книги #{book}</summary>
                  <p>Проверьте книгу и ревизию. Одобрение окончательно удалит
                     её из публичного каталога; сохранённые главы читателей останутся доступны.</p>
                <form method="post" action="/moderation/books/{book}/deletion" class="admin-form">
@@ -51,8 +51,9 @@ pub(super) fn render_deletion_queue(
                  <input type="hidden" name="request_revision" value="{revision}">
                  <label for="deletion-reason-{book}">Причина отказа (обязательна для отказа)</label>
                  <input class="ui-input" id="deletion-reason-{book}" name="reason" maxlength="2000">
-                 <div class="moderation-review-actions"><button class="ui-button ui-button--ghost" type="submit" name="decision" value="approve">Продолжить одобрение удаления</button>
-                 <button class="ui-button ui-button--ghost" type="submit" name="decision" value="reject">Продолжить отказ</button>
+                 <label><input type="checkbox" name="confirmed" value="yes" required> Подтверждаю решение по этой заявке на удаление</label>
+                 <div class="moderation-review-actions"><button class="ui-button ui-button--ghost" type="submit" name="decision" value="approve">Подтвердить удаление</button>
+                 <button class="ui-button ui-button--ghost" type="submit" name="decision" value="reject">Отклонить удаление</button>
                </div></form></details></article>"#,
             book = item.book_id,
             owner = item.owner_user_id,
@@ -78,11 +79,8 @@ pub(super) fn render_deletion_queue(
         )
         .expect("String");
     }
-    pages::layout(
-        "Модерация удаления книг",
-        "Одобрение заявок на обычное удаление книги.",
-        &format!(
-            r#"<section class="me-page moderation-workspace"><div class="container">
+    format!(
+        r#"<section class="me-page moderation-workspace"><div class="container">
                <h1>Кабинет модератора</h1>
                <nav class="moderation-queues" aria-label="Очереди модератора">
                  <a href="/moderation/books/registrations">Регистрация ({registration_count})</a>
@@ -90,7 +88,11 @@ pub(super) fn render_deletion_queue(
                  <a href="/moderation/books/deletions" aria-current="page">Удаление ({deletion_count})</a>
                  <a href="/moderation/books/control">Контроль</a>
                </nav>
-              <p><a href="/moderation/books/reviews">Журнал рассмотренных заявок</a></p>
+              <nav class="mod-tools" aria-label="Дополнительные разделы модерации">
+                <a href="/moderation/books/reviews">Журнал рассмотренных заявок</a>
+                <a href="/moderation/books/alerts">Сигналы ожидания</a>
+                <a href="/moderation/layers/covers">Обложки пакетов</a>
+              </nav>
                <h2>Заявки на удаление книг</h2>
                <form method="get" action="/moderation/books/deletions" class="admin-report-filters">
                  <div class="admin-report-field"><label for="deletion-search">Поиск по названию или ID книги</label>
@@ -118,7 +120,5 @@ pub(super) fn render_deletion_queue(
                   Купленные и сохранённые главы остаются в личных библиотеках.</p>
                {cards}<p><a href="/moderation/books/control">Контроль и удержания книг</a></p>
                </div></section>"#
-        ),
     )
-    .0
 }

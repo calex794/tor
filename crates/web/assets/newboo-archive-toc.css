@@ -1,4 +1,17 @@
-/* Private finalized-delete archive TOC. Not the public reader's TOC. */
+/* Saved free editions keep the site shell and use its reader column. */
+.saved-reader { margin-inline:auto; overflow-wrap:anywhere; }
+.saved-reader .reader-page__header { text-align:center; margin-bottom:28px; }
+.saved-reader .reader-page__subtitle { color:var(--text-muted); margin:12px auto; max-width:60ch; }
+.saved-reader .reader-page__header a { color:var(--primary-color); }
+.saved-reader .reader-content { line-height:1.85; }
+.saved-reader #saved-resume { scroll-margin-block-start:5rem; }
+/* Keep the trigger accessible while reading. Let it scroll away before
+   the return link and site footer. The open dialog remains viewport-fixed. */
+.saved-reader .archive-toc { display:block; width:fit-content; max-width:100%;
+  position:sticky; bottom:max(12px,env(safe-area-inset-bottom)); z-index:1750;
+  margin:16px 0 16px auto; }
+.saved-reader .archive-toc>summary { position:static; min-height:44px;
+  max-width:100%; box-sizing:border-box; text-align:center; justify-content:center; }
 .archive-toc{display:inline-block;margin:10px 0 20px;position:relative;z-index:auto}
 .archive-toc>summary{list-style:none;display:inline-flex;align-items:center;
   position:fixed;right:18px;bottom:18px;z-index:1750;

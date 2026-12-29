@@ -48,9 +48,22 @@ pub async fn run_verified_scheduled_tariff_tick<S: PrivateObjectStore>(
     catalog: &PgCatalog,
     source: &PgSelectedChapterSource<S>,
 ) -> ScheduledTariffTick {
+    run_verified_scheduled_tariff_tick_with_jitter(catalog, source, false).await
+}
+
+pub(super) async fn run_verified_scheduled_tariff_tick_with_jitter<S: PrivateObjectStore>(
+    catalog: &PgCatalog,
+    source: &PgSelectedChapterSource<S>,
+    jitter: bool,
+) -> ScheduledTariffTick {
     let deadline = Instant::now() + TICK_BUDGET;
     let author = PgAuthoring::new(catalog.pool());
-    let claim = match timeout_at(deadline, author.claim_bound_paid_opening_slot()).await {
+    let claim = match timeout_at(
+        deadline,
+        author.claim_bound_paid_opening_slot_with_jitter(jitter),
+    )
+    .await
+    {
         Ok(Ok(Some(claim))) => claim,
         Ok(Ok(None)) => return idle(ScheduledTariffTickStop::NoClaim),
         Ok(Err(error)) => return idle(ScheduledTariffTickStop::Failed(error)),

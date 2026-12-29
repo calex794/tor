@@ -12,7 +12,7 @@ impl PgExposureHealth {
             sqlx::query("SELECT set_config('statement_timeout','200ms',true),set_config('lock_timeout','25ms',true)")
                 .execute(&mut *tx).await?;
             let ready: bool = sqlx::query_scalar(
-                "SELECT EXISTS(SELECT 1 FROM public._sqlx_migrations WHERE version=202611294684 AND success) AND to_regclass('public.flow_observation_epochs') IS NOT NULL AND to_regclass('public.flow_observation_health_hourly') IS NOT NULL"
+                "SELECT EXISTS(SELECT 1 FROM public._sqlx_migrations WHERE version=202611294684 AND success) AND to_regclass('public.flow_observation_epochs') IS NOT NULL AND to_regclass('public.flow_observation_health_hourly') IS NOT NULL AND EXISTS(SELECT 1 FROM public._sqlx_migrations WHERE version=202999212204 AND success)"
             ).fetch_one(&mut *tx).await?;
             tx.commit().await?;
             Ok::<_, ExposureError>(ready)
@@ -62,9 +62,12 @@ impl PgExposureHealth {
             sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1,684))")
                 .bind(registration).execute(&mut *tx).await?;
             let now = now_ms(&mut tx).await?;
-            if let Some(row) = sqlx::query("SELECT epoch,CASE WHEN retired THEN 0 ELSE lease_until_ms END AS lease_until_ms FROM flow_observation_epochs WHERE registration_key=$1")
+            if let Some(row) = sqlx::query("SELECT epoch,compact_mode,CASE WHEN retired THEN 0 ELSE lease_until_ms END AS lease_until_ms FROM flow_observation_epochs WHERE registration_key=$1")
                 .bind(registration).fetch_optional(&mut *tx).await?
             {
+                if row.try_get::<bool, _>("compact_mode")? != self.compact_mode {
+                    return Err(ExposureError::Invalid);
+                }
                 let lease = HealthLease { epoch: row.try_get("epoch")?, clock_ms: now,
                     lease_until_ms: row.try_get("lease_until_ms")? };
                 tx.commit().await?;
@@ -77,6 +80,9 @@ impl PgExposureHealth {
             if let Some(old) = predecessor {
                 let row = sqlx::query("SELECT * FROM flow_observation_epochs WHERE epoch=$1 FOR UPDATE")
                     .bind(old).fetch_one(&mut *tx).await?;
+                if row.try_get::<bool, _>("compact_mode")? != self.compact_mode {
+                    return Err(ExposureError::Invalid);
+                }
                 if row.try_get::<bool, _>("retired")? || row.try_get::<i64, _>("confirmed_ms")? > now {
                     return Err(ExposureError::Expired);
                 }
@@ -86,9 +92,9 @@ impl PgExposureHealth {
                     .bind(old).bind(now).execute(&mut *tx).await?;
             }
             let epoch: i64 = sqlx::query_scalar(
-                "INSERT INTO flow_observation_epochs(registration_key,started_ms,confirmed_ms,lease_until_ms,dropped_seen,failed_seen) VALUES($1,$2,$2,$2+30000,$3,$4) RETURNING epoch"
-            ).bind(registration).bind(now).bind(counters.dropped).bind(counters.failed).fetch_one(&mut *tx).await?;
-            flag(&mut tx, epoch, gap.saturating_sub(902_000), now, loss, failure, true).await?;
+                "INSERT INTO flow_observation_epochs(registration_key,started_ms,confirmed_ms,lease_until_ms,dropped_seen,failed_seen,compact_mode) VALUES($1,$2,$2,$2+30000,$3,$4,$5) RETURNING epoch"
+            ).bind(registration).bind(now).bind(counters.dropped).bind(counters.failed).bind(self.compact_mode).fetch_one(&mut *tx).await?;
+            flag(&mut tx, epoch, gap.saturating_sub(self.grace_ms()), now, loss, failure, true).await?;
             tx.commit().await?;
             Ok(HealthLease { epoch, clock_ms: now, lease_until_ms: now + 30_000 })
         }).await
@@ -108,11 +114,14 @@ impl PgExposureHealth {
             let row = sqlx::query("SELECT * FROM flow_observation_epochs WHERE epoch=$1 FOR UPDATE")
                 .bind(epoch).fetch_one(&mut *tx).await?;
             let now = now_ms(&mut tx).await?;
+            if row.try_get::<bool, _>("compact_mode")? != self.compact_mode {
+                return Err(ExposureError::Invalid);
+            }
             if row.try_get::<bool, _>("retired")? { return Ok(()); }
             let confirmed: i64 = row.try_get("confirmed_ms")?;
             if confirmed > now { return Err(ExposureError::Unavailable); }
             let (lost, failed) = deltas(&row, counters)?;
-            flag(&mut tx, epoch, confirmed.saturating_sub(902_000), now, lost, failed, false).await?;
+            flag(&mut tx, epoch, confirmed.saturating_sub(self.grace_ms()), now, lost, failed, false).await?;
             sqlx::query("UPDATE flow_observation_epochs SET retired=true,ended_ms=$2,dropped_seen=$3,failed_seen=$4,pending_cut_ms=NULL,pending_target=NULL WHERE epoch=$1")
                 .bind(epoch).bind(now).bind(counters.dropped).bind(counters.failed).execute(&mut *tx).await?;
             tx.commit().await?;

@@ -2,6 +2,7 @@
 //! Never select or grant moderation rights.
 use super::escape_html;
 use serde::Deserialize;
+use std::fmt::Write;
 use tor_accounts::services::security::generate_session_token;
 
 #[derive(Deserialize)]
@@ -46,6 +47,31 @@ impl AppealTarget {
     }
 }
 
+pub(super) fn author_tabs(active: AppealTarget) -> String {
+    let mut html = String::from(
+        r#"<nav class="ui-tabs notifications-tabs review-queue__nav" aria-label="Виды апелляций">"#,
+    );
+    for (target, label) in [
+        (AppealTarget::Book, "Книги"),
+        (AppealTarget::Free, "Бесплатные главы"),
+        (AppealTarget::Paid, "Платные главы"),
+    ] {
+        let (style, current) = if target.author_route() == active.author_route() {
+            (" is-active", r#" aria-current="page""#)
+        } else {
+            ("", "")
+        };
+        write!(
+            html,
+            r#"<a class="notifications-tab{style}" href="/me/{}"{current}>{label}</a>"#,
+            target.author_route(),
+        )
+        .expect("String");
+    }
+    html.push_str("</nav>");
+    html
+}
+
 pub(super) fn state_label(state: &str) -> &'static str {
     match state {
         "pending" => "Ожидает рассмотрения",
@@ -60,12 +86,12 @@ pub(super) fn submit_form(target: AppealTarget, id: i64, csrf: &str, key: &str) 
     let csrf = escape_html(csrf);
     let key = escape_html(key);
     format!(
-        r#"<form method="post" action="/me/{route}/{id}">
+        r#"<form class="review-queue__form" method="post" action="/me/{route}/{id}">
                 <label>Обоснование апелляции (20–1000 символов)
-                <textarea name="reason" minlength="20" maxlength="1000" required></textarea></label>
+                <textarea class="ui-textarea" name="reason" rows="4" minlength="20" maxlength="1000" required></textarea></label>
                 <input type="hidden" name="csrf_token" value="{csrf}">
                 <input type="hidden" name="command_key" value="{key}">
-                <button type="submit">Подать апелляцию</button></form>"#
+                <button class="ui-button ui-button--primary" type="submit">Подать апелляцию</button></form>"#
     )
 }
 
@@ -73,11 +99,11 @@ pub(super) fn decision_form(target: AppealTarget, id: i64, csrf: &str) -> String
     let route = target.admin_route();
     let csrf = escape_html(csrf);
     format!(
-        r#"<form method="post" action="/odmen/{route}/{id}/decision">
+        r#"<form class="review-queue__form" method="post" action="/odmen/{route}/{id}/decision">
             <input type="hidden" name="csrf_token" value="{csrf}">
-            <label>Мотивировка решения <input name="note" maxlength="500" required></label>
-            <button name="decision" value="denied" type="submit">Оставить скрытым</button>
-            <button name="decision" value="restored" type="submit">Восстановить комментарий</button>
+            <label>Мотивировка решения <input class="ui-input" name="note" maxlength="500" required></label>
+            <div class="ui-form-actions"><button class="ui-button ui-button--ghost" name="decision" value="denied" type="submit">Оставить скрытым</button>
+            <button class="ui-button ui-button--primary" name="decision" value="restored" type="submit">Восстановить комментарий</button></div>
             </form>"#
     )
 }
@@ -128,20 +154,20 @@ mod tests {
             ),
         ] {
             let expected_submit = format!(
-                r#"<form method="post" action="/me/{author}/17">
+                r#"<form class="review-queue__form" method="post" action="/me/{author}/17">
                 <label>Обоснование апелляции (20–1000 символов)
-                <textarea name="reason" minlength="20" maxlength="1000" required></textarea></label>
+                <textarea class="ui-textarea" name="reason" rows="4" minlength="20" maxlength="1000" required></textarea></label>
                 <input type="hidden" name="csrf_token" value="csrf">
                 <input type="hidden" name="command_key" value="key">
-                <button type="submit">Подать апелляцию</button></form>"#
+                <button class="ui-button ui-button--primary" type="submit">Подать апелляцию</button></form>"#
             );
             assert_eq!(submit_form(target, 17, "csrf", "key"), expected_submit);
             let expected_decision = format!(
-                r#"<form method="post" action="/odmen/{admin}/23/decision">
+                r#"<form class="review-queue__form" method="post" action="/odmen/{admin}/23/decision">
             <input type="hidden" name="csrf_token" value="csrf">
-            <label>Мотивировка решения <input name="note" maxlength="500" required></label>
-            <button name="decision" value="denied" type="submit">Оставить скрытым</button>
-            <button name="decision" value="restored" type="submit">Восстановить комментарий</button>
+            <label>Мотивировка решения <input class="ui-input" name="note" maxlength="500" required></label>
+            <div class="ui-form-actions"><button class="ui-button ui-button--ghost" name="decision" value="denied" type="submit">Оставить скрытым</button>
+            <button class="ui-button ui-button--primary" name="decision" value="restored" type="submit">Восстановить комментарий</button></div>
             </form>"#
             );
             assert_eq!(decision_form(target, 23, "csrf"), expected_decision);
@@ -160,6 +186,19 @@ mod tests {
                 assert!(html.contains(&format!(r#"name="csrf_token" value="{escaped}""#)));
             }
             assert!(submit.contains(&format!(r#"name="command_key" value="{escaped}""#)));
+        }
+    }
+
+    #[test]
+    fn author_tabs_keep_one_current_destination() {
+        for target in [AppealTarget::Book, AppealTarget::Free, AppealTarget::Paid] {
+            let html = author_tabs(target);
+            assert_eq!(html.matches("aria-current=\"page\"").count(), 1);
+            assert_eq!(html.matches("class=\"notifications-tab").count(), 3);
+            assert!(html.contains(&format!(
+                r#"href="/me/{}" aria-current="page""#,
+                target.author_route()
+            )));
         }
     }
 

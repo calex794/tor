@@ -33,12 +33,12 @@ module.exports = async function verifyHomePaidResume({
   await archive.click();
   await page.waitForURL(base + purchasedHref);
   await page.waitForFunction(() => Boolean(
-    document.querySelector('[data-paid-resume] a[href="#p-1"]')
+    document.querySelector('[data-paid-progress-restored="1"]')
     && [...document.querySelectorAll("[data-paid-content] .reader-piece__text")]
       .some(node => (node.textContent || "").includes("Оплаченная V1: кириллица"))
   ), null, { timeout: 30000 });
-  await page.locator('[data-paid-resume] a[href="#p-1"]').click();
-  assert.equal(new URL(page.url()).hash, "#p-1");
+  assert.equal(await page.locator('[data-paid-resume] a').count(), 0);
+  assert.equal(new URL(page.url()).hash, "");
 
   const savedResponse = await context.request.get(progressUrl);
   assert.equal(savedResponse.status(), 200);

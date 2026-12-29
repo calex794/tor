@@ -26,6 +26,7 @@ MINIO_ROOT_USER=tor-chapter-ci-user MINIO_ROOT_PASSWORD=tor-chapter-ci-secret-on
   nohup "$RUNNER_TEMP/$release" server "$RUNNER_TEMP/tor-paid-minio" \
     --address 127.0.0.1:9000 --console-address 127.0.0.1:9001 \
     > "$RUNNER_TEMP/tor-paid-minio.log" 2>&1 &
+minio_pid=$!
 ready=0
 for attempt in $(seq 1 60); do
   if curl --fail --silent http://127.0.0.1:9000/minio/health/ready > /dev/null; then
@@ -38,3 +39,5 @@ if [ "$ready" != 1 ]; then
   tail -n 80 "$RUNNER_TEMP/tor-paid-minio.log"
   exit 1
 fi
+kill -0 "$minio_pid"
+printf '%s\n' "$minio_pid" > "$RUNNER_TEMP/tor-paid-minio.pid"

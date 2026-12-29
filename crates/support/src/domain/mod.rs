@@ -40,6 +40,50 @@ pub struct MessagePage {
     pub has_more: bool,
 }
 
+/// Minimum for requester messages, not short operator replies.
+pub const REQUESTER_MIN_VISIBLE: usize = 50;
+
+fn visible_symbol(c: char) -> bool {
+    !c.is_whitespace()
+        && !c.is_control()
+        && !matches!(
+            c,
+            '\u{00ad}'
+                | '\u{034f}'
+                | '\u{061c}'
+                | '\u{115f}'..='\u{1160}'
+                | '\u{17b4}'..='\u{17b5}'
+                | '\u{180b}'..='\u{180f}'
+                | '\u{200b}'..='\u{200f}'
+                | '\u{202a}'..='\u{202e}'
+                | '\u{2060}'..='\u{206f}'
+                | '\u{2800}'
+                | '\u{3164}'
+                | '\u{fe00}'..='\u{fe0f}'
+                | '\u{feff}'
+                | '\u{ffa0}'
+                | '\u{1bca0}'..='\u{1bca3}'
+                | '\u{1d173}'..='\u{1d17a}'
+                | '\u{e0000}'..='\u{e0fff}'
+        )
+}
+
+pub fn clean_requester_body(body: &str) -> Result<String, SupportError> {
+    let body = clean_body(body)?;
+    if body.chars().filter(|c| visible_symbol(*c)).count() < REQUESTER_MIN_VISIBLE {
+        return Err(SupportError::Invalid);
+    }
+    Ok(body)
+}
+
+impl MessagePage {
+    /// A zero ID is a transient empty composer, never a database record.
+    /// Existing chats with an empty *page* of history are not drafts.
+    pub fn is_draft(&self) -> bool {
+        self.chat.id == 0
+    }
+}
+
 pub fn clean_body(body: &str) -> Result<String, SupportError> {
     let body = body.replace("\r\n", "\n").replace('\r', "\n");
     let body = body.trim();
@@ -66,6 +110,28 @@ pub fn validate_requester(who: &Requester) -> Result<(), SupportError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn requester_minimum_counts_visible_unicode_and_cannot_be_padded() {
+        for body in [
+            String::new(),
+            " ".repeat(100),
+            "я".repeat(49),
+            format!("а{}б", " ".repeat(100)),
+            format!("а{}б", "\u{200b}".repeat(100)),
+            "\u{2800}".repeat(100),
+        ] {
+            assert_eq!(clean_requester_body(&body), Err(SupportError::Invalid));
+        }
+        let exact = "я".repeat(50);
+        assert_eq!(clean_requester_body(&exact).unwrap(), exact);
+        assert!(clean_requester_body(&"🐼".repeat(4000)).is_ok());
+        assert_eq!(
+            clean_requester_body(&"🐼".repeat(4001)),
+            Err(SupportError::Invalid)
+        );
+        assert_eq!(clean_body("Да").unwrap(), "Да");
+    }
+
     #[test]
     fn e_11_support_message_limits_count_unicode_and_preserve_plain_text() {
         assert_eq!(clean_body(" \r\nтекст\r🐼 ").unwrap(), "текст\n🐼");

@@ -1,4 +1,6 @@
 """I-07: existing CI suites and their Cargo entry points (no test replacement)."""
+import json
+from pathlib import Path
 
 def acceptance_event(event_name: str, head_ref: str = "") -> str:
     """A PR with a dedicated '100k' branch-name segment requests full CI.
@@ -10,6 +12,38 @@ def acceptance_event(event_name: str, head_ref: str = "") -> str:
     if event_name == "pull_request" and "100k" in segments:
         return "pull_request_full"
     return event_name
+
+
+def read_ci_event(env):
+    """Missing or malformed event metadata must never enable draft shortcuts."""
+    try:
+        event = json.loads(Path(env["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
+    except (OSError, KeyError, TypeError, ValueError):
+        return {}
+    return event if isinstance(event, dict) else {}
+
+
+def is_draft_pr(event_name, event):
+    request = event.get("pull_request") if isinstance(event, dict) else None
+    return (event_name == "pull_request" and isinstance(request, dict)
+            and request.get("draft") is True)
+
+
+def integration_mode(event_name, head_ref, event):
+    """Ordinary drafts get fast feedback, never acceptance evidence."""
+    if not is_draft_pr(event_name, event) or not head_ref:
+        return "full"
+    segments = "-" + head_ref.replace("/", "-") + "-"
+    # Keep explicitly requested benchmark, coverage and diagnostics jobs.
+    if (acceptance_event(event_name, head_ref) != "pull_request"
+            or head_ref.startswith("test/")
+            or any(marker in segments for marker in (
+                "-test-coverage-", "-drop-u-scale-reader-",
+                "-drop-u-scale-million-", "-ci-diagnostics-",
+                "-paid-e2e-benchmark-",
+            ))):
+        return "full"
+    return "quick"
 
 
 # A suite consumes its roots plus their transitive local Cargo dependencies.
@@ -77,16 +111,28 @@ def suite_api_job_names():
 
 
 # Deployment workflows contact the VPS: operator dispatch only, never automatic CI.
-MANUAL_WORKFLOWS = {"tor-vps-staging.yml", "tor-one-click-release.yml", "chapter-import-s3.yml"}
+MANUAL_WORKFLOWS = {
+    "tor-vps-staging.yml", "tor-update-site.yml", "tor-release-maintenance.yml",
+    "chapter-import-s3.yml",
+}
+# The release engine is not independently dispatchable; only reviewed manual callers.
+RELEASE_ENGINE_WORKFLOWS = {"tor-one-click-release.yml"}
 # Isolated manual build proof only: no release/signing, environment, SSH or S3 access.
 BUILD_ONLY_WORKFLOWS = {"tor-s3-candidate-build.yml"}
 # Safe local-only performance workflows run for changes to their harness, and
 # can also be started manually. They never contact live infrastructure.
-PERFORMANCE_WORKFLOWS = {"tor-home-unified.yml", "tor-http-load.yml", "tor-f04-sandbox.yml", "perf-static-import-ab.yml"}
+PERFORMANCE_WORKFLOWS = {
+    "tor-home-unified.yml", "tor-http-load.yml", "tor-f04-sandbox.yml",
+    "perf-static-import-ab.yml", "tor-flow-scale-30.yml",
+    "tor-binary-size.yml",
+}
 # Dedicated throwaway network-namespace ingress test: no PostgreSQL, no live hosts.
 ISOLATED_GATEWAY_WORKFLOWS = {"tor-vps-ingress.yml", "tor-fallback-edge.yml", "tor-deploy-vm.yml"}
 # Additional exact-head PG/HTTP/Chromium acceptance; never a deployment gate.
-ACCEPTANCE_WORKFLOWS = {"rec-feedback-acceptance.yml", "tor-fnd06-two-release.yml"}
+ACCEPTANCE_WORKFLOWS = {
+    "rec-feedback-acceptance.yml", "tor-fnd06-two-release.yml",
+    "tor-binary-size-release-acceptance.yml",
+}
 POSTGRES_SUITES = {
     "postgres", "rec_browser", "reading_analytics", "migrations", "reader_browser", "cover_browser", "cover_s3",
     "search_load", "paid_e2e", "backup_recovery", "purchased_recovery",
@@ -103,7 +149,7 @@ CRITICAL_PACKAGES = {
 }
 KNOWN_PACKAGES = CRITICAL_PACKAGES | {
     "tor-web", "tor-search", "tor-recommendations", "tor-observability",
-    "tor-discussions",
+    "tor-discussions", "tor-security",
 }
 
 # Standalone test/harness edits do not change the library consumed by other suites.
@@ -111,6 +157,8 @@ KNOWN_PACKAGES = CRITICAL_PACKAGES | {
 TEST_SUITES = {
     "tools/rec13_browser_acceptance.sh": {"rec_browser"},
     "tools/rec13_browser.cjs": {"rec_browser"},
+    "tools/audience_pg_browser.cjs": {"rec_browser"},
+    "tools/flow_report_visual.cjs": {"reader_browser", "rec_browser"},
     "tools/rec_shares_admin_pg_browser.cjs": {"rec_browser"},
     "crates/recommendations/tests/catalog_feed_pg.rs": {"rust", "postgres", "rec_browser"},
     "crates/recommendations/tests/catalog_feed_pg/contextual_scale.rs": {"rust", "rec_browser"},
@@ -151,17 +199,36 @@ TEST_SUITES = {
     "crates/observability/tests/store_sqlite.rs": {"rust"},
     "crates/observability/tests/trace_store_daemon.rs": {"rust"},
     "tools/visual-smoke.cjs": {"visual"},
+    "tools/tor_appearance_browser_smoke.cjs": {"visual"},
     "tools/operator_trace_visual_smoke.cjs": {"visual"},
     "tools/operator_trace_pg_smoke.py": {"reader_browser"},
+    "tools/quality_guardian.py": {"migrations"},
+    "tools/quality_guardian/flow.sql": {"migrations"},
+    "tools/quality_guardian/finance.sql": {"migrations"},
+    "tools/quality_guardian/history.sql": {"migrations"},
+    "tools/quality_guardian/storage.sql": {"migrations"},
     "tools/operator_trace_pg_browser.cjs": {"reader_browser"},
     "tools/enot_import_overview.cjs": {"paid_e2e"},
     "tools/newboo_cover_visual_smoke.cjs": {"visual"},
     "tools/reader_visual_smoke.cjs": {"reader_browser"},
+    "tools/home_spotlight_visual_smoke.cjs": {"reader_browser"},
+    "tools/ui_private_matrix.cjs": {"reader_browser"},
     "tools/client_perf_browser.cjs": {"reader_browser"},
-    "tools/client_perf_metrics.cjs": {"reader_browser"},
+    "tools/client_perf_metrics.cjs": {"reader_browser", "paid_e2e", "rec_browser", "cover_browser"},
+    "tools/client_perf_home.cjs": {"rec_browser", "cover_browser"},
+    "tools/client_perf_rich_home.cjs": {"cover_browser"},
+    "tools/client_perf_real_paid_media.cjs": {"paid_e2e"},
+    "tools/client_perf_real_paid_toc.cjs": {"paid_e2e"},
     "tools/client_perf_metrics.test.cjs": {"reader_browser"},
     "tools/client_perf_assets_ab.cjs": {"reader_browser"},
     "tools/client_perf_assets_ab.test.cjs": {"reader_browser"},
+    "tools/client_perf_private_toc.cjs": {"reader_browser"},
+    "tools/client_perf_scale.cjs": {"reader_browser"},
+    "tools/client_perf_scale_fixture.sql": {"reader_browser"},
+    "tools/client_perf_session.cjs": {"reader_browser"},
+    "tools/client_perf_session_fixture.sql": {"reader_browser"},
+    "tools/client_perf_acceptance.cjs": {"reader_browser"},
+    "tools/client_perf_acceptance.test.cjs": {"reader_browser"},
     "tools/auth_dialog_browser.cjs": {"reader_browser"},
     "tools/mail_browser_pg.cjs": {"reader_browser"},
     "tools/support_browser_pg.cjs": {"reader_browser"},
@@ -175,6 +242,9 @@ TEST_SUITES = {
     "tools/ranking_visual_smoke.cjs": {"reader_browser"},
     "tools/author_cover_pg_visual_smoke.cjs": {"cover_browser"},
     "tools/paid_reader_browser_smoke.cjs": {"reader_browser"},
+    "tools/client_perf_media.cjs": {"reader_browser"},
+    "tools/client_perf_raster.cjs": {"reader_browser"},
+    "tools/client_perf_free_media.cjs": {"reader_browser"},
     "tools/paid_reader_minio_chromium_e2e.cjs": {"paid_e2e"},
     "tools/drop_06b_pack_chromium.cjs": {"paid_e2e"},
     "tools/d05_layer_toc_chromium.cjs": {"paid_e2e"},

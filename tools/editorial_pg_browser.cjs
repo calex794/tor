@@ -1,19 +1,19 @@
 "use strict";
+const { captureManualReview } = require('./manual_visual_review.cjs');
 // Native administration, four live editorial slots, and shared observation integration.
 const {chromium}=require('playwright');
 const {execFileSync}=require('node:child_process');
 const assert=require('node:assert/strict');
-const fs=require('node:fs');
-const path=require('node:path');
 const db=process.env.APP_URL||'';
 const base=process.env.TOR_EDITORIAL_BASE||'http://127.0.0.1:3108';
-const shots=process.env.TOR_EDITORIAL_SHOTS||'/tmp/editorial-shots';
 const expectObservations=process.env.TOR_EDITORIAL_EXPECT_OBSERVATIONS==='1';
+const expectCompact=process.env.TOR_EDITORIAL_EXPECT_COMPACT==='1';
+const {createHash}=require('node:crypto');
+const compactSlots=new Set();
 const parsed=new URL(db);
 assert.equal(parsed.protocol,'postgresql:');assert.equal(parsed.hostname,'127.0.0.1');
 assert.equal(parsed.port,'5432');assert.equal(parsed.pathname,'/tor_ci');
 assert.match(base,/^http:\/\/127\.0\.0\.1:\d+$/);
-fs.mkdirSync(shots,{recursive:true});
 function sql(query){return execFileSync('psql',['-XAtq','-v','ON_ERROR_STOP=1','--dbname',db,'-c',query],{encoding:'utf8',env:{...process.env,PGOPTIONS:'-c statement_timeout=5000 -c lock_timeout=2000'}}).trim();}
 function id(query){const result=Number(sql(query));assert.ok(Number.isSafeInteger(result)&&result>0);return result;}
 function sums(campaign){return sql(`SELECT coalesce(sum(opportunities),0)||'|'||coalesce(sum(rendered),0)||'|'||coalesce(sum(views),0)||'|'||coalesce(sum(clicks),0) FROM flow_observation_hourly WHERE campaign_id=${campaign}`).split('|').map(Number);}
@@ -33,6 +33,12 @@ async function homePolicyVisual(browser,storageState) {
    try{
     const page=await context.newPage();
     await privateResponse(await page.goto(base+PAGE));
+    const headerGap=await page.locator('.promotion-workspace').evaluate(node=>{
+     const h=node.querySelector('h1').getBoundingClientRect();
+     const card=node.querySelector('[data-testid="editorial-runtime-state"]').getBoundingClientRect();
+     return card.top-h.bottom;
+    });
+    assert.ok(headerGap>=0&&headerGap<=24,'editorial header gap: '+headerGap);
     const link=page.locator('.admin-shell__nav a[href="'+HOME_POLICY_PAGE+'"]');
     const toggle=page.locator('#admin-workspace-nav-toggle');
     if(width<=800){
@@ -74,7 +80,12 @@ async function homePolicyVisual(browser,storageState) {
     assert.ok(await form.getByRole('button',{name:'Сохранить новую ревизию'}).isVisible());
     assert.ok(await page.getByRole('heading',{name:'История ревизий',exact:true}).isVisible());
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
-    await page.screenshot({path:path.join(shots,'home-policy-admin-'+width+'-'+colorScheme+'.png'),fullPage:true,animations:'disabled'});
+    if(colorScheme==='light'){
+     await captureManualReview(page, process.env.TOR_EDITORIAL_SHOTS || '/tmp/editorial-shots',
+      `home-policy-admin-${width}-light.png`, {fullPage:false,animations:'disabled'});
+    }else{
+     await require('./ui_shell_audit.cjs').measureRegisteredScreen(page, 'GET '+HOME_POLICY_PAGE);
+    }
    }finally{await context.close();}
   }
  }
@@ -92,10 +103,39 @@ function observationResponses(page){
  const events=[];
  page.on('response',response=>{
   if(response.url()!==base+'/api/v1/flow/observations')return;
+  if(response.request().headers()['content-type']==='application/octet-stream')return;
   const body=response.request().postDataJSON();
   events.push({proof:body.proof,kind:body.kind,status:response.status()});
  });
  return events;
+}
+async function compactCard(page,card,campaign,proof){
+ const route=new URL(page.url()).pathname;
+ if(route.startsWith('/read/')){
+  assert.equal(await page.locator('meta[name="tor-flow-page"]').count(),0,'private reader is not a compact surface');
+  return;
+ }
+ const surface=route==='/'?'home':route.startsWith('/books/')?'book_detail':'reader_end';
+ const marker=page.locator('meta[name="tor-flow-page"]');
+ assert.equal(await marker.count(),1,'missing signed compact marker on '+route);
+ const nodes=page.locator('[data-flow-proof]');
+ const count=await nodes.count();
+ assert.equal(await marker.getAttribute('data-cards'),String(count));
+ const raw=await card.getAttribute('data-flow-index');
+ assert.match(raw,/^(0|[1-9][0-9]{0,2})$/);
+ const ordinal=Number(raw);
+ assert.ok(ordinal<count);
+ const hash=token=>{
+  assert.match(token,/^[A-Za-z0-9_-]{43}$/);
+  return createHash('sha256').update(Buffer.from(token,'base64url')).digest('hex');
+ };
+ const compact=hash(await marker.getAttribute('content')), legacy=hash(proof);
+ const byte=ordinal>>>3,bit=1<<(ordinal&7);
+ const linkage="FROM flow_engine_shadow_links l JOIN flow_engine_pages p ON p.digest=l.page WHERE l.page=decode('"+compact+"','hex') AND l.legacy_digest=decode('"+legacy+"','hex') AND l.ordinal="+ordinal+" AND l.campaign_id="+campaign+" AND l.surface='"+surface+"'";
+ const slot=sql("SELECT l.slot "+linkage);
+ assert.ok(['home_featured','home_promo_strip','book_detail_related','chapter_end_free'].includes(slot));
+ await poll(()=>assert.equal(sql("SELECT ((get_byte(p.rendered,"+byte+")&"+bit+")<>0 AND (get_byte(p.viewed,"+byte+")&"+bit+")<>0)::int "+linkage+" AND p.opportunities_applied AND p.pending_count=0"),'1','matched compact card was not projected'));
+ compactSlots.add(slot);
 }
 async function observedCard(page,card,campaign,before,response,events){
  // F proofs are minted by the server only while its collector lease
@@ -129,6 +169,7 @@ async function observedCard(page,card,campaign,before,response,events){
    assert.ok(sums(campaign)[2]>before,'This navigation did not increase its campaign view aggregate');
   });
   assert.deepEqual(await violations(),[],`CSP violations on ${page.url()}`);
+  if(expectCompact)await compactCard(page,card,campaign,proof);
  }catch(error){
   const callbacks=events.filter(event=>event.proof===proof).map(({kind,status})=>({kind,status}));
   const csp=(await currentResponse.allHeaders())['content-security-policy'];
@@ -143,12 +184,16 @@ async function observedCard(page,card,campaign,before,response,events){
   const admin=await browser.newContext({javaScriptEnabled:false,viewport:{width:1440,height:900}});const page=await admin.newPage();
   await page.goto(base+'/register');
   const email=`editorial-browser-${stamp}@example.invalid`;
-  await page.getByLabel('Электронная почта').fill(email);await page.getByLabel('Пароль (12–128 символов)').fill('EditorialBrowserPassword2026');
+  await page.getByLabel('Электронная почта').fill(email);await page.getByLabel('Пароль (8–128 символов)').fill('EditorialBrowserPassword2026');
+    await page.getByLabel('Повторите пароль', { exact: true }).fill(await page.getByLabel('Пароль (8–128 символов)', { exact: true }).inputValue());
   await page.getByRole('button',{name:'Создать учётную запись'}).click();await page.waitForURL('**/me');
   actor=id(`SELECT id FROM users WHERE email_normalized='${email}'`);
   await privateResponse(await page.goto(base+PAGE),403);
   sql(`INSERT INTO account_roles(user_id,role) VALUES(${actor},'administrator')`);
-  await page.goto(base+'/me');await page.getByRole('link',{name:'Редакционное продвижение',exact:true}).click();await privateResponse(await page.goto(base+PAGE));
+  await page.goto(base+'/me');
+  await privateResponse(await require('./admin_workspace_browser_helpers.cjs').openAdminSectionFromAccount(page, base, {
+   groupTitle:'Продвижение', linkTitle:'Редакционное продвижение', route:PAGE,
+  }));
   await homePolicyVisual(browser,await admin.storageState());
   promoted=id(`INSERT INTO books(source_identity,target_language,title,visibility,access_level) VALUES('ci:editorial-browser:${stamp}:p','ru','Editorial <script>safe</script>','public','basic') RETURNING id`);
   host=id(`INSERT INTO books(source_identity,target_language,title,visibility,access_level) VALUES('ci:editorial-browser:${stamp}:h','ru','Editorial host','public','basic') RETURNING id`);
@@ -207,7 +252,7 @@ async function observedCard(page,card,campaign,before,response,events){
   for(const width of [390,1440]){
    const visual=await browser.newContext({viewport:{width,height:900},storageState:await admin.storageState()});await watchSecurity(visual);const vp=await visual.newPage();const privateEvents=observationResponses(vp);
    await privateResponse(await vp.goto(base+PAGE));assert.equal(await vp.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
-   await vp.screenshot({path:path.join(shots,`editorial-admin-${width}.png`),fullPage:true,animations:'disabled'});
+   await captureManualReview(vp, process.env.TOR_EDITORIAL_SHOTS || '/tmp/editorial-shots', `editorial-admin-${width}.png`, {fullPage:true,animations:'disabled'});
     assert.equal(await vp.locator('.admin-shell__nav [aria-current]').getAttribute('href'),PAGE);
    const privateBefore=expectObservations?sums(campaigns[2])[2]:0;
    await vp.bringToFront();const privatePageResponse=await vp.goto(base+`/read/${chapter}`);assert.equal(privatePageResponse.status(),200);
@@ -218,7 +263,7 @@ async function observedCard(page,card,campaign,before,response,events){
    assert.match(await vp.locator('.reader-private__content').innerText(),/EDITORIAL FREE CHAPTER TEXT/);
    assert.equal(await vp.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
    if(expectObservations)await observedCard(vp,privateCard,campaigns[2],privateBefore,privatePageResponse,privateEvents);
-   await privateCard.screenshot({path:path.join(shots,`editorial-free-account-${width}.png`)});
+   assert.ok(await privateCard.isVisible(),'component must be visible');
    await visual.close();await publicPage.bringToFront();await publicPage.setViewportSize({width,height:900});
    for(const [route,campaign] of slots){
     const before=expectObservations?sums(campaign)[2]:0;
@@ -231,7 +276,7 @@ async function observedCard(page,card,campaign,before,response,events){
      assert.equal(await publicPage.evaluate(()=>Boolean(document.getElementById('chapter-text').compareDocumentPosition(document.querySelector('.editorial-promotion'))&Node.DOCUMENT_POSITION_FOLLOWING)),true);
     }
     if(expectObservations)await observedCard(publicPage,card,campaign,before,publicResponse,publicEvents);
-    await card.screenshot({path:path.join(shots,`editorial-${campaign}-${width}.png`)});
+    assert.ok(await card.isVisible(),'component must be visible');
    }
   }
   // UI-05: verify moving the actual observed node retains its proof and URL.
@@ -386,10 +431,10 @@ async function observedCard(page,card,campaign,before,response,events){
       await first.scrollIntoViewIfNeeded();
       await observedCard(publicPage,first,stripCampaign,beforeView,response,publicEvents);
     }
-    await strip.screenshot({path:path.join(shots,`editorial-home-strip-${width}.png`)});
+    assert.ok(await strip.isVisible(),'component must be visible');
     for(const colorScheme of ['light','dark']){
       await publicPage.emulateMedia({colorScheme});
-      await publicPage.screenshot({path:path.join(shots,`home-unified-${width}-${colorScheme}.png`),fullPage:true,animations:'disabled'});
+      assert.ok(await publicPage.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'home must fit viewport in each theme');
     }
     await publicPage.emulateMedia({colorScheme:'light'});
   }
@@ -414,6 +459,10 @@ async function observedCard(page,card,campaign,before,response,events){
   sql(`UPDATE account_roles SET is_active=false WHERE user_id=${actor} AND role='administrator'`);await privateResponse(await page.goto(base+PAGE),403);
   assert.equal(sql('SELECT (SELECT count(*) FROM reader_wallet_entries)||\'|\'||(SELECT count(*) FROM reader_chapter_completions)||\'|\'||(SELECT count(*) FROM rec_subjects)'),baseline);
   assert.ok((await guest.cookies()).length===0);assert.ok((await admin.cookies()).every(c=>['tor-dev-session','tor-dev-csrf'].includes(c.name)));
+  if(expectCompact){
+   assert.deepEqual([...compactSlots].sort(),['book_detail_related','chapter_end_free','home_featured','home_promo_strip']);
+   console.log('FLOW_ENGINE_PUBLIC_SURFACES_OK: real home, book detail, free reader, all four editorial slots; private reader excluded');
+  }
   await guest.close();await admin.close();
   console.log(`PASS editorial native no-JS create/activate/pause/update/end; four real slots;390/1440;live safety;shared observations=${expectObservations}`);
  } finally {

@@ -70,22 +70,22 @@ fn show_page(
         };
         let form = if data.editable && !book.restricted_elsewhere {
             format!(
-                r#"<form method="post" action="/me/layers/{layer}/sales">
+                r#"<form class="ui-form-field" method="post" action="/me/layers/{layer}/sales">
                     <input type="hidden" name="csrf_token" value="{csrf}">
                     <input type="hidden" name="book_id" value="{id}">
                     <input type="hidden" name="expected_version_id" value="{version}">
                     <input type="hidden" name="expected_revision" value="{revision}">
                     <label for="sales-mode-{id}">Условия новых покупок</label>
-                    <select id="sales-mode-{id}" name="mode" required>
+                    <select class="ui-select" id="sales-mode-{id}" name="mode" required>
                         <option value="" selected disabled>Выберите новый режим</option>
                         <option value="direct">Обычная продажа</option>
                         <option value="early_days">Только пакет — N дней после регистрации каждой главы</option>
                         <option value="package_only">Только пакет — постоянно</option>
                     </select>
                     <label for="sales-days-{id}">Дней от регистрации главы (1–365; только для режима N дней)</label>
-                    <input type="number" id="sales-days-{id}" name="days" min="1" max="365" step="1" value="{days}" required>
-                    <label><input type="checkbox" name="confirm" value="yes" required>
-                        Подтверждаю изменение новых продаж. Оплаченные права читателей сохраняются.
+                    <input class="ui-input" type="number" id="sales-days-{id}" name="days" min="1" max="365" step="1" value="{days}" required>
+                    <label class="ui-check-row"><input type="checkbox" name="confirm" value="yes" required>
+                        <span>Подтверждаю изменение новых продаж. Оплаченные права читателей сохраняются.</span>
                     </label>
                     <button class="ui-button ui-button--primary" type="submit">
                         Сохранить режим для книги
@@ -109,7 +109,7 @@ fn show_page(
         .expect("format package paid sales");
     }
     if list.is_empty() {
-        list.push_str("<p>В пакете пока нет книг. Сначала добавьте книги в редакторе состава.</p>");
+        list.push_str(r#"<div class="ui-empty-state"><p class="ui-empty-state__title">В пакете пока нет книг.</p><p class="ui-empty-state__text">Сначала добавьте книги в редакторе состава.</p></div>"#);
     }
     let notice = if updated {
         r#"<p class="ui-alert ui-alert--success" role="status">Режим новых продаж сохранён.</p>"#
@@ -122,9 +122,10 @@ fn show_page(
         "<p>Пакет скрыт или не имеет опубликованной цены. Изменять режимы нельзя.</p>"
     };
     let content = format!(
-        r#"<section class="me-page author-workspace"><div class="container">
-            <p><a href="/me/layers/{layer}/books">К составу пакета</a></p>
-            <h1>Ранний и эксклюзивный доступ</h1>
+        r#"<header class="ui-page-header ui-page-header--stackable">
+            <div class="ui-page-header__content"><h1 class="ui-page-header__title">Ранний и эксклюзивный доступ</h1></div>
+            <a class="ui-button ui-button--ghost" href="/me/layers/{layer}/books">К составу пакета</a>
+            </header><div class="book-section-card">
             <p>Режим касается <strong>только новых покупок платных глав</strong>.
                Бесплатные главы, все ранее оплаченные редакции и действующие права
                по пакетам остаются доступными по прежним правилам.</p>
@@ -135,13 +136,17 @@ fn show_page(
             <p>Пока выбран режим «только пакет», книгу нельзя включать в другой пакет.
                Если пакет скрыть либо исключить из него книгу, ограничение снимается
                для новых прямых покупок.</p>
-            {notice}{disabled}{list}
-          </div></section>"#,
+            </div>{notice}{disabled}{list}"#,
     );
     pages::private_account_layout(
         "Управление продажами книг пакета",
         "Настройка раннего и эксклюзивного доступа к платным главам",
-        &content,
+        &pages::account_workspace(
+            "/me/layers",
+            csrf,
+            "author-workspace author-editor",
+            &content,
+        ),
     )
 }
 
@@ -254,5 +259,8 @@ mod tests {
         assert!(html.contains("name=\"expected_revision\" value=\"2\""));
         assert!(html.contains("name=\"csrf_token\" value=\"safe-token\""));
         assert!(html.contains("только новых покупок платных глав"));
+        assert!(html.contains(r#"class="ui-check-row""#));
+        assert!(html.contains(r#"name="confirm" value="yes" required"#));
+        assert!(html.contains(r#"href="/me/layers/12/books""#));
     }
 }

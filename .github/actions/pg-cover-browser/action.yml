@@ -118,3 +118,19 @@ runs:
         code=$(curl --silent --output /dev/null --write-out '%{http_code}' \
           http://127.0.0.1:9000/tor-private-cover-ci/staging/covers/variants/provider-card.webp)
         test "$code" = 403
+        # Separate process: preserve the established owner/account scenario flags.
+        kill "$server"
+        wait "$server" || true
+        TOR_FLOW_VISITS_ENABLED=1 TOR_READING_RETURNS_ENABLED=1 TOR_BOOK_READING_RETURNS_ENABLED=1 \
+          TOR_RECOMMENDATIONS_ENABLED=1 TOR_REC_ATTRIBUTION_ENABLED=1 TOR_ORGANIC_ATTRIBUTION_ENABLED=1 \
+          ./target/debug/tor-web > "$RUNNER_TEMP/cover-web-rich-home.log" 2>&1 &
+        server=$!
+        ready=0
+        for i in $(seq 1 60); do
+          if curl -fsS http://127.0.0.1:3098/readyz >/dev/null; then ready=1; break; fi
+          kill -0 "$server"
+          sleep 1
+        done
+        if [ "$ready" != 1 ]; then cat "$RUNNER_TEMP/cover-web-rich-home.log"; exit 1; fi
+        grep -Fq 'TOR private cover worker enabled' "$RUNNER_TEMP/cover-web-rich-home.log"
+        node tools/client_perf_rich_home.cjs

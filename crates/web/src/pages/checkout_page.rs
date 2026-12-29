@@ -10,27 +10,28 @@ pub fn chapter_purchase_form(
 ) -> Html<String> {
     let book = escape_html(&offer.book_title);
     let chapter = escape_html(&offer.chapter_title);
-    let price = format!("{},{:02}", offer.price_minor / 100, offer.price_minor % 100);
+    let price = crate::pc_amount::amount(offer.price_minor);
     let body = format!(
         r#"<section class="section auth-section">
   <div class="container">
     <div class="auth-card reader-access-page">
       <p class="eyebrow">Подтверждение покупки</p>
       <h1>Купить главу</h1>
-      <p><strong>{book}</strong> · Глава {chapter_no}. {chapter}</p>
-      <p class="purchase-amount">К списанию из внутреннего кошелька: <strong>{price} ₽</strong></p>
-      <p>Покупка закрепляет указанную редакцию; последующая правка автором её не заменяет.</p>
+      <p class="purchase-book"><strong>{book}</strong><br>Глава {chapter_no}. {chapter}</p>
+      <p class="purchase-amount"><span>К списанию из кошелька</span> <strong class="purchase-price">{price} PC</strong></p>
+      <p>Вы приобретаете текущую редакцию главы. Она останется у вас после правок автора.</p>
       <form method="post" action="/me/chapters/{id}/buy">
         <input type="hidden" name="expected_version_id" value="{version}">
         <input type="hidden" name="expected_price_minor" value="{minor}">
         <input type="hidden" name="command_key" value="{key}">
         <input type="hidden" name="csrf_token" value="{csrf}">
-        <button class="button" type="submit">Подтвердить покупку за {price} ₽</button>
+        <div class="purchase-actions">
+          <button class="button" type="submit"><span>Подтвердить покупку за <span class="purchase-price">{price} PC</span></span></button>
+          <a class="button button--quiet" href="/reader/{id}">Отмена</a>
+        </div>
       </form>
-      <p>Покупка будет выполнена только при достаточном балансе. Внешние платежи здесь не принимаются.</p>
-      <p>Если после подтверждения пропадёт связь, не оплачивайте повторно вслепую: сначала проверьте раздел «Мои покупки».</p>
-      <p><a href="/books/{book_id}#chapters">Вернуться к книге</a> ·
-         <a href="/me/purchases">Мои покупки</a></p>
+      <p class="purchase-note">Оплата только с внутреннего кошелька. Если связь прервётся, перед повторной оплатой проверьте раздел <a href="/me/purchases">Мои приобретения</a>.</p>
+      <a href="/books/{book_id}#chapters">Вернуться к книге</a>
     </div>
   </div>
 </section>"#,
@@ -59,8 +60,8 @@ pub fn chapter_purchase_problem(chapter_id: i64, message: &str) -> Html<String> 
   <div class="container"><div class="auth-card reader-access-page">
     <h1>Не удалось подтвердить покупку</h1>
     <p role="alert">{message}</p>
-    <p>Если соединение прервалось после подтверждения, покупка могла сохраниться. Сначала проверьте «Мои покупки» и только затем создавайте новую попытку.</p>
-    <a class="button" href="/me/purchases">Проверить мои покупки</a>
+    <p>Если соединение прервалось после подтверждения, покупка могла сохраниться. Перед повторной оплатой проверьте раздел «Мои приобретения».</p>
+    <a class="button" href="/me/purchases">Проверить приобретения</a>
     <a href="/me/chapters/{chapter_id}/buy">Открыть предложение заново</a>
   </div></div>
 </section>"#,
@@ -100,7 +101,7 @@ pub fn package_only_notice(
              <h1>Доступно через пакет</h1><p>{deadline}</p>
              <p>Пакет: <strong>{title}</strong>. Проверьте состав, срок действия и цену до оплаты.</p>
              <a class=\"button\" href=\"/layers/{}\">Посмотреть пакет</a>
-             <p><a href=\"/books/{book_id}#chapters\">Вернуться к книге</a> · <a href=\"/me/purchases\">Мои покупки</a></p>
+             <p><a href=\"/books/{book_id}#chapters\">Вернуться к книге</a> · <a href=\"/me/purchases\">Мои приобретения</a></p>
              </div></div></section>",
             layer_id
         ),
@@ -115,7 +116,7 @@ mod package_notice_tests {
     fn s034_unconfirmed_purchase_never_claims_funds_were_not_debited() {
         let html = chapter_purchase_problem(17, "Покупка временно недоступна.").0;
         assert!(html.contains("Не удалось подтвердить покупку"));
-        assert!(html.contains("Проверить мои покупки"));
+        assert!(html.contains("Проверить приобретения"));
         assert!(html.contains("href=\"/me/purchases\""));
         assert!(html.contains("href=\"/me/chapters/17/buy\""));
         assert!(!html.contains("Средства не списаны"));

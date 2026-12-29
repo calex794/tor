@@ -15,9 +15,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 INVENTORY = Path("docs/contracts/ril-route-guards-v1.json")
 METHODS = r"get|post|put|patch|delete|head|options|trace"
-POLICIES = {"admin_system_mail", "postbox_relay", "admin_editorial", "observation", "recovery", "public", "deny", "entry", "csrf_only", "session", "scoped", "owner", "token", "operator", "administrator", "admin_reader", "admin_mail", "admin_refund", "admin_refund_prepare", "admin_refund_approve", "admin_refund_reject", "admin_payout", "admin_share_reports", "admin_book_reports", "admin_comment_appeals", "admin_paid_comment_reports", "admin_paid_comment_appeals", "admin_free_comment_reports", "admin_free_comment_appeals", "support_requester", "support_admin", "admin_outbox_retry", "admin_g09", "admin_surprises", "admin_s3_connection", "admin_session_management", "admin_traffic_readonly"}
+POLICIES = {"admin_book_creation", "admin_system_mail", "postbox_relay", "admin_editorial", "observation", "recovery", "public", "deny", "entry", "csrf_only", "session", "scoped", "owner", "token", "operator", "administrator", "admin_reader", "admin_mail", "admin_refund", "admin_refund_prepare", "admin_refund_approve", "admin_refund_reject", "admin_payout", "admin_share_reports", "admin_book_reports", "admin_comment_appeals", "admin_paid_comment_reports", "admin_paid_comment_appeals", "admin_free_comment_reports", "admin_free_comment_appeals", "support_requester", "support_admin", "admin_outbox_retry", "admin_g09", "admin_surprises", "admin_s3_connection", "admin_session_management", "admin_traffic_readonly", "admin_seo_rollout"}
 WRITES = {"POST", "PUT", "PATCH", "DELETE"}
-PROTECTED = {"admin_editorial", "session", "scoped", "owner", "administrator", "admin_reader", "admin_mail", "admin_refund", "admin_refund_prepare", "admin_refund_approve", "admin_refund_reject", "admin_payout", "admin_share_reports", "admin_book_reports", "admin_comment_appeals", "admin_paid_comment_reports", "admin_paid_comment_appeals", "admin_free_comment_reports", "admin_free_comment_appeals", "support_admin", "admin_outbox_retry", "admin_g09", "admin_surprises", "admin_s3_connection", "admin_session_management", "admin_traffic_readonly"}
+PROTECTED = {"admin_book_creation", "admin_editorial", "session", "scoped", "owner", "administrator", "admin_reader", "admin_mail", "admin_refund", "admin_refund_prepare", "admin_refund_approve", "admin_refund_reject", "admin_payout", "admin_share_reports", "admin_book_reports", "admin_comment_appeals", "admin_paid_comment_reports", "admin_paid_comment_appeals", "admin_free_comment_reports", "admin_free_comment_appeals", "support_admin", "admin_outbox_retry", "admin_g09", "admin_surprises", "admin_s3_connection", "admin_session_management", "admin_traffic_readonly", "admin_seo_rollout"}
 ADMIN_MAIL_HANDLERS = {
     ("GET", "/odmen/mail", "admin_mail::index"): "users",
     ("GET", "/odmen/mail/users/{user_id}", "admin_mail::user"): "mailbox",
@@ -77,7 +77,7 @@ SCOPE_CALLS = {
     "saved_place", "saved_state", "save_position", "add_book", "remove_book",
     "pinned_free_chapter", "pinned_free_chapters", "saved_archive_chapters", "saved_archive_toc_window", "purchased_only_books",
     "purchased_s3_completion_state", "complete_purchased_s3",
-    "set_ril_behavior_consent", "readable_purchases", "mixed_book_toc_window",
+    "set_ril_behavior_consent", "readable_purchases", "confirm_edition", "mixed_book_toc_window",
     "mixed_book_toc_window_at_revision", "layer_toc_window", "layer_toc_window_at_revision",
     # D-05: this helper checks the historical paid term and exact frozen
     # FREE edition. The grant invokes it before and after S3 signing.
@@ -888,6 +888,99 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
     if mail_findings is not None:
         return mail_findings
     evidence = _with_known_helpers(body, functions)
+    # Follow the exact report delegates, not arbitrary helpers with similar names.
+    flow_route = (entry["method"], entry["template"], entry["source"], entry["handler"])
+    book_report_route = flow_route in {
+        ("GET", "/books/{id}/stats", "crates/web/src/auth.rs", "book_stats_http::page"),
+        ("GET", "/books/{id}/stats/export.csv", "crates/web/src/auth.rs", "book_stats_http::export"),
+        ("GET", "/books/{id}/stats/reading", "crates/web/src/auth.rs", "book_reading_stats::page"),
+    }
+    if book_report_route:
+        reading = entry["handler"] == "book_reading_stats::page"
+        participant = functions.get("participant", "")
+        if reading:
+            try:
+                child = (root / "crates/web/src/auth/book_reading_stats.rs").read_text(encoding="utf-8")
+                if ("book_stats_http::participant" in _strip_comments(child)
+                        and "participant" not in functions):
+                    participant = _functions(
+                        (root / "crates/web/src/auth/book_stats_http.rs").read_text(encoding="utf-8")
+                    ).get("participant", "")
+            except OSError:
+                participant = ""
+        guard = all(marker in participant for marker in (
+            "match session_user(state, headers).await",
+            "Ok(Some(actor)) => actor",
+            'Ok(None) => return Err(Box::new(private_response(Redirect::to("/login"), &[])))',
+            ".active_role(actor, id)", "if member.is_none()",
+            "return Err(Box::new(deny(StatusCode::NOT_FOUND)))",
+            "Ok(actor)",
+        ))
+        work = body if reading else functions.get("load", "")
+        read = ".book_reading_report(actor, &digest, id, days, after)" if reading else ".report(id, after)"
+        before = "participant(&state, &headers, id)" if reading else "participant(state, headers, id).await?"
+        delegated = reading or (
+            "match load(&state, &headers, id, &query).await" in body
+            and "Err(response) => return *response" in body
+        )
+        ordered = (
+            read in work and before in work and work.count(before) == 2
+            and work.index(before) < work.index(read) < work.rindex(before)
+            and "crate::flow_navigation::admit()" in work
+            and "Duration::from_millis(950)" in work
+        )
+        checked = (
+            "Ok(Ok(actor)) => actor" in work and "Ok(Ok(current)) if current == actor" in work
+            and "Ok(Err(response)) => return *response" in work
+            and "Ok(Ok(_)) => return deny(StatusCode::NOT_FOUND)" in work
+        ) if reading else (
+            "let actor = participant(state, headers, id).await?" in work
+            and "if participant(state, headers, id).await? != actor" in work
+            and "return Err(Box::new(deny(StatusCode::NOT_FOUND)))" in work
+        )
+        if entry["policy"] != "scoped" or not (guard and delegated and ordered and checked):
+            errors.append(f"{label}: book analytics must prove live participant before and after bounded reading")
+        else:
+            evidence += "\n" + participant
+    continuation_owner_delegate = (
+        flow_route == ("GET", "/me/stats/continuations", "crates/web/src/auth.rs", "continuation_stats::owner")
+        and all(marker in functions.get("owner_actor", "") for marker in (
+            "crate::flow_navigation::admit_auth()", ".ok_or(StatusCode::SERVICE_UNAVAILABLE)?",
+            "super::session_user(state, headers).await",
+        ))
+        and all(marker in body for marker in (
+            "match timeout_at(work, owner_actor(&state, &headers)).await",
+            "Ok(Ok(Some(actor))) => actor",
+            'Ok(Ok(None)) => return private_response(Redirect::to("/login"), &[])',
+            ".stats_report(Some(actor), cursor)",
+            "match timeout_at(deadline, owner_actor(&state, &headers)).await",
+            "Ok(Ok(Some(current))) if current == actor => {}",
+            "Ok(Ok(_)) => return deny(StatusCode::UNAUTHORIZED)",
+            "crate::flow_navigation::admit()", "Duration::from_millis(950)",
+        ))
+        and body.index("owner_actor(&state, &headers)") < body.index(".stats_report(Some(actor), cursor)") < body.rindex("owner_actor(&state, &headers)")
+    )
+    continuation_admin_delegate = (
+        flow_route == ("GET", "/odmen/audience/continuations", "crates/web/src/auth.rs", "continuation_stats::administrator")
+        and all(marker in functions.get("admin_actor", "") for marker in (
+            ".session_token(headers)", "StatusCode::UNAUTHORIZED",
+            "crate::flow_navigation::admit_auth()", ".session_actor(&session_token_digest(&token))",
+            "if !verified.administrator", "return Err(StatusCode::FORBIDDEN)", "Ok(())",
+        ))
+        and all(marker in body for marker in (
+            "match timeout_at(work, admin_actor(&state, &headers)).await",
+            ".stats_report(None, cursor)",
+            "match timeout_at(deadline, admin_actor(&state, &headers)).await",
+            "crate::flow_navigation::admit()", "Duration::from_millis(950)",
+        ))
+        and body.count("Ok(Err(status)) => return deny(status)") == 2
+        and body.count("Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE)") >= 2
+        and body.index("admin_actor(&state, &headers)") < body.index(".stats_report(None, cursor)") < body.rindex("admin_actor(&state, &headers)")
+    )
+    if continuation_owner_delegate:
+        evidence += "\n" + functions["owner_actor"]
+    if continuation_admin_delegate:
+        evidence += "\n" + functions["admin_actor"]
     if _layer_asset_binding(entry) and entry.get("policy") != "scoped":
         errors.append(f"{label}: archived Layer image must remain actor-scoped")
     if _paid_grant_auth_binding(entry):
@@ -915,17 +1008,27 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
             "Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE)",
             "if !verified.administrator",
             "return deny(StatusCode::NOT_FOUND)",
-            "let mut response = private_response(body(pending_covers), &[])",
+            "let mut response = private_response(body(counts), &[])",
             "covers.pending_count(&digest)",
+            ".moderation_registration_pending_count(&digest)",
+            ".moderation_pending_deletion_count(&digest)",
             "Ok(Some(actor)) if actor.administrator => {}",
             '"x-robots-tag"',
             "noindex, nofollow",
         ))
         and body.index("session_actor(&digest)") < body.index("if !verified.administrator")
-        < body.index("covers.pending_count(&digest)")
-        < body.rindex("session_actor(&digest)")
+        < min(body.index(token) for token in (
+            "covers.pending_count(&digest)",
+            ".moderation_registration_pending_count(&digest)",
+            ".moderation_pending_deletion_count(&digest)",
+        ))
+        and max(body.index(token) for token in (
+            "covers.pending_count(&digest)",
+            ".moderation_registration_pending_count(&digest)",
+            ".moderation_pending_deletion_count(&digest)",
+        )) < body.rindex("session_actor(&digest)")
         < body.index("Ok(Some(actor)) if actor.administrator => {}")
-        < body.index("private_response(body(pending_covers), &[])")
+        < body.index("private_response(body(counts), &[])")
     )
     contextual = (entry["source"] == "crates/web/src/recommendation_http/mod.rs"
                   and entry["handler"] in {"admin::contextual::page", "admin::contextual::status",
@@ -1010,7 +1113,13 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
         and (entry["method"], entry["template"], entry["handler"])
             == ("GET", "/odmen/audience/pages", "public_pages::page")
     )
+    audience_commerce = (
+        entry["source"] == "crates/web/src/auth/audience_http.rs"
+        and (entry["method"], entry["template"], entry["handler"])
+            == ("GET", "/odmen/audience/commerce", "commerce::page")
+    )
     audience_child = (
+        "commerce" if audience_commerce else
         "books" if audience_books else "groups" if audience_groups
         else "returns" if audience_returns else "visits" if audience_visits
         else "funnel" if audience_funnel else "canonical" if audience_canonical
@@ -1167,13 +1276,18 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
                     "timeout_at(deadline, guard.campaign_book(campaign))",
                     "timeout_at(deadline, query)")
         owner_reads = (
-            r"\bstate\s*\.\s*store\s*\.\s*report_campaign_book\(&filter,\s*book\)",
-            r"\bstate\s*\.\s*store\s*\.\s*report\(&filter\)",
-            r"\bstate\s*\.\s*store\s*\.\s*report_campaign_book_closed_with_health\(&filter,\s*book\)",
-            r"\bstate\s*\.\s*store\s*\.\s*report_closed_with_health\(&filter\)",
+            r"\bstore\s*\.\s*report_campaign_book\(&filter,\s*book\)",
+            r"\bstore\s*\.\s*report\(&filter\)",
+            r"\bstore\s*\.\s*report_campaign_book_closed_with_health\(&filter,\s*book\)",
+            r"\bstore\s*\.\s*report_closed_with_health\(&filter\)",
+            r"\bstore\s*\.\s*report_campaign_book_closed\(&filter,\s*book\)",
+            r"\bstore\s*\.\s*report_closed\(&filter\)",
         )
         bounded_owner_reads = (
             all(re.search(pattern, body) for pattern in owner_reads)
+            and re.search(r'let store = state\s*\.\s*store\s*\.clone\(\)\s*\.with_compact_reads\(dataset == Some\("compact"\)\);', body)
+            and "selection.dataset(state.compact_only)" in body
+            and "state.compact_only && dataset == Some(\"legacy\")" in body
             and "match (window, campaign_book)" in body
             and "(ReportWindow::Closed, Some(book))" in body
             and "(ReportWindow::Closed, None)" in body
@@ -1404,6 +1518,7 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
         and admin_key in {
             ("GET", "/odmen/audience", "page"),
             ("GET", "/odmen/audience/books", "books::page"),
+            ("GET", "/odmen/audience/commerce", "commerce::page"),
             ("GET", "/odmen/audience/groups", "groups::page"),
             ("GET", "/odmen/audience/returns", "returns::page"),
             ("GET", "/odmen/audience/visits", "visits::page"),
@@ -1492,6 +1607,47 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
         if not (audited_s3_connection and auth_guard and store_guard and connect_guard):
             errors.append(f"{label}: S3 connection missing live role, CSRF, password proof, fixed provider, or encrypted persistence")
     # AUTH-04b: only the exact reviewed administrative session routes.
+    creation_permission_route = (
+        entry["source"] == "crates/web/src/auth/admin_entry/users.rs"
+        and admin_key in {
+            ("GET", "/odmen/users", "page"),
+            ("POST", "/odmen/users", "save"),
+        }
+    )
+    audited_book_creation = creation_permission_route and policy == "admin_book_creation"
+    if creation_permission_route and not audited_book_creation:
+        errors.append(f"{label}: account creation permission policy downgraded")
+    if policy == "admin_book_creation":
+        administrator_guard = functions.get("administrator", "")
+        repository = functions.get("__book_creation_permission_repo", "")
+        evidence += "\n" + administrator_guard
+        guarded = (
+            "match administrator(&state, &headers).await" in body
+            and "Err(status) => return deny(status)" in body
+            and all(marker in administrator_guard for marker in (
+                "session_token(headers)", "session_token_digest(&token)",
+                "session_actor(&digest)", "!verified.administrator",
+                "StatusCode::UNAUTHORIZED", "StatusCode::FORBIDDEN",
+            ))
+        )
+        operation = (
+            ".search_book_creation_accounts(&digest, q)" if entry["method"] == "GET"
+            else ".set_book_creation_permission(&digest, form.user_id, form.expected, enabled)"
+        )
+        write_guard = entry["method"] == "GET" or all(marker in body for marker in (
+            "state.cookies.same_origin(&headers)", "state.cookies.valid_csrf(&headers, &form.csrf_token)",
+        ))
+        store_guard = all(marker in repository for marker in (
+            "pg_advisory_xact_lock(18001,1)", "role='administrator' AND is_active FOR SHARE",
+            "account_state='active' FOR SHARE", "expires_at>clock_timestamp() FOR SHARE",
+            "SELECT can_create_books FROM users WHERE id=$1 FOR UPDATE",
+            "UPDATE users SET can_create_books=$2 WHERE id=$1",
+            "INSERT INTO account_book_creation_events", "tx.commit().await?",
+        ))
+        if not (creation_permission_route and guarded and write_guard and store_guard
+                and operation in body
+                and body.index("administrator(&state, &headers).await") < body.index(operation)):
+            errors.append(f"{label}: creation permission lacks live administrator, CSRF, or atomic audit")
     admin_session_route = (
         entry["source"] == "crates/web/src/auth/admin_entry/sessions.rs"
         and admin_key in {
@@ -1627,19 +1783,21 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
         and entry["source"] == "crates/web/src/auth.rs"
         and (entry["method"], entry["template"], entry["handler"])
             == ("GET", "/odmen/audience/continuations", "continuation_stats::administrator")
-        and all(marker in body for marker in (
-            "session_token_digest(&token)", "session_actor(",
-            "if !verified.administrator", "StatusCode::FORBIDDEN",
-            "StatusCode::UNAUTHORIZED", ".stats_report(None, cursor)",
+        and (continuation_admin_delegate or (
+            all(marker in body for marker in (
+                "session_token_digest(&token)", "session_actor(",
+                "if !verified.administrator", "StatusCode::FORBIDDEN",
+                "StatusCode::UNAUTHORIZED", ".stats_report(None, cursor)",
+            ))
+            and body.index("if !verified.administrator") < body.index(".stats_report(None, cursor)")
         ))
-        and body.index("if !verified.administrator") < body.index(".stats_report(None, cursor)")
     )
     if entry["template"].startswith(("/odmen", "/internal")) and policy != "deny" and not (
             audited_admin or audited_support or audited_refund or prepared_refund or approved_refund or rejected_refund or audited_payout
             or audited_s049 or audited_s049_book_admin or audited_s049_appeal_admin
             or audited_s049_paid_review or audited_s049_paid_appeal_admin
             or audited_s049_free_review or audited_s049_free_appeal_admin or audited_audience or audited_g09 or audited_surprises or audited_exposure or audited_editorial
-            or audited_ratio_admin or audited_rec_admin_pages or audited_continuation_admin or admin_entry_proof or audited_s3_connection or audited_admin_sessions or audited_traffic):
+            or audited_ratio_admin or audited_rec_admin_pages or audited_continuation_admin or admin_entry_proof or audited_s3_connection or audited_admin_sessions or audited_traffic or audited_book_creation):
         errors.append(f"{label}: admin/internal route requires separately reviewed role policy")
     if policy == "admin_free_comment_appeals":
         repo = _production((ROOT / "crates/social/src/repositories/free_comment_appeals.rs")
@@ -1787,6 +1945,31 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
         )
         if not (audited_g09 and guard and read_only and write_guard):
             errors.append(f"{label}: G-09 admin role, CSRF or bounded read-only scan guard missing")
+    seo_control = entry["source"] == "crates/web/src/auth/admin_seo.rs"
+    if seo_control or policy == "admin_seo_rollout":
+        actions = {
+            ("GET", "/api/v1/odmen/seo-generations", "status"): ".seo_rollout(configured)",
+            ("POST", "/api/v1/odmen/seo-generations/{id}/activate", "activate"): "SeoSwitch::Activate",
+            ("POST", "/api/v1/odmen/seo-generations/{id}/rollback", "rollback"): "SeoSwitch::Rollback",
+        }
+        repo = _production((root / "crates/search/src/repositories/seo_rollout.rs")
+                           .read_text(encoding="utf-8"))
+        if not (seo_control and policy == "admin_seo_rollout" and admin_key in actions
+                and actions[admin_key] in body
+                and all(token in evidence for token in (
+                    "administrator(&state, &headers)", "session_actor(&digest)",
+                    "!actor.administrator", "preparation_generation()", "StatusCode::FORBIDDEN",
+                )) and (entry["method"] == "GET" or (
+                    "write(state, id, headers," in body
+                    and "header::IF_MATCH" in evidence
+                    and ".switch_seo_generation(&digest, configured, id, expected, operation)" in evidence
+                    and all(token in repo for token in (
+                        "FOR SHARE OF s,u,r", "r.role='administrator' AND r.is_active",
+                        "s.revoked_at IS NULL", "u.account_state='active'", "FOR UPDATE",
+                        "revision != expected", "verified_from(", "INSERT INTO seo_chapter_rollout_audit",
+                        "tx.commit()",
+                    ))))):
+            errors.append(f"{label}: S060 requires administrator, reviewed target, CAS and live audit")
     if policy == "admin_outbox_retry":
         # G-07: requeue is authorized by the locked live role in the SAME
         # transaction as event mutation and append-only audit.
@@ -2294,7 +2477,44 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
                 r"\bcharge\s*\(\s*&state\s*,\s*actor\s*,",
         }
         layer_pattern = layer_delegates.get(admin_key)
-        if collection_detail:
+        if admin_key == ("POST", "/layers/{layer_id}/feedback", "feedback_form"):
+            # Feedback is not a payment or a verified-buyer grant. Require
+            # all three mutations to bind the same authenticated session
+            # and prove the reviewed guarded repository, not a policy label.
+            feedback_repo = _strip_comments(_production(
+                (root / "crates/commerce/src/repositories/layer_feedback.rs")
+                .read_text(encoding="utf-8")))
+            compact_body = re.sub(r"\s+", "", body)
+            compact_repo = re.sub(r"\s+", "", feedback_repo)
+            scoped = (
+                entry["source"] == "crates/web/src/auth/layer_storefront.rs"
+                and policy == "scoped"
+                and all(marker in compact_body for marker in (
+                    "session_user(&state,&headers).await",
+                    "state.cookies.session_token(&headers)",
+                    "session_token_digest(&token)",
+                    "PgLayerFeedback::new(state.accounts.pool().clone())",
+                    ".save_rating(actor,&digest,layer.get(),score).await",
+                    ".add_comment(actor,&digest,layer.get(),body,key).await",
+                    ".delete_comment(actor,&digest,layer.get(),comment).await",
+                ))
+                and compact_repo.count("self.guard(actor,digest,layer).await?") == 3
+                and all(marker in feedback_repo for marker in (
+                    "u.id=$1 AND s.token_hash=$2::bytea AND u.account_state='active'",
+                    "s.revoked_at IS NULL AND s.expires_at>now()",
+                    "FOR UPDATE OF u FOR SHARE OF s",
+                    ".bind(actor)",
+                    ".bind(digest.as_slice())",
+                    "l.status='active'",
+                    "b.visibility='public' AND b.visibility_status='active'",
+                    "NOT b.admin_hold AND NOT b.is_deleted",
+                    "user_level_grants",
+                    "g.is_active",
+                    "AND v.id=$3 FOR SHARE OF l",
+                    "AND (author_user_id=$3 OR $3=$4)",
+                ))
+            )
+        elif collection_detail:
             scoped = collection_detail_guarded
         elif _layer_asset_binding(entry):
             reader = functions.get("read", "")
@@ -2461,6 +2681,37 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
                 and "session_token_digest(&token)" in evidence
                 and "session_actor(&digest)" in evidence
             )
+        elif (entry["source"] == "crates/web/src/auth/teams.rs"
+              and entry["handler"] == "publication::save"
+              and entry["template"] == "/me/teams/{id}/publication"):
+            publication_repo = _strip_comments(_production(
+                (root / "crates/books/src/repositories/translation_team_publication.rs")
+                .read_text(encoding="utf-8")))
+            compact_body = re.sub(r"\s+", "", body)
+            compact_repo = re.sub(r"\s+", "", publication_repo)
+            scoped = (
+                policy == "scoped" and entry["method"] == "POST"
+                and all(marker in compact_body for marker in (
+                    "s.cookies.session_token(&headers)",
+                    "session_token_digest(&token)",
+                    "s.accounts.active_session_user(&digest).await",
+                    ".set_team_public(actor,&digest,team_id,public).await",
+                    ".set_book_credit(actor,&digest,team_id,book,public).await",
+                ))
+                and compact_repo.count("self.live_transaction(actor,digest).await?") == 2
+                and all(marker in publication_repo for marker in (
+                    "u.id=$1 AND u.account_state='active' AND s.token_hash=$2::bytea",
+                    "s.revoked_at IS NULL AND s.expires_at>now() FOR SHARE OF u,s",
+                    "WHERE id=$2 AND owner_user_id=$1",
+                    "m.team_id=t.id AND m.user_id=$1",
+                    "WHERE b.id=$2 AND b.owner_user_id=$1",
+                    "m.user_id=$1 AND m.role='owner' AND m.is_active",
+                    "FOR UPDATE OF b",
+                    "WHERE team_id=$2 AND book_id=$3 AND is_active",
+                    ".bind(actor)",
+                    ".bind(digest.as_slice())",
+                ))
+            )
         elif entry["source"] == "crates/web/src/auth/teams.rs":
             # A-04: the verified session actor is bound to one Team service.
             # Check the reviewed service source as well as each HTTP caller:
@@ -2563,6 +2814,62 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
                 and "StatusCode::UNAUTHORIZED" in evidence
             )
         elif (entry["source"] == "crates/web/src/auth.rs"
+              and (entry["method"], entry["template"], entry["handler"]) ==
+              ("POST", "/me/library/{id}/preferences", "library_actions::browser_preferences")):
+            # Personal shelf preferences are not grants or public likes.
+            # Bind the actual session, actor, bookmark, and eligibility predicate.
+            repo = _production((root / "crates/reading/src/repositories/library/shelf.rs")
+                               .read_text(encoding="utf-8"))
+            # Both preference variants delegate to the same guarded UPDATE.
+            # Resolve only these reviewed impl methods, not arbitrary delegates.
+            repo = _strip_comments(repo)
+            method_source = re.sub(
+                r"(?m)^    (?=(?:pub )?async fn (?:set_shelf_preference|set_shelf_favorite|set_shelf_fields)\s*\()",
+                "", repo,
+            )
+            methods = _functions(method_source)
+            preference_write = methods.get("set_shelf_preference", "")
+            favorite_write = methods.get("set_shelf_favorite", "")
+            mutation = methods.get("set_shelf_fields", "")
+            scoped = (
+                policy == "scoped"
+                and _contains_scoped_call(body, {"set_shelf_preference"})
+                and _contains_scoped_call(body, {"set_shelf_favorite"})
+                and all(marker in body for marker in (
+                    "session_user(&state, &headers).await",
+                    "state.cookies.session_token(&headers)",
+                    "session_token_digest(&token)",
+                    ".set_shelf_preference(actor, &digest, book_id, preference)",
+                    ".set_shelf_favorite(actor, &digest, book_id, favorite)",
+                ))
+                and re.search(
+                    r"self\.set_shelf_fields\(\s*user_id,\s*session_digest,\s*book_id,\s*preference,\s*true\s*,?\s*\)\s*\.await",
+                    preference_write,
+                ) is not None
+                and re.search(
+                    r"self\.set_shelf_fields\(\s*user_id,\s*session_digest,\s*book_id,\s*ShelfPreference\s*\{\s*state:\s*None,\s*favorite,\s*\},\s*false\s*,?\s*\)\s*\.await",
+                    favorite_write,
+                ) is not None
+                and all(marker in mutation for marker in (
+                    "UPDATE reader_library_items li",
+                    "SET reading_state=CASE WHEN $6 THEN $4 ELSE li.reading_state END,favorite=$5",
+                    ".bind(preference.state.map(ShelfState::as_str))",
+                    ".bind(preference.favorite)", ".bind(update_state)",
+                    "WHERE li.user_id=$1 AND li.book_id=$2 AND b.id=li.book_id",
+                    "u.id=li.user_id AND u.account_state='active'",
+                    "shelf_eligibility!()",
+                    "sess.user_id=u.id", "sess.token_hash=$3::bytea",
+                    "sess.revoked_at IS NULL", "sess.expires_at>now()",
+                    ".bind(user_id)", ".bind(book_id)", ".bind(session_digest.as_slice())",
+                ))
+                and all(marker in repo for marker in (
+                    "b.visibility_status='active' AND NOT b.admin_hold AND NOT b.is_deleted",
+                    "b.access_level='basic'", "b.access_level='adult' AND u.adult_enabled",
+                    "b.access_level='pro_adult'", "g.user_id=u.id",
+                    "g.level='pro_adult' AND g.is_active",
+                ))
+            )
+        elif (entry["source"] == "crates/web/src/auth.rs"
               and (entry["method"], entry["template"], entry["handler"]) in {
                   ("POST", "/read/{id}/place", "save_place"),
                   ("POST", "/read/{id}/complete", "complete_chapter::complete"),
@@ -2610,6 +2917,21 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
             )
         elif (entry["source"] == "crates/web/src/auth.rs"
               and (entry["method"], entry["template"], entry["handler"], policy)
+              == ("GET", "/me/books", "layer_routes::author_books", "owner")):
+            # Search and pagination must never change the authenticated owner boundary.
+            repo = _production((root / "crates/books/src/repositories/postgres/owned_book_pages.rs")
+                               .read_text(encoding="utf-8"))
+            scoped = (
+                _contains_scoped_call(body, {"list_owned_books_page"})
+                and "session_user(&state, &headers).await" in body
+                and all(marker in repo for marker in (
+                    "WHERE b.owner_user_id=$1 AND NOT b.is_deleted AND NOT b.admin_hold",
+                    ".bind(user_id)", ".bind(search)", ".bind(filter)", ".bind(before)",
+                    "ORDER BY id DESC LIMIT $5",
+                ))
+            )
+        elif (entry["source"] == "crates/web/src/auth.rs"
+              and (entry["method"], entry["template"], entry["handler"], policy)
               == ("POST", "/me/books", "create_book", "owner")):
             # Follow only the create command helper, including the optional template branch.
             source = (root / "crates/web/src/auth/book_registration_http.rs").read_text(encoding="utf-8")
@@ -2619,12 +2941,20 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
             scoped = bool(
                 re.search(r"book_registration_http::submit\(\s*&state,\s*&headers,\s*actor,\s*&form,\s*&request", body)
                 and all(_contains_scoped_call(submit, {operation}) for operation in (
-                    "create_owned_book", "create_owned_book_with_session",
+                    "create_owned_book_with_session",
                     "create_owned_book_with_schedule_template",
+                    "create_owned_book_with_volume_discount",
                     "create_owned_book_with_opening_settings",
                 ))
                 and "session_token_digest(&token)" in submit
+                and not _contains_scoped_call(submit, {"create_owned_book"})
+                and "book_creation_allowed(actor).await" in body
                 and "book_guest_reading::lock_session(&mut tx, session).await? != user_id" in repo
+                and "SELECT can_create_books FROM users" in repo
+                and "WHERE id=$1 AND account_state='active' FOR SHARE" in repo
+                and "role='administrator' AND is_active FOR SHARE" in repo
+                and "if administrator != Some(user_id)" in repo
+                and repo.index("SELECT can_create_books FROM users") < repo.index("INSERT INTO book_create_commands")
                 and "author_delayed_template::select_revision(&mut tx, user_id, revision)" in repo
                 and "paid_opening_settings::insert_creation_settings(&mut tx, user_id, book_id, opening)" in repo
                 and "opening != PaidOpeningWrite::Off" in repo
@@ -2842,14 +3172,14 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
     # RET-R03: these two reports must prove their own live guard and explicit
     # SQL scope. A helper naming convention or merely an inventory policy is
     # never enough to authorize the sitewide read.
-    if continuation_stats_owner and not all(marker in body for marker in (
+    if continuation_stats_owner and not continuation_owner_delegate and not all(marker in body for marker in (
         "match super::session_user(&state, &headers).await",
         "Ok(Some(actor)) => actor",
         "Ok(None) => return private_response(Redirect::to(\"/login\"), &[])",
         ".stats_report(Some(actor), cursor)",
     )):
         errors.append(f"{label}: owner demand statistics must use live actor-scoped report")
-    if continuation_stats_admin and not (
+    if continuation_stats_admin and not continuation_admin_delegate and not (
         all(marker in body for marker in (
             "session_token_digest(&token)",
             "session_actor(",
@@ -2865,6 +3195,7 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
         route_key in {
             ("GET", "/odmen/audience", "page"),
             ("GET", "/odmen/audience/books", "books::page"),
+            ("GET", "/odmen/audience/commerce", "commerce::page"),
             ("GET", "/odmen/audience/groups", "groups::page"),
             ("GET", "/odmen/audience/returns", "returns::page"),
             ("GET", "/odmen/audience/visits", "visits::page"),
@@ -3015,6 +3346,7 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
         audience_read = (
             ".report(days, provider, q.after.as_deref())" if audience_seo and entry["method"] == "GET"
             else ".request_refresh(provider)" if audience_seo and entry["method"] == "POST"
+            else ".report(book, days, None)" if audience_commerce
             else ".report(days, q.before)" if audience_signals
             else ".report(origin.origin())" if audience_pages
             else ".report(days)" if audience_visits or audience_funnel
@@ -3036,6 +3368,21 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
             and body.index("administrator(&state, &headers)") < body.index(audience_read)
         ):
             errors.append(f"{label}: FLOW {audience_child} must reject failed authorization before reading")
+        if audience_commerce and not (
+            body.count("match timeout_at(deadline, administrator(&state, &headers)).await") == 3
+            and body.count("Ok(Err(status)) => return secure(status)") == 3
+            and body.count("Err(_) => return secure(StatusCode::SERVICE_UNAVAILABLE)") == 3
+            and audience_read in body and ".site_report(days)" in body
+            and ".layer_report(days, query.layer_id)" in body
+            and body.index("administrator(&state, &headers)") < body.index(audience_read)
+            < body.index("administrator(&state, &headers)", body.index(audience_read))
+            < body.index(".site_report(days)") < body.index(".layer_report(days, query.layer_id)")
+            < body.rindex("administrator(&state, &headers)")
+            and body.count("crate::flow_navigation::admit()") == 2
+            and "Duration::from_millis(950)" in body
+            and "secure(audience_layout(" in body
+        ):
+            errors.append(f"{label}: FLOW commerce must keep bounded read and fresh administrator checks")
         if (audience_signals or audience_pages) and not (
             "Duration::from_millis(950)" in body
             and "timeout_at(deadline, store.report(" in body
@@ -3329,6 +3676,12 @@ def check(root: Path = ROOT) -> list[str]:
                 _strip_comments(_production(repository.read_text(encoding="utf-8")))
                 if repository.exists() else ""
             )
+        if entry.get("policy") == "admin_book_creation":
+            repository = root / "crates/accounts/src/repositories/book_creation_permission.rs"
+            source_cache[path]["__book_creation_permission_repo"] = (
+                _strip_comments(_production(repository.read_text(encoding="utf-8")))
+                if repository.exists() else ""
+            )
         if entry.get("policy") == "support_requester":
             identity_file = root / "crates/web/src/auth/support_identity.rs"
             source_cache[path]["__support_identity"] = (
@@ -3342,7 +3695,10 @@ def check(root: Path = ROOT) -> list[str]:
                 child = _strip_comments(_production(path.read_text(encoding="utf-8")))
                 parent = _functions((root / entry["source"]).read_text(encoding="utf-8"))
                 imported = re.search(
-                    r"(?m)^use super::\{deny, page, session_user, status, ShareState\};$",
+                    # Presentation helpers are not authorization evidence.
+                    # Both reviewed import forms bind the exact same parent
+                    # session_user; removing the unused page helper is safe.
+                    r"(?m)^use super::\{deny, (?:page, )?session_user, status, ShareState\};$",
                     child,
                 )
                 source_cache[path]["session_user"] = (
@@ -3363,6 +3719,7 @@ def check(root: Path = ROOT) -> list[str]:
                 and (entry.get("method"), entry.get("template"), entry.get("handler"))
                     in {
                         ("GET", "/odmen/audience/books", "books::page"),
+                        ("GET", "/odmen/audience/commerce", "commerce::page"),
                         ("GET", "/odmen/audience/groups", "groups::page"),
                         ("GET", "/odmen/audience/returns", "returns::page"),
                         ("GET", "/odmen/audience/visits", "visits::page"),

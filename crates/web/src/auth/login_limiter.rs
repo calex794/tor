@@ -29,7 +29,7 @@ fn rate_limit_ip(peer: IpAddr, headers: &HeaderMap, trust_nginx: bool) -> Option
     Some(value)
 }
 
-pub(super) fn verified_client_ip(peer: IpAddr, headers: &HeaderMap) -> Option<IpAddr> {
+pub(crate) fn verified_client_ip(peer: IpAddr, headers: &HeaderMap) -> Option<IpAddr> {
     let trust_nginx = std::env::var("TOR_AUTH_TRUST_NGINX_REAL_IP").as_deref() == Ok("1");
     rate_limit_ip(peer, headers, trust_nginx)
 }

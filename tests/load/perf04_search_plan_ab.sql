@@ -14,8 +14,22 @@ PREPARE perf04_ab_public_fts(text, bigint, bigint, text, text, text, text) AS
 SELECT id,title,target_language,author_name,genres,tags,fandoms FROM books
 WHERE visibility='public' AND visibility_status='active' AND access_level='basic' AND lifecycle_status<>'pending_deletion' AND NOT admin_hold AND NOT is_deleted
   AND ($1::text = '' OR
-       (to_tsvector('simple'::regconfig, translate(lower(normalize(title, NFKC)), 'ё', 'е')) || to_tsvector('simple'::regconfig, translate(lower(normalize(author_name, NFKC)), 'ё', 'е')))
-           @@ plainto_tsquery('simple'::regconfig, translate(lower(normalize($1::text, NFKC)), 'ё', 'е')))
+       ((to_tsvector('simple'::regconfig, translate(lower(normalize(title, NFKC)), 'ё', 'е')) ||
+           to_tsvector('simple'::regconfig, translate(lower(normalize(author_name, NFKC)), 'ё', 'е')))
+          @@ CASE WHEN char_length(btrim($1::text)) < 2
+             THEN plainto_tsquery('simple'::regconfig, translate(lower(normalize($1::text, NFKC)), 'ё', 'е'))
+             ELSE COALESCE((
+               SELECT string_agg(quote_literal(lexeme) || ':*', ' & ')
+               FROM unnest(tsvector_to_array(to_tsvector('simple'::regconfig,
+                   translate(lower(normalize($1::text, NFKC)), 'ё', 'е')))) AS terms(lexeme)
+             ), '')::tsquery END
+          OR (
+            $1::text ~ '[[:alnum:]]{3}' AND
+            book_registration_public_title_text(title,original_title,alt_titles)
+              LIKE ('%' || replace(replace(replace(
+                  translate(lower($1::text), 'ё', 'е'), '!', '!!'), '%', '!%'), '_', '!_') || '%')
+              ESCAPE '!'
+          )))
   AND id > $2
   AND ($4::text IS NULL OR target_language = $4)
   AND ($5::text IS NULL OR genres @> ARRAY[$5::text])

@@ -22,7 +22,7 @@ fn render(book_id: i64, book: &ManagedBookSourceLinks, csrf: &str) -> Html<Strin
     let extra1 = book.extra.first().map_or("", String::as_str);
     let extra2 = book.extra.get(1).map_or("", String::as_str);
     let content = format!(
-        r#"<section class="section auth-section"><div class="container"><div class="auth-card author-card">
+        r#"<div class="author-editor__panel">
         <p class="eyebrow">Кабинет автора</p>
         <h1>Ссылки на книгу «{}»</h1>
         <p>Укажите первоисточник на языке автора и, при необходимости, ссылки на перевод или зеркало. Разрешены ссылки с разных сайтов.</p>
@@ -39,7 +39,7 @@ fn render(book_id: i64, book: &ManagedBookSourceLinks, csrf: &str) -> Html<Strin
         <button class="button" type="submit">Сохранить ссылки</button>
         </form>
         <p><a href="/me/books/{book_id}/settings">Все настройки книги</a></p>
-        </div></div></section>"#,
+        </div>"#,
         pages::escape_html(&book.title),
         pages::escape_html(csrf),
         book.revision,
@@ -47,10 +47,15 @@ fn render(book_id: i64, book: &ManagedBookSourceLinks, csrf: &str) -> Html<Strin
         pages::escape_html(extra1),
         pages::escape_html(extra2),
     );
-    pages::layout(
+    pages::private_account_layout(
         "Ссылки книги",
         "Редактирование известных источников книги.",
-        &content,
+        &pages::account_workspace(
+            &format!("/me/books/{book_id}/settings/sources"),
+            csrf,
+            "author-workspace author-editor",
+            &content,
+        ),
     )
 }
 

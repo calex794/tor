@@ -14,13 +14,20 @@ class SearchAnalyticsBoundaries(unittest.TestCase):
             self.assertIn(token,worker)
         self.assertNotIn('TOR_AUTH_ENABLED',worker)
     def test_ingestion_does_not_store_personal_or_financial_rows(self):
-        schema=read('migrations/202611237619_flow_search_analytics.sql')
+        schema=read('migrations/202611237619_flow_search_analytics.sql')+read('migrations/202999219565_flow_seo_topic_pages.sql')
         repo=read('crates/search/src/repositories/seo_analytics/mod.rs')
         for token in ['user_id','session_id','account_id','cookie','wallet','outbox_events','referrer','query_text']:
             self.assertNotIn(token,schema)
         for token in ['FOR UPDATE OF j SKIP LOCKED','epoch','lease_until>clock_timestamp()',"ON CONFLICT(source_id,day)",'request_backfill']:
             self.assertIn(token,repo)
         self.assertIn('READ ONLY',repo)
+        topic_schema=read('migrations/202999219565_flow_seo_topic_pages.sql')
+        self.assertNotIn('SECURITY DEFINER',topic_schema)
+        self.assertIn('REFERENCES flow_seo_daily(source_id,day) ON DELETE CASCADE',topic_schema)
+        insert=read('crates/search/src/repositories/seo_analytics/insert_topics.sql')
+        self.assertIn('JOIN public_catalog_facets',insert)
+        self.assertIn('flow_seo_topic_live',insert)
+        self.assertIn('flow_seo_topic_live',read('crates/search/src/repositories/seo_analytics/pages.sql'))
         self.assertIn('limits(&mut tx, true)',read('crates/search/src/repositories/seo_analytics/report.rs'))
     def test_admin_path_remains_private_and_does_not_contain_sql(self):
         http=read('crates/web/src/auth/audience_http/seo.rs')

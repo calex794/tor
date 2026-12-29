@@ -121,6 +121,7 @@ impl PgAuthoring {
             .begin()
             .await
             .map_err(|_| AuthorError::Unavailable)?;
+        super::registration_links::lock_identity(&mut tx).await?;
         let book = sqlx::query(
             "SELECT b.target_language,b.title_metadata_revision
              FROM books b WHERE b.id=$1
@@ -146,10 +147,9 @@ impl PgAuthoring {
         // reject duplicate names without revealing the conflicting book.
         let registered: Option<i64> = sqlx::query_scalar(
             "SELECT book_id FROM book_registration_titles
-             WHERE target_language=$1 AND book_id<>$2
-               AND normalized_title=ANY($3::text[]) LIMIT 1",
+             WHERE book_id<>$1
+               AND normalized_title=ANY($2::text[]) LIMIT 1",
         )
-        .bind(&language)
         .bind(book_id)
         .bind(&claims)
         .fetch_optional(&mut *tx)
@@ -163,18 +163,17 @@ impl PgAuthoring {
         // alternative name with the existing indexed normalization helpers.
         let legacy: Option<i64> = sqlx::query_scalar(
             "SELECT b.id FROM books AS b
-             WHERE b.target_language=$1 AND b.id<>$2 AND NOT b.is_deleted
+             WHERE b.id<>$1 AND NOT b.is_deleted
                AND NOT EXISTS (
                  SELECT 1 FROM book_registration_titles AS c WHERE c.book_id=b.id
                )
                AND (
-                 book_registration_legacy_title_key(b.title)=ANY($3::text[])
+                 book_registration_legacy_title_key(b.title)=ANY($2::text[])
                  OR book_registration_legacy_alias_keys(b.original_title,b.alt_titles)
-                      && $3::text[]
+                      && $2::text[]
                )
              LIMIT 1",
         )
-        .bind(&language)
         .bind(book_id)
         .bind(&claims)
         .fetch_optional(&mut *tx)

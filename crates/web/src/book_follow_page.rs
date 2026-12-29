@@ -64,7 +64,7 @@ impl FollowBookControl {
         let login = || {
             (
                 format!(
-                    "<a class=\"ui-button ui-button--ghost\" href=\"/login?next=/books/{book_id}\">Следить за книгой</a>"
+                    "<a class=\"ui-button ui-button--ghost\" aria-label=\"Следить за книгой\" href=\"/login?next=/books/{book_id}\">Следить</a>"
                 ),
                 Vec::new(),
                 None,
@@ -86,13 +86,13 @@ impl FollowBookControl {
             return Ok(login());
         };
         let (csrf, cookies) = self.cookies.csrf_for_page(headers);
-        let (action, label) = if state.following_book {
-            ("unfollow", "Отписаться от книги")
+        let (action, label, accessible_label) = if state.following_book {
+            ("unfollow", "Слежу", "Отписаться от книги")
         } else {
-            ("follow", "Следить за книгой")
+            ("follow", "Следить", "Следить за книгой")
         };
         let mut html = format!(
-            "<form method=\"post\" action=\"/me/books/{book_id}/{action}\" class=\"book-hero-actions__follow\"><input type=\"hidden\" name=\"csrf_token\" value=\"{csrf}\"><button class=\"ui-button ui-button--ghost\" type=\"submit\">{label}</button></form>"
+            "<form method=\"post\" action=\"/me/books/{book_id}/{action}\" class=\"book-hero-actions__follow\"><input type=\"hidden\" name=\"csrf_token\" value=\"{csrf}\"><button class=\"ui-button ui-button--ghost\" type=\"submit\" aria-label=\"{accessible_label}\">{label}</button></form>"
         );
         // Creator identity comes from the B-owned row, never from a credit
         // string or client-supplied author id. A BookFollow remains separate.
@@ -110,7 +110,7 @@ impl FollowBookControl {
             };
             write!(
                 html,
-                "<form method=\"post\" action=\"{route}\" class=\"book-hero-actions__follow\"><input type=\"hidden\" name=\"csrf_token\" value=\"{csrf}\"><button class=\"ui-button ui-button--ghost\" type=\"submit\">{text}</button></form>"
+                "<form method=\"post\" action=\"{route}\" class=\"book-hero-actions__follow book-hero-actions__creator-follow\"><input type=\"hidden\" name=\"csrf_token\" value=\"{csrf}\"><button class=\"ui-button ui-button--ghost\" type=\"submit\">{text}</button></form>"
             )
             .expect("String");
         }
@@ -130,11 +130,19 @@ fn personalize_book_detail(
     let owner_actions = if is_owner {
         format!(
             "<nav class=\"book-owner-actions\" aria-label=\"Управление книгой\">\
+             <a class=\"ui-button ui-button--ghost ui-button--small\" href=\"/me/books/{book_id}/settings\">Свойства книги</a>\
+             <a class=\"ui-button ui-button--ghost ui-button--small\" href=\"/books/{book_id}/stats\">Статистика</a>\
+             <a class=\"ui-button ui-button--ghost ui-button--small\" href=\"/me/books/{book_id}/issues\">Ошибки текста</a>\
+             </nav>"
+        )
+    } else {
+        String::new()
+    };
+    let chapter_actions = if is_owner {
+        format!(
+            "<nav class=\"book-chapter-actions\" aria-label=\"Действия с главами\">\
              <a class=\"ui-button ui-button--small\" href=\"/me/books/{book_id}/chapters/new\">Добавить главу</a>\
              <a class=\"ui-button ui-button--ghost ui-button--small\" href=\"/me/books/{book_id}/chapters/import\">Импорт глав</a>\
-             <a class=\"ui-button ui-button--ghost ui-button--small\" href=\"/me/books/{book_id}/description\">Аннотация</a>\
-             <a class=\"ui-button ui-button--ghost ui-button--small\" href=\"/me/books/{book_id}/settings\">Настройки книги</a>\
-             <a class=\"ui-button ui-button--ghost ui-button--small\" href=\"/me/books/{book_id}\">Управление книгой</a>\
              </nav>"
         )
     } else {
@@ -142,7 +150,8 @@ fn personalize_book_detail(
     };
     let content = html
         .replace("<!--BOOK_FOLLOW_ACTION-->", follow)
-        .replace("<!--BOOK_OWNER_ACTIONS-->", &owner_actions);
+        .replace("<!--BOOK_OWNER_ACTIONS-->", &owner_actions)
+        .replace("<!--BOOK_OWNER_CHAPTER_ACTIONS-->", &chapter_actions);
 
     // Remove all owner-only per-chapter markers for guests and other users.
     // Do not put owner controls into an otherwise public cacheable page.
@@ -191,6 +200,7 @@ pub(super) async fn attach(
     book_id: u64,
     html: axum::response::Html<String>,
     query: &super::TocQuery,
+    read_state: &super::book_detail_toc::BookReadState,
 ) -> axum::response::Response {
     use axum::response::IntoResponse;
     let Some(control) = control else {
@@ -202,7 +212,10 @@ pub(super) async fn attach(
         Ok((action, cookies, owner)) => {
             let body = match owner {
                 Some(actor) => {
-                    match owner_toc::decorate(control, headers, book_id, actor, query, html.0).await
+                    match owner_toc::decorate(
+                        control, headers, book_id, actor, query, html.0, read_state,
+                    )
+                    .await
                     {
                         Ok(body) => body,
                         Err(status) => return crate::auth_cookies::private_response(status, &[]),
@@ -229,7 +242,8 @@ pub(super) async fn attach(
 mod tests {
     use super::*;
 
-    const DETAIL: &str = "<!--BOOK_FOLLOW_ACTION--><!--BOOK_OWNER_ACTIONS-->\
+    const DETAIL: &str =
+        "<!--BOOK_FOLLOW_ACTION--><!--BOOK_OWNER_ACTIONS--><!--BOOK_OWNER_CHAPTER_ACTIONS-->\
          <ol><li>Бесплатная<!--BOOK_OWNER_EDIT:12--></li>\
          <li>Платная<!--BOOK_OWNER_EDIT:paid:13--></li></ol>";
 
@@ -240,7 +254,10 @@ mod tests {
         assert!(html.contains("/me/books/77/chapters/new"));
         assert!(html.contains("/me/books/77/chapters/12/edit"));
         assert!(!html.contains("/me/books/77/chapters/13/edit"));
-        assert!(html.contains("/me/books/77/description"));
+        assert!(html.contains("/me/books/77/settings"));
+        assert!(html.contains("/books/77/stats"));
+        assert!(html.contains("/me/books/77/issues"));
+        assert!(!html.contains("href=\"/me/books/77\""));
         assert!(!html.contains("<!--BOOK_OWNER_"));
     }
 

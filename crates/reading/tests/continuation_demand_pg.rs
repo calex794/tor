@@ -75,6 +75,17 @@ async fn c_14_demand_is_explicit_deduplicated_and_bound_to_released_frontier() {
         Err(DemandError::NotEligible),
         "completed title cannot solicit a phantom chapter"
     );
+    // The closed-day report must not count today's new intent as yesterday's.
+    let audience = tor_reading::repositories::audience::PgAudience::new(pool.clone());
+    let trends = audience.publication_trends(1, Some(99410)).await.unwrap();
+    assert_eq!(trends.current.requests, Some(0));
+    assert_eq!(trends.previous.requests, Some(0));
+    // The site report reads stored snapshots only and refresh is idempotent.
+    audience.refresh_publication_day(1).await.unwrap();
+    let site = audience.publication_trends(1, None).await.unwrap();
+    audience.refresh_publication_day(1).await.unwrap();
+    let repeated = audience.publication_trends(1, None).await.unwrap();
+    assert_eq!(site.current, repeated.current);
     let preserved_demand: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM reader_continuation_demand
          WHERE user_id=99401 AND book_id=99410 AND frontier_chapter_id=99411",

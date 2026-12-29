@@ -70,8 +70,8 @@ fn catalog_metadata_must_be_escaped_in_cards() {
     )
     .0;
     assert!(html.contains("Найдено книг: 1"));
-    assert!(html.contains("&lt;img"));
-    assert!(!html.contains("фэнтези&lt;script&gt;"));
+    assert!(!html.contains("&lt;img"));
+    assert!(html.contains("фэнтези&lt;script&gt;"));
     assert!(!html.contains("<img src"));
     assert!(!html.contains("<script>"));
     assert!(!html.contains("Жанры:"));
@@ -106,13 +106,13 @@ fn registration_has_russian_server_error_not_native_browser_popup() {
         "csrf-example",
         "<script>ошибка</script>",
         "reader\"@example.test",
-        Some("Пароль должен содержать от 12 до 128 символов"),
+        Some("Пароль должен содержать от 8 до 128 символов"),
     )
     .0;
     assert!(page.contains("lang=\"ru\""));
     assert!(page.contains("action=\"/register\" autocomplete=\"on\" novalidate"));
     assert!(page.contains("role=\"alert\""));
-    assert!(page.contains("Пароль должен содержать от 12 до 128 символов"));
+    assert!(page.contains("Пароль должен содержать от 8 до 128 символов"));
     assert!(!page.contains("&lt;script&gt;ошибка&lt;/script&gt;"));
     assert!(page.contains("reader&quot;@example.test"));
     assert!(!page.contains("<script>ошибка</script>"));
@@ -186,12 +186,12 @@ fn ne_wboo_public_shell_and_catalog_reuse_source_components() {
     }])
     .0;
     assert!(html.contains("site-logo"));
-    assert!(html.contains("href=\"/assets/newboo.css\""));
+    assert!(html.contains("href=\"/assets/site-ui.css\""));
     assert!(html.contains("book-mini-card book-mini-card--compact"));
     assert!(html.contains("Старый &lt;каталог&gt;"));
     assert!(!html.contains("Старый <каталог>"));
     assert!(html.contains("href=\"/books/4\""));
-    assert!(html.contains("<div class=\"book-mini-card__meta\">Автор</div>"));
+    assert!(html.contains("<div class=\"book-mini-card__meta\">Фэнтези</div>"));
     assert!(!html.contains("Жанры: Фэнтези"));
     assert!(!html.contains("Язык: ru"));
     assert!(html.contains("Нижняя навигация"));
@@ -262,7 +262,7 @@ fn s005_paywall_escapes_public_metadata_and_never_fakes_checkout() {
     assert!(page.contains("&lt;script&gt;Книга&lt;/script&gt;"));
     assert!(page.contains("Глава &quot;&lt;script&gt;&quot;"));
     assert!(!page.contains("<script>Книга</script>"));
-    assert!(page.contains("12,34 ₽"));
+    assert!(page.contains("12,34 PC"));
     assert!(page.contains("href=\"/login\""));
     assert!(page.contains("href=\"/books/99#chapters\""));
     assert!(!page.contains("api/v1/purchases"));
@@ -306,25 +306,29 @@ fn s034_purchase_form_escapes_metadata_and_has_exact_terms() {
     assert!(html.contains("name=\"expected_price_minor\" value=\"175\""));
     assert!(html.contains("name=\"csrf_token\" value=\"csrf-abc\""));
     assert!(html.contains("name=\"command_key\" value=\"command-key\""));
-    assert!(html.contains("1,75 ₽"));
+    assert!(html.contains("1,75 PC"));
     assert!(!html.contains("external-payment"));
 }
 
 #[test]
 fn ne_wboo_reader_shell_uses_live_chapter_data_and_free_preferences() {
     let template = include_str!("../../templates/reader.html");
-    assert!(template.contains("reader-topbar"));
+    let controls = include_str!("../../templates/reader_controls.html");
+    assert!(template.contains("<!--READER_CONTROLS-->"));
+    assert!(controls.contains("reader-topbar"));
     assert!(template.contains("reader-page__title"));
     assert!(template.contains("<!--CHAPTER_CONTENT-->"));
     assert!(template.contains("<!--FREE_PROGRESS_ATTRS-->"));
-    assert!(template.contains("<!--READER_SUBTITLE-->"));
+    assert!(!template.contains("<!--CHAPTER_VERSION-->"));
     assert!(template.contains("<!--FREE_ISSUES_PANEL-->"));
-    assert!(template.contains("data-free-toc"));
-    assert!(template.contains("<!--CHAPTER_ID-->"));
-    assert!(template.contains("href=\"/books/<!--BOOK_ID-->\""));
-    assert!(template.contains("data-free-theme-cycle"));
-    assert!(template.contains("data-free-settings-open"));
-    assert!(template.contains("/assets/newboo-free-reader.js"));
+    assert!(controls.contains("data-free-toc"));
+    assert!(controls.contains("<!--CHAPTER_ID-->"));
+    assert!(controls.contains("href=\"/books/<!--BOOK_ID-->\""));
+    assert!(controls.contains("<!--READER_DISPLAY_ACTIONS-->"));
+    let actions = include_str!("../../templates/reader_display_actions.html");
+    assert!(actions.contains("data-reader-theme-cycle"));
+    assert!(actions.contains("data-reader-settings-open"));
+    assert!(template.contains("/assets/free-reader.js"));
     assert!(!template.contains("Сохранение прогресса появится"));
     assert!(include_str!("../../assets/newboo-reader.css").contains(".reader-topbar__back"));
 }
@@ -418,7 +422,9 @@ fn c_14_public_continuation_distinguishes_read_access_and_missing_release() {
     assert_eq!(chapter.continuation(), PublicContinuation::ReadNow(31));
     let free = reader(&chapter).0;
     assert!(free.contains("href=\"/reader/31\""));
-    assert!(free.contains("Следующая глава</a>"));
+    assert_eq!(free.matches("data-reader-nav=").count(), 2);
+    assert_eq!(free.matches("Следующая</a>").count(), 2);
+    assert!(!free.contains("rel=\"prev\""));
     assert!(!free.contains("пока нет"));
 
     chapter.next_chapter_is_paid = true;
@@ -438,6 +444,11 @@ fn c_14_public_continuation_distinguishes_read_access_and_missing_release() {
     let waiting = reader(&chapter).0;
     assert!(waiting.contains("Следующих опубликованных глав пока нет"));
     assert!(!waiting.contains("href=\"/reader/31\""));
+    assert!(!waiting.contains("data-reader-nav="));
+    chapter.previous_chapter_id = Some(29);
+    let last = reader(&chapter).0;
+    assert_eq!(last.matches("Предыдущая</a>").count(), 2);
+    assert!(!last.contains("rel=\"next\""));
 }
 
 #[test]
@@ -518,14 +529,15 @@ fn s019_guest_header_hides_book_registration_on_desktop_and_mobile() {
 #[test]
 fn ui_01_appearance_picker_is_progressive_and_does_not_change_reader_shell() {
     let html = layout("Каталог", "Описание", "<p>Текст</p>").0;
-    assert!(html.contains("src=\"/assets/tor-appearance.js\""));
+    assert!(html.contains("src=\"/assets/appearance.js\""));
     assert!(html.contains("data-tor-appearance hidden"));
     assert!(html.contains("data-tor-setting=\"style\""));
     assert!(html.contains("data-tor-setting=\"catalog\""));
-    assert!(html.contains("href=\"/assets/newboo.css\""));
+    assert!(html.contains("href=\"/assets/site-ui.css\""));
     assert!(html.contains("<p>Текст</p>"));
     let reader_shell = include_str!("../../templates/reader_layout.html");
-    assert!(!reader_shell.contains("tor-appearance.js"));
+    assert!(!reader_shell.contains("src=\"/assets/appearance.js\""));
+    assert!(reader_shell.contains("src=\"/assets/appearance.js?reader=1\""));
     assert!(!reader_shell.contains("data-tor-appearance"));
     let styles = include_str!("../../assets/tor-appearance.css");
     assert!(styles.contains(":root[data-tor-theme=\"light\"]"));

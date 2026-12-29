@@ -1,3 +1,4 @@
+const { manualVisualReviewEnabled } = require('./manual_visual_review.cjs');
 // S035: one real Chromium context per viewport, from native batch purchase
 // through the owned library to BOTH decrypted private MinIO chapter editions.
 // This runs ONLY with disposable local tor_ci, test sessions and loopback S3.
@@ -9,6 +10,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { execFileSync } = require("node:child_process");
 const { chromium } = require("playwright");
+const { firstExposureRows, trackFirstExposures } = require("./paid_first_exposure.cjs");
 
 const SITE = "http://127.0.0.1:3098";
 const S3 = "http://127.0.0.1:9000";
@@ -45,6 +47,46 @@ const contentMarkers = [
   "Оплаченная V1: кириллица А😀Б",
   "Second paid edition content",
 ];
+async function checkAcquisitions(page, viewport) {
+  const shelf = page.locator(".paid-library");
+  assert.equal(await shelf.locator("h1").innerText(), "Мои приобретения");
+  const cards = shelf.locator("article.paid-library__item");
+  assert.equal(await cards.count(), 2);
+  for (const card of await cards.all()) {
+    const id = await card.getAttribute("data-purchase-id");
+    const read = card.getByRole("link", { name: "Читать купленную редакцию", exact: true });
+    assert.equal(await read.innerText(), "Читать");
+    assert.equal(await read.getAttribute("aria-describedby"), "edition-" + id);
+    assert.equal(await card.locator(".library-reading-card__copy").getAttribute("id"), "edition-" + id);
+  }
+  const titles = cards.first().locator("h2, p");
+  const original = await titles.allTextContents();
+  assert.equal(original.length, 2);
+  const widths = viewport.name === "mobile" ? [320, 390] : [768, 1440];
+  for (const width of widths) {
+    await page.setViewportSize({ width, height: viewport.height });
+    // Capture only synthetic library metadata, before opening either chapter.
+    const shots = process.env.TOR_PAID_READER_SHOTS;
+    if (shots) {
+      fs.mkdirSync(shots, { recursive: true });
+      if (manualVisualReviewEnabled()) await shelf.screenshot({ path: path.join(shots, "d2-acquisitions-" + width + ".png") });
+    }
+    await titles.evaluateAll(nodes => nodes.forEach(node => { node.textContent = "Ж".repeat(90); }));
+    const fits = await cards.evaluateAll(items => items.every(card => {
+      const link = card.querySelector("a.button");
+      const box = card.getBoundingClientRect();
+      const tap = link.getBoundingClientRect();
+      return box.left >= -1 && box.right <= innerWidth + 1 &&
+        card.scrollWidth <= card.clientWidth + 1 && tap.height >= 44 &&
+        tap.left >= box.left && tap.right <= box.right && tap.bottom <= box.bottom;
+    }));
+    await titles.evaluateAll((nodes, values) => nodes.forEach((node, i) => {
+      node.textContent = values[i];
+    }), original);
+    assert.ok(fits, "acquisitions card or reading action clipped at width " + width);
+  }
+}
+
 async function testViewport(browser, buyer, viewport) {
   const context = await browser.newContext({
     viewport: { width: viewport.width, height: viewport.height },
@@ -74,6 +116,7 @@ async function testViewport(browser, buyer, viewport) {
     assert(!(await opened.text()).includes(contentMarkers[1]));
     await page.getByRole("link", { name: "Купить несколько глав" }).click();
     await page.waitForURL("**/buy-chapters");
+    await require('./ui_shell_audit.cjs').measureRegisteredScreen(page, 'GET /me/books/{id}/buy-chapters');
     const cookies = await context.cookies(SITE);
     assert(cookies.some((c) => c.name === "tor-dev-csrf"),
       "real GET form must establish a CSRF cookie");
@@ -92,7 +135,7 @@ async function testViewport(browser, buyer, viewport) {
     assert.equal((await select).status(), 200);
     assert(await page.getByRole("heading",
       { name: "Подтверждение покупки" }).isVisible());
-    assert(await page.getByText("Итого: 3,50 ₽").isVisible());
+    assert(await page.getByText("Итого: 3,50 PC").isVisible());
     assert.equal(
       count("SELECT balance_minor FROM reader_wallet_accounts WHERE user_id=" + buyer.id),
       600,
@@ -106,11 +149,12 @@ async function testViewport(browser, buyer, viewport) {
     const buy = page.waitForResponse((r) =>
       r.url().endsWith("/buy-chapters") && r.request().method() === "POST");
     await page.getByRole("button",
-      { name: "Подтвердить покупку на 3,50 ₽" }).click();
+      { name: "Подтвердить покупку на 3,50 PC" }).click();
     assert.equal((await buy).status(), 200);
     assert(await page.getByRole("heading",
       { name: "Покупка завершена" }).isVisible());
-    assert((await page.content()).includes("2 глав куплено"));
+    assert((await page.content()).includes("Приобретено глав — 2."));
+    assert.equal(await page.locator('a[href="/me/purchases"]').innerText(), "Мои приобретения");
     assert(!(await page.content()).includes(contentMarkers[0]));
     assert(!(await page.content()).includes(contentMarkers[1]));
 
@@ -127,6 +171,8 @@ async function testViewport(browser, buyer, viewport) {
       purchaseIds.set(String(chapter.id), purchases[i][2]);
     }
     assert.notEqual(purchases[0][2], purchases[1][2]);
+    const checkExposure = trackFirstExposures(fixture.chapters, purchaseIds);
+    checkExposure(firstExposureRows(pg, buyer.id), 0);
     assert.equal(
       count("SELECT balance_minor FROM reader_wallet_accounts WHERE user_id=" + buyer.id),
       250,
@@ -158,9 +204,17 @@ async function testViewport(browser, buyer, viewport) {
     await page.getByRole("link", { name: "Перейти в библиотеку" }).click();
     await page.waitForURL("**/me/library");
     assert.equal(new URL(page.url()).pathname, "/me/library");
-    await page.locator('a[href="/me/purchases"]').first().click();
+    const acquisitions = page.locator('.library-quick-links a[href="/me/purchases"]');
+    assert.equal(await acquisitions.count(), 1);
+    if (page.viewportSize().width <= 800) {
+      assert(await acquisitions.isHidden(), "mobile library navigation must start collapsed");
+      assert(await page.locator('.library-account-back[href="/me"]').isVisible());
+      await page.locator('label[for="library-workspace-nav-toggle"]').click();
+    }
+    await acquisitions.click();
     await page.waitForURL("**/me/purchases");
-    assert.equal(await page.locator("article.paid-library__item").count(), 2);
+    await checkAcquisitions(page, viewport);
+    checkExposure(firstExposureRows(pg, buyer.id), 0);
     for (let index = 0; index < fixture.chapters.length; index++) {
       const chapter = fixture.chapters[index];
       const expectedText = contentMarkers[index];
@@ -199,6 +253,7 @@ async function testViewport(browser, buyer, viewport) {
         "real reader must obtain an authenticated purchase grant");
       assert(s3Responses.length > beforeS3,
         "real reader must fetch its encrypted private MinIO object");
+      checkExposure(firstExposureRows(pg, buyer.id), index + 1);
       await page.goto(SITE + "/me/purchases");
     }
     assert(s3Responses.length >= 2 && grantResponses.filter((s) => s === 200).length >= 2);
@@ -216,7 +271,8 @@ async function testViewport(browser, buyer, viewport) {
     const progressPath = "/api/v1/me/progress/purchased?chapter_id=" + chapter.id +
       "&purchase_id=" + purchase + "&version_id=" + chapter.version;
     await page.goto(SITE + readerPath);
-    await page.getByRole("button", { name: "Сохранить после фрагмента 1" }).click();
+    await page.locator("#p-1").click();
+    await page.getByRole("button", { name: "Сохранить место здесь" }).click();
     await page.getByText("Место сохранено.", { exact: true }).waitFor();
     const savedResponse = await context.request.get(SITE + progressPath);
     assert.equal(savedResponse.status(), 200);
@@ -235,12 +291,16 @@ async function testViewport(browser, buyer, viewport) {
       pg("UPDATE chapter_publications SET version_id=" + v2 +
         " WHERE chapter_id=" + chapter.id);
       await page.goto(SITE + "/me");
-      await page.getByLabel("Меню личного кабинета").getByRole("button", { name: "Выйти", exact: true }).click();
+      assert.equal(await page.locator('.account-sidebar form[action="/logout"]').count(), 0);
+      await page.locator(".site-account-menu__trigger").click();
+      const logoutForm = page.locator('#tor-account-menu form[action="/logout"]');
+      assert.equal(await logoutForm.locator('input[name="csrf_token"]').count(), 1);
+      await logoutForm.getByRole("button", { name: "Выйти", exact: true }).click();
       await page.waitForURL("**/login");
       const revoked = await context.request.get(SITE + progressPath);
       assert.equal(revoked.status(), 401);
       await page.getByLabel("Электронная почта").fill(email);
-      await page.getByLabel("Пароль", { exact: true }).fill("S034RealStorageE2EPassword2026");
+      await page.getByLabel("Пароль", { exact: true }).fill(fixture.login_password);
       const login = page.waitForResponse((r) =>
         new URL(r.url()).pathname === "/login" && r.request().method() === "POST");
       await page.getByRole("button", { name: "Войти", exact: true }).click();
@@ -253,10 +313,9 @@ async function testViewport(browser, buyer, viewport) {
       const resumedGrant = await grant;
       assert.equal(resumedGrant.status(), 200);
       assert.equal((await resumedGrant.json()).version_id, String(chapter.version));
-      const resume = page.locator('[data-paid-resume] a[href="#p-1"]');
-      await resume.waitFor();
-      await resume.click();
-      assert.equal(new URL(page.url()).hash, "#p-1");
+      await page.locator('[data-paid-progress-restored="1"]').waitFor();
+      assert.equal(await page.locator('[data-paid-resume] a').count(), 0);
+      assert.equal(new URL(page.url()).hash, "");
       const text = await page.locator("[data-paid-content]").innerText();
       assert(text.includes(contentMarkers[1]));
       assert(!text.includes(newText));
@@ -266,6 +325,9 @@ async function testViewport(browser, buyer, viewport) {
         "relogin after V2 must preserve the exact V1 cursor and revision");
       assert.equal(count("SELECT balance_minor FROM reader_wallet_accounts WHERE user_id=" +
         buyer.id), 250, "resuming V1 must not charge again");
+      checkExposure(firstExposureRows(pg, buyer.id), fixture.chapters.length);
+      assert.equal(count("SELECT count(*) FROM reader_wallet_entries " +
+        "WHERE user_id=" + buyer.id + " AND kind='chapter_purchase'"), 2);
       console.log("C06 contiguous Chromium PASS: " + viewport.name +
         " purchased V1 cursor survives V2 publication and real logout/login");
     } finally {

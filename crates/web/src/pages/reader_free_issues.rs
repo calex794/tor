@@ -15,9 +15,8 @@ pub(super) fn panel(
     let Some(csrf) = csrf else {
         return format!(
             "<section class=\"reader-issues reader-free-issues\" id=\"text-issues\">\
-             <h2>Нашли ошибку в тексте?</h2>\
-             <p><a class=\"text-link\" href=\"/read/{id}#text-issues\">\
-             Войти, чтобы сообщить автору</a>. Читать можно без регистрации.</p></section>"
+             <p><a class=\"text-link\" aria-label=\"Войти, чтобы сообщить автору\" href=\"/read/{id}#text-issues\">\
+             Сообщить об ошибке</a></p></section>"
         );
     };
     let (message, open) = match feedback {
@@ -32,7 +31,7 @@ pub(super) fn panel(
     };
     format!(
         r#"<details class="reader-issues reader-free-issues" data-free-issues id="text-issues"{open}>
-          <summary>Сообщить об ошибке в тексте</summary>
+          <summary>Сообщить об ошибке</summary>
           {status}
           <p>Выделите слово или короткую фразу в тексте главы. Можно сообщить об опечатке, неверном факте или оформлении.</p>
           <p class="reader-free-issues__status" data-free-issues-status role="status">Цитата пока не выбрана.</p>
@@ -74,7 +73,7 @@ mod tests {
     #[test]
     fn s047_guest_does_not_receive_form_or_csrf() {
         let guest = panel(Some(101), 602, None, Some("sent"));
-        assert!(guest.contains("Войти, чтобы сообщить автору"));
+        assert!(guest.contains("Сообщить об ошибке"));
         assert!(!guest.contains("data-free-issue-form"));
         assert!(!guest.contains("csrf_token"));
         assert!(!guest.contains("Сообщение об ошибке отправлено"));

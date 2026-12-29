@@ -1,3 +1,4 @@
+const { manualVisualReviewEnabled } = require('./manual_visual_review.cjs');
 // S035: real Chromium native forms and disposable PostgreSQL 18 checkout.
 const { setFixtureDisplayName } = require('./browser_profile_fixture.cjs');
 // Only tor_ci on loopback is permitted. No external funding or real purchases.
@@ -30,7 +31,8 @@ function id(sql) {
 async function register(page, name, email) {
   await page.goto(base + '/register');
   await page.getByLabel('Электронная почта').fill(email);
-  await page.getByLabel('Пароль (12–128 символов)').fill('S035-ci-password-2026-long');
+  await page.getByLabel('Пароль (8–128 символов)').fill('S035-ci-password-2026-long');
+  await page.getByLabel('Повторите пароль', { exact: true }).fill(await page.getByLabel('Пароль (8–128 символов)', { exact: true }).inputValue());
   await page.getByRole('button', { name: 'Создать учётную запись' }).click();
   await page.waitForURL('**/me');
   await setFixtureDisplayName(page, name);
@@ -73,8 +75,8 @@ async function proveVolume(context, page, buyer, seller, name) {
     await page.getByRole('button', { name: 'Проверить выбор и цену' }).click();
     assert.equal((await select).status(), 200);
     assert(await page.getByRole('heading', { name: 'Подтверждение покупки со скидкой' }).isVisible());
-    assert(await page.getByText('Итого к списанию: 4,00 ₽').isVisible());
-    assert(await page.getByText(/Без скидки: 5,00 ₽. Скидка за покупку группы: 1,00 ₽/).isVisible());
+    assert(await page.getByText('Итого к списанию: 4 PC').isVisible());
+    assert(await page.getByText(/Без скидки: 5 PC. Скидка за покупку группы: 1 PC/).isVisible());
     assert(!(await page.content()).includes('S035-PRIVATE-CONTENT'));
     return await page.locator('form[action$="/buy-chapters"]')
       .evaluate(element => Object.fromEntries(new FormData(element)));
@@ -88,7 +90,7 @@ async function proveVolume(context, page, buyer, seller, name) {
   assert.equal(funds(), '475', 'stale discount must not debit');
   const current = await review();
   const buy = page.waitForResponse(r => r.url() === route && r.request().method() === 'POST');
-  await page.getByRole('button', { name: 'Подтвердить покупку на 4,00 ₽' }).click();
+  await page.getByRole('button', { name: 'Подтвердить покупку на 4 PC' }).click();
   assert.equal((await buy).status(), 200);
   assert(await page.getByRole('heading', { name: 'Покупка завершена' }).isVisible());
   assert.equal(funds(), '75');
@@ -121,7 +123,7 @@ async function device(browser, seller, name, width, height) {
     for (const { chapter } of chapters) {
       await page.locator('input[name="chapter_' + chapter + '"]').check();
     }
-    await page.screenshot({
+    if (manualVisualReviewEnabled()) await page.screenshot({
       path: path.join(shots, 's035-' + name + '-select.png'), fullPage: true
     });
     const select = page.waitForResponse(r =>
@@ -131,7 +133,7 @@ async function device(browser, seller, name, width, height) {
     assert(await page.getByRole('heading', {
       name: 'Подтверждение покупки'
     }).isVisible());
-    assert(await page.getByText('Итого: 1,25 ₽').isVisible());
+    assert(await page.getByText('Итого: 1,25 PC').isVisible());
     assert.equal(pg('SELECT balance_minor FROM reader_wallet_accounts WHERE user_id=' +
       buyer), '600', 'confirmation must not charge wallet');
     const geometry = await page.evaluate(() => ({
@@ -142,12 +144,12 @@ async function device(browser, seller, name, width, height) {
       name + ': confirmation overflows viewport');
     const form = await page.locator('form[action$="/buy-chapters"]')
       .evaluate(element => Object.fromEntries(new FormData(element)));
-    await page.screenshot({
+    if (manualVisualReviewEnabled()) await page.screenshot({
       path: path.join(shots, 's035-' + name + '-confirm.png'), fullPage: true
     });
     const buy = page.waitForResponse(r =>
       r.url().endsWith('/buy-chapters') && r.request().method() === 'POST');
-    await page.getByRole('button', { name: /Подтвердить покупку на 1,25 ₽/ })
+    await page.getByRole('button', { name: /Подтвердить покупку на 1,25 PC/ })
       .click();
     assert.equal((await buy).status(), 200);
     assert(await page.getByRole('heading', {
@@ -204,6 +206,8 @@ async function device(browser, seller, name, width, height) {
     await owner.getByRole('button', { name: 'Сохранить цену автора' }).click();
     assert.equal((await saved).status(), 303);
     assert.equal(pg('SELECT batch_discount_percent FROM author_chapter_price_defaults WHERE user_id=' + seller), '20');
+    assert.equal((await owner.goto(base + '/me/books/new')).status(), 403);
+    require('./book_creation_permission_ci.cjs').grantBookCreationForIsolatedCi('s035-ci-owner@tor-ci.example');
     assert.equal((await owner.goto(base + '/me/books/new')).status(), 200);
     await owner.getByLabel('Название книги на русском', { exact: true }).fill('S035 draft volume');
     await owner.getByLabel('Скидка за покупку от 10 глав одной книги, %').fill('12');

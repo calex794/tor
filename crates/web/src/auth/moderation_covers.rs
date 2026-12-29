@@ -5,7 +5,7 @@ use crate::{auth_cookies::private_response, pages};
 use axum::{
     extract::{DefaultBodyLimit, Form, Path, Query, State},
     http::{header, HeaderMap, HeaderValue, StatusCode},
-    response::{Html, Redirect, Response},
+    response::{Redirect, Response},
     routing::{get, post},
     Router,
 };
@@ -110,6 +110,15 @@ fn queue_body(
             "Замена обложки"
         };
         let title = pages::escape_html(&item.title);
+        if !item.can_review {
+            write!(
+                cards,
+                r#"<article class="admin-record"><h2>{title}</h2><p>Книга #{} · {label} · Кандидат #{}</p><p>Это ваша заявка. Её должен рассмотреть другой модератор.</p></article>"#,
+                item.book_id, item.id
+            )
+            .expect("String");
+            continue;
+        }
         write!(
             cards,
             r#"<article class="admin-record"><h2>{title}</h2>
@@ -118,18 +127,18 @@ fn queue_body(
             <img src="/moderation/covers/{review}/preview"
                 width="152" height="228" loading="lazy"
                 alt="Приватный предпросмотр кандидата">
-            <details class="moderation-review-confirm" open>
-            <summary>Проверить обложку #{review}</summary>
-            <p>Проверьте приватный предпросмотр. Одобрение заменит
-               публичную обложку; отказ оставит прежнюю версию.</p>
+            <p>Одобрение заменит публичную обложку; отказ оставит прежнюю версию.</p>
             <form method="post" action="/moderation/covers/{review}/decision" class="admin-form">
               <input type="hidden" name="csrf_token" value="{csrf}">
               <input type="hidden" name="expected_slot_revision" value="{rev}">
-              <label for="reason-{review}">Причина отказа (обязательна при отклонении)</label>
-              <textarea class="ui-textarea" id="reason-{review}" name="reason" maxlength="2000" rows="2"></textarea>
-              <div class="moderation-review-actions"><button class="ui-button" type="submit" name="action" value="approve">Продолжить одобрение</button>
-              <button class="ui-button ui-button--ghost" type="submit" name="action" value="reject">Продолжить отказ</button>
-            </div></form></details>
+              <input type="hidden" name="confirmed" value="yes">
+              <div class="moderation-review-actions"><button class="ui-button" type="submit" name="action" value="approve" formnovalidate>Одобрить обложку</button></div>
+              <details class="moderation-review-confirm">
+                <summary>Отклонить обложку</summary>
+                <label for="reason-{review}">Причина отказа (обязательна при отклонении)</label>
+                <textarea class="ui-textarea" id="reason-{review}" name="reason" maxlength="2000" rows="2" required></textarea>
+                <button class="ui-button ui-button--ghost" type="submit" name="action" value="reject">Подтвердить отказ</button>
+              </details></form>
             <p><a href="/moderation/books/{book}/cover-history">
               История решений по обложке</a>
               · <a href="/moderation/books/{book}/history">Все решения по книге</a></p>
@@ -160,11 +169,8 @@ fn queue_body(
         )
         .expect("String");
     }
-    pages::layout(
-        "Модерация обложек",
-        "Закрытая очередь первой обложки и замен.",
-        &format!(
-            r#"<section class="me-page moderation-workspace"><div class="container">
+    format!(
+        r#"<section class="me-page moderation-workspace"><div class="container">
               <h1>Модерация книг</h1>
               <nav class="moderation-queues" aria-label="Очереди модератора">
                 <a href="/moderation/books/registrations">Регистрация ({registration_count})</a>
@@ -172,8 +178,11 @@ fn queue_body(
                 <a href="/moderation/books/deletions">Удаление ({deletion_count})</a>
                 <a href="/moderation/books/control">Контроль</a>
               </nav>
-              <p><a href="/moderation/books/reviews">Журнал рассмотренных заявок</a></p>
-              <p><a href="/moderation/layers/covers">Обложки пакетов</a></p>
+              <nav class="mod-tools" aria-label="Дополнительные разделы модерации">
+                <a href="/moderation/books/reviews">Журнал рассмотренных заявок</a>
+                <a href="/moderation/books/alerts">Сигналы ожидания</a>
+                <a href="/moderation/layers/covers">Обложки пакетов</a>
+              </nav>
               <form method="get" action="/moderation/covers" class="admin-report-filters">
                 <div class="admin-report-field"><label for="cover-search">Поиск по названию или ID книги</label>
                 <input class="ui-input" id="cover-search" name="q" maxlength="120" value="{search}">
@@ -203,9 +212,7 @@ fn queue_body(
               </form>
               <p>Обработанное изображение не становится публичным без отдельного решения.</p>
               {cards}</div></section>"#
-        ),
     )
-    .0
 }
 
 pub(super) async fn page(
@@ -216,12 +223,12 @@ pub(super) async fn page(
     let Some(digest) = session(&state, &headers) else {
         return deny(StatusCode::UNAUTHORIZED);
     };
-    match state.accounts.session_actor(&digest).await {
-        Ok(Some(actor)) if actor.moderator || actor.administrator => {}
+    let administrator = match state.accounts.session_actor(&digest).await {
+        Ok(Some(actor)) if actor.moderator || actor.administrator => actor.administrator,
         Ok(Some(_)) => return deny(StatusCode::FORBIDDEN),
         Ok(None) => return deny(StatusCode::UNAUTHORIZED),
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
-    }
+    };
     let repo = PgCoverReview::new(state.accounts.pool().clone());
     let count = match repo.pending_count(&digest).await {
         Ok(count) => count,
@@ -258,20 +265,32 @@ pub(super) async fn page(
         Err(error) => return deny(error_code(error)),
     };
     let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
+    let content = queue_body(
+        &items,
+        count,
+        &pages::escape_html(&csrf),
+        registration_count,
+        deletion_count,
+        CoverQueueFilters {
+            search: query.q.as_deref(),
+            kind: query.kind.as_deref(),
+            level: query.level.as_deref(),
+            wait: query.wait.as_deref(),
+        },
+    );
     let mut response = private_response(
-        Html(queue_body(
-            &items,
-            count,
-            &pages::escape_html(&csrf),
-            registration_count,
-            deletion_count,
-            CoverQueueFilters {
-                search: query.q.as_deref(),
-                kind: query.kind.as_deref(),
-                level: query.level.as_deref(),
-                wait: query.wait.as_deref(),
+        pages::admin_shell::moderation_layout_with_counts(
+            administrator,
+            "/moderation/covers",
+            "Модерация обложек",
+            "Закрытая очередь первой обложки и замен.",
+            &content,
+            pages::admin_shell::AttentionCounts {
+                registrations: Some(registration_count),
+                covers: Some(count),
+                deletions: Some(deletion_count),
             },
-        )),
+        ),
         &cookies,
     );
     response.headers_mut().insert(
@@ -352,33 +371,19 @@ pub(super) async fn decide(
         "reject" => false,
         _ => return deny(StatusCode::BAD_REQUEST),
     };
-    let confirmed = match super::moderation_confirm::was_confirmed(form.confirmed.as_deref()) {
-        Ok(confirmed) => confirmed,
-        Err(status) => {
-            return super::moderation_books::decision_error(status, "/moderation/covers")
-        }
-    };
-    if !confirmed {
-        let reason = form.reason.as_deref().unwrap_or("").trim();
-        if id <= 0
-            || form.expected_slot_revision < 0
-            || reason.len() > 2000
-            || (!approve && reason.is_empty())
-        {
-            return super::moderation_books::decision_error(
-                StatusCode::BAD_REQUEST,
-                "/moderation/covers",
-            );
-        }
-        return super::moderation_confirm::confirmation_page(
-            super::moderation_confirm::ReviewIntent {
-                kind: "cover",
-                subject_id: id,
-                revision: form.expected_slot_revision,
-                action: &form.action,
-                reason,
-                csrf: &form.csrf_token,
-            },
+    if let Err(status) = super::moderation_confirm::require_confirmation(form.confirmed.as_deref())
+    {
+        return super::moderation_books::decision_error(status, "/moderation/covers");
+    }
+    let reason = form.reason.as_deref().unwrap_or("").trim();
+    if id <= 0
+        || form.expected_slot_revision < 0
+        || reason.len() > 2000
+        || (!approve && reason.is_empty())
+    {
+        return super::moderation_books::decision_error(
+            StatusCode::BAD_REQUEST,
+            "/moderation/covers",
         );
     }
     let repo = PgCoverReview::new(state.accounts.pool().clone());
@@ -444,21 +449,9 @@ pub(super) async fn submit_withdrawal(
             "/moderation/covers",
         );
     }
-    let confirmed = match super::moderation_confirm::was_confirmed(form.confirmed.as_deref()) {
-        Ok(value) => value,
-        Err(code) => return super::moderation_books::decision_error(code, "/moderation/covers"),
-    };
-    if !confirmed {
-        return super::moderation_confirm::confirmation_page(
-            super::moderation_confirm::ReviewIntent {
-                kind: "cover_withdraw",
-                subject_id: book_id,
-                revision: form.expected_slot_revision,
-                action: "withdraw",
-                reason,
-                csrf: &form.csrf_token,
-            },
-        );
+    if let Err(status) = super::moderation_confirm::require_confirmation(form.confirmed.as_deref())
+    {
+        return super::moderation_books::decision_error(status, "/moderation/covers");
     }
     let repository = PgCoverReview::new(state.accounts.pool().clone());
     let withdrawn = repository
@@ -480,12 +473,12 @@ pub(super) async fn history(
     let Some(digest) = session(&state, &headers) else {
         return deny(StatusCode::UNAUTHORIZED);
     };
-    match state.accounts.session_actor(&digest).await {
-        Ok(Some(actor)) if actor.moderator || actor.administrator => {}
+    let administrator = match state.accounts.session_actor(&digest).await {
+        Ok(Some(actor)) if actor.moderator || actor.administrator => actor.administrator,
         Ok(Some(_)) => return deny(StatusCode::FORBIDDEN),
         Ok(None) => return deny(StatusCode::UNAUTHORIZED),
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
-    }
+    };
     let repo = PgCoverReview::new(state.accounts.pool().clone());
     let rows = match repo.private_history(&digest, book_id).await {
         Ok(rows) => rows,
@@ -502,12 +495,13 @@ pub(super) async fn history(
             r#"<section class="admin-record"><h2>Снять действующую обложку</h2>
              <p>Книга останется опубликованной, на сайте появится заглушка.
              Старые публичные копии передаются отдельной системе очистки.</p>
-             <form method="post" action="/moderation/books/{book_id}/cover-withdraw" class="admin-form">
+             <form method="post" action="/moderation/books/{book_id}/cover-withdraw" class="admin-form moderation-cover-withdraw">
              <input type="hidden" name="csrf_token" value="{}">
              <input type="hidden" name="expected_slot_revision" value="{revision}">
              <label for="cover-withdraw-reason">Причина снятия (обязательна)</label>
              <textarea class="ui-textarea" id="cover-withdraw-reason" name="reason" maxlength="2000" required></textarea>
-             <button class="ui-button ui-button--ghost" type="submit">Продолжить снятие обложки</button></form></section>"#,
+             <label class="moderation-control__confirm"><input type="checkbox" name="confirmed" value="yes" required><span>Подтверждаю снятие действующей обложки</span></label>
+             <button class="ui-button ui-button--ghost" type="submit">Снять действующую обложку</button></form></section>"#,
             pages::escape_html(&csrf)
         ),
     );
@@ -526,61 +520,18 @@ pub(super) async fn history(
         )
         .expect("String");
     }
-    let html = pages::layout(
+    let html = pages::admin_shell::moderation_history_layout(
+        administrator,
+        "/moderation/covers",
         "История обложек",
         "Доступно только модерации сайта.",
         &format!(
-            "<section class=\"me-page moderation-workspace\"><div class=\"container\">
-            <h1>История обложек книги #{book_id}</h1>
-            {withdrawal_form}<ol class=\"admin-record-list\">{entries}</ol><a href=\"/moderation/covers\">Очередь обложек</a>
-            </div></section>"
+            "<h1>История обложек книги #{book_id}</h1>
+            {withdrawal_form}<ol class=\"admin-record-list\">{entries}</ol><a href=\"/moderation/covers\">Очередь обложек</a>"
         ),
     );
     private_response(html, &csrf_cookies)
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn cover_queue_escapes_titles_and_never_leaks_s3_keys() {
-        let rows = vec![PendingCoverReview {
-            id: 9,
-            book_id: 2,
-            title: "<script>bad</script>".into(),
-            job_id: 38,
-            submitted_by_user_id: 13,
-            expected_slot_revision: 0,
-        }];
-        let html = queue_body(
-            &rows,
-            1,
-            "csrf",
-            2,
-            3,
-            CoverQueueFilters {
-                search: None,
-                kind: None,
-                level: None,
-                wait: None,
-            },
-        );
-        assert!(html.contains("&lt;script&gt;bad&lt;/script&gt;"));
-        assert!(!html.contains("<script>"));
-        assert!(html.contains("/moderation/covers/9/preview"));
-        assert!(html.contains("Первая обложка"));
-        assert!(html.contains("moderation-review-confirm"));
-        assert!(html.contains("name=\"kind\""));
-        assert!(html.contains("name=\"level\""));
-        assert!(html.contains("name=\"wait\""));
-        assert!(html.contains("Регистрация (2)"));
-        assert!(html.contains("Удаление (3)"));
-        assert!(!html.contains("staging/covers/"));
-        let response = private_response(Html(html), &[]);
-        assert_eq!(
-            response.headers()[axum::http::header::CONTENT_TYPE],
-            "text/html; charset=utf-8",
-            "moderator queue must render functional forms in Chromium"
-        );
-    }
-}
+mod tests;

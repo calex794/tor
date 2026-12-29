@@ -1,8 +1,8 @@
 // D-05/H: Layer CURRENT edition, using the same verified ciphertext +
 // browser WebCrypto implementation as pinned direct purchases. No purchase
 // progress, entitlement cache, signed URL or DEK is persisted.
-import * as paidReader from "/assets/newboo-paid-reader.mjs";
-const { decryptPaidGrant, loadSelectedPaidText, readerBlocks } = paidReader;
+import * as paidReader from "/assets/paid-reader.mjs";
+const { loadLegacyPaidText, loadSelectedPaidText, readerBlocks, startFlowReading } = paidReader;
 
 function requireValue(ok) {
   if (!ok) throw new Error("Не удалось безопасно открыть главу Layer.");
@@ -21,64 +21,107 @@ export async function startLayerReader(root) {
     status && article
   );
 
-  const { versionId, text } = root.dataset.paidVerifiedSource === "1"
+  const { versionId, text, readingOffer } = root.dataset.paidVerifiedSource === "1"
     ? await loadSelectedPaidText(root, { source: "layer" })
-    : await legacyLayerText(chapter, csrf, s3Origin);
+    : await loadLegacyPaidText(root, { source: "layer" });
 
   // Render text nodes only: never interpret decrypted Markdown as HTML.
   // Purchased progress/completion APIs require a purchase_id and MUST NOT
   // be reused for a Layer-only subscription.
+  let blocks;
   if (root.dataset.paidVerifiedAssets === "same-origin-v1") {
     const loadImage = paidReader.privateImageLoader(root, chapter, versionId, null, csrf, s3Origin);
-    paidReader.renderPaidBlocks(article, text, null, loadImage);
-    window.addEventListener("pagehide", () => {
-      article.replaceChildren();
-      status.textContent = "Защищённая глава закрыта.";
-    }, { once: true });
-    window.addEventListener("pageshow", event => {
-      if (event.persisted) window.location.reload();
+    blocks = paidReader.renderPaidBlocks(article, text, null, loadImage);
+  } else {
+    const sections = document.createDocumentFragment();
+    blocks = readerBlocks(text);
+    blocks.forEach((block, index) => {
+      const section = document.createElement("section");
+      section.className = "reader-piece";
+      section.id = "layer-p-" + (index + 1);
+      const paragraph = document.createElement("p");
+      paragraph.className = "reader-piece__text reader-markdown";
+      paragraph.textContent = block;
+      section.append(paragraph);
+      sections.append(section);
     });
-    status.textContent = "Текущая редакция " + versionId + " · Защищённая загрузка завершена";
-    return;
+    article.replaceChildren(sections);
   }
-  const sections = document.createDocumentFragment();
-  readerBlocks(text).forEach((block, index) => {
-    const section = document.createElement("section");
-    section.className = "reader-piece";
-    section.id = "layer-p-" + (index + 1);
-    const paragraph = document.createElement("p");
-    paragraph.className = "reader-piece__text reader-markdown";
-    paragraph.textContent = block;
-    section.append(paragraph);
-    sections.append(section);
+  status.textContent = "";
+  const stop = watchLayerPosition(article, blocks, root.dataset.layerTab, versionId, status);
+  window.addEventListener("pagehide", () => {
+    stop?.();
+    article.replaceChildren();
+    status.textContent = "Защищённая глава закрыта.";
+  }, { once: true });
+  window.addEventListener("pageshow", event => {
+    if (event.persisted) window.location.reload();
   });
-  article.replaceChildren(sections);
-  status.textContent = "Текущая редакция " + versionId + " · Защищённая загрузка завершена";
+  startFlowReading(article, csrf, readingOffer);
 }
 
-async function legacyLayerText(chapter, csrf, s3Origin) {
-  // The browser chooses only the entitlement SOURCE, not the edition,
-  // version ID, storage object or private signing host.
-  const reply = await fetch(
-    "/api/v1/reader/chapters/" + chapter + "/delivery-grants",
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
-      credentials: "same-origin",
-      redirect: "error",
-      cache: "no-store",
-      referrerPolicy: "no-referrer",
-      body: JSON.stringify({ source: "layer" }),
+// Only called after a fresh grant and verified render. Scope changes for
+// every chapter and login. The version comes from the grant, never storage.
+// sessionStorage is per tab. There is no cross-device Layer progress API.
+export function watchLayerPosition(article, blocks, scope, version, status) {
+  if (!/^[a-f0-9]{64}$/.test(scope || "") || !/^[1-9]\d{0,18}$/.test(version || "") ||
+      !blocks.length || typeof paidReader.watchPaidPosition !== "function") return;
+  const key = "tor.layer.v1." + scope + "." + version;
+  let previous;
+  try { previous = sessionStorage.getItem(key); } catch { return; }
+  const valid = (id, offset) => Number.isInteger(id) && id > 0 && id <= blocks.length &&
+    Number.isInteger(offset) && offset >= 0 && offset <= 100000 &&
+    offset < blocks[id - 1].length && !/[\uDC00-\uDFFF]/.test(blocks[id - 1][offset]);
+  const stored = {};
+  if (previous !== null) {
+    const match = /^([1-9]\d{0,2}):(\d{1,6})$/.exec(previous);
+    if (match && valid(Number(match[1]), Number(match[2]))) {
+      stored.block_id = Number(match[1]);
+      stored.char_offset = Number(match[2]);
     }
-  );
-  requireValue(reply.status === 200 && reply.ok);
-  return decryptPaidGrant(await reply.json(), chapter, s3Origin);
+  }
+  let blocked = false, noticeTimer;
+  const save = (id, offset, automatic) => {
+    if (blocked || !valid(id, offset)) return;
+    try {
+      if (noticeTimer) clearTimeout(noticeTimer);
+      if (sessionStorage.getItem(key) !== previous) {
+        blocked = true;
+        status.textContent = "Место чтения изменилось. Обновите страницу.";
+        return;
+      }
+      const next = id + ":" + offset;
+      if (next !== previous) sessionStorage.setItem(key, next);
+      previous = next;
+      status.textContent = "Место чтения сохранено в этой вкладке.";
+      if (typeof window !== "undefined") {
+        noticeTimer = window.setTimeout(() => { status.textContent = ""; }, 2500);
+      }
+    } catch {
+      blocked = true;
+      status.textContent = "Не удалось сохранить место чтения в этой вкладке.";
+    }
+  };
+  const button = document.createElement("button");
+  button.type = "button";
+  button.hidden = true;
+  button.className = "reader-save-button";
+  button.textContent = "Сохранить место в этой вкладке";
+  button.setAttribute("data-reader-bookmark", "");
+  button.addEventListener("click", () => {
+    button.hidden = true;
+    save(Number(button.dataset.blockIndex), 0, false);
+  });
+  article.after(button);
+  const stop = paidReader.watchPaidPosition(article, blocks, stored, save);
+  return () => { stop(); if (noticeTimer) clearTimeout(noticeTimer); button.remove(); };
 }
 
 if (typeof document !== "undefined") {
   const root = document.querySelector("[data-layer-chapter-reader]");
   if (root) {
-    startLayerReader(root).catch(() => {
+    const observeEnd = installLayerToc(root);
+    startLayerReader(root).then(() => observeEnd?.()).catch(() => {
       const status = root.querySelector("[data-layer-status]");
       if (status) status.textContent = "Доступ к главе недоступен. Проверьте подписку.";
       const article = root.querySelector("[data-layer-content]");
@@ -140,7 +183,7 @@ function installLayerToc(root) {
       item.chapter_id;
     const title = document.createElement("span");
     title.className = "reader-paid__toc-title";
-    title.textContent = "Глава " + item.chapter_no + ". " + item.title;
+    title.textContent = item.title;
     const badge = document.createElement("span");
     badge.className = "reader-paid__toc-badge reader-paid__toc-badge--" +
       (item.access_level === "layer" ? "owned" : "free");
@@ -150,8 +193,43 @@ function installLayerToc(root) {
     row.append(link);
     return row;
   }
+  const article = root.querySelector("[data-layer-content]");
+  let nav = null, topNav = null;
+  let expired = false;
+  function showAdjacent() {
+    if (!article?.childElementCount || expired) return;
+    const adjacent = document.createDocumentFragment();
+    for (const [row, rel, label] of [
+      [current.previousElementSibling, "prev", "Предыдущая"],
+      [current.nextElementSibling, "next", "Следующая"],
+    ]) {
+      // Only reuse a link rendered from the server-checked TOC window.
+      const source = row?.querySelector("a[href]");
+      if (!source) continue;
+      const link = document.createElement("a");
+      link.rel = rel;
+      link.href = source.getAttribute("href");
+      link.textContent = label;
+      link.setAttribute("aria-label", label + " глава");
+      adjacent.append(link);
+    }
+    if (!adjacent.childElementCount) return;
+    if (!nav) {
+      nav = document.createElement("nav");
+      nav.className = "chapter-navigation";
+      topNav = nav.cloneNode(false);
+      topNav.dataset.readerNav = "top";
+      topNav.setAttribute("aria-label", "Главы над текстом");
+      nav.dataset.readerNav = "bottom";
+      nav.setAttribute("aria-label", "Главы под текстом");
+      article.before(topNav);
+      article.after(nav);
+    }
+    topNav.replaceChildren(adjacent.cloneNode(true));
+    nav.replaceChildren(adjacent);
+  }
   async function load(side) {
-    if (!detail.open || loading) return;
+    if (loading || expired) return;
     const cursor = side === "before" ? before : after;
     if (!validCursor(cursor)) return;
     loading = true;
@@ -163,10 +241,16 @@ function installLayerToc(root) {
         credentials: "same-origin", cache: "no-store",
         headers: { Accept: "application/json" }
       });
-      if (reply.status === 409) {
+      if ([401, 403, 404, 409].includes(reply.status)) {
+        expired = true;
+        nav?.remove();
+        topNav?.remove();
+        list.replaceChildren(current);
         before = null;
         after = null;
-        status.textContent = "Порядок глав изменился. Обновите страницу.";
+        status.textContent = reply.status === 409
+          ? "Порядок глав изменился. Обновите страницу."
+          : "Доступ к главам изменился. Обновите страницу.";
         return;
       }
       if (!reply.ok) throw new Error("Layer access unavailable");
@@ -190,6 +274,7 @@ function installLayerToc(root) {
         list.append(fragment);
         after = page.next_cursor;
       }
+      showAdjacent();
       status.textContent = "Доступно в оглавлении: " + seen.size + " глав";
     } catch {
       status.textContent = "Не удалось загрузить соседние главы. Повторите прокрутку.";
@@ -197,6 +282,14 @@ function installLayerToc(root) {
       loading = false;
     }
   }
+  const initialWindow = async () => {
+    if (opened || expired || loading) return;
+    opened = true;
+    if (before === initial) await load("before");
+    if (after === initial) await load("after");
+    // A failed side keeps its starting cursor. Allow a retry on reopen.
+    if (before === initial || after === initial) opened = false;
+  };
   const hide = () => { detail.open = false; trigger.focus(); };
   close.addEventListener("click", hide);
   backdrop.addEventListener("click", hide);
@@ -206,10 +299,7 @@ function installLayerToc(root) {
       document.body.style.overflow = "hidden";
       close.focus();
       current.scrollIntoView({ block: "center", inline: "nearest" });
-      if (!opened) {
-        opened = true;
-        void (async () => { await load("before"); await load("after"); })();
-      }
+      void initialWindow();
     } else {
       document.body.style.overflow = previousOverflow;
       trigger.focus();
@@ -240,9 +330,10 @@ function installLayerToc(root) {
       }
     }
   });
-}
-
-if (typeof document !== "undefined") {
-  const root = document.querySelector("[data-layer-chapter-reader]");
-  if (root) installLayerToc(root);
+  // Both positions depend on the authorized window, including on long
+  // chapters. Never request it before the text grant has succeeded.
+  return () => {
+    showAdjacent();
+    void initialWindow();
+  };
 }

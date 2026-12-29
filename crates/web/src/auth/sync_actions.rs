@@ -125,7 +125,12 @@ pub(super) async fn get_free(
     let actor = match session_user(&state, &headers).await {
         Ok(Some(actor)) => actor,
         Ok(None) => return deny(StatusCode::UNAUTHORIZED),
-        Err(error) => return deny(error),
+        Err(error) => {
+            if error == StatusCode::SERVICE_UNAVAILABLE {
+                progress_probe("active_session");
+            }
+            return deny(error);
+        }
     };
     let chapter_id = match id(&query.chapter_id) {
         Ok(id) => id,
@@ -148,7 +153,10 @@ pub(super) async fn get_free(
     {
         Ok(Some(chapter)) => chapter,
         Ok(None) => return deny(StatusCode::NOT_FOUND),
-        Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
+        Err(_) => {
+            progress_probe("chapter_access");
+            return deny(StatusCode::SERVICE_UNAVAILABLE);
+        }
     };
     if !valid_reader_length(&chapter.body_markdown) {
         return deny(StatusCode::PAYLOAD_TOO_LARGE);
@@ -158,7 +166,24 @@ pub(super) async fn get_free(
     };
     match state.sync.free_state(actor, chapter_id).await {
         Ok(saved) => private_response(Json(actual_state(chapter_id, version_id, saved)), &[]),
-        Err(error) => deny(status(error)),
+        Err(error) => {
+            let code = status(error);
+            if code == StatusCode::SERVICE_UNAVAILABLE {
+                progress_probe("position_read");
+            }
+            deny(code)
+        }
+    }
+}
+
+fn progress_probe(phase: &'static str) {
+    // Fixed labels on a disposable CI runner only; no account or chapter identifiers.
+    static DIAGNOSTIC: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if *DIAGNOSTIC.get_or_init(|| {
+        std::env::var("GITHUB_ACTIONS").as_deref() == Ok("true")
+            && std::env::var("TOR_FLOW_SCALE_DIAGNOSTIC_LOG").as_deref() == Ok("1")
+    }) {
+        eprintln!("free progress unavailable phase={phase}");
     }
 }
 

@@ -4,28 +4,25 @@
 const {chromium} = require('playwright');
 const {randomBytes} = require('node:crypto');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
 const path = require('node:path');
 
 const db = require('./legacy_analytics_fixture.cjs')();
 const base = process.env.TOR_AUDIENCE_BASE || 'http://127.0.0.1:3108';
-const shots = process.env.TOR_AUDIENCE_SHOTS || '/tmp/audience-browser-shots';
 const parsed = new URL(db);
 if (parsed.protocol !== 'postgresql:' || parsed.hostname !== '127.0.0.1'
     || parsed.port !== '5432' || parsed.pathname !== '/tor_ci_legacy_analytics'
     || !/^http:\/\/127\.0\.0\.1:\d+$/.test(base)) {
   throw new Error('Group-return acceptance requires disposable loopback legacy analytics baseline 191');
 }
-fs.mkdirSync(shots, {recursive:true});
 const {sql,scalar,csrf,privateResponse,chapter,progress,metric} =
   require('./audience_returns_pg_helpers.cjs')({db,base,boundedSql:true,requireReaderUrl:true});
 const legacy = require('./audience_retirement_fixtures.cjs')({sql,scalar,base});
-const preview = require('./ci_browser_preview.cjs');
 
 async function register(page, email) {
   await page.goto(base+'/register');
   await page.getByLabel('Электронная почта').fill(email);
-  await page.getByLabel('Пароль (12–128 символов)').fill('AudienceGroupReturnsPassword2026');
+  await page.getByLabel('Пароль (8–128 символов)').fill('AudienceGroupReturnsPassword2026');
+  await page.getByLabel('Повторите пароль', { exact: true }).fill(await page.getByLabel('Пароль (8–128 символов)', { exact: true }).inputValue());
   await page.getByRole('button',{name:'Создать учётную запись'}).click();
   await page.waitForURL('**/me');
   return scalar(`SELECT id FROM users WHERE email_normalized='${email}'`);
@@ -239,8 +236,7 @@ async function exactBooks(page,kind,label,days,bookIds) {
     await privateResponse(await readerPage.goto(base+'/odmen/audience/returns?kind=bad&label=&days=bad'),403);
     assert.equal(await readerPage.getByTestId('audience-group-returns-current').count(),0);
     await adminPage.goto(base+'/me');
-    await adminPage.locator('a[href="/odmen/audience"]').click();
-    await adminPage.waitForURL('**/odmen/audience');
+    await require('./admin_workspace_browser_helpers.cjs').openAudienceFromAccount(adminPage, base);
     await adminPage.getByTestId('audience-groups-link').click();
     await adminPage.waitForURL(url=>url.pathname==='/odmen/audience/groups');
     await adminPage.locator('#groups-days').selectOption('7');
@@ -320,7 +316,8 @@ async function exactBooks(page,kind,label,days,bookIds) {
     const manualFrozen=legacy.snapshot(users[2]);
     await retiredConsent(manualPage,true);
     assert.equal((await manualPage.goto(base+`/read/${manual.chapter}`)).status(),200);
-    await manualPage.getByRole('button',{name:'Сохранить после фрагмента 2',exact:true}).click();
+    await manualPage.locator('#p-2 .reader-piece__text').click();
+    await manualPage.getByRole('button',{name:'Сохранить место здесь',exact:true}).click();
     await manualPage.waitForURL(base+`/read/${manual.chapter}#p-2`);
     assert.equal(observationsFor(users[2],first.book),0);
     // The native position form calls PgReadingProgress::save_position. It
@@ -347,8 +344,6 @@ async function exactBooks(page,kind,label,days,bookIds) {
       for(const secret of [...emails,...subjects,...titles,'Readable first paragraph.']) assert.ok(!html.includes(secret),'no people, identities, book titles or chapter text');
       assert.match(await adminPage.locator('body').innerText(),/наблюдени/);
       assert.ok(await adminPage.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'report fits viewport');
-      await adminPage.screenshot({path:path.join(shots,`audience-group-returns-pending-${width}.png`),fullPage:true});
-      await preview(adminPage,`audience-group-returns-retired-${width}`);
     }
     for(const days of [1,7,30,90]) {
       await select(adminPage,'genres',genre,days); await periods(adminPage,days);

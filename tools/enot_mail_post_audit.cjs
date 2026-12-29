@@ -1,4 +1,5 @@
 'use strict';
+const { manualVisualReviewEnabled } = require('./manual_visual_review.cjs');
 // Visual replay of HTML already returned by two successful loopback fixture POSTs.
 // No HTML, credentials, or form values are printed or written as artifacts.
 const assert=require('node:assert/strict');
@@ -46,6 +47,10 @@ async function main(){
         assert.equal(response.status(),200);
         assert.equal(page.url(),origin+routePath);
         await assertSharedStyles(page);
+        assert.equal(await page.locator('.site-header a[href="/login"]').count(),0);
+        assert.equal(await page.locator('.site-header .site-account-menu__trigger').count(),1);
+        assert.equal(await page.locator('.site-header input[name=csrf_token]').count(),0);
+        assert.equal(await page.locator('.admin-shell__content .book-section-card h1').count(),1);
         if(index===0)assert.equal(await page.locator('input[name=challenge]').count(),1);
         else assert.equal(await page.getByText('SMTP принял письмо',{exact:false}).first().isVisible(),true);
         for(const [kind,width,height] of [['desktop',1440,900],['mobile',390,844]]){
@@ -57,7 +62,8 @@ async function main(){
           });
           assert.ok(fits,'mail activation must fit the viewport at '+width);
           const filename='enot-success-post-'+kind+routePath.replaceAll('/','-')+'.png';
-          await page.screenshot({path:path.join(out,filename),fullPage:false,
+          await require('./ui_shell_audit.cjs').measureRegisteredCapture(page, filename);
+          if (manualVisualReviewEnabled()) await page.screenshot({path:path.join(out,filename),fullPage:false,
             mask:[page.locator('input:not([type=hidden])')],animations:'disabled',timeout:5000});
         }
       }finally{await page.close();}

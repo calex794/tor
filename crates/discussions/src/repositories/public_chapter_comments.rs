@@ -291,7 +291,9 @@ impl PgPublicChapterComments {
              JOIN books b ON b.id=c.book_id
              JOIN chapter_publications p ON p.chapter_id=c.id
              JOIN chapter_versions v ON v.chapter_id=c.id AND v.id=p.version_id
-             WHERE c.id=$1 AND p.version_id=$2 AND b.visibility='public' AND b.visibility_status='active'
+             WHERE c.id=$1 AND p.version_id=$2
+               AND b.id=(SELECT target.book_id FROM chapters target WHERE target.id=$1)
+               AND b.visibility='public' AND b.visibility_status='active'
                AND NOT b.admin_hold AND NOT b.is_deleted
                AND c.visibility='public' AND c.access_level='free'
                AND NOT c.admin_hold AND NOT c.is_deleted
@@ -331,6 +333,7 @@ impl PgPublicChapterComments {
              JOIN chapter_publications p ON p.chapter_id=ch.id AND p.version_id=c.version_id
              LEFT JOIN discussion_anchors a ON a.comment_id=c.id
              WHERE c.chapter_id=$1 AND c.version_id=$2
+               AND b.id=(SELECT target.book_id FROM chapters target WHERE target.id=$1)
                AND c.visibility='visible'
                AND b.visibility='public' AND b.visibility_status='active'
                AND NOT b.admin_hold AND NOT b.is_deleted
