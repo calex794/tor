@@ -378,6 +378,14 @@ async function submit(page, button) {
       assert.equal(await page.locator('.moderation-workspace').count(),1);
       assert.equal(await page.locator('.admin-shell__nav').count(),0,route+': admin-only navigation must disappear');
       assert.ok(await page.locator('.moderation-queues').isVisible(),route+': moderator queue navigation must remain available');
+      const queueLinks=page.locator('.moderation-workspace :is(.moderation-queues,.mod-tools) a[href]');
+      assert.equal(await queueLinks.count(),7,route+': all moderator sections must remain available');
+      const destinations=await queueLinks.evaluateAll(links=>links.map(a=>a.getAttribute('href')));
+      assert.equal(new Set(destinations).size,7,route+': duplicate moderator destinations');
+      assert.ok(destinations.every(href=>href.startsWith('/moderation/')),route+': leaked admin navigation');
+      const active=page.locator('.moderation-workspace :is(.moderation-queues,.mod-tools) a[aria-current]');
+      assert.equal(await active.count(),1,route+': one active moderation destination');
+      assert.equal(await active.getAttribute('href'),route);
     }
     assert.equal((await page.goto(base+'/odmen')).status(),404);
     sql("DELETE FROM account_roles WHERE user_id=" + actor);

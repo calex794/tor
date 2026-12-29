@@ -82,9 +82,9 @@ function validateShape(spec,d,width) {
   return issues;
 }
 // Coordinates are relative to the main landmark, not scroll position.
-// Account and library share one vertical anchor at every viewport.
+// Account, library and admin share one vertical anchor at every viewport.
 function validateWorkspaceGeometry(family, geometry, width) {
-  if (family !== 'account' && family !== 'library') return [];
+  if (!['account','library','admin'].includes(family)) return [];
   const issues=[];
   if (!geometry) return ['workspace-vertical-missing'];
   const near=(a,b)=>Number.isFinite(a)&&Number.isFinite(b)&&Math.abs(a-b)<=1;

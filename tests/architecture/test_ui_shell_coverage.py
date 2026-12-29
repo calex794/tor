@@ -37,10 +37,11 @@ def measurement(family, width):
             shape[family + part] = 1
         shape[family + "Back"] = True
         shape[family + "Toggle"] = mobile
-    if family in {"account", "library"}:
-        shape.update(workspaceColumns=True, accountAdminLinks=0, libraryResults=int(family == "library"))
-        shape[family + "Sidebar"] = 1
-        shape[family + "ParentCurrent"] = True
+    if family in {"account", "library", "admin"}:
+        if family != "admin":
+            shape.update(workspaceColumns=True, accountAdminLinks=0, libraryResults=int(family == "library"))
+            shape[family + "Sidebar"] = 1
+            shape[family + "ParentCurrent"] = True
         nav, gap = (215, 16) if width <= 1100 else (238, 24)
         data.update(workspace=outer,
                     sidebar=outer if mobile else dict(x=outer["x"], width=nav),
@@ -117,7 +118,8 @@ class ShellCoverageTests(unittest.TestCase):
             shell_coverage([self.log])
 
     def test_all_workspace_samples_replayed_and_not_just_counted(self):
-        for screen in ("GET /me/library", "GET /me/books/{id}/settings/covers"):
+        for screen in ("GET /me/library", "GET /me/books/{id}/settings/covers",
+                       "GET /odmen", "GET /odmen/support/{id}"):
             for mutation in ("duplicate", "overflow", "missing", "grid", "top", "nav", "scroll"):
                 with self.subTest(screen=screen, mutation=mutation):
                     row = self.record(screen, 1440)
@@ -139,6 +141,18 @@ class ShellCoverageTests(unittest.TestCase):
                     self.write([row])
                     with self.assertRaisesRegex(ValueError, "unsubstantiated pass"):
                         self.check()
+
+    def test_moderation_admin_geometry_is_not_exempt(self):
+        row = self.record("GET /moderation/covers", 1440)
+        data = measurement("admin", 1440)
+        data.pop("breakpoints")
+        row["geometry"] = data
+        self.write([row])
+        self.assertIn((row["screen"], 1440), self.check()[1])
+        data["vertical"]["top"] = 20
+        self.write([row])
+        with self.assertRaisesRegex(ValueError, "workspace-top"):
+            self.check()
 
     def test_password_change_has_no_empty_login_illustration_space(self):
         for width, offset in ((390, None), (1440, 206)):

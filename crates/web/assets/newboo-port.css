@@ -1313,19 +1313,23 @@ img.home-spotlight-card__cover {
 }
 
 /* ADMIN-SHELL-02: unified authorized workspace, not a route or ACL. */
-.admin-shell { padding-block:var(--tor-space-5) var(--tor-space-8); }
+.admin-shell { padding-block:var(--tor-workspace-top) var(--tor-workspace-bottom); }
 .admin-shell__layout {
-  display:grid; grid-template-columns: minmax(0,15rem) minmax(0,1fr);
-  align-items:start; gap:var(--tor-space-5);
+  display:grid; grid-template-columns:var(--tor-workspace-columns);
+  align-items:start; gap:var(--tor-workspace-gap);
 }
 .admin-shell__navigation { min-width:0; position:sticky; top:16px; }
 .admin-shell__content { min-width:0; overflow-wrap:anywhere; }
 .admin-shell__content > :is(.section,.me-page) { padding:0; min-height:0; }
 .admin-shell__content > :is(.section,.me-page) > .container { width:100%; max-width:none; padding:0; margin:0; }
-.admin-shell__content h1 { margin:0 0 var(--tor-space-3); font-size:var(--tor-type-page); }
+.admin-shell__content h1 {
+  margin:0 0 var(--tor-space-4); font-size:var(--tor-type-page);
+  line-height:var(--tor-type-heading-leading);
+}
+.admin-shell__content .ui-page-header__title { margin:0; }
 .admin-shell__content h2 { font-size:var(--tor-type-section); }
 .admin-shell__content h3 { font-size:var(--tor-type-small-heading); }
-.admin-shell__content .ui-page-header { margin-bottom:var(--tor-space-3); }
+.admin-shell__content .ui-page-header { margin-bottom:var(--tor-space-4); }
 .admin-shell__nav a:has(.admin-shell__nav-count) { gap:6px; justify-content:space-between; }
 .admin-shell__nav a > span:first-child { min-width:0; overflow-wrap:anywhere; }
 .admin-shell__nav-count { flex:none; padding:2px 6px; border-radius:var(--radius-sm); background:var(--bg-secondary); font-size:var(--tor-type-hint); font-variant-numeric:tabular-nums; }
@@ -1378,7 +1382,6 @@ img.home-spotlight-card__cover {
 }
 .admin-form .ui-button { justify-self:start; }
 @media (max-width:800px) {
-  .admin-shell__layout { grid-template-columns:minmax(0,1fr); gap:var(--tor-space-4); }
   .admin-shell__navigation { position:static; }
   .admin-shell__navigation > .admin-shell__nav {
     grid-template-columns:minmax(0,1fr); gap:var(--tor-space-1);

@@ -84,16 +84,16 @@ async function measureTarget(page, target, write) {
     const archive=screen==='GET /me/library/{id}/saved';
     const swap=screen==='GET /me/refunds/swap';
     const libraryTarget=archive?'/me/library':swap?'/me/purchases':screen.slice(screen.indexOf(' ')+1);
-    const sidebar=q('.account-layout > .account-sidebar, .library-v10__layout > .library-v10__sidebar');
-    const content=q('.account-layout > .account-main, .library-v10__layout > .library-v10__main');
+    const sidebar=q('.account-layout > .account-sidebar, .library-v10__layout > .library-v10__sidebar, .admin-shell__layout > .admin-shell__navigation');
+    const content=q('.account-layout > .account-main, .library-v10__layout > .library-v10__main, .admin-shell__layout > .admin-shell__content');
     const sr=rect(sidebar), cr=rect(content);
-    const workspaceNode=q('.account-layout, .library-v10__layout');
+    const workspaceNode=q('.account-layout, .library-v10__layout, .admin-shell__layout');
     const workspace=rect(workspaceNode);
     const vertical=(()=>{
       if (!workspaceNode || !sidebar || !content || !main) return null;
       const w=workspaceNode.getBoundingClientRect(), s=sidebar.getBoundingClientRect();
       const c=content.getBoundingClientRect(), m=main.getBoundingClientRect();
-      const outer=workspaceNode.closest('.me-page,.library-v2') || workspaceNode.parentElement;
+      const outer=workspaceNode.closest('.me-page,.library-v2,.admin-shell') || workspaceNode.parentElement;
       const title=content.querySelector(':scope > .ui-page-header h1.ui-page-header__title');
       const headingTop=rect(title)&&content.querySelectorAll('h1').length===1
         ? title.getBoundingClientRect().top-c.top : null;

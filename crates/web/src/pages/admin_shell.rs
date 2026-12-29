@@ -297,11 +297,7 @@ pub(crate) fn moderation_navigation(
             counts.registrations,
         ),
         ("/moderation/covers", "Обложки", counts.covers),
-        (
-            "/moderation/books/deletions",
-            "Удаление",
-            counts.deletions,
-        ),
+        ("/moderation/books/deletions", "Удаление", counts.deletions),
         ("/moderation/books/control", "Контроль", None),
         (
             "/moderation/books/reviews",

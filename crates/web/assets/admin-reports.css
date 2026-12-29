@@ -392,9 +392,11 @@
 .admin-traffic__note summary { cursor:pointer; padding-block:var(--tor-space-2); }
 
 /* ADMIN-V1: compact report/filter surfaces, without changing table semantics. */
-.admin-shell .ui-page-header { gap: 10px; margin-bottom: 14px; }
+.admin-shell .ui-page-header { gap:var(--tor-space-3); }
 .admin-shell .ui-page-header__content { min-width: 0; overflow-wrap: anywhere; }
-.admin-shell .admin-report-filters { gap: 8px; padding: 12px; }
+.admin-shell .admin-report-filters { min-width:0; gap:var(--tor-space-2); padding:var(--tor-space-3); }
+.admin-shell .admin-report-field :is(.ui-input,.ui-select,.ui-textarea) { width:100%; min-width:0; max-width:100%; }
+.admin-shell .admin-report-filters > .ui-button { min-width:0; white-space:normal; overflow-wrap:anywhere; }
 .admin-shell .admin-report-metrics { gap: 8px; }
 .admin-shell .admin-report-metric { min-width: 0; padding: 12px; overflow-wrap: anywhere; }
 .admin-shell .admin-report-metric__value { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }

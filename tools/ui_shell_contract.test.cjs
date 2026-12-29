@@ -46,7 +46,7 @@ test('standalone reader may omit site chrome but not its reader or isolation',()
 test('workspace vertical contract detects legacy ranking and author offsets',()=>{
   const desktop={top:32,bottomPadding:56,contentTop:0,sidebarTop:0,atTop:true};
   const mobile={top:20,bottomPadding:56,sidebarTop:0,mobileGap:16,atTop:true};
-  for (const family of ['account','library']) {
+  for (const family of ['account','library','admin']) {
     assert.deepEqual(validateWorkspaceGeometry(family,desktop,1440),[]);
     assert.deepEqual(validateWorkspaceGeometry(family,mobile,800),[]);
     assert.deepEqual(validateWorkspaceGeometry(family,desktop,801),[]);

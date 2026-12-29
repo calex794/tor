@@ -3,7 +3,7 @@
 const {contract,validateShape,validateWorkspaceGeometry}=require('./ui_shell_contract.cjs');
 
 const breakpointWidths=[320,768,800,801,1024,1100,1101];
-const workspaceFamily=family=>family==='account'||family==='library';
+const workspaceFamily=family=>['account','library','admin'].includes(family);
 const object=value=>value!==null&&typeof value==='object'&&!Array.isArray(value);
 const positive=value=>Number.isFinite(value)&&value>0;
 const near=(a,b)=>Number.isFinite(a)&&Number.isFinite(b)&&Math.abs(a-b)<=1;
@@ -100,8 +100,11 @@ function checkMeasurement(screen,spec,data,width) {
     issues.push('settings-heading-top');
   }
   if (propertyEditor&&(inlineEditor?data.vertical?.footerReturn:data.vertical?.settingsReturn)!==true) issues.push('book-settings-return');
-  if (workspaceFamily(spec.family)&&data.vertical?.framedEmptyStates!==0) issues.push('nested-empty-frame');
+  if (['account','library'].includes(spec.family)&&data.vertical?.framedEmptyStates!==0) issues.push('nested-empty-frame');
   if (workspaceFamily(spec.family)) issues.push(...checkWorkspace(spec.family,data,width,expected));
+  else if (spec.family==='moderation'&&data.shape.admin===1) {
+    issues.push(...checkWorkspace('admin',data,width,expected));
+  }
   return issues;
 }
 
