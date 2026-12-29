@@ -206,8 +206,18 @@ fn uploaded_cover_form_requires_csrf_and_never_claims_published_before_done() {
         waiting
             .matches("href=\"/me/books/42/settings/covers\"")
             .count(),
-        1
+        2
     );
+    assert!(waiting.contains(
+        r#"class="owner-cover-action" href="/me/books/42/settings/covers" aria-label="Добавить обложку книги «Книга»""#
+    ));
+    assert!(waiting.contains("<small>Добавить обложку</small>"));
+    assert!(!disabled.contains("owner-cover-action"));
+    let existing = detail_with_covers(&book, true, &[], "secret", true, true).0;
+    assert!(existing.contains(
+        r#"class="owner-cover-action" href="/me/books/42/settings/covers" aria-label="Изменить обложку книги «Книга»""#
+    ));
+    assert!(existing.contains("src=\"/covers/42/main.webp\""));
     assert!(!disabled.contains("/me/books/42/settings/covers"));
     let settings = cover_settings(&book, "secret", Some("pending"), false).0;
     assert!(settings.contains("action=\"/me/books/42/cover\""));

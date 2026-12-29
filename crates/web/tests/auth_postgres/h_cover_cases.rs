@@ -218,6 +218,15 @@ pub(super) async fn upload_and_show(
         .status(),
         StatusCode::NOT_FOUND
     );
+    assert_eq!(
+        send(
+            app,
+            request("GET", "/me/books/901/settings/covers", "", cookies, ORIGIN)
+        )
+        .await
+        .status(),
+        StatusCode::NOT_FOUND
+    );
     let posted = send(
         app,
         upload_request(&path, csrf, cookies, ORIGIN, "image/png", &source),
@@ -279,7 +288,12 @@ pub(super) async fn upload_and_show(
     assert_eq!(page.status(), StatusCode::OK);
     let workspace = body_of(page).await;
     let cover_link = format!(r#"href="/me/books/{book_id}/settings/covers""#);
-    assert_eq!(workspace.matches(cover_link.as_str()).count(), 1);
+    assert_eq!(workspace.matches(cover_link.as_str()).count(), 2);
+    let cover_action = format!(r#"class="owner-cover-action" {cover_link}"#);
+    assert!(workspace.contains(&cover_action));
+    assert!(workspace.contains("aria-label=\"Добавить обложку"));
+    let index = body_of(send(app, request("GET", "/me/books", "", cookies, ORIGIN)).await).await;
+    assert!(index.contains(&cover_action));
     assert!(!workspace.contains("Обложка ожидает обработки."));
     assert!(!workspace.contains(&public_image));
 
@@ -475,6 +489,11 @@ pub(super) async fn upload_and_show(
     )
     .await;
     assert!(owned.contains(&public_image));
+    assert!(owned.contains(&cover_action));
+    assert!(owned.contains("aria-label=\"Изменить обложку"));
+    let index = body_of(send(app, request("GET", "/me/books", "", cookies, ORIGIN)).await).await;
+    assert!(index.contains(&cover_action));
+    assert!(index.contains(&format!("/covers/{book_id}/card.webp")));
     assert!(!owned.contains("Обложка одобрена модератором."));
     let settings = send(
         app,

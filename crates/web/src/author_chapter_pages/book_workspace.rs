@@ -88,9 +88,22 @@ pub fn detail_with_covers_with_demand_page(
             escape_html(&book.title)
         )
     } else {
-        r#"<div class="author-book-workspace__cover-placeholder" role="img" aria-label="Обложка книги"><span aria-hidden="true">▤</span><small>Обложка книги</small></div>"#
-            .to_owned()
+        let caption = if uploads_enabled {
+            "Добавить обложку"
+        } else {
+            "Обложка книги"
+        };
+        format!(
+            r#"<div class="author-book-workspace__cover-placeholder" role="img" aria-label="Обложка книги"><span aria-hidden="true">▤</span><small>{caption}</small></div>"#
+        )
     };
+    let cover_preview = crate::pages::book_card_parts::owner_cover_action(
+        book.id,
+        &book.title,
+        current_public_cover,
+        uploads_enabled,
+        format!(r#"<div class="author-book-workspace__cover">{cover_preview}</div>"#),
+    );
     // This view only knows the chapters on the current page, not a global
     // content checklist or registration/moderation readiness.
     let preparation_panel = if published {
