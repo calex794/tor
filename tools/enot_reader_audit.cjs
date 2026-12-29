@@ -487,6 +487,12 @@ module.exports = async function captureAudit(context, base, out, name, width, he
                 await require('./enot_stackable_header.cjs').assertStackableHeader(
                   page, '.tor-personal-reader article', label);
                 assert.equal(await page.locator('.tor-personal-reader .ui-page-header__actions a').count(), 2);
+                assert.ok(await page.locator('.tor-personal-reader article').evaluate(panel => {
+                  const bounds = panel.getBoundingClientRect();
+                  const text = panel.querySelector('pre').getBoundingClientRect();
+                  return bounds.left >= 10 && bounds.right <= document.documentElement.clientWidth - 10 &&
+                    text.left - bounds.left >= 10 && bounds.right - text.right >= 10;
+                }), label + ': private chapter needs page and text gutters');
                 const wrap=await page.locator('pre.reader-piece__text').evaluate(node=>{
                   const css=getComputedStyle(node);
                   return [css.whiteSpace,css.overflowWrap];

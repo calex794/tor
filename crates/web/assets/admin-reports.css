@@ -110,6 +110,7 @@
 /* Allow long chapter names to wrap, but leave room for ordinary words and periods. */
 .admin-table-scroll .admin-table--flow th[scope="row"] { min-width:11em; }
 .flow-reading-report { overflow-wrap:anywhere; }
+.flow-reading-report .admin-report-disclosure { margin-top:var(--tor-space-3); }
 .flow-reading-report nav { display:flex; flex-wrap:wrap; gap:var(--tor-space-2); }
 :is(.admin-shell,.flow-reading-report) .admin-table--continuations { min-width:38rem; }
 :is(.admin-shell,.flow-reading-report) .admin-table--continuations thead th { overflow-wrap:normal; }
