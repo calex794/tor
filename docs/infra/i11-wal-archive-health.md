@@ -1,6 +1,8 @@
 # I-11 / DR-04: WAL archive health guard (operator-only)
 
-Status: **not installed, not scheduled, not validated against an independent S3**. This adds a read-only host probe and disposable tests; it cannot certify RPO/RTO or replace actual PITR drills. See #739, DR-02 `i11-pgbackrest-wal-pitr.md`, DR-03 #836, TOR-HOME-01.
+Status: **independent S3 acceptance not proved**. [DR-AUTO-03](tor-managed-pitr.md)
+provisions a managed timer around the same health evaluation; the manual
+probe and its operator-only templates retain their original scope. This adds a read-only host probe and disposable tests; it cannot certify RPO/RTO or replace actual PITR drills. See #739, DR-02 `i11-pgbackrest-wal-pitr.md`, DR-03 #836, TOR-HOME-01.
 
 ## Scope and activation boundary
 

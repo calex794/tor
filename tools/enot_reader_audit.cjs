@@ -131,6 +131,10 @@ const requiredLayouts = new Map([
   ['existing-admin /odmen/paid-comment-appeals', 'review-queue'],
   ['existing-admin /odmen/recommendation-reports', 'review-queue'],
   ['existing-moderator /moderation/books/control', 'moderation-control'],
+  ['existing-moderator /moderation/books/reviews', 'moderation-reviews'],
+  ['existing-moderator /moderation/books/{id}/cover-history', 'moderation-cover-history'],
+  ['existing-reader /mail/group-invitations', 'group-invitations'],
+  ['existing-reader /mail/group-transfers', 'group-transfers'],
 ]);
 
 async function checkNotificationChoices(page, label) {
@@ -174,6 +178,45 @@ async function checkLayout(page, kind, layout, width) {
   };
   if (Object.hasOwn(sharedForms, kind)) {
     await assertStyledPostForms(page, sharedForms[kind], kind + '-' + width);
+    if (kind === 'group-invite') {
+      assert.equal(await page.locator('main h1.ui-page-header__title').count(), 1);
+      assert.equal(await page.locator('main .book-section-card form[action$="/invite"]').count(), 1);
+    }
+  } else if (kind === 'group-invitations' || kind === 'group-transfers') {
+    assert.equal(await page.locator('main h1.ui-page-header__title').count(), 1);
+    assert.equal(await page.locator('main .ui-page-header__actions a[href="/mail/groups"].ui-button').count(), 1);
+    if (kind === 'group-invitations') {
+      assert.ok(await page.locator('main .review-queue__empty, main .me-now-card').count() > 0);
+    } else {
+      const sections = page.locator('main .group-transfer-section');
+      assert.equal(await sections.count(), 2);
+      for (const section of await sections.all())
+        assert.ok(await section.locator('.ui-empty-state, .me-now-card').count() > 0);
+    }
+  } else if (kind === 'moderation-reviews') {
+    assert.equal(await page.locator('main .moderation-queues a[aria-current="page"][href="/moderation/books/reviews"]').count(), 1);
+    assert.ok(await page.locator('main .moderation-queues').evaluate(nav =>
+      Boolean(nav.compareDocumentPosition(document.querySelector('main .admin-report-filters')) &
+        Node.DOCUMENT_POSITION_FOLLOWING)), 'review navigation must precede filters');
+  } else if (kind === 'moderation-cover-history') {
+    const form = page.locator('main .moderation-cover-withdraw');
+    if (await form.count()) {
+      const confirm = form.locator('input[type="checkbox"][name="confirmed"]');
+      assert.equal(await confirm.count(), 1);
+      assert.equal(await confirm.getAttribute('value'), 'yes');
+      assert.notEqual(await confirm.getAttribute('required'), null);
+      assert.ok(await confirm.evaluate(input => {
+        const label = input.parentElement;
+        const r = input.getBoundingClientRect();
+        const text = label.querySelector('span').getBoundingClientRect();
+        const box = label.getBoundingClientRect();
+        return r.width >= 16 && r.width <= 22 && r.height >= 16 && r.height <= 22 &&
+          r.right + 4 <= text.left && text.right <= box.right + 1 &&
+          Math.abs((r.top + r.bottom) / 2 - (text.top + text.bottom) / 2) <= 2;
+      }), 'native confirmation must sit next to its caption');
+    } else {
+      assert.ok(await page.getByText('Действующая обложка отсутствует.', {exact:true}).isVisible());
+    }
   } else if (kind === 'review-queue') {
     const queue = page.locator('main .review-queue');
     assert.equal(await queue.count(), 1, 'shared review queue');

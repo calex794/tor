@@ -131,6 +131,12 @@ fn render_reviewed(
     );
     format!(
         "<section class=\"me-page moderation-workspace\"><div class=\"container\">\
+             <nav class=\"moderation-queues\" aria-label=\"Очереди модератора\">\
+             <a href=\"/moderation/books/registrations\">Регистрация</a>\
+             <a href=\"/moderation/covers\">Обложки</a>\
+             <a href=\"/moderation/books/deletions\">Удаление</a>\
+             <a href=\"/moderation/books/reviews\" aria-current=\"page\">Журнал решений</a>\
+             <a href=\"/moderation/books/alerts\">Сигналы ожидания</a></nav>\
              <h1>Рассмотренные заявки</h1>\
              <p>Закрытый журнал решений модераторов сайта. \
              Это история, а не дополнительная очередь одобрения.</p>\
@@ -141,12 +147,6 @@ fn render_reviewed(
              <select class=\"ui-select\" id=\"reviewed-outcome\" name=\"outcome\">{outcome_options}</select></div>\
              <button class=\"ui-button\" type=\"submit\">Применить фильтры</button></form>\
              <ol class=\"admin-record-list\">{entries}</ol>{more}\
-             <nav class=\"moderation-queues\" aria-label=\"Очереди модератора\">\
-             <a href=\"/moderation/books/registrations\">Регистрация</a>\
-             <a href=\"/moderation/covers\">Обложки</a>\
-             <a href=\"/moderation/books/deletions\">Удаление</a>\
-             <a href=\"/moderation/books/reviews\" aria-current=\"page\">Журнал решений</a>\
-             <a href=\"/moderation/books/alerts\">Сигналы ожидания</a></nav>\
              </div></section>"
     )
 }
@@ -327,6 +327,10 @@ mod moderation_history_tests {
             next_cursor: Some(cursor),
         };
         let html = render_reviewed(&page, Some("cover"), Some("rejected"));
+        assert!(
+            html.find("class=\"moderation-queues\"").unwrap()
+                < html.find("class=\"admin-report-filters\"").unwrap()
+        );
         assert!(html.contains("Обложка: Отклонено"));
         assert!(html.contains("<option value=\"cover\" selected>Обложки</option>"));
         assert!(html.contains("<option value=\"rejected\" selected>Отклонено</option>"));

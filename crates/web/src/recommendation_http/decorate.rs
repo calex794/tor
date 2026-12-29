@@ -298,6 +298,15 @@ pub(super) async fn append(State(state): State<Runtime>, request: Request, next:
             issuer.as_deref(),
         )
         .await
+    } else if surface == Surface::Library {
+        let Some(occupied) = parts.extensions.get::<super::LibraryOccupied>() else {
+            return Response::from_parts(parts, Body::from(bytes));
+        };
+        let panel = pages::library_panel(feed, &csrf, &occupied.0);
+        if panel.is_empty() {
+            return Response::from_parts(parts, Body::from(bytes));
+        }
+        panel
     } else {
         pages::panel_observed(&feed, &csrf, observer)
     };

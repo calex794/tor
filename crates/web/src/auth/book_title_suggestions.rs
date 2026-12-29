@@ -101,10 +101,11 @@ pub(super) fn registration_page(
     templates: (
         Option<&AuthorDelayedTemplate>,
         Option<(i64, tor_books::repositories::postgres::PaidOpeningCadence)>,
+        bool,
     ),
 ) -> Response {
-    let (template, opening) = templates;
-    let mut html = author_pages::new_book(csrf, key, teams);
+    let (template, opening, guest_reading) = templates;
+    let mut html = author_pages::new_book_with_guest_reading(csrf, key, teams, guest_reading);
     html.0 = html.0.replace(
         "<!--BOOK_METADATA_IMPORT-->",
         super::book_metadata_import::panel(),

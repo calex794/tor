@@ -58,10 +58,10 @@ async fn inbox(State(state): State<AuthState>, headers: HeaderMap) -> Response {
     let raw_csrf = csrf_token;
     let csrf_token = escape_html(&raw_csrf);
     let mut body = String::from(
-        r#"<header class="ui-page-header"><h1>Передача управления группами</h1><a href="/mail/groups">К группам</a></header><p>Роль владельца меняется только после вашего принятия. Предложение действует семь дней. Получив управление, вы сможете передать его дальше, но не сможете выйти из группы до передачи или её разрешённого удаления.</p><h2>Предложения вам</h2>"#,
+        r#"<header class="ui-page-header ui-page-header--stackable"><div class="ui-page-header__content"><h1 class="ui-page-header__title">Передача управления группами</h1><p class="ui-page-header__text">Роль владельца меняется только после вашего принятия. Предложение действует семь дней. Получив управление, вы сможете передать его дальше, но не сможете выйти из группы до передачи или её разрешённого удаления.</p></div><div class="ui-page-header__actions"><a class="ui-button ui-button--ghost" href="/mail/groups">К группам</a></div></header><section class="book-section-card group-transfer-section"><h2>Предложения вам</h2>"#,
     );
     if incoming.is_empty() {
-        body.push_str("<p>Нет ожидающих предложений.</p>");
+        body.push_str("<p class=\"ui-empty-state\">Нет ожидающих предложений.</p>");
     }
     for offer in &incoming {
         write!(
@@ -77,9 +77,11 @@ async fn inbox(State(state): State<AuthState>, headers: HeaderMap) -> Response {
         )
         .expect("incoming creator offer");
     }
-    body.push_str("<h2>Ваши предложения</h2>");
+    body.push_str(
+        r#"</section><section class="book-section-card group-transfer-section"><h2>Ваши предложения</h2>"#,
+    );
     if outgoing.is_empty() {
-        body.push_str("<p>Нет ожидающих ответов.</p>");
+        body.push_str("<p class=\"ui-empty-state\">Нет ожидающих ответов.</p>");
     }
     for offer in &outgoing {
         write!(
@@ -93,6 +95,7 @@ async fn inbox(State(state): State<AuthState>, headers: HeaderMap) -> Response {
         )
         .expect("outgoing creator offer");
     }
+    body.push_str("</section>");
     let mut response = private_response(shell("/mail/group-transfers", &raw_csrf, &body), &cookies);
     secure(&mut response, false);
     response

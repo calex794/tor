@@ -65,10 +65,10 @@ async fn inbox(State(state): State<AuthState>, headers: HeaderMap) -> Response {
     let raw_csrf = csrf_token;
     let csrf_token = escape_html(&raw_csrf);
     let mut body = String::from(
-        "<header class=\"ui-page-header\"><h1>Приглашения в группы</h1><a href=\"/mail/groups\">К группам</a></header>",
+        r#"<header class="ui-page-header ui-page-header--stackable"><div class="ui-page-header__content"><h1 class="ui-page-header__title">Приглашения в группы</h1></div><div class="ui-page-header__actions"><a class="ui-button ui-button--ghost" href="/mail/groups">К группам</a></div></header>"#,
     );
     if invites.is_empty() {
-        body.push_str("<p>Новых приглашений нет.</p>");
+        body.push_str("<p class=\"review-queue__empty\">Новых приглашений нет.</p>");
     }
     for invite in &invites {
         write!(
@@ -124,7 +124,7 @@ async fn invite_page(
     let raw_csrf = csrf_token;
     let csrf_token = escape_html(&raw_csrf);
     let mut body = format!(
-        r#"<header class="ui-page-header"><h1>Пригласить в {}</h1><a href="/mail/groups/{id}">К переписке</a></header><p>Приглашение действует 7 дней. До подтверждения пользователь не получает доступ к сообщениям.</p><form method="post" action="/mail/groups/{id}/invite" class="auth-form"><label for="group-invite-user">Получатель</label><select id="group-invite-user" name="invited_user_id" required class="ui-select"><option value="">Выберите собеседника</option>"#,
+        r#"<header class="ui-page-header ui-page-header--stackable"><div class="ui-page-header__content"><h1 class="ui-page-header__title">Пригласить в {}</h1></div><div class="ui-page-header__actions"><a class="ui-button ui-button--ghost" href="/mail/groups/{id}">К переписке</a></div></header><section class="book-section-card"><p>Приглашение действует 7 дней. До подтверждения пользователь не получает доступ к сообщениям.</p><form method="post" action="/mail/groups/{id}/invite" class="auth-form"><label for="group-invite-user">Получатель</label><select id="group-invite-user" name="invited_user_id" required class="ui-select"><option value="">Выберите собеседника</option>"#,
         escape_html(&group.title),
     );
     let former = match store.former_members(actor, id).await {
@@ -178,6 +178,7 @@ async fn invite_page(
             "<p>Нет доступных собеседников. Начните личную переписку с нужным пользователем.</p>",
         );
     }
+    body.push_str("</section>");
     if !sent.is_empty() {
         body.push_str("<h2>Ожидают ответа</h2>");
         for (invitation_id, name) in sent {

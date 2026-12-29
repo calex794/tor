@@ -18,6 +18,12 @@ FILES = {
     "managed-objects.py": (LIB / "managed-objects.py", 0o644),
     "tor-managed-objects.service": (UNITS / "tor-managed-objects.service", 0o644),
     "tor-managed-objects.timer": (UNITS / "tor-managed-objects.timer", 0o644),
+    "managed-pitr.py": (LIB / "managed-pitr.py", 0o644),
+    "check-pgbackrest-archive-health.py": (LIB / "check-pgbackrest-archive-health.py", 0o644),
+    "tor-managed-pitr.service": (UNITS / "tor-managed-pitr.service", 0o644),
+    "tor-managed-pitr.timer": (UNITS / "tor-managed-pitr.timer", 0o644),
+    "tor-managed-pitr-health.service": (UNITS / "tor-managed-pitr-health.service", 0o644),
+    "tor-managed-pitr-health.timer": (UNITS / "tor-managed-pitr-health.timer", 0o644),
 }
 ENV = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C", "HOME": "/root"}
 
@@ -99,12 +105,19 @@ def provision(payloads):
                 str(UNITS / "tor-managed-backup.service"),
                 str(UNITS / "tor-managed-backup-tools.service"),
                 str(UNITS / "tor-managed-objects.service"),
-                str(UNITS / "tor-managed-objects.timer"))
+                str(UNITS / "tor-managed-objects.timer"),
+                str(UNITS / "tor-managed-pitr.service"),
+                str(UNITS / "tor-managed-pitr.timer"),
+                str(UNITS / "tor-managed-pitr-health.service"),
+                str(UNITS / "tor-managed-pitr-health.timer"))
         command("systemctl", "daemon-reload")
         command("systemctl", "enable", "--now", "tor-managed-backup.timer")
         command("systemctl", "is-active", "--quiet", "tor-managed-backup.timer")
         command("systemctl", "enable", "--now", "tor-managed-objects.timer")
         command("systemctl", "is-active", "--quiet", "tor-managed-objects.timer")
+        for timer in ("tor-managed-pitr.timer", "tor-managed-pitr-health.timer"):
+            command("systemctl", "enable", "--now", timer)
+            command("systemctl", "is-active", "--quiet", timer)
         print("TOR_BACKUP_TIMER_PROVISIONED external_backup_not_yet_proved")
         return 0
     except (OSError, ValueError, subprocess.SubprocessError):
