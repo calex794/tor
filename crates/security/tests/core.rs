@@ -25,6 +25,12 @@ fn trust_is_independent_of_network_and_errors() {
     assert_eq!(networks.classify(Some(13335)), Network::Mixed);
     assert_eq!(networks.classify(None), Network::Unknown);
     assert_eq!(networks.classify(Some(64512)), Network::Unknown);
+    assert_eq!(networks.classify(Some(197170)), Network::Hosting);
+    assert_eq!(networks.classify(Some(12876)), Network::Hosting);
+    assert_eq!(networks.classify(Some(12271)), Network::Isp);
+    assert_eq!(networks.classify(Some(132203)), Network::Mixed);
+    assert_eq!(networks.classify(Some(209334)), Network::Organization);
+    assert_eq!(networks.classify(Some(61280)), Network::Organization);
     assert!(Networks::parse(r#"{"10":"BANNED"}"#).is_err());
     let mut data = Evidence::default();
     for _ in 0..100 {

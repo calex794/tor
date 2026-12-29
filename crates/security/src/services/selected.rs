@@ -1,6 +1,6 @@
 use super::{
-    intelligence::{MAX_MINUTE_BUCKETS, SourceProfile},
     logs::{self, Source},
+    source_rate::{SourceProfile, MAX_MINUTE_BUCKETS},
     window::{Summary, Window},
 };
 use crate::domain::Evidence;

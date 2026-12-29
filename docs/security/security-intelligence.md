@@ -367,3 +367,10 @@ EDGE отдельно помечает заявленные ИИ-агенты (`
 новые категории, поэтому до установки нового companion отчёты могут
 отмечать строки как некорректные. После обновления можно пересчитать их
 из сохранённых журналов; при откате сохранять совместимый анализатор.
+
+### Reviewed ASN estimates
+
+The [local ASN reference](asn-classification.md) documents additional network
+estimates. ORGANIZATION is a separate category for dedicated business,
+research and public institution networks; it does not identify a user or
+prove scanning. The lookup is still offline and independent of behavior.

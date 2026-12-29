@@ -5,4 +5,5 @@ pub mod intelligence;
 pub mod logs;
 pub mod report;
 pub mod selected;
+pub mod source_rate;
 pub mod window;
