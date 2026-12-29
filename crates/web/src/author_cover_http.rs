@@ -1,6 +1,7 @@
 //! H-web-11: browser cover upload, only for the signed-in book owner.
 //! An HTTP client never chooses an S3 key, owner ID or cover-slot revision.
 use axum::{
+    body::Bytes,
     extract::{DefaultBodyLimit, Multipart, Path, State},
     http::{HeaderMap, StatusCode},
     response::{Redirect, Response},
@@ -21,7 +22,8 @@ use tor_ingest::{
     services::{
         cover_jobs::CoverObjectStore,
         image_pipeline::{
-            validate_cover_source, LEGACY_RECIPE_VERSION, MAX_SOURCE_BYTES, RECIPE_VERSION,
+            prepare_imported_cover, validate_cover_source, LEGACY_RECIPE_VERSION, MAX_SOURCE_BYTES,
+            RECIPE_VERSION,
         },
     },
 };
@@ -180,18 +182,26 @@ async fn upload_cover(
         }
         _ => return deny(StatusCode::BAD_REQUEST),
     };
-    // The original NEwBOO validator rejects disguised, animated, oversized
-    // and metadata-bearing images before the trusted S3 PUT.
-    let check_bytes = bytes.clone();
-    let validated =
-        tokio::task::spawn_blocking(move || validate_cover_source(&check_bytes, mime)).await;
-    if !matches!(&validated, Ok(Ok(()))) {
+    // Strip ordinary imported metadata, then require the existing native
+    // validator. Manual uploads retain their strict original contract.
+    let validated = tokio::task::spawn_blocking(move || {
         if imported {
-            tracing::warn!(book_id = id, result = ?validated, "Rulate image failed native cover validation");
-            return cover::import_failure(id, StatusCode::UNSUPPORTED_MEDIA_TYPE);
+            prepare_imported_cover(&bytes, mime).map(|cleaned| cleaned.map_or(bytes, Bytes::from))
+        } else {
+            validate_cover_source(&bytes, mime).map(|()| bytes)
         }
-        return deny(StatusCode::UNSUPPORTED_MEDIA_TYPE);
-    }
+    })
+    .await;
+    let bytes = match validated {
+        Ok(Ok(bytes)) => bytes,
+        failure => {
+            if imported {
+                tracing::warn!(book_id = id, result = ?failure, "Rulate image failed native cover validation");
+                return cover::import_failure(id, StatusCode::UNSUPPORTED_MEDIA_TYPE);
+            }
+            return deny(StatusCode::UNSUPPORTED_MEDIA_TYPE);
+        }
+    };
     let Ok(source_bytes) = i64::try_from(bytes.len()) else {
         return deny(StatusCode::PAYLOAD_TOO_LARGE);
     };

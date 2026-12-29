@@ -19,6 +19,69 @@ impl InputFormat {
 }
 
 pub(crate) fn validate_input(bytes: &[u8], declared_content_type: &str) -> Result<(), Error> {
+    check_input(bytes, declared_content_type, None)
+}
+
+/// Remove only known, nonessential metadata before any image decoder sees it.
+/// The same structural, MIME, size, dimension and animation checks still run.
+pub(crate) fn strip_import_metadata(
+    bytes: &[u8],
+    mime: &str,
+) -> Result<Option<Vec<u8>>, Error> {
+    let mut strip = MetadataStripper::default();
+    check_input(bytes, mime, Some(&mut strip))?;
+    strip.finish(bytes)
+}
+
+#[derive(Default)]
+struct MetadataStripper {
+    output: Vec<u8>,
+    cursor: usize,
+    webp_flags: Option<usize>,
+    webp_mask: u8,
+}
+
+impl MetadataStripper {
+    fn remove(&mut self, bytes: &[u8], start: usize, end: usize) {
+        self.output.extend_from_slice(&bytes[self.cursor..start]);
+        self.cursor = end;
+    }
+
+    fn finish(mut self, bytes: &[u8]) -> Result<Option<Vec<u8>>, Error> {
+        if self.cursor == 0 {
+            return Ok(None);
+        }
+        self.output.extend_from_slice(&bytes[self.cursor..]);
+        if self.webp_mask != 0 {
+            if let Some(offset) = self.webp_flags {
+                self.output[offset] &= !self.webp_mask;
+            }
+            let size = u32::try_from(self.output.len() - 8)
+                .map_err(|_| Error::InvalidContainer)?;
+            self.output[4..8].copy_from_slice(&size.to_le_bytes());
+        }
+        Ok(Some(self.output))
+    }
+}
+
+fn discard_metadata(
+    strip: &mut Option<&mut MetadataStripper>,
+    bytes: &[u8],
+    start: usize,
+    end: usize,
+) -> Result<(), Error> {
+    strip
+        .as_deref_mut()
+        .ok_or(Error::MetadataForbidden)?
+        .remove(bytes, start, end);
+    Ok(())
+}
+
+fn check_input(
+    bytes: &[u8],
+    declared_content_type: &str,
+    strip: Option<&mut MetadataStripper>,
+) -> Result<(), Error> {
     if bytes.is_empty() {
         return Err(Error::EmptySource);
     }
@@ -38,9 +101,9 @@ pub(crate) fn validate_input(bytes: &[u8], declared_content_type: &str) -> Resul
         return Err(Error::ContentTypeMismatch);
     }
     match format {
-        InputFormat::Jpeg => check_jpeg(bytes),
-        InputFormat::Png => check_png(bytes),
-        InputFormat::Webp => check_webp(bytes),
+        InputFormat::Jpeg => check_jpeg(bytes, strip),
+        InputFormat::Png => check_png(bytes, strip),
+        InputFormat::Webp => check_webp(bytes, strip),
     }
 }
 
@@ -56,7 +119,7 @@ fn dimensions(width: u32, height: u32) -> Result<(), Error> {
     Ok(())
 }
 
-fn check_png(bytes: &[u8]) -> Result<(), Error> {
+fn check_png(bytes: &[u8], mut strip: Option<&mut MetadataStripper>) -> Result<(), Error> {
     if bytes.len() < 33 {
         return Err(Error::InvalidContainer);
     }
@@ -95,8 +158,10 @@ fn check_png(bytes: &[u8]) -> Result<(), Error> {
         if matches!(kind, b"acTL" | b"fcTL" | b"fdAT") {
             return Err(Error::AnimationForbidden);
         }
-        if matches!(kind, b"eXIf" | b"iCCP" | b"tEXt" | b"iTXt" | b"zTXt") {
-            return Err(Error::MetadataForbidden);
+        if matches!(kind, b"eXIf" | b"iCCP" | b"tEXt" | b"iTXt" | b"zTXt" | b"tIME") {
+            discard_metadata(&mut strip, bytes, offset, end)?;
+            offset = end;
+            continue;
         }
         if !matches!(
             kind,
@@ -130,7 +195,7 @@ fn check_png(bytes: &[u8]) -> Result<(), Error> {
     }
 }
 
-fn check_webp(bytes: &[u8]) -> Result<(), Error> {
+fn check_webp(bytes: &[u8], mut strip: Option<&mut MetadataStripper>) -> Result<(), Error> {
     if bytes.len() < 20 {
         return Err(Error::InvalidContainer);
     }
@@ -160,6 +225,12 @@ fn check_webp(bytes: &[u8]) -> Result<(), Error> {
                 }
                 if bytes[body] & 0b0000_0010 != 0 {
                     return Err(Error::AnimationForbidden);
+                }
+                if let Some(strip) = strip.as_deref_mut() {
+                    if strip.webp_flags.is_some() {
+                        return Err(Error::InvalidContainer);
+                    }
+                    strip.webp_flags = Some(strip.output.len() + body - strip.cursor);
                 }
                 let width = 1
                     + u32::from(bytes[body + 4])
@@ -193,7 +264,15 @@ fn check_webp(bytes: &[u8]) -> Result<(), Error> {
             }
             b"ALPH" => (),
             b"ANIM" | b"ANMF" => return Err(Error::AnimationForbidden),
-            b"ICCP" | b"EXIF" | b"XMP " => return Err(Error::MetadataForbidden),
+            b"ICCP" | b"EXIF" | b"XMP " => {
+                let strip = strip.as_deref_mut().ok_or(Error::MetadataForbidden)?;
+                strip.webp_mask |= match kind {
+                    b"ICCP" => 0x20,
+                    b"EXIF" => 0x08,
+                    _ => 0x04,
+                };
+                strip.remove(bytes, offset, padded_end);
+            }
             _ => return Err(Error::MetadataForbidden),
         }
         offset = padded_end;
@@ -204,7 +283,7 @@ fn check_webp(bytes: &[u8]) -> Result<(), Error> {
     Ok(())
 }
 
-fn check_jpeg(bytes: &[u8]) -> Result<(), Error> {
+fn check_jpeg(bytes: &[u8], mut strip: Option<&mut MetadataStripper>) -> Result<(), Error> {
     if bytes.len() < 6 || !bytes.ends_with(&[0xff, 0xd9]) {
         return Err(Error::TrailingData);
     }
@@ -214,6 +293,7 @@ fn check_jpeg(bytes: &[u8]) -> Result<(), Error> {
         if bytes[pos] != 0xff {
             return Err(Error::InvalidContainer);
         }
+        let start = pos;
         while pos < bytes.len() && bytes[pos] == 0xff {
             pos += 1;
         }
@@ -237,7 +317,11 @@ fn check_jpeg(bytes: &[u8]) -> Result<(), Error> {
         if marker == 0xd8 || marker == 0x01 || (0xd0..=0xd7).contains(&marker) {
             continue;
         }
-        if marker == 0xfe || (0xe1..=0xef).contains(&marker) {
+        let metadata = marker == 0xfe || (0xe1..=0xef).contains(&marker);
+        // APP1 (EXIF/XMP), APP2 (ICC), APP13 (IPTC) and comments are
+        // discardable. Keep rejecting other APP markers, including Adobe's
+        // color-transform marker, rather than silently changing interpretation.
+        if metadata && (strip.is_none() || !matches!(marker, 0xe1 | 0xe2 | 0xed | 0xfe)) {
             return Err(Error::MetadataForbidden);
         }
         if bytes.len().saturating_sub(pos) < 2 {
@@ -249,6 +333,9 @@ fn check_jpeg(bytes: &[u8]) -> Result<(), Error> {
             .ok_or(Error::InvalidContainer)?;
         if segment_length < 2 || end > bytes.len() {
             return Err(Error::InvalidContainer);
+        }
+        if metadata {
+            discard_metadata(&mut strip, bytes, start, end)?;
         }
         if matches!(
             marker,
