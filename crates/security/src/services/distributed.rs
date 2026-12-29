@@ -3,12 +3,12 @@ use super::window::add;
 use crate::domain::Geo;
 use serde::Serialize;
 use std::{cmp::Reverse, collections::BTreeMap, net::IpAddr};
-use time::{OffsetDateTime, format_description::well_known::Rfc3339};
+use time::{format_description::well_known::Rfc3339, OffsetDateTime};
 
 const WINDOW_MINUTES: u32 = 5;
 const WINDOW_SECONDS: i64 = 300;
 const MIN_SOURCES: usize = 3;
-const MIN_TRAP_HITS: u64 = 8;
+const MIN_TRAP_HITS: u64 = 3;
 const MAX_SOURCE_WINDOWS: usize = 65_536;
 const MAX_REPORTED_WINDOWS: usize = 20;
 const MAX_REPORTED_ASNS: usize = 10;
@@ -123,7 +123,11 @@ impl DistributedProbes {
         // Rank before doing geo lookups. The number of windows is bounded by the
         // report interval, and total address/window memberships by the budget.
         signals.sort_unstable_by_key(|(start, bucket)| {
-            (Reverse(bucket.trap_hits), Reverse(bucket.sources.len()), *start)
+            (
+                Reverse(bucket.trap_hits),
+                Reverse(bucket.sources.len()),
+                *start,
+            )
         });
         report.signal_windows = signals.len();
         report.signal_windows_omitted = signals.len().saturating_sub(MAX_REPORTED_WINDOWS);
@@ -202,7 +206,7 @@ mod tests {
             probes.observe(ts, ip(n));
         }
         probes.observe(previous, "::ffff:192.0.2.1".parse().unwrap());
-        for n in 4..=6 {
+        for n in 4..=5 {
             probes.observe(next, ip(n));
         }
         let report = probes.finish_with(|addr| match addr {
@@ -211,7 +215,7 @@ mod tests {
         });
         assert_eq!(report.observed_windows, 2);
         assert_eq!(report.signal_windows, 1);
-        assert_eq!(report.source_windows_used, 6);
+        assert_eq!(report.source_windows_used, 5);
         let window = &report.top_windows[0];
         assert_eq!(window.start_utc, "2026-12-20T11:55:00Z");
         assert_eq!(window.observed_sources, 3);

@@ -43,7 +43,7 @@ impl Evidence {
             return Unknown;
         }
         // Deliberately conservative heuristics, never a blocking decision.
-        let repeated_traps = self.probes >= 8 && self.probes >= self.requests.div_ceil(4);
+        let repeated_traps = self.probes >= 3 && self.probes >= self.requests.div_ceil(4);
         let broad_sweep = self.unique_paths.is_some_and(|x| x >= 40)
             && self.peak_rpm.is_some_and(|x| x >= 30)
             && self.http_404 >= self.requests - self.requests / 10;

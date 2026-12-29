@@ -51,9 +51,9 @@ organization. Отсутствие результата не является о
 Справочник [ASN](../../ops/security/asn-classification.json) содержит оценки
 для сетей, а не для отдельных абонентов. Целочисленные ключи записываются без
 AS. Неизвестный ASN даёт UNKNOWN. Можно передать локальный файл `--asn-map`.
-Политика поведения v2 сохраняет прежние условия SCANNER (минимум 8
-попаданий в ловушки при доле от 25% либо не менее 40 разных путей, пик от
-30 запросов в минуту и 90% ответов 404). Дополнительное условие: минимум
+Политика поведения v2 снижает порог SCANNER до 3
+попаданий в ловушки при доле от 25%. Сохранено условие: не менее 40 разных путей, пик от
+30 запросов в минуту и 90% ответов 404. Дополнительное условие: минимум
 10 запросов, 3 попадания в ловушки и не менее 80% ответов 404.
 Любое попадание в ловушку, не удовлетворяющее условиям SCANNER, относится
 к SCANNER_CANDIDATE. Не менее 20 запросов и 80% ответов 404 без ловушек
@@ -378,7 +378,7 @@ prove scanning. The lookup is still offline and independent of behavior.
 ### Distributed probe correlation (SEC-CLASS-04)
 
 The SECURITY report adds `distributed_probes` without changing the existing
-schema name or EDGE behavior. A signal is at least 8 trap events from at
+schema name or EDGE behavior. A signal is at least 3 trap events from at
 least 3 distinct observed IP addresses in one fixed five-minute UTC bucket.
 Counts describe co-occurrence, not a confirmed botnet, common operator,
 unique people, or individual attack. Ordinary 404 responses and marked

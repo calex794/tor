@@ -68,8 +68,11 @@ fn sparse_and_corroborated_probes_are_separate_from_plain_errors() {
     assert_eq!(source(1, 1, 1).classify(), Activity::ScannerCandidate);
     assert_eq!(source(1000, 1, 1).classify(), Activity::ScannerCandidate);
     assert_eq!(source(10, 8, 3).classify(), Activity::Scanner);
-    assert_eq!(source(10, 7, 3).classify(), Activity::ScannerCandidate);
-    assert_eq!(source(9, 9, 3).classify(), Activity::ScannerCandidate);
+    assert_eq!(source(10, 7, 3).classify(), Activity::Scanner);
+    assert_eq!(source(3, 3, 3).classify(), Activity::Scanner);
+    assert_eq!(source(2, 2, 2).classify(), Activity::ScannerCandidate);
+    assert_eq!(source(20, 15, 3).classify(), Activity::ScannerCandidate);
+    assert_eq!(source(20, 16, 3).classify(), Activity::Scanner);
     assert_eq!(source(19, 19, 0).classify(), Activity::Unknown);
     assert_eq!(source(20, 16, 0).classify(), Activity::ErrorHeavy);
     assert_eq!(source(20, 15, 0).classify(), Activity::Unknown);
