@@ -374,3 +374,26 @@ The [local ASN reference](asn-classification.md) documents additional network
 estimates. ORGANIZATION is a separate category for dedicated business,
 research and public institution networks; it does not identify a user or
 prove scanning. The lookup is still offline and independent of behavior.
+
+### Distributed probe correlation (SEC-CLASS-04)
+
+The SECURITY report adds `distributed_probes` without changing the existing
+schema name or EDGE behavior. A signal is at least 8 trap events from at
+least 3 distinct observed IP addresses in one fixed five-minute UTC bucket.
+Counts describe co-occurrence, not a confirmed botnet, common operator,
+unique people, or individual attack. Ordinary 404 responses and marked
+monitoring/local_peer events do not contribute. A single address cannot
+produce a distributed signal by volume alone. IPv4-mapped IPv6 is canonicalized.
+
+The detector is independent of the source profile budget: at most 65536
+distinct address/bucket pairs per report, retaining all trap event totals.
+If the limit is reached, the distinct count is a lower bound and the report
+explicitly shows untracked events and incomplete windows. The number of
+signal windows can then be an underestimate. The top 20 signal windows are
+ranked by trap count, distinct observed addresses, then UTC start. For each,
+up to 10 known ASN groups are ranked by trap count; unknown ASN events and
+omitted groups are explicit. Counts for ASN groups cover admitted addresses
+only. The text summary shows at most five windows; JSON carries the top 20.
+Neither addresses nor per-address activity are emitted. Fixed bucket boundaries
+can split activity; historical aggregate summaries cannot reconstruct it.
+Thresholds are provisional reporting heuristics, not access policy.

@@ -1,5 +1,6 @@
 //! Offline aggregate report. An address is a network source, never a person.
 use super::{
+    distributed::{DistributedProbes, DistributedReport},
     logs::{self, Source},
     source_rate::{SourceProfile, SourceRateCoverage, MAX_MINUTE_BUCKETS},
     window::{add, Latency, Summary, Timing, Window},
@@ -245,6 +246,7 @@ pub struct IntelligenceReport {
     pub tracked_sources: usize,
     pub untracked_source_requests: u64,
     pub source_rate: SourceRateCoverage,
+    pub distributed_probes: DistributedReport,
     #[serde(flatten)]
     pub breakdown: Breakdown,
     pub activity_note: &'static str,
@@ -257,6 +259,7 @@ pub struct Intelligence<'a> {
     networks: &'a Networks,
     sources: BTreeMap<IpAddr, SourceProfile>,
     remaining_minute_buckets: usize,
+    distributed_probes: DistributedProbes,
     latency: Latency,
     untracked: u64,
     monitoring: u64,
@@ -271,6 +274,7 @@ impl<'a> Intelligence<'a> {
             networks,
             sources: BTreeMap::new(),
             remaining_minute_buckets: MAX_MINUTE_BUCKETS,
+            distributed_probes: DistributedProbes::default(),
             latency: Latency::default(),
             untracked: 0,
             monitoring: 0,
@@ -300,6 +304,9 @@ impl<'a> Intelligence<'a> {
         }
         let ip = ip.to_canonical();
         let trap = row.route == "trap";
+        if trap {
+            self.distributed_probes.observe(row.ts, ip);
+        }
         let minute = row.ts.unix_timestamp().div_euclid(60);
         if let Some(profile) = self.sources.get_mut(&ip) {
             profile.observe(row.status, trap, minute, &mut self.remaining_minute_buckets);
@@ -360,6 +367,7 @@ impl<'a> Intelligence<'a> {
             tracked_sources,
             untracked_source_requests: self.untracked,
             source_rate,
+            distributed_probes: self.distributed_probes.finish(self.geo),
             activity_note: "Source estimates exclude marked monitoring and local peer requests, not all historical internal traffic. Behavior policy v2: sparse traps, error-heavy sources and bursts are reported separately. Source classifications are signals, not proof or blocking decisions. Rate coverage is limited to complete tracked profiles. Untracked sources are UNKNOWN.",
             privacy: "Aggregate only. SECURITY and EDGE totals may overlap.",
         }

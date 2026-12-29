@@ -99,6 +99,36 @@ fn public_window_is_address_free_including_invalid_records() {
 }
 
 #[test]
+fn distributed_probe_report_is_independent_of_ordinary_load() {
+    let path = std::env::temp_dir().join(format!("tor-distributed-{}", std::process::id()));
+    let mut events = String::new();
+    for n in [1, 2, 3, 1, 2, 3, 1, 2] {
+        events.push_str(&EVENT.replace("192.0.2.9", &format!("192.0.2.{n}")));
+    }
+    for n in 10..=30 {
+        let normal = EVENT
+            .replace("192.0.2.9", &format!("192.0.2.{n}"))
+            .replace("route=trap", "route=reading");
+        events.push_str(&normal);
+    }
+    events.push_str(&EVENT.replace("route=trap", "route=monitoring").repeat(10));
+    fs::write(&path, events).unwrap();
+    let r = data(
+        run(&["report", "--at", STAMP, "--db", "missing"], &path),
+        0,
+    );
+    let probes = &r["distributed_probes"];
+    assert_eq!(r["requests"], 39);
+    assert_eq!(r["monitoring_requests"], 10);
+    assert_eq!(probes["signal_windows"], 1);
+    assert_eq!(probes["top_windows"][0]["trap_hits"], 8);
+    assert_eq!(probes["top_windows"][0]["observed_sources"], 3);
+    assert_eq!(probes["top_windows"][0]["unknown_asn_sources"], 3);
+    assert!(!r.to_string().contains("192.0.2."));
+    fs::remove_file(path).unwrap();
+}
+
+#[test]
 fn separate_local_static_denied_forwarded_and_dry_run() {
     let path = std::env::temp_dir().join(format!("tor-edge-{}", std::process::id()));
     let blocked = EDGE

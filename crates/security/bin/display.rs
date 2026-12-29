@@ -84,6 +84,35 @@ fn report_body(w: &mut impl Write, r: &IntelligenceReport) -> io::Result<()> {
     if rate.incomplete_sources > 0 || r.untracked_source_requests > 0 {
         writeln!(w, "Внимание: пик источников рассчитан по неполной выборке.")?;
     }
+    let probes = &r.distributed_probes;
+    writeln!(
+        w,
+        "Совпадения проб: {} окон по {} мин.; пик наблюдаемых IP {}; пик проб {}; неполных окон {}.",
+        probes.signal_windows,
+        probes.window_minutes,
+        probes.max_observed_sources_in_window,
+        probes.max_trap_hits_in_window,
+        probes.incomplete_windows
+    )?;
+    for window in probes.top_windows.iter().take(5) {
+        writeln!(
+            w,
+            "  {}: проб {}, IP {}{}, известных ASN {}.",
+            window.start_utc,
+            window.trap_hits,
+            window.observed_sources,
+            if window.distinct_source_count_complete {
+                ""
+            } else {
+                "+"
+            },
+            window.known_asns
+        )?;
+    }
+    if probes.signal_windows > 5 {
+        writeln!(w, "  Остальные окна: {}.", probes.signal_windows - 5)?;
+    }
+    writeln!(w, "Совпадение проб по времени не доказывает координацию.")?;
     let mut countries: Vec<_> = d.by_country.iter().map(|(k, g)| (k, g.requests)).collect();
     countries.sort_by_key(|(_, n)| std::cmp::Reverse(*n));
     for (country, requests) in countries.into_iter().take(10) {
