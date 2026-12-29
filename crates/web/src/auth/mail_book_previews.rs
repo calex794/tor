@@ -257,7 +257,7 @@ pub(super) async fn page(
         "Доступно участникам книжного проекта.",
         &format!(
             r#"<section class="me-page"><div class="container">
-            <div class="book-section-card mail-book-preview">
+            <div class="book-section-card mail-title-preview">
             <header class="ui-page-header ui-page-header--stackable">
             <div class="ui-page-header__content">
             <h1 class="ui-page-header__title">{}</h1>

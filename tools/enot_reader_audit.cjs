@@ -264,7 +264,14 @@ async function checkLayout(page, kind, layout, width) {
     const back = page.getByRole('link', {name:'Свойства книги', exact:true});
     assert.equal(await back.getAttribute('href'), new URL(page.url()).pathname.replace(/\/titles$/, ''));
   } else if (kind === 'mail-preview') {
-    const card = page.locator('main .mail-book-preview');
+    const card = page.locator('main .mail-title-preview');
+    assert.equal(await page.locator('main .mail-book-preview').count(), 0);
+    assert.ok(await card.evaluate(node => {
+      const rect = node.getBoundingClientRect();
+      const bounds = node.parentElement.getBoundingClientRect();
+      return rect.width <= 48 * parseFloat(getComputedStyle(document.documentElement).fontSize) + 1 &&
+        Math.abs(rect.left + rect.right - bounds.left - bounds.right) <= 2;
+    }), 'private title preview must stay centered within its own column');
     assert.equal(await card.locator('h1.ui-page-header__title').count(), 1);
     assert.equal(await card.locator('a.ui-button[href="/mail"]').count(), 1);
     assert.equal(await page.locator('main form, main a[href*="/chapters/"]').count(), 0);

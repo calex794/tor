@@ -761,5 +761,5 @@
 
 .ui-check-row span { min-width:0; overflow-wrap:anywhere; }
 .package-sale__book :is(.ui-select,.ui-input) { min-width:0; max-width:100%; }
-.mail-book-preview { max-width:48rem; margin-inline:auto; }
-.mail-book-preview .ui-page-header { margin-bottom:0; }
+.mail-title-preview { max-width:48rem; margin-inline:auto; }
+.mail-title-preview .ui-page-header { margin-bottom:0; }
