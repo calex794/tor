@@ -49,13 +49,18 @@ async function shot(page, viewport, scheme, state) {
     body: document.body.scrollWidth,
     border: getComputedStyle(document.querySelector('.book-cover-picker__frame')).borderTopStyle,
     frameRight: document.querySelector('.book-cover-picker__frame').getBoundingClientRect().right,
-    controlsLeft: document.querySelector('.bp-cover-info').getBoundingClientRect().left,
+    controls: document.querySelector('.bp-cover-info').getBoundingClientRect().toJSON(),
+    input: document.querySelector('[data-cover-picker-input]').getBoundingClientRect().toJSON(),
   }));
   assert(metrics.html <= metrics.viewport + 1 && metrics.body <= metrics.viewport + 1,
     viewport + '/' + scheme + ': horizontal overflow ' + JSON.stringify(metrics));
   assert(metrics.border === 'solid', 'BOOK-PROPERTIES-V1 cover frame missing');
-  if (metrics.viewport > 360) assert(metrics.controlsLeft >= metrics.frameRight,
+  if (metrics.viewport > 360) assert(metrics.controls.left >= metrics.frameRight - 1,
     'Cover preview and controls must sit side by side');
+  assert(metrics.controls.width >= 120 && metrics.input.width >= 120 &&
+    metrics.input.left >= metrics.controls.left - 1 && metrics.input.right <= metrics.controls.right + 1 &&
+    metrics.input.height >= 43.9,
+    viewport + '/' + scheme + ': collapsed or overflowing native chooser ' + JSON.stringify(metrics));
   assert(await page.locator('.book-cover-picker').count() === 1,
     'TOR may show only its one functional slot, never three fake cover slots');
   assert(await page.getByRole('heading', { name: 'Свойства книги', exact: true }).isVisible(),

@@ -75,7 +75,8 @@ async function checkLayout(page, label) {
     label + ': TOR must not expose fake cover slots');
   assert(measured.title === 'Свойства книги' && measured.navigation === 7 &&
     measured.active === 'Обложка', label + ': wrong property navigation');
-  assert(measured.controls.left >= measured.frame.right - 1 &&
+  assert(measured.controls.width >= 120 && measured.input.width >= 120 &&
+    measured.controls.left >= measured.frame.right - 1 &&
     measured.input.left >= measured.controls.left - 1 &&
     measured.input.right <= measured.controls.right + 1 &&
     measured.input.height >= 43.9 && measured.inputOpacity === '1',

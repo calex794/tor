@@ -100,6 +100,8 @@
 }
 
 /* BOOK-PROPERTIES-V1: shared section rail, native server links and one cover pane. */
+/* If the shared sidebar is absent, do not auto-place the main content in its narrow track. */
+.bp.author-covers-page .account-layout > .account-main:only-child { grid-column: 1 / -1; }
 .bp-layout { display: grid; grid-template-columns: minmax(0,1fr); gap: 14px; align-items: start; }
 .bp-layout > * { min-width: 0; }
 .bp-layout .bp-index { margin: 0; }
