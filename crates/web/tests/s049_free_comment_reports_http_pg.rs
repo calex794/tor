@@ -231,9 +231,7 @@ async fn s049_free_comment_exact_published_version_live_age_csrf_idempotency() {
     assert!(
         html.contains(r#"class="ui-textarea" id="report-details" name="details" maxlength="500""#)
     );
-    assert!(
-        html.contains(r#"class="ui-button ui-button--primary" type="submit">Отправить жалобу"#)
-    );
+    assert!(html.contains(r#"class="ui-button ui-button--primary" type="submit">Отправить жалобу"#));
     assert!(html.contains(&format!("/reader/{chapter}#chapter-comments")));
     assert!(!html.contains("S049_FREE_CHAPTER_BODY_NOT_REPORT"));
     enot_visual_fixture::capture(
