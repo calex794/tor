@@ -1,4 +1,5 @@
 use super::{
+    intelligence::{MAX_MINUTE_BUCKETS, SourceProfile},
     logs::{self, Source},
     window::{Summary, Window},
 };
@@ -9,14 +10,16 @@ use std::net::IpAddr;
 pub struct Selected {
     window: Window,
     ip: IpAddr,
-    evidence: Evidence,
+    profile: SourceProfile,
+    remaining_minute_buckets: usize,
 }
 impl Selected {
     pub fn new(window: Window, ip: IpAddr) -> Self {
         Self {
             window,
             ip: ip.to_canonical(),
-            evidence: Evidence::default(),
+            profile: SourceProfile::default(),
+            remaining_minute_buckets: MAX_MINUTE_BUCKETS,
         }
     }
     pub fn ingest(&mut self, line: &str) {
@@ -28,15 +31,21 @@ impl Selected {
             source: Source::Security(ip),
             status,
             route,
+            ts,
             ..
         }) = row
             && ip.to_canonical() == self.ip
             && route != "monitoring"
         {
-            self.evidence.observe(status, route == "trap");
+            self.profile.observe(
+                status,
+                route == "trap",
+                ts.unix_timestamp().div_euclid(60),
+                &mut self.remaining_minute_buckets,
+            );
         }
     }
     pub fn finish(self) -> (Evidence, Summary) {
-        (self.evidence, self.window.finish())
+        (self.profile.evidence, self.window.finish())
     }
 }

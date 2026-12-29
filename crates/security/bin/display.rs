@@ -70,6 +70,20 @@ fn report_body(w: &mut impl Write, r: &IntelligenceReport) -> io::Result<()> {
         r.tracked_sources,
         r.untracked_source_requests
     )?;
+    let rate = &r.source_rate;
+    writeln!(
+        w,
+        "Поминутный профиль: полный {}/{}; неполных {}; пик одного источника {} запр./мин.; всплесков (IP) {}.",
+        rate.complete_sources,
+        r.tracked_sources,
+        rate.incomplete_sources,
+        rate.max_observed_source_rpm
+            .map_or_else(|| "—".into(), |n| n.to_string()),
+        rate.burst_sources
+    )?;
+    if rate.incomplete_sources > 0 || r.untracked_source_requests > 0 {
+        writeln!(w, "Внимание: пик источников рассчитан по неполной выборке.")?;
+    }
     let mut countries: Vec<_> = d.by_country.iter().map(|(k, g)| (k, g.requests)).collect();
     countries.sort_by_key(|(_, n)| std::cmp::Reverse(*n));
     for (country, requests) in countries.into_iter().take(10) {
@@ -83,7 +97,7 @@ fn report_body(w: &mut impl Write, r: &IntelligenceReport) -> io::Result<()> {
         let item = &d.by_asn[key].totals;
         writeln!(
             w,
-            "{}  {}  IP {}  404 {}  ловушки {}  запросы от источников: сканеры {} / кандидаты {} / много 404 {}",
+            "{}  {}  IP {}  404 {}  ловушки {}  запросы от источников: сканеры {} / кандидаты {} / много 404 {}  пик IP {}  всплесков (IP) {}",
             key,
             item.requests,
             item.tracked_sources,
@@ -91,7 +105,10 @@ fn report_body(w: &mut impl Write, r: &IntelligenceReport) -> io::Result<()> {
             item.trap_hits,
             item.scanner_source_requests,
             item.scanner_candidate_source_requests,
-            item.error_heavy_source_requests
+            item.error_heavy_source_requests,
+            item.max_observed_source_rpm
+                .map_or_else(|| "—".into(), |n| n.to_string()),
+            item.burst_sources
         )?;
     }
     for (network, g) in &d.by_network {

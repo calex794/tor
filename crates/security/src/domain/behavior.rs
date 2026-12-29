@@ -10,6 +10,7 @@ pub enum Activity {
     ScannerCandidate,
     #[serde(rename = "ERROR_HEAVY")]
     ErrorHeavy,
+    Burst,
     Automation,
     #[default]
     Unknown,
@@ -30,6 +31,12 @@ pub struct Evidence {
 }
 
 impl Evidence {
+    pub const BURST_RPM: u64 = 120;
+
+    pub fn is_burst(&self) -> bool {
+        self.peak_rpm.is_some_and(|rpm| rpm >= Self::BURST_RPM)
+    }
+
     pub fn classify(&self) -> Activity {
         use Activity::*;
         if self.requests == 0 {
@@ -62,11 +69,11 @@ impl Evidence {
                 Automation
             }
             (false, false)
-                if self.requests >= 20
-                    && self.http_404 >= self.requests - self.requests / 5 =>
+                if self.requests >= 20 && self.http_404 >= self.requests - self.requests / 5 =>
             {
                 ErrorHeavy
             }
+            (false, false) if self.is_burst() => Burst,
             _ => Unknown,
         }
     }

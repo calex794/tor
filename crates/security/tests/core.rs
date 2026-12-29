@@ -60,10 +60,7 @@ fn sparse_and_corroborated_probes_are_separate_from_plain_errors() {
         ..Evidence::default()
     };
     assert_eq!(source(1, 1, 1).classify(), Activity::ScannerCandidate);
-    assert_eq!(
-        source(1000, 1, 1).classify(),
-        Activity::ScannerCandidate
-    );
+    assert_eq!(source(1000, 1, 1).classify(), Activity::ScannerCandidate);
     assert_eq!(source(10, 8, 3).classify(), Activity::Scanner);
     assert_eq!(source(10, 7, 3).classify(), Activity::ScannerCandidate);
     assert_eq!(source(9, 9, 3).classify(), Activity::ScannerCandidate);
@@ -75,6 +72,26 @@ fn sparse_and_corroborated_probes_are_separate_from_plain_errors() {
         source(u64::MAX, u64::MAX, 0).classify(),
         Activity::ErrorHeavy
     );
+}
+
+#[test]
+fn burst_is_not_identity_or_proof_of_scanning() {
+    let mut evidence = Evidence {
+        requests: 120,
+        peak_rpm: Some(119),
+        ..Default::default()
+    };
+    assert_eq!(evidence.classify(), Activity::Unknown);
+    evidence.peak_rpm = Some(120);
+    assert_eq!(evidence.classify(), Activity::Burst);
+    evidence.verified_reader = true;
+    assert_eq!(evidence.classify(), Activity::Reader);
+    assert!(evidence.is_burst());
+    evidence.verified_reader = false;
+    evidence.probes = 1;
+    assert_eq!(evidence.classify(), Activity::ScannerCandidate);
+    evidence.peak_rpm = None;
+    assert!(!evidence.is_burst());
 }
 
 #[test]

@@ -51,6 +51,9 @@ fn public_window_is_address_free_including_invalid_records() {
         );
         assert_eq!(r["requests"], 11);
         assert_eq!(r["request_time"]["p95_ms"], 212);
+        assert_eq!(r["source_rate"]["max_observed_source_rpm"], 10);
+        assert_eq!(r["source_rate"]["complete_sources"], 2);
+        assert_eq!(r["source_rate"]["incomplete_sources"], 0);
         assert_eq!(r["by_country"]["UNKNOWN"]["requests"], 11);
         assert_eq!(r["by_country"]["UNKNOWN"]["request_percent"], 100.0);
         assert_eq!(r["by_network"]["UNKNOWN"]["request_percent"], 100.0);
@@ -71,6 +74,7 @@ fn public_window_is_address_free_including_invalid_records() {
     }
     let r = data(run(&["lookup", "192.0.2.9", "--at", STAMP], &path), 1);
     assert_eq!(r["selected"]["observed"]["requests"], 10);
+    assert_eq!(r["selected"]["observed"]["peak_rpm"], 10);
     assert_eq!(r["selected"]["behavior"], "SCANNER");
     assert!(r["selected"]["observed"]["unique_paths"].is_null());
     fs::hard_link(&path, &previous).unwrap();
