@@ -2,7 +2,7 @@
 use crate::pages::{escape_html, library};
 use axum::response::Html;
 use std::fmt::Write;
-use tor_commerce::services::reader_views::ReadablePurchasesPage;
+use tor_commerce::services::reader_views::{EditionOffer, ReadablePurchasesPage};
 
 pub fn purchased_chapters_page(page: &ReadablePurchasesPage) -> Html<String> {
     purchased_chapters_page_with_reader(page, true)
@@ -11,6 +11,37 @@ pub fn purchased_chapters_page(page: &ReadablePurchasesPage) -> Html<String> {
 pub fn purchased_chapters_page_with_reader(
     page: &ReadablePurchasesPage,
     reader_available: bool,
+) -> Html<String> {
+    render(page, reader_available, &[], "")
+}
+
+pub(crate) fn purchases_with_offers(
+    page: &ReadablePurchasesPage,
+    offers: &[EditionOffer],
+    csrf: &str,
+) -> Html<String> {
+    render(page, true, offers, csrf)
+}
+
+pub(crate) fn edition_changed() -> Html<String> {
+    library::secondary_page(
+        "Глава не обновлена",
+        "Условия изменились. Проверьте доступную редакцию ещё раз.",
+        "purchases",
+        r#"<a class="button" href="/me/purchases">Мои приобретения</a>"#,
+        (
+            true,
+            crate::product_defaults::enabled("TOR_LAYER_PAGES_ENABLED"),
+        ),
+        None,
+    )
+}
+
+fn render(
+    page: &ReadablePurchasesPage,
+    reader_available: bool,
+    offers: &[EditionOffer],
+    csrf: &str,
 ) -> Html<String> {
     let mut cards = String::new();
     if page.items.is_empty() {
@@ -26,6 +57,31 @@ pub fn purchased_chapters_page_with_reader(
         let chapter = escape_html(&item.chapter_title);
         let purchase = item.purchase_id;
         let chapter_id = item.chapter_id;
+        let mut update = String::new();
+        if let Some(offer) = offers.iter().find(|offer| {
+            offer.purchase_id == purchase && offer.previous_version_id == item.version_id
+        }) {
+            write!(
+                update,
+                r#"<details class="paid-library__update">
+                    <summary>Есть новая версия · редакция {number}</summary>
+                    <p>Глава откроется с начала. Вернуться к прежней редакции нельзя.</p>
+                    <form method="post" action="/me/purchases/upgrade">
+                      <input type="hidden" name="csrf_token" value="{token}">
+                      <input type="hidden" name="purchase_id" value="{purchase}">
+                      <input type="hidden" name="chapter_id" value="{chapter_id}">
+                      <input type="hidden" name="previous_version_id" value="{previous}">
+                      <input type="hidden" name="offered_version_id" value="{version}">
+                      <button class="button" type="submit">Обновить бесплатно</button>
+                    </form>
+                   </details>"#,
+                number = offer.version_no,
+                token = escape_html(csrf),
+                previous = item.version_id,
+                version = offer.version_id,
+            )
+            .expect("write edition confirmation");
+        }
         let action = if reader_available {
             format!(
                 r#"<a class="button" href="/read/paid/{chapter_id}?purchase_id={purchase}"
@@ -39,7 +95,7 @@ pub fn purchased_chapters_page_with_reader(
             r#"<article class="library-reading-card paid-library__item" data-chapter-id="{chapter_id}" data-purchase-id="{purchase}">
                <div class="library-reading-card__copy" id="edition-{purchase}">
                  <span class="library-status">Редакция {version_no}</span>
-                 <h2>{book}</h2><p>Глава {chapter_no}. {chapter}</p>
+                 <h2>{book}</h2><p>Глава {chapter_no}. {chapter}</p>{update}
                </div>{action}</article>"#,
             version_no = item.version_no,
             chapter_no = item.chapter_no,
@@ -53,7 +109,7 @@ pub fn purchased_chapters_page_with_reader(
         )
     });
     let hint = if reader_available && !page.items.is_empty() {
-        r#"<div class="library-pane-head"><p>Главы открываются в той редакции, которую вы приобрели.</p></div>"#
+        r#"<div class="library-pane-head"><p>Главы открываются в выбранной редакции. Новые версии не заменяют её автоматически.</p></div>"#
     } else {
         ""
     };
@@ -111,6 +167,24 @@ mod tests {
         assert!(!html.contains("<script>опасно</script>"));
         assert!(!html.contains("dek_b64u"));
         assert!(!html.contains("ciphertext_url"));
+
+        assert!(!html.contains("/me/purchases/upgrade"));
+        let mut offer = EditionOffer {
+            purchase_id: 31,
+            previous_version_id: 40,
+            version_id: 42,
+            version_no: 2,
+        };
+        let offered = purchases_with_offers(&page, &[offer], "a&b").0;
+        assert!(offered.contains("Есть новая версия · редакция 2"));
+        assert!(offered.contains("Обновить бесплатно"));
+        assert!(offered.contains(r#"name="csrf_token" value="a&amp;b""#));
+        assert!(offered.contains(r#"name="offered_version_id" value="42""#));
+        assert!(offered.contains(r#"href="/read/paid/23?purchase_id=31""#));
+        offer.previous_version_id = 39;
+        assert!(!purchases_with_offers(&page, &[offer], "csrf")
+            .0
+            .contains("/me/purchases/upgrade"));
 
         let checkout_only = purchased_chapters_page_with_reader(&page, false).0;
         assert!(checkout_only.contains("data-chapter-id=\"23\" data-purchase-id=\"31\""));
