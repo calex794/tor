@@ -271,7 +271,7 @@ async fn share_page(
     }
     if friends.is_empty() {
         body.push_str(
-            "<p class=\"notifications-empty-state\">Нет доступных друзей для отправки.</p>",
+            "<p class=\"ui-empty-state__text\">Нет доступных друзей для отправки.</p>",
         );
     } else {
         write!(

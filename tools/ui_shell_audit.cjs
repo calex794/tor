@@ -5,7 +5,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const {contract}=require('./ui_shell_contract.cjs');
-const {aligned,checkReceipt,workspaceFamily,breakpointWidths}=require('./ui_shell_measurements.cjs');
+const {aligned,checkReceipt,breakpointFamily,breakpointWidths}=require('./ui_shell_measurements.cjs');
 let registry;
 function registeredCaptures() {
   if (!registry) {
@@ -153,8 +153,15 @@ async function measureTarget(page, target, write) {
       contextReturn:spec.parent.split('|').some(p=>hasLink('a[href]',p)),
       workspaceColumns:columns
     };
+    const profileEmptyErrors=all('.tor-profile .tor-public-panel :is(.tor-public-books,.tor-collection-list) > :is(.ui-empty-state,.tor-profile-empty)').filter(node=>{
+      const style=getComputedStyle(node), box=node.getBoundingClientRect();
+      const grid=node.parentElement.getBoundingClientRect();
+      return !node.classList.contains('tor-profile-empty')||Math.abs(box.width-grid.width)>1||
+        ['Top','Right','Bottom','Left'].some(side=>parseFloat(style['border'+side+'Width'])>0);
+    }).length;
     return {
       viewportWidth:window.innerWidth, workspace, sidebar:sr, content:cr,
+      scrollAtTop:Math.abs(window.scrollY)<=1, profileEmptyErrors,
       shape, vertical, body: rect(document.body), header, footer, shells,
       readers: main ? Array.from(main.querySelectorAll('.reader-width')).map(rect).filter(Boolean) : [],
       authCard: rect(main && main.querySelector('.auth-card')),
@@ -172,7 +179,7 @@ async function measureTarget(page, target, write) {
   }, {spec, screen: target.screen, width});
   const data=await measure(target.width);
   // Resize the same rendered document. No navigation or form resubmission.
-  if (target.width===1440 && workspaceFamily(spec.family)) {
+  if (target.width===1440 && breakpointFamily(spec.family)) {
     const original=page.viewportSize();
     const scroll=await page.evaluate(()=>({x:window.scrollX,y:window.scrollY}));
     data.breakpoints=[];

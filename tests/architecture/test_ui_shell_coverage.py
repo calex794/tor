@@ -53,6 +53,10 @@ def measurement(family, width):
                                   atTop=True))
         if width == 1440:
             data["breakpoints"] = [measurement(family, w) for w in (320, 768, 800, 801, 1024, 1100, 1101)]
+    if family in {"public", "home"}:
+        data.update(scrollAtTop=True, profileEmptyErrors=0)
+        if width == 1440:
+            data["breakpoints"] = [measurement(family, w) for w in (320, 768, 800, 801, 1024, 1100, 1101)]
     return data
 
 
@@ -152,6 +156,26 @@ class ShellCoverageTests(unittest.TestCase):
         data["vertical"]["top"] = 20
         self.write([row])
         with self.assertRaisesRegex(ValueError, "workspace-top"):
+            self.check()
+
+    def test_public_breakpoints_reject_overflow_and_missing_samples(self):
+        for screen in ("GET /", "GET /catalog", "GET /users/{display_name}"):
+            row = self.record(screen, 1440)
+            row["geometry"]["breakpoints"][0]["scrollWidth"] = 9999
+            self.write([row])
+            with self.assertRaisesRegex(ValueError, "horizontal-overflow"):
+                self.check()
+            row = self.record(screen, 1440)
+            row["geometry"]["breakpoints"].pop()
+            self.write([row])
+            with self.assertRaisesRegex(ValueError, "breakpoint-coverage"):
+                self.check()
+
+    def test_public_profile_rejects_nested_empty_card(self):
+        row = self.record("GET /users/{display_name}", 390)
+        row["geometry"]["profileEmptyErrors"] = 1
+        self.write([row])
+        with self.assertRaisesRegex(ValueError, "profile-empty-state"):
             self.check()
 
     def test_password_change_has_no_empty_login_illustration_space(self):

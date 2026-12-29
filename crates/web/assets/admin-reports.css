@@ -405,3 +405,14 @@
   .admin-shell .admin-report-metrics { grid-template-columns: minmax(0,1fr); }
   .admin-shell .admin-report-filters { padding: 8px; }
 }
+
+/* Author reports keep the existing metrics and locally scrolling tables. */
+.book-stats-page, .section:has(> .flow-reading-report) {
+  padding-block:var(--tor-workspace-top) var(--tor-workspace-bottom);
+}
+:is(.book-stats-page,.flow-reading-report) .ui-page-header { margin-bottom:var(--tor-space-4); }
+:is(.book-stats-page,.flow-reading-report) .ui-page-header__title { margin:0; }
+.book-stats-summary { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr)); gap:var(--tor-space-3); }
+.book-stats-summary > p { min-width:0; margin:0; padding:var(--tor-panel-padding); border:1px solid var(--border-color); border-radius:var(--radius-md); background:var(--bg-surface); overflow-wrap:anywhere; line-height:1.55; }
+.book-stats-page .audience-hours-scroll { border:1px solid var(--border-color); border-radius:var(--radius-md); background:var(--bg-surface); }
+.flow-reading-report nav a[aria-current=page] { border-color:var(--primary-color); color:var(--primary-color); background:var(--bg-secondary); }

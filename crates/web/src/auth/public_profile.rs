@@ -262,8 +262,8 @@ fn profile_content(
         <h2 id="profile-books">Книги переводчика</h2><div class="tor-public-books">"#
     );
     match books {
-        None => html.push_str(r#"<p class="ui-empty-state">Список книг временно недоступен.</p>"#),
-        Some([]) => html.push_str(r#"<p class="ui-empty-state">Публичных книг пока нет.</p>"#),
+        None => html.push_str(r#"<p class="ui-empty-state__text tor-profile-empty">Список книг временно недоступен.</p>"#),
+        Some([]) => html.push_str(r#"<p class="ui-empty-state__text tor-profile-empty">Публичных книг пока нет.</p>"#),
         Some(books) => {
             for (id, title) in books {
                 let title = pages::escape_html(title);
@@ -284,8 +284,8 @@ fn profile_content(
         <h2 id="profile-collections">Коллекции</h2><div class="tor-collection-list">"#,
     );
     match collections {
-        None => html.push_str(r#"<p class="ui-empty-state">Коллекции временно недоступны.</p>"#),
-        Some([]) => html.push_str(r#"<p class="ui-empty-state">Публичных коллекций пока нет.</p>"#),
+        None => html.push_str(r#"<p class="ui-empty-state__text tor-profile-empty">Коллекции временно недоступны.</p>"#),
+        Some([]) => html.push_str(r#"<p class="ui-empty-state__text tor-profile-empty">Публичных коллекций пока нет.</p>"#),
         Some(collections) => {
             for collection in collections {
                 render_collection_card(&mut html, collection, covers);
@@ -456,6 +456,8 @@ mod tests {
         assert!(!empty.contains("profile-packages"));
         assert!(empty.contains("Публичных книг пока нет"));
         assert!(empty.contains("Публичных коллекций пока нет"));
+        assert_eq!(empty.matches("tor-profile-empty").count(), 2);
+        assert!(!empty.contains(r#"class="ui-empty-state""#));
     }
 
     #[test]

@@ -4,6 +4,7 @@ const {contract,validateShape,validateWorkspaceGeometry}=require('./ui_shell_con
 
 const breakpointWidths=[320,768,800,801,1024,1100,1101];
 const workspaceFamily=family=>['account','library','admin'].includes(family);
+const breakpointFamily=family=>workspaceFamily(family)||['public','home'].includes(family);
 const object=value=>value!==null&&typeof value==='object'&&!Array.isArray(value);
 const positive=value=>Number.isFinite(value)&&value>0;
 const near=(a,b)=>Number.isFinite(a)&&Number.isFinite(b)&&Math.abs(a-b)<=1;
@@ -94,6 +95,7 @@ function checkMeasurement(screen,spec,data,width) {
     data.shells.forEach((r,i)=>{if (!aligned(r,expected)) issues.push('outer-content-'+i);});
     data.readers.forEach((r,i)=>{if (!centered(r)) issues.push('reader-content-'+i);});
   }
+  if (screen==='GET /users/{display_name}'&&data.profileEmptyErrors!==0) issues.push('profile-empty-state');
   const propertyEditor=screen.startsWith('GET /me/books/{id}/settings/')&&!screen.endsWith('/covers');
   const inlineEditor=propertyEditor&&/\/(access-level|origin|ownership)$/.test(screen);
   if ((propertyEditor||alignedPages.has(screen))&&!near(inlineEditor?data.vertical?.inlineTop:data.vertical?.headingTop,0)) {
@@ -112,7 +114,7 @@ function checkReceipt(screen,width,data) {
   const spec=contract().get(screen);
   if (!spec||![390,1440].includes(width)) return ['unknown-target'];
   const issues=checkMeasurement(screen,spec,data,width);
-  if (width===1440&&workspaceFamily(spec.family)) {
+  if (width===1440&&breakpointFamily(spec.family)) {
     const samples=data?.breakpoints;
     if (!Array.isArray(samples)||samples.length!==breakpointWidths.length) {
       return [...issues,'breakpoint-coverage'];
@@ -120,7 +122,9 @@ function checkReceipt(screen,width,data) {
     for (const w of breakpointWidths) {
       const sample=samples.find(s=>s?.viewportWidth===w);
       const failures=checkMeasurement(screen,spec,sample,w);
-      if (sample?.vertical?.atTop!==true) failures.push('workspace-scroll');
+      if (workspaceFamily(spec.family)) {
+        if (sample?.vertical?.atTop!==true) failures.push('workspace-scroll');
+      } else if (sample?.scrollAtTop!==true) failures.push('public-scroll');
       issues.push(...failures.map(code=>'viewport-'+w+'-'+code));
     }
   } else if (data?.breakpoints!==undefined) issues.push('unexpected-breakpoints');
@@ -137,4 +141,4 @@ if (require.main===module) {
   });
   process.stdout.write(JSON.stringify(failed));
 }
-module.exports={aligned,checkReceipt,workspaceFamily,breakpointWidths};
+module.exports={aligned,checkReceipt,workspaceFamily,breakpointFamily,breakpointWidths};

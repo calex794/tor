@@ -1653,6 +1653,11 @@ img.home-spotlight-card__cover {
 .tor-public-panel h2 { font-size: var(--tor-type-section); margin: 0 0 16px; }
 .tor-public-books { display: grid; grid-template-columns: repeat(auto-fill,minmax(128px,1fr)); gap: 14px; align-items: start; }
 .tor-public-books > .ui-empty-state { grid-column: 1 / -1; }
+.tor-profile .tor-profile-empty {
+  grid-column:1/-1; margin:0; min-width:0; overflow-wrap:anywhere;
+}
+.tor-profile .tor-profile-actions .ui-button { max-width:100%; white-space:normal; }
+.tor-profile .tor-profile-card__copy .tor-public-meta-row > * { max-width:100%; overflow-wrap:anywhere; }
 .tor-public-book { min-width: 0; padding: 9px; border: 1px solid var(--border-color); border-radius: var(--radius-md); background: var(--bg-secondary); }
 .tor-public-book__link { display: block; color: var(--text-main); text-decoration: none; }
 .tor-public-book__title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; line-height: 1.35; min-height: 2.7em; margin: 8px 0 0; font-weight: 650; }
@@ -1832,4 +1837,19 @@ img.home-spotlight-card__cover {
   .tor-collection-card__art { min-height: 96px; padding: 10px; }
   .tor-collection-card__body { padding: 10px; }
   .tor-collection-toolbar > .tor-collection-scopes { margin-left: 0; }
+}
+
+/* Contextual public actions share the compact form layout, not the login illustration. */
+.context-action-page.auth-section {
+  align-items:start; padding-block:var(--tor-workspace-top) var(--tor-workspace-bottom);
+}
+.context-action-page .auth-card { min-width:0; padding:var(--tor-panel-padding); overflow-wrap:anywhere; }
+.context-action-page .auth-card h1 { font-size:var(--tor-type-page); margin:0 0 var(--tor-space-3); }
+.context-action-page .auth-card h2 { font-size:var(--tor-type-section); }
+.context-action-page .auth-form { display:grid; min-width:0; margin-top:var(--tor-space-4); }
+.context-action-page .auth-card__footer { text-align:start; margin-top:var(--tor-space-4); }
+.context-action-page .auth-card__footer a { display:inline-flex; align-items:center; min-height:var(--tor-control-height); }
+.context-action-page .auth-form > .ui-button { justify-self:start; }
+@media (max-width:660px) {
+  .context-action-page .auth-form > .ui-button { justify-self:stretch; width:100%; }
 }
