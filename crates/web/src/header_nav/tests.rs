@@ -19,6 +19,20 @@ fn marker_replacement_matches_string_replace() {
 }
 
 #[test]
+fn verified_post_header_is_neutral_and_limited_to_the_success_page() {
+    let template = include_str!("../../templates/layout.html");
+    let guest = render(template.to_owned());
+    assert!(guest.contains(r#"href="/login">Войти</a>"#));
+    let receipt = with_verified_post_header(|| render(template.to_owned()));
+    assert!(receipt.contains(r#"href="/me">Кабинет</a>"#));
+    assert!(!receipt.contains("csrf_token"));
+    for forbidden in ["/login", "/logout", "/me/books/new", "/odmen"] {
+        assert!(!receipt.contains(forbidden), "{forbidden}");
+    }
+    assert_eq!(render(template.to_owned()), guest);
+}
+
+#[test]
 fn navigation_is_scoped_to_html_gets() {
     assert!(html_route(&Method::GET, "/me/books/2"));
     assert!(html_route(&Method::GET, "/catalog"));
