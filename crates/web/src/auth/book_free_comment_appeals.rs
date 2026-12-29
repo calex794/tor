@@ -52,12 +52,8 @@ pub(super) async fn author_page(State(s): State<ShareState>, headers: HeaderMap)
         ));
         body.push_str("</article>");
     }
-    let content = crate::pages::account_workspace(
-        "/me/free-comment-appeals",
-        &csrf,
-        "review-queue",
-        &body,
-    );
+    let content =
+        crate::pages::account_workspace("/me/free-comment-appeals", &csrf, "review-queue", &body);
     page("Апелляции на бесплатные комментарии", &content, &cookies)
 }
 

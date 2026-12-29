@@ -255,7 +255,9 @@ pub(super) async fn groups(
         Ok(rows) => rows,
         Err(error) => return deny(super::mail::status(error)),
     };
-    let mut body = String::from(r#"<header class="ui-page-header"><h1 class="ui-page-header__title">Групповые чаты</h1></header><section class="me-section admin-mail-list">"#);
+    let mut body = String::from(
+        r#"<header class="ui-page-header"><h1 class="ui-page-header__title">Групповые чаты</h1></header><section class="me-section admin-mail-list">"#,
+    );
     if rows.is_empty() {
         body.push_str("<p class=\"review-queue__empty\">Групп пока нет.</p>");
     }
@@ -329,7 +331,9 @@ pub(super) async fn book_rooms(
         Ok(rows) => rows,
         Err(error) => return deny(super::mail::status(error)),
     };
-    let mut body = String::from(r#"<header class="ui-page-header"><h1 class="ui-page-header__title">Книжные чаты</h1></header><section class="me-section admin-mail-list">"#);
+    let mut body = String::from(
+        r#"<header class="ui-page-header"><h1 class="ui-page-header__title">Книжные чаты</h1></header><section class="me-section admin-mail-list">"#,
+    );
     if rows.is_empty() {
         body.push_str("<p class=\"review-queue__empty\">Книжных чатов пока нет.</p>");
     }
@@ -384,7 +388,10 @@ pub(super) async fn book_room(
         ),
         messages_section(&rows, &format!("/odmen/mail/book-rooms/{id}")),
     );
-    private_response(shell("/odmen/mail/book-rooms", "Сообщения книжного чата", &body), &[])
+    private_response(
+        shell("/odmen/mail/book-rooms", "Сообщения книжного чата", &body),
+        &[],
+    )
 }
 
 #[cfg(test)]

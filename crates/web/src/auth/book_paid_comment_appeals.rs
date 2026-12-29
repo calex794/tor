@@ -52,12 +52,8 @@ pub(super) async fn author_page(State(s): State<ShareState>, headers: HeaderMap)
         ));
         body.push_str("</article>");
     }
-    let content = crate::pages::account_workspace(
-        "/me/paid-comment-appeals",
-        &csrf,
-        "review-queue",
-        &body,
-    );
+    let content =
+        crate::pages::account_workspace("/me/paid-comment-appeals", &csrf, "review-queue", &body);
     page("Апелляции на платные комментарии", &content, &cookies)
 }
 
