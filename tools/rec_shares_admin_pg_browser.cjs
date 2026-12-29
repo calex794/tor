@@ -276,9 +276,10 @@ async function submit(page, button) {
       const workspace = page.locator('.moderation-workspace');
       assert.equal(await workspace.count(),1);
       assert.equal(await page.locator('.admin-shell__nav [aria-current]').getAttribute('href'),route.split('?')[0]);
-      const current = workspace.locator('.moderation-queues [aria-current="page"]');
+      const current = workspace.locator(':is(.moderation-queues,.mod-tools) a[aria-current="page"]');
       assert.equal(await current.count(),1);
       assert.equal(await current.getAttribute('href'),route.split('?')[0]);
+      assert.equal(await workspace.locator(':is(.moderation-queues,.mod-tools) a[href]').count(),7);
       if(name === 'reviews') {
         assert.equal(await workspace.locator('select[name="kind"]').inputValue(),'cover');
         assert.equal(await workspace.locator('select[name="outcome"]').inputValue(),'rejected');
@@ -289,6 +290,7 @@ async function submit(page, button) {
           await page.emulateMedia({colorScheme:scheme});
           assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),name+' overflow');
           assert.ok(await workspace.locator('.moderation-queues').isHidden(),'legacy queue menu must be hidden only for admins');
+          assert.ok(await workspace.locator('.mod-tools').isHidden(),'additional local menu must not duplicate admin navigation');
         }
       }
     }

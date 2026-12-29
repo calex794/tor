@@ -52,6 +52,14 @@ pub(in crate::auth) fn format_decision_time(timestamp: i64) -> String {
         )
 }
 
+fn reason_markup(reason: &str) -> String {
+    if reason.trim().is_empty() {
+        String::new()
+    } else {
+        format!("<p>Причина: {}</p>", pages::escape_html(reason))
+    }
+}
+
 fn reviewed_filter_options(options: &[(&str, &str)], selected_value: &str) -> String {
     let mut html = String::new();
     for &(value, label) in options {
@@ -87,13 +95,13 @@ fn render_reviewed(
         };
         let title = pages::escape_html(&item.book_title);
         let reviewer = pages::escape_html(&item.reviewer_name);
-        let reason = pages::escape_html(&item.reason);
+        let reason = reason_markup(&item.reason);
         write!(
             entries,
             "<li class=\"admin-record\"><strong>{label}: {result}</strong>\
              <h3><a href=\"/moderation/books/{book_id}/history\">{title} (#{book_id})</a></h3>\
              <div class=\"admin-record__meta\"><p>Модератор: {reviewer} (#{reviewer_id})</p>\
-             <p>{time}</p><p>Причина: {reason}</p></div></li>",
+             <p>{time}</p>{reason}</div></li>",
             book_id = item.cursor.book_id,
             reviewer_id = item.reviewer_user_id,
             time = format_decision_time(item.cursor.decided_us / 1_000_000),
@@ -226,13 +234,13 @@ fn render_book_history(
             _ => "Неизвестный результат",
         };
         let reviewer = pages::escape_html(&item.reviewer_name);
-        let reason = pages::escape_html(&item.reason);
+        let reason = reason_markup(&item.reason);
         let decision_ref = pages::escape_html(&item.decision_ref);
         write!(
             entries,
             "<li class=\"admin-record\"><strong>{kind}: {outcome}</strong>\
              <div class=\"admin-record__meta\"><p>Модератор: {reviewer} (#{reviewer_id})</p>\
-             <p>{timestamp} · Заявка/решение #{decision_ref}</p><p>Причина: {reason}</p></div></li>",
+             <p>{timestamp} · Заявка/решение #{decision_ref}</p>{reason}</div></li>",
             reviewer_id = item.reviewer_user_id,
             timestamp = format_decision_time(item.decided_unix),
         )
@@ -344,6 +352,16 @@ mod moderation_history_tests {
         assert_eq!(
             read_filter(Some("other"), &["approved", "rejected"]),
             Err(())
+        );
+    }
+
+    #[test]
+    fn empty_decision_reason_is_not_rendered() {
+        assert!(reason_markup("").is_empty());
+        assert!(reason_markup(" \t\n").is_empty());
+        assert_eq!(
+            reason_markup("<img src=x>"),
+            "<p>Причина: &lt;img src=x&gt;</p>"
         );
     }
 

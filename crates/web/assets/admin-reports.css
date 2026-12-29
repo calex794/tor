@@ -191,7 +191,10 @@
 }
 
 /* Read-only event history and author corrections use shared record roles. */
-.moderation-workspace .admin-record-list { list-style:none; padding:0; margin:0; }
+.moderation-workspace .admin-record-list {
+  list-style:none; padding:0; margin:0; display:grid; gap:var(--tor-space-3);
+}
+.moderation-workspace .admin-record-list > .admin-record { margin-block:0; }
 .moderation-workspace .admin-record-list > li { overflow-wrap:anywhere; }
 .moderation-workspace .admin-record-list .admin-record__meta { margin-block:var(--tor-space-2); }
 .moderation-workspace .admin-record-list .ui-button { max-width:100%; }
