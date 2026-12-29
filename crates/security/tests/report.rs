@@ -51,6 +51,9 @@ fn public_window_is_address_free_including_invalid_records() {
         );
         assert_eq!(r["requests"], 11);
         assert_eq!(r["request_time"]["p95_ms"], 212);
+        assert_eq!(r["source_rate"]["max_observed_source_rpm"], 10);
+        assert_eq!(r["source_rate"]["complete_sources"], 2);
+        assert_eq!(r["source_rate"]["incomplete_sources"], 0);
         assert_eq!(r["by_country"]["UNKNOWN"]["requests"], 11);
         assert_eq!(r["by_country"]["UNKNOWN"]["request_percent"], 100.0);
         assert_eq!(r["by_network"]["UNKNOWN"]["request_percent"], 100.0);
@@ -71,6 +74,7 @@ fn public_window_is_address_free_including_invalid_records() {
     }
     let r = data(run(&["lookup", "192.0.2.9", "--at", STAMP], &path), 1);
     assert_eq!(r["selected"]["observed"]["requests"], 10);
+    assert_eq!(r["selected"]["observed"]["peak_rpm"], 10);
     assert_eq!(r["selected"]["behavior"], "SCANNER");
     assert!(r["selected"]["observed"]["unique_paths"].is_null());
     fs::hard_link(&path, &previous).unwrap();
@@ -92,6 +96,33 @@ fn public_window_is_address_free_including_invalid_records() {
     assert_eq!(out.status.code(), Some(2));
     assert!(out.stdout.is_empty());
     fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn distributed_probe_report_is_independent_of_ordinary_load() {
+    let path = std::env::temp_dir().join(format!("tor-distributed-{}", std::process::id()));
+    let mut events = String::new();
+    for n in [1, 2, 3] {
+        events.push_str(&EVENT.replace("192.0.2.9", &format!("192.0.2.{n}")));
+    }
+    for n in 10..=30 {
+        let normal = EVENT
+            .replace("192.0.2.9", &format!("192.0.2.{n}"))
+            .replace("route=trap", "route=reading");
+        events.push_str(&normal);
+    }
+    events.push_str(&EVENT.replace("route=trap", "route=monitoring").repeat(10));
+    fs::write(&path, events).unwrap();
+    let r = data(run(&["report", "--at", STAMP, "--db", "missing"], &path), 0);
+    let probes = &r["distributed_probes"];
+    assert_eq!(r["requests"], 34);
+    assert_eq!(r["monitoring_requests"], 10);
+    assert_eq!(probes["signal_windows"], 1);
+    assert_eq!(probes["top_windows"][0]["trap_hits"], 3);
+    assert_eq!(probes["top_windows"][0]["observed_sources"], 3);
+    assert_eq!(probes["top_windows"][0]["unknown_asn_sources"], 3);
+    assert!(!r.to_string().contains("192.0.2."));
+    fs::remove_file(path).unwrap();
 }
 
 #[test]
