@@ -191,7 +191,7 @@ async fn scenario(pool: PgPool, tag: &str, seed: u64) {
             .unwrap(),
         None
     );
-    if seed % 2 == 0 {
+    if seed.is_multiple_of(2) {
         assert_eq!(
             f.jobs
                 .cancel_source_for_owner(f.owner, f.book, f.job)

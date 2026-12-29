@@ -111,8 +111,8 @@ impl Fixture {
 
 async fn insert_user(pool: &PgPool, label: &str) -> i64 {
     sqlx::query_scalar(
-        "INSERT INTO users(email_normalized,display_name,password_hash)
-         VALUES($1,'Synthetic importer','$argon2id$test') RETURNING id",
+        "INSERT INTO users(email_normalized,display_name,password_hash,can_create_books)
+         VALUES($1,'Synthetic importer','$argon2id$test',true) RETURNING id",
     )
     .bind(format!("{label}@example.invalid"))
     .fetch_one(pool)
