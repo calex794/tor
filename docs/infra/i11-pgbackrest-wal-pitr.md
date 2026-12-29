@@ -1,6 +1,6 @@
 # TOR / I-11 / DR-02 — PostgreSQL 18 WAL и восстановление на момент времени
 
-**Статус: только шаблоны, проверка без изменения сервера.** Нельзя считать WAL включённым или восстановление проверенным на рабочей БД. [Задача #739](https://github.com/calex794/tor/issues/739), [DR-01](i11-offsite-backup.md). Официальная схема: [PostgreSQL 18, непрерывное архивирование](https://www.postgresql.org/docs/18/continuous-archiving.html) и [pgBackRest](https://pgbackrest.org/user-guide.html).
+**Статус: шаблоны и проверки; [DR-AUTO-03](tor-managed-pitr.md) добавляет управляемое расписание после отдельной приёмки.** Нельзя считать WAL включённым или восстановление проверенным на рабочей БД. [Задача #739](https://github.com/calex794/tor/issues/739), [DR-01](i11-offsite-backup.md). Официальная схема: [PostgreSQL 18, непрерывное архивирование](https://www.postgresql.org/docs/18/continuous-archiving.html) и [pgBackRest](https://pgbackrest.org/user-guide.html).
 
 ## Цель
 
