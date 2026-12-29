@@ -29,6 +29,7 @@ use tor_reading::repositories::{
 use tor_reading::services::progress::{ProgressError, ReadingPlace};
 mod access_audit;
 mod account_form_http;
+pub(crate) use account_form_http::auth_return_target;
 mod account_home;
 mod admin_creator_payouts;
 mod admin_entry;
