@@ -7,7 +7,10 @@ use tor_books::services::authoring::{
 
 use crate::pages::{escape_html, private_account_layout as layout};
 
+mod book_properties;
 mod book_workspace;
+pub(crate) use book_properties::book_properties_navigation;
+pub use book_properties::cover_settings;
 pub use book_workspace::detail_with_covers_with_demand_page;
 
 /// The form exists only when a signed source store and cover worker are enabled.
@@ -18,7 +21,7 @@ pub fn detail_with_covers(
     chapters: &[OwnedChapterSummary],
     csrf: &str,
     uploads_enabled: bool,
-    latest_job: Option<&str>,
+    current_public_cover: bool,
 ) -> Html<String> {
     detail_with_covers_with_demand(
         book,
@@ -26,7 +29,7 @@ pub fn detail_with_covers(
         chapters,
         csrf,
         uploads_enabled,
-        latest_job,
+        current_public_cover,
         0,
     )
 }
@@ -38,7 +41,7 @@ pub fn detail_with_covers_with_demand(
     chapters: &[OwnedChapterSummary],
     csrf: &str,
     uploads_enabled: bool,
-    latest_job: Option<&str>,
+    current_public_cover: bool,
     demand_count: i64,
 ) -> Html<String> {
     detail_with_covers_with_demand_page(
@@ -48,7 +51,7 @@ pub fn detail_with_covers_with_demand(
         csrf,
         OwnerChapterPageOptions {
             uploads_enabled,
-            latest_job,
+            current_public_cover,
             demand_count,
             paid_editor_enabled: false,
             age_editor_enabled: false,
@@ -58,76 +61,14 @@ pub fn detail_with_covers_with_demand(
     )
 }
 
-pub struct OwnerChapterPageOptions<'a> {
+pub struct OwnerChapterPageOptions {
     pub uploads_enabled: bool,
-    pub latest_job: Option<&'a str>,
+    pub current_public_cover: bool,
     pub demand_count: i64,
     pub paid_editor_enabled: bool,
     pub age_editor_enabled: bool,
     pub next: Option<OwnedChapterCursor>,
     pub has_previous_page: bool,
-}
-fn cover_status(latest_job: Option<&str>) -> &'static str {
-    match latest_job {
-        Some("pending") => "Обложка ожидает обработки.",
-        Some("running") | Some("ready") => "Обложка обрабатывается.",
-        Some("done") | Some("moderation_pending") => "Обложка обработана и ожидает модератора.",
-        Some("moderation_approved") => "Обложка одобрена модератором.",
-        Some("moderation_rejected") => "Модератор отклонил обложку. Загрузите другой файл.",
-        Some("moderation_superseded") => "Ожидание решения по новой обложке.",
-        Some("moderation_legacy") => "Обложка опубликована до введения модерации.",
-        Some("superseded") => "Обложка заменена более новой версией.",
-        Some("dead") => "Ошибка обработки обложки. Загрузите другой файл.",
-        _ => "Обложка ещё не загружена.",
-    }
-}
-/// Mirrors NEwBOO's covers settings template and picker, one real TOR slot.
-pub fn cover_settings(
-    book: &OwnedBook,
-    csrf: &str,
-    latest_job: Option<&str>,
-    current_public_cover: bool,
-) -> Html<String> {
-    let title = escape_html(&book.title);
-    let image = if current_public_cover {
-        format!(
-            r#"<img class="book-cover-picker__image" src="/covers/{}/main.webp" alt="Обложка книги «{title}»" loading="lazy" data-cover-picker-image>"#,
-            book.id
-        )
-    } else {
-        r#"<img class="book-cover-picker__image" alt="Предварительный просмотр выбранной обложки" data-cover-picker-image hidden>"#
-            .to_owned()
-    };
-    let nav_path = format!("/me/books/{}/settings/covers", book.id);
-    let navigation = crate::pages::account_navigation(&nav_path, csrf);
-    let html = include_str!("../templates/author_cover_settings.html")
-        .replace("<!--ACCOUNT_NAVIGATION-->", &navigation)
-        .replace("<!--BOOK_TITLE-->", &title)
-        .replace("<!--BOOK_ID-->", &book.id.to_string())
-        .replace("<!--CSRF_TOKEN-->", &escape_html(csrf))
-        .replace("<!--COVER_STATUS-->", cover_status(latest_job))
-        .replace("<!--COVER_IMAGE-->", &image)
-        .replace(
-            "<!--PLACEHOLDER_HIDDEN-->",
-            if current_public_cover { "hidden" } else { "" },
-        )
-        .replace(
-            "<!--CHANGE_LABEL-->",
-            if current_public_cover {
-                "Заменить"
-            } else {
-                "Добавить"
-            },
-        )
-        .replace(
-            "<!--FILE_LABEL-->",
-            if current_public_cover {
-                "Текущая обложка"
-            } else {
-                "Файл не выбран"
-            },
-        );
-    layout("Обложки книги", "Изменение обложки своей книги.", &html)
 }
 /// H-09: private owner-only import preview (legacy draft view).
 pub fn import_chapters(book_id: i64, csrf: &str, command_key: &str) -> Html<String> {
@@ -562,7 +503,7 @@ pub fn detail(
     chapters: &[OwnedChapterSummary],
     csrf: &str,
 ) -> Html<String> {
-    detail_with_covers(book, published, chapters, csrf, false, None)
+    detail_with_covers(book, published, chapters, csrf, false, false)
 }
 #[cfg(test)]
 mod tests;

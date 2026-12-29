@@ -130,9 +130,9 @@ fn personalize_book_detail(
     let owner_actions = if is_owner {
         format!(
             "<nav class=\"book-owner-actions\" aria-label=\"Управление книгой\">\
-             <a class=\"ui-button ui-button--ghost ui-button--small\" href=\"/me/books/{book_id}/description\">Аннотация</a>\
              <a class=\"ui-button ui-button--ghost ui-button--small\" href=\"/me/books/{book_id}/settings\">Свойства книги</a>\
-             <a class=\"ui-button ui-button--ghost ui-button--small\" href=\"/me/books/{book_id}\">Управление книгой</a>\
+             <a class=\"ui-button ui-button--ghost ui-button--small\" href=\"/books/{book_id}/stats\">Статистика</a>\
+             <a class=\"ui-button ui-button--ghost ui-button--small\" href=\"/me/books/{book_id}/issues\">Ошибки текста</a>\
              </nav>"
         )
     } else {
@@ -254,7 +254,10 @@ mod tests {
         assert!(html.contains("/me/books/77/chapters/new"));
         assert!(html.contains("/me/books/77/chapters/12/edit"));
         assert!(!html.contains("/me/books/77/chapters/13/edit"));
-        assert!(html.contains("/me/books/77/description"));
+        assert!(html.contains("/me/books/77/settings"));
+        assert!(html.contains("/books/77/stats"));
+        assert!(html.contains("/me/books/77/issues"));
+        assert!(!html.contains("href=\"/me/books/77\""));
         assert!(!html.contains("<!--BOOK_OWNER_"));
     }
 

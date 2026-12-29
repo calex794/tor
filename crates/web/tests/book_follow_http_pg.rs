@@ -241,11 +241,20 @@ async fn c_15_follow_is_idempotent_actor_scoped_and_not_an_entitlement() {
     let initial_page = book_page(&app, public, &one).await;
     assert!(initial_page.contains(&format!("action=\"/me/books/{public}/follow\"")));
     assert!(initial_page.contains(&format!("/me/books/{public}/chapters/new")));
-    assert!(initial_page.contains(&format!("/me/books/{public}/description")));
-    assert!(initial_page.contains(&format!("/me/books/{public}\"")));
+    assert!(initial_page.contains(r#"class="book-owner-actions""#));
+    assert!(initial_page.contains(&format!(r#"href="/me/books/{public}/settings""#)));
+    assert!(initial_page.contains(&format!(r#"href="/books/{public}/stats""#)));
+    assert!(initial_page.contains(&format!(r#"href="/me/books/{public}/issues""#)));
+    assert!(!initial_page.contains(&format!(r#"href="/me/books/{public}/description""#)));
+    assert!(!initial_page.contains(&format!(r#"href="/me/books/{public}""#)));
     let other_page = book_page(&app, public, &two).await;
     assert!(!other_page.contains(&format!("/me/books/{public}/chapters/new")));
     assert!(!other_page.contains("<!--BOOK_OWNER_"));
+    for non_owner in [&guest_page, &expired, &other_page] {
+        assert!(!non_owner.contains(r#"class="book-owner-actions""#));
+        assert!(!non_owner.contains(&format!(r#"href="/me/books/{public}/settings""#)));
+        assert!(!non_owner.contains(&format!(r#"href="/me/books/{public}/issues""#)));
+    }
     assert!(initial_page.contains(&format!("value=\"{csrf}\"")));
     let follow = format!("/me/books/{public}/follow");
     let unfollow = format!("/me/books/{public}/unfollow");

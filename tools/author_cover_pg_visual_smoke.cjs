@@ -27,8 +27,16 @@ async function shot(page, viewport, scheme, state) {
     viewport + '/' + scheme + ': cover settings lost author parent navigation');
   assert(await page.locator('.dashboard-nav a[aria-current="page"]').count() === 0,
     viewport + '/' + scheme + ': cover settings activated unrelated sidebar destination');
-  assert(await page.locator('.book-settings-tabs a[aria-current="page"]').count() === 1,
-    viewport + '/' + scheme + ': book settings must keep the active covers tab');
+  assert(await page.locator('.bp-index a').count() === 7 &&
+    await page.locator('.bp-index a[aria-current="page"]').innerText() === 'Обложка',
+    viewport + '/' + scheme + ': BOOK-PROPERTIES-V1 section navigation missing');
+  assert(await page.locator('[data-cover-picker-input]').isVisible(),
+    viewport + '/' + scheme + ': native file input missing');
+  const workspace = await page.context().request.get(base + '/me/books/' +
+    page.url().match(/\/me\/books\/(\d+)\/settings\/covers$/)[1]);
+  const workspaceHtml = await workspace.text();
+  assert(workspace.status() === 200 && !workspaceHtml.includes('Управлять обложкой'),
+    'Legacy standalone cover card returned');
   assert(await page.locator('.book-covers-form[method="post"][enctype="multipart/form-data"]').count() === 1,
     viewport + '/' + scheme + ': real cover upload form missing');
   const frame = page.locator('.book-cover-picker__frame');
@@ -40,16 +48,25 @@ async function shot(page, viewport, scheme, state) {
     html: document.documentElement.scrollWidth,
     body: document.body.scrollWidth,
     border: getComputedStyle(document.querySelector('.book-cover-picker__frame')).borderTopStyle,
+    frameRight: document.querySelector('.book-cover-picker__frame').getBoundingClientRect().right,
+    controls: document.querySelector('.bp-cover-info').getBoundingClientRect().toJSON(),
+    input: document.querySelector('[data-cover-picker-input]').getBoundingClientRect().toJSON(),
   }));
   assert(metrics.html <= metrics.viewport + 1 && metrics.body <= metrics.viewport + 1,
     viewport + '/' + scheme + ': horizontal overflow ' + JSON.stringify(metrics));
-  assert(metrics.border === 'dashed', 'Original NEwBOO dashed cover frame missing');
+  assert(metrics.border === 'solid', 'BOOK-PROPERTIES-V1 cover frame missing');
+  if (metrics.viewport > 360) assert(metrics.controls.left >= metrics.frameRight - 1,
+    'Cover preview and controls must sit side by side');
+  assert(metrics.controls.width >= 120 && metrics.input.width >= 120 &&
+    metrics.input.left >= metrics.controls.left - 1 && metrics.input.right <= metrics.controls.right + 1 &&
+    metrics.input.height >= 43.9,
+    viewport + '/' + scheme + ': collapsed or overflowing native chooser ' + JSON.stringify(metrics));
   assert(await page.locator('.book-cover-picker').count() === 1,
     'TOR may show only its one functional slot, never three fake cover slots');
-  assert(await page.getByRole('heading', { name: 'Обложки книги' }).isVisible(),
-    'Original NEwBOO covers heading missing');
+  assert(await page.getByRole('heading', { name: 'Свойства книги', exact: true }).isVisible(),
+    'BOOK-PROPERTIES-V1 heading missing');
   await require('./enot_stackable_header.cjs').assertStackableHeader(
-    page,'.book-settings-tabs',viewport+'/cover/'+scheme+'/'+state);
+    page,'.bp-layout',viewport+'/cover/'+scheme+'/'+state);
   const {assertFormControl,assertFormPanel}=require('./enot_form_roles.cjs');
   await assertFormPanel(page,'.book-covers-form',viewport+'/cover/'+scheme+'/panel');
   await assertFormControl(page,'.book-covers-actions button[type="submit"]',null,viewport+'/cover/'+scheme+'/upload');
@@ -312,6 +329,29 @@ async function approveReadyCover(reviewer, owner, bookId, viewport, scheme) {
   assert(publicBook.status() === 200 &&
     !(await publicBook.text()).includes('Независимый модератор обложек'),
     'Public Book page exposed the private reviewer identity');
+}
+
+async function verifyCoverReset(page, file) {
+  const form = page.locator('.book-covers-form');
+  const input = form.locator('[data-cover-picker-input]');
+  const state = () => form.evaluate(node => {
+    const image = node.querySelector('[data-cover-picker-image]');
+    return {
+      src: image.getAttribute('src'), hidden: image.hidden,
+      placeholder: node.querySelector('[data-cover-picker-placeholder]').hidden,
+      label: node.querySelector('[data-cover-picker-filename]').textContent,
+      error: node.querySelector('[data-cover-picker-error]').textContent,
+      files: node.querySelector('[data-cover-picker-input]').files.length,
+    };
+  });
+  const before = await state();
+  await input.setInputFiles({name: 'reset.png', mimeType: 'image/png', buffer: file});
+  const preview = await state();
+  assert(preview.files === 1 && preview.src?.startsWith('blob:') && !preview.hidden,
+    'Native selection must display a local preview before reset');
+  await form.getByRole('button', { name: 'Отменить изменения', exact: true }).click();
+  assert(JSON.stringify(await state()) === JSON.stringify(before),
+    'Reset must restore the previous approved cover or empty state and clear the file');
 }
 
 async function readyCover(page, bookId, viewport, scheme) {
@@ -596,6 +636,7 @@ async function readyCover(page, bookId, viewport, scheme) {
         await shot(page, viewport, scheme, 'empty');
 
         const file = await actualPng(page);
+        await verifyCoverReset(page, file);
         await page.locator('[data-cover-picker-input]').setInputFiles({
           name: 'ci-real-cover.png', mimeType: 'image/png', buffer: file,
         });
@@ -608,11 +649,12 @@ async function readyCover(page, bookId, viewport, scheme) {
         await assertCoverPaste(page, file);
         await shot(page, viewport, scheme, 'selected');
 
-        await page.getByRole('button', { name: 'Загрузить обложку' }).click();
+        await page.getByRole('button', { name: 'Отправить на модерацию' }).click();
         await page.waitForURL(base + '/me/books/' + bookId + '/settings/covers');
         await verifyModeratorWorkbench(moderator, page, viewport, scheme, width, height);
         await approveReadyCover(moderator, page, bookId, viewport, scheme);
         await readyCover(page, bookId, viewport, scheme);
+        await verifyCoverReset(page, file);
         await shot(page, viewport, scheme, 'ready');
         if (scheme === 'light') {
           await require('./enot_reader_audit.cjs')(moderatorContext, base, output, viewport, width, height, [
