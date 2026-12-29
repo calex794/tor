@@ -354,6 +354,35 @@ async function verifyCoverReset(page, file) {
     'Reset must restore the previous approved cover or empty state and clear the file');
 }
 
+// Exercise the exact clickable regions, not the nearby Settings link.
+async function verifyOwnerCoverShortcuts(page, bookId, hasCover) {
+  const target = '/me/books/' + bookId + '/settings/covers';
+  const action = hasCover ? 'Изменить обложку книги' : 'Добавить обложку книги';
+  const sources = [
+    ['/me/books?q=' + encodeURIComponent(bookId), 'card', false],
+    ['/me/books/' + bookId, 'main', true],
+  ];
+  for (const [source, kind, keyboard] of sources) {
+    const response = await page.goto(base + source);
+    assert(response && response.status() === 200, 'Owner source page unavailable: ' + source);
+    const link = page.locator('a.owner-cover-action[href="' + target + '"]');
+    assert(await link.count() === 1 && await link.isVisible(), 'Missing owner cover target: ' + source);
+    assert((await link.getAttribute('aria-label')).startsWith(action), 'Wrong cover action label');
+    assert(await link.locator('.owner-cover-action__icon svg').count() === 1, 'No visible edit cue');
+    assert(await link.locator('img[src="/covers/' + bookId + '/' + kind + '.webp"]').count() ===
+      (hasCover ? 1 : 0), 'Cover slot no longer reflects public visibility');
+    const box = await link.boundingBox();
+    assert(box && box.width >= 43.9 && box.height >= 43.9, 'Cover action too small for touch');
+    const [opened] = await Promise.all([
+      page.waitForResponse(r => r.url() === base + target && r.request().isNavigationRequest()),
+      keyboard ? link.press('Enter') : link.click(),
+    ]);
+    assert(opened.status() === 200, 'Cover action must open the authorized editor');
+    await page.waitForURL(base + target);
+    assert(await page.locator('[data-cover-picker-input]').isVisible(), 'Cover editor lost native input');
+  }
+}
+
 async function readyCover(page, bookId, viewport, scheme) {
   for (let i = 0; i < 50; i++) {
     const response = await page.goto(base + '/me/books/' + bookId + '/settings/covers');
@@ -435,6 +464,7 @@ async function readyCover(page, bookId, viewport, scheme) {
         await page.getByRole('button', { name: 'Создать книгу' }).click();
         await page.waitForURL(/\/me\/books\/\d+$/);
         const bookId = page.url().split('/').pop();
+        await verifyOwnerCoverShortcuts(page, bookId, false);
 
         // A second form with the same title must show a useful 409, not a blank error.
         await page.goto(base + '/me/books/new');
@@ -654,6 +684,7 @@ async function readyCover(page, bookId, viewport, scheme) {
         await verifyModeratorWorkbench(moderator, page, viewport, scheme, width, height);
         await approveReadyCover(moderator, page, bookId, viewport, scheme);
         await readyCover(page, bookId, viewport, scheme);
+        await verifyOwnerCoverShortcuts(page, bookId, true);
         await verifyCoverReset(page, file);
         await shot(page, viewport, scheme, 'ready');
         if (scheme === 'light') {

@@ -338,7 +338,7 @@ mod tests {
     #[test]
     fn author_index_preserves_hostile_titles_navigation_and_pagination() {
         let covers = HashSet::from([3_u64]);
-        let empty = index(&OwnedBooksPage::default(), &covers, "<csrf>").0;
+        let empty = index(&OwnedBooksPage::default(), &covers, "<csrf>", true).0;
         assert!(empty.contains("У вас пока нет книг"));
         assert!(empty.contains(r#"href="/me/books" aria-current="page""#));
         assert!(!empty.contains("action=\"/logout\""));
@@ -362,7 +362,7 @@ mod tests {
             before: Some(31),
             next: Some(1),
         };
-        let html = index(&page, &covers, "csrf").0;
+        let html = index(&page, &covers, "csrf", true).0;
         assert!(html.contains(r#"class="author-book-link" href="/books/1""#));
         assert!(html.contains(r#"class="author-book-link" href="/me/books/2""#));
         assert!(html.contains("/me/books/2/registration-status"));
@@ -373,6 +373,17 @@ mod tests {
         assert!(html.contains(r#"name="before" value="1""#));
         assert!(html.contains(r#"value="&lt;search&gt;""#));
         assert!(html.contains("/covers/3/card.webp"));
+        assert_eq!(html.matches("class=\"owner-cover-action\"").count(), 4);
+        for id in 1..=4 {
+            assert!(html.contains(&format!(
+                r#"class="owner-cover-action" href="/me/books/{id}/settings/covers""#
+            )));
+        }
+        assert_eq!(html.matches("aria-label=\"Добавить обложку").count(), 3);
+        assert_eq!(html.matches("aria-label=\"Изменить обложку").count(), 1);
+        let disabled = index(&page, &HashSet::new(), "csrf", false).0;
+        assert!(!disabled.contains("owner-cover-action"));
+        assert!(!disabled.contains("/settings/covers"));
         assert!(html.contains("/me/books/3/settings/delete"));
         assert!(html.contains("&lt;script&gt;alert(1)&lt;/script&gt;"));
         assert!(!html.contains("<script>alert(1)</script>"));
@@ -388,15 +399,21 @@ mod tests {
             metadata_revision: 1,
             published_terms: None,
         }];
-        let visible =
-            index_with_layers(&OwnedBooksPage::default(), &HashSet::new(), &layers, "csrf").0;
+        let visible = index_with_layers(
+            &OwnedBooksPage::default(),
+            &HashSet::new(),
+            &layers,
+            "csrf",
+            false,
+        )
+        .0;
         assert!(visible.contains("/me/layers/91/books"));
         assert!(visible.contains("/me/layers/new"));
         assert!(visible.contains("href=\"/me/layers\""));
         assert!(visible.contains("Layer &lt;script&gt;alert(1)&lt;/script&gt;"));
         assert!(!visible.contains("<script>alert(1)</script>"));
         assert!(!visible.contains("user_id"));
-        let disabled = index(&OwnedBooksPage::default(), &HashSet::new(), "csrf").0;
+        let disabled = index(&OwnedBooksPage::default(), &HashSet::new(), "csrf", false).0;
         assert!(!disabled.contains("my-layers-heading"));
         assert!(!disabled.contains("/me/layers/91/books"));
     }
