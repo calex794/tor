@@ -200,7 +200,8 @@ fn render(
 
 fn append_books(body: &mut String, report: &ContinuationStatsReport, sitewide: bool) {
     body.push_str(r#"<div class="admin-table-scroll" tabindex="0" role="region" aria-label="Статистика продолжений">"#);
-    body.push_str(r#"<table class="admin-table--continuations"><thead><tr><th scope="col">Книга</th>"#);
+    body.push_str(r#"<table class="admin-table--continuations"><thead><tr>"#);
+    body.push_str(r#"<th scope="col">Книга</th>"#);
     if sitewide {
         body.push_str(r#"<th scope="col">Владелец</th>"#);
     }

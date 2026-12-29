@@ -489,6 +489,24 @@ async function checkViewport(page, screen) {
     viewport: document.documentElement.clientWidth,
   }));
   assert(result.width <= result.viewport + 1, screen + ' horizontal overflow');
+  const surface = await page.locator('.saved-reader').evaluate(column => {
+    const text = column.querySelector('article.reader-markdown');
+    const toc = column.querySelector('[data-archive-toc]');
+    const trigger = toc.querySelector('summary').getBoundingClientRect();
+    const back = column.querySelector('.reader-page__return a').getBoundingClientRect();
+    const rect = text.getBoundingClientRect();
+    const shell = column.closest('.container').getBoundingClientRect();
+    return {
+      centered: Math.abs(rect.left + rect.right - shell.left - shell.right) <= 2,
+      width: rect.width,
+      triggerVisible: trigger.top >= 0 && trigger.bottom <= innerHeight + 1 &&
+        trigger.left >= 0 && trigger.right <= document.documentElement.clientWidth + 1,
+      bounded: getComputedStyle(toc).position === 'sticky' && trigger.bottom <= back.top,
+    };
+  });
+  assert(surface.centered && surface.width <= 820 && surface.width >= 280,
+    screen + ' saved chapter must use the centered reading column');
+  assert(surface.triggerVisible && surface.bounded, screen + ' archive trigger must stay above the return link');
   const root = process.env.TOR_READER_SHOTS;
   if (root) {
     await fs.mkdir(root, { recursive: true });
