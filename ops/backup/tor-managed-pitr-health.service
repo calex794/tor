@@ -1,0 +1,20 @@
+# TOR_MANAGED_BACKUP_V1
+[Unit]
+Description=TOR managed read-only PostgreSQL archive health
+Wants=network-online.target
+After=network-online.target postgresql@18-main.service
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+UMask=0077
+StateDirectory=tor-managed-backup
+StateDirectoryMode=0700
+ExecStart=/usr/bin/python3 -I /usr/local/libexec/tor-managed-backup/managed-pitr.py health
+NoNewPrivileges=true
+ProtectHome=true
+ProtectSystem=strict
+# Preserve the common pgBackRest lock directory, including manual operations.
+ReadWritePaths=/tmp
+TimeoutStartSec=2min

@@ -66,7 +66,7 @@ async fn inbox(State(state): State<AuthState>, headers: HeaderMap) -> Response {
     for offer in &incoming {
         write!(
             body,
-            r#"<article class="me-now-card"><h3>{}</h3><p>От: {}</p><p><a href="/mail/groups/{}">Посмотреть группу</a></p><form method="post" action="/mail/group-transfers/{}/accept"><input type="hidden" name="csrf_token" value="{}"><button type="submit">Принять управление</button></form><form method="post" action="/mail/group-transfers/{}/decline"><input type="hidden" name="csrf_token" value="{}"><button type="submit">Отказаться</button></form></article>"#,
+            r#"<article class="me-now-card"><h3>{}</h3><p>От: {}</p><p><a href="/mail/groups/{}">Посмотреть группу</a></p><form method="post" action="/mail/group-transfers/{}/accept"><input type="hidden" name="csrf_token" value="{}"><button class="ui-button ui-button--primary" type="submit">Принять управление</button></form><form method="post" action="/mail/group-transfers/{}/decline"><input type="hidden" name="csrf_token" value="{}"><button class="ui-button ui-button--ghost" type="submit">Отказаться</button></form></article>"#,
             escape_html(&offer.title),
             escape_html(&offer.other_name),
             offer.group_id,
@@ -84,7 +84,7 @@ async fn inbox(State(state): State<AuthState>, headers: HeaderMap) -> Response {
     for offer in &outgoing {
         write!(
             body,
-            r#"<article class="me-now-card"><h3>{}</h3><p>Предложено: {}</p><form method="post" action="/mail/groups/{}/transfer/{}/revoke"><input type="hidden" name="csrf_token" value="{}"><button type="submit">Отозвать предложение</button></form></article>"#,
+            r#"<article class="me-now-card"><h3>{}</h3><p>Предложено: {}</p><form method="post" action="/mail/groups/{}/transfer/{}/revoke"><input type="hidden" name="csrf_token" value="{}"><button class="ui-button ui-button--ghost" type="submit">Отозвать предложение</button></form></article>"#,
             escape_html(&offer.title),
             escape_html(&offer.other_name),
             offer.group_id,

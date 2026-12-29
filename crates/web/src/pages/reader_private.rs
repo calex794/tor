@@ -284,6 +284,7 @@ pub(crate) fn private_reader_with_transport(
                 </article>
                 <p class="reader-free-progress__notice" data-free-progress-notice role="status" hidden></p>
                 {bookmark}
+                <div class="reader-end-actions">
                 {complete_form}
                 <div class="reader-actions">
                 <p class="reader-page__thanks"><a class="text-link" href="/reader/{chapter_id}/thanks">Спасибо</a></p>
@@ -308,6 +309,7 @@ pub(crate) fn private_reader_with_transport(
                   </form>
                   <script defer src="/assets/text-issues.js"></script>
                 </details>
+                </div>
                 </div>
                 {demand_panel}
                 {navigation}

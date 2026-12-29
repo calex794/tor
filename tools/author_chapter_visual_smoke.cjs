@@ -49,7 +49,13 @@ async function inspect(page, viewport, name) {
     sizes.doc <= sizes.window + 1 && sizes.body <= sizes.window + 1,
     viewport + '/' + name + ': horizontal overflow ' + JSON.stringify(sizes)
   );
-  assert(await page.locator('h1').isVisible(), viewport + '/' + name + ': missing heading');
+  if (name === 'creator-followed') {
+    const section = page.getByRole('region', {name: 'Подписки на авторов', exact: true});
+    assert(await section.isVisible() && await section.locator('h1').count() === 0,
+      viewport + '/' + name + ': missing named workspace or duplicate heading');
+  } else {
+    assert(await page.locator('h1').isVisible(), viewport + '/' + name + ': missing heading');
+  }
   const role=name.startsWith('book-index-')||name.startsWith('author-form-')?'page':
     name.startsWith('book-workspace-')?'book':null;
   if(role) await require('./enot_typography_roles.cjs').assertHeadingRole(
@@ -1095,11 +1101,11 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
         await reader.goto(base + '/me/creators');
         const followed = reader.locator('.creator-follow-workspace');
         assert(await followed.isVisible(), viewport + ': private followed-creators page missing');
-        assert(await followed.getByRole('heading', { name: 'Подписки на авторов', exact: true }).count() === 1,
-          viewport + ': accessible section heading missing');
-        const heading = await followed.locator('h1').boundingBox();
-        assert(heading && heading.width <= 1 && heading.height <= 1,
-          viewport + ': duplicate visible author-follow heading');
+        assert(await followed.getAttribute('aria-label') === 'Подписки на авторов',
+          viewport + ': accessible section label missing');
+        assert(await followed.locator('h1').count() === 0 &&
+          await followed.getByRole('heading', { name: 'Подписки на авторов', exact: true }).count() === 0,
+          viewport + ': duplicate author-follow heading must not exist in HTML');
         assert(await reader.locator('a[href="/me/creators"][aria-current="page"]').count() === 1,
           viewport + ': current author-follow navigation missing');
         assert(await reader.getByText('Автор ' + viewport).isVisible(),
@@ -1111,6 +1117,9 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
         await reader.waitForURL(base + '/me/creators');
         assert(await reader.getByText(/Вы пока не подписаны на авторов/).isVisible(),
           viewport + ': unsubscribe did not deactivate the follow');
+        assert(await followed.locator('h1').count() === 0 &&
+          await followed.getByRole('heading', { name: 'Подписки на авторов', exact: true }).count() === 0,
+          viewport + ': empty author-follow page must not render a duplicate heading');
         await reader.goto(base + '/books/' + bookId);
         assert(await reader.getByRole('button', { name: 'Следить за автором' }).isVisible(),
           viewport + ': re-follow after unsubscribe unavailable');

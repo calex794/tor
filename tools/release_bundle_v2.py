@@ -158,7 +158,18 @@ MANAGED_BACKUP_MARKER = (
 MANAGED_BACKUP_FILES = (
     "managed-backup.py", "tor-managed-backup-tools.service",
     "tor-managed-backup.service", "tor-managed-backup.timer",
+    "backup-s3-offsite.sh", "managed-objects.py",
+    "tor-managed-objects.service", "tor-managed-objects.timer",
+    "managed-pitr.py", "check-pgbackrest-archive-health.py",
+    "tor-managed-pitr.service", "tor-managed-pitr.timer",
+    "tor-managed-pitr-health.service", "tor-managed-pitr-health.timer",
 )
+MANAGED_BACKUP_SOURCES = {
+    name: ("ops/" + name if name in ("backup-s3-offsite.sh",
+                                    "check-pgbackrest-archive-health.py")
+           else "ops/backup/" + name)
+    for name in MANAGED_BACKUP_FILES
+}
 
 
 def read_source(path: Path, limit: int) -> bytes:
@@ -247,7 +258,7 @@ def copy_go_live(repo: Path, destination: Path):
         compile(provision, "backup-provision", "exec")
         payloads = {}
         for filename in MANAGED_BACKUP_FILES:
-            data = read_source(repo / "ops/backup" / filename, 65536)
+            data = read_source(repo / MANAGED_BACKUP_SOURCES[filename], 65536)
             if filename.endswith(".py"):
                 compile(data, filename, "exec")
             payloads[filename] = base64.b64encode(data)

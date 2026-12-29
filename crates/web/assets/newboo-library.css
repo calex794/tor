@@ -233,7 +233,8 @@
   grid-template-columns: 1fr; gap: 8px;
 }
 .library-v2[data-tor-library-layout="compact"] .library-shelf-card {
-  flex-direction: row; align-items: center; gap: 15px; padding: 10px 12px;
+  display: grid; grid-template-columns: 54px minmax(0,1fr);
+  align-items: start; gap: 6px 10px; padding: 10px;
 }
 .library-v2[data-tor-library-layout="compact"] .library-shelf-card .library-book-art {
   width: 54px; max-width: 54px; flex: 0 0 54px;
@@ -247,7 +248,7 @@
 
 /* Cards: larger discovery-oriented tiles using existing links and covers. */
 .library-v2[data-tor-library-layout="cards"] .library-reading-list {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 285px), 1fr)); gap: 18px;
+  grid-template-columns: repeat(auto-fill,minmax(min(100%,200px),1fr)); gap: 12px;
 }
 .library-v2[data-tor-library-layout="cards"] .library-reading-card {
   /* The mobile row layout wraps and gives buttons a 100% flex basis.
@@ -255,7 +256,7 @@
   flex-flow: column nowrap; align-items: stretch; min-width: 0;
 }
 .library-v2[data-tor-library-layout="cards"] .library-reading-card .library-book-art {
-  flex: 0 0 auto; width: 105px;
+  flex: 0 0 auto; width: 100%; max-width: 100%; height: auto; aspect-ratio: 2/3;
 }
 .library-v2[data-tor-library-layout="cards"] .library-reading-card__copy {
   flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere;
@@ -267,7 +268,7 @@
   text-align: center; justify-content: center;
 }
 .library-v2[data-tor-library-layout="cards"] .library-books-grid {
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); gap: 20px;
+  grid-template-columns: repeat(auto-fill,minmax(min(100%,185px),1fr)); gap: 12px;
 }
 .library-v2[data-tor-library-layout="cards"] .library-shelf-card .library-book-art {
   max-width: 185px;
@@ -327,7 +328,7 @@
   border-radius: 10px; background: var(--bg-surface);
 }
 .library-v2 .library-v10__results {
-  padding: 14px; background: var(--bg-surface);
+  padding: 12px; background: var(--bg-surface);
   border: 1px solid var(--border-color); border-radius: 10px;
 }
 .library-v2 .library-v10__results > .section { padding: 0; }
@@ -517,3 +518,23 @@
 .library-v2 .library-archive-row h2 { margin:0 0 8px; font-size:var(--tor-type-small-heading); }
 .library-v2 .library-archive-row p { margin:0; }
 .library-v2 .library-archive-row a { line-height:1.6; }
+
+/* LIBRARY-V11: a real list, a dense list and a cover-card layout. */
+.library-v2:not([data-tor-library-layout="cards"]) .library-books-grid { grid-template-columns: minmax(0,1fr); gap: 8px; }
+.library-v2:not([data-tor-library-layout="cards"]):not([data-tor-library-layout="compact"]) .library-shelf-card { display: grid; grid-template-columns: 80px minmax(0,1fr); align-items: start; gap: 8px 12px; padding: 10px; min-width: 0; }
+.library-v2:not([data-tor-library-layout="cards"]) .library-shelf-card > .library-book-art { width: 80px; max-width: 100%; }
+.library-v2:not([data-tor-library-layout="cards"]) .library-shelf-card > form { grid-column: 2; justify-self: start; margin: 0; max-width: 100%; }
+.library-v2[data-tor-library-layout="compact"] .library-shelf-card > .library-book-art { width: 54px; }
+.library-v2[data-tor-library-layout="cards"] .library-shelf-card { padding: 10px; gap: 8px; min-width: 0; }
+.library-v2[data-tor-library-layout="cards"] .library-shelf-card > .library-book-art { width: 100%; max-width: 100%; height: auto; aspect-ratio: 2/3; }
+.library-v2 .library-shelf-card__body h3 { overflow-wrap: anywhere; }
+.library-v2 .library-shelf-card__body .library-v10__preferences { margin-top: 6px; }
+@media (max-width: 480px) {
+  .library-v2 .library-v10__results { padding: 8px; }
+  .library-v2[data-tor-library-layout="cards"] .library-books-grid { grid-template-columns: minmax(0,1fr); }
+  .library-v2[data-tor-library-layout="cards"] .library-shelf-card { display: grid; grid-template-columns: 80px minmax(0,1fr); align-items: start; }
+  .library-v2[data-tor-library-layout="cards"] .library-shelf-card > .library-book-art { width: 80px; }
+  .library-v2[data-tor-library-layout="cards"] .library-shelf-card > form { grid-column: 2; justify-self: start; margin: 0; }
+  .library-v2[data-tor-library-layout="cards"] .library-reading-list { grid-template-columns: minmax(0,1fr); }
+  .library-v2[data-tor-library-layout="cards"] .library-reading-card .library-book-art { max-width: 160px; }
+}

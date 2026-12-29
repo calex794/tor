@@ -14,6 +14,16 @@ FILES = {
     "tor-managed-backup-tools.service": (UNITS / "tor-managed-backup-tools.service", 0o644),
     "tor-managed-backup.service": (UNITS / "tor-managed-backup.service", 0o644),
     "tor-managed-backup.timer": (UNITS / "tor-managed-backup.timer", 0o644),
+    "backup-s3-offsite.sh": (LIB / "backup-s3-offsite.sh", 0o644),
+    "managed-objects.py": (LIB / "managed-objects.py", 0o644),
+    "tor-managed-objects.service": (UNITS / "tor-managed-objects.service", 0o644),
+    "tor-managed-objects.timer": (UNITS / "tor-managed-objects.timer", 0o644),
+    "managed-pitr.py": (LIB / "managed-pitr.py", 0o644),
+    "check-pgbackrest-archive-health.py": (LIB / "check-pgbackrest-archive-health.py", 0o644),
+    "tor-managed-pitr.service": (UNITS / "tor-managed-pitr.service", 0o644),
+    "tor-managed-pitr.timer": (UNITS / "tor-managed-pitr.timer", 0o644),
+    "tor-managed-pitr-health.service": (UNITS / "tor-managed-pitr-health.service", 0o644),
+    "tor-managed-pitr-health.timer": (UNITS / "tor-managed-pitr-health.timer", 0o644),
 }
 ENV = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C", "HOME": "/root"}
 
@@ -82,14 +92,32 @@ def provision(payloads):
         directory(LIB.parent)
         directory(LIB)
         directory(UNITS)
+        # Preflight existing files before publishing any new version.
+        for path, mode in FILES.values():
+            if os.path.lexists(path):
+                trusted(path)
+                if (stat.S_IMODE(path.stat().st_mode) != mode
+                        or MARKER not in path.read_bytes().splitlines(keepends=True)[:3]):
+                    raise ValueError("unmanaged_file")
         for name, (path, mode) in FILES.items():
             publish(path, payloads[name], mode)
         command("systemd-analyze", "verify", str(UNITS / "tor-managed-backup.timer"),
                 str(UNITS / "tor-managed-backup.service"),
-                str(UNITS / "tor-managed-backup-tools.service"))
+                str(UNITS / "tor-managed-backup-tools.service"),
+                str(UNITS / "tor-managed-objects.service"),
+                str(UNITS / "tor-managed-objects.timer"),
+                str(UNITS / "tor-managed-pitr.service"),
+                str(UNITS / "tor-managed-pitr.timer"),
+                str(UNITS / "tor-managed-pitr-health.service"),
+                str(UNITS / "tor-managed-pitr-health.timer"))
         command("systemctl", "daemon-reload")
         command("systemctl", "enable", "--now", "tor-managed-backup.timer")
         command("systemctl", "is-active", "--quiet", "tor-managed-backup.timer")
+        command("systemctl", "enable", "--now", "tor-managed-objects.timer")
+        command("systemctl", "is-active", "--quiet", "tor-managed-objects.timer")
+        for timer in ("tor-managed-pitr.timer", "tor-managed-pitr-health.timer"):
+            command("systemctl", "enable", "--now", timer)
+            command("systemctl", "is-active", "--quiet", timer)
         print("TOR_BACKUP_TIMER_PROVISIONED external_backup_not_yet_proved")
         return 0
     except (OSError, ValueError, subprocess.SubprocessError):

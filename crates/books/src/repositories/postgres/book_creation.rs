@@ -143,11 +143,6 @@ impl PgAuthoring {
         }
         book.creation_settings.validate()?;
         let guest = book.creation_settings.guest_reading;
-        // The first rollout admits only a selected existing book. Even if
-        // an operator later removes the global SQL fence, creation stays open.
-        if guest.mode() != "open" {
-            return Err(AuthorError::Forbidden);
-        }
         if (guest != GuestReadingPolicy::default() || opening != PaidOpeningWrite::Off)
             && session_digest.is_none()
         {
@@ -171,6 +166,11 @@ impl PgAuthoring {
             .begin()
             .await
             .map_err(|_| AuthorError::Unavailable)?;
+        // Restricted initial settings require the exact general DB scope.
+        // A missing closed fence or a single-book pilot is not sufficient.
+        if guest.mode() != "open" && !book_guest_reading::general_scope_in_tx(&mut tx).await? {
+            return Err(AuthorError::Forbidden);
+        }
         registration_links::lock_identity(&mut tx).await?;
         // Explicit grant revocation and creation serialize on the account row.
         // Active administrators also have implicit permission; lock that role

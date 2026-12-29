@@ -580,11 +580,6 @@
 
 /* Creator subscriptions share the private account workspace. */
 .creator-follow-workspace { min-width:0; overflow-wrap:anywhere; }
-/* The selected workspace navigation already supplies the visible page label. */
-.creator-follow-workspace__heading {
-  position:absolute; width:1px; height:1px; padding:0; margin:0;
-  overflow:hidden; clip-path:inset(50%); white-space:nowrap; border:0;
-}
 .creator-follow-list { list-style:none; margin:0; padding:0; display:grid; gap:var(--tor-space-3); grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr)); }
 .creator-follow-card { min-width:0; margin:0; display:grid; gap:var(--tor-space-2); align-content:start; }
 .creator-follow-card h2,.creator-follow-card p { margin:0; }
@@ -610,7 +605,7 @@
 .account-main [data-rec-panel] > .container { width:100%; margin-inline:0; }
 
 /* Scoped collection editor; public collection browsing is unchanged. */
-.account-main .collection-create { padding:var(--tor-panel-padding); border-radius:var(--radius-md); }
+.account-main .collection-create { padding:12px 16px; border-radius:var(--radius-md); }
 .account-main .collection-create .auth-form { max-width:540px; margin-top:var(--tor-space-4); }
 .account-main .collection-create .auth-form > .ui-button { justify-self:start; width:auto; min-width:112px; }
 .account-main .tor-collection-list:empty { display:none; }
@@ -650,3 +645,26 @@
 .author-editor-nav > .ui-button { min-width: 0; min-height: 44px; padding-inline: 8px; justify-content: center; }
 .author-editor-nav__arrow { display: flex; align-items: center; justify-content: center; min-height: 44px; font-size: 1.25rem; }
 .author-editor-nav__arrow[aria-disabled="true"] { color: var(--text-muted); }
+
+/* CABINET-V5 / AUTHOR-V5: use the common shell, but keep the work area dense. */
+.account-main > .ui-page-header { margin-bottom: 14px; }
+.account-main .ui-page-header__content { min-width: 0; overflow-wrap: anywhere; }
+.account-main .me-home-panel { padding: 16px; }
+.account-main .me-now-item__copy { min-width: 0; overflow-wrap: anywhere; }
+.account-main .notification-card { padding: 12px 14px; gap: 10px; }
+.account-main .notifications-feed { gap: 6px; }
+.account-main .notification-card__content { min-width: 0; overflow-wrap: anywhere; }
+.account-main .notification-card:not(.is-read) { border-inline-start: 3px solid var(--primary-color); }
+.account-main .notifications-toolbar { gap: 8px; margin-bottom: 12px; }
+.account-main .notifications-settings-card { margin-top: 14px; }
+.account-main .notifications-settings-card__summary { padding: 12px 14px; }
+.account-main .notifications-settings-card__body { padding: 4px 14px 14px; }
+.account-main .notifications-settings-card .auth-form { max-width: 620px; }
+.account-main .author-workspace__empty { padding: 20px; }
+.account-main :is(.author-workspace__actions,.author-book-actions) { gap: 8px; flex-wrap: wrap; }
+@media (max-width: 760px) {
+  .account-main .notification-card { padding: 10px; }
+  .account-main .notifications-toolbar { flex-wrap: wrap; }
+  .account-main .me-home-panel { padding: 12px; }
+  .account-main .author-workspace__empty { padding: 14px; }
+}

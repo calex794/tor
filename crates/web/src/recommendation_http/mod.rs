@@ -62,6 +62,10 @@ pub(crate) struct ReaderContext(pub i64);
 #[derive(Clone)]
 pub(crate) struct HomeOccupied(pub Vec<i64>);
 
+/// Live book IDs already rendered in the selected private library panel.
+#[derive(Clone)]
+pub(crate) struct LibraryOccupied(pub Vec<i64>);
+
 pub(crate) fn routes(state: Runtime) -> Router {
     Router::new()
         .route("/api/v1/recommendations", get(api::feed))

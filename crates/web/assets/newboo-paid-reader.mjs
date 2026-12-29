@@ -548,15 +548,13 @@ export function privateImageLoader(root, chapter, version, purchase, csrf, s3Ori
       }
     }, { rootMargin: "300px" });
   }
-  const enqueue = (frame, id, alt) => {
+  return (frame, id, alt) => {
     requireValue(root.contains(frame) && known.size < 64);
     const task = { frame, id, alt };
     known.set(frame, task);
     if (observer) observer.observe(frame);
     else schedule(task);
   };
-  enqueue.dispose = dispose;
-  return enqueue;
 }
 
 function checkedId(value) {
@@ -571,7 +569,7 @@ async function api(url, options) {
     referrerPolicy: "no-referrer",
     ...options,
   });
-  if (!response.ok) throw Object.assign(fail(), { status: response.status });
+  if (!response.ok) throw fail();
   return response.json();
 }
 
@@ -872,6 +870,20 @@ export async function startPaidReader(root) {
   requireValue(stored.chapter_id === chapter && stored.version_id === versionId &&
     Number.isSafeInteger(stored.revision) && stored.revision >= 0);
   revision = stored.revision;
+  // Do not render protected text, load images, install progress/comment
+  // handlers or start FLOW until the final access check has succeeded.
+  // A denial, network error or unavailable server must all fail closed.
+  const finishUrl = "/api/v1/me/progress/purchased/complete";
+  const capability = await api(finishUrl + "?" + lookup.toString()).catch(() => null);
+  if (!capability || typeof capability.available !== "boolean" ||
+      typeof capability.completed !== "boolean") {
+    article.replaceChildren();
+    resume.replaceChildren();
+    completion.replaceChildren();
+    completion.hidden = true;
+    status.textContent = "Не удалось открыть главу. Проверьте доступ и повторите попытку.";
+    return;
+  }
   const showPrivateImage = privateImageLoader(
     root, chapter, versionId, purchase, csrf, s3Origin
   );
@@ -930,24 +942,6 @@ export async function startPaidReader(root) {
   const blocks = renderPaidBlocks(article, text, save, showPrivateImage);
   const last = blocks.findLastIndex(block => block.trim());
   requireValue(last >= 0);
-  // A late authorization denial invalidates even a just-verified render.
-  // Check before installing bookmarks, comments, progress watchers or FLOW.
-  const finishUrl = "/api/v1/me/progress/purchased/complete";
-  let capability = null;
-  try {
-    capability = await api(finishUrl + "?" + lookup.toString());
-  } catch (error) {
-    if ([401, 403, 404, 409, 410].includes(error?.status)) {
-      progressBlocked = true;
-      showPrivateImage.dispose();
-      article.replaceChildren();
-      completion.replaceChildren();
-      completion.hidden = true;
-      resume.textContent = "";
-      status.textContent = "Глава недоступна. Проверьте доступ и обновите страницу.";
-      return;
-    }
-  }
   const bookmark = document.createElement("button");
   bookmark.hidden = true;
   bookmark.type = "button";
@@ -979,11 +973,6 @@ export async function startPaidReader(root) {
   resume.textContent = "";
   // A bookmark or download is not proof of completion. Only this separate,
   // user-initiated action may request a C completion from a G-sealed anchor.
-  if (!capability) {
-    status.textContent = "Не удалось проверить отметку прочтения. Обновите страницу.";
-    startFlowReading(article, csrf, readingOffer);
-    return;
-  }
   completion.hidden = false;
   if (capability.completed) {
     completion.textContent = "Глава уже отмечена прочитанной.";

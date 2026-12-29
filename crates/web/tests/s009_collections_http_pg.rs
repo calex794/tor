@@ -326,6 +326,23 @@ async fn s009_collections_real_http_create_select_hide_publish_replay_and_delete
     assert!(html(send(&app, "GET", &path, &cookies, "").await)
         .await
         .contains(&title));
+    let mine = html(
+        send(
+            &app,
+            "GET",
+            "/collections?scope=mine&q=PrivateShelves",
+            &cookies,
+            "",
+        )
+        .await,
+    )
+    .await;
+    assert!(mine.contains(&format!("href=\"{path}\"")));
+    assert!(mine.contains("Книг: 1"));
+    let guest = html(send(&app, "GET", "/collections?q=PrivateShelves", "", "").await).await;
+    assert!(!guest.contains(&format!("href=\"{path}\"")));
+    assert!(!guest.contains("name=\"request_key\""));
+
     let after_add = html(
         send(
             &app,
