@@ -121,7 +121,7 @@ class FuzzCampaignTests(unittest.TestCase):
         row = {"target": "example", "seconds": 900, "seed": 1, "runs": -1}
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            (root / "example.run.log").write_text("Done 100 runs in 1 second(s)\\n")
+            (root / "example.run.log").write_text("Done 100 runs in 1 second(s)\n")
             with patch("campaign.ROOT", root), \
                     patch("campaign.corpus_summary", side_effect=[{}, FileNotFoundError("private")]), \
                     patch("campaign.execute", return_value=(None, 0, 0.1)):
