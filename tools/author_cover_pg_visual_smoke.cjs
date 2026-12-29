@@ -333,7 +333,6 @@ async function approveReadyCover(reviewer, owner, bookId, viewport, scheme) {
 
 async function verifyCoverReset(page, file) {
   const form = page.locator('.book-covers-form');
-  const input = form.locator('[data-cover-picker-input]');
   const state = () => form.evaluate(node => {
     const image = node.querySelector('[data-cover-picker-image]');
     return {
@@ -345,7 +344,12 @@ async function verifyCoverReset(page, file) {
     };
   });
   const before = await state();
-  await input.setInputFiles({name: 'reset.png', mimeType: 'image/png', buffer: file});
+  const frame = form.locator('label.book-cover-picker__frame');
+  assert(await frame.evaluate(node => node.control === node.parentElement.querySelector('[data-cover-picker-input]')),
+    'Cover frame must label the existing native input');
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), frame.click()]);
+  assert(!chooser.isMultiple(), 'Cover frame must use the single upload slot');
+  await chooser.setFiles({name: 'reset.png', mimeType: 'image/png', buffer: file});
   const preview = await state();
   assert(preview.files === 1 && preview.src?.startsWith('blob:') && !preview.hidden,
     'Native selection must display a local preview before reset');
@@ -658,6 +662,12 @@ async function readyCover(page, bookId, viewport, scheme) {
             'Rulate cover import accepted a source not saved on this book');
           assert(await page.getByText('Обложка ещё не загружена.', { exact: true }).isVisible(),
             'Rejected imports must not register an image');
+          await page.goto(base + '/me/books/' + bookId + '/settings/covers?rulate_error=unavailable');
+          assert(await page.locator('#rulate-cover-import .rulate-cover-feedback[role="alert"]').isVisible(),
+            'Remote import failure must be explained on the owner editor');
+          await page.goto(base + '/me/books/' + bookId + '/settings/covers');
+          assert(await page.locator('.rulate-cover-feedback').count() === 0,
+            'Normal cover editor must not display a stale import failure');
           console.log('TOR_RULATE_COVER_NEGATIVE_OK ' + viewport + '/' + scheme);
         } else {
           assert(await page.locator('#rulate-cover-import').count() === 0,
@@ -667,7 +677,11 @@ async function readyCover(page, bookId, viewport, scheme) {
 
         const file = await actualPng(page);
         await verifyCoverReset(page, file);
-        await page.locator('[data-cover-picker-input]').setInputFiles({
+        const [chooser] = await Promise.all([
+          page.waitForEvent('filechooser'),
+          page.locator('label.book-cover-picker__frame').click(),
+        ]);
+        await chooser.setFiles({
           name: 'ci-real-cover.png', mimeType: 'image/png', buffer: file,
         });
         await page.waitForFunction(() => {
