@@ -97,6 +97,7 @@ and the managed backup service uses no private /tmp.
 
 Before configuration/acceptance the service reports BLOCKED. The status
 command reads local approval and recent health evidence only. Independent
-external alerting, an independent inventory, full restore, and a measured
-RPO/RTO remain separate gates. The 15-minute archive timeout does not ensure
+external alerting acceptance (see [DR-AUTO-04](tor-managed-backup-alerts.md)),
+an independent inventory, full restore, and a measured RPO/RTO remain separate
+gates. The 15-minute archive timeout does not ensure
 a 15-minute loss bound.
