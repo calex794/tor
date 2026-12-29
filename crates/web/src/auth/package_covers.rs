@@ -225,10 +225,15 @@ async fn queue(State(state): State<AuthState>, headers: HeaderMap) -> Response {
             r#"<p class="admin-report-empty">Ожидающих проверки обложек пакетов нет.</p>"#,
         );
     }
+    let nav = pages::admin_shell::moderation_navigation(
+        "/moderation/layers/covers",
+        &pages::admin_shell::AttentionCounts::default(),
+        false,
+    );
     let contents = format!(
         r#"<section class="me-page moderation-workspace"><div class="container">
            <h1>Модерация обложек пакетов</h1>
-           <nav class="moderation-queues" aria-label="Очереди обложек"><a href="/moderation/covers">Обложки книг</a><a href="/moderation/layers/covers" aria-current="page">Обложки пакетов</a></nav>
+           {nav}
            <p>После одобрения замены ранее опубликованная обложка перестанет выдаваться.</p>
            {html}
            <p><a href="/moderation/covers">Модерация обложек книг</a></p>

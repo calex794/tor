@@ -282,6 +282,55 @@ pub(crate) fn moderation_layout_with_counts(
     }
 }
 
+/// Shared navigation for already authorized moderation pages.
+/// No admin-only destinations and no fabricated counts.
+pub(crate) fn moderation_navigation(
+    active: &str,
+    counts: &AttentionCounts,
+    history: bool,
+) -> String {
+    let mut html = String::new();
+    let links = [
+        (
+            "/moderation/books/registrations",
+            "Регистрация",
+            counts.registrations,
+        ),
+        ("/moderation/covers", "Обложки", counts.covers),
+        ("/moderation/books/deletions", "Удаление", counts.deletions),
+        ("/moderation/books/control", "Контроль", None),
+        (
+            "/moderation/books/reviews",
+            "Журнал рассмотренных заявок",
+            None,
+        ),
+        ("/moderation/books/alerts", "Сигналы ожидания", None),
+        ("/moderation/layers/covers", "Обложки пакетов", None),
+    ];
+    html.push_str(r#"<nav class="moderation-queues" aria-label="Очереди модератора">"#);
+    for (index, (route, label, count)) in links.into_iter().enumerate() {
+        if index == 4 {
+            html.push_str(
+                r#"</nav><nav class="mod-tools" aria-label="Дополнительные разделы модерации">"#,
+            );
+        }
+        let current = if route != active {
+            ""
+        } else if history {
+            r#" aria-current="location""#
+        } else {
+            r#" aria-current="page""#
+        };
+        let label = match count {
+            Some(count) => format!("{label} ({count})"),
+            None => label.to_owned(),
+        };
+        write!(html, r#"<a href="{route}"{current}>{label}</a>"#).expect("static moderation link");
+    }
+    html.push_str("</nav>");
+    html
+}
+
 /// Shared history view for already authorized moderators or administrators.
 /// Moderator navigation never includes administrator-only destinations.
 pub(crate) fn moderation_history_layout(
@@ -294,15 +343,12 @@ pub(crate) fn moderation_history_layout(
     if administrator {
         return moderation_layout(true, active, title, description, content);
     }
-    let mut nav = String::new();
-    for (route, label) in GROUPS[0].links {
-        nav_link(&mut nav, route, label, active);
-    }
+    let nav = moderation_navigation(active, &AttentionCounts::default(), true);
     super::layout(
         title,
         description,
         &format!(
-            r#"<section class="me-page moderation-workspace"><div class="container"><nav class="moderation-queues" aria-label="Очереди модератора">{nav}</nav>{content}</div></section>"#
+            r#"<section class="me-page moderation-workspace"><div class="container">{nav}{content}</div></section>"#
         ),
     )
 }
@@ -430,6 +476,33 @@ mod tests {
         let admin = moderation_layout(true, route, "Test", "Test", "<h1>Queue</h1>").0;
         assert!(admin.contains(r#"href="/moderation/books/registrations" aria-current="location""#));
         assert!(admin.contains("admin-workspace-nav"));
+    }
+
+    #[test]
+    fn moderation_navigation_has_one_active_route_and_no_fake_counts() {
+        for (route, _) in GROUPS[0].links {
+            for history in [false, true] {
+                let nav = moderation_navigation(route, &AttentionCounts::default(), history);
+                assert_eq!(nav.matches("aria-current=").count(), 1);
+                assert_eq!(nav.matches("class=\"moderation-queues\"").count(), 1);
+                assert_eq!(nav.matches("class=\"mod-tools\"").count(), 1);
+                assert!(!nav.contains("href=\"/odmen"));
+                assert!(!nav.contains("(0)"));
+                for (destination, _) in GROUPS[0].links {
+                    assert_eq!(nav.matches(&format!(r#"href="{destination}""#)).count(), 1);
+                }
+            }
+        }
+        let counts = AttentionCounts {
+            registrations: Some(0),
+            covers: Some(7),
+            deletions: None,
+        };
+        let nav = moderation_navigation("/moderation/covers", &counts, false);
+        assert!(nav.contains("Регистрация (0)"));
+        assert!(nav.contains("Обложки (7)"));
+        assert!(!nav.contains("Удаление ("));
+        assert!(nav.contains(r#"href="/moderation/covers" aria-current="page""#));
     }
 
     #[test]

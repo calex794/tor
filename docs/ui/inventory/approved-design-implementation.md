@@ -1,5 +1,15 @@
 # Approved TOR designs: implementation ledger
 
+## Current target and historical evidence
+
+Use `target_reference` for current implementation and `reference` for the
+historical comparison. Targets follow [HOME-V10](../../roadmap/home-v10-implementation.md),
+the consolidated references below, and [the shared contract](ui-visual-contract-20261229.md).
+AUTHOR-V5 applies to My Books. The owner uses BOOK-V14 for a published book.
+Keep the unpublished workspace and the separate chapter and team tools.
+A mail preview and a rating form are contextual tasks with their own return
+links, never owner workspaces. Changing a target grants no visual sign-off.
+
 ## D2 review on 22 December 2026
 
 The [implementation table](approved-design-implementation.tsv) records the first

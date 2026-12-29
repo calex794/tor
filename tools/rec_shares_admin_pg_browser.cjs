@@ -276,9 +276,10 @@ async function submit(page, button) {
       const workspace = page.locator('.moderation-workspace');
       assert.equal(await workspace.count(),1);
       assert.equal(await page.locator('.admin-shell__nav [aria-current]').getAttribute('href'),route.split('?')[0]);
-      const current = workspace.locator('.moderation-queues [aria-current="page"]');
+      const current = workspace.locator(':is(.moderation-queues,.mod-tools) a[aria-current="page"]');
       assert.equal(await current.count(),1);
       assert.equal(await current.getAttribute('href'),route.split('?')[0]);
+      assert.equal(await workspace.locator(':is(.moderation-queues,.mod-tools) a[href]').count(),7);
       if(name === 'reviews') {
         assert.equal(await workspace.locator('select[name="kind"]').inputValue(),'cover');
         assert.equal(await workspace.locator('select[name="outcome"]').inputValue(),'rejected');
@@ -289,6 +290,7 @@ async function submit(page, button) {
           await page.emulateMedia({colorScheme:scheme});
           assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),name+' overflow');
           assert.ok(await workspace.locator('.moderation-queues').isHidden(),'legacy queue menu must be hidden only for admins');
+          assert.ok(await workspace.locator('.mod-tools').isHidden(),'additional local menu must not duplicate admin navigation');
         }
       }
     }
@@ -378,6 +380,14 @@ async function submit(page, button) {
       assert.equal(await page.locator('.moderation-workspace').count(),1);
       assert.equal(await page.locator('.admin-shell__nav').count(),0,route+': admin-only navigation must disappear');
       assert.ok(await page.locator('.moderation-queues').isVisible(),route+': moderator queue navigation must remain available');
+      const queueLinks=page.locator('.moderation-workspace :is(.moderation-queues,.mod-tools) a[href]');
+      assert.equal(await queueLinks.count(),7,route+': all moderator sections must remain available');
+      const destinations=await queueLinks.evaluateAll(links=>links.map(a=>a.getAttribute('href')));
+      assert.equal(new Set(destinations).size,7,route+': duplicate moderator destinations');
+      assert.ok(destinations.every(href=>href.startsWith('/moderation/')),route+': leaked admin navigation');
+      const active=page.locator('.moderation-workspace :is(.moderation-queues,.mod-tools) a[aria-current]');
+      assert.equal(await active.count(),1,route+': one active moderation destination');
+      assert.equal(await active.getAttribute('href'),route);
     }
     assert.equal((await page.goto(base+'/odmen')).status(),404);
     sql("DELETE FROM account_roles WHERE user_id=" + actor);

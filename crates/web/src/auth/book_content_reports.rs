@@ -88,7 +88,7 @@ pub(super) async fn form(
         {}
         <input type="hidden" name="command_key" value="{}">
         <input type="hidden" name="csrf_token" value="{}">
-        <button type="submit" class="ui-button">Отправить жалобу</button></form>
+        <button type="submit" class="ui-button ui-button--primary">Отправить жалобу</button></form>
         <p><a class="ui-button ui-button--ghost" href="/books/{id}">Вернуться к книге</a></p>
         </div></div></section>"#,
         super::escape_html(&title),

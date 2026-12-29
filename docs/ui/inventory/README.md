@@ -57,3 +57,16 @@ python3 tools/ui_shell_coverage.py path/to/browser-logs/*.log
 ```
 
 The report distinguishes passed, failed and missing screen/viewport pairs. A missing measurement is not a pass, and a successful CI job alone does not establish full inventory coverage. Inspect geometry failures before accepting the layout; intentional narrow inner forms and reader content are not required to fill the outer shell.
+
+
+### 29 DECEMBER — visual contract
+
+[UI-VISUAL-CONTRACT-01](ui-visual-contract-20261229.md) defines the common
+vertical anchor, heading/panel roles, responsive transitions and acceptance
+boundary. All account/library receipts now include vertical geometry, and
+all account/library desktop captures also measure seven additional widths
+in place. This includes the existing response to a form, without resubmission.
+The Python gate uses Node to replay the same rules against each recorded
+pass, including all seven samples. Earlier logs lack the required rectangles
+and cannot serve as new evidence. No screenshot is implied by a measurement.
+This is geometry evidence, not a substitute for current visual review.

@@ -169,20 +169,19 @@ fn queue_body(
         )
         .expect("String");
     }
+    let nav = pages::admin_shell::moderation_navigation(
+        "/moderation/covers",
+        &pages::admin_shell::AttentionCounts {
+            registrations: Some(registration_count),
+            covers: Some(count),
+            deletions: Some(deletion_count),
+        },
+        false,
+    );
     format!(
         r#"<section class="me-page moderation-workspace"><div class="container">
-              <h1>Модерация книг</h1>
-              <nav class="moderation-queues" aria-label="Очереди модератора">
-                <a href="/moderation/books/registrations">Регистрация ({registration_count})</a>
-                <a href="/moderation/covers" aria-current="page">Обложки ({count})</a>
-                <a href="/moderation/books/deletions">Удаление ({deletion_count})</a>
-                <a href="/moderation/books/control">Контроль</a>
-              </nav>
-              <nav class="mod-tools" aria-label="Дополнительные разделы модерации">
-                <a href="/moderation/books/reviews">Журнал рассмотренных заявок</a>
-                <a href="/moderation/books/alerts">Сигналы ожидания</a>
-                <a href="/moderation/layers/covers">Обложки пакетов</a>
-              </nav>
+              <h1>Модерация обложек книг</h1>
+              {nav}
               <form method="get" action="/moderation/covers" class="admin-report-filters">
                 <div class="admin-report-field"><label for="cover-search">Поиск по названию или ID книги</label>
                 <input class="ui-input" id="cover-search" name="q" maxlength="120" value="{search}">

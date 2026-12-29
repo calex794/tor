@@ -427,11 +427,15 @@ fn form(
 fn layout(book: i64, csrf: &str, body: &str) -> Html<String> {
     let path = format!("/me/books/{book}/settings");
     let navigation = pages::account_navigation(&path, csrf);
+    let header = super::super::book_titles::settings_header(
+        book,
+        "Действия с главами",
+        "Номера глав, ссылки и права чтения не меняются. Перестановка ничего не публикует.",
+    );
     let html = format!(
         r#"<section class="me-page author-workspace author-editor"><div class="container account-layout">
-{navigation}<div class="account-main"><h1>Действия с главами</h1>
-<p>Номера глав, ссылки и права чтения не меняются. Перестановка ничего не публикует.</p>
-{body}<p><a href="{path}/chapter-order">К действиям с главами</a> · <a href="{path}">Настройки книги</a></p>
+{navigation}<div class="account-main">{header}
+{body}<p><a href="{path}/chapter-order">К действиям с главами</a></p>
 </div></div></section>"#,
     );
     pages::private_account_layout(

@@ -86,6 +86,20 @@ class UiInventoryTests(unittest.TestCase):
                 self.assertRegex(row["artifact_url"],
                                  r"^https://github\.com/calex794/tor/actions/runs/[1-9]\d*/artifacts/[1-9]\d*$")
 
+    def test_current_targets_are_separate_from_historical_review(self):
+        targets = {r["screen_id"]: r["target_reference"]
+                   for r in read_tsv("approved-design-implementation.tsv")}
+        self.assertTrue(all(t and t.strip() for t in targets.values()))
+        self.assertEqual(targets["GET /"], "Home V10")
+        self.assertEqual(targets["GET /me/books"], "Author V5")
+        self.assertEqual(targets["GET /me/books/{id}/settings/covers"], "Book properties V1")
+        self.assertEqual(targets["GET /layers/{layer_id}"], "Package V2")
+        for row in read_tsv("shell-contract.tsv"):
+            if row["family"] == "library":
+                self.assertIn("Library V11", targets[row["screen_id"]])
+        for old in ("Home V9", "Library V10 / V11", "Package V1"):
+            self.assertNotIn(old, targets.values())
+
     def test_viewport_index_requires_both_nonempty_entries_in_one_archive(self):
         row = manifest()[0]
         with TemporaryDirectory() as folder:

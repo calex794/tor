@@ -81,4 +81,24 @@ function validateShape(spec,d,width) {
   }
   return issues;
 }
-module.exports={contract,validateShape};
+// Coordinates are relative to the main landmark, not scroll position.
+// Account, library and admin share one vertical anchor at every viewport.
+function validateWorkspaceGeometry(family, geometry, width) {
+  if (!['account','library','admin'].includes(family)) return [];
+  const issues=[];
+  if (!geometry) return ['workspace-vertical-missing'];
+  const near=(a,b)=>Number.isFinite(a)&&Number.isFinite(b)&&Math.abs(a-b)<=1;
+  const top=width<=800?20:32;
+  if (!near(geometry.top,top)) issues.push('workspace-top');
+  if (!near(geometry.bottomPadding,56)) issues.push('workspace-bottom-padding');
+  if (width>800) {
+    if (!near(geometry.contentTop,0)) issues.push('workspace-content-top');
+    // On a scrolled page the sticky sidebar is allowed to be displaced.
+    if (geometry.atTop && !near(geometry.sidebarTop,0)) issues.push('workspace-sidebar-top');
+  } else {
+    if (!near(geometry.sidebarTop,0)) issues.push('workspace-mobile-nav-top');
+    if (!near(geometry.mobileGap,16)) issues.push('workspace-mobile-gap');
+  }
+  return issues;
+}
+module.exports={contract,validateShape,validateWorkspaceGeometry};
