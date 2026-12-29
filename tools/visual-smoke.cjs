@@ -33,7 +33,10 @@ const { assertShellGeometry, assertStableVerticalScroll } = require('./shared_sh
         if (label === 'login' && name !== 'mobile') await assertStableVerticalScroll(page, name);
         await require('./ui_shell_audit.cjs').measureRegisteredScreen(page,
           label === 'book' ? 'GET /books/{id}' : 'GET ' + url);
-        if (manualVisualReviewEnabled()) await page.screenshot({ path: path.join(out, name + '-' + label + '.png'), fullPage: true });
+        // The demo /login is the disabled-accounts notice. Only the PG journey
+        // produces the active login page named in viewport-captures.tsv.
+        const captureLabel = label === 'login' ? 'login-inactive' : label;
+        if (manualVisualReviewEnabled()) await page.screenshot({ path: path.join(out, name + '-' + captureLabel + '.png'), fullPage: true });
       }
       if (name === 'mobile') {
         await page.goto('http://127.0.0.1:3099/catalog');

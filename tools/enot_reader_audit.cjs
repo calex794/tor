@@ -198,9 +198,12 @@ async function checkLayout(page, kind, layout, width) {
         assert.ok(await section.locator('.ui-empty-state, .me-now-card').count() > 0);
     }
   } else if (kind === 'moderation-reviews') {
-    assert.equal(await page.locator('main .moderation-queues a[aria-current="page"][href="/moderation/books/reviews"]').count(), 1);
-    assert.ok(await page.locator('main .moderation-queues').evaluate(nav =>
-      Boolean(nav.compareDocumentPosition(document.querySelector('main .admin-report-filters')) &
+    const active = page.locator('main .moderation-workspace :is(.moderation-queues,.mod-tools) a[aria-current="page"]');
+    assert.equal(await active.count(), 1);
+    assert.equal(await active.getAttribute('href'), '/moderation/books/reviews');
+    assert.ok(await active.isVisible());
+    assert.ok(await active.evaluate(link =>
+      Boolean(link.compareDocumentPosition(document.querySelector('main .admin-report-filters')) &
         Node.DOCUMENT_POSITION_FOLLOWING)), 'review navigation must precede filters');
   } else if (kind === 'moderation-cover-history') {
     const form = page.locator('main .moderation-cover-withdraw');

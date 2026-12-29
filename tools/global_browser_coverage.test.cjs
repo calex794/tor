@@ -61,34 +61,31 @@ function trackedSources(sources) {
 
 test('exact free reader bundle projects ranges to original files without wrappers', () => {
   const tracked = trackedSources({
-    'newboo-free-reader.js': 'reader',
     'newboo-free-progress.js': 'progress',
     'newboo-toc-dialog.js': 'dialog',
     'newboo-free-toc.js': 'toc',
     'newboo-free-issues.js': 'issues',
     'newboo-free-comments.js': 'comments',
   });
-  const bundled = 'reader\nprogress\n\n(() => {\n"use strict";\ndialog\ntoc\n})();\n\nissues\ncomments';
+  const bundled = 'progress\n\n(() => {\n"use strict";\ndialog\ntoc\n})();\n\nissues\ncomments';
   const dialogOffset = bundled.indexOf('dialog');
   const progressOffset = bundled.indexOf('progress');
   const entry = {
-    url: 'http://127.0.0.1:3098/assets/newboo-free-reader.js',
+    url: 'http://127.0.0.1:3098/assets/free-reader.js',
     source: bundled, functions: [fn([0, bundled.length, 1],
       [progressOffset + 2, dialogOffset + 2, 0])],
   };
   const result = pageEvidence([entry], tracked);
-  assert.equal(result.files.length, 6);
+  assert.equal(result.files.length, 5);
   const ranges = Object.fromEntries(result.files.map(row => [row.path.split('/').pop(), row.ranges]));
-  assert.deepEqual(ranges['newboo-free-reader.js'], [[0, 6]]);
   assert.deepEqual(ranges['newboo-free-progress.js'], [[0, 2]]);
   assert.deepEqual(ranges['newboo-toc-dialog.js'], [[2, 6]]);
   assert.deepEqual(ranges['newboo-free-toc.js'], [[0, 3]]);
   assert.deepEqual(ranges['newboo-free-comments.js'], [[0, 8]]);
   assert.throws(() => pageEvidence([{ ...entry, source: bundled.replace('dialog', 'DIALOG') }], tracked));
-  const direct = pageEvidence([{ ...entry, source: 'reader', functions: [fn([0, 6, 1])] }], tracked);
-  assert.equal(direct.files.length, 1);
+  assert.throws(() => pageEvidence([{ ...entry, source: 'reader\n' + bundled }], tracked));
   const unavailable = pageEvidence([{ url: entry.url }], tracked);
-  assert.equal(unavailable.unresolved.length, 6);
+  assert.equal(unavailable.unresolved.length, 5);
 });
 
 test('S3 progress bundle uses its original assets rather than the synthetic URL', () => {
@@ -98,7 +95,7 @@ test('S3 progress bundle uses its original assets rather than the synthetic URL'
     'newboo-free-comments.js': 'comments',
   });
   const bundled = 'progress\nissues\ncomments';
-  const result = pageEvidence([{ url: 'http://127.0.0.1:3098/assets/newboo-free-progress-s3.js',
+  const result = pageEvidence([{ url: 'http://127.0.0.1:3098/assets/free-progress-s3.js',
     source: bundled, functions: [fn([0, bundled.length, 1])] }], tracked);
   assert.equal(result.files.length, 3);
   assert.equal(result.files.reduce((sum, row) => sum + row.ranges[0][1], 0), 22);
@@ -112,8 +109,26 @@ test('paid reader bundle maps shared TOC and module sources', () => {
     'newboo-paid-toc.js': 'toc',
   });
   const bundled = 'reader\nsource\n\n(() => {\n"use strict";\ndialog\ntoc\n})();\n';
-  const result = pageEvidence([{ url: 'http://127.0.0.1:3099/assets/newboo-paid-reader.mjs',
+  const result = pageEvidence([{ url: 'http://127.0.0.1:3099/assets/paid-reader.mjs',
     source: bundled, functions: [fn([0, bundled.length, 1])] }], tracked);
   assert.equal(result.files.length, 4);
   assert.equal(result.files.reduce((sum, row) => sum + row.ranges[0][1], 0), 21);
+});
+
+test('current public aliases attribute only the exact tracked source', () => {
+  const tracked = trackedSources({
+    'tor-appearance.js': 'appearance',
+    'tor-auth-dialog.js': 'dialog',
+    'newboo-cover-picker.js': 'picker',
+  });
+  const appearance = { url: 'http://127.0.0.1:3099/assets/appearance.js?v=1',
+    source: 'appearance', functions: [fn([0, 10, 1])] };
+  const result = pageEvidence([appearance,
+    { url: 'http://127.0.0.1:3099/assets/auth-dialog.js' },
+    { url: 'http://127.0.0.1:3099/assets/cover-picker.js',
+      source: 'picker', functions: [fn([0, 6, 1])] }], tracked);
+  assert.deepEqual(result.files.map(row => row.path).sort(),
+    ['crates/web/assets/newboo-cover-picker.js', 'crates/web/assets/tor-appearance.js']);
+  assert.deepEqual(result.unresolved, ['crates/web/assets/tor-auth-dialog.js']);
+  assert.throws(() => pageEvidence([{ ...appearance, source: 'not-exact' }], tracked));
 });

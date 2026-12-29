@@ -48,19 +48,19 @@ pub(super) async fn page(
         "<p>Вы уже поблагодарили за эту главу. Повторное нажатие не меняет счётчик.</p>".to_owned()
     } else {
         format!(
-            "<form method=\"post\" action=\"/reader/{id}/thanks\">
+            "<form class=\"auth-form\" method=\"post\" action=\"/reader/{id}/thanks\">
              <input type=\"hidden\" name=\"csrf_token\" value=\"{}\">
-             <button class=\"button\" type=\"submit\">Сказать «Спасибо»</button>
+             <button class=\"ui-button ui-button--primary\" type=\"submit\">Сказать «Спасибо»</button>
              </form>",
             pages::escape_html(&csrf)
         )
     };
     let body = format!(
-        "<section class=\"section auth-section\"><div class=\"container\">
-         <div class=\"auth-card\"><h1>Спасибо за главу</h1>
+        "<section class=\"section auth-section context-action-page\"><div class=\"container\">
+         <div class=\"auth-card\"><h1 class=\"ui-page-header__title\">Спасибо за главу</h1>
          <p>Глава: {}</p><p>Благодарностей: {}</p>
          {notice}{action}
-         <p><a href=\"/reader/{id}\">Вернуться к чтению</a></p></div>
+         <p class=\"auth-card__footer\"><a href=\"/reader/{id}\">Вернуться к чтению</a></p></div>
          </div></section>",
         pages::escape_html(&info.title),
         info.count,

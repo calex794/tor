@@ -100,20 +100,37 @@ function executedRanges(functions, length) {
 // Match exact Rust include_str! concatenations. Generated wrapper text
 // and separators have no tracked-source attribution.
 const assetPath = name => 'crates/web/assets/' + name;
+// Public URL names no longer necessarily equal the tracked file names.
+// Match the current route to exact source bytes, never the URL alone.
+const publicFiles = new Map([
+  ['/assets/appearance.js', 'tor-appearance.js'],
+  ['/assets/auth-dialog.js', 'tor-auth-dialog.js'],
+  ['/assets/home-order.js', 'tor-home-order.js'],
+  ['/assets/chapter-import.js', 'newboo-chapter-import.js'],
+  ['/assets/cover-picker.js', 'newboo-cover-picker.js'],
+  ['/assets/free-s3-reader.js', 'newboo-free-s3-reader.js'],
+  ['/assets/layer-free-reader.mjs', 'newboo-layer-free-reader.mjs'],
+  ['/assets/layer-reader.mjs', 'newboo-layer-reader.mjs'],
+  ['/assets/odmen-reader.mjs', 'newboo-admin-reader.mjs'],
+  ['/assets/odmen-support.js', 'newboo-admin-support.js'],
+  ['/assets/paid-reader.mjs', 'newboo-paid-reader.mjs'],
+  ['/assets/support-widget.js', 'newboo-support-widget.js'],
+  ['/assets/text-issues.js', 'newboo-text-issues.js'],
+]);
 const toc = name => [
   '\n(() => {\n"use strict";\n', ['newboo-toc-dialog.js'], '\n', [name], '\n})();\n',
 ];
 const bundles = new Map([
-  ['/assets/newboo-free-reader.js', [
-    ['newboo-free-reader.js'], '\n', ['newboo-free-progress.js'], '\n',
+  ['/assets/free-reader.js', [
+    ['newboo-free-progress.js'], '\n',
     ...toc('newboo-free-toc.js'), '\n', ['newboo-free-issues.js'], '\n',
     ['newboo-free-comments.js'],
   ]],
-  ['/assets/newboo-paid-reader.mjs', [
+  ['/assets/paid-reader.mjs', [
     ['newboo-paid-reader.mjs'], '\n', ['newboo-paid-source.mjs'], '\n',
     ...toc('newboo-paid-toc.js'),
   ]],
-  ['/assets/newboo-free-progress-s3.js', [
+  ['/assets/free-progress-s3.js', [
     ['newboo-free-progress.js'], '\n', ['newboo-free-issues.js'], '\n',
     ['newboo-free-comments.js'],
   ]],
@@ -138,7 +155,8 @@ function pageEvidence(entries, assets) {
     let url;
     try { url = new URL(entry.url); } catch { continue; }
     if (!origins.has(url.origin)) continue;
-    const name = 'crates/web' + url.pathname;
+    const mapped = publicFiles.get(url.pathname);
+    const name = mapped ? assetPath(mapped) : 'crates/web' + url.pathname;
     const asset = assets.get(name), parts = bundles.get(url.pathname);
     if (!asset && !parts) continue;
     if (typeof entry.source !== 'string') {

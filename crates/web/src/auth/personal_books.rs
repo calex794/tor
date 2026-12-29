@@ -145,8 +145,7 @@ fn page_form(
     let limit = if chapter { 500000 } else { 10000 };
     let rows = if chapter { 18 } else { 5 };
     format!(
-        r#"<nav class="tor-public-breadcrumbs"><a href="/personal-books">Личные книги</a></nav>
-        <header class="ui-page-header"><div class="ui-page-header__content">
+        r#"<header class="ui-page-header"><div class="ui-page-header__content">
         <h1 class="ui-page-header__title">{}</h1>
         <p class="ui-page-header__text">Доступ только владельцу.</p></div></header>
         <section class="tor-public-panel"><form class="auth-form tor-personal-form" method="post" action="{}">
@@ -166,7 +165,7 @@ fn page_form(
 
 fn book_list(books: &[PersonalBook]) -> String {
     let mut out = String::from(
-        r#"<header class="ui-page-header"><div class="ui-page-header__content">
+        r#"<header class="ui-page-header ui-page-header--stackable"><div class="ui-page-header__content">
         <h1 class="ui-page-header__title">Личные книги</h1>
         <p class="ui-page-header__text">Доступны только вам. Не публикуются в каталоге.</p></div>
         <a class="ui-button ui-button--primary" href="/personal-books/new">Создать личную книгу</a>
@@ -191,11 +190,10 @@ fn book_list(books: &[PersonalBook]) -> String {
 
 fn book_details(book: &PersonalBook, chapters: &[PersonalChapterSummary]) -> String {
     let mut out = format!(
-        r#"<nav class="tor-public-breadcrumbs"><a href="/personal-books">Все личные книги</a></nav>
-        <header class="tor-public-hero tor-personal-hero">
-        <div class="tor-public-heading"><p class="tor-public-kicker">Доступ только вам</p>
-        <h1>{}</h1><p class="tor-public-description">{}</p></div>
-        <div class="ui-form-actions"><a class="ui-button ui-button--ghost" href="/personal-books/{}/edit">Изменить книгу</a>
+        r#"<header class="ui-page-header ui-page-header--stackable">
+        <div class="ui-page-header__content"><h1 class="ui-page-header__title">{}</h1>
+        <p class="ui-page-header__text">{}</p><small>Доступ только вам</small></div>
+        <div class="ui-page-header__actions"><a class="ui-button ui-button--ghost" href="/personal-books">Все личные книги</a><a class="ui-button ui-button--ghost" href="/personal-books/{}/edit">Изменить книгу</a>
         <a class="ui-button ui-button--primary" href="/personal-books/{}/chapters/new">Добавить главу</a></div>
         </header><section class="tor-public-panel"><h2>Оглавление</h2><ol class="tor-personal-chapters">"#,
         escape_html(&book.title),

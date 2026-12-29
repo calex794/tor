@@ -1,5 +1,5 @@
 //! S020: active book members edit non-deletion lifecycle metadata only.
-use super::{deny, session_user, AuthState};
+use super::{book_titles::settings_header, deny, session_user, AuthState};
 use crate::{auth_cookies::private_response, pages};
 use axum::{
     extract::{Form, Path, State},
@@ -57,22 +57,20 @@ fn render(id: i64, book: &ManagedBookLifecycle, csrf: &str) -> Html<String> {
               <input type="hidden" name="csrf_token" value="{}">
               <input type="hidden" name="expected_revision" value="{}">
               <label for="lifecycle-status">Жизненный цикл</label>
-              <select id="lifecycle-status" name="lifecycle_status">{choices}</select>
-              <button class="button" type="submit">Сохранить</button>
+              <select class="ui-select" id="lifecycle-status" name="lifecycle_status">{choices}</select>
+              <button class="ui-button" type="submit">Сохранить</button>
               </form>"#,
             pages::escape_html(csrf),
             book.revision,
         )
     };
+    let header = settings_header(id, "Жизненный цикл книги", &book.title);
     let content = format!(
-        r#"<div class="author-editor__panel">
-        <h1>Жизненный цикл книги «{}»</h1>
+        r#"{header}<div class="author-editor__panel">
         <p>Статус произведения не публикует и не скрывает книгу,
         не меняет возрастной уровень, главы, покупки или редакционный статус.</p>
         {editor}
-        <p><a href="/me/books/{id}/settings">Все настройки книги</a></p>
         </div>"#,
-        pages::escape_html(&book.title),
     );
     pages::private_account_layout(
         "Жизненный цикл книги",
@@ -80,7 +78,7 @@ fn render(id: i64, book: &ManagedBookLifecycle, csrf: &str) -> Html<String> {
         &pages::account_workspace(
             &format!("/me/books/{id}/settings/lifecycle"),
             csrf,
-            "author-workspace author-editor",
+            "author-workspace author-editor book-property-editor",
             &content,
         ),
     )

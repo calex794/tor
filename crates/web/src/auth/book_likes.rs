@@ -30,10 +30,10 @@ fn like_form(book_id: i64, liked: bool, csrf: &str) -> String {
         ("1", "Нравится")
     };
     format!(
-        "<form method=\"post\" action=\"/books/{book_id}/like\">\
+        "<form class=\"auth-form\" method=\"post\" action=\"/books/{book_id}/like\">\
          <input type=\"hidden\" name=\"liked\" value=\"{value}\">\
          <input type=\"hidden\" name=\"csrf_token\" value=\"{}\">\
-         <button class=\"button\" type=\"submit\">{label}</button></form>",
+         <button class=\"ui-button ui-button--primary\" type=\"submit\">{label}</button></form>",
         pages::escape_html(csrf)
     )
 }
@@ -63,11 +63,11 @@ pub(super) async fn page(
         _ => "",
     };
     let body = format!(
-        "<section class=\"section auth-section\"><div class=\"container\">\
-         <div class=\"auth-card\"><h1>Нравится книга</h1>\
+        "<section class=\"section auth-section context-action-page\"><div class=\"container\">\
+         <div class=\"auth-card\"><h1 class=\"ui-page-header__title\">Нравится книга</h1>\
          <h2>{}</h2><p>Отметок «Нравится»: {}</p>\
          {notice}{}\
-         <p><a href=\"/books/{id}\">Вернуться к книге</a></p></div>\
+         <p class=\"auth-card__footer\"><a href=\"/books/{id}\">Вернуться к книге</a></p></div>\
          </div></section>",
         pages::escape_html(&info.title),
         info.count,

@@ -42,3 +42,15 @@ runtime source digest, and clip UTF-16 executed ranges to each tracked source
 file. Generated separators/wrappers are not counted. Direct exact assets
 served by isolated mocks remain valid. Changed content of known assets or
 bundles still fails closed. Source-unavailable components remain unresolved.
+
+## Public asset URL reconciliation
+
+The coverage collector now recognizes the current public URL aliases while
+retaining original tracked source identities. The free reader bundle starts
+with the free progress source; the former standalone free reader source is
+not part of that response. Existing paid and S3 progress bundle projections
+use their current URLs. Exact byte equality and range validation remain
+mandatory; unobserved assets are not counted as covered. The independent
+archive bundle and release-specific transformed JavaScript are not added as
+new coverage claims here. Tests exercise current URL aliases, missing sources,
+exact bundle projections and mismatched source rejection.

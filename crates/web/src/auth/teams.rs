@@ -308,7 +308,7 @@ async fn invite_page(
             &csrf,
             "author-workspace team-workspace",
             &format!(
-                "<h1>Приглашение в команду {}</h1>{}",
+                r#"<header class="ui-page-header"><div class="ui-page-header__content"><h1 class="ui-page-header__title">Приглашение в команду {}</h1></div></header><section class="book-section-card" aria-label="Приглашение">{}</section>"#,
                 escape_html(&invite.team_name),
                 content
             ),
@@ -386,7 +386,7 @@ async fn books_page(
          <section class="book-section-card"><h2>Проекты команды</h2>"#,
     );
     if view.linked.is_empty() {
-        html.push_str("<p>Книги пока не привязаны.</p>");
+        html.push_str(r#"<p class="ui-empty-state__text">Книги пока не привязаны.</p>"#);
     } else {
         html.push_str("<ul>");
     }

@@ -2,12 +2,14 @@
 from datetime import date, timedelta
 from pathlib import Path
 import sys
+import tempfile
 import unittest
+from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "fuzz/tools"))
 
-from campaign import make_plan, parse_log, SHARDS, targets
+from campaign import exceeds_budget, make_plan, parse_log, run_target, SHARDS, targets
 
 
 class FuzzCampaignTests(unittest.TestCase):
@@ -54,6 +56,79 @@ class FuzzCampaignTests(unittest.TestCase):
                          "candidate_failure")
         self.assertEqual(parse_log(log, 1, None)["status"], "execution_error")
         self.assertEqual(parse_log(log, 0, "resource_budget")["status"], "resource_budget")
+
+    def test_live_corpus_ignores_only_vanished_entries(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            corpus = root / "corpus"
+            corpus.mkdir()
+            log = root / "run.log"
+            log.touch()
+            live = corpus / "live"
+            live.write_bytes(b"abc")
+            gone = corpus / "gone"
+            gone.touch()
+            gone.unlink()
+            with patch.object(Path, "iterdir", return_value=iter([gone, live])), \
+                    patch("campaign.MAX_FILES", 1), patch("campaign.MAX_CORPUS", 3):
+                self.assertFalse(exceeds_budget(corpus, log))
+            denied = Mock()
+            denied.stat.side_effect = PermissionError("private diagnostic")
+            with patch.object(Path, "iterdir", return_value=iter([denied])):
+                with self.assertRaises(PermissionError):
+                    exceeds_budget(corpus, log)
+            with self.assertRaises(FileNotFoundError):
+                exceeds_budget(root / "missing", log)
+            with patch.object(Path, "iterdir", return_value=iter([gone])):
+                with self.assertRaises(FileNotFoundError):
+                    exceeds_budget(root / "missing", log)
+
+    def test_live_budget_still_enforced(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            corpus = root / "corpus"
+            corpus.mkdir()
+            log = root / "run.log"
+            log.write_bytes(b"x")
+            (corpus / "a").write_bytes(b"abc")
+            (corpus / "b").write_bytes(b"def")
+            with patch("campaign.MAX_FILES", 1):
+                self.assertTrue(exceeds_budget(corpus, log))
+            with patch("campaign.MAX_CORPUS", 5):
+                self.assertTrue(exceeds_budget(corpus, log))
+            with patch("campaign.MAX_LOG", 0):
+                self.assertTrue(exceeds_budget(corpus, log))
+            self.assertFalse(exceeds_budget(corpus, log))
+
+    def test_harness_reports_only_safe_stage_and_error_type(self):
+        row = {"target": "example", "seconds": 900, "seed": 1, "runs": -1}
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            with patch("campaign.ROOT", root), patch(
+                    "campaign.corpus_summary", side_effect=FileNotFoundError("private path")):
+                record = run_target(row, root / "out", root / "raw", "nightly")
+            self.assertEqual(record, {**row, "status": "harness_error",
+                             "iterations": None, "error_type": "FileNotFoundError",
+                             "error_stage": "corpus_before"})
+            with patch("campaign.ROOT", root), patch("campaign.corpus_summary", return_value={}), \
+                    patch("campaign.execute", side_effect=[(None, 0, 0.1), FileNotFoundError("private")]):
+                record = run_target(row, root / "out", root / "raw", "nightly")
+            self.assertEqual(record["error_stage"], "run")
+            self.assertEqual(record["error_type"], "FileNotFoundError")
+            self.assertNotIn("private", str(record))
+
+    def test_final_corpus_validation_remains_strict(self):
+        row = {"target": "example", "seconds": 900, "seed": 1, "runs": -1}
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "example.run.log").write_text("Done 100 runs in 1 second(s)\n")
+            with patch("campaign.ROOT", root), \
+                    patch("campaign.corpus_summary", side_effect=[{}, FileNotFoundError("private")]), \
+                    patch("campaign.execute", return_value=(None, 0, 0.1)):
+                record = run_target(row, root / "out", root, "nightly")
+            self.assertEqual(record["status"], "harness_error")
+            self.assertEqual(record["error_stage"], "corpus_after")
+            self.assertIsNone(record["iterations"])
 
     def test_bad_plan_identity(self):
         for names in (["x"] * 4, ["a", "b", "c"], ["a", "b", "c", "../d"]):
