@@ -193,7 +193,10 @@ fn admin_page(active: &str, title: &str, body: &str, cookies: &[String]) -> Resp
         layout(
             title,
             "Администрирование",
-            &crate::pages::admin_shell::render(active, body),
+            &crate::pages::admin_shell::render(
+                active,
+                &format!(r#"<div class="review-queue">{body}</div>"#),
+            ),
         ),
         cookies,
     )

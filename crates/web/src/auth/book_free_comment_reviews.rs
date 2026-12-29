@@ -46,30 +46,29 @@ pub(super) async fn queue(
     };
     let (csrf, cookies) = s.cookies.csrf_for_page(&headers);
     let mut body = String::from(
-        r#"<h1>Жалобы на комментарии бесплатных глав</h1>
-        <p>Доступно только администратору. Признание жалобы обоснованной
+        r#"<header class="ui-page-header"><div class="ui-page-header__content"><h1 class="ui-page-header__title">Жалобы на комментарии бесплатных глав</h1><p class="ui-page-header__text">Доступно только администратору. Признание жалобы обоснованной
         не скрывает комментарий. Отдельное действие «Скрыть комментарий»
-        затрагивает только точную редакцию, не главу или права чтения.</p>
-        <p><a href="/odmen/free-comment-appeals">Апелляции на скрытие комментариев</a></p>"#,
+        затрагивает только точную редакцию, не главу или права чтения.</p></div></header>
+        <nav class="review-queue__nav" aria-label="Связанный раздел"><a class="ui-button ui-button--ghost" href="/odmen/free-comment-appeals">Апелляции на скрытие комментариев</a></nav>"#,
     );
     if pending.is_empty() {
-        body.push_str("<p>Ожидающих жалоб нет.</p>");
+        body.push_str("<p class=\"review-queue__empty\">Ожидающих жалоб нет.</p>");
     }
     for item in pending {
         write!(
             body,
-            r#"<article class="me-now-card">
+            r#"<article class="me-now-card review-queue__record">
             <h2>Жалоба #{}</h2>
             <p>Глава #{} · редакция #{} · комментарий #{} · заявитель #{}</p>
             <p>Причина: {}</p><p>Описание: {}</p>
             <blockquote>{}</blockquote>
-            <form method="post" action="/odmen/free-comment-reports/{}/decision">
+            <form class="review-queue__form" method="post" action="/odmen/free-comment-reports/{}/decision">
             <input type="hidden" name="csrf_token" value="{}">
-            <label>Мотивировка решения <input name="note" maxlength="500" required></label>
-            <button type="submit" name="decision" value="reviewed">Признать обоснованной</button>
-            <button type="submit" name="decision" value="dismissed">Отклонить</button>
-            <button type="submit" name="decision" value="hide_comment">Скрыть комментарий</button>
-            </form></article>"#,
+            <label>Мотивировка решения <input class="ui-input" name="note" maxlength="500" required></label>
+            <div class="ui-form-actions"><button class="ui-button ui-button--primary" type="submit" name="decision" value="reviewed">Признать обоснованной</button>
+            <button class="ui-button ui-button--ghost" type="submit" name="decision" value="dismissed">Отклонить</button>
+            <button class="ui-button ui-button--ghost" type="submit" name="decision" value="hide_comment">Скрыть комментарий</button>
+            </div></form></article>"#,
             item.id,
             item.chapter_id,
             item.version_id,
@@ -83,14 +82,16 @@ pub(super) async fn queue(
         )
         .expect("bounded S049 free comment review");
     }
-    body.push_str("<section><h2>История решений</h2>");
+    body.push_str(
+        "<section class=\"review-queue__history\" aria-label=\"История решений\"><h2 class=\"ui-section-header__title\">История решений</h2>",
+    );
     if history.rows.is_empty() {
-        body.push_str("<p>Решений пока нет.</p>");
+        body.push_str("<p class=\"review-queue__empty\">Решений пока нет.</p>");
     }
     for item in history.rows {
         write!(
             body,
-            r#"<article class="me-now-card"><h3>Жалоба #{}</h3>
+            r#"<article class="me-now-card review-queue__record"><h3>Жалоба #{}</h3>
             <p>Комментарий #{} · администратор #{}</p>
             <p>Решение: {} · действие: {} · UTC {}</p><p>Мотивировка: {}</p></article>"#,
             item.report_id,
@@ -106,7 +107,7 @@ pub(super) async fn queue(
     if let Some(cursor) = history.before {
         write!(
             body,
-            r#"<p><a href="/odmen/free-comment-reports?history_before={cursor}">
+            r#"<p><a class="ui-button ui-button--ghost" href="/odmen/free-comment-reports?history_before={cursor}">
             Более ранние решения</a></p>"#
         )
         .expect("bounded S049 free review cursor");

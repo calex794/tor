@@ -80,7 +80,12 @@ async function homePolicyVisual(browser,storageState) {
     assert.ok(await form.getByRole('button',{name:'Сохранить новую ревизию'}).isVisible());
     assert.ok(await page.getByRole('heading',{name:'История ревизий',exact:true}).isVisible());
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
-    await require('./ui_shell_audit.cjs').measureRegisteredScreen(page, 'GET '+HOME_POLICY_PAGE);
+    if(colorScheme==='light'){
+     await captureManualReview(page, process.env.TOR_EDITORIAL_SHOTS || '/tmp/editorial-shots',
+      `home-policy-admin-${width}-light.png`, {fullPage:false,animations:'disabled'});
+    }else{
+     await require('./ui_shell_audit.cjs').measureRegisteredScreen(page, 'GET '+HOME_POLICY_PAGE);
+    }
    }finally{await context.close();}
   }
  }

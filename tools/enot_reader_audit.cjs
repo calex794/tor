@@ -120,6 +120,17 @@ const requiredLayouts = new Map([
   ['existing-reader /books/{id}/report', 'book-report'],
   ['existing-reader /mail/groups/{id}/invite', 'group-invite'],
   ['existing-author /me/books/{id}/settings/related', 'related-books'],
+  ['existing-reader /me/comment-appeals', 'review-queue'],
+  ['existing-reader /me/free-comment-appeals', 'review-queue'],
+  ['existing-reader /me/paid-comment-appeals', 'review-queue'],
+  ['existing-admin /odmen/book-reports', 'review-queue'],
+  ['existing-admin /odmen/book-comment-appeals', 'review-queue'],
+  ['existing-admin /odmen/free-comment-reports', 'review-queue'],
+  ['existing-admin /odmen/free-comment-appeals', 'review-queue'],
+  ['existing-admin /odmen/paid-comment-reports', 'review-queue'],
+  ['existing-admin /odmen/paid-comment-appeals', 'review-queue'],
+  ['existing-admin /odmen/recommendation-reports', 'review-queue'],
+  ['existing-moderator /moderation/books/control', 'moderation-control'],
 ]);
 
 async function checkNotificationChoices(page, label) {
@@ -163,6 +174,32 @@ async function checkLayout(page, kind, layout, width) {
   };
   if (Object.hasOwn(sharedForms, kind)) {
     await assertStyledPostForms(page, sharedForms[kind], kind + '-' + width);
+  } else if (kind === 'review-queue') {
+    const queue = page.locator('main .review-queue');
+    assert.equal(await queue.count(), 1, 'shared review queue');
+    assert.equal(await queue.locator('h1.ui-page-header__title').count(), 1);
+    const entries = queue.locator('.review-queue__record, .review-queue__empty');
+    assert.ok(await entries.count() > 0, 'review list or real empty state');
+    assert.ok(await entries.evaluateAll(nodes => nodes.every(node => {
+      const r = node.getBoundingClientRect();
+      return r.width > 0 && r.left >= 0 && r.right <= document.documentElement.clientWidth + 1;
+    })), 'review entries overflow');
+    const forms = queue.locator('.review-queue__form');
+    if (await forms.count()) await assertStyledPostForms(page, 'main .review-queue__form', kind + '-' + width);
+    if (new URL(page.url()).pathname.startsWith('/me/')) {
+      assert.equal(await queue.locator('nav[aria-label="Виды апелляций"] a').count(), 3);
+      assert.equal(await queue.locator('nav[aria-label="Виды апелляций"] a[aria-current="page"]').count(), 1);
+    }
+  } else if (kind === 'moderation-control') {
+    const records = page.locator('.moderation-control__record');
+    if (await records.count()) {
+      await assertStyledPostForms(page, '.moderation-control__record form', kind + '-' + width);
+      assert.ok(await records.locator('.moderation-control__confirm input').evaluateAll(nodes =>
+        nodes.every(node => {
+          const r = node.getBoundingClientRect(), l = node.parentElement.getBoundingClientRect();
+          return r.width >= 16 && r.width <= 22 && r.left >= l.left - 1 && r.right <= l.right + 1;
+        })));
+    }
   } else if (kind === 'chapter') {
     const wrap = await page.locator('pre.reader-piece__text').evaluate(node => {
       const style = getComputedStyle(node);
