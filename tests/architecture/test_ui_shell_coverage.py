@@ -45,7 +45,7 @@ def measurement(family, width):
         data.update(workspace=outer,
                     sidebar=outer if mobile else dict(x=outer["x"], width=nav),
                     content=outer if mobile else dict(x=outer["x"] + nav + gap, width=span - nav - gap),
-                    vertical=dict(top=20 if mobile else 32, bottomPadding=56, sidebarTop=0,
+                    vertical=dict(headingTop=0, top=20 if mobile else 32, bottomPadding=56, sidebarTop=0,
                                   contentTop=72 if mobile else 0, mobileGap=16 if mobile else -56,
                                   atTop=True))
         if width == 1440:
@@ -137,6 +137,19 @@ class ShellCoverageTests(unittest.TestCase):
                     self.write([row])
                     with self.assertRaisesRegex(ValueError, "unsubstantiated pass"):
                         self.check()
+
+    def test_password_change_has_no_empty_login_illustration_space(self):
+        for width, offset in ((390, None), (1440, 206)):
+            row = self.record("GET /me/settings/password", width)
+            row["geometry"]["vertical"]["headingTop"] = offset
+            self.write([row])
+            with self.assertRaisesRegex(ValueError, "settings-heading-top"):
+                self.check()
+        row = self.record("GET /me/settings/password", 1440)
+        row["geometry"]["breakpoints"][0]["vertical"]["headingTop"] = 170
+        self.write([row])
+        with self.assertRaisesRegex(ValueError, "viewport-320-settings-heading-top"):
+            self.check()
 
     def test_gate_is_wired_into_real_browser_jobs_and_preflight(self):
         workflow = (ROOT / ".github/workflows/tor-integration.yml").read_text(encoding="utf-8")

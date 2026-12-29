@@ -34,7 +34,7 @@ function checkWorkspace(family,data,width,expected) {
   return issues;
 }
 
-function checkMeasurement(spec,data,width) {
+function checkMeasurement(screen,spec,data,width) {
   if (!object(data)||!object(data.shape)) return ['missing-measurement'];
   const issues=validateShape(spec,data.shape,width);
   // Do not accept strings such as "false" in place of boolean DOM observations.
@@ -79,6 +79,9 @@ function checkMeasurement(spec,data,width) {
     data.shells.forEach((r,i)=>{if (!aligned(r,expected)) issues.push('outer-content-'+i);});
     data.readers.forEach((r,i)=>{if (!centered(r)) issues.push('reader-content-'+i);});
   }
+  if (screen==='GET /me/settings/password'&&!near(data.vertical?.headingTop,0)) {
+    issues.push('settings-heading-top');
+  }
   if (workspaceFamily(spec.family)) issues.push(...checkWorkspace(spec.family,data,width,expected));
   return issues;
 }
@@ -86,7 +89,7 @@ function checkMeasurement(spec,data,width) {
 function checkReceipt(screen,width,data) {
   const spec=contract().get(screen);
   if (!spec||![390,1440].includes(width)) return ['unknown-target'];
-  const issues=checkMeasurement(spec,data,width);
+  const issues=checkMeasurement(screen,spec,data,width);
   if (width===1440&&workspaceFamily(spec.family)) {
     const samples=data?.breakpoints;
     if (!Array.isArray(samples)||samples.length!==breakpointWidths.length) {
@@ -94,7 +97,7 @@ function checkReceipt(screen,width,data) {
     }
     for (const w of breakpointWidths) {
       const sample=samples.find(s=>s?.viewportWidth===w);
-      const failures=checkMeasurement(spec,sample,w);
+      const failures=checkMeasurement(screen,spec,sample,w);
       if (sample?.vertical?.atTop!==true) failures.push('workspace-scroll');
       issues.push(...failures.map(code=>'viewport-'+w+'-'+code));
     }

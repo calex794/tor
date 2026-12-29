@@ -94,7 +94,9 @@ async function measureTarget(page, target, write) {
       const w=workspaceNode.getBoundingClientRect(), s=sidebar.getBoundingClientRect();
       const c=content.getBoundingClientRect(), m=main.getBoundingClientRect();
       const outer=workspaceNode.closest('.me-page,.library-v2') || workspaceNode.parentElement;
-      return {top:w.top-m.top, bottomPadding:parseFloat(getComputedStyle(outer).paddingBottom),
+      const title=content.querySelector(':scope > .ui-page-header .ui-page-header__title');
+      const headingTop=rect(title)?title.getBoundingClientRect().top-c.top:null;
+      return {headingTop, top:w.top-m.top, bottomPadding:parseFloat(getComputedStyle(outer).paddingBottom),
         sidebarTop:s.top-w.top, contentTop:c.top-w.top, mobileGap:c.top-s.bottom,
         atTop:Math.abs(window.scrollY)<=1};
     })();
