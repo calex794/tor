@@ -52,7 +52,7 @@ pub fn delivery_preferences_page(
     };
     let content = format!(
         r#"<header class="ui-page-header"><div class="ui-page-header__content"><h1 class="ui-page-header__title">Уведомления о новых главах</h1></div></header>
-<div class="auth-card author-card notification-preferences-card">
+<div class="book-section-card notification-preferences-card">
 <p>Ваша лента бесплатных и платных глав доступна в <a href="/me/library#new-chapters">библиотеке</a> независимо от этих настроек.</p>
 <form method="post" action="/me/notification-settings" class="auth-form">
 <input type="hidden" name="csrf_token" value="{csrf}">

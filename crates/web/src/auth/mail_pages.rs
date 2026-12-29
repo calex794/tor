@@ -86,13 +86,13 @@ pub(super) fn index(
     csrf: &str,
 ) -> Html<String> {
     let mut body = String::from(
-        r#"<header class="ui-page-header"><div><h1 class="ui-page-header__title">Личная почта</h1></div></header>"#,
+        r#"<header class="ui-page-header"><div class="ui-page-header__content"><h1 class="ui-page-header__title">Личная почта</h1></div></header>"#,
     );
     if error == Some("blocked") {
         body.push_str("<p role=\"alert\">Переписка заблокирована.</p>");
     }
     if rows.is_empty() {
-        body.push_str(r#"<section class="mail-thread mail-index-hint"><h2>Диалогов пока нет.</h2><p>Начать переписку можно из профиля пользователя.</p></section>"#);
+        body.push_str(r#"<section class="ui-empty-state"><h2 class="ui-empty-state__title">Диалогов пока нет.</h2><p class="ui-empty-state__text">Начать переписку можно из профиля пользователя.</p></section>"#);
     } else {
         write!(
             body,

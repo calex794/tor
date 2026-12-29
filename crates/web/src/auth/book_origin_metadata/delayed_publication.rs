@@ -70,12 +70,14 @@ fn render(
             csrf = pages::escape_html(csrf),
         )
     });
+    let header = super::super::book_titles::settings_header(
+        id,
+        "Отложенная публикация",
+        "Расписание глав этой книги. Сохранение расписания не публикует книгу и не гарантирует работу фонового обработчика.",
+    );
     let content = format!(
         r#"<section class="me-page author-workspace author-editor"><div class="container account-layout">{navigation}
-<div class="account-main"><header class="ui-page-header"><div class="ui-page-header__content">
-<h1 class="ui-page-header__title">Отложенная публикация</h1>
-<p class="ui-page-header__text">Расписание глав этой книги. Сохранение расписания не публикует книгу и не гарантирует работу фонового обработчика.</p>
-</div></header>{conflict}
+<div class="account-main">{header}{conflict}
 <form class="author-editor__form" method="post" action="/me/books/{id}/settings/delayed-publication">
 <fieldset class="author-editor__panel"><legend>Расписание по Москве</legend>
 <div class="author-editor__fields">

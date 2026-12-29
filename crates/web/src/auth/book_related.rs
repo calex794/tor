@@ -1,6 +1,6 @@
 //! S020: NEwBOO-style reciprocal related-book management.
 //! Search is full main-title equality only; no private candidate information.
-use super::{deny, session_user, AuthState};
+use super::{book_titles::settings_header, deny, session_user, AuthState};
 use crate::{auth_cookies::private_response, pages};
 use axum::{
     extract::{Form, Path, State},
@@ -92,9 +92,9 @@ fn render(
     } else {
         format!("<h2>Точные совпадения</h2><ul>{options}</ul>")
     };
+    let header = settings_header(id, "Связанные книги", &book.title);
     let content = format!(
-        r#"<div class="author-editor__panel">
-         <h1>Связанные книги: {title}</h1>
+        r#"{header}<div class="author-editor__panel">
          <p>Связи двусторонние. Добавлять можно только существующие публичные книги.
          Скрытые и заблокированные книги никогда не появляются среди кандидатов.</p>
          <h2>Связи</h2><ul>{current}</ul>
@@ -105,9 +105,7 @@ fn render(
          <input id="related-name" name="title" maxlength="200" required class="ui-input">
          <button type="submit" class="ui-button">Найти по названию</button>
          </form><p>{info}</p>{options}
-         <p><a href="/me/books/{id}/settings">Все настройки книги</a></p>
          </div>"#,
-        title = pages::escape_html(&book.title),
         csrf = pages::escape_html(csrf),
         info = pages::escape_html(info),
     );
@@ -117,7 +115,7 @@ fn render(
         &pages::account_workspace(
             &format!("/me/books/{id}/settings/related"),
             csrf,
-            "author-workspace author-editor",
+            "author-workspace author-editor book-property-editor",
             &content,
         ),
     )

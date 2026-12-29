@@ -1,5 +1,5 @@
 //! S020: editorial work status, never the book's public visibility.
-use super::{deny, session_user, AuthState};
+use super::{book_titles::settings_header, deny, session_user, AuthState};
 use crate::{auth_cookies::private_response, pages};
 use axum::{
     extract::{Form, Path, State},
@@ -53,22 +53,16 @@ fn render(id: i64, book: &OwnedProjectStatus, csrf: &str) -> Html<String> {
         )
         .expect("String");
     }
-    let title = pages::escape_html(&book.title);
+    let header = settings_header(id, "Состояние проекта", &book.title);
     let navigation = pages::account_navigation(&format!("/me/books/{id}"), csrf);
     let details = crate::author_pages::project_details_fields(&book.details);
     let csrf = pages::escape_html(csrf);
     let revision = book.revision;
     let content = format!(
-        r#"<section class="me-page author-workspace author-editor">
+        r#"<section class="me-page author-workspace author-editor book-property-editor">
 <div class="container account-layout">{navigation}
   <div class="account-main">
-    <header class="ui-page-header ui-page-header--stackable">
-      <div class="ui-page-header__content">
-        <h1 class="ui-page-header__title">Состояние проекта</h1>
-        <p class="ui-page-header__text">Книга «{title}»</p>
-      </div>
-      <a class="ui-button ui-button--ghost" href="/me/books/{id}/settings">Все настройки книги</a>
-    </header>
+    {header}
     <form class="author-editor__form" method="post" action="/me/books/{id}/settings/project-status">
       <input type="hidden" name="csrf_token" value="{csrf}">
       <input type="hidden" name="expected_revision" value="{revision}">

@@ -94,9 +94,26 @@ async function measureTarget(page, target, write) {
       const w=workspaceNode.getBoundingClientRect(), s=sidebar.getBoundingClientRect();
       const c=content.getBoundingClientRect(), m=main.getBoundingClientRect();
       const outer=workspaceNode.closest('.me-page,.library-v2') || workspaceNode.parentElement;
-      const title=content.querySelector(':scope > .ui-page-header .ui-page-header__title');
-      const headingTop=rect(title)?title.getBoundingClientRect().top-c.top:null;
-      return {headingTop, top:w.top-m.top, bottomPadding:parseFloat(getComputedStyle(outer).paddingBottom),
+      const title=content.querySelector(':scope > .ui-page-header h1.ui-page-header__title');
+      const headingTop=rect(title)&&content.querySelectorAll('h1').length===1
+        ? title.getBoundingClientRect().top-c.top : null;
+      const back=content.querySelectorAll(':scope > .ui-page-header .ui-page-header__actions a');
+      const inline=content.querySelector(':scope > .author-editor__panel > h1:first-child');
+      const inlineTop=rect(inline)&&content.querySelectorAll('h1').length===1
+        ? inline.getBoundingClientRect().top-c.top : null;
+      const returnsToSettings=links=>links.length===1&&Boolean(rect(links[0]))&&
+        links[0].getAttribute('href')===location.pathname.replace(/\/[^/]+$/, '');
+      const settingsReturn=returnsToSettings(back);
+      const footerReturn=returnsToSettings(content.querySelectorAll(
+        ':scope > .author-editor__panel > p:last-child > a'));
+      const nestedFrames=content.querySelectorAll(
+        '.library-v10__results .library-onboarding, .group-transfer-section > .ui-empty-state, .tor-public-panel > .ui-empty-state');
+      const framedEmptyStates=Array.from(nestedFrames).filter(node=>{
+        const style=getComputedStyle(node);
+        return ['Top','Right','Bottom','Left'].some(side=>parseFloat(style['border'+side+'Width'])>0);
+      }).length;
+      return {headingTop, inlineTop, settingsReturn, footerReturn, framedEmptyStates,
+        top:w.top-m.top, bottomPadding:parseFloat(getComputedStyle(outer).paddingBottom),
         sidebarTop:s.top-w.top, contentTop:c.top-w.top, mobileGap:c.top-s.bottom,
         atTop:Math.abs(window.scrollY)<=1};
     })();

@@ -45,7 +45,9 @@ def measurement(family, width):
         data.update(workspace=outer,
                     sidebar=outer if mobile else dict(x=outer["x"], width=nav),
                     content=outer if mobile else dict(x=outer["x"] + nav + gap, width=span - nav - gap),
-                    vertical=dict(headingTop=0, top=20 if mobile else 32, bottomPadding=56, sidebarTop=0,
+                    vertical=dict(headingTop=0, inlineTop=0, settingsReturn=True, footerReturn=True,
+                                  framedEmptyStates=0,
+                                  top=20 if mobile else 32, bottomPadding=56, sidebarTop=0,
                                   contentTop=72 if mobile else 0, mobileGap=16 if mobile else -56,
                                   atTop=True))
         if width == 1440:
@@ -150,6 +152,24 @@ class ShellCoverageTests(unittest.TestCase):
         self.write([row])
         with self.assertRaisesRegex(ValueError, "viewport-320-settings-heading-top"):
             self.check()
+
+    def test_workspace_rejects_repeated_frames_and_misplaced_editor_headers(self):
+        for screen, field, value, issue in (
+            ("/me/books/{id}/settings/sources", "settingsReturn", False, "book-settings-return"),
+            ("/me/books/{id}/settings/origin", "footerReturn", False, "book-settings-return"),
+            ("/me/books/{id}/settings/access-level", "inlineTop", 20, "settings-heading-top"),
+            ("/me/books/{id}/settings/delete", "headingTop", None, "settings-heading-top"),
+            ("/me/books/{id}/chapters/import", "headingTop", 32, "settings-heading-top"),
+            ("/personal-books/new", "headingTop", 27, "settings-heading-top"),
+            ("/mail/group-transfers", "framedEmptyStates", 2, "nested-empty-frame"),
+            ("/me/purchases", "framedEmptyStates", 1, "nested-empty-frame"),
+        ):
+            with self.subTest(screen=screen):
+                row = self.record("GET " + screen, 1440)
+                row["geometry"]["breakpoints"][3]["vertical"][field] = value
+                self.write([row])
+                with self.assertRaisesRegex(ValueError, "viewport-801-" + issue):
+                    self.check()
 
     def test_gate_is_wired_into_real_browser_jobs_and_preflight(self):
         workflow = (ROOT / ".github/workflows/tor-integration.yml").read_text(encoding="utf-8")

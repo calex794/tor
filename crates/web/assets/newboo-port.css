@@ -1713,7 +1713,6 @@ img.home-spotlight-card__cover {
 }
 
 /* Private personal materials reuse the same panel and button primitives. */
-.tor-personal .tor-personal-hero { grid-template-columns: minmax(0,1fr) auto; }
 .tor-personal-form { width: 100%; max-width: none; }
 .tor-personal-form label { display: grid; gap: 6px; min-width: 0; }
 .tor-personal-form :is(input:not([type=hidden]),textarea) { box-sizing: border-box; width: 100%; min-width: 0; }
@@ -1723,9 +1722,6 @@ img.home-spotlight-card__cover {
 .tor-personal-chapters li + li { border-top: 1px solid var(--border-color); }
 .tor-personal-chapters a { display: block; padding: 12px 0; overflow-wrap: anywhere; color: var(--text-main); }
 .tor-personal-reader .reader-piece__text { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: clamp(18px,2vw,20px); line-height: 1.8; margin: 0; }
-@media (max-width: 760px) {
-  .tor-personal .tor-personal-hero { grid-template-columns: minmax(0,1fr); }
-}
 
 
 /* ACCOUNT-DROPDOWN: one native, non-modal disclosure. No script or new

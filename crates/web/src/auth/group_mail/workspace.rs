@@ -27,7 +27,7 @@ fn group_row(list: &mut String, group: &GroupConversation, current: bool) {
 
 fn group_list(rows: Option<&[GroupConversation]>, current: Option<&GroupConversation>) -> String {
     let mut list = String::from(
-        r#"<aside class="mail-conversation-list" aria-label="Групповые переписки"><h2>Группы</h2>"#,
+        r#"<aside class="mail-conversation-list" aria-label="Групповые переписки"><h2>Переписки</h2>"#,
     );
     let visible = rows.unwrap_or_default();
     if let Some(group) = current
@@ -69,7 +69,12 @@ pub(super) fn render_index(
     csrf: &str,
 ) -> Html<String> {
     let mut body = format!(
-        r#"<header class="ui-page-header"><div><h1 class="ui-page-header__title">Группы</h1><p><a href="/mail/group-invitations">Приглашения</a> · <a href="/mail/group-transfers">Передача управления</a></p></div></header><div class="mail-workspace">{}<section class="mail-thread"><h2>Создать группу</h2>"#,
+        r#"<header class="ui-page-header ui-page-header--stackable">
+        <div class="ui-page-header__content"><h1 class="ui-page-header__title">Группы</h1></div>
+        <div class="ui-page-header__actions">
+        <a class="ui-button ui-button--ghost" href="/mail/group-invitations">Приглашения</a>
+        <a class="ui-button ui-button--ghost" href="/mail/group-transfers">Передача управления</a>
+        </div></header><div class="mail-workspace">{}<section class="mail-thread"><h2>Создать группу</h2>"#,
         group_list(Some(rows), None)
     );
     if contacts.is_empty() {

@@ -78,7 +78,7 @@
     grid-template-columns: minmax(12rem, 32%) minmax(0, 1fr);
     gap: 12px;
   }
-  .bp .auth-form :is(h2,p) { grid-column: 1/-1; }
+  .bp .auth-form :is(h2,p,.ui-form-actions) { grid-column: 1/-1; }
   .bp .auth-form button { justify-self: start; }
 }
 @media (max-width: 620px) {

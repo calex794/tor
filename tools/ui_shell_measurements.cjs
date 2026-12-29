@@ -34,6 +34,21 @@ function checkWorkspace(family,data,width,expected) {
   return issues;
 }
 
+// These pages start with one page title. Conversation threads, book heroes and
+// dashboards have their own heading hierarchy and are not ordinary form pages.
+const alignedPages=new Set([
+  '/mail','/mail/groups','/mail/group-invitations','/mail/group-transfers','/mail/groups/{id}/invite',
+  '/me/settings','/me/settings/password','/me/security/sessions','/me/notification-settings',
+  '/me/referrals','/me/rankings','/me/inbox','/notifications','/me/finance',
+  '/me/comment-appeals','/me/free-comment-appeals','/me/paid-comment-appeals',
+  '/personal-books','/personal-books/new','/personal-books/{id}','/personal-books/{id}/edit',
+  '/personal-books/{id}/chapters/new','/personal-books/{id}/chapters/{chapter_id}/edit',
+  '/me/books','/me/books/new','/me/books/{id}/settings','/me/books/{id}/settings/covers',
+  '/me/books/{id}/chapters/new','/me/books/{id}/chapters/import',
+  '/me/books/{id}/chapters/{chapter_id}/edit','/me/books/{id}/chapters/{chapter_id}/release',
+  '/me/teams','/me/teams/{id}','/me/teams/{id}/books','/me/stats/continuations',
+].map(path=>'GET '+path));
+
 function checkMeasurement(screen,spec,data,width) {
   if (!object(data)||!object(data.shape)) return ['missing-measurement'];
   const issues=validateShape(spec,data.shape,width);
@@ -79,9 +94,13 @@ function checkMeasurement(screen,spec,data,width) {
     data.shells.forEach((r,i)=>{if (!aligned(r,expected)) issues.push('outer-content-'+i);});
     data.readers.forEach((r,i)=>{if (!centered(r)) issues.push('reader-content-'+i);});
   }
-  if (screen==='GET /me/settings/password'&&!near(data.vertical?.headingTop,0)) {
+  const propertyEditor=screen.startsWith('GET /me/books/{id}/settings/')&&!screen.endsWith('/covers');
+  const inlineEditor=propertyEditor&&/\/(access-level|origin|ownership)$/.test(screen);
+  if ((propertyEditor||alignedPages.has(screen))&&!near(inlineEditor?data.vertical?.inlineTop:data.vertical?.headingTop,0)) {
     issues.push('settings-heading-top');
   }
+  if (propertyEditor&&(inlineEditor?data.vertical?.footerReturn:data.vertical?.settingsReturn)!==true) issues.push('book-settings-return');
+  if (workspaceFamily(spec.family)&&data.vertical?.framedEmptyStates!==0) issues.push('nested-empty-frame');
   if (workspaceFamily(spec.family)) issues.push(...checkWorkspace(spec.family,data,width,expected));
   return issues;
 }
