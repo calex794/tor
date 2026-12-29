@@ -229,16 +229,7 @@ async fn paid_author_post_creates_only_verified_v2_and_replays_without_second_re
         StatusCode::SERVICE_UNAVAILABLE,
         "paid reader must not automatically enable paid author writes"
     );
-    let (status, page) = browse(
-        &grants_only,
-        &format!("/me/books/{book}/chapters/new"),
-        &owner_session,
-        &csrf,
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK);
-    assert!(!page.contains("<option value=\"paid\">"));
-    assert!(!page.contains("paid_default"));
+    price_default::verify_read_only_form(&grants_only, book, &owner_session, &csrf).await;
 
     let author = PgPaidAuthorPublisher::new(
         catalog.clone(),
@@ -257,16 +248,7 @@ async fn paid_author_post_creates_only_verified_v2_and_replays_without_second_re
         author,
     )
     .unwrap();
-    let (status, page) = browse(
-        &app,
-        &format!("/me/books/{book}/chapters/new"),
-        &owner_session,
-        &csrf,
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK);
-    assert!(page.contains("<option value=\"paid\">"));
-    assert!(page.contains("<option value=\"paid_default\">Платная по настройке (1 PC)</option>"));
+    price_default::verify_paid_form(&app, book, &owner_session, &csrf).await;
     assert_eq!(
         send(&app, book, &owner_session, &csrf, &command, false, "Paid").await,
         StatusCode::FORBIDDEN
@@ -275,11 +257,16 @@ async fn paid_author_post_creates_only_verified_v2_and_replays_without_second_re
         send(&app, book, &other_session, &csrf, &command, true, "Paid").await,
         StatusCode::NOT_FOUND
     );
-    assert_eq!(
-        price_default::send_default(&app, book, &owner_session, &csrf, &command).await,
-        StatusCode::SEE_OTHER
-    );
-    price_default::configure(&authoring, owner, &owner_session, 1, 200).await;
+    price_default::verify_checkbox_and_legacy(
+        &app,
+        &authoring,
+        book,
+        owner,
+        &owner_session,
+        &csrf,
+        &command,
+    )
+    .await;
     assert_eq!(
         send(&app, book, &owner_session, &csrf, &command, true, "Paid").await,
         StatusCode::SEE_OTHER,

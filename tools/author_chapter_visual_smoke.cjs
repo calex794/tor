@@ -318,6 +318,27 @@ async function inspectAuthorEditor(page, viewport, width, height, kind) {
           }
         }
       }
+      if (!creation && await page.locator('.author-chapter-editor').count()) {
+        const number = await form.locator('input[name="number"]').boundingBox();
+        const titleBox = await title.boundingBox();
+        const body = form.locator('textarea[name="body"]');
+        const bodyBox = await body.boundingBox();
+        assert(number && titleBox && Math.abs(number.y - titleBox.y) < 2,
+          'chapter number and title must share one row');
+        assert(bodyBox && bodyBox.y < 844, 'chapter text must start on first screen');
+        assert(await form.locator('legend').count() === 0, 'redundant chapter panel headings returned');
+        assert(await body.getAttribute('maxlength') === '50000',
+          'native chapter character limit missing');
+        assert((await form.locator('.author-editor__body-hint').innerText()).includes('50 000'),
+          'chapter character limit hint missing');
+        const nav = page.locator('.author-editor-nav').first();
+        if (await nav.count()) {
+          const navBox = await nav.boundingBox();
+          const mainBox = await page.locator('.account-main').boundingBox();
+          assert(navBox && mainBox && Math.abs(navBox.width - mainBox.width) < 2,
+            'chapter navigation must span editor width');
+        }
+      }
       if (creation && size === 390) {
         const box = await title.boundingBox();
         assert(box.y >= 0 && box.y + box.height <= 844, 'book title is outside the first mobile screen');
@@ -757,6 +778,10 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       await page.getByRole('link', { name: 'Добавить главу' }).click();
       await page.waitForURL('**/chapters/new');
       const chapterNumber = page.getByLabel('Номер главы');
+      assert(await page.getByRole('checkbox', { name: 'Платная глава' }).isDisabled(),
+        viewport + ': paid publication must be visibly unavailable for a draft book');
+      assert(await page.getByText('Платные главы доступны после публикации книги.').isVisible(),
+        viewport + ': unavailable paid publication reason missing');
       assert(await chapterNumber.inputValue() === '1',
         viewport + ': first auto-number preview must be 1');
       assert(await chapterNumber.getAttribute('readonly') !== null,
@@ -777,7 +802,7 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       await inspect(page, viewport, 'chapter-saved');
       await page.getByRole('link', { name: 'Редактировать', exact: true }).click();
       await page.waitForURL(/\/chapters\/\d+\/edit$/);
-      assert(await page.getByRole('heading', { name: 'Редактировать главу' }).isVisible(),
+      assert(await page.getByRole('heading', { name: 'Глава для проверки', exact: true }).isVisible(),
         viewport + ': missing draft editor');
       assert(await page.locator('h1 a[href^="/reader/"]').count() === 0,
         viewport + ': unpublished draft must not advertise an unreadable reader page');

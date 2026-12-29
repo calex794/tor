@@ -2,7 +2,7 @@
 use super::*;
 
 // FND-00h: the production entry point, rather than a manually wired test
-// router, must select the bodyless writer only with explicit modern opt-in.
+// router, defaults to the bodyless writer after explicit paid grant admission.
 struct PaidRuntime(std::process::Child);
 
 impl Drop for PaidRuntime {
@@ -194,7 +194,7 @@ async fn fnd00_paid_runtime_explicit_opt_in_and_restart_preserve_bodyless_source
     );
     let (mut enabled, origin) = runtime_command(&url, bucket);
     enabled
-        .env("TOR_PAID_AUTHOR_S3_ONLY_ENABLED", "1")
+        .env_remove("TOR_PAID_AUTHOR_S3_ONLY_ENABLED")
         .env_remove("TOR_PAID_AUTHOR_PUBLISH_ENABLED");
     let runtime = start_paid_runtime(enabled, &origin, &http).await;
     let route = format!("/me/books/{book}/chapters");
