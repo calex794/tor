@@ -188,20 +188,15 @@ fn render(rows: &[ModerationBook], csrf: &str) -> String {
         )
         .expect("String");
     }
+    let nav = pages::admin_shell::moderation_navigation(
+        "/moderation/books/control",
+        &pages::admin_shell::AttentionCounts::default(),
+        false,
+    );
     format!(
         r#"<section class="me-page moderation-workspace moderation-control"><div class="container">
               <h1>Контроль книг модератором</h1>
-              <nav class="moderation-queues" aria-label="Очереди модератора">
-                <a href="/moderation/books/registrations">Регистрация</a>
-                <a href="/moderation/covers">Обложки</a>
-                <a href="/moderation/books/deletions">Удаление</a>
-                <a href="/moderation/books/control" aria-current="page">Контроль</a>
-              </nav>
-              <nav class="mod-tools" aria-label="Дополнительные разделы модерации">
-                <a href="/moderation/books/reviews">Журнал рассмотренных заявок</a>
-                <a href="/moderation/books/alerts">Сигналы ожидания</a>
-                <a href="/moderation/layers/covers">Обложки пакетов</a>
-              </nav>
+              {nav}
               <p class="moderation-control__help">Контроль видимости и удержаний — не подтверждение заявки.
               Удержание не меняет авторскую публикацию и не создаёт
               административное право на платные главы.</p>

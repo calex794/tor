@@ -141,6 +141,11 @@
 
 /* Moderator workspace reuses report, record and form roles. No script or new ACL. */
 .moderation-workspace { min-width:0; }
+.moderation-workspace > .container > h1 {
+  margin:0 0 var(--tor-space-4);
+  font-size:var(--tor-type-page); line-height:var(--tor-type-heading-leading);
+  overflow-wrap:anywhere;
+}
 .moderation-queues {
   display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr));
   gap:var(--tor-space-2); margin-block:var(--tor-space-3);
@@ -153,7 +158,7 @@
   font-size:var(--tor-type-label); font-weight:650; text-align:center;
   text-decoration:none; overflow-wrap:anywhere;
 }
-.moderation-queues a[aria-current="page"] {
+.moderation-queues a:is([aria-current="page"],[aria-current="location"]) {
   border-color:var(--primary-color); background:var(--bg-secondary);
   box-shadow:inset 0 -3px var(--primary-color);
 }
@@ -297,11 +302,14 @@
 .tor-finance .finance-operations :is(input,button,form) { min-width: 0; max-width: 100%; }
 .tor-finance .finance-operations button { white-space: normal; }
 .mod-tools { display: flex; flex-wrap: wrap; gap: 8px; margin-block: 0 18px; }
+.moderation-workspace .mod-tools a:focus-visible {
+  outline:3px solid var(--focus-ring-color); outline-offset:2px;
+}
 .moderation-workspace .mod-tools a:hover, .tor-finance .finance-related a:hover {
   border-color: var(--primary-color);
   text-decoration: underline;
 }
-.moderation-workspace .moderation-queues a[aria-current=page] {
+.moderation-workspace :is(.moderation-queues,.mod-tools) a[aria-current] {
   background: color-mix(in srgb,var(--primary-color) 9%,var(--bg-surface));
   color: var(--primary-color);
   box-shadow: none;
@@ -337,7 +345,11 @@
     align-items: start;
   }
   .moderation-workspace > .container:has(> .mod-tools) > * { grid-column: 2; min-width: 0; }
-  .moderation-workspace > .container:has(> .mod-tools) > h1 { grid-column: 1/-1; }
+  .moderation-workspace > .container:has(> .mod-tools) > h1 {
+    grid-column: 1/-1; grid-row: 1; margin:0;
+    font-size:var(--tor-type-page); line-height:var(--tor-type-heading-leading);
+    overflow-wrap:anywhere;
+  }
   .moderation-workspace > .container:has(> .mod-tools) > .moderation-queues {
     grid-column: 1;
     grid-row: 2/5;

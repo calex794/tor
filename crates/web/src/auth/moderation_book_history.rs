@@ -129,15 +129,15 @@ fn render_reviewed(
         ],
         selected_outcome,
     );
+    let nav = pages::admin_shell::moderation_navigation(
+        "/moderation/books/reviews",
+        &pages::admin_shell::AttentionCounts::default(),
+        false,
+    );
     format!(
         "<section class=\"me-page moderation-workspace\"><div class=\"container\">\
-             <nav class=\"moderation-queues\" aria-label=\"Очереди модератора\">\
-             <a href=\"/moderation/books/registrations\">Регистрация</a>\
-             <a href=\"/moderation/covers\">Обложки</a>\
-             <a href=\"/moderation/books/deletions\">Удаление</a>\
-             <a href=\"/moderation/books/reviews\" aria-current=\"page\">Журнал решений</a>\
-             <a href=\"/moderation/books/alerts\">Сигналы ожидания</a></nav>\
              <h1>Рассмотренные заявки</h1>\
+             {nav}\
              <p>Закрытый журнал решений модераторов сайта. \
              Это история, а не дополнительная очередь одобрения.</p>\
              <form method=\"get\" action=\"/moderation/books/reviews\" class=\"admin-report-filters\">\

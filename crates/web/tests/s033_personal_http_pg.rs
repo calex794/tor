@@ -152,7 +152,9 @@ async fn s033_http_owner_only_create_edit_read_and_deny_all_cross_user_paths() {
     assert_eq!(html.matches("<h1").count(), 1);
     assert!(html.contains(r#"href="/personal-books">Все личные книги</a>"#));
     assert!(html.contains(&format!(r#"href="{book_path}/edit">Изменить книгу</a>"#)));
-    assert!(html.contains(&format!(r#"href="{book_path}/chapters/new">Добавить главу</a>"#)));
+    assert!(html.contains(&format!(
+        r#"href="{book_path}/chapters/new">Добавить главу</a>"#
+    )));
     assert!(html.contains("tor-personal-chapters"));
     assert!(html.contains("&lt;script&gt;"));
     assert!(!html.contains("<script></h1>"));
