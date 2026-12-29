@@ -5,11 +5,17 @@ use crate::pages::escape_html;
 use axum::{
     body::Bytes,
     http::StatusCode,
-    response::{Html, Redirect, Response},
+    response::{Redirect, Response},
 };
 use serde::Deserialize;
 use tor_accounts::repositories::PgAccounts;
-use tor_books::repositories::postgres::PgAuthoring;
+use tor_books::{
+    repositories::{
+        cover_slots::{PgCoverSlots, PublicCoverKind},
+        postgres::{ManagedBookSourceLinks, PgAuthoring},
+    },
+    services::authoring::OwnedBook,
+};
 use tor_ingest::services::book_metadata::RulateBookRef;
 
 fn source_refs<'a>(links: impl IntoIterator<Item = &'a str>) -> Vec<RulateBookRef> {
@@ -69,7 +75,7 @@ pub(crate) fn import_failure(id: i64, status: StatusCode) -> Response {
     };
     crate::auth_cookies::private_response(
         Redirect::to(&format!(
-            "/me/books/{id}/settings/covers?rulate_error={code}"
+            "/me/books/{id}/settings?rulate_error={code}#bp-cover"
         )),
         &[],
     )
@@ -97,21 +103,35 @@ fn panel(id: i64, csrf: &str, sources: &[RulateBookRef], feedback: &ImportFeedba
         .replace("<!--RULATE_SOURCES-->", &options)
 }
 
-pub(in crate::auth) async fn settings(
-    html: Html<String>,
+/// The caller has already checked owner membership and the live upload flag.
+pub(in crate::auth) async fn owner_panel(
     state: &AuthState,
-    (actor, id, feedback): (i64, i64, ImportFeedback),
+    actor: i64,
+    book: &OwnedBook,
+    links: &ManagedBookSourceLinks,
     csrf: &str,
-) -> Html<String> {
+    feedback: &ImportFeedback,
+) -> Result<String, StatusCode> {
+    let slots = PgCoverSlots::new(state.accounts.pool().clone());
+    let latest = slots
+        .owner_latest_status(book.id, actor)
+        .await
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    let current = slots
+        .public_variant(book.id, PublicCoverKind::Main)
+        .await
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
+        .is_some();
     let content = if enabled() {
-        let sources = saved_sources(&state.authoring, actor, id)
-            .await
-            .unwrap_or_default();
-        panel(id, csrf, &sources, &feedback)
+        let sources = source_refs(
+            std::iter::once(links.primary.as_str()).chain(links.extra.iter().map(String::as_str)),
+        );
+        panel(book.id, csrf, &sources, feedback)
     } else {
         String::new()
     };
-    Html(html.0.replace("<!--RULATE_COVER_IMPORT-->", &content))
+    Ok(crate::author_chapter_pages::cover_form(book, csrf, latest.as_deref(), current)
+        .replace("<!--RULATE_COVER_IMPORT-->", &content))
 }
 
 /// Called only after the native upload handler's owner/session/CSRF checks.
@@ -160,7 +180,7 @@ mod tests {
             assert_eq!(response.status(), StatusCode::SEE_OTHER);
             assert_eq!(
                 response.headers()[axum::http::header::LOCATION],
-                format!("/me/books/42/settings/covers?rulate_error={code}")
+                format!("/me/books/42/settings?rulate_error={code}#bp-cover")
             );
             assert_eq!(
                 response.headers()[axum::http::header::CACHE_CONTROL],

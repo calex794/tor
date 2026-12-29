@@ -240,7 +240,7 @@ async fn upload_cover(
         .await;
     match queued {
         Ok(_) => private_response(
-            Redirect::to(&format!("/me/books/{id}/settings/covers")),
+            Redirect::to(&format!("/me/books/{id}/settings#bp-cover")),
             &[],
         ),
         Err(CoverError::Conflict) => deny(StatusCode::CONFLICT),

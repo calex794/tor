@@ -53,10 +53,13 @@ module.exports=async function ownerNavigation(page,base,bookId,scheme) {
   assert.equal(await page.locator('.account-layout').count(),0,label+' duplicate workspace on BOOK-V14');
   await follow(page.locator('.book-owner-actions a[href="'+settings+'"]'),settings);
   await checkAccount('/me/books');
-  await follow(page.locator('.bp-index a[href="'+settings+'/covers"]'),settings+'/covers');
+  assert.equal(await page.locator('.bp-index').count(),0,label+' secondary navigation');
+  assert(await page.locator('#bp-cover [data-cover-picker-input]').isVisible(),label+' embedded cover picker missing');
+  const legacy=await page.goto(base+settings+'/covers');
+  assert.equal(legacy.status(),200,label+' legacy owner cover URL');
   await checkAccount('/me/books');
-  assert(await page.locator('[data-cover-picker-input]').isVisible(),label+' cover picker missing');
-  assert.equal(await page.locator('.bp-index [aria-current="page"]').innerText(),'Обложка');
+  assert(await page.locator('#bp-main').isVisible(),label+' legacy URL lost full properties');
+  assert(await page.locator('#bp-cover [data-cover-picker-input]').isVisible(),label+' legacy URL lost cover picker');
   await section('/me');
   console.log('TOR_OWNER_NAVIGATION_OK',width,scheme);
 };

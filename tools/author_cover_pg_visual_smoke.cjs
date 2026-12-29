@@ -27,13 +27,18 @@ async function shot(page, viewport, scheme, state) {
     viewport + '/' + scheme + ': cover settings lost author parent navigation');
   assert(await page.locator('.dashboard-nav a[aria-current="page"]').count() === 0,
     viewport + '/' + scheme + ': cover settings activated unrelated sidebar destination');
-  assert(await page.locator('.bp-index a').count() === 7 &&
-    await page.locator('.bp-index a[aria-current="page"]').innerText() === 'Обложка',
-    viewport + '/' + scheme + ': BOOK-PROPERTIES-V1 section navigation missing');
+  assert(await page.locator('.bp-index').count() === 0,
+    'Properties must not retain a second sidebar');
+  const sections = await page.locator('.bp-sections > section').evaluateAll(nodes =>
+    nodes.map(node => node.id).join(','));
+  assert(sections === 'bp-main,bp-cover,bp-origin,bp-access,bp-release,bp-team,bp-status',
+    'Unexpected order of book properties sections');
+  assert(await page.locator('#bp-cover [data-cover-picker-input]').count() === 1,
+    'Cover editor must be embedded in the properties page');
   assert(await page.locator('[data-cover-picker-input]').isVisible(),
     viewport + '/' + scheme + ': native file input missing');
   const workspace = await page.context().request.get(base + '/me/books/' +
-    page.url().match(/\/me\/books\/(\d+)\/settings\/covers$/)[1]);
+    page.url().match(/\/me\/books\/(\d+)\/settings(?:\/covers)?(?:[?#].*)?$/)[1]);
   const workspaceHtml = await workspace.text();
   assert(workspace.status() === 200 && !workspaceHtml.includes('Управлять обложкой'),
     'Legacy standalone cover card returned');
@@ -360,7 +365,7 @@ async function verifyCoverReset(page, file) {
 
 // Exercise the exact clickable regions, not the nearby Settings link.
 async function verifyOwnerCoverShortcuts(page, bookId, hasCover) {
-  const target = '/me/books/' + bookId + '/settings/covers';
+  const target = '/me/books/' + bookId + '/settings#bp-cover';
   const action = hasCover ? 'Изменить обложку книги' : 'Добавить обложку книги';
   const sources = [
     ['/me/books?q=' + encodeURIComponent(bookId), 'card', false],
@@ -378,7 +383,7 @@ async function verifyOwnerCoverShortcuts(page, bookId, hasCover) {
     const box = await link.boundingBox();
     assert(box && box.width >= 43.9 && box.height >= 43.9, 'Cover action too small for touch');
     const [opened] = await Promise.all([
-      page.waitForResponse(r => r.url() === base + target && r.request().isNavigationRequest()),
+      page.waitForResponse(r => r.url() === base + target.split('#')[0] && r.request().isNavigationRequest()),
       keyboard ? link.press('Enter') : link.click(),
     ]);
     assert(opened.status() === 200, 'Cover action must open the authorized editor');
@@ -663,7 +668,7 @@ async function readyCover(page, bookId, viewport, scheme) {
             'Rulate cover import accepted a source not saved on this book');
           assert(await page.getByText('Обложка ещё не загружена.', { exact: true }).isVisible(),
             'Rejected imports must not register an image');
-          await page.goto(base + '/me/books/' + bookId + '/settings/covers?rulate_error=unavailable');
+          await page.goto(base + '/me/books/' + bookId + '/settings?rulate_error=unavailable#bp-cover');
           assert(await page.locator('#rulate-cover-import .rulate-cover-feedback[role="alert"]').isVisible(),
             'Remote import failure must be explained on the owner editor');
           await page.goto(base + '/me/books/' + bookId + '/settings/covers');
@@ -695,7 +700,7 @@ async function readyCover(page, bookId, viewport, scheme) {
         await shot(page, viewport, scheme, 'selected');
 
         await page.getByRole('button', { name: 'Отправить на модерацию' }).click();
-        await page.waitForURL(base + '/me/books/' + bookId + '/settings/covers');
+        await page.waitForURL(base + '/me/books/' + bookId + '/settings#bp-cover');
         await verifyModeratorWorkbench(moderator, page, viewport, scheme, width, height);
         await approveReadyCover(moderator, page, bookId, viewport, scheme);
         await readyCover(page, bookId, viewport, scheme);

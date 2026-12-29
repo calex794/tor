@@ -235,7 +235,7 @@ pub(super) async fn upload_and_show(
     assert_eq!(posted.status(), StatusCode::SEE_OTHER);
     assert_eq!(
         posted.headers()[header::LOCATION],
-        format!("/me/books/{book_id}/settings/covers")
+        format!("/me/books/{book_id}/settings#bp-cover")
     );
     assert_eq!(posted.headers()[header::CACHE_CONTROL], "no-store");
     let settings = send(
@@ -260,7 +260,34 @@ pub(super) async fn upload_and_show(
     assert!(settings_html.contains("book-cover-picker__frame"));
     assert!(settings_html.contains("Основная обложка"));
     assert!(settings_html.contains("Отправить на модерацию"));
-    assert!(settings_html.contains(r#"aria-current="page">Обложка</a>"#));
+    assert!(!settings_html.contains("class=\"bp-index\""));
+    for section in ["bp-main", "bp-cover", "bp-origin", "bp-access"] {
+        assert!(settings_html.contains(&format!("id=\"{section}\"")));
+    }
+    assert!(
+        settings_html.find("id=\"bp-main\"").unwrap()
+            < settings_html.find("id=\"bp-cover\"").unwrap()
+    );
+    assert!(
+        settings_html.find("id=\"bp-cover\"").unwrap()
+            < settings_html.find("id=\"bp-origin\"").unwrap()
+    );
+    let unified = body_of(
+        send(
+            app,
+            request(
+                "GET",
+                &format!("/me/books/{book_id}/settings"),
+                "",
+                cookies,
+                ORIGIN,
+            ),
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(unified.matches("data-cover-picker-input").count(), 1);
+    assert!(unified.contains("id=\"source-original\""));
     assert_eq!(settings_html.matches("data-cover-picker-input").count(), 1);
     let public_image = format!(r#"src="/covers/{book_id}/main.webp""#);
     assert!(!settings_html.contains(&public_image));
@@ -287,7 +314,7 @@ pub(super) async fn upload_and_show(
     .await;
     assert_eq!(page.status(), StatusCode::OK);
     let workspace = body_of(page).await;
-    let cover_link = format!(r#"href="/me/books/{book_id}/settings/covers""#);
+    let cover_link = format!(r#"href="/me/books/{book_id}/settings#bp-cover""#);
     assert_eq!(workspace.matches(cover_link.as_str()).count(), 2);
     let cover_action = format!(r#"class="owner-cover-action" {cover_link}"#);
     assert!(workspace.contains(&cover_action));

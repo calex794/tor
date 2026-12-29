@@ -640,12 +640,18 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       const bookSettings = base + '/me/books/' + bookId + '/settings';
       await page.goto(bookSettings);
       const bookPanels = page.locator('.bp-sections');
-      assert(await page.locator('.bp-index a').count() === 7, 'book property navigation incomplete');
-      for (const section of ['main', 'origin', 'cover', 'access', 'release', 'team', 'status']) {
+      assert(await page.locator('.bp-index').count() === 0, 'secondary property navigation returned');
+      const sectionOrder = await bookPanels.locator(':scope > section').evaluateAll(nodes =>
+        nodes.map(node => node.id).join(','));
+      assert(sectionOrder === 'bp-main,bp-cover,bp-origin,bp-access,bp-release,bp-team,bp-status',
+        'property sections are out of order');
+      assert(await bookPanels.locator('#bp-origin #source-original').count() === 1,
+        'source links must be editable below origin metadata');
+      for (const section of ['main', 'cover', 'origin', 'access', 'release', 'team', 'status']) {
         assert(await bookPanels.locator('#bp-' + section).count() === 1,
           'missing property section ' + section);
       }
-      for (const route of ['/settings/titles', '/description', '/settings/origin']) {
+      for (const route of ['/settings/titles', '/description', '/settings/origin', '/settings/sources']) {
         const form = bookPanels.locator('form[action="/me/books/' + bookId + route + '"]');
         assert(await form.count() === 1 && await form.locator('[name=csrf_token]').count() === 1,
           'missing protected form ' + route);
@@ -668,7 +674,7 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       assert(await annotation.inputValue() === originalAnnotation, 'native reset lost annotation');
       await reviewPrivateMatrix(page, { surface: 'author', variant: 'book-properties', width, out,
         check: async label => {
-          assert(await page.locator('.bp-index a').count() === 7, label + ': property navigation missing');
+          assert(await page.locator('.bp-index').count() === 0, label + ': duplicate property navigation');
           assert(await annotation.inputValue() === originalAnnotation, label + ': annotation changed');
         }
       });

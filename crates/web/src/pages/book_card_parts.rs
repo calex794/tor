@@ -51,7 +51,7 @@ pub(crate) fn owner_cover_action(
         r#"<path d="M12 5v14M5 12h14"/>"#
     };
     format!(
-        r#"<a class="owner-cover-action" href="/me/books/{book_id}/settings/covers" aria-label="{label}" title="{label}">{preview}<span class="owner-cover-action__icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" focusable="false">{icon}</svg></span></a>"#
+        r#"<a class="owner-cover-action" href="/me/books/{book_id}/settings#bp-cover" aria-label="{label}" title="{label}">{preview}<span class="owner-cover-action__icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" focusable="false">{icon}</svg></span></a>"#
     )
 }
 
@@ -97,7 +97,7 @@ mod tests {
             preview
         );
         let html = owner_cover_action(42, "<script>title</script>", true, true, preview);
-        assert!(html.contains(r#"href="/me/books/42/settings/covers""#));
+        assert!(html.contains(r#"href="/me/books/42/settings#bp-cover""#));
         assert!(html.contains("Изменить обложку книги «&lt;script&gt;title&lt;/script&gt;»"));
         assert!(!html.contains("<script>"));
         assert!(html.contains("src=\"/covers/42/card.webp\""));

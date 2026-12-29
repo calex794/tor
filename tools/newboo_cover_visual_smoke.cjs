@@ -19,24 +19,21 @@ function assert(condition, message) {
   if (!condition) throw new Error(message);
 }
 function fixtureHtml() {
-  return template
+  const panel = template
     .replaceAll('<!--BOOK_ID-->', '42')
-    .replaceAll('<!--BOOK_TITLE-->', 'Проверка оформления обложки')
     .replaceAll('<!--CSRF_TOKEN-->', 'ci-visual-only')
     .replaceAll('<!--COVER_STATUS-->', 'Обложка ещё не загружена.')
     .replaceAll('<!--COVER_IMAGE-->',
       '<img class="book-cover-picker__image" data-cover-picker-image alt="" hidden>')
     .replaceAll('<!--PLACEHOLDER_HIDDEN-->', '')
     .replaceAll('<!--CURRENT_COVER_STATE-->', 'Нет доступной читателям обложки.')
-    .replaceAll('<!--PROPERTIES_NAVIGATION-->',
-      '<nav class="bp-index" aria-label="Свойства книги">' +
-      ['Основное', 'Оригинал и связи', 'Обложка', 'Доступ и цены', 'Публикация',
-        'Команда и права', 'Статус и удаление'].map((name, i) =>
-        '<a href="' + (i === 2 ? '/me/books/42/settings/covers' :
-          '/me/books/42/settings#bp-' + ['main','origin','cover','access','release','team','status'][i]) +
-        '"' + (i === 2 ? ' aria-current="page"' : '') + '>' + name + '</a>'
-      ).join('') + '</nav>')
     .replaceAll('<!--FILE_LABEL-->', 'Файл не выбран');
+  return '<section class="me-page author-workspace author-editor bp author-covers-page">' +
+    '<div class="container account-layout"><div class="account-main">' +
+    '<header class="ui-page-header ui-page-header--stackable"><div class="ui-page-header__content">' +
+    '<h1 class="ui-page-header__title">Свойства книги</h1></div></header>' +
+    '<div class="bp-layout"><div class="bp-sections"><section id="bp-cover">' +
+    panel + '</section></div></div></div></div></section>';
 }
 async function checkLayout(page, label) {
   const measured = await page.evaluate(() => {
@@ -45,7 +42,7 @@ async function checkLayout(page, label) {
     const info = document.querySelector('.bp-cover-info');
     const input = document.querySelector('[data-cover-picker-input]');
     const form = input.form;
-    const nav = document.querySelector('.bp-index');
+    const sections = document.querySelector('.bp-sections');
     return {
       frame: frame.getBoundingClientRect().toJSON(),
       border: css.borderTopStyle,
@@ -56,8 +53,8 @@ async function checkLayout(page, label) {
       controls: info.getBoundingClientRect().toJSON(),
       input: input.getBoundingClientRect().toJSON(),
       inputOpacity: getComputedStyle(input).opacity,
-      navigation: nav.querySelectorAll('a').length,
-      active: nav.querySelector('a[aria-current="page"]')?.textContent,
+      navigation: document.querySelectorAll('.bp-index').length,
+      embedded: sections.querySelectorAll('#bp-cover [data-cover-picker]').length,
       formAction: form.getAttribute('action'),
       formMethod: form.method,
       formEncoding: form.enctype,
@@ -77,8 +74,8 @@ async function checkLayout(page, label) {
     label + ': cover frame must activate the native file chooser');
   assert(measured.cards === 1 && measured.fileCount === 1,
     label + ': TOR must not expose fake cover slots');
-  assert(measured.title === 'Свойства книги' && measured.navigation === 7 &&
-    measured.active === 'Обложка', label + ': wrong property navigation');
+  assert(measured.title === 'Свойства книги' && measured.navigation === 0 &&
+    measured.embedded === 1, label + ': cover must be inside one-column properties');
   assert(measured.controls.width >= 120 && measured.input.width >= 120 &&
     measured.controls.left >= measured.frame.right - 1 &&
     measured.input.left >= measured.controls.left - 1 &&
