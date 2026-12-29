@@ -1,7 +1,9 @@
 const { manualVisualReviewEnabled } = require('./manual_visual_review.cjs');
 // Visual contract only: renders the exact production cover settings template
 // inside the real TOR page shell, with no authentication/S3 test backdoors.
-// The PostgreSQL owner/CSRF/worker integration is checked separately.
+// The PostgreSQL owner/CSRF/worker integration is checked separately by
+// author_cover_pg_visual_smoke.cjs; this fixture checks BOOK-PROPERTIES-V1
+// geometry and the native file chooser without requiring a database.
 const { chromium } = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -25,13 +27,25 @@ function fixtureHtml() {
     .replaceAll('<!--COVER_IMAGE-->',
       '<img class="book-cover-picker__image" data-cover-picker-image alt="" hidden>')
     .replaceAll('<!--PLACEHOLDER_HIDDEN-->', '')
-    .replaceAll('<!--CHANGE_LABEL-->', 'Добавить')
+    .replaceAll('<!--CURRENT_COVER_STATE-->', 'Нет доступной читателям обложки.')
+    .replaceAll('<!--PROPERTIES_NAVIGATION-->',
+      '<nav class="bp-index" aria-label="Свойства книги">' +
+      ['Основное', 'Оригинал и связи', 'Обложка', 'Доступ и цены', 'Публикация',
+        'Команда и права', 'Статус и удаление'].map((name, i) =>
+        '<a href="' + (i === 2 ? '/me/books/42/settings/covers' :
+          '/me/books/42/settings#bp-' + ['main','origin','cover','access','release','team','status'][i]) +
+        '"' + (i === 2 ? ' aria-current="page"' : '') + '>' + name + '</a>'
+      ).join('') + '</nav>')
     .replaceAll('<!--FILE_LABEL-->', 'Файл не выбран');
 }
 async function checkLayout(page, label) {
   const measured = await page.evaluate(() => {
     const frame = document.querySelector('.book-cover-picker__frame');
     const css = getComputedStyle(frame);
+    const info = document.querySelector('.bp-cover-info');
+    const input = document.querySelector('[data-cover-picker-input]');
+    const form = input.form;
+    const nav = document.querySelector('.bp-index');
     return {
       frame: frame.getBoundingClientRect().toJSON(),
       border: css.borderTopStyle,
@@ -39,15 +53,36 @@ async function checkLayout(page, label) {
       viewport: document.documentElement.clientWidth,
       cards: document.querySelectorAll('.book-cover-picker').length,
       title: document.querySelector('h1').textContent,
+      controls: info.getBoundingClientRect().toJSON(),
+      input: input.getBoundingClientRect().toJSON(),
+      inputOpacity: getComputedStyle(input).opacity,
+      navigation: nav.querySelectorAll('a').length,
+      active: nav.querySelector('a[aria-current="page"]')?.textContent,
+      formAction: form.getAttribute('action'),
+      formMethod: form.method,
+      formEncoding: form.enctype,
+      fileCount: form.querySelectorAll('input[type="file"]').length,
+      csrfCount: form.querySelectorAll('input[type="hidden"][name="csrf_token"]').length,
+      resetCount: form.querySelectorAll('button[type="reset"]').length,
     };
   });
   assert(measured.doc <= measured.viewport + 1,
     label + ': page overflows viewport ' + JSON.stringify(measured));
   assert(Math.abs(measured.frame.width / measured.frame.height - 2 / 3) < 0.035,
-    label + ': NEwBOO 2:3 frame was lost: ' + JSON.stringify(measured));
-  assert(measured.border === 'dashed', label + ': NEwBOO dashed picker missing');
-  assert(measured.cards === 1, label + ': TOR must not expose fake cover slots');
-  assert(measured.title === 'Обложки книги', label + ': wrong reference heading');
+    label + ': BOOK-PROPERTIES-V1 2:3 frame was lost: ' + JSON.stringify(measured));
+  assert(measured.border === 'solid', label + ': BOOK-PROPERTIES-V1 cover frame missing');
+  assert(measured.cards === 1 && measured.fileCount === 1,
+    label + ': TOR must not expose fake cover slots');
+  assert(measured.title === 'Свойства книги' && measured.navigation === 7 &&
+    measured.active === 'Обложка', label + ': wrong property navigation');
+  assert(measured.controls.left >= measured.frame.right - 1 &&
+    measured.input.left >= measured.controls.left - 1 &&
+    measured.input.right <= measured.controls.right + 1 &&
+    measured.input.height >= 43.9 && measured.inputOpacity === '1',
+    label + ': preview and native chooser geometry ' + JSON.stringify(measured));
+  assert(measured.formAction === '/me/books/42/cover' && measured.formMethod === 'post' &&
+    measured.formEncoding === 'multipart/form-data' && measured.csrfCount === 1 &&
+    measured.resetCount === 1, label + ': upload/reset form contract changed');
 }
 (async () => {
   const browser = await chromium.launch({ headless: true });
@@ -92,10 +127,17 @@ async function checkLayout(page, label) {
           path: path.join(out, 'newboo-cover-fixture-' + key + '-selected.png'),
           fullPage: true,
         });
+        await page.locator('.book-covers-form button[type="reset"]').click();
+        assert(await page.locator('[data-cover-picker-image]').isHidden() &&
+          await page.locator('[data-cover-picker-placeholder]').isVisible() &&
+          await page.locator('[data-cover-picker-filename]').innerText() === 'Файл не выбран' &&
+          await page.locator('[data-cover-picker-input]').evaluate(input => input.files.length) === 0,
+          key + ': reset did not restore the empty cover state');
+        await checkLayout(page, key + '/reset');
         await ctx.close();
       }
     }
-    console.log('NEwBOO cover visual fixture PASS: 390/1440, light/dark, empty/selected');
+    console.log('BOOK-PROPERTIES-V1 cover visual fixture PASS: 390/1440, light/dark, empty/selected/reset');
   } finally {
     await browser.close();
   }
