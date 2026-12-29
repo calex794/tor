@@ -26,6 +26,7 @@ use tor_ingest::{
     },
 };
 
+use crate::auth::book_metadata_import::cover::{self, DownloadError};
 use crate::auth_cookies::{private_response, CookiePolicy};
 
 mod package_cover;
@@ -167,20 +168,14 @@ async fn upload_cover(
     {
         return deny(StatusCode::FORBIDDEN);
     }
+    let imported = rulate.is_some();
     let (mime, bytes) = match (source, rulate) {
         (Some(source), None) => source,
         (None, Some(url)) => {
-            match crate::auth::book_metadata_import::cover::download(
-                &state.accounts,
-                &state.authoring,
-                actor,
-                id,
-                &url,
-            )
-            .await
-            {
+            match cover::download(&state.accounts, &state.authoring, actor, id, &url).await {
                 Ok(source) => source,
-                Err(status) => return deny(status),
+                Err(DownloadError::Rejected(status)) => return deny(status),
+                Err(DownloadError::Remote(status)) => return cover::import_failure(id, status),
             }
         }
         _ => return deny(StatusCode::BAD_REQUEST),
@@ -188,10 +183,13 @@ async fn upload_cover(
     // The original NEwBOO validator rejects disguised, animated, oversized
     // and metadata-bearing images before the trusted S3 PUT.
     let check_bytes = bytes.clone();
-    if !matches!(
-        tokio::task::spawn_blocking(move || validate_cover_source(&check_bytes, mime)).await,
-        Ok(Ok(()))
-    ) {
+    let validated =
+        tokio::task::spawn_blocking(move || validate_cover_source(&check_bytes, mime)).await;
+    if !matches!(&validated, Ok(Ok(()))) {
+        if imported {
+            tracing::warn!(book_id = id, result = ?validated, "Rulate image failed native cover validation");
+            return cover::import_failure(id, StatusCode::UNSUPPORTED_MEDIA_TYPE);
+        }
         return deny(StatusCode::UNSUPPORTED_MEDIA_TYPE);
     }
     let Ok(source_bytes) = i64::try_from(bytes.len()) else {

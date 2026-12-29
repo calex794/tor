@@ -93,10 +93,7 @@ pub struct BookMetadataPreview {
     pub cover_url: Option<String>,
 }
 
-pub fn parse_rulate_card(
-    book: RulateBookRef,
-    page: &str,
-) -> Result<BookMetadataPreview, MetadataError> {
+fn matching_book(book: RulateBookRef, page: &str) -> Result<Value, MetadataError> {
     if page.len() > MAX_HTML_BYTES {
         return Err(MetadataError::TooLarge);
     }
@@ -122,9 +119,17 @@ pub fn parse_rulate_card(
         if matched.is_some() {
             return Err(MetadataError::AmbiguousCard);
         }
-        matched = Some(metadata(book, &value)?);
+        matched = Some(value);
     }
-    let mut preview = matched.ok_or(MetadataError::MissingCard)?;
+    matched.ok_or(MetadataError::MissingCard)
+}
+
+pub fn parse_rulate_card(
+    book: RulateBookRef,
+    page: &str,
+) -> Result<BookMetadataPreview, MetadataError> {
+    let value = matching_book(book, page)?;
+    let mut preview = metadata(book, &value)?;
     let fields = card::extract(page)?;
     preview.description = fields.description;
     if let Some(taxonomy) = fields.taxonomy {
@@ -134,6 +139,38 @@ pub fn parse_rulate_card(
         preview.html_taxonomy_available = true;
     }
     Ok(preview)
+}
+
+/// An explicit cover import needs a unique matching Book identity and a safe
+/// image reference, not a valid synopsis, title or complete taxonomy block.
+pub fn parse_rulate_cover(
+    book: RulateBookRef,
+    page: &str,
+) -> Result<Option<String>, MetadataError> {
+    let value = matching_book(book, page)?;
+    Ok(image_candidate(value.get("image")))
+}
+
+fn image_candidate(value: Option<&Value>) -> Option<String> {
+    let value = value?;
+    let value = match value {
+        Value::Array(values) if values.len() == 1 => &values[0],
+        _ => value,
+    };
+    let raw = match value {
+        Value::String(url) => url.as_str(),
+        Value::Object(object) => {
+            let url = object.get("url").and_then(Value::as_str);
+            let content = object.get("contentUrl").and_then(Value::as_str);
+            match (url, content) {
+                (Some(a), Some(b)) if a != b => return None,
+                (Some(url), _) | (_, Some(url)) => url,
+                _ => return None,
+            }
+        }
+        _ => return None,
+    };
+    cover(raw)
 }
 
 fn metadata(book: RulateBookRef, value: &Value) -> Result<BookMetadataPreview, MetadataError> {
@@ -164,7 +201,7 @@ fn metadata(book: RulateBookRef, value: &Value) -> Result<BookMetadataPreview, M
         tag_candidates: Vec::new(),
         fandom_candidates: Vec::new(),
         html_taxonomy_available: false,
-        cover_url: value.get("image").and_then(Value::as_str).and_then(cover),
+        cover_url: image_candidate(value.get("image")),
     })
 }
 
@@ -184,7 +221,14 @@ fn text(value: Option<&Value>, max: usize, multiline: bool) -> Option<String> {
 }
 
 fn cover(raw: &str) -> Option<String> {
-    let path = rulate_path(raw).ok()?;
+    if raw.len() > MAX_URL_BYTES {
+        return None;
+    }
+    let path = if raw.starts_with("/i/book/") {
+        raw
+    } else {
+        rulate_path(raw).ok()?
+    };
     let relative = path.strip_prefix("/i/book/")?;
     let mut parts = relative.split('/');
     let year = parts.next()?;
@@ -329,6 +373,62 @@ mod tests {
             parse_rulate_card(reference(), "<html>Login</html>"),
             Err(MetadataError::MissingCard)
         );
+    }
+
+    #[test]
+    fn cover_import_does_not_depend_on_description_title_or_taxonomy() {
+        let mut value = sample();
+        value["name"] = json!("x".repeat(201));
+        value["genre"] = json!(vec!["genre"; 129]);
+        assert_eq!(
+            parse_rulate_card(reference(), &document(&value)),
+            Err(MetadataError::InvalidCard)
+        );
+        assert_eq!(
+            parse_rulate_cover(reference(), &document(&value))
+                .unwrap()
+                .as_deref(),
+            Some("https://tl.rulate.ru/i/book/24/2/123.jpg")
+        );
+        value["url"] = json!("https://tl.rulate.ru/book/123457");
+        assert_eq!(
+            parse_rulate_cover(reference(), &document(&value)),
+            Err(MetadataError::InvalidCard)
+        );
+        let both = format!("{}{}", document(&sample()), document(&sample()));
+        assert_eq!(
+            parse_rulate_cover(reference(), &both),
+            Err(MetadataError::AmbiguousCard)
+        );
+    }
+
+    #[test]
+    fn cover_candidates_accept_only_one_safe_canonical_raster_reference() {
+        let mut value = sample();
+        let expected = "https://tl.rulate.ru/i/book/24/2/123.jpg";
+        for image in [
+            json!("/i/book/24/2/123.jpg"),
+            json!({"@type": "ImageObject", "contentUrl": expected}),
+            json!([expected]),
+        ] {
+            value["image"] = image;
+            assert_eq!(
+                parse_rulate_cover(reference(), &document(&value))
+                    .unwrap()
+                    .as_deref(),
+                Some(expected)
+            );
+        }
+        for image in [
+            json!({"url": expected, "contentUrl": "https://other.invalid/i/book/24/2/123.jpg"}),
+            json!([expected, "https://tl.rulate.ru/i/book/24/2/124.jpg"]),
+            json!({"url": "https://127.0.0.1/i/book/24/2/123.jpg"}),
+            json!("/i/book/24/2/123.jpg?next=https://example.invalid"),
+            json!("/i/book/24/2/../123.jpg"),
+        ] {
+            value["image"] = image;
+            assert_eq!(parse_rulate_cover(reference(), &document(&value)), Ok(None));
+        }
     }
 
     #[test]

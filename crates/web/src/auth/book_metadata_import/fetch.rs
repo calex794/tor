@@ -5,7 +5,7 @@ use reqwest::{header, redirect, Client};
 use std::net::{Ipv4Addr, SocketAddr};
 use std::time::Duration;
 use tokio::sync::SemaphorePermit;
-use tor_ingest::services::book_metadata::{parse_rulate_card, RulateBookRef, MAX_HTML_BYTES};
+use tor_ingest::services::book_metadata::{parse_rulate_cover, RulateBookRef, MAX_HTML_BYTES};
 use tor_ingest::services::image_pipeline::MAX_SOURCE_BYTES;
 
 const HOST: &str = "tl.rulate.ru";
@@ -20,20 +20,33 @@ pub(super) async fn load_cover(
     book: RulateBookRef,
     permit: SemaphorePermit<'static>,
 ) -> Result<(&'static str, Vec<u8>), StatusCode> {
-    let client = client().await?;
-    let page = load_card(&client, book).await?;
+    let client = client().await.inspect_err(|status| {
+        tracing::warn!(book_url = %book.canonical_url(), %status, "Rulate cover connection setup failed");
+    })?;
+    let page = load_card(&client, book).await.inspect_err(|status| {
+        tracing::warn!(book_url = %book.canonical_url(), %status, "Rulate cover book page fetch failed");
+    })?;
     // The permit remains held even when a disconnected browser drops the
     // request during blocking parse. Reuse the same pinned client for the image.
     let (result, _permit) =
-        tokio::task::spawn_blocking(move || (parse_rulate_card(book, &page), permit))
+        tokio::task::spawn_blocking(move || (parse_rulate_cover(book, &page), permit))
             .await
             .map_err(|_| UPSTREAM)?;
     let url = result
-        .map_err(|_| UPSTREAM)?
-        .cover_url
-        .ok_or(StatusCode::NOT_FOUND)?;
+        .map_err(|error| {
+            tracing::warn!(book_url = %book.canonical_url(), ?error, "Rulate cover identity parse failed");
+            UPSTREAM
+        })?
+        .ok_or_else(|| {
+            tracing::warn!(book_url = %book.canonical_url(), "Rulate has no supported cover reference");
+            StatusCode::NOT_FOUND
+        })?;
     // The only URL source is the adapter's validated canonical /i/book/ path.
-    request(&client, &url, Kind::Cover).await
+    request(&client, &url, Kind::Cover)
+        .await
+        .inspect_err(|status| {
+            tracing::warn!(book_url = %book.canonical_url(), %status, "Rulate cover image fetch failed");
+        })
 }
 
 async fn client() -> Result<Client, StatusCode> {
@@ -64,7 +77,7 @@ async fn load_card(client: &Client, book: RulateBookRef) -> Result<String, Statu
     String::from_utf8(bytes).map_err(|_| UPSTREAM)
 }
 
-#[derive(Clone, Copy)]
+#[derive(Debug, Clone, Copy)]
 enum Kind {
     Html,
     Cover,
@@ -108,7 +121,18 @@ async fn request(
         .header(header::ACCEPT_ENCODING, "identity")
         .send()
         .await
-        .map_err(|_| UPSTREAM)?;
+        .map_err(|error| {
+            tracing::warn!(
+                ?kind,
+                connect = error.is_connect(),
+                timeout = error.is_timeout(),
+                "Rulate HTTP request failed"
+            );
+            UPSTREAM
+        })?;
+    if response.status() != StatusCode::OK {
+        tracing::warn!(?kind, upstream_status = %response.status(), "Rulate upstream HTTP response");
+    }
     if response.status() == StatusCode::NOT_FOUND {
         return Err(StatusCode::NOT_FOUND);
     }

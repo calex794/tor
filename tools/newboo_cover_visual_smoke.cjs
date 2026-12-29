@@ -64,6 +64,8 @@ async function checkLayout(page, label) {
       fileCount: form.querySelectorAll('input[type="file"]').length,
       csrfCount: form.querySelectorAll('input[type="hidden"][name="csrf_token"]').length,
       resetCount: form.querySelectorAll('button[type="reset"]').length,
+      nativeFrame: frame instanceof HTMLLabelElement && frame.control === input,
+      frameCursor: css.cursor,
     };
   });
   assert(measured.doc <= measured.viewport + 1,
@@ -71,6 +73,8 @@ async function checkLayout(page, label) {
   assert(Math.abs(measured.frame.width / measured.frame.height - 2 / 3) < 0.035,
     label + ': BOOK-PROPERTIES-V1 2:3 frame was lost: ' + JSON.stringify(measured));
   assert(measured.border === 'solid', label + ': BOOK-PROPERTIES-V1 cover frame missing');
+  assert(measured.nativeFrame && measured.frameCursor === 'pointer',
+    label + ': cover frame must activate the native file chooser');
   assert(measured.cards === 1 && measured.fileCount === 1,
     label + ': TOR must not expose fake cover slots');
   assert(measured.title === 'Свойства книги' && measured.navigation === 7 &&
@@ -109,7 +113,12 @@ async function checkLayout(page, label) {
           path: path.join(out, 'newboo-cover-fixture-' + key + '-empty.png'),
           fullPage: true,
         });
-        await page.locator('[data-cover-picker-input]').setInputFiles({
+        const [chooser] = await Promise.all([
+          page.waitForEvent('filechooser'),
+          page.locator('label.book-cover-picker__frame').click(),
+        ]);
+        assert(!chooser.isMultiple(), key + ': expected one native cover input');
+        await chooser.setFiles({
           name: 'ci-cover.png',
           mimeType: 'image/png',
           buffer: Buffer.from(
@@ -128,6 +137,16 @@ async function checkLayout(page, label) {
           path: path.join(out, 'newboo-cover-fixture-' + key + '-selected.png'),
           fullPage: true,
         });
+        const [replacement] = await Promise.all([
+          page.waitForEvent('filechooser'),
+          page.locator('label.book-cover-picker__frame img').click(),
+        ]);
+        await replacement.setFiles({
+          name: 'ci-replacement.png', mimeType: 'image/png',
+          buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9SGOHUgAAAAASUVORK5CYII=', 'base64'),
+        });
+        assert(await page.locator('[data-cover-picker-filename]').innerText() === 'ci-replacement.png',
+          key + ': selected image must open the same native chooser');
         await page.locator('.book-covers-form button[type="reset"]').click();
         assert(await page.locator('[data-cover-picker-image]').isHidden() &&
           await page.locator('[data-cover-picker-placeholder]').isVisible() &&

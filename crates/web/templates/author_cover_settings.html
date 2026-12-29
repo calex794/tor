@@ -31,18 +31,20 @@
               <p>Оформление книги без изменения её содержания.</p>
             </div>
             <div class="book-cover-picker bp-cover-grid" data-cover-picker>
-              <div class="book-cover-picker__frame">
+              <label class="book-cover-picker__frame" for="cover-file" title="Выбрать обложку">
                 <!--COVER_IMAGE-->
                 <span class="book-cover-picker__placeholder" data-cover-picker-placeholder <!--PLACEHOLDER_HIDDEN-->>
-                  Нет обложки
+                  <span class="book-cover-picker__plus" aria-hidden="true">+</span>
+                  <span>Добавить обложку</span>
                 </span>
-              </div>
+                <span class="owner-cover-action__icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M4 20h4L20 8l-4-4L4 16v4zM14 6l4 4"/></svg></span>
+              </label>
               <div class="bp-cover-info">
                 <p class="bp-cover-current"><!--CURRENT_COVER_STATE--></p>
                 <p class="book-covers-status" role="status" aria-live="polite"><!--COVER_STATUS--></p>
-                <label class="bp-cover-field" for="cover-file">Новая обложка</label>
+                <label class="bp-cover-field" id="cover-file-label" for="cover-file">Новая обложка</label>
                 <input class="book-cover-picker__input ui-input" type="file" id="cover-file"
-                       name="cover" accept="image/jpeg,image/png,image/webp" data-cover-picker-input required>
+                       name="cover" aria-labelledby="cover-file-label" accept="image/jpeg,image/png,image/webp" data-cover-picker-input required>
                 <small class="bp-cover-help">JPG, PNG или WebP · до 8 МиБ. Ctrl+V / ⌘V.</small>
                 <small class="bp-cover-help" data-cover-picker-filename aria-live="polite"><!--FILE_LABEL--></small>
                 <span class="book-cover-picker__error" role="alert" data-cover-picker-error></span>

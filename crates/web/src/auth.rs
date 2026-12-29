@@ -5,7 +5,7 @@ use crate::{
     password_jobs::PasswordJobs,
 };
 use axum::{
-    extract::{DefaultBodyLimit, Form, Path, State},
+    extract::{DefaultBodyLimit, Form, Path, Query, State},
     http::{HeaderMap, HeaderValue, StatusCode},
     response::{Redirect, Response},
     routing::{get, post},
@@ -492,6 +492,7 @@ async fn create_book(
 async fn cover_settings(
     State(state): State<AuthState>,
     Path(id): Path<i64>,
+    Query(q): Query<book_metadata_import::cover::ImportFeedback>,
     headers: HeaderMap,
 ) -> Response {
     if !state.cover_upload_enabled {
@@ -518,7 +519,7 @@ async fn cover_settings(
     };
     let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
     let page = author_chapter_pages::cover_settings(&book, &csrf, latest.as_deref(), current);
-    let page = book_metadata_import::cover::settings(page, &state, (actor, id), &csrf).await;
+    let page = book_metadata_import::cover::settings(page, &state, (actor, id, q), &csrf).await;
     let mut response = private_response(page, &cookies);
     response.headers_mut().insert(
         "content-security-policy",
