@@ -113,6 +113,10 @@ const personalMatrices = new Map([
 const requiredLayouts = new Map([
   ['private-reader-fixture /personal-books/{id}/chapters/{chapter_id}', 'chapter'],
   ['existing-author /me/books/{id}/recommendations', 'recommendations'],
+  ['existing-author /me/books/{id}/settings/titles', 'book-titles'],
+  ['existing-author /me/books/{id}/preview', 'mail-preview'],
+  ['existing-author /me/layers/{layer_id}/sales', 'layer-sales'],
+  ['existing-reader /me/stats/continuations', 'continuations'],
   ['existing-author /books/{id}/stats', 'stats'],
   ['existing-author /me/teams/{id}/analytics', 'analytics'],
   ['existing-admin /odmen/system-mail', 'system-mail'],
@@ -249,7 +253,46 @@ async function checkLayout(page, kind, layout, width) {
       return [style.whiteSpace, style.overflowWrap];
     });
     assert.deepEqual(wrap, ['pre-wrap', 'anywhere']);
+  } else if (kind === 'book-titles') {
+    const panel = page.locator('main .author-editor__panel');
+    assert.match(await panel.locator('.author-editor__hint').innerText(), /независимо от языка перевода/);
+    const form = panel.locator('form[method="post"][action$="/settings/titles"]');
+    for (const field of ['title','original_title','alt_title_1','alt_title_2','alt_title_3',
+      'csrf_token','expected_revision']) {
+      assert.equal(await form.locator('input[name="' + field + '"]').count(), 1);
+    }
+    const back = page.getByRole('link', {name:'Свойства книги', exact:true});
+    assert.equal(await back.getAttribute('href'), new URL(page.url()).pathname.replace(/\/titles$/, ''));
+  } else if (kind === 'mail-preview') {
+    const card = page.locator('main .mail-book-preview');
+    assert.equal(await card.locator('h1.ui-page-header__title').count(), 1);
+    assert.equal(await card.locator('a.ui-button[href="/mail"]').count(), 1);
+    assert.equal(await page.locator('main form, main a[href*="/chapters/"]').count(), 0);
+  } else if (kind === 'illustrated') {
+    const form = page.locator('main form[action$="/chapters/illustrated"]');
+    assert.equal(await form.getAttribute('enctype'), 'multipart/form-data');
+    assert.equal(await form.locator('input').first().getAttribute('name'), 'csrf_token');
+    assert.equal(await form.locator('input[name="command_key"]').count(), 1);
+    assert.equal(await form.locator('textarea[name="body"]').getAttribute('maxlength'), '49500');
+    assert.equal(await form.locator('input[type="file"][name="illustration"][required]').count(), 1);
+    assert.ok(await form.locator('button[type="submit"].ui-button').isVisible());
+  } else if (kind === 'layer-sales') {
+    assert.equal(await page.locator('main .ui-page-header--stackable a[href$="/books"]').count(), 1);
+    assert.ok(await page.locator('main .ui-empty-state, main .package-sale__book').count() > 0);
+  } else if (kind === 'continuations') {
+    const report = page.locator('main .account-main.flow-reading-report');
+    assert.equal(await report.locator('[data-metric]').count(), 4);
+    if (await report.locator('table').count()) {
+      const region = report.locator('.admin-table-scroll[role="region"][tabindex="0"]');
+      assert.equal(await region.locator('th[scope="col"]').count(), 5);
+      assert.ok(await region.locator('tbody tr').count() > 0);
+      assert.equal(await region.evaluate(node => getComputedStyle(node).overflowX), 'auto');
+    } else {
+      assert.equal(await report.locator('.ui-empty-state').count(), 1);
+      assert.equal(await report.locator('thead, .admin-table-scroll').count(), 0);
+    }
   } else if (kind === 'recommendations') {
+    assert.equal(await page.locator('main .author-editor__panel form[action$="/recommendations"]').count(), 1);
     const controls = page.locator('#rec-audience, #rec-related');
     assert.equal(await controls.count(), 2);
     for (const control of await controls.all()) {
@@ -326,7 +369,7 @@ async function checkLayout(page, kind, layout, width) {
 let reportReady = Promise.resolve();
 function navigateForLayout(page, url, kind) {
   const open = () => page.goto(url, {waitUntil:'load',timeout:4000});
-  if (kind !== 'stats' && kind !== 'analytics') return open();
+  if (!['stats', 'analytics', 'continuations'].includes(kind)) return open();
   const response = reportReady.then(open);
   reportReady = response.then(() => undefined, () => undefined);
   return response;
@@ -367,7 +410,11 @@ module.exports = async function captureAudit(context, base, out, name, width, he
     await page.setViewportSize({width,height});
     await page.emulateMedia({colorScheme:'light'});
     for (const [id, route] of targets) {
-      const required = requiredLayouts.get(fixture + ' ' + id);
+      // The unconfigured reader server deliberately has no paid author routes.
+      // S048 supplies this exact screen on the isolated paid server.
+      const paidEditor = fixture === 'existing-author' && out === process.env.TOR_PAID_READER_SHOTS &&
+        id === '/me/books/{id}/chapters/illustrated';
+      const required = paidEditor ? 'illustrated' : requiredLayouts.get(fixture + ' ' + id);
       const personal = fixture === 'private-reader-fixture' && personalMatrices.get(id);
       const record = {screen_id:'GET ' + id, width, height,
         fixture, preferred_theme:'light'};
@@ -430,6 +477,9 @@ module.exports = async function captureAudit(context, base, out, name, width, he
                 }
               }
               if (personal==='read-chapter') {
+                await require('./enot_stackable_header.cjs').assertStackableHeader(
+                  page, '.tor-personal-reader article', label);
+                assert.equal(await page.locator('.tor-personal-reader .ui-page-header__actions a').count(), 2);
                 const wrap=await page.locator('pre.reader-piece__text').evaluate(node=>{
                   const css=getComputedStyle(node);
                   return [css.whiteSpace,css.overflowWrap];

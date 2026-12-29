@@ -268,7 +268,7 @@ async fn invite(
         "author-workspace team-workspace",
         &content,
     );
-    crate::header_nav::with_verified_post_header(|| page("Приглашение", &workspace, &[]))
+    crate::header_nav::with_verified_header(|| page("Приглашение", &workspace, &[]))
 }
 
 async fn invite_page(

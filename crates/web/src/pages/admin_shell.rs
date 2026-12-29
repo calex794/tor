@@ -313,12 +313,22 @@ pub(crate) fn audience_layout(
     description: &str,
     content: &str,
 ) -> axum::response::Html<String> {
-    super::layout(title, description, &render("/odmen/audience", content))
+    crate::header_nav::with_verified_header(|| {
+        super::layout(title, description, &render("/odmen/audience", content))
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn authorized_report_outside_the_navigation_layer_has_a_member_header() {
+        let report = audience_layout("Показы", "Отчёт", "<h1>Показы</h1>").0;
+        assert!(report.contains("site-account-menu__trigger"));
+        assert!(!report.contains(r#"href="/login""#));
+        assert!(!report.contains("csrf_token"));
+    }
 
     #[test]
     fn release_version_shows_short_and_full_sha_or_explicit_unknown() {

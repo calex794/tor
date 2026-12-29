@@ -336,9 +336,12 @@ async fn with_visitor(
     response
 }
 
-/// Use only while rendering a successful POST after the handler has verified
-/// its actor. No session lookup, role hints, account identity or new CSRF.
-pub(crate) fn with_verified_post_header<T>(render: impl FnOnce() -> T) -> T {
+/// Only after handler authorization. Keep an existing session-aware header,
+/// otherwise use a neutral menu just for this render (no roles or new CSRF).
+pub(crate) fn with_verified_header<T>(render: impl FnOnce() -> T) -> T {
+    if VISITOR.try_with(|v| v.authenticated).unwrap_or(false) {
+        return render();
+    }
     let visitor = Visitor {
         authenticated: true,
         ..Visitor::default()

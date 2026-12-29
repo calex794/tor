@@ -19,16 +19,26 @@ fn marker_replacement_matches_string_replace() {
 }
 
 #[test]
-fn verified_post_header_is_neutral_and_limited_to_the_success_page() {
+fn verified_header_is_neutral_and_limited_to_the_success_page() {
     let template = include_str!("../../templates/layout.html");
     let guest = render(template.to_owned());
     assert!(guest.contains(r#"href="/login">Войти</a>"#));
-    let receipt = with_verified_post_header(|| render(template.to_owned()));
+    let receipt = with_verified_header(|| render(template.to_owned()));
     assert!(receipt.contains(r#"href="/me">Кабинет</a>"#));
     assert!(!receipt.contains("csrf_token"));
     for forbidden in ["/login", "/logout", "/me/books/new", "/odmen"] {
         assert!(!receipt.contains(forbidden), "{forbidden}");
     }
+    let current = Visitor {
+        authenticated: true,
+        display_name: Some("Читатель".to_owned()),
+        ..Visitor::default()
+    };
+    VISITOR.sync_scope(current, || {
+        let before = render(template.to_owned());
+        assert!(before.contains("Читатель"));
+        assert_eq!(with_verified_header(|| render(template.to_owned())), before);
+    });
     assert_eq!(render(template.to_owned()), guest);
 }
 

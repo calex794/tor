@@ -148,16 +148,14 @@ fn render(
     );
     if !sitewide {
         body.push_str(&pages::account_navigation("/me/stats/continuations", csrf));
-        body.push_str("<div class=\"account-main\">");
+        body.push_str(r#"<div class="account-main flow-reading-report">"#);
     }
     body.push_str(if sitewide {
         "<h1>Продолжения</h1><p class=\"admin-report-back\"><a href=\"/odmen/audience\">← К сводке аудитории</a></p>"
     } else {
-        "<p class=\"eyebrow\">Кабинет владельца</p><h1>Статистика — Продолжения</h1>\
-         <nav aria-label=\"Вкладки статистики\">\
-         <a href=\"/me/books\">Мои книги</a> · \
-         <a href=\"/me/stats/continuations\" aria-current=\"page\">Продолжения</a>\
-         </nav>"
+        r#"<header class="ui-page-header ui-page-header--stackable">
+         <div class="ui-page-header__content"><h1 class="ui-page-header__title">Статистика — Продолжения</h1></div>
+         <a class="ui-button ui-button--ghost" href="/me/books">Мои книги</a></header>"#
     });
     let _ = write!(
         body,
@@ -170,13 +168,41 @@ fn render(
         report.total_waiting, report.waiting_books, report.new_seven_days,
         report.historical, report.total_books,
     );
-    if sitewide {
-        body.push_str(r#"<div class="admin-table-scroll" tabindex="0" role="region" aria-label="Статистика продолжений">"#);
-    }
-    if sitewide {
-        body.push_str(r#"<table class="admin-table--continuations"><thead><tr><th scope="col">Книга</th><th scope="col">Владелец</th>"#);
+    if report.books.is_empty() {
+        body.push_str(r#"<div class="ui-empty-state admin-report-empty"><p class="ui-empty-state__title">На этой странице пока нет книг</p><p class="ui-empty-state__text">Здесь появится статистика запросов на продолжение по каждой книге.</p></div>"#);
     } else {
-        body.push_str(r#"<table><thead><tr><th scope="col">Книга</th>"#);
+        append_books(&mut body, report, sitewide);
+    }
+    if let Some((waiting, book)) = report.next_after {
+        let _ = write!(
+            body,
+            "<p class=\"admin-report-pagination\"><a href=\"{base}?after_waiting={waiting}&amp;after_book={book}\">Следующие книги</a></p>"
+        );
+    }
+    body.push_str("<details class=\"book-section-card admin-report-disclosure\"><summary>Как считаются запросы</summary>\
+         <p>«Ждут» — подтверждённые запросы после последней доступной главы. \
+         После выхода новой главы текущий счётчик начинается заново, история сохраняется. \
+         Повторное нажатие одного читателя на одной главе не увеличивает число.</p></details>");
+    body.push_str(if sitewide {
+        "</div></section>"
+    } else {
+        "</div></div></section>"
+    });
+    if sitewide {
+        body = pages::admin_shell::render("/odmen/audience", &body);
+    }
+    pages::private_account_layout(
+        "Продолжения — статистика",
+        "Подтверждённые запросы читателей.",
+        &body,
+    )
+}
+
+fn append_books(body: &mut String, report: &ContinuationStatsReport, sitewide: bool) {
+    body.push_str(r#"<div class="admin-table-scroll" tabindex="0" role="region" aria-label="Статистика продолжений">"#);
+    body.push_str(r#"<table class="admin-table--continuations"><thead><tr><th scope="col">Книга</th>"#);
+    if sitewide {
+        body.push_str(r#"<th scope="col">Владелец</th>"#);
     }
     body.push_str(
         "<th scope=\"col\">Последняя глава</th><th scope=\"col\">Ждут</th><th scope=\"col\">Новые за 7 дней</th>\
@@ -202,36 +228,7 @@ fn render(
             book.waiting, book.new_seven_days, book.historical
         );
     }
-    body.push_str("</tbody></table>");
-    if sitewide {
-        body.push_str("</div>");
-    }
-    if report.books.is_empty() {
-        body.push_str(r#"<p class="admin-report-empty">В выбранной области пока нет книг или запросов на этой странице.</p>"#);
-    }
-    if let Some((waiting, book)) = report.next_after {
-        let _ = write!(
-            body,
-            "<p class=\"admin-report-pagination\"><a href=\"{base}?after_waiting={waiting}&amp;after_book={book}\">Следующие книги</a></p>"
-        );
-    }
-    body.push_str("<details class=\"book-section-card admin-report-disclosure\"><summary>Как считаются запросы</summary>\
-         <p>«Ждут» — подтверждённые запросы после последней доступной главы. \
-         После выхода новой главы текущий счётчик начинается заново, история сохраняется. \
-         Повторное нажатие одного читателя на одной главе не увеличивает число.</p></details>");
-    body.push_str(if sitewide {
-        "</div></section>"
-    } else {
-        "</div></div></section>"
-    });
-    if sitewide {
-        body = pages::admin_shell::render("/odmen/audience", &body);
-    }
-    pages::private_account_layout(
-        "Продолжения — статистика",
-        "Подтверждённые запросы читателей.",
-        &body,
-    )
+    body.push_str("</tbody></table></div>");
 }
 
 #[cfg(test)]
@@ -285,9 +282,22 @@ mod tests {
         };
         let html = render(&report, "csrf", true).0;
         assert!(html.contains("admin-shell__nav"));
-        assert!(!render(&report, "csrf", false)
-            .0
-            .contains("admin-shell__nav"));
+        let owner = render(&report, "csrf", false).0;
+        assert!(!owner.contains("admin-shell__nav"));
+        assert!(!owner.contains("&lt;script&gt;owner"));
+        assert!(owner.contains("admin-table-scroll"));
+        assert!(owner.contains(r#"href="/me/books/3""#));
+        assert_eq!(owner.matches(r#"<th scope="col">"#).count(), 5);
+        assert_eq!(html.matches(r#"<th scope="col">"#).count(), 6);
+        let mut empty = report;
+        empty.books.clear();
+        for sitewide in [true, false] {
+            let page = render(&empty, "csrf", sitewide).0;
+            assert!(page.contains("ui-empty-state"));
+            assert!(page.contains("data-metric="));
+            assert!(!page.contains("<table"));
+            assert!(!page.contains("admin-table-scroll"));
+        }
         assert!(html.contains("data-metric=\"waiting\">4"));
         assert!(html.contains("Продолжения"));
         assert!(html.contains("&lt;script&gt;bad()&lt;/script&gt;"));

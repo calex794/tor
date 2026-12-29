@@ -23,9 +23,11 @@ module.exports=async function packageAudit(context,base,out,name,width,height){
       ['/me/layers/{layer_id}/books',target],
       ['/me/layers/{layer_id}/sales',target.replace(/\/books$/,'/sales')],
     ],'existing-author');
+    return;
   }catch(error){
     for(const id of ['/me/layers/{layer_id}/books','/me/layers/{layer_id}/sales'])
       console.log('ENOT_UI_CAPTURE '+JSON.stringify({screen_id:'GET '+id,width,
         fixture:'existing-author',result:'fixture_error',error_type:error.name}));
   }finally{await page.close();}
+  throw new Error('Required package fixture or sales layout failed');
 };

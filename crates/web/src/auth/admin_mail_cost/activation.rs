@@ -217,7 +217,7 @@ pub(super) async fn review(
         return deny(StatusCode::CONFLICT);
     };
     let content = pages::admin_shell::render("/odmen/system-mail", &body);
-    let page = crate::header_nav::with_verified_post_header(|| {
+    let page = crate::header_nav::with_verified_header(|| {
         pages::layout("Активация почты", "Подтверждение параметров", &content)
     });
     private_response(page, &[])
@@ -403,7 +403,7 @@ fn test_result(result: OperatorTestResult) -> Response {
          <p><a href=\"/odmen/system-mail\">Вернуться к системной почте</a></p></section>"
     );
     let content = pages::admin_shell::render("/odmen/system-mail", &body);
-    let page = crate::header_nav::with_verified_post_header(|| {
+    let page = crate::header_nav::with_verified_header(|| {
         pages::layout("Тестовое письмо", "Результат попытки", &content)
     });
     private_response(page, &[])

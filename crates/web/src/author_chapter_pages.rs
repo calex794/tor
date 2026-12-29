@@ -278,29 +278,29 @@ pub fn new_chapter_with_price(
 /// chapter. Browser never sees S3 keys; server freezes its asset ID with B text.
 pub fn illustrated_chapter(book_id: i64, csrf: &str, command_key: &str) -> Html<String> {
     let content = format!(
-        r#"<div class="auth-card author-chapter-card">
-          <p class="eyebrow">Кабинет автора · книга №{book_id}</p>
-          <h1>Платная глава с иллюстрацией</h1>
-          <p>Одно изображение появится в конце главы. После публикации менять его нельзя: новая редакция создаётся отдельно.</p>
-          <form class="auth-form author-form" action="/me/books/{book_id}/chapters/illustrated" method="post" enctype="multipart/form-data" autocomplete="off">
+        r#"<header class="ui-page-header ui-page-header--stackable">
+          <div class="ui-page-header__content"><h1 class="ui-page-header__title">Платная глава с иллюстрацией</h1>
+          <p class="ui-page-header__text">Книга №{book_id} · Изображение появится в конце главы. После публикации заменить его можно только в новой редакции.</p></div>
+          <a class="ui-button ui-button--ghost" href="/me/books/{book_id}/chapters/new">Вернуться к обычной форме</a></header>
+          <form class="author-editor__panel author-editor__fields" action="/me/books/{book_id}/chapters/illustrated" method="post" enctype="multipart/form-data" autocomplete="off">
             <input type="hidden" name="csrf_token" value="{}">
             <input type="hidden" name="command_key" value="{}">
-            <label for="illustrated-number">Номер главы</label>
-            <input id="illustrated-number" name="number" type="number" min="1" max="1000000" value="1" required>
-            <label for="illustrated-title">Название</label>
-            <input id="illustrated-title" name="title" type="text" maxlength="200" required>
-            <label for="illustrated-price">Цена (PC)</label>
-            <input id="illustrated-price" name="price_pc" type="text" inputmode="decimal" pattern="[0-9]+([.,][0-9]{{1,2}})?" maxlength="20" value="1" required>
-            <label for="illustrated-body">Текст главы (Markdown, до 50 000 символов)</label>
-            <textarea id="illustrated-body" name="body" rows="14" maxlength="49500" required></textarea>
-            <label for="illustrated-file">Иллюстрация PNG, JPEG или WebP (до 8 МиБ)</label>
-            <input id="illustrated-file" type="file" name="illustration"
+            <div class="author-editor__field"><label for="illustrated-number">Номер главы</label>
+            <input class="ui-input" id="illustrated-number" name="number" type="number" min="1" max="1000000" value="1" required>
+            </div><div class="author-editor__field"><label for="illustrated-title">Название</label>
+            <input class="ui-input" id="illustrated-title" name="title" type="text" maxlength="200" required>
+            </div><div class="author-editor__field"><label for="illustrated-price">Цена (PC)</label>
+            <input class="ui-input" id="illustrated-price" name="price_pc" type="text" inputmode="decimal" pattern="[0-9]+([.,][0-9]{{1,2}})?" maxlength="20" value="1" required>
+            </div><div class="author-editor__field is-wide"><label for="illustrated-body">Текст главы (Markdown, до 49 500 символов)</label>
+            <textarea class="ui-textarea author-editor__body" id="illustrated-body" name="body" rows="14" maxlength="49500" required></textarea>
+            </div><div class="author-editor__field is-wide"><label for="illustrated-file">Иллюстрация PNG, JPEG или WebP (до 8 МиБ)</label>
+            <input class="ui-input" id="illustrated-file" type="file" name="illustration"
                    accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp" required>
             <p class="account-profile__hint">Изображение проверяется и шифруется отдельно. При потере ответа повторите отправку без изменения файла и текста.</p>
-            <button class="button" type="submit">Сохранить платную главу с иллюстрацией</button>
-          </form>
-          <p class="auth-card__footer"><a href="/me/books/{book_id}/chapters/new">Вернуться к обычной форме</a></p>
-        </div>"#,
+            </div><div class="author-editor__field is-wide"><div class="ui-form-actions">
+            <button class="ui-button ui-button--primary" type="submit">Сохранить платную главу с иллюстрацией</button>
+            </div></div>
+          </form>"#,
         escape_html(csrf),
         escape_html(command_key),
     );

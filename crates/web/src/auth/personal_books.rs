@@ -225,9 +225,9 @@ fn book_details(book: &PersonalBook, chapters: &[PersonalChapterSummary]) -> Str
 fn chapter_detail(chapter: &PersonalChapter) -> String {
     format!(
         r#"<section class="section tor-public-surface tor-personal tor-personal-reader"><div class="container reader-width">
-        <header class="ui-page-header"><div class="ui-page-header__content">
-        <p class="tor-public-kicker">Личная глава</p><h1 class="ui-page-header__title">{}</h1></div>
-        <div class="ui-form-actions"><a class="ui-button ui-button--ghost" href="/personal-books/{}/chapters/{}/edit">Редактировать главу</a>
+        <header class="ui-page-header ui-page-header--stackable"><div class="ui-page-header__content">
+        <p class="ui-page-header__kicker">Личная глава</p><h1 class="ui-page-header__title">{}</h1></div>
+        <div class="ui-page-header__actions"><a class="ui-button ui-button--ghost" href="/personal-books/{}/chapters/{}/edit">Редактировать главу</a>
         <a class="ui-button ui-button--ghost" href="/personal-books/{}">Оглавление</a></div></header>
         <article class="tor-public-panel"><pre class="reader-piece__text">{}</pre></article></div></section>"#,
         escape_html(&chapter.title),

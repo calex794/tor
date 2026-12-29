@@ -111,8 +111,9 @@
 .admin-table-scroll .admin-table--flow th[scope="row"] { min-width:11em; }
 .flow-reading-report { overflow-wrap:anywhere; }
 .flow-reading-report nav { display:flex; flex-wrap:wrap; gap:var(--tor-space-2); }
-.admin-shell .admin-table--continuations { min-width:38rem; }
-.admin-shell .admin-table--continuations thead th { overflow-wrap:normal; }
+:is(.admin-shell,.flow-reading-report) .admin-table--continuations { min-width:38rem; }
+:is(.admin-shell,.flow-reading-report) .admin-table--continuations thead th { overflow-wrap:normal; }
+.flow-reading-report .admin-table--continuations tr > :nth-child(n+2) { text-align:end; }
 .admin-shell .admin-table--users { min-width:27rem; }
 .admin-shell .admin-table--continuations tr > :nth-child(n+3),
 .admin-shell .admin-table--users tr > :last-child { text-align:end; }
