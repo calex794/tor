@@ -343,7 +343,7 @@ http {{
                 logged += 1
                 denied.append(("GET", uri))
                 assert status == 404 and len(upstream.calls) == before
-                assert (b'class="edge-error-card"' in body) == branded
+                assert (b'class="panel edge-error-card"' in body) == branded
                 if branded:
                     assert "text/html" in headers["content-type"]
                     assert b"noindex,nofollow" in body

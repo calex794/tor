@@ -57,7 +57,10 @@ fn non_document(request: &Request) -> bool {
                 .strip_prefix(*prefix)
                 .is_some_and(|rest| rest.starts_with('/'))
     }) || matches!(path, "/healthz" | "/readyz" | "/metrics")
-        || path.rsplit('/').next().is_some_and(|name| name.contains('.'))
+        || path
+            .rsplit('/')
+            .next()
+            .is_some_and(|name| name.contains('.'))
     {
         return true;
     }
@@ -151,7 +154,10 @@ fn copy(status: StatusCode, path: &str) -> (&'static str, &'static str) {
             "Действие недоступно",
             "Откройте нужную страницу и воспользуйтесь её элементами управления.",
         ),
-        408 => ("Время ожидания истекло", "Попробуйте открыть страницу позже."),
+        408 => (
+            "Время ожидания истекло",
+            "Попробуйте открыть страницу позже.",
+        ),
         409 => (
             "Данные изменились",
             "Обновите страницу с формой и проверьте актуальные данные перед повтором.",
@@ -278,7 +284,10 @@ pub(crate) async fn render_errors(request: Request, next: Next) -> Response {
         HeaderValue::from_str(&size.to_string()).expect("numeric HTML length"),
     );
     headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-    headers.insert("x-robots-tag", HeaderValue::from_static("noindex, nofollow"));
+    headers.insert(
+        "x-robots-tag",
+        HeaderValue::from_static("noindex, nofollow"),
+    );
     headers.append(
         header::VARY,
         HeaderValue::from_static("Accept, Sec-Fetch-Dest, Sec-Fetch-Mode, Cookie"),
@@ -298,7 +307,7 @@ mod tests {
     use tower::ServiceExt;
 
     fn browser(path: &str) -> Request {
-        Request::builder()
+        axum::http::Request::builder()
             .uri(path)
             .header(header::ACCEPT, "text/html,application/xhtml+xml")
             .header("sec-fetch-dest", "document")
@@ -359,9 +368,7 @@ mod tests {
                 .route("/support/messages", get(|| async { StatusCode::FORBIDDEN }))
                 .route(
                     "/special",
-                    get(|| async {
-                        (StatusCode::CONFLICT, axum::response::Html("existing form"))
-                    }),
+                    get(|| async { (StatusCode::CONFLICT, axum::response::Html("existing form")) }),
                 )
                 .route(
                     "/typed",
@@ -392,7 +399,9 @@ mod tests {
             ("x-tor-auth-dialog", "1"),
         ] {
             let mut request = browser("/missing");
-            request.headers_mut().insert(name, HeaderValue::from_static(value));
+            request
+                .headers_mut()
+                .insert(name, HeaderValue::from_static(value));
             let response = app.clone().oneshot(request).await.unwrap();
             assert!(html(response).await.is_empty());
         }

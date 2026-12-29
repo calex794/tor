@@ -172,7 +172,7 @@ http {{
                 assert status == 502 and "text/html" in headers["content-type"]
                 assert headers["cache-control"] == "no-store"
                 assert headers["x-robots-tag"] == "noindex, nofollow"
-                assert b'class="edge-error-card"' in body and b">502</p>" in body
+                assert b'class="panel edge-error-card"' in body and b">502</p>" in body
                 assert b'id="board"' not in body
             for url in ("/api/v1/books", "/support/messages", "/layers/42/cover/main.webp"):
                 status, headers, body = request(port, url, headers=document)
