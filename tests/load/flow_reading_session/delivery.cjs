@@ -64,6 +64,7 @@ async function check(browser, kind, fault = '') {
   const errors = [], unexpected = [];
   const prefix = free || kind === 'layer-archive' || kind === 'layer-pack' ? 'x-tor-free-' : 'x-tor-paid-';
   let release, blocked, observed, delivered = 0, opened = 0, downloads = 0, started = 0;
+  let finalChecks = 0;
   const offer = randomBytes(56).toString('base64url');
   const guestToken = randomBytes(32).toString('base64url');
   const current = free && !['guest','saved'].includes(kind);
@@ -131,9 +132,15 @@ async function check(browser, kind, fault = '') {
         assert.equal(req.method(), 'GET');
         assert.equal(url.searchParams.get('version_id'), '23');
         assert.equal(url.searchParams.get('purchase_id'), '61');
-        if (fault === 'late-denial' && path.endsWith('/complete')) {
-          assert.ok(await page.locator('article').getByText('Последний абзац').isVisible());
-          return respond({status:403});
+        if (path.endsWith('/complete')) {
+          finalChecks++;
+          assert.equal(await page.locator('article').innerText(), '', label + ' text before final access check');
+          assert.equal(await page.locator('[data-reader-bookmark]').count(), 0, label);
+          assert.equal(started, 0, label);
+          if (fault === 'late-denial') return respond({status:403});
+          if (fault === 'late-network') return route.abort('failed');
+          if (fault === 'late-unavailable') return respond({status:503});
+          if (fault === 'late-malformed') return json({});
         }
         assert.equal(url.searchParams.get('chapter_id'), '7');
         return json(path.endsWith('/complete')
@@ -141,6 +148,7 @@ async function check(browser, kind, fault = '') {
           : {chapter_id:'7', version_id:'23', revision:0, block_id:null, char_offset:null});
       }
       if (path === '/api/v1/reader/chapters/7/paid-comments' && req.method() === 'GET') {
+        assert.ok(!fault.startsWith('late-'), label + ' comments installed after failed access check');
         return json({items:[], next_cursor:null});
       }
       if (path === '/api/v1/chapters/7/free-source-plan' && kind === 'pack') {
@@ -236,6 +244,13 @@ async function check(browser, kind, fault = '') {
     assert.equal(await page.locator('meta[name="tor-reading-offer"]').count(),
       Number(expectStart), label + ' unexpected render offer');
     const rendered = !fault || fault === 'lost-open';
+    if (fault.startsWith('late-')) {
+      assert.equal(finalChecks, 1, label + ' final check did not run exactly once');
+      assert.equal(await page.locator('[data-reader-bookmark]').count(), 0, label);
+      assert.equal(await page.locator('[data-paid-completion]').innerText(), '', label);
+      assert.ok(await page.locator('[data-paid-completion]').isHidden(), label);
+      assert.equal(await page.locator('[data-paid-resume]').innerText(), '', label);
+    }
     const content = await article.innerText();
     assert.equal(content.includes('Первая строка главы'), rendered, label);
     assert.equal(content.includes('Последний абзац 🔎'), rendered, label);
@@ -263,8 +278,13 @@ async function run() {
     const cases = paths.flatMap(kind => [[kind], [kind, 'denied'], [kind, 'no-js'],
       [kind, ['cipher', 'guest', 'saved', 'paid-cipher', 'layer-cipher'].includes(kind) ? 'auth' : 'hash']]);
     cases.push(['cipher', 'version'], ['saved', 'version'], ['restricted', 'version'],
-      ['paid-source', 'version'], ['paid-cipher', 'late-denial'], ['cipher', 'lost-open'],
+      ['paid-source', 'version'], ['cipher', 'lost-open'],
       ['selected', 'lost-open'], ['selected', 'version'], ['restricted', 'lost-open']);
+    for (const kind of ['paid-cipher', 'paid-source']) {
+      for (const fault of ['late-denial', 'late-network', 'late-unavailable', 'late-malformed']) {
+        cases.push([kind, fault]);
+      }
+    }
     for (const test of cases) await check(browser, ...test);
     console.log('FLOW_READER_DELIVERY_OK paths=' + paths.length + ' cases=' + cases.length +
       ' chromium=true mock_http=true postgres=false flow_after_verified_render=true');

@@ -47,8 +47,8 @@ impl PgLibrary {
                  GROUP BY done.book_id
                  UNION ALL
                  SELECT c.book_id,4 FROM library_purchased_chapters l JOIN actor a ON a.id=l.user_id
-                 JOIN chapter_purchase_facts p ON p.id=l.purchase_id AND p.user_id=l.user_id
-                   AND p.chapter_id=l.chapter_id AND p.version_id=l.active_version_id
+                 JOIN tor_reader_purchases p ON p.id=l.purchase_id AND p.user_id=l.user_id
+                   AND p.chapter_id=l.chapter_id AND p.original_version_id=l.active_version_id
                  JOIN chapters c ON c.id=l.chapter_id
                  WHERE ($3::bigint IS NULL OR c.book_id<$3)
                    AND tor_purchase_version_readable($1,p.id,p.chapter_id,p.version_id)

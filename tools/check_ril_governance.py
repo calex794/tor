@@ -77,7 +77,7 @@ SCOPE_CALLS = {
     "saved_place", "saved_state", "save_position", "add_book", "remove_book",
     "pinned_free_chapter", "pinned_free_chapters", "saved_archive_chapters", "saved_archive_toc_window", "purchased_only_books",
     "purchased_s3_completion_state", "complete_purchased_s3",
-    "set_ril_behavior_consent", "readable_purchases", "mixed_book_toc_window",
+    "set_ril_behavior_consent", "readable_purchases", "confirm_edition", "mixed_book_toc_window",
     "mixed_book_toc_window_at_revision", "layer_toc_window", "layer_toc_window_at_revision",
     # D-05: this helper checks the historical paid term and exact frozen
     # FREE edition. The grant invokes it before and after S3 signing.

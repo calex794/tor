@@ -182,3 +182,12 @@ pub struct LayerTocWindow {
     pub chapters: Vec<LayerTocChapter>,
     pub next_cursor: Option<String>,
 }
+
+/// Metadata for a single explicit move. No payment or delivery capability.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EditionOffer {
+    pub purchase_id: i64,
+    pub previous_version_id: i64,
+    pub version_id: i64,
+    pub version_no: i32,
+}

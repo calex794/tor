@@ -34,7 +34,7 @@ impl PgReadingSync {
                           AND c.chapter_id=$3
                     ) AS completed
              FROM chapter_purchase_facts purchase
-             JOIN chapter_versions edition ON edition.id=purchase.version_id
+             JOIN chapter_versions edition ON edition.id=$4
                AND edition.chapter_id=purchase.chapter_id
              JOIN chapters chapter ON chapter.id=purchase.chapter_id
              JOIN storage_objects o ON o.id=edition.storage_object_id
@@ -43,7 +43,7 @@ impl PgReadingSync {
               AND m.storage_object_id=o.id AND m.parser_schema=1
               AND m.content_sha256=o.plaintext_sha256
              WHERE purchase.user_id=$1 AND purchase.id=$2
-               AND purchase.chapter_id=$3 AND purchase.version_id=$4
+               AND purchase.chapter_id=$3
                AND tor_purchase_version_readable($1,$2,$3,$4)
                AND o.object_kind='chapter' AND o.codec='gzip'
                AND o.state='attached'
@@ -111,7 +111,7 @@ impl PgReadingSync {
              FROM chapter_purchase_facts purchase
              JOIN chapters chapter ON chapter.id=purchase.chapter_id
              JOIN books book ON book.id=chapter.book_id
-             JOIN chapter_versions edition ON edition.id=purchase.version_id
+             JOIN chapter_versions edition ON edition.id=$4
                AND edition.chapter_id=purchase.chapter_id
              JOIN storage_objects o ON o.id=edition.storage_object_id
              JOIN chapter_reader_manifests m
@@ -119,7 +119,7 @@ impl PgReadingSync {
               AND m.storage_object_id=o.id AND m.parser_schema=1
               AND m.content_sha256=o.plaintext_sha256
              WHERE purchase.user_id=$1 AND purchase.id=$2
-               AND purchase.chapter_id=$3 AND purchase.version_id=$4
+               AND purchase.chapter_id=$3
                AND o.object_kind='chapter' AND o.codec='gzip'
                AND o.state='attached'
                AND o.object_aad=convert_to(
@@ -189,13 +189,13 @@ impl PgReadingSync {
              WHERE tor_purchase_version_readable($1,$2,$3,$4)
                AND ($7=0 OR EXISTS(
                  SELECT 1 FROM reader_purchased_positions old
-                 WHERE old.user_id=$1 AND old.purchase_id=$2 AND old.revision=$7
+                 WHERE old.user_id=$1 AND old.purchase_id=$2 AND old.version_id=$4 AND old.revision=$7
                ))
              ON CONFLICT(user_id,purchase_id) DO UPDATE SET
                  block_index=EXCLUDED.block_index,
                  char_offset=EXCLUDED.char_offset,
                  revision=saved.revision+1,updated_at=now()
-             WHERE saved.revision=$7
+             WHERE saved.version_id=$4 AND saved.revision=$7
                AND (saved.block_index < EXCLUDED.block_index
                  OR (saved.block_index=EXCLUDED.block_index
                      AND saved.char_offset <= EXCLUDED.char_offset))

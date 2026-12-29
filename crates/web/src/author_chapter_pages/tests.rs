@@ -133,10 +133,11 @@ fn b12_owner_pages_keep_navigation_for_long_books() {
     assert!(!page.contains("Показаны первые 200 глав"));
 }
 #[test]
-fn paid_controls_only_appear_in_enabled_author_pages() {
+fn paid_controls_explain_unavailability_and_require_enabled_author() {
     let disabled = new_chapter(42, "csrf", "command", false, false, 1).0;
     assert!(!disabled.contains("name=\"is_delayed_publication\""));
-    assert!(!disabled.contains("<option value=\"paid\">"));
+    assert!(disabled.contains("Платные главы доступны после публикации книги."));
+    assert!(disabled.contains("id=\"chapter-paid\" type=\"checkbox\" disabled"));
     assert!(disabled.contains("name=\"access\" value=\"free\""));
     assert!(disabled.contains("value=\"1\" readonly required"));
     let enabled = new_chapter(42, "csrf", "command", true, true, 7).0;
@@ -147,9 +148,14 @@ fn paid_controls_only_appear_in_enabled_author_pages() {
     let free_public = new_chapter(42, "csrf", "command", false, true, 3).0;
     assert!(free_public.contains("name=\"is_delayed_publication\""));
     assert!(free_public.contains("value=\"3\" readonly required"));
-    assert!(!free_public.contains("<option value=\"paid\">"));
-    assert!(enabled.contains("<option value=\"paid\">"));
-    assert!(enabled.contains("name=\"price_pc\""));
+    assert!(free_public.contains("Платная публикация временно недоступна."));
+    assert!(free_public.contains("id=\"chapter-paid\" type=\"checkbox\" disabled"));
+    assert!(!free_public.contains("name=\"paid_price_pc\""));
+    assert!(enabled.contains("type=\"checkbox\" name=\"access\" value=\"paid\""));
+    assert!(enabled.contains("name=\"paid_price_pc\""));
+    let priced = new_chapter_with_price(42, "csrf", "command", true, true, 7, 125).0;
+    assert!(priced.contains("data-chapter-price value=\"1,25\""));
+    assert!(!priced.contains("name=\"default_price_amount\""));
     assert!(enabled.contains("сразу после сохранения"));
     assert!(!enabled.contains("<!--CHAPTER_ACCESS-->"));
     assert!(enabled.contains("/me/books/42/chapters/illustrated"));

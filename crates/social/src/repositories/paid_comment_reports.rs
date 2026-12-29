@@ -53,8 +53,8 @@ impl PgPaidCommentReports {
              JOIN users u ON u.id=p.user_id AND u.account_state='active'
              JOIN sessions s ON s.user_id=u.id AND s.token_hash=$5
                AND s.revoked_at IS NULL AND s.expires_at>now()
-             WHERE p.id=$1 AND p.user_id=$2 AND p.chapter_id=$3 AND p.version_id=$4
-               AND tor_purchase_version_readable($2,p.id,p.chapter_id,p.version_id)
+             WHERE p.id=$1 AND p.user_id=$2 AND p.chapter_id=$3
+               AND tor_purchase_version_readable($2,p.id,p.chapter_id,$4)
              FOR UPDATE OF u FOR SHARE OF p,ch,s",
         )
         .bind(purchase)
@@ -65,6 +65,17 @@ impl PgPaidCommentReports {
         .fetch_optional(&mut *tx)
         .await?;
         if live != Some(actor) {
+            return Err(BookShareError::Forbidden);
+        }
+        let readable: bool =
+            sqlx::query_scalar("SELECT tor_purchase_version_readable($1,$2,$3,$4)")
+                .bind(actor)
+                .bind(purchase)
+                .bind(chapter)
+                .bind(version)
+                .fetch_one(&mut *tx)
+                .await?;
+        if !readable {
             return Err(BookShareError::Forbidden);
         }
         let visible: Option<i64> = sqlx::query_scalar(

@@ -1,4 +1,4 @@
-//! FND-00: explicit, default-off paid author S3-only cutover gates.
+//! Paid author publication defaults to S3-only once paid grants are enabled.
 //! Validate configuration before opening PostgreSQL or S3 connections.
 use std::env;
 
@@ -27,8 +27,15 @@ fn flag(name: &str, invalid: &'static str) -> Result<bool, &'static str> {
     Ok(optional_flag(name, invalid)?.unwrap_or(false))
 }
 
-fn author_selection(explicit: Option<bool>, s3_only: bool) -> bool {
-    explicit.unwrap_or(s3_only)
+/// Existing explicit selectors keep their meaning. With only paid grants
+/// enabled, use the protected S3-only writer, not the legacy writer.
+fn author_mode(
+    grants: bool,
+    explicit_author: Option<bool>,
+    explicit_s3_only: Option<bool>,
+) -> (bool, bool) {
+    let s3_only = explicit_s3_only.unwrap_or(grants && explicit_author.is_none());
+    (explicit_author.unwrap_or(s3_only), s3_only)
 }
 
 fn validate(
@@ -72,22 +79,22 @@ fn validate_selected_reader(
 }
 
 pub(super) fn from_environment(demo: bool) -> Result<PaidFlags, &'static str> {
-    let s3_only = flag(
+    let grants = flag(
+        "TOR_PAID_GRANTS_ENABLED",
+        "TOR_PAID_GRANTS_ENABLED must be 0 or 1",
+    )?;
+    let explicit_s3_only = optional_flag(
         "TOR_PAID_AUTHOR_S3_ONLY_ENABLED",
         "TOR_PAID_AUTHOR_S3_ONLY_ENABLED must be 0 or 1",
     )?;
-    let author = optional_flag(
+    let explicit_author = optional_flag(
         "TOR_PAID_AUTHOR_PUBLISH_ENABLED",
         "TOR_PAID_AUTHOR_PUBLISH_ENABLED must be 0 or 1",
     )?;
+    let (author, s3_only) = author_mode(grants, explicit_author, explicit_s3_only);
     let flags = PaidFlags {
-        grants: flag(
-            "TOR_PAID_GRANTS_ENABLED",
-            "TOR_PAID_GRANTS_ENABLED must be 0 or 1",
-        )?,
-        // S3-only explicitly requests the modern write path. Never infer
-        // paid grants from this choice; existing readers are independent.
-        author: author_selection(author, s3_only),
+        grants,
+        author,
         s3_only,
         selected_reader: flag(
             "TOR_DROP_U_SELECTED_READER_ENABLED",
@@ -174,7 +181,7 @@ mod tests {
     }
 
     #[test]
-    fn paid_grants_do_not_implicitly_enable_writes_or_bodyless() {
+    fn explicit_read_only_and_legacy_profiles_remain_valid() {
         assert_eq!(
             validate(flags(true, false, false), false, true, true, true),
             Ok(flags(true, false, false))
@@ -196,12 +203,16 @@ mod tests {
     }
 
     #[test]
-    fn modern_author_shorthand_preserves_read_only_and_explicit_legacy_choices() {
+    fn paid_author_defaults_to_modern_only_after_grant_admission() {
         for grants in [false, true] {
-            for s3_only in [false, true] {
-                for explicit in [None, Some(false), Some(true)] {
-                    let author = author_selection(explicit, s3_only);
-                    assert_eq!(author, explicit.unwrap_or(s3_only));
+            for explicit_s3 in [None, Some(false), Some(true)] {
+                for explicit_author in [None, Some(false), Some(true)] {
+                    let (author, s3_only) = author_mode(grants, explicit_author, explicit_s3);
+                    assert_eq!(
+                        s3_only,
+                        explicit_s3.unwrap_or(grants && explicit_author.is_none())
+                    );
+                    assert_eq!(author, explicit_author.unwrap_or(s3_only));
                     let config = flags(grants, author, s3_only);
                     let accepted = validate(config, false, true, true, true);
                     if (author && !grants) || (s3_only && !author) {
@@ -212,10 +223,12 @@ mod tests {
                 }
             }
         }
-        let read_only = flags(true, author_selection(None, false), false);
-        assert!(read_only.grants && !read_only.author && !read_only.s3_only);
-        let modern = flags(true, author_selection(None, true), true);
-        assert!(modern.author && modern.s3_only);
+        assert_eq!(author_mode(false, None, None), (false, false));
+        assert_eq!(author_mode(true, None, None), (true, true));
+        assert_eq!(author_mode(true, Some(false), None), (false, false));
+        assert_eq!(author_mode(true, None, Some(false)), (false, false));
+        assert_eq!(author_mode(true, Some(true), None), (true, false));
+        let modern = flags(true, true, true);
         assert!(validate(modern, false, true, true, false).is_err());
     }
 

@@ -507,10 +507,17 @@
       "policy": "scoped"
     },
     {
+      "method": "POST",
+      "template": "/me/purchases/upgrade",
+      "source": "crates/web/src/paid_grants_http.rs",
+      "handler": "upgrade::confirm",
+      "policy": "scoped"
+    },
+    {
       "method": "GET",
       "template": "/me/purchases",
       "source": "crates/web/src/paid_grants_http.rs",
-      "handler": "purchased_library",
+      "handler": "upgrade::purchased_library",
       "policy": "scoped"
     },
     {

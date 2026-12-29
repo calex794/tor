@@ -1,0 +1,18 @@
+# TOR_MANAGED_BACKUP_V1
+[Unit]
+Description=TOR independent backup heartbeat and failure signals
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+UMask=0077
+ExecStart=/usr/bin/python3 -I /usr/local/libexec/tor-managed-backup/managed-alerts.py
+NoNewPrivileges=true
+ProtectHome=true
+ProtectSystem=strict
+PrivateTmp=true
+TimeoutStartSec=3min
+Nice=10
