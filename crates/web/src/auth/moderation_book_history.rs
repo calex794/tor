@@ -4,7 +4,7 @@ use crate::{auth_cookies::private_response, pages};
 use axum::{
     extract::{Path, Query, State},
     http::{HeaderMap, HeaderValue, StatusCode},
-    response::{Html, Response},
+    response::Response,
     routing::get,
     Router,
 };
@@ -129,11 +129,14 @@ fn render_reviewed(
         ],
         selected_outcome,
     );
-    pages::layout(
-        "Рассмотренные заявки модерации",
-        "Закрытая история решений по регистрации, обложкам и удалению.",
-        &format!(
-            "<section class=\"me-page moderation-workspace\"><div class=\"container\">\
+    format!(
+        "<section class=\"me-page moderation-workspace\"><div class=\"container\">\
+             <nav class=\"moderation-queues\" aria-label=\"Очереди модератора\">\
+             <a href=\"/moderation/books/registrations\">Регистрация</a>\
+             <a href=\"/moderation/covers\">Обложки</a>\
+             <a href=\"/moderation/books/deletions\">Удаление</a>\
+             <a href=\"/moderation/books/reviews\" aria-current=\"page\">Журнал решений</a>\
+             <a href=\"/moderation/books/alerts\">Сигналы ожидания</a></nav>\
              <h1>Рассмотренные заявки</h1>\
              <p>Закрытый журнал решений модераторов сайта. \
              Это история, а не дополнительная очередь одобрения.</p>\
@@ -144,16 +147,8 @@ fn render_reviewed(
              <select class=\"ui-select\" id=\"reviewed-outcome\" name=\"outcome\">{outcome_options}</select></div>\
              <button class=\"ui-button\" type=\"submit\">Применить фильтры</button></form>\
              <ol class=\"admin-record-list\">{entries}</ol>{more}\
-             <nav class=\"moderation-queues\" aria-label=\"Очереди модератора\">\
-             <a href=\"/moderation/books/registrations\">Регистрация</a>\
-             <a href=\"/moderation/covers\">Обложки</a>\
-             <a href=\"/moderation/books/deletions\">Удаление</a>\
-             <a href=\"/moderation/books/reviews\" aria-current=\"page\">Журнал решений</a>\
-             <a href=\"/moderation/books/alerts\">Сигналы ожидания</a></nav>\
              </div></section>"
-        ),
     )
-    .0
 }
 
 pub(super) async fn reviewed_index(
@@ -165,12 +160,12 @@ pub(super) async fn reviewed_index(
         return deny(StatusCode::UNAUTHORIZED);
     };
     let digest = session_token_digest(&token);
-    match state.accounts.session_actor(&digest).await {
-        Ok(Some(actor)) if actor.moderator || actor.administrator => {}
+    let administrator = match state.accounts.session_actor(&digest).await {
+        Ok(Some(actor)) if actor.moderator || actor.administrator => actor.administrator,
         Ok(Some(_)) => return deny(StatusCode::FORBIDDEN),
         Ok(None) => return deny(StatusCode::UNAUTHORIZED),
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
-    }
+    };
     let Ok(kind) = read_filter(
         query.kind.as_deref(),
         &["registration", "cover", "deletion"],
@@ -196,7 +191,16 @@ pub(super) async fn reviewed_index(
         Ok(rows) => rows,
         Err(error) => return deny(error_code(error)),
     };
-    let mut response = private_response(Html(render_reviewed(&rows, kind, outcome)), &[]);
+    let mut response = private_response(
+        pages::admin_shell::moderation_layout(
+            administrator,
+            "/moderation/books/reviews",
+            "Рассмотренные заявки модерации",
+            "Закрытая история решений по регистрации, обложкам и удалению.",
+            &render_reviewed(&rows, kind, outcome),
+        ),
+        &[],
+    );
     response.headers_mut().insert(
         "x-robots-tag",
         HeaderValue::from_static("noindex, nofollow"),
@@ -237,22 +241,15 @@ fn render_book_history(
     if entries.is_empty() {
         entries.push_str(r#"<li class="admin-report-empty">Подтверждённых решений пока нет.</li>"#);
     }
-    pages::layout(
-        "История решений модерации",
-        "Сведения доступны только модераторам сайта и администраторам.",
-        &format!(
-            "<section class=\"me-page moderation-workspace\"><div class=\"container\">\
-             <h1>Системная история книги #{book_id}</h1>\
+    format!(
+        "<h1>Системная история книги #{book_id}</h1>\
              <p>Регистрация, первичная и заменённые обложки, удаление. \
              История не влияет на права чтения и покупки.</p>\
              <ol class=\"admin-record-list\">{entries}</ol>\
              <p><a href=\"/moderation/books/registrations\">Регистрация</a> \
              · <a href=\"/moderation/covers\">Обложки</a> \
-             · <a href=\"/moderation/books/deletions\">Удаление</a></p>\
-             </div></section>"
-        ),
+             · <a href=\"/moderation/books/deletions\">Удаление</a></p>"
     )
-    .0
 }
 
 pub(super) async fn book_history(
@@ -264,12 +261,12 @@ pub(super) async fn book_history(
         return deny(StatusCode::UNAUTHORIZED);
     };
     let digest = session_token_digest(&token);
-    match state.accounts.session_actor(&digest).await {
-        Ok(Some(actor)) if actor.moderator || actor.administrator => {}
+    let administrator = match state.accounts.session_actor(&digest).await {
+        Ok(Some(actor)) if actor.moderator || actor.administrator => actor.administrator,
         Ok(Some(_)) => return deny(StatusCode::FORBIDDEN),
         Ok(None) => return deny(StatusCode::UNAUTHORIZED),
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
-    }
+    };
     let rows = match state
         .accounts
         .private_book_moderation_history(&digest, id)
@@ -278,7 +275,16 @@ pub(super) async fn book_history(
         Ok(rows) => rows,
         Err(error) => return deny(error_code(error)),
     };
-    let mut response = private_response(Html(render_book_history(id, &rows)), &[]);
+    let mut response = private_response(
+        pages::admin_shell::moderation_history_layout(
+            administrator,
+            "/moderation/books/reviews",
+            "История решений модерации",
+            "Сведения доступны только модераторам сайта и администраторам.",
+            &render_book_history(id, &rows),
+        ),
+        &[],
+    );
     response.headers_mut().insert(
         "x-robots-tag",
         HeaderValue::from_static("noindex, nofollow"),
@@ -321,6 +327,10 @@ mod moderation_history_tests {
             next_cursor: Some(cursor),
         };
         let html = render_reviewed(&page, Some("cover"), Some("rejected"));
+        assert!(
+            html.find("class=\"moderation-queues\"").unwrap()
+                < html.find("class=\"admin-report-filters\"").unwrap()
+        );
         assert!(html.contains("Обложка: Отклонено"));
         assert!(html.contains("<option value=\"cover\" selected>Обложки</option>"));
         assert!(html.contains("<option value=\"rejected\" selected>Отклонено</option>"));

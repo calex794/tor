@@ -704,6 +704,11 @@ async fn enot_opening_creation_is_atomic_with_exact_command_replay() {
     let service = PgAuthoring::new(pool.clone());
     let (owner, digest) = actor(&pool).await;
     let (_, foreign) = actor(&pool).await;
+    sqlx::query("UPDATE users SET can_create_books=true WHERE id=$1")
+        .bind(owner)
+        .execute(&pool)
+        .await
+        .unwrap();
     let command = new_book(
         &format!("ci:opening-create:{owner}"),
         "ru",

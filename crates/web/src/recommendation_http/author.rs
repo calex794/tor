@@ -93,8 +93,11 @@ pub(super) async fn page(
     };
     let authorization_note = "Редактирование книги и глав не требует повторного допуска в рекомендации. Модерация, блокировки и права доступа действуют отдельно.";
     let body = format!(
-        r#"<section class="section"><div class="container"><h1>Рекомендации книги «{}»</h1>
-<p>{audience_note}</p><p>{authorization_note}</p>
+        r#"<header class="ui-page-header ui-page-header--stackable">
+<div class="ui-page-header__content"><h1 class="ui-page-header__title">Рекомендации книги</h1>
+<p class="ui-page-header__text">{}</p></div>
+<a class="ui-button ui-button--ghost" href="/me/books/{id}">Назад к книге</a></header>
+<div class="author-editor__panel"><p>{audience_note}</p><p>{authorization_note}</p>
 <form class="auth-form author-width" method="post" action="/me/books/{id}/recommendations">
 <label for="rec-audience">Аудитория</label>
 <select id="rec-audience" class="ui-select" name="audience" aria-describedby="rec-audience-help">{options}</select>
@@ -104,14 +107,22 @@ pub(super) async fn page(
 <p id="rec-related-help">Введите до 10 номеров книг через запятую.</p>
 <input type="hidden" name="expected_revision" value="{}">
 <input type="hidden" name="csrf_token" value="{}">
-<button class="ui-button" type="submit">Сохранить</button></form>
-<p><a href="/me/books/{id}">Назад к книге</a></p></div></section>"#,
+<button class="ui-button ui-button--primary" type="submit">Сохранить</button></form></div>"#,
         html::escape_html(&settings.title),
         settings.revision,
         html::escape_html(&csrf)
     );
     pages::secure_page(
-        html::layout("Рекомендации книги", "Аудитория и связанные книги", &body),
+        html::private_account_layout(
+            "Рекомендации книги",
+            "Аудитория и связанные книги",
+            &html::account_workspace(
+                &format!("/me/books/{id}/recommendations"),
+                &csrf,
+                "author-workspace author-editor",
+                &body,
+            ),
+        ),
         &cookies,
     )
 }

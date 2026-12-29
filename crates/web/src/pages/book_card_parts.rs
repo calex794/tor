@@ -26,6 +26,46 @@ pub(crate) fn mini_cover(book_id: impl Into<i128>, has_cover: bool) -> String {
     format!(r#"<div class="book-mini-card__cover book-shimmer">{content}</div>"#)
 }
 
+/// Owner-only navigation around an existing cover or placeholder.
+/// The caller supplies the authorized book and the live upload feature flag.
+/// This never grants access to the editor or adds an image request.
+pub(crate) fn owner_cover_action(
+    book_id: i64,
+    title: &str,
+    has_cover: bool,
+    uploads_enabled: bool,
+    preview: String,
+) -> String {
+    if !uploads_enabled {
+        return preview;
+    }
+    let action = if has_cover {
+        "Изменить обложку"
+    } else {
+        "Добавить обложку"
+    };
+    let label = crate::pages::escape_html(&format!("{action} книги «{title}»"));
+    let icon = if has_cover {
+        r#"<path d="M4 20h4L20 8l-4-4L4 16v4zM14 6l4 4"/>"#
+    } else {
+        r#"<path d="M12 5v14M5 12h14"/>"#
+    };
+    format!(
+        r#"<a class="owner-cover-action" href="/me/books/{book_id}/settings/covers" aria-label="{label}" title="{label}">{preview}<span class="owner-cover-action__icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" focusable="false">{icon}</svg></span></a>"#
+    )
+}
+
+/// Server-only slot in the homepage cover. The bounded metadata projection
+/// fills it after allocation; no client-supplied identity or HTML.
+pub(crate) fn mini_home_cover(book_id: impl Into<i128>, has_cover: bool) -> String {
+    let id = book_id.into();
+    let cover = mini_cover(id, has_cover);
+    match cover.strip_suffix("</div>") {
+        Some(content) => format!("{content}<!--HOME_CARD_META:{id}--></div>"),
+        None => cover,
+    }
+}
+
 /// Private library wrapper and eligibility are owned by the library caller.
 pub(super) fn library_cover_image(book_id: i64) -> String {
     card_image(book_id.into(), false)
@@ -47,6 +87,23 @@ mod tests {
             r#"<div class="book-mini-card__cover book-shimmer"><span>Нет обложки</span></div>"#
         );
         assert!(mini_cover(u64::MAX, true).contains("/covers/18446744073709551615/card.webp"));
+    }
+
+    #[test]
+    fn owner_cover_navigation_is_feature_scoped_and_escapes_title() {
+        let preview = mini_cover(42, true);
+        assert_eq!(
+            owner_cover_action(42, "Book", true, false, preview.clone()),
+            preview
+        );
+        let html = owner_cover_action(42, "<script>title</script>", true, true, preview);
+        assert!(html.contains(r#"href="/me/books/42/settings/covers""#));
+        assert!(html.contains("Изменить обложку книги «&lt;script&gt;title&lt;/script&gt;»"));
+        assert!(!html.contains("<script>"));
+        assert!(html.contains("src=\"/covers/42/card.webp\""));
+        let empty = owner_cover_action(42, "Book", false, true, mini_cover(42, false));
+        assert!(empty.contains("Добавить обложку книги «Book»"));
+        assert!(!empty.contains("<img "));
     }
 
     #[test]

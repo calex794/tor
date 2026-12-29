@@ -37,16 +37,14 @@
     row.className = "reader-free-toc__row";
     row.dataset.chapterId = entry.chapter_id;
     row.dataset.chapterNo = String(entry.chapter_no);
-    const label = "Глава " + entry.chapter_no + ". " + entry.title;
+    const label = entry.title;
     const node = entry.chapter_id === currentId
       ? document.createElement("span") : document.createElement("a");
     node.textContent = label;
     if (entry.chapter_id === currentId) {
       row.classList.add("reader-free-toc__row--current");
       node.setAttribute("aria-current", "page");
-      const badge = document.createElement("small");
-      badge.textContent = "Читается";
-      row.append(node, badge);
+      row.append(node);
     } else {
       node.href = "/reader/" + entry.chapter_id;
       const badge = document.createElement("small");
@@ -143,7 +141,7 @@
       // A user may reverse direction during a slow request. Do not remove
       // their visible anchor; the same cursor remains retryable on next scroll.
       if (anchor && evicted.includes(anchor)) {
-        status.textContent = "Загружено глав: " + seen.size + " (в окне)";
+        status.textContent = "";
         return;
       }
       if (evicted.some(row => row.contains(document.activeElement))) {
@@ -181,7 +179,7 @@
       if (anchor?.isConnected && direction !== "around") {
         viewport.scrollTop += anchor.getBoundingClientRect().top - anchorTop;
       }
-      status.textContent = "Загружено глав: " + seen.size + " (в окне)";
+      status.textContent = "";
     } catch {
       if (active()) status.textContent = "Не удалось загрузить главы. Прокрутите ещё раз.";
     } finally {

@@ -32,6 +32,7 @@ pub(super) struct Selection {
     window: Option<String>,
     dataset: Option<String>,
     view: Option<String>,
+    book: Option<i64>,
 }
 impl Selection {
     fn dataset(&self, compact_default: bool) -> Result<Option<&'static str>, ExposureError> {
@@ -44,10 +45,16 @@ impl Selection {
         }
     }
 
-    fn session_days(&self) -> Result<Option<i32>, ExposureError> {
+    fn detail_days(&self) -> Result<Option<i32>, ExposureError> {
+        if self
+            .book
+            .is_some_and(|id| id <= 0 || self.view.as_deref() != Some("account-reach"))
+        {
+            return Err(ExposureError::Invalid);
+        }
         match self.view.as_deref() {
             None => Ok(None),
-            Some("reading-sessions") => {
+            Some("reading-sessions" | "account-reach") => {
                 let days = self.days.unwrap_or(7);
                 if !matches!(days, 1 | 7 | 30 | 90)
                     || self.surface.is_some()
@@ -165,7 +172,10 @@ pub(super) async fn page(
     let Ok(Query(selection)) = query else {
         return secure(StatusCode::BAD_REQUEST);
     };
-    match selection.session_days() {
+    match selection.detail_days() {
+        Ok(Some(days)) if selection.view.as_deref() == Some("account-reach") => {
+            return super::reach_report::page(&state, days, selection.book, deadline).await;
+        }
         Ok(Some(days)) => return super::session_report::page(&state, days, deadline).await,
         Ok(None) => {}
         Err(_) => return secure(StatusCode::BAD_REQUEST),

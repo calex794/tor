@@ -48,7 +48,8 @@ fn paid_update_is_escaped_and_points_to_enabled_checkout() {
     };
     let enabled = update_cards(&page, true, true, &[], "csrf-token", None);
     assert!(enabled.contains("/me/books/9/buy-chapters"));
-    assert!(enabled.contains("199,00 ₽"));
+    assert!(enabled.contains("199 PC"));
+    assert!(!enabled.contains("199,00 ₽"));
     assert!(enabled.contains("&lt;script&gt;title"));
     assert!(enabled.contains("A &amp; B"));
     assert!(!enabled.contains("<script>"));

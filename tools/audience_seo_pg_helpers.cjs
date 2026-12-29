@@ -1,8 +1,8 @@
 "use strict";
+const { captureManualReview } = require('./manual_visual_review.cjs');
 const assert=require('node:assert/strict');
-const path=require('node:path');
 async function count(page,key){return (await page.locator(`[data-testid="seo-current"] [data-metric="${key}"]`).textContent()).trim();}
-async function check({adminPage,readerPage,guestPage,base,shots,book,run,sql,privateResponse}) {
+async function check({adminPage,readerPage,guestPage,base,book,run,sql,privateResponse}) {
   let source, extras=[];
   try {
     await privateResponse(await guestPage.goto(base+'/odmen/audience/seo?days=bad'),401);
@@ -30,9 +30,9 @@ async function check({adminPage,readerPage,guestPage,base,shots,book,run,sql,pri
       assert.equal(await adminPage.getByTestId('seo-page').count(),50);
       assert.equal(await adminPage.getByTestId('seo-comparison-unavailable').count(),1);
       assert.ok(await adminPage.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
-      await adminPage.screenshot({path:path.join(shots,`audience-seo-${width}.png`)});
-      await adminPage.getByTestId('seo-current').screenshot({path:path.join(shots,`audience-seo-totals-${width}.png`)});
-      await adminPage.getByTestId('seo-page').first().screenshot({path:path.join(shots,`audience-seo-page-${width}.png`)});
+      assert.ok(await adminPage.getByTestId('seo-current').isVisible(),'report component must be visible');
+      assert.ok(await adminPage.getByTestId('seo-page').first().isVisible(),'report component must be visible');
+      await captureManualReview(adminPage, process.env.TOR_AUDIENCE_SHOTS || '/tmp/audience-browser-shots', `audience-seo-${width}.png`);
       await adminPage.getByTestId('seo-next').click();await adminPage.waitForURL(u=>u.searchParams.has('after'));
       assert.equal(await adminPage.getByTestId('seo-page').count(),3);assert.equal(await count(adminPage,'clicks'),'300');
     }

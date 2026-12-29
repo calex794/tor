@@ -366,3 +366,39 @@ pub async fn bounded_rollback_workers_and_retention(
     );
     Ok(())
 }
+
+/// Measure the same drained fixtures and restricted role on either side of
+/// the upgrade. Assert lock behavior rather than noisy runner wall times.
+pub async fn idle_probe(app: &PgPool, current: bool) -> TestResult {
+    let mut tx = app.begin().await?;
+    let start = std::time::Instant::now();
+    for _ in 0..10 {
+        let result: (i64, bool) =
+            sqlx::query_as("SELECT * FROM public.rec_retire_analytics_batch(256)")
+                .fetch_one(&mut *tx)
+                .await?;
+        assert_eq!(result, (0, false));
+    }
+    let elapsed = start.elapsed();
+    let locks: i64 = sqlx::query_scalar(
+        "SELECT count(DISTINCT relation) FROM pg_locks
+         WHERE pid=pg_backend_pid() AND mode='RowExclusiveLock' AND locktype='relation'",
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+    eprintln!("WORKER-01 current={current} idle_passes=10 elapsed={elapsed:?} write_locks={locks}");
+    if current {
+        assert_eq!(locks, 0, "idle probes must not take DML locks");
+        let index_valid: bool = sqlx::query_scalar(
+            "SELECT indisvalid AND indisready AND indpred IS NOT NULL FROM pg_index
+             WHERE indexrelid='public.outbox_retirement_due'::regclass",
+        )
+        .fetch_one(&mut *tx)
+        .await?;
+        assert!(index_valid);
+    } else {
+        assert!(locks > 0, "original function should issue empty DML");
+    }
+    tx.rollback().await?;
+    Ok(())
+}

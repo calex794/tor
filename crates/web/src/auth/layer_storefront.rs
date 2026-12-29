@@ -9,13 +9,23 @@ use axum::{
     Router,
 };
 use serde::Deserialize;
-use tor_accounts::services::security::generate_session_token;
-use tor_commerce::{domain::layers::LayerError, repositories::layer_storefront};
+use tor_accounts::services::security::{generate_session_token, session_token_digest};
+use tor_commerce::{
+    domain::layers::LayerError,
+    repositories::{
+        layer_feedback::{FeedbackError, PgLayerFeedback},
+        layer_storefront,
+    },
+};
 
 pub(super) fn router() -> Router<AuthState> {
     Router::new()
         .route("/me/library/layers", get(my_terms))
         .route("/layers/{layer_id}", get(page))
+        .route(
+            "/layers/{layer_id}/feedback",
+            post(feedback_form).layer(DefaultBodyLimit::max(32 * 1024)),
+        )
         .route(
             "/layers/{layer_id}/purchase",
             post(buy_form).layer(DefaultBodyLimit::max(16 * 1024)),
@@ -69,7 +79,17 @@ pub(super) async fn page(
         && actor != Some(offer.owner_id)
         && offer.public_book_count > 0
         && !offer.has_lifetime_access;
-    let (csrf, cookies) = if should_offer {
+    let digest = state
+        .cookies
+        .session_token(&headers)
+        .map(|token| session_token_digest(&token));
+    let feedback = PgLayerFeedback::new(state.accounts.pool().clone())
+        .read_public(layer.get(), digest.as_ref())
+        .await
+        .ok();
+    let can_post = actor.is_some() && feedback.as_ref().is_some_and(|row| row.can_post);
+    let feedback_key = can_post.then(generate_session_token);
+    let (csrf, cookies) = if should_offer || can_post {
         let (token, cookies) = state.cookies.csrf_for_page(&headers);
         (Some(token), cookies)
     } else {
@@ -85,6 +105,9 @@ pub(super) async fn page(
             key.as_deref(),
             purchased,
             state.layer_checkout_enabled,
+            feedback
+                .as_ref()
+                .map(|row| (row, feedback_key.as_deref().unwrap_or(""))),
         ),
         &cookies,
     )
@@ -99,7 +122,19 @@ async fn my_terms(State(state): State<AuthState>, headers: HeaderMap) -> Respons
         Ok(None) => return private_response(Redirect::to("/login"), &[]),
         Err(status) => return deny(status),
     };
-    match layer_storefront::purchased_terms(actor, state.accounts.pool()).await {
+    let Some(token) = state.cookies.session_token(&headers) else {
+        return deny(StatusCode::UNAUTHORIZED);
+    };
+    let digest = session_token_digest(&token);
+    let (terms, counts) = tokio::join!(
+        layer_storefront::purchased_terms(actor, state.accounts.pool()),
+        tokio::time::timeout(
+            std::time::Duration::from_millis(200),
+            state.bookmarks.navigation_counts(actor, &digest)
+        ),
+    );
+    let counts = counts.ok().and_then(Result::ok).flatten();
+    match terms {
         // A Layer term gets a read link only while the existing private S3
         // reader has been explicitly configured; no public content fallback.
         Ok(terms) => {
@@ -110,15 +145,15 @@ async fn my_terms(State(state): State<AuthState>, headers: HeaderMap) -> Respons
                 && std::env::var("TOR_LAYER_FREE_ARCHIVE_ENABLED").as_deref() == Ok("1");
             let pack_archive_enabled = free_archive_enabled
                 && std::env::var("TOR_FREE_PACK_READER_ENABLED").as_deref() == Ok("1");
-            private_response(
-                pages::purchased_layers_page(
-                    &terms,
-                    reader_enabled,
-                    free_archive_enabled,
-                    pack_archive_enabled,
-                ),
-                &[],
-            )
+            let mut page = pages::purchased_layers_page(
+                &terms,
+                reader_enabled,
+                free_archive_enabled,
+                pack_archive_enabled,
+                (state.paid_reader_available, counts.as_ref()),
+            );
+            super::library_page::apply_private_library_theme(&mut page.0, &headers);
+            private_response(page, &[])
         }
         Err(_) => deny(StatusCode::SERVICE_UNAVAILABLE),
     }
@@ -207,5 +242,80 @@ pub(super) async fn buy_form(
             &[],
         ),
         Err(error) => failure(error, layer.get()),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct FeedbackForm {
+    csrf_token: String,
+    action: String,
+    score: Option<i16>,
+    body: Option<String>,
+    request_key: Option<String>,
+    comment_id: Option<i64>,
+}
+
+pub(super) async fn feedback_form(
+    State(state): State<AuthState>,
+    Path(layer_id): Path<String>,
+    headers: HeaderMap,
+    Form(form): Form<FeedbackForm>,
+) -> Response {
+    if !state.layer_pages_enabled {
+        return deny(StatusCode::NOT_FOUND);
+    }
+    let Ok(layer) = layer_checkout_api::positive(&layer_id) else {
+        return deny(StatusCode::NOT_FOUND);
+    };
+    let actor = match session_user(&state, &headers).await {
+        Ok(Some(actor)) => actor,
+        Ok(None) => return deny(StatusCode::UNAUTHORIZED),
+        Err(status) => return deny(status),
+    };
+    if headers.get(header::ORIGIN).and_then(|v| v.to_str().ok())
+        != Some(state.cookies.origin.as_str())
+        || !state.cookies.same_origin(&headers)
+        || !state.cookies.valid_csrf(&headers, &form.csrf_token)
+    {
+        return deny(StatusCode::FORBIDDEN);
+    }
+    let Some(token) = state.cookies.session_token(&headers) else {
+        return deny(StatusCode::UNAUTHORIZED);
+    };
+    let digest = session_token_digest(&token);
+    let repo = PgLayerFeedback::new(state.accounts.pool().clone());
+    let result = match (
+        form.action.as_str(),
+        form.score,
+        form.body.as_deref(),
+        form.request_key.as_deref(),
+        form.comment_id,
+    ) {
+        ("rate", Some(score), None, None, None) => {
+            repo.save_rating(actor, &digest, layer.get(), score).await
+        }
+        ("comment", None, Some(body), Some(key), None) => repo
+            .add_comment(actor, &digest, layer.get(), body, key)
+            .await
+            .map(|_| ()),
+        ("delete", None, None, None, Some(comment)) => {
+            repo.delete_comment(actor, &digest, layer.get(), comment)
+                .await
+        }
+        _ => Err(FeedbackError::Invalid),
+    };
+    match result {
+        Ok(()) => private_response(
+            Redirect::to(&format!("/layers/{}#layer-feedback", layer.get())),
+            &[],
+        ),
+        Err(error) => deny(match error {
+            FeedbackError::Invalid => StatusCode::BAD_REQUEST,
+            FeedbackError::NotFound => StatusCode::NOT_FOUND,
+            FeedbackError::Conflict => StatusCode::CONFLICT,
+            FeedbackError::RateLimited => StatusCode::TOO_MANY_REQUESTS,
+            FeedbackError::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
+        }),
     }
 }

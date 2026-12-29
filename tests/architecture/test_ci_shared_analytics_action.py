@@ -21,7 +21,7 @@ class SharedAnalyticsActionTests(unittest.TestCase):
                 import re
                 job = re.split(r"\n  [a-z][a-z0-9-]+:\n", job, maxsplit=1)[0]
                 self.assertEqual(job.count(ACTION_CALL), 1)
-                self.assertIn("    runs-on: ubuntu-24.04\n", job)
+                self.assertIn("    runs-on: ubuntu-26.04\n", job)
                 gate = (
                     "((github.event_name == 'workflow_dispatch' && inputs.collect_coverage) || "
                     "(github.event_name == 'pull_request' && "
@@ -33,11 +33,12 @@ class SharedAnalyticsActionTests(unittest.TestCase):
                               "        if: ${{ " + gate + " }}\n", job)
                 self.assertIn("      - uses: Swatinem/rust-cache@v2\n"
                               "        if: ${{ !" + gate + " }}\n", job)
-                self.assertIn(("image: public.ecr.aws/docker/library/postgres:18"
-                              if filename == "tor-integration.yml" else "image: postgres:18"), job)
+                self.assertNotIn("services:", job)
+                self.assertIn("run: bash tools/ci_native_pg18.sh start", job)
+                self.assertLess(job.index("ci_native_pg18.sh start"), job.index(ACTION_CALL))
                 self.assertLess(job.index("uses: actions/checkout@v4"), job.index(ACTION_CALL))
                 self.assertLess(job.index("uses: Swatinem/rust-cache@v2"), job.index(ACTION_CALL))
-                self.assertIn("shared-key: postgres-runtime-no-debug-v1", job)
+                self.assertIn("shared-key: postgres-runtime-no-debug-v1-ubuntu26-pg18", job)
                 self.assertIn("persist-credentials: false", job)
                 self.assertLess(job.index(ACTION_CALL), job.index("Confirm committed source was tested"))
                 self.assertIn("        if: always()\n        run: git diff --exit-code", job)
@@ -51,6 +52,9 @@ class SharedAnalyticsActionTests(unittest.TestCase):
         self.assertNotIn("continue-on-error:", action)
         self.assertNotIn("secrets.", action)
         self.assertIn("CI_PG_ANALYTICS_TEST_SECONDS", expanded)
+        self.assertIn("export TOR_FLOW_SCALE_DIAGNOSTIC_LOG=1", expanded)
+        self.assertLess(expanded.index("export TOR_FLOW_SCALE_DIAGNOSTIC_LOG=1"),
+                        expanded.index("cargo test -p tor-web --test exposure_http_pg"))
 
     def test_expansion_rejects_invalid_shell_conditional_and_duplicate_call(self):
         action = ACTION_PATH.read_text()

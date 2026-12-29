@@ -1,6 +1,6 @@
-//! AUTH-READ-01b: owner-scoped policy persistence, not reader authorization.
-//! The activation command stays unmounted; a separate open-only preparation
-//! command cannot switch the mode, even after the SQL rollout fence is lifted.
+//! AUTH-READ: audited owner-scoped policy persistence, not reader authorization.
+//! The open-only preparation command cannot activate restricted reading.
+//! General admission requires the exact operator-installed database scope.
 use super::PgAuthoring;
 use crate::services::authoring::AuthorError;
 use sqlx::{Postgres, Transaction};
@@ -57,14 +57,49 @@ pub(super) async fn lock_session(
     live.ok_or(AuthorError::Forbidden)
 }
 
+// The marker is a validated CHECK, not permission to run DDL from the app.
+// Absence is the normal closed/single-book state; an invalid marker must
+// never silently admit all books. The original domain constraint remains.
+const GENERAL_SCOPE_SQL: &str = "
+    SELECT c.contype='c' AND c.convalidated AND c.conenforced
+       AND NOT c.connoinherit
+       AND pg_catalog.pg_get_expr(c.conbin,c.conrelid) =
+           '((guest_read_mode = ''open''::text) OR (guest_read_mode = ''login_preview''::text))'
+       AND NOT EXISTS (
+           SELECT 1 FROM pg_catalog.pg_constraint other
+           WHERE other.conrelid=c.conrelid
+             AND other.conname IN ('books_guest_read_rollout_closed','books_guest_read_pilot_scope')
+       )
+    FROM pg_catalog.pg_constraint c
+    WHERE c.conrelid=pg_catalog.to_regclass('public.books')
+      AND c.conname='books_guest_read_general_scope'";
+
+pub(super) async fn general_scope_in_tx(
+    tx: &mut Transaction<'_, Postgres>,
+) -> Result<bool, AuthorError> {
+    sqlx::query_scalar::<_, bool>(GENERAL_SCOPE_SQL)
+        .fetch_optional(&mut **tx)
+        .await
+        .map(|scope| scope == Some(true))
+        .map_err(|_| AuthorError::Unavailable)
+}
+
 impl PgAuthoring {
+    /// None: general scope not installed. Some(false): invalid catalog state.
+    pub async fn probe_guest_reading_general_scope(&self) -> Result<Option<bool>, AuthorError> {
+        sqlx::query_scalar::<_, bool>(GENERAL_SCOPE_SQL)
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(|_| AuthorError::Unavailable)
+    }
+
     /// Read-only startup probe; does not lift the rollout fence or authorize readers.
     pub async fn probe_guest_reading_pilot(&self, book_id: i64) -> Result<bool, AuthorError> {
         sqlx::query_scalar::<_, bool>(
             "SELECT NOT EXISTS (
                  SELECT 1 FROM pg_catalog.pg_constraint
                  WHERE conrelid='public.books'::regclass
-                   AND conname='books_guest_read_rollout_closed'
+                   AND conname IN ('books_guest_read_rollout_closed','books_guest_read_general_scope')
              ) AND EXISTS (
                  SELECT 1 FROM pg_catalog.pg_constraint c
                  WHERE c.conrelid='public.books'::regclass
@@ -126,8 +161,7 @@ impl PgAuthoring {
              JOIN sessions s ON s.user_id=u.id AND s.token_hash=$2
              WHERE b.id=$1 AND NOT b.admin_hold AND NOT b.is_deleted
                AND (b.visibility_status='active' OR
-                    ($3::bigint IS NOT NULL AND b.visibility='draft'
-                     AND b.visibility_status='pending_moderation'))
+                    (b.visibility='draft' AND b.visibility_status='pending_moderation'))
                AND ($3::bigint IS NULL OR (u.id=$3 AND b.guest_read_mode='open'))
                AND b.lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')
                AND m.role='owner' AND m.is_active AND u.account_state='active'
@@ -142,9 +176,8 @@ impl PgAuthoring {
         row.map(decode).transpose()
     }
 
-    /// Inactive repository command. Callers must never mount this before
-    /// the reader, SEO and rollout fences are accepted. CSRF/Origin belong
-    /// to the future HTTP adapter. No chapter or financial write is performed.
+    /// Owner CAS. HTTP callers must hold the admitted editor capability.
+    /// No chapter or financial write is performed.
     pub async fn replace_guest_reading(
         &self,
         digest: &[u8; 32],
@@ -200,8 +233,7 @@ impl PgAuthoring {
              FROM books WHERE id=$1 AND owner_user_id=$2
                AND NOT admin_hold AND NOT is_deleted
                AND (visibility_status='active' OR
-                    ($3::bigint IS NOT NULL AND visibility='draft'
-                     AND visibility_status='pending_moderation'))
+                    (visibility='draft' AND visibility_status='pending_moderation'))
                AND ($3::bigint IS NULL OR guest_read_mode='open')
                AND lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')
              FOR UPDATE",

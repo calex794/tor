@@ -4,6 +4,7 @@
 use std::time::Duration;
 use tokio::time::{interval_at, Instant, MissedTickBehavior};
 use tor_social::repositories::notifications::PgNotifications;
+use tor_web::worker_runtime::{self, Outcome, Worker};
 
 const INTERVAL: Duration = Duration::from_secs(60);
 const INITIAL_DELAY: Duration = Duration::from_secs(15);
@@ -53,6 +54,7 @@ pub(crate) fn worker_opt_in(
 /// signal/recipient pair. It rechecks live source + administrator roles,
 /// and the read path rechecks them again before surfacing a bell.
 pub(crate) fn start(repo: PgNotifications) -> tokio::task::JoinHandle<()> {
+    worker_runtime::started(Worker::ModerationBell);
     tokio::spawn(async move {
         // Allow the observation worker's immediate tick to populate the
         // ledger first. Both workers are serialized internally by PostgreSQL.
@@ -60,23 +62,27 @@ pub(crate) fn start(repo: PgNotifications) -> tokio::task::JoinHandle<()> {
         tick.set_missed_tick_behavior(MissedTickBehavior::Skip);
         loop {
             tick.tick().await;
+            let cycle = worker_runtime::cycle(Worker::ModerationBell);
             let projected = repo
                 .project_moderation_overdue_to_admin_bell(BATCH_LIMIT)
                 .await;
-            match projected {
+            let outcome = match projected {
                 Ok(projected) if projected > 0 => {
                     tracing::info!(
                         projected,
                         "MOD site-administrator overdue bell observations projected"
                     );
+                    Outcome::Progress
                 }
-                Ok(_) => {}
+                Ok(_) => Outcome::Idle,
                 Err(error) => {
                     // No recipient IDs, Book titles, message bodies or media
                     // access paths are logged by this worker.
                     tracing::warn!(?error, "MOD overdue bell projection unavailable");
+                    Outcome::Failure
                 }
-            }
+            };
+            cycle.finish(outcome);
         }
     })
 }

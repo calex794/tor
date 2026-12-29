@@ -9,6 +9,7 @@ pub fn layer_reader_shell(
     csrf: &str,
     s3_origin: &str,
     display_revision: i64,
+    tab_scope: &str,
 ) -> Html<String> {
     let chapter_id = anchor.chapter_id;
     let chapter_no = anchor.chapter_no;
@@ -17,9 +18,9 @@ pub fn layer_reader_shell(
     let archive_notice = if anchor.ordinary_deleted {
         "<p class=\"reader-page__meta\" data-layer-archive=\"1\">Удалена с сайта · доступна вам в архиве Layer</p>"
     } else {
-        "<p class=\"reader-page__meta\">Текущая опубликованная редакция Layer</p>"
+        ""
     };
-    let chapter_label = format!("Глава {chapter_no}. {title}");
+    let chapter_label = title;
     let toc = format!(
         r#"<details class="reader-topbar__toc" data-layer-toc>
               <summary aria-label="Открыть оглавление">Оглавление</summary>
@@ -53,9 +54,11 @@ pub fn layer_reader_shell(
               </div>
             </details>"#
     );
+    let book_id = anchor.book_id;
     let body = format!(
         r#"<section class="section reader-page reader-private reader-paid"
                data-layer-chapter-reader data-chapter-id="{chapter_id}"
+               data-layer-tab="{tab_scope}"
                data-csrf-token="{csrf}" data-s3-origin="{s3_origin}" data-toc-revision="{display_revision}"
                aria-labelledby="reader-title">
              <header class="reader-topbar" aria-label="Панель чтения Layer">
@@ -64,10 +67,9 @@ pub fn layer_reader_shell(
                  <span class="reader-topbar__back-label">К библиотеке</span>
                </a>
                <div class="reader-topbar__title">
-                 <span class="reader-topbar__book" title="{book}">{book}</span>
-                 <span class="reader-topbar__chapter" title="{chapter_label}">{chapter_label}</span>
+                 <a class="reader-topbar__book" href="/books/{book_id}" title="{book}">{book}</a>
                </div>
-               <div class="reader-topbar__actions">{toc}</div>
+               <div class="reader-topbar__actions">{toc}<!--READER_DISPLAY_ACTIONS--></div>
              </header>
              <div class="container reader-width">
                <div class="reader-page__header">
@@ -79,23 +81,17 @@ pub fn layer_reader_shell(
                </div>
                <article class="chapter-content reader-markdown reader-paid__content"
                         data-layer-content aria-label="Текст главы Layer"></article>
-               <p class="reader-page__return">
-                 <a class="text-link" href="/me/library">К библиотеке</a>
-               </p>
              </div>
-             <script type="module" src="/assets/newboo-layer-reader.mjs"></script>
+             <script type="module" src="/assets/layer-reader.mjs"></script>
            </section>"#,
+        tab_scope = escape_html(tab_scope),
         csrf = escape_html(csrf),
         s3_origin = escape_html(s3_origin),
     );
-    Html(
-        include_str!("../templates/reader_layout.html")
-            .replace("<!--PAGE_TITLE-->", &format!("{chapter_label} — {book}"))
-            .replace(
-                "<!--PAGE_DESCRIPTION-->",
-                "Защищённое чтение текущей редакции по действующей подписке Layer.",
-            )
-            .replace("<!--PAGE_CONTENT-->", &body),
+    crate::pages::reader_shell::render(
+        &format!("{} — {}", anchor.chapter_title, anchor.book_title),
+        "Чтение по подписке Layer.",
+        &body,
     )
 }
 
@@ -113,14 +109,17 @@ mod tests {
             book_title: "Книга <img src=x>".into(),
             ordinary_deleted: false,
         };
-        let html = layer_reader_shell(&anchor, "csrf_test", "https://private.example.test", 0).0;
+        let origin = "https://private.example.test";
+        let html = layer_reader_shell(&anchor, "csrf_test", origin, 0, "test-scope").0;
+        assert!(html.contains("data-layer-tab=\"test-scope\""));
         assert!(html.contains("data-layer-chapter-reader"));
         assert!(html.contains("data-chapter-id=\"42\""));
-        assert!(html.contains("Глава 28."));
+        assert!(html.contains(">Заголовок &lt;script&gt;alert(1)&lt;/script&gt;</h1>"));
+        assert!(!html.contains("Глава 28."));
         assert!(html.contains("data-layer-toc-modal"));
         assert!(html.contains("data-layer-toc-close"));
         assert!(html.contains("data-toc-no=\"28\""));
-        assert!(html.contains("newboo-layer-reader.mjs"));
+        assert!(html.contains("/assets/layer-reader.mjs"));
         assert!(html.contains("https://private.example.test"));
         assert!(html.contains("&lt;script&gt;alert(1)&lt;/script&gt;"));
         assert!(!html.contains("<script>alert(1)</script>"));
@@ -140,7 +139,8 @@ mod tests {
             book_title: "Удалённая книга".into(),
             ordinary_deleted: true,
         };
-        let html = layer_reader_shell(&anchor, "test", "https://private.example.test", 0).0;
+        let origin = "https://private.example.test";
+        let html = layer_reader_shell(&anchor, "test", origin, 0, "test-scope").0;
         assert!(html.contains("data-layer-archive=\"1\""));
         assert!(html.contains("Удалена с сайта · доступна вам в архиве Layer"));
         assert!(!html.contains("Текущая опубликованная редакция Layer"));

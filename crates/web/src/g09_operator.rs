@@ -106,9 +106,9 @@ fn action_button(
 ) {
     write!(
         body,
-        "<form method=\"post\" action=\"/odmen/storage/g09/{}/{}/{}\">
+        "<form method=\"post\" action=\"/odmen/storage/g09/{}/{}/{}\" class=\"author-editor__actions\">
         <input type=\"hidden\" name=\"csrf_token\" value=\"{}\">
-        <button type=\"submit\">{}</button></form>",
+        <button type=\"submit\" class=\"ui-button\">{}</button></form>",
         slug(direction),
         scope.kind(),
         action,
@@ -134,8 +134,7 @@ async fn page(State(state): State<OperatorState>, headers: HeaderMap) -> Respons
     let body_audit = PgBodyAudit::new(pool);
     let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
     let mut body = String::from(
-        "<section class=\"me-page\"><div class=\"container\">
-        <h1>G-09 — сверка приватного хранилища</h1>
+        "<h1>G-09 — сверка приватного хранилища</h1>
         <p>Диагностика без удаления и изменения пользовательских прав.
         GET/SHA-256 проверяет только шифротекст: до 8 объектов и 32 МиБ на нажатие.
         Ошибка S3 не означает потерю файла.</p>",
@@ -233,7 +232,7 @@ async fn page(State(state): State<OperatorState>, headers: HeaderMap) -> Respons
                     }
                 };
             write!(body,
-                "<section><h2>{} — {}</h2><p>{}</p><p>Цикл: {}; контрольная точка UTC: {}; аренда: {}</p>",
+                "<section class=\"me-now-card\"><h2>{} — {}</h2><p>{}</p><p>Цикл: {}; контрольная точка UTC: {}; аренда: {}</p>",
                 match direction { Direction::Forward => "S3 → PostgreSQL", Direction::Reverse => "PostgreSQL → S3", Direction::Body => "GET/SHA-256 шифротекста" },
                 if scope == PrivateScope::Chapter { "главы" } else { "изображения глав" },
                 description,
@@ -271,11 +270,16 @@ async fn page(State(state): State<OperatorState>, headers: HeaderMap) -> Respons
             body.push_str("</ul></section>");
         }
     }
-    body.push_str("</div></section>");
-    let mut response = private_response(
-        pages::layout("G-09 — аудит хранения", "Операторская панель", &body),
-        &cookies,
-    );
+    let parent = if cfg!(feature = "s3-free") {
+        "/odmen/storage/s3"
+    } else {
+        "/odmen"
+    };
+    let content = pages::admin_shell::render(parent, &body);
+    let page = crate::header_nav::with_verified_header(|| {
+        pages::layout("G-09 — аудит хранения", "Операторская панель", &content)
+    });
+    let mut response = private_response(page, &cookies);
     response.headers_mut().insert(
         "x-robots-tag",
         HeaderValue::from_static("noindex, nofollow"),

@@ -5,7 +5,7 @@ use crate::domain::seo::{
     SeoSite, SeoVisibility,
 };
 use crate::domain::seo::{SeoChapterAccess, SeoChapterGuestText};
-use crate::domain::seo_urls::{BookUrl, ChapterUrl};
+use crate::domain::seo_urls::{BookUrl, CatalogTopic, ChapterUrl, TOPIC_MIN_PUBLISHED_BOOKS};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SeoPolicy {
@@ -68,6 +68,28 @@ impl SeoPolicy {
             | SeoPage::SeoArtifact
             | SeoPage::Unknown => denied(SeoReason::ExcludedRoute),
         }
+    }
+
+    /// Independently reviewed topic scope: only the exact anonymous first page
+    /// with at least five live public BASIC books with released chapters.
+    /// The sitemap uses the same live first-page threshold.
+    pub fn decide_catalog_topic(
+        self,
+        topic: &CatalogTopic,
+        canonical: bool,
+        anonymous: bool,
+        published_books: usize,
+    ) -> SeoDecision {
+        if !anonymous
+            || self.site != SeoSite::Pandaolate
+            || published_books < TOPIC_MIN_PUBLISHED_BOOKS
+        {
+            return denied(SeoReason::ExcludedRoute);
+        }
+        if !canonical {
+            return denied(SeoReason::DuplicateView);
+        }
+        self.sitewide(&topic.path())
     }
 
     fn sitewide(self, path: &str) -> SeoDecision {

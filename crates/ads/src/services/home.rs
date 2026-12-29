@@ -8,7 +8,7 @@ use async_trait::async_trait;
 use tor_contracts::recommendation::ReaderInterests;
 
 /// One request can reserve at most this many canonical homepage identities.
-pub const MAX_HOME_EXCLUSIONS: usize = 100;
+pub const MAX_HOME_EXCLUSIONS: usize = tor_contracts::recommendation::MAX_HOME_RESERVATIONS;
 
 pub(crate) fn validate_exclusions(ids: &[i64]) -> Result<(), EditorialError> {
     if ids.len() > MAX_HOME_EXCLUSIONS || ids.iter().any(|&id| id <= 0) {

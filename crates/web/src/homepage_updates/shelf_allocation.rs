@@ -1,4 +1,5 @@
 //! Allocate organic homepage cards before rendering and exposure proof issuance.
+use super::visibility::Visibility;
 use crate::pages::PublicBookCard;
 use std::collections::HashSet;
 
@@ -25,19 +26,27 @@ fn claim(cards: &mut Vec<PublicBookCard>, seen: &mut HashSet<u64>, limit: usize)
 /// Fixed allocation priority is independent of the user's visual shelf order.
 /// Only already authorized rows are eligible; rank order within each shelf stays
 /// stable. A shortage shrinks a shelf rather than borrowing unrelated cards.
-pub(super) fn allocate(
+pub(super) fn allocate_visible(
     mut latest: Vec<PublicBookCard>,
     mut releases: Vec<PublicBookCard>,
     mut rising: Vec<PublicBookCard>,
     day: &mut Vec<PublicBookCard>,
     discovery: &mut Vec<PublicBookCard>,
     reserved: &[i64],
+    visible: Visibility,
 ) -> BaseShelves {
     let mut seen = reserved
         .iter()
         .filter_map(|&id| u64::try_from(id).ok())
         .collect::<HashSet<_>>();
-    let mut genres = latest.clone();
+    let mut genres = if visible.shows("genres") {
+        latest.clone()
+    } else {
+        Vec::new()
+    };
+    if !visible.shows("latest") {
+        latest.clear();
+    }
     claim(discovery, &mut seen, SHELF_SIZE);
     claim(day, &mut seen, SHELF_SIZE);
     claim(&mut rising, &mut seen, SHELF_SIZE);
@@ -50,6 +59,26 @@ pub(super) fn allocate(
         rising,
         genres,
     }
+}
+
+#[cfg(test)]
+fn allocate(
+    latest: Vec<PublicBookCard>,
+    releases: Vec<PublicBookCard>,
+    rising: Vec<PublicBookCard>,
+    day: &mut Vec<PublicBookCard>,
+    discovery: &mut Vec<PublicBookCard>,
+    reserved: &[i64],
+) -> BaseShelves {
+    allocate_visible(
+        latest,
+        releases,
+        rising,
+        day,
+        discovery,
+        reserved,
+        Visibility::default(),
+    )
 }
 
 #[cfg(test)]
@@ -70,6 +99,27 @@ mod tests {
 
     fn ids(cards: &[PublicBookCard]) -> Vec<u64> {
         cards.iter().map(|book| book.id).collect()
+    }
+
+    #[test]
+    fn suppressed_latest_does_not_consume_genre_candidates() {
+        let mut headers = axum::http::HeaderMap::new();
+        headers.insert(
+            axum::http::header::COOKIE,
+            axum::http::HeaderValue::from_static("tor-home-hidden-v1=latest"),
+        );
+        let visible = Visibility::from_headers(&headers);
+        let base = allocate_visible(
+            cards(1..=12),
+            Vec::new(),
+            Vec::new(),
+            &mut Vec::new(),
+            &mut Vec::new(),
+            &[],
+            visible,
+        );
+        assert!(base.latest.is_empty());
+        assert_eq!(ids(&base.genres), (1..=12).collect::<Vec<_>>());
     }
 
     #[test]

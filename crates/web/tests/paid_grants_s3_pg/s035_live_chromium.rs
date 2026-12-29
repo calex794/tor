@@ -24,6 +24,7 @@ pub(super) async fn verify(app: &Router, fixture: Fixture<'_>) {
         .map(|(id, session)| json!({"id": id, "session": session}))
         .collect();
     let payload = json!({
+        "login_password": fixture_password(),
         "book_id": fixture.book,
         "chapters": chapter_rows,
         "buyers": buyer_rows,

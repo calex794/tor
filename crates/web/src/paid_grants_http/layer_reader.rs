@@ -45,8 +45,25 @@ pub(super) async fn layer_reader(
     // No chapter text, S3 object path, DEK or signed GET in the HTML document.
     // The browser POST has independent session, Origin, CSRF and rate limits.
     let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
-    let shell =
-        crate::layer_reader_pages::layer_reader_shell(&anchor, &csrf, s3_origin, display_revision);
+    // A non-authorizing, chapter-specific namespace for the tab cursor.
+    // Never expose the session, its database lookup digest or the actor id.
+    let scope = hex::encode(session_token_digest(&format!(
+        "tor-layer-tab-v1:{raw_chapter}:{session}"
+    )));
+    let shell = crate::layer_reader_pages::layer_reader_shell(
+        &anchor,
+        &csrf,
+        s3_origin,
+        display_revision,
+        &scope,
+    );
+    let shell = crate::author_chapter_http::reader_link::decorate(
+        tor_books::repositories::postgres::PgAuthoring::new(state.accounts.pool().clone()),
+        actor,
+        (anchor.book_id, anchor.chapter_id),
+        shell,
+    )
+    .await;
     let shell = match paid_source::mark_shell(shell, source.is_some(), None) {
         Ok(shell) => shell,
         Err(status) => return deny(status),

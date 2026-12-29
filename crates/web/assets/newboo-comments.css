@@ -1,6 +1,6 @@
 /* Original NEwBOO discussion component, scoped to supported TOR features. */
 /* Shared comments component. Page-specific reader themes may layer on top. */
-.comments-block {
+.comments-block:where(:not(.reader-chapter-comments)) {
   display: grid;
   gap: 16px;
   min-width: 0;
@@ -61,7 +61,7 @@
   gap: 12px;
 }
 
-.comments-block__empty {
+:where(body:not(.reader-standalone)) .comments-block__empty {
   margin: 0;
   padding: 14px 16px;
   border: 1px dashed var(--border-dark);
@@ -82,7 +82,7 @@
   margin: 0;
 }
 
-.comment-card {
+:where(body:not(.reader-standalone)) .comment-card {
   position: relative;
   display: grid;
   gap: 9px;
@@ -430,7 +430,7 @@
 }
 
 @media (max-width: 640px) {
-  .comments-block {
+  .comments-block:where(:not(.reader-chapter-comments)) {
     gap: 14px;
     padding: 16px;
     border-radius: var(--radius-xl);
@@ -441,7 +441,7 @@
     justify-self: stretch;
   }
 
-  .comment-card {
+  :where(body:not(.reader-standalone)) .comment-card {
     padding: 12px 13px;
     border-radius: var(--radius-lg);
   }
@@ -573,3 +573,120 @@
 .mail-thread-messages--scroll > * { flex-shrink:0; }
 .mail-thread-messages--scroll:focus-visible { outline:2px solid var(--focus-ring-color,var(--primary-color)); outline-offset:2px; }
 #mail-latest { display:block; height:0; min-height:0; }
+
+/* Only the reader uses an unboxed thread. Keep book discussions unchanged. */
+.reader-standalone .reader-chapter-comments {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  margin: 24px 0;
+  gap: 10px 8px;
+  min-width: 0;
+}
+.reader-chapter-comments > * { grid-column: 1 / -1; min-width: 0; }
+.reader-standalone .reader-chapter-comments > .comments-block__title {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  min-height: 32px;
+  font-size: clamp(17px, 2vw, 20px);
+}
+.reader-chapter-comments > :is(.reader-comment-compose, .reader-chapter-comments__login) {
+  margin: 0;
+  justify-self: stretch;
+}
+.reader-comment-compose > form > label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.reader-standalone .reader-comment-compose textarea {
+  width: 100%;
+  min-height: 44px;
+  height: 44px;
+  font-size: 16px;
+  resize: vertical;
+}
+.reader-standalone .reader-comment-compose:focus-within textarea,
+.reader-standalone .reader-comment-compose:has(textarea:not(:placeholder-shown)) textarea {
+  min-height: 92px;
+}
+.reader-comment-compose:not(:focus-within):not(:has(textarea:not(:placeholder-shown)))
+  > form > :is(.reader-comment-help, .reader-chapter-comments__anchor, .reader-comment-reset, button[type=submit]) {
+  display: none;
+}
+.reader-comment-compose > form > :is(.reader-comment-help, .reader-chapter-comments__anchor) {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+.reader-standalone .reader-chapter-comments .reader-chapter-comments__login a {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  background: var(--bg-secondary);
+  color: var(--text-muted);
+  font-size: 16px;
+  font-weight: 400;
+}
+.reader-chapter-comments .comments-block__empty {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 15px;
+}
+.reader-chapter-comments .comment-card {
+  display: grid;
+  gap: 8px;
+  padding-block: 14px;
+  border-top: 1px solid var(--border-color);
+  overflow-wrap: anywhere;
+}
+.reader-chapter-comments :is(.comments-list, [role=status]):empty { display: none; }
+.reader-chapter-comments button,
+.reader-chapter-comments textarea,
+.reader-chapter-comments select {
+  box-sizing: border-box;
+  max-width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 12px;
+  font: inherit;
+  color: var(--text-main);
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+}
+.reader-chapter-comments button { cursor: pointer; justify-self: start; }
+.reader-chapter-comments button[type=submit] {
+  color: var(--bg-main);
+  background: var(--primary-color);
+}
+
+/* Communication surfaces share the cabinet; avoid a second empty workspace. */
+.mail-page .mail-workspace { gap: 12px; min-width: 0; }
+.mail-page .mail-conversation-list, .mail-page .mail-thread { min-width: 0; padding: 14px; }
+.mail-page .mail-index-hint { display: grid; align-content: center; gap: 8px; min-height: 140px; }
+.mail-page .mail-index-hint > :is(h2,p) { margin: 0; }
+.mail-page .mail-conversation-row { min-width: 0; padding: 10px; gap: 4px; }
+.mail-page .mail-thread-messages--scroll { min-height: 160px; max-height: clamp(240px,52vh,620px); overflow-y: auto; overscroll-behavior: contain; }
+.mail-page .mail-message { max-width: min(86%,680px); overflow-wrap: anywhere; }
+.mail-page .mail-message-body { min-width: 0; overflow-wrap: anywhere; }
+.mail-page .mail-thread select { width: 100%; min-width: 0; max-width: 100%; box-sizing: border-box; }
+.mail-page .mail-thread-header { gap: 8px; margin-bottom: 12px; }
+@media (max-width: 760px) {
+  .mail-page .mail-conversation-list, .mail-page .mail-thread { padding: 10px; }
+  .mail-page .mail-workspace .mail-index-hint { display: none; }
+  .mail-page .mail-message { max-width: 95%; }
+}
+
+/* Book-room conversation shares mail message and composer styles. */
+.book-room .mail-thread { max-width:860px; }
+.book-room__book { color:var(--text-muted); overflow-wrap:anywhere; }
+.book-room__join { max-width:620px; }
+.book-room__join p { margin:0 0 12px; }

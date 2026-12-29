@@ -31,12 +31,12 @@ async fn pg_live_http_and_private_books() {
     let (home_status, home_html) = get(app.clone(), "/").await;
     assert_eq!(home_status, StatusCode::OK);
     assert!(home_html.contains("Недавно добавленные"));
-    assert!(home_html.contains("id=\"home-search-query\""));
+    assert_eq!(home_html.matches("role=\"search\"").count(), 1);
     assert!(home_html.contains("home-shelf__track"));
     assert!(!home_html.contains("home-spotlight-card"));
     assert!(!home_html.contains("home-showcase"));
     assert!(
-        home_html.find("id=\"home-search-query\"").unwrap()
+        home_html.find("id=\"tor-header-search\"").unwrap()
             < home_html.find("home-shelf__track").unwrap(),
         "the authorized book shelf must follow compact search"
     );
@@ -306,14 +306,29 @@ async fn f_03_http_author_and_genre_facets_do_not_leak() {
     assert!(author.contains("TOR CI public"));
     assert!(!author.contains("TOR CI hidden"));
     let (status, html) = get(
-        app,
+        app.clone(),
         "/catalog?genre=%D1%84%D1%8D%D0%BD%D1%82%D0%B5%D0%B7%D0%B8",
     )
     .await;
     assert_eq!(status, StatusCode::OK);
     assert!(html.contains("TOR CI public"));
-    assert!(html.contains("Жюль"));
+    // V5 cards show authorized genres rather than the original author.
+    assert!(html.contains("class=\"book-mini-card__meta\""));
+    assert!(!html.contains("Жюль"));
     assert!(!html.contains("TOR CI hidden"));
+    assert!(!html.contains("TOR CI held"));
+    // Removing the original author's display must not remove author search.
+    let (status, by_author) = get(
+        app,
+        "/catalog?q=%D0%96%D1%8E%D0%BB%D1%8C&sort=relevance&view=list",
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(by_author.contains("data-catalog-view=\"list\""));
+    assert!(by_author.contains("href=\"/books/1\""));
+    assert!(by_author.contains("TOR CI public"));
+    assert!(!by_author.contains("TOR CI hidden"));
+    assert!(!by_author.contains("TOR CI held"));
 }
 
 #[tokio::test]

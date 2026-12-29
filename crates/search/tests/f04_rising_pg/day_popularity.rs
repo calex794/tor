@@ -194,9 +194,14 @@ pub(super) async fn verify(pool: &PgPool) {
     // canonical fixture. Ranking retains exactly the same score semantics.
     let cache = HomeRanksCache::new(pool.clone());
     assert!(cache.snapshot().is_none());
-    assert!(cache.refresh().await.unwrap());
+    let peer = cache.clone();
+    let (one, two) = tokio::join!(cache.refresh(), peer.refresh());
+    assert_ne!(one.unwrap(), two.unwrap());
     assert!(!cache.refresh().await.unwrap());
     let generation = cache.snapshot().unwrap();
+    let shared = peer.snapshot().unwrap();
+    assert!(std::sync::Arc::ptr_eq(&generation, &shared));
+    println!("TOR_HOME_RANK_SINGLEFLIGHT_OK contenders=2 builds=1");
     assert_eq!(generation.until_epoch, until);
     for (period, expected) in [
         (HomeRankPeriod::Day, None),

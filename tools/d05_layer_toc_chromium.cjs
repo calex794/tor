@@ -13,7 +13,7 @@ const JS = fs.readFileSync(path.join(__dirname,
 const { encrypted } = require("../tests/load/flow_reading_session/encrypted_fixture.cjs");
 const asset = name => fs.readFileSync(path.join(__dirname, "../crates/web/assets", name), "utf8");
 const paid = asset("newboo-paid-reader.mjs") + "\n" + asset("newboo-paid-source.mjs");
-const comments = asset("newboo-paid-comments.mjs");
+const comments = asset("paid-comments.mjs");
 const fixtureText = "Layer paid private fixture";
 const html = `<!doctype html><html lang="ru"><head>
 <meta charset="utf-8"></head><body>
@@ -34,7 +34,7 @@ const html = `<!doctype html><html lang="ru"><head>
     </div>
   </details>
 </div>
-<script type="module" src="/assets/newboo-layer-reader.mjs"></script>
+<script type="module" src="/assets/layer-reader.mjs"></script>
 </body></html>`;
 
 function server() {
@@ -52,13 +52,13 @@ function server() {
       fixture = encrypted({origin, body: Buffer.from(fixtureText), chapter: "33", version: "50"});
       return finish(200, "text/html; charset=utf-8", html.replace("http://127.0.0.1:9000", origin));
     }
-    if (url.pathname === "/assets/newboo-layer-reader.mjs") {
+    if (url.pathname === "/assets/layer-reader.mjs") {
       return finish(200, "text/javascript", JS);
     }
-    if (url.pathname === "/assets/newboo-paid-reader.mjs") {
+    if (url.pathname === "/assets/paid-reader.mjs") {
       return finish(200, "text/javascript", paid);
     }
-    if (url.pathname === "/assets/newboo-paid-comments.mjs") {
+    if (url.pathname === "/assets/paid-comments.mjs") {
       return finish(200, "text/javascript", comments);
     }
     if (url.pathname === fixture?.path) {
@@ -112,10 +112,20 @@ async function verify(browser, origin, viewport, traffic) {
     const opened = await page.goto(origin + "/");
     assert.equal(opened.status(), 200);
     await page.waitForFunction(() =>
-      (document.querySelector("[data-layer-status]")?.textContent || "")
-        .includes("Защищённая загрузка завершена"));
+      document.querySelector("[data-layer-status]")?.textContent === "" &&
+      document.querySelector("[data-layer-content]")?.textContent.length > 0);
     assert.equal(await page.locator("[data-layer-content]").innerText(), fixtureText);
     assert.equal(await page.locator('meta[name="tor-reading-offer"]').count(), 0);
+    const nav = page.locator('[data-reader-nav="bottom"]');
+    await nav.locator('[rel="next"]').waitFor();
+    assert.equal(await page.locator(".chapter-navigation").count(), 2);
+    const top = page.locator('[data-reader-nav="top"]');
+    assert(await top.evaluate(node => node.nextElementSibling.matches("[data-layer-content]")));
+    assert.equal(await top.locator('[rel="prev"]').getAttribute("href"), "/read/layer/free/22");
+    assert.equal(await top.locator('[rel="next"]').getAttribute("href"), "/read/layer/44");
+    assert.equal(await nav.locator('[rel="prev"]').getAttribute("href"), "/read/layer/free/22");
+    assert.equal(await nav.locator('[rel="next"]').getAttribute("href"), "/read/layer/44");
+    assert(await nav.evaluate(node => node.previousElementSibling.matches("[data-layer-content]")));
     await page.locator("[data-layer-toc] summary").click();
     await page.waitForFunction(() =>
       document.querySelectorAll("[data-layer-toc-list] > li").length === 4);

@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily optional TOR IPinfo Lite refresh
+
+[Timer]
+OnCalendar=*-*-* 03:05:00 UTC
+RandomizedDelaySec=5min
+Persistent=true
+Unit=tor-security-geo.service
+
+[Install]
+WantedBy=timers.target

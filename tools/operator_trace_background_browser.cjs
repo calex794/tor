@@ -1,4 +1,5 @@
 'use strict';
+const { manualVisualReviewEnabled } = require('./manual_visual_review.cjs');
 // Existing S059 acceptance: real operator pages on the disposable HTTP server.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -66,7 +67,7 @@ async function main() {
           assert(await page.evaluate(() =>
             document.documentElement.scrollWidth <= window.innerWidth + 1));
           if (index === 0) {
-            await page.screenshot({ path: path.join(output, `background-${width}.png`),
+            if (manualVisualReviewEnabled()) await page.screenshot({ path: path.join(output, `background-${width}.png`),
               fullPage: true });
           }
         }

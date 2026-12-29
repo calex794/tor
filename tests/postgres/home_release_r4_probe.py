@@ -1,6 +1,27 @@
 """Diagnostic alternatives to R3 on the existing disposable cost clone."""
+import csv
+import io
 import json
 import statistics
+
+
+def csv_rows(text):
+    return list(csv.reader(io.StringIO(text)))
+
+
+def book_projection(rows, arm, require):
+    # The legacy/reference arms expose seven book fields. The runtime R0
+    # fallback has four NULL detail fields, and R5 has four real details.
+    width = 11 if arm in ("r0", "r5-book-first") else 7
+    require(all(len(row) == width for row in rows), f"{arm} row shape drift")
+    if arm == "r0":
+        require(all(row[7:] == ["", "", "", ""] for row in rows),
+                "legacy fallback invented release details")
+    if arm == "r5-book-first":
+        require(all(row[7].isdigit() and int(row[7]) > 0
+                    and row[8].isdigit() and row[10] for row in rows),
+                "ordered release metadata absent")
+    return [row[:7] for row in rows]
 
 
 def variants(queries):
@@ -67,6 +88,19 @@ JOIN LATERAL (
  {chapter_join}
  WHERE c.id=f.chapter_id AND c.book_id=f.book_id AND {chapter_filter}"""
     r5 = r3.replace(needle, new_join)
+    old_tail = """SELECT b.id,b.title,b.target_language,b.author_name,b.genres,b.tags,b.fandoms
+FROM chosen r JOIN books b ON b.id=r.book_id
+WHERE $1>0"""
+    new_tail = """SELECT b.id,b.title,b.target_language,b.author_name,b.genres,b.tags,b.fandoms,
+       r.chapter_id AS release_chapter_id,c.chapter_no::text AS release_chapter_no,
+       c.title AS release_chapter_title,
+       to_char(r.released_at AT TIME ZONE 'UTC','DD.MM.YYYY HH24:MI') AS released_utc
+FROM chosen r JOIN books b ON b.id=r.book_id
+JOIN chapters c ON c.id=r.chapter_id AND c.book_id=b.id
+WHERE $1>0"""
+    if r5.count(old_tail) != 1:
+        raise RuntimeError("R3 projection shape changed")
+    r5 = r5.replace(old_tail, new_tail)
     # The two Rust macro expansions have different indentation in the CTE.
     if r5.split() != queries["r5-book-first"].split():
         raise RuntimeError("runtime R5 differs from the measured transformation")
@@ -100,7 +134,7 @@ def sample(psql, require, query, cap, profile, generic):
            + "SET LOCAL plan_cache_mode='force_" + ("generic" if generic else "custom")
            + "_plan';\nPREPARE shelf(bigint) AS " + query + ";\n"
            + f"EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) EXECUTE shelf({cap});\n"
-           + f"\\echo ROWS\nEXECUTE shelf({cap});\nROLLBACK;\n")
+           + f"\\echo ROWS\n\\pset format csv\nEXECUTE shelf({cap});\nROLLBACK;\n")
     result = psql(sql, allow_error=True)
     if result.returncode:
         require("canceling statement due to statement timeout" in result.stderr,
@@ -110,7 +144,7 @@ def sample(psql, require, query, cap, profile, generic):
     report = json.loads(raw)[0]
     return {"timeout": False, "execution_ms": report["Execution Time"],
             "shared_hits": report["Plan"].get("Shared Hit Blocks", 0),
-            "slow_relation_loops": slow_work(report["Plan"])}, rows.strip().splitlines()
+            "slow_relation_loops": slow_work(report["Plan"])}, csv_rows(rows)
 
 
 def compare(queries, psql, emit, require):
@@ -141,7 +175,9 @@ def compare(queries, psql, emit, require):
                         "wrong adaptive fixture")
                 for arm, rows in answers.items():
                     if rows is not None:
-                        require(rows == expected, f"{arm} ordered parity failure: {profile}")
+                        require(book_projection(rows, arm, require) ==
+                                book_projection(expected, "r0", require),
+                                f"{arm} ordered parity failure: {profile}")
     for arm in arms:
         subset = [r for r in evidence if r["arm"] == arm]
         row = {"arm": arm, "samples": len(subset),

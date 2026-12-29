@@ -114,7 +114,7 @@ async function sample(browser, bundles, route, device, scheme, variant) {
   try {
     const page = await context.newPage();
     let served = 0;
-    await page.route(base + '/assets/newboo.css', async interception => {
+    await page.route(base + '/assets/site-ui.css', async interception => {
       served++;
       const original = await interception.fetch();
       assert.equal(original.status(), 200);
@@ -133,7 +133,7 @@ async function sample(browser, bundles, route, device, scheme, variant) {
     if (state) states.push(await checkpoint(page, state));
     const css = await page.coverage.stopCSSCoverage();
     const js = await page.coverage.stopJSCoverage();
-    const bundle = css.find(entry => entry.url === base + '/assets/newboo.css');
+    const bundle = css.find(entry => entry.url === base + '/assets/site-ui.css');
     assert(bundle && bundle.text === bundles[variant], 'missing CSS coverage or wrong variant');
     return { variant, states, css: coverageAssets(css), js: coverageAssets(js),
       originalParts: variant === 'original' ? bundles.parts.map(part => ({

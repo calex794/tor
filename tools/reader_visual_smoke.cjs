@@ -1,8 +1,11 @@
+const { manualVisualReviewEnabled } = require('./manual_visual_review.cjs');
 const { chromium } = require('playwright');
 const browserCoverage = require('./global_browser_coverage.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const { assertSiteTheme, chooseSiteTheme, verifySiteThemeNavigation } = require('./site_theme_navigation.cjs');
+const { reviewPrivateMatrix } = require('./ui_private_matrix.cjs');
+const { openAccountNavigation, closeAccountNavigation } = require('./workspace_navigation.cjs');
 
 const { performance } = require('node:perf_hooks');
 const timingScenario = 'tools/reader_visual_smoke.cjs';
@@ -84,6 +87,59 @@ async function inspectBookTocContrast(page, name) {
   assert(failures.length === 0, name + ': unreadable TOC text ' + JSON.stringify(failures));
 }
 
+// Mobile private /read regression: the screenshot used to show a technical
+// paragraph card and an always-open, unstyled correction form.
+async function assertPrivateReaderPresentation(page, label) {
+  const panel = page.locator('.reader-private details#text-issues');
+  assert(await panel.count() === 1, label + ': correction form must have one native disclosure');
+  const summary = panel.locator('summary');
+  const form = panel.locator('form');
+  assert(await form.count() === 1 && await form.isHidden(),
+    label + ': technical correction form visible before interaction');
+  const reading = await page.evaluate(() => {
+    const article = document.querySelector('.reader-private .chapter-content');
+    const boxes = [article, ...article.querySelectorAll('.reader-piece')];
+    const styled = boxes.every(node => {
+      const css = getComputedStyle(node);
+      return css.backgroundColor === 'rgba(0, 0, 0, 0)' &&
+        css.boxShadow === 'none' && ['Top','Right','Bottom','Left'].every(side =>
+          parseFloat(css['border' + side + 'Width']) === 0);
+    });
+    return { styled, count: document.querySelectorAll('.reader-private .reader-topbar').length,
+      instruction: !!document.querySelector('.reader-private .reader-page__subtitle'),
+      thanks: document.querySelectorAll('.reader-private .reader-page__thanks button').length };
+  });
+  assert(reading.styled && reading.count === 1 && !reading.instruction && reading.thanks === 1,
+    label + ': card, duplicate toolbar, instruction or thanks regression');
+  await summary.click();
+  try {
+    assert(await form.isVisible(), label + ': native correction disclosure is not usable');
+    const layout = await form.evaluate(node => {
+      const frame = node.getBoundingClientRect();
+      const fields = [...node.querySelectorAll('textarea, select')].map(field => {
+        const rect = field.getBoundingClientRect();
+        const css = getComputedStyle(field);
+        return { left:rect.left, right:rect.right, top:rect.top, bottom:rect.bottom,
+          height:rect.height, font:parseFloat(css.fontSize), radius:parseFloat(css.borderTopLeftRadius) };
+      });
+      const button = node.querySelector('button[type=submit]');
+      const rect = button.getBoundingClientRect();
+      return { overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        grid: getComputedStyle(node).display === 'grid',
+        aligned: fields.every((f, i) => Math.abs(f.left-frame.left)<=1 &&
+          Math.abs(f.right-frame.right)<=1 && f.height>=44 && f.font>=16 && f.radius>0 &&
+          (!i || f.top >= fields[i-1].bottom)),
+        fields: fields.length,
+        submit: rect.height>=44 && rect.left>=frame.left-1 && rect.right<=frame.right+1 };
+    });
+    assert(layout.overflow<=1 && layout.grid && layout.aligned && layout.fields===3 && layout.submit,
+      label + ': expanded issue form overflows or uses raw inline controls ' + JSON.stringify(layout));
+  } finally {
+    await summary.click();
+  }
+  assert(await form.isHidden(), label + ': correction form did not collapse');
+}
+
 async function inspect(page, name, where) {
   const metrics = await page.evaluate(() => ({
     content: document.documentElement.scrollWidth,
@@ -95,22 +151,44 @@ async function inspect(page, name, where) {
   assert(await page.locator('h1').isVisible(), name + ': missing h1');
   const headingRoles = {
     catalog:['compact'], toc:['book','compact'], book:['book','compact'],
-    me:['page'], library:['page'], bookmarked:['page'], 'library-saved':['page'],
+    me:['section'], library:['page'], bookmarked:['page'], 'library-saved':['page'],
   };
-  if (headingRoles[where]) {
+  if (where === 'catalog' && await page.locator('.catalog-v5').count() === 1) {
+    // The approved V5 catalogue deliberately has no visible title row.
+    // Keep an accessible, named heading and verify its visually hidden geometry.
+    const heading = page.getByRole('heading', { level: 1, name: 'Каталог', exact: true });
+    assert(await heading.count() === 1, name + ': catalogue heading missing or duplicated');
+    assert(await page.locator('.catalog-v5').getAttribute('aria-labelledby') === 'catalog-title',
+      name + ': catalogue accessible name is not wired');
+    assert(await heading.getAttribute('id') === 'catalog-title', name + ': catalogue heading ID changed');
+    const hidden = await heading.evaluate(node => {
+      const css = getComputedStyle(node);
+      const rect = node.getBoundingClientRect();
+      return { position: css.position, overflow: css.overflow,
+        clipPath: css.clipPath, width: rect.width, height: rect.height };
+    });
+    assert(hidden.position === 'absolute' && hidden.overflow === 'hidden' &&
+      hidden.clipPath === 'inset(50%)' && hidden.width === 1 && hidden.height === 1,
+      name + ': catalogue accessible heading is not visually hidden ' + JSON.stringify(hidden));
+  } else if (headingRoles[where]) {
     const {assertHeadingRole}=require('./enot_typography_roles.cjs');
     await assertHeadingRole(page.locator('h1'),headingRoles[where],name+'/'+where);
     if(where==='me') {
-      await assertHeadingRole(page.locator('#me-reading-title'),['section'],name+'/dashboard-reading');
-      await assertHeadingRole(page.locator('#me-work-title'),['section'],name+'/dashboard-work');
+      const resume = page.getByRole('heading', { name: 'Продолжить чтение', level: 2, exact: true });
+      assert(await resume.isVisible() && await resume.evaluate(node =>
+        getComputedStyle(node).fontSize === '16px' && node.scrollWidth <= node.clientWidth + 1),
+        name + ': reading heading missing, clipped or outside the compact profile scale');
     }
   }
-  const screenshotStarted = performance.now();
-  try {
-    await page.screenshot({ path: path.join(out, name + '-' + where + '.png'), fullPage: true });
-  } finally {
-    ioTotals.screenshot.count += 1;
-    ioTotals.screenshot.elapsedMs += performance.now() - screenshotStarted;
+  await require('./ui_shell_audit.cjs').measureRegisteredCapture(page, name + '-' + where + '.png');
+  if (manualVisualReviewEnabled()) {
+    const screenshotStarted = performance.now();
+    try {
+      await page.screenshot({ path: path.join(out, name + '-' + where + '.png'), fullPage: true });
+    } finally {
+      ioTotals.screenshot.count += 1;
+      ioTotals.screenshot.elapsedMs += performance.now() - screenshotStarted;
+    }
   }
 }
 
@@ -219,13 +297,20 @@ async function inspect(page, name, where) {
         name + ': reader topbar missing');
       assert(await page.locator('.reader-public .reader-page__title').isVisible(),
         name + ': original chapter heading missing');
-      assert(await page.locator('.reader-public .reader-page__meta').getByText('Бесплатная глава', { exact: false }).isVisible(),
-        name + ': published free chapter label missing');
-      assert(await page.locator('[data-free-settings-open]').isVisible(),
+      assert(await page.locator('body.reader-standalone [data-free-toc]').count() === 1,
+        name + ': standalone chapter must have a single table of contents');
+      assert(await page.locator('.reader-page__meta, .site-header, .site-footer, [data-support-widget]').count() === 0,
+        name + ': unexpected chrome or version label in the reader');
+      assert(await page.locator('[data-reader-settings-open]').isVisible(),
         name + ': free settings missing');
       // H/S047: TOC is loaded from the real bounded, free+paid metadata API.
       assert(await page.locator('[data-free-toc-list] li').count() === 0,
         name + ': free TOC loaded before opening');
+      if (name !== 'mobile') {
+        await page.locator('[data-free-toc] > summary').hover();
+        assert(!(await page.locator('[data-free-toc]').evaluate(el => el.open)),
+          name + ': hovering the TOC trigger must not open it');
+      }
       await page.locator('[data-free-toc] > summary').click();
       await page.waitForFunction(() =>
         document.querySelectorAll('[data-free-toc-list] li').length >= 2);
@@ -239,6 +324,68 @@ async function inspect(page, name, where) {
         name + ': paid content leaked into public TOC');
       assert(await page.locator('[data-free-toc-modal][role="dialog"]').isVisible(),
         name + ': centered TOC modal was not shown');
+      assert(await page.locator('[data-free-toc-list] [aria-current="page"]').textContent() ===
+        await page.locator('#reader-title').textContent(), name + ': TOC changed the authored title');
+      assert(await page.locator('[data-free-toc-status]').textContent() === '',
+        name + ': technical row count must not remain after loading');
+      assert(await page.locator('[data-free-toc-list] .reader-free-toc__row--current small').count() === 0,
+        name + ': redundant current-chapter label');
+      const tocViewport = page.viewportSize();
+      for (const checkWidth of (name === 'mobile' ? [320, 390] : [1440])) {
+        await page.setViewportSize({ width: checkWidth, height });
+        const geometry = await page.locator('[data-free-toc-modal]').evaluate(modal => {
+          const head = modal.querySelector('.reader-free-toc__head');
+          const title = head.querySelector('strong');
+          const close = head.querySelector('[data-free-toc-close]');
+          const rect = element => element.getBoundingClientRect();
+          return { width: rect(close).width, height: rect(close).height,
+            titleWidth: rect(title).width, titleRight: rect(title).right,
+            closeLeft: rect(close).left, closeRight: rect(close).right,
+            headHeight: rect(head).height, modalHeight: rect(modal).height,
+            modalRight: rect(modal).right, viewport: innerWidth };
+        });
+        assert(geometry.width >= 44 && geometry.width <= 48 &&
+          geometry.height >= 44 && geometry.height <= 48 &&
+          geometry.titleWidth >= 100 && geometry.headHeight <= 112 &&
+          geometry.titleRight <= geometry.closeLeft + 1 &&
+          geometry.closeRight <= geometry.modalRight + 1 &&
+          geometry.modalRight <= geometry.viewport + 1 &&
+          geometry.modalHeight < 360,
+          name + '/' + checkWidth + ': TOC layout broken ' + JSON.stringify(geometry));
+        if (checkWidth === 1440) {
+          const backdrop = page.locator('[data-free-toc-backdrop]');
+          await page.locator('[data-free-toc-close]').hover();
+          const idle = await backdrop.evaluate(el => getComputedStyle(el).backgroundColor);
+          await page.mouse.move(2, 2);
+          const hovered = await backdrop.evaluate(el => ({
+            color: getComputedStyle(el).backgroundColor, hovered: el.matches(':hover'),
+          }));
+          assert(idle === 'rgba(18, 22, 29, 0.45)' && hovered.hovered && hovered.color === idle,
+            name + ': TOC backdrop must remain translucent on hover ' + JSON.stringify(hovered));
+          // Temporarily reduce the rendered metadata window to exercise the
+          // small-book CSS without changing the server fixture or paging state.
+          const small = await page.locator('[data-free-toc-modal]').evaluate(modal => {
+            const list = modal.querySelector('[data-free-toc-list]');
+            const rows = [...list.children];
+            const measure = () => ({
+              width: modal.getBoundingClientRect().width,
+              columns: getComputedStyle(list).gridTemplateColumns.split(' ').length,
+            });
+            try {
+              list.replaceChildren(rows[0]);
+              const one = measure();
+              list.replaceChildren(...rows.slice(0, 2));
+              return { one, two: measure() };
+            } finally {
+              list.replaceChildren(...rows);
+            }
+          });
+          assert(small.one.columns === 1 && small.one.width <= 420 &&
+            small.two.columns === 2 && small.two.width <= 720,
+            name + ': compact TOC sizing broken ' + JSON.stringify(small));
+        }
+      }
+      await page.setViewportSize(tocViewport);
       await page.locator('[data-free-toc-close]').click();
       assert(!(await page.locator('[data-free-toc-modal]').isVisible()),
         name + ': TOC close button must hide the modal');
@@ -277,12 +424,13 @@ async function inspect(page, name, where) {
           JSON.stringify({ ...saved, renderMode: 'paginated' }));
       });
       await timedReload(page, { waitUntil: 'load' });
-      await page.locator('[data-free-settings-open]').click();
-      await page.locator('[data-free-theme="sepia"]').click();
-      await page.locator('[data-free-font-family="sans"]').click();
-      await page.locator('[data-free-font-scale]').fill('120');
-      await page.locator('[data-free-line-height]').fill('200');
-      await page.locator('[data-free-reader-width]').fill('980');
+      await page.locator('[data-reader-settings-open]').click();
+      await page.locator('[data-reader-theme="sepia"]').click();
+      await page.locator('[data-reader-font-family="sans"]').click();
+      await page.locator('[data-reader-font-scale]').fill('120');
+      await page.locator('[data-reader-line-height]').fill('200');
+      await page.locator('[data-reader-width]').fill('980');
+      await page.locator('[data-reader-gap]').fill('140');
       await page.keyboard.press('Escape');
       await timedReload(page, { waitUntil: 'load' });
       const preferences = await page.evaluate(() => ({
@@ -293,14 +441,14 @@ async function inspect(page, name, where) {
       }));
       assert(preferences.theme === 'sepia' && preferences.width === '980px' &&
         preferences.font.includes('Arial') && preferences.stored.fontScale === 1.2 &&
-        preferences.stored.renderMode === 'paginated',
+        preferences.stored.paragraphGap === 1.4 && preferences.stored.renderMode === 'paginated',
         name + ': saved preferences failed ' + JSON.stringify(preferences));
       await inspect(page, name + '-preferences', 'reader');
-      await page.locator('[data-free-settings-open]').click();
-      await page.locator('[data-free-settings-reset]').click();
+      await page.locator('[data-reader-settings-open]').click();
+      await page.locator('[data-reader-settings-reset]').click();
       await page.keyboard.press('Escape');
       await timedReload(page, { waitUntil: 'load' });
-      assert(await page.locator('[data-free-font-output]').textContent() === '100%',
+      assert(await page.locator('[data-reader-font-output]').textContent() === '100%',
         name + ': reset not persisted');
       const afterReset = await page.evaluate(() =>
         JSON.parse(localStorage.getItem('readerSettings') || '{}'));
@@ -312,6 +460,7 @@ async function inspect(page, name, where) {
       assert(html.includes('&lt;script&gt;'), name + ': escaped author HTML not displayed');
       assert(!html.includes('PRIVATE-PAID-MARKER'), name + ': paid body leaked');
       assert(html.includes('д'.repeat(1200)), name + ': long Unicode fixture missing');
+      if (width === 1440) await require('./reader_surface_contract.cjs')(page, 'free');
       await inspect(page, name, 'reader');
       checkpoint = reportPhase('guest_reader', name, checkpoint);
       for (const url of [
@@ -369,14 +518,14 @@ async function inspect(page, name, where) {
           name + ': dark theme ' + location + ' failed HTTP');
         const css = await page.evaluate(() => {
           const root = getComputedStyle(document.documentElement);
-          const logo = getComputedStyle(document.querySelector('.site-logo'));
+          const logo = document.querySelector('.site-logo');
           const body = getComputedStyle(document.body);
           return {
             scheme: root.colorScheme,
             background: body.backgroundColor,
             token: root.getPropertyValue('--bg-main').trim(),
             text: root.getPropertyValue('--text-main').trim(),
-            logo: logo.backgroundImage
+            logo: logo ? getComputedStyle(logo).backgroundImage : null
           };
         });
         assert(css.scheme.includes('dark'), name + ': CSS did not advertise dark controls');
@@ -384,7 +533,7 @@ async function inspect(page, name, where) {
           name + ': original NEwBOO dark tokens missing: ' + JSON.stringify(css));
         assert(css.background === 'rgb(11, 17, 32)',
           name + ': still uses light page background');
-        assert(css.logo.includes('pandaolate-header-dark.png'),
+        assert(location === 'reader' ? css.logo === null : css.logo.includes('pandaolate-header-dark.png'),
           name + ': original dark PNG not selected');
         if (location === 'book') await inspectBookTocContrast(page, name + '-dark');
         await inspect(page, name + '-dark', location);
@@ -437,25 +586,27 @@ async function inspect(page, name, where) {
         name + ': browser-native English validation must be disabled');
       await inspect(page, name, 'register');
       checkpoint = reportPhase('registration_form', name, checkpoint);
-      assert(await page.locator('form[action="/register"] input[required]').count() === 2);
+      assert(await page.locator('form[action="/register"] input[required]').count() === 3);
       assert(await page.locator('form[action="/register"] [name="display_name"]').count() === 0);
       await page.getByLabel('Электронная почта').fill('visual.' + name + '@example.test');
-      await page.getByLabel('Пароль (12–128 символов)').fill('1234');
+      await page.getByLabel('Пароль (8–128 символов)').fill('1234');
+      await page.getByLabel('Повторите пароль', { exact: true }).fill(await page.getByLabel('Пароль (8–128 символов)', { exact: true }).inputValue());
       const invalidPost = page.waitForResponse(response =>
         response.url().endsWith('/register') && response.request().method() === 'POST'
       );
       await page.getByRole('button', { name: 'Создать учётную запись' }).click();
       const invalidResponse = await invalidPost;
       assert(invalidResponse.status() === 400, name + ': expected server-side weak-password rejection');
-      assert(await page.getByRole('alert').getByText('Пароль должен содержать от 12 до 128 символов').isVisible(),
+      assert(await page.getByRole('alert').getByText('Пароль должен содержать от 8 до 128 символов').isVisible(),
         name + ': Russian password feedback missing');
       assert(await page.getByLabel('Электронная почта').inputValue() === 'visual.' + name + '@example.test',
         name + ': email lost after validation error');
-      assert(await page.getByLabel('Пароль (12–128 символов)').inputValue() === '',
+      assert(await page.getByLabel('Пароль (8–128 символов)').inputValue() === '',
         name + ': submitted password must not be replayed');
       await inspect(page, name, 'register-validation');
       checkpoint = reportPhase('registration_validation', name, checkpoint);
-      await page.getByLabel('Пароль (12–128 символов)').fill('TestPassphrase2026');
+      await page.getByLabel('Пароль (8–128 символов)').fill('TestPassphrase2026');
+      await page.getByLabel('Повторите пароль', { exact: true }).fill(await page.getByLabel('Пароль (8–128 символов)', { exact: true }).inputValue());
       const beforeCookies = await page.context().cookies(base);
       const beforeCsrf = beforeCookies.find(c => c.name === 'tor-dev-csrf');
       const beforeToken = await page.locator('input[name="csrf_token"]').inputValue();
@@ -485,19 +636,26 @@ async function inspect(page, name, where) {
           }));
       }
       await page.waitForURL('**/me', { timeout: 10000 });
-      const generatedName = await page.locator('.me-role-card__value').innerText();
+      const profileName = page.locator('h1.me-home-name');
+      const generatedName = await profileName.innerText();
       assert(/^Читатель №[0-9a-f]{16}$/.test(generatedName), name + ': neutral profile missing');
       assert(!generatedName.includes('visual.'), name + ': email leaked into name');
-      assert(await page.getByRole('heading', { name: 'Кабинет', exact: true }).isVisible(),
-        name + ': original NEwBOO dashboard heading missing');
-      assert(await page.getByRole('heading', { name: 'Чтение', exact: true }).isVisible(),
-        name + ': reading dashboard section missing');
-      assert(await page.getByRole('heading', { name: 'Работа с книгами', exact: true }).isVisible(),
-        name + ': author dashboard section missing');
-      assert(await page.locator('.dashboard-tile__link[href="/me/books/new"]').isVisible(),
-        name + ': create book tile missing');
-      assert(await page.locator('#main').getByRole('link', { name: 'Мои книги' }).isVisible(),
-        name + ': author link missing');
+      assert(await page.getByRole('heading', { name: generatedName, level: 1, exact: true }).isVisible(),
+        name + ': profile identity heading missing');
+      assert(await page.locator('.me-home-resume a[href="/me/library"]').isVisible(),
+        name + ': empty reading history must offer the library');
+      const accountNav = await openAccountNavigation(page);
+      const authorMenu = accountNav.locator('summary').filter({ hasText: /^Книги и авторство$/ });
+      await authorMenu.click();
+      assert(await accountNav.locator('a[href="/me/books/new"]').count() === 0,
+        name + ': fresh reader must not receive book creation access');
+      for (const [label, href] of [['Мои книги', '/me/books']]) {
+        const link = accountNav.getByRole('link', { name: label, exact: true });
+        assert(await link.isVisible() && await link.getAttribute('href') === href,
+          name + ': missing or misdirected author action ' + label);
+      }
+      await authorMenu.click();
+      await closeAccountNavigation(page);
       assert(!(await page.content()).includes('Анализ ваших переходов'),
         name + ': unimplemented personal analysis advertised');
       assert(!(await page.content()).includes('<h2>Приватность</h2>'),
@@ -506,16 +664,38 @@ async function inspect(page, name, where) {
       checkpoint = reportPhase('registration_success', name, checkpoint);
       await verifySiteThemeNavigation(page, base, name);
       checkpoint = reportPhase('site_theme_navigation', name, checkpoint);
-      await page.locator('#main').getByRole('link', { name: 'Моя библиотека' }).click();
+      const libraryNav = await openAccountNavigation(page);
+      await libraryNav.getByRole('link', { name: 'Библиотека', exact: true }).click();
       await page.waitForURL('**/me/library');
-      // UI-13: at 320 and 390px all four native GET tabs must fit without
+      // UI-13: at 320 and 390px all native GET tabs must fit without
       // hidden horizontal scrolling or a script-dependent overflow menu.
       const libraryTabs = page.getByRole('navigation', { name: 'Разделы библиотеки' });
+      const openLibraryMenu = async () => {
+        if (page.viewportSize().width <= 800 && !await libraryTabs.isVisible()) {
+          await page.locator('label[for="library-workspace-nav-toggle"]').click();
+        }
+        assert(await libraryTabs.isVisible(), name + ': library menu unavailable');
+      };
       for (const checkWidth of (name === 'mobile' ? [390, 320] : [1440])) {
         await page.setViewportSize({ width: checkWidth, height });
+        await openLibraryMenu();
         const navBox = await libraryTabs.boundingBox();
         assert(navBox, name + ': missing private library tabs');
-        for (const label of ['Читаю', 'Сохранено', 'Обновления', 'Куплено']) {
+        const sidebar = await page.locator('.library-v10__sidebar').boundingBox();
+        const results = await page.locator('.library-v10__main').boundingBox();
+        assert(sidebar && results, name + ': V10 library workspace missing');
+        assert(await libraryTabs.locator('.library-v10__nav-group').count() === 3,
+          name + ': library navigation groups missing');
+        if (checkWidth > 800) {
+          assert(sidebar.x + sidebar.width <= results.x + 1,
+            name + ': library desktop sidebar overlaps results');
+        } else {
+          assert(sidebar.y + sidebar.height <= results.y + 1,
+            name + ': library mobile navigation overlaps results');
+        }
+        assert(await page.locator('.library-v10__main > .library-display-controls').count() === 1,
+          name + ': layout choices must be in the results toolbar');
+        for (const label of ['Все книги', 'Продолжить чтение', 'Сохранено', 'Читаю', 'В планах', 'Прочитано', 'Отложено', 'Брошено', 'Новые главы', 'Избранное', 'История чтения', 'Приобретения']) {
           const tab = libraryTabs.getByRole('link', { name: label, exact: true });
           const box = await tab.boundingBox();
           assert(box && box.x >= navBox.x - 1 &&
@@ -534,8 +714,16 @@ async function inspect(page, name, where) {
         name + ': decorative private-library header returned');
       assert(await page.getByRole('link', { name: 'Рекомендации друзей' }).isVisible(),
         name + ': friend recommendations link is lost');
+      if (width <= 800) {
+        await page.locator('label[for="library-workspace-nav-toggle"]').click();
+        assert(!await libraryTabs.isVisible(), name + ': mobile library menu must collapse');
+      }
       assert(await page.getByText('Ваша книжная полка пока пуста').isVisible(), name + ': empty library state missing');
+
       await inspect(page, name, 'library');
+      // Account -> Library -> Friends -> Library -> Account, real links under
+      // the same session and strict private CSP. Check both direct and deep URLs.
+      await require('./account_library_navigation.cjs')(page, base, name);
       // S007: a book can be saved before any progress or purchase is recorded.
       await timedGoto(page, base + '/books/1');
       await page.getByRole('link', { name: 'Добавить в библиотеку' }).click();
@@ -544,10 +732,94 @@ async function inspect(page, name, where) {
         name + ': bookmark confirmation missing');
       await page.getByRole('button', { name: 'Сохранить книгу' }).click();
       await page.waitForURL('**/me/library');
-      await page.getByRole('link', { name: 'Сохранено' }).click();
+      await openLibraryMenu();
+      await libraryTabs.getByRole('link', { name: 'Сохранено', exact: true }).click();
       await page.waitForURL('**/me/library?view=saved');
       assert(await page.locator('#saved-books').getByRole('link', { name: 'Книга для браузерной приёмки', exact: true }).isVisible(),
         name + ': personal bookmark missing');
+      const shelfCard = page.locator('#saved-books .library-shelf-card').filter({
+        has: page.getByRole('link', { name: 'Книга для браузерной приёмки', exact: true })
+      });
+      const filterPanel = page.locator('details.library-v10__filter-panel');
+      const filterSummary = filterPanel.locator('summary');
+      assert(await filterPanel.count() === 1 && await filterPanel.getAttribute('open') === null,
+        name + ': default shelf filters must be collapsed');
+      assert(await filterSummary.isVisible(), name + ': native filter summary missing');
+      if (name === 'mobile') {
+        for (const checkWidth of [320, 390]) {
+          await page.setViewportSize({ width: checkWidth, height });
+          await page.evaluate(() => window.scrollTo(0, 0));
+          const box = await shelfCard.boundingBox();
+          assert(box && box.y < height - 20,
+            name + '/' + checkWidth + ': first saved card is pushed below the viewport');
+          await inspectLibraryNoOverflow(page, name + '/' + checkWidth + '/collapsed-filter');
+        }
+        await page.setViewportSize({ width, height });
+      }
+      await filterSummary.click();
+      assert(await filterPanel.getAttribute('open') !== null &&
+        await filterPanel.getByRole('form', { name: 'Фильтры сохранённых книг' }).isVisible(),
+        name + ': native filter disclosure did not open');
+      await inspectLibraryNoOverflow(page, name + '/expanded-filter');
+      await filterSummary.click();
+      assert(await filterPanel.getAttribute('open') === null, name + ': filters did not collapse');
+      const preferences = shelfCard.locator('.library-v10__preferences');
+      assert(await preferences.locator('select[name="reading_state"]').inputValue() === '',
+        name + ': legacy/new bookmark was assigned an invented reading state');
+      await preferences.locator('select[name="reading_state"]').selectOption('planned');
+      await preferences.getByRole('checkbox', { name: 'Избранное' }).check();
+      await preferences.getByRole('button', { name: 'Сохранить статус' }).click();
+      await page.waitForURL('**/me/library?view=saved');
+      assert(await shelfCard.locator('select[name="reading_state"]').inputValue() === 'planned',
+        name + ': explicit reading state not persisted');
+      assert(await shelfCard.getByRole('checkbox', { name: 'Избранное' }).isChecked(),
+        name + ': private favorite not persisted');
+      const cover = shelfCard.locator('.library-book-art');
+      const heartOff = cover.getByRole('button', { name: 'Убрать из избранного' });
+      assert(await heartOff.getAttribute('aria-pressed') === 'true',
+        name + ': saved cover heart must reflect the actual favorite');
+      await heartOff.click();
+      await page.waitForURL('**/me/library?view=saved');
+      assert(await shelfCard.locator('select[name="reading_state"]').inputValue() === 'planned',
+        name + ': favorite-only update changed reading state');
+      assert(!await shelfCard.locator('.library-v10__preferences').getByRole('checkbox', { name: 'Избранное' }).isChecked(),
+        name + ': favorite-only update not persisted');
+      await cover.getByRole('button', { name: 'Добавить в избранное' }).click();
+      await page.waitForURL('**/me/library?view=saved');
+      assert(await cover.getByRole('button', { name: 'Убрать из избранного' }).getAttribute('aria-pressed') === 'true',
+        name + ': favorite did not return');
+      await cover.getByRole('button', { name: 'Подписаться на обновления', exact: true }).click();
+      await page.waitForURL('**/me/library?view=saved');
+      assert(await cover.getByRole('button', { name: 'Отписаться от обновлений', exact: true }).getAttribute('aria-pressed') === 'true',
+        name + ': cover follow not persisted');
+      await cover.getByRole('button', { name: 'Отписаться от обновлений', exact: true }).click();
+      await page.waitForURL('**/me/library?view=saved');
+      assert(await cover.getByRole('button', { name: 'Подписаться на обновления', exact: true }).isVisible(),
+        name + ': cover unfollow not persisted');
+      const shelfFilters = page.getByRole('form', { name: 'Фильтры сохранённых книг' });
+      await openLibraryMenu();
+      await libraryTabs.getByRole('link', { name: 'В планах', exact: true }).click();
+      await page.waitForURL('**/me/library?view=saved&shelf_state=planned');
+      await openLibraryMenu();
+      assert(await shelfCard.isVisible() && await libraryTabs.getByRole('link', { name: 'В планах', exact: true }).getAttribute('aria-current') === 'page', name + ': state shortcut lost');
+      await libraryTabs.getByRole('link', { name: 'Избранное', exact: true }).click();
+      await page.waitForURL('**/me/library?view=saved&shelf_favorite=1');
+      assert(await filterPanel.getAttribute('open') !== null && await shelfFilters.isVisible(),
+        name + ': active filters must remain expanded');
+      assert(await shelfCard.isVisible() && await page.locator('.library-tabs a[href="/me/library?view=saved&shelf_favorite=1"]').getAttribute('aria-current') === 'page', name + ': favorite shortcut lost');
+      await shelfFilters.getByRole('searchbox').fill('браузерной');
+      await shelfFilters.locator('select[name="shelf_state"]').selectOption('planned');
+      await shelfFilters.getByRole('checkbox', { name: 'Только избранное' }).check();
+      await Promise.all([
+        page.waitForResponse(r => r.url().includes('shelf_state=planned') && r.status() === 200),
+        shelfFilters.getByRole('button', { name: 'Найти' }).click()
+      ]);
+      assert(await shelfCard.isVisible(), name + ': filtered bookmark missing');
+      await inspectLibraryNoOverflow(page, name + '/filtered-shelf');
+      await shelfFilters.getByRole('link', { name: 'Сбросить' }).click();
+      await page.waitForURL('**/me/library?view=saved');
+      assert(await filterPanel.getAttribute('open') === null,
+        name + ': reset must restore compact filter state');
       await inspect(page, name, 'bookmarked');
       // UI-04: authenticated, script-free library layouts use a native GET
       // selector. Verify the same real bookmark and protected remove form.
@@ -582,18 +854,115 @@ async function inspect(page, name, where) {
         }));
         assert(widths.document <= widths.viewport + 1,
           name + ': library layout horizontal overflow ' + mode);
+        await reviewPrivateMatrix(page, { surface: 'library', variant: mode, width, out,
+          check: async (label, size) => {
+            const sidebar = await page.locator('.library-v10__sidebar').boundingBox();
+            const results = await page.locator('.library-v10__main').boundingBox();
+            assert(sidebar && results, label + ': library layout missing');
+            assert(size > 800 ? sidebar.x + sidebar.width <= results.x + 1 :
+              sidebar.y + sidebar.height <= results.y + 1, label + ': navigation overlaps results');
+            assert(await filterPanel.getAttribute('open') === null,
+              label + ': default filters must remain collapsed');
+            const first = await shelfCard.boundingBox();
+            assert(first && (size > 390 || first.y < height - 20),
+              label + ': first saved card below viewport');
+            await filterSummary.click();
+            try {
+              assert(await filterPanel.getAttribute('open') !== null &&
+                await shelfFilters.isVisible(), label + ': expanded filters missing');
+              const filterGeometry = await shelfFilters.evaluate(form => {
+                const bounds = node => {
+                  const { left, right, bottom } = node.getBoundingClientRect();
+                  return { left, right, bottom };
+                };
+                return {
+                  box: bounds(form),
+                  fields: ['shelf_q', 'shelf_state', 'shelf_age', 'shelf_sort']
+                    .map(key => bounds(form.elements.namedItem(key))),
+                  columns: getComputedStyle(form).gridTemplateColumns.split(/\s+/).length
+                };
+              });
+              assert(filterGeometry.columns === 2, label + ': filter grid must keep two columns');
+              const fields = filterGeometry.fields;
+              for (const [left, right] of [[fields[0], fields[1]], [fields[2], fields[3]]]) {
+                assert(left.right <= right.left + 1 &&
+                  Math.abs(left.bottom - right.bottom) <= 1 &&
+                  left.left >= filterGeometry.box.left - 1 &&
+                  right.right <= filterGeometry.box.right + 1,
+                  label + ': filter fields not aligned within the same row');
+              }
+              assert(await shelfFilters.getByRole('checkbox', { name: 'Только избранное' }).isVisible(),
+                label + ': favorite filter missing');
+              assert(await shelfFilters.getByRole('button', { name: 'Найти' }).isVisible() &&
+                await shelfFilters.getByRole('link', { name: 'Сбросить' }).isVisible(),
+                label + ': filter actions missing');
+            } finally {
+              if (await filterPanel.getAttribute('open') !== null) await filterSummary.click();
+              await page.evaluate(() => {
+                window.scrollTo({top: 0, left: 0, behavior: 'instant'});
+                return new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+              });
+            }
+            assert(await filterPanel.getAttribute('open') === null,
+              label + ': matrix must capture the default collapsed state');
+            assert(await shelfCard.isVisible(), label + ': saved book disappeared');
+            // Page-level overflow passes even when the title has only a
+            // single glyph per line. Measure this known fixture in all 24 states.
+            const cardLayout = await shelfCard.evaluate(card => {
+              const bounds = selector => card.querySelector(selector).getBoundingClientRect();
+              const title = bounds('h3');
+              const cover = bounds('.library-book-art');
+              const body = bounds('.library-shelf-card__body');
+              const action = bounds(':scope > form');
+              return {
+                titleWidth: title.width,
+                lines: title.height / parseFloat(getComputedStyle(card.querySelector('h3')).lineHeight),
+                besideCover: body.left >= cover.right - 1 && body.top < cover.bottom,
+                actionBelow: action.top >= body.bottom - 1
+              };
+            });
+            assert(cardLayout.titleWidth >= 120 && cardLayout.lines <= 4.1,
+              label + ': unreadable title ' + JSON.stringify(cardLayout));
+            assert((size > 360 && mode !== 'compact') || cardLayout.besideCover,
+              label + ': title must share the cover row');
+            assert(size > 360 || cardLayout.actionBelow,
+              label + ': remove action must follow the book details');
+            console.log('TOR_UI_SHELF ' + label + ' width=' + Math.floor(cardLayout.titleWidth) +
+              ' lines=' + Math.round(cardLayout.lines) + ' below=' + cardLayout.actionBelow);
+            assert(await page.locator('form[action="/me/library/1/remove"] input[name="csrf_token"]').count() === 1,
+              label + ': protected remove form missing');
+            assert(await layoutNav.locator('a[aria-current="true"]').count() === 1,
+              label + ': selected layout missing');
+          }
+        });
       }
       await timedGoto(page, base + '/me/library?view=saved');
       assert((await page.locator('section.library-v2')
         .getAttribute('data-tor-library-layout')) === 'standard',
         name + ': library did not restore saved native layout');
       checkpoint = reportPhase('library_bookmark', name, checkpoint);
+      const beforeRemoval = await page.request.get(base + '/api/v1/me/library');
+      assert(beforeRemoval.status() === 200 &&
+        (await beforeRemoval.json()).items.some(item => item.book_id === '1'),
+        name + ': expected persisted bookmark before removal');
+      const removal = page.waitForResponse(response =>
+        response.url().endsWith('/me/library/1/remove') &&
+        response.request().method() === 'POST');
       await page.getByRole('button', { name: 'Убрать из библиотеки' }).click();
+      assert((await removal).status() === 303, name + ': removal POST did not redirect');
       await page.waitForURL('**/me/library');
-      await page.getByRole('link', { name: 'Сохранено' }).click();
+      await openLibraryMenu();
+      await libraryTabs.getByRole('link', { name: 'Сохранено', exact: true }).click();
       await page.waitForURL('**/me/library?view=saved');
-      assert(await page.getByText('Ваша книжная полка пока пуста').isVisible(),
-        name + ': bookmark removal failed');
+      assert(await page.locator('#saved-books').getByRole('heading', {
+        name: 'Пока нет сохранённых книг', exact: true
+      }).isVisible(), name + ': saved-tab empty state missing');
+      assert(await page.locator('#saved-books .library-shelf-card').count() === 0,
+        name + ': removed card still visible');
+      const afterRemoval = await page.request.get(base + '/api/v1/me/library');
+      assert(afterRemoval.status() === 200 &&
+        !(await afterRemoval.json()).items.some(item => item.book_id === '1'),
+        name + ': bookmark still exists in actor-scoped API after removal');
       // H-05/S006: an authenticated reader uses the existing PostgreSQL CAS
       // cursor through the public, themed chapter view. A guest has no token.
       await timedGoto(page, base + '/reader/101', { waitUntil: 'load' });
@@ -674,7 +1043,8 @@ async function inspect(page, name, where) {
         return selection.toString();
       });
       const selectedQuote = await selectIssueQuote();
-      await page.locator('[data-free-issues] > summary').click();
+      assert(await page.locator('[data-free-issue-form]').isVisible(),
+        name + ': exact selection should open the issue form');
       assert(await page.locator('[data-free-issue-quote]').inputValue() === selectedQuote,
         name + ': S047 selected quotation does not match browser text');
       assert(await page.locator('[data-free-issue-block]').inputValue() === '1',
@@ -702,6 +1072,13 @@ async function inspect(page, name, where) {
       // The selected quotation must have the immutable edition's UTF-16
       // offset; submission and replies use real PostgreSQL + the same CSRF.
       const chapterComments = page.locator('[data-chapter-comments]');
+      const commentField = chapterComments.locator('.reader-comment-compose textarea');
+      const commentSubmit = chapterComments.locator('.reader-comment-compose button[type=submit]');
+      assert(await commentField.isVisible() && await commentSubmit.isHidden(),
+        name + ': compact comment field must be visible without an extra disclosure');
+      assert(await chapterComments.locator('.reader-comment-compose summary').count() === 0);
+      await commentField.click();
+      assert(await commentSubmit.isVisible(), name + ': comment field did not activate directly');
       assert(await chapterComments.count() === 1 &&
         await chapterComments.locator('[data-chapter-comment-form]').count() >= 1,
         name + ': signed free reader missing chapter discussion form');
@@ -793,12 +1170,48 @@ async function inspect(page, name, where) {
       // Real browser: server-rendered chapter, CSRF POST, private library resume.
       await timedGoto(page, base + '/read/101');
       assert(await page.getByRole('heading', { name: 'Начало истории' }).isVisible(), name + ': private reader heading missing');
-      assert(await page.getByRole('button', { name: 'Сохранить после фрагмента 1' }).isVisible(), name + ': save control missing');
+      const manual = page.locator('[data-reader-bookmark]');
+      assert(await manual.count() === 1 && await manual.isHidden() &&
+        await page.locator('.chapter-content .reader-save-button').count() === 0,
+        name + ': repeated or visible manual bookmark');
+      await page.waitForFunction(() =>
+        document.querySelector('[data-free-piece-offsets]')?.dataset.freeProgressReady === '1');
+      const manifest = page.locator('[data-free-piece-offsets]');
+      assert(await manifest.getAttribute('data-free-progress-blocks') === sourceBlocks.map(
+        (length, i) => sourceBlocks.slice(0, i).reduce((sum, n) => sum + n + 2, 0) + ':' + length
+      ).join(','), name + ': private and public reader disagree on source blocks');
+      assert(await chapterComments.locator('.comment-card').filter({ hasText: 'Сценарий ' + name }).count() >= 1,
+        name + ': /read must show the exact free edition discussion');
+      assert(await chapterComments.locator('.reader-comment-compose textarea').isVisible() &&
+        await chapterComments.locator('.reader-comment-compose button[type=submit]').isHidden(),
+        name + ': account comments must offer one compact input');
+      if (width === 1440) await require('./reader_surface_contract.cjs')(page, 'account');
       await inspect(page, name, 'private-reader');
-      await page.getByRole('button', { name: 'Сохранить после фрагмента 1' }).click();
+      await reviewPrivateMatrix(page, { surface: 'reader', variant: 'private-free', width, out,
+        check: async label => {
+          assert(await page.getByRole('heading', { name: 'Начало истории' }).isVisible(),
+            label + ': private chapter heading missing');
+          assert(await manual.count() === 1 && await manual.isHidden(),
+            label + ': manual bookmark intrudes on the text');
+          await assertPrivateReaderPresentation(page, label);
+        }
+      });
+      const beforeThanks = page.url();
+      const thanks = page.locator('.reader-page__thanks');
+      await thanks.getByRole('button', { name: 'Спасибо', exact: true }).click();
+      await thanks.locator('[role=status]').filter({hasText: /Спасибо отправлено|Вы уже поблагодарили/}).waitFor();
+      assert(page.url() === beforeThanks && await thanks.locator('button').count() === 0,
+        name + ': thanks must stay on the chapter and prevent duplicate submission');
+      await manifest.press('Enter');
+      await manual.waitFor({state:'visible'});
+      await page.keyboard.press('Escape');
+      assert(await manual.isHidden(), name + ': bookmark did not close on Escape');
+      await page.locator('#p-1 .reader-piece__text').click();
+      assert(await manual.locator('[name=block_index]').inputValue() === '1', name + ': wrong place');
+      await page.getByRole('button', { name: 'Сохранить место здесь' }).click();
       await page.waitForURL('**/read/101#p-1');
       await timedGoto(page, base + '/me/library');
-      assert(await page.getByRole('link', { name: 'Продолжить' }).isVisible(), name + ': resume card missing');
+      assert(await page.locator('#continue-reading').getByRole('link', { name: 'Продолжить', exact: true }).isVisible(), name + ': resume card missing');
       assert(await page.getByText('Фрагмент 1').isVisible(), name + ': saved anchor missing');
       // The fixture has no published cover slot: the server must not render an image.
       assert(await page.locator('.library-reading-card .library-book-art img').count() === 0,
@@ -806,10 +1219,60 @@ async function inspect(page, name, where) {
       assert(await page.locator('.library-reading-card .library-book-art__glyph').count() === 1,
         name + ': missing cover must preserve the illustrated fallback');
       await inspect(page, name, 'library-saved');
+
+      // A populated reading card (not an empty library or saved-book tile)
+      // must stack its cover, metadata and action inside the card at all
+      // four widths. The old mobile row flex-basis became a height in cards.
+      const resumeLink = page.locator('#continue-reading')
+        .getByRole('link', { name: 'Продолжить', exact: true });
+      const resumeHref = await resumeLink.getAttribute('href');
+      const resumeLayouts = page.getByRole('navigation', { name: 'Вид личной библиотеки' });
+      await resumeLayouts.getByRole('link', { name: 'Карточки', exact: true }).click();
+      await page.waitForURL(url => url.searchParams.get('layout') === 'cards');
+      assert(await page.locator('section.library-v2').getAttribute('data-tor-library-layout') === 'cards',
+        name + ': populated reading cards layout not selected');
+      assert(await resumeLink.getAttribute('href') === resumeHref,
+        name + ': cards layout changed the saved reading target');
+      await reviewPrivateMatrix(page, { surface: 'library-resume', variant: 'cards', width, out,
+        check: async label => {
+          assert(await page.locator('#continue-reading .library-reading-card').count() === 1,
+            label + ': expected populated reading card');
+          const geometry = await page.locator('#continue-reading .library-reading-card').evaluate(card => {
+            const rect = node => {
+              const { left, right, top, bottom, width, height } = node.getBoundingClientRect();
+              return { left, right, top, bottom, width, height };
+            };
+            const cover = card.querySelector('.library-book-art');
+            const copy = card.querySelector('.library-reading-card__copy');
+            const action = card.querySelector(':scope > a.button');
+            const style = getComputedStyle(card);
+            return {
+              card: rect(card), cover: rect(cover), copy: rect(copy), action: rect(action),
+              direction: style.flexDirection, wrap: style.flexWrap,
+              actionBasis: getComputedStyle(action).flexBasis,
+              scrollWidth: card.scrollWidth, clientWidth: card.clientWidth
+            };
+          });
+          const { card, cover, copy, action } = geometry;
+          const inside = child => child.left >= card.left - 1 && child.right <= card.right + 1 &&
+            child.top >= card.top - 1 && child.bottom <= card.bottom + 1;
+          assert(geometry.direction === 'column' && geometry.wrap === 'nowrap' &&
+            geometry.actionBasis === 'auto' &&
+            inside(cover) && inside(copy) && inside(action) &&
+            cover.bottom <= copy.top + 1 && copy.bottom <= action.top + 1 &&
+            action.height >= 44 && action.height <= 80 &&
+            geometry.scrollWidth <= geometry.clientWidth + 1,
+            label + ': broken reading card geometry ' + JSON.stringify(geometry));
+        }
+      });
+      await resumeLayouts.getByRole('link', { name: 'Обычный', exact: true }).click();
+      await page.waitForURL(url => url.searchParams.get('layout') === 'standard');
+      assert(await resumeLink.getAttribute('href') === resumeHref,
+        name + ': restoring layout changed the saved reading target');
       checkpoint = reportPhase('private_library', name, checkpoint);
-      await page.getByRole('link', { name: 'Продолжить' }).click();
+      await page.locator('#continue-reading').getByRole('link', { name: 'Продолжить', exact: true }).click();
       await page.waitForURL('**/read/101#p-1');
-      assert(await page.getByRole('link', { name: 'Перейти к сохранённому месту' }).isVisible(), name + ': resume target missing');
+      assert(await page.locator('#p-1:target').count() === 1 && await page.locator('.reader-resume__link').count() === 0, name + ': resume target missing');
 
       // F-05: real browser, no script required in the reader itself.
       // Saving an ordinary paragraph must not mint a completion or a ranking.
@@ -817,17 +1280,39 @@ async function inspect(page, name, where) {
       assert(await page.getByText('Пока нет книг для сравнения').isVisible(),
         name + ': saved position incorrectly counted as completed chapter');
       await timedGoto(page, base + '/read/101');
-      const completeButton = page.getByRole('button', { name: 'Глава прочитана' });
-      assert(await completeButton.isVisible(), name + ': explicit finish button missing');
-      assert(await page.locator('form[action="/read/101/complete"]').count() === 1,
-        name + ': exactly one completion form should exist');
+      await page.locator('[data-free-progress-ready="1"]').waitFor();
+      const bottomNext = page.locator('[data-reader-nav="bottom"] a[rel="next"]');
+      const topNext = page.locator('[data-reader-nav="top"] a[rel="next"]');
+      const nextHref = await bottomNext.getAttribute('href');
+      assert(nextHref && await topNext.getAttribute('href') === nextHref);
+      assert(await page.locator('form[action="/read/101/complete"]').count() === 1);
+      assert(await page.locator('.reader-complete form').isHidden());
       await inspect(page, name, 'complete-action');
-      const completionPost = page.waitForResponse(response =>
-        response.url().endsWith('/read/101/complete') && response.request().method() === 'POST'
-      );
-      await completeButton.click();
-      assert((await completionPost).status() === 303, name + ': authenticated finish must redirect');
-      await page.waitForURL('**/read/101#continuation');
+      let posts = 0;
+      const isCompletion = r => r.url().endsWith('/read/101/complete') && r.method() === 'POST';
+      page.on('request', r => { if (isCompletion(r)) posts++; });
+      // Keep the paid neighbour out of this free-account test.
+      const target = new URL(nextHref, base).href;
+      const stopAtBoundary = route => route.fulfill({ status: 204 });
+      await page.route(target, stopAtBoundary);
+      await Promise.all([page.waitForRequest(target), topNext.click()]);
+      await bottomNext.scrollIntoViewIfNeeded();
+      assert(posts === 0, 'top link or scroll confirmed a read');
+      await page.route('**/read/101/complete', route => route.abort(), {times: 1});
+      await bottomNext.click();
+      await page.locator('[data-free-progress-notice]').filter({hasText:'Не удалось подтвердить прочтение'}).waitFor();
+      assert(posts === 1, 'failed completion sent unexpected requests');
+      assert(new URL(page.url()).pathname === '/read/101', 'failed completion left the chapter');
+      await timedGoto(page, base + '/read/101');
+      await page.locator('[data-free-progress-ready="1"]').waitFor();
+      const completionPost = page.waitForResponse(r => isCompletion(r.request()));
+      const nextRequest = page.waitForRequest(target);
+      await bottomNext.click();
+      assert((await completionPost).status() === 204, 'completion did not succeed');
+      await nextRequest;
+      assert(posts === 2, 'successful click issued duplicate requests');
+      await page.unroute(target, stopAtBoundary);
+      await timedGoto(page, base + '/read/101');
       assert(await page.getByText('Глава уже отмечена прочитанной').isVisible(),
         name + ': completed reading must return to the same chapter');
       // Rankings are still available, but completion must not force the
@@ -859,7 +1344,13 @@ async function inspect(page, name, where) {
       await page.emulateMedia({ colorScheme: 'dark' });
       await chooseSiteTheme(page, base, 'light');
       await timedGoto(page, base + '/me');
-      await page.getByLabel('Меню личного кабинета').getByRole('button', { name: 'Выйти' }).click();
+      assert(await page.locator('.account-sidebar form[action="/logout"]').count() === 0,
+        name + ': logout must not appear beside account section navigation');
+      await page.locator('.site-account-menu__trigger').click();
+      const logoutForm = page.locator('#tor-account-menu form[action="/logout"]');
+      assert(await logoutForm.locator('input[name="csrf_token"]').count() === 1,
+        name + ': header logout must retain CSRF');
+      await logoutForm.getByRole('button', { name: 'Выйти', exact: true }).click();
       await page.waitForURL('**/login');
       await assertSiteTheme(page, 'light', name + ': logout/login page');
       await page.getByLabel('Электронная почта').fill('visual.' + name + '@example.test');
@@ -869,7 +1360,7 @@ async function inspect(page, name, where) {
       await inspect(page, name, 'login');
       await page.getByRole('button', { name: 'Войти', exact: true }).click();
       await page.waitForURL('**/me');
-      assert(await page.locator('.me-role-card__value').innerText() === generatedName,
+      assert(await profileName.innerText() === generatedName,
         name + ': login did not restore session identity');
       await assertSiteTheme(page, 'light', name + ': signed in again');
       await chooseSiteTheme(page, base, 'system');
@@ -877,7 +1368,8 @@ async function inspect(page, name, where) {
       // Same address as an existing account: a proper styled 409 page, never raw text.
       await timedGoto(page, base + '/register');
       await page.getByLabel('Электронная почта').fill('visual.' + name + '@example.test');
-      await page.getByLabel('Пароль (12–128 символов)').fill('TestPassphrase2026');
+      await page.getByLabel('Пароль (8–128 символов)').fill('TestPassphrase2026');
+      await page.getByLabel('Повторите пароль', { exact: true }).fill(await page.getByLabel('Пароль (8–128 символов)', { exact: true }).inputValue());
       const duplicatePost = page.waitForResponse(response =>
         response.url().endsWith('/register') && response.request().method() === 'POST'
       );

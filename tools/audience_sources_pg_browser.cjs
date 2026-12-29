@@ -4,20 +4,15 @@
 const {chromium} = require('playwright');
 const {randomBytes} = require('node:crypto');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
-const preview = require('./ci_browser_preview.cjs');
 
 const db = require('./legacy_analytics_fixture.cjs')();
 const base = process.env.TOR_AUDIENCE_BASE || 'http://127.0.0.1:3108';
-const shots = process.env.TOR_AUDIENCE_SHOTS || '/tmp/audience-browser-shots';
 const parsed = new URL(db);
 if (parsed.protocol !== 'postgresql:' || parsed.hostname !== '127.0.0.1'
     || parsed.port !== '5432' || parsed.pathname !== '/tor_ci_legacy_analytics'
     || !/^http:\/\/127\.0\.0\.1:\d+$/.test(base)) {
   throw new Error('Source acceptance requires disposable loopback legacy analytics baseline 191');
 }
-fs.mkdirSync(shots, {recursive:true});
 const sources = ['catalog', 'search', 'recommendations', 'unattributed'];
 const metrics = ['clicks', 'book-opens', 'starts', 'completions'];
 
@@ -25,7 +20,8 @@ const {sql,scalar,csrf,privateResponse,chapter,read} = require('./audience_repor
 async function register(page, email) {
   await page.goto(base+'/register');
   await page.getByLabel('Электронная почта').fill(email);
-  await page.getByLabel('Пароль (12–128 символов)').fill('AudienceSourcesPassword2026');
+  await page.getByLabel('Пароль (8–128 символов)').fill('AudienceSourcesPassword2026');
+  await page.getByLabel('Повторите пароль', { exact: true }).fill(await page.getByLabel('Пароль (8–128 символов)', { exact: true }).inputValue());
   await page.getByRole('button', {name:'Создать учётную запись'}).click();
   await page.waitForURL('**/me');
   return scalar(`SELECT id FROM users WHERE email_normalized='${email}'`);
@@ -184,8 +180,6 @@ async function calendarPeriods(page, days) {
       assert.ok(await adminPage.evaluate(() => document.documentElement.scrollWidth <= innerWidth+1),
         'source report must fit the viewport');
       await retired.marked(adminPage,['audience-sources-current','audience-sources-previous']);
-      await adminPage.screenshot({path:path.join(shots,`audience-sources-${width}.png`),fullPage:true});
-      await preview(adminPage,`audience-sources-${width}`);
     }
     for (const days of [1,30,90]) {
       await adminPage.locator('select[name="days"]').selectOption(String(days));

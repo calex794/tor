@@ -111,6 +111,7 @@ fn render(page: &InboxPage, csrf: &str) -> axum::response::Html<String> {
         } else {
             "Не прочитано"
         };
+        let state_class = if r.is_read { " is-read" } else { " is-unread" };
         let next = if r.is_read { "unread" } else { "read" };
         let button = if r.is_read {
             "Отметить непрочитанным"
@@ -124,7 +125,7 @@ fn render(page: &InboxPage, csrf: &str) -> axum::response::Html<String> {
         };
         write!(
             cards,
-            "<article class=\"me-now-card\"><a class=\"me-now-item\" href=\"{}\"><strong>{heading} «{}»</strong> — {label}</a><form method=\"post\" action=\"/me/replies/{}/read-state\"><input type=\"hidden\" name=\"csrf_token\" value=\"{}\"><input type=\"hidden\" name=\"state\" value=\"{next}\"><input type=\"hidden\" name=\"return_to\" value=\"inbox\"><button class=\"ui-button ui-button--ghost ui-button--small\" type=\"submit\">{button}</button></form>",
+            "<article class=\"me-now-card inbox-card{state_class}\"><div class=\"inbox-card__heading\"><span class=\"notification-card__status\">{label}</span><a class=\"inbox-card__link\" href=\"{}\"><strong>{heading} «{}»</strong></a></div><form class=\"inbox-card__state\" method=\"post\" action=\"/me/replies/{}/read-state\"><input type=\"hidden\" name=\"csrf_token\" value=\"{}\"><input type=\"hidden\" name=\"state\" value=\"{next}\"><input type=\"hidden\" name=\"return_to\" value=\"inbox\"><button class=\"ui-button ui-button--ghost ui-button--small\" type=\"submit\">{button}</button></form>",
             pages::escape_html(&url), pages::escape_html(&r.book_title),
             r.comment_id, pages::escape_html(csrf),
         )
@@ -139,18 +140,45 @@ fn render(page: &InboxPage, csrf: &str) -> axum::response::Html<String> {
         .expect("String");
     }
     if cards.is_empty() {
-        cards.push_str("<p class=\"ui-section-header__text\">Ответов пока нет.</p>");
+        let message = match page.filter {
+            InboxFilter::All => "Ответов пока нет.",
+            InboxFilter::Unread => "Непрочитанных ответов нет.",
+            InboxFilter::Read => "Прочитанных ответов нет.",
+        };
+        write!(
+            cards,
+            "<div class=\"notifications-empty-state inbox-empty\"><strong>{message}</strong></div>"
+        )
+        .expect("String");
+    }
+    let mut tabs = String::new();
+    for (filter, label) in [
+        (InboxFilter::All, "Все"),
+        (InboxFilter::Unread, "Непрочитанные"),
+        (InboxFilter::Read, "Прочитанные"),
+    ] {
+        let (active, current) = if page.filter == filter {
+            (" is-active", " aria-current=\"page\"")
+        } else {
+            ("", "")
+        };
+        write!(
+            tabs,
+            "<a class=\"notifications-tab{active}\" href=\"/me/inbox?filter={}\"{current}>{label}</a>",
+            filter.as_str(),
+        )
+        .expect("String");
     }
     let next_link = page.next_after.map_or_else(String::new, |after| {
-        format!("<a class=\"button\" href=\"/me/inbox?filter={}&amp;after={after}\">Следующие ответы</a>", page.filter.as_str())
+        format!("<nav class=\"inbox-pagination\" aria-label=\"Страницы обсуждений\"><a class=\"ui-button ui-button--ghost\" href=\"/me/inbox?filter={}&amp;after={after}\">Следующие ответы</a></nav>", page.filter.as_str())
     });
     let body = format!(
-        "<section class=\"me-page\"><div class=\"container\"><nav class=\"dashboard-nav\" aria-label=\"Разделы кабинета\"><a class=\"dashboard-nav__item\" href=\"/me\">Обзор</a><a class=\"dashboard-nav__item is-active\" href=\"/me/inbox\" aria-current=\"page\">Обсуждения</a><a class=\"dashboard-nav__item\" href=\"/me/library\">Библиотека</a></nav><header class=\"ui-page-header\"><div><p class=\"ui-page-header__kicker\">Личный кабинет</p><h1 class=\"ui-page-header__title\">Входящие обсуждения</h1><p class=\"ui-page-header__text\">Ответы на ваши комментарии в доступных книгах.</p></div></header><nav aria-label=\"Фильтр ответов\"><a href=\"/me/inbox?filter=all\">Все</a> · <a href=\"/me/inbox?filter=unread\">Непрочитанные</a> · <a href=\"/me/inbox?filter=read\">Прочитанные</a></nav><section class=\"me-section\">{cards}{next_link}</section></div></section>"
+        "<header class=\"ui-page-header\"><div class=\"ui-page-header__content\"><h1 class=\"ui-page-header__title\">Входящие обсуждения</h1></div></header><div class=\"notifications-toolbar\"><nav class=\"ui-tabs notifications-tabs\" aria-label=\"Фильтр ответов\">{tabs}</nav></div><section class=\"notifications-feed\" aria-label=\"Полученные ответы и упоминания\">{cards}</section>{next_link}"
     );
     pages::layout(
         "Входящие обсуждения",
         "Полученные ответы на комментарии",
-        &body,
+        &pages::account_workspace("/me/inbox", csrf, "inbox-page", &body),
     )
 }
 
@@ -182,5 +210,32 @@ mod tests {
         assert!(html.contains("Ответить на сообщение №26"));
         assert!(html.contains("name=\"return_to\" value=\"inbox\""));
         assert!(html.contains("after=26"));
+        assert!(html.contains("inbox-card is-unread"));
+        assert!(html.contains("notifications-tab is-active"));
+    }
+
+    #[test]
+    fn inbox_empty_filters_use_shared_navigation_and_status() {
+        for (filter, message) in [
+            (InboxFilter::All, "Ответов пока нет."),
+            (InboxFilter::Unread, "Непрочитанных ответов нет."),
+            (InboxFilter::Read, "Прочитанных ответов нет."),
+        ] {
+            let page = InboxPage {
+                items: Vec::new(),
+                next_after: None,
+                filter,
+            };
+            let html = render(&page, "csrf").0;
+            assert!(html.contains("notifications-empty-state inbox-empty"));
+            assert!(html.contains(message));
+            assert!(html.contains(&format!(
+                "class=\"notifications-tab is-active\" href=\"/me/inbox?filter={}\" aria-current=\"page\"",
+                filter.as_str()
+            )));
+            assert_eq!(html.matches("notifications-tab is-active").count(), 1);
+            assert!(!html.contains("ui-page-header__kicker"));
+            assert!(!html.contains("inbox-pagination"));
+        }
     }
 }

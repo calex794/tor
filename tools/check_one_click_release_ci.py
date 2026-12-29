@@ -18,7 +18,7 @@ from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 from audit_release_candidate import (
-    EvidenceError, GitHub, collect, latest_push_runs, require_current_main,
+    EvidenceError, GitHub, candidate_workflows, collect, latest_push_runs, require_current_main,
     require_pinned_main, workflow_names,
 )
 from release_branch_policy import evaluate_branch_policy, same_ruleset_revision
@@ -103,7 +103,7 @@ def evaluate(runs: list[dict], sha: str) -> tuple[str, str]:
         return "fail", "Malformed workflow run list"
     try:
         latest = latest_push_runs(runs, sha)
-        expected = workflow_names()
+        expected = candidate_workflows(latest, workflow_names())
     except (EvidenceError, OSError) as exc:
         return "fail", str(exc)
     unexpected = set(latest) - set(expected)
@@ -121,7 +121,7 @@ def evaluate(runs: list[dict], sha: str) -> tuple[str, str]:
         return "fail", "Incomplete workflow registry"
     if any(row.get("conclusion") != "success" for row in latest.values()):
         return "fail", "Non-successful workflow"
-    return "pass", "Both registered push workflows completed successfully"
+    return "pass", "All registered push workflows completed successfully"
 
 
 def fetch_runs(repo: str, sha: str, token: str, *, pinned_main=False) -> list[dict]:

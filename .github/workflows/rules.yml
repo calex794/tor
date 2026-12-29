@@ -59,6 +59,12 @@ jobs:
         run: python3 tools/check_contracts.py
       - name: Verify architecture guard catches regressions
         run: python3 -m unittest discover -s tests/architecture -v
+      - name: Parse CSS sources and report reviewed cascade candidates
+        run: |
+          python3 -m venv "$RUNNER_TEMP/tor-ui-css-venv"
+          "$RUNNER_TEMP/tor-ui-css-venv/bin/python" -m pip --isolated install --disable-pip-version-check --require-hashes --only-binary=:all: -r tools/ui_css_requirements.txt
+          "$RUNNER_TEMP/tor-ui-css-venv/bin/python" -m unittest discover -s tests/ui -p test_css_audit.py -v
+          "$RUNNER_TEMP/tor-ui-css-venv/bin/python" tools/ui_css_audit.py
       - name: Ensure S020 guarded age editor survives unrelated merges
         run: python3 tests/architecture/test_s020_age_editor_survival.py
       - name: Require S020 cross-workstream live age acceptance coverage

@@ -17,7 +17,8 @@ use tor_contracts::paid_delivery::PositiveId;
 pub(super) struct OfferForm {
     expected_version_id: i64,
     expected_offer_id: i64,
-    price_rub: String,
+    price_rub: Option<String>,
+    price_pc: Option<String>,
     term_kind: String,
     confirm_pricing: Option<String>,
     confirm_lifetime: Option<String>,
@@ -28,32 +29,22 @@ pub(super) fn routes() -> Router<AuthState> {
     Router::new().route("/me/layers/{layer_id}/offer", post(publish))
 }
 
-/// Exact decimal RUB, accepting Russian comma or decimal point. Never floats.
+/// Keep the legacy decimal offer contract, including its original size limit.
 fn exact_minor(raw: &str) -> Option<i64> {
     let input = raw.trim();
     if input.is_empty() || input.len() > 18 {
         return None;
     }
-    let (whole, fraction) = match input.split_once([',', '.']) {
-        Some((whole, fraction)) => (whole, Some(fraction)),
-        None => (input, None),
-    };
-    if whole.is_empty() || !whole.bytes().all(|byte| byte.is_ascii_digit()) {
-        return None;
+    crate::pc_amount::parse_pc(input)
+        .ok()
+        .filter(|&amount| amount > 0)
+}
+
+fn submitted_price(legacy: Option<&str>, pc: Option<&str>) -> Option<i64> {
+    match (legacy, pc) {
+        (Some(value), None) | (None, Some(value)) => exact_minor(value),
+        _ => None,
     }
-    let whole = whole.parse::<i64>().ok()?;
-    let kopecks = match fraction {
-        None => 0,
-        Some(part) if part.len() == 1 && part.bytes().all(|b| b.is_ascii_digit()) => {
-            part.parse::<i64>().ok()?.checked_mul(10)?
-        }
-        Some(part) if part.len() == 2 && part.bytes().all(|b| b.is_ascii_digit()) => {
-            part.parse::<i64>().ok()?
-        }
-        _ => return None,
-    };
-    let amount = whole.checked_mul(100)?.checked_add(kopecks)?;
-    (amount > 0).then_some(amount)
 }
 
 pub(super) async fn publish(
@@ -81,7 +72,7 @@ pub(super) async fn publish(
         PositiveId::new(actor),
         PositiveId::new(raw_layer),
         PositiveId::new(form.expected_version_id),
-        exact_minor(&form.price_rub),
+        submitted_price(form.price_rub.as_deref(), form.price_pc.as_deref()),
     ) else {
         return deny(StatusCode::UNPROCESSABLE_ENTITY);
     };
@@ -125,7 +116,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn d_05_owner_offer_price_is_exact_rub_kopecks() {
+    fn d_05_owner_offer_price_rejects_ambiguous_units() {
+        assert_eq!(submitted_price(Some("149,50"), None), Some(14950));
+        assert_eq!(submitted_price(None, Some("149,50")), Some(14950));
+        assert_eq!(submitted_price(Some("149,50"), Some("149,50")), None);
+        assert_eq!(submitted_price(None, None), None);
+    }
+
+    #[test]
+    fn d_05_owner_offer_price_is_exact_pc() {
         for (raw, expected) in [
             ("149", Some(14900)),
             ("0,01", Some(1)),
@@ -143,7 +142,7 @@ mod tests {
             ("NaN", None),
             ("92233720368547758,08", None),
         ] {
-            assert_eq!(exact_minor(raw), expected, "bad exact RUB price {raw:?}");
+            assert_eq!(exact_minor(raw), expected, "bad exact PC price {raw:?}");
         }
     }
 }

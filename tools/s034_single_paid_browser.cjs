@@ -1,3 +1,4 @@
+const { manualVisualReviewEnabled } = require('./manual_visual_review.cjs');
 // Real loopback Rust/PG/MinIO: paywall -> explicit single purchase -> private
 // reader -> canonical revocation -> denial. Never print credentials or text.
 "use strict";
@@ -6,6 +7,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { execFileSync } = require("node:child_process");
 const { chromium } = require("playwright");
+const { firstExposureRows, trackFirstExposures } = require("./paid_first_exposure.cjs");
 const verifyHomePaidResume = require("./s034_paid_home_resume.cjs");
 const verifyRevokedGrant = require("./s034_revoked_grant_retry.cjs");
 const SITE = "http://127.0.0.1:3098";
@@ -13,6 +15,8 @@ const temp = process.env.RUNNER_TEMP || "";
 const file = process.env.TOR_S034_REAL_BROWSER_FIXTURE || "";
 assert(temp && file && path.resolve(file).startsWith(path.resolve(temp) + path.sep));
 const fixture = JSON.parse(fs.readFileSync(file, "utf8"));
+const probe = fixture.revocation_probe_origin || SITE;
+assert.match(probe, /^http:\/\/127\.0\.0\.1:[0-9]+$/);
 const db = process.env.TEST_DATABASE_URL || "";
 const target = new URL(db);
 assert.equal(target.protocol, "postgresql:");
@@ -67,6 +71,19 @@ async function verify(browser, buyer, viewport) {
     assert(!(await paywall.text()).includes("Оплаченная V1: кириллица"));
     await page.getByRole("link", { name: "Купить главу", exact: true }).click();
     await page.waitForURL("**/buy");
+    const acquisitions = page.locator('.reader-access-page a[href="/me/purchases"]');
+    assert.equal(await acquisitions.innerText(), "Мои приобретения");
+    const prices = page.locator(".reader-access-page .purchase-price");
+    assert.equal(await prices.count(), 2);
+    for (const width of [320, viewport.width]) {
+      await page.setViewportSize({ width, height: viewport.height });
+      assert(await prices.evaluateAll(nodes => nodes.every(node =>
+        node.getClientRects().length === 1 && node.getBoundingClientRect().right <= innerWidth)));
+    }
+    await page.getByRole("link", { name: "Отмена", exact: true }).click();
+    await page.waitForURL(SITE + "/reader/" + chapter.id);
+    await page.getByRole("link", { name: "Купить главу", exact: true }).click();
+    await page.waitForURL("**/buy");
     if (process.env.TOR_PAID_READER_SHOTS) await require('./enot_reader_audit.cjs')(context,SITE,process.env.TOR_PAID_READER_SHOTS,viewport.width===1440?'desktop':'mobile',viewport.width,viewport.height,[['/me/chapters/{id}/buy','/me/chapters/'+chapter.id+'/buy']],'existing-reader');
     const form = await page.locator('form[action$="/buy"]').evaluate((element) =>
       Object.fromEntries(new FormData(element)));
@@ -94,6 +111,17 @@ async function verify(browser, buyer, viewport) {
     pg("UPDATE reader_wallet_accounts SET balance_minor=600 WHERE user_id=" + buyer.id);
 
     const submitted = page.waitForResponse((r) => r.url() === route && r.request().method() === "POST");
+    // The redirect immediately starts the real reader. Take the checkout
+    // snapshot before forwarding its first text request, with no mock response.
+    let beforeGrant;
+    await page.route(SITE + "/api/v1/reader/chapters/" + chapter.id + "/delivery-grants",
+      async request => {
+        try {
+          beforeGrant = firstExposureRows(pg, buyer.id);
+        } finally {
+          await request.continue();
+        }
+      }, { times: 1 });
     // Race the identical command against an actual click in the native form.
     const duplicate = post(form);
     await page.getByRole("button", { name: "Подтвердить покупку за", exact: false }).click();
@@ -145,8 +173,23 @@ async function verify(browser, buyer, viewport) {
     assert.equal(purchases(), 1);
     const purchase = number("SELECT id FROM chapter_purchase_facts WHERE user_id=" + buyer.id);
     assert.equal(new URL(page.url()).searchParams.get("purchase_id"), String(purchase));
+    const checkExposure = trackFirstExposures([chapter], new Map([[String(chapter.id), String(purchase)]]));
+    checkExposure(beforeGrant, 0);
+    checkExposure(firstExposureRows(pg, buyer.id), 1);
     // The owner must see the exact pinned paid edition in the real library.
     const purchasedHref = "/read/paid/" + chapter.id + "?purchase_id=" + purchase;
+    const fromReader = path => context.request.get(SITE + "/reader/" + chapter.id + path,
+      {maxRedirects:0});
+    const owned = await fromReader("");
+    assert.equal(owned.status(), 303);
+    assert.equal(owned.headers().location, purchasedHref);
+    assert.equal(owned.headers()["referrer-policy"], "no-referrer");
+    assert.equal(owned.headers()["cache-control"], "no-store");
+    assert.equal((await owned.body()).length, 0);
+    const forged = await fromReader("?purchase_id=1&preview=1&canonical_navigation=true");
+    assert.equal(forged.status(), 200);
+    assert.equal(forged.headers().location, undefined);
+    assert(!(await forged.text()).includes("Оплаченная V1: кириллица"));
     const ownLibrary = await context.request.get(SITE + "/me/purchases");
     assert.equal(ownLibrary.status(), 200);
     assert.equal(ownLibrary.headers()["cache-control"], "no-store");
@@ -163,7 +206,8 @@ async function verify(browser, buyer, viewport) {
         chapter_id: String(chapter.id),
         version_id: String(chapter.version),
       });
-    const firstSave = page.locator("#p-1 .reader-save-button");
+    await page.locator("#p-1").click();
+    const firstSave = page.locator('[data-reader-bookmark][data-block-index="1"]');
     await firstSave.click();
     await page.waitForFunction(
       () => document.querySelector("[data-paid-resume]")?.textContent?.includes("Место сохранено."),
@@ -183,14 +227,9 @@ async function verify(browser, buyer, viewport) {
 
     const reopenedV1 = await page.reload({ waitUntil: "domcontentloaded" });
     assert.equal(reopenedV1.status(), 200);
-    await page.waitForFunction(
-      () => Boolean(document.querySelector('[data-paid-resume] a[href="#p-1"]')),
-      null, { timeout: 30000 }
-    );
-    const savedLink = page.locator('[data-paid-resume] a[href="#p-1"]');
-    assert.equal(await savedLink.textContent(), "К сохранённому месту");
-    await savedLink.click();
-    assert.equal(new URL(page.url()).hash, "#p-1");
+    await page.locator('[data-paid-progress-restored="1"]').waitFor();
+    assert.equal(await page.locator('[data-paid-resume] a').count(), 0);
+    assert.equal(new URL(page.url()).hash, "");
     const positionAfter = await context.request.get(progressUrl);
     assert.equal(positionAfter.status(), 200);
     const restoredV1 = await positionAfter.json();
@@ -210,7 +249,8 @@ async function verify(browser, buyer, viewport) {
 
     // E-12/S047: a REAL reader selection from decrypted private S3 content.
     const issues = page.locator("[data-paid-issues] form");
-    await issues.waitFor({ state: "visible" });
+    await issues.waitFor({ state: "attached" });
+    assert(await issues.isHidden(), "correction form must start collapsed");
     const selectedQuote = await page
       .locator("[data-paid-content] .reader-piece__text")
       .filter({ hasText: "Оплаченная V1: кириллица" }).first()
@@ -231,6 +271,7 @@ async function verify(browser, buyer, viewport) {
         }
         throw new Error("No selectable paid text node");
       });
+    await issues.waitFor({ state: "visible" });
     assert.equal(await issues.locator('textarea[name="quote"]').inputValue(), selectedQuote);
     const suggestion = "Проверьте написание слова в купленной редакции.";
     await issues.locator('textarea[name="suggested_text"]').fill(suggestion);
@@ -281,6 +322,13 @@ async function verify(browser, buyer, viewport) {
           ", responses=" + commentTraffic.join(",") + ", status=" + status);
       }
     }
+    const composer = comments.locator(".reader-comment-compose");
+    const commentField = composer.locator("textarea");
+    const commentSubmit = composer.locator("button[type=submit]");
+    assert(await commentField.isVisible() && await commentSubmit.isHidden(),
+      "paid comment field must be directly usable and initially compact");
+    await commentField.click();
+    assert(await commentSubmit.isVisible(), "direct comment entry did not reveal send");
     await comments.getByLabel("Текст комментария").fill(ownBody + spoiled(rootSecret));
     await comments.getByRole("button", {name:"Отправить"}).click();
     await assertOwnCommentVisible(ownBody, 1);
@@ -325,7 +373,7 @@ async function verify(browser, buyer, viewport) {
     assert(shots && path.resolve(shots).startsWith(path.resolve(temp) + path.sep));
     fs.mkdirSync(shots, {recursive:true});
     // Capture only the synthetic discussion, never decrypted paid text.
-    await comments.screenshot({
+    if (manualVisualReviewEnabled()) await comments.screenshot({
       path:path.join(shots, "s013-paid-spoilers-" + buyerLabel + ".png"),
     });
     console.log("S013 paid spoilers Chromium PASS: " + buyerLabel);
@@ -380,7 +428,7 @@ async function verify(browser, buyer, viewport) {
         assert.equal(foreignLibrary.status(), 200);
         assert.equal(foreignLibrary.headers()["cache-control"], "no-store");
         const html = await foreignLibrary.text();
-        assert(html.includes("Доступных покупок пока нет"));
+        assert(html.includes("Доступных глав пока нет"));
         assert(!html.includes('href="' + purchasedHref + '"'));
       }
       const progress = SITE + "/api/v1/me/progress/purchased?purchase_id=" +
@@ -505,12 +553,28 @@ async function verify(browser, buyer, viewport) {
       }
     }
 
+    const csrf = (await context.cookies(SITE)).find((c) => c.name === "tor-dev-csrf").value;
+    const deliveryGrant = () => context.request.post(probe + "/api/v1/reader/chapters/" + chapter.id + "/delivery-grants",
+      { data: {}, headers: { origin: SITE, "x-csrf-token": csrf } });
+    const assetGrant = () => context.request.post(probe + assetGrantPath,
+      { data: { purchase_id: String(purchase) }, headers: { origin: SITE, "x-csrf-token": csrf } });
+    // Positive controls on the same independent router rule out false 403s
+    // from a miswired route, invalid session or cross-origin policy.
+    if (probe !== SITE) for (const request of [deliveryGrant, assetGrant]) {
+      const positive = await request();
+      assert.equal(positive.status(), 200, "S034 isolated pre-revocation grant");
+      assert((positive.headers()["cache-control"] || "").includes("no-store"));
+    }
     // Simulate the canonical access-revocation fact used by D refunds. This
     // verifies C access revocation, not execution of the money-refund workflow.
     pg("INSERT INTO chapter_purchase_revocations(purchase_id,reversal_reference,reason) VALUES(" +
       purchase + ",'ci:s034-single:" + buyer.id + "','refund')");
     const reader = await page.goto(SITE + "/read/paid/" + chapter.id + "?purchase_id=" + purchase);
     assert.equal(reader.status(), 403, "S034 revoked reader after refund");
+    const afterRefund = await fromReader("");
+    assert.equal(afterRefund.status(), 200);
+    assert.equal(afterRefund.headers().location, undefined);
+    assert((await afterRefund.text()).includes("Для чтения нужен доступ"));
     const commentsDenied = await context.request.get(
       SITE + "/api/v1/reader/chapters/" + chapter.id + "/paid-comments?" +
       new URLSearchParams({purchase_id:String(purchase),version_id:String(chapter.version)})
@@ -520,26 +584,11 @@ async function verify(browser, buyer, viewport) {
       "revoked paid discussion must not retain spoiler payloads");
     assert.equal(commentCount(), 2, "revocation retains immutable discussion facts");
     assert(!(await page.content()).includes("Оплаченная V1: кириллица"));
-    const csrf = (await context.cookies(SITE)).find((c) => c.name === "tor-dev-csrf").value;
-    // The reader has legitimately opened its signed V1 and private image
-    // several times. Under the production 12-grants/60-second safety cap,
-    // a later *negative* revocation probe may reach the limit before D.
-    // A 429 is NOT evidence that the revoked purchase was denied by rights:
-    // poll within one bounded window and demand the exact 403 on recheck.
-    await verifyRevokedGrant(
-      () => context.request.post(
-        SITE + "/api/v1/reader/chapters/" + chapter.id + "/delivery-grants",
-        { data: {}, headers: { origin: SITE, "x-csrf-token": csrf } }
-      ),
-      "S034 revoked paid delivery grant",
-    );
-    await verifyRevokedGrant(
-      () => context.request.post(SITE + assetGrantPath, {
-        data: { purchase_id: String(purchase) },
-        headers: { origin: SITE, "x-csrf-token": csrf },
-      }),
-      "S034 revoked paid asset grant",
-    );
+    // Full retains the original real limiter-window witness. Quick uses the
+    // independent production router with both grants verified before revoke.
+    // Either way, 429 is never proof: require an exact empty no-store 403.
+    await verifyRevokedGrant(deliveryGrant, "S034 revoked paid delivery grant");
+    await verifyRevokedGrant(assetGrant, "S034 revoked paid asset grant");
     await assertAlternateSurfacesClosed();
     const rejectedIssue = await context.request.post(
       SITE + "/api/v1/reader/chapters/" + chapter.id + "/text-issues", {
@@ -559,7 +608,7 @@ async function verify(browser, buyer, viewport) {
     assert.equal(revokedLibrary.status(), 200);
     assert.equal(revokedLibrary.headers()["cache-control"], "no-store");
     const revokedHtml = await revokedLibrary.text();
-    assert(revokedHtml.includes("Доступных покупок пока нет"));
+    assert(revokedHtml.includes("Доступных глав пока нет"));
     assert(!revokedHtml.includes('href="' + purchasedHref + '"'));
     // RET-02: the same revoked D entitlement must disappear from private Home.
     // A stale purchased-only shortcut would contradict Library's live D resolver.
@@ -569,9 +618,11 @@ async function verify(browser, buyer, viewport) {
     assert(!revokedHomeHtml.includes(
       'data-ret-purchased-book="' + fixture.book_id + '"'),
       "refunded purchase must not remain a Home purchased-only shortcut");
+    checkExposure(firstExposureRows(pg, buyer.id), 1);
     assert.equal(balance(), 600 - price, "revocation alone must never pretend to refund money");
     assert.equal(purchases(), 1);
     const width = viewport.width === 1440 ? "desktop" : "mobile";
+    if (probe !== SITE) console.log("CI_S034_ISOLATED_REVOKED_GRANT_OK viewport=" + width);
     console.log("S034 single Chromium PASS: " + width + " purchase, replay, denial after revocation");
   } finally { await context.close(); }
 }

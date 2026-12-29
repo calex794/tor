@@ -6,6 +6,7 @@
     "TOR_DEMO_MODE": "0"
   },
   "modes": {
+    "TOR_ADMISSION_MODE": ["off", "observe", "enforce"],
     "TOR_SEO_MODE": [
       "disabled",
       "pilot",
@@ -17,6 +18,10 @@
     ]
   },
   "boolean": {
+    "TOR_AUTH_TRUST_NGINX_REAL_IP": {
+      "disposition": "retain",
+      "reason": "Opt in only behind a verified loopback proxy which overwrites X-Real-IP. Independent of admission mode."
+    },
     "TOR_PAID_GRANTS_ENABLED": {
       "disposition": "retain",
       "reason": "Purchased-content delivery/readiness; never equate stopping sales with revoking existing entitlements."
@@ -56,6 +61,10 @@
     "TOR_DROP_PACK_CUTOVER_ENABLED": {
       "disposition": "retire_after_migration",
       "reason": "Explicit data-changing placement cutover, requiring reader, verified worker and schema. Keep independent stop until migration acceptance."
+    },
+    "TOR_BOOK_METADATA_IMPORT_ENABLED": {
+      "disposition": "retain",
+      "reason": "Default-on authenticated single-card Rulate metadata and saved-source cover import, only on explicit user action; no chapter crawling or automatic creation. Retain explicit 0 as emergency stop."
     },
     "TOR_RECOMMENDATIONS_ENABLED": {
       "disposition": "retain",

@@ -18,6 +18,10 @@ case "$lane" in
   paid|free|import) ;;
   *) echo 'Unknown or missing paid E2E lane' >&2; exit 2 ;;
 esac
+# The supervisor removes its read-only token before re-entering this script.
+if [[ "$lane" == paid && -n "${TOR_CI_SMART_ABORT_TOKEN:-}" ]]; then
+  exec python3 tools/ci_smart_abort.py bash "$0"
+fi
 if [[ "$lane" == paid && ( "${TOR_CI_DROP_U_READER_LOAD:-}" == 1 ||
       "-${GITHUB_HEAD_REF:-}-" == *-drop-u-scale-reader-* ||
       "${GITHUB_HEAD_REF:-}" == test/drop-u-release-consolidated-* ) ]]; then
@@ -25,6 +29,11 @@ if [[ "$lane" == paid && ( "${TOR_CI_DROP_U_READER_LOAD:-}" == 1 ||
 else
   unset TOR_CI_DROP_U_READER_LOAD
 fi
+# Full is the fail-closed default. The shared selector may request quick only
+# on an ordinary PR. Never shorten manual, main or explicit full acceptance.
+TOR_CI_PAID_E2E_PROFILE="$(python3 tools/paid_e2e_profile.py resolve)"
+export TOR_CI_PAID_E2E_PROFILE
+echo "CI_PAID_E2E_PROFILE profile=$TOR_CI_PAID_E2E_PROFILE lane=$lane"
 export TOR_PAID_GRANT_FIXTURE_PATH="$RUNNER_TEMP/paid-grant-e2e.json"
 foundation_log="$(mktemp "$RUNNER_TEMP/tor-fnd07.XXXXXXXX")"
 snapshot_log="$(mktemp "$RUNNER_TEMP/tor-s3-snapshot.XXXXXXXX")"
@@ -67,7 +76,7 @@ if [[ "$lane" == paid ]]; then
     DROP_U_SERVER_VERIFIED_SOURCE_RESTRICTED_SESSION_NO_GUEST_FULL_TEXT_OK \
     DROP_U_RESTRICTED_EXISTING_SOURCE_HTTP_SAME_ORIGIN_OK \
     DROP_U_ENCRYPTED_SEO_EXACT_SSR_AND_LIVE_MAP_OK \
-    DROP_U_ENCRYPTED_SEO_REFRESH_WITHOUT_VISITOR_OK \
+    DROP_U_ENCRYPTED_SEO_REFRESH_WITHOUT_VISITOR_OK S060_ENCRYPTED_REBUILD_OK \
     DROP_U_ENCRYPTED_GUEST_PREFIX_LEASE_AND_BOUNDED_HTTP_OK \
     DROP_U_FREE_ASSET_EXACT_CURRENT_SAVED_CIPHERTEXT_OK \
     DROP_U_FREE_ASSET_VERIFIED_SERVER_SOURCE_OK \
@@ -93,7 +102,6 @@ if [[ "$lane" == paid ]]; then
     DROP_U_TARIFF_STRESS_SINGLE_OK DROP_U_TARIFF_STRESS_PACK_OK \
     DROP_U_TARIFF_SCHEDULED_TICK_OK DROP_U_TARIFF_SCHEDULED_CYCLE_OK DROP_U_RUNTIME_VERIFIED_READER_OK \
     DROP_U_TARIFF_SCHEDULED_PROCESS_RESTART_OK DROP_U_TARIFF_READY_BATCH_OK \
-    DROP_U_TARIFF_NATURAL_CRASH_RECOVERY_PROOF_OK \
     DROP_U_PAID_SELECTED_SOURCE_HTTP_OK DROP_U_PAID_SELECTED_SOURCE_CHROMIUM_OK \
     DROP_U_PAID_ASSET_VERIFIED_HTTP_OK DROP_U_PAID_ASSET_VERIFIED_CHROMIUM_OK; do
     if ! grep -Fxq "$marker" "$snapshot_log"; then
@@ -101,6 +109,13 @@ if [[ "$lane" == paid ]]; then
       exit 1
     fi
   done
+  if [[ "${TOR_CI_DROP_U_READER_LOAD:-}" == 1 || "${GITHUB_HEAD_REF:-}" == f/seo-* ]]; then
+    if ! grep -Fxq S060_CONCURRENT_READERS_OK "$snapshot_log"; then
+      echo 'Missing required SEO reader proof: S060_CONCURRENT_READERS_OK' >&2
+      exit 1
+    fi
+  fi
+  python3 tools/paid_e2e_profile.py verify-log "$snapshot_log"
   if [[ "${TOR_CI_DROP_U_READER_LOAD:-}" == 1 ]]; then
     for marker in DROP_U_TARIFF_READER_BASELINE_OK DROP_U_TARIFF_READER_MIXED_OK DROP_U_TARIFF_READER_DRAIN_OK DROP_U_SCHEDULE_JITTER_RUNTIME_OK; do
       if ! grep -Eq "^$marker " "$snapshot_log"; then
@@ -198,4 +213,8 @@ else
   bash tools/drop_04d_worker_ci.sh | tee -a "$foundation_log"
   python3 tools/verify_ci_gate.py record-foundation paid-private-e2e "$foundation_log"
 fi
-python3 tools/verify_ci_gate.py record-paid-lane "$lane"
+if [[ "$lane" == paid ]]; then
+  python3 tools/verify_ci_gate.py record-paid-lane "$lane" "$snapshot_log"
+else
+  python3 tools/verify_ci_gate.py record-paid-lane "$lane"
+fi

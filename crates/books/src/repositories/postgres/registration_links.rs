@@ -14,54 +14,78 @@ pub(super) async fn check(
     book: &NewBook,
 ) -> Result<LinkClaims, AuthorError> {
     let links = registration_link_claims(book)?;
+    if conflicts(tx, &links, None).await? {
+        return Err(AuthorError::Conflict);
+    }
+    Ok(links)
+}
+
+// Serialize registration and identity edits across translation languages.
+// Keep the existing constraints and historical records intact.
+pub(super) async fn lock_identity(tx: &mut Transaction<'_, Postgres>) -> Result<(), AuthorError> {
+    sqlx::query("SELECT pg_advisory_xact_lock(5525330, 1112493899)")
+        .execute(&mut **tx)
+        .await
+        .map_err(|_| AuthorError::Unavailable)?;
+    Ok(())
+}
+
+pub(super) async fn conflicts(
+    tx: &mut Transaction<'_, Postgres>,
+    links: &LinkClaims,
+    excluded_book_id: Option<i64>,
+) -> Result<bool, AuthorError> {
     if links.is_empty() {
-        return Ok(links);
+        return Ok(false);
     }
     let identities: Vec<&str> = links.iter().map(|(id, _)| id.as_str()).collect();
     let urls: Vec<&str> = links.iter().map(|(_, url)| url.as_str()).collect();
-
     let claimed: Option<i64> = sqlx::query_scalar(
         "SELECT book_id FROM book_registration_links
-         WHERE target_language=$1 AND link_identity = ANY($2::text[]) LIMIT 1",
+         WHERE ($2::bigint IS NULL OR book_id<>$2)
+           AND link_identity=ANY($1::text[]) LIMIT 1",
     )
-    .bind(&book.target_language)
     .bind(&identities)
+    .bind(excluded_book_id)
     .fetch_optional(&mut **tx)
     .await
     .map_err(|_| AuthorError::Unavailable)?;
     if claimed.is_some() {
-        return Err(AuthorError::Conflict);
+        return Ok(true);
     }
-
-    // Check preexisting books, including imports before source-link claims.
     let historical: Option<i64> = sqlx::query_scalar(
         "SELECT id FROM books
-         WHERE target_language=$1 AND NOT is_deleted
-           AND (source_identity=ANY($2::text[]) OR source_url=ANY($3::text[]))
+         WHERE NOT is_deleted AND ($3::bigint IS NULL OR id<>$3)
+           AND (source_identity=ANY($1::text[]) OR source_url=ANY($2::text[]))
          LIMIT 1",
     )
-    .bind(&book.target_language)
     .bind(&identities)
     .bind(&urls)
+    .bind(excluded_book_id)
     .fetch_optional(&mut **tx)
     .await
     .map_err(|_| AuthorError::Unavailable)?;
     if historical.is_some() {
-        return Err(AuthorError::Conflict);
+        return Ok(true);
     }
-
-    // Legacy primary URLs and old additional links use the same canonical
-    // comparison as new claims, regardless of source website.
     let canonical_urls = links
         .iter()
         .map(|(_, url)| normalized_source_url(url))
         .collect::<Result<Vec<_>, _>>()?;
-    if source_alias_guard::source_url_exists(tx, &book.target_language, &canonical_urls, None)
-        .await?
-    {
-        return Err(AuthorError::Conflict);
+    source_alias_guard::source_url_exists(tx, &canonical_urls, excluded_book_id).await
+}
+
+impl super::PgAuthoring {
+    /// Metadata preview can disclose a conflict, never the existing book's data.
+    pub async fn registration_source_exists(&self, url: &str) -> Result<bool, AuthorError> {
+        let links = crate::services::book_registration::edited_link_claims([url, "", ""])?;
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|_| AuthorError::Unavailable)?;
+        conflicts(&mut tx, &links, None).await
     }
-    Ok(links)
 }
 
 pub(super) async fn claim(

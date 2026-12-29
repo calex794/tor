@@ -1,0 +1,16 @@
+# Explicit operator installation only, after the signed EDGE is deployed.
+[tor-wordpress]
+enabled = true
+filter = tor-wordpress
+logpath = /var/log/nginx/tor-wordpress-probe.log
+backend = polling
+usedns = no
+ignoreself = true
+maxretry = 1
+findtime = 600
+bantime = 86400
+bantime.increment = false
+port = 80,443
+protocol = tcp
+banaction = nftables-multiport
+action = %(action_)s

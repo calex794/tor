@@ -42,10 +42,10 @@ impl PgPaidStorage {
              ), keep AS (
                  SELECT version_id FROM head
                  UNION
-                 SELECT p.version_id FROM chapter_purchase_facts p
+                 SELECT p.version_id FROM tor_reader_purchases p
                  JOIN library_purchased_chapters l ON l.purchase_id=p.id
                      AND l.chapter_id=p.chapter_id AND l.user_id=p.user_id
-                     AND l.active_version_id=p.version_id
+                     AND l.active_version_id=p.original_version_id
                  LEFT JOIN chapter_purchase_revocations r ON r.purchase_id=p.id
                  WHERE p.chapter_id=$2 AND r.purchase_id IS NULL
              )

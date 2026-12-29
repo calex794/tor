@@ -2,7 +2,7 @@
 // wallet progress, key, signed URL or decrypted chapter is persisted.
 import {
   decryptPaidGrant, decryptPaidAsset, renderPaidBlocks,
-} from "/assets/newboo-paid-reader.mjs";
+} from "/assets/paid-reader.mjs";
 
 function requireValue(value) {
   if (!value) throw new Error("Административное чтение недоступно.");

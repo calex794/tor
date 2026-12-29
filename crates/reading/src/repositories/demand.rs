@@ -218,6 +218,17 @@ impl PgContinuationDemand {
         // The same current frontier conditions as current_count: a newer
         // reader-visible release resets current demand, not historical facts.
         // Keyset order is (waiting DESC, book_id DESC), capped at 100 rows.
+        // Bound the legacy catalogue scan even if the HTTP caller disconnects.
+        // This is a protective stopgap until the keyed projection replaces it.
+        let mut tx = self
+            .pool
+            .begin_with(
+                "BEGIN READ ONLY; SET LOCAL statement_timeout='550ms';
+                 SET LOCAL lock_timeout='25ms'; SET LOCAL transaction_timeout='650ms';
+                 SET LOCAL work_mem='2MB'; SET LOCAL max_parallel_workers_per_gather=0",
+            )
+            .await
+            .map_err(|_| DemandError::Unavailable)?;
         let records: Vec<ContinuationStatsRecord> = sqlx::query_as(
             r#"WITH scoped AS MATERIALIZED (
                 SELECT book.id AS book_id, book.title, COALESCE(book.owner_user_id, 0)::bigint AS owner_user_id,
@@ -286,9 +297,10 @@ impl PgContinuationDemand {
         .bind(owner_id)
         .bind(after.map(|key| key.0))
         .bind(after.map(|key| key.1))
-        .fetch_all(&self.pool)
+        .fetch_all(&mut *tx)
         .await
         .map_err(|_| DemandError::Unavailable)?;
+        tx.commit().await.map_err(|_| DemandError::Unavailable)?;
         let summary = records.first().ok_or(DemandError::Unavailable)?;
         let (total_books, waiting_books, total_waiting, new_seven_days, historical) = (
             summary.total_books,

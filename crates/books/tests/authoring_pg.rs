@@ -1,15 +1,15 @@
 //! B-01/B-02: a real owner creates one draft, protected against retries.
 #[path = "authoring_pg/chapter_price_defaults.rs"]
 mod chapter_price_defaults;
+#[path = "authoring_pg/expanded_taxonomy.rs"]
+mod expanded_taxonomy;
 #[path = "authoring_pg/guest_reading.rs"]
 mod guest_reading;
 #[path = "authoring_pg/pg_outage.rs"]
 mod pg_outage;
 use sqlx::{PgPool, Row};
-use tor_books::{
-    repositories::postgres::PgAuthoring,
-    services::authoring::{new_book, AuthorError},
-};
+use tor_books::repositories::postgres::PgAuthoring;
+use tor_books::services::authoring::{new_book, AuthorError};
 
 #[tokio::test]
 #[ignore = "requires disposable TEST_DATABASE_URL ending in /tor_ci"]
@@ -18,9 +18,9 @@ async fn b_01_owner_draft_is_private_and_idempotent() {
     assert!(url.ends_with("/tor_ci"), "Never run on production");
     let pool = PgPool::connect(&url).await.expect("PG connect");
     let user: i64 = sqlx::query_scalar(
-        "INSERT INTO users(email_normalized, display_name, password_hash)
-         VALUES('b01_owner@tor-ci.example','B01 Owner','$argon2id$test')
-         ON CONFLICT(email_normalized) DO UPDATE SET display_name=EXCLUDED.display_name
+        "INSERT INTO users(email_normalized,display_name,password_hash,can_create_books)
+         VALUES('b01_owner@tor-ci.example','B01 Owner','$argon2id$test',true)
+         ON CONFLICT(email_normalized) DO UPDATE SET display_name=EXCLUDED.display_name,can_create_books=true
          RETURNING id",
     )
     .fetch_one(&pool)
@@ -94,9 +94,9 @@ async fn b_03_04_free_chapter_then_deliberate_book_release() {
     let pool = PgPool::connect(&url).await.expect("PG connect");
     let author = PgAuthoring::new(pool.clone());
     let user: i64 = sqlx::query_scalar(
-        "INSERT INTO users(email_normalized,display_name,password_hash)
-         VALUES ('b03-owner@tor-ci.example','Chapter Owner','$argon2id$test')
-         ON CONFLICT(email_normalized) DO UPDATE SET display_name=EXCLUDED.display_name
+        "INSERT INTO users(email_normalized,display_name,password_hash,can_create_books)
+         VALUES ('b03-owner@tor-ci.example','Chapter Owner','$argon2id$test',true)
+         ON CONFLICT(email_normalized) DO UPDATE SET display_name=EXCLUDED.display_name,can_create_books=true
          RETURNING id",
     )
     .fetch_one(&pool)
@@ -271,9 +271,9 @@ async fn b_04_draft_chapter_cas_preserves_history_and_rejects_public_edits() {
     let pool = PgPool::connect(&url).await.expect("PG connect");
     let author = PgAuthoring::new(pool.clone());
     let user: i64 = sqlx::query_scalar(
-        "INSERT INTO users(email_normalized,display_name,password_hash)
-         VALUES ('b04-owner@tor-ci.example','B04 Owner','$argon2id$test')
-         ON CONFLICT(email_normalized) DO UPDATE SET display_name=EXCLUDED.display_name
+        "INSERT INTO users(email_normalized,display_name,password_hash,can_create_books)
+         VALUES ('b04-owner@tor-ci.example','B04 Owner','$argon2id$test',true)
+         ON CONFLICT(email_normalized) DO UPDATE SET display_name=EXCLUDED.display_name,can_create_books=true
          RETURNING id",
     )
     .fetch_one(&pool)
@@ -458,9 +458,9 @@ async fn b_01_author_genres_are_owner_written_and_retry_safe() {
     assert!(url.ends_with("/tor_ci"), "never mutate production");
     let pool = PgPool::connect(&url).await.unwrap();
     let user: i64 = sqlx::query_scalar(
-        "INSERT INTO users(email_normalized,display_name,password_hash)
-         VALUES ('b01-metadata@tor-ci.example','Metadata Owner','$argon2id$test')
-         ON CONFLICT (email_normalized) DO UPDATE SET display_name=EXCLUDED.display_name
+        "INSERT INTO users(email_normalized,display_name,password_hash,can_create_books)
+         VALUES ('b01-metadata@tor-ci.example','Metadata Owner','$argon2id$test',true)
+         ON CONFLICT (email_normalized) DO UPDATE SET display_name=EXCLUDED.display_name,can_create_books=true
          RETURNING id",
     )
     .fetch_one(&pool)
@@ -503,9 +503,9 @@ async fn b_01_tags_fandoms_owner_writes_canonical_metadata_and_rejects_replay_ch
     assert!(url.ends_with("/tor_ci"), "Never run on production");
     let pool = PgPool::connect(&url).await.unwrap();
     let owner: i64 = sqlx::query_scalar(
-        "INSERT INTO users(email_normalized,display_name,password_hash)
-         VALUES ('f02-tags-owner@tor-ci.example','F02 Owner','$argon2id$test')
-         ON CONFLICT(email_normalized) DO UPDATE SET display_name=EXCLUDED.display_name
+        "INSERT INTO users(email_normalized,display_name,password_hash,can_create_books)
+         VALUES ('f02-tags-owner@tor-ci.example','F02 Owner','$argon2id$test',true)
+         ON CONFLICT(email_normalized) DO UPDATE SET display_name=EXCLUDED.display_name,can_create_books=true
          RETURNING id",
     )
     .fetch_one(&pool)
@@ -572,8 +572,8 @@ async fn b_12_private_chapter_keyset_covers_501_chapters_without_leaks() {
         .expect("time")
         .as_nanos();
     let user: i64 = sqlx::query_scalar(
-        "INSERT INTO users(email_normalized,display_name,password_hash)
-         VALUES ($1, 'Long book owner', '$argon2id$test') RETURNING id",
+        "INSERT INTO users(email_normalized,display_name,password_hash,can_create_books)
+         VALUES ($1, 'Long book owner', '$argon2id$test',true) RETURNING id",
     )
     .bind(format!("b12-{nonce}@tor-ci.example"))
     .fetch_one(&pool)
@@ -664,9 +664,9 @@ async fn b_02_registration_persists_source_and_rejects_duplicate_titles() {
     assert!(url.ends_with("/tor_ci"), "Never run on production");
     let pool = PgPool::connect(&url).await.expect("PG connect");
     let user: i64 = sqlx::query_scalar(
-        "INSERT INTO users(email_normalized, display_name, password_hash)
-         VALUES('b02_registration@tor-ci.example','B02 Author','$argon2id$test')
-         ON CONFLICT(email_normalized) DO UPDATE SET display_name=EXCLUDED.display_name
+        "INSERT INTO users(email_normalized,display_name,password_hash,can_create_books)
+         VALUES('b02_registration@tor-ci.example','B02 Author','$argon2id$test',true)
+         ON CONFLICT(email_normalized) DO UPDATE SET display_name=EXCLUDED.display_name,can_create_books=true
          RETURNING id",
     )
     .fetch_one(&pool)
@@ -759,8 +759,8 @@ async fn b_02_legacy_book_titles_block_new_registration_without_rewriting_old_ro
         .unwrap()
         .as_nanos();
     let owner: i64 = sqlx::query_scalar(
-        "INSERT INTO users(email_normalized, display_name, password_hash)
-         VALUES ($1, 'S019 legacy owner', '$argon2id$test') RETURNING id",
+        "INSERT INTO users(email_normalized,display_name,password_hash,can_create_books)
+         VALUES ($1, 'S019 legacy owner', '$argon2id$test',true) RETURNING id",
     )
     .bind(format!("b02-old-{marker}@example.test"))
     .fetch_one(&pool)
@@ -841,12 +841,10 @@ async fn b_02_legacy_book_titles_block_new_registration_without_rewriting_old_ro
         &en_key,
     )
     .unwrap();
-    assert!(
-        author
-            .create_owned_book(owner, &other_language)
-            .await
-            .is_ok(),
-        "a different target language remains a different edition"
+    assert_eq!(
+        author.create_owned_book(owner, &other_language).await,
+        Err(AuthorError::Conflict),
+        "a different target language must not allow a duplicate"
     );
 
     let deleted_title = format!("Исторически удалена {marker}");
@@ -922,9 +920,9 @@ async fn b_auto_number_serializes_free_delayed_and_paid_writers() {
     let pool = PgPool::connect(&url).await.expect("PG connect");
     let author = PgAuthoring::new(pool.clone());
     let owner: i64 = sqlx::query_scalar(
-        "INSERT INTO users(email_normalized,display_name,password_hash)
-         VALUES('b-auto-number@tor-ci.example','Auto author','$argon2id$test')
-         ON CONFLICT(email_normalized) DO UPDATE SET display_name=EXCLUDED.display_name
+        "INSERT INTO users(email_normalized,display_name,password_hash,can_create_books)
+         VALUES('b-auto-number@tor-ci.example','Auto author','$argon2id$test',true)
+         ON CONFLICT(email_normalized) DO UPDATE SET display_name=EXCLUDED.display_name,can_create_books=true
          RETURNING id",
     )
     .fetch_one(&pool)

@@ -149,12 +149,9 @@ async fn e_11_http_guest_claim_and_live_admin_boundaries() {
     let guest = issued(&widget);
     let payload: serde_json::Value = serde_json::from_str(&text(widget).await).unwrap();
     let csrf = payload["csrf_token"].as_str().unwrap();
-    let chat = payload["conversation_id"]
-        .as_str()
-        .unwrap()
-        .parse::<i64>()
-        .unwrap();
-    let form = format!("csrf_token={csrf}&body=PRIVATE%20%3Cscript%3E&client_message_id=one");
+    assert!(payload["conversation_id"].is_null());
+    draft::assert_no_empty_ticket(&app, &url, &guest, csrf).await;
+    let form = format!("csrf_token={csrf}&body=PRIVATE%20%3Cscript%3E%20Detailed%20description%20of%20the%20problem%20for%20support%20testing&client_message_id=one");
     assert_eq!(
         call(
             &app,
@@ -202,6 +199,13 @@ async fn e_11_http_guest_claim_and_live_admin_boundaries() {
             StatusCode::SEE_OTHER
         );
     }
+    let persisted = call(&app, "GET", "/support/widget", &guest, "", ORIGIN).await;
+    let persisted: serde_json::Value = serde_json::from_str(&text(persisted).await).unwrap();
+    let chat = persisted["conversation_id"]
+        .as_str()
+        .unwrap()
+        .parse::<i64>()
+        .unwrap();
     let page = text(call(&app, "GET", "/support", &guest, "", ORIGIN).await).await;
     assert!(page.contains("PRIVATE &lt;script&gt;"));
     assert!(!page.contains("PRIVATE <script>"));
@@ -393,7 +397,7 @@ async fn e_11_http_guest_claim_and_live_admin_boundaries() {
     .contains("ADMIN ANSWER"));
     // Preserve existing user history while claiming the same guest transcript.
     let prior = format!(
-        "csrf_token={}&body=EXISTING%20HISTORY&client_message_id=one",
+        "csrf_token={}&body=EXISTING%20HISTORY%20Detailed%20description%20of%20the%20problem%20for%20support%20testing&client_message_id=one",
         tokens[0]
     );
     assert_eq!(
@@ -454,7 +458,7 @@ async fn e_11_http_guest_claim_and_live_admin_boundaries() {
         &sessions[0],
         &tokens[0],
         &key,
-        r#"{"message":"JSON support"}"#,
+        r#"{"message":"JSON support: a detailed description of the problem for support testing."}"#,
     )
     .await;
     assert_eq!(first.status(), StatusCode::OK);
@@ -464,7 +468,7 @@ async fn e_11_http_guest_claim_and_live_admin_boundaries() {
         &sessions[0],
         &tokens[0],
         &key,
-        r#"{"message":"JSON support"}"#,
+        r#"{"message":"JSON support: a detailed description of the problem for support testing."}"#,
     )
     .await;
     let again: serde_json::Value = serde_json::from_str(&text(again).await).unwrap();
@@ -478,7 +482,7 @@ async fn e_11_http_guest_claim_and_live_admin_boundaries() {
             &sessions[0],
             &tokens[0],
             &key,
-            r#"{"message":"different"}"#
+            r#"{"message":"different: another detailed description of the problem for support testing."}"#
         )
         .await
         .status(),
@@ -557,3 +561,6 @@ async fn e_11_http_guest_claim_and_live_admin_boundaries() {
     // Disposable tor_ci is dropped after the suite. Deleting referenced users
     // here would violate account_roles/support foreign keys.
 }
+
+#[path = "support_http_pg/draft.rs"]
+mod draft;

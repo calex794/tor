@@ -315,3 +315,36 @@ async fn missing_proofs_preserve_verified_counts_but_taint_only_their_own_hours(
     assert_eq!(hidden.current_quality.start_unknown_hours, 1);
     f.finish().await;
 }
+
+#[tokio::test]
+#[ignore = "requires disposable PostgreSQL 18 and current migrations"]
+async fn mature_book_continuation_requires_another_verified_later_chapter() {
+    let f = new_fixture().await;
+    let store = PgAudience::new(f.app.clone());
+    let at = |hours: i64| {
+        format!(
+            "((transaction_timestamp() AT TIME ZONE 'UTC')::date::timestamp AT TIME ZONE 'UTC')+({hours})*interval '1 hour'"
+        )
+    };
+    for user in 1..=4 {
+        f.completion(user, 1, user * 10, &at(-180), "free").await;
+    }
+    start(&f, 1, 11, &at(-170), "free").await;
+    start(&f, 2, 20, &at(-170), "free").await;
+    start(&f, 3, 31, &at(-181), "free").await;
+    start(&f, 4, 41, &at(-11), "free").await;
+    let report = store.author_book_continuation(1, 1).await.unwrap();
+    let current = report.current.unwrap();
+    assert_eq!((current.enrolled, current.continued), (4, 1));
+    assert_eq!(report.previous.unwrap().enrolled, 0);
+    // Missing/mismatched retained outbox proof must not inflate or silently
+    // lower the denominator.
+    start(&f, 1, 12, &at(-160), "missing").await;
+    assert!(store
+        .author_book_continuation(1, 1)
+        .await
+        .unwrap()
+        .current
+        .is_none());
+    f.finish().await;
+}

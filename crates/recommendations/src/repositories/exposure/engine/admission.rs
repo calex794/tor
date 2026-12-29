@@ -10,7 +10,8 @@ impl PgFlowEngine {
         cards: &[CardObservation],
         epoch: i64,
     ) -> Result<Tag, ExposureError> {
-        self.register(keys, cards, epoch, false, None, None).await
+        self.register(keys, cards, epoch, false, None, (None, None))
+            .await
     }
 
     /// Register trusted render occurrences, including current editorial placements.
@@ -20,7 +21,8 @@ impl PgFlowEngine {
         cards: &[CardObservation],
         epoch: i64,
     ) -> Result<Tag, ExposureError> {
-        self.register(keys, cards, epoch, true, None, None).await
+        self.register(keys, cards, epoch, true, None, (None, None))
+            .await
     }
 
     /// Shadow-only ephemeral correlation to the trusted renderer's legacy proofs.
@@ -45,7 +47,8 @@ impl PgFlowEngine {
         mixed: bool,
         probe: Option<&RegistrationProbe>,
     ) -> Result<Tag, ExposureError> {
-        self.register(keys, cards, epoch, mixed, None, probe).await
+        self.register(keys, cards, epoch, mixed, None, (probe, None))
+            .await
     }
 
     pub async fn register_linked_probed(
@@ -60,7 +63,21 @@ impl PgFlowEngine {
         if cards.len() != legacy.len() {
             return Err(ExposureError::Invalid);
         }
-        self.register(keys, cards, epoch, mixed, Some(legacy), probe)
+        self.register(keys, cards, epoch, mixed, Some(legacy), (probe, None))
+            .await
+    }
+
+    /// Only the web composition root supplies a live, server-resolved actor.
+    pub async fn register_account_page(
+        &self,
+        keys: &Keyring,
+        cards: &[CardObservation],
+        epoch: i64,
+        mixed: bool,
+        probe: Option<&RegistrationProbe>,
+        actor: i64,
+    ) -> Result<Tag, ExposureError> {
+        self.register(keys, cards, epoch, mixed, None, (probe, Some(actor)))
             .await
     }
 
@@ -71,8 +88,9 @@ impl PgFlowEngine {
         epoch: i64,
         mixed: bool,
         legacy: Option<&[Tag]>,
-        probe: Option<&RegistrationProbe>,
+        context: (Option<&RegistrationProbe>, Option<i64>),
     ) -> Result<Tag, ExposureError> {
+        let (probe, actor) = context;
         if cards.is_empty()
             || cards.len() > manifest::MAX_CARDS
             || cards
@@ -113,14 +131,16 @@ impl PgFlowEngine {
             .issue(issued, cards)
             .ok_or(ExposureError::Unavailable)?;
         let shard = i16::from(row.digest[0] % 16);
+        let binding = self.reach_key().and_then(|key| key.bind(row.digest, actor));
         RegistrationProbe::mark(probe, 6);
         sqlx::query(
-            "INSERT INTO public.flow_engine_pages(digest,shard,key_id,nonce,manifest,cards,issued_ms,expires_ms)
-             VALUES($1,$2,$3,$4,$5,$6,$7,$8)",
+            "INSERT INTO public.flow_engine_pages(digest,shard,key_id,nonce,manifest,cards,issued_ms,expires_ms,reach_binding)
+             VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)",
         )
         .bind(row.digest.as_slice()).bind(shard).bind(i64::from(row.key_id))
         .bind(row.nonce.as_slice()).bind(&row.manifest).bind(count)
         .bind(row.issued_ms).bind(row.expires_ms)
+        .bind(binding.as_ref().map(|value| value.tag()))
         .execute(&mut *tx).await?;
         RegistrationProbe::mark(probe, 7);
         let reserved = sqlx::query(
@@ -145,8 +165,7 @@ impl PgFlowEngine {
         Ok(tag)
     }
 
-    /// The caller resolves the current actor solely for live authority.
-    /// No identity is persisted. An identical committed request is immutable.
+    /// An identical committed request keeps its original disposition.
     pub async fn append_organic(
         &self,
         keys: &Keyring,
@@ -198,7 +217,7 @@ impl PgFlowEngine {
         let mut tx = self.transaction().await?;
         epoch_fence(&mut tx, Some(epoch), false).await?;
         let row = sqlx::query(sqlx::AssertSqlSafe(format!(
-            "SELECT {PAGE_COLUMNS} FROM public.flow_engine_pages WHERE digest=$1 FOR UPDATE"
+            "SELECT {PAGE_COLUMNS},reach_binding FROM public.flow_engine_pages WHERE digest=$1 FOR UPDATE"
         )))
         .bind(digest.as_slice())
         .fetch_optional(&mut *tx)
@@ -261,7 +280,17 @@ impl PgFlowEngine {
         accepted[1] &= frame
             .views_within_age(bytes, count, stamp - page.witness.issued_ms)
             .ok_or(ExposureError::Invalid)?;
+        // A replay returned before this point. Only an accepted view on a
+        // bound page can carry one register. The exact mask is independent.
+        let mut claim = None;
+        if accepted[1] != 0
+            && let Some(key) = self.reach_key()
+            && let Some(binding) = row.try_get::<Option<Vec<u8>>, _>("reach_binding")?
+        {
+            claim = key.contribution(digest, &binding, actor);
+        }
         let receipt = Accepted {
+            claim,
             sequence,
             request: frame.request_digest,
             masks: accepted,
@@ -320,6 +349,7 @@ async fn reserve_receipt(
 }
 
 struct Accepted {
+    claim: Option<Vec<u8>>,
     sequence: i16,
     request: Tag,
     masks: Masks,
@@ -335,12 +365,12 @@ async fn persist(
     let ordinal = page.ordinal.checked_add(1).ok_or(ExposureError::Capacity)?;
     let accepted = receipt.masks;
     sqlx::query(
-        "INSERT INTO public.flow_engine_receipts(page,sequence,ordinal,request_digest,accepted_ms,rendered,viewed,clicked)
-         VALUES($1,$2,$3,$4,$5,$6,$7,$8)",
+        "INSERT INTO public.flow_engine_receipts(page,sequence,ordinal,request_digest,accepted_ms,rendered,viewed,clicked,reach_claim)
+         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)",
     )
     .bind(digest.as_slice()).bind(receipt.sequence).bind(ordinal).bind(receipt.request.as_slice()).bind(receipt.stamp)
     .bind(accepted[0].to_le_bytes().as_slice()).bind(accepted[1].to_le_bytes().as_slice())
-    .bind(accepted[2].to_le_bytes().as_slice()).execute(&mut **tx).await?;
+    .bind(accepted[2].to_le_bytes().as_slice()).bind(receipt.claim.as_deref()).execute(&mut **tx).await?;
     sqlx::query(
         "UPDATE public.flow_engine_pages SET last_ordinal=$2,pending_count=pending_count+1 WHERE digest=$1",
     )

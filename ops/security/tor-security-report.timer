@@ -1,0 +1,11 @@
+[Unit]
+Description=TOR offline security reports
+
+[Timer]
+OnCalendar=*-*-* *:00/15:00 UTC
+AccuracySec=30s
+Persistent=true
+Unit=tor-security-report.service
+
+[Install]
+WantedBy=timers.target

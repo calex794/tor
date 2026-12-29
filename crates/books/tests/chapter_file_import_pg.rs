@@ -25,8 +25,8 @@ async fn h_09_batch_import_is_atomic_private_and_idempotent() {
         .unwrap()
         .as_nanos();
     let actor: i64 = sqlx::query_scalar(
-        "INSERT INTO users(email_normalized,display_name,password_hash)
-         VALUES($1,'Importer','$argon2id$test') RETURNING id",
+        "INSERT INTO users(email_normalized,display_name,password_hash,can_create_books)
+         VALUES($1,'Importer','$argon2id$test',true) RETURNING id",
     )
     .bind(format!("h09-{nonce}@tor-ci.example"))
     .fetch_one(&pool)
@@ -274,8 +274,8 @@ async fn s023_append_racing_manual_save_commits_the_entire_winning_command() {
         .unwrap()
         .as_nanos();
     let actor: i64 = sqlx::query_scalar(
-        "INSERT INTO users(email_normalized,display_name,password_hash)
-         VALUES($1,'Append race owner','$argon2id$test') RETURNING id",
+        "INSERT INTO users(email_normalized,display_name,password_hash,can_create_books)
+         VALUES($1,'Append race owner','$argon2id$test',true) RETURNING id",
     )
     .bind(format!("s023-append-race-{nonce}@example.test"))
     .fetch_one(&pool)

@@ -1,5 +1,7 @@
 //! S033: session-owner HTTP vertical through disposable PostgreSQL; no shared access.
 #![forbid(unsafe_code)]
+#[path = "support/book_creation_fixture.rs"]
+mod book_creation_fixture;
 use axum::{
     body::{to_bytes, Body},
     http::{header, Request, StatusCode},
@@ -78,7 +80,7 @@ async fn signup(app: &Router, email: &str) -> String {
     let csrf_cookie = cookie(&page, "tor-dev-csrf=");
     let value = csrf_from_page(&body(page).await);
     let form = format!(
-        "email={}&display_name=PrivateOwner&password=LongSecurePassword2026&csrf_token={value}",
+        "email={}&display_name=PrivateOwner&password=LongSecurePassword2026&confirm_password=LongSecurePassword2026&csrf_token={value}",
         email.replace('@', "%40")
     );
     let created = send(app, "POST", "/register", &csrf_cookie, &form).await;
@@ -118,7 +120,9 @@ async fn s033_http_owner_only_create_edit_read_and_deny_all_cross_user_paths() {
         "noindex, nofollow, noarchive"
     );
     let csrf_cookie = cookie(&new, "tor-dev-csrf=");
-    let csrf = csrf_from_page(&body(new).await);
+    let form_page = body(new).await;
+    assert!(form_page.contains("tor-personal-form"));
+    let csrf = csrf_from_page(&form_page);
     let owner_cookies = format!("{owner}; {csrf_cookie}");
 
     let injected = format!("title=%3Cscript%3E&description=private&csrf_token={csrf}");
@@ -144,6 +148,8 @@ async fn s033_http_owner_only_create_edit_read_and_deny_all_cross_user_paths() {
     let own = send(&app, "GET", &book_path, &owner_cookies, "").await;
     assert_eq!(own.headers()[header::CACHE_CONTROL], "no-store");
     let html = body(own).await;
+    assert!(html.contains("tor-personal-hero"));
+    assert!(html.contains("tor-personal-chapters"));
     assert!(html.contains("&lt;script&gt;"));
     assert!(!html.contains("<script></h1>"));
 
@@ -201,6 +207,7 @@ async fn s033_http_owner_only_create_edit_read_and_deny_all_cross_user_paths() {
         .to_owned();
     let own_chapter = send(&app, "GET", &chapter_path, &owner, "").await;
     let html = body(own_chapter).await;
+    assert!(html.contains("tor-personal-reader"));
     assert!(html.contains("SECRET_S033_&lt;img&gt;"));
     assert!(html.contains(r#"<pre class="reader-piece__text">"#));
     assert!(!html.contains("<pre style="));

@@ -31,6 +31,13 @@ EDGE = {
     "nginx-server.conf": "ops/fallback/nginx-server.conf",
     "nginx-proxy.conf": "ops/fallback/nginx-proxy.conf",
 }
+# Compose the perimeter before FALLBACK in the existing signed v2 names.
+# Keeping the payload/manifest layout unchanged preserves verification and
+# rollback of previously signed bundles and installed v2 helpers.
+PERIMETER = {
+    "nginx-http.conf": "ops/edge/nginx-http.conf",
+    "nginx-proxy.conf": "ops/edge/nginx-proxy.conf",
+}
 SYSTEMD = {"systemd-web-release.conf": "ops/systemd/40-tor-release.conf"}
 SCRIPTS = {
     "go-live-postgres-vps.sh": "ops/go-live-postgres-vps.sh",
@@ -109,6 +116,176 @@ def copy_entry(src_fd: int, source: str, dest: Path, limit: int, mode: int):
         os.fsync(output.fileno())
 
 
+def copy_nginx_config(repo: Path, name: str, destination: Path):
+    """Sign both fixed source fragments as one immutable managed include."""
+    with destination.open("xb") as output:
+        for index, relative in enumerate((PERIMETER[name], CONFIGS[name])):
+            source = repo / relative
+            if index:
+                output.write(b"\n")
+            with open_directory(source.parent) as fd:
+                consume(fd, source.name, LIMITS[name], output)
+            if output.tell() > LIMITS[name]:
+                raise BundleError("composed Nginx configuration exceeds limit")
+        os.fchmod(output.fileno(), 0o644)
+        output.flush()
+        os.fsync(output.fileno())
+
+
+SECURITY_RECEIVER_MARKER = (
+    b'# TOR_SECURITY_RECEIVER_PAYLOAD\n'
+    b'raise SystemExit("TOR_SECURITY_RECEIVER_NOT_EMBEDDED")\n'
+)
+
+
+RELEASE_RETENTION_MARKER = (
+    b'# TOR_RELEASE_RETENTION_PAYLOAD\n'
+    b'raise SystemExit("TOR_RELEASE_RETENTION_NOT_EMBEDDED")\n'
+)
+
+
+RUST_METRICS_MARKER = (
+    b'# TOR_RUST_METRICS_PAYLOAD\n'
+    b'raise SystemExit("TOR_RUST_METRICS_NOT_EMBEDDED")\n'
+)
+
+
+MANAGED_BACKUP_MARKER = (
+    b'# TOR_MANAGED_BACKUP_PAYLOAD\n'
+    b'raise SystemExit("TOR_MANAGED_BACKUP_NOT_EMBEDDED")\n'
+)
+
+MANAGED_BACKUP_FILES = (
+    "managed-backup.py", "tor-managed-backup-tools.service",
+    "tor-managed-backup.service", "tor-managed-backup.timer",
+    "backup-s3-offsite.sh", "managed-objects.py",
+    "tor-managed-objects.service", "tor-managed-objects.timer",
+    "managed-pitr.py", "check-pgbackrest-archive-health.py",
+    "tor-managed-pitr.service", "tor-managed-pitr.timer",
+    "tor-managed-pitr-health.service", "tor-managed-pitr-health.timer",
+    "managed-alerts.py", "tor-managed-backup-alerts.service",
+    "tor-managed-backup-alerts.timer",
+)
+MANAGED_BACKUP_SOURCES = {
+    name: ("ops/" + name if name in ("backup-s3-offsite.sh",
+                                    "check-pgbackrest-archive-health.py")
+           else "ops/backup/" + name)
+    for name in MANAGED_BACKUP_FILES
+}
+
+
+def read_source(path: Path, limit: int) -> bytes:
+    with open_directory(path.parent) as fd:
+        with open_regular(fd, path.name, limit) as source:
+            data = source.read(limit + 1)
+    if not 0 < len(data) <= limit:
+        raise BundleError("invalid fixed source size: " + path.name)
+    return data
+
+
+def copy_go_live(repo: Path, destination: Path):
+    """Bind the receiver and its provisioning code to the existing signed script."""
+    import base64
+
+    name = "go-live-postgres-vps.sh"
+    script = read_source(repo / SCRIPTS[name], LIMITS[name])
+    # Old releases and historical fixtures have no hook. Never change their
+    # manifest layout or invent a receiver for them.
+    if b"# TOR_SECURITY_RECEIVER_PAYLOAD" in script:
+        if script.count(SECURITY_RECEIVER_MARKER) != 1:
+            raise BundleError("invalid security receiver marker")
+        provision = read_source(repo / "ops/security/provision-receiver.py", LIMITS[name])
+        receiver = read_source(repo / "ops/security/install-release.py", LIMITS[name])
+        compile(receiver, "tor-security-install", "exec")
+        encoded = base64.b64encode(receiver)
+        chunks = b"\n".join(b"    b'" + encoded[i:i + 76] + b"'" for i in range(0, len(encoded), 76))
+        payload = (provision.rstrip(b"\n") + b"\n\n"
+                   + b"raise SystemExit(main(__import__('base64').b64decode(\n"
+                   + chunks + b"\n)))\n")
+        if b"\nTOR_SECURITY_RECEIVER_PY\n" in payload:
+            raise BundleError("unexpected security receiver heredoc delimiter")
+        compile(payload, "signed-security-receiver", "exec")
+        script = script.replace(SECURITY_RECEIVER_MARKER, payload, 1)
+    if b"# TOR_RELEASE_RETENTION_PAYLOAD" in script:
+        if script.count(RELEASE_RETENTION_MARKER) != 1:
+            raise BundleError("invalid release retention marker")
+        provision = read_source(repo / "ops/security/provision-receiver.py", LIMITS[name])
+        receiver = read_source(repo / "ops/release-retention.py", LIMITS[name])
+        compile(receiver, "tor-release-retention", "exec")
+        encoded = base64.b64encode(receiver)
+        chunks = b"\n".join(b"    b'" + encoded[i:i + 76] + b"'" for i in range(0, len(encoded), 76))
+        rule = (b'# TOR release retention: fixed signed-plan helper\n'
+                b'tor-deploy ALL=(root) NOPASSWD: NOLOG_INPUT: NOLOG_OUTPUT: /usr/local/sbin/tor-release-retention ""\n')
+        payload = (provision.rstrip(b"\n") + b"\n\n"
+                   + b"raise SystemExit(main(__import__('base64').b64decode(\n"
+                   + chunks + b"\n), Path('/usr/local/sbin/tor-release-retention'), "
+                   + b"Path('/etc/sudoers.d/tor-release-retention'),\n"
+                   + b"rule_bytes=" + repr(rule).encode("ascii") + b",\n"
+                   + b"marker=b'NAMESPACE = \"tor-release-retention-v1\"', "
+                   + b"label='TOR_RETENTION_RECEIVER'))\n")
+        if b"\nTOR_RELEASE_RETENTION_PY\n" in payload:
+            raise BundleError("unexpected retention heredoc delimiter")
+        compile(payload, "signed-release-retention", "exec")
+        script = script.replace(RELEASE_RETENTION_MARKER, payload, 1)
+    if b"# TOR_RUST_METRICS_PAYLOAD" in script:
+        if script.count(RUST_METRICS_MARKER) != 1:
+            raise BundleError("invalid Rust metrics marker")
+        prepare = read_source(repo / "ops/security/prepare-rust-metrics.py", 65536)
+        compile(prepare, "prepare-rust-metrics", "exec")
+        payloads = {}
+        for filename in ("rust-metrics.py", "tor-rust-metrics.service", "tor-rust-metrics.timer"):
+            data = read_source(repo / "ops/security" / filename, 65536)
+            if filename.endswith(".py"):
+                compile(data, filename, "exec")
+            payloads[filename] = base64.b64encode(data)
+        # Execute only the signed fixed source. The operator CLI's __main__
+        # entrypoint is intentionally not invoked (the parent owns the lock).
+        payload = (
+            b"import base64, sys\n"
+            b"module = {'__name__': 'signed_rust_metrics'}\n"
+            b"exec(compile(base64.b64decode(" + repr(base64.b64encode(prepare)).encode("ascii")
+            + b"), 'prepare-rust-metrics', 'exec'), module)\n"
+            b"payloads = " + repr(payloads).encode("ascii") + b"\n"
+            b"raise SystemExit(module['prepare_signed']({name: base64.b64decode(data) "
+            b"for name, data in payloads.items()}, sys.argv[1]))\n"
+        )
+        if b"\nTOR_RUST_METRICS_PY\n" in payload:
+            raise BundleError("unexpected metrics heredoc delimiter")
+        compile(payload, "signed-rust-metrics", "exec")
+        script = script.replace(RUST_METRICS_MARKER, payload, 1)
+    if b"# TOR_MANAGED_BACKUP_PAYLOAD" in script:
+        if script.count(MANAGED_BACKUP_MARKER) != 1:
+            raise BundleError("invalid managed backup marker")
+        provision = read_source(repo / "ops/backup/provision.py", 65536)
+        compile(provision, "backup-provision", "exec")
+        payloads = {}
+        for filename in MANAGED_BACKUP_FILES:
+            data = read_source(repo / MANAGED_BACKUP_SOURCES[filename], 65536)
+            if filename.endswith(".py"):
+                compile(data, filename, "exec")
+            payloads[filename] = base64.b64encode(data)
+        payload = (
+            b"import base64\n"
+            b"module = {'__name__': 'signed_backup_provision'}\n"
+            b"exec(compile(base64.b64decode(" + repr(base64.b64encode(provision)).encode("ascii")
+            + b"), 'backup-provision', 'exec'), module)\n"
+            b"payloads = " + repr(payloads).encode("ascii") + b"\n"
+            b"raise SystemExit(module['provision']({name: base64.b64decode(data) "
+            b"for name, data in payloads.items()}))\n"
+        )
+        if b"\nTOR_MANAGED_BACKUP_PY\n" in payload:
+            raise BundleError("unexpected backup heredoc delimiter")
+        compile(payload, "signed-managed-backup", "exec")
+        script = script.replace(MANAGED_BACKUP_MARKER, payload, 1)
+    if len(script) > LIMITS[name]:
+        raise BundleError("composed go-live script exceeds limit")
+    with destination.open("xb") as output:
+        output.write(script)
+        os.fchmod(output.fileno(), 0o644)
+        output.flush()
+        os.fsync(output.fileno())
+
+
 def manifest_bytes(sha: str, hashes: dict[str, str]) -> bytes:
     validate_sha(sha)
     if set(hashes) != set(PAYLOAD) or any(
@@ -159,6 +336,12 @@ def build(repo: Path, binaries: Path, destination: Path, sha: str) -> None:
     validate_sha(sha)
     with candidate(destination) as temporary:
         for name in (*BINARIES, *CONFIGS):
+            if name in PERIMETER:
+                copy_nginx_config(repo, name, temporary / name)
+                continue
+            if name == "go-live-postgres-vps.sh":
+                copy_go_live(repo, temporary / name)
+                continue
             source = binaries / name if name in BINARIES else repo / CONFIGS[name]
             with open_directory(source.parent) as fd:
                 copy_entry(fd, source.name, temporary / name, LIMITS[name],

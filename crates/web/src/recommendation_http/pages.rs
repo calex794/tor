@@ -46,7 +46,7 @@ pub(super) fn secure_page(body: impl IntoResponse, cookies: &[String]) -> Respon
         "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"));
     response
 }
-fn choice_form(book: &str, revision: i64, hidden: bool, csrf: &str) -> String {
+pub(super) fn choice_form(book: &str, revision: i64, hidden: bool, csrf: &str) -> String {
     let (choice, label) = if hidden {
         ("not_interested", "Не интересно")
     } else {
@@ -65,10 +65,35 @@ pub(super) fn panel_observed(
         tor_contracts::exposure::ExposureSurface,
     )>,
 ) -> String {
+    panel_with_notice(feed, csrf, observer, true)
+}
+
+/// Library recommendations must offer other books, not repeat the visible
+/// reading/saved/history cards. No additional queries or tracking.
+pub(super) fn library_panel(mut feed: Feed, csrf: &str, occupied: &[i64]) -> String {
+    feed.items
+        .retain(|item| book_id(&item.book_id).is_ok_and(|id| !occupied.contains(&id)));
+    panel_with_notice(&feed, csrf, None, false)
+}
+
+fn panel_with_notice(
+    feed: &Feed,
+    csrf: &str,
+    observer: Option<(
+        &dyn tor_contracts::exposure::ObservationIssuer,
+        tor_contracts::exposure::ExposureSurface,
+    )>,
+    show_notice: bool,
+) -> String {
     if feed.items.is_empty() {
         return String::new();
     }
-    let mut out=format!("<section class=\"section\" data-rec-panel data-rec-csrf=\"{}\"><div class=\"container\"><h2>Что почитать дальше</h2><p>Рекомендация не предоставляет доступ к платным главам.</p><div class=\"book-grid\">",html::escape_html(csrf));
+    let notice = if show_notice {
+        "<p>Рекомендация не предоставляет доступ к платным главам.</p>"
+    } else {
+        ""
+    };
+    let mut out=format!("<section class=\"section\" data-rec-panel data-rec-csrf=\"{}\"><div class=\"container\"><h2>Что почитать дальше</h2>{notice}<div class=\"book-grid\">",html::escape_html(csrf));
     for item in &feed.items {
         // Reject malformed identifiers before building a URL, even for internal DTOs.
         let Ok(id) = book_id(&item.book_id) else {
@@ -102,6 +127,130 @@ pub(super) fn panel_observed(
     }
     out.push_str("</div><p><a href=\"/me/recommendations\">Скрытые книги</a></p></div></section>");
     out
+}
+
+/// Keep explicit editorial links distinct from inferred thematic similarity.
+/// Neither a fallback nor a manual relation is labelled as co-reading.
+pub(super) fn book_detail_items(
+    feed: &Feed,
+) -> Vec<&tor_recommendations::domain::feedback::FeedItem> {
+    let mut items: Vec<_> = feed
+        .items
+        .iter()
+        .filter(|item| item.source == "content" && item.reason == "similar_by_content")
+        .filter(|item| book_id(&item.book_id).is_ok())
+        .take(3)
+        .collect();
+    let manual: Vec<_> = feed
+        .items
+        .iter()
+        .filter(|item| item.reason == "manually_related")
+        .filter(|item| book_id(&item.book_id).is_ok())
+        .filter(|item| {
+            !items
+                .iter()
+                .any(|selected| selected.book_id == item.book_id)
+        })
+        .take(3)
+        .collect();
+    items.extend(manual);
+    if items.is_empty() {
+        feed.items
+            .iter()
+            .filter(|item| book_id(&item.book_id).is_ok())
+            .take(6)
+            .collect()
+    } else {
+        items
+    }
+}
+
+pub(super) fn book_detail_panel(
+    feed: &Feed,
+    csrf: &str,
+    covers: &std::collections::HashSet<u64>,
+    issuer: Option<&dyn tor_contracts::exposure::ObservationIssuer>,
+) -> String {
+    let items = book_detail_items(feed);
+    if items.is_empty() {
+        return String::new();
+    }
+    let similar = items
+        .iter()
+        .all(|item| item.reason == "similar_by_content" && item.source == "content");
+    let mut cards = String::new();
+    let mut related = String::new();
+    let mut preferences = String::new();
+    for item in items {
+        let Ok(id) = book_id(&item.book_id) else {
+            continue;
+        };
+        let title = html::escape_html(&item.title);
+        let proof = crate::flow_exposure::attributes(
+            issuer,
+            tor_contracts::exposure::CardObservation {
+                book_id: id,
+                surface: tor_contracts::exposure::ExposureSurface::BookDetail,
+                editorial: None,
+            },
+        );
+        let cover = html::book_card_parts::mini_cover(
+            id,
+            u64::try_from(id).is_ok_and(|id| covers.contains(&id)),
+        );
+        let group = if item.reason == "manually_related" {
+            &mut related
+        } else {
+            &mut cards
+        };
+        let _ = write!(
+            group,
+            r#"<article class="book-detail-cover-card" data-rec-card{proof}><a class="book-detail-cover-link" data-rec-link data-flow-link href="/books/{id}" title="{title}" aria-label="{title}">{cover}</a></article>"#
+        );
+        if let Some(revision) = item.feedback_revision {
+            let _ = write!(
+                preferences,
+                "<p>{title}</p>{}",
+                choice_form(&item.book_id, revision, true, csrf)
+            );
+        }
+    }
+    let mut groups = String::new();
+    if !cards.is_empty() {
+        let label = if similar || !related.is_empty() {
+            "Похожие книги"
+        } else {
+            "Что почитать дальше"
+        };
+        let _ = write!(
+            groups,
+            r#"<div class="book-detail-cover-grid" role="group" aria-label="{label}">{cards}</div>"#
+        );
+    }
+    if !related.is_empty() {
+        let _ = write!(
+            groups,
+            r#"<div class="book-detail-cover-grid" role="group" aria-label="Связанные книги">{related}</div>"#
+        );
+    }
+    let label = if related.is_empty() && similar {
+        "Похожие книги"
+    } else if cards.is_empty() {
+        "Связанные книги"
+    } else {
+        "Рекомендации к книге"
+    };
+    let preferences = if preferences.is_empty() {
+        String::new()
+    } else {
+        format!(
+            r#"<details class="book-detail-rec-preferences"><summary>Настроить рекомендации</summary>{preferences}<a href="/me/recommendations">Скрытые книги</a></details>"#
+        )
+    };
+    format!(
+        r#"<section class="book-detail-cover-panel" data-rec-panel data-rec-csrf="{}" aria-label="{label}">{groups}{preferences}</section>"#,
+        html::escape_html(csrf)
+    )
 }
 
 /// Cross-promotion of discoverable owner/team/other-author Books after free chapters.
@@ -183,7 +332,7 @@ pub(super) async fn page(
     };
     let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
     let mut body = String::from(
-        "<section class=\"section\"><div class=\"container\"><h1>Рекомендации</h1>\
+        "<h1>Рекомендации</h1>\
          <p>«Не интересно» скрывает книгу только для вас на 30 дней. \
          Вернуть книгу можно в списке ниже. Это явный выбор в вашей учётной записи; \
          он не включает учёт посещений и чтения.</p>",
@@ -230,7 +379,6 @@ pub(super) async fn page(
             html::escape_html(&last.book_id)
         );
     }
-    body.push_str("<p><a href=\"/me\">В кабинет</a></p></div></section>");
     if state.enabled
         && let Ok(feed) =
             api::load(&state, Some((user_id, digest)), Surface::Library, None, 10).await
@@ -238,7 +386,11 @@ pub(super) async fn page(
         body.push_str(&panel(&feed, &csrf));
     }
     secure_page(
-        html::layout("Рекомендации", "Скрытые книги и личный выбор", &body),
+        html::layout(
+            "Рекомендации",
+            "Скрытые книги и личный выбор",
+            &html::account_workspace("/me/recommendations", &csrf, "", &body),
+        ),
         &cookies,
     )
 }
@@ -333,90 +485,5 @@ fn csrf(state: &Runtime, headers: &HeaderMap, token: &str) -> Result<(), StatusC
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use tor_recommendations::domain::feedback::FeedItem;
-    #[test]
-    fn cards_escape_titles_and_keep_plain_navigation_without_js() {
-        let feed = Feed {
-            items: vec![FeedItem {
-                book_id: "12".into(),
-                title: "<script>unsafe</script>".into(),
-                reason: "similar_by_content".into(),
-                source: "content".into(),
-                algorithm_version: "recommendations_v1",
-                ticket: Some("x".repeat(43)),
-                feedback_revision: Some(0),
-            }],
-            generation_id: None,
-            next_cursor: None,
-            personalized: true,
-        };
-        let result = panel(&feed, &"c".repeat(43));
-        assert!(result.contains("href=\"/books/12\""));
-        assert!(!result.contains("<script>unsafe"));
-        assert!(result.contains("&lt;script&gt;"));
-        assert!(!result.contains("user_id"));
-        assert!(!result.contains("?ticket="));
-        assert!(!result.contains("data-rec-ticket"));
-        assert!(!result.contains("<script"));
-    }
-
-    struct ProofIssuer;
-    impl tor_contracts::exposure::ObservationIssuer for ProofIssuer {
-        fn issue(&self, card: tor_contracts::exposure::CardObservation) -> Option<String> {
-            assert_eq!(
-                card.surface,
-                tor_contracts::exposure::ExposureSurface::ReaderEnd
-            );
-            assert!(card.editorial.is_none());
-            Some("A".repeat(43))
-        }
-    }
-
-    #[test]
-    fn reader_shelf_is_escaped_and_only_live_delivery_mints_observation() {
-        let feed = Feed {
-            items: vec![FeedItem {
-                book_id: "12".into(),
-                title: "<script>reader</script>".into(),
-                reason: "similar_by_content".into(),
-                source: "teammate".into(),
-                algorithm_version: "reader_end_shelf_504010_v1",
-                ticket: None,
-                feedback_revision: None,
-            }],
-            generation_id: None,
-            next_cursor: None,
-            personalized: false,
-        };
-        let preview = shelf_panel_observed(&feed, None);
-        assert!(preview.contains("data-rec-source=\"teammate\""));
-        assert!(preview.contains("href=\"/books/12\""));
-        assert!(preview.contains("/covers/12/card.webp"));
-        assert!(preview.contains("&lt;script&gt;reader&lt;/script&gt;"));
-        assert!(!preview.contains("data-flow-proof"));
-        assert!(!preview.contains("<script>reader"));
-        let delivered = shelf_panel_observed(&feed, Some(&ProofIssuer));
-        assert!(delivered.contains(&format!("data-flow-proof=\"{}\"", "A".repeat(43))));
-        assert!(delivered.contains("data-flow-link"));
-        let mut legacy = feed;
-        legacy.items[0].source = "site".into();
-        let other_authors = shelf_panel_observed(&legacy, None);
-        assert!(other_authors.contains("data-rec-source=\"site\""));
-        assert!(!other_authors.contains("Другие авторы"));
-        assert!(!preview.contains("Из команды автора"));
-        assert!(preview.contains("<h2>Ещё книги</h2>"));
-        assert!(!preview.contains("book-mini-card__meta"));
-    }
-
-    #[test]
-    fn free_reader_shelf_stays_after_navigation_and_before_discussion() {
-        let html = include_str!("../../templates/reader.html");
-        let nav = html.rfind("<!--CHAPTER_NAVIGATION-->").unwrap();
-        let shelf = html.find("<!--READER_END_SHELF-->").unwrap();
-        let discussion = html.find("<!--FREE_CHAPTER_COMMENTS-->").unwrap();
-        assert!(nav < shelf && shelf < discussion);
-        assert!(html.contains("<!--EDITORIAL_PROMOTION-->"));
-    }
-}
+#[path = "pages_tests.rs"]
+mod tests;

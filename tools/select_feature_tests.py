@@ -10,10 +10,11 @@ import re
 import subprocess
 import tomllib
 
+from paid_e2e_profile import choose_profile
 from ci_test_map import (
     BROWSER_SUITES, CRITICAL_PACKAGES, KNOWN_PACKAGES, POSTGRES_SUITES,
     PROSE_FILES, PROSE_PREFIXES, RULES_ONLY_FILES,
-    SUITES, TEST_SUITES, acceptance_event,
+    SUITES, TEST_SUITES, acceptance_event, is_draft_pr,
 )
 
 
@@ -182,9 +183,18 @@ def main():
             event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
             profile = acceptance_event(os.environ.get("GITHUB_EVENT_NAME", ""),
                                        os.environ.get("GITHUB_HEAD_REF", ""))
+            # Ready PRs require every existing integration suite. Keep the
+            # explicit historical/diagnostic draft profiles unchanged.
+            if profile == "pull_request" and not is_draft_pr(profile, event):
+                profile = "pull_request_full"
             result = event_selection(args.root, profile, event, args.head)
         except (OSError, ValueError, KeyError, TypeError) as exc:
             result = select(args.root, [], f"event unavailable: {type(exc).__name__}")
+    # Only the complete event diff can choose reduced real-time waits.
+    result["paid_profile"] = choose_profile(
+        os.environ.get("GITHUB_EVENT_NAME", ""), os.environ.get("GITHUB_HEAD_REF", ""),
+        result["changed_paths"] if result.get("base_sha") and result.get("head_sha") else (),
+    )
     serialized = json.dumps(result, ensure_ascii=True, indent=2) + "\n"
     print(serialized, end="")
     if args.report:
@@ -193,6 +203,7 @@ def main():
         with open(output, "a", encoding="utf-8") as stream:
             stream.write("suites=" + json.dumps(result["suites"], separators=(",", ":")) + "\n")
             stream.write("mode=" + result["mode"] + "\n")
+            stream.write("paid_profile=" + result["paid_profile"] + "\n")
     if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(summary, "a", encoding="utf-8") as stream:
             enabled = ", ".join(k for k, v in result["suites"].items() if v) or "repository rules only"

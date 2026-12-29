@@ -39,6 +39,8 @@ static RIL_PUMP_MONITOR: OnceLock<PgPumpMonitor> = OnceLock::new();
 static CI_POOL_TIMING_ON: OnceLock<bool> = OnceLock::new();
 static CI_POOL_SAMPLE_COUNTER: AtomicU64 = AtomicU64::new(0);
 static CI_HOME_SAMPLE_COUNTER: AtomicU64 = AtomicU64::new(0);
+static UNKNOWN_MATCHED: AtomicU64 = AtomicU64::new(0);
+static UNKNOWN_UNMATCHED: AtomicU64 = AtomicU64::new(0);
 
 /// Process-local heartbeat. None means no PostgreSQL pump was started here.
 pub(crate) fn pump_health_snapshot() -> Option<PgPumpSnapshot> {
@@ -56,6 +58,16 @@ pub(crate) fn dropped_telemetry_counters() -> Option<(u64, u64)> {
 /// An uninitialized recorder means unavailable, not zero visitors.
 pub(crate) fn flow_capture_counters() -> Option<(u64, u64)> {
     TRAFFIC.get().map(TrafficRecorder::flow_coverage_counts)
+}
+
+/// Actual classifier misses, not the legacy 15-group Unknown bucket.
+pub(crate) fn unclassified_counts() -> Option<(u64, u64)> {
+    TRAFFIC.get().map(|_| {
+        (
+            UNKNOWN_MATCHED.load(Ordering::Relaxed),
+            UNKNOWN_UNMATCHED.load(Ordering::Relaxed),
+        )
+    })
 }
 
 pub(crate) fn path_report_for_diagnostics() -> Option<tor_traffic_behavior::PathReport> {
@@ -131,6 +143,14 @@ async fn observe(
         .get::<MatchedPath>()
         .map(MatchedPath::as_str);
     let passport = classify(template, request.method().as_str());
+    if !passport.route_known {
+        let counter = if template.is_some() {
+            &UNKNOWN_MATCHED
+        } else {
+            &UNKNOWN_UNMATCHED
+        };
+        counter.fetch_add(1, Ordering::Relaxed);
+    }
     // MatchedPath is a registered template, never a client-provided URL.
     let measured_book_get = is_measured_book_get(template, request.method());
     let measured_home_get = is_measured_home_get(template, request.method());

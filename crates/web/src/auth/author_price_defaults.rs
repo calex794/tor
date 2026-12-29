@@ -16,7 +16,7 @@ use tor_books::{
     repositories::postgres::{AccountVolumeDiscount, BookVolumeDiscount},
     services::{
         authoring::AuthorError,
-        chapter_price_defaults::{parse_override, AuthorChapterPrice, BookChapterPrice},
+        chapter_price_defaults::{AuthorChapterPrice, BookChapterPrice},
     },
 };
 
@@ -24,7 +24,8 @@ use tor_books::{
 #[serde(deny_unknown_fields)]
 struct PriceForm {
     expected_revision: i64,
-    price_minor: String,
+    price_minor: Option<String>,
+    price_pc: Option<String>,
     discount_revision: Option<i64>,
     discount_percent: Option<String>,
     csrf_token: Option<String>,
@@ -91,6 +92,13 @@ fn submitted_discount(
     }
 }
 
+fn submitted_price(form: &PriceForm) -> Result<Option<i64>, AuthorError> {
+    if form.price_minor.is_none() && form.price_pc.is_none() {
+        return Err(AuthorError::Invalid);
+    }
+    crate::pc_amount::optional_override(form.price_minor.as_deref(), form.price_pc.as_deref())
+}
+
 pub(super) fn account_form(
     price: AuthorChapterPrice,
     volume: Option<AccountVolumeDiscount>,
@@ -110,13 +118,13 @@ pub(super) fn account_form(
 <form class="auth-form" method="post" action="/me/settings/chapter-price">
 <input type="hidden" name="csrf_token" value="{csrf}">
 <input type="hidden" name="expected_revision" value="{revision}">
-<label for="account-chapter-price">Цена новой платной главы по умолчанию, коп.</label>
-<input class="ui-input" id="account-chapter-price" name="price_minor" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="19" value="{price}" required>
-<p>100 копеек = 1 рубль. 0 — не предлагать цену. Применяется к книгам без собственного значения. Не включает платные продажи и не меняет выпущенные главы.</p>
+<label for="account-chapter-price">Цена новой платной главы по умолчанию (PC)</label>
+<input class="ui-input" id="account-chapter-price" name="price_pc" type="text" inputmode="decimal" pattern="[0-9]+([.,][0-9]{{1,2}})?" maxlength="20" value="{price}" required>
+<p>0 — не предлагать цену. Книги без собственной настройки наследуют это значение.</p>
 {discount}<button class="ui-button" type="submit">Сохранить цену автора</button></form></section>"#,
         csrf = pages::escape_html(csrf),
         revision = price.revision,
-        price = price.price_minor,
+        price = crate::pc_amount::amount(price.price_minor),
     )
 }
 
@@ -141,20 +149,20 @@ pub(super) fn book_form(
     });
     let value = price
         .override_minor
-        .map_or_else(String::new, |n| n.to_string());
+        .map_or_else(String::new, crate::pc_amount::amount);
     format!(
         r#"<section class="book-section-card"><h2>Цена новой платной главы</h2>
 <form class="auth-form" method="post" action="/me/books/{id}/settings/chapter-price">
 <input type="hidden" name="csrf_token" value="{csrf}">
 <input type="hidden" name="expected_revision" value="{revision}">
-<label for="book-price-minor">Собственная цена в копейках</label>
-<input class="ui-input" id="book-price-minor" name="price_minor" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="19" value="{value}" placeholder="Наследовать настройку автора">
-<p>Настройка автора: {author} коп. Действующее значение: {effective} коп. Пустое поле — наследовать, 0 — не предлагать цену. Уже выпущенные главы и покупки не меняются.</p>
+<label for="book-price-minor">Собственная цена (PC)</label>
+<input class="ui-input" id="book-price-minor" name="price_pc" type="text" inputmode="decimal" pattern="[0-9]+([.,][0-9]{{1,2}})?" maxlength="20" value="{value}" placeholder="Наследовать настройку автора">
+<p>Настройка автора: {author} PC. Действующее значение: {effective} PC. Пустое поле — наследовать, 0 — не предлагать цену.</p>
 {discount}<button class="ui-button" type="submit">Сохранить цену книги</button></form></section>"#,
         csrf = pages::escape_html(csrf),
         revision = price.revision,
-        author = price.author_minor,
-        effective = price.effective_minor(),
+        author = crate::pc_amount::amount(price.author_minor),
+        effective = crate::pc_amount::amount(price.effective_minor()),
     )
 }
 
@@ -179,7 +187,7 @@ async fn save_account(
         return deny(StatusCode::UNAUTHORIZED);
     };
     let digest = session_token_digest(&token);
-    let Ok(Some(price)) = parse_override(&form.price_minor) else {
+    let Ok(Some(price)) = submitted_price(&form) else {
         return deny(StatusCode::BAD_REQUEST);
     };
     let volume = match submitted_discount(&form, state.checkout.batch_volume_discount_enabled()) {
@@ -234,7 +242,7 @@ async fn save_book(
         return deny(StatusCode::UNAUTHORIZED);
     };
     let digest = session_token_digest(&token);
-    let price = match parse_override(&form.price_minor) {
+    let price = match submitted_price(&form) {
         Ok(price) => price,
         Err(err) => return error(err),
     };

@@ -13,6 +13,7 @@ use tor_storage::{
     },
     services::reconciliation::{PrivateInventoryLister, PrivateScope},
 };
+use tor_web::worker_runtime::{self, Outcome, Worker};
 
 const PERIOD: Duration = Duration::from_secs(15 * 60);
 // Shorter than the repositories' 180-second lease; cancelled requests retain
@@ -23,6 +24,7 @@ const CALL_TIMEOUT: Duration = Duration::from_secs(150);
 /// are explicitly enabled in the authenticated PostgreSQL + private S3 build.
 /// Initial 15-minute delay avoids S3 traffic before HTTP binds.
 pub(super) fn start(accounts: PgAccounts, store: S3PrivateStore) -> tokio::task::JoinHandle<()> {
+    worker_runtime::started(Worker::G09Schedule);
     tokio::spawn(async move {
         let pool = accounts.pool().clone();
         let due = PgG09Schedule::new(pool.clone());
@@ -30,6 +32,8 @@ pub(super) fn start(accounts: PgAccounts, store: S3PrivateStore) -> tokio::task:
         let reverse = PgRegisteredAudit::new(pool);
         loop {
             tokio::time::sleep(PERIOD).await;
+            let cycle = worker_runtime::cycle(Worker::G09Schedule);
+            let mut outcome = Outcome::Idle;
             for scope in [PrivateScope::Chapter, PrivateScope::ChapterAsset] {
                 for reverse_direction in [false, true] {
                     let result = tokio::time::timeout(
@@ -37,8 +41,8 @@ pub(super) fn start(accounts: PgAccounts, store: S3PrivateStore) -> tokio::task:
                         tick_one(&due, &forward, &reverse, &store, scope, reverse_direction),
                     )
                     .await;
-                    match result {
-                        Ok(Ok(())) => (),
+                    let observed = match result {
+                        Ok(Ok(())) => Outcome::Pending,
                         Ok(Err(error)) => {
                             tracing::warn!(
                                 ?error,
@@ -50,6 +54,7 @@ pub(super) fn start(accounts: PgAccounts, store: S3PrivateStore) -> tokio::task:
                                 },
                                 "G-09 scheduled diagnostic page failed (no DELETE/GET)"
                             );
+                            Outcome::Failure
                         }
                         Err(_) => {
                             tracing::warn!(
@@ -61,10 +66,13 @@ pub(super) fn start(accounts: PgAccounts, store: S3PrivateStore) -> tokio::task:
                                 },
                                 "G-09 scheduled diagnostic page timed out; lease will expire"
                             );
+                            Outcome::Timeout
                         }
-                    }
+                    };
+                    outcome = outcome.merge(observed);
                 }
             }
+            cycle.finish(outcome);
         }
     })
 }

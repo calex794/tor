@@ -13,6 +13,15 @@ use tor_reading::repositories::FollowError;
 #[derive(Deserialize)]
 pub(super) struct FollowForm {
     csrf_token: Option<String>,
+    return_to_library: Option<String>,
+}
+
+fn follow_redirect(id: u64, form: &FollowForm) -> String {
+    if form.return_to_library.as_deref() == Some("1") {
+        "/me/library?view=saved".to_owned()
+    } else {
+        format!("/books/{id}")
+    }
 }
 
 fn follow_status(error: FollowError) -> StatusCode {
@@ -56,7 +65,7 @@ pub(super) async fn follow(
     Form(form): Form<FollowForm>,
 ) -> Response {
     match write(&state, &headers, id, &form, true).await {
-        Ok(()) => private_response(Redirect::to(&format!("/books/{id}")), &[]),
+        Ok(()) => private_response(Redirect::to(&follow_redirect(id, &form)), &[]),
         Err(status) => deny(status),
     }
 }
@@ -68,7 +77,7 @@ pub(super) async fn unfollow(
     Form(form): Form<FollowForm>,
 ) -> Response {
     match write(&state, &headers, id, &form, false).await {
-        Ok(()) => private_response(Redirect::to(&format!("/books/{id}")), &[]),
+        Ok(()) => private_response(Redirect::to(&follow_redirect(id, &form)), &[]),
         Err(status) => deny(status),
     }
 }

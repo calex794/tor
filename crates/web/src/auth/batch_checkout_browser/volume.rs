@@ -257,9 +257,9 @@ mod tests {
             .collect();
         let preview = wire.preview(7).unwrap();
         let html = confirm(7, "Книга", "csrf", &offers, &preview).unwrap().0;
-        assert!(html.contains("Без скидки: 10,00 ₽. Скидка за покупку группы: 2,00 ₽."));
-        assert!(html.contains("Итого к списанию: 8,00 ₽"));
-        assert!(html.contains("Подтвердить покупку на 8,00 ₽"));
+        assert!(html.contains("Без скидки: 10 PC. Скидка за покупку группы: 2 PC."));
+        assert!(html.contains("Итого к списанию: 8 PC"));
+        assert!(html.contains("Подтвердить покупку на 8 PC"));
         assert!(html.contains("&lt;script&gt;fixture&lt;/script&gt;"));
         assert!(!html.contains("<script>fixture</script>"));
     }

@@ -8,10 +8,11 @@ use tor_contracts::guest_reading::GuestReadingPolicy;
 
 async fn user_session(pool: &PgPool, label: &str, marker: u128) -> (i64, [u8; 32]) {
     let user: i64 = sqlx::query_scalar(
-        "INSERT INTO users(email_normalized,display_name,password_hash)
-         VALUES($1,'Guest reading CI','$argon2id$test') RETURNING id",
+        "INSERT INTO users(email_normalized,display_name,password_hash,can_create_books)
+         VALUES($1,'Guest reading CI','$argon2id$test',$2) RETURNING id",
     )
     .bind(format!("guest-reading-{label}-{marker}@example.test"))
+    .bind(matches!(label, "initial" | "prepare"))
     .fetch_one(pool)
     .await
     .unwrap();

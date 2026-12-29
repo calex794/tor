@@ -245,6 +245,7 @@ pub(super) async fn epoch_fence(
 /// has not committed a proof bit or a view, but the worker's epoch may still
 /// be healthy; the HTTP layer must not treat this as a collector-wide outage.
 fn hourly_write_error(error: sqlx::Error) -> ExposureError {
+    log_sqlstate("legacy_hourly", &error);
     if error
         .as_database_error()
         .and_then(|database| database.code())

@@ -2,6 +2,11 @@ name: TOR paid S3 grant end-to-end
 on:
   workflow_dispatch:
     inputs:
+      visual_review:
+        description: 'Capture masked reader screenshots for explicit design review'
+        type: boolean
+        required: false
+        default: false
       drop_u_reader_load:
         description: 'Opt in to the disposable DROP-U reader and scheduled opening load witness'
         required: false
@@ -12,6 +17,8 @@ on:
         required: false
         type: boolean
         default: false
+env:
+  TOR_VISUAL_REVIEW: ${{ github.event_name == 'workflow_dispatch' && inputs.visual_review && '1' || '0' }}
 permissions:
   contents: read
 concurrency:
@@ -23,9 +30,12 @@ jobs:
     with:
       caller: paid_e2e
   paid-private-e2e:
+    permissions:
+      contents: read
+      actions: read
     needs: select
     if: ${{ !cancelled() && (needs.select.result != 'success' || fromJSON(needs.select.outputs.suites || '{"paid_e2e":true}').paid_e2e) }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: ${{ (((github.event_name == 'workflow_dispatch' && inputs.collect_coverage) || (github.event_name == 'pull_request' && contains(format('-{0}-', github.head_ref), '-test-coverage-'))) || (matrix.lane == 'paid' && ((github.event_name == 'pull_request' && (contains(format('-{0}-', github.head_ref), '-drop-u-scale-reader-') || startsWith(github.head_ref, 'test/drop-u-release-consolidated-'))) || (github.event_name == 'workflow_dispatch' && inputs.drop_u_reader_load)))) && 75 || 35 }}
     strategy:
       fail-fast: false
@@ -36,23 +46,13 @@ jobs:
       paid_evidence: ${{ steps.foundation.outputs.paid_evidence }}
       free_evidence: ${{ steps.foundation.outputs.free_evidence }}
       import_evidence: ${{ steps.foundation.outputs.import_evidence }}
-    services:
-      postgres:
-        image: postgres:18
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: tor-ci-postgres
-          POSTGRES_DB: postgres
-        ports: ['5432:5432']
-        options: >-
-          --health-cmd "pg_isready -U postgres"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 12
     env:
       CARGO_PROFILE_DEV_DEBUG: '0'
       CARGO_PROFILE_TEST_DEBUG: '0'
       PGHOST: 127.0.0.1
+      PGPORT: 5432
+      TOR_CI_PLAYWRIGHT_VERSION: '1.61.0'
+      TOR_CI_NATIVE_PG_ACCOUNTING: ${{ (matrix.lane == 'paid' && ((github.event_name == 'pull_request' && (contains(format('-{0}-', github.head_ref), '-drop-u-scale-reader-') || startsWith(github.head_ref, 'test/drop-u-release-consolidated-'))) || (github.event_name == 'workflow_dispatch' && inputs.drop_u_reader_load))) && '1' || '0' }}
       PGUSER: postgres
       PGDATABASE: postgres
       PGPASSWORD: tor-ci-postgres
@@ -62,6 +62,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Start clean native PostgreSQL 18
+        run: bash tools/ci_native_pg18.sh start
       - uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: '1.100.1'
@@ -84,7 +86,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         if: ${{ !((github.event_name == 'workflow_dispatch' && inputs.collect_coverage) || (github.event_name == 'pull_request' && contains(format('-{0}-', github.head_ref), '-test-coverage-'))) }}
         with:
-          key: paid-e2e-no-debug-v1-${{ matrix.lane }}
+          key: paid-e2e-no-debug-v1-ubuntu26-pg18-${{ matrix.lane }}
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -97,8 +99,8 @@ jobs:
         run: bash tools/ci_paid_e2e_start_minio.sh
       - name: Install real Chromium before issuing short-lived S3 URLs
         run: |
-          # ubuntu-24.04 has the shared libraries required by default headless
-          # Chromium. Avoid retrying optional fonts over apt mirrors.
+          # Use the pinned Playwright version that supports Ubuntu 26.04.
+          # Avoid retrying optional fonts over apt mirrors.
           # Fail closed if the real browser cannot launch on this runner.
           bash tools/ci_prepare_chromium.sh install-and-probe
       - name: Actual purchase, authenticated grant, private S3 and WebCrypto
@@ -108,9 +110,10 @@ jobs:
           TOR_TEST_S3_ACCESS_KEY: tor-chapter-ci-user
           TOR_TEST_S3_SECRET_KEY: tor-chapter-ci-secret-only
           TOR_PAID_E2E_LANE: ${{ matrix.lane }}
-          TOR_CI_PG_CONTAINER_ID: ${{ job.services.postgres.id }}
+          TOR_CI_PAID_E2E_PROFILE: ${{ needs.select.result == 'success' && needs.select.outputs.paid_profile || 'full' }}
           TOR_CI_DROP_U_READER_LOAD: ${{ (matrix.lane == 'paid' && github.event_name == 'workflow_dispatch' && inputs.drop_u_reader_load) && '1' || '0' }}
           TOR_PAID_READER_SHOTS: ${{ runner.temp }}/tor-paid-reader-visual
+          TOR_CI_SMART_ABORT_TOKEN: ${{ matrix.lane == 'paid' && github.event_name == 'pull_request' && github.token || '' }}
         run: bash tools/ci_paid_e2e_acceptance.sh
       - name: Collect coverage after successful runtime acceptance
         if: ${{ success() && ((github.event_name == 'workflow_dispatch' && inputs.collect_coverage) || (github.event_name == 'pull_request' && contains(format('-{0}-', github.head_ref), '-test-coverage-'))) }}
@@ -128,13 +131,35 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Save masked real NEwBOO reader screenshots (1440/390, light/dark)
-        if: always()
+        if: always() && env.TOR_VISUAL_REVIEW == '1' && github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.lane == 'paid' && 'tor-s034-real-rust-reader-newboo-1440-390' || format('tor-paid-e2e-{0}-visual', matrix.lane) }}
           path: ${{ runner.temp }}/tor-paid-reader-visual/*.png
           if-no-files-found: warn
           retention-days: 14
+      - name: Report measured UI shell geometry
+        if: always()
+        run: |
+          if test -f "$RUNNER_TEMP/tor-shell-audit.log"; then
+            cat "$RUNNER_TEMP/tor-shell-audit.log"
+          fi
       - name: MinIO diagnostics without signed credentials
         if: failure()
         run: tail -n 80 "$RUNNER_TEMP/tor-paid-minio.log" || true
+      - name: Stop disposable native PostgreSQL
+        if: always()
+        run: bash tools/ci_native_pg18.sh stop
+
+      - name: Seal current shell audit receipt set
+        if: always() && !cancelled()
+        run: touch "$RUNNER_TEMP/tor-shell-audit.log"
+      - name: Retain redacted HTML shell audit receipts
+        if: always() && !cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tor-ui-shell-${{ github.job }}-${{ strategy.job-index || 0 }}
+          path: ${{ runner.temp }}/tor-shell-audit.log
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7

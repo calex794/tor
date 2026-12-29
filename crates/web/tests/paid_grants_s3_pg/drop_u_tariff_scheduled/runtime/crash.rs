@@ -1,4 +1,4 @@
-//! Real abrupt process exit and natural database-clock lease expiration.
+//! Real abrupt process exit; natural or explicitly controlled CI lease expiration.
 use super::*;
 
 pub(super) async fn verify(
@@ -6,6 +6,7 @@ pub(super) async fn verify(
     (owner, session): (i64, &str),
     storage: (&S3PrivateStore, &Arc<ContentKek>),
 ) {
+    let controlled = env::var("TOR_CI_PAID_E2E_PROFILE").as_deref() == Ok("quick");
     let fixture = super::super::cycle::fixture(url, owner, storage, "natural-crash").await;
     let first = publish(&fixture, storage.0, storage.1, 1).await;
     let second = publish(&fixture, storage.0, storage.1, 2).await;
@@ -57,24 +58,51 @@ pub(super) async fn verify(
     assert!(remaining(&fixture, expiry) > 30);
     assert_body(&http, &origin, &first).await;
     let mut checks = 0;
-    tokio::time::timeout(Duration::from_secs(130), async {
-        loop {
-            replacement.alive();
-            // Leave a margin for the real claim at the expiry boundary.
-            // Never compare two non-atomic observations across that boundary.
-            if remaining(&fixture, expiry) <= 3 {
-                break;
+    let receipt_floor = if controlled {
+        // Only disposable CI: witness the actual killed process's live lease,
+        // then explicitly move its deadline. This is NOT natural-clock evidence.
+        replacement.alive();
+        assert_partial(&fixture, &second, epoch, expiry);
+        checks += 1;
+        tokio::time::sleep(Duration::from_millis(250)).await;
+        replacement.alive();
+        assert!(remaining(&fixture, expiry) > 30);
+        assert_partial(&fixture, &second, epoch, expiry);
+        checks += 1;
+        let floor = scalar(
+            url,
+            &format!(
+                "UPDATE book_paid_free_opening_slots
+                 SET lease_expires_at=clock_timestamp()-INTERVAL '1 second'
+                 WHERE book_id={} AND policy_revision={} AND claim_epoch={epoch}
+                   AND extract(epoch FROM lease_expires_at)::bigint={expiry}
+                   AND lease_expires_at>clock_timestamp() AND closed_at IS NULL
+                 RETURNING floor(extract(epoch FROM lease_expires_at))::bigint",
+                fixture.book, claim.policy_revision
+            ),
+        );
+        assert!(floor < expiry);
+        floor
+    } else {
+        tokio::time::timeout(Duration::from_secs(130), async {
+            loop {
+                replacement.alive();
+                // Do not compare observations across the natural expiry boundary.
+                if remaining(&fixture, expiry) <= 3 {
+                    break;
+                }
+                assert_partial(&fixture, &second, epoch, expiry);
+                checks += 1;
+                tokio::time::sleep(Duration::from_secs(2)).await;
             }
-            assert_partial(&fixture, &second, epoch, expiry);
-            checks += 1;
-            tokio::time::sleep(Duration::from_secs(2)).await;
-        }
-    })
-    .await
-    .expect("natural lease must expire using the database clock");
-    assert!(checks >= 10, "must observe the live lease repeatedly");
+        })
+        .await
+        .expect("natural lease must expire using the database clock");
+        assert!(checks >= 10, "must observe the live lease repeatedly");
+        expiry
+    };
     wait_for(&mut replacement, &fixture, "0|2|t|2|0|2").await;
-    assert!(remaining(&fixture, expiry) <= 0);
+    assert!(remaining(&fixture, receipt_floor) <= 0);
     assert_body(&http, &origin, &first).await;
     assert_body(&http, &origin, &second).await;
     replacement.stop().await;
@@ -97,19 +125,27 @@ pub(super) async fn verify(
             &format!(
                 "SELECT count(*) FROM chapter_tariff_transition_receipts
                  WHERE book_id={} AND chapter_id={id} AND claim_epoch={}
-                   AND recorded_at>=to_timestamp({expiry}::double precision)",
+                   AND recorded_at>=to_timestamp({receipt_floor}::double precision)",
                 fixture.book,
                 epoch + 1
             ),
         ),
         1,
-        "the second durable receipt cannot precede natural lease expiration"
+        "the second durable receipt cannot precede the tested lease boundary"
     );
-    println!(
-        "DROP_U_TARIFF_NATURAL_CRASH_RECOVERY_OK chapters=2 live_checks={checks} recovery_ms={}",
-        killed_at.elapsed().as_millis()
-    );
-    println!("DROP_U_TARIFF_NATURAL_CRASH_RECOVERY_PROOF_OK");
+    if controlled {
+        println!(
+            "DROP_U_TARIFF_CONTROLLED_CRASH_RECOVERY_OK chapters=2 live_checks={checks} recovery_ms={}",
+            killed_at.elapsed().as_millis()
+        );
+        println!("DROP_U_TARIFF_CONTROLLED_CRASH_RECOVERY_PROOF_OK");
+    } else {
+        println!(
+            "DROP_U_TARIFF_NATURAL_CRASH_RECOVERY_OK chapters=2 live_checks={checks} recovery_ms={}",
+            killed_at.elapsed().as_millis()
+        );
+        println!("DROP_U_TARIFF_NATURAL_CRASH_RECOVERY_PROOF_OK");
+    }
 }
 
 fn remaining(fixture: &Fixture<'_>, expiry: i64) -> i64 {

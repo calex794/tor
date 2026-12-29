@@ -88,7 +88,7 @@
       }
       const title = document.createElement("span");
       title.className = "reader-paid__toc-title";
-      title.textContent = "Глава " + entry.chapter_no + ". " + entry.title;
+      title.textContent = entry.title;
       const badge = document.createElement("span");
       badge.className = "reader-paid__toc-badge reader-paid__toc-badge--" +
         (entry.access_level === "purchased" ? "owned" : entry.access_level);

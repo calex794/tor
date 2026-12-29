@@ -1,0 +1,25 @@
+    <header class="reader-topbar" aria-label="Панель чтения">
+      <a class="reader-topbar__back" href="/books/<!--BOOK_ID-->" aria-label="К книге">
+        <span aria-hidden="true">←</span><span class="reader-topbar__back-label">К книге</span>
+      </a>
+      <div class="reader-topbar__title">
+        <span class="reader-topbar__book"><!--BOOK_TITLE--></span>
+      </div>
+      <div class="reader-topbar__actions free-reader-actions">
+        <details class="reader-topbar__toc reader-free-toc" data-free-toc data-free-toc-book="<!--BOOK_ID-->" data-free-toc-chapter="<!--CHAPTER_ID-->">
+          <summary class="reader-free-toc__trigger" aria-label="Открыть оглавление">Оглавление</summary>
+          <button type="button" class="reader-free-toc__backdrop" data-free-toc-backdrop tabindex="-1" aria-label="Закрыть оглавление"></button>
+          <div class="reader-free-toc__menu" data-free-toc-modal role="dialog" aria-modal="true" aria-label="Оглавление книги">
+            <header class="reader-free-toc__head">
+              <div><strong>Оглавление</strong><small data-free-toc-total>Главы книги</small></div>
+              <button type="button" class="reader-free-toc__close" data-free-toc-close aria-label="Закрыть оглавление">×</button>
+            </header>
+            <div class="reader-free-toc__scroll" data-free-toc-scroll tabindex="0" aria-label="Прокрутка оглавления">
+              <ol class="reader-free-toc__list" data-free-toc-list aria-label="Главы книги"></ol>
+            </div>
+            <p class="reader-free-toc__status" role="status" data-free-toc-status>Оглавление загружается при открытии.</p>
+          </div>
+        </details>
+        <!--READER_DISPLAY_ACTIONS-->
+      </div>
+    </header>

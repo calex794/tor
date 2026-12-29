@@ -13,7 +13,7 @@ fn s020_age_settings_link_is_hidden_until_owner_editor_is_enabled() {
             "csrf",
             OwnerChapterPageOptions {
                 uploads_enabled: false,
-                latest_job: None,
+                current_public_cover: false,
                 demand_count: 0,
                 paid_editor_enabled: false,
                 age_editor_enabled,
@@ -69,7 +69,7 @@ fn book_workspace_keeps_release_and_paid_edit_gates_and_parent_navigation() {
             "<csrf>",
             OwnerChapterPageOptions {
                 uploads_enabled: false,
-                latest_job: None,
+                current_public_cover: false,
                 demand_count: 0,
                 paid_editor_enabled,
                 age_editor_enabled: false,
@@ -115,7 +115,7 @@ fn b12_owner_pages_keep_navigation_for_long_books() {
         "csrf",
         OwnerChapterPageOptions {
             uploads_enabled: false,
-            latest_job: None,
+            current_public_cover: false,
             demand_count: 0,
             paid_editor_enabled: false,
             age_editor_enabled: false,
@@ -133,10 +133,11 @@ fn b12_owner_pages_keep_navigation_for_long_books() {
     assert!(!page.contains("Показаны первые 200 глав"));
 }
 #[test]
-fn paid_controls_only_appear_in_enabled_author_pages() {
+fn paid_controls_explain_unavailability_and_require_enabled_author() {
     let disabled = new_chapter(42, "csrf", "command", false, false, 1).0;
     assert!(!disabled.contains("name=\"is_delayed_publication\""));
-    assert!(!disabled.contains("<option value=\"paid\">"));
+    assert!(disabled.contains("Платные главы доступны после публикации книги."));
+    assert!(disabled.contains("id=\"chapter-paid\" type=\"checkbox\" disabled"));
     assert!(disabled.contains("name=\"access\" value=\"free\""));
     assert!(disabled.contains("value=\"1\" readonly required"));
     let enabled = new_chapter(42, "csrf", "command", true, true, 7).0;
@@ -147,18 +148,29 @@ fn paid_controls_only_appear_in_enabled_author_pages() {
     let free_public = new_chapter(42, "csrf", "command", false, true, 3).0;
     assert!(free_public.contains("name=\"is_delayed_publication\""));
     assert!(free_public.contains("value=\"3\" readonly required"));
-    assert!(!free_public.contains("<option value=\"paid\">"));
-    assert!(enabled.contains("<option value=\"paid\">"));
-    assert!(enabled.contains("name=\"price_amount\""));
+    assert!(free_public.contains("Платная публикация временно недоступна."));
+    assert!(free_public.contains("id=\"chapter-paid\" type=\"checkbox\" disabled"));
+    assert!(!free_public.contains("name=\"paid_price_pc\""));
+    assert!(enabled.contains("type=\"checkbox\" name=\"access\" value=\"paid\""));
+    assert!(enabled.contains("name=\"paid_price_pc\""));
+    let priced = new_chapter_with_price(42, "csrf", "command", true, true, 7, 125).0;
+    assert!(priced.contains("data-chapter-price value=\"1,25\""));
+    assert!(!priced.contains("name=\"default_price_amount\""));
     assert!(enabled.contains("сразу после сохранения"));
     assert!(!enabled.contains("<!--CHAPTER_ACCESS-->"));
     assert!(enabled.contains("/me/books/42/chapters/illustrated"));
     assert!(!disabled.contains("/me/books/42/chapters/illustrated"));
     let illustrated = illustrated_chapter(42, "csrf", "command").0;
+    assert!(illustrated.contains("ui-page-header--stackable"));
+    assert!(illustrated.contains("до 49 500 символов"));
+    assert!(illustrated.contains(r#"maxlength="49500""#));
+    assert!(illustrated.contains(r#"href="/me/books/42/chapters/new""#));
+    assert!(illustrated.contains("class=\"container account-layout\""));
+    assert!(illustrated.contains("href=\"/me/books\" aria-current=\"page\""));
     assert!(illustrated.contains("enctype=\"multipart/form-data\""));
     assert!(illustrated.contains("name=\"illustration\""));
     assert!(illustrated.contains("name=\"csrf_token\" value=\"csrf\""));
-    let trusted = r#"<script src="/assets/tor-appearance.js"></script>"#;
+    let trusted = r#"<script src="/assets/appearance.js"></script>"#;
     assert_eq!(illustrated.matches(trusted).count(), 1);
     assert!(!illustrated.replacen(trusted, "", 1).contains("<script"));
 }
@@ -185,17 +197,38 @@ fn uploaded_cover_form_requires_csrf_and_never_claims_published_before_done() {
     };
     let disabled = detail(&book, false, &[], "secret").0;
     assert!(!disabled.contains("enctype=\"multipart/form-data\""));
-    let waiting = detail_with_covers(&book, false, &[], "secret", true, Some("pending")).0;
+    let waiting = detail_with_covers(&book, false, &[], "secret", true, false).0;
     assert!(waiting.contains("href=\"/me/books/42/settings/covers\""));
     assert!(!waiting.contains("enctype=\"multipart/form-data\""));
-    assert!(waiting.contains("ожидает обработки"));
+    assert!(!waiting.contains("Управлять обложкой"));
+    assert!(!waiting.contains("aria-label=\"Обложки книги\""));
+    assert_eq!(
+        waiting
+            .matches("href=\"/me/books/42/settings/covers\"")
+            .count(),
+        2
+    );
+    assert!(waiting.contains(
+        r#"class="owner-cover-action" href="/me/books/42/settings/covers" aria-label="Добавить обложку книги «Книга»""#
+    ));
+    assert!(waiting.contains("<small>Добавить обложку</small>"));
+    assert!(!disabled.contains("owner-cover-action"));
+    let existing = detail_with_covers(&book, true, &[], "secret", true, true).0;
+    assert!(existing.contains(
+        r#"class="owner-cover-action" href="/me/books/42/settings/covers" aria-label="Изменить обложку книги «Книга»""#
+    ));
+    assert!(existing.contains("src=\"/covers/42/main.webp\""));
+    assert!(!disabled.contains("/me/books/42/settings/covers"));
     let settings = cover_settings(&book, "secret", Some("pending"), false).0;
     assert!(settings.contains("action=\"/me/books/42/cover\""));
     assert!(settings.contains("name=\"csrf_token\" value=\"secret\""));
     assert!(settings.contains("book-cover-picker__frame"));
     assert!(settings.contains("data-cover-picker-input"));
-    assert!(settings.contains("book-cover-picker__plus"));
-    assert!(settings.contains("Обложка 1"));
+    assert!(settings.contains("bp-cover-info"));
+    assert!(settings.contains("Новая обложка"));
+    assert!(settings.contains("Отправить на модерацию"));
+    assert!(settings.contains("type=\"reset\""));
+    assert!(settings.contains("Обложка ожидает обработки."));
     assert!(!settings.contains("/covers/42/main.webp"));
     let ready = cover_settings(&book, "secret", Some("done"), true).0;
     assert!(ready.contains("ожидает модератора"));
@@ -205,7 +238,8 @@ fn uploaded_cover_form_requires_csrf_and_never_claims_published_before_done() {
     assert!(rejected.contains("Модератор отклонил обложку."));
     assert!(rejected.contains("src=\"/covers/42/main.webp\""));
     assert!(ready.contains("src=\"/covers/42/main.webp\""));
-    assert!(ready.contains("Заменить"));
+    assert!(ready.contains("Текущая обложка доступна читателям."));
+    assert!(ready.contains("ожидает модератора"));
 }
 
 #[test]
@@ -220,8 +254,10 @@ fn cover_settings_uses_owner_navigation_without_weakening_upload_guards() {
     assert!(!page.contains("<!--ACCOUNT_NAVIGATION-->"));
     assert!(page.contains("class=\"account-main\""));
     assert!(page.contains("author-covers-page__breadcrumbs"));
-    assert!(page.contains("class=\"book-settings-tabs\""));
-    assert!(page.contains("aria-current=\"page\">Обложки</a>"));
+    assert!(page.contains("class=\"bp-index\""));
+    assert!(page.contains("aria-current=\"page\">Обложка</a>"));
+    assert!(page.contains("/me/books/42/settings#bp-main"));
+    assert!(page.contains("class=\"bp-layout\""));
     assert!(page.contains("action=\"/me/books/42/cover\""));
     assert!(page.contains("method=\"post\""));
     assert!(page.contains("enctype=\"multipart/form-data\""));
@@ -231,11 +267,13 @@ fn cover_settings_uses_owner_navigation_without_weakening_upload_guards() {
     assert!(page.contains("data-cover-slots-form"));
     assert!(page.contains("data-cover-picker-input"));
     assert!(page.contains("data-cover-picker-image"));
-    assert!(page.contains("src=\"/assets/newboo-cover-picker.js\""));
+    assert!(page.contains("src=\"/assets/cover-picker.js\""));
     assert_eq!(page.matches("data-cover-picker-input").count(), 1);
     assert_eq!(page.matches("data-cover-picker-image").count(), 1);
+    assert!(page.contains(r#"<label class="book-cover-picker__frame" for="cover-file""#));
+    assert!(page.contains(r#"aria-labelledby="cover-file-label""#));
     assert!(page.contains("Обложка ожидает обработки."));
-    assert!(page.contains("После загрузки файл проходит обработку и модерацию."));
+    assert!(page.contains("Новая обложка станет видна читателям после обработки и модерации."));
     assert!(page.contains("&lt;script&gt;cover&lt;/script&gt;"));
     assert!(!page.contains("<script>cover</script>"));
     assert!(!page.contains("/covers/42/main.webp"));
@@ -277,8 +315,9 @@ fn release_form_escapes_chapter_body_and_pins_version() {
         page.0
             .matches("name=\"csrf_token\" value=\"token\"")
             .count(),
-        3
+        2
     );
+    assert!(!page.0.contains("action=\"/logout\""));
     assert!(!page.0.contains("cancel-schedule"));
     assert!(!page.0.contains("смогут читать все"));
     for (status, label, cancellable) in [
@@ -307,7 +346,7 @@ fn release_form_escapes_chapter_body_and_pins_version() {
         assert_eq!(page.contains("/cancel-schedule"), cancellable);
         assert_eq!(
             page.matches("name=\"csrf_token\" value=\"token\"").count(),
-            if cancellable { 4 } else { 3 }
+            if cancellable { 3 } else { 2 }
         );
     }
 }
@@ -325,7 +364,7 @@ fn published_free_chapter_has_edit_link_and_immediate_release_copy() {
         access: ChapterAccess::Free,
         published: true,
     };
-    let detail_page = detail_with_covers(&published_book, true, &[summary], "csrf", false, None).0;
+    let detail_page = detail_with_covers(&published_book, true, &[summary], "csrf", false, false).0;
     assert!(detail_page.contains("/me/books/42/chapters/55/edit"));
     let chapter = OwnedChapter {
         number: 1,
@@ -368,8 +407,9 @@ fn edit_form_escapes_title_and_textarea_breakout() {
         page.0
             .matches("name=\"csrf_token\" value=\"token\"")
             .count(),
-        2
+        1
     );
+    assert!(!page.0.contains("action=\"/logout\""));
     let paid = edit_published_paid_chapter(
         1,
         3,
@@ -390,7 +430,7 @@ fn edit_form_escapes_title_and_textarea_breakout() {
         .next()
         .unwrap()
         .contains("readonly"));
-    assert!(paid.contains("Цена неизменна: 250 копеек."));
+    assert!(paid.contains("Цена неизменна: 2,50 PC."));
     assert!(paid.contains("name=\"expected_revision\" value=\"7\""));
     assert!(!paid.contains("<script>evil()"));
 }
@@ -408,7 +448,7 @@ fn author_book_draft_guidance_does_not_invent_metadata_readiness() {
         "csrf",
         OwnerChapterPageOptions {
             uploads_enabled: false,
-            latest_job: Some("moderation_pending"),
+            current_public_cover: false,
             demand_count: 0,
             paid_editor_enabled: false,
             age_editor_enabled: false,
@@ -454,7 +494,7 @@ fn author_book_publishing_keeps_csrf_and_grouped_settings() {
         "<csrf>",
         OwnerChapterPageOptions {
             uploads_enabled: true,
-            latest_job: Some("moderation_approved"),
+            current_public_cover: true,
             demand_count: 0,
             paid_editor_enabled: false,
             age_editor_enabled: false,
@@ -487,7 +527,7 @@ fn author_book_published_state_does_not_show_draft_checklist() {
         "csrf",
         OwnerChapterPageOptions {
             uploads_enabled: false,
-            latest_job: None,
+            current_public_cover: false,
             demand_count: 5,
             paid_editor_enabled: false,
             age_editor_enabled: false,
@@ -543,7 +583,7 @@ fn chapter_import_preserves_owner_shell_preview_and_explicit_confirmation() {
     ));
     assert!(page.contains("id=\"chapter-import-restart\" class=\"ui-button\" href=\"/me/books/42/chapters/import\" hidden"));
     assert!(page.contains("role=\"status\" aria-live=\"polite\""));
-    assert!(page.contains("src=\"/assets/newboo-chapter-import.js\""));
+    assert!(page.contains("src=\"/assets/chapter-import.js\""));
     let file_step = page.find("id=\"author-import-file-heading\"").unwrap();
     let preview_step = page.find("id=\"author-import-preview-heading\"").unwrap();
     let confirm_step = page.find("id=\"author-import-confirm-heading\"").unwrap();

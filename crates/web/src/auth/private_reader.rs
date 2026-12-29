@@ -6,6 +6,7 @@ use axum::{
     http::{HeaderMap, Method, StatusCode},
     response::{Redirect, Response},
 };
+use tor_discussions::repositories::public_chapter_comments::PgPublicChapterComments;
 use tor_reading::domain::renderer::valid_reader_length;
 use tor_reading::repositories::free_open_capture::PgFreeOpenCapture;
 
@@ -95,7 +96,16 @@ pub(super) async fn page(
         tracing::warn!(?error, "book statistics open not recorded");
     }
     let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
+    // The discussion is optional, never a fallback to an unrelated edition.
+    // Recheck the session and the exact free version like /reader/{id}.
+    let comments = PgPublicChapterComments::new(state.accounts.pool().clone())
+        .list_free_for_session(chapter_id, version_id, None, 25, Some(&digest))
+        .await;
+    if comments.is_err() {
+        tracing::warn!("chapter discussion unavailable");
+    }
     let options = pages::PrivateReaderOptions {
+        comments: comments.as_ref().ok().and_then(Option::as_ref),
         demand,
         issue: query.issue.as_deref(),
     };
@@ -112,6 +122,13 @@ pub(super) async fn page(
     } else {
         pages::private_reader_with_options(id, &chapter, &csrf, saved, revision, completed, options)
     };
+    let html = crate::author_chapter_http::reader_link::decorate(
+        tor_books::repositories::postgres::PgAuthoring::new(state.accounts.pool().clone()),
+        actor,
+        (chapter.book_id as i64, chapter_id),
+        html,
+    )
+    .await;
     let html = state
         .editorial
         .attach(

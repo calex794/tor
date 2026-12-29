@@ -7,7 +7,7 @@ pub(super) async fn paid_reader_script(app: &Router) -> String {
         .clone()
         .oneshot(
             Request::builder()
-                .uri("/assets/newboo-paid-reader.mjs")
+                .uri("/assets/paid-reader.mjs")
                 .header(header::HOST, "127.0.0.1:3098")
                 .body(Body::empty())
                 .unwrap(),

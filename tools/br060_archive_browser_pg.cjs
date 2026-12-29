@@ -1,4 +1,5 @@
 'use strict';
+const { manualVisualReviewEnabled } = require('./manual_visual_review.cjs');
 const { setFixtureDisplayName } = require('./browser_profile_fixture.cjs');
 // BR-060: actual Chromium + Rust HTTP + disposable PostgreSQL, no route mocks.
 // Owner submits one password-confirmed deletion request; an independent site
@@ -44,7 +45,8 @@ function id(value) {
 async function register(page, email, name) {
   await page.goto(base + '/register');
   await page.getByLabel('Электронная почта').fill(email);
-  await page.getByLabel('Пароль (12–128 символов)').fill(password);
+  await page.getByLabel('Пароль (8–128 символов)').fill(password);
+  await page.getByLabel('Повторите пароль', { exact: true }).fill(await page.getByLabel('Пароль (8–128 символов)', { exact: true }).inputValue());
   await Promise.all([
     page.waitForURL(base + '/me'),
     page.getByRole('button', { name: 'Создать учётную запись' }).click(),
@@ -72,18 +74,14 @@ async function approveRegistration(owner, reviewer, book, priorDecisions = 0) {
   const form = reviewer.locator('form[action="/moderation/books/' + book + '/registration"]');
   await form.waitFor({ state: 'visible' });
   assert.equal(await form.count(), 1);
-  const [preview] = await Promise.all([
-    reviewer.waitForResponse(r => r.url() === reviewPath && r.request().method() === 'POST'),
-    form.getByRole('button', { name: 'Продолжить одобрение', exact: true }).click(),
-  ]);
-  assert.equal(preview.status(), 200, 'moderator must see confirmation first');
+  assert.equal(await form.locator('input[name=confirmed][type=hidden]').inputValue(), 'yes');
   assert.equal(pg('SELECT COUNT(*) FROM book_registration_decisions WHERE book_id=' + book),
     String(priorDecisions));
   assert.equal((await owner.goto(base + '/books/' + book)).status(), 404,
-    'review preview must not approve or publish');
+    'viewing the queue must not approve or publish');
   const [decision] = await Promise.all([
     reviewer.waitForResponse(r => r.url() === reviewPath && r.request().method() === 'POST'),
-    reviewer.getByRole('button', { name: 'Одобрить регистрацию', exact: true }).click(),
+    form.getByRole('button', { name: 'Одобрить регистрацию', exact: true }).click(),
   ]);
   assert.equal(decision.status(), 303, 'independent site review must succeed');
   assert.equal(pg("SELECT COUNT(*) FROM book_registration_decisions WHERE book_id=" + book +
@@ -115,16 +113,18 @@ async function rejectAndResubmitRegistration(owner, reviewer, book, afterRejecti
   await reviewer.getByLabel('Поиск по названию или ID книги').fill(book);
   await reviewer.getByRole('button', { name: 'Найти', exact: true }).click();
   const form = reviewer.locator('form[action="/moderation/books/' + book + '/registration"]');
-  await form.getByLabel('Причина отказа (обязательна)', { exact: true }).fill(reason);
-  const [preview] = await Promise.all([
-    reviewer.waitForResponse(r => r.url() === review && r.request().method() === 'POST'),
-    form.getByRole('button', { name: 'Продолжить отказ', exact: true }).click(),
-  ]);
-  assert.equal(preview.status(), 200);
+  const rejectionDetails = form.locator('details.moderation-review-confirm');
+  assert(await rejectionDetails.evaluate(node => !node.open));
+  await rejectionDetails.locator('summary').click();
+  const reasonInput = form.getByLabel('Причина отказа (обязательна)', { exact: true });
+  assert.equal(await reasonInput.getAttribute('required'), '');
+  await form.getByRole('button', { name: 'Подтвердить отказ', exact: true }).click();
   assert.equal(pg('SELECT COUNT(*) FROM book_registration_decisions WHERE book_id=' + book), '0');
+  assert.equal(reviewer.url().split('?')[0], base + '/moderation/books/registrations');
+  await reasonInput.fill(reason);
   const [rejection] = await Promise.all([
     reviewer.waitForResponse(r => r.url() === review && r.request().method() === 'POST'),
-    reviewer.getByRole('button', { name: 'Отклонить регистрацию', exact: true }).click(),
+    form.getByRole('button', { name: 'Подтвердить отказ', exact: true }).click(),
   ]);
   assert.equal(rejection.status(), 303);
   assert.equal((await owner.goto(status)).status(), 200);
@@ -168,7 +168,7 @@ async function rejectAndResubmitRegistration(owner, reviewer, book, afterRejecti
 
 async function createPublishedBook(owner, reviewer) {
   await owner.goto(base + '/me/books');
-  await owner.locator('#main').getByRole('link', { name: 'Создать книгу' }).click();
+  await owner.locator('.account-main').getByRole('link', { name: 'Создать книгу', exact: true }).click();
   await owner.waitForURL(base + '/me/books/new');
   await owner.getByLabel('Название книги').fill('Архивная книга BR-060 ' + nonce);
   await owner.getByLabel('Язык', { exact: true }).fill('ru');
@@ -452,25 +452,25 @@ async function finalizeOrdinaryDelete(owner, reviewer, reader, book) {
   }
   const revision = await form.locator('[name=request_revision]').inputValue();
   assert.match(revision, /^[1-9]\d*$/);
-  // A first click only displays consequences; no persistent state is changed.
+  // Expand the in-place destructive decision, then explicitly confirm it.
   const decisionUrl = base + '/moderation/books/' + book + '/deletion';
-  const [preview] = await Promise.all([
-    reviewer.waitForResponse(response =>
-      response.url() === decisionUrl && response.request().method() === 'POST'),
-    form.locator('button[name=decision][value=approve]').click(),
-  ]);
-  assert.equal(preview.status(), 200, 'deletion approval confirmation was not displayed');
+  const details = reviewer.locator('details.moderation-review-confirm').filter({ has: form });
+  assert(await details.evaluate(node => !node.open));
+  await details.locator('summary').click();
+  const confirmation = form.locator('input[type=checkbox][name=confirmed][value=yes]');
+  assert(await confirmation.isVisible());
+  assert.equal(await confirmation.isChecked(), false);
+  assert.equal(await confirmation.getAttribute('required'), '');
+  await form.getByRole('button', { name: 'Подтвердить удаление', exact: true }).click();
+  assert.equal(reviewer.url(), base + '/moderation/books/deletions');
   assert.equal(pg('SELECT lifecycle_status FROM books WHERE id=' + book), 'pending_deletion',
-    'the confirmation preview cannot finalize deletion');
-  assert.equal(pg('SELECT COUNT(*) FROM book_ordinary_deletion_decisions WHERE book_id=' + book), '0',
-    'the preview cannot append an approval decision');
-  assert.equal(await reviewer.getByRole('heading', {
-    name: /Подтверждение решения по удалению книги/,
-  }).count(), 1, 'confirmation screen must identify deletion action');
+    'unchecked confirmation cannot finalize deletion');
+  assert.equal(pg('SELECT COUNT(*) FROM book_ordinary_deletion_decisions WHERE book_id=' + book), '0');
+  await confirmation.check();
   const [decision] = await Promise.all([
     reviewer.waitForResponse(response =>
       response.url() === decisionUrl && response.request().method() === 'POST'),
-    reviewer.getByRole('button', { name: 'Подтвердить удаление' }).click(),
+    form.getByRole('button', { name: 'Подтвердить удаление', exact: true }).click(),
   ]);
   assert.equal(decision.status(), 303, 'independent moderation approval refused');
   assert.equal(pg('SELECT lifecycle_status FROM books WHERE id=' + book), 'ordinary_deleted');
@@ -489,10 +489,29 @@ async function checkViewport(page, screen) {
     viewport: document.documentElement.clientWidth,
   }));
   assert(result.width <= result.viewport + 1, screen + ' horizontal overflow');
+  const surface = await page.locator('.saved-reader').evaluate(column => {
+    const text = column.querySelector('article.reader-markdown');
+    const toc = column.querySelector('[data-archive-toc]');
+    const trigger = toc.querySelector('summary').getBoundingClientRect();
+    const back = column.querySelector('.reader-page__return a').getBoundingClientRect();
+    const rect = text.getBoundingClientRect();
+    const shell = column.closest('.container').getBoundingClientRect();
+    return {
+      centered: Math.abs(rect.left + rect.right - shell.left - shell.right) <= 2,
+      width: rect.width,
+      triggerVisible: trigger.top >= 0 && trigger.bottom <= innerHeight + 1 &&
+        trigger.left >= 0 && trigger.right <= document.documentElement.clientWidth + 1,
+      bounded: getComputedStyle(toc).position === 'sticky' && trigger.bottom <= back.top,
+    };
+  });
+  assert(surface.centered && surface.width <= 820 && surface.width >= 280,
+    screen + ' saved chapter must use the centered reading column');
+  assert(surface.triggerVisible && surface.bounded, screen + ' archive trigger must stay above the return link');
   const root = process.env.TOR_READER_SHOTS;
   if (root) {
     await fs.mkdir(root, { recursive: true });
-    await page.screenshot({
+    await require('./ui_shell_audit.cjs').measureRegisteredCapture(page, 'br060-archived-v1-' + screen + '.png');
+    if (manualVisualReviewEnabled()) await page.screenshot({
       path: path.join(root, 'br060-archived-v1-' + screen + '.png'),
       fullPage: true,
     });
@@ -524,6 +543,7 @@ async function main() {
     const owner = await ownerContext.newPage();
     const reader = await readerContext.newPage();
     await register(owner, address('owner'), 'Владелец BR-060');
+    require('./book_creation_permission_ci.cjs').grantBookCreationForIsolatedCi(address('owner'));
     await register(reader, readerMail, 'Читатель BR-060');
     const reviewer = await reviewerContext.newPage();
     const reviewerMail = address('reviewer');
@@ -707,8 +727,8 @@ async function main() {
     assert.equal(await middleToc.locator('.archive-toc__row--current').count(), 1);
     const currentArchiveTitle = await middleToc
       .locator('.archive-toc__row--current .archive-toc__title').textContent();
-    assert(currentArchiveTitle?.includes('Глава 500.'),
-      'archived current row mismatch: ' + JSON.stringify(currentArchiveTitle));
+    assert.equal(currentArchiveTitle, 'Archive extra 500',
+      'archived current row changed the authored title');
     const archiveApi = '/api/v1/me/library/saved/' + midChapter + '/toc/window';
     const archiveWindow = await fresh.evaluate(async url => {
       const reply = await fetch(url, { credentials: 'same-origin' });

@@ -28,7 +28,7 @@ pub fn delivery_preferences_page(
             r#"<p class="auth-form__help">Адрес email подтверждён для уведомлений о главах. Отправка пока не подключена.</p>
 <form method="post" action="/me/notification-email/revoke" class="auth-form">
 <input type="hidden" name="csrf_token" value="{}">
-<button class="button" type="submit">Отозвать согласие на email</button>
+<button class="ui-button ui-button--ghost" type="submit">Отозвать согласие на email</button>
 </form>"#,
             escape_html(csrf)
         )
@@ -37,13 +37,13 @@ pub fn delivery_preferences_page(
             r#"<p class="auth-form__help">Для получения уведомлений отдельно подтвердите адрес email вашей учётной записи. Никакие уведомления о книгах до включения отправителя не посылаются.</p>
 <form method="post" action="/me/notification-email/request" class="auth-form">
 <input type="hidden" name="csrf_token" value="{0}">
-<button class="button" type="submit">Отправить код подтверждения email</button>
+<button class="ui-button ui-button--primary" type="submit">Отправить код подтверждения email</button>
 </form>
 <form method="post" action="/me/notification-email/confirm" class="auth-form">
 <input type="hidden" name="csrf_token" value="{0}">
-<label>Код из письма <input type="text" name="proof_code" minlength="43" maxlength="43" required autocomplete="off" spellcheck="false"></label>
-<label><input type="checkbox" name="email_opt_in" value="on" required> Я согласен получать email-уведомления о новых главах.</label>
-<button class="button" type="submit">Подтвердить email и согласие</button>
+<label>Код из письма <input class="ui-input" type="text" name="proof_code" minlength="43" maxlength="43" required autocomplete="off" spellcheck="false"></label>
+<label class="notification-email-consent"><input type="checkbox" name="email_opt_in" value="on" required><span>Я согласен получать email-уведомления о новых главах.</span></label>
+<button class="ui-button ui-button--primary" type="submit">Подтвердить email и согласие</button>
 </form>"#,
             escape_html(csrf)
         )
@@ -51,30 +51,24 @@ pub fn delivery_preferences_page(
         "<p class=\"auth-form__help\">Подтверждение email пока не подключено. Существующий адрес профиля не является согласием на рассылку.</p>".to_owned()
     };
     let content = format!(
-        r#"<section class="section auth-section">
-<div class="container">
-<div class="auth-card author-card">
-<p class="eyebrow">Личный кабинет</p>
-<h1>Уведомления о новых главах</h1>
+        r#"<header class="ui-page-header"><div class="ui-page-header__content"><h1 class="ui-page-header__title">Уведомления о новых главах</h1></div></header>
+<div class="auth-card author-card notification-preferences-card">
 <p>Ваша лента бесплатных и платных глав доступна в <a href="/me/library#new-chapters">библиотеке</a> независимо от этих настроек.</p>
 <form method="post" action="/me/notification-settings" class="auth-form">
 <input type="hidden" name="csrf_token" value="{csrf}">
 <fieldset class="notification-delivery-choices">
 <legend>Будущая внешняя доставка</legend>
-<label><input type="radio" name="delivery_mode" value="immediate"{immediate}> Сразу после выхода главы</label>
-<label><input type="radio" name="delivery_mode" value="smart_time"{smart}> В удобное время</label>
-<label><input type="radio" name="delivery_mode" value="daily_digest"{daily}> Ежедневная сводка</label>
-<label><input type="radio" name="delivery_mode" value="disabled"{disabled}> Отключено</label>
+<label><input type="radio" name="delivery_mode" value="immediate"{immediate}><span>Сразу после выхода главы</span></label>
+<label><input type="radio" name="delivery_mode" value="smart_time"{smart}><span>В удобное время</span></label>
+<label><input type="radio" name="delivery_mode" value="daily_digest"{daily}><span>Ежедневная сводка</span></label>
+<label><input type="radio" name="delivery_mode" value="disabled"{disabled}><span>Отключено</span></label>
 </fieldset>
 {smart_estimate}
 <p class="auth-form__help">Внешняя рассылка пока не подключена: уведомления о книгах не отправляются. Выбор сохраняется для будущей доставки и не заменяет разрешение на конкретный канал.</p>
-<button class="button" type="submit">Сохранить настройки</button>
+<button class="ui-button ui-button--primary" type="submit">Сохранить настройки</button>
 </form>
 {email_controls}
-<p><a href="/me">Вернуться в кабинет</a></p>
-</div>
-</div>
-</section>"#,
+</div>"#,
         csrf = escape_html(csrf),
         smart_estimate = smart_estimate,
         email_controls = email_controls,
@@ -86,7 +80,12 @@ pub fn delivery_preferences_page(
     layout(
         "Настройки уведомлений",
         "Периодичность будущих уведомлений о новых главах.",
-        &content,
+        &super::account_workspace(
+            "/me/notification-settings",
+            csrf,
+            "account-settings-page",
+            &content,
+        ),
     )
 }
 
@@ -99,6 +98,13 @@ mod tests {
         let html =
             delivery_preferences_page(DeliveryMode::DailyDigest, "<bad>", None, false, false).0;
         assert!(html.contains("value=\"daily_digest\" checked"));
+        assert_eq!(
+            html.matches("type=\"radio\" name=\"delivery_mode\"")
+                .count(),
+            4
+        );
+        assert!(html.contains("notification-preferences-card"));
+        assert!(html.contains("<span>Ежедневная сводка</span>"));
         assert!(!html.contains("value=\"immediate\" checked"));
         assert!(!html.contains("value=\"smart_time\" checked"));
         assert!(!html.contains("value=\"disabled\" checked"));
@@ -106,7 +112,7 @@ mod tests {
         assert!(!html.contains("<bad>"));
         assert!(html.contains("пока не подключена"));
         assert!(html.contains("/me/library#new-chapters"));
-        let trusted = r#"<script src="/assets/tor-appearance.js"></script>"#;
+        let trusted = r#"<script src="/assets/appearance.js"></script>"#;
         assert_eq!(html.matches(trusted).count(), 1);
         assert!(!html.replacen(trusted, "", 1).contains("<script"));
         let smart =
@@ -137,7 +143,7 @@ mod tests {
         let proof = delivery_preferences_page(DeliveryMode::Disabled, "csrf", None, false, true).0;
         assert!(proof.contains("/me/notification-email/confirm"));
         assert!(proof.contains("name=\"email_opt_in\" value=\"on\" required"));
-        let trusted = r#"<script src="/assets/tor-appearance.js"></script>"#;
+        let trusted = r#"<script src="/assets/appearance.js"></script>"#;
         assert_eq!(proof.matches(trusted).count(), 1);
         assert!(!proof.replacen(trusted, "", 1).contains("<script"));
     }

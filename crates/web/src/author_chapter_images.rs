@@ -195,6 +195,11 @@ async fn read_form(
                 }
                 parsed.title = Some(value);
             }
+            "price_pc" if parsed.price.is_none() => {
+                let value = field.text().await.map_err(|_| StatusCode::BAD_REQUEST)?;
+                parsed.price =
+                    Some(crate::pc_amount::parse_pc(&value).map_err(|_| StatusCode::BAD_REQUEST)?);
+            }
             "price_amount" if parsed.price.is_none() => {
                 parsed.price = Some(
                     field

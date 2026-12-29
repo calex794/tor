@@ -214,7 +214,10 @@ function cleanup(book) {
       'replayed view must not increase aggregate beyond distinct projected occurrences');
     assert.ok(packets.length > 0);
     assert.ok(packets.every(frame => frame && frame[0]===1 && frame[1]===observed.count));
-    await observed.card.locator('a[data-flow-link]').click();
+    const links = await observed.card.locator('a[data-flow-link]').evaluateAll(nodes =>
+      nodes.map(node => node.getAttribute('href')));
+    assert.deepEqual(links, ['/books/' + book, '/books/' + book]);
+    await observed.card.locator('h3 a[data-flow-link]').click();
     await page.waitForURL(base + '/books/' + book);
     await until(() => legacyBits(observed.old)==='1,1,1' && compactBits(observed.compact, observed.ordinal)==='1,1,1', 'actual navigation click did not reach both journals');
     assert.deepEqual(await js.cookies(), []);

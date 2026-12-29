@@ -46,7 +46,8 @@ async function waitFor(check, label) {
 async function register(page, email) {
   await page.goto(base+'/register');
   await page.getByLabel('Электронная почта').fill(email);
-  await page.getByLabel('Пароль (12–128 символов)').fill('AudienceHoursPassword2026');
+  await page.getByLabel('Пароль (8–128 символов)').fill('AudienceHoursPassword2026');
+  await page.getByLabel('Повторите пароль', { exact: true }).fill(await page.getByLabel('Пароль (8–128 символов)', { exact: true }).inputValue());
   await page.getByRole('button', {name:'Создать учётную запись'}).click();
   await page.waitForURL('**/me');
   return scalar(`SELECT id FROM users WHERE email_normalized='${email}'`);
@@ -150,6 +151,28 @@ function publicCounts(from) {
     GROUP BY s.surface) r`).map(row => row.count);
 }
 
+async function checkSeriesLayout(table, width) {
+  await require('./enot_admin_table.cjs').assertAdminTable(table);
+  const metrics = await table.evaluate(node => {
+    const region = node.closest('.audience-hours-scroll');
+    const cells = [...node.querySelectorAll('thead th, tbody tr:first-child > *')];
+    return {
+      width: region.clientWidth, scroll: region.scrollWidth,
+      cells: cells.length,
+      unbroken: cells.every(cell => {
+        const css = getComputedStyle(cell);
+        return css.whiteSpace === 'nowrap' && css.overflowWrap === 'normal' &&
+          css.wordBreak === 'normal' && cell.scrollWidth <= cell.clientWidth + 1;
+      }),
+    };
+  });
+  assert.ok(metrics.cells > 0 && metrics.unbroken,
+    'hourly table contains clipped or broken labels: ' + JSON.stringify(metrics));
+  if (width <= 390) assert.ok(metrics.scroll > metrics.width + 1,
+    'narrow hourly table must scroll locally instead of compressing its labels');
+  console.log('TOR_UI_HOUR_SERIES ' + width + ' ' + JSON.stringify(metrics));
+}
+
 (async () => {
   const run = Date.now()+'-'+randomBytes(4).toString('hex');
   const adminEmail = `flow-hours-admin-${run}@tor-ci.example`;
@@ -169,8 +192,7 @@ function publicCounts(from) {
     reader = await register(readerPage, readerEmail);
     sql(`INSERT INTO account_roles(user_id,role) VALUES(${administrator},'administrator')`);
     await adminPage.goto(base+'/me');
-    await adminPage.getByRole('link', {name:'Аудитория',exact:true}).click();
-    await adminPage.waitForURL(base+'/odmen/audience');
+    await require('./admin_workspace_browser_helpers.cjs').openAudienceFromAccount(adminPage, base);
     await privateResponse(await guestPage.goto(base+'/odmen/audience'),401);
     await privateResponse(await readerPage.goto(base+'/odmen/audience'),403);
     assert.equal(await readerPage.getByTestId('audience-hours').count(), 0);
@@ -187,25 +209,31 @@ function publicCounts(from) {
       assert.match(await hours.innerText(), /час.*сохран|сохран.*час/);
       assert.ok(!(await hours.innerText()).includes('999999'), 'private-page category excluded');
       await adminPage.getByTestId('audience-observed').scrollIntoViewIfNeeded();
-      await adminPage.screenshot({path:path.join(shots,`audience-observed-${width}.png`)});
       await adminPage.getByTestId('audience-observed-table').locator('xpath=ancestor::details').locator('summary').click();
       const current=adminPage.locator(`[data-observed-hour="${observedHistory.current}"] td`);
       assert.equal((await current.nth(1).innerText()).trim(),'5');
       assert.equal((await current.nth(2).innerText()).trim(),'0');
       assert.ok(!/^\d+$/.test((await current.nth(3).innerText()).trim()));
       assert.ok(await adminPage.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
-      await require('./enot_admin_table.cjs').assertAdminTable(adminPage.getByTestId('audience-observed-table'));
+      await checkSeriesLayout(adminPage.getByTestId('audience-observed-table'), width);
       await adminPage.getByTestId('audience-observed-table').scrollIntoViewIfNeeded();
-      await adminPage.screenshot({path:path.join(shots,`audience-observed-table-${width}.png`)});
       await hours.scrollIntoViewIfNeeded();
-      await adminPage.screenshot({path:path.join(shots,`audience-hours-${width}.png`)});
       await hours.getByText('Все часы и категории',{exact:true}).click();
       assert.ok(await adminPage.getByTestId('audience-hours-table').isVisible());
       await checkFixtureCells(adminPage,history);
       assert.ok(await adminPage.evaluate(() => document.documentElement.scrollWidth<=innerWidth+1), 'hour table must scroll inside its own container');
-      await require('./enot_admin_table.cjs').assertAdminTable(adminPage.getByTestId('audience-hours-table'));
+      await checkSeriesLayout(adminPage.getByTestId('audience-hours-table'), width);
       await adminPage.getByTestId('audience-hours-table').scrollIntoViewIfNeeded();
-      await adminPage.screenshot({path:path.join(shots,`audience-hours-table-${width}.png`)});
+      await checkSeriesLayout(adminPage.getByTestId('audience-observed-week'), width);
+      if (width === 390) {
+        for (const extra of [320,768]) {
+          await adminPage.setViewportSize({width:extra,height:844});
+          for (const name of ['audience-hours-table','audience-observed-table','audience-observed-week']) {
+            await checkSeriesLayout(adminPage.getByTestId(name), extra);
+          }
+        }
+        await adminPage.setViewportSize({width,height:844});
+      }
     }
     for (const days of [1,30,90]) {
       await adminPage.locator('select[name="days"]').selectOption(String(days));
@@ -264,7 +292,7 @@ function publicCounts(from) {
     await privateResponse(await adminPage.goto(base+'/odmen/audience'),403);
     assert.equal(await adminPage.getByTestId('audience-hours').count(),0);
     await adminPage.goto(base+'/me');
-    assert.equal(await adminPage.locator('a[href="/odmen/audience"]').count(),0);
+    assert.equal(await adminPage.locator('a[href^="/odmen"]').count(),0);
     assert.deepEqual(errors,[]);
     execFileSync('bash',['tools/flow_reading_time_browser_acceptance.sh'],{
       stdio:'inherit',

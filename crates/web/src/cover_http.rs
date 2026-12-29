@@ -147,7 +147,7 @@ fn book_appearance_from_cookie(
         // Do not request a script that the private book CSP intentionally blocks.
         html.0 = html
             .0
-            .replacen("<script src=\"/assets/tor-appearance.js\"></script>", "", 1);
+            .replacen("<script src=\"/assets/appearance.js\"></script>", "", 1);
     }
     html
 }
@@ -179,6 +179,7 @@ pub(super) async fn book_html(
     book_id: u64,
     html: axum::response::Html<String>,
     query: &super::TocQuery,
+    read_state: &super::book_detail_toc::BookReadState,
 ) -> Response {
     let (html, origin) = match opt_in_cdn_html(state.covers.as_ref(), html, &[book_id]).await {
         Ok(value) => value,
@@ -186,8 +187,15 @@ pub(super) async fn book_html(
     };
     let script_free = state.follow_control.is_some() && !crate::auth::surprise_http::enabled();
     let html = book_appearance_from_cookie(html, headers, script_free);
-    let mut response =
-        book_follow_page::attach(&state.follow_control, headers, book_id, html, query).await;
+    let mut response = book_follow_page::attach(
+        &state.follow_control,
+        headers,
+        book_id,
+        html,
+        query,
+        read_state,
+    )
+    .await;
     // Preserve the preexisting opt-in Surprise-only exception. Other real
     // book responses retain script-src 'none', just like other private pages.
     if crate::auth::surprise_http::enabled()
@@ -398,13 +406,13 @@ mod cdn_html_tests {
                 .parse()
                 .expect("valid header"),
         );
-        let source = "<html lang=\"ru\"><head><script src=\"/assets/tor-appearance.js\"></script></head><body><a href=\"/reader/41\">Читать</a></body></html>";
+        let source = "<html lang=\"ru\"><head><script src=\"/assets/appearance.js\"></script></head><body><a href=\"/reader/41\">Читать</a></body></html>";
         let html =
             book_appearance_from_cookie(axum::response::Html(source.to_owned()), &headers, true);
         assert!(html
             .0
             .contains("<html lang=\"ru\" data-tor-style=\"library\" data-tor-theme=\"dark\">"));
-        assert!(!html.0.contains("tor-appearance.js"));
+        assert!(!html.0.contains("/assets/appearance.js"));
         assert!(html.0.contains("href=\"/reader/41\""));
         let private = auth_cookies::private_response(html, &[]);
         let csp = private.headers()["content-security-policy"]
@@ -459,10 +467,10 @@ mod cdn_html_tests {
     fn public_script_enabled_page_keeps_existing_picker() {
         let mut headers = axum::http::HeaderMap::new();
         headers.insert(header::COOKIE, "tor-ui-style-v1=minimal".parse().unwrap());
-        let source = "<html lang=\"ru\"><script src=\"/assets/tor-appearance.js\"></script></html>";
+        let source = "<html lang=\"ru\"><script src=\"/assets/appearance.js\"></script></html>";
         let html =
             book_appearance_from_cookie(axum::response::Html(source.into()), &headers, false);
         assert!(html.0.contains("data-tor-style=\"minimal\""));
-        assert!(html.0.contains("tor-appearance.js"));
+        assert!(html.0.contains("/assets/appearance.js"));
     }
 }

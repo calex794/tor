@@ -524,6 +524,7 @@ async fn d001_inventory_reports_installed_chapter_version_fk_obligations() {
     }
     for (want_table, want_class) in [
         ("chapter_purchase_facts", "purchase-pin"),
+        ("chapter_purchase_editions", "purchase-edition-pin"),
         ("reader_saved_free_chapters", "saved-free-pin"),
         ("book_layer_free_archive_versions", "layer-free-pin"),
         ("reader_free_opened_editions", "verified-first-open"),

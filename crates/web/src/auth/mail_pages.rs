@@ -4,8 +4,12 @@ use std::fmt::Write;
 use tor_social::domain::{Conversation, MessagePage};
 use tor_social::repositories::friendships::FriendState;
 
-fn shell(body: &str) -> Html<String> {
-    layout("Личная почта","Личные диалоги и сообщения.",&format!("<section class=\"me-page mail-page\"><div class=\"container\"><nav class=\"dashboard-nav\" aria-label=\"Разделы кабинета\"><a class=\"dashboard-nav__item\" href=\"/me\">Обзор</a><a class=\"dashboard-nav__item is-active\" href=\"/mail\">Личная почта</a><a class=\"dashboard-nav__item\" href=\"/mail/groups\">Группы</a><a class=\"dashboard-nav__item\" href=\"/me/inbox\">Обсуждения</a><a class=\"dashboard-nav__item\" href=\"/notifications\">Уведомления</a></nav>{body}</div></section>"))
+fn shell(active: &str, csrf: &str, body: &str) -> Html<String> {
+    layout(
+        "Личная почта",
+        "Личные диалоги и сообщения.",
+        &crate::pages::account_workspace(active, csrf, "mail-page", body),
+    )
 }
 
 fn conversation_list(
@@ -79,20 +83,25 @@ pub(super) fn index(
     rows: &[(Conversation, String)],
     limit: u16,
     error: Option<&str>,
+    csrf: &str,
 ) -> Html<String> {
     let mut body = String::from(
-        r#"<header class="ui-page-header"><div><h1 class="ui-page-header__title">Почта</h1><p>Выберите переписку</p></div></header>"#,
+        r#"<header class="ui-page-header"><div><h1 class="ui-page-header__title">Личная почта</h1></div></header>"#,
     );
     if error == Some("blocked") {
         body.push_str("<p role=\"alert\">Переписка заблокирована.</p>");
     }
-    write!(
-        body,
-        r#"<div class="mail-workspace mail-workspace--index">{}<section class="mail-thread mail-index-hint"><h2>Выберите диалог</h2><p>Откройте переписку из списка. Новый диалог можно начать из профиля пользователя.</p></section></div>"#,
-        conversation_list(Some(rows), limit, None)
-    )
-    .expect("mail index");
-    shell(&body)
+    if rows.is_empty() {
+        body.push_str(r#"<section class="mail-thread mail-index-hint"><h2>Диалогов пока нет.</h2><p>Начать переписку можно из профиля пользователя.</p></section>"#);
+    } else {
+        write!(
+            body,
+            r#"<div class="mail-workspace mail-workspace--index">{}<section class="mail-thread mail-index-hint"><h2>Выберите диалог</h2><p>Откройте переписку из списка.</p></section></div>"#,
+            conversation_list(Some(rows), limit, None)
+        )
+        .expect("mail index");
+    }
+    shell("/mail", csrf, &body)
 }
 
 pub(super) struct ThreadSidebar<'a> {
@@ -109,6 +118,7 @@ pub(super) fn conversation(
     csrf: &str,
     friend_state: FriendState,
 ) -> Html<String> {
+    let raw_csrf = csrf;
     let csrf = escape_html(csrf);
     let list = conversation_list(sidebar.rows, 30, Some((id, sidebar.peer_name)));
     let peer_name = escape_html(sidebar.peer_name);
@@ -209,7 +219,7 @@ pub(super) fn conversation(
         ("true", "Заблокировать собеседника")
     };
     write!(body,"<form action=\"/mail/{id}/block\" method=\"post\"><input type=\"hidden\" name=\"blocked\" value=\"{value}\"><input type=\"hidden\" name=\"csrf_token\" value=\"{csrf}\"><button class=\"ui-button ui-button--ghost\" type=\"submit\">{label}</button></form></div></details></section></div><script defer src=\"/assets/mail.js\"></script>").expect("mail block");
-    shell(&body)
+    shell("/mail/thread", raw_csrf, &body)
 }
 
 #[cfg(test)]

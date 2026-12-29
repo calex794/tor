@@ -25,20 +25,21 @@ pub(super) async fn author_page(State(s): State<ShareState>, headers: HeaderMap)
     };
     let (csrf, cookies) = s.cookies.csrf_for_page(&headers);
     let mut body = String::from(
-        r#"<section class="section"><div class="container">
-        <h1>Апелляции на скрытие комментариев бесплатных глав</h1>
-        <p>Только ваши собственные скрытые комментарии. Даже если глава больше
+        r#"<header class="ui-page-header"><div class="ui-page-header__content"><h1 class="ui-page-header__title">Апелляции на скрытие комментариев бесплатных глав</h1><p class="ui-page-header__text">Только ваши собственные скрытые комментарии. Даже если глава больше
         не опубликована, апелляцию можно подать без доступа к её тексту.
-        Обращение рассматривает другой администратор.</p>
-        <p><a href="/me/comment-appeals">Апелляции по комментариям книг</a> · <a href="/me/paid-comment-appeals">Апелляции по платным главам</a></p>"#,
+        Обращение рассматривает другой администратор.</p></div></header>
+        "#,
     );
+    body.push_str(&super::appeal_markup::author_tabs(AppealTarget::Free));
     if rows.is_empty() {
-        body.push_str("<p>Нет скрытых комментариев с правом апелляции.</p>");
+        body.push_str(
+            "<p class=\"review-queue__empty\">Нет скрытых комментариев с правом апелляции.</p>",
+        );
     }
     for item in rows {
         write!(
             body,
-            "<article class=\"me-now-card\"><h2>Комментарий #{}</h2><p>Глава #{} · редакция #{} · решение #{}</p>",
+            "<article class=\"me-now-card review-queue__record\"><h2>Комментарий #{}</h2><p>Глава #{} · редакция #{} · решение #{}</p>",
             item.comment_id, item.chapter_id, item.version_id, item.hide_event_id,
         )
         .expect("bounded author free-appeal history");
@@ -51,8 +52,9 @@ pub(super) async fn author_page(State(s): State<ShareState>, headers: HeaderMap)
         ));
         body.push_str("</article>");
     }
-    body.push_str("</div></section>");
-    page("Апелляции на бесплатные комментарии", &body, &cookies)
+    let content =
+        crate::pages::account_workspace("/me/free-comment-appeals", &csrf, "review-queue", &body);
+    page("Апелляции на бесплатные комментарии", &content, &cookies)
 }
 
 pub(super) async fn submit(
@@ -88,19 +90,17 @@ pub(super) async fn queue(State(s): State<ShareState>, headers: HeaderMap) -> Re
     };
     let (csrf, cookies) = s.cookies.csrf_for_page(&headers);
     let mut body = String::from(
-        r#"<section class="section"><div class="container">
-        <h1>Апелляции по комментариям бесплатных глав</h1>
-        <p>Только администратор, не принимавший исходного решения.
-        Восстановление влияет только на видимость комментария, не на редакцию главы и права чтения.</p>
-        <p><a href="/odmen/free-comment-reports">К очереди жалоб</a></p>"#,
+        r#"<header class="ui-page-header"><div class="ui-page-header__content"><h1 class="ui-page-header__title">Апелляции по комментариям бесплатных глав</h1><p class="ui-page-header__text">Только администратор, не принимавший исходного решения.
+        Восстановление влияет только на видимость комментария, не на редакцию главы и права чтения.</p></div></header>
+        <nav class="review-queue__nav" aria-label="Связанные разделы"><a class="ui-button ui-button--ghost" href="/odmen/free-comment-reports">К очереди жалоб</a></nav>"#,
     );
     if rows.is_empty() {
-        body.push_str("<p>Ожидающих апелляций нет.</p>");
+        body.push_str("<p class=\"review-queue__empty\">Ожидающих апелляций нет.</p>");
     }
     for item in rows {
         write!(
             body,
-            r#"<article class="me-now-card"><h2>Апелляция #{}</h2>
+            r#"<article class="me-now-card review-queue__record"><h2>Апелляция #{}</h2>
             <p>Глава #{} · редакция #{} · комментарий #{} · санкция #{}
             · автор #{} · исходный администратор #{}</p>
             <p>Обоснование: {}</p>
@@ -121,8 +121,12 @@ pub(super) async fn queue(State(s): State<ShareState>, headers: HeaderMap) -> Re
         )
         .expect("bounded administrator free-appeal queue");
     }
-    body.push_str("</div></section>");
-    page("Апелляции по бесплатным комментариям", &body, &cookies)
+    super::admin_page(
+        "/odmen/free-comment-appeals",
+        "Апелляции по бесплатным комментариям",
+        &body,
+        &cookies,
+    )
 }
 
 pub(super) async fn decide(

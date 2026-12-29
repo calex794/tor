@@ -422,7 +422,13 @@ async fn enot_opening_retains_purchased_text_and_png_from_prior_version() {
     )
     .await;
     let (legacy_store, _) = publisher.reader_store();
-    drop_u_current_encrypted::verify(&url, owner, (&paid_store, &kek, &legacy_store), &app).await;
+    drop_u_current_encrypted::verify(
+        &url,
+        owner,
+        (&paid_store, &kek, &legacy_store),
+        (&app, &accounts),
+    )
+    .await;
     Box::pin(drop_u_encrypted_assets::verify(
         &url,
         (owner, &owner_session),

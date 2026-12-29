@@ -72,6 +72,21 @@ impl HomeRanksCache {
         digest: Option<[u8; 32]>,
         limit: usize,
     ) -> Result<Vec<SearchBook>, SearchError> {
+        Ok(self
+            .ranked_cards(period, digest, limit)
+            .await?
+            .into_iter()
+            .map(|(book, _)| book)
+            .collect())
+    }
+
+    /// The score and its hydrated card come from the same immutable generation.
+    pub async fn ranked_cards(
+        &self,
+        period: HomeRankPeriod,
+        digest: Option<[u8; 32]>,
+        limit: usize,
+    ) -> Result<Vec<(SearchBook, u64)>, SearchError> {
         if !(1..=MAX_SHOWCASE_SIZE).contains(&limit) {
             return Err(SearchError::Invalid);
         }
@@ -83,10 +98,23 @@ impl HomeRanksCache {
             .iter()
             .map(|entry| entry.book_id)
             .collect::<Vec<_>>();
-        self.store
+        let books = self
+            .store
             .clone()
             .with_session_digest(digest)
             .live_ranked_public(&ids, limit)
-            .await
+            .await?;
+        books
+            .into_iter()
+            .map(|book| {
+                let score = snapshot
+                    .entries(period)
+                    .iter()
+                    .find(|entry| entry.book_id == book.id)
+                    .ok_or(SearchError::Unavailable)?
+                    .score;
+                Ok((book, score))
+            })
+            .collect()
     }
 }

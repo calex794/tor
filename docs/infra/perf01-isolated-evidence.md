@@ -12,6 +12,10 @@ The existing [RIL-10 route cost map](ril10-route-cost-map.md) captures route-cla
 
 ## Evidence produced
 
+For [#233](https://github.com/calex794/tor/issues/233), the diagnostic mixed profile runs for 60 seconds each at 250, 300, 350, 400 and 500 requests/s. Each stage has its own k6 export. The short isolated route profiles remain at 15 seconds. The baseline uses its own duration setting. Compare equal time windows on the same runner. Process samples include voluntary and involuntary context switches.
+
+The summary lists the configured seconds per stage, counts of HTTP 429 and 5xx responses and the p95 for each measured route. Historical summaries without the new fields show a dash. The report keeps the original k6 exit status separately. Any dropped iteration, HTTP error rate of at least 1%, p95 of at least 500 ms or failed k6 run rules out a pass. An empty run or inconsistent response counts yield incomplete evidence.
+
 After the existing load steps, the workflow runs the network-free parser [perf01_report.py](../../tools/perf01_report.py). It reads the already-written k6 summary exports and the step-result TSVs; it never calls TOR or PostgreSQL. Both new files are uploaded inside the existing 14-day artifact:
 
 - `perf01-evidence.json` — exact source SHA/run ID, isolated environment, each target and actual requests/s, observed HTTP requests, p50/p95/p99, errors, dropped iterations and named-route latency distributions, plus explicit result `PASS`, `FAIL` or `INCOMPLETE`.

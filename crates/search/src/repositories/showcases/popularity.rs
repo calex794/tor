@@ -79,6 +79,21 @@ pub const PERIOD_POPULARITY_LAST_SEEN_SQL: &str = concat!(
      FROM pairs GROUP BY book_id ORDER BY book_id"
 );
 
+// Same verified reader predicate and exclusive clock boundary as the day rank.
+// Unique readers are counted across the whole week, never summed per day.
+const WEEK_POPULARITY_SQL: &str = concat!(
+    "SELECT c.book_id,COUNT(DISTINCT c.user_id) AS readers
+",
+    verified_free_reader_source!(
+        "c.completed_at>=to_timestamp(($1::bigint-604800)::double precision)
+                 AND c.completed_at<to_timestamp($1::bigint::double precision)",
+        "c.user_id IS DISTINCT FROM valid.owner_user_id"
+    ),
+    "GROUP BY c.book_id
+     HAVING COUNT(DISTINCT c.user_id)>=3
+     ORDER BY readers DESC,c.book_id DESC LIMIT $2"
+);
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DayPopularity {
     pub book_id: u64,
@@ -98,12 +113,31 @@ impl PgShowcases {
         if self.session_digest.is_some() {
             return Err(SearchError::Invalid);
         }
-        tokio::time::timeout(Duration::from_secs(2), self.day_popularity_inner())
+        self.popularity_snapshot(DAY_POPULARITY_SQL).await
+    }
+
+    pub(super) async fn week_popularity_snapshot(
+        &self,
+    ) -> Result<DayPopularitySnapshot, SearchError> {
+        self.popularity_snapshot(WEEK_POPULARITY_SQL).await
+    }
+
+    async fn popularity_snapshot(
+        &self,
+        sql: &'static str,
+    ) -> Result<DayPopularitySnapshot, SearchError> {
+        if self.session_digest.is_some() {
+            return Err(SearchError::Invalid);
+        }
+        tokio::time::timeout(Duration::from_secs(2), self.popularity_inner(sql))
             .await
             .map_err(|_| SearchError::Unavailable)?
     }
 
-    async fn day_popularity_inner(&self) -> Result<DayPopularitySnapshot, SearchError> {
+    async fn popularity_inner(
+        &self,
+        sql: &'static str,
+    ) -> Result<DayPopularitySnapshot, SearchError> {
         let mut tx = self
             .pool
             .begin()
@@ -126,7 +160,7 @@ impl PgShowcases {
                 .fetch_one(&mut *tx)
                 .await
                 .map_err(|_| SearchError::Unavailable)?;
-        let ranked: Vec<(i64, i64)> = sqlx::query_as(DAY_POPULARITY_SQL)
+        let ranked: Vec<(i64, i64)> = sqlx::query_as(sql)
             .bind(until_epoch)
             .bind(MAX_DAY_CANDIDATES)
             .fetch_all(&mut *tx)

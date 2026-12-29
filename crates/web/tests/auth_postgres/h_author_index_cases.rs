@@ -135,7 +135,17 @@ pub(super) async fn creation_related_selection(
         .status(),
         StatusCode::NOT_FOUND
     );
-    let valid = format!("{form}&related_book_ids={target}&chapter_price_override_minor=175");
+    let valid = format!("{form}&related_book_ids={target}&chapter_price_override_pc=1%2C75");
+    let ambiguous = format!("{valid}&chapter_price_override_minor=175");
+    assert_eq!(
+        send(
+            app,
+            request("POST", "/me/books", &ambiguous, &cookies, ORIGIN)
+        )
+        .await
+        .status(),
+        StatusCode::BAD_REQUEST
+    );
     let invalid = valid.replace("opening_cap=-1", "opening_cap=-2");
     assert_eq!(
         send(
@@ -152,7 +162,11 @@ pub(super) async fn creation_related_selection(
         .to_str()
         .unwrap()
         .to_owned();
-    let replay = send(app, request("POST", "/me/books", &valid, &cookies, ORIGIN)).await;
+    let legacy = valid.replace(
+        "chapter_price_override_pc=1%2C75",
+        "chapter_price_override_minor=175",
+    );
+    let replay = send(app, request("POST", "/me/books", &legacy, &cookies, ORIGIN)).await;
     assert_eq!(replay.status(), StatusCode::SEE_OTHER);
     assert_eq!(replay.headers()[header::LOCATION], location.as_str());
     let changed = valid.replace("opening_cap=-1", "opening_cap=9");
@@ -169,7 +183,7 @@ pub(super) async fn creation_related_selection(
     let price_page = send(app, request("GET", &settings, "", session, ORIGIN)).await;
     assert_eq!(price_page.status(), StatusCode::OK);
     let price_html = body_of(price_page).await;
-    assert!(price_html.contains("Действующее значение: 175 коп."));
+    assert!(price_html.contains("Действующее значение: 1,75 PC"));
     assert!(price_html.contains("<option value=\"override\" selected>"));
     assert!(price_html.contains("value=\"05:10\""));
     assert!(price_html.contains("name=\"configured_cap\" type=\"number\" min=\"-1\" value=\"-1\""));
@@ -289,4 +303,132 @@ async fn opening_forms(app: &Router, session: &str, revoked: &str, location: &st
         .contains("<option value=\"off\" selected>"));
     println!("ENOT_OPENING_NATIVE_SETTINGS_REVISION_AND_INHERITANCE_HTTP_OK");
     println!("ENOT_OPENING_UNIFIED_CREATION_REPLAY_HTTP_OK");
+}
+
+pub(super) async fn published_catalog_card(app: &Router, book_id: i64) {
+    let gallery = send(
+        app,
+        request("GET", "/catalog?genre=fantasy", "", "", ORIGIN),
+    )
+    .await;
+    assert_eq!(gallery.status(), StatusCode::OK);
+    let html = body_of(gallery).await;
+    let href = format!("href=\"/books/{book_id}\"");
+    assert!(html.contains(&href));
+    assert!(html.contains("book-mini-card__meta"));
+    assert!(!html.contains("Alice Voyager"));
+
+    // V5 cards show genres; the original author remains searchable.
+    let by_author = send(
+        app,
+        request(
+            "GET",
+            "/catalog?q=Alice&genre=fantasy&sort=relevance",
+            "",
+            "",
+            ORIGIN,
+        ),
+    )
+    .await;
+    assert_eq!(by_author.status(), StatusCode::OK);
+    assert!(body_of(by_author).await.contains(&href));
+}
+
+/// A real owner with >100 books: no silent truncation, no cross-owner search.
+pub(super) async fn owner_index_pagination(app: &Router, session: &str, book_id: i64) {
+    use super::b06_cases::fixture_sql;
+    use std::collections::HashSet;
+    use tor_books::repositories::postgres::PgAuthoring;
+    let catalog = PgCatalog::connect(&std::env::var("TEST_DATABASE_URL").unwrap())
+        .await
+        .unwrap();
+    let repo = PgAuthoring::new(catalog.pool().clone());
+    let owner: i64 = fixture_sql(&format!(
+        "SELECT owner_user_id FROM books WHERE id={book_id}"
+    ))
+    .parse()
+    .unwrap();
+    let mut ids: Vec<i64> = fixture_sql(&format!(
+        "INSERT INTO books
+          (source_identity,target_language,title,visibility,visibility_status,
+           registration_requires_review,owner_user_id,access_level)
+         SELECT 'ci:owner-list:{book_id}:' || n,'ru',
+                'Owner list fixture {book_id}:' || n,
+                'draft','pending_moderation',true,{owner},'basic'
+         FROM generate_series(1,105) n RETURNING id"
+    ))
+    .lines()
+    .map(|line| line.parse().unwrap())
+    .collect();
+    ids.sort_unstable();
+    assert_eq!(ids.len(), 105);
+    let oldest = ids[0];
+    let mut before = None;
+    let mut seen = HashSet::new();
+    loop {
+        let page = repo
+            .list_owned_books_page(owner, None, Some("moderation"), before)
+            .await
+            .unwrap();
+        assert!(page.books.len() <= 30);
+        for b in &page.books {
+            assert_eq!(b.state, "moderation");
+            assert!(seen.insert(b.id), "duplicate keyset row");
+            if ids.contains(&b.id) {
+                assert_eq!((b.chapter_count, b.paid_count), (0, 0));
+                assert!(b.last_release_date.is_none());
+            }
+        }
+        let Some(next) = page.next else { break };
+        assert!(before.is_none_or(|previous| next < previous));
+        before = Some(next);
+    }
+    assert!(ids.iter().all(|id| seen.contains(id)));
+    let path = format!("/me/books?q={oldest}&status=moderation");
+    let found = send(app, request("GET", &path, "", session, ORIGIN)).await;
+    assert_eq!(found.status(), StatusCode::OK);
+    let html = body_of(found).await;
+    assert!(html.contains(&format!(
+        r#"class="author-book-link" href="/me/books/{oldest}""#
+    )));
+    assert!(html.contains("На модерации"));
+    assert!(!html.contains("Черновик"));
+    assert_eq!(html.matches(r#"class="author-workspace__book""#).count(), 1);
+    let other: i64 = fixture_sql(&format!(
+        "SELECT id FROM books WHERE owner_user_id IS DISTINCT FROM {owner} AND NOT is_deleted
+         ORDER BY id LIMIT 1"
+    ))
+    .parse()
+    .unwrap();
+    let foreign = format!("/me/books?q={other}");
+    let html = body_of(send(app, request("GET", &foreign, "", session, ORIGIN)).await).await;
+    assert!(!html.contains(&format!(
+        r#"class="author-book-link" href="/me/books/{other}""#
+    )));
+    assert!(!html.contains(&format!(
+        r#"class="author-book-link" href="/books/{other}""#
+    )));
+    assert!(html.contains("Нет подходящих книг"));
+    for path in ["/me/books?before=0", "/me/books?status=draft"] {
+        assert_eq!(
+            send(app, request("GET", path, "", session, ORIGIN))
+                .await
+                .status(),
+            StatusCode::BAD_REQUEST
+        );
+    }
+    let first = body_of(
+        send(
+            app,
+            request("GET", "/me/books?status=moderation", "", session, ORIGIN),
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(
+        first.matches(r#"class="author-workspace__book""#).count(),
+        30
+    );
+    assert!(first.contains(r#"name="before""#));
+    println!("H_OWNER_BOOK_INDEX_105_KEYSET_SEARCH_SCOPE_OK");
 }

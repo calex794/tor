@@ -90,15 +90,10 @@ source_paid_snapshot="$(paid_snapshot "$TEST_DATABASE_URL")"
 
 # Back up both parts: SQLx/Purchases/PG storage registry + immutable ciphertext.
 # KEK remains a third independent local recovery input and is NEVER uploaded.
-docker run --rm --network host \
-  --user "$(id -u):$(id -g)" -e PGPASSWORD=tor-ci-migrate \
-  -v "$work:/work:rw" postgres:18 \
-  pg_dump --host=127.0.0.1 --port=5432 --username=tor_migrator \
-  --dbname=tor_ci --format=custom --no-owner --file=/work/source.dump
+PGPASSWORD=tor-ci-migrate /usr/lib/postgresql/18/bin/pg_dump --host=127.0.0.1 --port=5432 --username=tor_migrator \
+  --dbname=tor_ci --format=custom --no-owner --file="$work/source.dump"
 [[ -s "$work/source.dump" ]] || exit 1
-docker run --rm --user "$(id -u):$(id -g)" \
-  -v "$work:/work:ro" postgres:18 \
-  pg_restore --list /work/source.dump > "$work/catalog.txt"
+/usr/lib/postgresql/18/bin/pg_restore --list "$work/source.dump" > "$work/catalog.txt"
 grep -q '_sqlx_migrations' "$work/catalog.txt"
 grep -q 'storage_objects' "$work/catalog.txt"
 
@@ -165,11 +160,8 @@ echo 'S334_PRIVATE_RETRIEVED_PG18_ARCHIVE_OK'
 admin -c "CREATE DATABASE $restore_db OWNER tor_migrator" >/dev/null
 created=1
 admin -c "GRANT CONNECT ON DATABASE $restore_db TO tor_app" >/dev/null
-docker run --rm --network host \
-  --user "$(id -u):$(id -g)" -e PGPASSWORD=tor-ci-migrate \
-  -v "$work:/work:ro" postgres:18 \
-  pg_restore --host=127.0.0.1 --port=5432 --username=tor_migrator \
-  --dbname="$restore_db" --no-owner --exit-on-error /work/restored.dump
+PGPASSWORD=tor-ci-migrate /usr/lib/postgresql/18/bin/pg_restore --host=127.0.0.1 --port=5432 --username=tor_migrator \
+  --dbname="$restore_db" --no-owner --exit-on-error "$work/restored.dump"
 
 history="$(psql "$S334_RESTORED_DATABASE_URL" -X -A -t -v ON_ERROR_STOP=1 \
   -c 'SELECT concat(count(*),chr(58),max(version)) FROM _sqlx_migrations WHERE success')"

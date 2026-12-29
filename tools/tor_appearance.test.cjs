@@ -22,7 +22,16 @@ function boot(value, storageBroken = false) {
   };
   const document = {
     documentElement: { dataset: attributes },
-    addEventListener(kind, handler) { handlers[kind] = handler; },
+    addEventListener(kind, handler) {
+      // A real DOM retains multiple listeners for the same event. Keep
+      // the original first-paint assertions running alongside search init.
+      const previous = handlers[kind];
+      handlers[kind] = (...args) => {
+        if (previous) previous(...args);
+        handler(...args);
+      };
+    },
+    getElementById() { return null; },
     querySelector() { return panel; }
   };
   const window = {
@@ -142,7 +151,15 @@ test("UI-06: real books appear immediately after compact search; promo and home 
   assert(home.includes("<!--HOME_PROMO_STRIP-->"));
   assert(home.includes("<!--EDITORIAL_PROMOTION-->"));
   assert(home.includes('data-tor-home-blocks'));
-  assert(home.indexOf("home-search-query") < home.indexOf('data-tor-home-block="latest"'));
+  const layout = fs.readFileSync(
+    path.join(__dirname, "../crates/web/templates/layout.html"), "utf8"
+  );
+  assert.equal((layout.match(/role="search"/g) || []).length, 1);
+  assert(layout.includes('id="tor-header-search"'));
+  assert(layout.indexOf('id="tor-header-search"') < layout.indexOf("<!--PAGE_CONTENT-->"));
+  assert(!home.includes('role="search"'));
+  assert(!css.includes(".home-search"));
+  assert(home.includes('data-tor-home-block="latest"'));
   assert(!home.includes("HOME_SPOTLIGHT"));
   assert(!home.includes('class="home-special"'));
   assert(!rust.includes("home_spotlight::render_observed"));
@@ -173,7 +190,14 @@ test("UI-07: catalog and book detail keep working content without decorative int
     "<!--PRIMARY_ACTION-->", "<!--CHAPTERS-->", "<!--EDITORIAL_PROMOTION-->"])
     assert(book.includes(slot));
   assert(css.includes("UI-07: compact public catalog and book detail"));
-  assert(css.includes(":root .book-detail-page .book-hero-card__title"));
+  const v14 = fs.readFileSync(
+    path.join(__dirname, "../crates/web/assets/newboo-book-detail.css"), "utf8"
+  );
+  assert(book.includes("book-detail-v14"));
+  assert(css.includes(":root .book-detail-page:not(.book-detail-v14) .book-hero-card__title"));
+  assert(!css.includes(":root .book-detail-page .book-hero-card__title"),
+    "legacy title styles must not override the approved V14 layout");
+  assert.match(v14, /\.book-detail-v14 \.book-hero-card__title\s*\{[^}]*font-size:\s*var\(--tor-type-book\)/);
 });
 
 
@@ -188,9 +212,21 @@ test("UI-08: compact author surfaces keep all server actions and safeguards", ()
   assert(books.includes('class="me-page author-workspace author-books-page"'));
   assert(!books.includes('ui-page-header__kicker'));
   assert(!books.includes("Главы, настройки и публикация ваших книг."));
-  for (const slot of ["<!--ACCOUNT_NAVIGATION-->", "<!--BOOK_COUNT-->",
-    "<!--BOOK_LIST-->", "<!--LAYER_SECTION-->"]) assert(books.includes(slot));
-  assert(books.includes('href="/me/books/new"'));
+  for (const slot of ["<!--ACCOUNT_NAVIGATION-->", "<!--BOOK_FILTERS-->",
+    "<!--BOOK_LIST-->", "<!--BOOK_PAGINATION-->", "<!--LAYER_SECTION-->"])
+    assert(books.includes(slot));
+  assert(!books.includes("<!--BOOK_COUNT-->"));
+  const ownerList = fs.readFileSync(path.join(__dirname,
+    "../crates/web/src/author_pages/owned_book_list.rs"), "utf8");
+  for (const marker of ['name="q"', 'name="status"', 'name="before"',
+    'owner-book-date', '/chapters/new', '/chapters/import', '/settings/delete',
+    '/registration-status', 'escape_html(&book.title)', 'escape_html(&page.search)'])
+    assert(ownerList.includes(marker), "missing owner list contract: " + marker);
+  assert(!ownerList.includes("Управлять книгой"));
+  assert(books.includes("<!--CREATE_BOOK_ACTION-->"));
+  assert(!books.includes('href="/me/books/new"'), "ungranted template must not expose creation");
+  assert(ownerList.includes('if crate::header_nav::can_create_books()'));
+  assert(ownerList.includes('href="/me/books/new"'));
   assert(!workspace.includes("Кабинет автора · управление книгой"));
   assert(!workspace.includes("Дополнительные возможности"));
   for (const slot of ["<!--ACCOUNT_NAVIGATION-->", "<!--BOOK_TITLE-->",
@@ -220,9 +256,11 @@ test("UI-MOB-01: compact author navigation keeps native groups, links and safe l
     "../crates/web/templates/layout.html"), "utf8");
   assert(css.includes("UI-MOB-01: compact mobile author navigation"));
   assert(css.includes(".author-workspace .account-sidebar__header"));
-  assert(css.includes(".author-workspace .account-sidebar__logout"));
+  assert(!css.includes(".account-sidebar__logout"));
   assert(nav.includes('aria-label="Меню личного кабинета"'));
-  assert(nav.includes('method="post" action="/logout"'));
+  assert(!nav.includes('action="/logout"'));
+  assert(!nav.includes('account-sidebar__logout'));
+  assert(css.includes('.account-sidebar .workspace-nav-toggle__label { grid-column:1/-1;'));
   for (const link of ['/me/books', '/me/books/new', '/me/finance',
     '/me/library', '/me/settings/password'])
     assert(nav.includes('href="' + link + '"'));

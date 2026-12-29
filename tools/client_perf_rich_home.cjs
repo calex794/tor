@@ -35,7 +35,8 @@ async function account(browser,name,viewport){
   const email='client-perf-rich-'+name+'-'+run+'@example.invalid';
   await page.goto(base+'/register');
   await page.getByLabel('Электронная почта').fill(email);
-  await page.getByLabel('Пароль (12–128 символов)').fill(randomBytes(24).toString('hex'));
+  await page.getByLabel('Пароль (8–128 символов)').fill(randomBytes(24).toString('hex'));
+  await page.getByLabel('Повторите пароль', { exact: true }).fill(await page.getByLabel('Пароль (8–128 символов)', { exact: true }).inputValue());
   await page.getByRole('button',{name:'Создать учётную запись'}).click();
   await page.waitForURL('**/me');
   await setFixtureDisplayName(page,'Rich HOME '+name+' '+run);
@@ -128,10 +129,17 @@ async function cover(owner,reviewer,book,hashes){
   const settings=base+'/me/books/'+book+'/settings/covers';
   const publicCard=base+'/covers/'+book+'/card.webp';
   assert.equal((await page.goto(settings)).status(),200,'fixture owner lost cover access');
-  await page.locator('[data-cover-picker-input]').setInputFiles({
+  const uploadPath='/me/books/'+book+'/cover';
+  const uploadForm=page.locator('form[data-cover-slots-form][action="'+uploadPath+'"]');
+  assert.equal(await uploadForm.count(),1,'expected the current book cover form');
+  await uploadForm.locator('[data-cover-picker-input]').setInputFiles({
     name:'rich-home-'+book+'.png',mimeType:'image/png',buffer:await png(page,book)});
-  await page.getByRole('button',{name:'Загрузить обложку'}).click();
-  await page.waitForURL(settings);
+  const [submitted,returned]=await Promise.all([
+    page.waitForResponse(r=>r.request().method()==='POST'&&r.url()===base+uploadPath),
+    page.waitForNavigation({url:settings,waitUntil:'load'}),
+    uploadForm.getByRole('button',{name:'Отправить на модерацию',exact:true}).click()]);
+  assert.equal(submitted.status(),303,'cover submission did not redirect');
+  assert.equal(returned.status(),200,'cover settings did not reload after submission');
   assert.equal((await owner.context.request.get(publicCard)).status(),404,'unapproved cover leaked');
   const selector='form[action^="/moderation/covers/"][action$="/decision"]';
   const candidate=review.locator('article').filter({has:review.locator(selector),hasText:'Книга #'+book+' ·'});
@@ -147,14 +155,16 @@ async function cover(owner,reviewer,book,hashes){
   assert.equal(previewBytes.subarray(8,12).toString(),'WEBP');
   await preview.dispose();
   const decision=r=>r.request().method()==='POST'&&/\/moderation\/covers\/\d+\/decision$/.test(r.url());
-  const [confirm]=await Promise.all([review.waitForResponse(decision),
-    candidate.locator(selector).locator('button[name=action][value=approve]').click()]);
-  assert.equal(confirm.status(),200);
-  assert.equal((await owner.context.request.get(publicCard)).status(),404,'confirmation published cover prematurely');
-  const [approved]=await Promise.all([review.waitForResponse(decision),
-    review.getByRole('button',{name:'Одобрить обложку'}).focus().then(()=>review.keyboard.press('Enter'))]);
+  const form=candidate.locator(selector);
+  assert.equal(await form.locator('input[name=confirmed][type=hidden]').inputValue(),'yes');
+  const approval=form.getByRole('button',{name:'Одобрить обложку',exact:true});
+  assert.equal((await owner.context.request.get(publicCard)).status(),404,'viewing the candidate published cover prematurely');
+  const [approved,redirected]=await Promise.all([
+    review.waitForResponse(decision),
+    review.waitForNavigation({url:base+'/moderation/covers',waitUntil:'load'}),
+    approval.focus().then(()=>review.keyboard.press('Enter'))]);
   assert.equal(approved.status(),303);
-  await review.waitForURL(base+'/moderation/covers',{waitUntil:'load'});
+  assert.equal(redirected.status(),200,'cover queue redirect did not complete');
   const response=await owner.context.request.get(publicCard);
   assert.equal(response.status(),200,'approved public WebP unavailable');
   const bytes=await response.body();

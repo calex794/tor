@@ -25,6 +25,9 @@ pub(super) async fn book_detail(
     {
         return auth_cookies::private_response(StatusCode::NOT_FOUND, &[]);
     }
+    if let Some(response) = super::book_detail_shell::theme_response(&state, &uri) {
+        return response;
+    }
     if let Some(reader) = state.reader.as_ref() {
         let limit = query.limit.unwrap_or(100);
         let digest = public_reader_http::reader_session_digest(&state, &headers);
@@ -77,7 +80,7 @@ pub(super) async fn book_detail(
                 state.follow_control.as_ref(),
             )
             .await;
-            let html =
+            let (html, read_state) =
                 super::book_detail_toc::attach(&state, &headers, &book, &presentation, html).await;
             let html =
                 match package_purchase_link::attach(&state, &headers, catalog, id, html).await {
@@ -88,9 +91,28 @@ pub(super) async fn book_detail(
                 Ok(html) => html,
                 Err(status) => return book_error(&state, status).await,
             };
+            let html = super::book_detail_collections::attach(
+                &state,
+                id,
+                &presentation,
+                digest.as_ref(),
+                html,
+            )
+            .await;
+            let html = super::book_detail_shelves::attach(
+                &state,
+                &headers,
+                id,
+                presentation.creator_user_id.is_some(),
+                html,
+                editorial_http::display::issuer(&observation),
+            )
+            .await;
             let html = editorial_http::display::book(&state, &headers, id, html, observation).await;
             let html = seo_http::decorate_book(&state, book.id, uri.query().is_none(), html).await;
-            return cover_http::book_html(&state, &headers, book.id, html, &query).await;
+            let html = super::book_detail_shell::decorate(html, &uri);
+            return cover_http::book_html(&state, &headers, book.id, html, &query, &read_state)
+                .await;
         }
         let html = pages::book_detail_with_chapters_cover(&book, limit, has_cover);
         let html = pages::book_detail_presentation::attach(
@@ -100,11 +122,12 @@ pub(super) async fn book_detail(
             state.follow_control.as_ref(),
         )
         .await;
-        let html =
+        let (html, read_state) =
             super::book_detail_toc::attach(&state, &headers, &book, &presentation, html).await;
         let html = Html(html.0.replace("<!--BOOK_LIKES-->", ""));
         let html = seo_http::decorate_book(&state, book.id, uri.query().is_none(), html).await;
-        return cover_http::book_html(&state, &headers, book.id, html, &query).await;
+        let html = super::book_detail_shell::decorate(html, &uri);
+        return cover_http::book_html(&state, &headers, book.id, html, &query, &read_state).await;
     }
     let repo = state.books.as_ref();
     let book = match GetPublicBook::new(repo).execute(id).await {
@@ -119,6 +142,7 @@ pub(super) async fn book_detail(
         author_name: None,
         genres: Vec::new(),
     });
+    let html = super::book_detail_shell::decorate(html, &uri);
     Html(
         html.0
             .replace("<!--BOOK_FOLLOW_ACTION-->", "")

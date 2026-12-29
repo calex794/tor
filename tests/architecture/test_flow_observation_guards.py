@@ -48,6 +48,24 @@ class ObservationGuardTests(unittest.TestCase):
                 path.write_text(original.replace(marker, "UNGUARDED", 1))
                 self.assertTrue(any("server-proof observation guard" in item for item in check(self.root)))
 
+    def test_disposable_sqlstate_diagnostic_preserves_failure_contract(self):
+        module = (ROOT / "crates/recommendations/src/repositories/exposure/mod.rs").read_text()
+        probe = module.split("fn log_sqlstate(", 1)[1].split("impl From<sqlx::Error>", 1)[0]
+        self.assertIn('std::env::var("GITHUB_ACTIONS").as_deref() != Ok("true")', probe)
+        self.assertIn('std::env::var("TOR_FLOW_SCALE_DIAGNOSTIC_LOG").as_deref() != Ok("1")', probe)
+        self.assertIn("value.len() == 5", probe)
+        self.assertIn("database.code()", probe)
+        self.assertNotIn("error.to_string()", probe)
+        self.assertNotIn("database.message()", probe)
+        self.assertNotIn("{error", probe)
+        ingest = (ROOT / "crates/web/src/flow_exposure/ingest.rs").read_text()
+        self.assertIn("super::compact_render::diagnostic_enabled()", ingest)
+        self.assertIn("FLOW_LEGACY_CALLBACK_UNAVAILABLE", ingest)
+        self.assertIn("if !hourly_contention", ingest)
+        self.assertIn("Duration::from_millis(950)", ingest)
+        script = (ROOT / "tools/rec13_browser_acceptance.sh").read_text()
+        self.assertIn('TOR_FLOW_SCALE_DIAGNOSTIC_LOG="$compact_optin"', script)
+
     def test_sql_epoch_fence_cannot_be_optional_or_removed(self):
         path = self.root / "crates/recommendations/src/repositories/exposure/write.rs"
         original = path.read_text()

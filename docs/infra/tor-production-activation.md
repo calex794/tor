@@ -57,10 +57,14 @@ by the release workflow, which previously checked only GET /login.
 ## One-click release (28 October 2026) — current operator path
 
 **Normal updates now need one action:** open
-[**TOR — Обновить сайт**](https://github.com/calex794/tor/actions/workflows/tor-one-click-release.yml)
+[**TOR — Обновить сайт**](https://github.com/calex794/tor/actions/workflows/tor-update-site.yml)
 on GitHub Actions, choose branch `main`, press **Run workflow**. No commit
 SHA, VPS terminal, `install=true`, SQL commands, or second confirmation are
-needed on subsequent healthy-site updates. GitHub push and PR checks never deploy.
+needed on subsequent healthy-site updates. The dispatch SHA is immutable; the
+workflow waits for CI on that exact commit, not a later or older commit.
+GitHub push and PR checks never deploy. For staging, bootstrap preparation or
+offline export use [**TOR — Обслуживание VPS**](https://github.com/calex794/tor/actions/workflows/tor-release-maintenance.yml),
+which cannot activate an update.
 
 ### 26 November 2026: production capabilities and recovery
 
@@ -78,8 +82,9 @@ For an existing broken production site, do **not** rerun the initial bootstrap
 or temporarily remove bucket settings. First obtain successful PR and push CI
 on the approved exact main SHA. The existing root helper must be explicitly
 upgraded by the VPS operator from that reviewed SHA (keep the installed marker,
-signers and sudoers unchanged). Use the one-click workflow's `stage_only`
-input to deliver the signed candidate without activation. Only after
+signers and sudoers unchanged). Use the maintenance workflow with the
+approved SHA and mode `stage` to deliver the signed candidate without
+activation. Only after
 `TOR_STAGE_ONLY_OK`, the operator may create a root-only 0600 regular file
 `/etc/tor/tor-release-recovery.sha` containing that exact full SHA and one LF.
 The installed helper accepts only its normal single SHA argument; the approval
@@ -136,10 +141,11 @@ The new button is the supported regular path.
 
 ### What pressing the button does
 
-1. Requires current `main` and waits for all checks that actually ran for
-   the exact SHA (`Repository rules` is always required). Failed or pending
-   checks block the release. If the branch moves during the process, it
-   stops instead of deploying a stale version.
+1. Requires `main`, pins the commit at dispatch and waits for every
+   mandatory main-push workflow, required job and matrix child for that exact
+   SHA. Failed or missing checks block the release. A fast-forward of main
+   does not switch the target; ancestry and the exact CI evidence are
+   rechecked before activation.
 2. Builds `tor-web` and `tor-migrate` on GitHub's runner, not on the
    961-MiB VPS, and transfers checksum-verified binaries through verified
    SSH host keys to `tor-deploy`'s inbox. The two checksum files,

@@ -20,6 +20,8 @@ mod a02_commit_failure;
 mod b04_cases;
 #[path = "auth_postgres/b06_cases.rs"]
 mod b06_cases;
+#[path = "auth_postgres/book_creation_permission.rs"]
+mod book_creation_permission;
 #[path = "auth_postgres/c06_cases.rs"]
 mod c06_cases;
 #[path = "auth_postgres/c11_cases.rs"]
@@ -124,7 +126,7 @@ async fn registration_login_logout_origin_csrf_and_private_profile_impl() {
     assert!(page_body.contains("register-password-hint"));
     h_account_cases::invalid_registration(&app, csrf, &csrf_cookie).await;
 
-    let form = "email=tor_ci_account%40example.com&password=LongSecurePassword2026&next=%2Fme%2Flibrary&csrf_token=".to_owned() + csrf;
+    let form = "email=tor_ci_account%40example.com&password=LongSecurePassword2026&confirm_password=LongSecurePassword2026&next=%2Fme%2Flibrary&csrf_token=".to_owned() + csrf;
     assert_eq!(
         send(&app, request("POST", "/register", &form, "", ORIGIN))
             .await
@@ -174,6 +176,7 @@ async fn registration_login_logout_origin_csrf_and_private_profile_impl() {
     assert!(!private_html.contains("Приватность"));
     assert!(!private_html.contains("Анализ ваших переходов"));
     assert!(!private_html.contains("/me/behavior"));
+    book_creation_permission::grant_and_verify(&app, &lookup, &session, &private_html).await;
     h_account_cases::assert_session_navigation(&app, &session).await;
     // B-01/B-02: the first genuine author journey persists a private book.
     let new_page = send(&app, request("GET", "/me/books/new", "", &session, ORIGIN)).await;
@@ -477,13 +480,7 @@ async fn registration_login_logout_origin_csrf_and_private_profile_impl() {
         "book_id={book_id}; combined={found}; name_only={name_only}; genre_only={genre_only}"
     );
     assert!(found.contains("Alice Voyager"));
-    let gallery = send(
-        &app,
-        request("GET", "/catalog?genre=fantasy", "", "", ORIGIN),
-    )
-    .await;
-    assert_eq!(gallery.status(), StatusCode::OK);
-    assert!(body_of(gallery).await.contains("Alice Voyager"));
+    h_author_index_cases::published_catalog_card(&app, book_id).await;
     let public_chapter_id = public_html
         .split("href=\"/reader/")
         .nth(1)
@@ -964,6 +961,7 @@ async fn registration_login_logout_origin_csrf_and_private_profile_impl() {
 
     h_author_index_cases::creation_related_selection(&app, &session, &second_session, book_id)
         .await;
+    h_author_index_cases::owner_index_pagination(&app, &session, book_id).await;
     let logout_csrf = csrf_token(&private_html);
     let combined_cookies = format!("{session}; {new_csrf_cookie}");
     let logout = format!("csrf_token={logout_csrf}");

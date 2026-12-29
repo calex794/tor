@@ -15,12 +15,21 @@ use tor_books::services::{
 use tor_contracts::guest_reading::GuestReadingPolicy;
 
 /// Authenticated registration form with a feature-scoped script policy.
-pub(super) async fn new_page(State(state): State<AuthState>, headers: HeaderMap) -> Response {
+pub(super) async fn new_page(
+    State(state): State<AuthState>,
+    headers: HeaderMap,
+    guest: Option<axum::Extension<crate::guest_reading_pilot::GuestReadingPilot>>,
+) -> Response {
     let actor = match session_user(&state, &headers).await {
         Ok(Some(actor)) => actor,
         Ok(None) => return private_response(Redirect::to("/login?next=/me/books/new"), &[]),
         Err(status) => return deny(status),
     };
+    match state.accounts.book_creation_allowed(actor).await {
+        Ok(true) => {}
+        Ok(false) => return deny(StatusCode::FORBIDDEN),
+        Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
+    }
     let pool = state.accounts.pool().clone();
     let mut teams: Vec<(i64, String)> = match PgTranslationTeams::new(pool.clone())
         .list_owned(actor)
@@ -71,8 +80,25 @@ pub(super) async fn new_page(State(state): State<AuthState>, headers: HeaderMap)
         &cookies,
         price.price_minor,
         volume,
-        (template.as_ref(), opening),
+        (
+            template.as_ref(),
+            opening,
+            state.free_content.is_some() && guest.is_some_and(|scope| scope.0.allows_creation()),
+        ),
     )
+}
+
+pub(super) fn creation_response(created: Result<i64, AuthorError>) -> Response {
+    match created {
+        Ok(id) => private_response(Redirect::to(&format!("/me/books/{id}")), &[]),
+        Err(AuthorError::Invalid) => deny(StatusCode::BAD_REQUEST),
+        Err(AuthorError::Forbidden) => deny(StatusCode::FORBIDDEN),
+        Err(AuthorError::Missing) => deny(StatusCode::NOT_FOUND),
+        Err(AuthorError::Conflict) => {
+            private_response((StatusCode::CONFLICT, author_pages::create_conflict()), &[])
+        }
+        Err(AuthorError::Unavailable) => deny(StatusCode::SERVICE_UNAVAILABLE),
+    }
 }
 
 pub(super) fn request(
@@ -142,13 +168,6 @@ pub(super) async fn submit(
         form.batch_discount_override_percent.as_deref(),
     )?;
     let opening = super::author_opening_settings::creation_selection(form)?;
-    if template.is_none()
-        && volume.is_none()
-        && opening == PaidOpeningWrite::Off
-        && book.creation_settings.guest_reading == GuestReadingPolicy::default()
-    {
-        return state.authoring.create_owned_book(actor, book).await;
-    }
     let token = state
         .cookies
         .session_token(headers)
@@ -267,8 +286,9 @@ fn creation_settings(form: &NewBookForm) -> Result<CreationSettings, AuthorError
         schedule,
         guest_reading,
         related_book_ids: parse_related_book_ids(form.related_book_ids.as_deref().unwrap_or(""))?,
-        chapter_price_override_minor: tor_books::services::chapter_price_defaults::parse_override(
-            form.chapter_price_override_minor.as_deref().unwrap_or(""),
+        chapter_price_override_minor: crate::pc_amount::optional_override(
+            form.chapter_price_override_minor.as_deref(),
+            form.chapter_price_override_pc.as_deref(),
         )?,
         project: ProjectDetails::parse(
             form.project_vk_url.as_deref().unwrap_or(""),
