@@ -87,10 +87,11 @@ pub(super) async fn book_detail(
                     Ok(html) => html,
                     Err(status) => return book_error(&state, status).await,
                 };
-            let html = match book_related_public::attach(catalog, book.id, count, html).await {
-                Ok(html) => html,
-                Err(status) => return book_error(&state, status).await,
-            };
+            let (html, related_ids) =
+                match book_related_public::attach(catalog, book.id, count, html).await {
+                    Ok(result) => result,
+                    Err(status) => return book_error(&state, status).await,
+                };
             let html = super::book_detail_collections::attach(
                 &state,
                 id,
@@ -105,6 +106,7 @@ pub(super) async fn book_detail(
                 id,
                 presentation.creator_user_id.is_some(),
                 html,
+                &related_ids,
                 editorial_http::display::issuer(&observation),
             )
             .await;

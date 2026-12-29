@@ -1,4 +1,4 @@
-//! S020: NEwBOO-style reciprocal related-book management.
+//! S020: directed promotional related-book management.
 //! Search is full main-title equality only; no private candidate information.
 use super::{book_titles::settings_header, deny, session_user, AuthState};
 use crate::{auth_cookies::private_response, pages};
@@ -95,7 +95,7 @@ fn render(
     let header = settings_header(id, "Связанные книги", &book.title);
     let content = format!(
         r#"{header}<div class="author-editor__panel">
-         <p>Связи двусторонние. Добавлять можно только существующие публичные книги.
+         <p>Связи односторонние: выбранные книги рекомендуются только на странице этой книги. Добавлять можно только существующие публичные книги.
          Скрытые и заблокированные книги никогда не появляются среди кандидатов.</p>
          <h2>Связи</h2><ul>{current}</ul>
          <form method="post" class="auth-form"
