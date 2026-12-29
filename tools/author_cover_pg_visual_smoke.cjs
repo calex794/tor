@@ -633,6 +633,7 @@ async function readyCover(page, bookId, viewport, scheme) {
         assert(approved && approved.status() === 200,
           'Test-approved Book must become visible without changing author release');
 
+        await require('./owner_navigation.cjs')(page, base, bookId, scheme);
         let response = await page.goto(base + '/me/books/' + bookId + '/settings/covers');
         assert(response && response.status() === 200,
           viewport + '/' + scheme + ': real owner cover page unavailable');
