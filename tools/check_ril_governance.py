@@ -2352,6 +2352,41 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
             errors.append(f"{label}: collection private read lacks live session-bound owner gate")
         else:
             evidence += "\n" + reader
+    # TEAM-02B: public storefront with a verified member-only preview.
+    # Prove the exact optional-session and SQL authorization chain.
+    team_storefront = (
+        entry["source"] == "crates/web/src/auth/teams.rs"
+        and admin_key == ("GET", "/teams/{slug}", "canonical::show")
+    )
+    team_storefront_guarded = False
+    if team_storefront:
+        reader = functions.get("viewer", "")
+        repo = _strip_comments(_production(
+            (root / "crates/books/src/repositories/translation_teams/slugs.rs")
+            .read_text(encoding="utf-8")))
+        team_storefront_guarded = bool(
+            policy == "scoped"
+            and "viewer(&s, &headers).await" in body
+            and "let actor = match viewer" in body
+            and ".session_token(headers)" in reader
+            and "active_session_user(&session_token_digest(&token))" in reader
+            and ".resolve_visible_slug(actor, &slug)" in body
+            and "Err(error) => return team_error(error)" in body
+            and "if slug != address.canonical_slug" in body
+            and "if address.published" in body
+            and ".public_storefront(" in body
+            and "viewer.id=$1 AND viewer.account_state='active'" in repo
+            and "t.owner_user_id=viewer.id OR EXISTS" in repo
+            and "m.team_id=t.id AND m.user_id=viewer.id" in repo
+            and "FROM address WHERE published OR can_manage" in repo
+            and ".bind(actor)" in repo
+            and ".bind(slug)" in repo
+            and "result.ok_or(TeamError::Missing)" in repo
+        )
+        if not team_storefront_guarded:
+            errors.append(f"{label}: Team address lacks reviewed public/member gate")
+        else:
+            evidence += "\n" + reader
     if policy in PROTECTED:
         if not (re.search(r"\b(?:session_user|session_actor|active_session_user)\s*\(", evidence)
                 or (audited_s049 and "session_digest(&s, &headers)" in evidence
@@ -2399,6 +2434,7 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
             or 'Redirect::to("/login")' in evidence
             or fixed_book_create_return
             or collection_detail_guarded
+            or team_storefront_guarded
             or admin_entry_proof  # exact reviewed 404 for guest/nonadmin
         ):
             errors.append(f"{label}: session failure does not explicitly deny/redirect")
@@ -2729,6 +2765,8 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
                     ".bind(digest.as_slice())",
                 ))
             )
+        elif team_storefront:
+            scoped = team_storefront_guarded
         elif entry["source"] == "crates/web/src/auth/teams.rs":
             # A-04: the verified session actor is bound to one Team service.
             # Check the reviewed service source as well as each HTTP caller:
