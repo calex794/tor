@@ -139,6 +139,14 @@ async function submit(page, button) {
         await page.setViewportSize({width, height: 900});
         for (const scheme of ['light', 'dark']) {
           await page.emulateMedia({colorScheme: scheme});
+          // Each initial-layout observation starts on a newly loaded GET page.
+          // Previous keyboard disclosure tests leave focus on sticky summaries;
+          // reusing that document after a resize confounds initial geometry
+          // with Chromium's legitimate restoration of focus/scroll position.
+          // The authorized session and PostgreSQL fixture are unchanged.
+          await privateResponse(await page.goto(base + route));
+          assert.ok(await page.evaluate(() => Math.abs(window.scrollY) <= 1),
+            name + '/' + width + '/' + scheme + ': initial document not at top');
           await assertShellGeometry(page, name + '/' + width + '/' + scheme, '.admin-shell__layout');
           await require('./ui_shell_audit.cjs').measureRegisteredScreen(page, 'GET ' + new URL(page.url()).pathname);
           const toggle = page.locator('#admin-workspace-nav-toggle');

@@ -51,7 +51,14 @@ async function measureTarget(page, target, write) {
   if (!viewport || viewport.width !== target.width) return;
   const spec = contract().get(target.screen);
   if (!spec) throw Error('No shell contract: '+target.screen);
-  const measure = width => page.evaluate(({spec,screen,width}) => {
+  const measure = (width, resetScroll = false) => page.evaluate(({spec,screen,width,resetScroll}) => {
+    if (resetScroll) {
+      // Flush the resize layout before the single scroll reset, then measure
+      // in the same browser task. Do not await animation frames: registered
+      // fixtures include background tabs and JavaScript-disabled documents.
+      document.documentElement.getBoundingClientRect();
+      window.scrollTo({top:0,left:0,behavior:'instant'});
+    }
     const rect = node => {
       if (!node || !node.getClientRects().length) return null;
       const {x, width, height} = node.getBoundingClientRect();
@@ -195,7 +202,7 @@ async function measureTarget(page, target, write) {
       scrollWidth: document.documentElement.scrollWidth,
       clientWidth: document.documentElement.clientWidth
     };
-  }, {spec, screen: target.screen, width});
+  }, {spec, screen: target.screen, width, resetScroll});
   const data=await measure(target.width);
   // Resize the same rendered document. No navigation or form resubmission.
   if (target.width===1440 && breakpointFamily(spec.family)) {
@@ -205,12 +212,14 @@ async function measureTarget(page, target, write) {
     try {
       for (const width of breakpointWidths) {
         await page.setViewportSize({width,height:original.height});
-        await page.evaluate(()=>window.scrollTo({top:0,left:0,behavior:'instant'}));
-        data.breakpoints.push(await measure(width));
+        data.breakpoints.push(await measure(width, true));
       }
     } finally {
       await page.setViewportSize(original);
-      await page.evaluate(({x,y})=>window.scrollTo({left:x,top:y,behavior:'instant'}),scroll);
+      await page.evaluate(({x,y}) => {
+        document.documentElement.getBoundingClientRect();
+        window.scrollTo({left:x,top:y,behavior:'instant'});
+      }, scroll);
     }
   }
   const issues=checkReceipt(target.screen,target.width,data);
