@@ -158,7 +158,15 @@ async fn s026_team_media_upload_and_verified_delivery() {
         StatusCode::FORBIDDEN
     );
     assert_eq!(
-        upload(&app, &path, &cookies, &csrf, "https://invalid.example", &source).await,
+        upload(
+            &app,
+            &path,
+            &cookies,
+            &csrf,
+            "https://invalid.example",
+            &source
+        )
+        .await,
         StatusCode::FORBIDDEN
     );
     assert_eq!(
@@ -227,7 +235,12 @@ async fn s026_team_media_upload_and_verified_delivery() {
         StatusCode::OK
     );
     objects.fail.store(false, Ordering::SeqCst);
-    objects.objects.lock().unwrap().get_mut(&candidate.storage_key).unwrap()[0] ^= 1;
+    objects
+        .objects
+        .lock()
+        .unwrap()
+        .get_mut(&candidate.storage_key)
+        .unwrap()[0] ^= 1;
     assert_eq!(
         send(&app, "GET", &public, "", "").await.status(),
         StatusCode::SERVICE_UNAVAILABLE

@@ -3539,6 +3539,20 @@
     },
     {
       "method": "POST",
+      "template": "/me/books/{id}/settings/team",
+      "source": "crates/web/src/auth/teams.rs",
+      "handler": "assignment::save",
+      "policy": "scoped"
+    },
+    {
+      "method": "GET",
+      "template": "/teams/{slug}",
+      "source": "crates/web/src/auth/teams.rs",
+      "handler": "canonical::show",
+      "policy": "scoped"
+    },
+    {
+      "method": "POST",
       "template": "/me/teams/{id}/media/{kind}",
       "source": "crates/web/src/author_cover_http.rs",
       "handler": "team_media::upload",

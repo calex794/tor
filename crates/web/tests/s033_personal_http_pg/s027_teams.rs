@@ -1,9 +1,18 @@
 //! S027 Team invite HTTP + isolated PostgreSQL acceptance; never production.
+use super::book_creation_fixture;
 use super::{body, cookie, csrf_from_page, send, signup, ORIGIN};
 use axum::http::{header, StatusCode};
 use std::time::{SystemTime, UNIX_EPOCH};
-use tor_accounts::{repositories::PgAccounts, services::security::session_token_digest};
-use tor_books::repositories::{translation_team_invites::PgTeamInvites, PgCatalog};
+use tor_accounts::{
+    repositories::PgAccounts,
+    services::security::{generate_session_token, session_token_digest},
+};
+use tor_books::repositories::{
+    translation_team_invites::PgTeamInvites,
+    translation_team_publication::PgTeamPublication,
+    translation_teams::{PgTranslationTeams, TeamError},
+    PgCatalog,
+};
 use tor_reading::repositories::PgReader;
 
 fn token_from_html(html: &str) -> String {
@@ -170,5 +179,214 @@ async fn s027_recipient_only_invites_idempotence_and_no_book_permissions() {
             .status(),
         StatusCode::CONFLICT,
         "a member cannot be invited again"
+    );
+}
+
+#[tokio::test]
+#[ignore = "requires disposable migrated PostgreSQL tor_ci"]
+async fn s027_applications_owner_review_and_invitation_race() {
+    let url = std::env::var("TEST_DATABASE_URL").expect("isolated test PG");
+    assert!(url.ends_with("/tor_ci"), "never write to retained PG");
+    let catalog = PgCatalog::connect(&url).await.unwrap();
+    let pool = catalog.pool();
+    let accounts = PgAccounts::from_pool(pool.clone());
+    let app = tor_web::router_with_postgres_reading_auth(
+        catalog,
+        PgReader::new(pool.clone()),
+        accounts.clone(),
+        false,
+        ORIGIN.to_owned(),
+    );
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let applicant_email = format!("s027-apply-{stamp}@example.invalid");
+    let owner = signup(&app, &format!("s027-review-{stamp}@example.invalid")).await;
+    let applicant = signup(&app, &applicant_email).await;
+    let other = signup(&app, &format!("s027-outsider-{stamp}@example.invalid")).await;
+    let digest = |session: &str| session_token_digest(session.split_once('=').unwrap().1);
+    let od = digest(&owner);
+    let ad = digest(&applicant);
+    let xd = digest(&other);
+    let owner_id = accounts.active_session_user(&od).await.unwrap().unwrap();
+    let applicant_id = accounts.active_session_user(&ad).await.unwrap().unwrap();
+    let other_id = accounts.active_session_user(&xd).await.unwrap().unwrap();
+
+    let teams = PgTranslationTeams::new(pool.clone());
+    let repo = PgTeamInvites::new(pool.clone());
+    let publication = PgTeamPublication::new(pool.clone());
+    let team = teams
+        .create(owner_id, &format!("Applications {stamp}"), "")
+        .await
+        .unwrap()
+        .id;
+    assert_eq!(
+        repo.apply(applicant_id, &ad, team).await,
+        Err(TeamError::Missing)
+    );
+    assert_eq!(
+        repo.set_applications_enabled(other_id, &xd, team, true)
+            .await,
+        Err(TeamError::Missing)
+    );
+    repo.set_applications_enabled(owner_id, &od, team, true)
+        .await
+        .unwrap();
+    assert_eq!(
+        repo.apply(applicant_id, &ad, team).await,
+        Err(TeamError::Missing),
+        "opening recruitment cannot publish a private team"
+    );
+    publication
+        .set_team_public(owner_id, &od, team, true)
+        .await
+        .unwrap();
+    assert_eq!(
+        repo.apply(owner_id, &od, team).await,
+        Err(TeamError::Conflict)
+    );
+
+    let first = repo.apply(applicant_id, &ad, team).await.unwrap();
+    assert_eq!(repo.apply(applicant_id, &ad, team).await.unwrap(), first);
+    assert!(repo.joined(applicant_id).await.unwrap().is_empty());
+    assert_eq!(
+        repo.incoming_applications(owner_id, &od, team, None)
+            .await
+            .unwrap()[0]
+            .id,
+        first
+    );
+    assert_eq!(
+        repo.incoming_applications(other_id, &xd, team, None).await,
+        Err(TeamError::Missing)
+    );
+    assert_eq!(
+        repo.decide_application(other_id, &xd, team, first, true)
+            .await,
+        Err(TeamError::Missing)
+    );
+    assert_eq!(
+        repo.withdraw_application(other_id, &xd, team, first).await,
+        Err(TeamError::Missing)
+    );
+    repo.withdraw_application(applicant_id, &ad, team, first)
+        .await
+        .unwrap();
+    assert_eq!(
+        repo.decide_application(owner_id, &od, team, first, true)
+            .await,
+        Err(TeamError::Conflict)
+    );
+
+    let second = repo.apply(applicant_id, &ad, team).await.unwrap();
+    assert_ne!(first, second);
+    repo.set_applications_enabled(owner_id, &od, team, false)
+        .await
+        .unwrap();
+    repo.decide_application(owner_id, &od, team, second, false)
+        .await
+        .unwrap();
+    assert_eq!(
+        repo.apply(applicant_id, &ad, team).await,
+        Err(TeamError::Missing)
+    );
+    let history = repo
+        .outgoing_applications(applicant_id, &ad, None)
+        .await
+        .unwrap();
+    assert_eq!(history.len(), 2);
+    assert_eq!(history[0].status, "declined");
+    assert_eq!(history[1].status, "withdrawn");
+    assert!(repo
+        .outgoing_applications(other_id, &xd, None)
+        .await
+        .unwrap()
+        .is_empty());
+
+    repo.set_applications_enabled(owner_id, &od, team, true)
+        .await
+        .unwrap();
+    let third = repo.apply(applicant_id, &ad, team).await.unwrap();
+    let token = generate_session_token();
+    repo.invite(owner_id, team, &applicant_email, &token)
+        .await
+        .unwrap();
+    repo.decide_application(owner_id, &od, team, third, true)
+        .await
+        .unwrap();
+    repo.decide_application(owner_id, &od, team, third, true)
+        .await
+        .unwrap();
+    assert_eq!(
+        repo.decide(applicant_id, &token, true).await,
+        Err(TeamError::Conflict)
+    );
+    assert_eq!(
+        repo.detail(applicant_id, &token).await.unwrap().state,
+        "superseded"
+    );
+    let origin = book_creation_fixture::sql(
+        &url,
+        &format!(
+            "SELECT application_id,invite_digest IS NOT NULL FROM translation_team_members
+             WHERE team_id={team} AND user_id={applicant_id}"
+        ),
+    );
+    assert_eq!(origin, format!("{third}|f"));
+
+    let race_team = teams
+        .create(owner_id, &format!("Race applications {stamp}"), "")
+        .await
+        .unwrap()
+        .id;
+    publication
+        .set_team_public(owner_id, &od, race_team, true)
+        .await
+        .unwrap();
+    repo.set_applications_enabled(owner_id, &od, race_team, true)
+        .await
+        .unwrap();
+    let pending = repo.apply(applicant_id, &ad, race_team).await.unwrap();
+    let race_token = generate_session_token();
+    repo.invite(owner_id, race_team, &applicant_email, &race_token)
+        .await
+        .unwrap();
+    let (request, invitation) = tokio::join!(
+        repo.decide_application(owner_id, &od, race_team, pending, true),
+        repo.decide(applicant_id, &race_token, true),
+    );
+    assert!(
+        (request == Ok(()) && invitation == Err(TeamError::Conflict))
+            || (request == Err(TeamError::Conflict) && invitation == Ok(race_team)),
+        "only one admission wins: {request:?}, {invitation:?}"
+    );
+    let count = book_creation_fixture::sql(
+        &url,
+        &format!(
+            "SELECT count(*) FROM translation_team_members
+             WHERE team_id={race_team} AND user_id={applicant_id}"
+        ),
+    );
+    assert_eq!(count, "1");
+    let pending_count = book_creation_fixture::sql(
+        &url,
+        &format!(
+            "SELECT count(*) FROM translation_team_applications
+             WHERE team_id={race_team} AND applicant_user_id={applicant_id} AND status='pending'"
+        ),
+    );
+    assert_eq!(pending_count, "0");
+    assert_eq!(repo.joined(applicant_id).await.unwrap().len(), 2);
+    let book_permissions = book_creation_fixture::sql(
+        &url,
+        &format!("SELECT count(*) FROM book_members WHERE user_id={applicant_id} AND is_active"),
+    );
+    assert_eq!(book_permissions, "0");
+    accounts.revoke_session(&od).await.unwrap();
+    assert_eq!(
+        repo.set_applications_enabled(owner_id, &od, team, false)
+            .await,
+        Err(TeamError::Missing)
     );
 }

@@ -4,6 +4,9 @@ use super::translation_teams::TeamError;
 use sha2::{Digest, Sha256};
 use sqlx::{PgPool, Row};
 
+mod applications;
+pub use applications::TeamApplication;
+
 #[derive(Clone)]
 pub struct PgTeamInvites {
     pool: PgPool,
@@ -203,7 +206,7 @@ impl PgTeamInvites {
         Ok(name)
     }
 
-    /// Concurrent accept/decline serialize on the exact invite row.
+    /// Team lock precedes the invitation lock, matching application decisions.
     /// Repeated acceptance by the original recipient is idempotent.
     pub async fn decide(&self, actor: i64, token: &str, accept: bool) -> Result<i64, TeamError> {
         if actor <= 0 {
@@ -211,6 +214,21 @@ impl PgTeamInvites {
         }
         let hash = digest(token)?;
         let mut tx = self.pool.begin().await.map_err(db_error)?;
+        // Serialize invitation acceptance, application approval and roster
+        // changes on the same Team before reading the mutable invite state.
+        let locked_team: Option<i64> = sqlx::query_scalar(
+            "SELECT t.id FROM translation_team_invites i
+             JOIN translation_teams t ON t.id=i.team_id
+             WHERE i.token_digest=$1 AND i.invitee_user_id=$2 FOR UPDATE OF t",
+        )
+        .bind(&hash)
+        .bind(actor)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db_error)?;
+        if locked_team.is_none() {
+            return Err(TeamError::Missing);
+        }
         let row = sqlx::query(
             "SELECT i.team_id,i.status,i.expires_at>now() AS live,
                     t.owner_user_id
@@ -246,6 +264,16 @@ impl PgTeamInvites {
             .bind(team_id)
             .bind(actor)
             .bind(&hash)
+            .execute(&mut *tx)
+            .await
+            .map_err(db_error)?;
+            sqlx::query(
+                "UPDATE translation_team_applications
+                 SET status='superseded',decided_at=now()
+                 WHERE team_id=$1 AND applicant_user_id=$2 AND status='pending'",
+            )
+            .bind(team_id)
+            .bind(actor)
             .execute(&mut *tx)
             .await
             .map_err(db_error)?;
