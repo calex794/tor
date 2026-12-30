@@ -312,7 +312,8 @@ async fn save_book(
     };
     if form.access_save == Some(true) {
         let admitted = state.free_content.is_some() && pilot.is_some_and(|p| p.0.allows(id));
-        let input = match form.access_preferences(state.age_editor_enabled, admitted, price, volume) {
+        let input = match form.access_preferences(state.age_editor_enabled, admitted, price, volume)
+        {
             Ok(input) => input,
             Err(err) => return error(err),
         };

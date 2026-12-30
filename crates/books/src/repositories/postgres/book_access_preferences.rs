@@ -72,7 +72,9 @@ impl PgAuthoring {
         .await
         .map_err(|_| AuthorError::Unavailable)?;
         if current.1 != input.price.0
-            || input.discount.is_some_and(|(revision, _)| revision != current.3)
+            || input
+                .discount
+                .is_some_and(|(revision, _)| revision != current.3)
         {
             return Err(AuthorError::Conflict);
         }

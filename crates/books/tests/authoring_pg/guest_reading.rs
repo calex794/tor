@@ -457,7 +457,11 @@ async fn access_preferences_commit_all_or_roll_back() {
         Err(AuthorError::Forbidden)
     );
     let restricted = BookAccessPreferences {
-        guest: Some((0, GuestReadingPolicy::from_db("login_preview", 17, 30).unwrap(), false)),
+        guest: Some((
+            0,
+            GuestReadingPolicy::from_db("login_preview", 17, 30).unwrap(),
+            false,
+        )),
         ..input
     };
     assert_eq!(
@@ -494,7 +498,10 @@ async fn access_preferences_commit_all_or_roll_back() {
     .fetch_one(&pool)
     .await
     .unwrap();
-    assert_eq!(after, ("adult".into(), 17, 30, Some(175), Some(15), 1, 1, 1));
+    assert_eq!(
+        after,
+        ("adult".into(), 17, 30, Some(175), Some(15), 1, 1, 1)
+    );
     let unchanged = BookAccessPreferences {
         age: Some(("adult", "adult", false)),
         guest: Some((1, policy, false)),
