@@ -32,6 +32,8 @@ struct ScheduleForm {
     preview_dates: Option<String>,
     queue_chapter_no: Option<i32>,
     queue_target_moscow: Option<String>,
+    adopt_legacy_count: Option<i64>,
+    adopt_legacy_confirm: Option<String>,
     csrf_token: Option<String>,
 }
 
@@ -164,6 +166,29 @@ pub(super) fn queue_shift_fields(id: i64, preview: &QueuePreview, csrf: &str) ->
     )
 }
 
+pub(super) fn legacy_transition_fields(id: i64, preview: &QueuePreview, csrf: &str) -> String {
+    let count = preview.legacy_schedules;
+    if count == 0 {
+        return String::new();
+    }
+    if preview.schedule.enabled {
+        return "<p>Для перехода на единое расписание сначала выключите автоматический выпуск.</p>".to_owned();
+    }
+    let csrf = pages::escape_html(csrf);
+    let revision = preview.schedule.schedule_revision;
+    format!(
+        r#"<form class="author-editor__form" method="post" action="/me/books/{id}/settings/delayed-publication">
+<fieldset class="author-editor__panel"><legend>Переход на единое расписание</legend>
+<p>Будут отменены старые индивидуальные сроки ({count}). Главы останутся закрытыми; тексты и редакции не изменятся. После включения автоматического выпуска даты будут рассчитаны по общей очереди. Если старый выпуск уже выполняется, переход будет отклонён.</p>
+<label class="author-editor__check"><input type="checkbox" name="adopt_legacy_confirm" value="1" required> Подтверждаю отмену индивидуальных сроков без публикации глав</label></fieldset>
+<input type="hidden" name="adopt_legacy_count" value="{count}">
+<input type="hidden" name="expected_revision" value="{revision}">
+<input type="hidden" name="return_to_properties" value="1">
+<input type="hidden" name="csrf_token" value="{csrf}">
+<div class="author-editor__actions"><button class="ui-button" type="submit">Перевести в общую очередь</button></div></form>"#
+    )
+}
+
 pub(super) fn queue_summary(id: i64, preview: &QueuePreview) -> String {
     let count = preview.waiting;
     let mut html = format!(
@@ -190,7 +215,7 @@ pub(super) fn queue_summary(id: i64, preview: &QueuePreview) -> String {
     }
     if preview.legacy_schedules > 0 {
         html.push_str(&format!(
-            r#"<p>Старые индивидуальные сроки: {}. <a href="/me/books/{id}/settings/chapter-order#bulk-schedule-change">Проверить</a></p>"#,
+            r#"<p>Старые индивидуальные сроки: {}. До перехода на общую очередь эти сроки продолжают действовать.</p>"#,
             preview.legacy_schedules
         ));
     }
@@ -301,6 +326,45 @@ async fn save(
         Some("1") => true,
         _ => return deny(StatusCode::BAD_REQUEST),
     };
+    if form.adopt_legacy_count.is_some() || form.adopt_legacy_confirm.is_some() {
+        if form.enabled.is_some()
+            || form.interval_days.is_some()
+            || form.publication_times.is_some()
+            || form.template_revision.is_some()
+            || form.preview_mode.is_some()
+            || form.preview_count.is_some()
+            || form.preview_dates.is_some()
+            || form.queue_chapter_no.is_some()
+            || form.queue_target_moscow.is_some()
+            || form.adopt_legacy_confirm.as_deref() != Some("1")
+            || !embedded
+        {
+            return deny(StatusCode::BAD_REQUEST);
+        }
+        let Some(count) = form.adopt_legacy_count else {
+            return deny(StatusCode::BAD_REQUEST);
+        };
+        let Some(token) = state.cookies.session_token(&headers) else {
+            return deny(StatusCode::UNAUTHORIZED);
+        };
+        return match state
+            .authoring
+            .adopt_legacy_delayed_schedules(
+                actor,
+                &session_token_digest(&token),
+                id,
+                form.expected_revision,
+                count,
+            )
+            .await
+        {
+            Ok(()) => private_response(
+                Redirect::to(&format!("/me/books/{id}/settings#bp-release")),
+                &[],
+            ),
+            Err(err) => error(err),
+        };
+    }
     if form.queue_chapter_no.is_some() || form.queue_target_moscow.is_some() {
         if form.enabled.is_some()
             || form.interval_days.is_some()

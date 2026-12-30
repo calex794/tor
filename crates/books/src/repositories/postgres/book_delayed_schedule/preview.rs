@@ -153,7 +153,8 @@ impl PgAuthoring {
                                 OR c.reader_released_at<=statement_timestamp()))
              )
              SELECT count(*) FILTER (WHERE visibility='draft'),
-                    count(*) FILTER (WHERE legacy),
+                    (SELECT count(*) FROM chapter_scheduled_releases
+                     WHERE book_id=$1 AND status IN ('pending','claimed')),
                     COALESCE(bool_or(visibility<>'draft' OR admin_hold OR future_gate OR legacy),false)
                     OR EXISTS (
                         SELECT 1 FROM book_delayed_publication_settings s

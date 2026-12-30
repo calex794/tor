@@ -179,6 +179,14 @@ fn s058_publication_panel_preserves_schedule_and_shows_only_calculated_dates() {
     preview.schedule.enabled = true;
     preview.blocked = true;
     preview.legacy_schedules = 2;
+    assert!(!delayed_publication::legacy_transition_fields(42, &preview, "csrf").contains("<form"));
+    preview.schedule.enabled = false;
+    let transition = delayed_publication::legacy_transition_fields(42, &preview, "a&b");
+    assert!(transition.contains("Перевести в общую очередь"));
+    assert!(transition.contains(r#"name="adopt_legacy_count" value="2""#));
+    assert!(transition.contains(r#"name="adopt_legacy_confirm" value="1""#));
+    assert!(transition.contains("a&amp;b"));
+    preview.schedule.enabled = true;
     let blocked = delayed_publication::queue_summary(42, &preview);
     assert!(!blocked.contains("01.01.2027"));
     assert!(blocked.contains("Старые индивидуальные сроки: 2"));

@@ -695,5 +695,91 @@ async fn s058_queue_preview_tracks_duplicate_slots_and_private_reserve() {
     let paused = author.book_queue_preview(owner, book).await.unwrap();
     assert_eq!(paused.waiting, 3);
     assert!(paused.next_moscow.is_none() && paused.last_moscow.is_none());
+    // Existing individual deadlines remain valid until explicit adoption.
+    sqlx::query("UPDATE chapters SET admin_hold=FALSE WHERE book_id=$1 AND chapter_no=2")
+        .bind(book)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let (chapter, version, revision): (i64, i64, i64) = sqlx::query_as(
+        "SELECT c.id,d.version_id,c.edit_revision FROM chapters c
+         JOIN chapter_working_drafts d ON d.chapter_id=c.id
+         WHERE c.book_id=$1 AND c.chapter_no=2",
+    )
+    .bind(book)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let utc: String = sqlx::query_scalar(
+        "SELECT to_char((now()+interval '1 hour') AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI')",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    author
+        .schedule_pending_free_chapter(owner, book, chapter, revision, version, &utc)
+        .await
+        .unwrap();
+    let old = author.book_queue_preview(owner, book).await.unwrap();
+    assert_eq!(old.legacy_schedules, 1);
+    let rev = old.schedule.schedule_revision;
+    assert_eq!(
+        author
+            .adopt_legacy_delayed_schedules(reviewer, &digest, book, rev, 1)
+            .await,
+        Err(AuthorError::Forbidden)
+    );
+    assert_eq!(
+        author
+            .adopt_legacy_delayed_schedules(owner, &digest, book, rev, 2)
+            .await,
+        Err(AuthorError::Conflict)
+    );
+    sqlx::query(
+        "UPDATE chapter_scheduled_releases SET status='claimed',claim_generation=claim_generation+1,
+         lease_until=now()+interval '5 minutes' WHERE chapter_id=$1",
+    )
+    .bind(chapter)
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        author
+            .adopt_legacy_delayed_schedules(owner, &digest, book, rev, 1)
+            .await,
+        Err(AuthorError::Conflict)
+    );
+    sqlx::query(
+        "UPDATE chapter_scheduled_releases SET status='pending',lease_until=NULL WHERE chapter_id=$1",
+    )
+    .bind(chapter)
+    .execute(&pool)
+    .await
+    .unwrap();
+    author
+        .adopt_legacy_delayed_schedules(owner, &digest, book, rev, 1)
+        .await
+        .unwrap();
+    let status: (String, String, i64) = sqlx::query_as(
+        "SELECT c.visibility,s.status,d.version_id FROM chapters c
+         JOIN chapter_working_drafts d ON d.chapter_id=c.id
+         JOIN chapter_scheduled_releases s ON s.chapter_id=c.id WHERE c.id=$1",
+    )
+    .bind(chapter)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(status, ("draft".into(), "cancelled".into(), version));
+    let after = author.book_queue_preview(owner, book).await.unwrap();
+    assert_eq!(after.legacy_schedules, 0);
+    assert_eq!(after.waiting, 3);
+    assert!(!after.schedule.enabled);
+    assert!(after.next_moscow.is_none());
+    assert_eq!(
+        author
+            .adopt_legacy_delayed_schedules(owner, &digest, book, rev, 1)
+            .await,
+        Err(AuthorError::Conflict)
+    );
     pool.close().await;
 }

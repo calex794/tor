@@ -541,6 +541,7 @@ pub(super) async fn index(
             }
             panel.push_str(&delayed_publication::queue_summary(id, &preview));
             if owner {
+                panel.push_str(&delayed_publication::legacy_transition_fields(id, &preview, &csrf));
                 panel.push_str(&delayed_publication::queue_shift_fields(id, &preview, &csrf));
             }
             panel
