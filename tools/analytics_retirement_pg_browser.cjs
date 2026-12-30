@@ -1,5 +1,6 @@
 'use strict';
 // Real HTTP and Chromium against the database upgraded by the migration acceptance target.
+const { registerFixture } = require('./browser_auth_fixture.cjs');
 const {chromium} = require('playwright');
 const {execFileSync} = require('node:child_process');
 const {randomBytes} = require('node:crypto');
@@ -104,12 +105,7 @@ async function denied(page, status) {
       }
     });
     await denied(page,401);
-    await page.goto(base+'/register');
-    await page.getByLabel('Электронная почта').fill(email);
-    await page.getByLabel('Пароль (8–128 символов)').fill('RetirementBrowserPassword2026');
-    await page.getByLabel('Повторите пароль', { exact: true }).fill(await page.getByLabel('Пароль (8–128 символов)', { exact: true }).inputValue());
-    await page.getByRole('button',{name:'Создать учётную запись'}).click();
-    await page.waitForURL('**/me');
+    await registerFixture(page, base, email, 'RetirementBrowserPassword2026');
     user = Number(sql('SELECT id FROM users WHERE email_normalized='+quote(email)));
     assert.ok(Number.isSafeInteger(user) && user>0);
     await denied(page,403);

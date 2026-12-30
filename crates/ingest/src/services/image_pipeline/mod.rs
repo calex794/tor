@@ -8,10 +8,12 @@ mod transform;
 mod validate;
 
 mod orchestrator;
+mod team_media;
 pub use orchestrator::{
     process_cover, process_cover_with_recipe, ImageVariant, COVER_CARD, COVER_MAIN,
     LEGACY_RECIPE_VERSION, RECIPE_VERSION,
 };
+pub use team_media::{process_team_image, TeamImageKind, TEAM_IMAGE_RECIPE};
 
 /// Limits for an untrusted uploaded cover; independent of HTTP Content-Length.
 /// Validate an author's source without generating variants or writing to S3.

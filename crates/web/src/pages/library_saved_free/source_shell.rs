@@ -1,5 +1,6 @@
 //! Exact saved edition shell; physical transport does not change library rights.
 use super::{escape_html, SavedFreeChapter, SavedFreeTransport};
+use crate::pages::reader_shell::source_hint;
 use std::fmt::Write;
 
 pub(super) fn build(
@@ -37,17 +38,21 @@ pub(super) fn build(
             escape_html(origin)
         )
         .expect("cipher origin");
-        "<p role=\"status\">Загружаем сохранённую редакцию…</p><noscript>Для чтения этой редакции требуется JavaScript.</noscript>".to_owned()
+        source_hint(None)
     } else {
         if matches!(transport, SavedFreeTransport::CipherAssets) {
             attrs.push_str(" data-free-asset-source=\"1\"");
         }
         let (source, format_arg) = if pack_attr.is_empty() {
-            ("free-grant", "&amp;format=source")
+            ("free-grant", "&format=source")
         } else {
             ("free-source", "")
         };
-        format!("<p role=\"status\">Загружаем сохранённую редакцию…</p><noscript><a href=\"/api/v1/chapters/{}/{source}?mode=saved&amp;version_id={}{format_arg}\">Открыть текст без JavaScript</a></noscript>",chapter.chapter_id,chapter.version_id)
+        let url = format!(
+            "/api/v1/chapters/{}/{source}?mode=saved&version_id={}{format_arg}",
+            chapter.chapter_id, chapter.version_id
+        );
+        source_hint(Some(&url))
     };
     (attrs, body)
 }

@@ -1,4 +1,5 @@
 'use strict';
+const { registerFixture, loginFixture } = require('./browser_auth_fixture.cjs');
 const { captureManualReview } = require('./manual_visual_review.cjs');
 // FLOW-02 retirement: native navigation stays usable, historical reports stay labeled.
 // Current migration-193 HTML creates no visits or behavioral identities.
@@ -35,20 +36,11 @@ function ownPages(user) {
     JOIN rec_subjects s ON s.subject_id=v.subject_id WHERE s.user_id=${user}`);
 }
 async function register(page, email) {
-  await page.goto(base+'/register');
-  await page.getByLabel('Электронная почта').fill(email);
-  await page.getByLabel('Пароль (8–128 символов)').fill('FlowVisitsBrowserPassword2026');
-  await page.getByLabel('Повторите пароль', { exact: true }).fill(await page.getByLabel('Пароль (8–128 символов)', { exact: true }).inputValue());
-  await page.getByRole('button', {name:'Создать учётную запись'}).click();
-  await page.waitForURL('**/me');
+  await registerFixture(page, base, email, 'FlowVisitsBrowserPassword2026');
   return scalar(`SELECT id FROM users WHERE email_normalized='${email}'`);
 }
 async function login(page, email) {
-  await page.goto(base+'/login');
-  await page.getByLabel('Электронная почта').fill(email);
-  await page.getByLabel('Пароль').fill('FlowVisitsBrowserPassword2026');
-  await page.getByRole('button', {name:'Войти', exact:true}).click();
-  await page.waitForURL('**/me');
+  await loginFixture(page, base, email, 'FlowVisitsBrowserPassword2026');
 }
 async function privateResponse(response, status=200) {
   assert.equal(response.status(), status);

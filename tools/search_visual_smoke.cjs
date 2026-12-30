@@ -1,3 +1,4 @@
+const { registerFixture } = require('./browser_auth_fixture.cjs');
 const { manualVisualReviewEnabled } = require('./manual_visual_review.cjs');
 // F-03: real Chromium owner publication -> anonymous search -> PG revocation.
 // This script intentionally refuses to modify anything except disposable tor_ci.
@@ -406,12 +407,7 @@ async function discoveryToMeaningfulRead(browser, viewport, width, height, bookI
 
 async function draftBook(page, viewport) {
   const title = 'Книга поиска F03 ' + viewport;
-  await page.goto(base + '/register');
-  await page.getByLabel('Электронная почта').fill('f03.browser.' + viewport + '@example.test');
-  await page.getByLabel('Пароль (8–128 символов)').fill(randomBytes(24).toString('base64url'));
-  await page.getByLabel('Повторите пароль', { exact: true }).fill(await page.getByLabel('Пароль (8–128 символов)', { exact: true }).inputValue());
-  await page.getByRole('button', { name: 'Создать учётную запись' }).click();
-  await page.waitForURL('**/me');
+  await registerFixture(page, base, 'f03.browser.' + viewport + '@example.test', randomBytes(24).toString('base64url'));
   require('./book_creation_permission_ci.cjs').grantBookCreationForIsolatedCi('f03.browser.' + viewport + '@example.test');
 
   await page.goto(base + '/me/books/new');

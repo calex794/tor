@@ -1,4 +1,5 @@
 "use strict";
+const { registerFixture } = require('./browser_auth_fixture.cjs');
 const { captureManualReview } = require('./manual_visual_review.cjs');
 // Native administration, four live editorial slots, and shared observation integration.
 const {chromium}=require('playwright');
@@ -182,11 +183,8 @@ async function observedCard(page,card,campaign,before,response,events){
  try {
   browser=await chromium.launch({headless:true});
   const admin=await browser.newContext({javaScriptEnabled:false,viewport:{width:1440,height:900}});const page=await admin.newPage();
-  await page.goto(base+'/register');
   const email=`editorial-browser-${stamp}@example.invalid`;
-  await page.getByLabel('Электронная почта').fill(email);await page.getByLabel('Пароль (8–128 символов)').fill('EditorialBrowserPassword2026');
-    await page.getByLabel('Повторите пароль', { exact: true }).fill(await page.getByLabel('Пароль (8–128 символов)', { exact: true }).inputValue());
-  await page.getByRole('button',{name:'Создать учётную запись'}).click();await page.waitForURL('**/me');
+  await registerFixture(page, base, email, 'EditorialBrowserPassword2026');
   actor=id(`SELECT id FROM users WHERE email_normalized='${email}'`);
   await privateResponse(await page.goto(base+PAGE),403);
   sql(`INSERT INTO account_roles(user_id,role) VALUES(${actor},'administrator')`);

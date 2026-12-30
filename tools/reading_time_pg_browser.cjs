@@ -1,5 +1,6 @@
 'use strict';
 // Actual no-JS forms and real C commands; only the readonly clock/report copy is synthetic.
+const { registerFixture } = require('./browser_auth_fixture.cjs');
 const {chromium}=require('playwright');
 const assert=require('node:assert/strict');
 const {Fixture,sql,scoped,scalar,clock,owner,schema,base,writer,FALL,SPRING}=require('./reading_time_pg_fixture.cjs');
@@ -11,12 +12,7 @@ async function privateResponse(response,expected=200){
   assert.match(h['x-robots-tag'],/noindex/);assert.match(h['x-robots-tag'],/nofollow/);
 }
 async function register(page,email){
-  await page.goto(writer+'/register');
-  await page.getByLabel('Электронная почта').fill(email);
-  await page.getByLabel('Пароль (8–128 символов)').fill('ReadingTimeBrowserPassword2026');
-  await page.getByLabel('Повторите пароль', { exact: true }).fill('ReadingTimeBrowserPassword2026');
-  await page.getByRole('button',{name:'Создать учётную запись',exact:true}).click();
-  await page.waitForURL('**/me');
+  await registerFixture(page, writer, email, 'ReadingTimeBrowserPassword2026');
   return scalar("SELECT id FROM users WHERE email_normalized='"+email+"'");
 }
 async function complete(context,page,pair){

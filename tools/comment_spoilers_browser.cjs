@@ -1,3 +1,4 @@
+const { registerFixture } = require('./browser_auth_fixture.cjs');
 const { manualVisualReviewEnabled } = require('./manual_visual_review.cjs');
 // E-04/S013: real registration -> POST -> PostgreSQL -> reload -> keyboard reveal.
 // Runs after reader smoke's empty-discussion assertions, against its isolated tor_ci.
@@ -9,12 +10,7 @@ module.exports = async function checkSpoilers(browser, base, out) {
     const context = await browser.newContext({ viewport: { width, height: 900 } });
     try {
       const page = await context.newPage();
-      await page.goto(base + '/register');
-      await page.getByLabel('Электронная почта').fill(`spoiler.${name}@example.test`);
-      await page.getByLabel('Пароль (8–128 символов)').fill('SpoilerTestPassword2026');
-      await page.getByLabel('Повторите пароль', { exact: true }).fill('SpoilerTestPassword2026');
-      await page.getByRole('button', { name: 'Создать учётную запись' }).click();
-      await page.waitForURL('**/me');
+      await registerFixture(page, base, `spoiler.${name}@example.test`, 'SpoilerTestPassword2026');
       await page.goto(base + '/books/1/comments');
       const marker = 'SECRET-' + name;
       const body = `Вступление ||${marker} <img src=x onerror="window.spoilerXss=1"> @private_user @[user:42]|| конец ||ещё|| ||незакрытый`;
@@ -61,12 +57,7 @@ module.exports = async function checkSpoilers(browser, base, out) {
       const responder = await browser.newContext({ viewport: { width, height: 900 } });
       try {
         const replyPage = await responder.newPage();
-        await replyPage.goto(base + '/register');
-        await replyPage.getByLabel('Электронная почта').fill(`reply.${name}@example.test`);
-        await replyPage.getByLabel('Пароль (8–128 символов)').fill('ReplyTestPassword2026');
-        await replyPage.getByLabel('Повторите пароль', { exact: true }).fill('ReplyTestPassword2026');
-        await replyPage.getByRole('button', { name: 'Создать учётную запись' }).click();
-        await replyPage.waitForURL('**/me');
+        await registerFixture(replyPage, base, `reply.${name}@example.test`, 'ReplyTestPassword2026');
         await replyPage.goto(base + '/books/1/comments');
         const target = replyPage.locator('.comment-card').filter({ hasText: marker });
         const parentId = (await target.getAttribute('id')).replace('comment-', '');

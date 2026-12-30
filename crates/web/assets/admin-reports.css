@@ -419,3 +419,13 @@
 .book-stats-summary > p { min-width:0; margin:0; padding:var(--tor-panel-padding); border:1px solid var(--border-color); border-radius:var(--radius-md); background:var(--bg-surface); overflow-wrap:anywhere; line-height:1.55; }
 .book-stats-page .audience-hours-scroll { border:1px solid var(--border-color); border-radius:var(--radius-md); background:var(--bg-surface); }
 .flow-reading-report nav a[aria-current=page] { border-color:var(--primary-color); color:var(--primary-color); background:var(--bg-secondary); }
+
+/* Private registration cards: art is separate from the registration decision. */
+.registration-card-head { display:grid; grid-template-columns:96px minmax(0,1fr); align-items:start; gap:16px; }
+.registration-card-copy { min-width:0; overflow-wrap:anywhere; }
+.registration-card-copy h2 { margin:0 0 var(--tor-space-2); font-size:var(--tor-type-section); }
+.registration-cover { margin:0; min-width:0; }
+.moderation-workspace .admin-record .registration-cover img { width:100%; aspect-ratio:2/3; height:auto; object-fit:cover; background:var(--bg-secondary); }
+.registration-cover figcaption { margin-top:4px; font-size:12px; color:var(--text-secondary); text-align:center; }
+.registration-cover--empty { display:grid; place-items:center; aspect-ratio:2/3; padding:6px; border:1px dashed var(--border-color); border-radius:var(--radius-sm); background:var(--bg-secondary); text-align:center; color:var(--text-secondary); font-size:12px; }
+@media (max-width:480px) { .registration-card-head { grid-template-columns:72px minmax(0,1fr); gap:12px; } }

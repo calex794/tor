@@ -9,6 +9,7 @@ fn cover_status(latest_job: Option<&str>) -> &'static str {
         Some("moderation_approved") => "Обложка одобрена модератором.",
         Some("moderation_rejected") => "Модератор отклонил обложку. Загрузите другой файл.",
         Some("moderation_superseded") => "Ожидание решения по новой обложке.",
+        Some("moderation_withdrawn") => "Обложка снята модератором.",
         Some("moderation_legacy") => "Обложка опубликована до введения модерации.",
         Some("superseded") => "Обложка заменена более новой версией.",
         Some("dead") => "Ошибка обработки обложки. Загрузите другой файл.",
@@ -20,12 +21,12 @@ pub(crate) fn cover_form(
     book: &OwnedBook,
     csrf: &str,
     latest_job: Option<&str>,
-    current_public_cover: bool,
+    has_preview: bool,
 ) -> String {
     let title = escape_html(&book.title);
-    let image = if current_public_cover {
+    let image = if has_preview {
         format!(
-            r#"<img class="book-cover-picker__image" src="/covers/{}/main.webp" alt="Обложка книги «{title}»" loading="lazy" data-cover-picker-image>"#,
+            r#"<img class="book-cover-picker__image" src="/me/books/{}/cover/main.webp" alt="Обложка книги «{title}»" loading="lazy" data-cover-picker-image>"#,
             book.id
         )
     } else {
@@ -39,7 +40,7 @@ pub(crate) fn cover_form(
         .replace("<!--COVER_IMAGE-->", &image)
         .replace(
             "<!--PLACEHOLDER_HIDDEN-->",
-            if current_public_cover { "hidden" } else { "" },
+            if has_preview { "hidden" } else { "" },
         )
         .replace("<!--FILE_LABEL-->", "")
 }

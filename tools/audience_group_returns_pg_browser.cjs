@@ -1,6 +1,7 @@
 'use strict';
 // FLOW retirement: real reading does not extend enabled legacy group observations.
 // Historical fixtures separately verify grouping, public metadata and exact drill-down.
+const { registerFixture } = require('./browser_auth_fixture.cjs');
 const {chromium} = require('playwright');
 const {randomBytes} = require('node:crypto');
 const assert = require('node:assert/strict');
@@ -19,12 +20,7 @@ const {sql,scalar,csrf,privateResponse,chapter,progress,metric} =
 const legacy = require('./audience_retirement_fixtures.cjs')({sql,scalar,base});
 
 async function register(page, email) {
-  await page.goto(base+'/register');
-  await page.getByLabel('Электронная почта').fill(email);
-  await page.getByLabel('Пароль (8–128 символов)').fill('AudienceGroupReturnsPassword2026');
-  await page.getByLabel('Повторите пароль', { exact: true }).fill(await page.getByLabel('Пароль (8–128 символов)', { exact: true }).inputValue());
-  await page.getByRole('button',{name:'Создать учётную запись'}).click();
-  await page.waitForURL('**/me');
+  await registerFixture(page, base, email, 'AudienceGroupReturnsPassword2026');
   return scalar(`SELECT id FROM users WHERE email_normalized='${email}'`);
 }
 async function retiredConsent(page, enabled) {

@@ -1,5 +1,6 @@
 'use strict';
 // Real PostgreSQL, production server, native forms without JavaScript.
+const { registerFixture } = require('./browser_auth_fixture.cjs');
 const {chromium} = require('playwright');
 const {execFileSync} = require('node:child_process');
 const assert = require('node:assert/strict');
@@ -61,13 +62,8 @@ async function privateResponse(response, expected = 200) {
     const reach = base + '/odmen/audience/exposure?view=account-reach&days=7';
     await privateResponse(await page.goto(reach), 401);
     await privateResponse(await page.goto(base + '/odmen/audience/exposure?window=closed'), 401);
-    await page.goto(base + '/register');
     const email = 'flow-report-' + stamp + '@tor-ci.example';
-    await page.getByLabel('Электронная почта').fill(email);
-    await page.getByLabel('Пароль (8–128 символов)').fill('ReportBrowserPassword2026');
-    await page.getByLabel('Повторите пароль', { exact: true }).fill(await page.getByLabel('Пароль (8–128 символов)', { exact: true }).inputValue());
-    await page.getByRole('button', {name: 'Создать учётную запись', exact: true}).click();
-    await page.waitForURL('**/me');
+    await registerFixture(page, base, email, 'ReportBrowserPassword2026');
     actor = Number(sql("SELECT id FROM users WHERE email_normalized='" + email + "'"));
     await privateResponse(await page.goto(base + '/odmen/audience/exposure?window=closed'), 403);
     await privateResponse(await page.goto(reach), 403);

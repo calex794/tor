@@ -1,4 +1,5 @@
 'use strict';
+const { registerFixture, loginFixture } = require('./browser_auth_fixture.cjs');
 const { captureManualReview } = require('./manual_visual_review.cjs');
 // P2a: explicit hide/restore survives retirement of individual REC/FLOW collection.
 // This script exercises real HTML forms, A sessions, F storage and PostgreSQL.
@@ -57,20 +58,11 @@ async function privateResponse(response, status=200) {
   assert.match(headers['x-robots-tag'],/nofollow/);
 }
 async function register(page,email) {
-  await page.goto(base+'/register');
-  await page.getByLabel('Электронная почта').fill(email);
-  await page.getByLabel('Пароль (8–128 символов)').fill('PreferenceBrowserPassword2026');
-  await page.getByLabel('Повторите пароль', { exact: true }).fill(await page.getByLabel('Пароль (8–128 символов)', { exact: true }).inputValue());
-  await page.getByRole('button',{name:'Создать учётную запись'}).click();
-  await page.waitForURL('**/me');
+  await registerFixture(page, base, email, 'PreferenceBrowserPassword2026');
   return scalar(`SELECT id FROM users WHERE email_normalized='${email}'`);
 }
 async function login(page,email) {
-  await page.goto(base+'/login');
-  await page.getByLabel('Электронная почта').fill(email);
-  await page.getByLabel('Пароль',{exact:true}).fill('PreferenceBrowserPassword2026');
-  await page.getByRole('button',{name:'Войти',exact:true}).click();
-  await page.waitForURL('**/me');
+  await loginFixture(page, base, email, 'PreferenceBrowserPassword2026');
 }
 function card(page,book) {
   return page.locator('[data-rec-card]').filter({

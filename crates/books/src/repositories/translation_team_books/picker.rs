@@ -1,6 +1,8 @@
 //! TEAM-05A: private paged owner selection, and atomic compare-and-set batches.
 use super::{
-    assignment::{apply_owned_change, lock_owned_book, lock_teams, require_live, require_team_member},
+    assignment::{
+        apply_owned_change, lock_owned_book, lock_teams, require_live, require_team_member,
+    },
     db_error, PgTeamBooks, TeamAssignmentChange, TeamError,
 };
 use sqlx::{Postgres, Transaction};
@@ -41,7 +43,10 @@ fn validated_edits(edits: &[TeamBookEdit]) -> Result<Vec<TeamBookEdit>, TeamErro
     }
     let mut sorted = edits.to_vec();
     sorted.sort_unstable_by_key(|edit| edit.book_id);
-    if sorted.windows(2).any(|pair| pair[0].book_id == pair[1].book_id) {
+    if sorted
+        .windows(2)
+        .any(|pair| pair[0].book_id == pair[1].book_id)
+    {
         return Err(TeamError::Invalid);
     }
     Ok(sorted)

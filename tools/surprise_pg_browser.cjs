@@ -1,5 +1,6 @@
 'use strict';
 // F-SURPRISE: real Chromium + PostgreSQL + TOR binary. Never use production data.
+const { registerFixture } = require('./browser_auth_fixture.cjs');
 const {chromium} = require('playwright');
 const {execFileSync} = require('node:child_process');
 const {randomBytes} = require('node:crypto');
@@ -33,12 +34,7 @@ function scalar(statement) {
 const literal=s => "'" + String(s).replace(/'/g,"''") + "'";
 const one = (table,col,id) => scalar(`SELECT count(*) FROM ${table} WHERE ${col}=${id}`);
 async function register(page,email) {
-  assert.equal((await page.goto(base+'/register')).status(),200);
-  await page.getByLabel('Электронная почта').fill(email);
-  await page.getByLabel('Пароль (8–128 символов)').fill('SurpriseBrowserAcceptancePass2026');
-  await page.getByLabel('Повторите пароль', { exact: true }).fill(await page.getByLabel('Пароль (8–128 символов)', { exact: true }).inputValue());
-  await page.getByRole('button',{name:'Создать учётную запись'}).click();
-  await page.waitForURL('**/me');
+  await registerFixture(page, base, email, 'SurpriseBrowserAcceptancePass2026');
   return scalar(`SELECT id FROM users WHERE email_normalized=${literal(email)}`);
 }
 async function submit(page, form, route, label) {

@@ -42,7 +42,11 @@ fn render(book: i64, options: &OwnedBookTeamOptions, csrf: &str) -> String {
     for team in &options.teams {
         let checked = if team.id == current { " checked" } else { "" };
         let disabled = if team.eligible { "" } else { " disabled" };
-        let hint = if team.eligible { "" } else { " (недоступна)" };
+        let hint = if team.eligible {
+            ""
+        } else {
+            " (недоступна)"
+        };
         write!(
             html,
             r#"<label><input type="radio" name="target_team_id" value="{}"{checked}{disabled} required> {}{hint}</label>"#,
@@ -52,7 +56,12 @@ fn render(book: i64, options: &OwnedBookTeamOptions, csrf: &str) -> String {
         .expect("String");
     }
     html.push_str("</fieldset>");
-    if current != 0 && options.teams.iter().any(|team| team.eligible && team.id != current) {
+    if current != 0
+        && options
+            .teams
+            .iter()
+            .any(|team| team.eligible && team.id != current)
+    {
         html.push_str(
             r#"<label><input type="checkbox" name="confirm_transfer" value="true"> Подтверждаю перенос книги в другую команду. При выборе «Без команды» подтверждение не требуется.</label>"#,
         );
