@@ -409,10 +409,8 @@ async fn auth_read_restricted_matrix() {
         assert_eq!(status, StatusCode::OK);
         assert!(html.contains("value=\"login_preview\" selected"));
         assert!(html.contains(&format!("step=\"1\" value=\"{cutoff}\"")));
-        assert!(access_form(&html).contains(&format!(
-            "name=\"guest_revision\" value=\"{}\"",
-            phase + 2
-        )));
+        assert!(access_form(&html)
+            .contains(&format!("name=\"guest_revision\" value=\"{}\"", phase + 2)));
         let expected: BTreeSet<_> = ids[..cutoff].iter().copied().collect();
         let candidates: BTreeSet<_> = search
             .seo_guest_full_chapter_candidates_in_bucket(0)
