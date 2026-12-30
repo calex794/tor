@@ -102,7 +102,9 @@ pub(crate) fn instrument_additional(router: Router) -> Router {
     let recorder = TRAFFIC
         .get_or_init(|| TrafficRecorder::start(10_000, 1_024))
         .clone();
-    router.layer(middleware::from_fn_with_state(recorder, observe))
+    router
+        .layer(middleware::from_fn(crate::http_error_pages::render_errors))
+        .layer(middleware::from_fn_with_state(recorder, observe))
 }
 
 fn instrument_with_recorder(router: Router, recorder: TrafficRecorder) -> Router {
@@ -110,6 +112,7 @@ fn instrument_with_recorder(router: Router, recorder: TrafficRecorder) -> Router
     // Return the same 404 as Axum's default without echoing the URL.
     router
         .fallback(|| async { StatusCode::NOT_FOUND })
+        .layer(middleware::from_fn(crate::http_error_pages::render_errors))
         .layer(middleware::from_fn_with_state(recorder, observe))
 }
 

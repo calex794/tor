@@ -171,6 +171,7 @@ fn book_error_with_cards(
         .replace("<!--ERROR_HEADING-->", title)
         .replace("<!--ERROR_MESSAGE-->", message)
         .replace("<!--BOOK_PROMOS-->", &promos)
+        .replace("<!--ERROR_REQUEST_ID-->", "")
         .replace(
             "<!--RETRY_ACTION-->",
             if status == StatusCode::SERVICE_UNAVAILABLE {
