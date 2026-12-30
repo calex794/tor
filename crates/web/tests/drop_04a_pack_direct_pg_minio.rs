@@ -1,6 +1,4 @@
-//! DROP-04a: real private MinIO + PG18 direct PACK staged receipt.
-//! Source goes directly from the approved import text to one seekable PACK;
-//! NO free_chapter_storage_objects, publication, reader or per-chapter PUT.
+//! DROP-04a: real private MinIO + PG18 direct PACK; no per-chapter SINGLE PUT.
 #![cfg(feature = "s3-free")]
 use aws_sdk_s3::{
     config::{retry::RetryConfig, BehaviorVersion, Credentials, Region},
@@ -32,6 +30,8 @@ use tor_web::free_author_publish::PgFreeAuthorPublisher;
 
 #[path = "support/isolated_env.rs"]
 mod isolated_env;
+#[path = "drop_04a_pack_direct_pg_minio/immediate_import.rs"]
+mod immediate_import;
 #[path = "drop_04a_pack_direct_pg_minio/layer_archive.rs"]
 mod layer_archive;
 #[path = "drop_04a_pack_direct_pg_minio/pack_editor.rs"]

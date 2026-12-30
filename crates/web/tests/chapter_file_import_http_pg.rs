@@ -342,7 +342,7 @@ async fn h_09_owner_preview_and_confirm_are_private_and_replay_safe() {
     author.release_book(owner, id).await.unwrap();
     let page = call(&app, &root, "GET", &owner_cookie, ORIGIN, None).await;
     assert_eq!(page.0, StatusCode::OK);
-    assert!(page.1.contains("как черновики"));
+    assert!(page.1.contains("id=\"chapter-import-delayed\" type=\"checkbox\""));
     assert_eq!(
         call(
             &app,
@@ -422,6 +422,43 @@ async fn h_09_owner_preview_and_confirm_are_private_and_replay_safe() {
             .unwrap()
             .is_none());
     }
+    let now = json!({
+        "filename": "now.txt",
+        "text": "Глава 5: Сейчас\nОткрытый текст",
+        "csrf_token": csrf,
+        "publish_now": true,
+    });
+    let preview = call(
+        &app, &preview_url, "POST", &owner_cookie, ORIGIN, Some(now.clone()),
+    )
+    .await;
+    assert_eq!(preview.0, StatusCode::OK);
+    let mut immediate = now;
+    immediate["command_key"] = json!(generate_session_token());
+    immediate["fingerprint"] =
+        serde_json::from_str::<Value>(&preview.1).unwrap()["fingerprint"].clone();
+    let mut changed_mode = immediate.clone();
+    changed_mode["publish_now"] = json!(false);
+    assert_eq!(
+        call(
+            &app, &confirm_url, "POST", &owner_cookie, ORIGIN, Some(changed_mode),
+        )
+        .await
+        .0,
+        StatusCode::CONFLICT
+    );
+    for _ in 0..2 {
+        let reply = call(
+            &app, &confirm_url, "POST", &owner_cookie, ORIGIN, Some(immediate.clone()),
+        )
+        .await;
+        assert_eq!(reply.0, StatusCode::OK, "{}", reply.1);
+    }
+    let chapters = author.list_owned_chapters(owner, id).await.unwrap();
+    assert_eq!(
+        chapters.iter().map(|c| (c.number, c.published)).collect::<Vec<_>>(),
+        [(1, true), (2, true), (3, false), (4, false), (5, true)]
+    );
     pool.close().await;
 
     // Closed disposable pool: fail before writing and give the author the

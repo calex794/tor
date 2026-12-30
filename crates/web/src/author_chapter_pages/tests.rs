@@ -508,6 +508,7 @@ fn chapter_import_preserves_owner_shell_preview_and_explicit_confirmation() {
     assert!(page.contains("Книга и главы публикуются отдельно."));
     assert!(!page.contains("action=\"/me/books/42/publish\""));
     let public = import_chapters_for_book(42, "<csrf>", "<command>", true).0;
-    assert!(public.contains("как черновики"));
-    assert!(public.contains("Публикация выполняется отдельно."));
+    assert!(public.contains("id=\"chapter-import-delayed\" type=\"checkbox\""));
+    assert!(public.contains("Без галочки главы доступны сразу после импорта."));
+    assert!(!page.contains("id=\"chapter-import-delayed\""));
 }

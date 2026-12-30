@@ -259,6 +259,82 @@ async fn h_09_batch_import_is_atomic_private_and_idempotent() {
         .await
         .unwrap()
         .is_none());
+
+    // The old delayed approval must never replay as an immediate append.
+    assert_eq!(
+        repo.publish_imported_chapter_batch(actor, book_id, &future_key, &future)
+            .await,
+        Err(AuthorError::Conflict)
+    );
+    let immediate = parse_text("now.txt", "Глава 7: Сейчас\nОткрытый текст").unwrap();
+    let now_key = "h".repeat(43);
+    for _ in 0..2 {
+        assert_eq!(
+            repo.publish_imported_chapter_batch(actor, book_id, &now_key, &immediate)
+                .await,
+            Ok(1)
+        );
+    }
+
+    let sources = parse_text("now-s3.txt", "Глава 8: Сейчас S3\nТекст в S3").unwrap();
+    let key = "i".repeat(43);
+    let reserved = s3
+        .prepare_import_mode(
+            actor,
+            book_id,
+            &key,
+            &sources,
+            tor_books::services::chapter_file_import::ChapterImportMode::ImmediateAppend,
+        )
+        .await
+        .unwrap();
+    let editions = [VerifiedFreeImportEdition {
+        chapter_id: reserved[0].chapter_id,
+        version_id: reserved[0].version_id,
+        sha256: Sha256::digest(sources[0].body.as_bytes()).into(),
+        size_bytes: sources[0].body.len() as u64,
+    }];
+    assert_eq!(
+        s3.finish_immediate_append(actor, book_id, &key, &sources, bucket, &editions)
+            .await,
+        Err(AuthorError::Conflict)
+    );
+    s3.mark_import_verified(actor, &key, bucket, &editions[0])
+        .await
+        .unwrap();
+    assert_eq!(
+        s3.finish_public_append(actor, book_id, &key, &sources, bucket, &editions)
+            .await,
+        Err(AuthorError::Conflict)
+    );
+    for _ in 0..2 {
+        assert_eq!(
+            s3.finish_immediate_append(actor, book_id, &key, &sources, bucket, &editions)
+                .await,
+            Ok(1)
+        );
+    }
+    let states: Vec<(i32, bool, i64, i64)> = sqlx::query_as(
+        "SELECT c.chapter_no,p.version_id IS NOT NULL,
+                (SELECT count(*) FROM chapter_first_release_events e WHERE e.chapter_id=c.id),
+                (SELECT count(*) FROM outbox_events o WHERE o.event_type='ChapterPublished'
+                    AND o.aggregate_kind='chapter' AND o.aggregate_id=c.id)
+         FROM chapters c LEFT JOIN chapter_publications p ON p.chapter_id=c.id
+         WHERE c.book_id=$1 AND c.chapter_no IN (5,7,8) ORDER BY c.chapter_no",
+    )
+    .bind(book_id)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(states, [(5, false, 0, 0), (7, true, 1, 1), (8, true, 1, 1)]);
+    let bodyless: bool = sqlx::query_scalar(
+        "SELECT body_markdown IS NULL FROM chapter_versions WHERE id=$1",
+    )
+    .bind(editions[0].version_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(bodyless);
     pool.close().await;
 }
 
