@@ -526,7 +526,11 @@ pub(super) async fn panel(
         true,
     ));
     if owner {
-        match state.authoring.owned_delayed_preview_policy(actor, id).await {
+        match state
+            .authoring
+            .owned_delayed_preview_policy(actor, id)
+            .await
+        {
             Ok(policy) => panel.push_str(&preview_fields(id, &policy, csrf)),
             Err(AuthorError::Missing | AuthorError::Forbidden) => {}
             Err(_) => return Err(StatusCode::SERVICE_UNAVAILABLE),
