@@ -193,7 +193,7 @@ async fn s058_paid_private_browser_staging_and_exact_book_slot_release() {
     );
     let author = PgAuthoring::new(pool.clone());
     author
-        .replace_book_delayed_schedule(owner, book, true, 1, &["09:00".to_owned()])
+        .replace_book_delayed_schedule(owner, book, false, 1, &["09:00".to_owned()])
         .await
         .unwrap();
     let keyring = Arc::new(
@@ -391,6 +391,13 @@ async fn s058_paid_private_browser_staging_and_exact_book_slot_release() {
         "draft TOC must not expose chapter title"
     );
 
+    // Enabling automation after staging must pick the same private edition.
+    let settings = author.get_book_delayed_schedule(owner, book).await.unwrap();
+    assert!(!settings.enabled);
+    author
+        .replace_book_delayed_schedule(owner, book, true, 1, &["09:00".to_owned()])
+        .await
+        .unwrap();
     // Make the specific book's next slot due. No worker is activated.
     assert_eq!(
         pg(
