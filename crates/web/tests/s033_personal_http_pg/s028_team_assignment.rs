@@ -134,6 +134,20 @@ async fn s028_team_assignment_cas_concurrency_and_credit_reset() {
     let other_csrf = csrf_from_page(&body(other_start).await);
     let other_cookies = format!("{other}; {other_cookie}");
     let path = format!("/me/books/{book}/settings/team");
+    let settings = format!("/me/books/{book}/settings?tab=team");
+    let owner_settings = send(&app, "GET", &settings, &owner, "").await;
+    assert_eq!(owner_settings.status(), StatusCode::OK);
+    let html = body(owner_settings).await;
+    assert!(html.contains(&format!(r#"action="{path}""#)));
+    assert!(html.contains(&format!(r#"name="expected_team_id" value="{a}""#)));
+    assert!(html.contains(&format!(r#"name="target_team_id" value="{a}" checked"#)));
+    assert!(html.contains(&format!(r#"name="target_team_id" value="{b}""#)));
+    assert!(!html.contains(&format!(r#"name="target_team_id" value="{c}""#)));
+    assert!(html.contains(r#"name="confirm_transfer" value="true""#));
+    assert_eq!(
+        send(&app, "GET", &settings, &other, "").await.status(),
+        StatusCode::NOT_FOUND
+    );
     let form = |expected: i64, target: i64, confirm: bool, token: &str| {
         format!(
             "expected_team_id={expected}&target_team_id={target}&confirm_transfer={confirm}&csrf_token={token}"
@@ -238,6 +252,10 @@ async fn s028_team_assignment_cas_concurrency_and_credit_reset() {
         );
         assert_eq!(credits, "0", "a prior public credit must not revive");
     }
+    let detached_settings = body(send(&app, "GET", &settings, &owner, "").await).await;
+    assert!(detached_settings.contains(r#"name="target_team_id" value="0" checked"#));
+    assert!(!detached_settings.contains("name=\"confirm_transfer\""));
+
     let historical = book_creation_fixture::sql(
         &url,
         &format!(
