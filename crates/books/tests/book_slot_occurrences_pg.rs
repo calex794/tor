@@ -82,7 +82,7 @@ async fn s058_due_slot_is_claimed_once_and_reclaimed_only_after_lease() {
     .unwrap();
     let book_id = author.create_owned_book(owner, &book).await.unwrap();
     let settings = author
-        .replace_book_delayed_schedule(owner, book_id, true, 1, &slots())
+        .replace_book_delayed_schedule(owner, book_id, true, 2, &slots())
         .await
         .unwrap();
     assert_eq!(settings.schedule_revision, 1);
@@ -94,6 +94,34 @@ async fn s058_due_slot_is_claimed_once_and_reclaimed_only_after_lease() {
         Err(AuthorError::Invalid)
     );
     assert!(author.claim_due_book_slot(&a).await.unwrap().is_none());
+
+    // A missed, unstarted slot on yesterday's cadence must jump directly
+    // to tomorrow's first slot, rather than producing a backlog of claims.
+    sqlx::query(
+        "UPDATE book_delayed_publication_settings
+         SET anchor_date=(clock_timestamp() AT TIME ZONE 'Europe/Moscow')::date-1,
+             next_slot_at=(((clock_timestamp() AT TIME ZONE 'Europe/Moscow')::date-1)
+                 + TIME '09:00') AT TIME ZONE 'Europe/Moscow',
+             next_slot_index=0 WHERE book_id=$1",
+    )
+    .bind(book_id)
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert!(author.claim_due_book_slot(&a).await.unwrap().is_none());
+    let resumed: (bool, i32, i64, i64) = sqlx::query_as(
+        "SELECT s.next_slot_at=(((s.anchor_date+2)+TIME '09:00')
+                    AT TIME ZONE 'Europe/Moscow'),
+                s.next_slot_index,s.schedule_revision,
+                (SELECT count(*) FROM book_delayed_publication_occurrences o
+                 WHERE o.book_id=s.book_id)
+         FROM book_delayed_publication_settings s WHERE s.book_id=$1",
+    )
+    .bind(book_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(resumed, (true, 0, 1, 0), "skip without a claim or revision");
 
     sqlx::query(
         "UPDATE book_delayed_publication_settings
@@ -234,22 +262,19 @@ async fn s058_global_queue_skips_locked_book_then_claims_it_after_rollback() {
             .await
             .unwrap();
     }
-    // A historical fixed deadline makes both test books due before the
-    // ordinary 'now - 1 second' fixtures; the ordering is deterministic.
-    for (book, timestamp) in [
-        (oldest, "2001-01-01 00:00:00+00"),
-        (newer, "2001-01-02 00:00:00+00"),
-    ] {
-        sqlx::query(
-            "UPDATE book_delayed_publication_settings
-             SET next_slot_at=$2::timestamptz WHERE book_id=$1",
-        )
-        .bind(book)
-        .bind(timestamp)
-        .execute(&pool)
-        .await
-        .unwrap();
-    }
+    // Deterministically order two recently due slots, both inside the
+    // normal dispatch tolerance rather than intentionally missed slots.
+    sqlx::query(
+        "UPDATE book_delayed_publication_settings
+         SET next_slot_at=statement_timestamp()-
+             CASE WHEN book_id=$1 THEN interval '2 minutes' ELSE interval '1 minute' END
+         WHERE book_id IN ($1,$2)",
+    )
+    .bind(oldest)
+    .bind(newer)
+    .execute(&pool)
+    .await
+    .unwrap();
 
     let mut hold = pool.begin().await.unwrap();
     let locked: i64 = sqlx::query_scalar("SELECT id FROM books WHERE id=$1 FOR UPDATE")
