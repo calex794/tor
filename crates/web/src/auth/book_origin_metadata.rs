@@ -245,7 +245,7 @@ struct Properties {
     price: String,
     opening: String,
     owner: bool,
-    age_editor: bool,
+    age: String,
     cover_default: bool,
     selected_tab: Option<&'static str>,
 }
@@ -297,20 +297,10 @@ fn render_index(id: i64, title: &str, csrf: &str, data: Properties) -> Html<Stri
         price,
         opening,
         owner,
-        age_editor,
+        age,
         cover_default,
         selected_tab,
     } = data;
-    let role = if owner {
-        "Владелец"
-    } else {
-        "Участник команды · цены и гостевое чтение настраивает владелец"
-    };
-    let age = if age_editor {
-        format!(r#"<a href="/me/books/{id}/settings/access-level">Возрастной уровень книги</a>"#)
-    } else {
-        String::new()
-    };
     let cover = if owner && !cover.is_empty() {
         cover
     } else {
@@ -333,10 +323,10 @@ fn render_index(id: i64, title: &str, csrf: &str, data: Properties) -> Html<Stri
     } else {
         (String::new(), String::new(), String::new())
     };
-    let restricted = if guest.is_empty() && price.is_empty() && age.is_empty() {
-        "<p>Настройки доступа и цены доступны владельцу.</p>"
-    } else {
+    let restricted = if owner {
         ""
+    } else {
+        "<p>Цены и гостевое чтение настраивает владелец.</p>"
     };
     let content = format!(
         r##"<section class="me-page author-workspace author-editor bp author-covers-page"><div class="container account-layout">{navigation}
@@ -348,7 +338,7 @@ fn render_index(id: i64, title: &str, csrf: &str, data: Properties) -> Html<Stri
         <section id="bp-cover">{cover}</section>
         <section id="bp-origin" class="book-section-card"><h2>Оригинал и источники</h2>
         {origin}<div class="bp-source-fields"><h3>Ссылки на источники</h3>{sources}</div></section>
-        <section id="bp-access" class="book-section-card"><h2>Доступ и цены</h2><p>{role}</p>{restricted}{age}{guest}{price}</section>
+        <section id="bp-access" class="book-section-card" aria-label="Доступ и цены">{restricted}{age}{guest}{price}</section>
         <section id="bp-release" class="book-section-card"><h2>Публикация</h2>
         <div class="bp-links"><a href="/me/books/{id}/settings/project-status">Состояние работы</a>
         <a href="/me/books/{id}/settings/delayed-publication">Отложенная публикация</a>{schedule}</div>{opening}</section>
@@ -498,6 +488,15 @@ pub(super) async fn index(
         }
         _ => String::new(),
     };
+    let age = if state.age_editor_enabled {
+        match state.authoring.manageable_access_level(actor, id).await {
+            Ok(Some(level)) => super::book_access_level::form(id, &level, &csrf, true),
+            Ok(None) => String::new(),
+            Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
+        }
+    } else {
+        String::new()
+    };
     let has_cover_editor = !cover.is_empty();
     let data = Properties {
         titles,
@@ -509,7 +508,7 @@ pub(super) async fn index(
         price: price_form,
         opening,
         owner,
-        age_editor: state.age_editor_enabled,
+        age,
         cover_default: cover_alias,
         selected_tab: feedback.selected_tab(),
     };

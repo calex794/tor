@@ -212,3 +212,27 @@ html:has(.bp-layout) { scrollbar-gutter: stable; overflow-anchor: none; }
   max-height: clamp(280px, 65vh, 640px);
   resize: vertical; overflow-y: auto; overflow-wrap: anywhere;
 }
+
+/* Access: a single surface, independent protected forms, no nested cards. */
+.bp #bp-access > .bp-access-form {
+  display: grid; grid-template-columns: minmax(0, 1fr);
+  gap: 10px; max-width: none; margin: 0; padding: 0;
+}
+.bp #bp-access > .bp-access-form + .bp-access-form {
+  margin-top: 20px; padding-top: 20px; border-top: 1px solid var(--border-color);
+}
+.bp #bp-access .bp-access-form > label,
+.bp #bp-access .bp-guest-fields label {
+  font-size: 14px; font-weight: 650;
+}
+.bp #bp-access .bp-access-form > p {
+  margin: 0; font-size: 13px; color: var(--text-muted);
+}
+.bp #bp-access .bp-access-form > button { justify-self: start; }
+.bp-guest-fields { min-width: 0; }
+.guest-preview-details { grid-column: 1 / -1; min-width: 0; }
+.guest-preview-details summary {
+  cursor: pointer; color: var(--primary-color); font-size: 13px; padding-block: 8px;
+}
+.guest-preview-details[open] > .author-editor__fields { padding-block-start: 8px; }
+.guest-preview-details p { margin: 4px 0 0; font-size: 12px; }

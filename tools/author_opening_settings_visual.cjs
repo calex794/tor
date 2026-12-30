@@ -39,6 +39,11 @@ async function guestConflict(page, settings) {
     await other.goto(settings + '#bp-access');
     assert.equal(await other.locator('#book-guest-mode').inputValue(), 'open');
     assert(await other.locator('#book-guest-mode option[value="login_preview"]').isDisabled());
+    assert.equal(await other.locator(field).isVisible(), false, 'inactive preview fields should be collapsed');
+    assert.equal(await page.locator(field).isVisible(), false);
+    await other.locator('[data-guest-preview] > summary').click();
+    await page.locator('[data-guest-preview] > summary').click();
+    assert(await other.locator(field).isVisible());
     await other.locator(field).fill('27');
     await other.locator('#book-guest-percent').selectOption('30');
     await page.locator(field).fill('15');

@@ -543,3 +543,15 @@ document.addEventListener("DOMContentLoaded", function () {
   window.addEventListener("hashchange", restore);
   restore();
 });
+
+// Only the existing guest access form: open preview fields when they become
+// relevant. Native details remain available for preparing future settings.
+document.addEventListener("DOMContentLoaded", function () {
+  const mode = document.getElementById("book-guest-mode");
+  const preview = document.querySelector("[data-guest-preview]");
+  if (!mode || !preview || !mode.form || !mode.form.contains(preview)) return;
+  const sync = () => { preview.open = mode.value === "login_preview"; };
+  mode.addEventListener("change", sync);
+  mode.form.addEventListener("reset", () => window.requestAnimationFrame(sync));
+  if (mode.value === "login_preview") preview.open = true;
+});

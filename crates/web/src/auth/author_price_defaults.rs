@@ -151,14 +151,13 @@ pub(super) fn book_form(
         .override_minor
         .map_or_else(String::new, crate::pc_amount::amount);
     format!(
-        r#"<section class="book-section-card"><h2>Цена новой платной главы</h2>
-<form class="auth-form" method="post" action="/me/books/{id}/settings/chapter-price">
+        r#"<form class="auth-form bp-access-form" method="post" action="/me/books/{id}/settings/chapter-price">
 <input type="hidden" name="csrf_token" value="{csrf}">
 <input type="hidden" name="expected_revision" value="{revision}">
-<label for="book-price-minor">Собственная цена (PC)</label>
+<label for="book-price-minor">Цена новой платной главы (PC)</label>
 <input class="ui-input" id="book-price-minor" name="price_pc" type="text" inputmode="decimal" pattern="[0-9]+([.,][0-9]{{1,2}})?" maxlength="20" value="{value}" placeholder="Наследовать настройку автора">
 <p>Настройка автора: {author} PC. Действующее значение: {effective} PC. Пустое поле — наследовать, 0 — не предлагать цену.</p>
-{discount}<button class="ui-button" type="submit">Сохранить цену книги</button></form></section>"#,
+{discount}<button class="ui-button" type="submit" aria-label="Сохранить цену книги">Сохранить</button></form>"#,
         csrf = pages::escape_html(csrf),
         revision = price.revision,
         author = crate::pc_amount::amount(price.author_minor),

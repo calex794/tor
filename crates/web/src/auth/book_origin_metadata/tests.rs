@@ -90,7 +90,15 @@ fn s020_member_index_has_safe_links_and_escaped_title() {
                 None,
                 false,
             ),
-            age_editor: true,
+            age: super::super::book_access_level::form(
+                42,
+                &tor_books::repositories::postgres::ManagedBookAccessLevel {
+                    title: "Safe title".into(),
+                    level: Some("basic".into()),
+                },
+                "csrf",
+                true,
+            ),
             ..Properties::default()
         },
     )
@@ -128,5 +136,8 @@ fn s020_member_index_has_safe_links_and_escaped_title() {
     assert!(enabled.find("id=\"bp-main\"").unwrap() < enabled.find("id=\"bp-cover\"").unwrap());
     assert!(enabled.find("id=\"bp-cover\"").unwrap() < enabled.find("id=\"bp-origin\"").unwrap());
     assert!(enabled.contains("/me/books/42/settings/delete"));
-    assert!(enabled.contains("/me/books/42/settings/access-level"));
+    assert!(enabled.contains(r#"action="/me/books/42/settings/access-level""#));
+    assert!(enabled.contains(r#"name="return_to_properties" value="true""#));
+    assert!(!enabled.contains("<h2>Доступ и цены</h2>"));
+    assert!(!enabled.contains(r#"href="/me/books/42/settings/access-level""#));
 }
