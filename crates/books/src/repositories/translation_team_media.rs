@@ -57,7 +57,9 @@ fn write_error(error: sqlx::Error) -> TeamError {
 fn object_key(team: i64, kind: TeamMediaKind, nonce: &str) -> Result<String, TeamError> {
     if team <= 0
         || !(32..=128).contains(&nonce.len())
-        || !nonce.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+        || !nonce
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
     {
         return Err(TeamError::Invalid);
     }
@@ -292,14 +294,13 @@ impl PgTeamMedia {
         .await
         .map_err(unavailable)?
         .ok_or(TeamError::Missing)?;
-        let team: i64 = sqlx::query_scalar(
-            "SELECT team_id FROM translation_team_media_candidates WHERE id=$1",
-        )
-        .bind(candidate)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(unavailable)?
-        .ok_or(TeamError::Missing)?;
+        let team: i64 =
+            sqlx::query_scalar("SELECT team_id FROM translation_team_media_candidates WHERE id=$1")
+                .bind(candidate)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(unavailable)?
+                .ok_or(TeamError::Missing)?;
         let owner: i64 = sqlx::query_scalar(
             "SELECT t.owner_user_id FROM translation_teams t
              JOIN users u ON u.id=t.owner_user_id AND u.account_state='active'

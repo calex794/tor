@@ -76,10 +76,7 @@ async fn s026_team_media_reservation_review_and_replacement() {
         .unwrap();
     assert_ne!(first.storage_key, wide.storage_key);
     assert!(repo.public_current(team).await.unwrap().is_empty());
-    assert_eq!(
-        repo.owner_current(owner, &da, team).await.unwrap().len(),
-        2
-    );
+    assert_eq!(repo.owner_current(owner, &da, team).await.unwrap().len(), 2);
     assert_eq!(
         repo.owner_current(reviewer, &db, team).await,
         Err(TeamError::Missing)
@@ -159,7 +156,10 @@ async fn s026_team_media_reservation_review_and_replacement() {
     assert_eq!(
         book_creation_fixture::sql(
             &url,
-            &format!("SELECT status FROM translation_team_media_candidates WHERE id={}", first.id),
+            &format!(
+                "SELECT status FROM translation_team_media_candidates WHERE id={}",
+                first.id
+            ),
         ),
         "superseded"
     );
