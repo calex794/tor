@@ -118,6 +118,7 @@ pub(super) fn owner_detail(
     team: &TranslationTeam,
     members: &[TeamMemberRow],
     csrf: &str,
+    slug: &str,
 ) -> String {
     let team_id = team.id;
     let header = heading(
@@ -152,8 +153,9 @@ pub(super) fn owner_detail(
         .expect("String formatting");
     }
     let links = team_links(team_id);
+    let storefront = storefront_link(slug);
     let content = format!(
-        r#"{header}<p class="author-editor__hint team-description">{description}</p>
+        r#"{header}{storefront}<p class="author-editor__hint team-description">{description}</p>
 <div class="me-section">{links}</div>
 <section class="me-section" aria-labelledby="team-members-heading">
 <div class="author-workspace__list-heading"><h2 id="team-members-heading">Участники команды</h2></div>
@@ -174,7 +176,14 @@ pub(super) fn owner_detail(
     shell(&format!("/me/teams/{team_id}"), csrf, &content)
 }
 
-pub(super) fn member_detail(name: &str, team_id: i64, csrf: &str) -> String {
+fn storefront_link(slug: &str) -> String {
+    format!(
+        r#"<p><a class="ui-button ui-button--ghost" href="/teams/{}">Открыть витрину команды</a></p>"#,
+        escape_html(slug)
+    )
+}
+
+pub(super) fn member_detail(name: &str, team_id: i64, csrf: &str, slug: &str) -> String {
     let header = heading(
         name,
         "Вы участник команды. Права на книги назначаются отдельно.",
@@ -183,6 +192,6 @@ pub(super) fn member_detail(name: &str, team_id: i64, csrf: &str) -> String {
     shell(
         &format!("/me/teams/{team_id}"),
         csrf,
-        &format!("{header}{}", team_links(team_id)),
+        &format!("{header}{}{}", storefront_link(slug), team_links(team_id)),
     )
 }
