@@ -811,6 +811,42 @@ async function readyCover(page, bookId, viewport, scheme) {
         assert(denied.status() === 303,
           'Anonymous browser must not open owner cover settings');
         await anon.close();
+        // Existing real PG/S3 route, with the cover selected before the book exists.
+        if (scheme === 'light') {
+          await page.goto(base + '/me/books/new');
+          const initialTitle = 'Обложка при создании ' + viewport + ' ' + scheme;
+          await page.getByLabel('Название книги').fill(initialTitle);
+          const picker = page.locator('#new-book-cover-picker');
+          assert(await picker.isVisible(), 'registration cover missing with storage enabled');
+          const initialFile = await actualPng(page);
+          await page.locator('#new-book-cover-file').setInputFiles({
+            name: 'initial-cover.png', mimeType: 'image/png', buffer: initialFile,
+          });
+          await page.waitForFunction(() => {
+            const image = document.getElementById('new-book-cover-image');
+            return image?.src.startsWith('blob:') && image.complete && image.naturalWidth > 0;
+          });
+          assert(pg("SELECT count(*) FROM books WHERE title='" + initialTitle + "'") === '0',
+            'picking a cover must not create a book');
+          await page.locator('[data-new-book-tab="origin"]').click();
+          assert(await picker.isVisible() && await picker.getAttribute('data-cover-selected') === 'manual',
+            'cover selection lost when switching panes');
+          const [creation, upload] = await Promise.all([
+            page.waitForResponse(r => r.url() === base + '/me/books' && r.request().method() === 'POST'),
+            page.waitForResponse(r => /\/me\/books\/\d+\/cover$/.test(r.url()) && r.request().method() === 'POST'),
+            page.getByRole('button', { name: 'Создать книгу', exact: true }).click(),
+          ]);
+          assert(creation.status() === 303 && upload.status() === 303,
+            'creation and native moderated cover upload must both succeed');
+          assert(!upload.headers().location.includes('cover_error='));
+          await page.waitForURL(/\/me\/books\/\d+$/);
+          const initialId = page.url().split('/').pop();
+          assert(pg("SELECT count(*) FROM books WHERE title='" + initialTitle + "'") === '1',
+            'cover registration created duplicate book');
+          assert((await page.goto(base + '/books/' + initialId)).status() === 404,
+            'cover selection must not publish the book');
+          console.log('S019_CREATE_COVER_OK ' + viewport);
+        }
         await context.close();
         console.log('H-web-11 PASS: ' + viewport + ' ' + scheme +
           ' real session -> published book -> S3 -> PostgreSQL worker -> public WebP');

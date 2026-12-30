@@ -157,6 +157,9 @@
   const field = name => form.elements.namedItem(name);
   if (!url || !button || !status || !candidates || !field('csrf_token')) return;
   panel.hidden = false;
+  const tools = panel.closest('#new-book-import-tools');
+  if (tools) tools.hidden = false;
+  const coverPicker = document.getElementById('new-book-cover-picker');
   let generation = 0;
   let pending;
   let appliedSource;
@@ -295,7 +298,16 @@
       else paragraph(candidates, 'Дополнительные ссылки заняты: ' + data.translation_url);
     }
     if (data.cover_available) {
-      paragraph(candidates, 'Обложка найдена. После создания книги её можно загрузить с Rulate в настройках обложки.');
+      if (coverPicker) {
+        if (!coverPicker.dataset.coverSelected && data.cover_preview) {
+          coverPicker.dispatchEvent(new CustomEvent('new-book:cover-preview', { detail: data.cover_preview }));
+        }
+        paragraph(candidates, coverPicker.dataset.coverSelected
+          ? 'Обложка найдена. Выбранная обложка сохранена.'
+          : 'Обложка найдена, но предпросмотр недоступен. Выберите файл вручную или загрузите её после создания книги.');
+      } else {
+        paragraph(candidates, 'Обложка найдена. После создания книги её можно загрузить с Rulate в настройках обложки.');
+      }
     }
     if (!data.description) paragraph(candidates, 'Полное описание не найдено; заполните вручную.');
     if (!data.html_taxonomy_available) {
@@ -330,6 +342,7 @@
     status.textContent = 'Получаем данные…';
     try {
       const body = new URLSearchParams({ url: value, csrf_token: field('csrf_token').value });
+      if (coverPicker && !coverPicker.dataset.coverSelected) body.set('include_cover', 'true');
       const response = await fetch('/me/books/metadata-preview', {
         method: 'POST', body, credentials: 'same-origin', cache: 'no-store',
         redirect: 'error', signal: pending.signal,

@@ -2,6 +2,8 @@
 //! canonical; direct cover URLs require public DNS, pinned IPv4 and raster MIME.
 //! No redirects, proxies, cookies, credentials or unbounded bodies.
 use axum::http::StatusCode;
+use base64::{engine::general_purpose::STANDARD, Engine};
+use serde::Serialize;
 use reqwest::{header, redirect, Client, Url};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::time::Duration;
@@ -12,9 +14,42 @@ use tor_ingest::services::image_pipeline::MAX_SOURCE_BYTES;
 const HOST: &str = "tl.rulate.ru";
 const UPSTREAM: StatusCode = StatusCode::BAD_GATEWAY;
 
-pub(super) async fn load(book: RulateBookRef) -> Result<String, StatusCode> {
+pub(super) async fn load(book: RulateBookRef) -> Result<(Client, String), StatusCode> {
     let client = client().await?;
-    load_card(&client, book).await
+    let page = load_card(&client, book).await?;
+    Ok((client, page))
+}
+
+#[derive(Serialize)]
+pub(super) struct CoverPreview {
+    mime: &'static str,
+    base64: String,
+}
+
+fn encode_preview(mime: &'static str, bytes: Vec<u8>) -> Result<CoverPreview, StatusCode> {
+    let cleaned = tor_ingest::services::image_pipeline::prepare_cover_source(&bytes, mime)
+        .map_err(|_| StatusCode::UNSUPPORTED_MEDIA_TYPE)?;
+    let bytes = cleaned.as_deref().unwrap_or(&bytes);
+    Ok(CoverPreview {
+        mime,
+        base64: STANDARD.encode(bytes),
+    })
+}
+
+/// The URL comes only from the matching card's validated cover candidate.
+/// Reuse its pinned HTTPS client and keep admission through bounded decoding.
+pub(super) async fn preview_cover(
+    client: &Client,
+    url: &str,
+    permit: SemaphorePermit<'static>,
+) -> Result<CoverPreview, StatusCode> {
+    let (mime, bytes) = request(client, url, Kind::Cover).await?;
+    tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        encode_preview(mime, bytes)
+    })
+    .await
+    .map_err(|_| UPSTREAM)?
 }
 
 pub(super) async fn load_cover(
@@ -250,6 +285,23 @@ fn public_ipv4(ip: Ipv4Addr) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn registration_cover_preview_requires_valid_raster_and_preserves_bytes() {
+        let image = image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(
+            80,
+            120,
+            image::Rgb([30, 90, 160]),
+        ));
+        let mut output = std::io::Cursor::new(Vec::new());
+        image.write_to(&mut output, image::ImageFormat::Png).unwrap();
+        let bytes = output.into_inner();
+        let preview = encode_preview("image/png", bytes.clone()).unwrap();
+        assert_eq!(preview.mime, "image/png");
+        assert_eq!(STANDARD.decode(preview.base64).unwrap(), bytes);
+        assert!(encode_preview("image/png", b"<svg/>".to_vec()).is_err());
+        assert!(encode_preview("image/jpeg", bytes).is_err());
+    }
 
     #[test]
     fn direct_cover_requires_public_https_domain_and_default_port() {

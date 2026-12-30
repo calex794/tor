@@ -30,12 +30,23 @@ fn enabled_value(value: Result<String, std::env::VarError>) -> bool {
     }
 }
 
-pub(super) fn panel() -> &'static str {
-    if enabled() {
+pub(super) fn panel(cover_enabled: bool) -> String {
+    let metadata = if enabled() {
         include_str!("../../templates/book_metadata_import.html")
     } else {
         ""
+    };
+    let cover = if cover_enabled {
+        include_str!("../../templates/new_book_cover.html")
+    } else {
+        ""
+    };
+    if metadata.is_empty() && cover.is_empty() {
+        return String::new();
     }
+    format!(
+        r#"<div id="new-book-import-tools" class="author-editor__panel new-book-import-tools" hidden>{cover}{metadata}</div>"#
+    )
 }
 
 #[derive(Deserialize)]
@@ -43,6 +54,8 @@ pub(super) fn panel() -> &'static str {
 pub(super) struct PreviewForm {
     url: String,
     csrf_token: String,
+    #[serde(default)]
+    include_cover: bool,
 }
 
 pub(super) async fn preview(
@@ -86,8 +99,8 @@ pub(super) async fn preview(
         Ok(false) => {}
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
     }
-    let page = match fetch::load(book).await {
-        Ok(page) => page,
+    let (client, page) = match fetch::load(book).await {
+        Ok(result) => result,
         Err(status) => {
             tracing::warn!(book_url = %book.canonical_url(), status = %status, "Rulate metadata fetch failed");
             return deny(status);
@@ -95,13 +108,12 @@ pub(super) async fn preview(
     };
     // Retain admission during blocking work even if the browser disconnects.
     let parsed = tokio::task::spawn_blocking(move || {
-        let _permit = permit;
-        parse_rulate_card(book, &page)
+        (parse_rulate_card(book, &page), permit)
     })
     .await;
-    let data = match parsed {
-        Ok(Ok(data)) => data,
-        Ok(Err(error)) => {
+    let (data, permit) = match parsed {
+        Ok((Ok(data), permit)) => (data, permit),
+        Ok((Err(error), _permit)) => {
             tracing::warn!(book_url = %book.canonical_url(), ?error, "Rulate metadata card parse failed");
             return deny(StatusCode::BAD_GATEWAY);
         }
@@ -109,6 +121,16 @@ pub(super) async fn preview(
             tracing::warn!(book_url = %book.canonical_url(), ?error, "Rulate metadata parse task failed");
             return deny(StatusCode::BAD_GATEWAY);
         }
+    };
+    // The parser supplies the canonical, same-host raster URL, never a URL
+    // sent by the browser. A failed cover does not discard the metadata.
+    let cover_preview = if form.include_cover && state.cover_upload_enabled {
+        match data.cover_url.as_deref() {
+            Some(url) => fetch::preview_cover(&client, url, permit).await.ok(),
+            None => None,
+        }
+    } else {
+        None
     };
     private_response(
         Json(serde_json::json!({
@@ -120,7 +142,8 @@ pub(super) async fn preview(
             "tags": taxonomy::distinct_candidates(data.tag_candidates),
             "fandoms": taxonomy::distinct_candidates(data.fandom_candidates),
             "html_taxonomy_available": data.html_taxonomy_available,
-            "cover_available": data.cover_url.is_some()
+            "cover_available": data.cover_url.is_some(),
+            "cover_preview": cover_preview
         })),
         &[],
     )
