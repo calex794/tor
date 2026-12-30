@@ -79,14 +79,14 @@ fn render(rows: &[OverdueInboxItem]) -> String {
             )
         })
         .unwrap_or_default();
+    let nav = pages::admin_shell::moderation_navigation(
+        "/moderation/books/alerts",
+        &pages::admin_shell::AttentionCounts::default(),
+        false,
+    );
     format!(
         r#"<section class="me-page moderation-workspace"><div class="container"><h1>Служебные сигналы модерации</h1>
-              <nav class="moderation-queues" aria-label="Очереди модерации">
-                <a href="/moderation/books/registrations">Регистрация</a>
-                <a href="/moderation/covers">Обложки</a>
-                <a href="/moderation/books/deletions">Удаление</a>
-                <a href="/moderation/books/alerts" aria-current="page">Сигналы ожидания</a>
-              </nav>
+              {nav}
               <p>Это приватные наблюдения, не отправленные уведомления.
                  Приоритеты 24/72 ч ещё не утверждены как SLA. История
                  разрешённых заявок не показывается.</p>

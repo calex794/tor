@@ -148,7 +148,13 @@ async fn s033_http_owner_only_create_edit_read_and_deny_all_cross_user_paths() {
     let own = send(&app, "GET", &book_path, &owner_cookies, "").await;
     assert_eq!(own.headers()[header::CACHE_CONTROL], "no-store");
     let html = body(own).await;
-    assert!(html.contains("tor-personal-hero"));
+    assert!(html.contains(r#"<h1 class="ui-page-header__title">&lt;script&gt;</h1>"#));
+    assert_eq!(html.matches("<h1").count(), 1);
+    assert!(html.contains(r#"href="/personal-books">Все личные книги</a>"#));
+    assert!(html.contains(&format!(r#"href="{book_path}/edit">Изменить книгу</a>"#)));
+    assert!(html.contains(&format!(
+        r#"href="{book_path}/chapters/new">Добавить главу</a>"#
+    )));
     assert!(html.contains("tor-personal-chapters"));
     assert!(html.contains("&lt;script&gt;"));
     assert!(!html.contains("<script></h1>"));

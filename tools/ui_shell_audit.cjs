@@ -4,7 +4,8 @@
 // to the same registered screen/viewport pairs used for visual review.
 const fs = require('node:fs');
 const path = require('node:path');
-const {contract,validateShape}=require('./ui_shell_contract.cjs');
+const {contract}=require('./ui_shell_contract.cjs');
+const {aligned,checkReceipt,breakpointFamily,breakpointWidths}=require('./ui_shell_measurements.cjs');
 let registry;
 function registeredCaptures() {
   if (!registry) {
@@ -25,10 +26,6 @@ function matchesRoute(template, actual) {
   const seen = actual.split('/');
   return parts.length === seen.length && parts.every((part, i) =>
     /^\{[a-z_]+\}$/.test(part) ? Boolean(seen[i]) : part === seen[i]);
-}
-function aligned(actual, expected) {
-  return actual && expected && Math.abs(actual.x - expected.x) <= 1 &&
-    Math.abs(actual.width - expected.width) <= 1;
 }
 async function measureRegisteredCapture(page, filename, write = console.log) {
   const target = registeredCaptures().get(filename);
@@ -54,7 +51,7 @@ async function measureTarget(page, target, write) {
   if (!viewport || viewport.width !== target.width) return;
   const spec = contract().get(target.screen);
   if (!spec) throw Error('No shell contract: '+target.screen);
-  const data = await page.evaluate(({spec,screen,width}) => {
+  const measure = width => page.evaluate(({spec,screen,width}) => {
     const rect = node => {
       if (!node || !node.getClientRects().length) return null;
       const {x, width, height} = node.getBoundingClientRect();
@@ -87,10 +84,58 @@ async function measureTarget(page, target, write) {
     const archive=screen==='GET /me/library/{id}/saved';
     const swap=screen==='GET /me/refunds/swap';
     const libraryTarget=archive?'/me/library':swap?'/me/purchases':screen.slice(screen.indexOf(' ')+1);
-    const sidebar=q('.account-layout > .account-sidebar, .library-v10__layout > .library-v10__sidebar');
-    const content=q('.account-layout > .account-main, .library-v10__layout > .library-v10__main');
+    const sidebar=q('.account-layout > .account-sidebar, .library-v10__layout > .library-v10__sidebar, .admin-shell__layout > .admin-shell__navigation');
+    const content=q('.account-layout > .account-main, .library-v10__layout > .library-v10__main, .admin-shell__layout > .admin-shell__content');
     const sr=rect(sidebar), cr=rect(content);
-    const workspace=rect(q('.account-layout, .library-v10__layout'));
+    const workspaceNode=q('.account-layout, .library-v10__layout, .admin-shell__layout');
+    const workspace=rect(workspaceNode);
+    const vertical=(()=>{
+      if (!workspaceNode || !sidebar || !content || !main) return null;
+      const w=workspaceNode.getBoundingClientRect(), s=sidebar.getBoundingClientRect();
+      const c=content.getBoundingClientRect(), m=main.getBoundingClientRect();
+      const outer=workspaceNode.closest('.me-page,.library-v2,.admin-shell') || workspaceNode.parentElement;
+      const title=content.querySelector(':scope > .ui-page-header h1.ui-page-header__title');
+      const headingTop=rect(title)&&content.querySelectorAll('h1').length===1
+        ? title.getBoundingClientRect().top-c.top : null;
+      const back=content.querySelectorAll(':scope > .ui-page-header .ui-page-header__actions a');
+      const inline=content.querySelector(':scope > .author-editor__panel > h1:first-child');
+      const inlineTop=rect(inline)&&content.querySelectorAll('h1').length===1
+        ? inline.getBoundingClientRect().top-c.top : null;
+      const returnsToSettings=links=>links.length===1&&Boolean(rect(links[0]))&&
+        links[0].getAttribute('href')===location.pathname.replace(/\/[^/]+$/, '');
+      // Promo is a sixth tab of the unified properties editor, not a legacy subpage.
+      // Its header returns to the book workspace; all five sibling tabs must
+      // return to their exact panes in the properties editor for this same book.
+      const promoSettingsReturn=()=>{
+        const settings=location.pathname.replace(/\/related$/, '');
+        const book=settings.replace(/\/settings$/, '');
+        const tabs=content.querySelectorAll('.bp-tabs a[data-bp-tab]');
+        const current=content.querySelectorAll('.bp-tabs a[aria-current="page"]');
+        const panes=['main','origin','access','release','team'];
+        return back.length===1&&Boolean(rect(back[0]))&&back[0].getAttribute('href')===book&&
+          tabs.length===6&&current.length===1&&current[0].dataset.bpTab==='promo'&&
+          current[0].getAttribute('href')===location.pathname&&Boolean(rect(current[0]))&&
+          panes.every(pane=>{
+            const links=Array.from(tabs).filter(a=>a.dataset.bpTab===pane);
+            return links.length===1&&Boolean(rect(links[0]))&&
+              links[0].getAttribute('href')===settings+'#bp-'+pane;
+          });
+      };
+      const settingsReturn=screen==='GET /me/books/{id}/settings/related'
+        ? promoSettingsReturn() : returnsToSettings(back);
+      const footerReturn=returnsToSettings(content.querySelectorAll(
+        ':scope > .author-editor__panel > p:last-child > a'));
+      const nestedFrames=content.querySelectorAll(
+        '.library-v10__results .library-onboarding, .group-transfer-section > .ui-empty-state, .tor-public-panel > .ui-empty-state');
+      const framedEmptyStates=Array.from(nestedFrames).filter(node=>{
+        const style=getComputedStyle(node);
+        return ['Top','Right','Bottom','Left'].some(side=>parseFloat(style['border'+side+'Width'])>0);
+      }).length;
+      return {headingTop, inlineTop, settingsReturn, footerReturn, framedEmptyStates,
+        top:w.top-m.top, bottomPadding:parseFloat(getComputedStyle(outer).paddingBottom),
+        sidebarTop:s.top-w.top, contentTop:c.top-w.top, mobileGap:c.top-s.bottom,
+        atTop:Math.abs(window.scrollY)<=1};
+    })();
     const columns = Boolean(sr&&cr&&workspace&&(width<=800
       ? Math.abs(sr.x-cr.x)<=1&&Math.abs(sr.width-cr.width)<=1
       : Math.abs(sr.width-(width<=1100?215:238))<=1&&
@@ -127,8 +172,16 @@ async function measureTarget(page, target, write) {
       contextReturn:spec.parent.split('|').some(p=>hasLink('a[href]',p)),
       workspaceColumns:columns
     };
+    const profileEmptyErrors=all('.tor-profile .tor-public-panel :is(.tor-public-books,.tor-collection-list) > :is(.ui-empty-state,.tor-profile-empty)').filter(node=>{
+      const style=getComputedStyle(node), box=node.getBoundingClientRect();
+      const grid=node.parentElement.getBoundingClientRect();
+      return !node.classList.contains('tor-profile-empty')||Math.abs(box.width-grid.width)>1||
+        ['Top','Right','Bottom','Left'].some(side=>parseFloat(style['border'+side+'Width'])>0);
+    }).length;
     return {
-      shape, body: rect(document.body), header, footer, shells,
+      viewportWidth:window.innerWidth, workspace, sidebar:sr, content:cr,
+      scrollAtTop:Math.abs(window.scrollY)<=1, profileEmptyErrors,
+      shape, vertical, body: rect(document.body), header, footer, shells,
       readers: main ? Array.from(main.querySelectorAll('.reader-width')).map(rect).filter(Boolean) : [],
       authCard: rect(main && main.querySelector('.auth-card')),
       mainPresent: Boolean(main),
@@ -142,40 +195,25 @@ async function measureTarget(page, target, write) {
       scrollWidth: document.documentElement.scrollWidth,
       clientWidth: document.documentElement.clientWidth
     };
-  }, {spec, screen: target.screen, width: target.width});
-  const issues = validateShape(spec,data.shape,target.width);
-  if (!data.body) issues.push('document-body');
-  if (data.scrollbarGutter !== 'stable') issues.push('scrollbar-gutter');
-  if (data.scrollWidth > data.clientWidth + 1) issues.push('horizontal-overflow');
-  if (!data.mainPresent) issues.push('main');
-  const width = Math.min(1344, data.body.width - 2 * data.gutter);
-  const expected = {x: data.body.x + (data.body.width - width) / 2, width};
-  const centeredWithin = rect => rect && rect.width > 0 && rect.width <= data.body.width + 1 &&
-    Math.abs(rect.x + rect.width / 2 - data.body.x - data.body.width / 2) <= 1;
-  const standaloneConfirmation = spec.family === 'confirmation';
-  if (standaloneConfirmation) {
-    // The proof page deliberately omits the general shell and its scripts.
-    if (data.header || data.footer) issues.push('unexpected-confirmation-shell');
-    if (!centeredWithin(data.authCard)) issues.push('confirmation-card');
-  } else if (target.screen === 'GET /ops/overview' || target.screen === 'GET /ops/traces') {
-    // Operator pages deliberately retain their independent authentication,
-    // CSP and inline assets, but their actual main/header/footer must align.
-    if (!data.operator || data.header || data.footer) issues.push('operator-isolation');
-    if (!aligned(data.operatorMain, expected)) issues.push('operator-main');
-    if (!aligned(data.operatorHeader, expected)) issues.push('operator-header');
-    if (!aligned(data.operatorFooter, expected)) issues.push('operator-footer');
-  } else if (data.standaloneReader) {
-    if (data.header || data.footer) issues.push('unexpected-reader-shell');
-  } else {
-    if (!aligned(data.header, expected)) issues.push('header');
-    if (!aligned(data.footer, expected)) issues.push('footer');
+  }, {spec, screen: target.screen, width});
+  const data=await measure(target.width);
+  // Resize the same rendered document. No navigation or form resubmission.
+  if (target.width===1440 && breakpointFamily(spec.family)) {
+    const original=page.viewportSize();
+    const scroll=await page.evaluate(()=>({x:window.scrollX,y:window.scrollY}));
+    data.breakpoints=[];
+    try {
+      for (const width of breakpointWidths) {
+        await page.setViewportSize({width,height:original.height});
+        await page.evaluate(()=>window.scrollTo({top:0,left:0,behavior:'instant'}));
+        data.breakpoints.push(await measure(width));
+      }
+    } finally {
+      await page.setViewportSize(original);
+      await page.evaluate(({x,y})=>window.scrollTo({left:x,top:y,behavior:'instant'}),scroll);
+    }
   }
-  for (let i = 0; i < data.shells.length; i++) {
-    if (!aligned(data.shells[i], expected)) issues.push('outer-content-' + i);
-  }
-  for (let i = 0; i < data.readers.length; i++) {
-    if (!centeredWithin(data.readers[i])) issues.push('reader-content-' + i);
-  }
+  const issues=checkReceipt(target.screen,target.width,data);
   const record = 'TOR_SHELL_AUDIT ' + JSON.stringify({
     screen: target.screen, width: target.width, family:spec.family,
     sha:process.env.GITHUB_SHA||null, run:process.env.GITHUB_RUN_ID||null,

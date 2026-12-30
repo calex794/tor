@@ -150,7 +150,7 @@ fn render(
     let id = report.book.id;
     let mut body = format!(
         r#"<section class="section"><div class="container flow-reading-report">
-        <h1>Чтение и продажи: {}</h1>
+        <header class="ui-page-header"><div class="ui-page-header__content"><h1 class="ui-page-header__title">Чтение и продажи: {}</h1></div></header>
         <p><a href="/me/books">Мои книги</a> · <a href="/books/{id}/stats">Все показатели и CSV</a> · <a href="/me/finance">Личные начисления</a></p>
         <nav aria-label="Период">"#,
         pages::escape_html(&report.book.title)
@@ -163,7 +163,7 @@ fn render(
         };
         write!(
             body,
-            r#"<a class="button button--quiet" href="?days={period}"{current}>{period} дн.</a> "#
+            r#"<a class="ui-button ui-button--ghost" href="?days={period}"{current}>{period} дн.</a> "#
         )
         .expect("String");
     }

@@ -90,6 +90,18 @@ async function verifyOwnerToc(page, base, book, chapter, scheduledUtc, viewport,
   // A GET form without selected checkboxes may leave a trailing '?'.
   // Keep the exact destination and reject any carried-over chapter IDs.
   const orderUrl = base + '/me/books/' + book + '/settings/chapter-order';
+  const returnToProperties = async () => {
+    const link = page.locator('.account-main > .ui-page-header')
+      .getByRole('link', { name: 'Свойства книги', exact: true });
+    const target = '/me/books/' + book + '/settings';
+    assert(await link.getAttribute('href') === target,
+      viewport + ': chapter actions must return to the same book properties');
+    await link.click();
+    await page.waitForURL(base + target);
+    await page.locator('.bp-tabs [data-bp-tab="release"]').click();
+    await page.waitForURL(base + target + '#bp-release');
+    assert(await page.locator('#bp-release').isVisible(), viewport + ': publication pane hidden');
+  };
   await page.waitForURL(url => url.href === orderUrl || url.href === orderUrl + '?');
   const emptyOrderUrl = page.url();
   const chapterActions = page.getByRole('navigation', { name: 'Разделы работы с главами' });
@@ -137,7 +149,7 @@ async function verifyOwnerToc(page, base, book, chapter, scheduledUtc, viewport,
   assert(!(await page.content()).includes('PRIVATE S058 browser content'),
     viewport + ': group preview contains private body');
   await inspect(page, viewport, 'chapter-group-preview');
-  await page.getByRole('link', { name: 'Настройки книги', exact: true }).click();
+  await returnToProperties();
   await page.getByRole('link', { name: 'Отложить несколько глав', exact: true }).click();
   await page.waitForURL(orderUrl + '#bulk-free-schedule');
   await page.getByLabel('Номера глав для отложки').fill('1-2');
@@ -153,7 +165,7 @@ async function verifyOwnerToc(page, base, book, chapter, scheduledUtc, viewport,
     viewport + ': scheduling conflict lost the selected chapters');
   assert(await page.locator('#bulk-free-utc').inputValue() === scheduledUtc,
     viewport + ': scheduling conflict lost the deadline');
-  await page.getByRole('link', { name: 'Настройки книги', exact: true }).click();
+  await returnToProperties();
   await page.getByRole('link', { name: 'Опубликовать несколько глав', exact: true }).click();
   await page.waitForURL(orderUrl + '#bulk-free-publish');
   await page.getByLabel('Номера глав для публикации').fill('1-2');
@@ -166,7 +178,7 @@ async function verifyOwnerToc(page, base, book, chapter, scheduledUtc, viewport,
     viewport + ': bulk publication conflict must explain how to recover');
   assert(await page.locator('#bulk-publish-numbers').inputValue() === '1-2',
     viewport + ': publication conflict lost the selection');
-  await page.getByRole('link', { name: 'Настройки книги', exact: true }).click();
+  await returnToProperties();
   await page.getByRole('link', { name: 'Перенести или отменить отложку группы', exact: true }).click();
   await page.waitForURL(orderUrl + '#bulk-schedule-change');
   await page.getByLabel('Номера глав для отмены отложки').fill('1-2');
@@ -179,7 +191,7 @@ async function verifyOwnerToc(page, base, book, chapter, scheduledUtc, viewport,
     viewport + ': bulk schedule change conflict must explain how to recover');
   assert(await page.locator('#bulk-cancel-numbers').inputValue() === '1-2',
     viewport + ': schedule conflict lost the selection');
-  await page.getByRole('link', { name: 'Настройки книги', exact: true }).click();
+  await returnToProperties();
   await page.getByRole('link', { name: 'Архив черновиков', exact: true }).click();
   await page.waitForURL(orderUrl + '#bulk-draft-archive');
   await page.getByLabel('Номера черновиков для архива').fill('1-2');

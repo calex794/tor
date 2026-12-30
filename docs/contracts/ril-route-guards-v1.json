@@ -468,7 +468,7 @@
       "method": "GET",
       "template": "/me/books/{id}/settings/covers",
       "source": "crates/web/src/auth.rs",
-      "handler": "cover_settings",
+      "handler": "book_origin_metadata::index",
       "policy": "owner"
     },
     {

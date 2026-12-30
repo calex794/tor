@@ -35,39 +35,49 @@ pub(super) fn form(id: i64, book: &OwnedBookTitles, csrf: &str) -> String {
         <input type="hidden" name="expected_revision" value="{}">
         <label for="s020-title">Основное название</label>
         <input id="s020-title" name="title" maxlength="200" required value="{}">
-        <label for="s020-alt1">Альтернативное название 1 (например, английское)</label>
-        <input id="s020-alt1" name="alt_title_1" maxlength="200" value="{}">
         <label for="s020-original">Оригинальное название</label>
         <input id="s020-original" name="original_title" maxlength="200" value="{}">
+        <label for="s020-alt1">Альтернативное название 1 (например, английское)</label>
+        <input id="s020-alt1" name="alt_title_1" maxlength="200" value="{}">
         <label for="s020-alt2">Альтернативное название 2</label>
         <input id="s020-alt2" name="alt_title_2" maxlength="200" value="{}">
         <label for="s020-alt3">Альтернативное название 3</label>
         <input id="s020-alt3" name="alt_title_3" maxlength="200" value="{}">
         <p>Здесь меняются только названия, не публикация, покупки или ссылки на источник.</p>
-        <button class="button" type="submit">Сохранить названия</button>
-        <button type="reset" class="ui-button ui-button--ghost">Отменить изменения</button></form>"#,
+        <div class="ui-form-actions"><button class="ui-button" type="submit">Сохранить названия</button>
+        <button type="reset" class="ui-button ui-button--ghost">Отменить изменения</button></div></form>"#,
         pages::escape_html(csrf),
         book.revision,
         pages::escape_html(&book.title),
-        pages::escape_html(alt(0)),
         pages::escape_html(&book.original_title),
+        pages::escape_html(alt(0)),
         pages::escape_html(alt(1)),
         pages::escape_html(alt(2)),
     )
 }
 
+/// Common property editor title and return action, including chapter tools.
+pub(super) fn settings_header(id: i64, heading: &str, subtitle: &str) -> String {
+    format!(
+        r#"<header class="ui-page-header ui-page-header--stackable">
+        <div class="ui-page-header__content"><h1 class="ui-page-header__title">{}</h1>
+        <p class="ui-page-header__text">{}</p></div>
+        <div class="ui-page-header__actions">
+        <a class="ui-button ui-button--ghost" href="/me/books/{id}/settings">Свойства книги</a>
+        </div></header>"#,
+        pages::escape_html(heading),
+        pages::escape_html(subtitle),
+    )
+}
+
 fn render(id: i64, book: &OwnedBookTitles, csrf: &str) -> Html<String> {
     let fields = form(id, book, csrf);
+    let header = settings_header(id, "Названия книги", &book.title);
     let content = format!(
-        r#"<header class="ui-page-header ui-page-header--stackable">
-        <div class="ui-page-header__content"><h1 class="ui-page-header__title">Названия книги</h1>
-        <p class="ui-page-header__text">{}</p></div>
-        <a class="ui-button ui-button--ghost" href="/me/books/{id}/settings">Свойства книги</a>
-        </header><div class="author-editor__panel">
+        r#"{header}<div class="author-editor__panel">
         <p class="author-editor__hint">При сохранении мы проверяем основное, оригинальное и альтернативные названия независимо от языка перевода.
         При совпадении с чужой закрытой книгой её данные останутся скрыты.</p>
         {fields}</div>"#,
-        pages::escape_html(&book.title),
     );
     pages::private_account_layout(
         "Названия книги",
@@ -75,7 +85,7 @@ fn render(id: i64, book: &OwnedBookTitles, csrf: &str) -> Html<String> {
         &pages::account_workspace(
             &format!("/me/books/{id}/settings/titles"),
             csrf,
-            "author-workspace author-editor",
+            "author-workspace author-editor book-property-editor",
             &content,
         ),
     )

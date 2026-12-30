@@ -150,9 +150,8 @@
 .library-v2 .library-placeholder h2 { color: var(--text-main); font-size: 19px; margin: 0 0 8px; }
 .library-v2 .library-placeholder p { margin: 0 0 14px; font-size: 14px; }
 .library-v2 .library-onboarding {
-  max-width: 760px; margin: 20px auto; padding: 46px 30px;
-  text-align: center; background: var(--bg-surface);
-  border: 1px solid var(--border-color); border-radius: 18px;
+  max-width: 760px; margin: 0 auto; padding: var(--tor-panel-padding);
+  text-align: center; overflow-wrap: anywhere;
 }
 .library-v2 .library-onboarding__art { display: flex; justify-content: center; gap: 9px; margin-bottom: 23px; }
 .library-v2 .library-onboarding__art span {

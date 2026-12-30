@@ -247,15 +247,19 @@ test("UI-08: compact author surfaces keep all server actions and safeguards", ()
 });
 
 
-test("UI-MOB-01: compact author navigation keeps native groups, links and safe logout", () => {
+test("UI-MOB-01: one mobile account navigation keeps native groups, links and safe logout", () => {
   const css = fs.readFileSync(path.join(__dirname,
     "../crates/web/assets/account-ui.css"), "utf8");
   const nav = fs.readFileSync(path.join(__dirname,
     "../crates/web/templates/account_nav.html"), "utf8");
   const layout = fs.readFileSync(path.join(__dirname,
     "../crates/web/templates/layout.html"), "utf8");
-  assert(css.includes("UI-MOB-01: compact mobile author navigation"));
-  assert(css.includes(".author-workspace .account-sidebar__header"));
+  // The shared mobile rules now apply to both the reader and author cabinet.
+  // An author-only override would recreate inconsistent navigation geometry.
+  assert.match(css, /@media \(max-width:800px\)\s*\{\s*\.account-sidebar\s*\{[^}]*position:relative;[^}]*padding:8px;[^}]*\}\s*\.account-sidebar__header\s*\{\s*display:none;\s*\}/);
+  assert(!/\.author-workspace\s+\.(?:account-sidebar|account-nav-)[\w-]*/.test(css));
+  assert(css.includes(".account-sidebar .dashboard-nav__item { min-height:44px; padding:9px; }"));
+  assert(css.includes(".account-nav-group[open] { grid-column:1/-1; }"));
   assert(!css.includes(".account-sidebar__logout"));
   assert(nav.includes('aria-label="Меню личного кабинета"'));
   assert(!nav.includes('action="/logout"'));

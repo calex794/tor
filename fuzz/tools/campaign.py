@@ -100,8 +100,17 @@ def exceeds_budget(directory, log):
         return False
     count, total = 0, 0
     for p in directory.iterdir():
+        # libFuzzer can replace or unlink corpus entries between listing and stat.
+        # Only a vanished entry in the live corpus is transient. Do not mask
+        # a missing corpus directory or any other filesystem error.
+        try:
+            size = p.stat().st_size
+        except FileNotFoundError:
+            if not directory.is_dir():
+                raise
+            continue
         count += 1
-        total += p.stat().st_size
+        total += size
         if count > MAX_FILES or total > MAX_CORPUS:
             return True
     return False
@@ -167,40 +176,55 @@ def failure_hashes(directory):
 
 def run_target(row, out, raw, toolchain):
     name = row["target"]
-    corpus = ROOT / "fuzz/corpus" / name
-    failure_dir = ROOT / "fuzz/artifacts" / name
-    if failure_dir.exists():
-        raise ValueError("stale failure directory")
-    record = {**row, "before": corpus_summary(corpus), "after": None,
-              "candidate_input_sha256": [], "raw_failure_retained": False}
-    cargo = ["cargo", "+" + toolchain, "fuzz"]
-    build_log = raw / (name + ".build.log")
-    stop, rc, elapsed = execute(cargo + ["build", name, "--sanitizer", "address"],
-                                build_log, 1200)
-    record["build_seconds"] = elapsed
-    if stop or rc != 0:
-        return {**record, "status": stop or "build_error", "iterations": None}
-    log = raw / (name + ".run.log")
-    stop, rc, elapsed = execute(
-        cargo + ["run", name, "--sanitizer", "address", "--",
-                 f"-seed={row['seed']}", f"-runs={row['runs']}",
-                 f"-max_total_time={row['seconds']}", "-timeout=5",
-                 f"-max_len={MAX_INPUT}", "-rss_limit_mb=1024"],
-        log, row["seconds"] + 120, corpus)
-    record.update({"elapsed_seconds": elapsed, "exit_code": rc})
-    if log.stat().st_size > MAX_LOG:
-        record.update({"status": "resource_budget", "iterations": None})
-    else:
-        record.update(parse_log(log.read_text(errors="replace"), rc, stop))
-    if record["status"] == "completed":
-        if failure_hashes(failure_dir):
-            record.update({"status": "candidate_failure", "iterations": None})
+    stage = "setup"
+    try:
+        corpus = ROOT / "fuzz/corpus" / name
+        failure_dir = ROOT / "fuzz/artifacts" / name
+        if failure_dir.exists():
+            raise ValueError("stale failure directory")
+        stage = "corpus_before"
+        record = {**row, "before": corpus_summary(corpus), "after": None,
+                  "candidate_input_sha256": [], "raw_failure_retained": False}
+        stage = "build"
+        cargo = ["cargo", "+" + toolchain, "fuzz"]
+        build_log = raw / (name + ".build.log")
+        stop, rc, elapsed = execute(cargo + ["build", name, "--sanitizer", "address"],
+                                    build_log, 1200)
+        record["build_seconds"] = elapsed
+        if stop or rc != 0:
+            return {**record, "status": stop or "build_error", "iterations": None}
+        stage = "run"
+        log = raw / (name + ".run.log")
+        stop, rc, elapsed = execute(
+            cargo + ["run", name, "--sanitizer", "address", "--",
+                     f"-seed={row['seed']}", f"-runs={row['runs']}",
+                     f"-max_total_time={row['seconds']}", "-timeout=5",
+                     f"-max_len={MAX_INPUT}", "-rss_limit_mb=1024"],
+            log, row["seconds"] + 120, corpus)
+        stage = "result"
+        record.update({"elapsed_seconds": elapsed, "exit_code": rc})
+        if log.stat().st_size > MAX_LOG:
+            record.update({"status": "resource_budget", "iterations": None})
         else:
-            record["after"] = corpus_summary(corpus)
-            shutil.copytree(corpus, out / "corpus" / name)
-    if record["status"] != "completed":
-        record["candidate_input_sha256"] = failure_hashes(failure_dir)
-    return record
+            record.update(parse_log(log.read_text(errors="replace"), rc, stop))
+        if record["status"] == "completed":
+            stage = "failure_fingerprints"
+            if failure_hashes(failure_dir):
+                record.update({"status": "candidate_failure", "iterations": None})
+            else:
+                stage = "corpus_after"
+                record["after"] = corpus_summary(corpus)
+                stage = "preserve_corpus"
+                shutil.copytree(corpus, out / "corpus" / name)
+        if record["status"] != "completed":
+            stage = "failure_fingerprints"
+            record["candidate_input_sha256"] = failure_hashes(failure_dir)
+        return record
+    except (ValueError, OSError, subprocess.SubprocessError) as exc:
+        # Fixed stage labels and exception types only; never paths, raw
+        # diagnostics, process output or counterexamples in public CI.
+        return {**row, "status": "harness_error", "iterations": None,
+                "error_type": type(exc).__name__, "error_stage": stage}
 
 
 def run_shard(plan, shard, out, raw):
@@ -210,12 +234,7 @@ def run_shard(plan, shard, out, raw):
     passport = json.loads((ROOT / "fuzz/manifests/targets-v1.json").read_text())
     report = {"plan_sha256": canonical_hash(plan), "shard": shard, "targets": []}
     for row in plan["lanes"][shard]:
-        try:
-            record = run_target(row, out, raw, passport["engine"]["toolchain"])
-        except (ValueError, OSError, subprocess.SubprocessError) as exc:
-            # Do not publish exception text, process output, paths or counterexamples.
-            record = {**row, "status": "harness_error", "iterations": None,
-                      "error_type": type(exc).__name__}
+        record = run_target(row, out, raw, passport["engine"]["toolchain"])
         report["targets"].append(record)
         write_json(out / "report.json", report)
         print("FUZZ_CAMPAIGN_TARGET " + json.dumps(record, sort_keys=True), flush=True)

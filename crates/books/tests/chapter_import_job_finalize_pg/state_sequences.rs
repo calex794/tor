@@ -35,7 +35,7 @@ impl Fixture {
         let source = new_book(
             &format!("tor-ci:fuzz14:{tag}"),
             "ru",
-            "Synthetic import state",
+            &format!("Synthetic import state {tag}"),
             &"A".repeat(43),
         )
         .unwrap();

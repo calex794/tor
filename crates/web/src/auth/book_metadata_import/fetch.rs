@@ -1,8 +1,9 @@
-//! One canonical HTTPS Rulate book URL; no redirects, proxy, cookies,
-//! arbitrary hosts, chapter requests or unbounded bodies.
+//! Bounded HTTPS metadata and cover fetches. Rulate book pages remain
+//! canonical; direct cover URLs require public DNS, pinned IPv4 and raster MIME.
+//! No redirects, proxies, cookies, credentials or unbounded bodies.
 use axum::http::StatusCode;
-use reqwest::{header, redirect, Client};
-use std::net::{Ipv4Addr, SocketAddr};
+use reqwest::{header, redirect, Client, Url};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::time::Duration;
 use tokio::sync::SemaphorePermit;
 use tor_ingest::services::book_metadata::{parse_rulate_cover, RulateBookRef, MAX_HTML_BYTES};
@@ -49,9 +50,52 @@ pub(super) async fn load_cover(
         })
 }
 
+pub(super) fn direct_cover_url(raw: &str) -> Result<Url, StatusCode> {
+    let bad = StatusCode::BAD_REQUEST;
+    if raw.len() > 2048
+        || raw.chars().any(|c| c.is_whitespace() || c.is_control())
+        || raw.contains('\\')
+    {
+        return Err(bad);
+    }
+    let url = Url::parse(raw).map_err(|_| bad)?;
+    let host = url.host_str().ok_or(bad)?;
+    if url.scheme() != "https"
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.port_or_known_default() != Some(443)
+        || url.fragment().is_some()
+        || host.parse::<IpAddr>().is_ok()
+        || host.contains(':')
+        || !host.contains('.')
+        || host.ends_with('.')
+        || host.ends_with(".localhost")
+        || host.ends_with(".local")
+        || host.ends_with(".internal")
+        || host == "pandaolate.ru"
+        || host.ends_with(".pandaolate.ru")
+    {
+        return Err(bad);
+    }
+    Ok(url)
+}
+
+pub(super) async fn load_direct_cover(
+    url: Url,
+    _permit: SemaphorePermit<'static>,
+) -> Result<(&'static str, Vec<u8>), StatusCode> {
+    let host = url.host_str().ok_or(StatusCode::BAD_REQUEST)?;
+    let client = client_for(host).await?;
+    request(&client, url.as_str(), Kind::Cover).await
+}
+
 async fn client() -> Result<Client, StatusCode> {
+    client_for(HOST).await
+}
+
+async fn client_for(host: &str) -> Result<Client, StatusCode> {
     let addresses =
-        tokio::time::timeout(Duration::from_secs(3), tokio::net::lookup_host((HOST, 443)))
+        tokio::time::timeout(Duration::from_secs(3), tokio::net::lookup_host((host, 443)))
             .await
             .map_err(|_| UPSTREAM)?
             .map_err(|_| UPSTREAM)?;
@@ -60,7 +104,7 @@ async fn client() -> Result<Client, StatusCode> {
         .https_only(true)
         .no_proxy()
         .redirect(redirect::Policy::none())
-        .resolve(HOST, address)
+        .resolve(host, address)
         .no_gzip()
         .no_brotli()
         .no_deflate()
@@ -126,12 +170,12 @@ async fn request(
                 ?kind,
                 connect = error.is_connect(),
                 timeout = error.is_timeout(),
-                "Rulate HTTP request failed"
+                "Cover or metadata HTTP request failed"
             );
             UPSTREAM
         })?;
     if response.status() != StatusCode::OK {
-        tracing::warn!(?kind, upstream_status = %response.status(), "Rulate upstream HTTP response");
+        tracing::warn!(?kind, upstream_status = %response.status(), "Cover or metadata upstream HTTP response");
     }
     if response.status() == StatusCode::NOT_FOUND {
         return Err(StatusCode::NOT_FOUND);
@@ -206,6 +250,33 @@ fn public_ipv4(ip: Ipv4Addr) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn direct_cover_requires_public_https_domain_and_default_port() {
+        let url = direct_cover_url("https://images.example.com/cover.jpg?size=large").unwrap();
+        assert_eq!(url.host_str(), Some("images.example.com"));
+        for raw in [
+            "http://images.example.com/cover.jpg",
+            "file:///etc/passwd",
+            "https://127.0.0.1/cover.jpg",
+            "https://2130706433/cover.jpg",
+            "https://[::1]/cover.jpg",
+            "https://169.254.169.254/cover.jpg",
+            "https://localhost/cover.jpg",
+            "https://host.local/cover.jpg",
+            "https://images.example.com:8443/cover.jpg",
+            "https://user:pass@images.example.com/cover.jpg",
+            "https://images.example.com/cover.jpg#fragment",
+            "https://pandaolate.ru/cover.jpg",
+            "https://internal.pandaolate.ru/cover.jpg",
+        ] {
+            assert_eq!(
+                direct_cover_url(raw).unwrap_err(),
+                StatusCode::BAD_REQUEST,
+                "{raw}"
+            );
+        }
+    }
 
     #[test]
     fn rejects_non_public_ipv4_and_mixed_dns_answers() {
