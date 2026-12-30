@@ -24,8 +24,8 @@ mod paid_editor;
 mod publisher;
 pub(crate) mod reader_link;
 mod schedule;
-use schedule::ReleaseChapterForm;
 pub(crate) use publisher::{FreeChapterPublisher, FreeContent, PaidChapterPublisher};
+use schedule::ReleaseChapterForm;
 #[derive(Clone)]
 struct AuthorChapterState {
     accounts: PgAccounts,
@@ -405,7 +405,13 @@ async fn edit_chapter(
         crate::author_chapter_pages::edit_chapter(id, chapter_id, &chapter, &csrf, &command_key)
     };
     let page = editor_navigation::decorate(
-        &state, actor, id, chapter_id, &headers, page, (&csrf, chapter.revision),
+        &state,
+        actor,
+        id,
+        chapter_id,
+        &headers,
+        page,
+        (&csrf, chapter.revision),
     )
     .await;
     private_response(page, &cookies)

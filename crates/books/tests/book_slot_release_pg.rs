@@ -678,7 +678,10 @@ async fn s058_manual_release_pins_first_edition_and_preserves_next_slot() {
         .unwrap();
     let first = author.owned_queue_head(owner, book).await.unwrap().unwrap();
     assert!(first.republishing);
-    assert_eq!((first.chapter_id, first.revision, first.version_id), (three, 2, Some(v3)));
+    assert_eq!(
+        (first.chapter_id, first.revision, first.version_id),
+        (three, 2, Some(v3))
+    );
     let state: (String, bool, i64) = sqlx::query_as(
         "SELECT c.visibility,c.author_republication_pending,p.version_id
          FROM chapters c JOIN chapter_publications p ON p.chapter_id=c.id WHERE c.id=$1",
@@ -733,13 +736,11 @@ async fn s058_manual_release_pins_first_edition_and_preserves_next_slot() {
         .await
         .unwrap();
     assert_eq!(original, current, "release history must not be rewritten");
-    let count: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM outbox_events WHERE dedupe_key=$1",
-    )
-    .bind(format!("chapter-published:{three}:{v3}"))
-    .fetch_one(&pool)
-    .await
-    .unwrap();
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM outbox_events WHERE dedupe_key=$1")
+        .bind(format!("chapter-published:{three}:{v3}"))
+        .fetch_one(&pool)
+        .await
+        .unwrap();
     assert_eq!(count, 1);
     author
         .replace_book_delayed_schedule(owner, book, false, 1, &times)

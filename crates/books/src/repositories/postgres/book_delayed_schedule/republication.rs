@@ -3,8 +3,7 @@
 use super::super::book_display_order::owner_revision;
 use super::{lock_session, PgAuthoring};
 use crate::{
-    repositories::guest_prefix::enqueue_published_guest_prefix,
-    services::authoring::AuthorError,
+    repositories::guest_prefix::enqueue_published_guest_prefix, services::authoring::AuthorError,
 };
 use sqlx::{Postgres, Transaction};
 

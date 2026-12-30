@@ -28,7 +28,13 @@ pub(super) async fn page(
         crate::author_chapter_pages::edit_chapter(book, chapter, &owned.chapter, &csrf, &key)
     };
     let html = super::editor_navigation::decorate(
-        state, actor, book, chapter, headers, html, (&csrf, owned.chapter.revision),
+        state,
+        actor,
+        book,
+        chapter,
+        headers,
+        html,
+        (&csrf, owned.chapter.revision),
     )
     .await;
     Ok(Some(private_response(html, &cookies)))

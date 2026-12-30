@@ -22,7 +22,13 @@ pub(super) async fn page(
         book, chapter, &owned, &csrf, &key,
     );
     let html = super::editor_navigation::decorate(
-        state, actor, book, chapter, headers, html, (&csrf, owned.revision),
+        state,
+        actor,
+        book,
+        chapter,
+        headers,
+        html,
+        (&csrf, owned.revision),
     )
     .await;
     Ok(Some(private_response(html, &cookies)))

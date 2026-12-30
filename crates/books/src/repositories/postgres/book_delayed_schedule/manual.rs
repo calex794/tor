@@ -137,7 +137,8 @@ impl PgAuthoring {
             if first.paid {
                 release_staged_paid_chapter_tx(&mut tx, actor, book, chapter, rev, version).await?;
             } else {
-                release_pending_free_chapter_tx(&mut tx, actor, book, chapter, rev, version).await?;
+                release_pending_free_chapter_tx(&mut tx, actor, book, chapter, rev, version)
+                    .await?;
             }
             enqueue_chapter_first_release(&mut tx, book, chapter, version).await?;
         }

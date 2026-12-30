@@ -59,7 +59,6 @@ pub use manual::QueueHead;
 mod occurrences;
 mod release;
 mod republication;
-pub use republication::RepublicationState;
 use super::{author_delayed_template, book_guest_reading::lock_session, PgAuthoring};
 use crate::services::{
     authoring::AuthorError,
@@ -70,6 +69,7 @@ use crate::services::{
 pub use frontier::BookSlotFrontier;
 pub use occurrences::BookSlotClaim;
 pub use release::BookSlotReleaseOutcome;
+pub use republication::RepublicationState;
 use sqlx::{Postgres, Row, Transaction};
 
 #[derive(Debug, sqlx::FromRow, PartialEq, Eq)]
