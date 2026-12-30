@@ -9,10 +9,12 @@ use tor_accounts::{
 };
 use tor_books::{
     repositories::{
-        book_members::PgBookMembers, postgres::PgAuthoring,
+        book_members::PgBookMembers,
+        postgres::PgAuthoring,
         translation_team_invites::PgTeamInvites,
         translation_team_publication::{TeamBookSort, TeamStorefrontQuery},
-        translation_teams::TeamError, PgCatalog,
+        translation_teams::TeamError,
+        PgCatalog,
     },
     services::authoring::new_book,
 };
@@ -484,7 +486,11 @@ async fn s028_team_book_association_requires_two_owners_and_member_removal_never
     assert_eq!(empty.public_books, 2);
     assert!(empty.books.is_empty());
     assert_eq!(
-        storefront(TeamStorefrontQuery { limit: 101, ..query }).await,
+        storefront(TeamStorefrontQuery {
+            limit: 101,
+            ..query
+        })
+        .await,
         Err(TeamError::Invalid)
     );
 
