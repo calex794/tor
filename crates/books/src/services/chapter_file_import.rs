@@ -19,7 +19,25 @@ pub struct ImportedChapter {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ChapterImportMode {
     DraftBook,
+    /// Legacy public append remains delayed (same approved fingerprint).
     PublishedAppend,
+    /// A separately approved, immediately published free append.
+    ImmediateAppend,
+}
+
+impl ChapterImportMode {
+    /// Missing mode in older clients preserves the old closed append.
+    pub fn for_book(published: bool, publish_now: bool) -> Self {
+        match (published, publish_now) {
+            (false, _) => Self::DraftBook,
+            (true, false) => Self::PublishedAppend,
+            (true, true) => Self::ImmediateAppend,
+        }
+    }
+
+    pub fn is_public_append(self) -> bool {
+        self != Self::DraftBook
+    }
 }
 
 /// The caller supplies the maximum number including deleted and draft rows,
@@ -224,9 +242,14 @@ pub fn fingerprint_for_mode(
     let digest = fingerprint(book_id, chapters);
     match mode {
         ChapterImportMode::DraftBook => digest,
-        ChapterImportMode::PublishedAppend => {
+        ChapterImportMode::PublishedAppend | ChapterImportMode::ImmediateAppend => {
             let mut hash = Sha256::new();
-            hash.update(b"tor-public-chapter-append-v1");
+            let domain: &[u8] = if mode == ChapterImportMode::PublishedAppend {
+                b"tor-public-chapter-append-v1"
+            } else {
+                b"tor-public-chapter-immediate-append-v1"
+            };
+            hash.update(domain);
             hash.update(digest);
             hash.finalize().into()
         }
@@ -243,6 +266,7 @@ pub fn mode_for_fingerprint(
     [
         ChapterImportMode::DraftBook,
         ChapterImportMode::PublishedAppend,
+        ChapterImportMode::ImmediateAppend,
     ]
     .into_iter()
     .find(|mode| fingerprint_for_mode(*mode, book_id, chapters).as_slice() == approved)
@@ -349,6 +373,31 @@ mod tests {
         assert_ne!(
             append,
             fingerprint_for_mode(ChapterImportMode::PublishedAppend, 2, &chapters)
+        );
+    }
+
+    #[test]
+    fn immediate_append_requires_separate_approval() {
+        let chapters = parse_text("append.txt", "Глава 851: A\nbody").unwrap();
+        let delayed = fingerprint_for_mode(ChapterImportMode::PublishedAppend, 1, &chapters);
+        let immediate = fingerprint_for_mode(ChapterImportMode::ImmediateAppend, 1, &chapters);
+        assert_ne!(delayed, immediate);
+        assert_eq!(
+            mode_for_fingerprint(1, &chapters, &immediate),
+            Some(ChapterImportMode::ImmediateAppend)
+        );
+        assert_eq!(mode_for_fingerprint(2, &chapters, &immediate), None);
+        assert_eq!(
+            ChapterImportMode::for_book(true, false),
+            ChapterImportMode::PublishedAppend
+        );
+        assert_eq!(
+            ChapterImportMode::for_book(true, true),
+            ChapterImportMode::ImmediateAppend
+        );
+        assert_eq!(
+            ChapterImportMode::for_book(false, true),
+            ChapterImportMode::DraftBook
         );
     }
 

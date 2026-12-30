@@ -48,6 +48,27 @@ impl<S: FreeChapterStore> PgFreeAuthorPublisher<S> {
             .await
     }
 
+    pub async fn publish_imported_free_batch(
+        &self,
+        actor: i64,
+        book: i64,
+        key: &str,
+        chapters: &[ImportedChapter],
+    ) -> Result<usize, AuthorError> {
+        let editions = self
+            .prepare_import(
+                actor,
+                book,
+                key,
+                chapters,
+                ChapterImportMode::ImmediateAppend,
+            )
+            .await?;
+        self.repository
+            .finish_immediate_append(actor, book, key, chapters, &self.bucket, &editions)
+            .await
+    }
+
     pub async fn import_queued_batch(
         &self,
         claim: &tor_imports::domain::ChapterImportClaim,
@@ -103,18 +124,10 @@ impl<S: FreeChapterStore> PgFreeAuthorPublisher<S> {
         {
             return Err(AuthorError::Invalid);
         }
-        let pending = match mode {
-            ChapterImportMode::DraftBook => {
-                self.repository
-                    .prepare_import(actor, book, key, chapters)
-                    .await?
-            }
-            ChapterImportMode::PublishedAppend => {
-                self.repository
-                    .prepare_public_append(actor, book, key, chapters)
-                    .await?
-            }
-        };
+        let pending = self
+            .repository
+            .prepare_import_mode(actor, book, key, chapters, mode)
+            .await?;
         let destinations = chapters
             .iter()
             .zip(pending)

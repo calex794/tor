@@ -90,7 +90,7 @@ impl Fixture {
             assert_eq!(row.2, chapter.title);
             assert_eq!(row.4, chapter.body);
             match job.mode {
-                ChapterImportMode::DraftBook => {
+                ChapterImportMode::DraftBook | ChapterImportMode::ImmediateAppend => {
                     assert_eq!((row.5.as_str(), row.6, row.7), ("public", true, false));
                 }
                 ChapterImportMode::PublishedAppend => {

@@ -218,7 +218,7 @@ impl PgFreeS3Publication {
         }
         let visibility = match mode {
             ChapterImportMode::DraftBook => "draft",
-            ChapterImportMode::PublishedAppend => "public",
+            ChapterImportMode::PublishedAppend | ChapterImportMode::ImmediateAppend => "public",
         };
         let owner: Option<i64> = sqlx::query_scalar(
             "SELECT b.id FROM books b JOIN users u ON u.id=b.owner_user_id
@@ -235,7 +235,7 @@ impl PgFreeS3Publication {
         if owner.is_none() {
             return Err(AuthorError::Conflict);
         }
-        if mode == ChapterImportMode::PublishedAppend {
+        if mode.is_public_append() {
             let last: i32 = sqlx::query_scalar(
                 "SELECT COALESCE(MAX(chapter_no),0) FROM chapters WHERE book_id=$1",
             )
@@ -402,10 +402,10 @@ impl PgFreeS3Publication {
             if !promoted {
                 return Err(AuthorError::Conflict);
             }
-            // Keep the verified PACK pointer private until explicit release
-            // when importing into an already published book.
+            // Legacy appends remain private. An explicitly approved
+            // immediate append becomes visible with its verified PACK.
             let pointer_sql = match mode {
-                ChapterImportMode::DraftBook => {
+                ChapterImportMode::DraftBook | ChapterImportMode::ImmediateAppend => {
                     "INSERT INTO chapter_publications(chapter_id,version_id) VALUES($1,$2)"
                 }
                 ChapterImportMode::PublishedAppend => {
@@ -418,7 +418,7 @@ impl PgFreeS3Publication {
                 .execute(&mut *tx)
                 .await
                 .map_err(write_error)?;
-            if mode == ChapterImportMode::DraftBook {
+            if mode != ChapterImportMode::PublishedAppend {
                 sqlx::query(
                     "UPDATE chapters SET visibility='public' WHERE id=$1 AND visibility='draft'",
                 )
@@ -427,6 +427,17 @@ impl PgFreeS3Publication {
                 .await
                 .map_err(write_error)?;
             }
+        }
+        if mode == ChapterImportMode::ImmediateAppend {
+            let released: Vec<_> = receipt
+                .frames
+                .iter()
+                .map(|frame| frame.chapter_id)
+                .collect();
+            super::super::postgres::chapter_outbox::enqueue_import_first_releases(
+                &mut tx, book, actor, &released, &versions,
+            )
+            .await?;
         }
         sqlx::query(
             "INSERT INTO chapter_import_batches
