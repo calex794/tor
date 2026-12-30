@@ -51,18 +51,13 @@ async function measureTarget(page, target, write) {
   if (!viewport || viewport.width !== target.width) return;
   const spec = contract().get(target.screen);
   if (!spec) throw Error('No shell contract: '+target.screen);
-  const measure = (width, resetScroll = false) => page.evaluate(async ({spec,screen,width,resetScroll}) => {
+  const measure = (width, resetScroll = false) => page.evaluate(({spec,screen,width,resetScroll}) => {
     if (resetScroll) {
-      // The resize has been acknowledged, but Chromium may still have pending
-      // layout and scroll anchoring. Establish the top-of-page measurement
-      // after that layout, then let the scroll settle before taking one sample.
-      // No retry or tolerance change: a subsequent displacement still fails.
-      const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
-      await frame();
-      await frame();
+      // Flush the resize layout before the single scroll reset, then measure
+      // in the same browser task. Do not await animation frames: registered
+      // fixtures include background tabs and JavaScript-disabled documents.
+      document.documentElement.getBoundingClientRect();
       window.scrollTo({top:0,left:0,behavior:'instant'});
-      await frame();
-      await frame();
     }
     const rect = node => {
       if (!node || !node.getClientRects().length) return null;
@@ -221,8 +216,8 @@ async function measureTarget(page, target, write) {
       }
     } finally {
       await page.setViewportSize(original);
-      await page.evaluate(async ({x,y}) => {
-        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      await page.evaluate(({x,y}) => {
+        document.documentElement.getBoundingClientRect();
         window.scrollTo({left:x,top:y,behavior:'instant'});
       }, scroll);
     }
