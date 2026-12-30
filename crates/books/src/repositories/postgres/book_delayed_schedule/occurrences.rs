@@ -115,7 +115,10 @@ impl PgAuthoring {
         // A bounded scan lets another due Book proceed even when the first
         // Book's unstarted cursor has been advanced after downtime.
         for _ in 0..MAX_MISSED_CURSORS_PER_CLAIM {
-            match self.try_claim_due_book_slot(token, allow_paid, jitter).await? {
+            match self
+                .try_claim_due_book_slot(token, allow_paid, jitter)
+                .await?
+            {
                 ClaimAttempt::SkippedMissedCursor => continue,
                 ClaimAttempt::Done(claim) => return Ok(claim),
             }
