@@ -299,7 +299,8 @@ impl PgPaidStorage {
 
         // Prevent a free chapter from being linked to paid-only ciphertext.
         let chapter_data: Option<(String, i64)> = sqlx::query_as(
-            "SELECT visibility,edit_revision FROM chapters
+            "SELECT CASE WHEN $3 AND visibility='draft' AND author_republication_pending
+                         THEN 'public' ELSE visibility END,edit_revision FROM chapters
              WHERE id=$1 AND book_id=$2 AND access_level='paid'
                AND price_amount>0 AND NOT admin_hold AND NOT is_deleted
                AND (reader_released_at IS NULL OR reader_released_at<=now())
@@ -307,6 +308,7 @@ impl PgPaidStorage {
         )
         .bind(chapter_id)
         .bind(book_id)
+        .bind(matches!(publication, PaidPublication::PublishEdit { .. }))
         .fetch_optional(&mut *tx)
         .await
         .map_err(map_write)?;
@@ -558,7 +560,8 @@ impl PgPaidStorage {
             {
                 let changed = sqlx::query(
                     "UPDATE chapters SET edit_revision=edit_revision+1
-                     WHERE id=$1 AND edit_revision=$2 AND visibility='public'",
+                     WHERE id=$1 AND edit_revision=$2
+                       AND (visibility='public' OR (visibility='draft' AND author_republication_pending))",
                 )
                 .bind(chapter_id)
                 .bind(expected_revision)

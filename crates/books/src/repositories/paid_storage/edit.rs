@@ -98,7 +98,8 @@ impl PgPaidStorage {
         let row: Option<(i32, String, i64, i64)> = sqlx::query_as(
             "SELECT chapter_no,title,price_amount,edit_revision FROM chapters
              WHERE id=$1 AND book_id=$2 AND access_level='paid'
-               AND visibility='public' AND price_amount>0
+               AND (visibility='public' OR (visibility='draft' AND author_republication_pending))
+               AND price_amount>0
                AND NOT admin_hold AND NOT is_deleted
                AND (reader_released_at IS NULL OR reader_released_at<=now())
              FOR UPDATE",
@@ -275,7 +276,8 @@ impl PgPaidStorage {
               AND o.state='attached' AND o.object_kind='chapter'
              WHERE c.id=$1 AND c.book_id=$2 AND b.owner_user_id=$3
                AND b.visibility='public' AND NOT b.admin_hold AND NOT b.is_deleted
-               AND c.visibility='public' AND c.access_level='paid' AND c.price_amount>0
+               AND (c.visibility='public' OR (c.visibility='draft' AND c.author_republication_pending))
+               AND c.access_level='paid' AND c.price_amount>0
                AND NOT c.admin_hold AND NOT c.is_deleted
                AND (c.reader_released_at IS NULL OR c.reader_released_at<=now())
                AND v.body_markdown IS NOT NULL",

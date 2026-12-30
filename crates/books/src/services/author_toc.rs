@@ -4,6 +4,7 @@ use super::authoring::{OwnedChapterCursor, OwnedChapterSummary};
 pub struct OwnerTocChapter {
     pub chapter: OwnedChapterSummary,
     pub reader_visible: bool,
+    pub republishing: bool,
     /// UTC, only for the current scheduled edition or a future legacy release.
     pub scheduled_utc: Option<String>,
     pub schedule_claimed: bool,
