@@ -57,15 +57,25 @@ async fn forecast(
     tx: &mut Transaction<'_, Postgres>,
     book: i64,
     preview: &mut QueuePreview,
+    first_gap: i32,
+    total_gap: i64,
 ) -> Result<(), AuthorError> {
     if !preview.schedule.enabled || preview.waiting == 0 || preview.blocked {
         return Ok(());
     }
     let (target, cursor) = forecast_cursor(tx, book, &preview.schedule).await?;
     let minutes = parse_publication_times(&preview.schedule.publication_times)?;
+    let Some((first_days, first_index)) = offset_slot(
+        cursor,
+        i64::from(first_gap),
+        preview.schedule.interval_days,
+        minutes.len(),
+    ) else {
+        return Ok(());
+    };
     let Some((days, index)) = offset_slot(
         cursor,
-        preview.waiting - 1,
+        preview.waiting - 1 + total_gap,
         preview.schedule.interval_days,
         minutes.len(),
     ) else {
@@ -77,11 +87,13 @@ async fn forecast(
             SELECT $1::text::timestamptz AT TIME ZONE 'Europe/Moscow' AS local_time
          ), dates AS (
             SELECT local_time,
+                   (local_time::date+$4::integer)::timestamp
+                        +make_interval(mins=>$5::integer) AS first_time,
                    (local_time::date+$2::integer)::timestamp
                         +make_interval(mins=>$3::integer) AS last_time
             FROM cursor
          )
-         SELECT to_char(local_time,'DD.MM.YYYY HH24:MI'),
+         SELECT to_char(first_time,'DD.MM.YYYY HH24:MI'),
                 to_char(last_time,'DD.MM.YYYY HH24:MI'),
                 GREATEST(0,last_time::date-
                    (statement_timestamp() AT TIME ZONE 'Europe/Moscow')::date)::bigint
@@ -90,6 +102,8 @@ async fn forecast(
     .bind(target)
     .bind(days)
     .bind(last_minute)
+    .bind(first_days)
+    .bind(minutes[first_index])
     .fetch_one(&mut **tx)
     .await
     .map_err(|_| AuthorError::Unavailable)?;
@@ -115,9 +129,11 @@ impl PgAuthoring {
             .map_err(|_| AuthorError::Unavailable)?;
         require_manager(&mut tx, actor, book, false).await?;
         let (schedule, _) = load_schedule(&mut tx, book).await?;
-        let (waiting, legacy, blocked): (i64, i64, bool) = sqlx::query_as(
+        let (waiting, legacy, blocked, first_gap, total_gap): (i64, i64, bool, i32, i64) =
+            sqlx::query_as(
             "WITH candidates AS (
-                SELECT c.visibility,c.admin_hold,
+                SELECT c.visibility,c.admin_hold,c.id,c.author_delayed_gap_slots AS gap,
+                       COALESCE(c.display_order_key,c.chapter_no::bigint*4294967296) AS order_key,
                        COALESCE(c.reader_released_at>statement_timestamp(),false) AS future_gate,
                        EXISTS(SELECT 1 FROM chapter_scheduled_releases s
                               WHERE s.chapter_id=c.id AND s.status IN ('pending','claimed')) AS legacy
@@ -140,7 +156,9 @@ impl PgAuthoring {
                           AND o.schedule_revision=s.schedule_revision
                           AND o.target_at=s.next_slot_at AND o.slot_index=s.next_slot_index
                         WHERE s.book_id=$1 AND s.enabled AND o.status='blocked'
-                    )
+                    ),
+                    COALESCE((SELECT gap FROM candidates ORDER BY order_key,id LIMIT 1),0),
+                    COALESCE(sum(gap),0)
              FROM candidates",
         )
         .bind(book)
@@ -156,7 +174,7 @@ impl PgAuthoring {
             last_moscow: None,
             reserve_days: None,
         };
-        forecast(&mut tx, book, &mut preview).await?;
+        forecast(&mut tx, book, &mut preview, first_gap, total_gap).await?;
         tx.commit().await.map_err(|_| AuthorError::Unavailable)?;
         Ok(preview)
     }

@@ -168,7 +168,7 @@ impl PgAuthoring {
         let chapters = rows
             .into_iter()
             .zip(dates)
-            .map(|((number, title, _, _), release_moscow)| PublicDelayedChapter {
+            .map(|((number, title, _, _, _), release_moscow)| PublicDelayedChapter {
                 number,
                 title,
                 release_moscow,
@@ -182,9 +182,9 @@ impl PgAuthoring {
     }
 }
 
-type AnnouncedRow = (i32, String, i64, bool);
+pub(super) type AnnouncedRow = (i32, String, i64, bool, i32);
 
-async fn ready_announcements(
+pub(super) async fn ready_announcements(
     tx: &mut Transaction<'_, Postgres>,
     book: i64,
     selected: &DelayedPreviewPolicy,
@@ -198,8 +198,9 @@ async fn ready_announcements(
     sqlx::query_as(concat!(
         "WITH candidates AS (
            SELECT c.chapter_no,c.title,
-                  row_number() OVER (ORDER BY COALESCE(c.display_order_key,
-                    c.chapter_no::bigint*4294967296),c.id) AS position,
+                  c.author_delayed_gap_slots AS gap,
+                  row_number() OVER queue_order AS position,
+                  sum(c.author_delayed_gap_slots) OVER queue_order AS cumulative_gap,
                   (c.visibility='draft' AND NOT c.admin_hold
                     AND (c.reader_released_at IS NULL OR c.reader_released_at<=now())
                     AND NOT EXISTS (SELECT 1 FROM chapter_scheduled_releases s
@@ -226,11 +227,14 @@ async fn ready_announcements(
              AND NOT (c.visibility='public' AND p.version_id IS NOT NULL
                       AND NOT c.admin_hold
                       AND (c.reader_released_at IS NULL OR c.reader_released_at<=now()))
+           WINDOW queue_order AS (ORDER BY COALESCE(c.display_order_key,
+                   c.chapter_no::bigint*4294967296),c.id ROWS UNBOUNDED PRECEDING)
          ), ranked AS (
-           SELECT chapter_no,title,position,ready,bool_and(ready) OVER () AS all_ready
+           SELECT chapter_no,title,position,gap,cumulative_gap,ready,
+                  bool_and(ready) OVER () AS all_ready
            FROM candidates
          )
-         SELECT chapter_no,title,position,all_ready FROM ranked
+         SELECT chapter_no,title,position+cumulative_gap,all_ready,gap FROM ranked
          WHERE ready AND ($2::boolean OR position<=$3::bigint)
            AND ($5::integer[] IS NULL OR chapter_no=ANY($5))
          ORDER BY position OFFSET $4 LIMIT 101",
@@ -327,6 +331,6 @@ pub(in crate::repositories::postgres) async fn owner_queue_dates(
     Ok(rows
         .into_iter()
         .zip(dates)
-        .map(|((number, _, _, _), date)| (number, date))
+        .map(|((number, _, _, _, _), date)| (number, date))
         .collect())
 }

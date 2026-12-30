@@ -55,6 +55,7 @@ macro_rules! retained_ready {
 
 mod announcement;
 mod frontier;
+mod gap;
 mod manual;
 pub use manual::QueueHead;
 mod occurrences;
