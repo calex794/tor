@@ -52,7 +52,7 @@ pub(super) fn render(
     let slug = escape_html(&address.canonical_slug);
     let name = public.map_or(address.name.as_str(), |view| view.name.as_str());
     let description = public.map_or(address.description.as_str(), |view| view.description.as_str());
-    let mut html = format!(
+    let mut html = String::from(
         r#"<section class="tor-public-page team-storefront"><div class="container">
 <nav class="team-storefront__tabs" aria-label="Разделы команды">"#
     );
@@ -193,9 +193,8 @@ fn render_books(
         }
         html.push_str("</div></div></div>");
     }
-    let total_pages = (view.matching_books.saturating_add(options.page_size - 1)
-        / options.page_size)
-        .max(1);
+    let total_pages =
+        (view.matching_books.saturating_add(options.page_size - 1) / options.page_size).max(1);
     let current = options.current_page;
     write!(
         html,
