@@ -519,6 +519,10 @@ async function readyCover(page, bookId, viewport, scheme) {
         await page.getByLabel('Название книги').fill('Другая книга ' + viewport + scheme);
         assert(await page.locator('#book-original-title').isVisible(), 'metadata must be visible in the unified form');
         await page.getByLabel('Оригинальное название').fill(chineseAlias);
+        // A blur between pointerdown and click must not collapse the suggestions
+        // above the submit button, especially in the narrow mobile layout.
+        const suggestions = page.locator('#book-title-suggestions p');
+        await suggestions.waitFor({ state: 'visible' });
         const [aliasConflict] = await Promise.all([
           page.waitForResponse(r => r.url() === base + '/me/books' &&
             r.request().method() === 'POST'),
