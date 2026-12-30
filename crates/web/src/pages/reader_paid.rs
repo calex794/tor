@@ -189,7 +189,7 @@ pub fn paid_reader_shell(
              <div class="reader-page__header">
                <h1 id="reader-title" class="reader-page__title">{chapter_label}</h1>
                <p class="reader-page__subtitle" data-paid-status role="status">
-                 Загружаем главу…
+                 {script_hint}
                </p>
              </div>
              <div class="reader-resume" data-paid-resume aria-live="polite"></div>
@@ -202,6 +202,7 @@ pub fn paid_reader_shell(
            </div>
            <script type="module" src="/assets/paid-reader.mjs"></script>
          </section>"#,
+        script_hint = crate::pages::reader_shell::SCRIPT_HINT,
         chapter_id = edition.chapter_id,
         purchase_id = edition.purchase_id,
         csrf = escape_html(csrf),
@@ -415,6 +416,7 @@ mod tests {
         assert!(body.contains("Книга &lt;script&gt;опасно&lt;/script&gt;"));
         assert!(!body.contains("<script>опасно</script>"));
         assert!(!body.contains("Оплаченная книга"));
+        assert!(body.contains("Для чтения нужен JavaScript"));
         assert!(!body.contains("dek_b64u"));
         assert!(!body.contains("ciphertext_url"));
     }
