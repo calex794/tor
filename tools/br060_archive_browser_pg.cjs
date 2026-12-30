@@ -140,7 +140,8 @@ async function rejectAndResubmitRegistration(owner, reviewer, book, afterRejecti
   await owner.waitForURL(settings);
   const projectPath = '/me/books/' + book + '/settings/project-status';
   await owner.locator('.bp-tabs [data-bp-tab="release"]').click();
-  await owner.waitForURL(settings + '#bp-release');
+  await owner.waitForURL(settings + '?tab=release');
+  assert(await owner.locator('#bp-release').isVisible());
   await owner.locator('a[href="' + projectPath + '"]').first().click();
   await owner.waitForURL(base + projectPath);
   await owner.getByLabel('Состояние работы').selectOption('ongoing');

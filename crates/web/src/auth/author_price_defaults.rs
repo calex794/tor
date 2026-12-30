@@ -2,7 +2,7 @@
 pub(super) mod delayed_template;
 
 use super::{deny, session_user, AuthState};
-use crate::{auth_cookies::private_response, pages};
+use crate::{auth_cookies::private_response, guest_reading_pilot::GuestReadingPilot, pages};
 use axum::{
     extract::{Form, Path, State},
     http::{HeaderMap, StatusCode},
@@ -13,7 +13,7 @@ use axum::{
 use serde::Deserialize;
 use tor_accounts::services::security::session_token_digest;
 use tor_books::{
-    repositories::postgres::{AccountVolumeDiscount, BookVolumeDiscount},
+    repositories::postgres::{AccountVolumeDiscount, BookAccessPreferences, BookVolumeDiscount},
     services::{
         authoring::AuthorError,
         chapter_price_defaults::{AuthorChapterPrice, BookChapterPrice},
@@ -29,6 +29,71 @@ struct PriceForm {
     discount_revision: Option<i64>,
     discount_percent: Option<String>,
     csrf_token: Option<String>,
+    access_save: Option<bool>,
+    expected_level: Option<String>,
+    requested_level: Option<String>,
+    age_confirm: Option<bool>,
+    guest_revision: Option<i64>,
+    guest_read_mode: Option<String>,
+    guest_open_through_chapter_no: Option<String>,
+    guest_preview_percent: Option<String>,
+}
+
+impl PriceForm {
+    fn has_access_fields(&self) -> bool {
+        self.access_save.is_some()
+            || self.expected_level.is_some()
+            || self.requested_level.is_some()
+            || self.age_confirm.is_some()
+            || self.guest_revision.is_some()
+            || self.guest_read_mode.is_some()
+            || self.guest_open_through_chapter_no.is_some()
+            || self.guest_preview_percent.is_some()
+    }
+
+    fn access_preferences(
+        &self,
+        age_enabled: bool,
+        guest_admitted: bool,
+        price: Option<i64>,
+        discount: Option<(i64, Option<i16>)>,
+    ) -> Result<BookAccessPreferences<'_>, AuthorError> {
+        let age = match (
+            self.expected_level.as_deref(),
+            self.requested_level.as_deref(),
+            self.age_confirm,
+        ) {
+            (None, None, None) => None,
+            (Some(expected), Some(requested), confirm) if age_enabled => {
+                Some((expected, requested, confirm == Some(true)))
+            }
+            (Some(_), Some(_), _) => return Err(AuthorError::Forbidden),
+            _ => return Err(AuthorError::Invalid),
+        };
+        let guest = match (
+            self.guest_revision,
+            self.guest_read_mode.as_deref(),
+            self.guest_open_through_chapter_no.as_deref(),
+            self.guest_preview_percent.as_deref(),
+        ) {
+            (None, None, None, None) => None,
+            (Some(revision), Some(mode), Some(cutoff), Some(percent)) => {
+                let policy = super::book_registration_http::guest_policy(
+                    Some(mode),
+                    Some(cutoff),
+                    Some(percent),
+                )?;
+                Some((revision, policy, guest_admitted))
+            }
+            _ => return Err(AuthorError::Invalid),
+        };
+        Ok(BookAccessPreferences {
+            age,
+            guest,
+            price: (self.expected_revision, price),
+            discount,
+        })
+    }
 }
 
 pub(super) fn router() -> Router<AuthState> {
@@ -128,12 +193,7 @@ pub(super) fn account_form(
     )
 }
 
-pub(super) fn book_form(
-    id: i64,
-    price: BookChapterPrice,
-    volume: Option<BookVolumeDiscount>,
-    csrf: &str,
-) -> String {
+pub(super) fn book_fields(price: BookChapterPrice, volume: Option<BookVolumeDiscount>) -> String {
     let discount = volume.map_or_else(String::new, |value| {
         let hint = format!(
             "Пусто — наследовать настройку автора ({}%). 0 — выключить скидку для этой книги.",
@@ -151,15 +211,11 @@ pub(super) fn book_form(
         .override_minor
         .map_or_else(String::new, crate::pc_amount::amount);
     format!(
-        r#"<section class="book-section-card"><h2>Цена новой платной главы</h2>
-<form class="auth-form" method="post" action="/me/books/{id}/settings/chapter-price">
-<input type="hidden" name="csrf_token" value="{csrf}">
-<input type="hidden" name="expected_revision" value="{revision}">
-<label for="book-price-minor">Собственная цена (PC)</label>
+        r#"<div class="bp-access-group"><input type="hidden" name="expected_revision" value="{revision}">
+<label for="book-price-minor">Цена новой платной главы (PC)</label>
 <input class="ui-input" id="book-price-minor" name="price_pc" type="text" inputmode="decimal" pattern="[0-9]+([.,][0-9]{{1,2}})?" maxlength="20" value="{value}" placeholder="Наследовать настройку автора">
 <p>Настройка автора: {author} PC. Действующее значение: {effective} PC. Пустое поле — наследовать, 0 — не предлагать цену.</p>
-{discount}<button class="ui-button" type="submit">Сохранить цену книги</button></form></section>"#,
-        csrf = pages::escape_html(csrf),
+{discount}</div>"#,
         revision = price.revision,
         author = crate::pc_amount::amount(price.author_minor),
         effective = crate::pc_amount::amount(price.effective_minor()),
@@ -187,6 +243,9 @@ async fn save_account(
         return deny(StatusCode::UNAUTHORIZED);
     };
     let digest = session_token_digest(&token);
+    if form.has_access_fields() {
+        return deny(StatusCode::BAD_REQUEST);
+    }
     let Ok(Some(price)) = submitted_price(&form) else {
         return deny(StatusCode::BAD_REQUEST);
     };
@@ -224,6 +283,7 @@ async fn save_book(
     State(state): State<AuthState>,
     Path(id): Path<i64>,
     headers: HeaderMap,
+    pilot: Option<axum::Extension<GuestReadingPilot>>,
     Form(form): Form<PriceForm>,
 ) -> Response {
     if !state.cookies.same_origin(&headers)
@@ -250,6 +310,28 @@ async fn save_book(
         Ok(value) => value,
         Err(err) => return error(err),
     };
+    if form.access_save == Some(true) {
+        let admitted = state.free_content.is_some() && pilot.is_some_and(|p| p.0.allows(id));
+        let input = match form.access_preferences(state.age_editor_enabled, admitted, price, volume)
+        {
+            Ok(input) => input,
+            Err(err) => return error(err),
+        };
+        return match state
+            .authoring
+            .update_book_access_preferences(actor, &digest, id, input)
+            .await
+        {
+            Ok(()) => private_response(
+                Redirect::to(&format!("/me/books/{id}/settings?tab=access")),
+                &[],
+            ),
+            Err(err) => error(err),
+        };
+    }
+    if form.has_access_fields() {
+        return deny(StatusCode::BAD_REQUEST);
+    }
     let saved = match volume {
         Some((revision, percent)) => {
             state

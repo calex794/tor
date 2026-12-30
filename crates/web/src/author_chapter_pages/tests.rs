@@ -374,7 +374,7 @@ fn author_book_draft_guidance_does_not_invent_metadata_readiness() {
     assert!(html.contains("Подготовка к публикации"));
     assert!(html.contains("Добавьте хотя бы одну бесплатную главу"));
     assert!(html.contains("Проверьте перед публикацией"));
-    assert_eq!(html.matches(">Редактировать аннотацию</a>").count(), 1);
+    assert_eq!(html.matches(">Редактировать описание</a>").count(), 1);
     assert!(html.contains(">Проверить описание</a>"));
     assert!(html.contains(">Создать главу</a>"));
     let import = "href=\"/me/books/42/chapters/import\"";
