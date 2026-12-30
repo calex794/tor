@@ -54,7 +54,7 @@ impl PgRecommendations {
                 ORDER BY b.id DESC LIMIT 512
              ), source_teams AS MATERIALIZED (
                 SELECT tb.team_id
-                FROM origin o JOIN translation_team_books tb ON tb.book_id=o.id AND tb.is_active
+                FROM origin o JOIN translation_team_books tb ON tb.book_id=o.id AND tb.is_active AND NOT tb.team_hidden
                 JOIN translation_teams t ON t.id=tb.team_id
                 JOIN users tu ON tu.id=t.owner_user_id AND tu.account_state='active'
                 WHERE o.owner_user_id=t.owner_user_id OR EXISTS(
@@ -71,7 +71,7 @@ impl PgRecommendations {
                     JOIN books b ON b.id=tb.book_id
                     JOIN rec_actor_candidates v ON v.id=b.id
                     JOIN users u ON u.id=b.owner_user_id AND u.account_state='active'
-                    WHERE tb.team_id=st.team_id AND tb.is_active AND b.id<>$2
+                    WHERE tb.team_id=st.team_id AND tb.is_active AND NOT tb.team_hidden AND b.id<>$2
                       AND b.lifecycle_status<>'ordinary_deleted'
                       AND (b.owner_user_id=t.owner_user_id OR EXISTS(
                           SELECT 1 FROM translation_team_members m

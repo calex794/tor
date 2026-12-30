@@ -64,7 +64,7 @@ impl PgRecommendations {
               SELECT tb.team_id FROM translation_team_books tb
               JOIN translation_teams t ON t.id=tb.team_id
               JOIN origin o ON o.id=tb.book_id
-              WHERE tb.is_active AND
+              WHERE tb.is_active AND NOT tb.team_hidden AND
                 (o.owner_user_id=t.owner_user_id OR EXISTS (
                   SELECT 1 FROM translation_team_members m
                   JOIN users member ON member.id=m.user_id AND member.account_state='active'
@@ -102,7 +102,7 @@ impl PgRecommendations {
                   SELECT 1 FROM translation_team_books tb
                   JOIN source_teams st ON st.team_id=tb.team_id
                   JOIN translation_teams t ON t.id=tb.team_id
-                  WHERE tb.book_id=candidate.id AND tb.is_active
+                  WHERE tb.book_id=candidate.id AND tb.is_active AND NOT tb.team_hidden
                     AND (candidate.owner_user_id=t.owner_user_id OR EXISTS (
                       SELECT 1 FROM translation_team_members m
                       JOIN users member ON member.id=m.user_id AND member.account_state='active'
@@ -128,7 +128,7 @@ impl PgRecommendations {
                   SELECT 1 FROM translation_team_books tb
                   JOIN source_teams st ON st.team_id=tb.team_id
                   JOIN translation_teams t ON t.id=tb.team_id
-                  WHERE tb.book_id=candidate.id AND tb.is_active
+                  WHERE tb.book_id=candidate.id AND tb.is_active AND NOT tb.team_hidden
                     AND (candidate.owner_user_id=t.owner_user_id OR EXISTS (
                       SELECT 1 FROM translation_team_members m
                       JOIN users member ON member.id=m.user_id AND member.account_state='active'
