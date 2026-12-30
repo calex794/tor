@@ -519,6 +519,9 @@ pub fn classify(matched_template: Option<&str>, method: &str) -> RoutePassport {
         (Some("/me/teams/{id}/media/{kind}"), "POST") => Some(504),
         (Some("/covers/teams/{id}/{kind}"), "GET") => Some(505),
         (Some("/me/teams/{id}/media/preview/{candidate_id}"), "GET") => Some(506),
+        (Some("/moderation/teams/media"), "GET") => Some(507),
+        (Some("/moderation/teams/media/{id}/preview"), "GET") => Some(508),
+        (Some("/moderation/teams/media/{id}/decision"), "POST") => Some(509),
         _ => None,
     };
     index.map_or_else(RoutePassport::unknown, |i| {

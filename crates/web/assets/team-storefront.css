@@ -49,3 +49,5 @@
   .team-storefront__hero:has(.team-storefront__art-editor) { grid-template-columns:minmax(0,1fr); }
   .team-storefront__hero > .team-storefront__art-editor { max-width:220px; width:100%; justify-self:center; }
 }
+
+.team-media-review-image { max-width:100%; height:auto; object-fit:contain; }

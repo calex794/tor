@@ -23,7 +23,7 @@ module.exports = async function teamArtwork(owner, reviewer, browser, base, png)
   await chooser.setFiles({name:'team-ci.png',mimeType:'image/png',buffer:png});
   const [uploaded] = await Promise.all([
     owner.waitForResponse(r=>r.request().method()==='POST' && r.url()===base+legacy+'/media/cover'),
-    owner.waitForURL(base+slug),
+    owner.waitForNavigation({url:base+slug,waitUntil:'load'}),
     form.getByRole('button',{name:'Отправить на проверку'}).click(),
   ]);
   assert.equal(uploaded.status(),303);

@@ -113,7 +113,7 @@ async fn queue(
             html,
             r#"<article class="admin-record" data-team-media-candidate="{id}">
 <h2>Команда №{} · {team} · {kind}</h2>
-<a href="{QUEUE}/{id}/preview"><img src="{QUEUE}/{id}/preview" alt="{kind} команды" width="{width}" height="{height}" loading="lazy" style="max-width:100%;height:auto"></a>
+<a href="{QUEUE}/{id}/preview"><img src="{QUEUE}/{id}/preview" alt="{kind} команды" width="{width}" height="{height}" loading="lazy" class="team-media-review-image"></a>
 <form action="{QUEUE}/{id}/decision" method="post" class="admin-form">
 <input type="hidden" name="csrf_token" value="{csrf}">
 <label for="team-media-reason-{id}">Причина отклонения</label>
