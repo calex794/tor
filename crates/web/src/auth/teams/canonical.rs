@@ -126,7 +126,9 @@ fn render(
 ) -> String {
     let slug = escape_html(&address.canonical_slug);
     let name = public.map_or(address.name.as_str(), |view| view.name.as_str());
-    let description = public.map_or(address.description.as_str(), |view| view.description.as_str());
+    let description = public.map_or(address.description.as_str(), |view| {
+        view.description.as_str()
+    });
     let mut html = format!(
         r#"<section class="tor-public-page"><div class="container">
 <header class="ui-page-header"><div class="ui-page-header__content">
@@ -164,10 +166,15 @@ fn render(
         ];
         for (choice, value, label) in choices {
             let selected = if choice == sort { " selected" } else { "" };
-            write!(html, r#"<option value="{value}"{selected}>{label}</option>"#)
-                .expect("String");
+            write!(
+                html,
+                r#"<option value="{value}"{selected}>{label}</option>"#
+            )
+            .expect("String");
         }
-        html.push_str(r#"</select></label><button class="ui-button" type="submit">Найти</button></form>"#);
+        html.push_str(
+            r#"</select></label><button class="ui-button" type="submit">Найти</button></form>"#,
+        );
         if view.books.is_empty() {
             html.push_str("<p>Нет доступных книг по этому запросу.</p>");
         } else {
