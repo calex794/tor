@@ -2,7 +2,9 @@
 //! No chapter binding, publication or worker activation in this layer.
 use super::super::PgAuthoring;
 use crate::services::authoring::{valid_command_key, AuthorError};
-use sqlx::Row;
+use sqlx::{Postgres, Row, Transaction};
+
+const MAX_MISSED_CURSORS_PER_CLAIM: usize = 16;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BookSlotClaim {
@@ -12,6 +14,68 @@ pub struct BookSlotClaim {
     pub slot_index: i32,
     pub target_utc: String,
     pub attempt_count: i32,
+}
+
+enum ClaimAttempt {
+    SkippedMissedCursor,
+    Done(Option<BookSlotClaim>),
+}
+
+/// Only a slot without an occurrence may be skipped. An existing lease,
+/// retry or blocked occurrence retains its durable identity. The caller
+/// holds Book -> settings locks throughout.
+async fn skip_unstarted_missed_cursor(
+    tx: &mut Transaction<'_, Postgres>,
+    book: i64,
+) -> Result<bool, AuthorError> {
+    let overdue: Option<(i32, i32, i32)> = sqlx::query_as(
+        "SELECT (s.anchor_date - DATE '1970-01-01')::integer,
+                ((statement_timestamp() AT TIME ZONE 'Europe/Moscow')::date
+                    - DATE '1970-01-01')::integer,
+                s.interval_days
+         FROM book_delayed_publication_settings s
+         WHERE s.book_id=$1 AND s.enabled
+           AND s.next_slot_at<statement_timestamp()-interval '15 minutes'
+           AND NOT EXISTS (
+               SELECT 1 FROM book_delayed_publication_occurrences o
+               WHERE o.book_id=s.book_id
+                 AND o.schedule_revision=s.schedule_revision
+                 AND o.target_at=s.next_slot_at AND o.slot_index=s.next_slot_index
+           )",
+    )
+    .bind(book)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(|_| AuthorError::Unavailable)?;
+    let Some((anchor, today, interval)) = overdue else {
+        return Ok(false);
+    };
+    let minutes: Vec<i32> = sqlx::query_scalar(
+        "SELECT minute_of_day FROM book_delayed_publication_slots
+         WHERE book_id=$1 ORDER BY slot_index LIMIT 101",
+    )
+    .bind(book)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(|_| AuthorError::Unavailable)?;
+    let day = super::on_cadence_day(anchor, today, interval)?;
+    let (target, index) = super::next_slot(tx, day, interval, &minutes).await?;
+    let changed = sqlx::query(
+        "UPDATE book_delayed_publication_settings
+         SET next_slot_at=$2::text::timestamptz,next_slot_index=$3
+         WHERE book_id=$1 AND enabled",
+    )
+    .bind(book)
+    .bind(target)
+    .bind(index)
+    .execute(&mut **tx)
+    .await
+    .map_err(|_| AuthorError::Unavailable)?
+    .rows_affected();
+    if changed != 1 {
+        return Err(AuthorError::Conflict);
+    }
+    Ok(true)
 }
 
 impl PgAuthoring {
@@ -48,6 +112,23 @@ impl PgAuthoring {
         if !valid_command_key(token) {
             return Err(AuthorError::Invalid);
         }
+        // A bounded scan lets another due Book proceed even when the first
+        // Book's unstarted cursor has been advanced after downtime.
+        for _ in 0..MAX_MISSED_CURSORS_PER_CLAIM {
+            match self.try_claim_due_book_slot(token, allow_paid, jitter).await? {
+                ClaimAttempt::SkippedMissedCursor => continue,
+                ClaimAttempt::Done(claim) => return Ok(claim),
+            }
+        }
+        Ok(None)
+    }
+
+    async fn try_claim_due_book_slot(
+        &self,
+        token: &str,
+        allow_paid: bool,
+        jitter: bool,
+    ) -> Result<ClaimAttempt, AuthorError> {
         let mut tx = self
             .pool
             .begin()
@@ -96,7 +177,7 @@ impl PgAuthoring {
             .await
             .map_err(|_| AuthorError::Unavailable)?;
         let Some(book) = book else {
-            return Ok(None);
+            return Ok(ClaimAttempt::Done(None));
         };
         macro_rules! select_active_sql {
             ($column:literal) => {
@@ -120,7 +201,13 @@ impl PgAuthoring {
             .await
             .map_err(|_| AuthorError::Unavailable)?;
         if active.is_none() {
-            return Ok(None);
+            return Ok(ClaimAttempt::Done(None));
+        }
+        // Allow normal dispatch jitter and short worker delays. After a
+        // prolonged outage, skip unstarted past slots, not chapter order.
+        if skip_unstarted_missed_cursor(&mut tx, book).await? {
+            tx.commit().await.map_err(|_| AuthorError::Unavailable)?;
+            return Ok(ClaimAttempt::SkippedMissedCursor);
         }
         // Cursor identity is generated from the settings row under its lock.
         // Retrying the same cursor may never create a second occurrence.
@@ -202,7 +289,7 @@ impl PgAuthoring {
             })
             .transpose()?;
         tx.commit().await.map_err(|_| AuthorError::Unavailable)?;
-        Ok(claim)
+        Ok(ClaimAttempt::Done(claim))
     }
 
     /// Read-only diagnostic for an exact token, lease and schedule cursor.
