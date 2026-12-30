@@ -26,30 +26,6 @@ impl PgPaidStorage {
             .await
     }
 
-    /// Fail closed: delayed paid creation needs an enabled book-level cadence.
-    /// Cancelling the cadence after this check can only leave a private draft.
-    pub async fn require_active_book_schedule(
-        &self,
-        actor: i64,
-        book: i64,
-    ) -> Result<(), AuthorError> {
-        if actor <= 0 || book <= 0 {
-            return Err(AuthorError::Invalid);
-        }
-        let found: Option<i64> = sqlx::query_scalar(
-            "SELECT b.id FROM books b
-             JOIN book_delayed_publication_settings s ON s.book_id=b.id
-             WHERE b.id=$1 AND b.owner_user_id=$2 AND b.visibility='public'
-               AND NOT b.admin_hold AND NOT b.is_deleted AND s.enabled",
-        )
-        .bind(book)
-        .bind(actor)
-        .fetch_optional(&self.pool)
-        .await
-        .map_err(map_write)?;
-        found.map(|_| ()).ok_or(AuthorError::Conflict)
-    }
-
     /// An upload might finish after its slot was claimed. B may retry that
     /// *same* blocked occurrence once its exact immutable paid version is
     /// G-attached; no slot is skipped and no earlier access is granted.

@@ -164,9 +164,8 @@ pub fn new_chapter(
                 r#"<div class="author-editor__field is-wide"><label class="author-editor__check"><input type="checkbox" name="is_delayed_publication" value="1">
                    <strong>Отложенная публикация</strong></label>
                    <details class="author-workspace__more"><summary>Условия отложенной публикации</summary>
-                   <p class="account-profile__hint">Для бесплатной главы после сохранения назначьте UTC-время.
-                   Для платной главы заранее включите расписание книги:
-                   шифрованная версия будет открыта только в ближайший слот.</p></details></div>"#
+                   <p class="account-profile__hint">Бесплатные и платные главы попадают в общую очередь.
+                   Если расписание выключено, глава останется в отложке до ручного выпуска или включения расписания.</p></details></div>"#
             } else {
                 ""
             },
