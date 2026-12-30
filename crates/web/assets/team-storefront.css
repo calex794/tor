@@ -8,7 +8,7 @@
 .team-storefront__header h1 { margin:0 0 16px; text-align:center; overflow-wrap:anywhere; }
 .team-storefront__hero { display:grid; grid-template-columns:minmax(112px,220px) minmax(0,1fr); align-items:start; gap:20px; }
 .team-storefront__cover,.team-storefront__banner { background:var(--bg-secondary); border:1px solid var(--border-color); border-radius:var(--radius-lg); }
-.team-storefront__cover { aspect-ratio:2/3; display:grid; place-items:center; text-align:center; padding:8px; color:var(--text-muted); }
+.team-storefront__cover { aspect-ratio:2/3; text-align:center; padding:8px; color:var(--text-muted); }
 .team-storefront__about { min-width:0; }
 .team-storefront__banner { aspect-ratio:4/1; }
 .team-storefront__description { white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.55; margin:12px 0; }
