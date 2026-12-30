@@ -126,7 +126,7 @@ async function png(page,book){
 }
 async function cover(owner,reviewer,book,hashes){
   const page=owner.page,review=reviewer.page;
-  const settings=base+'/me/books/'+book+'/settings/covers';
+  const settings=base+'/me/books/'+book+'/settings#bp-cover';
   const publicCard=base+'/covers/'+book+'/card.webp';
   assert.equal((await page.goto(settings)).status(),200,'fixture owner lost cover access');
   const uploadPath='/me/books/'+book+'/cover';
@@ -137,7 +137,7 @@ async function cover(owner,reviewer,book,hashes){
   const [submitted,returned]=await Promise.all([
     page.waitForResponse(r=>r.request().method()==='POST'&&r.url()===base+uploadPath),
     page.waitForNavigation({url:settings,waitUntil:'load'}),
-    uploadForm.getByRole('button',{name:'Отправить на модерацию',exact:true}).click()]);
+    uploadForm.getByRole('button',{name:'Сохранить',exact:true}).click()]);
   assert.equal(submitted.status(),303,'cover submission did not redirect');
   assert.equal(returned.status(),200,'cover settings did not reload after submission');
   assert.equal((await owner.context.request.get(publicCard)).status(),404,'unapproved cover leaked');

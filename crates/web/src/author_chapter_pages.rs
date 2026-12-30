@@ -9,8 +9,7 @@ use crate::pages::{escape_html, private_account_layout as layout};
 
 mod book_properties;
 mod book_workspace;
-pub(crate) use book_properties::book_properties_navigation;
-pub use book_properties::cover_settings;
+pub(crate) use book_properties::cover_form;
 pub use book_workspace::detail_with_covers_with_demand_page;
 
 /// The form exists only when a signed source store and cover worker are enabled.

@@ -103,7 +103,26 @@ async function measureTarget(page, target, write) {
         ? inline.getBoundingClientRect().top-c.top : null;
       const returnsToSettings=links=>links.length===1&&Boolean(rect(links[0]))&&
         links[0].getAttribute('href')===location.pathname.replace(/\/[^/]+$/, '');
-      const settingsReturn=returnsToSettings(back);
+      // Promo is a sixth tab of the unified properties editor, not a legacy subpage.
+      // Its header returns to the book workspace; all five sibling tabs must
+      // return to their exact panes in the properties editor for this same book.
+      const promoSettingsReturn=()=>{
+        const settings=location.pathname.replace(/\/related$/, '');
+        const book=settings.replace(/\/settings$/, '');
+        const tabs=content.querySelectorAll('.bp-tabs a[data-bp-tab]');
+        const current=content.querySelectorAll('.bp-tabs a[aria-current="page"]');
+        const panes=['main','origin','access','release','team'];
+        return back.length===1&&Boolean(rect(back[0]))&&back[0].getAttribute('href')===book&&
+          tabs.length===6&&current.length===1&&current[0].dataset.bpTab==='promo'&&
+          current[0].getAttribute('href')===location.pathname&&Boolean(rect(current[0]))&&
+          panes.every(pane=>{
+            const links=Array.from(tabs).filter(a=>a.dataset.bpTab===pane);
+            return links.length===1&&Boolean(rect(links[0]))&&
+              links[0].getAttribute('href')===settings+'#bp-'+pane;
+          });
+      };
+      const settingsReturn=screen==='GET /me/books/{id}/settings/related'
+        ? promoSettingsReturn() : returnsToSettings(back);
       const footerReturn=returnsToSettings(content.querySelectorAll(
         ':scope > .author-editor__panel > p:last-child > a'));
       const nestedFrames=content.querySelectorAll(

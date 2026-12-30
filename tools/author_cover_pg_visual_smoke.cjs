@@ -27,13 +27,24 @@ async function shot(page, viewport, scheme, state) {
     viewport + '/' + scheme + ': cover settings lost author parent navigation');
   assert(await page.locator('.dashboard-nav a[aria-current="page"]').count() === 0,
     viewport + '/' + scheme + ': cover settings activated unrelated sidebar destination');
-  assert(await page.locator('.bp-index a').count() === 7 &&
-    await page.locator('.bp-index a[aria-current="page"]').innerText() === 'Обложка',
-    viewport + '/' + scheme + ': BOOK-PROPERTIES-V1 section navigation missing');
-  assert(await page.locator('[data-cover-picker-input]').isVisible(),
+  assert(await page.locator('.bp-index').count() === 0,
+    'Properties must not retain a second sidebar');
+  assert(await page.locator('.bp-tabs').count() === 1 &&
+    await page.locator('.bp-tabs a').count() === 6,
+    'Properties must use one horizontal tab bar');
+  assert(await page.locator('.bp-sections > section:visible').count() === 2 &&
+    await page.locator('#bp-main').isVisible() && await page.locator('#bp-cover').isVisible(),
+    'Cover shortcut and legacy URL must open the combined main and cover tab');
+  const sections = await page.locator('.bp-sections > section').evaluateAll(nodes =>
+    nodes.map(node => node.id).join(','));
+  assert(sections === 'bp-main,bp-cover,bp-origin,bp-access,bp-release,bp-team,bp-status',
+    'Unexpected order of book properties sections');
+  assert(await page.locator('#bp-cover [data-cover-picker-input]').count() === 1,
+    'Cover editor must be embedded in the properties page');
+  assert(await page.locator('[data-cover-picker-input]').count() === 1,
     viewport + '/' + scheme + ': native file input missing');
   const workspace = await page.context().request.get(base + '/me/books/' +
-    page.url().match(/\/me\/books\/(\d+)\/settings\/covers$/)[1]);
+    page.url().match(/\/me\/books\/(\d+)\/settings(?:\/covers)?(?:[?#].*)?$/)[1]);
   const workspaceHtml = await workspace.text();
   assert(workspace.status() === 200 && !workspaceHtml.includes('Управлять обложкой'),
     'Legacy standalone cover card returned');
@@ -51,16 +62,16 @@ async function shot(page, viewport, scheme, state) {
     frameRight: document.querySelector('.book-cover-picker__frame').getBoundingClientRect().right,
     controls: document.querySelector('.bp-cover-info').getBoundingClientRect().toJSON(),
     input: document.querySelector('[data-cover-picker-input]').getBoundingClientRect().toJSON(),
+    inputOpacity: getComputedStyle(document.querySelector('[data-cover-picker-input]')).opacity,
   }));
   assert(metrics.html <= metrics.viewport + 1 && metrics.body <= metrics.viewport + 1,
     viewport + '/' + scheme + ': horizontal overflow ' + JSON.stringify(metrics));
   assert(metrics.border === 'solid', 'BOOK-PROPERTIES-V1 cover frame missing');
   if (metrics.viewport > 360) assert(metrics.controls.left >= metrics.frameRight - 1,
     'Cover preview and controls must sit side by side');
-  assert(metrics.controls.width >= 120 && metrics.input.width >= 120 &&
-    metrics.input.left >= metrics.controls.left - 1 && metrics.input.right <= metrics.controls.right + 1 &&
-    metrics.input.height >= 43.9,
-    viewport + '/' + scheme + ': collapsed or overflowing native chooser ' + JSON.stringify(metrics));
+  assert(metrics.controls.width >= 120 && metrics.input.width <= 1 &&
+    metrics.inputOpacity === '0',
+    viewport + '/' + scheme + ': file control must be visually hidden ' + JSON.stringify(metrics));
   assert(await page.locator('.book-cover-picker').count() === 1,
     'TOR may show only its one functional slot, never three fake cover slots');
   assert(await page.getByRole('heading', { name: 'Свойства книги', exact: true }).isVisible(),
@@ -360,7 +371,7 @@ async function verifyCoverReset(page, file) {
 
 // Exercise the exact clickable regions, not the nearby Settings link.
 async function verifyOwnerCoverShortcuts(page, bookId, hasCover) {
-  const target = '/me/books/' + bookId + '/settings/covers';
+  const target = '/me/books/' + bookId + '/settings#bp-cover';
   const action = hasCover ? 'Изменить обложку книги' : 'Добавить обложку книги';
   const sources = [
     ['/me/books?q=' + encodeURIComponent(bookId), 'card', false],
@@ -378,12 +389,12 @@ async function verifyOwnerCoverShortcuts(page, bookId, hasCover) {
     const box = await link.boundingBox();
     assert(box && box.width >= 43.9 && box.height >= 43.9, 'Cover action too small for touch');
     const [opened] = await Promise.all([
-      page.waitForResponse(r => r.url() === base + target && r.request().isNavigationRequest()),
+      page.waitForResponse(r => r.url() === base + target.split('#')[0] && r.request().isNavigationRequest()),
       keyboard ? link.press('Enter') : link.click(),
     ]);
     assert(opened.status() === 200, 'Cover action must open the authorized editor');
     await page.waitForURL(base + target);
-    assert(await page.locator('[data-cover-picker-input]').isVisible(), 'Cover editor lost native input');
+    assert(await page.locator('[data-cover-picker-input]').count() === 1, 'Cover editor lost native input');
   }
 }
 
@@ -516,7 +527,7 @@ async function readyCover(page, bookId, viewport, scheme) {
         await page.getByLabel('Год выпуска').fill('2024');
         await page.getByLabel('Раздел каталога').selectOption('novels/chinese');
         await page.getByRole('button', { name: 'Сохранить сведения' }).click();
-        await page.waitForURL(base + '/me/books/' + bookId + '/settings');
+        await page.waitForURL(base + '/me/books/' + bookId + '/settings#bp-origin');
         await page.goto(base + '/me/books/' + bookId + '/settings/origin');
         assert(await page.getByLabel('Язык оригинала (например, zh, en)').inputValue() === 'zh',
           'S020: original language persists');
@@ -526,21 +537,19 @@ async function readyCover(page, bookId, viewport, scheme) {
           'S020: catalog section persists');
         // S020: a real member-scoped settings index, annotation and status roundtrip.
         await page.goto(base + '/me/books/' + bookId + '/settings');
-        assert(await page.getByRole('link', { name: 'Аннотация книги' }).count() === 1,
-          'S020: settings index lists the annotation editor');
-        await page.getByRole('link', { name: 'Аннотация книги' }).click();
+        assert(await page.getByLabel('Аннотация (до 4000 символов)').isVisible(),
+          'S020: main tab embeds the actual annotation editor');
         const annotation = 'Редакторская аннотация ' + viewport + ' ' + scheme;
         await page.getByLabel('Аннотация (до 4000 символов)').fill(annotation);
         await page.getByRole('button', { name: 'Сохранить аннотацию' }).click();
         await page.waitForURL(base + '/me/books/' + bookId + '/settings');
-        await page.getByRole('link', { name: 'Аннотация книги' }).click();
         assert(await page.getByLabel('Аннотация (до 4000 символов)').inputValue() === annotation,
           'S020: annotation persists and scoped redirect works');
-        await page.goto(base + '/me/books/' + bookId + '/settings');
+        await page.goto(base + '/me/books/' + bookId + '/settings#bp-release');
         await page.getByRole('link', { name: 'Состояние работы' }).click();
         await page.getByLabel('Состояние работы').selectOption('paused');
         await page.getByRole('button', { name: 'Сохранить', exact: true }).click();
-        await page.waitForURL(base + '/me/books/' + bookId + '/settings');
+        await page.waitForURL(base + '/me/books/' + bookId + '/settings#bp-release');
         await page.getByRole('link', { name: 'Состояние работы' }).click();
         assert(await page.getByLabel('Состояние работы').inputValue() === 'paused',
           'S020: project status persists after member-scoped redirect');
@@ -596,7 +605,7 @@ async function readyCover(page, bookId, viewport, scheme) {
           page.getByRole('button', { name: 'Сохранить ссылки' }).click(),
         ]);
         assert(linksSaved.status() === 303, 'S019: member may save URLs');
-        await page.waitForURL(base + '/me/books/' + sourceBookId + '/settings');
+        await page.waitForURL(base + '/me/books/' + sourceBookId + '/settings#bp-origin');
         await page.goto(base + '/me/books/' + sourceBookId + '/settings/sources');
         assert(await page.getByLabel('Дополнительная ссылка на произведение')
           .inputValue() === editedMirror, 'S019: saved mirror must survive reload');
@@ -645,11 +654,14 @@ async function readyCover(page, bookId, viewport, scheme) {
         assert(csp && csp.includes("script-src 'self'") && csp.includes("img-src 'self' blob:"),
           'Page-specific restrictive CSP lost');
         if (rulateEnabled) {
-          const importer = page.locator('#rulate-cover-import');
-          assert(await importer.isVisible(), 'Saved Rulate source must enable cover import');
-          assert(await importer.locator('[name="rulate_book"]').inputValue() === rulateSource,
-            'Cover importer must be bound to the saved book source');
-          const csrf = await importer.locator('[name="csrf_token"]').inputValue();
+          const importer = page.locator('#cover-link-import');
+          assert(await importer.isVisible(), 'Cover link input missing');
+          assert(await importer.locator('datalist option').evaluateAll(options =>
+            options.map(option => option.value)).then(values => values.includes(rulateSource)),
+            'Saved Rulate source must remain a link suggestion');
+          assert(await page.locator('#bp-cover form').count() === 1,
+            'Link import and local upload must share one form');
+          const csrf = await page.locator('.book-covers-form [name="csrf_token"]').inputValue();
           const upload = (token, source) => context.request.post(base + '/me/books/' + bookId + '/cover', {
             headers: { Origin: base },
             multipart: { csrf_token: token, rulate_book: source },
@@ -661,17 +673,25 @@ async function readyCover(page, bookId, viewport, scheme) {
             'Rulate cover import accepted an external host');
           assert((await upload(csrf, 'https://tl.rulate.ru/book/9000000001')).status() === 400,
             'Rulate cover import accepted a source not saved on this book');
-          assert(await page.getByText('Обложка ещё не загружена.', { exact: true }).isVisible(),
+          const directRejected = await context.request.post(base + '/me/books/' + bookId + '/cover', {
+            headers: { Origin: base },
+            multipart: { csrf_token: csrf, cover_url: 'https://127.0.0.1/cover.png' },
+            maxRedirects: 0,
+          });
+          assert(directRejected.status() === 303 &&
+            directRejected.headers().location.includes('cover_error=invalid-link'),
+            'Direct cover import must reject a local IP before network access');
+          assert((await page.locator('.book-covers-status').textContent()).trim() === '',
             'Rejected imports must not register an image');
-          await page.goto(base + '/me/books/' + bookId + '/settings/covers?rulate_error=unavailable');
-          assert(await page.locator('#rulate-cover-import .rulate-cover-feedback[role="alert"]').isVisible(),
+          await page.goto(base + '/me/books/' + bookId + '/settings?rulate_error=unavailable#bp-cover');
+          assert(await page.locator('#cover-link-import .rulate-cover-feedback[role="alert"]').isVisible(),
             'Remote import failure must be explained on the owner editor');
           await page.goto(base + '/me/books/' + bookId + '/settings/covers');
           assert(await page.locator('.rulate-cover-feedback').count() === 0,
             'Normal cover editor must not display a stale import failure');
           console.log('TOR_RULATE_COVER_NEGATIVE_OK ' + viewport + '/' + scheme);
         } else {
-          assert(await page.locator('#rulate-cover-import').count() === 0,
+          assert(await page.locator('#cover-link-import').count() === 0,
             'Disabled metadata import exposed an active cover form');
         }
         await shot(page, viewport, scheme, 'empty');
@@ -694,8 +714,8 @@ async function readyCover(page, bookId, viewport, scheme) {
         await assertCoverPaste(page, file);
         await shot(page, viewport, scheme, 'selected');
 
-        await page.getByRole('button', { name: 'Отправить на модерацию' }).click();
-        await page.waitForURL(base + '/me/books/' + bookId + '/settings/covers');
+        await page.locator('.book-covers-form').getByRole('button', { name: 'Сохранить', exact: true }).click();
+        await page.waitForURL(base + '/me/books/' + bookId + '/settings#bp-cover');
         await verifyModeratorWorkbench(moderator, page, viewport, scheme, width, height);
         await approveReadyCover(moderator, page, bookId, viewport, scheme);
         await readyCover(page, bookId, viewport, scheme);

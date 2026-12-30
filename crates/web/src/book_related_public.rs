@@ -31,17 +31,21 @@ pub(super) async fn attach(
     book_id: u64,
     likes: i64,
     html: Html<String>,
-) -> Result<Html<String>, StatusCode> {
+) -> Result<(Html<String>, Vec<i64>), StatusCode> {
     let book_id_sql = i64::try_from(book_id).map_err(|_| StatusCode::NOT_FOUND)?;
     let related = catalog
         .public_related_books(book_id_sql)
         .await
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
     let likes_html = pages::book_likes_strip(book_id, likes);
-    Ok(Html(
-        html.0
-            .replace("<!--BOOK_LIKES-->", &likes_html)
-            .replace("<!--BOOK_RELATED-->", &render(&related)),
+    let shown_ids = related.iter().take(12).map(|book| book.id).collect();
+    Ok((
+        Html(
+            html.0
+                .replace("<!--BOOK_LIKES-->", &likes_html)
+                .replace("<!--BOOK_RELATED-->", &render(&related)),
+        ),
+        shown_ids,
     ))
 }
 

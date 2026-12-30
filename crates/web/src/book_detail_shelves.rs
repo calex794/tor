@@ -43,9 +43,30 @@ fn render(
     shelves: &BookPageShelves,
     covers: &HashSet<u64>,
     issuer: Option<&dyn ObservationIssuer>,
+    excluded: &[i64],
 ) -> Html<String> {
+    // Reserve manually shown IDs first, then team cards, then owner cards.
+    // No additional query or cross-page state. Shorter shelves are acceptable.
+    let mut seen: HashSet<i64> = excluded.iter().copied().collect();
+    let team_cards: Vec<_> = shelves
+        .team
+        .iter()
+        .filter(|book| book.id > 0 && seen.insert(book.id))
+        .take(6)
+        .collect();
+    let creator_cards: Vec<_> = shelves
+        .creator_top
+        .iter()
+        .filter(|book| book.id > 0 && seen.insert(book.id))
+        .take(30)
+        .collect();
     let mut random = String::new();
-    for book in shelves.creator_random.iter().take(12) {
+    for book in shelves
+        .creator_random
+        .iter()
+        .filter(|book| book.id > 0 && seen.insert(book.id))
+        .take(12)
+    {
         random.push_str(&card(book, covers, issuer, false));
     }
     let random = if random.is_empty() {
@@ -56,7 +77,7 @@ fn render(
         )
     };
     let mut team = String::new();
-    for book in shelves.team.iter().take(6) {
+    for book in team_cards {
         team.push_str(&card(book, covers, issuer, false));
     }
     let team = if team.is_empty() {
@@ -67,7 +88,7 @@ fn render(
         )
     };
     let mut creator = String::new();
-    for book in shelves.creator_top.iter().take(30) {
+    for book in creator_cards {
         creator.push_str(&card(book, covers, issuer, true));
     }
     let creator = if creator.is_empty() {
@@ -147,6 +168,7 @@ pub(super) async fn attach(
     book: i64,
     has_creator: bool,
     html: Html<String>,
+    related_ids: &[i64],
     issuer: Option<&dyn ObservationIssuer>,
 ) -> Html<String> {
     let result = tokio::time::timeout(Duration::from_millis(150), async {
@@ -205,7 +227,9 @@ pub(super) async fn attach(
     .await
     .unwrap_or_default();
     let (shelves, day, week, together, covers) = result;
-    let html = render(html, &shelves, &covers, issuer);
+    let mut excluded = related_ids.to_vec();
+    excluded.push(book);
+    let html = render(html, &shelves, &covers, issuer, &excluded);
     let co_read = co_read_panel(&together, &covers, issuer);
     Html(
         html.0
@@ -275,18 +299,29 @@ mod tests {
             team: books,
         };
         let markers = "<!--BOOK_CREATOR_RANDOM--><!--BOOK_TEAM_SHELF--><!--BOOK_CREATOR_TOP-->";
-        let html = render(Html(markers.into()), &shelves, &HashSet::from([1]), None).0;
-        assert_eq!(html.matches("class=\"book-detail-cover-card\"").count(), 48);
-        assert!(html.contains("&amp;Название 1"));
-        assert!(html.contains("/covers/1/card.webp"));
+        let html = render(
+            Html(markers.into()),
+            &shelves,
+            &HashSet::from([3]),
+            None,
+            &[1, 2],
+        )
+        .0;
+        assert_eq!(html.matches("class=\"book-detail-cover-card\"").count(), 33);
+        assert!(html.contains("&amp;Название 3"));
+        assert!(html.contains("/covers/3/card.webp"));
         assert!(!html.contains("/covers/2/card.webp"));
-        assert!(!html.contains("href=\"/books/31\""));
+        assert!(!html.contains("href=\"/books/1\""));
+        for id in 3..=35 {
+            assert_eq!(html.matches(&format!("href=\"/books/{id}\"")).count(), 1);
+        }
         assert!(html.contains("aria-label=\"Книги команды\""));
         assert!(render(
             Html(markers.into()),
             &BookPageShelves::default(),
             &HashSet::new(),
             None,
+            &[],
         )
         .0
         .is_empty());

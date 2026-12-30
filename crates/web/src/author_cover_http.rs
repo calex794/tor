@@ -1,6 +1,7 @@
 //! H-web-11: browser cover upload, only for the signed-in book owner.
 //! An HTTP client never chooses an S3 key, owner ID or cover-slot revision.
 use axum::{
+    body::Bytes,
     extract::{DefaultBodyLimit, Multipart, Path, State},
     http::{HeaderMap, StatusCode},
     response::{Redirect, Response},
@@ -21,7 +22,7 @@ use tor_ingest::{
     services::{
         cover_jobs::CoverObjectStore,
         image_pipeline::{
-            validate_cover_source, LEGACY_RECIPE_VERSION, MAX_SOURCE_BYTES, RECIPE_VERSION,
+            prepare_cover_source, LEGACY_RECIPE_VERSION, MAX_SOURCE_BYTES, RECIPE_VERSION,
         },
     },
 };
@@ -116,7 +117,8 @@ async fn upload_cover(
     };
     let mut csrf = None;
     let mut source = None;
-    let mut rulate = None;
+    let mut link = None;
+    let mut seen_file = false;
     let mut fields = 0;
     loop {
         let field = match multipart.next_field().await {
@@ -125,7 +127,7 @@ async fn upload_cover(
             Err(_) => return deny(StatusCode::BAD_REQUEST),
         };
         fields += 1;
-        if fields > 2 {
+        if fields > 3 {
             return deny(StatusCode::BAD_REQUEST);
         }
         match field.name() {
@@ -139,25 +141,37 @@ async fn upload_cover(
                 }
                 csrf = Some(value);
             }
-            Some("cover") if source.is_none() && rulate.is_none() && csrf.is_some() => {
+            Some("cover") if !seen_file && csrf.is_some() => {
+                seen_file = true;
+                let empty_selection = field.file_name() == Some("");
                 let mime = match field.content_type() {
-                    Some("image/jpeg") => "image/jpeg",
-                    Some("image/png") => "image/png",
-                    Some("image/webp") => "image/webp",
-                    _ => return deny(StatusCode::UNSUPPORTED_MEDIA_TYPE),
+                    Some("image/jpeg") => Some("image/jpeg"),
+                    Some("image/png") => Some("image/png"),
+                    Some("image/webp") => Some("image/webp"),
+                    _ => None,
                 };
                 let bytes = match field.bytes().await {
-                    Ok(value) if !value.is_empty() && value.len() <= MAX_SOURCE_BYTES => value,
-                    _ => return deny(StatusCode::PAYLOAD_TOO_LARGE),
+                    Ok(value) if value.len() <= MAX_SOURCE_BYTES => value,
+                    _ => return cover::upload_failure(id, StatusCode::PAYLOAD_TOO_LARGE),
+                };
+                if empty_selection && bytes.is_empty() {
+                    continue;
+                }
+                if bytes.is_empty() {
+                    return cover::upload_failure(id, StatusCode::PAYLOAD_TOO_LARGE);
+                }
+                let Some(mime) = mime else {
+                    return cover::upload_failure(id, StatusCode::UNSUPPORTED_MEDIA_TYPE);
                 };
                 source = Some((mime, bytes));
             }
-            Some("rulate_book") if source.is_none() && rulate.is_none() && csrf.is_some() => {
+            Some("cover_url" | "rulate_book") if link.is_none() && csrf.is_some() => {
+                let legacy = field.name() == Some("rulate_book");
                 let value = match field.text().await {
-                    Ok(value) if value.len() <= 512 => value,
-                    _ => return deny(StatusCode::BAD_REQUEST),
+                    Ok(value) if value.len() <= if legacy { 512 } else { 2048 } => value,
+                    _ => return cover::upload_failure(id, StatusCode::BAD_REQUEST),
                 };
-                rulate = Some(value);
+                link = Some((value.trim().to_owned(), legacy));
             }
             _ => return deny(StatusCode::BAD_REQUEST),
         }
@@ -168,30 +182,44 @@ async fn upload_cover(
     {
         return deny(StatusCode::FORBIDDEN);
     }
-    let imported = rulate.is_some();
-    let (mime, bytes) = match (source, rulate) {
+    let link = link.filter(|(url, legacy)| *legacy || !url.is_empty());
+    let imported = link.is_some();
+    let (mime, bytes) = match (source, link) {
         (Some(source), None) => source,
-        (None, Some(url)) => {
-            match cover::download(&state.accounts, &state.authoring, actor, id, &url).await {
+        (None, Some((url, legacy))) => {
+            let result = if legacy {
+                cover::download(&state.accounts, &state.authoring, actor, id, &url).await
+            } else {
+                cover::download_link(&state.accounts, &state.authoring, actor, id, &url).await
+            };
+            match result {
                 Ok(source) => source,
+                Err(DownloadError::Rejected(StatusCode::BAD_REQUEST)) if !legacy => {
+                    return cover::upload_failure(id, StatusCode::BAD_REQUEST);
+                }
                 Err(DownloadError::Rejected(status)) => return deny(status),
                 Err(DownloadError::Remote(status)) => return cover::import_failure(id, status),
             }
         }
-        _ => return deny(StatusCode::BAD_REQUEST),
+        _ => return cover::upload_failure(id, StatusCode::UNPROCESSABLE_ENTITY),
     };
-    // The original NEwBOO validator rejects disguised, animated, oversized
-    // and metadata-bearing images before the trusted S3 PUT.
-    let check_bytes = bytes.clone();
-    let validated =
-        tokio::task::spawn_blocking(move || validate_cover_source(&check_bytes, mime)).await;
-    if !matches!(&validated, Ok(Ok(()))) {
-        if imported {
-            tracing::warn!(book_id = id, result = ?validated, "Rulate image failed native cover validation");
-            return cover::import_failure(id, StatusCode::UNSUPPORTED_MEDIA_TYPE);
+    // Both input paths discard ordinary metadata before strict validation.
+    // The existing worker and moderation queue receive only validated bytes.
+    let validated = tokio::task::spawn_blocking(move || {
+        prepare_cover_source(&bytes, mime).map(|cleaned| cleaned.map_or(bytes, Bytes::from))
+    })
+    .await;
+    let bytes = match validated {
+        Ok(Ok(bytes)) => bytes,
+        failure => {
+            tracing::warn!(book_id = id, imported, result = ?failure, "Book image failed native cover validation");
+            return if imported {
+                cover::import_failure(id, StatusCode::UNSUPPORTED_MEDIA_TYPE)
+            } else {
+                cover::upload_failure(id, StatusCode::UNSUPPORTED_MEDIA_TYPE)
+            };
         }
-        return deny(StatusCode::UNSUPPORTED_MEDIA_TYPE);
-    }
+    };
     let Ok(source_bytes) = i64::try_from(bytes.len()) else {
         return deny(StatusCode::PAYLOAD_TOO_LARGE);
     };
@@ -240,7 +268,7 @@ async fn upload_cover(
         .await;
     match queued {
         Ok(_) => private_response(
-            Redirect::to(&format!("/me/books/{id}/settings/covers")),
+            Redirect::to(&format!("/me/books/{id}/settings#bp-cover")),
             &[],
         ),
         Err(CoverError::Conflict) => deny(StatusCode::CONFLICT),
