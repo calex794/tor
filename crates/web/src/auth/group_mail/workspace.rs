@@ -27,7 +27,7 @@ fn group_row(list: &mut String, group: &GroupConversation, current: bool) {
 
 fn group_list(rows: Option<&[GroupConversation]>, current: Option<&GroupConversation>) -> String {
     let mut list = String::from(
-        r#"<aside class="mail-conversation-list" aria-label="Групповые переписки"><h2>Группы</h2>"#,
+        r#"<aside class="mail-conversation-list" aria-label="Групповые переписки"><h2>Переписки</h2>"#,
     );
     let visible = rows.unwrap_or_default();
     if let Some(group) = current
@@ -69,7 +69,12 @@ pub(super) fn render_index(
     csrf: &str,
 ) -> Html<String> {
     let mut body = format!(
-        r#"<header class="ui-page-header"><div><h1 class="ui-page-header__title">Группы</h1><p><a href="/mail/group-invitations">Приглашения</a> · <a href="/mail/group-transfers">Передача управления</a></p></div></header><div class="mail-workspace">{}<section class="mail-thread"><h2>Создать группу</h2>"#,
+        r#"<header class="ui-page-header ui-page-header--stackable">
+        <div class="ui-page-header__content"><h1 class="ui-page-header__title">Группы</h1></div>
+        <div class="ui-page-header__actions">
+        <a class="ui-button ui-button--ghost" href="/mail/group-invitations">Приглашения</a>
+        <a class="ui-button ui-button--ghost" href="/mail/group-transfers">Передача управления</a>
+        </div></header><div class="mail-workspace">{}<section class="mail-thread"><h2>Создать группу</h2>"#,
         group_list(Some(rows), None)
     );
     if contacts.is_empty() {
@@ -89,7 +94,7 @@ pub(super) fn render_index(
         ] {
             write!(
                 body,
-                r#"<label for="{field}">{caption}</label><select id="{field}" name="{field}" {required}><option value="">Выберите собеседника</option>"#
+                r#"<label for="{field}">{caption}</label><select class="ui-select" id="{field}" name="{field}" {required}><option value="">Выберите собеседника</option>"#
             )
             .expect("group peer selector");
             for (id, name) in contacts {
@@ -105,7 +110,7 @@ pub(super) fn render_index(
         body.push_str(r#"<button class="ui-button ui-button--primary" type="submit">Создать группу</button></form>"#);
     }
     body.push_str("</section></div>");
-    shell(&body)
+    shell("/mail/groups", csrf, &body)
 }
 
 pub(super) fn render_detail(
@@ -142,7 +147,7 @@ pub(super) fn render_detail(
     body.push_str("</ul></div>");
     write!(
         body,
-        r#"<div class="mail-thread-messages" id="group-messages" data-group-id="{id}" data-actor-id="{actor}" data-last-id="{last}" aria-label="Сообщения группы"><p class="mail-thread-empty">Сообщений пока нет.</p>"#
+        r#"<div class="mail-thread-messages mail-thread-messages--scroll" id="group-messages" role="region" tabindex="0" data-group-id="{id}" data-actor-id="{actor}" data-last-id="{last}" aria-label="Сообщения группы"><p class="mail-thread-empty">Сообщений пока нет.</p>"#
     )
     .expect("group transcript");
     for message in messages {
@@ -176,6 +181,7 @@ pub(super) fn render_detail(
             )
             .expect("group message cursor");
     }
+    let raw_csrf = csrf;
     let csrf = escape_html(csrf);
     write!(
         body,
@@ -192,7 +198,7 @@ pub(super) fn render_detail(
         if members.len() > 1 {
             write!(
                 body,
-                r#"<form method="post" action="/mail/groups/{id}/transfer"><label for="group-new-creator">Новый создатель группы</label><select id="group-new-creator" name="new_creator_id" required><option value="">Выберите участника</option>"#
+                r#"<form method="post" action="/mail/groups/{id}/transfer"><label for="group-new-creator">Новый создатель группы</label><select class="ui-select" id="group-new-creator" name="new_creator_id" required><option value="">Выберите участника</option>"#
             )
             .expect("creator transfer form");
             for (member_id, name) in members {
@@ -229,7 +235,7 @@ pub(super) fn render_detail(
         .expect("leave form");
     }
     body.push_str(r#"</div></details><p id="group-live-status" role="status"></p></section></div><script defer src="/assets/mail.js"></script>"#);
-    shell(&body)
+    shell("/mail/groups/thread", raw_csrf, &body)
 }
 
 #[cfg(test)]

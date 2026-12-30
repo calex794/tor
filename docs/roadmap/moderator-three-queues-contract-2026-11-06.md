@@ -45,7 +45,7 @@
 - У владельца в этом состоянии **нет** полномочия `complete`, даже при повторном пароле. Переход `pending_deletion → ordinary_deleted` возможен **только** в серверной транзакции решения site moderator/admin по ожидающей заявке с явным `approve`.
 - `reject`: причина, уведомление владельцу, восстановление предшествующего жизненного цикла и видимости при соблюдении CAS (или `stale`, без слепого отката чужих изменений). Системная история запросов остаётся.
 - Сохранить уже принятые контракт BR-060: купленная immutable V1, закреплённая бесплатная V1, позиции чтения, приватная библиотека «Удалена» после **одобренного** обычного удаления; hard/legal/admin block и refund/age revoke продолжают ограничивать фактическое чтение. Физический DELETE не происходит.
-- Рекомендуется запретить модератору одобрять **собственную** книгу; возможный site-admin override должен быть явным и аудируемым.
+- **Правило от 23.12.2026:** обычный модератор сайта не может рассматривать собственные заявки на регистрацию, обложку или удаление. Действующий администратор может рассматривать и собственные заявки, включая снятие обложки, через тот же подтверждаемый серверный маршрут с обязательным аудитом. Отзыв роли исключает это право. Очередь удаления, её счётчик и просроченные заявки учитывают исключение администратора. Авторский `complete` остаётся запрещённым для всех ролей.
 - API `complete` владельца и его HTTP-кнопка должны быть удалены/заблокированы **вместе с** переписыванием текущих PG/HTTP/MinIO тестов. Закрыть путь только на фронтенде недостаточно.
 
 ## Системное «кто одобрил» — не публичное поле
@@ -64,7 +64,7 @@
 2. **Registration**: выделить утверждение регистрации из произвольной смены `visibility_status`, сохранить reviewer attribution и историю; адаптировать существующую A-05 queue.
 3. **Covers**: отделить G `processed` от B `approved`, заменить автоматическое `attach_ready_job`, безопасная очередь initial/replacement, атомарные slot + decision + CDN visibility.
 4. **Unified UI**: три серверные вкладки со счётчиками и реальными запросами к заявкам, действиями, историями и фильтрами; экстренный hold/visibility отдельным подразделом.
-5. **Acceptance**: HTTP/PG/MinIO/Chromium на 390/1440; автор без site-role не видит reviewer identity; сайд-роль книжного модератора не даёт site permissions; кража CSRF/смена статуса/ревизии и self-approval запрещены; первая/сменная cover не публична до approve, rejected replacement не сбивает предыдущую; после отказа удаления public state возвращается; после approve BR-060 private archive/read+paid V1 сохраняются.
+5. **Acceptance**: HTTP/PG/MinIO/Chromium на 390/1440; автор без site-role не видит reviewer identity; сайд-роль книжного модератора не даёт site permissions; кража CSRF/смена статуса/ревизии запрещены, self-approval разрешён только действующему администратору; первая/сменная cover не публична до approve, rejected replacement не сбивает предыдущую; после отказа удаления public state возвращается; после approve BR-060 private archive/read+paid V1 сохраняются.
 
 ## Проверяемые негативные случаи
 
@@ -83,3 +83,23 @@
 - `book_ordinary_deletion.rs` позволяет owner `complete`: **реальный bypass deletion review**.
 - Existing accepted PR/CI for BR-060 must be kept as retention/access evidence, not proof of moderator approval. S025 cover delivery feature flags stay OFF until review gates and full acceptance.
 - Не разворачивать production/VPS и не накатывать миграции на постоянную БД без отдельной команды.
+
+## 2026-12-25 — MOD-UX inline decision amendment
+
+Supersedes the presentation-only two-page confirmation introduced by #643.
+Registration and cover review take one final POST from the card; rejecting
+requires a reason. The queue is read-only until that submit. A hidden
+confirmed=yes marks the final routine form so stale open tabs carrying
+the former preliminary form cannot silently commit a decision. A missing
+or malformed marker returns 400 with a link back to the queue.
+
+Approval/refusal of deletion, current-cover withdrawal, and setting book
+visibility to blocked require an explicit checkbox in their original
+workspace. The final POST still validates the marker. Non-blocking changes
+to visibility do not acquire a new confirmation requirement. No separate
+confirmation page is rendered. The marker is a human-interface intent
+signal, not authorization or a replay-proof token. Keep live session,
+site-role, CSRF/origin, self-review policy, expected revision, immutable
+cover checks, row locks, append-only audit and paid/free entitlement
+invariants. Do not deploy until the updated HTTP and no-JS browser
+acceptance passes.

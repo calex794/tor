@@ -110,8 +110,11 @@ async fn installed_retirement_preserves_business_and_erases_with_bounded_evidenc
     assert_eq!(fixture.canonical(&owner).await?, canonical);
     assert_eq!(fixture.preferences(&owner).await?, preferences);
     ril::observed_is_preserved(&owner).await?;
+    budget::idle_probe(&app, false).await?;
     contextual::upgrade(&owner, &app).await?;
+    budget::idle_probe(&app, true).await?;
     assert_eq!(fixture.canonical(&owner).await?, canonical);
+    fixture.assert_shelf_defaults(&owner).await?;
     assert_eq!(fixture.preferences(&owner).await?, preferences);
     ril::observed_is_preserved(&owner).await?;
     app.close().await;

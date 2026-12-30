@@ -28,7 +28,7 @@ export DEBIAN_FRONTEND=noninteractive
 umask 022
 apt-get update -qq
 apt-get install -y -qq --no-install-recommends ca-certificates curl gpg postgresql-common \
-  nginx openssl openssh-client iproute2
+  nginx openssl openssh-client iproute2 logrotate
 # The hosted lab uses an isolated loopback sshd, never the machine's normal
 # SSH service. If the binary is missing, prevent package auto-start.
 if [[ ! -x /usr/sbin/sshd ]]; then

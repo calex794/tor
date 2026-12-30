@@ -38,11 +38,16 @@ pub(super) async fn find(
     headers: HeaderMap,
     Query(query): Query<HintQuery>,
 ) -> Response {
-    match session_user(&state, &headers).await {
-        Ok(Some(_)) => (),
+    let actor = match session_user(&state, &headers).await {
+        Ok(Some(actor)) => actor,
         Ok(None) => return deny(StatusCode::UNAUTHORIZED),
         Err(status) => return deny(status),
     };
+    match state.accounts.book_creation_allowed(actor).await {
+        Ok(true) => {}
+        Ok(false) => return deny(StatusCode::FORBIDDEN),
+        Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
+    }
     let names = [
         query.title.as_deref().unwrap_or(""),
         query.original.as_deref().unwrap_or(""),
@@ -96,13 +101,18 @@ pub(super) fn registration_page(
     templates: (
         Option<&AuthorDelayedTemplate>,
         Option<(i64, tor_books::repositories::postgres::PaidOpeningCadence)>,
+        bool,
     ),
 ) -> Response {
-    let (template, opening) = templates;
-    let mut html = author_pages::new_book(csrf, key, teams);
+    let (template, opening, guest_reading) = templates;
+    let mut html = author_pages::new_book_with_guest_reading(csrf, key, teams, guest_reading);
+    html.0 = html.0.replace(
+        "<!--BOOK_METADATA_IMPORT-->",
+        super::book_metadata_import::panel(),
+    );
     html.0 = html.0.replace(
         "<!--AUTHOR_DEFAULT_CHAPTER_PRICE-->",
-        &author_price_minor.to_string(),
+        &crate::pc_amount::amount(author_price_minor),
     );
     let volume = author_volume_percent.map_or_else(String::new, |percent| {
         format!(

@@ -1,4 +1,4 @@
-//! S020: reciprocal related-book creation, duplicate-safe concurrent adds,
+//! S020: directed related-book creation, duplicate-safe concurrent adds,
 //! owner checks and private-target non-disclosure on real disposable PG.
 use sqlx::PgPool;
 use tor_books::repositories::{book_members::PgBookMembers, postgres::PgAuthoring, PgCatalog};
@@ -162,6 +162,19 @@ async fn s020_related_books_are_bilateral_and_never_expose_private_targets() {
         .unwrap();
     assert_eq!(found.len(), 1);
     assert_eq!(found[0].id, b);
+    let by_id = repo
+        .find_related_candidates(owner, a, &b.to_string())
+        .await
+        .unwrap();
+    assert_eq!(by_id.len(), 1);
+    assert_eq!(by_id[0].id, b);
+    for unavailable in [a, hidden, held] {
+        assert!(repo
+            .find_related_candidates(owner, a, &unavailable.to_string())
+            .await
+            .unwrap()
+            .is_empty());
+    }
     // NEwBOO public-candidate invariant: a member can manage historical
     // relations but cannot discover or add a newly pending-deletion target.
     sqlx::query("UPDATE books SET lifecycle_status='pending_deletion' WHERE id=$1")
@@ -265,8 +278,23 @@ async fn s020_related_books_are_bilateral_and_never_expose_private_targets() {
         repo.add_related_book(owner, a, a).await,
         Err(AuthorError::Invalid)
     );
-    // Two writers linking opposite directions concurrently cannot create
-    // duplicate rows or wedge on opposing row locks.
+    // A source member can add an outgoing link, but cannot create or
+    // remove a link on another Book through the reverse direction.
+    assert_eq!(repo.add_related_book(owner, a, b).await, Ok(()));
+    assert!(repo
+        .manageable_related_books(another, b)
+        .await
+        .unwrap()
+        .unwrap()
+        .linked
+        .is_empty());
+    assert!(PgCatalog::new(pool.clone())
+        .public_related_books(b)
+        .await
+        .unwrap()
+        .is_empty());
+    assert_eq!(repo.remove_related_book(another, b, a).await, Ok(false));
+    // Opposite explicit requests are independent; repeating A -> B is idempotent.
     let (left, right) = tokio::join!(
         repo.add_related_book(owner, a, b),
         repo.add_related_book(another, b, a)
@@ -274,15 +302,28 @@ async fn s020_related_books_are_bilateral_and_never_expose_private_targets() {
     assert_eq!(left, Ok(()));
     assert_eq!(right, Ok(()));
     let count: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM book_related_links
-         WHERE smaller_book_id=$1 AND larger_book_id=$2",
+        "SELECT count(*) FROM book_related_directed_links
+         WHERE source_book_id=$1 AND target_book_id=$2",
     )
-    .bind(a.min(b))
-    .bind(a.max(b))
+    .bind(a)
+    .bind(b)
     .fetch_one(&pool)
     .await
     .unwrap();
-    assert_eq!(count, 1, "one canonical row is bilateral");
+    assert_eq!(count, 1, "repeated same-direction add is idempotent");
+    let reverse_count: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM book_related_directed_links
+         WHERE source_book_id=$1 AND target_book_id=$2",
+    )
+    .bind(b)
+    .bind(a)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        reverse_count, 1,
+        "reverse edge requires a separate authorized add"
+    );
     sqlx::query("UPDATE books SET lifecycle_status='pending_deletion' WHERE id=$1")
         .bind(b)
         .execute(&pool)
@@ -486,11 +527,11 @@ async fn s020_related_books_are_bilateral_and_never_expose_private_targets() {
         .unwrap()
         .is_empty());
     let historical_links: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM book_related_links
-         WHERE smaller_book_id=$1 AND larger_book_id=$2",
+        "SELECT count(*) FROM book_related_directed_links
+         WHERE source_book_id=$1 AND target_book_id=$2",
     )
-    .bind(a.min(b))
-    .bind(a.max(b))
+    .bind(a)
+    .bind(b)
     .fetch_one(&pool)
     .await
     .unwrap();
@@ -551,11 +592,11 @@ async fn s020_related_books_are_bilateral_and_never_expose_private_targets() {
     .await
     .unwrap();
     let still_linked: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM book_related_links
-         WHERE smaller_book_id=$1 AND larger_book_id=$2",
+        "SELECT count(*) FROM book_related_directed_links
+         WHERE source_book_id=$1 AND target_book_id=$2",
     )
-    .bind(a.min(b))
-    .bind(a.max(b))
+    .bind(a)
+    .bind(b)
     .fetch_one(&pool)
     .await
     .unwrap();
@@ -580,6 +621,16 @@ async fn s020_related_books_are_bilateral_and_never_expose_private_targets() {
     // The owner can remove a formerly public link after the target hides.
     assert_eq!(repo.remove_related_book(owner, a, b).await, Ok(true));
     assert_eq!(repo.remove_related_book(owner, a, b).await, Ok(false));
+    let reverse_count: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM book_related_directed_links
+         WHERE source_book_id=$1 AND target_book_id=$2",
+    )
+    .bind(b)
+    .bind(a)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(reverse_count, 1, "removal must never affect reverse edge");
     // A draft source remains editable by its active team, but an admin hold
     // removes everyone (including the owner) from this settings capability.
     sqlx::query("UPDATE books SET visibility='draft' WHERE id=$1")
@@ -607,12 +658,13 @@ async fn s020_related_books_are_bilateral_and_never_expose_private_targets() {
         .await
         .unwrap()
         .is_none());
-    let count: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM book_related_links WHERE smaller_book_id=$1")
-            .bind(a.min(b))
-            .fetch_one(&pool)
-            .await
-            .unwrap();
+    let count: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM book_related_directed_links WHERE source_book_id=$1",
+    )
+    .bind(a)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
     assert_eq!(count, 0);
     pool.close().await;
 }
@@ -640,6 +692,11 @@ async fn enot_creation_links_are_atomic_and_replay_safe() {
         .unwrap();
         actors.push(actor);
     }
+    sqlx::query("UPDATE users SET can_create_books=true WHERE id=$1")
+        .bind(actors[0])
+        .execute(&pool)
+        .await
+        .unwrap();
     let (owner, target_owner) = (actors[0], actors[1]);
     let mut targets = Vec::new();
     for (suffix, visibility, level, held) in [
@@ -732,7 +789,7 @@ async fn enot_creation_links_are_atomic_and_replay_safe() {
         Err(AuthorError::Conflict)
     );
     let edges: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM book_related_links WHERE $1 IN (smaller_book_id,larger_book_id)",
+        "SELECT count(*) FROM book_related_directed_links WHERE source_book_id=$1",
     )
     .bind(id)
     .fetch_one(&pool)

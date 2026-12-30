@@ -262,6 +262,14 @@ async fn s059_http_import_retry_and_restart_evidence() {
         )
         .await
         .unwrap();
+    // Only the disposable import owner receives the new creation grant.
+    // The scenario's stranger remains unprivileged.
+    assert_eq!(
+        sql(&format!(
+            "UPDATE users SET can_create_books=true WHERE id={owner} AND NOT can_create_books RETURNING id"
+        )),
+        owner.to_string()
+    );
     accounts
         .register_with_session(
             &format!("s059-stranger-{nonce}@example.invalid"),

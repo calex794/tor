@@ -54,8 +54,8 @@ pub(super) async fn form(
         ""
     };
     let body = format!(
-        r#"<section class="section auth-section"><div class="container"><div class="auth-card">
-        <h1>Жалоба на комментарий</h1>
+        r#"<section class="section auth-section context-action-page"><div class="container"><div class="auth-card">
+        <h1 class="ui-page-header__title">Жалоба на комментарий</h1>
         <p class="ui-page-header__text">Бесплатная глава №{chapter_id} · опубликованная редакция №{} · комментарий №{comment_id}</p>
         <p>Жалоба не скрывает комментарий автоматически и не открывает платные редакции.</p>
         {status}<form class="auth-form" method="post" action="/reader/{chapter_id}/comments/{comment_id}/report">
@@ -70,7 +70,7 @@ pub(super) async fn form(
         <input type="hidden" name="version_id" value="{}">
         <input type="hidden" name="csrf_token" value="{}">
         <input type="hidden" name="command_key" value="{}">
-        <button class="ui-button" type="submit">Отправить жалобу</button>
+        <button class="ui-button ui-button--primary" type="submit">Отправить жалобу</button>
         </form>
         <p class="auth-card__footer"><a href="/reader/{chapter_id}#chapter-comments">Вернуться к обсуждению</a></p>
         </div></div></section>"#,

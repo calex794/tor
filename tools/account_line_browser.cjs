@@ -1,3 +1,4 @@
+const { manualVisualReviewEnabled } = require('./manual_visual_review.cjs');
 // Active A acceptance on the real Rust server and disposable PostgreSQL.
 const {chromium}=require('playwright');
 const assert=require('node:assert/strict');
@@ -8,6 +9,8 @@ const base='http://127.0.0.1:3098';
 const honeypotBrowser=require('./a09_honeypot_browser.cjs');
 const emailConfirmationBrowser=require('./email_confirmation_browser.cjs');
 const {openAccountNavigation,closeAccountNavigation}=require('./workspace_navigation.cjs');
+const {assertShellGeometry}=require('./shared_shell_geometry.cjs');
+const {assertAccountOverview,verifyAccountOverviewDetector}=require('./account_overview_contract.cjs');
 const password=randomBytes(24).toString('hex');
 const replacement=randomBytes(24).toString('hex');
 const nonce=Date.now().toString();
@@ -20,7 +23,8 @@ async function captureAccountState(page, name) {
     await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
     const fits = await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1);
     assert(fits, name + ' overflows at ' + width + 'px');
-    await page.screenshot({path:path.join(shots, name + '-' + width + '.png'),fullPage:true});
+    await require('./ui_shell_audit.cjs').measureRegisteredCapture(page, name + '-' + width + '.png');
+    if (manualVisualReviewEnabled()) await page.screenshot({path:path.join(shots, name + '-' + width + '.png'),fullPage:true});
   }
   await page.setViewportSize(original);
 }
@@ -32,6 +36,7 @@ async function register(browser,mail,secret) {
   assert.equal(await page.locator('form[action="/register"] [name=display_name]').count(),0);
   await page.locator('[name=email]').fill(mail);
   await page.locator('[name=password]').fill(secret);
+  await page.locator('[name=confirm_password]').fill(secret);
   await Promise.all([page.waitForURL(`${base}/me`),page.locator('form[action="/register"] button').click()]);
   return {context,page};
 }
@@ -46,13 +51,20 @@ async function login(browser,mail,secret) {
 }
 
 async function inspectAccountNavigation(page,width) {
-  const reading=await page.locator('#me-reading-title').boundingBox();
+  await assertAccountOverview(page);
+  const reading=await page.locator('#me-resume-title').boundingBox();
   const achievements=await page.locator('#me-achievements-title').boundingBox();
-  assert(reading.y<achievements.y,'reading shortcuts must precede the achievement collection');
+  assert(reading&&achievements&&reading.y<achievements.y,'resume must precede the collapsed achievement summary');
+  assert.equal(await page.locator('.account-main .dashboard-tile,.account-sidebar__header,#me-reading-title,#me-work-title').count(),0,'no duplicate navigation tiles or headers');
+  const updates=page.locator('.me-home-updates');
+  if (await updates.locator('.me-now-item').count()===0) {
+    assert(await updates.isHidden(),'empty updates must not consume space');
+  }
+  assert(await page.locator('.me-home-resume .me-now-item--reading').first().isVisible(),'real resume or library fallback must remain accessible');
   if(width>800)return;
   const sidebar=page.locator('.account-sidebar');
   assert((await sidebar.boundingBox()).height<=230,'mobile navigation obscures the account');
-  const resume=await page.locator('.me-now-item--reading').boundingBox();
+  const resume=await page.locator('.me-home-resume .me-now-item--reading').first().boundingBox();
   assert(resume.y+resume.height<=844,'continue reading is below the first mobile viewport');
   assert(await sidebar.locator('.dashboard-nav').isHidden(),'mobile menu must initially be compact');
   assert.equal((await sidebar.locator('.workspace-nav-toggle__current').innerText()).trim(),'Обзор');
@@ -93,7 +105,8 @@ async function inspectTeamWorkspace(page, outsider, width, teamName) {
     'description must be below the name field');
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),
     'team index overflows at '+width);
-  await page.screenshot({path:path.join(shots,'teams-index-'+width+'.png'),fullPage:true});
+  await require('./ui_shell_audit.cjs').measureRegisteredCapture(page, 'teams-index-'+width+'.png');
+  if (manualVisualReviewEnabled()) await page.screenshot({path:path.join(shots,'teams-index-'+width+'.png'),fullPage:true});
   if(width===1440) {
     await name.fill(teamName);
     await description.fill('Browser acceptance: shared projects');
@@ -122,7 +135,8 @@ async function inspectTeamWorkspace(page, outsider, width, teamName) {
   assert(await page.getByLabel('Электронная почта',{exact:true}).isVisible());
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),
     'team detail overflows at '+width);
-  await page.screenshot({path:path.join(shots,'teams-detail-'+width+'.png'),fullPage:true});
+  await require('./ui_shell_audit.cjs').measureRegisteredCapture(page, 'teams-detail-'+width+'.png');
+  if (manualVisualReviewEnabled()) await page.screenshot({path:path.join(shots,'teams-detail-'+width+'.png'),fullPage:true});
 }
 
 (async()=>{
@@ -134,17 +148,80 @@ async function inspectTeamWorkspace(page, outsider, width, teamName) {
     const bobPassword=randomBytes(24).toString('hex');
     const bob=await register(browser,`b-browser-${nonce}@example.invalid`,bobPassword);
     await emailConfirmationBrowser(browser,base,alice,bob,email,`b-browser-${nonce}@example.invalid`);
-    const bobName=await bob.page.locator('.me-role-card__value').innerText();
+    for (const actor of [alice, bob]) {
+      assert.equal((await actor.context.request.get(base+'/me/books/new')).status(),403);
+    }
+    const {grantBookCreationForIsolatedCi}=require('./book_creation_permission_ci.cjs');
+    grantBookCreationForIsolatedCi(email);
+    grantBookCreationForIsolatedCi(`b-browser-${nonce}@example.invalid`);
+    const accountName='h1.me-home-name';
+    const bobName=await bob.page.locator(accountName).innerText();
     assert.match(bobName,/^Читатель №[0-9a-f]{16}$/);
-    assert.notEqual(await alice.page.locator('.me-role-card__value').innerText(),bobName);
+    assert.notEqual(await alice.page.locator(accountName).innerText(),bobName);
     const second=await login(browser,email,password);
+    // Reproduce the reported short-library / tall-catalog navigation at equal viewport sizes.
+    const originalViewport=alice.page.viewportSize();
+    for (const width of [390, 1440, 1920]) {
+      await alice.page.setViewportSize({width,height:900});
+      let previousShell;
+      for (const [route,shell] of [
+        ['/catalog','.catalog-v5 > .container'],
+        ['/me/library','.library-shell'],
+        ['/me','.account-layout'],
+        ['/me/creators','.account-layout'],
+        ['/collections','.account-layout'],
+        ['/mail','.account-layout'],
+        ['/mail/groups','.account-layout'],
+        ['/mail/group-invitations','.account-layout'],
+        ['/mail/group-transfers','.account-layout'],
+        ['/me/inbox','.account-layout'],
+        ['/me/rankings','.account-layout'],
+        ['/me/referrals','.account-layout'],
+        ['/notifications','.account-layout'],
+        ['/personal-books','.account-layout'],
+        ['/me/settings/password','.account-layout'],
+        ['/me/security/sessions','.account-layout'],
+        ['/me/notification-settings','.account-layout'],
+        ['/me/comment-appeals','.account-layout'],
+        ['/me/free-comment-appeals','.account-layout'],
+        ['/me/paid-comment-appeals','.account-layout'],
+        ['/me/recommendations','.account-layout'],
+        ['/catalog','.catalog-v5 > .container'],
+      ]) {
+        const response=await alice.page.goto(base+route);
+        assert.equal(response.status(),200,route);
+        previousShell=await assertShellGeometry(alice.page,width+': '+route,shell,previousShell);
+        if (shell === '.account-layout') {
+          const sidebar=alice.page.locator('.account-sidebar');
+          assert.equal(await sidebar.count(),1,route);
+          assert.equal(await sidebar.locator('form[action="/logout"], .account-sidebar__logout').count(),0,route+': no logout in section navigation');
+          assert.equal(await alice.page.locator('.account-main').count(),1,route);
+          const target=route.startsWith('/mail/group-')?'/mail/groups':
+            /^\/me\/(free|paid)-comment-appeals$/.test(route)?'/me/comment-appeals':route;
+          assert.equal(await sidebar.locator('a[aria-current]').getAttribute('href'),target,route);
+          assert.equal(await sidebar.locator('a[href^="/odmen"]').count(),0,route);
+          assert.equal(await alice.page.locator('.account-main nav.dashboard-nav').count(),0,route);
+        }
+        await require('./ui_shell_audit.cjs').measureRegisteredScreen(alice.page,'GET '+route);
+      }
+    }
+    await alice.page.setViewportSize(originalViewport);
     for (const url of ['/me/library','/me/settings','/me/settings/password',
-      '/me/security/sessions','/me/books','/me/books/new']) {
+      '/me/security/sessions','/me/books','/me/books/new','/me/creators']) {
       await alice.page.goto(base+url);
       const header=alice.page.locator('.site-header__auth');
       assert.equal(await header.locator('a[href="/login"], a[href="/register"]').count(),0,
         url+': private page must not show guest authentication');
-      assert.equal(await header.locator('a[href="/me"]').count(),1);
+      assert.equal(await header.locator('.site-account-menu__trigger').count(),1);
+      const accountMenu=header.locator('#tor-account-menu');
+      assert.equal(await accountMenu.locator('a[href="/me"]').count(),1);
+      assert.equal(await header.locator(':scope > a[href="/me/books"]').count(),0);
+      assert.equal(await accountMenu.locator('a[href="/me/books"]').count(),1);
+      if (url === '/me/creators') {
+        assert.equal(await alice.page.locator('.account-sidebar [aria-current="page"]').getAttribute('href'),url);
+        assert.ok(await alice.page.locator('.creator-follow-empty').isVisible());
+      }
+      assert(await accountMenu.isHidden(), url+': account menu must start closed');
       assert.equal(await alice.page.locator('.site-mobile-nav a[href="/register"]').count(),0);
     }
     const returning=await browser.newContext({viewport:{width:390,height:844}});
@@ -157,9 +234,13 @@ async function inspectTeamWorkspace(page, outsider, width, teamName) {
           await visitor.setViewportSize({width,height:width===390?844:1000});
           await visitor.goto(base+'/');
           const header=visitor.locator('.site-header');
+          const accountMenu=header.locator('#tor-account-menu');
+          assert.equal(await accountMenu.count(),signedIn?1:0);
           for (const href of ['/me/books/new','/me/library','/me','/me/books']) {
-            assert.equal(await header.locator(`a[href="${href}"]`).count(),signedIn?2:0,
-              `header ${href}: session=${signedIn}, viewport=${width}`);
+            assert.equal(await accountMenu.locator(`a[href="${href}"]`).count(),signedIn?1:0,
+              `account menu ${href}: session=${signedIn}, viewport=${width}`);
+            assert.equal(await header.locator(`.site-mobile-nav a[href="${href}"]`).count(),signedIn?1:0);
+            if(!signedIn)assert.equal(await header.locator(`a[href="${href}"]`).count(),0);
           }
           const mobile=width===390;
           if(mobile)await visitor.locator('summary.site-mobile-menu__trigger').click();
@@ -170,6 +251,13 @@ async function inspectTeamWorkspace(page, outsider, width, teamName) {
             assert(await nav.locator('a[href="/me/library"]').isVisible());
           }
           if(mobile)await visitor.locator('summary.site-mobile-menu__trigger').click();
+          if(signedIn) {
+            await header.locator('.site-account-menu__trigger').click();
+            assert(await accountMenu.locator('a[href="/me/books/new"]').isVisible());
+            assert(await accountMenu.locator('form[action="/logout"] button').isVisible());
+            await visitor.keyboard.press('Escape');
+            assert(await accountMenu.isHidden());
+          }
         }
       }
       await page.goto(base+'/me/library');
@@ -198,6 +286,15 @@ async function inspectTeamWorkspace(page, outsider, width, teamName) {
       assert.equal(await page.locator('form[action="/me/books"]').count(),1);
       await captureAccountState(page, 'new-book-login-return');
     } finally {await returning.close();}
+    // Prove the detector rejects regressions, not just the current class names.
+    await verifyAccountOverviewDetector(alice.context);
+    for (const width of [320,768,1024,1366,1920]) {
+      await alice.page.setViewportSize({width,height:900});
+      await alice.page.goto(base+'/me');
+      await assertAccountOverview(alice.page);
+      assert(await alice.page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),
+        'account overflows at '+width);
+    }
     // Account and notification layout must remain readable at desktop/mobile widths.
     await fs.mkdir(shots,{recursive:true});
     for (const width of [1440,390]) {
@@ -206,13 +303,37 @@ async function inspectTeamWorkspace(page, outsider, width, teamName) {
       assert.equal(await alice.page.locator('.account-sidebar').count(),1);
       assert.equal(await alice.page.locator('.account-main').count(),1);
       assert.equal(await alice.page.locator('nav.dashboard-nav a[aria-current="page"]').count(),1);
-      assert.equal(await alice.page.locator('.account-sidebar form[action="/logout"]').count(),1);
+      const accountSidebar=alice.page.locator('.account-sidebar');
+      assert.equal(await accountSidebar.locator('form[action="/logout"], .account-sidebar__logout').count(),0);
+      if(width<=800) {
+        const sidebarBox=await accountSidebar.boundingBox();
+        const labelBox=await accountSidebar.locator('.workspace-nav-toggle__label').boundingBox();
+        assert(sidebarBox&&labelBox&&labelBox.width>=sidebarBox.width-24,
+          'section toggle must occupy the available width');
+      }
+      const accountTrigger=alice.page.locator('.site-account-menu__trigger');
+      await accountTrigger.click();
+      const logoutForm=alice.page.locator('#tor-account-menu form[action="/logout"]');
+      assert.equal(await logoutForm.count(),1);
+      assert(await logoutForm.locator('button').isVisible());
+      assert.equal(await logoutForm.getAttribute('method'),'post');
+      assert((await logoutForm.locator('input[name="csrf_token"]').inputValue()).length>0);
+      await alice.page.keyboard.press('Escape');
+      assert(await alice.page.locator('#tor-account-menu').isHidden());
       const achievementCards=alice.page.locator('.achievement-card');
-      assert(await achievementCards.count()>=1,'achievement cards are visible');
+      const achievementDetails=alice.page.locator('.me-home-achievements');
+      assert(await achievementCards.count()>=1,'achievement details remain available');
+      assert.equal(await achievementDetails.getAttribute('open'),null,'achievements must be collapsed on entry');
+      assert(await achievementCards.first().isHidden(),'unearned cards must not occupy the overview');
+      await achievementDetails.locator('summary').click();
+      assert(await achievementCards.first().isVisible(),'native disclosure must reveal achievement details');
       assert.equal(await achievementCards.locator('progress').count(),await achievementCards.count());
+      await achievementDetails.locator('summary').click();
+      assert(await achievementCards.first().isHidden(),'achievement cards can be collapsed again');
       assert(await alice.page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'account overflows at '+width);
       await inspectAccountNavigation(alice.page,width);
-      await alice.page.screenshot({path:path.join(shots,'account-overview-'+width+'.png'),fullPage:true});
+      await require('./ui_shell_audit.cjs').measureRegisteredCapture(alice.page, 'account-overview-'+width+'.png');
+      if (manualVisualReviewEnabled()) await alice.page.screenshot({path:path.join(shots,'account-overview-'+width+'.png'),fullPage:true});
       await alice.page.goto(base+'/notifications');
       assert.equal(await alice.page.locator('.account-sidebar').count(),1);
       assert.equal(await alice.page.locator('nav.dashboard-nav a[aria-current="page"]').getAttribute('href'),'/notifications');
@@ -221,7 +342,8 @@ async function inspectTeamWorkspace(page, outsider, width, teamName) {
       assert(await preferences.locator('.notifications-switch').count()>=1,'preferences rendered');
       assert.equal(await preferences.locator('.notifications-switch').first().evaluate(el=>getComputedStyle(el).display),'flex');
       assert(await alice.page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'notifications overflow at '+width);
-      await alice.page.screenshot({path:path.join(shots,'notifications-preferences-'+width+'.png'),fullPage:true});
+      await require('./ui_shell_audit.cjs').measureRegisteredCapture(alice.page, 'notifications-preferences-'+width+'.png');
+      if (manualVisualReviewEnabled()) await alice.page.screenshot({path:path.join(shots,'notifications-preferences-'+width+'.png'),fullPage:true});
     }
     for (const width of [1440,390]) {
       await inspectTeamWorkspace(alice.page,bob.context,width,`Browser team ${nonce}`);
@@ -281,7 +403,8 @@ async function inspectTeamWorkspace(page, outsider, width, teamName) {
     for(const width of [1440,390]) {
       await alice.page.setViewportSize({width,height:1000});
       assert(await alice.page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
-      await alice.page.screenshot({path:path.join(shots,`account-settings-${width}.png`),fullPage:true});
+      await require('./ui_shell_audit.cjs').measureRegisteredCapture(alice.page, `account-settings-${width}.png`);
+      if (manualVisualReviewEnabled()) await alice.page.screenshot({path:path.join(shots,`account-settings-${width}.png`),fullPage:true});
     }
     await alice.page.goto(`${base}/me/notification-settings`);
     await alice.page.locator('[name=delivery_mode][value=daily_digest]').check();
@@ -310,7 +433,8 @@ async function inspectTeamWorkspace(page, outsider, width, teamName) {
       assert(cards.length > 0 && cards.every(Boolean), 'session password field leaves the card at ' + width + 'px');
     }
     await alice.page.setViewportSize(sessionViewport);
-    await alice.page.screenshot({path:path.join(shots,'account-active-sessions.png'),fullPage:true});
+    await require('./ui_shell_audit.cjs').measureRegisteredCapture(alice.page, 'account-active-sessions.png');
+    if (manualVisualReviewEnabled()) await alice.page.screenshot({path:path.join(shots,'account-active-sessions.png'),fullPage:true});
     await captureAccountState(alice.page, 'account-active-sessions');
     await alice.page.goto(`${base}/forgot-password`);
     const csrf=await alice.page.locator('#main [name=csrf_token]').inputValue();
@@ -343,7 +467,8 @@ async function inspectTeamWorkspace(page, outsider, width, teamName) {
     assert.equal(replay.status(),422);
     const fresh=await login(browser,email,replacement);
     assert.equal((await (await fresh.context.request.get(`${base}/api/v1/me`)).json()).display_name,'Updated A reader');
-    await fresh.page.screenshot({path:path.join(shots,'account-reset-complete.png'),fullPage:true});
+    await require('./ui_shell_audit.cjs').measureRegisteredCapture(fresh.page, 'account-reset-complete.png');
+    if (manualVisualReviewEnabled()) await fresh.page.screenshot({path:path.join(shots,'account-reset-complete.png'),fullPage:true});
     await captureAccountState(fresh.page, 'account-reset-complete');
     // Blank auth forms only; no mail proof, password or reset fragment is captured.
     for (const width of [1440,390]) {

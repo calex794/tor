@@ -2,12 +2,12 @@
 // Native recommendations, real C progress and independent choices after runtime retirement.
 const {chromium} = require('playwright');
 const {assertCurrentSchema,optionalSnapshot,assertNoControls,retiredConsent} = require('./collection_retirement_fixtures.cjs')(sql);
-const preview = require('./ci_browser_preview.cjs');
 const {benchmarkOrganicActivation} = require('./rec13_organic_load.cjs');
 const {execFileSync} = require('node:child_process');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const path = require('node:path');
+const {attachPageProbe}=require('./client_perf_metrics.cjs');
+const {captureHome,reportHome}=require('./client_perf_home.cjs');
 const db = process.env.APP_URL || '';
 const base = process.env.TOR_REC_BASE || 'http://127.0.0.1:3108';
 const shots = process.env.TOR_REC_SHOTS || '/tmp/rec13-shots';
@@ -28,7 +28,8 @@ function scalar(statement) {
 async function register(page, email) {
   await page.goto(base+'/register');
   await page.getByLabel('Электронная почта').fill(email);
-  await page.getByLabel('Пароль (12–128 символов)').fill('BrowserRec13SafePassword2026');
+  await page.getByLabel('Пароль (8–128 символов)').fill('BrowserRec13SafePassword2026');
+  await page.getByLabel('Повторите пароль', { exact: true }).fill(await page.getByLabel('Пароль (8–128 символов)', { exact: true }).inputValue());
   await page.getByRole('button',{name:'Создать учётную запись'}).click();
   await page.waitForURL('**/me');
 }
@@ -270,23 +271,35 @@ async function completeFreeChapter(page, chapter, version) {
     assert.equal(extra.length,130);
     assert.ok(extra.every(id=>Number.isSafeInteger(id)&&id>0));
     denseBooks.push(...extra);
+    const desktopProbe=await attachPageProbe(page);
+    const mobileProbe=await attachPageProbe(mobilePage);
+    desktopProbe.resetNetwork();
     const links=await homeLinks(page);
+    const desktopHome=await captureHome(page,desktopProbe,'personalized-home');
     // Different reading histories reserve different books on earlier shelves.
     // Prove the precondition for both users before testing isolation of Hide.
+    mobileProbe.resetNetwork();
     await homeLinks(mobilePage);
+    const mobileHome=await captureHome(mobilePage,mobileProbe,'personalized-home');
     const recLinks=actor=>actor.locator('[data-rec-panel] a[data-rec-link]').evaluateAll(
       nodes=>nodes.map(node=>node.getAttribute('href')));
     const desktopRec=await recLinks(page);
     const mobileRec=await recLinks(mobilePage);
     assert.ok(desktopRec.length && mobileRec.length,'both readers need native homepage REC');
-    const href=desktopRec.find(link=>mobileRec.includes(link));
+    assert.equal(desktopHome.home.recommendationLinks,desktopRec.length);
+    assert.equal(mobileHome.home.recommendationLinks,mobileRec.length);
+    reportHome(browser,shots,'client-perf-home-personalized.json',
+      'real-pg-two-readers-distinct-history-dense-inventory',[
+        {device:'desktop',phase:'existing-context',sample:desktopHome},
+        {device:'mobile',phase:'existing-context',sample:mobileHome},
+      ]);
+    const href=desktopRec.find(link=>mobileRec.includes(link) &&
+      denseBooks.includes(Number(link.split('/').pop())));
     assert.ok(href,'two readers must share a visible REC control before Hide');
     assert.equal(mobileRec.filter(link=>link===href).length,1);
     assert.match(href,/^\/books\/\d+$/);
     assert.equal(links.filter(link=>link===href).length,1);
     await page.locator('[data-rec-panel]').scrollIntoViewIfNeeded();
-    await page.screenshot({path:path.join(shots,'rec13-desktop.png'),fullPage:true});
-    await preview(page,'rec13-desktop','[data-rec-panel]');
 
     const native=await browser.newContext({javaScriptEnabled:false,viewport:{width:1440,height:900}});
     await native.addCookies(await desktop.cookies());
@@ -302,26 +315,52 @@ async function completeFreeChapter(page, chapter, version) {
     const homeCard=page.locator('[data-rec-panel] [data-rec-card]').filter({
       has:page.locator(`a[data-rec-link][href='${href}']`)
     }).first();
+    // HOME-V10 deliberately keeps the native feedback form inside a collapsed menu.
+    const actions=homeCard.locator('details.home-rec-actions');
+    assert.equal(await actions.count(),1,'REC card must expose its native actions');
+    await actions.locator('summary').click();
+    assert.equal(await actions.getAttribute('open'),'');
     await homeCard.getByRole('button',{name:'Не интересно'}).click();
     await page.waitForURL('**/me/recommendations');
+    const target=Number(href.split('/').pop());
+    assert.ok(denseBooks.includes(target),'target must be an owned disposable fixture book');
+    // The global strip and optional ranks can rotate between requests.
+    // Pin this isolated fixture's recency, not any production policy or
+    // actor state. Test live homepage visibility and independent feed ACL
+    // instead of requiring a book to stay in the same rotating placement.
+    sql(`UPDATE books SET created_at=clock_timestamp() WHERE id=${target}`);
+    const isHidden=actor=>scalar(`SELECT count(*) FROM rec_book_preferences
+      WHERE user_id=${actor} AND book_id=${target} AND hidden AND expires_at>now()`);
+    const independentFeed=async actorPage=>{
+      const response=await actorPage.request.get(base+'/api/v1/recommendations?surface=home&limit=20');
+      assert.equal(response.status(),200);
+      const feed=await response.json();
+      return feed.items.filter(item=>String(item.book_id)===String(target)).length;
+    };
+    assert.equal(isHidden(user),1);
+    assert.equal(isHidden(mobileUser),0,'Hide mutated another actor preference');
+    assert.equal(await independentFeed(page),0,'hidden book entered the independent feed');
+    assert.equal(await independentFeed(mobilePage),1,'Hide affected another actor feed');
     const hiddenLinks=await homeLinks(page);
     assert.ok(!hiddenLinks.includes(href),'hidden book leaked to another homepage shelf');
     assert.equal(await page.locator(`[data-rec-panel] a[data-rec-link][href='${href}']`).count(),0);
-    await homeLinks(mobilePage);
-    assert.equal(await mobilePage.locator(`[data-rec-panel] a[data-rec-link][href='${href}']`).count(),1,
+    const otherLinks=await homeLinks(mobilePage);
+    assert.equal(otherLinks.filter(link=>link===href).length,1,
       'homepage exclusion leaked to another actor');
     await mobilePage.locator('[data-rec-panel]').scrollIntoViewIfNeeded();
     assert.ok(await mobilePage.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
-    await mobilePage.screenshot({path:path.join(shots,'rec13-mobile.png'),fullPage:true});
-    await preview(mobilePage,'rec13-mobile','[data-rec-panel]');
     await mobile.close();
 
     await page.goto(base+'/me/recommendations');
     await page.locator('article').filter({has:page.locator(`a[href='${href}']`)}).first()
       .getByRole('button',{name:'Вернуть в рекомендации'}).click();
     await page.waitForURL('**/me/recommendations');
-    await homeLinks(page);
-    assert.equal(await page.locator(`[data-rec-panel] a[data-rec-link][href='${href}']`).count(),1);
+    assert.equal(isHidden(user),0);
+    assert.equal(isHidden(mobileUser),0);
+    assert.equal(await independentFeed(page),1,'restore did not restore independent feed');
+    const restoredLinks=await homeLinks(page);
+    assert.equal(restoredLinks.filter(link=>link===href).length,1,
+      'restored book missing from homepage');
     assert.deepEqual(optionalSnapshot(user),before);
     assert.deepEqual(unexpectedAnalytics,[]);
     assert.deepEqual(errors,[]);

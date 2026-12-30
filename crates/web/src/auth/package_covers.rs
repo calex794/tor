@@ -40,7 +40,7 @@ fn repository(state: &AuthState) -> PgLayerCovers {
     PgLayerCovers::new(state.accounts.pool().clone())
 }
 
-async fn actor(state: &AuthState, headers: &HeaderMap) -> Result<PositiveId, StatusCode> {
+async fn actor(state: &AuthState, headers: &HeaderMap) -> Result<(PositiveId, bool), StatusCode> {
     let token = state
         .cookies
         .session_token(headers)
@@ -61,7 +61,9 @@ async fn actor(state: &AuthState, headers: &HeaderMap) -> Result<PositiveId, Sta
         .await
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
         .ok_or(StatusCode::UNAUTHORIZED)?;
-    PositiveId::new(user).map_err(|_| StatusCode::UNAUTHORIZED)
+    PositiveId::new(user)
+        .map(|id| (id, actor.administrator))
+        .map_err(|_| StatusCode::UNAUTHORIZED)
 }
 
 async fn read_image(
@@ -183,9 +185,10 @@ async fn owner_preview(
 }
 
 async fn queue(State(state): State<AuthState>, headers: HeaderMap) -> Response {
-    if let Err(status) = actor(&state, &headers).await {
-        return deny(status);
-    }
+    let (_, administrator) = match actor(&state, &headers).await {
+        Ok(value) => value,
+        Err(status) => return deny(status),
+    };
     let rows = match repository(&state).pending_queue(40).await {
         Ok(rows) => rows,
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
@@ -222,15 +225,25 @@ async fn queue(State(state): State<AuthState>, headers: HeaderMap) -> Response {
             r#"<p class="admin-report-empty">Ожидающих проверки обложек пакетов нет.</p>"#,
         );
     }
+    let nav = pages::admin_shell::moderation_navigation(
+        "/moderation/layers/covers",
+        &pages::admin_shell::AttentionCounts::default(),
+        false,
+    );
     let contents = format!(
         r#"<section class="me-page moderation-workspace"><div class="container">
            <h1>Модерация обложек пакетов</h1>
-           <nav class="moderation-queues" aria-label="Очереди обложек"><a href="/moderation/covers">Обложки книг</a><a href="/moderation/layers/covers" aria-current="page">Обложки пакетов</a></nav>
+           {nav}
            <p>После одобрения замены ранее опубликованная обложка перестанет выдаваться.</p>
            {html}
            <p><a href="/moderation/covers">Модерация обложек книг</a></p>
            </div></section>"#
     );
+    let contents = if administrator {
+        pages::admin_shell::render("/moderation/layers/covers", &contents)
+    } else {
+        contents
+    };
     private_response(
         pages::private_account_layout(
             "Модерация обложек пакетов",
@@ -279,7 +292,7 @@ async fn decide(
         return deny(StatusCode::FORBIDDEN);
     }
     let reviewer = match actor(&state, &headers).await {
-        Ok(reviewer) => reviewer,
+        Ok((reviewer, _)) => reviewer,
         Err(error) => return deny(error),
     };
     let Ok(candidate) = PositiveId::new(raw_candidate) else {

@@ -215,8 +215,11 @@ def expand_cover_browser(text, action=None):
 
 S3_COVER_ACTION_PATH = ROOT / ".github/actions/pg-cover-s3/action.yml"
 S3_COVER_ACTION_REF = "        uses: ./.github/actions/pg-cover-s3\n"
+S3_COVER_TOKEN_ENV = "        env:\n          TOR_CI_SMART_ABORT_TOKEN: ${{ github.event_name == 'pull_request' && github.token || '' }}\n"
+S3_COVER_JOB_SHELL = "        shell: python3 tools/ci_smart_abort.py bash -e {0}\n"
+S3_COVER_SHELL = "      shell: python3 tools/ci_smart_abort.py bash -e {0}\n"
 S3_COVER_ACTION_CALL = ("      - name: Run shared private S3 cover acceptance\n"
-                        + S3_COVER_ACTION_REF)
+                        + S3_COVER_ACTION_REF + S3_COVER_TOKEN_ENV)
 S3_COVER_ACTION_HEADER = (
     "name: Private S3 cover acceptance\n"
     "description: Shared isolated MinIO and PostgreSQL cover checks\n"
@@ -258,7 +261,7 @@ def s3_cover_steps(action):
     result = []
     for index, (name, chunk) in enumerate(zip(S3_COVER_STEP_NAMES, chunks[1:])):
         lines = chunk.splitlines(keepends=True)
-        fields = [f"    - name: {name}\n", SHELL]
+        fields = [f"    - name: {name}\n", S3_COVER_SHELL]
         if index in (2, 4):
             fields.extend(S3_COVER_MINIO_ENV.splitlines(keepends=True))
         if index in (5, 6):

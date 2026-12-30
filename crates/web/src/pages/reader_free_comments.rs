@@ -48,10 +48,10 @@ fn submit_form(chapter_id: u64, version_id: u64, csrf: &str, parent: Option<i64>
          method=\"post\" action=\"/reader/{chapter_id}/comments\" \
          data-chapter-comment-form>\
          <label for=\"{field_id}\">{label}</label>\
-         <p>Чтобы скрыть спойлер, заключите текст в ||двойные черты||.</p>\
-         {hint}\
          <textarea name=\"body\" id=\"{field_id}\" rows=\"3\" maxlength=\"2000\" required \
          class=\"ui-textarea comments-form__input\" placeholder=\"Написать комментарий\"></textarea>\
+         <p class=\"reader-comment-help\">Чтобы скрыть спойлер, заключите текст в ||двойные черты||.</p>\
+         {hint}\
          <input type=\"hidden\" name=\"csrf_token\" value=\"{csrf}\">\
          <input type=\"hidden\" name=\"version_id\" value=\"{version_id}\">\
          <input type=\"hidden\" name=\"command_key\" value=\"{intent}\">\
@@ -170,16 +170,19 @@ pub(super) fn panel(
     let form = csrf.map_or_else(
         || {
             format!(
-                "<p class=\"reader-chapter-comments__login\"><a class=\"text-link\" href=\"/login?next=/reader/{chapter_id}\">Войти, чтобы оставить комментарий</a></p>"
+                "<p class=\"reader-chapter-comments__login\"><a class=\"text-link\" aria-label=\"Войти, чтобы оставить комментарий\" href=\"/login?next=/reader/{chapter_id}\">Написать комментарий</a></p>"
             )
         },
-        |csrf| submit_form(chapter_id, version_id, csrf, None),
+        |csrf| {
+            let form = submit_form(chapter_id, version_id, csrf, None);
+            format!(
+                r#"<div class="reader-comment-compose">{form}</div>"#
+            )
+        },
     );
     let mut list = String::new();
     if page.items.is_empty() {
-        list.push_str(
-            "<p class=\"comments-block__empty\">Комментариев к этой редакции пока нет.</p>",
-        );
+        list.push_str("<p class=\"comments-block__empty\">Комментариев пока нет</p>");
     } else {
         list.push_str("<div class=\"comments-list\">");
         for entry in &page.items {
@@ -200,10 +203,10 @@ pub(super) fn panel(
         "<section class=\"comments-block reader-chapter-comments\" id=\"chapter-comments\" \
          data-chapter-comments data-reader-comment-blocks=\"{blocks}\" \
          aria-labelledby=\"chapter-comments-title\">\
-         <div class=\"comments-block__head\"><div>\
-         <p class=\"comments-block__kicker\">Обсуждение редакции {version_id}</p>\
-         <h2 class=\"comments-block__title\" id=\"chapter-comments-title\">Комментарии к главе</h2>\
-         </div></div>{status}{form}{list}</section>"
+         <h2 class=\"comments-block__title\" id=\"chapter-comments-title\">Комментарии · {}{more}</h2>\
+         {form}{status}{list}</section>",
+        page.items.len(),
+        more = if page.next_cursor.is_some() { "+" } else { "" },
     )
 }
 
@@ -231,10 +234,11 @@ mod tests {
     #[test]
     fn s011_guest_gets_public_exact_version_but_no_post_form_or_csrf() {
         let html = panel(Some(101), 602, None, Some(&page()), Some("sent"), "A\n\nB");
-        assert!(html.contains("Обсуждение редакции 602"));
+        assert!(html.contains("Комментарии · 1"));
+        assert!(!html.contains("редакции 602"));
         assert!(html.contains("data-anchor-block=\"2\""));
         assert!(html.contains("data-anchor-start=\"4\""));
-        assert!(html.contains("Войти, чтобы оставить комментарий"));
+        assert!(html.contains("Написать"));
         assert!(!html.contains("name=\"csrf_token\""));
         assert!(!html.contains("Комментарий опубликован."));
         assert!(html.contains("&lt;script&gt;"));
@@ -258,6 +262,8 @@ mod tests {
         assert!(html.contains("name=\"parent_id\" value=\"7\""));
         assert!(html.contains("Комментарий уже был опубликован."));
         assert!(html.contains("name=\"body\""));
+        assert!(html.contains("<div class=\"reader-comment-compose\">"));
+        assert!(!html.contains("<details class=\"reader-comment-compose\">"));
         assert!(!html.contains("name=\"anchor_quote\""));
         assert!(!html.contains("data-anchor-chapter"));
         assert!(panel(None, 602, Some("safe"), Some(&page()), None, "A").is_empty());

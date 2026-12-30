@@ -71,24 +71,26 @@ pub(super) async fn form(
         ""
     };
     let body = format!(
-        r#"<section class="section"><div class="container">
-        <h1>Пожаловаться на книгу или комментарий</h1><p>{}</p>
-        <p>Обращение рассматривает администратор сайта. Отправка ничего не скрывает автоматически.</p>
+        r#"<section class="section book-share-page"><div class="container">
+        <header class="ui-page-header"><div class="ui-page-header__content"><h1 class="ui-page-header__title">Пожаловаться на книгу или комментарий</h1><a href="/books/{id}">{}</a></div></header>
+        <div class="ui-form-panel"><p class="auth-form__help">Обращение рассматривает администратор сайта. Отправка ничего не скрывает автоматически.</p>
         {sent}
-        <form method="post" action="/books/{id}/report">
-        <label>Причина <select name="reason" required>
+        <form method="post" action="/books/{id}/report" class="auth-form">
+        <label for="book-report-reason">Причина</label>
+        <select name="reason" required id="book-report-reason" class="ui-select">
         <option value="spam">Спам</option>
         <option value="abuse">Оскорбления или угрозы</option>
         <option value="misleading">Недостоверное описание</option>
         <option value="other">Другое</option>
-        </select></label>
-        <label>Подробности <textarea name="details" maxlength="500"></textarea></label>
+        </select>
+        <label for="book-report-details">Подробности</label>
+        <textarea name="details" maxlength="500" id="book-report-details" rows="4" class="ui-textarea"></textarea>
         {}
         <input type="hidden" name="command_key" value="{}">
         <input type="hidden" name="csrf_token" value="{}">
-        <button type="submit">Отправить жалобу</button></form>
-        <p><a href="/books/{id}">Вернуться к книге</a></p>
-        </div></section>"#,
+        <button type="submit" class="ui-button ui-button--primary">Отправить жалобу</button></form>
+        <p><a class="ui-button ui-button--ghost" href="/books/{id}">Вернуться к книге</a></p>
+        </div></div></section>"#,
         super::escape_html(&title),
         query
             .comment_id
@@ -158,33 +160,31 @@ pub(super) async fn queue(
     };
     let (csrf, cookies) = s.cookies.csrf_for_page(&headers);
     let mut body = String::from(
-        r#"<section class="section"><div class="container">
-        <h1>Жалобы на книги и комментарии</h1>
-        <p>Только администратор сайта рассматривает жалобы на книги и комментарии.
-        Решение по жалобе само по себе не скрывает контент.</p>"#,
+        r#"<header class="ui-page-header"><div class="ui-page-header__content"><h1 class="ui-page-header__title">Жалобы на книги и комментарии</h1><p class="ui-page-header__text">Только администратор сайта рассматривает жалобы на книги и комментарии.
+        Решение по жалобе само по себе не скрывает контент.</p></div></header>"#,
     );
     if reports.is_empty() {
-        body.push_str("<p>Ожидающих жалоб нет.</p>");
+        body.push_str("<p class=\"review-queue__empty\">Ожидающих жалоб нет.</p>");
     }
     for item in reports {
         let hide_button = if item.comment_id.is_some() {
-            r#"<button type="submit" name="decision" value="hide_comment">Скрыть комментарий</button>"#
+            r#"<button class="ui-button ui-button--ghost" type="submit" name="decision" value="hide_comment">Скрыть комментарий</button>"#
         } else {
             ""
         };
         write!(
             body,
-            r#"<article class="me-now-card">
+            r#"<article class="me-now-card review-queue__record">
             <h2>Жалоба #{}</h2>
             <p>Книга #{} · {} · заявитель #{}</p><p>Причина: {}</p><p>Комментарий: {}</p>
-            <form method="post" action="/odmen/book-reports/{}/decision">
+            <form class="review-queue__form" method="post" action="/odmen/book-reports/{}/decision">
             <input type="hidden" name="csrf_token" value="{}">
             <label>Комментарий решения
-            <input name="note" maxlength="500" required></label>
-            <button type="submit" name="decision" value="reviewed">Признать обоснованной</button>
-            <button type="submit" name="decision" value="dismissed">Отклонить</button>
+            <input class="ui-input" name="note" maxlength="500" required></label>
+            <div class="ui-form-actions"><button class="ui-button ui-button--primary" type="submit" name="decision" value="reviewed">Признать обоснованной</button>
+            <button class="ui-button ui-button--ghost" type="submit" name="decision" value="dismissed">Отклонить</button>
             {hide_button}
-            </form></article>"#,
+            </div></form></article>"#,
             item.id,
             item.book_id,
             item.comment_id.map_or_else(
@@ -199,9 +199,11 @@ pub(super) async fn queue(
         )
         .expect("bounded S049 Book report markup");
     }
-    body.push_str("<section aria-label=\"История решений\"><h2>История решений</h2>");
+    body.push_str(
+        "<section class=\"review-queue__history\" aria-label=\"История решений\"><h2 class=\"ui-section-header__title\">История решений</h2>",
+    );
     if history.items.is_empty() {
-        body.push_str("<p>История решений пока пуста.</p>");
+        body.push_str("<p class=\"review-queue__empty\">История решений пока пуста.</p>");
     }
     for item in history.items {
         let target = item.comment_id.map_or_else(
@@ -210,7 +212,7 @@ pub(super) async fn queue(
         );
         write!(
             body,
-            r#"<article class="me-now-card">
+            r#"<article class="me-now-card review-queue__record">
             <h3>Решение по жалобе #{}</h3>
             <p>Книга #{} · {} · сотрудник #{}</p>
             <p>Решение: {} · действие: {} · UTC {}</p>
@@ -229,12 +231,17 @@ pub(super) async fn queue(
     if let Some(next) = history.next_cursor {
         write!(
             body,
-            r#"<p><a href="/odmen/book-reports?history_before={next}">Более ранние решения</a></p>"#,
+            r#"<p><a class="ui-button ui-button--ghost" href="/odmen/book-reports?history_before={next}">Более ранние решения</a></p>"#,
         )
         .expect("bounded S049 history cursor");
     }
-    body.push_str("</section></div></section>");
-    page("Рассмотрение жалоб на книги", &body, &cookies)
+    body.push_str("</section>");
+    super::admin_page(
+        "/odmen/book-reports",
+        "Рассмотрение жалоб на книги",
+        &body,
+        &cookies,
+    )
 }
 
 pub(super) async fn decide(

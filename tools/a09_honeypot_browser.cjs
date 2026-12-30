@@ -22,6 +22,7 @@ module.exports = async function honeypotBrowser(browser, base, email, password) 
     await assertDecoy(page, '/register');
     await page.locator('[name=email]').fill(email);
     await page.locator('[name=password]').fill(password);
+    await page.locator('[name=confirm_password]').fill(password);
     await page.locator('form[action="/register"] input[name=website]').evaluate(el => { el.value = 'bot-filled'; });
     const [rejected] = await Promise.all([
       page.waitForResponse(r => r.request().method() === 'POST' && r.url() === `${base}/register`),

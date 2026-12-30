@@ -2,8 +2,9 @@
 use image::{DynamicImage, ImageFormat, Rgb, RgbImage, Rgba, RgbaImage};
 use std::io::Cursor;
 use tor_ingest::services::image_pipeline::{
-    process_cover, process_cover_with_recipe, ImagePipelineError as Error, COVER_CARD, COVER_MAIN,
-    LEGACY_RECIPE_VERSION, MAX_SOURCE_BYTES, RECIPE_VERSION,
+    prepare_cover_source, process_cover, process_cover_with_recipe, validate_cover_source,
+    ImagePipelineError as Error, COVER_CARD, COVER_MAIN, LEGACY_RECIPE_VERSION, MAX_SOURCE_BYTES,
+    RECIPE_VERSION,
 };
 
 fn encode(image: &DynamicImage, format: ImageFormat) -> Vec<u8> {
@@ -215,5 +216,111 @@ fn oversized_png_header_is_rejected_before_allocating_pixels() {
     assert_eq!(
         process_cover(&png, "image/png").unwrap_err(),
         Error::DimensionsExceeded
+    );
+}
+
+#[test]
+fn imported_jpeg_discards_metadata_without_reencoding() {
+    let jpeg = encode(&colored_landscape(), ImageFormat::Jpeg);
+    let mut tagged = jpeg[..2].to_vec();
+    tagged.extend_from_slice(&[0xff, 0xe1, 0, 8]);
+    tagged.extend_from_slice(b"Exif\0\0");
+    tagged.extend_from_slice(&[0xff, 0xe2, 0, 14]);
+    tagged.extend_from_slice(b"ICC_PROFILE\0");
+    tagged.extend_from_slice(&jpeg[2..]);
+    assert_eq!(
+        validate_cover_source(&tagged, "image/jpeg"),
+        Err(Error::MetadataForbidden)
+    );
+    let cleaned = prepare_cover_source(&tagged, "image/jpeg")
+        .unwrap()
+        .unwrap();
+    assert_eq!(cleaned, jpeg);
+    assert_eq!(prepare_cover_source(&cleaned, "image/jpeg").unwrap(), None);
+    assert_eq!(
+        prepare_cover_source(&tagged, "image/png"),
+        Err(Error::ContentTypeMismatch)
+    );
+    tagged.push(0);
+    assert_eq!(
+        prepare_cover_source(&tagged, "image/jpeg"),
+        Err(Error::TrailingData)
+    );
+}
+
+#[test]
+fn imported_png_discards_metadata_but_not_animation_or_trailing_bytes() {
+    let png = encode(&colored_landscape(), ImageFormat::Png);
+    let mut tagged = png[..png.len() - 12].to_vec();
+    // Metadata is discarded as opaque bytes, never parsed by the decoder.
+    tagged.extend_from_slice(&[0, 0, 0, 0]);
+    tagged.extend_from_slice(b"eXIf");
+    tagged.extend_from_slice(&[0, 0, 0, 0]);
+    let before_iend = tagged.clone();
+    tagged.extend_from_slice(&png[png.len() - 12..]);
+    assert_eq!(
+        validate_cover_source(&tagged, "image/png"),
+        Err(Error::MetadataForbidden)
+    );
+    assert_eq!(
+        prepare_cover_source(&tagged, "image/png").unwrap(),
+        Some(png.clone())
+    );
+    let mut animated = before_iend;
+    animated.extend_from_slice(&[0, 0, 0, 0]);
+    animated.extend_from_slice(b"acTL");
+    animated.extend_from_slice(&[0, 0, 0, 0]);
+    animated.extend_from_slice(&png[png.len() - 12..]);
+    assert_eq!(
+        prepare_cover_source(&animated, "image/png"),
+        Err(Error::AnimationForbidden)
+    );
+    tagged.push(0);
+    assert_eq!(
+        prepare_cover_source(&tagged, "image/png"),
+        Err(Error::TrailingData)
+    );
+}
+
+#[test]
+fn imported_webp_discards_exif_and_clears_only_its_feature_flag() {
+    let original = colored_landscape();
+    let mut tagged = encode(&original, ImageFormat::WebP);
+    if &tagged[12..16] == b"VP8X" {
+        tagged[20] |= 0x08;
+    } else {
+        // Extended WebP canvas, 120 x 60, with EXIF and no animation.
+        let mut header = b"VP8X".to_vec();
+        header.extend_from_slice(&10_u32.to_le_bytes());
+        header.extend_from_slice(&[0x08, 0, 0, 0, 119, 0, 0, 59, 0, 0]);
+        tagged.splice(12..12, header);
+    }
+    tagged.extend_from_slice(b"EXIF");
+    tagged.extend_from_slice(&4_u32.to_le_bytes());
+    tagged.extend_from_slice(b"Exif");
+    let size = (tagged.len() - 8) as u32;
+    tagged[4..8].copy_from_slice(&size.to_le_bytes());
+    assert_eq!(
+        validate_cover_source(&tagged, "image/webp"),
+        Err(Error::MetadataForbidden)
+    );
+    let cleaned = prepare_cover_source(&tagged, "image/webp")
+        .unwrap()
+        .unwrap();
+    assert_eq!(cleaned[20] & 0x08, 0);
+    assert_eq!(cleaned.len() + 12, tagged.len());
+    assert_eq!(
+        image::load_from_memory_with_format(&cleaned, ImageFormat::WebP)
+            .unwrap()
+            .to_rgba8(),
+        original.to_rgba8()
+    );
+    tagged.extend_from_slice(b"ANIM");
+    tagged.extend_from_slice(&0_u32.to_le_bytes());
+    let size = (tagged.len() - 8) as u32;
+    tagged[4..8].copy_from_slice(&size.to_le_bytes());
+    assert_eq!(
+        prepare_cover_source(&tagged, "image/webp"),
+        Err(Error::AnimationForbidden)
     );
 }

@@ -1,6 +1,8 @@
 # I-11 / DR-03: offsite S3 objects and sealed recovery keys
 
-Status: operator-only templates and architecture tests, NOT installed, scheduled, or proved on a real external provider.
+Status: manual tools and architecture tests; external production acceptance
+is not proved. [DR-AUTO-02](tor-managed-object-backup.md) adds an independently
+approved managed schedule around the same copy/check/seal script.
 
 ## Manual backup contract
 
@@ -21,7 +23,10 @@ Status: operator-only templates and architecture tests, NOT installed, scheduled
 
 - Physically verify offsite separation, IAM denies deletion, bucket retention and the complete asset inventory. Perform the full PostgreSQL/WAL + S3 + KEK + purchase/refund/ACL restoration on a clean independent host, record elapsed recovery and measured RPO/RTO.
 - Existing tools/tor_s334_paid_restore_smoke.sh proves private V1 recovery only against disposable CI PostgreSQL and MinIO with a runner-local KEK, not actual independent key custody.
-- No deployment, production migrations, release approval, automatic cron/timer or activation is authorized by this change. Issue #739 and TOR-HOME-01 retain operational blockers.
+- The original manual path authorizes no production mutation beyond its
+  explicit backup commands. DR-AUTO-02 separately provisions a timer but
+  requires operator-approved external storage before any backup operation.
+  Issue #739 and TOR-HOME-01 retain operational blockers.
 
 References: docs/infra/i11-offsite-backup.md, docs/infra/i11-pgbackrest-wal-pitr.md.
 ## Runtime configuration recovery boundary

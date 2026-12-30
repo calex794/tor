@@ -120,7 +120,10 @@ export function setup() {
       password: 'IsolatedStrongPassword2026',
       csrf_token: key,
     };
-    if (!profile.loginExisting) form.display_name = 'Perf Reader ' + n;
+    if (!profile.loginExisting) {
+      form.display_name = 'Perf Reader ' + n;
+      form.confirm_password = form.password;
+    }
     // The setup VU already holds the issued CSRF cookie. Do not add a
     // second explicit Cookie header: TOR rejects duplicated cookies.
     const admitted = http.post(base + endpoint, form, {
@@ -222,7 +225,12 @@ export function authenticatedWriter(data) {
   const jar = actorJar(user);
   const headers = { Origin: base };
   const lookup = http.get(base + '/api/v1/me/progress/free?chapter_id=401', { jar, headers, tags: { name: 'progress_read' } });
-  if (!check(lookup, { 'progress read': r => r.status === 200 })) { failures.add(1); return; }
+  if (!check(lookup, { 'progress read': r => r.status === 200 })) {
+    // No response body, headers, cookies, or reader identifiers in CI.
+    console.error('progress_read_failed status=' + lookup.status + ' duration_ms=' + Math.round(lookup.timings.duration));
+    failures.add(1);
+    return;
+  }
   const prior = lookup.json();
   const position = Number(prior.revision) + 1;
   const saved = http.put(base + '/api/v1/me/progress/free', JSON.stringify({

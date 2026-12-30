@@ -26,7 +26,10 @@ class PgLockDiagnosticsWiring(unittest.TestCase):
                 job = re.split(r"\n  [a-z][a-z0-9-]+:\n",
                                content.split("\n  pg-reading-analytics:\n", 1)[1],
                                maxsplit=1)[0]
-                self.assertIn("image: postgres:18", job)
+                self.assertIn("runs-on: ubuntu-26.04", job)
+                self.assertNotIn("services:", job)
+                self.assertIn("run: bash tools/ci_native_pg18.sh start", job)
+                self.assertLess(job.index("ci_native_pg18.sh start"), job.index(STEP))
                 self.assertIn("PGHOST: 127.0.0.1", job)
                 self.assertLess(job.index("Prepare isolated database"), job.index(STEP))
                 self.assertLess(job.index("Apply real SQLx migrations twice"), job.index(STEP))

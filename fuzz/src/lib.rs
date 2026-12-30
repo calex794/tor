@@ -65,6 +65,11 @@ pub mod finance_commands;
 pub mod finance_allocation;
 mod finance_model;
 pub mod media_decode;
+pub mod reading_progress;
+pub mod recommendation_feedback;
+pub mod search_filters;
+pub mod editorial_commands;
+pub mod mail_feedback;
 
 #[cfg(test)]
 mod quality_contracts;

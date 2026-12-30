@@ -10,6 +10,56 @@ use crate::services::{
 use crate::{domain::html_health::HtmlHealthReport, repositories::PgHtmlHealth};
 use sqlx::Row;
 
+// Report phases are measured only in debug builds. Drop also records the
+// phase interrupted by the HTTP deadline, without logging SQL or identities.
+#[cfg(debug_assertions)]
+struct SnapshotTrace {
+    days: i32,
+    phase: &'static str,
+    started: std::time::Instant,
+}
+
+#[cfg(debug_assertions)]
+impl SnapshotTrace {
+    fn new(days: i32) -> Self {
+        Self {
+            days,
+            phase: "pool_setup",
+            started: std::time::Instant::now(),
+        }
+    }
+
+    fn log(&self, outcome: &str) {
+        let elapsed_ms = self.started.elapsed().as_millis();
+        if elapsed_ms >= 100 || outcome == "interrupted" {
+            eprintln!(
+                "TOR_HTML_SNAPSHOT days={} phase={} elapsed_ms={elapsed_ms} outcome={outcome}",
+                self.days, self.phase
+            );
+        }
+    }
+
+    fn next(&mut self, phase: &'static str) {
+        self.log("completed");
+        self.phase = phase;
+        self.started = std::time::Instant::now();
+    }
+
+    fn finish(mut self) {
+        self.log("completed");
+        self.phase = "finished";
+    }
+}
+
+#[cfg(debug_assertions)]
+impl Drop for SnapshotTrace {
+    fn drop(&mut self) {
+        if self.phase != "finished" {
+            self.log("interrupted");
+        }
+    }
+}
+
 impl PgFlowAudience {
     /// Complete UTC-hour intervals, localized for display including DST repeats.
     pub async fn observed_report(
@@ -38,6 +88,8 @@ impl PgFlowAudience {
     ) -> Result<(ObservedAudienceReport, Option<HtmlHealthReport>), FlowHourlyError> {
         let count = i32::try_from(observed_hours(days)?).map_err(|_| FlowHourlyError::Invalid)?;
         let zone = validate_zone(zone)?;
+        #[cfg(debug_assertions)]
+        let mut trace = SnapshotTrace::new(days);
         let mut tx = self.pool.begin().await.map_err(unavailable)?;
         sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
             .execute(&mut *tx)
@@ -47,12 +99,16 @@ impl PgFlowAudience {
             .execute(&mut *tx)
             .await
             .map_err(unavailable)?;
+        #[cfg(debug_assertions)]
+        trace.next("observed_sql");
         let rows = sqlx::query(include_str!("observed.sql"))
             .bind(count)
             .bind(zone)
             .fetch_all(&mut *tx)
             .await
             .map_err(unavailable)?;
+        #[cfg(debug_assertions)]
+        trace.next("decode_and_reduce");
         let first = rows.first().ok_or(FlowHourlyError::Unavailable)?;
         let anchor = ObservedAnchor {
             measured_at_utc: first.try_get("measured_at_utc").map_err(unavailable)?,
@@ -89,11 +145,15 @@ impl PgFlowAudience {
             });
         }
         let report = observed_report(days, zone, anchor, hours)?;
+        #[cfg(debug_assertions)]
+        trace.next("health_capability");
         let health = if with_health
             && PgHtmlHealth::capability_in(&mut tx)
                 .await
                 .map_err(|_| FlowHourlyError::Unavailable)?
         {
+            #[cfg(debug_assertions)]
+            trace.next("health_query");
             Some(
                 PgHtmlHealth::read_in(&mut tx, days, report.current.until_epoch)
                     .await
@@ -102,7 +162,11 @@ impl PgFlowAudience {
         } else {
             None
         };
+        #[cfg(debug_assertions)]
+        trace.next("commit");
         tx.commit().await.map_err(unavailable)?;
+        #[cfg(debug_assertions)]
+        trace.finish();
         Ok((report, health))
     }
 }

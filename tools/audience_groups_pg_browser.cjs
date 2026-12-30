@@ -1,30 +1,27 @@
 'use strict';
+const { captureManualReview } = require('./manual_visual_review.cjs');
 // Retained genre/tag aggregates and drill-downs are explicitly historical.
 // Real ordinary navigation and C progress must not create new optional observations.
 const {chromium} = require('playwright');
 const {randomBytes} = require('node:crypto');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
-const preview = require('./ci_browser_preview.cjs');
 
 const db = require('./legacy_analytics_fixture.cjs')();
 const base = process.env.TOR_AUDIENCE_BASE || 'http://127.0.0.1:3108';
-const shots = process.env.TOR_AUDIENCE_SHOTS || '/tmp/audience-browser-shots';
 const parsed = new URL(db);
 if (parsed.protocol !== 'postgresql:' || parsed.hostname !== '127.0.0.1'
     || parsed.port !== '5432' || parsed.pathname !== '/tor_ci_legacy_analytics'
     || !/^http:\/\/127\.0\.0\.1:\d+$/.test(base)) {
   throw new Error('Group-report acceptance requires disposable loopback legacy analytics baseline 191');
 }
-fs.mkdirSync(shots, {recursive:true});
 const metrics = ['issued', 'impressions', 'clicks', 'book-opens', 'starts'];
 
 const {sql,scalar,csrf,privateResponse,chapter,read} = require('./audience_report_pg_helpers.cjs')({db,base});
 async function register(page, email) {
   await page.goto(base+'/register');
   await page.getByLabel('Электронная почта').fill(email);
-  await page.getByLabel('Пароль (12–128 символов)').fill('AudienceGroupsPassword2026');
+  await page.getByLabel('Пароль (8–128 символов)').fill('AudienceGroupsPassword2026');
+  await page.getByLabel('Повторите пароль', { exact: true }).fill(await page.getByLabel('Пароль (8–128 символов)', { exact: true }).inputValue());
   await page.getByRole('button', {name:'Создать учётную запись'}).click();
   await page.waitForURL('**/me');
   return scalar(`SELECT id FROM users WHERE email_normalized='${email}'`);
@@ -144,8 +141,7 @@ async function detail(page, kind, label, days) {
     retired.noCapture(users,fixtures.map(item=>item.book));
     const zero = create('zero','Книга без наблюдений '+run,[genreA],[tagA]);
     await adminPage.goto(base+'/me');
-    await adminPage.locator('a[href="/odmen/audience"]').click();
-    await adminPage.waitForURL('**/odmen/audience');
+    await require('./admin_workspace_browser_helpers.cjs').openAudienceFromAccount(adminPage, base);
     await adminPage.getByTestId('audience-groups-link').click();
     await adminPage.waitForURL(url => url.pathname === '/odmen/audience/groups');
     await select(adminPage,'genres',7); await periods(adminPage,7);
@@ -177,8 +173,7 @@ async function detail(page, kind, label, days) {
         for (const forbidden of [secret,'HIDDEN-GROUP-SENTINEL','Readable text',...emails,...legacyTokens]) assert.ok(!html.includes(forbidden),'no private metadata or identity');
         assert.ok(await adminPage.evaluate(() => document.documentElement.scrollWidth <= innerWidth+1),'groups fit viewport');
         await retired.marked(adminPage,['audience-groups-current','audience-groups-previous']);
-        await adminPage.screenshot({path:path.join(shots,`audience-groups-${kind}-${width}.png`),fullPage:true});
-        await preview(adminPage,`audience-groups-${kind}-${width}`);
+        if (kind==='genres') await captureManualReview(adminPage, process.env.TOR_AUDIENCE_SHOTS || '/tmp/audience-browser-shots', `audience-groups-${kind}-${width}.png`, {fullPage:true});
         for (const label of labels) {
           const groupsUrl=adminPage.url();
           assert.deepEqual(await values(group(adminPage,label).locator('[data-period="current"]')),baseline[kind][label],'repeat comparison is read-only');

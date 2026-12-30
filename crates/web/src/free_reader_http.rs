@@ -14,7 +14,7 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 use std::{sync::Arc, time::Duration};
-use tokio::sync::Semaphore;
+use tokio::sync::{Semaphore, SemaphorePermit};
 use tor_accounts::{repositories::PgAccounts, services::security::session_token_digest};
 use tor_commerce::repositories::layer_entitlements::PgLayerChapterEntitlements;
 use tor_contracts::paid_delivery::SecretValue;
@@ -53,8 +53,25 @@ struct FreeGrantState {
     cookies: CookiePolicy,
     store: S3FreeChapterStore,
     source_slots: Arc<Semaphore>,
+    source_waiters: Arc<Semaphore>,
     bucket: String,
     s3_origin: String,
+}
+
+impl FreeGrantState {
+    // Absorb one extra wave before any access lookup, DB checkout or S3 read.
+    // Drop the waiting permit on admission, cancellation or timeout. Archived
+    // Layer reads still share the active limit without joining this queue.
+    async fn admit_source(&self) -> Option<SemaphorePermit<'_>> {
+        if let Ok(slot) = self.source_slots.try_acquire() {
+            return Some(slot);
+        }
+        let _waiting = self.source_waiters.try_acquire().ok()?;
+        tokio::time::timeout(Duration::from_millis(250), self.source_slots.acquire())
+            .await
+            .ok()?
+            .ok()
+    }
 }
 
 /// Keep current policy and placement identity through the provider call.
@@ -131,6 +148,7 @@ pub fn router(
         },
         store,
         source_slots: Arc::new(Semaphore::new(16)),
+        source_waiters: Arc::new(Semaphore::new(16)),
         bucket,
         s3_origin,
     };
@@ -148,10 +166,7 @@ pub fn router(
                 "/api/v1/reader/layer/free/{id}/assets/{version}/{asset}",
                 post(layer_archive::asset::image),
             )
-            .route(
-                "/assets/newboo-layer-free-reader.mjs",
-                get(layer_archive::script),
-            );
+            .route("/assets/layer-free-reader.mjs", get(layer_archive::script));
     }
     Ok(routes.with_state(state))
 }
@@ -212,9 +227,10 @@ async fn grant(
         if headers.contains_key(header::RANGE) || headers.contains_key(header::IF_RANGE) {
             return private_response(StatusCode::BAD_REQUEST, &[]);
         }
-        let Ok(_slot) = state.source_slots.try_acquire() else {
+        let Some(_slot) = state.admit_source().await else {
             return private_response(StatusCode::TOO_MANY_REQUESTS, &[]);
         };
+        let _reading = crate::seo_http::reader_activity::READERS.enter();
         // Optional encrypted SINGLE source shares the existing same-origin
         // origin, Range, speculation and concurrency gates. A selected
         // encrypted source error is terminal; only absence permits legacy.
@@ -231,7 +247,17 @@ async fn grant(
                     .await
             };
             match result {
-                Ok(Some(response)) => return response,
+                Ok(Some(response)) => {
+                    let edition = response
+                        .headers()
+                        .get("x-tor-free-version-id")
+                        .and_then(|value| value.to_str().ok())
+                        .and_then(|value| value.parse::<i64>().ok());
+                    return match edition {
+                        Some(edition) => reading_delivery(response, edition, digest, saved),
+                        None => response,
+                    };
+                }
                 Ok(None) => {}
                 Err(status) => return free_response(private_response(status, &[])),
             }
@@ -254,6 +280,13 @@ async fn grant(
             {
                 return private_response(status, &[]);
             }
+            // Open-policy same-origin SINGLE also needs the existing
+            // render ACK intent. Optional analytics must not deny its text.
+            if matches!(&record, AuthorizedFree::Current(current) if !current.requires_same_origin)
+                && digest.is_some()
+            {
+                let _ = issue_open_intent(&state, digest.as_ref(), record.edition(), false).await;
+            }
             record_served_open(
                 &state.accounts,
                 &state.opened,
@@ -262,7 +295,12 @@ async fn grant(
             )
             .await;
         }
-        return free_source_response_with_identity(bytes, record.edition());
+        return reading_delivery(
+            free_source_response_with_identity(bytes, record.edition()),
+            record.edition().version_id,
+            digest,
+            saved,
+        );
     }
     // Recheck after signing to prevent a stale capability after a hide, age
     // revocation or publication change during the storage call.
@@ -290,7 +328,31 @@ async fn grant(
         sha256,
         size_bytes: record.size_bytes,
     });
-    free_response(private_response(response, &[]))
+    reading_delivery(
+        free_response(private_response(response, &[])),
+        record.version_id,
+        digest,
+        saved,
+    )
+}
+
+// A current signed-in read still uses the post-render FREE acknowledgement.
+// Saved and anonymous sources have no new-pin acknowledgement.
+pub(crate) fn reading_delivery(
+    response: Response,
+    edition: i64,
+    digest: Option<[u8; 32]>,
+    saved: bool,
+) -> Response {
+    use crate::flow_exposure::ReadingSource;
+    let source = if saved {
+        ReadingSource::Saved
+    } else if digest.is_none() {
+        ReadingSource::Guest
+    } else {
+        return response;
+    };
+    crate::flow_exposure::delivered(response, edition, digest, source)
 }
 
 async fn issue_open_intent(
@@ -444,7 +506,18 @@ async fn confirm_open(
         .record_confirmed_for_session(actor, chapter, version, &confirm.sha256, Some(&digest))
         .await
     {
-        Ok(true) => private_response(StatusCode::NO_CONTENT, &[]),
+        Ok(true) => {
+            let mut response = private_response(StatusCode::NO_CONTENT, &[]);
+            response
+                .extensions_mut()
+                .insert(crate::flow_exposure::ReadingDelivery(
+                    crate::flow_exposure::ReadingPage {
+                        edition: version,
+                        binding: digest,
+                    },
+                ));
+            response
+        }
         Ok(false) => private_response(StatusCode::CONFLICT, &[]),
         Err(_) => private_response(StatusCode::SERVICE_UNAVAILABLE, &[]),
     }

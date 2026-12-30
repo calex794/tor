@@ -21,6 +21,26 @@ pub fn validate_cover_source(bytes: &[u8], mime: &str) -> Result<(), ImagePipeli
     Ok(())
 }
 
+/// Uploaded and imported covers may contain ordinary camera, color-profile or text metadata.
+/// Return a cleaned source only when needed; otherwise keep the original bytes.
+/// Both paths must pass the existing strict validator and bounded decode before
+/// the caller is allowed to store a source.
+pub fn prepare_cover_source(
+    bytes: &[u8],
+    mime: &str,
+) -> Result<Option<Vec<u8>>, ImagePipelineError> {
+    let cleaned = match validate::validate_input(bytes, mime) {
+        Ok(()) => None,
+        Err(ImagePipelineError::MetadataForbidden) => validate::strip_cover_metadata(bytes, mime)?,
+        Err(error) => return Err(error),
+    };
+    if let Some(ref cleaned) = cleaned {
+        validate::validate_input(cleaned, mime)?;
+    }
+    let _ = decode::decode_image(cleaned.as_deref().unwrap_or(bytes))?;
+    Ok(cleaned)
+}
+
 pub const MAX_SOURCE_BYTES: usize = 8 * 1024 * 1024;
 pub const MAX_SOURCE_SIDE: u32 = 5_000;
 pub const MAX_SOURCE_PIXELS: u64 = 24_000_000;

@@ -1,0 +1,109 @@
+name: PROTECTION CORE lab (advisory)
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - '.github/workflows/protection-core-lab.yml'
+      - 'crates/reading/src/domain/watermark.rs'
+      - 'crates/reading/src/domain/watermark/**'
+      - 'crates/reading/examples/watermark_lab.rs'
+      - 'tools/watermark_*'
+  workflow_dispatch:
+    inputs:
+      samples:
+        description: Pairs per size for each carrier
+        type: choice
+        options: ['100', '1000', '100000']
+        default: '100000'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: protection-core-lab-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  compare:
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      SAMPLES: ${{ inputs.samples || (github.event.action == 'ready_for_review' && '100000') || '100' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: '1.100.1'
+          components: rustfmt
+      - name: Rust formatting
+        run: cargo fmt --all -- --check
+      - name: Install offline lab tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends python3-brotli pandoc libreoffice-writer poppler-utils
+      - name: Record revision and build
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/protection-core"
+          mkdir -p "$root"
+          git rev-parse HEAD > "$root/revision.txt"
+          rustc -Vv >> "$root/revision.txt"
+          uname -a >> "$root/revision.txt"
+          lscpu > "$root/cpu.txt"
+          { pandoc --version; libreoffice --version; pdftotext -v; } > "$root/tools.txt" 2>&1
+          cargo test --locked -p tor-reading --lib domain::watermark
+          cargo build --locked --release -p tor-reading --example watermark_lab
+      - name: Benchmark and compression
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/protection-core"
+          bin=target/release/examples/watermark_lab
+          for variant in single paired; do
+            /usr/bin/time -v -o "$root/$variant-process.txt" \
+              "$bin" bench "$variant" "$SAMPLES" "$root/$variant-fixtures" \
+              | tee "$root/$variant-timing.csv"
+            cat "$root/$variant-process.txt"
+            echo "Compression medians: $variant"
+            /usr/bin/python3 tools/watermark_compression_report.py "$root/$variant-fixtures" \
+              > "$root/$variant-compression.csv"
+          done
+      - name: Format conversion matrix
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/protection-core"
+          /usr/bin/python3 tools/watermark_format_matrix.py \
+            target/release/examples/watermark_lab "$root/formats" \
+            | tee "$root/format-matrix.csv"
+      - name: Allocation profiles (full acceptance only)
+        if: env.SAMPLES == '100000'
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y --no-install-recommends heaptrack
+          root="$RUNNER_TEMP/protection-core"
+          bin=target/release/examples/watermark_lab
+          for variant in single paired; do
+            for arm in control marked; do
+              heaptrack -o "$root/heap-$variant-$arm" "$bin" alloc "$variant" "$arm" 1000 50000 \
+                2>&1 | tee "$root/heap-$variant-$arm.log"
+              for profile in "$root/heap-$variant-$arm".*; do
+                case "$profile" in
+                  *.gz|*.zst) heaptrack_print "$profile" > "$root/heap-$variant-$arm.txt" ;;
+                esac
+              done
+              test -s "$root/heap-$variant-$arm.txt"
+            done
+          done
+      - name: Retain evidence
+        if: always() && !cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: protection-core-lab
+          path: |
+            ${{ runner.temp }}/protection-core/*.txt
+            ${{ runner.temp }}/protection-core/*.csv
+            ${{ runner.temp }}/protection-core/*.log
+          if-no-files-found: warn
+          retention-days: 14

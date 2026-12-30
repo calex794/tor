@@ -8,8 +8,8 @@ async fn b_01_closed_pool_cannot_claim_book_and_retry_creates_one_private_draft(
     assert!(url.ends_with("/tor_ci"), "never run against production");
     let witness = PgPool::connect(&url).await.unwrap();
     let owner: i64 = sqlx::query_scalar(
-        "INSERT INTO users(email_normalized, display_name, password_hash)
-         VALUES($1, 'S019 outage owner', '$argon2id$fixture') RETURNING id",
+        "INSERT INTO users(email_normalized,display_name,password_hash,can_create_books)
+         VALUES($1, 'S019 outage owner', '$argon2id$fixture',true) RETURNING id",
     )
     .bind(format!(
         "b01-outage-{}@example.invalid",

@@ -92,6 +92,24 @@ class VerifiedPreparationStartup(unittest.TestCase):
             self.assertEqual(main.count(f".map({name}_bootstrap::start)"), 1)
 
 
+class ScheduledTariffStartup(unittest.TestCase):
+    def test_explicit_worker_uses_shared_source_and_managed_shutdown(self):
+        main = (ROOT / "crates/web/src/main.rs").read_text()
+        paid = (ROOT / "crates/web/src/paid_author_bootstrap/runtime.rs").read_text()
+        flags = (ROOT / "crates/web/src/paid_author_bootstrap.rs").read_text()
+        self.assertIn("TOR_DROP_U_SCHEDULED_TARIFF_ENABLED", flags)
+        self.assertIn("flags.scheduled_tariff && !(flags.selected_reader && flags.s3_only)", flags)
+        self.assertIn("if flags.scheduled_tariff {", paid)
+        self.assertIn("preparation.0.is_none() || preparation.1.is_none()", paid)
+        self.assertIn("authoring.probe_paid_opening_worker()", paid)
+        self.assertIn("PendingTariff::Verified(catalog.clone(), source.clone())", paid)
+        start = "backgrounds.extend(pending_tariff.map(paid_author_bootstrap::runtime::start_tariff));"
+        self.assertEqual(main.count(start), 1)
+        self.assertLess(main.index("TcpListener::bind(address).await?"), main.index(start))
+        self.assertLess(main.index(start), main.index("flow_runtime::serve(listener"))
+        self.assertNotIn("tokio::spawn", paid)
+
+
 class AuxiliaryStartupSnapshot(unittest.TestCase):
     def test_cover_and_import_constructors_keep_capability_boundaries(self):
         main = (ROOT / "crates/web/src/main.rs").read_text()

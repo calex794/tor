@@ -429,28 +429,30 @@ async fn c_08_saved_free_v1_is_private_after_v2_and_pending_deletion() {
         &format!("csrf_token={csrf}&request_revision=2&decision=approve"),
     )
     .await;
-    assert_eq!(preview.status(), StatusCode::OK);
-    assert!(html(preview).await.contains("Подтверждение решения"));
+    assert_eq!(preview.status(), StatusCode::BAD_REQUEST);
+    assert!(html(preview).await.contains("Вернуться в очередь"));
     assert_eq!(
         pg(
             &url,
             &format!("SELECT lifecycle_status FROM books WHERE id={book}")
         ),
         "pending_deletion",
-        "first moderator POST may only preview and must not complete deletion"
+        "unconfirmed moderator POST must not complete deletion"
     );
+    pg(
+        &url,
+        &format!(
+        "INSERT INTO account_roles(user_id,role,is_active) VALUES({actor},'administrator',true)"
+    ),
+    );
+    let own_queue = html(call(&app, "GET", moderator_queue, &reader_cookie, "").await).await;
+    assert!(own_queue.contains(&review_action));
     let approved_body =
         format!("csrf_token={csrf}&request_revision=2&decision=approve&confirmed=yes");
     assert_eq!(
-        call(
-            &app,
-            "POST",
-            &review_action,
-            &outsider_cookie,
-            &approved_body
-        )
-        .await
-        .status(),
+        call(&app, "POST", &review_action, &reader_cookie, &approved_body)
+            .await
+            .status(),
         StatusCode::SEE_OTHER
     );
     assert_eq!(
@@ -465,6 +467,18 @@ async fn c_08_saved_free_v1_is_private_after_v2_and_pending_deletion() {
         .status(),
         StatusCode::CONFLICT,
         "a decision is immutable and cannot be applied twice"
+    );
+    assert_eq!(
+        pg(&url, &format!(
+            "SELECT moderator_user_id FROM book_ordinary_deletion_decisions WHERE book_id={book} AND request_revision=2"
+        )),
+        actor.to_string()
+    );
+    pg(
+        &url,
+        &format!(
+        "UPDATE account_roles SET is_active=false WHERE user_id={actor} AND role='administrator'"
+    ),
     );
     let approved_form = html(call(&app, "GET", &deletion, &reader_cookie, "").await).await;
     assert!(!approved_form.contains("value=\"complete\""));
@@ -532,7 +546,8 @@ async fn c_08_saved_free_v1_is_private_after_v2_and_pending_deletion() {
         StatusCode::SEE_OTHER
     );
     let reject_action = format!("/moderation/books/{rejected_book}/deletion");
-    let missing_reason = format!("csrf_token={csrf}&request_revision=2&decision=reject");
+    let missing_reason =
+        format!("csrf_token={csrf}&request_revision=2&decision=reject&confirmed=yes");
     assert_eq!(
         call(
             &app,
@@ -548,8 +563,8 @@ async fn c_08_saved_free_v1_is_private_after_v2_and_pending_deletion() {
 
     let reject_body = format!("csrf_token={csrf}&request_revision=2&decision=reject&reason=denied");
     let reject_preview = call(&app, "POST", &reject_action, &outsider_cookie, &reject_body).await;
-    assert_eq!(reject_preview.status(), StatusCode::OK);
-    assert!(html(reject_preview).await.contains("Причина отказа:"));
+    assert_eq!(reject_preview.status(), StatusCode::BAD_REQUEST);
+    assert!(html(reject_preview).await.contains("Вернуться в очередь"));
     assert_eq!(
         call(
             &app,
@@ -624,7 +639,7 @@ async fn c_08_saved_free_v1_is_private_after_v2_and_pending_deletion() {
     )
     .await;
     assert!(paid_only_card.contains("Paid-only &lt;unsafe&gt;"));
-    assert!(paid_only_card.contains("Книги с покупками"));
+    assert!(paid_only_card.contains("<h2>Доступные книги</h2>"));
     assert!(paid_only_card.contains("чтение временно недоступно"));
     assert!(!paid_only_card.contains(&format!("action=\"/me/library/{paid_only_book}/remove\"")));
 
@@ -712,7 +727,7 @@ async fn c_08_saved_free_v1_is_private_after_v2_and_pending_deletion() {
     )
     .await;
     assert!(fresh_bought.contains("Paid-only &lt;unsafe&gt;"));
-    assert!(fresh_bought.contains("Книги с покупками"));
+    assert!(fresh_bought.contains("<h2>Доступные книги</h2>"));
     assert!(!fresh_bought.contains(&format!("action=\"/me/library/{paid_only_book}/remove\"")));
     let paid_list_path = format!("/me/library/{paid_only_book}/saved");
     let paid_list_response = call(&app, "GET", &paid_list_path, &new_reader_cookie, "").await;
@@ -741,7 +756,7 @@ async fn c_08_saved_free_v1_is_private_after_v2_and_pending_deletion() {
     assert!(fresh_read.contains("href=\"#saved-resume\""));
     assert!(fresh_read.contains("data-free-progress-archive=\"1\""));
     assert!(fresh_read.contains("data-free-progress-version=\""));
-    assert!(fresh_read.contains("/assets/newboo-archive-progress.js"));
+    assert!(fresh_read.contains("/assets/archive-progress.js"));
     assert!(!fresh_read.contains("Current V2 should stay outside private V1 pin"));
 
     // After a real second login, the user can advance the old V1 position.

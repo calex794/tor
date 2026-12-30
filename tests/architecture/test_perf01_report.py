@@ -17,8 +17,8 @@ def sample():
     return {"metrics": {
         "http_reqs": metric({"count": 200, "rate": 23.5}),
         # Real k6 Rate metrics use value, not rate; successful requests are "fails".
-        "http_req_failed": {"value": 0.02, "passes": 4, "fails": 196},
-        "dropped_iterations": metric({"count": 3}),
+        "http_req_failed": {"value": 0, "passes": 0, "fails": 200},
+        "dropped_iterations": metric({"count": 0}),
         "http_req_duration": metric({"med": 12.5, "p(95)": 39, "p(99)": 50}),
         "tor_duration_catalog": metric({"med": 20, "p(95)": 40, "p(99)": 70}),
     }}
@@ -56,7 +56,58 @@ class PerfEvidence(unittest.TestCase):
         stage = report.build(self.root, SHA)["stages"][0]
         self.assertEqual(stage["evidence"], "PASS")
         self.assertEqual(stage["http_error_rate"], 0.0)
-        self.assertEqual(stage["dropped_iterations"], 3)
+        self.assertEqual(stage["dropped_iterations"], 0)
+        self.assertIsNone(stage["http_429"])
+        self.assertIsNone(stage["http_5xx"])
+        self.assertIsNone(stage["stage_seconds"])
+
+    def test_false_success_at_500_rps_cannot_hide_drops(self):
+        data = sample()
+        data["metrics"]["dropped_iterations"] = {"count": 2364}
+        (self.root / "results.tsv").write_text("500\tPASS\n", encoding="utf-8")
+        (self.root / "summary-500.json").write_text(json.dumps(data), encoding="utf-8")
+        stage = report.build(self.root, SHA)["stages"][0]
+        self.assertEqual(stage["k6_exit"], "PASS")
+        self.assertEqual(stage["evidence"], "FAIL")
+        self.assertEqual(stage["dropped_iterations"], 2364)
+
+    def test_exact_thresholds_before_display_rounding(self):
+        for error, latency, expected in ((0.01, 100, "FAIL"), (0.0, 500, "FAIL"),
+                                         (0.00999, 499.9999, "PASS")):
+            with self.subTest(error=error, p95=latency):
+                data = sample()
+                data["metrics"]["http_req_failed"] = {"value": error}
+                data["metrics"]["http_req_duration"]["values"]["p(95)"] = latency
+                (self.root / "summary-25.json").write_text(json.dumps(data), encoding="utf-8")
+                self.assertEqual(report.build(self.root, SHA)["stages"][0]["evidence"], expected)
+
+    def test_status_counts_and_route_timings_in_summary(self):
+        data = sample()
+        data["metrics"].update({
+            "tor_stage_seconds": {"value": 60},
+            "tor_http_429": {"count": 0},
+            "tor_http_5xx": {"values": {"count": 4}},
+            "http_req_failed": {"value": 0.02, "passes": 4, "fails": 196},
+        })
+        (self.root / "summary-25.json").write_text(json.dumps(data), encoding="utf-8")
+        result = report.build(self.root, SHA)
+        stage = result["stages"][0]
+        self.assertEqual(stage["evidence"], "FAIL")
+        self.assertEqual((stage["stage_seconds"], stage["http_429"], stage["http_5xx"]), (60, 0, 4))
+        self.assertIn("| 0 | 4 | 0 | FAIL |", report.markdown(result))
+        self.assertIn("catalog 40", report.markdown(result))
+
+    def test_no_requests_or_impossible_counts_are_incomplete(self):
+        for metrics in ({"http_reqs": {"count": 0, "rate": 0}},
+                        {"tor_http_429": {"count": 0}},
+                        {"tor_http_429": {"count": -1}, "tor_http_5xx": {"count": -1}},
+                        {"tor_stage_seconds": {"value": 60},
+                         "tor_http_429": {"count": 1}, "tor_http_5xx": {"count": 200}}):
+            with self.subTest(metrics=metrics):
+                data = sample()
+                data["metrics"].update(metrics)
+                (self.root / "summary-25.json").write_text(json.dumps(data), encoding="utf-8")
+                self.assertEqual(report.build(self.root, SHA)["stages"][0]["evidence"], "INCOMPLETE")
 
     def test_failed_high_rate_survives_with_complete_summary(self):
         (self.root / "diagnostic/results.tsv").write_text(

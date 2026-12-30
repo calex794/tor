@@ -1,5 +1,5 @@
 //! Provider-reported search aggregates, never visits, identities or reading attribution.
-use super::seo_urls::TrustedSeoOrigin;
+use super::seo_urls::{CatalogTopic, TrustedSeoOrigin};
 use serde::{Deserialize, Serialize};
 
 pub const MAX_PAGES: usize = 50_000;
@@ -186,8 +186,9 @@ pub struct SeoReport {
     pub next: Option<String>,
     pub measured_at: String,
 }
-/// Accept only canonical, same-origin public route shapes. Queries, fragments,
-/// credentials, alternate hosts and private routes never enter storage.
+/// Accept only canonical, same-origin public route shapes. Single public
+/// taxonomy identities are the only parameterized route shape. The store
+/// independently checks live publication before persisting a topic.
 pub fn canonical_path(origin: &str, url: &str) -> Option<String> {
     if TrustedSeoOrigin::from_config(origin).is_none() || origin.ends_with('/') {
         return None;
@@ -195,6 +196,9 @@ pub fn canonical_path(origin: &str, url: &str) -> Option<String> {
     let path = url.strip_prefix(origin)?;
     if matches!(path, "/" | "/catalog") {
         return Some(path.into());
+    }
+    if CatalogTopic::from_exact_path(path).is_some() {
+        return Some(path.to_owned());
     }
     let tail = path
         .strip_prefix("/books/")

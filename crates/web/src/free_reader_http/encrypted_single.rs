@@ -295,7 +295,12 @@ async fn grant(
         current_grant(&state, pinned, digest.as_ref(), actor).await
     };
     match result {
-        Ok(wire) => free_response(private_response(Json(wire), &[])),
+        Ok(wire) => super::reading_delivery(
+            free_response(private_response(Json(wire), &[])),
+            version_id.get(),
+            digest,
+            saved,
+        ),
         Err(status) => deny(status),
     }
 }

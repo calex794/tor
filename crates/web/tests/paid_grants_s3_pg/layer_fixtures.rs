@@ -51,6 +51,10 @@ pub(super) async fn assert_layer_s3_grants(
         ),
     );
     let layer_page = format!("/read/layer/{chapter}");
+    let from_reader = format!("/reader/{chapter}");
+    let unpaid = private_get(app, &from_reader, Some(cookie)).await;
+    assert_eq!(unpaid.status(), StatusCode::OK);
+    assert!(!unpaid.headers().contains_key(header::LOCATION));
     let toc_page = format!("/api/v1/reader/layer/{chapter}/toc/window?after=1.{chapter}&limit=36",);
     assert_eq!(
         private_get(app, &toc_page, None).await.status(),
@@ -115,6 +119,11 @@ pub(super) async fn assert_layer_s3_grants(
         .unwrap();
     assert!(!paid.replayed);
     assert_eq!(paid.balance_after_minor, 210);
+    let target = private_get(app, &from_reader, Some(cookie)).await;
+    assert_eq!(target.status(), StatusCode::SEE_OTHER);
+    assert_eq!(target.headers()[header::LOCATION], layer_page.as_str());
+    assert_eq!(target.headers()[header::CACHE_CONTROL], "no-store");
+    assert_eq!(target.headers()[header::REFERRER_POLICY], "no-referrer");
     let shell = private_get(app, &layer_page, Some(cookie)).await;
     assert_eq!(shell.status(), StatusCode::OK);
     assert_eq!(shell.headers()[header::CACHE_CONTROL], "no-store");
@@ -127,14 +136,16 @@ pub(super) async fn assert_layer_s3_grants(
     let body = html_body(shell).await;
     assert!(body.contains("data-layer-chapter-reader"));
     assert!(body.contains("data-chapter-id"));
-    assert!(body.contains("newboo-layer-reader.mjs"));
+    assert!(body.contains("/assets/layer-reader.mjs"));
     assert!(!body.contains("data-purchase-id"));
     assert!(!body.contains(MARKDOWN));
     assert!(!body.contains("dek_b64u"));
     assert!(!body.contains("ciphertext_url"));
     assert!(body.contains("data-layer-toc-modal"));
     assert!(body.contains("data-layer-toc-close"));
-    assert!(body.contains("Глава 1."));
+    assert!(body.contains(&format!(">{CHAPTER_TITLE}</h1>")));
+    assert!(body.contains("data-toc-no=\"1\""));
+    assert!(!body.contains(&format!("Глава 1. {CHAPTER_TITLE}")));
     assert_eq!(
         private_get(app, &toc_page, Some(cookie)).await.status(),
         StatusCode::CONFLICT,

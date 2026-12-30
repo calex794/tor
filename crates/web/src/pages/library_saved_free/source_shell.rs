@@ -16,6 +16,12 @@ pub(super) fn build(
     };
     let token = if chapter.ordinary_deleted { csrf } else { "" };
     let mut attrs=format!("id=\"chapter-text\" data-free-s3-chapter=\"{}\" data-free-s3-version=\"{}\" data-free-s3-csrf=\"{}\" data-free-s3-saved=\"1\" data-free-s3-archive=\"{}\"{pack_attr}",chapter.chapter_id,chapter.version_id,escape_html(token),if chapter.ordinary_deleted {"1"}else{"0"});
+    // A saved copy before ordinary deletion has no progress endpoint.
+    // Keep its cursor token empty. FLOW separately needs the page CSRF
+    // after a signed saved delivery has been verified and rendered.
+    if !chapter.ordinary_deleted {
+        write!(attrs, " data-flow-reading-csrf=\"{}\"", escape_html(csrf)).expect("reading CSRF");
+    }
     if let Some(place) = chapter.saved_place {
         write!(
             attrs,

@@ -10,7 +10,11 @@ import sys
 from pathlib import Path
 from typing import Iterable
 
-from ci_test_map import PAID_E2E_LANES, SUITE_JOB_IDS, acceptance_event
+from ci_test_map import (
+    PAID_E2E_LANES, SUITE_JOB_IDS, acceptance_event, integration_mode,
+    is_draft_pr, read_ci_event,
+)
+from paid_e2e_profile import resolve_profile, verify_paid_log
 
 
 class GateError(ValueError):
@@ -81,10 +85,12 @@ def foundation_receipt(job_id: str, sha: str, event_name: str = "push") -> str:
     return f"{sha}:{job_id}"
 
 
-def paid_lane_receipt(lane: str, sha: str) -> str:
-    if lane not in PAID_E2E_LANES or re.fullmatch(r"[a-f0-9]{40}", sha) is None:
-        raise GateError("invalid paid E2E lane or checkout SHA")
-    return f"{sha}:paid-private-e2e:{lane}"
+def paid_lane_receipt(lane: str, sha: str, profile: str = "full") -> str:
+    if (lane not in PAID_E2E_LANES or re.fullmatch(r"[a-f0-9]{40}", sha) is None
+            or profile not in {"full", "quick"}):
+        raise GateError("invalid paid E2E lane, profile or checkout SHA")
+    suffix = ":quick" if lane == "paid" and profile == "quick" else ""
+    return f"{sha}:paid-private-e2e:{lane}{suffix}"
 
 
 def verify_foundation_log(job_id: str, log: Iterable[str], sha: str,
@@ -107,7 +113,9 @@ def verify_foundation_log(job_id: str, log: Iterable[str], sha: str,
     raise GateError(f"{job_id}: missing foundation evidence for {', '.join(pending)}")
 
 
-def verify(event_name: str, needs: dict, sha: str) -> dict:
+def verify(event_name: str, needs: dict, sha: str, *, mode="full", require_full=False) -> dict:
+    if mode != "full":
+        raise GateError("draft quick checks are not merge acceptance; mark ready for review")
     import_load_chapters(event_name)
     required_dependencies = {"select", "preflight", *SUITE_JOB_IDS.values()}
     if not isinstance(needs, dict) or set(needs) != required_dependencies:
@@ -145,6 +153,17 @@ def verify(event_name: str, needs: dict, sha: str) -> dict:
                 or any(type(flag) is not bool for flag in selected.values())):
             raise GateError("selector must return one boolean for every known suite")
 
+    if require_full and not all(selected.values()):
+        raise GateError("ready PR requires every integration suite")
+
+    # Only a successfully selected ordinary PR can accept controlled time.
+    # A reduced receipt must never authorize main, manual or fallback CI.
+    paid_profile = "full"
+    if event_name == "pull_request" and not fallback_full:
+        requested = selector["outputs"].get("paid_profile", "full")
+        if requested not in {"full", "quick"}:
+            raise GateError("invalid paid profile from selector")
+        paid_profile = requested
     errors = []
     verified = 0
     foundation_jobs = []
@@ -174,7 +193,7 @@ def verify(event_name: str, needs: dict, sha: str) -> dict:
             outputs = job.get("outputs")
             for lane in PAID_E2E_LANES:
                 receipt = outputs.get(f"{lane}_evidence") if isinstance(outputs, dict) else None
-                if receipt != paid_lane_receipt(lane, sha):
+                if receipt != paid_lane_receipt(lane, sha, paid_profile):
                     errors.append(f"{job_id}: missing or mismatched {lane} lane evidence")
     if errors:
         raise GateError("; ".join(errors))
@@ -190,14 +209,24 @@ def main() -> int:
             print(import_load_chapters(event))
             return 0
         sha = os.environ["GITHUB_SHA"]
-        if len(sys.argv) == 3 and sys.argv[1] == "record-paid-lane":
+        if len(sys.argv) in {3, 4} and sys.argv[1] == "record-paid-lane":
             lane = sys.argv[2]
             if subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip() != sha:
                 raise GateError("paid E2E lane checkout does not match workflow SHA")
-            receipt = paid_lane_receipt(lane, sha)
+            profile = resolve_profile(os.environ) if lane == "paid" else "full"
+            if lane == "paid":
+                if len(sys.argv) != 4:
+                    raise GateError("paid lane requires exact crash and grant proof log")
+                with Path(sys.argv[3]).open(encoding="utf-8", errors="replace") as log:
+                    verify_paid_log(profile, log)
+            elif len(sys.argv) != 3:
+                raise GateError("unexpected proof log for non-paid lane")
+            receipt = paid_lane_receipt(lane, sha, profile)
             with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as output:
                 output.write(f"{lane}_evidence={receipt}\n")
             print(f"TOR_PAID_E2E_LANE_OK lane={lane} sha={sha}")
+            if lane == "paid":
+                print(f"TOR_PAID_E2E_TIMING_OK profile={profile}")
             return 0
         if len(sys.argv) == 4 and sys.argv[1] == "record-foundation":
             _, _, job_id, path = sys.argv
@@ -211,7 +240,16 @@ def main() -> int:
             return 0
         if len(sys.argv) != 1:
             raise GateError("expected import-load-chapters, record-foundation JOB LOG, record-paid-lane LANE or no arguments")
-        report = verify(event, json.loads(os.environ["TOR_CI_NEEDS_JSON"]), sha)
+        payload = read_ci_event(os.environ)
+        mode = integration_mode(os.environ["GITHUB_EVENT_NAME"],
+                                os.environ.get("GITHUB_HEAD_REF", ""), payload)
+        needs = json.loads(os.environ["TOR_CI_NEEDS_JSON"])
+        preflight = needs.get("preflight", {}) if isinstance(needs, dict) else {}
+        outputs = preflight.get("outputs", {}) if isinstance(preflight, dict) else {}
+        if not isinstance(outputs, dict) or outputs.get("mode") != mode:
+            raise GateError("missing or inconsistent quick/full gate evidence")
+        report = verify(event, needs, sha, mode=mode,
+                        require_full=event == "pull_request" and not is_draft_pr(event, payload))
     except (OSError, subprocess.SubprocessError, KeyError, TypeError, ValueError) as exc:
         print(f"TOR_CI_REQUIRED_BLOCKED: {exc}", file=sys.stderr)
         return 1

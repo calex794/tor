@@ -59,9 +59,9 @@ async fn s058_due_slot_is_claimed_once_and_reclaimed_only_after_lease() {
     let pool = PgPool::connect(&url).await.expect("disposable postgres");
     disable_abandoned_due_slots(&pool).await;
     let owner: i64 = sqlx::query_scalar(
-        "INSERT INTO users(email_normalized,display_name,password_hash)
-         VALUES('s058-occurrence-owner@tor-ci.example','S058 Owner','$argon2id$test')
-         ON CONFLICT(email_normalized) DO UPDATE SET display_name=EXCLUDED.display_name RETURNING id",
+        "INSERT INTO users(email_normalized,display_name,password_hash,can_create_books)
+         VALUES('s058-occurrence-owner@tor-ci.example','S058 Owner','$argon2id$test',true)
+         ON CONFLICT(email_normalized) DO UPDATE SET display_name=EXCLUDED.display_name,can_create_books=true RETURNING id",
     )
     .fetch_one(&pool)
     .await
@@ -198,10 +198,10 @@ async fn s058_global_queue_skips_locked_book_then_claims_it_after_rollback() {
     disable_abandoned_due_slots(&pool).await;
 
     let owner: i64 = sqlx::query_scalar(
-        "INSERT INTO users(email_normalized,display_name,password_hash)
-         VALUES('s058-queue-stress@tor-ci.example','S058 queue','$argon2id$test')
+        "INSERT INTO users(email_normalized,display_name,password_hash,can_create_books)
+         VALUES('s058-queue-stress@tor-ci.example','S058 queue','$argon2id$test',true)
          ON CONFLICT(email_normalized)
-         DO UPDATE SET display_name=EXCLUDED.display_name RETURNING id",
+         DO UPDATE SET display_name=EXCLUDED.display_name,can_create_books=true RETURNING id",
     )
     .fetch_one(&pool)
     .await

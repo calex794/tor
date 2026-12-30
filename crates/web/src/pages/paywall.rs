@@ -19,9 +19,8 @@ pub fn paid_chapter_paywall_checkout(
     let title = escape_html(&chapter.chapter_title);
     let price = if chapter.price_minor > 0 {
         format!(
-            "Цена главы: {},{:02} ₽.",
-            chapter.price_minor / 100,
-            chapter.price_minor % 100
+            "Цена главы: {} PC.",
+            crate::pc_amount::amount(chapter.price_minor)
         )
     } else {
         String::from("Стоимость главы пока не указана.")

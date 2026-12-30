@@ -4,87 +4,15 @@ use axum::response::Html;
 use std::fmt::Write;
 use tor_reading::services::library::SavedFreeChapter;
 
+mod archive_list;
 mod source_shell;
+pub use archive_list::saved_archive_list;
 
 #[derive(Clone, Copy)]
 pub(crate) enum SavedFreeTransport<'a> {
     Legacy,
     Cipher(&'a str),
     CipherAssets,
-}
-
-/// Chapter navigation is actor-scoped metadata. Both choices are displayed
-/// when a reader owns two distinct immutable editions of the same chapter.
-pub fn saved_archive_list(
-    book_id: i64,
-    page: &tor_reading::services::library::SavedArchivePage,
-    paid_reader_available: bool,
-) -> Html<String> {
-    let mut rows = String::new();
-    for item in &page.items {
-        let title = escape_html(&item.chapter_title);
-        let mut choices = String::new();
-        if let Some(version_no) = item.saved_free_version_no {
-            write!(
-                choices,
-                "<a href=\"/me/library/saved/{}\">Сохранённая бесплатная редакция {version_no}</a>",
-                item.chapter_id
-            )
-            .expect("free archive link");
-        }
-        if let Some(paid) = &item.purchased {
-            if !choices.is_empty() {
-                choices.push_str(" · ");
-            }
-            if paid_reader_available {
-                write!(
-                    choices,
-                    "<a href=\"/read/paid/{}?purchase_id={}\">Купленная редакция {}</a>",
-                    item.chapter_id, paid.purchase_id, paid.version_no
-                )
-                .expect("paid archive link");
-            } else {
-                write!(
-                    choices,
-                    "<span>Купленная редакция {} — чтение временно недоступно</span>",
-                    paid.version_no
-                )
-                .expect("paid archive unavailable");
-            }
-        }
-        write!(
-            rows,
-            "<li>Глава {}. {title}<p class=\"library-card__place\">{choices}</p></li>",
-            item.chapter_no
-        )
-        .expect("archive chapter row");
-    }
-    if rows.is_empty() {
-        rows.push_str("<li>Сейчас нет доступных ранее сохранённых или купленных редакций.</li>");
-    }
-    let next = page
-        .next_cursor
-        .map(|number| {
-            format!(
-                "<p><a href=\"/me/library/{book_id}/saved?after={number}\">Следующие главы</a></p>"
-            )
-        })
-        .unwrap_or_default();
-    let content = format!(
-        "<section class=\"section auth-section\"><div class=\"container\">\
-         <h1>Мои сохранённые главы</h1>\
-         <p>Здесь перечислены только ваши закреплённые бесплатные редакции и \
-         купленные редакции с действующим правом чтения. \
-         Новые версии и главы автоматически не открываются.</p>\
-         <ul>{rows}</ul>{next}\
-         <p><a href=\"/me/library\">Вернуться в библиотеку</a></p>\
-         </div></section>"
-    );
-    layout(
-        "Сохранённые главы",
-        "Личная библиотека, архив бесплатных и купленных редакций.",
-        &content,
-    )
 }
 
 // The archive cannot execute client scripts (strict CSP). Insert an inert
@@ -260,8 +188,8 @@ fn archive_toc_markup(
         }
         write!(
             rows,
-            "<li class=\"archive-toc__row{current_class}\" data-archive-toc-id=\"{}\">
-              <span class=\"archive-toc__title\">Глава {}. {title}</span>
+            "<li class=\"archive-toc__row{current_class}\" data-archive-toc-id=\"{}\" data-archive-toc-no=\"{}\">
+              <span class=\"archive-toc__title\">{title}</span>
               <span class=\"archive-toc__choices\">{choices}</span>
             </li>",
             item.chapter_id, item.chapter_no
@@ -274,10 +202,13 @@ fn archive_toc_markup(
         let title = escape_html(&chapter.chapter_title);
         let current = format!(
             "<li class=\"archive-toc__row archive-toc__row--current\"
-              data-archive-toc-id=\"{}\"><span class=\"archive-toc__title\">Глава {}. {title}</span>
+              data-archive-toc-id=\"{}\" data-archive-toc-no=\"{}\"><span class=\"archive-toc__title\">{title}</span>
               <span class=\"archive-toc__choices\"><a aria-current=\"page\"
                 href=\"/me/library/saved/{}\">Закреплённая бесплатная V{}</a></span></li>",
-            chapter.chapter_id, chapter.chapter_no, chapter.chapter_id, chapter.version_no
+            chapter.chapter_id,
+            chapter.chapter_no,
+            chapter.chapter_id,
+            chapter.version_no
         );
         rows = format!("{current}{rows}");
     }
@@ -340,7 +271,9 @@ pub(crate) fn saved_free_reader_with_transport(
     let mut body = tor_reading::domain::renderer::render(&normalized);
     // Keep the canonical source/UTF-16 manifest identical to the public
     // progress reader, but serve a different, pin-gated sync endpoint.
-    let mut progress_attributes = String::new();
+    // Only the signed server offer permits FLOW. This attribute is not a
+    // progress or entitlement capability, and does not enable archive sync.
+    let mut progress_attributes = format!("data-flow-reading-csrf=\"{}\"", escape_html(csrf));
     let mut progress_notice = "";
     let mut script = "";
     if chapter.ordinary_deleted {
@@ -367,13 +300,13 @@ pub(crate) fn saved_free_reader_with_transport(
             escape_html(csrf)
         );
         progress_notice = "<p data-free-progress-notice hidden role=\"status\"></p>";
-        script = "<script defer src=\"/assets/newboo-archive-progress.js\"></script>";
+        script = "<script defer src=\"/assets/archive-progress.js\"></script>";
     }
 
     let s3 = cfg!(feature = "s3-free") && chapter.body_markdown.is_empty();
     if s3 {
         (progress_attributes, body) = source_shell::build(chapter, csrf, transport);
-        script = "<script defer src=\"/assets/newboo-free-s3-reader.js\"></script>";
+        script = "<script defer src=\"/assets/free-s3-reader.js\"></script>";
     }
     let resume = if chapter
         .saved_place
@@ -390,14 +323,16 @@ pub(crate) fn saved_free_reader_with_transport(
     });
     let content = format!(
         "<section class=\"section reader-page\" data-free-reader><div class=\"container\">\
-         <p class=\"eyebrow\">Сохранённая редакция {}</p>{toc_markup}\
-         <h1>{book}: глава {}. {title}</h1>\
-         <p>Текст закреплён в личной библиотеке. Текущая версия книги может отличаться.</p>{resume}\
-         <article class=\"reader-content\" {progress_attributes}>{body}</article>\
-         {progress_notice}\
-         <p><a href=\"/me/library/{}/saved\">К сохранённым главам</a></p>\
-         {script}</div></section>",
-        chapter.version_no, chapter.chapter_no, chapter.book_id
+         <div class=\"reader-width saved-reader\">\
+         <header class=\"reader-page__header\">\
+         <p class=\"eyebrow\">{book} · Сохранённая редакция {}</p>\
+         <h1>{title}</h1>\
+         <p class=\"reader-page__subtitle\">Текст закреплён в личной библиотеке. Текущая версия книги может отличаться.</p>{resume}</header>\
+         <article class=\"reader-content reader-markdown\" {progress_attributes}>{body}</article>\
+         {progress_notice}{toc_markup}\
+         <p class=\"reader-page__return\"><a class=\"ui-button ui-button--ghost\" href=\"/me/library/{}/saved\">К сохранённым главам</a></p>\
+         </div>{script}</div></section>",
+        chapter.version_no, chapter.book_id
     );
     layout(
         &chapter.chapter_title,
@@ -429,6 +364,10 @@ mod tests {
             next_cursor: Some(3),
         };
         let html = saved_archive_list(9, &page, true).0;
+        assert!(html.contains("library-v10__layout"));
+        assert!(html.contains("library-account-back\" href=\"/me\""));
+        assert!(html.contains("href=\"/me/library?view=saved\" aria-current=\"location\""));
+        assert!(!html.contains("<!--LIBRARY_NAV_COUNT:"));
         assert!(html.contains("/me/library/saved/6"));
         assert!(html.contains("/read/paid/6?purchase_id=42"));
         assert!(html.contains("бесплатная редакция 1"));
@@ -450,7 +389,7 @@ mod tests {
         };
         let saved = SavedFreeChapter {
             book_id: 123,
-            book_title: "Book".into(),
+            book_title: "Book <A>".into(),
             chapter_id: 38,
             chapter_no: 1805,
             chapter_title: "<unsafe> & original".into(),
@@ -484,9 +423,15 @@ mod tests {
         };
         let html = saved_free_reader_with_toc(&saved, "csrf", &page, true).0;
         assert!(html.contains("data-archive-toc-modal"));
+        assert!(html.contains(r#"class="reader-width saved-reader""#));
+        assert!(html.contains(r#"class="reader-content reader-markdown""#));
         assert!(html.contains("archive-toc__row--current"));
         assert!(html.contains("data-archive-toc-id=\"38\""));
-        assert!(html.contains("Глава 1805."));
+        assert!(html.contains("data-archive-toc-no=\"1805\""));
+        assert!(html.contains("class=\"archive-toc__title\">&lt;unsafe&gt; &amp; original</span>"));
+        assert!(html.contains("Book &lt;A&gt; · Сохранённая редакция 1"));
+        assert!(html.contains("<h1>&lt;unsafe&gt; &amp; original</h1>"));
+        assert!(!html.contains("Глава 1805."));
         assert!(html.contains("href=\"/me/library/saved/38\" aria-current=\"page\""));
         assert!(html.contains("/read/paid/38?purchase_id=901"));
         assert!(html.contains("/me/library/123/saved?after=1806"));
@@ -518,6 +463,7 @@ mod tests {
         )
         .0;
         assert!(!ordinary.contains("data-archive-toc-modal"));
+        assert!(ordinary.contains(r#"class="reader-content reader-markdown""#));
     }
 
     #[test]
@@ -540,7 +486,7 @@ mod tests {
         assert!(html.contains("X &amp; Y"));
         assert!(html.contains("Original V1"));
         assert!(!html.contains("data-free-progress-archive"));
-        assert!(!html.contains("/assets/newboo-archive-progress.js"));
+        assert!(!html.contains("/assets/archive-progress.js"));
         assert!(html.contains("/me/library/1/saved"));
     }
 
@@ -565,7 +511,7 @@ mod tests {
         let html = saved_free_reader(&saved, "csrf").0;
         assert!(html.contains("href=\"#saved-resume\""));
         assert!(html.contains("data-free-progress-archive=\"1\""));
-        assert!(html.contains("/assets/newboo-archive-progress.js"));
+        assert!(html.contains("/assets/archive-progress.js"));
         assert!(html.contains("data-free-progress-blocks=\"0:7\""));
         assert!(html.contains("AB😀<span id=\"saved-resume\"></span>&amp;CD"));
         let stale = SavedFreeChapter {

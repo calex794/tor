@@ -12,6 +12,8 @@ document.addEventListener("DOMContentLoaded", function () {
     const selection = window.getSelection();
     if (!selection || selection.isCollapsed || selection.rangeCount !== 1) return;
     const range = selection.getRangeAt(0);
+    if (!chapter.contains(range.commonAncestorContainer)) return;
+    quote.value = block.value = startInput.value = endInput.value = "";
     if (range.startContainer.nodeType !== Node.TEXT_NODE
         || range.endContainer.nodeType !== Node.TEXT_NODE) return;
     const startSpan = range.startContainer.parentElement.closest("[data-md-start]");
@@ -39,6 +41,8 @@ document.addEventListener("DOMContentLoaded", function () {
     if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end)
         || start < 0 || end <= start || end > 100000
         || !selected || selected.length > 500 || selected.trim() !== selected) return;
+    const panel = form.closest("details");
+    if (panel) panel.open = true;
     quote.value = selected;
     block.value = String(blockIndex);
     startInput.value = String(start);

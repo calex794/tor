@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# TOR_MANAGED_BACKUP_V1
 """TOR I-11: read-only PG18 WAL archive and offsite backup health probe.
 
 Operator-installed only. A healthy probe does not prove PITR, an RPO target,

@@ -10,10 +10,15 @@ class HTTPLoadConcurrencyTests(unittest.TestCase):
         text = (ROOT / ".github/workflows/tor-http-load.yml").read_text()
         event = text.split("\npermissions:", 1)[0]
         self.assertNotIn("      - tools/ci_test_map.py", event)
+        self.assertNotIn("      - crates/web/**", event)
+        self.assertNotIn("      - crates/web/assets/**", event)
         for relevant_path in (
             "      - .github/workflows/tor-http-load.yml",
             "      - tests/load/**",
             "      - crates/search/src/repositories/catalog.rs",
+            "      - crates/web/src/homepage_updates/optional_shelves.rs",
+            "      - crates/web/src/homepage_updates/optional_shelves/admission.rs",
+            "      - crates/web/src/homepage_updates/groups.rs",
             "      - migrations/202610300021_public_catalog_exact_projection.sql",
         ):
             self.assertIn(relevant_path, event)

@@ -177,12 +177,12 @@ pub(super) async fn submit(
             shell(
                 &format!(
                     r#"<p role="status">По заявке №{} создана внутренняя проводка
-                    на {} коп. Запись кошелька №{}.
+                    на {} PC. Запись кошелька №{}.
                     {}</p><p><strong>Банковский перевод не выполнялся и не
                     подтверждён.</strong></p>
                     <p><a href="/odmen/finance/payouts">К очереди заявок</a></p>"#,
                     receipt.request_id,
-                    receipt.amount_minor,
+                    crate::pc_amount::amount(receipt.amount_minor),
                     receipt.wallet_entry_id,
                     if receipt.replayed {
                         "Повторное подтверждение: списание не повторялось."

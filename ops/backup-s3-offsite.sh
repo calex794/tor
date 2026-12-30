@@ -1,18 +1,33 @@
 #!/usr/bin/env bash
-# I-11/DR-03: manual, never CI. Append-only S3/objects and sealed recovery keys.
+# TOR_MANAGED_BACKUP_V1
+# I-11/DR-03: operator or approved managed service, never CI.
 set -Eeuo pipefail
 umask 077
 refuse() { printf 'TOR_DR03_REFUSED: %s\n' "$*" >&2; exit 2; }
-[[ $# == 0 && $(id -u) == 0 ]] || refuse 'root and zero arguments required'
+[[ $(id -u) == 0 ]] || refuse 'root required'
+mode=manual
+if [[ $# == 1 && ( $1 == --managed-copy || $1 == --managed-verify ) ]]; then
+  mode=$1
+elif [[ $# != 0 ]]; then
+  refuse 'invalid mode'
+fi
 [[ ! -v GITHUB_ACTIONS ]] || refuse 'CI prohibited'
 cfg=/etc/tor/offsite-objects.env
 owned() {
   [[ -f "$1" && ! -L "$1" && $(stat -c '%U:%G:%a' -- "$1") == root:root:600 ]] ||
     refuse 'root:root mode 600 regular file required'
 }
-owned "$cfg"
-# shellcheck disable=SC1091
-source "$cfg"
+if [[ $mode == manual ]]; then
+  owned "$cfg"
+  # shellcheck disable=SC1091
+  source "$cfg"
+else
+  # The root-only managed wrapper validates an approval and supplies private
+  # snapshots of the approved inputs. Do not source the live config again.
+  [[ ${TOR_DR_RCLONE_CONFIG:-} == /run/tor-dr03/input.*/rclone.conf &&
+     ${TOR_DR_SECRET_BUNDLE:-} == /run/tor-dr03/input.*/keys.bundle ]] ||
+    refuse 'managed input snapshot required'
+fi
 for setting in TOR_DR_PRIMARY_REMOTE TOR_DR_OFFSITE_REMOTE TOR_DR_RCLONE_CONFIG TOR_DR_AGE_RECIPIENT TOR_DR_SECRET_BUNDLE; do
   [[ -v $setting ]] || refuse 'missing setting'
 done
@@ -48,7 +63,7 @@ source_inventory=$(rclone --config "$TOR_DR_RCLONE_CONFIG" size \
 printf '%s' "$source_inventory" | python3 -c 'import json,sys; x=json.load(sys.stdin); sys.exit(0 if isinstance(x,dict) and type(x.get("count")) is int and x["count"]>0 and type(x.get("bytes")) is int and x["bytes"]>0 else 2)' ||
   refuse 'primary S3 inventory missing or empty'
 
-work=$(mktemp -d /run/tor-offsite-objects.XXXXXXXX)
+work=$(mktemp -d "$lock_dir/work.XXXXXXXX")
 cleanup() {
   code=$?
   trap - EXIT
@@ -66,6 +81,10 @@ rclone --config "$TOR_DR_RCLONE_CONFIG" copy \
   "$TOR_DR_PRIMARY_REMOTE" "$TOR_DR_OFFSITE_REMOTE/objects" \
   --immutable --transfers 2 --checkers 4 --quiet ||
   refuse 'immutable offsite copy failed'
+if [[ $mode == --managed-copy ]]; then
+  echo TOR_DR03_S3_COPY_OK
+  exit 0
+fi
 # Crypt backends may not expose plain hashes: verify downloaded contents.
 rclone --config "$TOR_DR_RCLONE_CONFIG" check \
   "$TOR_DR_PRIMARY_REMOTE" "$TOR_DR_OFFSITE_REMOTE/objects" \

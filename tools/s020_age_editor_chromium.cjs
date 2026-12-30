@@ -73,12 +73,12 @@ async function submitTier(page, expected, next) {
     // Search through the actual catalogue form before changing the Book.
     await guestPage.goto(base + '/catalog');
     await guestPage.getByLabel('Название или автор').fill(catalogQuery);
-    await guestPage.getByRole('button',{name:'Найти'}).click();
+    await guestPage.getByRole('button',{name:'Найти',exact:true}).click();
     await guestPage.waitForURL(u => new URL(u).pathname === '/catalog'
       && new URL(u).searchParams.get('q') === catalogQuery);
     assert.ok((await guestPage.locator(catalogLink).count()) > 0,
       'guest must discover the basic Book through the search UI');
-    await owner.page.goto(base + '/me/books/' + book + '/settings');
+    await owner.page.goto(base + '/me/books/' + book + '/settings#bp-access');
     await owner.page.getByRole('link',{name:'Возрастной уровень книги'}).click();
     assert.equal(new URL(owner.page.url()).pathname,settings);
     await submitTier(owner.page,'basic','adult');

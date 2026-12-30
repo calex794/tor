@@ -1,3 +1,4 @@
+const { manualVisualReviewEnabled } = require('./manual_visual_review.cjs');
 // H/S034: actual Chromium, server-generated paid shell and real private MinIO GET.
 // The A/D/B/G HTTP contract is tested in Rust before this ephemeral fixture.
 // No grant, signed link, scoped DEK, cookie or plaintext is logged or archived.
@@ -25,47 +26,8 @@ const csp = fixture.reader_csp;
 assert(typeof fixture.reader_script === "string" && fixture.reader_script.length > 0,
   "missing actual Rust paid reader script");
 const script = Buffer.from(fixture.reader_script, "utf8");
-const paidCommentScript = fs.readFileSync("crates/web/assets/newboo-paid-comments.mjs");
-// Serve the EXACT two stylesheets used by pages::layout and
-// pages::newboo_stylesheet, not reader-only CSS as both URLs.
-const siteCss = fs.readFileSync("crates/web/assets/site.css");
-const orderedNewbooFiles = [
-  "newboo-port.css",
-  "newboo-home-carousel.css",
-  "newboo-book-detail.css",
-  "newboo-comments.css",
-  "newboo-support-widget.css",
-  "newboo-reader.css",
-  "newboo-archive-toc.css",
-  "newboo-layer-storefront.css",
-  "newboo-cover-picker.css",
-  "account-ui.css",
-  "author-layers.css",
-  "newboo-library.css",
-  "tor-appearance.css",
-  "tor-auth-dialog.css",
-  "admin-reports.css",
-];
-// Extract the actual Rust handler's include_str! order, so future changes
-// cannot silently turn this Chromium smoke into a stale visual fixture.
-const pageSource = fs.readFileSync("crates/web/src/pages.rs", "utf8");
-assert(pageSource.includes('include_str!("../assets/newboo-paid-reader.mjs")') &&
-  pageSource.includes('include_str!("../assets/newboo-paid-toc.js")'),
-  "Real paid-reader asset handler must serve both module sources");
-const styleSource = fs.readFileSync("crates/web/src/pages/appearance.rs", "utf8");
-assert(pageSource.includes("appearance::newboo_stylesheet().await"),
-  "Public CSS handler must delegate to the reviewed appearance module");
-const start = styleSource.indexOf("pub async fn newboo_stylesheet()");
-const end = styleSource.indexOf("pub async fn appearance_script()", start);
-assert(start >= 0 && end > start, "NEwBOO Rust CSS handler missing");
-const sourceOrder = [...styleSource.slice(start, end).matchAll(
-  /include_str!\("\.\.\/\.\.\/assets\/([^"]+\.css)"\)/g
-)].map((match) => match[1]);
-assert.deepEqual(sourceOrder, orderedNewbooFiles,
-  "Rust pages::newboo_stylesheet CSS list changed: update visual baseline");
-const newbooCss = orderedNewbooFiles
-  .map((file) => fs.readFileSync(path.join("crates/web/assets", file), "utf8"))
-  .join("\n");
+const paidCommentScript = fs.readFileSync("crates/web/assets/paid-comments.mjs");
+const {siteCss, newbooCss} = require("./reader_fixture_css.cjs");
 const brandLogo = fs.readFileSync("crates/web/assets/brand/pandaolate-header.png");
 const brandLogoDark = fs.readFileSync("crates/web/assets/brand/pandaolate-header-dark.png");
 const screenshotRoot = process.env.TOR_PAID_READER_SHOTS;
@@ -77,7 +39,7 @@ assert(data.includes('<html lang="ru">') &&
   data.includes('<body class="reader-standalone">') &&
   data.includes('<main id="main" class="reader-standalone__main">') &&
   data.includes('<link rel="stylesheet" href="/assets/site.css">') &&
-  data.includes('<link rel="stylesheet" href="/assets/newboo.css">') &&
+  data.includes('<link rel="stylesheet" href="/assets/site-ui.css">') &&
   data.includes("data-paid-chapter-reader") &&
   !data.includes('class="site-header"') &&
   !data.includes('class="site-footer"') &&
@@ -125,10 +87,10 @@ const server = http.createServer(async (req, reply) => {
       assert.equal(uri.searchParams.get("purchase_id"), purchase);
       send(reply, 200, data, "text/html; charset=utf-8",
         { "content-security-policy": csp });
-    } else if (req.method === "GET" && uri.pathname === "/assets/newboo-paid-reader.mjs") {
+    } else if (req.method === "GET" && uri.pathname === "/assets/paid-reader.mjs") {
       send(reply, 200, script, "application/javascript; charset=utf-8",
         { "cache-control": "public, max-age=3600" });
-    } else if (req.method === "GET" && uri.pathname === "/assets/newboo-paid-comments.mjs") {
+    } else if (req.method === "GET" && uri.pathname === "/assets/paid-comments.mjs") {
       send(reply, 200, paidCommentScript, "application/javascript; charset=utf-8",
         { "cache-control": "public, max-age=3600" });
     } else if (req.method === "GET" &&
@@ -138,10 +100,13 @@ const server = http.createServer(async (req, reply) => {
       send(reply, 200, JSON.stringify({
         version_id: grant.version_id, items: [], next_cursor: null,
       }), "application/json");
+    } else if (req.method === "GET" && uri.pathname === "/assets/appearance.js") {
+      assert.equal(uri.search, "?reader=1");
+      send(reply, 200, fs.readFileSync("crates/web/assets/newboo-free-reader.js"), "application/javascript");
     } else if (req.method === "GET" && uri.pathname === "/assets/site.css") {
       send(reply, 200, siteCss, "text/css; charset=utf-8",
         { "cache-control": "public, max-age=3600" });
-    } else if (req.method === "GET" && uri.pathname === "/assets/newboo.css") {
+    } else if (req.method === "GET" && uri.pathname === "/assets/site-ui.css") {
       send(reply, 200, newbooCss, "text/css; charset=utf-8",
         { "cache-control": "public, max-age=3600" });
     } else if (req.method === "GET" && uri.pathname === "/assets/brand/pandaolate-header.png") {
@@ -290,9 +255,9 @@ async function run() {
       try {
         const response = await page.goto(pageUrl, { waitUntil: "networkidle" });
         assert.equal(response.status(), 200);
-        await page.locator("[data-paid-status]")
-          .getByText("Защищённая загрузка завершена", { exact: false })
-          .waitFor({ timeout: 20000 });
+        await page.waitForFunction(() =>
+          document.querySelector("[data-paid-status]")?.textContent === "" &&
+          document.querySelector("[data-paid-content] .reader-piece"), null, { timeout: 20000 });
         // The real paid reader renders private image markers as guarded
         // figures, never as visible Markdown or public image URLs. This
         // synthetic shell verifies the text layer; S034's live PG/MinIO
@@ -331,53 +296,34 @@ async function run() {
         assert(initial.barTop >= -1 && initial.barTop < 8 &&
           initial.headingTop >= initial.barBottom - 2 && !initial.overflow,
           device + ": first-screen NEwBOO reader header overlaps chapter title");
-        await page.screenshot({
+        if (manualVisualReviewEnabled()) await page.screenshot({
           path: path.join(screenshotRoot, "s065-reader-first-screen-" + device + ".png"),
           fullPage: false, mask: [page.locator("[data-paid-content] .reader-piece__text")],
           maskColor: "#e5e7eb",
         });
-        // Compare the real control with the source NEwBOO 44px touch targets.
-        // A save action must look like a button, not an underlined text link.
-        const saveStyle = await page.locator(".reader-save-button").first()
-          .evaluate((button) => {
-            const style = getComputedStyle(button);
-            return {
-              height: button.getBoundingClientRect().height,
-              decoration: style.textDecorationLine,
-              display: style.display,
-              border: style.borderTopStyle,
-              fontWeight: Number(style.fontWeight),
-              background: style.backgroundColor,
-            };
-          });
-        assert(saveStyle.height >= 44 && saveStyle.decoration === "none" &&
-          saveStyle.display === "inline-flex" && saveStyle.border === "solid" &&
-          saveStyle.fontWeight >= 700 && saveStyle.background !== "rgba(0, 0, 0, 0)",
-          device + ": save-position button lost original reader styling");
+        await require("./reader_bookmark_contract.cjs")(page, device);
         // These are the original PostgreSQL titles in real Rust HTML, not
         // the chapter IDs, last-published V2, or test-only page labels.
         assert.equal(await page.locator(".reader-topbar__book").textContent(),
           fixture.expected_book_title);
-        const chapterLabel = "Глава " + fixture.expected_chapter_no + ". " +
-          fixture.expected_chapter_title;
-        assert.equal(await page.locator(".reader-topbar__chapter").textContent(), chapterLabel);
+        const chapterLabel = fixture.expected_chapter_title;
+        assert.equal(await page.locator(".reader-topbar__chapter").count(), 0);
         assert.equal(await page.locator("#reader-title").textContent(), chapterLabel);
-        assert.equal(await page.locator(".reader-page__meta").textContent(),
-          "Купленная редакция " + fixture.expected_version_no);
+        assert.equal(await page.locator(".reader-page__meta").count(), 0);
+        assert.match(await page.locator(".reader-topbar__book").getAttribute("href"),
+          /^\/books\/[1-9]\d*$/);
         assert.equal(await page.locator(".reader-topbar img[src=x]").count(), 0,
           "Untrusted book title must remain literal text");
         assert.equal(await page.locator(".reader-topbar__title script").count(), 0,
           "No HTML parsed from private book metadata");
         assert.equal(await page.locator(".reader-topbar__book").getAttribute("title"),
           fixture.expected_book_title);
-        // NEwBOO-like next/previous cards exist both above and below the
-        // actual decrypted text. Buttons are navigable only for D/B grants.
-        const topNavigation = page.locator(".reader-paid__chapter-nav--top");
-        const bottomNavigation = page.locator(".reader-paid__chapter-nav--bottom");
-        assert.equal(await topNavigation.count(), 1, device + ": top chapter navigation missing");
-        assert.equal(await bottomNavigation.count(), 1,
-          device + ": bottom chapter navigation missing");
-        for (const navigation of [topNavigation, bottomNavigation]) {
+        const navigation = page.locator("[data-paid-chapter-nav]");
+        assert.equal(await navigation.count(), 1, device + ": one chapter navigation");
+        assert(await navigation.evaluate(nav =>
+          !!(document.querySelector("[data-paid-content]").compareDocumentPosition(nav)
+            & Node.DOCUMENT_POSITION_FOLLOWING)), "navigation must follow the text");
+        {
           const next = navigation.locator("[data-paid-nav-next]");
           const previous = navigation.locator("[data-paid-nav-prev]");
           assert.equal(await next.getAttribute("href"),
@@ -385,26 +331,34 @@ async function run() {
             "?purchase_id=" + fixture.toc_second_purchase_id,
             device + ": next must point to the pinned paid V1 purchase");
           assert.equal(await next.getAttribute("rel"), "next");
-          assert.equal(await previous.getAttribute("aria-disabled"), "true",
-            device + ": do not invent a previous purchase");
-          assert.equal(await next.getAttribute("aria-label"), "Следующая глава",
-            device + ": accessible next label differs from NEwBOO");
-          assert.equal(await previous.getAttribute("aria-label"), "Предыдущая глава",
-            device + ": accessible previous label differs from NEwBOO");
-          assert.equal(await next.locator(".reader-paid__nav-direction").textContent(),
-            "→ Дальше", device + ": original NEwBOO action wording lost");
-          assert.equal(await previous.locator(".reader-paid__nav-direction").textContent(),
-            "← Назад", device + ": original NEwBOO action wording lost");
-          assert.equal(await previous.locator("a").count(), 0,
-            device + ": disabled previous must not link to a locked chapter");
-          assert((await next.textContent()).includes("Вторая купленная глава"),
-            device + ": next card has wrong real chapter title");
+          assert.equal(await previous.count(), 0, "no invented previous purchase");
+          assert.equal(await next.getAttribute("aria-label"), "Следующая глава");
+          assert.equal(await next.textContent(), "Следующая");
+          assert((await next.getAttribute("title")).includes("Вторая купленная глава"));
+          const upper = page.locator('[data-reader-nav="top"] a[rel="next"]');
+          assert.equal(await upper.getAttribute("href"), await next.getAttribute("href"));
         }
-        // The original NEwBOO footer has a real TOC between previous and
-        // next. It must duplicate only safe B/D-scoped navigation metadata.
-        const footerToc = bottomNavigation.locator("[data-paid-toc-bottom]");
-        assert.equal(await footerToc.count(), 1,
-          device + ": NEwBOO footer TOC missing");
+        const discussion = page.locator("#paid-chapter-comments");
+        assert(await discussion.evaluate(section =>
+          !!(document.querySelector("[data-paid-chapter-nav]").compareDocumentPosition(section)
+            & Node.DOCUMENT_POSITION_FOLLOWING)), "discussion must follow chapter navigation");
+        const commentField = discussion.locator(".reader-comment-compose textarea");
+        const commentSubmit = discussion.locator(".reader-comment-compose button[type=submit]");
+        assert(await commentField.isVisible() && await commentSubmit.isHidden());
+        assert.equal(await discussion.locator(".reader-comment-compose summary").count(), 0);
+        await commentField.click();
+        assert(await commentSubmit.isVisible());
+        await commentField.evaluate(element => element.blur());
+        assert(await commentSubmit.isHidden());
+        // The same sticky TOC must still work at the end of the text.
+        await navigation.scrollIntoViewIfNeeded();
+        const footerToc = page.locator("[data-paid-toc]");
+        assert.equal(await footerToc.count(), 1, device + ": single persistent TOC");
+        if (device === "desktop") {
+          await footerToc.locator("summary").hover();
+          assert(!(await footerToc.evaluate(element => element.open)),
+            device + ": hovering the purchased TOC trigger must not open it");
+        }
         await footerToc.locator("summary").click();
         assert(await footerToc.evaluate((element) => element.open),
           device + ": footer TOC cannot open");
@@ -416,6 +370,8 @@ async function run() {
           device + ": locked chapter clickable in footer TOC");
         assert.equal(await footerToc.locator('[aria-current="page"]').count(), 1,
           device + ": footer TOC lost selected edition");
+        assert.equal(await footerToc.locator('[aria-current="page"] .reader-paid__toc-title').textContent(),
+          fixture.expected_chapter_title, device + ": paid TOC changed the authored title");
         const footerGeometry = await footerToc.locator(".reader-paid__toc-menu")
           .evaluate((element) => {
             const bounds = element.getBoundingClientRect();
@@ -438,9 +394,43 @@ async function run() {
           device + ": paid TOC grid should use 3 desktop or 1 mobile column");
         assert(await footerToc.locator("[data-paid-toc-close]").isVisible(),
           device + ": modal close control must be accessible without the trigger");
+        const closeBox = await footerToc.locator("[data-paid-toc-close]").boundingBox();
+        assert(closeBox && closeBox.width >= 44 && closeBox.width <= 48 &&
+          closeBox.height >= 44 && closeBox.height <= 48,
+          device + ": paid TOC close control is not compact");
         assert(footerGeometry.top >= -1,
           device + ": footer menu begins outside the visible viewport");
-        await page.screenshot({
+        if (device === "desktop") {
+          const backdrop = footerToc.locator("[data-paid-toc-backdrop]");
+          await footerToc.locator("[data-paid-toc-close]").hover();
+          const idle = await backdrop.evaluate(el => getComputedStyle(el).backgroundColor);
+          await page.mouse.move(2, 2);
+          const hovered = await backdrop.evaluate(el => ({
+            color: getComputedStyle(el).backgroundColor, hovered: el.matches(":hover"),
+          }));
+          assert(idle === "rgba(18, 22, 29, 0.45)" && hovered.hovered && hovered.color === idle,
+            device + ": paid TOC backdrop must remain translucent on hover " + JSON.stringify(hovered));
+          const small = await footerToc.locator(".reader-paid__toc-menu").evaluate(modal => {
+            const list = modal.querySelector(".reader-paid__toc-list");
+            const rows = [...list.children];
+            const measure = () => ({
+              width: modal.getBoundingClientRect().width,
+              columns: getComputedStyle(list).gridTemplateColumns.split(" ").length,
+            });
+            try {
+              list.replaceChildren(rows[0]);
+              const one = measure();
+              list.replaceChildren(...rows.slice(0, 2));
+              return { one, two: measure() };
+            } finally {
+              list.replaceChildren(...rows);
+            }
+          });
+          assert(small.one.columns === 1 && small.one.width <= 420 &&
+            small.two.columns === 2 && small.two.width <= 720,
+            device + ": compact paid TOC sizing broken " + JSON.stringify(small));
+        }
+        if (manualVisualReviewEnabled()) await page.screenshot({
           path: path.join(screenshotRoot, "s065-reader-bottom-toc-" + device + ".png"),
           fullPage: true, mask: [page.locator("[data-paid-content] .reader-piece__text")],
           maskColor: "#e5e7eb",
@@ -448,58 +438,21 @@ async function run() {
         await footerToc.locator("[data-paid-toc-close]").click();
         assert(!(await footerToc.evaluate((element) => element.open)),
           device + ": footer TOC does not close");
-        const footerStyles = await bottomNavigation.evaluate((element) => {
-          const toc = element.querySelector("[data-paid-toc-bottom]");
-          const prev = element.querySelector("[data-paid-nav-prev]");
+        assert(await navigation.evaluate(element => {
           const next = element.querySelector("[data-paid-nav-next]");
-          return {
-            columns: getComputedStyle(element).gridTemplateColumns.split(" ").length,
-            tocWidth: toc.getBoundingClientRect().width,
-            summaryHeight: toc.querySelector("summary").getBoundingClientRect().height,
-            previousHeight: prev.getBoundingClientRect().height,
-            nextHeight: next.getBoundingClientRect().height,
-            previousTitleDisplay: getComputedStyle(
-              prev.querySelector(".reader-paid__nav-name")).display,
-            nextTitleDisplay: getComputedStyle(
-              next.querySelector(".reader-paid__nav-name")).display,
-          };
-        });
-        assert(footerStyles.columns === 3 &&
-          footerStyles.tocWidth >= (device === "desktop" ? 220 : 44) &&
-          footerStyles.summaryHeight >= 44 &&
-          footerStyles.previousHeight >= 44 &&
-          footerStyles.nextHeight >= 44 &&
-          footerStyles.previousTitleDisplay === "none" &&
-          footerStyles.nextTitleDisplay === "none",
-          device + ": bottom arrows/TOC deviate from original NEwBOO layout");
-        const navStyles = await topNavigation.evaluate((element) => {
-          const next = element.querySelector("[data-paid-nav-next]");
-          const prev = element.querySelector("[data-paid-nav-prev]");
-          return {
-            columns: getComputedStyle(element).gridTemplateColumns.split(" ").length,
-            nextBorder: getComputedStyle(next).borderStyle,
-            disabledBorder: getComputedStyle(prev).borderStyle,
-            width: element.getBoundingClientRect().width,
-            viewport: document.documentElement.clientWidth,
-            minHeight: Number.parseFloat(getComputedStyle(next).minHeight),
-            gap: Number.parseFloat(getComputedStyle(element).columnGap),
-            nameClamp: getComputedStyle(next.querySelector(".reader-paid__nav-name"))
-              .webkitLineClamp,
-          };
-        });
-        assert(navStyles.columns === 2 && navStyles.nextBorder === "solid" &&
-          navStyles.disabledBorder === "dashed" &&
-          navStyles.width <= navStyles.viewport &&
-          navStyles.minHeight >= 44 && navStyles.minHeight <= 90 &&
-          navStyles.gap >= 8 && navStyles.gap <= 12 &&
-          navStyles.nameClamp === "2",
-          device + ": NEwBOO previous/next card design regression");
-        await page.screenshot({
+          const frame = element.getBoundingClientRect();
+          const rect = next.getBoundingClientRect();
+          const gap = parseFloat(getComputedStyle(element).columnGap);
+          return rect.height >= 44 && gap >= 8 && rect.left > frame.left + frame.width / 2 &&
+            Math.abs(frame.right - rect.right) < 1 && Math.abs(2 * rect.width + gap - frame.width) < 1;
+        }), device + ": first chapter must keep the right half for the next purchase");
+        if (manualVisualReviewEnabled()) await page.screenshot({
           path: path.join(screenshotRoot, "s065-reader-prev-next-" + device + ".png"),
           fullPage: true, mask: [page.locator("[data-paid-content] .reader-piece__text")],
           maskColor: "#e5e7eb",
         });
 
+        await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
         // The native <details> menu is server-rendered from the buyer's D
         // entitlements; it must link to the second verified paid edition.
         const toc = page.locator("[data-paid-toc]");
@@ -530,7 +483,7 @@ async function run() {
           device + ": closed chapter must be visibly disabled");
         assert.equal(await locked.locator("a").count(), 0,
           device + ": inaccessible chapter has a clickable link");
-        assert((await locked.textContent()).includes("1,75 ₽"),
+        assert((await locked.textContent()).includes("1,75 PC"),
           device + ": real price in kopecks was not formatted in RUB");
         assert.equal(await toc.locator('[data-toc-state="owned"]').count(), 1,
           device + ": paid chapters not visually distinguished");
@@ -560,7 +513,7 @@ async function run() {
           visuals.freeBg !== visuals.closedBg &&
           visuals.menuWidth <= width + 1,
           device + ": mixed TOC styles diverge from NEwBOO reading hierarchy");
-        await page.screenshot({
+        if (manualVisualReviewEnabled()) await page.screenshot({
           path: path.join(screenshotRoot, "s065-mixed-toc-" + device + ".png"),
           fullPage: true,
           mask: [page.locator("[data-paid-content] .reader-piece__text")],
@@ -573,7 +526,7 @@ async function run() {
         // An isolated TOC screenshot reveals every badge on mobile without
         // the masked encrypted-text layer crossing the menu. The fixture is
         // synthetic; only server-authorized metadata enters this crop.
-        await toc.locator(".reader-paid__toc-menu").screenshot({
+        if (manualVisualReviewEnabled()) await toc.locator(".reader-paid__toc-menu").screenshot({
           path: path.join(screenshotRoot, "s065-mixed-toc-menu-" + device + ".png"),
         });
         await toc.locator("[data-paid-toc-close]").click();
@@ -590,7 +543,7 @@ async function run() {
         assert(!state.overflow && !state.xss && !state.local &&
           !state.caches && !state.indexed, device + ": unsafe reader state");
 
-        for (const resource of ["/assets/site.css", "/assets/newboo.css"]) {
+        for (const resource of ["/assets/site.css", "/assets/site-ui.css"]) {
           assert(loadedAssets.has(resource), device + ": missing reader stylesheet " + resource);
         }
         assert.equal(await page.locator(".site-header, .site-footer, .site-logo").count(), 0,
@@ -618,7 +571,7 @@ async function run() {
         assert(topLayout.barBottom <= topLayout.headingTop + 1 &&
           topLayout.barWidth <= topLayout.viewport + 1,
           device + ": NEwBOO sticky toolbar overlaps reader title at page start");
-        await page.screenshot({
+        if (manualVisualReviewEnabled()) await page.screenshot({
           path: path.join(screenshotRoot, "s065-reader-viewport-top-" + device + ".png"),
           fullPage: false,
           mask: [page.locator("[data-paid-content] .reader-piece__text")],
@@ -634,6 +587,8 @@ async function run() {
           const topbar = document.querySelector(".reader-paid .reader-topbar");
           const topbarStyle = getComputedStyle(topbar);
           const topbarRect = topbar.getBoundingClientRect();
+          const bodyRect = document.body.getBoundingClientRect();
+          const rootRect = document.documentElement.getBoundingClientRect();
           const columnRect = readerWidth.getBoundingClientRect();
           const titleRect = topbar.querySelector(".reader-topbar__title").getBoundingClientRect();
           const actionsRect = topbar.querySelector(".reader-topbar__actions").getBoundingClientRect();
@@ -641,11 +596,23 @@ async function run() {
             toolbarLeft: topbarRect.left,
             toolbarWidth: topbarRect.width,
             viewportWidth: document.documentElement.clientWidth,
+            rootLeft: rootRect.left,
+            rootWidth: rootRect.width,
+            bodyLeft: bodyRect.left,
+            bodyWidth: bodyRect.width,
+            scrollbarGutter: getComputedStyle(document.documentElement).scrollbarGutter,
+            horizontalOverflow: document.documentElement.scrollWidth >
+              document.documentElement.clientWidth + 1,
             titleWithinToolbar: titleRect.left >= topbarRect.left &&
               titleRect.right <= topbarRect.right,
             actionsWithinToolbar: actionsRect.left >= topbarRect.left &&
               actionsRect.right <= topbarRect.right,
             columnWidth: columnRect.width,
+            columnLeft: columnRect.left,
+            railPosition: getComputedStyle(topbar.querySelector(".reader-topbar__actions")).position,
+            railGap: actionsRect.left - columnRect.right,
+            railInViewport: actionsRect.top >= 0 && actionsRect.bottom <= innerHeight + 1 &&
+              actionsRect.right <= bodyRect.right + 1,
             bodyMargin: body.marginTop,
             background: body.backgroundColor,
             readerWidth: readerWidth.getBoundingClientRect().width,
@@ -666,23 +633,38 @@ async function run() {
           device + ": original NEwBOO reader width not respected");
         assert(metrics.font.includes("Georgia") && metrics.lineHeight > 24,
           device + ": reader typography lost");
-        assert(metrics.padding >= 12 && metrics.border === "solid",
-          device + ": paid reading surface lost its padding/border");
-        assert(metrics.topbarPosition === "sticky" && metrics.topbarTop === 0,
-          device + ": standalone NEwBOO reader topbar not sticky");
-        // The original has a full-width toolbar; body text stays in a
-        // bounded column. Mobile controls may never spill out of the toolbar.
-        assert(Math.abs(metrics.toolbarLeft) < 2 &&
-          Math.abs(metrics.toolbarWidth - metrics.viewportWidth) < 2 &&
-          metrics.toolbarWidth > metrics.columnWidth &&
-          metrics.titleWithinToolbar && metrics.actionsWithinToolbar,
-          device + ": NEwBOO reader toolbar must span the viewport without clipping");
+        assert(metrics.padding === 0 && metrics.border === "none",
+          device + ": unexpected frame around the text");
+        assert(device === "desktop" ? metrics.topbarPosition === "relative" :
+          metrics.topbarPosition === "sticky" && metrics.topbarTop === 0,
+          device + ": unexpected reader toolbar positioning");
+        // A stable root gutter reserves space even on a short page. Chromium's
+        // clientWidth can still include that reservation. Use the actual root
+        // layout rectangle and require the body and toolbar to fill it.
+        assert(metrics.scrollbarGutter === "stable" &&
+          !metrics.horizontalOverflow &&
+          Math.abs(metrics.rootLeft) <= 1 &&
+          metrics.rootWidth > 0 && metrics.rootWidth <= metrics.viewportWidth + 1 &&
+          Math.abs(metrics.bodyLeft - metrics.rootLeft) <= 1 &&
+          Math.abs(metrics.bodyWidth - metrics.rootWidth) <= 1 &&
+          metrics.titleWithinToolbar && (device === "desktop" ? (
+            Math.abs(metrics.toolbarLeft - metrics.columnLeft) <= 1 &&
+            Math.abs(metrics.toolbarWidth - metrics.columnWidth) <= 1 &&
+            metrics.railPosition === "fixed" && metrics.railGap >= 16 && metrics.railInViewport
+          ) : (
+            Math.abs(metrics.toolbarLeft - metrics.bodyLeft) <= 1 &&
+            Math.abs(metrics.toolbarWidth - metrics.bodyWidth) <= 1 &&
+            metrics.toolbarWidth > metrics.columnWidth && metrics.actionsWithinToolbar
+          )),
+          device + ": reader toolbar must match its desktop or mobile composition without clipping: " +
+          JSON.stringify(metrics));
         assert(metrics.stylesheets >= 2, device + ": layout stylesheets missing");
 
         // Render the real Rust HTML + exact production CSS on two viewports.
         // Mask decrypted synthetic text so CI artifacts never contain paid content.
         const mask = [page.locator("[data-paid-content] .reader-piece__text")];
-        await page.screenshot({
+        await require("./ui_shell_audit.cjs").measureRegisteredCapture(page, "s034-" + device + "-light.png");
+        if (manualVisualReviewEnabled()) await page.screenshot({
           path: path.join(screenshotRoot, "s034-" + device + "-light.png"),
           fullPage: true, mask, maskColor: "#e5e7eb",
         });
@@ -691,14 +673,45 @@ async function run() {
           getComputedStyle(document.body).backgroundColor);
         assert.notEqual(darkBackground, metrics.background,
           device + ": real NEwBOO dark tokens not applied");
-        await page.screenshot({
+        if (manualVisualReviewEnabled()) await page.screenshot({
           path: path.join(screenshotRoot, "s034-" + device + "-dark.png"),
           fullPage: true, mask, maskColor: "#e5e7eb",
         });
+        // Add the missing narrow phone / tablet first-view evidence on the
+        // existing purchased chapter, without another grant or purchase.
+        const extraWidth = device === "desktop" ? 768 : 320;
+        await page.setViewportSize({ width: extraWidth, height });
+        for (const scheme of ["light", "dark"]) {
+          await page.emulateMedia({ colorScheme: scheme });
+          await page.evaluate(() => {
+            window.scrollTo({ top: 0, left: 0, behavior: "instant" });
+            return new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+          });
+          const dimensions = await page.evaluate(() => ({
+            viewport: document.documentElement.clientWidth,
+            document: document.documentElement.scrollWidth,
+            body: document.body.scrollWidth,
+            background: getComputedStyle(document.body).backgroundColor
+          }));
+          assert(dimensions.document <= dimensions.viewport + 1 &&
+            dimensions.body <= dimensions.viewport + 1, "paid reader overflow at " + extraWidth);
+          assert.equal(dimensions.background, scheme === "dark" ? darkBackground : metrics.background,
+            "paid reader palette changed at " + extraWidth);
+          assert(await page.locator("[data-paid-content] .reader-piece__text").count() > 0,
+            "resizing lost decrypted chapter");
+          if (manualVisualReviewEnabled()) await page.screenshot({
+            path: path.join(screenshotRoot, "tor-ui-paid-" + extraWidth + "-" + scheme + ".png"),
+            fullPage: false, mask, maskColor: "#e5e7eb", animations: "disabled"
+          });
+          console.log("TOR_UI_PAID_MATRIX " + extraWidth + "-" + scheme + " PASS");
+        }
+        await page.setViewportSize({ width, height });
+        await page.emulateMedia({ colorScheme: "dark" });
         // Controls must be real interactions, not decorative buttons. No
-        // browser storage is used for paid text, keys or preferences.
-        const panel = page.locator("#paid-reader-settings");
-        const control = page.locator("[data-paid-settings-open]");
+        // browser storage is used for paid text or keys.
+        if (device === "desktop") await require("./reader_surface_contract.cjs")(page, "paid");
+        const panel = page.locator("#reader-settings");
+        const control = page.locator("[data-reader-settings-open]");
         assert(await panel.isHidden(), device + ": reader settings shown by default");
         await control.click();
         assert(await panel.isVisible(), device + ": settings button does not open panel");
@@ -725,7 +738,7 @@ async function run() {
         assert(await page.getByRole("button", { name: "Сбросить настройки" })
           .evaluate((node) => node === document.activeElement),
           device + ": reverse Tab does not wrap inside modal");
-        await panel.locator(".reader-paid__settings-backdrop").click({
+        await panel.locator(".reader-free-settings__backdrop").click({
           position: { x: 5, y: 5 },
         });
         assert(await panel.isHidden(), device + ": backdrop did not close modal");
@@ -735,28 +748,28 @@ async function run() {
           device + ": reader remained inert after closing settings");
         // NEwBOO's original topbar also provides one-tap theme cycling.
         // Test computed colors and synchronization with the Aa panel.
-        const quick = page.locator("[data-paid-theme-cycle]");
+        const quick = page.locator("[data-reader-theme-cycle]");
         const quickRect = await quick.boundingBox();
         assert(quickRect && quickRect.width >= 44 && quickRect.height >= 44,
           device + ": quick theme touch target smaller than 44px");
         await quick.click();
-        assert.equal(await page.locator("body").getAttribute("data-paid-reader-theme"),
+        assert.equal(await page.locator("html").getAttribute("data-free-reader-theme"),
           "light", device + ": dark system theme should cycle to light");
         const quickLight = await page.evaluate(() =>
           getComputedStyle(document.body).backgroundColor);
         assert.notEqual(quickLight, darkBackground, device + ": quick light has no visual effect");
-        assert.equal(await page.locator('[data-paid-theme="light"]')
+        assert.equal(await page.locator('[data-reader-theme="light"]')
           .getAttribute("aria-pressed"), "true");
         assert.equal(await quick.getAttribute("aria-label"), "Сменить тему. Сейчас: светлая");
         await quick.click();
-        assert.equal(await page.locator("body").getAttribute("data-paid-reader-theme"),
+        assert.equal(await page.locator("html").getAttribute("data-free-reader-theme"),
           "sepia", device + ": quick sepia step missing");
-        assert.equal(await page.locator('[data-paid-theme="sepia"]')
+        assert.equal(await page.locator('[data-reader-theme="sepia"]')
           .getAttribute("aria-pressed"), "true");
         await quick.click();
-        assert.equal(await page.locator("body").getAttribute("data-paid-reader-theme"),
+        assert.equal(await page.locator("html").getAttribute("data-free-reader-theme"),
           "dark", device + ": quick dark step missing");
-        assert.equal(await page.locator('[data-paid-theme="dark"]')
+        assert.equal(await page.locator('[data-reader-theme="dark"]')
           .getAttribute("aria-pressed"), "true");
         await control.click();
         assert(await panel.isVisible(), device + ": settings not reopenable after cycling");
@@ -769,28 +782,28 @@ async function run() {
           (element) => getComputedStyle(element).fontFamily);
         assert(sansFamily.includes("Arial") && sansFamily !== serifFamily,
           device + ": changing NEwBOO reader font does not change actual text");
-        assert.equal(await page.locator('[data-paid-font-family="sans"]')
+        assert.equal(await page.locator('[data-reader-font-family="sans"]')
           .getAttribute("aria-pressed"), "true");
-        assert.equal(await page.locator('[data-paid-font-family="serif"]')
+        assert.equal(await page.locator('[data-reader-font-family="serif"]')
           .getAttribute("aria-pressed"), "false");
         const sizeBefore = await page.locator(".reader-piece__text").first().evaluate(
           (element) => Number.parseFloat(getComputedStyle(element).fontSize));
-        await page.locator("[data-paid-font-scale]").evaluate((input) => {
+        await page.locator("[data-reader-font-scale]").evaluate((input) => {
           input.value = "120";
           input.dispatchEvent(new Event("input", { bubbles: true }));
         });
         const sizeAfter = await page.locator(".reader-piece__text").first().evaluate(
           (element) => Number.parseFloat(getComputedStyle(element).fontSize));
         assert(sizeAfter > sizeBefore, device + ": font size setting ignored");
-        assert.equal(await page.locator("[data-paid-font-output]").textContent(), "120%");
-        await page.locator("[data-paid-line-height]").evaluate((input) => {
+        assert.equal(await page.locator("[data-reader-font-output]").textContent(), "120%");
+        await page.locator("[data-reader-line-height]").evaluate((input) => {
           input.value = "205";
           input.dispatchEvent(new Event("input", { bubbles: true }));
         });
         const spacing = await page.locator(".reader-piece__text").first().evaluate(
           (element) => Number.parseFloat(getComputedStyle(element).lineHeight));
         assert(spacing > sizeAfter * 2, device + ": line spacing setting ignored");
-        await page.locator("[data-paid-reader-width]").evaluate((input) => {
+        await page.locator("[data-reader-width]").evaluate((input) => {
           input.value = "620";
           input.dispatchEvent(new Event("input", { bubbles: true }));
         });
@@ -800,13 +813,13 @@ async function run() {
           assert(newWidth <= 620 && newWidth < metrics.readerWidth,
             "reader width setting ignored");
         }
-        await page.locator('[data-paid-theme="sepia"]').click();
+        await page.locator('[data-reader-theme="sepia"]').click();
         const sepiaBackground = await page.evaluate(() =>
           getComputedStyle(document.body).backgroundColor);
         assert.notEqual(sepiaBackground, darkBackground, device + ": sepia theme ignored");
-        assert.equal(await page.locator('[data-paid-theme="sepia"]')
+        assert.equal(await page.locator('[data-reader-theme="sepia"]')
           .getAttribute("aria-pressed"), "true");
-        await page.screenshot({
+        if (manualVisualReviewEnabled()) await page.screenshot({
           path: path.join(screenshotRoot, "s065-reader-settings-" + device + ".png"),
           fullPage: true, mask, maskColor: "#e5e7eb",
         });
@@ -815,11 +828,11 @@ async function run() {
           (element) => getComputedStyle(element).fontFamily);
         assert.equal(resetFamily, serifFamily,
           device + ": resetting reader preferences does not restore serif");
-        assert.equal(await page.locator('[data-paid-font-family="serif"]')
+        assert.equal(await page.locator('[data-reader-font-family="serif"]')
           .getAttribute("aria-pressed"), "true");
-        assert.equal(await page.locator("[data-paid-font-output]").textContent(), "100%");
-        assert.equal(await page.evaluate(() => document.body.hasAttribute(
-          "data-paid-reader-theme")), false, device + ": reset did not clear theme");
+        assert.equal(await page.locator("[data-reader-font-output]").textContent(), "100%");
+        assert.equal(await page.evaluate(() => document.documentElement.hasAttribute(
+          "data-free-reader-theme")), false, device + ": reset did not clear theme");
         await page.getByRole("button", { name: "Закрыть настройки", exact: true }).click();
         assert(await panel.isHidden(), device + ": settings close did not work");
         assert.equal(await control.getAttribute("aria-expanded"), "false");
@@ -828,37 +841,41 @@ async function run() {
         assert(await panel.isHidden(), device + ": Escape must close reader controls");
         assert(await control.evaluate((element) => element === document.activeElement),
           device + ": Escape did not return keyboard focus");
-        const storageCount = await page.evaluate(async () =>
-          localStorage.length + sessionStorage.length + (await caches.keys()).length +
-          (await indexedDB.databases()).length);
-        assert.equal(storageCount, 0, device + ": settings wrote into persistent storage");
+        const storage = await page.evaluate(async () => ({
+          keys: Object.keys(localStorage),
+          prefs: JSON.parse(localStorage.getItem("readerSettings")),
+          other: sessionStorage.length + (await caches.keys()).length + (await indexedDB.databases()).length,
+        }));
+        assert.deepEqual(storage, {
+          keys: ["readerSettings"], other: 0,
+          prefs: {theme: "system", fontFamily: "serif", fontScale: 1, lineHeight: 1.85,
+            readerWidth: 860, paragraphGap: 1, renderMode: "scroll"},
+        }, "only the explicit presentation allowlist may be persisted");
 
         // These are separate clean browser contexts. The mobile session must
         // discover the desktop's paid V1 cursor through the private progress
         // endpoint, not through localStorage or a stale DOM snapshot.
         if (device === "desktop") {
-          assert(await page.locator("[data-paid-resume]")
-            .getByText("Место ещё не сохранено.").isVisible(),
+          assert(await page.locator("[data-paid-resume]").isHidden(),
             "first paid session unexpectedly had saved progress");
         } else {
-          const resumeAnchor = page.locator('[data-paid-resume] a[href="#p-1"]');
-          assert(await resumeAnchor.isVisible(),
-            "second independent paid browser did not restore the V1 cursor");
-          await resumeAnchor.click();
-          assert.equal(new URL(page.url()).hash, "#p-1",
-            "resumed link must target the exact purchased V1 block");
+          await page.locator('[data-paid-progress-restored="1"]').waitFor();
+          assert.equal(await page.locator("[data-paid-resume] a").count(), 0);
+          assert.equal(new URL(page.url()).hash, "");
         }
         const blockIndex = device === "desktop" ? 1 : 2;
-        const saveButton = page.getByRole("button", {
-          name: "Сохранить после фрагмента " + blockIndex
-        });
+        await page.locator("#p-" + blockIndex).click();
+        const saveButton = page.getByRole("button", { name: "Сохранить место здесь" });
         await saveButton.click();
         await page.getByText("Место сохранено.").waitFor();
-        const savedBlock = fixture.expected_markdown.split("\n\n")[blockIndex - 1];
+        const source = fixture.expected_markdown.split("\n\n");
+        const savedBlock = source[blockIndex - 1];
+        const end = source.findLastIndex(block => block.trim()) + 1;
+        const expectedOffset = savedBlock.length - (blockIndex === end ? 1 : 0);
         assert(savedBlock, "independent paid device needs a later text block");
         assert.deepEqual(saved, {
           chapter_id: chapter, purchase_id: purchase, version_id: grant.version_id,
-          block_id: blockIndex, char_offset: savedBlock.length,
+          block_id: blockIndex, char_offset: expectedOffset,
           expected_revision: device === "desktop" ? 0 : 1,
         });
         assert.equal(progressRevision, device === "desktop" ? 1 : 2,
@@ -866,21 +883,28 @@ async function run() {
         // The same saved position must be a no-op, not another CAS write or
         // a permanent error that prevents saving a later block.
         const putCount = progressPuts;
+        await page.locator("#p-" + blockIndex).click();
         await saveButton.click();
         assert.equal(progressPuts, putCount, "duplicate paid bookmark issued another PUT");
         await page.getByText("Место уже сохранено здесь или дальше.").waitFor();
         if (device === "mobile") {
-          await page.getByRole("button", { name: "Сохранить после фрагмента 1" }).click();
+          await page.locator("#p-1").click();
+          await saveButton.click();
           assert.equal(progressPuts, putCount, "older paid cursor issued a regressive PUT");
         }
         const section = page.locator("[data-paid-completion]");
-        assert(await section.isVisible(), device + ": missing completion UI");
         if (device === "desktop") {
-          await page.getByRole("button", { name: "Глава прочитана" }).click();
-          await section.getByText("Глава отмечена прочитанной.", { exact: false })
-            .waitFor({ timeout: 10000 });
-          assert.equal(completionPosts, 1, "only explicit click completes a chapter");
-          assert.equal(await section.locator('a[href="/me/rankings"]').count(), 1);
+          const next = navigation.locator("[data-paid-nav-next]");
+          const url = new URL(await next.getAttribute("href"), SITE).href;
+          await page.route(url, route => route.fulfill({status: 204}));
+          await Promise.all([page.waitForRequest(url), page.locator('[data-reader-nav="top"] a[rel="next"]').click()]);
+          assert.equal(completionPosts, 0);
+          await page.route("**/progress/purchased/complete", route => route.abort(), { times: 1 });
+          await next.click();
+          await section.getByText("Не удалось отметить главу", { exact: false }).waitFor();
+          assert.equal(completionPosts, 0);
+          await Promise.all([page.waitForRequest(url), next.click()]);
+          assert.equal(completionPosts, 1, "only explicit lower next completes a chapter");
         } else {
           await section.getByText("Глава уже отмечена прочитанной.").waitFor();
           assert.equal(await page.getByRole("button", { name: "Глава прочитана" }).count(), 0);
@@ -911,17 +935,18 @@ async function run() {
             compact.buttons.length === 3 &&
             compact.buttons.every((button) => button.width >= 44 && button.height >= 44),
             "320px topbar overlaps, overflows or hides a touch target");
-          await page.screenshot({
+          if (manualVisualReviewEnabled()) await page.screenshot({
             path: path.join(screenshotRoot, "s065-reader-quick-theme-320.png"),
             fullPage: true, mask, maskColor: "#e5e7eb",
           });
           await control.click();
           const narrowDialog = await dialog.boundingBox();
-          assert(narrowDialog && narrowDialog.x >= 0 &&
-            narrowDialog.x + narrowDialog.width <= 321 &&
-            narrowDialog.height <= 720,
-            "320px modal clips outside safe viewport");
-          await page.screenshot({
+          const narrowRoot = await page.evaluate(() => document.documentElement.getBoundingClientRect().right);
+          assert(narrowDialog && narrowDialog.x >= 0 && narrowDialog.y >= 0 &&
+            narrowDialog.x + narrowDialog.width <= narrowRoot + 1 &&
+            narrowDialog.y + narrowDialog.height <= 721,
+            "320px modal clips outside safe viewport: " + JSON.stringify({dialog:narrowDialog, rootRight:narrowRoot}));
+          if (manualVisualReviewEnabled()) await page.screenshot({
             path: path.join(screenshotRoot, "s065-reader-modal-320.png"),
             fullPage: true, mask, maskColor: "#e5e7eb",
           });
@@ -930,15 +955,17 @@ async function run() {
           for (const width of [390, 1440]) {
             const height = width === 390 ? 844 : 900;
             await page.setViewportSize({ width, height });
-            await page.screenshot({
+            if (manualVisualReviewEnabled()) await page.screenshot({
               path: path.join(screenshotRoot, `s065-reader-quick-theme-${width}.png`),
               fullPage: true, mask, maskColor: "#e5e7eb",
             });
             await control.click();
             const bounds = await dialog.boundingBox();
-            assert(bounds && bounds.x >= 0 && bounds.x + bounds.width <= width + 1 &&
-              bounds.height <= height, `${width}px settings extend outside the viewport`);
-            await page.screenshot({
+            const rootRight = await page.evaluate(() => document.documentElement.getBoundingClientRect().right);
+            assert(bounds && bounds.x >= 0 && bounds.y >= 0 &&
+              bounds.x + bounds.width <= rootRight + 1 && bounds.y + bounds.height <= height + 1,
+              `${width}px settings extend outside the viewport: ` + JSON.stringify({dialog:bounds, rootRight}));
+            if (manualVisualReviewEnabled()) await page.screenshot({
               path: path.join(screenshotRoot, `s065-reader-modal-${width}.png`),
               fullPage: true, mask, maskColor: "#e5e7eb",
             });

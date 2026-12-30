@@ -253,10 +253,18 @@ pub(super) async fn page(
     } else {
         (None, Vec::new())
     };
-    let mut response = private_response(
-        comments_page(book_id, &title, &comments, token.as_deref()),
-        &cookies,
-    );
+    let html = comments_page(book_id, &title, &comments, token.as_deref());
+    // An authenticated reader/admin may see a restricted book. Only anonymous
+    // resolution authorizes sharing the title; never include comment contents.
+    let html = if actor.is_none() {
+        pages::seo_head::attach_preview(
+            html,
+            &pages::seo_head::discussion_head(book_id as u64, &title),
+        )
+    } else {
+        html
+    };
+    let mut response = private_response(html, &cookies);
     // Permit only self-hosted JS on this editor page; all other private
     // pages retain their script-src 'none' policy.
     response.headers_mut().insert(

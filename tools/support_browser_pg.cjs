@@ -1,3 +1,4 @@
+const { manualVisualReviewEnabled } = require('./manual_visual_review.cjs');
 // S050/S051: a guest asks, logs in, keeps the chat and gets an admin answer.
 const { randomBytes } = require('node:crypto');
 const { setFixtureDisplayName } = require('./browser_profile_fixture.cjs');
@@ -17,7 +18,8 @@ function administrator(email) {
 async function register(page, base, email, name) {
   await page.goto(base + '/register');
   await page.getByLabel('Электронная почта').fill(email);
-  await page.getByLabel('Пароль (12–128 символов)').fill(randomBytes(24).toString('hex'));
+  await page.getByLabel('Пароль (8–128 символов)').fill(randomBytes(24).toString('hex'));
+  await page.getByLabel('Повторите пароль', { exact: true }).fill(await page.getByLabel('Пароль (8–128 символов)', { exact: true }).inputValue());
   await page.getByRole('button',{name:'Создать учётную запись'}).click();
   await page.waitForURL('**/me');
   await setFixtureDisplayName(page, name);
@@ -42,7 +44,11 @@ async function checkTraffic(admin, other, base, out, name, width) {
     assert.equal((await other.request.get(base + route)).status(), 403);
     await page.goto(base + '/odmen/support');
     const link = page.locator('.admin-shell__nav a[href="' + route + '"]');
-    if (!await link.isVisible()) await page.locator('#admin-workspace-nav-toggle').press('Space');
+    const nav = page.locator('.admin-shell__nav');
+    if (!await nav.isVisible()) await page.locator('#admin-workspace-nav-toggle').press('Space');
+    const group = nav.locator('details.admin-shell__nav-group').filter({has:page.locator('a[href="' + route + '"]')});
+    assert.equal(await group.count(),1);
+    if (!await group.evaluate(node=>node.open)) await group.locator('summary').press('Enter');
     await link.waitFor({state:'visible'});
     const [response] = await Promise.all([
       page.waitForResponse(r => r.url() === base + route && r.request().isNavigationRequest()),
@@ -56,15 +62,19 @@ async function checkTraffic(admin, other, base, out, name, width) {
     const panel = page.locator('.admin-shell__content');
     assert.equal(await panel.locator('h1').innerText(), 'Безопасность: активность запросов');
     assert.match(await panel.innerText(), /с момента запуска сервера/);
-    const cells = await panel.locator('table tbody td').allTextContents();
-    assert.equal(cells.length, 9);
+    const metrics = await panel.locator('[data-traffic-metric]').allTextContents();
+    assert.equal(metrics.length, 4);
+    const signals = await panel.locator('.admin-traffic__signals table tbody td').allTextContents();
+    assert.equal(signals.length, 5);
+    const cells = [...metrics, ...signals];
     for (const value of cells) assert.match(value, /^\d+$/);
     for (const colorScheme of ['light','dark']) {
       await page.emulateMedia({colorScheme});
       const size = await page.evaluate(() => [innerWidth, document.documentElement.scrollWidth]);
       assert.equal(size[0], width);
       assert.ok(size[1] <= width + 1, 'traffic page overflows: ' + size);
-      await page.screenshot({path:path.join(out,`admin-traffic-${name}-${colorScheme}.png`),fullPage:true});
+      await require('./ui_shell_audit.cjs').measureRegisteredCapture(page, `admin-traffic-${name}-${colorScheme}.png`);
+      if (manualVisualReviewEnabled()) await page.screenshot({path:path.join(out,`admin-traffic-${name}-${colorScheme}.png`),fullPage:true});
     }
     console.log('ENOT00_TRAFFIC_OK', name, width, 'light dark', cells.length);
   } finally { await page.close(); }
@@ -80,16 +90,21 @@ module.exports = async (browser, base, out) => {
       assert.equal((await guest.request.get(base + '/odmen/security/traffic')).status(), 401);
       await page.goto(base + '/');
       await page.getByRole('button',{name:'Поддержка',exact:true}).click();
-      await page.locator('[data-support-input]').fill('Виджет ' + name);
+      await page.locator('[data-support-input]').fill('Коротко');
+      assert.equal(await page.locator('[data-support-submit]').isDisabled(),true);
+      await page.locator('[data-support-input]').fill('а' + ' '.repeat(100) + 'б');
+      assert.equal(await page.locator('[data-support-submit]').isDisabled(),true);
+      const widgetBody = 'Виджет ' + name + ' — подробное описание проблемы для проверки службы поддержки.';
+      await page.locator('[data-support-input]').fill(widgetBody);
       await page.locator('[data-support-submit]').click();
-      await page.locator('[data-support-messages]').getByText('Виджет ' + name,{exact:true}).waitFor();
+      await page.locator('[data-support-messages]').getByText(widgetBody,{exact:true}).waitFor();
       await page.getByRole('button',{name:'Закрыть',exact:true}).click();
 
       await page.getByRole('link',{name:'Поддержка',exact:true}).click();
       await page.waitForURL('**/support');
       assert((await page.locator('main').innerText()).includes('30 дней'));
       const marker = 'SUPPORT-PRIVATE-' + name;
-      await page.getByLabel('Ваше сообщение',{exact:true}).fill(marker + '\n<script>window.supportXss=1</script>');
+      await page.getByLabel('Ваше сообщение',{exact:true}).fill(marker + ' — подробное описание проблемы для проверки службы поддержки.\n<script>window.supportXss=1</script>');
       await page.getByRole('button',{name:'Отправить сообщение',exact:true}).click();
       await page.waitForURL('**/support');
       assert((await page.locator('#support-messages').innerText()).includes(marker));
@@ -113,7 +128,8 @@ module.exports = async (browser, base, out) => {
       administrator(email);
       await operator.goto(base + '/odmen/support');
       assert.equal(await operator.locator('.admin-shell__nav [aria-current]').getAttribute('href'),'/odmen/support');
-      await operator.screenshot({path:path.join(out,`support-admin-index-${name}.png`),fullPage:true});
+      await require('./ui_shell_audit.cjs').measureRegisteredCapture(operator, `support-admin-index-${name}.png`);
+      if (manualVisualReviewEnabled()) await operator.screenshot({path:path.join(out,`support-admin-index-${name}.png`),fullPage:true});
       await checkTraffic(admin, other, base, out, name, width);
       await operator.getByRole('link',{name:'Поддержка читатель ' + name,exact:true}).click();
       assert((await operator.locator('#support-messages').innerText()).includes(marker));
@@ -128,7 +144,8 @@ module.exports = async (browser, base, out) => {
       await operator.getByRole('link',{name:'Поддержка читатель ' + name,exact:true}).click();
       await operator.waitForURL(base+supportPath);
       assert(await operator.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
-      await operator.screenshot({path:path.join(out,`support-admin-thread-${name}.png`),fullPage:true});
+      await require('./ui_shell_audit.cjs').measureRegisteredCapture(operator, `support-admin-thread-${name}.png`);
+      if (manualVisualReviewEnabled()) await operator.screenshot({path:path.join(out,`support-admin-thread-${name}.png`),fullPage:true});
       await operator.getByRole('button',{name:'Закрыть обращение',exact:true}).click();
       await operator.waitForURL(/\/odmen\/support\/\d+$/);
       assert((await operator.locator('[data-support-status]').innerText()).includes('закрыто'));
@@ -159,7 +176,8 @@ module.exports = async (browser, base, out) => {
       assert.equal(await page.evaluate(() => window.supportXss),undefined);
       const sizes = await page.evaluate(() => [document.documentElement.scrollWidth,innerWidth]);
       assert(sizes[0] <= sizes[1] + 1);
-      await page.screenshot({path:path.join(out,`support-${name}.png`),fullPage:true});
+      await require('./ui_shell_audit.cjs').measureRegisteredCapture(page, `support-${name}.png`);
+      if (manualVisualReviewEnabled()) await page.screenshot({path:path.join(out,`support-${name}.png`),fullPage:true});
       await require('./enot_reader_audit.cjs')(admin, base, out, name, width,
         width === 390 ? 844 : 900, [['/odmen/support/{id}',new URL(operator.url()).pathname]], 'existing-admin');
       console.log(`E-11/S050/S051 ${name}: guest -> login -> claim -> admin reply -> private history PASS`);

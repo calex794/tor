@@ -184,8 +184,8 @@ async fn s039_quote_http_admin_only_and_no_wallet_movement() {
     let body = to_bytes(res.into_body(), 128 * 1024).await.unwrap();
     let markup = String::from_utf8(body.to_vec()).unwrap();
     assert!(markup.contains(&format!("Проверка заявки №{id}")));
-    assert!(markup.contains("Резерв других заявок: 300 коп."));
-    assert!(markup.contains("Доступно без резерва этой заявки: 700 коп."));
+    assert!(markup.contains("Резерв других заявок: 3 PC"));
+    assert!(markup.contains("Доступно без резерва этой заявки: 7 PC"));
     assert!(markup.contains("не подтверждение"));
     assert!(!markup.contains("Подтвердить выплату"));
     assert!(!markup.contains(&format!("action=\"/odmen/finance/payouts/{id}/approve\"")));

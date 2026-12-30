@@ -26,6 +26,8 @@ mod guest_prefix_scheduler;
 mod seo_chapter_checkpoint;
 #[path = "scheduled_release_http_pg/seo_chapter_sitemap.rs"]
 mod seo_chapter_sitemap;
+#[path = "scheduled_release_http_pg/seo_rollout.rs"]
+mod seo_rollout;
 use axum::{
     body::{to_bytes, Body},
     http::{header, Request, StatusCode},
@@ -75,6 +77,30 @@ fn pg(url: &str, sql: &str) -> String {
         String::from_utf8_lossy(&result.stderr)
     );
     String::from_utf8(result.stdout).unwrap().trim().to_owned()
+}
+
+fn assert_next_chapter_number(page: &str, expected: u32) {
+    let mut fields = page
+        .split("<input ")
+        .skip(1)
+        .filter_map(|input| input.split_once('>'))
+        .map(|(attrs, _)| attrs.split_ascii_whitespace().collect::<Vec<_>>())
+        .filter(|attrs| attrs.contains(&r#"name="number""#));
+    let attrs = fields.next().expect("chapter number input");
+    assert!(fields.next().is_none(), "duplicate chapter number input");
+    for attr in [
+        r#"type="number""#,
+        r#"min="1""#,
+        r#"max="1000000""#,
+        r#"aria-describedby="chapter-number-hint""#,
+        "readonly",
+        "required",
+    ] {
+        assert!(attrs.contains(&attr), "missing {attr}");
+    }
+    let value = format!(r#"value="{expected}""#);
+    assert!(attrs.contains(&value.as_str()), "missing {value}");
+    assert!(page.contains(r#"id="chapter-number-hint""#));
 }
 
 async fn send(
@@ -149,6 +175,13 @@ async fn s058_author_schedule_http_is_private_and_first_release_is_visible() {
         &"a".repeat(43),
     )
     .unwrap();
+    assert_eq!(
+        pg(
+            &url,
+            &format!("UPDATE users SET can_create_books=true WHERE id={owner} RETURNING id"),
+        ),
+        owner.to_string()
+    );
     let book_id = author.create_owned_book(owner, &book).await.unwrap();
     assert!(book_id > 0);
     let first = save_chapter(SaveChapterRequest {
@@ -259,7 +292,7 @@ async fn s058_author_schedule_http_is_private_and_first_release_is_visible() {
     assert_eq!(status, StatusCode::OK);
     assert!(page.contains("name=\"is_delayed_publication\""));
     assert!(page.contains("name=\"auto_number\" value=\"1\""));
-    assert!(page.contains("name=\"number\" type=\"number\" min=\"1\" max=\"1000000\" value=\"2\""));
+    assert_next_chapter_number(&page, 2);
     assert_eq!(
         author
             .next_owned_chapter_number(owner, book_id)
@@ -296,9 +329,7 @@ async fn s058_author_schedule_http_is_private_and_first_release_is_visible() {
         3
     );
     let (_, next_form) = send(&app, "GET", &page_url, "", &cookie, ORIGIN).await;
-    assert!(
-        next_form.contains("name=\"number\" type=\"number\" min=\"1\" max=\"1000000\" value=\"3\"")
-    );
+    assert_next_chapter_number(&next_form, 3);
     let pending = author
         .pending_free_chapter(owner, book_id, chapter.id)
         .await

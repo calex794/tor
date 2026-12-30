@@ -208,6 +208,7 @@ def check_repository(root: Path = ROOT) -> list[str]:
                 and key in {
                     ("GET", "/odmen/audience", "page", "administrator"),
                     ("GET", "/odmen/audience/books", "books::page", "administrator"),
+                    ("GET", "/odmen/audience/commerce", "commerce::page", "administrator"),
                     ("GET", "/odmen/audience/groups", "groups::page", "administrator"),
                     ("GET", "/odmen/audience/returns", "returns::page", "administrator"),
                     ("GET", "/odmen/audience/visits", "visits::page", "administrator"),
@@ -234,6 +235,13 @@ def check_repository(root: Path = ROOT) -> list[str]:
                 and key in {
                     ("GET", "/odmen/security/sessions", "page", "admin_session_management"),
                     ("POST", "/odmen/security/sessions", "revoke", "admin_session_management"),
+                }
+            )
+            allow_book_creation = (
+                row["source"] == "crates/web/src/auth/admin_entry/users.rs"
+                and key in {
+                    ("GET", "/odmen/users", "page", "admin_book_creation"),
+                    ("POST", "/odmen/users", "save", "admin_book_creation"),
                 }
             )
             # Exact system-mail controls with separately checked role/CSRF
@@ -271,7 +279,7 @@ def check_repository(root: Path = ROOT) -> list[str]:
                     or allow_appeal or allow_paid or allow_paid_appeal or allow_free
                     or allow_audience or allow_free_appeal or allow_g09 or allow_surprise or allow_observations or allow_editorial
                     or allow_ratio_admin or allow_rec_admin_page or allow_continuation_admin or allow_s3_connection or allow_admin_sessions
-                    or allow_system_mail or allow_postbox_relay or allow_admin_traffic):
+                    or allow_system_mail or allow_postbox_relay or allow_admin_traffic or allow_book_creation):
                 problems.append(f"internal/admin route is not denied: {row['method']} {template}")
         if template == "/api/v1/chapters/{id}/read" and policy != "deny":
             problems.append("unconnected reader API must remain disabled")

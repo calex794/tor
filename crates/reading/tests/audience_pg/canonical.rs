@@ -261,3 +261,6 @@ async fn one_hundred_thousand_facts_exclude_older_firsts_with_bounded_query() {
 mod chapter_evidence;
 #[path = "../audience_catalog_pg/ranking.rs"]
 mod ranking;
+
+#[path = "canonical/cohort_experiment.rs"]
+mod cohort_experiment;

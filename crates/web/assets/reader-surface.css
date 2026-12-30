@@ -1,0 +1,561 @@
+/* Each delivery path supplies its own authorized contents. Only the
+   reading surface and its spacing belong to this shared layout. */
+.reader-standalone .reader-page {
+  padding: 0 0 max(48px, env(safe-area-inset-bottom));
+  min-width: 0;
+  color: var(--text-main);
+  overflow-wrap: anywhere;
+}
+.reader-standalone .reader-page .reader-topbar {
+  position: sticky;
+  inset-block-start: 0;
+  display: grid;
+  width: 100%;
+  box-sizing: border-box;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  z-index: 80;
+  min-height: 52px;
+  padding: 4px max(16px, env(safe-area-inset-right)) 4px max(16px, env(safe-area-inset-left));
+  gap: 12px;
+  margin: 0 0 clamp(24px, 4vw, 48px);
+  border: none;
+  border-bottom: 1px solid var(--border-color);
+  border-radius: 0;
+  background: var(--bg-main);
+  box-shadow: none;
+  backdrop-filter: none;
+}
+.reader-standalone .reader-page .reader-topbar__title {
+  min-width: 0;
+  overflow: hidden;
+}
+.reader-standalone .reader-topbar__book {
+  display: block;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  color: inherit;
+  text-decoration: none;
+}
+.reader-standalone .reader-page .reader-width {
+  width: calc(100% - 32px);
+  max-width: var(--paid-reader-width, var(--free-reader-width, 860px));
+  min-width: 0;
+  margin-inline: auto;
+  padding: 0;
+}
+.reader-standalone .reader-page .reader-page__header {
+  margin-bottom: clamp(24px, 3vw, 36px);
+  text-align: center;
+}
+.reader-standalone .reader-page .reader-page__title {
+  color: inherit;
+  line-height: 1.24;
+  font-size: clamp(24px, 3.2vw, 36px);
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+  margin: 0;
+}
+.reader-standalone .reader-page__title > .reader-owner-edit-title {
+  color: inherit;
+  text-decoration: none;
+}
+.reader-standalone .reader-page__title > .reader-owner-edit-title:is(:hover, :focus-visible) {
+  text-decoration: underline;
+}
+.reader-standalone .reader-page :is(.chapter-content, .reader-piece, .reader-piece:target) {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  padding: 0;
+  box-shadow: none;
+  scroll-margin-top: 88px;
+}
+.reader-standalone .reader-page .chapter-content {
+  margin: 0 0 2rem;
+  color: var(--text-main);
+  white-space: normal;
+  font-family: var(--paid-font-family, var(--free-font-family, Georgia, "Times New Roman", serif));
+  font-size: var(--paid-font-size, calc(clamp(18px, 2.3vw, 20px) * var(--free-font-scale, 1)));
+  line-height: var(--paid-line-height, var(--free-line-height, 1.85));
+  overflow-wrap: anywhere;
+}
+.reader-standalone .reader-page .chapter-content :is(p, .reader-piece, .reader-piece__text) {
+  font-size: inherit;
+  font-family: inherit;
+  line-height: inherit;
+  color: inherit;
+}
+/* Reset only the wrappers here. :is() takes the highest specificity of
+   its alternatives, so including p in a shared margin reset masked the
+   paragraph spacing preference. Paid/Layer paragraphs carry a class. */
+.reader-standalone .reader-page .chapter-content :is(.reader-piece, .reader-piece__text):not(p) {
+  margin: 0;
+}
+.reader-standalone .reader-page .chapter-content p,
+.reader-standalone .reader-page .chapter-content p.reader-piece__text {
+  margin: 0;
+  margin-block-end: var(--reader-paragraph-gap, 1em);
+}
+.reader-standalone .chapter-content :is(pre, table) {
+  max-width: 100%;
+  overflow: auto;
+}
+.reader-standalone .chapter-content img { max-width: 100%; }
+.reader-standalone .reader-page :is(.reader-resume, [data-paid-status], [data-layer-status]):empty,
+.reader-standalone .reader-page [hidden] { display: none; }
+.reader-standalone .reader-page .reader-resume {
+  margin: 4px 0 0;
+  color: var(--text-muted);
+  font-size: 14px;
+  background: transparent;
+  padding: 0;
+}
+.reader-standalone .reader-resume a { color: var(--primary-color); }
+.reader-standalone .reader-page :is(.reader-issues, .reader-page__thanks, .reader-comment-compose) {
+  border: none;
+  background: transparent;
+  box-shadow: none;
+  padding: 0;
+  margin: 0;
+}
+.reader-standalone .reader-page :is(.reader-issues, .reader-comment-compose) > summary,
+.reader-standalone .reader-page__thanks a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--primary-color);
+  cursor: pointer;
+  font-weight: 650;
+}
+.reader-standalone .reader-page .reader-piece__form { margin: 0; }
+/* The old private reader exposed bare browser controls and framed each
+   paragraph. Keep the error reporter identical in free and purchased
+   readers, including the expanded state on a narrow phone. */
+.reader-standalone .reader-page .reader-issues > form {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  margin: 8px 0 16px;
+}
+.reader-standalone .reader-page .reader-issues > p {
+  margin: 8px 0;
+  color: var(--text-muted);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.reader-standalone .reader-page .reader-issues form label {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  color: var(--text-main);
+  font-size: 14px;
+  font-weight: 650;
+}
+.reader-standalone .reader-page .reader-issues form :is(textarea, select) {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  color: var(--text-main);
+  background: var(--bg-secondary);
+  font: inherit;
+  font-size: 16px;
+  font-weight: 400;
+  line-height: 1.45;
+}
+.reader-standalone .reader-page .reader-issues form textarea {
+  min-height: 84px;
+  resize: vertical;
+}
+.reader-standalone .reader-page .reader-issues form textarea[readonly] {
+  min-height: 64px;
+}
+.reader-standalone .reader-page .reader-issues form button[type=submit] {
+  box-sizing: border-box;
+  min-height: 44px;
+  max-width: 100%;
+  justify-self: start;
+  padding: 10px 16px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  color: #fff;
+  background: var(--primary-color);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 650;
+}
+.reader-standalone .reader-page .reader-issues form button[disabled] {
+  opacity: .5;
+  cursor: not-allowed;
+}
+.reader-standalone .reader-page .reader-issues :is(summary, textarea, select, button):focus-visible {
+  outline: 2px solid var(--primary-color);
+  outline-offset: 2px;
+}
+.reader-standalone .reader-page .reader-complete {
+  margin: 16px 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  font-size: 14px;
+}
+.reader-standalone .reader-finish {
+  min-height: 44px;
+  max-width: 100%;
+  border: none;
+  padding: 0;
+  background: transparent;
+  color: var(--primary-color);
+  font: 650 14px/1.35 system-ui, sans-serif;
+  cursor: pointer;
+}
+.reader-complete:has(> form[hidden]), .reader-paid__completion:has(> span:only-child:empty),
+.reader-resume:has(> noscript:only-child) { margin: 0; }
+.reader-standalone :is([data-free-progress-notice], [data-paid-resume], [data-layer-status]):not(:empty) {
+  position: fixed;
+  inset: auto 16px max(16px, env(safe-area-inset-bottom)) auto;
+  z-index: 19;
+  max-width: min(390px, calc(100% - 32px));
+  padding: 8px 12px;
+  font: 14px/1.4 system-ui, sans-serif;
+  background: var(--bg-surface);
+  color: var(--text-main);
+  border-radius: var(--radius-sm);
+  pointer-events: none;
+}
+@media (max-width: 640px) {
+  .reader-standalone .reader-page .reader-issues form button[type=submit] {
+    width: 100%;
+    justify-self: stretch;
+  }
+  .reader-standalone .reader-page .reader-topbar {
+    gap: 4px;
+    padding-inline: max(8px, env(safe-area-inset-left)) max(8px, env(safe-area-inset-right));
+  }
+  .reader-standalone .reader-page .reader-topbar__back-label { display: none; }
+  .reader-standalone .reader-page .reader-topbar__actions { gap: 4px; }
+}
+
+/* One modal lives outside the chapter so keyboard focus is isolated. */
+.reader-standalone .reader-free-settings__panel {
+  width: min(360px, 100%);
+  max-width: calc(100% - max(12px, env(safe-area-inset-left)) - max(12px, env(safe-area-inset-right)));
+  max-height: calc(100dvh - max(12px, env(safe-area-inset-top)) - max(12px, env(safe-area-inset-bottom)));
+}
+.reader-standalone .reader-free-settings__head { flex-wrap: wrap; }
+.reader-standalone .reader-free-settings__panel input { min-width: 0; }
+@media (max-width: 640px) {
+  .reader-standalone .reader-free-settings__panel {
+    inset: auto max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) auto;
+    border-radius: var(--radius-md);
+  }
+}
+
+.reader-standalone .reader-actions {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 0 8px;
+  margin-block: 16px;
+}
+.reader-standalone .reader-actions:not(:has(> *)) { display: none; }
+.reader-standalone .reader-actions > * {
+  min-width: 0;
+  max-width: 100%;
+}
+.reader-standalone .reader-actions > .reader-issues { grid-column: 2; grid-row: 1; }
+.reader-standalone .reader-actions > .reader-issues[open] { grid-column: 1 / -1; }
+.reader-standalone .reader-actions > .reader-page__thanks {
+  grid-area: 1 / 1;
+  z-index: 1;
+  max-width: min(31vw, 220px);
+}
+.reader-standalone .reader-actions .reader-issues > summary,
+.reader-standalone .reader-actions .reader-issues > p:only-child,
+.reader-standalone .reader-comment-compose > summary {
+  display: flex;
+  justify-content: flex-end;
+  width: fit-content;
+  margin: 0 0 0 auto;
+}
+.reader-standalone .reader-actions :is(a, button, summary),
+.reader-standalone .reader-chapter-comments :is(summary, .reader-chapter-comments__login a) {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font: 650 14px/1.35 system-ui, sans-serif;
+  text-decoration: none;
+  color: var(--primary-color);
+}
+.reader-standalone .reader-actions [role=status] { font-size: 13px; }
+.reader-standalone .reader-actions :is(a, button, summary):hover { text-decoration: underline; }
+.reader-standalone .reader-page .reader-actions :is(.reader-issues, .reader-page__thanks) {
+  margin: 0;
+  text-align: start;
+}
+.reader-standalone .reader-page__thanks button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--primary-color);
+  cursor: pointer;
+}
+.reader-standalone .reader-page__thanks button:disabled { opacity: .6; }
+
+.chapter-navigation[data-reader-nav] {
+  display: grid;
+  width: 100%;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin: 20px 0;
+}
+.chapter-navigation[data-reader-nav] > * {
+  grid-row: 1;
+  box-sizing: border-box;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  gap: .35em;
+  color: var(--primary-color);
+  text-decoration: none;
+  font: 650 clamp(13px, 3.6vw, 16px)/1.25 system-ui, sans-serif;
+  white-space: nowrap;
+}
+.chapter-navigation :is([rel=prev], [data-paid-nav-prev]) { grid-column: 1; }
+.chapter-navigation :is([rel=next], [data-paid-nav-next]) { grid-column: 2; justify-content: end; }
+.chapter-navigation [rel=prev]::before { content: "←"; }
+.chapter-navigation [rel=next]::after { content: "→"; }
+.chapter-navigation[data-reader-nav=top] { margin: 0 0 12px; }
+.chapter-navigation[data-reader-nav=top] > * { font-size: 13px; }
+.chapter-navigation[data-reader-nav=bottom] > * {
+  justify-content: center;
+  min-height: 48px;
+  border: 1px solid var(--border-color);
+  background: var(--bg-surface);
+  border-radius: var(--radius-sm);
+}
+.chapter-navigation[data-reader-nav] > [aria-disabled] { color: var(--text-muted); }
+.chapter-navigation[data-reader-nav] a:hover { background: var(--bg-secondary); }
+.reader-standalone :is(.reader-issues, .reader-chapter-comments) { scroll-margin-top: 85px; }
+.reader-standalone .reader-comment-compose textarea {
+  box-sizing: border-box;
+  max-width: 100%;
+  min-width: 0;
+}
+
+/* Never reserve line height or displace text for a manual bookmark. */
+.reader-standalone [data-reader-bookmark] select {
+  max-width: 100%;
+  min-height: 44px;
+}
+.reader-standalone [data-reader-bookmark][data-block-index]:not([hidden]) {
+  position: fixed;
+  inset: auto auto max(18px, env(safe-area-inset-bottom)) 50%;
+  transform: translateX(-50%);
+  z-index: 20;
+  width: max-content;
+  max-width: calc(100vw - 32px);
+  margin: 0;
+}
+.reader-standalone .reader-private .reader-save-button {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  min-height: 44px;
+  max-width: 100%;
+  margin: 0;
+  padding: 10px 18px;
+  font: 700 14px/1.35 system-ui, sans-serif;
+  text-decoration: none;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  color: var(--text-main);
+  cursor: pointer;
+}
+.reader-standalone .reader-private .reader-save-button[hidden] { display: none; }
+
+/* Desktop reading composition. Keep the existing single set of controls
+   and the mobile sticky bar. The side rail appears only when the widest
+   user-selected text column (980px) has sufficient lateral clearance. */
+.reader-standalone .reader-end-actions { display: contents; }
+
+@media (min-width: 1024px) {
+  .reader-standalone .reader-page .reader-topbar {
+    position: relative;
+    inset-block-start: auto;
+    width: calc(100% - 32px);
+    max-width: var(--paid-reader-width, var(--free-reader-width, 860px));
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "back actions" "book actions";
+    align-items: center;
+    gap: 8px 16px;
+    min-height: 0;
+    margin: 0 auto 12px;
+    padding: clamp(24px, 3vw, 48px) 0 0;
+    border: 0;
+    background: transparent;
+  }
+  .reader-standalone .reader-page .reader-topbar__back {
+    grid-area: back;
+    justify-self: start;
+    padding-inline: 0;
+    color: var(--primary-color);
+  }
+  .reader-standalone .reader-page .reader-topbar__title {
+    grid-area: book;
+    align-self: end;
+    text-align: start;
+  }
+  .reader-standalone .reader-page .reader-topbar__book {
+    color: var(--text-muted);
+    font-size: 15px;
+    font-weight: 650;
+    line-height: 1.45;
+    letter-spacing: .025em;
+    white-space: normal;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow-wrap: anywhere;
+  }
+  .reader-standalone .reader-page .reader-topbar__actions { grid-area: actions; }
+  .reader-standalone .reader-page .reader-page__header {
+    margin-bottom: 24px;
+    text-align: start;
+  }
+  .reader-standalone .reader-page .reader-page__title {
+    font-size: clamp(32px, 3vw, 40px);
+    line-height: 1.22;
+    text-align: start;
+    text-wrap: pretty;
+  }
+  .reader-standalone .reader-page .chapter-content {
+    font-size: var(--paid-font-size, calc(22px * var(--free-font-scale, 1)));
+  }
+  .reader-standalone .reader-page .reader-page__subtitle {
+    margin-inline: 0;
+  }
+  .reader-standalone .reader-page .chapter-navigation[data-reader-nav=top] {
+    margin-bottom: 26px;
+  }
+
+  /* Keep the completion form in its original DOM/tab order, with all
+     available actions sharing a row. An expanded report gets its own row. */
+  .reader-standalone .reader-page .reader-end-actions {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    align-items: start;
+    gap: 8px 16px;
+    margin: 0 0 20px;
+    padding-top: 10px;
+    border-top: 1px solid var(--border-color);
+  }
+  .reader-standalone .reader-end-actions > .reader-actions { display: contents; }
+  .reader-standalone .reader-page .reader-end-actions > .reader-complete {
+    grid-area: 1 / 1;
+    margin: 0;
+  }
+  .reader-standalone .reader-end-actions > .reader-complete:has(> form[hidden]) { display: none; }
+  .reader-standalone .reader-end-actions .reader-actions > .reader-page__thanks {
+    grid-area: 1 / 1;
+    justify-self: start;
+    max-width: 100%;
+    z-index: auto;
+  }
+  .reader-standalone .reader-end-actions > .reader-complete:not(:has(> form[hidden]))
+    + .reader-actions > .reader-page__thanks {
+    grid-column: 2;
+    justify-self: center;
+  }
+  .reader-standalone .reader-end-actions .reader-actions > .reader-issues {
+    grid-area: 1 / 3;
+  }
+  .reader-standalone .reader-end-actions .reader-actions > .reader-issues[open] {
+    grid-area: 2 / 1 / 3 / -1;
+  }
+  .reader-standalone .reader-page .reader-width > .reader-actions {
+    padding-top: 10px;
+    border-top: 1px solid var(--border-color);
+  }
+  .reader-standalone .reader-page .reader-width > .reader-actions > .reader-issues[open] {
+    grid-row: 2;
+  }
+
+  /* Paid reports and completion controls are installed only after the
+     existing verified delivery. Arrange those siblings without changing
+     their creation, handlers, access or edition-specific logic. */
+  .reader-standalone [data-paid-chapter-reader] > .reader-width:has(> [data-paid-issues]):has(> [data-paid-completion] > .reader-finish) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 16px;
+  }
+  .reader-standalone [data-paid-chapter-reader] > .reader-width:has(> [data-paid-issues]):has(> [data-paid-completion] > .reader-finish) > * {
+    grid-column: 1 / -1;
+    min-width: 0;
+  }
+  .reader-standalone [data-paid-chapter-reader] > .reader-width:has(> [data-paid-completion] > .reader-finish) > [data-paid-issues]:not([open]) {
+    grid-column: 1;
+    margin: 0;
+  }
+  .reader-standalone [data-paid-chapter-reader] > .reader-width:has(> [data-paid-issues]) > [data-paid-completion]:has(> .reader-finish) {
+    grid-column: 2;
+    margin: 0;
+    text-align: end;
+  }
+}
+
+@media (min-width: 1280px) and (min-height: 360px) {
+  .reader-standalone .reader-page .reader-topbar {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "back" "book";
+  }
+  .reader-standalone .reader-page .reader-topbar__actions {
+    position: fixed;
+    /* Do not transform/filter the rail: its TOC descendants must remain
+       viewport-fixed, not relative to the rail. */
+    inset: max(16px, calc(50% - 78px)) max(20px, env(safe-area-inset-right)) auto auto;
+    grid-area: auto;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    box-sizing: border-box;
+    width: 58px;
+    padding: 6px;
+    border: 1px solid var(--border-color);
+    border-radius: 16px;
+    background: var(--bg-surface);
+  }
+  .reader-standalone .reader-page .reader-topbar__actions > :is(button, a),
+  .reader-standalone .reader-page .reader-topbar__actions > .reader-topbar__toc > summary {
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    padding: 0;
+  }
+  .reader-standalone .reader-page .reader-topbar__actions > :is(.reader-topbar__toc, a) {
+    min-width: 0;
+  }
+  .reader-standalone .reader-page .reader-topbar__actions > .reader-topbar__toc > summary,
+  .reader-standalone .reader-page .reader-topbar__actions > a {
+    font-size: 0;
+  }
+  .reader-standalone .reader-page .reader-topbar__actions > .reader-topbar__toc > summary::before,
+  .reader-standalone .reader-page .reader-topbar__actions > a::before {
+    content: "≡";
+    font-size: 22px;
+  }
+}

@@ -63,8 +63,8 @@ impl PgAccounts {
         .transpose()
     }
 
-    pub(super) async fn prune_registration_mail_sources(&self) -> Result<(), sqlx::Error> {
-        sqlx::query(
+    pub(super) async fn prune_registration_mail_sources(&self) -> Result<u64, sqlx::Error> {
+        let result = sqlx::query(
             "WITH batch AS (SELECT user_id FROM account_registration_mail_sources \
              WHERE created_at<=clock_timestamp()-interval '7 days' \
              ORDER BY created_at,user_id LIMIT 1000 FOR UPDATE SKIP LOCKED) \
@@ -73,6 +73,6 @@ impl PgAccounts {
         )
         .execute(self.pool())
         .await?;
-        Ok(())
+        Ok(result.rows_affected())
     }
 }

@@ -1,0 +1,13 @@
+# TOR_MANAGED_BACKUP_V1
+[Unit]
+Description=TOR managed daily differential and weekly full backup checks
+
+[Timer]
+OnActiveSec=15min
+OnCalendar=hourly
+Persistent=true
+RandomizedDelaySec=5min
+Unit=tor-managed-pitr.service
+
+[Install]
+WantedBy=timers.target

@@ -104,7 +104,7 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn("TOR_RELEASE_PROTOCOL=v2", WORKFLOW)
         self.assertIn("github.ref == 'refs/heads/main'", WORKFLOW)
         self.assertIn("environment: tor-staging", WORKFLOW)
-        for before, after in (("check_one_click_release_ci.py", "Собрать сайт"),
+        for before, after in (("check_one_click_release_ci.py", "Проверить исходники и получить артефакт проверенного CI"),
                               ("python3 tests/edge/managed_edge_smoke.py", "Собрать и подписать весь комплект v2"),
                               ("Повторно проверить CI и принадлежность выпуска main", "Проверить автономный импорт"),
                               ("Проверить автономный импорт", "Сохранить полный автономный выпуск v2")):
@@ -123,7 +123,18 @@ class WorkflowTests(unittest.TestCase):
         self.assertNotIn("secrets.TOR_DEPLOY_", job_env)
         for block in WORKFLOW.split("      - name: ")[1:]:
             if "secrets.TOR_DEPLOY_SSH_KEY" in block:
-                self.assertIn("trap 'rm -f", block)
+                if block.startswith('"Проверить наличие секретов выпуска"\n'):
+                    # Presence-only booleans: never inject key bytes into this step.
+                    refs = [line.strip() for line in block.splitlines() if "secrets." in line]
+                    self.assertEqual(refs, [
+                        "HAS_RELEASE_SSH_KEY: ${{ secrets.TOR_DEPLOY_SSH_KEY != '' }}",
+                        "HAS_RELEASE_KNOWN_HOSTS: ${{ secrets.TOR_DEPLOY_KNOWN_HOSTS != '' }}",
+                    ])
+                    for forbidden in ("$TOR_DEPLOY_SSH_KEY", "$TOR_DEPLOY_KNOWN_HOSTS",
+                                      "tor_id_ed25519", "tor_known_hosts"):
+                        self.assertNotIn(forbidden, block)
+                else:
+                    self.assertIn("trap 'rm -f", block)
             if "cargo build" in block or "unshare --net" in block:
                 self.assertNotIn("TOR_DEPLOY_SSH_KEY", block)
 

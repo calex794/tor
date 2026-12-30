@@ -40,6 +40,23 @@ impl Fixture {
             label,
         }
     }
+    // Only the isolated fixture owner creates experimental relations.
+    // The application role keeps its ordinary DML-only permissions.
+    pub async fn flow_next_owner(&self) -> sqlx::PgConnection {
+        use sqlx::Connection;
+        assert!(self.actor > 0);
+        let url = current_analytics::url("MIGRATOR_URL", "tor_migrator");
+        let mut conn = sqlx::PgConnection::connect(&url).await.unwrap();
+        let identity: (String, String) =
+            sqlx::query_as("SELECT current_database()::text,current_user::text")
+                .fetch_one(&mut conn)
+                .await
+                .unwrap();
+        assert_eq!(identity.0, "tor_ci");
+        assert_eq!(identity.1, "tor_migrator");
+        conn
+    }
+
     pub fn card(&self, n: usize) -> CardObservation {
         CardObservation {
             book_id: self.books[n],

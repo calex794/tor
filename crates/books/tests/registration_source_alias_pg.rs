@@ -1,5 +1,5 @@
 //! S019: no duplicate book under a different name or provider URL.
-use sqlx::{PgPool, Row};
+use sqlx::PgPool;
 use tor_books::{
     repositories::postgres::PgAuthoring,
     services::{
@@ -19,8 +19,8 @@ async fn fixture() -> (PgPool, i64, u128) {
         .unwrap()
         .as_nanos();
     let user: i64 = sqlx::query_scalar(
-        "INSERT INTO users(email_normalized, display_name, password_hash)
-         VALUES($1, 'S019 alias author', '$argon2id$test') RETURNING id",
+        "INSERT INTO users(email_normalized, display_name, password_hash,can_create_books)
+         VALUES($1, 'S019 alias author', '$argon2id$test',true) RETURNING id",
     )
     .bind(format!("s019-alias-{nonce}@example.test"))
     .fetch_one(&pool)
@@ -192,16 +192,11 @@ async fn s019_arbitrary_source_url_aliases_block_different_titles() {
         },
     )
     .unwrap();
-    let english_id = repo.create_owned_book(owner, &in_english).await.unwrap();
-    let english_row = sqlx::query("SELECT visibility, source_identity FROM books WHERE id=$1")
-        .bind(english_id)
-        .fetch_one(&pool)
-        .await
-        .unwrap();
-    assert_eq!(english_row.get::<String, _>("visibility"), "draft");
-    assert!(english_row
-        .get::<String, _>("source_identity")
-        .starts_with("url:"));
+    assert_eq!(
+        repo.create_owned_book(owner, &in_english).await,
+        Err(AuthorError::Conflict),
+        "legacy URL claims also block a different translation language"
+    );
     let key3 = "e".repeat(43);
     let another_url = format!("http://www.qidian.com/book/{number}/");
     let duplicate = new_book(
@@ -211,10 +206,25 @@ async fn s019_arbitrary_source_url_aliases_block_different_titles() {
         &key3,
     )
     .unwrap();
+    // Native registration supplies the source URL as well as its hash.
+    // The historical row has an opaque identity, so the URL is essential.
+    let duplicate = with_registration_metadata(
+        duplicate,
+        RegistrationFields {
+            source_url: &another_url,
+            original_title: "",
+            original_language: "zh",
+            release_year: "",
+            project_status: "",
+            catalog_section: "",
+            alt_titles: ["", "", ""],
+        },
+    )
+    .unwrap();
     assert_eq!(
         repo.create_owned_book(owner, &duplicate).await,
         Err(AuthorError::Conflict),
-        "new versions are also protected by the existing unique source identity"
+        "historical normalized URL remains protected across languages"
     );
     pool.close().await;
 }

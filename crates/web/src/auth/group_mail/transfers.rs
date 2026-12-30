@@ -55,17 +55,18 @@ async fn inbox(State(state): State<AuthState>, headers: HeaderMap) -> Response {
         Err(error) => return deny(super::super::mail::status(error)),
     };
     let (csrf_token, cookies) = state.cookies.csrf_for_page(&headers);
-    let csrf_token = escape_html(&csrf_token);
+    let raw_csrf = csrf_token;
+    let csrf_token = escape_html(&raw_csrf);
     let mut body = String::from(
-        r#"<header class="ui-page-header"><h1>Передача управления группами</h1><a href="/mail/groups">К группам</a></header><p>Роль владельца меняется только после вашего принятия. Предложение действует семь дней. Получив управление, вы сможете передать его дальше, но не сможете выйти из группы до передачи или её разрешённого удаления.</p><h2>Предложения вам</h2>"#,
+        r#"<header class="ui-page-header ui-page-header--stackable"><div class="ui-page-header__content"><h1 class="ui-page-header__title">Передача управления группами</h1><p class="ui-page-header__text">Роль владельца меняется только после вашего принятия. Предложение действует семь дней. Получив управление, вы сможете передать его дальше, но не сможете выйти из группы до передачи или её разрешённого удаления.</p></div><div class="ui-page-header__actions"><a class="ui-button ui-button--ghost" href="/mail/groups">К группам</a></div></header><section class="book-section-card group-transfer-section"><h2>Предложения вам</h2>"#,
     );
     if incoming.is_empty() {
-        body.push_str("<p>Нет ожидающих предложений.</p>");
+        body.push_str("<p class=\"ui-empty-state\">Нет ожидающих предложений.</p>");
     }
     for offer in &incoming {
         write!(
             body,
-            r#"<article class="me-now-card"><h3>{}</h3><p>От: {}</p><p><a href="/mail/groups/{}">Посмотреть группу</a></p><form method="post" action="/mail/group-transfers/{}/accept"><input type="hidden" name="csrf_token" value="{}"><button type="submit">Принять управление</button></form><form method="post" action="/mail/group-transfers/{}/decline"><input type="hidden" name="csrf_token" value="{}"><button type="submit">Отказаться</button></form></article>"#,
+            r#"<article class="me-now-card"><h3>{}</h3><p>От: {}</p><p><a href="/mail/groups/{}">Посмотреть группу</a></p><form method="post" action="/mail/group-transfers/{}/accept"><input type="hidden" name="csrf_token" value="{}"><button class="ui-button ui-button--primary" type="submit">Принять управление</button></form><form method="post" action="/mail/group-transfers/{}/decline"><input type="hidden" name="csrf_token" value="{}"><button class="ui-button ui-button--ghost" type="submit">Отказаться</button></form></article>"#,
             escape_html(&offer.title),
             escape_html(&offer.other_name),
             offer.group_id,
@@ -76,14 +77,16 @@ async fn inbox(State(state): State<AuthState>, headers: HeaderMap) -> Response {
         )
         .expect("incoming creator offer");
     }
-    body.push_str("<h2>Ваши предложения</h2>");
+    body.push_str(
+        r#"</section><section class="book-section-card group-transfer-section"><h2>Ваши предложения</h2>"#,
+    );
     if outgoing.is_empty() {
-        body.push_str("<p>Нет ожидающих ответов.</p>");
+        body.push_str("<p class=\"ui-empty-state\">Нет ожидающих ответов.</p>");
     }
     for offer in &outgoing {
         write!(
             body,
-            r#"<article class="me-now-card"><h3>{}</h3><p>Предложено: {}</p><form method="post" action="/mail/groups/{}/transfer/{}/revoke"><input type="hidden" name="csrf_token" value="{}"><button type="submit">Отозвать предложение</button></form></article>"#,
+            r#"<article class="me-now-card"><h3>{}</h3><p>Предложено: {}</p><form method="post" action="/mail/groups/{}/transfer/{}/revoke"><input type="hidden" name="csrf_token" value="{}"><button class="ui-button ui-button--ghost" type="submit">Отозвать предложение</button></form></article>"#,
             escape_html(&offer.title),
             escape_html(&offer.other_name),
             offer.group_id,
@@ -92,7 +95,8 @@ async fn inbox(State(state): State<AuthState>, headers: HeaderMap) -> Response {
         )
         .expect("outgoing creator offer");
     }
-    let mut response = private_response(shell(&body), &cookies);
+    body.push_str("</section>");
+    let mut response = private_response(shell("/mail/group-transfers", &raw_csrf, &body), &cookies);
     secure(&mut response, false);
     response
 }

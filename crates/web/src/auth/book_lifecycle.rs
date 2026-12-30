@@ -1,5 +1,5 @@
 //! S020: active book members edit non-deletion lifecycle metadata only.
-use super::{deny, session_user, AuthState};
+use super::{book_titles::settings_header, deny, session_user, AuthState};
 use crate::{auth_cookies::private_response, pages};
 use axum::{
     extract::{Form, Path, State},
@@ -57,25 +57,31 @@ fn render(id: i64, book: &ManagedBookLifecycle, csrf: &str) -> Html<String> {
               <input type="hidden" name="csrf_token" value="{}">
               <input type="hidden" name="expected_revision" value="{}">
               <label for="lifecycle-status">Жизненный цикл</label>
-              <select id="lifecycle-status" name="lifecycle_status">{choices}</select>
-              <button class="button" type="submit">Сохранить</button>
+              <select class="ui-select" id="lifecycle-status" name="lifecycle_status">{choices}</select>
+              <button class="ui-button" type="submit">Сохранить</button>
               </form>"#,
             pages::escape_html(csrf),
             book.revision,
         )
     };
+    let header = settings_header(id, "Жизненный цикл книги", &book.title);
     let content = format!(
-        r#"<section class="section auth-section"><div class="container">
-        <div class="auth-card author-card">
-        <h1>Жизненный цикл книги «{}»</h1>
+        r#"{header}<div class="author-editor__panel">
         <p>Статус произведения не публикует и не скрывает книгу,
         не меняет возрастной уровень, главы, покупки или редакционный статус.</p>
         {editor}
-        <p><a href="/me/books/{id}/settings">Все настройки книги</a></p>
-        </div></div></section>"#,
-        pages::escape_html(&book.title),
+        </div>"#,
     );
-    pages::layout("Жизненный цикл книги", "Настройки произведения.", &content)
+    pages::private_account_layout(
+        "Жизненный цикл книги",
+        "Настройки произведения.",
+        &pages::account_workspace(
+            &format!("/me/books/{id}/settings/lifecycle"),
+            csrf,
+            "author-workspace author-editor book-property-editor",
+            &content,
+        ),
+    )
 }
 
 pub(super) async fn edit(
@@ -147,6 +153,7 @@ mod tests {
         assert!(!rendered.contains("<script>alert(1)</script>"));
         assert!(rendered.contains("value=\"on_hiatus\" selected"));
         assert!(rendered.contains("name=\"expected_revision\" value=\"4\""));
+        assert!(rendered.contains("name=\"csrf_token\" value=\"csrf\""));
         assert!(!rendered.contains("name=\"visibility\""));
         assert!(!rendered.contains("name=\"access_level\""));
         assert!(!rendered.contains("value=\"pending_deletion\""));
@@ -156,6 +163,14 @@ mod tests {
             ..book
         };
         let protected = render(42, &pending, "csrf").0;
-        assert!(!protected.contains("method=\"post\""));
+        // No mutation form belongs in the read-only editor or its sidebar.
+        // The verified-session header is rendered independently in live HTTP.
+        assert_eq!(protected.matches("method=\"post\"").count(), 0);
+        assert!(!protected.contains("action=\"/logout\""));
+        let (_, editor) = protected
+            .split_once("<div class=\"account-main\">")
+            .unwrap();
+        assert!(!editor.contains("method=\"post\""));
+        assert!(!editor.contains("action=\"/me/books/42/settings/lifecycle\""));
     }
 }

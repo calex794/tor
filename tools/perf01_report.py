@@ -30,7 +30,8 @@ def finite(value, *, whole=False, ratio=False):
         return None
     if whole:
         return int(value) if value.is_integer() else None
-    return round(value, 3)
+    # Apply k6's strict thresholds before rounding for display.
+    return value
 
 
 def metric(data, name, field, **options):
@@ -68,10 +69,20 @@ def load_summary(path):
             }
     if len(routes) > 32:
         raise EvidenceError("too many route labels")
+    limited = metric(data, "tor_http_429", "count", whole=True)
+    failed = metric(data, "tor_http_5xx", "count", whole=True)
+    seconds = metric(data, "tor_stage_seconds", "value", whole=True)
+    # Older summaries have none of the three diagnostic metrics.
+    if {"tor_http_429", "tor_http_5xx", "tor_stage_seconds"}.intersection(data["metrics"]):
+        if limited is None or failed is None or seconds not in (10, 15, 30, 60):
+            raise EvidenceError("invalid or partial HTTP counters")
     return {
+        "stage_seconds": seconds,
         "requests": metric(data, "http_reqs", "count", whole=True),
         "actual_rps": metric(data, "http_reqs", "rate"),
         "http_error_rate": metric(data, "http_req_failed", "rate", ratio=True),
+        "http_429": limited,
+        "http_5xx": failed,
         "dropped_iterations": metric(data, "dropped_iterations", "count", whole=True),
         "p50_ms": metric(data, "http_req_duration", "med"),
         "p95_ms": metric(data, "http_req_duration", "p(95)"),
@@ -122,14 +133,27 @@ def stage(root, entry):
         output.update(load_summary(path))
         keys = ("requests", "actual_rps", "http_error_rate", "dropped_iterations",
                 "p50_ms", "p95_ms", "p99_ms")
-        complete = all(output[k] is not None for k in keys)
+        complete = (all(output[k] is not None for k in keys)
+                    and output["requests"] > 0 and output["actual_rps"] > 0)
+        if complete and output["http_429"] is not None:
+            complete = output["http_429"] + output["http_5xx"] <= output["requests"]
     except EvidenceError:
         complete = False
-        output.update({k: None for k in ("requests", "actual_rps", "http_error_rate",
+        output.update({k: None for k in ("stage_seconds", "requests", "actual_rps",
+                                         "http_error_rate", "http_429", "http_5xx",
                                          "dropped_iterations", "p50_ms", "p95_ms", "p99_ms")})
         output["route_latency"] = {}
-    output["evidence"] = ("INCOMPLETE" if not complete else
-                          "PASS" if output["k6_exit"] == "PASS" else "FAIL")
+    # A successful TSV entry alone cannot establish that the offered load
+    # was sustained. Preserve the original outcome for comparison.
+    if not complete:
+        output["evidence"] = "INCOMPLETE"
+    elif (output["k6_exit"] != "PASS" or output["dropped_iterations"] != 0
+          or (output["http_429"] is not None
+              and (output["http_429"] + output["http_5xx"]) * 100 >= output["requests"])
+          or output["http_error_rate"] >= 0.01 or output["p95_ms"] >= 500):
+        output["evidence"] = "FAIL"
+    else:
+        output["evidence"] = "PASS"
     output["sqlx_queries_per_request"] = None
     output["sqlx_time_per_request_ms"] = None
     return output
@@ -191,22 +215,31 @@ def build(root, sha, run_id=None):
 
 def markdown(report):
     def val(x):
+        if isinstance(x, float):
+            return f"{x:.6g}"
         return "—" if x is None else str(x)
     lines = [
         "## PERF-01 — existing isolated k6 evidence",
         "Source SHA: " + report["source_sha"] + "; state: " + report["report_state"],
         "",
-        "| Group | Profile | Target RPS | Actual RPS | p50/p95/p99 ms | Error rate | Dropped | Evidence |",
-        "|---|---|---:|---:|---|---:|---:|---|",
+        "| Group | Profile | Seconds | Target RPS | Actual RPS | p50/p95/p99 ms | Error rate | 429 | 5xx | Dropped | Evidence |",
+        "|---|---|---:|---:|---:|---|---:|---:|---:|---:|---|",
     ]
     for row in report["stages"]:
         latency = "/".join(val(row[k]) for k in ("p50_ms", "p95_ms", "p99_ms"))
-        lines.append("| {} | {} | {} | {} | {} | {} | {} | {} |".format(
-            row["group"], row["profile"], row["target_rps"],
-            val(row["actual_rps"]), latency, val(row["http_error_rate"]),
-            val(row["dropped_iterations"]), row["evidence"]))
+        fields = (row["group"], row["profile"], row["stage_seconds"], row["target_rps"],
+                  row["actual_rps"], latency, row["http_error_rate"], row["http_429"],
+                  row["http_5xx"], row["dropped_iterations"], row["evidence"])
+        lines.append("| " + " | ".join(map(val, fields)) + " |")
     if not report["stages"]:
-        lines.append("| — | — | — | — | — | — | — | INCOMPLETE |")
+        lines.append("| — " * 10 + "| INCOMPLETE |")
+    else:
+        lines += ["", "### Route p95 (ms)", "",
+                  "| Group | Profile | Target RPS | Route timings |", "|---|---|---:|---|"]
+        for row in report["stages"]:
+            routes = ", ".join(f"{route} {val(stats['p95_ms'])}"
+                               for route, stats in row["route_latency"].items())
+            lines.append(f"| {row['group']} | {row['profile']} | {row['target_rps']} | {routes or '—'} |")
     lines += [
         "",
         "SQLx queries/request, SQLx time/request and PostgreSQL CPU are **unmeasured** "

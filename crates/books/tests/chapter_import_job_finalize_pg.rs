@@ -54,8 +54,8 @@ async fn s023_b_finalizer_fences_lease_and_cancel_atomically() {
         .unwrap()
         .as_nanos();
     let actor: i64 = sqlx::query_scalar(
-        "INSERT INTO users(email_normalized,display_name,password_hash)
-         VALUES($1,'Importer','$argon2id$test') RETURNING id",
+        "INSERT INTO users(email_normalized,display_name,password_hash,can_create_books)
+         VALUES($1,'Importer','$argon2id$test',true) RETURNING id",
     )
     .bind(format!("s023-b-finalize-{nonce}@tor-ci.example"))
     .fetch_one(&pool)
@@ -169,3 +169,6 @@ async fn s023_b_finalizer_fences_lease_and_cancel_atomically() {
     }
     pool.close().await;
 }
+
+#[path = "chapter_import_job_finalize_pg/state_sequences.rs"]
+mod state_sequences;

@@ -45,9 +45,9 @@ async fn disable_abandoned_due_slots(pool: &PgPool) {
 
 async fn fixture(pool: &PgPool, suffix: &str) -> (PgAuthoring, i64, i64) {
     let user: i64 = sqlx::query_scalar(
-        "INSERT INTO users(email_normalized,display_name,password_hash)
-         VALUES($1,'Book slot owner','$argon2id$test')
-         ON CONFLICT(email_normalized) DO UPDATE SET display_name=EXCLUDED.display_name
+        "INSERT INTO users(email_normalized,display_name,password_hash,can_create_books)
+         VALUES($1,'Book slot owner','$argon2id$test',true)
+         ON CONFLICT(email_normalized) DO UPDATE SET display_name=EXCLUDED.display_name,can_create_books=true
          RETURNING id",
     )
     .bind(format!("s058-release-{suffix}@tor-ci.example"))

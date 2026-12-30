@@ -1,20 +1,31 @@
 # DEPLOY-05b — переход одной кнопки на v2
 
-Same manual main-only GitHub Actions workflow, existing protected
-environment and pinned-main exact-SHA CI gate. A root-owned readable marker
+The ordinary manual main-only **TOR — Обновить сайт** workflow has no
+inputs: it pins the main commit at dispatch and waits for that exact SHA to
+pass CI. **TOR — Обслуживание VPS** accepts an explicit reviewed main SHA and
+one preparation mode. Both call the same release engine from the caller
+commit, with the existing protected environment and exact-SHA CI gates.
+Neither an invalid maintenance mode nor a different caller can activate a release.
+Both manual callers explicitly forward only the two existing named release
+secrets. The protected job retains `environment: tor-staging`; environment
+secrets take precedence. No broad secret inheritance, new keys or VPS changes
+are required. The job checks presence before CI waiting or SSH, reporting only
+missing secret names. Offline export requires the signing key but not SSH known
+hosts. A root-owned readable marker
 /var/lib/tor-release/release-format with content 2 selects the signed
 v2 protocol. Missing marker selects legacy v1 during migration only;
 set environment/repository variable TOR_REQUIRE_RELEASE_V2=1 to fail
 closed if the marker is absent. Invalid marker/SSH output refuses release.
 
-New prepare_v2 input is false by default. True signs and transfers v2
+The maintenance mode `prepare-v2` signs and transfers v2
 to /opt/tor/incoming/v2/<sha>, but never invokes the sudo executor,
 performs migrations or checks a newly installed release. It is for
 one-time operator bootstrap. Both protocols use the exact reviewed production capability profile from
 tools/build_tor_production_web.sh, accepted by main PR #1261. Compiled S3
 capabilities do not authorize a provider, data migration or runtime flags.
-Existing stage_only remains available for the selected installed protocol.
-The explicit prepare_v2, export_v2 and stage_only inputs are mutually exclusive.
+The maintenance modes `stage` and `export-v2` prepare the installed protocol
+or export the signed v2 bundle. Exactly one maintenance mode is required.
+None of them invokes the activation executor.
 
 Both protocols use the shared forward-only Git ancestry and exact-SHA CI gates.
 V2 signs every file using the distinct namespace, verifies before
@@ -32,18 +43,25 @@ No VPS update is triggered by this PR.
 
 ## One-time operator procedure (after acceptance and merge)
 
-1. Run the existing button on main with prepare_v2=true. No activation.
+1. Run **TOR — Обслуживание VPS** on main with the reviewed release SHA and
+   mode `prepare-v2`. No activation.
 2. Root inspects the real vhost and independently approves its SHA-256.
-3. Root obtains the reviewed bootstrap script from the exact approved main
-   commit and runs it with APPROVED_MAIN_SHA, canonical VHOST and approved
-   VHOST_SHA256. It fetches only fixed helper files from that immutable SHA.
+3. Root obtains the reviewed bootstrap script from an explicitly approved
+   immutable helper commit in main history and runs it with APPROVED_HELPER_SHA,
+   canonical VHOST and approved VHOST_SHA256. The optional fourth argument
+   PREPARED_RELEASE_SHA selects an already staged signed release; otherwise
+   the helper SHA is also the release SHA. The helper must be the same commit
+   or a forward descendant of the bundle on main. The script fetches only
+   fixed helper files from the approved helper commit, never from the inbox.
 4. It holds the existing lock, verifies the signed staged bundle, validates
    the current Nginx configuration, installs private helpers, saves the old
    fixed executor, and replaces the sudo target with the fail-closed v2
    wrapper. It adopts Nginx without stopping Rust or touching PostgreSQL.
-5. Only after verified HTTPS edge acceptance and rechecking main is the
-   public root-owned marker written. A retry before publication must use
-   identical approved helper bytes; unknown partial adoption is refused.
+5. Only after verified HTTPS edge acceptance and rechecking forward ancestry
+   is the public root-owned marker written. An unrelated advance of main
+   does not invalidate a previously approved signed bundle. A retry before
+   publication must use identical approved helper bytes and release SHA;
+   unknown partial adoption is refused.
 6. Set TOR_REQUIRE_RELEASE_V2=1; subsequent ordinary button runs use v2.
 
 A crash before marker publication blocks normal sudo updates, not the
@@ -56,12 +74,29 @@ is required and its log is retained. A pending wrapper without marker blocks
 ordinary releases; a v2 marker without the matching wrapper also refuses.
 A v2 invocation must report the expected exact-SHA v2 success marker.
 
+For releases containing EDGE-01–05, the signed v2 Nginx http/proxy
+includes contain the route perimeter followed by FALLBACK. Both use the
+same managed release pointer and rollback. Do not add a second manual
+perimeter include. The initial adoption preserves TLS and the existing
+explicit site access log, and ensures exact loopback-only readiness and
+health routes. Alternate public locations or unsafe diagnostics refuse
+adoption. Rate limits remain in observation mode. The production v1-to-v2
+bootstrap and approved vhost hash are still required once.
+
 Ordinary updates in either protocol prove candidate ancestry on current main
 and from the active release using the shared #1292 release_ancestry module.
 V2 installs its own private root-owned copy of this module; the signed
 activation shell rechecks ancestry before migrations and before cutover.
-Manual clean activation, admission and bootstrap still require exact current
-main. Offline historical recovery verification has no live main dependency.
+Manual clean activation and admission still require exact current main.
+Legacy-to-v2 bootstrap uses the same forward ancestry proof as ordinary
+updates: the selected bundle must be on main and not behind the healthy
+active Rust release; an independently approved helper must also be on main
+and not behind the bundle. This is checked under the release lock before
+staging, before replacing the v1 wrapper, and before publishing the marker.
+The signature, exact bundle SHA, vhost hash and live readiness checks remain
+mandatory. An unavailable or invalid ancestry proof refuses bootstrap with
+a fixed operator-facing reason. Offline historical recovery verification has
+no live main dependency.
 
 ## Healthy baseline requirement (DEPLOY-08c)
 

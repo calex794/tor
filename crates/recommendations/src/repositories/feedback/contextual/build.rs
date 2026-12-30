@@ -5,6 +5,15 @@ use sha2::{Digest, Sha256};
 
 impl PgRecommendations {
     pub async fn advance_contextual_generation(&self) -> Result<bool, FeedbackError> {
+        self.maintenance()
+            .advance_contextual_generation()
+            .await
+            .map_err(Into::into)
+    }
+}
+
+impl Maintenance<'_> {
+    pub async fn advance_contextual_generation(&self) -> Result<bool, MaintenanceError> {
         let mut tx = self.pool.begin().await?;
         sqlx::query("SET LOCAL statement_timeout='750ms'")
             .execute(&mut *tx)
@@ -27,7 +36,7 @@ impl PgRecommendations {
             super::super::sources::book_sources(&mut tx, &id, *book).await?;
         }
         let last = books.last().copied().unwrap_or(cursor);
-        if books.len() < usize::try_from(BUILD_PAGE).map_err(|_| FeedbackError::Invalid)? {
+        if books.len() < usize::try_from(BUILD_PAGE).map_err(|_| MaintenanceError::Invalid)? {
             let count: i64 = sqlx::query_scalar(
                 "SELECT count(*) FROM rec_candidate_edges WHERE generation_id=$1::uuid",
             )

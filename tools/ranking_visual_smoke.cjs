@@ -1,3 +1,4 @@
+const { manualVisualReviewEnabled } = require('./manual_visual_review.cjs');
 // F-05: actual Chromium + disposable PostgreSQL.
 // S008 browser acceptance: only actual C-owned chapter completion may make
 // a book eligible for ranking. Never seed private ranking tables from SQL.
@@ -24,6 +25,21 @@ function positive(value) {
   assert(rows.length === 1, 'non-numeric database ID');
   return rows[0];
 }
+async function openAchievements(page, viewport, completed) {
+  const panel = page.locator('details.me-home-achievements');
+  const summary = panel.locator('summary');
+  assert(await summary.getByText('Достижения', { exact: true }).isVisible(),
+    viewport + ': achievement disclosure missing');
+  assert(!await panel.evaluate(node => node.open),
+    viewport + ': achievement details must start collapsed');
+  const stats = await summary.locator('.me-home-achievements__stats').innerText();
+  const counts = stats.trim().match(/^(\d+)\/([1-9]\d*) · Прочитано глав: (\d+)$/);
+  assert(counts && Number(counts[1]) === completed && Number(counts[3]) === completed,
+    viewport + ': achievement summary does not match the first verified completion');
+  await summary.click();
+  assert(await panel.locator('.achievement-grid').isVisible(),
+    viewport + ': achievement details did not open');
+}
 async function screenshot(page, name) {
   const size = await page.evaluate(() => ({
     content: document.documentElement.scrollWidth,
@@ -32,7 +48,8 @@ async function screenshot(page, name) {
   }));
   assert(size.content <= size.viewport + 1 && size.body <= size.viewport + 1,
     name + ': mobile horizontal overflow ' + JSON.stringify(size));
-  await page.screenshot({ path: path.join(shots, 'ranking-' + name + '.png'), fullPage: true });
+  await require('./ui_shell_audit.cjs').measureRegisteredCapture(page, 'ranking-' + name + '.png');
+  if (manualVisualReviewEnabled()) await page.screenshot({ path: path.join(shots, 'ranking-' + name + '.png'), fullPage: true });
 }
 
 (async () => {
@@ -44,10 +61,15 @@ async function screenshot(page, name) {
       const email = 'f05.visual.' + viewport + '@example.test';
       await page.goto(base + '/register');
       await page.getByLabel('Электронная почта').fill(email);
-      await page.getByLabel('Пароль (12–128 символов)').fill('F05BrowserSafePassword2026');
+      await page.getByLabel('Пароль (8–128 символов)').fill('F05BrowserSafePassword2026');
+      await page.getByLabel('Повторите пароль', { exact: true }).fill(await page.getByLabel('Пароль (8–128 символов)', { exact: true }).inputValue());
       await page.getByRole('button', { name: 'Создать учётную запись' }).click();
       await page.waitForURL('**/me');
-      await page.getByRole('link', { name: 'Мой рейтинг' }).first().click();
+      const navigation = await require('./workspace_navigation.cjs').openAccountNavigation(page);
+      const rankingGroup = navigation.locator('details').filter({ has: page.locator('a[href="/me/rankings"]') });
+      assert(await rankingGroup.count() === 1, 'ranking navigation group missing');
+      if (!(await rankingGroup.evaluate(node => node.open))) await rankingGroup.locator('summary').click();
+      await rankingGroup.getByRole('link', { name: 'Мой рейтинг', exact: true }).click();
       await page.waitForURL('**/me/rankings');
       assert(await page.getByText('Пока нет книг для сравнения').isVisible(),
         viewport + ': empty ranking must not invent completed reads');
@@ -187,7 +209,8 @@ async function screenshot(page, name) {
         const badgeEmail = 'f12.visual.' + viewport + '@example.test';
         await badgePage.goto(base + '/register');
         await badgePage.getByLabel('Электронная почта').fill(badgeEmail);
-        await badgePage.getByLabel('Пароль (12–128 символов)').fill('F12BrowserSafePassword2026');
+        await badgePage.getByLabel('Пароль (8–128 символов)').fill('F12BrowserSafePassword2026');
+        await badgePage.getByLabel('Повторите пароль', { exact: true }).fill(await badgePage.getByLabel('Пароль (8–128 символов)', { exact: true }).inputValue());
         await badgePage.getByRole('button', { name: 'Создать учётную запись' }).click();
         await badgePage.waitForURL('**/me');
         const badgeUid = positive(pg("SELECT id FROM users WHERE email_normalized='" + badgeEmail + "'"));
@@ -197,18 +220,40 @@ async function screenshot(page, name) {
       const beforeBadge = await badgePage.goto(base + '/me', { waitUntil: 'networkidle' });
       assert(beforeBadge && beforeBadge.status() === 200,
         viewport + ': private achievement dashboard unavailable');
-      assert(await badgePage.getByRole('heading', { name: 'Достижения' }).isVisible(),
-        viewport + ': achievement section missing');
+      await openAchievements(badgePage, viewport, 0);
       assert(await badgePage.getByText('Пока не получено: 0/1 глав').isVisible(),
         viewport + ': opening the dashboard must not grant a badge');
 
       const chapter = await badgePage.goto(base + '/read/101', { waitUntil: 'networkidle' });
       assert(chapter && chapter.status() === 200,
         viewport + ': trusted free chapter unavailable');
-      assert(await badgePage.getByRole('button', { name: 'Глава прочитана' }).isVisible(),
-        viewport + ': server-validated chapter completion button missing');
-      await badgePage.getByRole('button', { name: 'Глава прочитана' }).click();
-      await badgePage.waitForURL('**/read/101#continuation');
+      await badgePage.locator('[data-free-progress-ready="1"]').waitFor();
+      const bottomNext = badgePage.locator('[data-reader-nav="bottom"] a[rel="next"]');
+      const topNext = badgePage.locator('[data-reader-nav="top"] a[rel="next"]');
+      const nextHref = await bottomNext.getAttribute('href');
+      assert(nextHref && await topNext.getAttribute('href') === nextHref,
+        viewport + ': inconsistent adjacent chapter links');
+      assert(await badgePage.locator('form[action="/read/101/complete"]').count() === 1 &&
+        await badgePage.locator('form[action="/read/101/complete"]').isHidden(),
+        viewport + ': enhanced navigation must retain the server-validated completion form');
+      assert(pg('SELECT count(*) FROM reader_chapter_completions WHERE user_id=' + badgeUid) === '0',
+        viewport + ': opening a chapter must not grant completion');
+      // Keep the paid neighbour out of this isolated achievement scenario.
+      const target = new URL(nextHref, base).href;
+      const stopAtBoundary = route => route.fulfill({ status: 204 });
+      await badgePage.route(target, stopAtBoundary);
+      await bottomNext.scrollIntoViewIfNeeded();
+      const completionPost = badgePage.waitForResponse(r =>
+        r.request().method() === 'POST' && new URL(r.url()).pathname === '/read/101/complete');
+      const nextRequest = badgePage.waitForRequest(target);
+      await bottomNext.click();
+      assert((await completionPost).status() === 204,
+        viewport + ': lower navigation did not confirm completion');
+      await nextRequest;
+      await badgePage.unroute(target, stopAtBoundary);
+      assert(pg('SELECT count(*) FROM reader_chapter_completions WHERE user_id=' + badgeUid) === '1',
+        viewport + ': missing or duplicate completion fact');
+      await badgePage.goto(base + '/read/101', { waitUntil: 'networkidle' });
       const rankings = badgePage.getByRole('link', { name: 'Мои рейтинги' });
       assert(await rankings.isVisible(),
         viewport + ': completed chapter must offer a voluntary rankings link');
@@ -218,6 +263,7 @@ async function screenshot(page, name) {
       const withBadge = await badgePage.goto(base + '/me', { waitUntil: 'networkidle' });
       assert(withBadge && withBadge.status() === 200,
         viewport + ': profile unavailable after completion');
+      await openAchievements(badgePage, viewport, 1);
       assert(await badgePage.getByText('Получено: 1/1 глав').isVisible(),
         viewport + ': verified chapter did not award the first badge');
       assert(await badgePage.getByText('Дата получения:', { exact: false }).count() === 1,
@@ -230,6 +276,7 @@ async function screenshot(page, name) {
       assert(await badgePage.getByText('Глава уже отмечена прочитанной.').isVisible(),
         viewport + ': completed chapter is still offered for completion');
       await badgePage.goto(base + '/me');
+      await openAchievements(badgePage, viewport, 1);
       assert(await badgePage.getByText('Получено: 1/1 глав').isVisible(),
         viewport + ': badge lost after returning to the profile');
 

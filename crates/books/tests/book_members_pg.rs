@@ -39,6 +39,11 @@ async fn b_09_pg_creator_membership_owner_scoped_revocation_and_holds() {
         &"q".repeat(43),
     )
     .unwrap();
+    sqlx::query("UPDATE users SET can_create_books=true WHERE id=$1")
+        .bind(owner)
+        .execute(&pool)
+        .await
+        .unwrap();
     let book_id = author.create_owned_book(owner, &book).await.unwrap();
     assert_eq!(
         author.create_owned_book(owner, &book).await.unwrap(),
@@ -222,6 +227,11 @@ async fn b_09_e_08_private_mail_title_checks_live_owner_membership() {
         &"m".repeat(43),
     )
     .unwrap();
+    sqlx::query("UPDATE users SET can_create_books=true WHERE id=$1")
+        .bind(owner)
+        .execute(&pool)
+        .await
+        .unwrap();
     let book_id = author.create_owned_book(owner, &book).await.unwrap();
     let catalog = PgCatalog::new(pool.clone());
     assert_eq!(

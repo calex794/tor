@@ -1,3 +1,4 @@
+const { manualVisualReviewEnabled } = require('./manual_visual_review.cjs');
 // ENOT-UI-TYPE-01: real anonymous HTML, not injected mock forms.
 const assert = require('node:assert/strict');
 const path = require('node:path');
@@ -55,7 +56,7 @@ module.exports = async function typography(browser, base, out) {
           assert.equal(metrics.label,14,route+' label size');
           assert.equal(metrics.button,14,route+' action size');
         }
-        if (out) await page.screenshot({
+        if (manualVisualReviewEnabled() && (out)) await page.screenshot({
           path:path.join(out,'typography-'+width+'-'+scheme+'-'+route.slice(1)+'.png'),
           fullPage:true, animations:'disabled'
         });

@@ -113,3 +113,7 @@ crates/reading/tests/reading_pg.rs     # реальная PostgreSQL
 ## 8. Решения PREP-01…08 на 26.10.2026
 
 Новая единственная точка соглашений: [index](README.md), [FIN-01](../contracts/finance-ad-exact-v1.md), [FIN-02](../contracts/refunds-payouts-v1.md), [ACL](access-authorization-contract.md), [REC golden](../contracts/recommendations-golden-v1.md), [private S3 / file upload](../contracts/import-storage-v1.md), [events/RIL](../contracts/events-analytics-v1.md), [OpenAPI](../contracts/openapi-v1.json), [release flags](../contracts/release-flags-v1.json). Все технические default’ы нормативны для исполнителей, **но это не доказательство реализованной подсистемы**. Исторический F021/S024 crawler заморожен; предметная часть G — файл/обложка/S3/jobs. Бизнес-прайс, доля publisher, refund deadline и cash-out provider не выдумываются: брать immutable конфигурацию предложения либо feature disabled/fail closed.
+
+## 27.12.2026 — META-IMPORT (узкое исключение S019)
+
+По решению владельца разрешён импорт только метаданных одной карточки Rulate по явно указанной ссылке для заполнения штатной формы регистрации книги. [Границы и этапы](meta-import-v1.md). F021/S024/G-03 (главы, crawler, каталоги, URL import jobs) остаются замороженными; META-IMPORT не меняет S023, S025 или порядок модерации.

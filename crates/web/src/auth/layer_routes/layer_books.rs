@@ -150,9 +150,8 @@ fn picker_html_with_query(
         }
         let terms = match (offer.price_minor, offer.term_kind) {
             (Some(price), Some(kind)) => format!(
-                "Последняя опубликованная цена: {},{:02} ₽; {}.",
-                price / 100,
-                price % 100,
+                "Последняя опубликованная цена: {} PC; {}.",
+                crate::pc_amount::amount(price),
                 if kind == LayerTermKind::Lifetime {
                     "бессрочно"
                 } else {

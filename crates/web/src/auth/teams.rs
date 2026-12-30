@@ -26,6 +26,7 @@ use tor_books::{
 };
 
 mod analytics;
+mod publication;
 mod views;
 
 #[derive(Clone)]
@@ -78,6 +79,7 @@ pub(super) fn router(accounts: PgAccounts, cookies: CookiePolicy) -> Router {
         .route("/me/teams/{id}/analytics", get(analytics::page))
         .route("/me/teams/{id}/analytics.csv", get(analytics::export))
         .route("/me/teams/{id}/books", get(books_page).post(add_book))
+        .route("/me/teams/{id}/publication", post(publication::save))
         .route("/me/teams/{id}/books/{book_id}/remove", post(remove_book))
         .route(
             "/me/teams/{id}/members/{member_id}/remove",
@@ -250,18 +252,23 @@ async fn invite(
         return team_error(error);
     }
     let link = format!("/me/teams/invites/{token}");
-    page(
-        "Приглашение",
-        &format!(
-            "<section class=\"section\"><div class=\"container\"><h1>Приглашение создано</h1>\
-         <p>Передайте ссылку адресату. Она действует семь дней и не даёт прав на книги.</p>\
-         <p><a href=\"{}\">Ссылка приглашения</a></p>\
-         <p><a href=\"/me/teams/{}\">Вернуться к команде</a></p></div></section>",
-            escape_html(&link),
-            team_id
-        ),
-        &[],
-    )
+    let content = format!(
+        r#"<section class="book-section-card" aria-labelledby="team-invite-title">
+        <h1 class="ui-page-header__title" id="team-invite-title">Приглашение создано</h1>
+        <p>Передайте ссылку адресату. Она действует семь дней и не даёт прав на книги.</p>
+        <div class="ui-form-actions">
+        <a class="ui-button ui-button--primary" rel="noreferrer" href="{}">Ссылка приглашения</a>
+        <a class="ui-button ui-button--ghost" href="/me/teams/{team_id}">Вернуться к команде</a>
+        </div></section>"#,
+        escape_html(&link),
+    );
+    let workspace = crate::pages::account_workspace(
+        "/me/teams",
+        form.csrf_token.as_deref().unwrap_or(""),
+        "author-workspace team-workspace",
+        &content,
+    );
+    crate::header_nav::with_verified_header(|| page("Приглашение", &workspace, &[]))
 }
 
 async fn invite_page(
@@ -280,12 +287,12 @@ async fn invite_page(
     let (csrf, cookies) = s.cookies.csrf_for_page(&headers);
     let content = if invite.state == "pending" {
         format!(
-            "<form method=\"post\" action=\"/me/teams/invites/{}/accept\">\
+            "<form method=\"post\" action=\"/me/teams/invites/{}/accept\" class=\"author-editor__actions\">\
              <input type=\"hidden\" name=\"csrf_token\" value=\"{}\">\
-             <button type=\"submit\">Принять</button></form>\
-             <form method=\"post\" action=\"/me/teams/invites/{}/decline\">\
+             <button type=\"submit\" class=\"ui-button\">Принять</button></form>\
+             <form method=\"post\" action=\"/me/teams/invites/{}/decline\" class=\"author-editor__actions\">\
              <input type=\"hidden\" name=\"csrf_token\" value=\"{}\">\
-             <button type=\"submit\">Отклонить</button></form>",
+             <button type=\"submit\" class=\"ui-button ui-button--ghost\">Отклонить</button></form>",
             token,
             escape_html(&csrf),
             token,
@@ -296,11 +303,15 @@ async fn invite_page(
     };
     page(
         "Приглашение в команду",
-        &format!(
-            "<section class=\"section\"><div class=\"container\">\
-         <h1>Приглашение в команду {}</h1>{}</div></section>",
-            escape_html(&invite.team_name),
-            content
+        &crate::pages::account_workspace(
+            "/me/teams",
+            &csrf,
+            "author-workspace team-workspace",
+            &format!(
+                r#"<header class="ui-page-header"><div class="ui-page-header__content"><h1 class="ui-page-header__title">Приглашение в команду {}</h1></div></header><section class="book-section-card" aria-label="Приглашение">{}</section>"#,
+                escape_html(&invite.team_name),
+                content
+            ),
         ),
         &cookies,
     )
@@ -375,7 +386,7 @@ async fn books_page(
          <section class="book-section-card"><h2>Проекты команды</h2>"#,
     );
     if view.linked.is_empty() {
-        html.push_str("<p>Книги пока не привязаны.</p>");
+        html.push_str(r#"<p class="ui-empty-state__text">Книги пока не привязаны.</p>"#);
     } else {
         html.push_str("<ul>");
     }
@@ -428,6 +439,7 @@ async fn books_page(
         .expect("HTML");
     }
     html.push_str("</section>");
+    html.push_str(&publication::controls(&s, actor, team_id, &headers, &csrf).await);
     let content = views::shell(&format!("/me/teams/{team_id}/books"), &csrf, &html);
     page("Книги команды", &content, &cookies)
 }

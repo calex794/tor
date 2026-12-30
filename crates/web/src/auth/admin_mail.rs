@@ -41,14 +41,31 @@ async fn actor(state: &AuthState, headers: &HeaderMap) -> Result<[u8; 32], Statu
     Ok(session_token_digest(&token))
 }
 
-fn shell(title: &str, body: &str) -> Html<String> {
+fn shell(active: &str, title: &str, body: &str) -> Html<String> {
+    let mut tabs = String::new();
+    for (route, label) in [
+        ("/odmen/mail", "Личная почта"),
+        ("/odmen/mail/groups", "Группы"),
+        ("/odmen/mail/book-rooms", "Книжные чаты"),
+    ] {
+        let (style, current) = if route == active {
+            (" is-active", r#" aria-current="page""#)
+        } else {
+            ("", "")
+        };
+        write!(
+            tabs,
+            r#"<a class="notifications-tab{style}" href="{route}"{current}>{label}</a>"#
+        )
+        .expect("String");
+    }
     layout(
         title,
         "Административное чтение личной почты с аудитом.",
         &admin_shell::render(
             "/odmen/mail",
             &format!(
-                r#"<section class="me-page mail-page"><div class="container"><nav class="admin-subnav" aria-label="Виды сообщений"><a href="/odmen/mail">Личная почта</a><a href="/odmen/mail/groups">Группы</a><a href="/odmen/mail/book-rooms">Книжные чаты</a></nav>{body}</div></section>"#
+                r#"<section class="me-page mail-page"><div class="container"><nav class="admin-subnav admin-mail-tabs" aria-label="Виды сообщений">{tabs}</nav>{body}</div></section>"#
             ),
         ),
     )
@@ -57,7 +74,7 @@ fn shell(title: &str, body: &str) -> Html<String> {
 // Detail headers use only metadata already admitted by the audited read.
 fn detail_header(title: &str, reference: &str, back: &str, back_label: &str) -> String {
     format!(
-        r#"<header class="ui-page-header ui-page-header--stackable"><div class="ui-page-header__content"><p class="ui-page-header__kicker">Почта пользователей</p><h1 class="ui-page-header__title">{}</h1><p class="ui-page-header__text">{}</p><p class="ui-page-header__text">Только просмотр. Доступ регистрируется в журнале аудита.</p></div><a class="ui-button ui-button--ghost" href="{}">{}</a></header>"#,
+        r#"<header class="ui-page-header ui-page-header--stackable"><div class="ui-page-header__content"><h1 class="ui-page-header__title">{}</h1><p class="ui-page-header__text">{}</p><p class="ui-page-header__text">Только просмотр. Доступ регистрируется в журнале аудита.</p></div><a class="ui-button ui-button--ghost" href="{}">{}</a></header>"#,
         escape_html(title),
         escape_html(reference),
         escape_html(back),
@@ -95,11 +112,11 @@ pub(super) async fn index(
         Err(error) => return deny(super::mail::status(error)),
     };
     let mut body = format!(
-        r#"<header class="ui-page-header"><h1>Почта пользователей</h1></header><section class="me-section"><p>Все просмотры регистрируются в журнале аудита.</p><form class="admin-form" action="/odmen/mail" method="get"><label for="mail-search">Имя пользователя</label><input class="ui-input" id="mail-search" name="q" maxlength="80" value="{}"><button class="ui-button" type="submit">Поиск</button></form>"#,
+        r#"<header class="ui-page-header"><div class="ui-page-header__content"><h1 class="ui-page-header__title">Почта пользователей</h1><p class="ui-page-header__text">Все просмотры регистрируются в журнале аудита.</p></div></header><section class="me-section admin-mail-list"><form class="admin-form" action="/odmen/mail" method="get"><label for="mail-search">Имя пользователя</label><input class="ui-input" id="mail-search" name="q" maxlength="80" value="{}"><button class="ui-button" type="submit">Поиск</button></form>"#,
         escape_html(q)
     );
     if users.is_empty() {
-        body.push_str("<p>Пользователи не найдены.</p>");
+        body.push_str("<p class=\"review-queue__empty\">Пользователи не найдены.</p>");
     }
     for user in &users {
         write!(body, r#"<article class="me-now-card"><a href="/odmen/mail/users/{}">{}</a><p>Диалогов: {}</p></article>"#, user.user_id, escape_html(&user.display_name), user.conversation_count).expect("user");
@@ -116,7 +133,7 @@ pub(super) async fn index(
         .expect("pagination");
     }
     body.push_str("</section>");
-    private_response(shell("Почта пользователей", &body), &[])
+    private_response(shell("/odmen/mail", "Почта пользователей", &body), &[])
 }
 
 pub(super) async fn user(
@@ -144,7 +161,7 @@ pub(super) async fn user(
     );
     body.push_str(r#"<section class="me-section">"#);
     if rows.is_empty() {
-        body.push_str("<p>Переписок нет.</p>");
+        body.push_str("<p class=\"review-queue__empty\">Переписок нет.</p>");
     }
     for row in &rows {
         write!(body, r#"<article class="me-now-card"><a href="/odmen/mail/{}">Открыть диалог №{}</a><p>Участники: пользователь №{} и пользователь №{}</p><p>Сообщений: {}</p></article>"#, row.id, row.id, row.user_low, row.user_high, row.message_count).expect("mailbox");
@@ -160,7 +177,7 @@ pub(super) async fn user(
         .expect("pagination");
     }
     body.push_str("</section>");
-    private_response(shell("Диалоги пользователя", &body), &[])
+    private_response(shell("/odmen/mail", "Диалоги пользователя", &body), &[])
 }
 
 pub(super) async fn conversation(
@@ -190,13 +207,13 @@ pub(super) async fn conversation(
         ),
         messages_section(&rows, &format!("/odmen/mail/{id}")),
     );
-    private_response(shell("Переписка пользователей", &body), &[])
+    private_response(shell("/odmen/mail", "Переписка пользователей", &body), &[])
 }
 
 fn messages_section(rows: &[AdminDirectMessage], older_link: &str) -> String {
     let mut body = String::from(r#"<section class="me-section" aria-label="Сообщения">"#);
     if rows.is_empty() {
-        body.push_str("<p>Сообщений нет.</p>");
+        body.push_str("<p class=\"review-queue__empty\">Сообщений нет.</p>");
     }
     for row in rows {
         write!(
@@ -238,9 +255,11 @@ pub(super) async fn groups(
         Ok(rows) => rows,
         Err(error) => return deny(super::mail::status(error)),
     };
-    let mut body = String::from(r#"<h1>Групповые чаты</h1><section class="me-section">"#);
+    let mut body = String::from(
+        r#"<header class="ui-page-header"><h1 class="ui-page-header__title">Групповые чаты</h1></header><section class="me-section admin-mail-list">"#,
+    );
     if rows.is_empty() {
-        body.push_str("<p>Групп пока нет.</p>");
+        body.push_str("<p class=\"review-queue__empty\">Групп пока нет.</p>");
     }
     for group in &rows {
         write!(
@@ -263,7 +282,7 @@ pub(super) async fn groups(
         .expect("group pagination");
     }
     body.push_str("</section>");
-    private_response(shell("Групповые чаты", &body), &[])
+    private_response(shell("/odmen/mail/groups", "Групповые чаты", &body), &[])
 }
 
 pub(super) async fn group(
@@ -293,7 +312,7 @@ pub(super) async fn group(
         ),
         messages_section(&rows, &format!("/odmen/mail/groups/{id}")),
     );
-    private_response(shell("Сообщения группы", &body), &[])
+    private_response(shell("/odmen/mail/groups", "Сообщения группы", &body), &[])
 }
 
 pub(super) async fn book_rooms(
@@ -312,9 +331,11 @@ pub(super) async fn book_rooms(
         Ok(rows) => rows,
         Err(error) => return deny(super::mail::status(error)),
     };
-    let mut body = String::from(r#"<h1>Книжные чаты</h1><section class="me-section">"#);
+    let mut body = String::from(
+        r#"<header class="ui-page-header"><h1 class="ui-page-header__title">Книжные чаты</h1></header><section class="me-section admin-mail-list">"#,
+    );
     if rows.is_empty() {
-        body.push_str("<p>Книжных чатов пока нет.</p>");
+        body.push_str("<p class=\"review-queue__empty\">Книжных чатов пока нет.</p>");
     }
     for book in &rows {
         write!(
@@ -337,7 +358,7 @@ pub(super) async fn book_rooms(
         .expect("book-room pagination");
     }
     body.push_str("</section>");
-    private_response(shell("Книжные чаты", &body), &[])
+    private_response(shell("/odmen/mail/book-rooms", "Книжные чаты", &body), &[])
 }
 
 pub(super) async fn book_room(
@@ -367,7 +388,10 @@ pub(super) async fn book_room(
         ),
         messages_section(&rows, &format!("/odmen/mail/book-rooms/{id}")),
     );
-    private_response(shell("Сообщения книжного чата", &body), &[])
+    private_response(
+        shell("/odmen/mail/book-rooms", "Сообщения книжного чата", &body),
+        &[],
+    )
 }
 
 #[cfg(test)]

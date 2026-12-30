@@ -3,6 +3,42 @@ function assert(ok, message) {
   if (!ok) throw new Error(message);
 }
 
+async function verifyBookGeometry(page, label) {
+  const metrics = await page.locator('.book-detail-v14').evaluate(root => {
+    const rect = el => el.getBoundingClientRect();
+    const hero = root.querySelector('.book-hero-card');
+    const rail = root.querySelector('.book-detail-v14__left');
+    const cover = root.querySelector('.book-cover-xl');
+    const column = root.querySelector('.book-hero-card__cover-col');
+    const section = root.querySelector('#chapters');
+    const list = section.querySelector('.chapter-toc__list');
+    const crumb = hero.querySelector('.breadcrumbs__current');
+    const css = getComputedStyle(section);
+    const available = section.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight);
+    return {
+      viewport: innerWidth,
+      overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      cover: rect(cover).width, height: rect(cover).height, column: rect(column).width,
+      expectedCover: innerWidth > 700 ? rect(rail).width :
+        parseFloat(getComputedStyle(hero).gridTemplateColumns),
+      list: rect(list).width, available,
+      crumbVisible: rect(crumb).width > 1 && getComputedStyle(crumb).position !== 'absolute',
+      center: rect(root.querySelector('.book-detail-v14__center')).width,
+      hasRight: !!root.querySelector('.book-detail-v14__right > section'),
+      chapterNav: !!section.querySelector('.book-detail-v14__section-links a[href$="/comments"]'),
+      chatNav: !!section.querySelector('.book-detail-v14__section-links a[href$="/room"]'),
+    };
+  });
+  assert(metrics.overflow <= 1 &&
+    Math.abs(metrics.cover / metrics.height - 2 / 3) < 0.035 &&
+    Math.abs(metrics.cover - metrics.column) <= 1 &&
+    Math.abs(metrics.cover - metrics.expectedCover) <= 1 &&
+    Math.abs(metrics.list - metrics.available) <= 1 &&
+    metrics.crumbVisible && metrics.chapterNav && metrics.chatNav &&
+    (metrics.viewport <= 980 || metrics.hasRight || metrics.center <= 801),
+    label + ': V14 book geometry regressed ' + JSON.stringify(metrics));
+}
+
 async function verifyOwnerToc(page, base, book, chapter, scheduledUtc, viewport, inspect) {
   const publicUrl = base + '/books/' + book;
   const response = await page.goto(publicUrl);
@@ -13,19 +49,34 @@ async function verifyOwnerToc(page, base, book, chapter, scheduledUtc, viewport,
     viewport + ': schedule status differs from the persisted deadline');
   assert(await row.locator('a[href="/reader/' + chapter + '"]').count() === 0,
     viewport + ': private chapter has reader link');
-  assert(await row.getByRole('link', { name: 'Редактировать', exact: true }).isVisible(),
-    viewport + ': private editor action missing');
-  assert(await page.getByRole('link', { name: 'Настройки книги', exact: true }).isVisible(),
-    viewport + ': book settings action missing');
+  const editorHref = '/me/books/' + book + '/chapters/' + chapter + '/edit';
+  const editor = row.locator('a.book-detail-v14__chapter-name[href="' + editorHref + '"]');
+  assert(await editor.count() === 1 && await editor.isVisible(),
+    viewport + ': private chapter title must open its actual editor');
+  const properties = row.locator('a.owner-toc-properties[href="' + editorHref + '#chapter-properties"]');
+  assert(await properties.count() === 1 && await properties.isVisible(),
+    viewport + ': private chapter properties action missing');
+  const bookProperties = page.getByRole('link', { name: 'Свойства книги', exact: true });
+  assert(await bookProperties.count() === 1 && await bookProperties.isVisible(),
+    viewport + ': book properties action missing or duplicated');
+  assert(await bookProperties.getAttribute('href') === '/me/books/' + book + '/settings',
+    viewport + ': book properties action has an incorrect destination');
   assert(!(await page.content()).includes('PRIVATE S058 browser content'),
     viewport + ': TOC contains private chapter body');
+  await verifyBookGeometry(page, viewport + '/owner');
+  const chapterActionsNav = page.locator('#chapters .book-chapter-actions');
+  assert(await chapterActionsNav.locator('a[href="/me/books/' + book + '/chapters/new"]').isVisible() &&
+    await chapterActionsNav.locator('a[href="/me/books/' + book + '/chapters/import"]').isVisible(),
+    viewport + ': chapter actions must belong to the chapter panel');
+  assert(await page.locator('#chapters .book-owner-actions').count() === 0,
+    viewport + ': book properties must stay separate from chapter actions');
   await inspect(page, viewport, 'shared-owner-toc');
 
   await page.getByRole('checkbox', { name: 'Выбрать главу 1', exact: true }).check();
   await row.getByRole('checkbox').check();
   const [picked] = await Promise.all([
     page.waitForResponse(r => r.url().includes('/settings/chapter-order?toc_chapter=') && r.request().method() === 'GET'),
-    page.getByRole('button', { name: 'К действиям с выбранными главами' }).click(),
+    page.getByRole('button', { name: 'Групповые действия', exact: true }).click(),
   ]);
   assert(picked.status() === 200, viewport + ': selected TOC chapters did not reach the owner action form');
   assert(await page.getByLabel('Номера глав или диапазон').inputValue() === '1, 3',
@@ -35,8 +86,24 @@ async function verifyOwnerToc(page, base, book, chapter, scheduledUtc, viewport,
   await verifyPublishedSelection(page, viewport);
   await page.goto(publicUrl);
 
-  await page.getByRole('link', { name: 'Действия с группой глав', exact: true }).press('Enter');
-  await page.waitForURL(base + '/me/books/' + book + '/settings/chapter-order');
+  await page.getByRole('button', { name: 'Групповые действия', exact: true }).press('Enter');
+  // A GET form without selected checkboxes may leave a trailing '?'.
+  // Keep the exact destination and reject any carried-over chapter IDs.
+  const orderUrl = base + '/me/books/' + book + '/settings/chapter-order';
+  const returnToProperties = async () => {
+    const link = page.locator('.account-main > .ui-page-header')
+      .getByRole('link', { name: 'Свойства книги', exact: true });
+    const target = '/me/books/' + book + '/settings';
+    assert(await link.getAttribute('href') === target,
+      viewport + ': chapter actions must return to the same book properties');
+    await link.click();
+    await page.waitForURL(base + target);
+    await page.locator('.bp-tabs [data-bp-tab="release"]').click();
+    await page.waitForURL(base + target + '#bp-release');
+    assert(await page.locator('#bp-release').isVisible(), viewport + ': publication pane hidden');
+  };
+  await page.waitForURL(url => url.href === orderUrl || url.href === orderUrl + '?');
+  const emptyOrderUrl = page.url();
   const chapterActions = page.getByRole('navigation', { name: 'Разделы работы с главами' });
   assert(await chapterActions.getByRole('link', { name: 'Архив черновиков', exact: true }).isVisible(),
     viewport + ': author must be able to find the draft archive from the shared book');
@@ -55,7 +122,7 @@ async function verifyOwnerToc(page, base, book, chapter, scheduledUtc, viewport,
   await page.emulateMedia({ colorScheme: 'light' });
   console.log('ENOT00_CHAPTER_ACTIONS_OK', viewport, 'light dark', sections.length);
   await chapterActions.getByRole('link', { name: 'Порядок', exact: true }).press('Enter');
-  await page.waitForURL(base + '/me/books/' + book + '/settings/chapter-order#chapter-order');
+  await page.waitForURL(emptyOrderUrl + '#chapter-order');
   await page.getByLabel('Номер главы, которую нужно переместить').fill('3');
   await page.getByLabel('Перед главой с номером', { exact: true }).fill('1');
   const proposal = await Promise.all([
@@ -82,8 +149,7 @@ async function verifyOwnerToc(page, base, book, chapter, scheduledUtc, viewport,
   assert(!(await page.content()).includes('PRIVATE S058 browser content'),
     viewport + ': group preview contains private body');
   await inspect(page, viewport, 'chapter-group-preview');
-  const orderUrl = base + '/me/books/' + book + '/settings/chapter-order';
-  await page.getByRole('link', { name: 'Настройки книги', exact: true }).click();
+  await returnToProperties();
   await page.getByRole('link', { name: 'Отложить несколько глав', exact: true }).click();
   await page.waitForURL(orderUrl + '#bulk-free-schedule');
   await page.getByLabel('Номера глав для отложки').fill('1-2');
@@ -99,7 +165,7 @@ async function verifyOwnerToc(page, base, book, chapter, scheduledUtc, viewport,
     viewport + ': scheduling conflict lost the selected chapters');
   assert(await page.locator('#bulk-free-utc').inputValue() === scheduledUtc,
     viewport + ': scheduling conflict lost the deadline');
-  await page.getByRole('link', { name: 'Настройки книги', exact: true }).click();
+  await returnToProperties();
   await page.getByRole('link', { name: 'Опубликовать несколько глав', exact: true }).click();
   await page.waitForURL(orderUrl + '#bulk-free-publish');
   await page.getByLabel('Номера глав для публикации').fill('1-2');
@@ -112,7 +178,7 @@ async function verifyOwnerToc(page, base, book, chapter, scheduledUtc, viewport,
     viewport + ': bulk publication conflict must explain how to recover');
   assert(await page.locator('#bulk-publish-numbers').inputValue() === '1-2',
     viewport + ': publication conflict lost the selection');
-  await page.getByRole('link', { name: 'Настройки книги', exact: true }).click();
+  await returnToProperties();
   await page.getByRole('link', { name: 'Перенести или отменить отложку группы', exact: true }).click();
   await page.waitForURL(orderUrl + '#bulk-schedule-change');
   await page.getByLabel('Номера глав для отмены отложки').fill('1-2');
@@ -125,7 +191,7 @@ async function verifyOwnerToc(page, base, book, chapter, scheduledUtc, viewport,
     viewport + ': bulk schedule change conflict must explain how to recover');
   assert(await page.locator('#bulk-cancel-numbers').inputValue() === '1-2',
     viewport + ': schedule conflict lost the selection');
-  await page.getByRole('link', { name: 'Настройки книги', exact: true }).click();
+  await returnToProperties();
   await page.getByRole('link', { name: 'Архив черновиков', exact: true }).click();
   await page.waitForURL(orderUrl + '#bulk-draft-archive');
   await page.getByLabel('Номера черновиков для архива').fill('1-2');
@@ -140,7 +206,9 @@ async function verifyOwnerToc(page, base, book, chapter, scheduledUtc, viewport,
     viewport + ': archive conflict lost the selection');
   await page.goto(publicUrl);
 
-  await page.getByRole('link', { name: 'Вид читателя', exact: true }).click();
+  assert(await page.getByRole('link', { name: 'Вид читателя', exact: true }).count() === 0,
+    viewport + ': redundant reader-mode switch returned');
+  await page.goto(publicUrl + '?view=reader#chapters');
   await page.waitForURL(publicUrl + '?view=reader#chapters');
   await verifyReaderToc(page, viewport);
   await page.getByRole('link', { name: 'Вернуться к управлению главами' }).click();
@@ -178,13 +246,16 @@ async function verifyPublishedSelection(page, viewport) {
 }
 
 async function verifyReaderToc(page, viewport) {
+  await verifyBookGeometry(page, viewport + '/reader');
   assert(await page.locator('#chapters').getByText('S058 scheduled draft', { exact: false }).count() === 0,
     viewport + ': private title leaked into reader TOC');
-  assert(await page.locator('#chapters').getByRole('link', { name: 'Редактировать', exact: true }).count() === 0,
-    viewport + ': reader received author edit links');
+  assert(await page.locator('#chapters a[href^="/me/books/"][href*="/chapters/"][href*="/edit"]').count() === 0,
+    viewport + ': reader received author editor or properties links');
+  assert(await page.locator('#chapters .owner-toc-properties').count() === 0,
+    viewport + ': reader received private chapter properties');
   assert(await page.locator('#chapters .owner-toc-list').count() === 0,
     viewport + ': reader received the private TOC');
-  assert(await page.getByRole('link', { name: 'Действия с группой глав', exact: true }).count() === 0,
+  assert(await page.getByRole('button', { name: 'Групповые действия', exact: true }).count() === 0,
     viewport + ': reader received the owner-only group actions link');
 }
 

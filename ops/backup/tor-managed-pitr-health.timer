@@ -1,0 +1,13 @@
+# TOR_MANAGED_BACKUP_V1
+[Unit]
+Description=TOR managed five-minute WAL archive health check
+
+[Timer]
+OnActiveSec=2min
+OnCalendar=*-*-* *:00/5:00
+Persistent=true
+RandomizedDelaySec=20s
+Unit=tor-managed-pitr-health.service
+
+[Install]
+WantedBy=timers.target

@@ -26,6 +26,7 @@ pub struct PendingCoverReview {
     pub job_id: i64,
     pub submitted_by_user_id: i64,
     pub expected_slot_revision: i64,
+    pub can_review: bool,
 }
 
 #[derive(Debug)]
@@ -49,22 +50,22 @@ pub struct CoverDecisionHistory {
 async fn live_site_moderator(
     tx: &mut Transaction<'_, Postgres>,
     session: &[u8; 32],
-) -> Result<i64, CoverReviewError> {
-    let actor: Option<i64> = sqlx::query_scalar(
-        "SELECT u.id FROM users u
+) -> Result<(i64, bool), CoverReviewError> {
+    sqlx::query_as(
+        "SELECT u.id, role.role='administrator' FROM users u
          JOIN sessions s ON s.user_id=u.id AND s.token_hash=$1
            AND s.revoked_at IS NULL AND s.expires_at>now()
          JOIN account_roles role ON role.user_id=u.id
            AND role.role IN ('moderator','administrator') AND role.is_active
          WHERE u.account_state='active'
-         ORDER BY role.role LIMIT 1
+         ORDER BY (role.role='administrator') DESC LIMIT 1
          FOR SHARE OF u,s,role",
     )
     .bind(session.as_slice())
     .fetch_optional(&mut **tx)
     .await
-    .map_err(|_| CoverReviewError::Unavailable)?;
-    actor.ok_or(CoverReviewError::Denied)
+    .map_err(|_| CoverReviewError::Unavailable)?
+    .ok_or(CoverReviewError::Denied)
 }
 
 impl PgCoverReview {
@@ -132,12 +133,14 @@ impl PgCoverReview {
             .begin()
             .await
             .map_err(|_| CoverReviewError::Unavailable)?;
-        live_site_moderator(&mut tx, session).await?;
+        let (reviewer, administrator) = live_site_moderator(&mut tx, session).await?;
         let rows = sqlx::query(
             "SELECT r.id,r.book_id,r.job_id,r.submitted_by_user_id,
-                    r.expected_slot_revision,b.title
+                    r.expected_slot_revision,b.title,
+                    COALESCE($6::boolean OR (b.owner_user_id<>$7 AND j.actor_user_id<>$7),false) AS can_review
              FROM book_cover_review_requests r
              JOIN books b ON b.id=r.book_id
+             JOIN cover_variant_jobs j ON j.id=r.job_id
              WHERE r.state='pending' AND ($1::BIGINT IS NULL OR r.id<$1)
                AND ($2::text IS NULL OR r.book_id::text=$2
                     OR position(lower($2) in lower(b.title))>0)
@@ -157,6 +160,8 @@ impl PgCoverReview {
         .bind(kind)
         .bind(access_level)
         .bind(wait_age)
+        .bind(administrator)
+        .bind(reviewer)
         .fetch_all(&mut *tx)
         .await
         .map_err(|_| CoverReviewError::Unavailable)?;
@@ -181,6 +186,9 @@ impl PgCoverReview {
                         .map_err(|_| CoverReviewError::Unavailable)?,
                     expected_slot_revision: r
                         .try_get("expected_slot_revision")
+                        .map_err(|_| CoverReviewError::Unavailable)?,
+                    can_review: r
+                        .try_get("can_review")
                         .map_err(|_| CoverReviewError::Unavailable)?,
                 })
             })
@@ -262,8 +270,8 @@ impl PgCoverReview {
         .transpose()
     }
 
-    /// The author may neither approve own Book nor bypass the decision by a
-    /// direct Book slot write. Slot, reviewer audit and request are one commit.
+    /// Only a live site administrator can review their own cover request.
+    /// No direct slot bypass; slot, reviewer audit and request are one commit.
     pub async fn decide(
         &self,
         session: &[u8; 32],
@@ -285,7 +293,7 @@ impl PgCoverReview {
             .begin()
             .await
             .map_err(|_| CoverReviewError::Unavailable)?;
-        let moderator = live_site_moderator(&mut tx, session).await?;
+        let (moderator, administrator) = live_site_moderator(&mut tx, session).await?;
         let row = sqlx::query(
             "SELECT r.book_id,r.job_id,r.state,r.expected_slot_revision,
                     b.owner_user_id,b.admin_hold,b.is_deleted,
@@ -337,7 +345,7 @@ impl PgCoverReview {
         if status != "pending" || revision != expected_slot_revision {
             return Err(CoverReviewError::Stale);
         }
-        if moderator == owner || moderator == actor {
+        if !administrator && (moderator == owner || moderator == actor) {
             return Err(CoverReviewError::Denied);
         }
         if held

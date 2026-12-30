@@ -1,6 +1,6 @@
 //! F-owned durable source/day snapshots and fenced jobs; never joins a reader table.
 mod report;
-use crate::domain::seo_analytics::*;
+use crate::domain::{seo_analytics::*, seo_urls::CatalogTopic};
 use crate::services::seo_analytics::SeoAnalyticsStore;
 use async_trait::async_trait;
 use sqlx::{PgPool, Postgres, Row, Transaction};
@@ -170,12 +170,61 @@ impl SeoAnalyticsStore for PgSeoAnalytics {
             .execute(&mut *tx)
             .await
             .map_err(|_| E::Unavailable)?;
-        let rows:Vec<_>=snapshot.pages.iter().map(|p|serde_json::json!({"path":p.path,"clicks":p.metrics.clicks,"impressions":p.metrics.impressions,"position":p.metrics.position})).collect();
+        // A syntactically valid topic is not necessarily a real public label.
+        // Never store its provider-supplied path until the live catalogue gate.
+        let mut topic_rows = Vec::new();
+        let mut ordinary_rows = Vec::new();
+        for p in &snapshot.pages {
+            let mut row = serde_json::json!({
+                "path": p.path, "clicks": p.metrics.clicks,
+                "impressions": p.metrics.impressions, "position": p.metrics.position
+            });
+            if let Some(topic) = CatalogTopic::from_exact_path(&p.path) {
+                row["topic_kind"] = serde_json::json!(topic.kind().key());
+                row["topic_name"] = serde_json::json!(topic.name());
+                topic_rows.push(row);
+            } else {
+                ordinary_rows.push(row);
+            }
+        }
+        let rows = ordinary_rows;
         sqlx::query("INSERT INTO flow_seo_pages(source_id,day,path,clicks,impressions,position)
             SELECT $1,$2::text::date,p.path,p.clicks,p.impressions,p.position
             FROM jsonb_to_recordset($3::text::jsonb) p(path text,clicks bigint,impressions bigint,position double precision)")
             .bind(job.source.id).bind(&job.day).bind(serde_json::to_string(&rows).map_err(|_|E::InvalidResponse)?)
             .execute(&mut *tx).await.map_err(|_|E::Unavailable)?;
+        sqlx::query("DELETE FROM flow_seo_topic_pages WHERE source_id=$1 AND day=$2::text::date")
+            .bind(job.source.id)
+            .bind(&job.day)
+            .execute(&mut *tx)
+            .await
+            .map_err(|_| E::Unavailable)?;
+        if !topic_rows.is_empty() {
+            let inserted = sqlx::query(include_str!("insert_topics.sql"))
+                .bind(job.source.id)
+                .bind(&job.day)
+                .bind(serde_json::to_string(&topic_rows).map_err(|_| E::InvalidResponse)?)
+                .execute(&mut *tx)
+                .await
+                .map_err(|_| E::Unavailable)?
+                .rows_affected();
+            let rejected = i64::try_from(topic_rows.len() as u64 - inserted)
+                .map_err(|_| E::InvalidResponse)?;
+            // Each rejected distinct topic contributes one omitted row.
+            // Provider property totals remain independent and untouched.
+            sqlx::query(
+                "UPDATE flow_seo_daily SET omitted_rows=omitted_rows+$3,
+                status=CASE WHEN total_impressions IS NULL AND $4 THEN 'no_data' ELSE status END
+                WHERE source_id=$1 AND day=$2::text::date",
+            )
+            .bind(job.source.id)
+            .bind(&job.day)
+            .bind(rejected)
+            .bind(inserted == 0 && rows.is_empty())
+            .execute(&mut *tx)
+            .await
+            .map_err(|_| E::Unavailable)?;
+        }
         tx.commit().await.map_err(|_| E::Unavailable)
     }
     async fn fail(&self, job: &Job, error: E) -> Result<(), E> {

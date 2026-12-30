@@ -13,3 +13,4 @@ jobs:
     uses: ./.github/workflows/tor-integration.yml
     permissions:
       contents: read
+      actions: read

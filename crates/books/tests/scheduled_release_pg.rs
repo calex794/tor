@@ -18,9 +18,9 @@ async fn scheduled_free_release_is_owner_only_cancelable_and_exactly_once() {
     let author = PgAuthoring::new(pool.clone());
     author.probe_scheduled_releases().await.unwrap();
     let owner: i64 = sqlx::query_scalar(
-        "INSERT INTO users(email_normalized,display_name,password_hash)
-         VALUES('s058-owner@tor-ci.example','S058 Owner','$argon2id$test')
-         ON CONFLICT(email_normalized) DO UPDATE SET display_name=EXCLUDED.display_name
+        "INSERT INTO users(email_normalized,display_name,password_hash,can_create_books)
+         VALUES('s058-owner@tor-ci.example','S058 Owner','$argon2id$test',true)
+         ON CONFLICT(email_normalized) DO UPDATE SET display_name=EXCLUDED.display_name,can_create_books=true
          RETURNING id",
     )
     .fetch_one(&pool)

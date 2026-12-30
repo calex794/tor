@@ -1,6 +1,9 @@
 //! S001/R1: unavailable PostgreSQL must be an error, never an empty or leaked catalogue.
 use super::*;
 
+#[path = "quick_suggestions.rs"]
+mod quick_suggestions;
+
 #[tokio::test]
 #[ignore = "requires isolated tor_ci PostgreSQL fixtures"]
 async fn f_03_closed_pool_search_fails_closed_and_recovery_keeps_drafts_hidden() {

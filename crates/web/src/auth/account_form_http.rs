@@ -24,13 +24,13 @@ use tor_observability::services::auth::LoginOutcome;
 
 mod login_admission;
 mod return_target;
-use return_target::auth_return_target;
+pub(crate) use return_target::auth_return_target;
 
 pub(super) fn router() -> Router<AuthState> {
     Router::new()
         .route("/register", get(show_registration).post(register))
         .route("/login", get(show_login).post(login))
-        .route("/assets/tor-auth-dialog.js", get(dialog_script))
+        .route("/assets/auth-dialog.js", get(dialog_script))
 }
 
 #[derive(Deserialize)]
@@ -38,6 +38,7 @@ pub(super) struct RegisterForm {
     email: String,
     display_name: Option<String>,
     password: String,
+    confirm_password: Option<String>,
     website: Option<String>,
     csrf_token: Option<String>,
     manual_invite_code: Option<String>,
@@ -262,10 +263,11 @@ pub(super) async fn register(
             true,
         );
     }
-    let account = match rules::registration_with_optional_name(
+    let account = match rules::registration_confirmed(
         &form.email,
         form.display_name.as_deref(),
         &form.password,
+        form.confirm_password.as_deref(),
     ) {
         Ok(account) => account,
         Err(message) => {
@@ -373,6 +375,7 @@ pub(super) async fn register(
         .await
     {
         Ok(user_id) => {
+            crate::admission::verified(digest, Some(user_id));
             // The pending event is already committed with the account. A failure
             // here must not lose attribution or turn a valid signup into an error.
             let referrals = state.referrals.clone();
@@ -561,6 +564,7 @@ pub(super) async fn login(
             return login_storage_error(LoginOutcome::SessionUnavailable);
         }
     }
+    crate::admission::verified(digest, Some(user.id));
     // Only an explicitly allowed local destination is accepted; otherwise /me.
     observed.report(auth_observation::Outcome::Success, Some(user.id));
     observability::record_login_outcome(LoginOutcome::Success);

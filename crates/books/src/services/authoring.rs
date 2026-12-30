@@ -4,6 +4,13 @@ use super::book_registration::CreationSettings;
 use crate::domain::BookKey;
 use std::{error::Error, fmt};
 
+mod taxonomy;
+use taxonomy::normalize_taxonomy_labels;
+pub use taxonomy::{
+    normalize_taxonomy_label, MAX_BOOK_TAXONOMY_INPUT_CHARS, MAX_BOOK_TAXONOMY_LABEL_CHARS,
+    MAX_BOOK_TAXONOMY_TERMS,
+};
+
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
 pub enum AuthorError {
     Invalid,
@@ -101,34 +108,8 @@ pub fn new_book_with_discovery(
     if author.chars().count() > 160 || author.chars().any(char::is_control) {
         return Err(AuthorError::Invalid);
     }
-    let mut labels = Vec::<String>::new();
-    if !genres.trim().is_empty() {
-        if genres.chars().count() > 400 {
-            return Err(AuthorError::Invalid);
-        }
-        for item in genres.split(',') {
-            if item.chars().any(char::is_control) {
-                return Err(AuthorError::Invalid);
-            }
-            let clean = item
-                .split_whitespace()
-                .collect::<Vec<_>>()
-                .join(" ")
-                .to_lowercase();
-            if clean.is_empty() || clean.chars().count() > 40 || clean.chars().any(char::is_control)
-            {
-                return Err(AuthorError::Invalid);
-            }
-            if !labels.contains(&clean) {
-                labels.push(clean);
-            }
-            if labels.len() > 8 {
-                return Err(AuthorError::Invalid);
-            }
-        }
-    }
+    book.genres = normalize_taxonomy_labels(genres)?;
     author.clone_into(&mut book.author_name);
-    book.genres = labels;
     Ok(book)
 }
 
@@ -203,34 +184,6 @@ pub fn normalize_book_description(raw: &str) -> Result<String, AuthorError> {
 pub fn with_book_description(mut book: NewBook, value: &str) -> Result<NewBook, AuthorError> {
     book.description = normalize_book_description(value)?;
     Ok(book)
-}
-
-/// Canonical, bounded labels match F's catalog faceting contract.
-fn normalize_taxonomy_labels(raw: &str) -> Result<Vec<String>, AuthorError> {
-    if raw.trim().is_empty() {
-        return Ok(Vec::new());
-    }
-    if raw.chars().count() > 400 {
-        return Err(AuthorError::Invalid);
-    }
-    let mut labels = Vec::<String>::new();
-    for value in raw.split(',') {
-        let clean = value
-            .split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" ")
-            .to_lowercase();
-        if clean.is_empty() || clean.chars().count() > 40 || value.chars().any(char::is_control) {
-            return Err(AuthorError::Invalid);
-        }
-        if !labels.contains(&clean) {
-            labels.push(clean);
-        }
-        if labels.len() > 8 {
-            return Err(AuthorError::Invalid);
-        }
-    }
-    Ok(labels)
 }
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]

@@ -29,11 +29,13 @@ GET	/api/v1/me/referrals	crates/web/src/auth/referral_routes.rs	referral_dashboa
 GET	/api/v1/me/surprises/plan	crates/web/src/auth/surprise_http.rs	plan	api	
 GET	/api/v1/odmen/recommendations/contextual	crates/web/src/recommendation_http/mod.rs	admin::contextual::status	api	
 GET	/api/v1/odmen/recommendations/quality	crates/web/src/recommendation_http/mod.rs	admin::quality	api	
+GET	/api/v1/odmen/seo-generations	crates/web/src/auth/admin_seo.rs	status	api	""
 GET	/api/v1/reader/chapters/{chapter_id}/paid-comments	crates/web/src/paid_grants_http.rs	paid_comments::list	api	
 GET	/api/v1/reader/chapters/{chapter_id}/toc/window	crates/web/src/paid_grants_http.rs	toc_window::page	api	
 GET	/api/v1/reader/layer/{chapter_id}/toc/window	crates/web/src/paid_grants_http.rs	layer_toc::page	api	
 GET	/api/v1/recommendations	crates/web/src/recommendation_http/mod.rs	api::feed	api	
 GET	/api/v1/search/books	crates/search/src/api/mod.rs	search_books	api	
+GET	/api/v1/search/suggestions	crates/web/src/lib.rs	header_search::suggestions	api	
 GET	/api/v1/social/mentions/discover	crates/web/src/auth.rs	book_comments::discover_mentions	api	
 GET	/api/v1/support/tickets	crates/web/src/auth/support.rs	widget	api	
 GET	/apple-touch-icon.png	crates/web/src/lib.rs	site_icons::apple_touch_icon	asset	
@@ -42,32 +44,33 @@ GET	/assets/account-reset.js	crates/web/src/auth/settings_routes.rs	password_res
 GET	/assets/book-title-suggestions.js	crates/web/src/auth.rs	book_title_suggestions::script	asset	
 GET	/assets/brand/pandaolate-header-dark.png	crates/web/src/lib.rs	pages::brand_logo_dark	asset	
 GET	/assets/brand/pandaolate-header.png	crates/web/src/lib.rs	pages::brand_logo	asset	
+GET	/assets/brand/social-preview.png	crates/web/src/lib.rs	site_icons::social_preview	asset	
 GET	/assets/flow-observations.js	crates/web/src/flow_exposure/mod.rs	client::script	asset	
 GET	/assets/mail.js	crates/web/src/auth/admin_mail_routes.rs	mail::script	asset	
 GET	/assets/mentions.js	crates/web/src/auth.rs	book_comments::mention_script	asset	
-GET	/assets/newboo-archive-progress.js	crates/web/src/auth/saved_free_chapters.rs	progress_script	asset	
-GET	/assets/newboo-chapter-import.js	crates/web/src/lib.rs	chapter_import_assets::script	asset	
-GET	/assets/newboo-cover-picker.js	crates/web/src/lib.rs	pages::cover_picker_script	asset	
-GET	/assets/newboo-free-progress-s3.js	crates/web/src/lib.rs	pages::free_s3_progress_script	asset	
-GET	/assets/newboo-free-reader.js	crates/web/src/lib.rs	pages::free_reader_script	asset	
-GET	/assets/newboo-free-s3-reader.js	crates/web/src/lib.rs	pages::free_s3_reader_script	asset	
-GET	/assets/newboo-layer-free-reader.mjs	crates/web/src/free_reader_http.rs	layer_archive::script	asset	
-GET	/assets/newboo-layer-reader.mjs	crates/web/src/lib.rs	layer_reader_assets::script	asset	
-GET	/assets/newboo-odmen-reader.mjs	crates/web/src/paid_grants_http.rs	admin_reader::script	asset	
-GET	/assets/newboo-odmen-support.js	crates/web/src/auth/support.rs	admin_script	asset	
-GET	/assets/newboo-paid-comments.mjs	crates/web/src/lib.rs	pages::paid_comments_script	asset	
-GET	/assets/newboo-paid-reader.mjs	crates/web/src/lib.rs	pages::paid_reader_script	asset	
-GET	/assets/newboo-support-widget.js	crates/web/src/auth/support.rs	widget_script	asset	
-GET	/assets/newboo-text-issues.js	crates/web/src/lib.rs	text_issue_script	asset	
-GET	/assets/newboo.css	crates/web/src/lib.rs	pages::newboo_stylesheet	asset	
+GET	/assets/archive-progress.js	crates/web/src/auth/saved_free_chapters.rs	progress_script	asset	
+GET	/assets/chapter-import.js	crates/web/src/lib.rs	chapter_import_assets::script	asset	
+GET	/assets/cover-picker.js	crates/web/src/lib.rs	pages::cover_picker_script	asset	
+GET	/assets/free-progress-s3.js	crates/web/src/lib.rs	pages::free_s3_progress_script	asset	
+GET	/assets/free-reader.js	crates/web/src/lib.rs	pages::free_reader_script	asset	
+GET	/assets/free-s3-reader.js	crates/web/src/lib.rs	pages::free_s3_reader_script	asset	
+GET	/assets/layer-free-reader.mjs	crates/web/src/free_reader_http.rs	layer_archive::script	asset	
+GET	/assets/layer-reader.mjs	crates/web/src/lib.rs	layer_reader_assets::script	asset	
+GET	/assets/odmen-reader.mjs	crates/web/src/paid_grants_http.rs	admin_reader::script	asset	
+GET	/assets/odmen-support.js	crates/web/src/auth/support.rs	admin_script	asset	
+GET	/assets/paid-comments.mjs	crates/web/src/lib.rs	pages::paid_comments_script	asset	
+GET	/assets/paid-reader.mjs	crates/web/src/lib.rs	pages::paid_reader_script	asset	
+GET	/assets/support-widget.js	crates/web/src/auth/support.rs	widget_script	asset	
+GET	/assets/text-issues.js	crates/web/src/lib.rs	text_issue_script	asset	
+GET	/assets/site-ui.css	crates/web/src/lib.rs	pages::newboo_stylesheet	asset	
 GET	/assets/organic_discovery.js	crates/web/src/recommendation_http/mod.rs	organic::script	asset	
 GET	/assets/recommendations.js	crates/web/src/recommendation_http/mod.rs	pages::script	asset	
 GET	/assets/site.css	crates/web/src/lib.rs	pages::stylesheet	asset	
 GET	/assets/surprise.css	crates/web/src/auth/surprise_http.rs	styles	asset	
 GET	/assets/surprise.js	crates/web/src/auth/surprise_http.rs	script	asset	
-GET	/assets/tor-appearance.js	crates/web/src/lib.rs	pages::appearance_script	asset	
-GET	/assets/tor-auth-dialog.js	crates/web/src/auth/account_form_http.rs	dialog_script	asset	
-GET	/assets/tor-home-order.js	crates/web/src/lib.rs	pages::home_order_script	asset	
+GET	/assets/appearance.js	crates/web/src/lib.rs	pages::appearance_script	asset	
+GET	/assets/auth-dialog.js	crates/web/src/auth/account_form_http.rs	dialog_script	asset	
+GET	/assets/home-order.js	crates/web/src/lib.rs	pages::home_order_script	asset	
 GET	/books/{id}	crates/web/src/lib.rs	book_detail	screen	GET /books/{id}
 GET	/books/{id}/comments	crates/web/src/auth.rs	book_comments::page	screen	GET /books/{id}/comments
 GET	/books/{id}/like	crates/web/src/auth.rs	book_likes::page	screen	GET /books/{id}/like
@@ -103,7 +106,7 @@ GET	/mail/groups/{id}/messages	crates/web/src/auth/admin_mail_routes.rs	group_ma
 GET	/mail/{id}	crates/web/src/auth/admin_mail_routes.rs	mail::conversation	screen	GET /mail/{id}
 GET	/mail/{id}/messages	crates/web/src/auth/admin_mail_routes.rs	mail::poll	data	
 GET	/me	crates/web/src/auth.rs	account_home::show	screen	GET /me
-GET	/me/books	crates/web/src/auth.rs	author_books	screen	GET /me/books
+GET	/me/books	crates/web/src/auth.rs	layer_routes::author_books	screen	GET /me/books
 GET	/me/books/new	crates/web/src/auth.rs	book_registration_http::new_page	screen	GET /me/books/new
 GET	/me/books/title-suggestions	crates/web/src/auth.rs	book_title_suggestions::find	data	
 GET	/me/books/{book_id}/chapters/import-jobs/latest	crates/web/src/chapter_import_queue_http.rs	latest	data	
@@ -123,7 +126,7 @@ GET	/me/books/{id}/recommendations	crates/web/src/recommendation_http/mod.rs	aut
 GET	/me/books/{id}/registration-status	crates/web/src/auth.rs	author_book_page::registration_status	screen	GET /me/books/{id}/registration-status
 GET	/me/books/{id}/settings	crates/web/src/auth/book_origin_metadata.rs	index	screen	GET /me/books/{id}/settings
 GET	/me/books/{id}/settings/access-level	crates/web/src/auth/book_access_level.rs	edit	screen	GET /me/books/{id}/settings/access-level
-GET	/me/books/{id}/settings/covers	crates/web/src/auth.rs	cover_settings	screen	GET /me/books/{id}/settings/covers
+GET	/me/books/{id}/settings/covers	crates/web/src/auth.rs	book_origin_metadata::index	screen	GET /me/books/{id}/settings/covers
 GET	/me/books/{id}/settings/chapter-order	crates/web/src/auth/book_origin_metadata/chapter_order.rs	page	screen	GET /me/books/{id}/settings/chapter-order
 GET	/me/books/{id}/settings/delayed-publication	crates/web/src/auth/book_origin_metadata/delayed_publication.rs	page	screen	GET /me/books/{id}/settings/delayed-publication
 GET	/me/books/{id}/settings/delete	crates/web/src/auth/book_ordinary_deletion.rs	page	screen	GET /me/books/{id}/settings/delete
@@ -153,7 +156,7 @@ GET	/me/library/{id}/saved	crates/web/src/auth/saved_free_chapters.rs	list	scree
 GET	/me/notification-settings	crates/web/src/auth/settings_routes.rs	notification_settings::page	screen	GET /me/notification-settings
 GET	/me/paid-comment-appeals	crates/web/src/auth/book_shares.rs	paid_comment_appeals::author_page	screen	GET /me/paid-comment-appeals
 GET	/me/purchases	crates/web/src/auth/purchased_library.rs	page	screen	GET /me/purchases
-GET	/me/purchases	crates/web/src/paid_grants_http.rs	purchased_library	screen	GET /me/purchases
+GET	/me/purchases	crates/web/src/paid_grants_http.rs	upgrade::purchased_library	screen	GET /me/purchases
 GET	/me/rankings	crates/web/src/auth.rs	rankings::page	screen	GET /me/rankings
 GET	/me/recommendations	crates/web/src/recommendation_http/mod.rs	pages::page	screen	GET /me/recommendations
 GET	/me/referrals	crates/web/src/auth/referral_routes.rs	referral_dashboard::page	screen	GET /me/referrals
@@ -257,6 +260,7 @@ GET	/site.webmanifest	crates/web/src/lib.rs	site_icons::manifest	asset
 GET	/sitemap.xml	crates/web/src/lib.rs	seo_http::sitemap_xml	service	
 GET	/sitemaps/books/{bucket}	crates/web/src/lib.rs	seo_http::sitemap_books	service	
 GET	/sitemaps/chapters/{bucket}	crates/web/src/lib.rs	seo_http::sitemap_chapters	service	
+GET	/sitemaps/topics/{kind}	crates/web/src/lib.rs	seo_http::sitemap_topics	service	
 GET	/support	crates/web/src/auth/support.rs	page	screen	GET /support
 GET	/support/messages	crates/web/src/auth/support.rs	messages	data	
 GET	/support/widget	crates/web/src/auth/support.rs	widget	data	
@@ -282,6 +286,8 @@ POST	/api/v1/me/surprises/open	crates/web/src/auth/surprise_http.rs	open	api
 POST	/api/v1/odmen/jobs/{id}/retry	crates/web/src/auth/admin_jobs.rs	retry	api	
 POST	/api/v1/odmen/recommendations/contextual	crates/web/src/recommendation_http/mod.rs	admin::contextual::control	api	
 POST	/api/v1/odmen/recommendations/control	crates/web/src/recommendation_http/mod.rs	admin::control	api	
+POST	/api/v1/odmen/seo-generations/{id}/activate	crates/web/src/auth/admin_seo.rs	activate	api	""
+POST	/api/v1/odmen/seo-generations/{id}/rollback	crates/web/src/auth/admin_seo.rs	rollback	api	""
 POST	/api/v1/purchases	crates/web/src/auth.rs	checkout::buy	api	
 POST	/api/v1/purchases/batch	crates/web/src/auth.rs	checkout::buy_batch	api	
 POST	/api/v1/reader/chapters/{chapter_id}/assets/{object_id}/delivery-grants	crates/web/src/paid_grants_http.rs	asset_grants::grant_asset	api	
@@ -319,6 +325,7 @@ POST	/collections/{id}/rate	crates/web/src/auth/collections.rs	rate	action_revie
 POST	/confirm-email	crates/web/src/auth/settings_routes.rs	email_confirmation::confirm	action_review	
 POST	/forgot-password	crates/web/src/auth/settings_routes.rs	password_reset::request	action_review	
 POST	/internal/mail/postbox-feedback	crates/web/src/auth/postbox_feedback.rs	receive	service	
+POST	/layers/{layer_id}/feedback	crates/web/src/auth/layer_storefront.rs	feedback_form	action_review	
 POST	/layers/{layer_id}/purchase	crates/web/src/auth/layer_storefront.rs	buy_form	action_review	
 POST	/library/shared/{share_id}/action	crates/web/src/auth/book_shares.rs	receiver_action	action_review	
 POST	/login	crates/web/src/auth/account_form_http.rs	login	action_review	
@@ -340,6 +347,7 @@ POST	/mail/{id}/block	crates/web/src/auth/admin_mail_routes.rs	mail::block	actio
 POST	/mail/{id}/messages	crates/web/src/auth/admin_mail_routes.rs	mail::send	action_review	
 POST	/me/behavior	crates/web/src/auth.rs	behavior_consent::set_behavior_consent	action_review	
 POST	/me/books	crates/web/src/auth.rs	create_book	action_review	
+POST	/me/books/metadata-preview	crates/web/src/auth.rs	book_metadata_import::preview	data	
 POST	/me/books/{book_id}/chapters/import-jobs/{job_id}/cancel	crates/web/src/chapter_import_queue_http.rs	cancel	action_review	
 POST	/me/books/{book_id}/chapters/import-queue	crates/web/src/chapter_import_queue_http.rs	enqueue	action_review	
 POST	/me/books/{id}/buy-chapters	crates/web/src/auth.rs	batch_checkout_browser::submit	action_review	
@@ -388,6 +396,7 @@ POST	/me/layers/{layer_id}/cover-choice	crates/web/src/auth/layer_routes/layer_c
 POST	/me/layers/{layer_id}/metadata	crates/web/src/auth/layer_routes/layer_create.rs	update_metadata	action_review	
 POST	/me/layers/{layer_id}/offer	crates/web/src/auth/layer_routes/layer_offer_manage.rs	publish	action_review	
 POST	/me/layers/{layer_id}/sales	crates/web/src/auth/layer_routes/layer_paid_sales.rs	save	action_review	
+POST	/me/library/{id}/preferences	crates/web/src/auth.rs	library_actions::browser_preferences	action_review	
 POST	/me/library/{id}/remove	crates/web/src/auth.rs	library_actions::browser_remove	action_review	
 POST	/me/library/{id}/save	crates/web/src/auth.rs	library_actions::browser_add	action_review	
 POST	/me/email-confirmation/resend	crates/web/src/auth/settings_routes.rs	email_confirmation::resend	action_review	
@@ -396,6 +405,7 @@ POST	/me/notification-email/request	crates/web/src/auth/settings_routes.rs	notif
 POST	/me/notification-email/revoke	crates/web/src/auth/settings_routes.rs	notification_settings::revoke_email_consent	action_review	
 POST	/me/notification-settings	crates/web/src/auth/settings_routes.rs	notification_settings::save	action_review	
 POST	/me/paid-comment-appeals/{hide_event_id}	crates/web/src/auth/book_shares.rs	paid_comment_appeals::submit	action_review	
+POST	/me/purchases/upgrade	crates/web/src/paid_grants_http.rs	upgrade::confirm	action_review	""
 POST	/me/rankings/choice	crates/web/src/auth.rs	rankings::browser_choice	action_review	
 POST	/me/rankings/resume	crates/web/src/auth.rs	rankings::browser_resume	action_review	
 POST	/me/recommendations/consent	crates/web/src/recommendation_http/mod.rs	pages::consent	action_review	
@@ -416,6 +426,7 @@ POST	/me/teams/{id}/books	crates/web/src/auth/teams.rs	add_book	action_review
 POST	/me/teams/{id}/books/{book_id}/remove	crates/web/src/auth/teams.rs	remove_book	action_review	
 POST	/me/teams/{id}/invites	crates/web/src/auth/teams.rs	invite	screen	POST /me/teams/{id}/invites
 POST	/me/teams/{id}/members/{member_id}/remove	crates/web/src/auth/teams.rs	remove_member	action_review	
+POST	/me/teams/{id}/publication	crates/web/src/auth/teams.rs	publication::save	action_review	
 POST	/me/updates/{id}/read-state	crates/web/src/auth.rs	follow_read_state::submit	action_review	
 POST	/moderation/books/{id}/cover-withdraw	crates/web/src/auth/moderation_covers.rs	submit_withdrawal	action_review	
 POST	/moderation/books/{id}/deletion	crates/web/src/auth/moderation_books.rs	review_deletion	action_review	
@@ -462,6 +473,7 @@ POST	/odmen/system-mail/probe	crates/web/src/auth/admin_mail_cost/mod.rs	probe_p
 POST	/odmen/system-mail/profile	crates/web/src/auth/admin_mail_cost/mod.rs	save_profile	action_review	
 POST	/odmen/system-mail/reconcile	crates/web/src/auth/admin_mail_cost/mod.rs	reconcile	action_review	
 POST	/odmen/system-mail/stop	crates/web/src/auth/admin_mail_cost/mod.rs	stop	action_review	
+POST	/odmen/users	crates/web/src/auth/admin_entry/users.rs	save	action_review	
 POST	/personal-books/new	crates/web/src/auth/personal_books.rs	create_book	action_review	
 POST	/personal-books/{id}/chapters/new	crates/web/src/auth/personal_books.rs	create_chapter	action_review	
 POST	/personal-books/{id}/chapters/{chapter_id}/edit	crates/web/src/auth/personal_books.rs	update_chapter	action_review	
@@ -488,4 +500,7 @@ POST	/me/settings/chapter-price	crates/web/src/auth/author_price_defaults.rs	sav
 POST	/me/settings/delayed-publication	crates/web/src/auth/author_price_defaults.rs	delayed_template::save	action_review	
 POST	/me/books/{id}/settings/chapter-price	crates/web/src/auth/author_price_defaults.rs	save_book	action_review	
 POST	/me/settings/paid-opening	crates/web/src/auth/author_opening_settings.rs	save_account	action_review	
-POST	/me/books/{id}/settings/paid-opening	crates/web/src/auth/author_opening_settings.rs	save_book	action_review	
+POST	/me/books/{id}/settings/paid-opening	crates/web/src/auth/author_opening_settings.rs	save_book	action_review
+GET	/books/{id}/stats/reading	crates/web/src/auth.rs	book_reading_stats::page	screen	GET /books/{id}/stats/reading
+GET	/odmen/audience/commerce	crates/web/src/auth/audience_http.rs	commerce::page	screen	GET /odmen/audience/commerce
+GET	/odmen/users	crates/web/src/auth/admin_entry/users.rs	page	screen	GET /odmen/users

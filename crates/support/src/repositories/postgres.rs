@@ -1,6 +1,6 @@
 use super::{identity, mail_source};
 use crate::{
-    domain::{Chat, Message, MessagePage, Requester, SupportError},
+    domain::{clean_requester_body, Chat, Message, MessagePage, Requester, SupportError},
     services::SupportRepository,
 };
 use async_trait::async_trait;
@@ -41,7 +41,7 @@ pub(super) async fn page(
     before: Option<i64>,
     limit: u16,
 ) -> Result<MessagePage, SupportError> {
-    let (requester_id,guest_alias,is_closed,status_revision):(Option<i64>,String,bool,i64)=sqlx::query_as("SELECT requester_user_id,guest_alias,status='closed',status_revision FROM support_conversations WHERE id=$1 AND (expires_at IS NULL OR expires_at>now()) FOR UPDATE")
+    let (requester_id,guest_alias,is_closed,status_revision):(Option<i64>,String,bool,i64)=sqlx::query_as("SELECT requester_user_id,guest_alias,status='closed',status_revision FROM support_conversations c WHERE id=$1 AND (expires_at IS NULL OR expires_at>now()) AND EXISTS(SELECT 1 FROM support_messages m WHERE m.conversation_id=c.id) FOR UPDATE")
         .bind(chat).fetch_optional(&mut **tx).await.map_err(unavailable)?.ok_or(SupportError::NotFound)?;
     let mut rows=sqlx::query_as::<_,(i64,String,String,String)>(r#"SELECT id,sender_kind,body,to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"')
        FROM support_messages WHERE conversation_id=$1 AND ($2::BIGINT IS NULL OR id>$2) AND ($3::BIGINT IS NULL OR id<$3)
@@ -146,8 +146,10 @@ impl SupportRepository for PgSupport {
         limit: u16,
     ) -> Result<MessagePage, SupportError> {
         let mut tx = self.pool.begin().await.map_err(unavailable)?;
-        let chat = identity::ensure(&mut tx, who).await?;
-        let result = page(&mut tx, chat, None, after, before, limit).await?;
+        let result = match identity::resolve(&mut tx, who, false).await? {
+            Some(chat) => page(&mut tx, chat, None, after, before, limit).await?,
+            None => identity::draft(who),
+        };
         tx.commit().await.map_err(unavailable)?;
         Ok(result)
     }
@@ -157,6 +159,8 @@ impl SupportRepository for PgSupport {
         body: &str,
         key: Option<&str>,
     ) -> Result<Message, SupportError> {
+        // Defense in depth: no invalid requester message can allocate a row.
+        let body = clean_requester_body(body)?;
         let mut tx = self.pool.begin().await.map_err(unavailable)?;
         let chat = identity::ensure(&mut tx, who).await?;
         // Claim/creation holds the chat lock before allocating message IDs.
@@ -164,7 +168,7 @@ impl SupportRepository for PgSupport {
             Requester::Guest(_) => ("guest", None),
             Requester::User { id, .. } => ("user", Some(*id)),
         };
-        let result = send(&mut tx, chat, kind, user, body, key).await?;
+        let result = send(&mut tx, chat, kind, user, &body, key).await?;
         tx.commit().await.map_err(unavailable)?;
         Ok(result)
     }
@@ -179,7 +183,7 @@ impl SupportRepository for PgSupport {
             c.status='closed' AS is_closed, c.status_revision,
             (m.id IS NOT NULL AND (r.last_message_id IS NULL OR m.id>r.last_message_id)) AS unread,
             COALESCE(m.created_at,c.created_at) AS activity
-          FROM support_conversations c LEFT JOIN LATERAL(SELECT id,body,created_at FROM support_messages WHERE conversation_id=c.id ORDER BY id DESC LIMIT 1)m ON TRUE
+          FROM support_conversations c JOIN LATERAL(SELECT id,body,created_at FROM support_messages WHERE conversation_id=c.id ORDER BY id DESC LIMIT 1)m ON TRUE
           LEFT JOIN support_admin_reads r ON r.conversation_id=c.id AND r.admin_user_id=$1
           WHERE c.expires_at IS NULL OR c.expires_at>now())
           SELECT id,requester_user_id,guest_alias,last_id,preview,unread,is_closed,status_revision FROM chats
@@ -247,7 +251,9 @@ impl SupportRepository for PgSupport {
         // Locks serialize admin status changes with sends, claims and refreshes.
         let existing: Option<(bool, i64)> = sqlx::query_as(
             "SELECT status='closed', status_revision FROM support_conversations
-             WHERE id=$1 AND (expires_at IS NULL OR expires_at>now()) FOR UPDATE",
+             WHERE id=$1 AND (expires_at IS NULL OR expires_at>now())
+               AND EXISTS(SELECT 1 FROM support_messages m WHERE m.conversation_id=support_conversations.id)
+             FOR UPDATE",
         )
         .bind(chat)
         .fetch_optional(&mut *tx)

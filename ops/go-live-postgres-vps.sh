@@ -11,7 +11,7 @@ umask 077
 validate_runtime_configuration() {
   local app_file="$1/tor-app.env" mode="${3:-release}"
   local runtime_file="$1/tor-runtime.env" runtime_dropin="$2/30-runtime.conf"
-  [[ "$mode" == release || "$mode" == diagnostic ]] || return 2
+  [[ "$mode" == release || "$mode" == diagnostic || "$mode" == canonical ]] || return 2
   if [[ -L "$1" || $(stat -c '%U:%G:%a' "$1" 2>/dev/null) != root:root:700 ]]; then
     echo 'REFUSE_RUNTIME_ENV: unsafe secret directory /etc/tor' >&2
     return 1
@@ -56,10 +56,14 @@ import sys
 from pathlib import Path
 
 flags = {
+    "TOR_AUTH_TRUST_NGINX_REAL_IP",
     "TOR_PAID_GRANTS_ENABLED", "TOR_PAID_AUTHOR_PUBLISH_ENABLED",
     "TOR_PAID_AUTHOR_S3_ONLY_ENABLED", "TOR_FREE_PACK_READER_ENABLED",
+    "TOR_DROP_U_SELECTED_READER_ENABLED", "TOR_DROP_U_SCHEDULED_TARIFF_ENABLED",
     "TOR_CHAPTER_IMPORT_PACK_DIRECT_ENABLED", "TOR_DROP_PACK_WORKER_ENABLED",
     "TOR_DROP_PACK_PLANNER_ENABLED", "TOR_DROP_PACK_CUTOVER_ENABLED",
+    # META-IMPORT: default-on, user-requested metadata egress; explicit 0 stops it.
+    "TOR_BOOK_METADATA_IMPORT_ENABLED",
     # AVAIL: compatible 0/1 overrides for default-on product capabilities.
     # This list does not admit financial, external delivery or storage cutover gates.
     "TOR_RECOMMENDATIONS_ENABLED", "TOR_EDITORIAL_PROMOTION_ENABLED",
@@ -97,7 +101,7 @@ chapter_seo_generation = "TOR_CHAPTER_SEO_RENDER_GENERATION"
 guest_reading_pilot = "TOR_GUEST_READING_PILOT_BOOK_ID"
 allowed = flags | buckets | origins | keyring | {
     seo_mode, seo_ready, chapter_seo_worker, chapter_seo_ready, chapter_seo_generation,
-    guest_reading_pilot
+    guest_reading_pilot, "TOR_ADMISSION_MODE", "TOR_METRICS_TOKEN",
 } | {
     "AWS_REGION", "AWS_ENDPOINT_URL_S3", "AWS_ACCESS_KEY_ID",
     "AWS_SECRET_ACCESS_KEY", "TOR_S3_ADMIN_MASTER_KEY",
@@ -222,6 +226,11 @@ def validate(values, locations):
     for name, value in values.items():
         if name in flags or name in {seo_ready, chapter_seo_worker, chapter_seo_ready}:
             setting(value in {"0", "1"}, name, "expected-boolean-01")
+        elif name == "TOR_ADMISSION_MODE":
+            setting(value in {"off", "observe", "enforce"}, name, "invalid-admission-mode")
+        elif name == "TOR_METRICS_TOKEN":
+            setting(re.fullmatch(r"[A-Za-z0-9_-]{32,256}", value),
+                    name, "invalid-metrics-token")
         elif name == chapter_seo_generation:
             setting(re.fullmatch(r"[1-9][0-9]{0,18}", value)
                     and int(value) <= 9223372036854775807,
@@ -231,7 +240,9 @@ def validate(values, locations):
                     and int(value) <= 9223372036854775807),
                     name, "invalid-guest-reading-pilot-book")
         elif name == seo_mode:
-            setting(value in {"disabled", "pilot", "public"}, name, "invalid-seo-mode")
+            setting(value in {"disabled", "pilot", "public", "prepare-chapters",
+                              "public-books", "public-books-prepare",
+                              "public-chapters"}, name, "invalid-seo-mode")
         elif name in buckets:
             setting(re.fullmatch(r"[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]", value)
                     and ".." not in value, name, "invalid-bucket-name")
@@ -270,26 +281,52 @@ def validate(values, locations):
         elif name == "TOR_CONTENT_ACTIVE_KEK_ID":
             setting(value in {"content-kek-v1", "content-kek-v2"},
                     name, "invalid-active-kek-id")
-    # The operator's acknowledgement is not proof of actual indexing readiness.
-    # Preserve the runtime's two independent, default-off book SEO conditions.
-    if values.get(seo_ready) == "1":
-        setting(values.get(seo_mode) == "public", seo_ready, "requires-public-seo-mode")
+    # The explicit named scope replaces three legacy switches only when
+    # the operator chooses it. Old public mode remains staged/default-off.
+    mode = values.get(seo_mode, "disabled")
+    explicit_scope = mode in {"prepare-chapters", "public-books",
+                              "public-books-prepare", "public-chapters"}
+    if explicit_scope:
+        for legacy in (seo_ready, chapter_seo_ready, chapter_seo_worker):
+            setting(legacy not in values, seo_mode, "conflicting-legacy-" + legacy)
+    public_policy = mode == "public" or explicit_scope
+    book_http = (mode in {"public-books", "public-books-prepare", "public-chapters"} if explicit_scope
+                 else values.get(seo_ready) == "1")
+    chapter_http = (mode == "public-chapters" if explicit_scope
+                    else values.get(chapter_seo_ready) == "1")
+    if book_http:
+        setting(public_policy, seo_mode if explicit_scope else seo_ready,
+                "requires-public-seo-mode")
     # Chapter preparation may prewarm receipts before chapter HTTP publication.
     # This single-service VPS guard does not accept a detached worker profile:
     # publication needs a managed worker, one reviewed generation and PACK
     # fallback for full session-bound/non-SEO readers. No flags are installed.
-    for name in (chapter_seo_worker, chapter_seo_ready):
-        if values.get(name) == "1":
-            setting(values.get(seo_mode) == "public", name, "requires-public-seo-mode")
+    tariff_requested = values.get("TOR_DROP_U_SCHEDULED_TARIFF_ENABLED") == "1"
+    chapter_seo_preparation = (
+        tariff_requested or mode in {"prepare-chapters", "public-books-prepare", "public-chapters"}
+        if explicit_scope else
+        values.get(chapter_seo_worker, "1" if tariff_requested else "0") == "1"
+    )
+    for name, enabled in ((chapter_seo_worker, chapter_seo_preparation),
+                          (chapter_seo_ready, chapter_http)):
+        if enabled:
+            # Attribute implied prerequisites to the explicit selector.
+            source = (seo_mode if explicit_scope else name if name in locations
+                      else "TOR_DROP_U_SCHEDULED_TARIFF_ENABLED")
+            setting(public_policy, source, "requires-public-seo-mode")
             for required in (chapter_seo_generation, "TOR_FREE_S3_BUCKET",
                              "TOR_FREE_S3_PUBLIC_ORIGIN"):
-                setting(required in values, name, "missing-" + required)
-    if values.get(chapter_seo_ready) == "1":
-        for required in (seo_ready, chapter_seo_worker, "TOR_FREE_PACK_READER_ENABLED"):
-            setting(values.get(required) == "1", chapter_seo_ready, "requires-" + required)
+                setting(required in values, source, "missing-" + required)
+    if chapter_http:
+        source = seo_mode if explicit_scope else chapter_seo_ready
+        setting(book_http, source, "requires-" + seo_ready)
+        setting(values.get("TOR_FREE_PACK_READER_ENABLED") == "1", source,
+                "requires-TOR_FREE_PACK_READER_ENABLED")
+        setting(chapter_seo_preparation, source, "requires-" + chapter_seo_worker)
     if values.get(guest_reading_pilot, "0") != "0":
-        for required in (chapter_seo_ready, "TOR_GUEST_PREFIX_WORKER_ENABLED"):
-            setting(values.get(required) == "1", guest_reading_pilot, "requires-" + required)
+        setting(chapter_http, guest_reading_pilot, "requires-" + chapter_seo_ready)
+        setting(values.get("TOR_GUEST_PREFIX_WORKER_ENABLED") == "1",
+                guest_reading_pilot, "requires-TOR_GUEST_PREFIX_WORKER_ENABLED")
     if (mail_master in values) != (mail_version in values):
         name = mail_master if mail_master in values else mail_version
         setting(False, name, "incomplete-mail-master-key-pair")
@@ -313,10 +350,17 @@ def validate(values, locations):
     selected = [name for name in (*mail_flags, mail_registration, mail_support)
                 if values.get(name) == "1"]
     if selected:
-        # Production release accepts only the complete managed queue path,
-        # not legacy local MTA or a public reset queue with no sender runtime.
+        # The single worker selector implies both ingress selectors ONLY
+        # when neither legacy setting is present. A partial explicit legacy
+        # configuration is still refused. Never enable the historical MTA.
+        managed_shorthand = (
+            values.get("TOR_MAIL_DISPATCH_WORKER_ENABLED") == "1"
+            and "TOR_PASSWORD_RESET_ENABLED" not in values
+            and "TOR_PASSWORD_RESET_QUEUE_ENABLED" not in values
+        )
         for required in mail_flags:
-            setting(values.get(required) == "1", selected[0], "requires-" + required)
+            setting(managed_shorthand or values.get(required) == "1",
+                    selected[0], "requires-" + required)
         for required in (mail_key, mail_master, mail_version, mail_recipient):
             setting(required in values, selected[0], "missing-" + required)
         if not problems:
@@ -338,15 +382,159 @@ def validate(values, locations):
     if "TOR_FREE_S3_BUCKET" in values:
         setting("TOR_FREE_S3_PUBLIC_ORIGIN" in values, "TOR_FREE_S3_BUCKET",
                 "missing-TOR_FREE_S3_PUBLIC_ORIGIN")
+    # Explicit planning/cutover implies only the candidate worker when its
+    # switch is absent. Never infer the reader or the mutating cutover.
+    pack_worker = "TOR_DROP_PACK_WORKER_ENABLED"
+    pack_planner = "TOR_DROP_PACK_PLANNER_ENABLED"
+    pack_cutover = "TOR_DROP_PACK_CUTOVER_ENABLED"
+    planning = values.get(pack_planner) == "1"
+    activating = values.get(pack_cutover) == "1"
+    effective_pack_worker = values.get(
+        pack_worker, "1" if planning or activating else "0"
+    ) == "1"
+    for dependent, enabled in ((pack_planner, planning), (pack_cutover, activating)):
+        if enabled:
+            setting(effective_pack_worker, dependent, "requires-" + pack_worker)
+    if effective_pack_worker:
+        source = pack_worker if pack_worker in values else (
+            pack_planner if planning else pack_cutover
+        )
+        setting("TOR_FREE_S3_BUCKET" in values, source, "missing-TOR_FREE_S3_BUCKET")
+    if activating:
+        setting(values.get("TOR_FREE_PACK_READER_ENABLED") == "1", pack_cutover,
+                "requires-TOR_FREE_PACK_READER_ENABLED")
     if values.get("TOR_PAID_GRANTS_ENABLED") == "1":
         for required in ("TOR_CONTENT_KEK_V1", "TOR_PAID_S3_BUCKET", "TOR_PAID_S3_PUBLIC_ORIGIN"):
             setting(required in values, "TOR_PAID_GRANTS_ENABLED", "missing-" + required)
-    if values.get("TOR_PAID_AUTHOR_PUBLISH_ENABLED") == "1":
-        setting(values.get("TOR_PAID_GRANTS_ENABLED") == "1",
-                "TOR_PAID_AUTHOR_PUBLISH_ENABLED", "paid-grants-not-enabled")
-    if values.get("TOR_PAID_AUTHOR_S3_ONLY_ENABLED") == "1":
-        setting(values.get("TOR_PAID_AUTHOR_PUBLISH_ENABLED") == "1",
-                "TOR_PAID_AUTHOR_S3_ONLY_ENABLED", "paid-author-not-enabled")
+    author_flag = "TOR_PAID_AUTHOR_PUBLISH_ENABLED"
+    s3_only_flag = "TOR_PAID_AUTHOR_S3_ONLY_ENABLED"
+    grants = values.get("TOR_PAID_GRANTS_ENABLED") == "1"
+    # The protected writer is the default after explicit grant admission;
+    # either explicit author selector retains its historical behavior.
+    s3_only = values.get(s3_only_flag, "1" if grants and author_flag not in values else "0") == "1"
+    author = values.get(author_flag, "1" if s3_only else "0") == "1"
+    # Inferred selectors have no source line. Report the explicit setting
+    # that activated the mode, including grant-only default-on profiles.
+    s3_source = s3_only_flag if s3_only_flag in values else "TOR_PAID_GRANTS_ENABLED"
+    author_source = author_flag if author_flag in values else s3_source
+    if author:
+        setting(grants, author_source, "paid-grants-not-enabled")
+    if s3_only:
+        setting(author, s3_source, "paid-author-not-enabled")
+    selected_reader = "TOR_DROP_U_SELECTED_READER_ENABLED"
+    scheduled_tariff = "TOR_DROP_U_SCHEDULED_TARIFF_ENABLED"
+    if values.get(selected_reader) == "1":
+        setting(values.get("TOR_PAID_GRANTS_ENABLED") == "1", selected_reader,
+                "requires-TOR_PAID_GRANTS_ENABLED")
+        for required in ("TOR_FREE_S3_BUCKET", "TOR_FREE_S3_PUBLIC_ORIGIN"):
+            setting(required in values, selected_reader, "missing-" + required)
+    if values.get(scheduled_tariff) == "1":
+        # Explicit tariff admission requires both derivative workers.
+        # Missing derivative switches imply strict preparation; a deliberate
+        # stop still contradicts the dependent profile. The binary probes
+        # provider/schema readiness before starting the tariff worker.
+        setting(values.get(selected_reader) == "1", scheduled_tariff,
+                "requires-" + selected_reader)
+        setting(s3_only, scheduled_tariff, "requires-" + s3_only_flag)
+        prefix_worker = "TOR_GUEST_PREFIX_WORKER_ENABLED"
+        setting(values.get(prefix_worker, "1") == "1", scheduled_tariff,
+                "requires-" + prefix_worker)
+        setting(chapter_seo_preparation, scheduled_tariff, "requires-" + chapter_seo_worker)
+
+
+
+def canonical_plan(values, locations):
+    """Report only reviewed selectors; never edit a file or echo other values.
+
+    Called after the complete existing production guard accepts the input.
+    Preserve the effective behavior, not merely the number of assignments.
+    """
+    removals, blockers = set(), {}
+    replacements = {}
+
+    def remove(name):
+        if name in values:
+            removals.add(name)
+
+    # A valid managed mail profile is either complete or entirely off.
+    # Both historical ingress flags can be omitted together.
+    for name in mail_flags[:2]:
+        remove(name)
+
+    author = "TOR_PAID_AUTHOR_PUBLISH_ENABLED"
+    s3 = "TOR_PAID_AUTHOR_S3_ONLY_ENABLED"
+    if values.get(author) == "1" and values.get(s3) != "1":
+        blockers[author] = "legacy-paid-write-path-needs-storage-acceptance"
+    elif (values.get(author) == "0" and s3 not in values
+          and values.get("TOR_PAID_GRANTS_ENABLED") == "1"):
+        # Removing this explicit stop would now turn on the writer.
+        pass
+    else:
+        remove(author)
+
+    tariff = values.get("TOR_DROP_U_SCHEDULED_TARIFF_ENABLED") == "1"
+    mode = values.get(seo_mode, "disabled")
+    legacy = (seo_ready, chapter_seo_ready, chapter_seo_worker)
+    if mode == "public":
+        book = values.get(seo_ready) == "1"
+        chapter = values.get(chapter_seo_ready) == "1"
+        # Preserve standalone prewarm intent even after a later tariff stop.
+        # An omitted worker is only inferred while tariff is enabled.
+        standalone_prepare = values.get(chapter_seo_worker) == "1"
+        if chapter:
+            target = "public-chapters"
+        elif book and standalone_prepare:
+            target = "public-books-prepare"
+        elif book:
+            target = "public-books"
+        elif standalone_prepare:
+            target = "prepare-chapters"
+        else:
+            target = "public"
+        if target != mode:
+            replacements[seo_mode] = target
+    # In a validated disabled/pilot profile these legacy flags can only
+    # select off. Named scopes already forbid mixing the legacy selectors.
+    for name in legacy:
+        remove(name)
+
+    if tariff and values.get(guest_reading_pilot, "0") == "0":
+        remove("TOR_GUEST_PREFIX_WORKER_ENABLED")
+    if (values.get("TOR_DROP_PACK_PLANNER_ENABLED") == "1"
+            or values.get("TOR_DROP_PACK_CUTOVER_ENABLED") == "1"):
+        remove("TOR_DROP_PACK_WORKER_ENABLED")
+
+    # Prove the proposed in-memory configuration still passes the actual
+    # guard before printing any actionable changes. Never write either file.
+    candidate = {name: value for name, value in values.items() if name not in removals}
+    candidate.update(replacements)
+    validate(candidate, {name: locations[name] for name in candidate})
+    if problems:
+        print("TOR_RUNTIME_CANONICAL_BLOCK reason=candidate-validation-failed")
+        return False
+
+    for name in sorted(removals):
+        file, line = locations[name]
+        print(f"TOR_RUNTIME_CANONICAL_REMOVE file={file} line={line} parameter={name}")
+    for name, value in sorted(replacements.items()):
+        file, line = locations[name]
+        print(f"TOR_RUNTIME_CANONICAL_REPLACE file={file} line={line} "
+              f"parameter={name} value={value}")
+    for name, reason in sorted(blockers.items()):
+        file, line = locations[name]
+        print(f"TOR_RUNTIME_CANONICAL_BLOCK file={file} line={line} "
+              f"parameter={name} reason={reason}")
+    if removals and not any(
+        name not in removals and file == "tor-runtime.env"
+        for name, (file, _) in locations.items()
+    ) and any(locations[name][0] == "tor-runtime.env" for name in removals):
+        print("TOR_RUNTIME_CANONICAL_NOTE reason=runtime-pair-would-be-empty")
+    print(f"TOR_RUNTIME_CANONICAL_SUMMARY remove={len(removals)} "
+          f"replace={len(replacements)} blockers={len(blockers)}")
+    if removals or replacements or blockers:
+        return False
+    print("TOR_RUNTIME_CANONICAL_OK")
+    return True
 
 
 try:
@@ -370,6 +558,10 @@ try:
         sys.exit(1)
     if sys.argv[3] == "diagnostic":
         print("TOR_RUNTIME_ENV_OK")
+    elif sys.argv[3] == "canonical":
+        # Exit 1 for a valid but noncanonical profile, without treating it
+        # as an invalid release configuration or exposing the DB password.
+        sys.exit(0 if canonical_plan(values, locations) else 1)
     else:
         print(password)
 except Exception:
@@ -378,7 +570,9 @@ except Exception:
     sys.exit(1)
 PY
   then
-    echo 'REFUSE_RUNTIME_ENV: invalid or unsupported runtime settings' >&2
+    if [[ "$mode" != canonical ]]; then
+      echo 'REFUSE_RUNTIME_ENV: invalid or unsupported runtime settings' >&2
+    fi
     return 1
   fi
 }
@@ -386,12 +580,16 @@ PY
 
 # TOR_RUNTIME_ENV_DIAGNOSTIC_BEGIN
 # Read-only operator command: no candidate, SQL, network or service actions.
-if [[ $# == 1 && $1 == --check-runtime ]]; then
+if [[ $# == 1 && ( $1 == --check-runtime || $1 == --check-runtime-canonical ) ]]; then
   if [[ $(id -u) -ne 0 ]]; then
     echo "REFUSE_RUNTIME_ENV: root privileges required" >&2
     exit 2
   fi
-  validate_runtime_configuration /etc/tor /etc/systemd/system/tor-web.service.d diagnostic
+  mode=diagnostic
+  if [[ $1 == --check-runtime-canonical ]]; then
+    mode=canonical
+  fi
+  validate_runtime_configuration /etc/tor /etc/systemd/system/tor-web.service.d "$mode"
   exit 0
 fi
 # TOR_RUNTIME_ENV_DIAGNOSTIC_END
@@ -406,7 +604,7 @@ elif [[ $# == 3 && $2 == --recover && $3 == --forward ]]; then
 elif [[ $# == 2 && $2 == --recover ]]; then
   recovery=1
 elif [[ $# != 1 ]]; then
-  echo "Usage: root bash go-live-postgres-vps.sh <STAGED_MAIN_SHA> [--recover] [--forward] | --check-runtime" >&2
+  echo "Usage: root bash go-live-postgres-vps.sh <STAGED_MAIN_SHA> [--recover] [--forward] | --check-runtime | --check-runtime-canonical" >&2
   exit 2
 fi
 if [[ $(id -u) -ne 0 || ! $sha =~ ^[0-9a-f]{40}$ ]]; then
@@ -743,6 +941,28 @@ SYSTEMD
 fi
 
 
+# TOR_RUST_METRICS_AUTO_PREPARE_BEGIN
+# The signed V2 executor has already authenticated this embedded payload and
+# holds the global release lock. Prepare the private settings before the
+# existing web restart, never trigger another web restart. Recovery and
+# staging must not install or activate this companion.
+rust_metrics_prepared=0
+if [[ ${TOR_RELEASE_SIGNED_V2:-0} == 1 && $forward_release == 1 && $recovery == 0 ]]; then
+  if /usr/bin/python3 -I - "$release/go-live-postgres-vps.sh" <<'TOR_RUST_METRICS_PY'
+# TOR_RUST_METRICS_PAYLOAD
+raise SystemExit("TOR_RUST_METRICS_NOT_EMBEDDED")
+TOR_RUST_METRICS_PY
+  then
+    rust_metrics_prepared=1
+  else
+    echo "TOR_RUST_METRICS_SETUP_INCOMPLETE stage=prepare" >&2
+  fi
+  # The independent runtime guard is still mandatory even on companion
+  # failure; an invalid environment must never be used for cutover.
+  validate_runtime_configuration "$secret_dir" "$dropin_dir" diagnostic >/dev/null
+fi
+# TOR_RUST_METRICS_AUTO_PREPARE_END
+
 tmp="/opt/tor/.go-live-$$"
 ln -s "$release" "$tmp"
 mv -Tf "$tmp" /opt/tor/current
@@ -793,6 +1013,137 @@ mv -fT "$pg_active_tmp" "$pg_active_marker"
 
 trap - ERR
 [[ -z $backup_dropin ]] || rm -f "$backup_dropin"
+
+# TOR_RUST_METRICS_AUTO_START_BEGIN
+# Web and HTTPS are ready. Activate only the isolated metrics companion.
+# A failure is visible but cannot roll back a healthy site; the next normal
+# signed release retries it. The existing daemon-reload loaded the units.
+if [[ $rust_metrics_prepared == 1 ]]; then
+  if timeout 25s systemctl enable --now tor-rust-metrics.timer >/dev/null 2>&1 &&
+     timeout 35s systemctl start tor-rust-metrics.service >/dev/null 2>&1 &&
+     systemctl is-active --quiet tor-rust-metrics.timer; then
+    echo "TOR_RUST_METRICS_AUTO_READY"
+  else
+    echo "TOR_RUST_METRICS_SETUP_INCOMPLETE stage=start" >&2
+  fi
+fi
+# TOR_RUST_METRICS_AUTO_START_END
+
+# TOR_SECURITY_LOG_ACCESS_BEGIN
+# Signed v2 has already activated the managed Nginx includes. Restrict only
+# these two fixed logs and numbered rotations, never the whole Nginx directory.
+# A companion/rotation problem must not undo an otherwise healthy web release.
+if [[ ${TOR_RELEASE_SIGNED_V2:-0} == 1 ]]; then
+  if ! /usr/bin/python3 -I - <<'TOR_LOG_PY'
+import grp
+import os
+import pwd
+import re
+import stat
+import subprocess
+
+root = "/var/log/nginx"
+stems = ("tor-edge.log", "tor-security.log")
+try:
+    adm = grp.getgrnam("adm").gr_gid
+    nginx = pwd.getpwnam("www-data").pw_uid
+    if os.path.realpath(root) != root:
+        raise ValueError
+    d = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        info = os.fstat(d)
+        if info.st_uid != 0 or info.st_mode & 0o022:
+            raise ValueError
+        if not (info.st_mode & 0o001 or
+                (info.st_gid == adm and info.st_mode & 0o010)):
+            raise ValueError
+        names = set(os.listdir(d))
+        if not set(stems).issubset(names):
+            raise ValueError
+        for name in sorted(names):
+            if not any(name == stem or re.fullmatch(
+                    re.escape(stem) + r"\.(?:[1-9]|[12][0-9]|3[01])(?:\.gz)?", name)
+                    for stem in stems):
+                continue
+            fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=d)
+            try:
+                info = os.fstat(fd)
+                if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1
+                        or info.st_uid not in (0, nginx) or info.st_mode & 0o022):
+                    raise ValueError
+                os.fchmod(fd, 0o640)
+                os.fchown(fd, info.st_uid, adm)
+            finally:
+                os.close(fd)
+    finally:
+        os.close(d)
+except (OSError, KeyError, ValueError):
+    print("TOR_SECURITY_LOG_ACCESS_REFUSED")
+    raise SystemExit(1)
+print("TOR_SECURITY_LOG_ACCESS_OK")
+# Standard Debian/Ubuntu Nginx wildcard rotation covers both logs. Do not
+# install a duplicate rule or rotate production files as part of activation.
+try:
+    checked = subprocess.run(
+        ["/usr/sbin/logrotate", "--debug", "/etc/logrotate.conf"],
+        env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C"},
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=15, check=False,
+    )
+    covered = checked.returncode == 0 and all(
+        ("considering log " + root + "/" + stem).encode() in checked.stdout
+        for stem in stems
+    )
+except (OSError, subprocess.SubprocessError):
+    covered = False
+print("TOR_SECURITY_LOG_ROTATION_COVERED" if covered else "TOR_SECURITY_LOG_ROTATION_REVIEW")
+TOR_LOG_PY
+  then
+    echo "TOR_SECURITY_LOG_OPERATIONS_INCOMPLETE" >&2
+  fi
+fi
+# TOR_SECURITY_LOG_ACCESS_END
+
+# The v2 builder embeds the fixed receiver and provisioning code into this
+# already signed script. Only normal verified activation may install the
+# exact narrow sudoers rule. No checkout, VPS download or separate root action.
+# Recovery, manual v1 activation and read-only checks never provision it.
+if [[ ${TOR_RELEASE_SIGNED_V2:-0} == 1 && $forward_release == 1 && $recovery == 0 ]]; then
+  if ! /usr/bin/python3 -I - <<'TOR_SECURITY_RECEIVER_PY'
+# TOR_SECURITY_RECEIVER_PAYLOAD
+raise SystemExit("TOR_SECURITY_RECEIVER_NOT_EMBEDDED")
+TOR_SECURITY_RECEIVER_PY
+  then
+    echo "TOR_SECURITY_RECEIVER_SETUP_INCOMPLETE" >&2
+  fi
+fi
+
+# Provision only; removal is a separate fixed command after COMMITTED and
+# the workflow's independent HTTPS check. Recovery and staging cannot prune.
+if [[ ${TOR_RELEASE_SIGNED_V2:-0} == 1 && $forward_release == 1 && $recovery == 0 ]]; then
+  if ! /usr/bin/python3 -I - <<'TOR_RELEASE_RETENTION_PY'
+# TOR_RELEASE_RETENTION_PAYLOAD
+raise SystemExit("TOR_RELEASE_RETENTION_NOT_EMBEDDED")
+TOR_RELEASE_RETENTION_PY
+  then
+    echo "TOR_RETENTION_RECEIVER_SETUP_INCOMPLETE" >&2
+  fi
+fi
+
+# TOR_MANAGED_BACKUP_AUTO_BEGIN
+# A normal signed forward release installs the independent backup timer.
+# No package install, backup network I/O or database restart in the cutover.
+# Staging, diagnostics and recovery never provision it.
+if [[ ${TOR_RELEASE_SIGNED_V2:-0} == 1 && $forward_release == 1 && $recovery == 0 ]]; then
+  if ! /usr/bin/python3 -I - <<'TOR_MANAGED_BACKUP_PY'
+# TOR_MANAGED_BACKUP_PAYLOAD
+raise SystemExit("TOR_MANAGED_BACKUP_NOT_EMBEDDED")
+TOR_MANAGED_BACKUP_PY
+  then
+    echo "TOR_BACKUP_PROVISION_INCOMPLETE" >&2
+  fi
+fi
+# TOR_MANAGED_BACKUP_AUTO_END
+
 echo "TOR_PRODUCTION_OK $sha"
 echo "POSTGRES_READY_OK ($hist/$hist migrations, tor_app read-only schema history)"
 echo "AUTH_PAGES_OK /register /login"

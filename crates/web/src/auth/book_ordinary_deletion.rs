@@ -1,6 +1,6 @@
 //! BR-060: owner-only password-confirmed ordinary Book removal.
 //! Never deletes Book, chapter, reader pin, purchase or financial history.
-use super::{deny, session_user, AuthState};
+use super::{book_titles::settings_header, deny, session_user, AuthState};
 use crate::{auth_cookies::private_response, pages};
 use axum::{
     extract::{DefaultBodyLimit, Form, Path, State},
@@ -30,7 +30,7 @@ pub(super) fn router() -> Router<AuthState> {
 }
 
 fn render(id: i64, book: &OrdinaryDeletionView, csrf: &str) -> Html<String> {
-    let title = pages::escape_html(&book.title);
+    let header = settings_header(id, "Удаление книги", &book.title);
     let (action, label, warning) = match book.status.as_str() {
         "pending_deletion" => (
             "",
@@ -59,22 +59,26 @@ fn render(id: i64, book: &OrdinaryDeletionView, csrf: &str) -> Html<String> {
              <label for=\"deletion-password\">Подтвердите пароль аккаунта</label>
              <input id=\"deletion-password\" type=\"password\" name=\"account_password\"
                autocomplete=\"current-password\" required>
-             <button class=\"button\" type=\"submit\">{label}</button>
+             <button class=\"ui-button ui-button--ghost book-delete-action\" type=\"submit\">{label}</button>
              </form>",
             pages::escape_html(csrf),
             book.revision,
         )
     };
     let html = format!(
-        "<section class=\"section auth-section\"><div class=\"container\">
-         <div class=\"auth-card\"><h1>Удаление книги «{title}»</h1>
+        "{header}<div class=\"author-editor__panel\">
          <p>{warning}</p>{form}
-         <p><a href=\"/me/books\">Мои книги</a></p></div></div></section>"
+         <p><a href=\"/me/books\">Мои книги</a></p></div>"
     );
-    pages::layout(
+    pages::private_account_layout(
         "Удаление книги",
         "Защищённое действие владельца книги.",
-        &html,
+        &pages::account_workspace(
+            &format!("/me/books/{id}/settings/delete"),
+            csrf,
+            "author-workspace author-editor book-property-editor",
+            &html,
+        ),
     )
 }
 

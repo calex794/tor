@@ -13,8 +13,6 @@ case "$rec_lane" in
   all|current|historical) ;;
   *) echo "Invalid TOR_REC13_LANE: $rec_lane" >&2; exit 2 ;;
 esac
-# Bounded screenshots from the actual CI checkout supplement the full PNG artifacts.
-export TOR_BROWSER_PROOF_IMAGES=1
 root="${RUNNER_TEMP:-/tmp}/rec13-browser"
 mkdir -p "$root/shots" "$root/node"
 exec > >(tee "$root/browser.log") 2>&1
@@ -25,7 +23,14 @@ ci_rec_step_done() {
   echo "CI_REC13_STEP_SECONDS stage=$stage seconds=$((SECONDS-ci_rec_started))"
   ci_rec_started=$SECONDS
 }
-cargo build -p tor-web
+# Match the pinned browser version of this runner, including explicit reuse.
+ci_playwright_version="${TOR_CI_PLAYWRIGHT_VERSION:-1.56.1}"
+case "$ci_playwright_version" in
+  1.56.1|1.61.0) ;;
+  *) echo 'Unsupported CI Playwright version' >&2; exit 2 ;;
+esac
+test_build_sha=$(git rev-parse --verify HEAD)
+TOR_BUILD_SHA="$test_build_sha" cargo build -p tor-web
 ci_rec_step_done "cargo_build"
 # The mandatory PostgreSQL job has already installed Playwright and the
 # headless Chromium shell. Reuse them only when explicitly requested; keep
@@ -34,10 +39,10 @@ if [[ "${TOR_REC_REUSE_PLAYWRIGHT:-0}" == 1 ]]; then
   # Playwright's executablePath() points to *headed* Chromium, which is
   # intentionally absent in --only-shell mode. Launch the real headless shell
   # instead, so missing browser dependencies fail before starting the test.
-  node -e "const p=require('playwright'); if (require('playwright/package.json').version !== '1.56.1') process.exit(1); p.chromium.launch({headless:true}).then(b=>b.close()).catch(e=>{console.error(e);process.exit(1)})"
+  node -e "const p=require('playwright'); if (require('playwright/package.json').version !== process.argv[1]) process.exit(1); p.chromium.launch({headless:true}).then(b=>b.close()).catch(e=>{console.error(e);process.exit(1)})" "$ci_playwright_version"
   node_path="$PWD/node_modules"
 else
-  npm install --prefix "$root/node" --no-save playwright@1.56.1
+  npm install --prefix "$root/node" --no-save "playwright@$ci_playwright_version"
   # Standalone REC acceptance uses the same real headless Chromium as the
   # mandatory PG job. Avoid optional Ubuntu fonts downloaded via apt mirrors.
   "$root/node/node_modules/.bin/playwright" install --only-shell chromium
@@ -131,10 +136,19 @@ start_server() {
   local editorial_flag=0
   if [[ "$fixture_name" == current ]]; then editorial_flag=1; fi
   local surprises_optin="${3:-0}"
+  local compact_optin="${4:-0}"
+  local heartbeat_optin="${5:-0}"
+  local compact_test_key=''
+  if [[ "$compact_optin" == 1 ]]; then
+    compact_test_key="1:$(node -e "process.stdout.write(require('node:crypto').randomBytes(32).toString('base64url'))")"
+  fi
   local surprise_test_key=''
   if [[ "$surprises_optin" == 1 ]]; then
     surprise_test_key="$(node -e "process.stdout.write(require('node:crypto').randomBytes(32).toString('base64url'))")"
   fi
+  TOR_FLOW_SCALE_DIAGNOSTIC_LOG="$compact_optin" \
+  TOR_FLOW_COMPACT_SHADOW_ENABLED="$compact_optin" TOR_FLOW_COMPACT_ACTIVE_KEY="$compact_test_key" \
+  TOR_FLOW_HEARTBEAT_SHADOW_ENABLED="$heartbeat_optin" \
   TOR_SURPRISE_HTTP_ENABLED="$surprises_optin" TOR_SURPRISE_HMAC_KEY="$surprise_test_key" \
     TOR_EDITORIAL_PROMOTION_ENABLED="$editorial_flag" TOR_AUTH_ENABLED=1 TOR_FLOW_VISITS_ENABLED=1 TOR_READING_RETURNS_ENABLED=1 TOR_BOOK_READING_RETURNS_ENABLED=1 TOR_RECOMMENDATIONS_ENABLED=1 TOR_REC_ATTRIBUTION_ENABLED=1 TOR_ORGANIC_ATTRIBUTION_ENABLED=1 \
     TOR_PUBLIC_ORIGIN=http://127.0.0.1:3108 TOR_LISTEN_ADDR=127.0.0.1:3108 \
@@ -177,7 +191,7 @@ NODE_PATH="$node_path" APP_URL="$TEST_DATABASE_URL" \
 ci_rec_step_done "flow_funnel_browser_acceptance"
 NODE_PATH="$node_path" APP_URL="$TEST_DATABASE_URL" \
   TOR_REC_BASE=http://127.0.0.1:3108 TOR_REC_SHOTS="$root/shots" \
-  TOR_PREFERENCES_PROOF_IMAGES=1 node tools/recommendation_preferences_pg_browser.cjs
+  node tools/recommendation_preferences_pg_browser.cjs
 ci_rec_step_done "recommendation_preferences_browser_acceptance"
 NODE_PATH="$node_path" APP_URL="$TEST_DATABASE_URL" \
   TOR_REC_BASE=http://127.0.0.1:3108 TOR_REC_SHOTS="$root/shots" \
@@ -214,7 +228,7 @@ NODE_PATH="$node_path" APP_URL="$TEST_DATABASE_URL" \
 ci_rec_step_done "exposure_report_browser_acceptance"
 NODE_PATH="$node_path" APP_URL="$TEST_DATABASE_URL" \
   TOR_REC_BASE=http://127.0.0.1:3108 TOR_REC_SHOTS="$root/shots" \
-  node tools/rec_shares_admin_pg_browser.cjs
+  TOR_TEST_BUILD_SHA="$test_build_sha" node tools/rec_shares_admin_pg_browser.cjs
 ci_rec_step_done "rec_shares_admin_browser_acceptance"
 # Issue #1134: preceding REC/FLOW browser journeys can leave this collector
 # degraded after a bounded PG lock timeout. Require a new real process and
@@ -223,7 +237,10 @@ ci_rec_step_done "rec_shares_admin_browser_acceptance"
 old_editorial_epoch="$(psql "$TEST_DATABASE_URL" -XAtq -v ON_ERROR_STOP=1 -c 'SELECT COALESCE(MAX(epoch),0) FROM flow_observation_epochs')"
 stop_server
 mv "$root/server-current.log" "$root/server-current-before-editorial.log"
-start_server "$TEST_DATABASE_URL" current
+# The isolated shadow suite owns all compact rows from this point until teardown.
+compact_empty="$(psql "$TEST_DATABASE_URL" -XAtq -v ON_ERROR_STOP=1 -c 'SELECT NOT EXISTS(SELECT 1 FROM flow_engine_pages) AND NOT EXISTS(SELECT 1 FROM flow_engine_hourly) AND NOT EXISTS(SELECT 1 FROM flow_engine_shadow_hourly) AND NOT EXISTS(SELECT 1 FROM flow_engine_capacity WHERE live_cards<>0 OR pending_receipts<>0)')"
+[[ "$compact_empty" == t ]]
+start_server "$TEST_DATABASE_URL" current 0 1
 new_editorial_epoch="$(psql "$TEST_DATABASE_URL" -XAtq -v ON_ERROR_STOP=1 -c 'SELECT COALESCE(MAX(epoch),0) FROM flow_observation_epochs')"
 if [[ ! "$old_editorial_epoch" =~ ^[0-9]+$ || ! "$new_editorial_epoch" =~ ^[0-9]+$ ]] ||
    (( new_editorial_epoch <= old_editorial_epoch )); then
@@ -236,11 +253,40 @@ editorial_epoch_ready="$(psql "$TEST_DATABASE_URL" -XAtq -v ON_ERROR_STOP=1 -c "
   exit 1
 }
 echo 'CI_EDITORIAL_FRESH_EPOCH_OK'
-NODE_PATH="$node_path" APP_URL="$TEST_DATABASE_URL" TOR_EDITORIAL_EXPECT_OBSERVATIONS=1 \
+NODE_PATH="$node_path" APP_URL="$TEST_DATABASE_URL" TOR_EDITORIAL_EXPECT_OBSERVATIONS=1 TOR_EDITORIAL_EXPECT_COMPACT=1 \
   TOR_EDITORIAL_BASE=http://127.0.0.1:3108 TOR_EDITORIAL_SHOTS="$root/shots" \
   node tools/editorial_pg_browser.cjs
 ci_rec_step_done "editorial_promotion_browser_acceptance"
 stop_server
+# Exercise the real managed opt-in separately from the legacy browser journeys.
+start_server "$TEST_DATABASE_URL" compact 0 1 1
+NODE_PATH="$node_path" APP_URL="$TEST_DATABASE_URL" \
+  TOR_EXPOSURE_BASE=http://127.0.0.1:3108 node tools/flow_engine_pg_browser.cjs
+ci_rec_step_done "flow_engine_browser_acceptance"
+stop_server
+# All compact rows belong to these isolated, sequential test processes.
+# Audit reservations before removing fixture evidence; never repair live data.
+psql "$TEST_DATABASE_URL" -XAtq -v ON_ERROR_STOP=1 <<'SQL'
+BEGIN;
+DO $fixture_reconcile$
+BEGIN
+ IF EXISTS (
+   SELECT 1 FROM flow_engine_capacity c
+   WHERE c.live_cards<>(SELECT COALESCE(sum(p.cards),0) FROM flow_engine_pages p WHERE p.shard=c.shard)
+      OR c.pending_receipts<>(SELECT COALESCE(sum(p.pending_count),0) FROM flow_engine_pages p WHERE p.shard=c.shard)
+      OR c.pending_receipts<>(SELECT count(*) FROM flow_engine_receipts r JOIN flow_engine_pages p ON p.digest=r.page WHERE p.shard=c.shard AND NOT r.applied)
+ ) THEN RAISE EXCEPTION 'fixture compact reservations diverged'; END IF;
+END;
+$fixture_reconcile$;
+DELETE FROM flow_engine_receipts;
+DELETE FROM flow_engine_pages;
+DELETE FROM flow_engine_hourly;
+DELETE FROM flow_engine_shadow_hourly;
+DELETE FROM flow_engine_heartbeat_hourly;
+UPDATE flow_engine_capacity SET live_cards=0,pending_receipts=0;
+COMMIT;
+SQL
+echo 'FLOW_ENGINE_FIXTURE_RECONCILED_OK'
 NODE_PATH="$node_path" APP_URL="$TEST_DATABASE_URL" \
   TOR_SIGNALS_SHOTS="$root/shots" bash tools/flow_signals_browser_acceptance.sh
 ci_rec_step_done "flow_signals_browser_acceptance"
@@ -254,6 +300,11 @@ NODE_PATH="$node_path" TEST_DATABASE_URL="$TEST_DATABASE_URL" \
   TOR_SURPRISE_BASE=http://127.0.0.1:3108 TOR_SURPRISE_SHOTS="$root/shots" \
   node tools/surprise_pg_browser.cjs
 ci_rec_step_done "surprise_chromium_acceptance"
+# End-of-lane HOME-FEED witness uses the existing real browser/server and
+# disposable database. No screenshots or additional build/runner.
+NODE_PATH="$node_path" APP_URL="$TEST_DATABASE_URL" \
+  TOR_REC_BASE=http://127.0.0.1:3108 node tools/home_release_feed_browser.cjs
+ci_rec_step_done "home_release_feed_browser_acceptance"
 stop_server
 fi
 if [[ "$rec_lane" != current ]]; then
