@@ -144,6 +144,8 @@ fn paid_controls_explain_unavailability_and_require_enabled_author() {
     assert!(disabled.contains("value=\"1\" readonly required"));
     let enabled = new_chapter(42, "csrf", "command", true, true, 7).0;
     assert!(enabled.contains("name=\"is_delayed_publication\""));
+    assert!(enabled.contains("Если расписание выключено"));
+    assert!(!enabled.contains("назначьте UTC-время"));
     assert!(!enabled.contains("name=\"save_as_draft\""));
     assert!(enabled.contains("value=\"7\" readonly required"));
     assert!(enabled.contains("name=\"auto_number\" value=\"1\""));

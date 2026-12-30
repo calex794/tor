@@ -68,9 +68,6 @@ impl PgFreeS3Publication {
         actor: i64,
         input: &SaveChapter,
     ) -> Result<PreparedFreeChapter, AuthorError> {
-        super::paid_storage::PgPaidStorage::new(self.pool.clone())
-            .require_active_book_schedule(actor, input.book_id)
-            .await?;
         self.prepare_new_mode(actor, input, true).await
     }
 
@@ -124,7 +121,8 @@ impl PgFreeS3Publication {
         .map_err(write_error)?;
         match visibility.as_deref() {
             None => return Err(AuthorError::Missing),
-            Some("public" | "draft") => (),
+            Some("public") => (),
+            Some("draft") if !staged => (),
             _ => return Err(AuthorError::Conflict),
         }
 
@@ -359,15 +357,8 @@ impl PgFreeS3Publication {
         .await
         .map_err(write_error)?;
         if staged {
-            let enabled: bool = sqlx::query_scalar(
-                "SELECT EXISTS(
-                SELECT 1 FROM book_delayed_publication_settings WHERE book_id=$1 AND enabled)",
-            )
-            .bind(book_id)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(write_error)?;
-            if book_visibility != "public" || !enabled {
+            // Staging is private even if the schedule was disabled during upload.
+            if book_visibility != "public" {
                 return Err(AuthorError::Conflict);
             }
             sqlx::query("INSERT INTO chapter_working_drafts(chapter_id,version_id) VALUES($1,$2)")

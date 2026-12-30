@@ -290,6 +290,7 @@ struct Properties {
     guest: String,
     price: String,
     opening: String,
+    queue: String,
     owner: bool,
     age: String,
     cover_default: bool,
@@ -342,6 +343,7 @@ fn render_index(id: i64, title: &str, csrf: &str, data: Properties) -> Html<Stri
         guest,
         price,
         opening,
+        queue,
         owner,
         age,
         cover_default,
@@ -406,7 +408,7 @@ fn render_index(id: i64, title: &str, csrf: &str, data: Properties) -> Html<Stri
         <section id="bp-access" class="book-section-card" aria-label="Доступ и цены">{restricted}{access}</section>
         <section id="bp-release" class="book-section-card"><h2>Публикация</h2>
         <div class="bp-links"><a href="/me/books/{id}/settings/project-status">Состояние работы</a>
-        <a href="/me/books/{id}/settings/delayed-publication">Отложенная публикация</a>{schedule}</div>{opening}</section>
+        <a href="/me/books/{id}/settings/delayed-publication">Отложенная публикация</a>{schedule}</div>{queue}{opening}</section>
         <section id="bp-team" class="book-section-card"><h2>Команда и права</h2>
         <div class="bp-links"><a href="/me/teams">Мои команды</a>{rights}</div></section>
         <section id="bp-status" class="book-section-card"><h2>Статус и удаление</h2>
@@ -565,6 +567,17 @@ pub(super) async fn index(
         String::new()
     };
     let has_cover_editor = !cover.is_empty();
+    let queue = if owner {
+        match state.authoring.owned_queue_head(actor, id).await {
+            Ok(Some(first)) => {
+                delayed_publication::release_form(id, &csrf, &first, state.paid_author_available)
+            }
+            Ok(None) => String::new(),
+            Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
+        }
+    } else {
+        String::new()
+    };
     let data = Properties {
         titles,
         description,
@@ -574,6 +587,7 @@ pub(super) async fn index(
         guest: guest_section,
         price: price_form,
         opening,
+        queue,
         owner,
         age,
         cover_default: cover_alias,

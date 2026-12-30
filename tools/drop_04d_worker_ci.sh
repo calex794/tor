@@ -64,7 +64,9 @@ env TEST_DATABASE_URL="${TEST_DATABASE_URL%/tor_test}/tor_auth_read_ci" \
     cargo test -p tor-web --features "$features" --test drop_04d_worker_pg_minio \
         seo_restricted_matrix::auth_read_restricted_matrix -- --exact --ignored --test-threads=1 --show-output | tee "$matrix_log"
 for marker in 'AUTH_READ_OWNER_PILOT_PASS: owner CAS, scope, CSRF, audit, open restore' \
-              'AUTH_READ_DB_SCOPE_PASS: exact validated scope, direct SQL denial, closed restore'; do
+              'AUTH_READ_DB_SCOPE_PASS: exact validated scope, direct SQL denial, closed restore' \
+              'AUTH_READ_GENERAL_SCOPE_PASS: exact general scope, runtime admission, audited restore' \
+              'AUTH_READ_GENERAL_INDEPENDENT_SEO_PASS: real binary, owner CAS, guest denial, authenticated full source, missing prerequisite refusal'; do
   if ! grep -Fxq "$marker" "$matrix_log"; then
     echo "Missing AUTH-READ matrix proof: $marker" >&2
     exit 1

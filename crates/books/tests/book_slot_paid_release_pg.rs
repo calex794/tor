@@ -169,15 +169,13 @@ async fn s058_prepared_paid_is_private_then_one_exact_slot_release() {
             .unwrap();
     assert_eq!(prior, 0, "attached ciphertext cannot appear in reader TOC");
     let author = PgAuthoring::new(pool.clone());
-    assert!(paid
-        .require_active_book_schedule(owner, book)
-        .await
-        .is_err());
+    assert_eq!(
+        paid.rearm_prepared_paid_frontier(owner, book, chapter, version)
+            .await,
+        Ok(false)
+    );
     author
         .replace_book_delayed_schedule(owner, book, true, 1, &["09:00".to_owned()])
-        .await
-        .unwrap();
-    paid.require_active_book_schedule(owner, book)
         .await
         .unwrap();
     sqlx::query(
@@ -341,6 +339,9 @@ async fn s058_unprepared_paid_never_advances_past_frontier() {
          VALUES($1,1,'Unprepared paid chapter','draft','paid',210,1) RETURNING id",
     ).bind(book).fetch_one(&pool).await.unwrap();
     let author = PgAuthoring::new(pool.clone());
+    let first = author.owned_queue_head(owner, book).await.unwrap().unwrap();
+    assert!(first.paid);
+    assert_eq!(first.version_id, None);
     author
         .replace_book_delayed_schedule(owner, book, true, 1, &["09:00".to_owned()])
         .await
@@ -409,6 +410,25 @@ async fn s058_unprepared_paid_never_advances_past_frontier() {
             .await,
         Ok(false),
         "rearming is idempotent"
+    );
+    let first = author.owned_queue_head(owner, book).await.unwrap().unwrap();
+    assert_eq!(first.version_id, Some(version));
+    let mut digest = [0x58; 32];
+    digest[..8].copy_from_slice(&book.to_be_bytes());
+    sqlx::query(
+        "INSERT INTO sessions(user_id,token_hash,expires_at)
+         VALUES($1,$2,clock_timestamp()+interval '1 hour')",
+    )
+    .bind(owner)
+    .bind(digest.as_slice())
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        author
+            .release_queue_head(owner, &digest, book, (chapter, 1, version), false)
+            .await,
+        Err(AuthorError::Unavailable)
     );
     let retry_token = "y".repeat(43);
     let retry = author

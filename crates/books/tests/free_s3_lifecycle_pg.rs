@@ -278,12 +278,17 @@ async fn s349_edit_retains_v1_until_verified_commit_and_rejects_stale_writer() {
 #[ignore = "requires disposable PostgreSQL18 /tor_ci"]
 async fn s349_delayed_edition_has_no_reader_pointer_until_release() {
     let (pool, actor, book, store) = fixture("schedule", "public").await;
-    sqlx::query("INSERT INTO book_delayed_publication_settings
-        (book_id,enabled,interval_days,anchor_date,schedule_revision,next_slot_at,next_slot_index,updated_by)
-        VALUES($1,true,1,current_date,1,now()+interval '1 day',0,$2)")
-        .bind(book).bind(actor).execute(&pool).await.unwrap();
+    // No settings row is required to stage or manually release.
     let input = request(book, None, 0, 1, 'm', "Scheduled😀");
+    assert!(matches!(
+        store.prepare_staged(actor + 1, &input).await,
+        Err(AuthorError::Missing)
+    ));
     let pending = store.prepare_staged(actor, &input).await.unwrap();
+    assert!(matches!(
+        store.prepare_new(actor, &input).await,
+        Err(AuthorError::Conflict)
+    ));
     store
         .attach_verified_and_stage(
             actor,

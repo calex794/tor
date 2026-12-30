@@ -9,9 +9,12 @@ books default to open; never mass-update a book or change prices.
 
 The startup probe checks the exact PG18 catalog expression, not a name,
 and refuses an invalid marker or unavailable verified runtime. The existing
-secure/authenticated PostgreSQL, FREE source, prepared guest prefix and
-chapter SEO workers, PACK reader and chapter SEO publication prerequisites
-remain. A previously automatic guest-prefix worker counts as ready if
+secure/authenticated PostgreSQL, FREE source, prepared guest prefix worker
+and PACK reader prerequisites remain. The general owner editor no longer
+depends on chapter SEO preparation or HTTP publication: indexing is a
+separate operator decision. A requested SEO worker still follows its own
+strict preparation checks; the historical single-book pilot retains its
+original SEO prerequisites. A previously automatic guest-prefix worker counts as ready if
 its actual preparation succeeds; an explicit stop does not. The HTTP
 creation adapter checks the general capability and existing live session,
 CSRF and owner admission; the B transaction rechecks the exact scope.
@@ -42,12 +45,15 @@ No request supplies a scope ID or executes DDL.
 
 ## Recovery
 
-The existing root rollback interlock deliberately refuses automatic
-executable restore without the original closed constraint; it stops the
-service rather than risk exposing restricted text. This package does not
-replace the separately installed root executor or claim safe automatic
-rollback to an arbitrary prior version. Before activation, confirm this
-operational tradeoff and compatible recovery procedure. For ordinary
+The updated v2 root executor may restore an exact, explicitly root-approved
+compatible signed release under the exact validated general scope. Missing,
+invalid, pilot or unknown scope and unapproved/invalidly signed targets
+still fail closed. The signed activation shell retains the old conservative
+guard; v2 coordinated recovery runs the new check independently before
+restoring the pointer. The installed root module is upgraded separately
+from the ordinary app release (see the rollback interlock runbook).
+Keep the active known-compatible release explicitly approved before each
+future update. For ordinary
 return to closed scope, owners explicitly reopen their restricted books
 with the compatible editor (preserving audit). The close SQL validates
 the original closed constraint before dropping the general marker; any
@@ -59,3 +65,14 @@ runtime, tests default-open and explicit restricted creation, edits more
 than one book, checks guest denial, refuses premature close, and restores
 the original fence. No production DDL or runtime configuration is changed
 by CI.
+
+### General admission without SEO publication
+
+AUTH-READ general mode can run with SEO disabled, preparation-only or public
+chapters. Do not change production SEO just to admit the author setting.
+No content, age classification, indexing rights or reader access is widened.
+The disposable matrix now boots the real binary with disabled and preparation
+SEO modes, verifies both creation and existing-book editors, owner CAS,
+guest full-source denial, authenticated full source, and startup refusal
+with the PACK reader or the guest-prefix worker explicitly disabled. No
+operator test book or pre-existing SEO receipt is required for admission.

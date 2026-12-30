@@ -1,6 +1,26 @@
 //! B/S058: book-owned, Moscow-time release configuration from NEwBOO.
 //! A saved schedule is not itself a release or a promise of an active worker.
+// Admission, binding and the final locked read must agree even if the
+// owner reorders chapters. Keep held/unprepared rows in the candidate set.
+macro_rules! first_waiting {
+    ($book:literal) => {
+        concat!(
+            " WHERE c.book_id=",
+            $book,
+            " AND NOT c.is_deleted AND c.author_draft_archived_at IS NULL
+              AND NOT (c.visibility='public' AND p.version_id IS NOT NULL
+                       AND NOT c.admin_hold
+                       AND (c.reader_released_at IS NULL
+                            OR c.reader_released_at<=clock_timestamp()))
+              ORDER BY COALESCE(c.display_order_key, c.chapter_no::BIGINT * 4294967296),
+                       c.id LIMIT 1"
+        )
+    };
+}
+
 mod frontier;
+mod manual;
+pub use manual::QueueHead;
 mod occurrences;
 mod release;
 use super::{author_delayed_template, book_guest_reading::lock_session, PgAuthoring};

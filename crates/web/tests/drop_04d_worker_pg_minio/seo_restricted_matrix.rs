@@ -630,6 +630,7 @@ async fn auth_read_restricted_matrix() {
         editor.save(&general_app, "open", 10, 7).await,
         StatusCode::SEE_OTHER
     );
+    general_runtime::check(&f, &editor, ids[10], marker(11)).await;
     scope::close_general(&f).await;
 }
 
@@ -638,3 +639,6 @@ mod scope;
 
 #[path = "seo_restricted_browser.rs"]
 mod browser;
+
+#[path = "seo_general_runtime.rs"]
+mod general_runtime;

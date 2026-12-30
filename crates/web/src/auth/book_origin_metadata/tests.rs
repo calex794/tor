@@ -204,3 +204,27 @@ fn s020_member_index_has_safe_links_and_escaped_title() {
     assert!(!enabled.contains("<h2>Доступ и цены</h2>"));
     assert!(!enabled.contains(r#"href="/me/books/42/settings/access-level""#));
 }
+
+#[test]
+fn s058_next_release_form_pins_one_edition_and_respects_paid_runtime() {
+    let mut first = tor_books::repositories::postgres::book_delayed_schedule::QueueHead {
+        chapter_id: 17,
+        number: 9,
+        title: "<queue>".into(),
+        revision: 3,
+        version_id: Some(44),
+        paid: true,
+    };
+    let form = |head: &_, paid| delayed_publication::release_form(42, "a&b", head, paid);
+    assert!(!form(&first, false).contains("<form"));
+    let html = form(&first, true);
+    assert!(html.contains("/me/books/42/chapters/17/release"));
+    assert!(html.contains("&lt;queue&gt;"));
+    assert!(html.contains(r#"name="csrf_token" value="a&amp;b""#));
+    assert!(html.contains(r#"name="expected_revision" value="3""#));
+    assert!(html.contains(r#"name="version_id" value="44""#));
+    first.paid = false;
+    assert!(form(&first, false).contains("Выпустить следующую главу"));
+    first.version_id = None;
+    assert!(!form(&first, true).contains("<form"));
+}
