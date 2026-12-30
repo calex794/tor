@@ -34,3 +34,20 @@
   .team-storefront__stats { gap:4px; }
   .team-storefront__stats > div { padding:7px 2px; }
 }
+/* TEAM-05C: native modal, with a non-script fallback in document flow. */
+.team-book-picker { color:var(--text-primary); background:var(--bg-surface); border:1px solid var(--border-color); border-radius:var(--radius-lg); padding:16px; width:min(680px,calc(100% - 24px)); max-height:calc(100dvh - 24px); overflow:auto; box-sizing:border-box; }
+.team-book-picker:not(:modal) { position:static; margin:16px auto; }
+.team-book-picker::backdrop { background:rgba(0,0,0,.55); }
+.team-book-picker__header { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; }
+.team-book-picker__header h2 { margin:0; }
+.team-book-picker__search { display:flex; flex-wrap:wrap; align-items:end; gap:8px; margin-bottom:12px; }
+.team-book-picker__search label { flex:1 1 200px; min-width:0; display:grid; gap:4px; }
+.team-book-picker__search input { width:100%; min-width:0; }
+.team-book-picker__list { display:grid; gap:6px; margin-block:12px; }
+.team-book-picker__row { display:grid; grid-template-columns:48px minmax(0,1fr) 24px; align-items:center; gap:12px; min-width:0; border:1px solid var(--border-color); border-radius:var(--radius-md); padding:8px; cursor:pointer; }
+.team-book-picker__row .book-mini-card__cover { width:48px; aspect-ratio:2/3; height:auto; }
+.team-book-picker__book { min-width:0; display:grid; gap:4px; overflow-wrap:anywhere; }
+.team-book-picker__book small { color:var(--text-muted); }
+.team-book-picker__row:has(input:checked) { border-color:var(--primary-color); }
+.team-book-picker__row:has(input:disabled) { cursor:default; opacity:.7; }
+.team-book-picker__row input[type="checkbox"] { width:20px; height:20px; margin:0; }

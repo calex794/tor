@@ -103,7 +103,7 @@ pub(super) fn render(
     if address.can_manage {
         write!(
             html,
-            r#"<div class="team-storefront__actions"><a class="ui-button ui-button--ghost" href="/me/teams/{}">Управление командой</a><a class="ui-button" href="/me/teams/{}/books">Управление книгами</a>"#,
+            r#"<div class="team-storefront__actions"><a class="ui-button ui-button--ghost" href="/me/teams/{}">Управление командой</a><a class="ui-button" href="/me/teams/{}/books">Управление книгами</a><a class="ui-button" href="/teams/{slug}?pick=true">Выбрать свои книги</a>"#,
             address.team_id, address.team_id
         )
         .expect("String");

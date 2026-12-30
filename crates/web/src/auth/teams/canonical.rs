@@ -1,5 +1,5 @@
 //! TEAM-02B / TEAM-04A: canonical public Team entry and member preview.
-use super::{page, team_error, TeamState};
+use super::{page, picker, team_error, TeamState};
 use crate::auth_cookies::private_response;
 use axum::{
     extract::{OriginalUri, Path, Query, State},
@@ -28,6 +28,9 @@ pub(super) struct StorefrontQuery {
     tab: Option<String>,
     view: Option<String>,
     after: Option<i64>,
+    pick: Option<bool>,
+    pick_search: Option<String>,
+    pick_before: Option<i64>,
 }
 
 async fn viewer(s: &TeamState, headers: &HeaderMap) -> Result<Option<i64>, StatusCode> {
@@ -58,6 +61,9 @@ pub(super) async fn show(
         Ok(address) => address,
         Err(error) => return team_error(error),
     };
+    if query.pick.unwrap_or(false) && !address.can_manage {
+        return team_error(TeamError::Missing);
+    }
     let tab = match query.tab.as_deref().unwrap_or("books") {
         "books" => StorefrontTab::Books,
         "members" => StorefrontTab::Members,
@@ -176,9 +182,29 @@ pub(super) async fn show(
         after,
         page_size: PAGE_SIZE,
     };
-    page(
-        &address.name,
-        &presentation::render(&address, public.as_ref(), &covers, &members, options),
-        &[],
-    )
+    let mut html = presentation::render(&address, public.as_ref(), &covers, &members, options);
+    let mut cookies = Vec::new();
+    if query.pick.unwrap_or(false) {
+        let (Some(actor), Some(digest)) = (actor, digest.as_ref()) else {
+            return team_error(TeamError::Missing);
+        };
+        let (csrf, fresh) = s.cookies.csrf_for_page(&headers);
+        let dialog = match picker::load(
+            &s,
+            actor,
+            digest,
+            &address,
+            query.pick_search.as_deref().unwrap_or(""),
+            query.pick_before,
+            &csrf,
+        )
+        .await
+        {
+            Ok(dialog) => dialog,
+            Err(error) => return team_error(error),
+        };
+        html.push_str(&dialog);
+        cookies = fresh;
+    }
+    page(&address.name, &html, &cookies)
 }
