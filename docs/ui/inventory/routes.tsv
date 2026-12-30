@@ -505,3 +505,4 @@ GET	/books/{id}/stats/reading	crates/web/src/auth.rs	book_reading_stats::page	sc
 GET	/odmen/audience/commerce	crates/web/src/auth/audience_http.rs	commerce::page	screen	GET /odmen/audience/commerce
 GET	/odmen/users	crates/web/src/auth/admin_entry/users.rs	page	screen	GET /odmen/users
 POST	/me/books/{id}/settings/team	crates/web/src/auth/teams.rs	assignment::save	action_review	
+GET	/teams/{slug}	crates/web/src/auth/teams.rs	canonical::show	screen	GET /teams/{slug}

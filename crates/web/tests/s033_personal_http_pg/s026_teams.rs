@@ -10,6 +10,7 @@ use tor_accounts::{
 };
 use tor_books::repositories::{
     translation_team_invites::PgTeamInvites,
+    translation_team_publication::PgTeamPublication,
     translation_teams::{PgTranslationTeams, TeamError, TeamSlugMatch},
     PgCatalog,
 };
@@ -193,6 +194,17 @@ async fn s026_team_slug_namespace_history_and_concurrent_claim() {
     assert_eq!(first, format!("chernilnyy-dom-{stamp}"));
     assert!(second.starts_with(&format!("{first}-")));
     assert_ne!(first, second);
+    let first_path = format!("/teams/{first}");
+    for session in ["", b.as_str()] {
+        assert_eq!(
+            send(&app, "GET", &first_path, session, "").await.status(),
+            StatusCode::NOT_FOUND
+        );
+    }
+    let private = send(&app, "GET", &first_path, &a, "").await;
+    assert_eq!(private.status(), StatusCode::OK);
+    assert_eq!(private.headers()[header::CACHE_CONTROL], "no-store");
+    assert!(body(private).await.contains(&name));
 
     for (input, expected) in [
         ("Moon Light", "moon-light"),
@@ -271,6 +283,50 @@ async fn s026_team_slug_namespace_history_and_concurrent_claim() {
         repo.set_slug(a_id, &da, team_a, &desired, &first).await,
         Err(TeamError::Conflict),
         "permanent redirect aliases cannot be reactivated"
+    );
+
+    let alias = send(&app, "GET", &first_path, &b, "").await;
+    assert_eq!(alias.status(), StatusCode::MOVED_PERMANENTLY);
+    let current_path = format!("/teams/{desired}");
+    assert_eq!(
+        alias.headers()[header::LOCATION].to_str().unwrap(),
+        current_path
+    );
+    assert_eq!(
+        send(&app, "GET", &first_path, "", "").await.status(),
+        StatusCode::NOT_FOUND
+    );
+    let publication = PgTeamPublication::new(pool.clone());
+    publication
+        .set_team_public(a_id, &da, team_a, true)
+        .await
+        .unwrap();
+    let alias = send(
+        &app,
+        "GET",
+        &format!("{first_path}?sort=likes&page=2"),
+        "",
+        "",
+    )
+    .await;
+    assert_eq!(alias.status(), StatusCode::MOVED_PERMANENTLY);
+    assert_eq!(
+        alias.headers()[header::LOCATION].to_str().unwrap(),
+        format!("{current_path}?sort=likes&page=2")
+    );
+    assert_eq!(alias.headers()[header::CACHE_CONTROL], "no-store");
+    let public = send(&app, "GET", &current_path, "", "").await;
+    assert_eq!(public.status(), StatusCode::OK);
+    let public = body(public).await;
+    assert!(public.contains(&format!("Renamed {stamp}")));
+    assert!(!public.contains("Управление командой"));
+    publication
+        .set_team_public(a_id, &da, team_a, false)
+        .await
+        .unwrap();
+    assert_eq!(
+        send(&app, "GET", &current_path, "", "").await.status(),
+        StatusCode::NOT_FOUND
     );
 
     let race = format!("race-{stamp}");

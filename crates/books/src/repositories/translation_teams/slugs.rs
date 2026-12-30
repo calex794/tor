@@ -172,3 +172,58 @@ impl PgTranslationTeams {
         tx.commit().await.map_err(db_error)
     }
 }
+
+#[derive(Clone, Debug, Eq, PartialEq, sqlx::FromRow)]
+pub struct VisibleTeamAddress {
+    pub team_id: i64,
+    pub canonical_slug: String,
+    pub name: String,
+    pub description: String,
+    pub published: bool,
+    pub can_manage: bool,
+}
+
+impl PgTranslationTeams {
+    /// Resolve current and retired addresses. Actor is the verified session
+    /// identity; active membership is checked before nonpublic metadata.
+    pub async fn resolve_visible_slug(
+        &self,
+        actor: Option<i64>,
+        slug: &str,
+    ) -> Result<VisibleTeamAddress, TeamError> {
+        if slug.is_empty() || slug.len() > 64 {
+            return Err(TeamError::Missing);
+        }
+        let mut tx = self.pool.begin().await.map_err(db_error)?;
+        sqlx::query("SET LOCAL statement_timeout = '500ms'")
+            .execute(&mut *tx)
+            .await
+            .map_err(db_error)?;
+        let result = sqlx::query_as::<_, VisibleTeamAddress>(
+            "WITH address AS (
+                 SELECT t.id AS team_id,current_slug.slug AS canonical_slug,
+                        t.name,t.description,t.public_profile_enabled AS published,
+                        (viewer.id IS NOT NULL AND (t.owner_user_id=viewer.id OR EXISTS (
+                            SELECT 1 FROM translation_team_members m
+                            WHERE m.team_id=t.id AND m.user_id=viewer.id
+                        ))) AS can_manage
+                 FROM translation_team_slugs requested
+                 JOIN translation_teams t ON t.id=requested.team_id
+                 JOIN translation_team_slugs current_slug
+                   ON current_slug.team_id=t.id AND current_slug.is_current
+                 JOIN users owner ON owner.id=t.owner_user_id AND owner.account_state='active'
+                 LEFT JOIN users viewer ON viewer.id=$1 AND viewer.account_state='active'
+                 WHERE requested.slug=$2
+             )
+             SELECT team_id,canonical_slug,name,description,published,can_manage
+             FROM address WHERE published OR can_manage",
+        )
+        .bind(actor)
+        .bind(slug)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db_error)?;
+        tx.commit().await.map_err(db_error)?;
+        result.ok_or(TeamError::Missing)
+    }
+}

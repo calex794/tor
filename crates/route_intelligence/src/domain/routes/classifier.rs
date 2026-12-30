@@ -515,6 +515,7 @@ pub fn classify(matched_template: Option<&str>, method: &str) -> RoutePassport {
         (Some("/sitemaps/topics/{kind}"), "GET") => Some(500),
         (Some("/me/purchases/upgrade"), "POST") => Some(501),
         (Some("/me/books/{id}/settings/team"), "POST") => Some(502),
+        (Some("/teams/{slug}"), "GET") => Some(503),
         _ => None,
     };
     index.map_or_else(RoutePassport::unknown, |i| {
