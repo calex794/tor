@@ -294,7 +294,9 @@ mod tests {
             image::Rgb([30, 90, 160]),
         ));
         let mut output = std::io::Cursor::new(Vec::new());
-        image.write_to(&mut output, image::ImageFormat::Png).unwrap();
+        image
+            .write_to(&mut output, image::ImageFormat::Png)
+            .unwrap();
         let bytes = output.into_inner();
         let preview = encode_preview("image/png", bytes.clone()).unwrap();
         assert_eq!(preview.mime, "image/png");

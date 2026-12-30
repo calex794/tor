@@ -4,6 +4,7 @@ use super::super::{
     book_display_order::owner_revision, chapter_outbox::enqueue_chapter_first_release,
     chapter_release::release_pending_free_chapter_tx,
 };
+use super::republication::release_retained_tx;
 use super::{lock_session, PgAuthoring};
 use crate::repositories::paid_storage::scheduled::release_staged_paid_chapter_tx;
 use crate::services::authoring::AuthorError;
@@ -17,6 +18,7 @@ pub struct QueueHead {
     pub revision: i64,
     pub version_id: Option<i64>,
     pub paid: bool,
+    pub republishing: bool,
 }
 
 // Check eligibility after ordering. A missing working edition, an unverified
@@ -28,12 +30,17 @@ async fn head(
     sqlx::query_as(concat!(
         "SELECT c.id AS chapter_id,c.chapter_no AS number,c.title,
                 c.edit_revision AS revision,c.access_level='paid' AS paid,
+                c.author_republication_pending AS republishing,
                 CASE WHEN c.visibility='draft' AND NOT c.admin_hold
-                  AND p.version_id IS NULL AND (c.reader_released_at IS NULL
+                  AND (c.reader_released_at IS NULL
                     OR c.reader_released_at<=clock_timestamp())
                   AND NOT EXISTS (SELECT 1 FROM chapter_scheduled_releases s
                     WHERE s.chapter_id=c.id AND s.status IN ('pending','claimed'))
-                THEN CASE WHEN c.access_level='free' AND c.price_amount=0 THEN d.version_id
+                THEN CASE WHEN c.author_republication_pending AND ",
+        retained_ready!(),
+        " THEN p.version_id
+                  WHEN c.author_republication_pending OR p.version_id IS NOT NULL THEN NULL
+                  WHEN c.access_level='free' AND c.price_amount=0 THEN d.version_id
                   WHEN c.access_level='paid' AND c.price_amount>0 THEN (
                     SELECT v.id FROM chapter_versions v
                     JOIN storage_objects o ON o.id=v.storage_object_id
@@ -121,15 +128,20 @@ impl PgAuthoring {
         {
             return Err(AuthorError::Conflict);
         }
-        if first.paid {
-            if !allow_paid {
-                return Err(AuthorError::Unavailable);
-            }
-            release_staged_paid_chapter_tx(&mut tx, actor, book, chapter, rev, version).await?;
-        } else {
-            release_pending_free_chapter_tx(&mut tx, actor, book, chapter, rev, version).await?;
+        if first.paid && !allow_paid {
+            return Err(AuthorError::Unavailable);
         }
-        enqueue_chapter_first_release(&mut tx, book, chapter, version).await?;
+        if first.republishing {
+            release_retained_tx(&mut tx, book, chapter, rev, version).await?;
+        } else {
+            if first.paid {
+                release_staged_paid_chapter_tx(&mut tx, actor, book, chapter, rev, version).await?;
+            } else {
+                release_pending_free_chapter_tx(&mut tx, actor, book, chapter, rev, version)
+                    .await?;
+            }
+            enqueue_chapter_first_release(&mut tx, book, chapter, version).await?;
+        }
         // A terminal block for this chapter otherwise freezes the cursor.
         // Leave live leases alone: release revalidates the bound identity.
         sqlx::query(

@@ -12,15 +12,17 @@ pub(crate) async fn enqueue_published_guest_prefix(
     chapter_id: i64,
     version_id: i64,
 ) -> Result<(), AuthorError> {
-    enqueue_targets(
-        &mut **tx,
-        book_id,
-        None,
-        &[chapter_id],
-        &[version_id],
-        false,
-    )
-    .await?;
+    enqueue_published_guest_prefixes(tx, book_id, &[chapter_id], &[version_id]).await
+}
+
+/// The same live eligibility checks for one bounded import batch.
+pub(crate) async fn enqueue_published_guest_prefixes(
+    tx: &mut Transaction<'_, Postgres>,
+    book_id: i64,
+    chapters: &[i64],
+    versions: &[i64],
+) -> Result<(), AuthorError> {
+    enqueue_targets(&mut **tx, book_id, None, chapters, versions, false).await?;
     Ok(())
 }
 

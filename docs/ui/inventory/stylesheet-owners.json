@@ -85,6 +85,10 @@
         {
           "file": "reader-surface.css",
           "owner": "standalone reader layout and typography"
+        },
+        {
+          "file": "team-storefront.css",
+          "owner": "public translation team storefront and roster"
         }
       ]
     },
