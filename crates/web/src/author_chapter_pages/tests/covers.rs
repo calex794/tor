@@ -28,7 +28,7 @@ fn uploaded_cover_form_requires_csrf_and_never_claims_published_before_done() {
     assert!(existing.contains(
         r#"class="owner-cover-action" href="/me/books/42/settings#bp-cover" aria-label="Изменить обложку книги «Книга»""#
     ));
-    assert!(existing.contains("src=\"/covers/42/main.webp\""));
+    assert!(existing.contains("src=\"/me/books/42/cover/main.webp\""));
     assert!(!disabled.contains("/me/books/42/settings#bp-cover"));
     let settings = cover_form(&book, "secret", Some("pending"), false);
     assert!(settings.contains("action=\"/me/books/42/cover\""));
@@ -40,15 +40,15 @@ fn uploaded_cover_form_requires_csrf_and_never_claims_published_before_done() {
     assert!(!settings.contains("Отправить на модерацию"));
     assert!(settings.contains("type=\"reset\""));
     assert!(settings.contains("Обложка ожидает обработки."));
-    assert!(!settings.contains("/covers/42/main.webp"));
+    assert!(!settings.contains("/me/books/42/cover/main.webp"));
     let ready = cover_form(&book, "secret", Some("done"), true);
     assert!(ready.contains("ожидает модератора"));
     let approved = cover_form(&book, "secret", Some("moderation_approved"), true);
     assert!(approved.contains("Обложка одобрена модератором."));
     let rejected = cover_form(&book, "secret", Some("moderation_rejected"), true);
     assert!(rejected.contains("Модератор отклонил обложку."));
-    assert!(rejected.contains("src=\"/covers/42/main.webp\""));
-    assert!(ready.contains("src=\"/covers/42/main.webp\""));
+    assert!(rejected.contains("src=\"/me/books/42/cover/main.webp\""));
+    assert!(ready.contains("src=\"/me/books/42/cover/main.webp\""));
     assert!(!ready.contains("Нет доступной читателям обложки."));
     assert!(ready.contains("ожидает модератора"));
 }
@@ -82,5 +82,5 @@ fn embedded_cover_form_preserves_native_upload_guards() {
     assert!(page.contains(">Сохранить</button>"));
     assert!(page.contains("&lt;script&gt;cover&lt;/script&gt;"));
     assert!(!page.contains("<script>cover</script>"));
-    assert!(page.contains("/covers/42/main.webp"));
+    assert!(page.contains("/me/books/42/cover/main.webp"));
 }

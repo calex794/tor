@@ -419,7 +419,8 @@ fn author_book_publishing_keeps_csrf_and_grouped_settings() {
     .0;
     assert!(html.contains("method=\"post\" action=\"/me/books/42/publish\""));
     assert!(html.contains("name=\"csrf_token\" value=\"&lt;csrf&gt;\""));
-    assert!(html.contains("src=\"/covers/42/main.webp\""));
+    assert!(html.contains("src=\"/me/books/42/cover/main.webp\""));
+    assert!(!html.contains("src=\"/covers/42/main.webp\""));
     assert!(html.contains("Бесплатная глава есть на этой странице"));
     assert!(html.contains("Описание и оформление"));
     assert!(html.contains("Публикация и доступ"));

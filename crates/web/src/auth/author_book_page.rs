@@ -76,13 +76,22 @@ pub(super) async fn page(
         Err(AuthorError::Missing) => return deny(StatusCode::NOT_FOUND),
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
     };
-    let current_public_cover = if published {
+    let current_public_cover = if state.cover_upload_enabled || published {
         use tor_books::repositories::cover_slots::{PgCoverSlots, PublicCoverKind};
-        match PgCoverSlots::new(state.accounts.pool().clone())
-            .public_variant(id, PublicCoverKind::Main)
-            .await
-        {
-            Ok(current) => current.is_some(),
+        let slots = PgCoverSlots::new(state.accounts.pool().clone());
+        let present = if state.cover_upload_enabled {
+            slots
+                .owner_view(actor, id, PublicCoverKind::Main)
+                .await
+                .map(|row| row.is_some())
+        } else {
+            slots
+                .public_variant(id, PublicCoverKind::Main)
+                .await
+                .map(|row| row.is_some())
+        };
+        match present {
+            Ok(current) => current,
             Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
         }
     } else {
