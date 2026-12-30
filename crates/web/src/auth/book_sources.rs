@@ -18,13 +18,11 @@ pub(super) struct EditSourcesForm {
     csrf_token: Option<String>,
 }
 
-pub(super) fn form(book_id: i64, book: &ManagedBookSourceLinks, csrf: &str) -> String {
+pub(super) fn fields(book: &ManagedBookSourceLinks, revision_field: &str) -> String {
     let extra1 = book.extra.first().map_or("", String::as_str);
     let extra2 = book.extra.get(1).map_or("", String::as_str);
     format!(
-        r#"<form class="auth-form" method="post" action="/me/books/{book_id}/settings/sources">
-        <input type="hidden" name="csrf_token" value="{}">
-        <input type="hidden" name="expected_revision" value="{}">
+        r#"<input type="hidden" name="{revision_field}" value="{}">
         <label for="source-original">Ссылка на оригинал</label>
         <input id="source-original" name="source_url" type="url" maxlength="512" value="{}">
         <label for="source-extra-1">Дополнительная ссылка на произведение</label>
@@ -32,13 +30,22 @@ pub(super) fn form(book_id: i64, book: &ManagedBookSourceLinks, csrf: &str) -> S
         <label for="source-extra-2">Ещё одна ссылка</label>
         <input id="source-extra-2" name="extra_source_2" type="url" maxlength="512" value="{}">
         <p>Чтобы удалить дополнительную ссылку, очистите её поле. При конфликте с другой книгой изменения не сохраняются.</p>
-        <div class="ui-form-actions"><button class="ui-button" type="submit">Сохранить ссылки</button>
-        <button type="reset" class="ui-button ui-button--ghost">Отменить изменения</button></div></form>"#,
-        pages::escape_html(csrf),
+        "#,
         book.revision,
         pages::escape_html(&book.primary),
         pages::escape_html(extra1),
         pages::escape_html(extra2),
+    )
+}
+
+fn form(book_id: i64, book: &ManagedBookSourceLinks, csrf: &str) -> String {
+    format!(
+        r#"<form class="auth-form" method="post" action="/me/books/{book_id}/settings/sources">
+        <input type="hidden" name="csrf_token" value="{}">{}
+        <div class="ui-form-actions"><button class="ui-button" type="submit">Сохранить ссылки</button>
+        <button type="reset" class="ui-button ui-button--ghost">Отменить изменения</button></div></form>"#,
+        pages::escape_html(csrf),
+        fields(book, "expected_revision"),
     )
 }
 

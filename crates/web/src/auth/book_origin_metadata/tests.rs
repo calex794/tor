@@ -50,8 +50,26 @@ fn s020_member_index_has_safe_links_and_escaped_title() {
                     description: "Test description".into(),
                 },
             ),
-            origin: "<form action=\"/me/books/42/settings/origin\"></form>".into(),
-            sources: "<form action=\"/me/books/42/settings/sources\"></form>".into(),
+            origin: fields(&ManagedOriginMetadata {
+                title: "Test title".into(),
+                original_language: "zh".into(),
+                release_year: None,
+                catalog_section: String::new(),
+                author_name: String::new(),
+                genres: vec![],
+                tags: vec![],
+                fandoms: vec![],
+                revision: 1,
+            }),
+            sources: super::super::book_sources::fields(
+                &tor_books::repositories::postgres::ManagedBookSourceLinks {
+                    title: "Test title".into(),
+                    primary: String::new(),
+                    extra: vec![],
+                    revision: 1,
+                },
+                "source_revision",
+            ),
             ..Properties::default()
         },
     )
@@ -72,7 +90,6 @@ fn s020_member_index_has_safe_links_and_escaped_title() {
     assert!(!html.contains("<script>"));
     for path in [
         "/me/books/42/settings/titles",
-        "/me/books/42/settings/sources",
         "/me/books/42/settings/origin",
         "/me/books/42/settings/project-status",
         "/me/books/42/settings/related",
@@ -92,6 +109,18 @@ fn s020_member_index_has_safe_links_and_escaped_title() {
     assert!(main.contains("name=\"description_fingerprint\""));
     assert!(main.contains("name=\"description\""));
     assert!(!main.contains("Сохранить названия"));
+    let source_pane = html
+        .split("id=\"bp-origin\"")
+        .nth(1)
+        .unwrap()
+        .split("</section>")
+        .next()
+        .unwrap();
+    assert_eq!(source_pane.matches("<form ").count(), 1);
+    assert_eq!(source_pane.matches("type=\"submit\"").count(), 1);
+    assert!(source_pane.contains("name=\"source_revision\""));
+    assert!(source_pane.contains("name=\"original_language\""));
+    assert!(source_pane.contains("name=\"source_url\""));
     assert!(!html.contains("name=\"guest_read_mode\""));
     assert!(!html.contains("/me/books/42/publish"));
     assert!(!html.contains("/me/books/42/chapters"));

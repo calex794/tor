@@ -740,11 +740,18 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
         assert(await bookPanels.locator('#bp-' + section).count() === 1,
           'missing property section ' + section);
       }
-      for (const route of ['/settings/titles', '/settings/origin', '/settings/sources']) {
+      for (const route of ['/settings/titles', '/settings/origin']) {
         const form = bookPanels.locator('form[action="/me/books/' + bookId + route + '"]');
         assert(await form.count() === 1 && await form.locator('[name=csrf_token]').count() === 1,
           'missing protected form ' + route);
       }
+      const sourceForm = bookPanels.locator('#bp-origin form');
+      assert(await sourceForm.count() === 1 &&
+        await sourceForm.locator('button[type=submit]').count() === 1 &&
+        await sourceForm.locator('[name=source_revision]').count() === 1,
+        'sources must use one form with both revisions');
+      assert(await sourceForm.locator('[data-property-save]').isDisabled(),
+        'unchanged source settings must not be submitted');
       const mainForm = bookPanels.locator('#bp-main form');
       assert(await mainForm.count() === 1 &&
         await mainForm.locator('button[type=submit]').count() === 1,

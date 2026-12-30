@@ -1,5 +1,5 @@
 //! S020: active Book member origin metadata edits, independent of publication and access.
-use super::PgAuthoring;
+use super::{book_source_links::update_source_links_in_tx, PgAuthoring};
 use crate::services::authoring::{normalize_discovery_fields, AuthorError, DiscoveryFields};
 use sqlx::Row;
 
@@ -140,6 +140,7 @@ impl PgAuthoring {
                 section: raw_section,
             },
             None,
+            None,
         )
         .await
     }
@@ -160,6 +161,28 @@ impl PgAuthoring {
             expected_revision,
             origin,
             Some(discovery),
+            None,
+        )
+        .await
+    }
+
+    /// Origin metadata, discovery labels and source claims commit together.
+    pub async fn update_origin_and_sources(
+        &self,
+        actor: i64,
+        book_id: i64,
+        revisions: (i64, i64),
+        origin: OriginFields<'_>,
+        discovery: DiscoveryFields<'_>,
+        links: [&str; 3],
+    ) -> Result<i64, AuthorError> {
+        self.update_origin_metadata_inner(
+            actor,
+            book_id,
+            revisions.0,
+            origin,
+            Some(discovery),
+            Some((revisions.1, links)),
         )
         .await
     }
@@ -171,6 +194,7 @@ impl PgAuthoring {
         expected_revision: i64,
         origin: OriginFields<'_>,
         discovery: Option<DiscoveryFields<'_>>,
+        links: Option<(i64, [&str; 3])>,
     ) -> Result<i64, AuthorError> {
         if actor <= 0 || book_id <= 0 {
             return Err(AuthorError::Missing);
@@ -191,9 +215,16 @@ impl PgAuthoring {
             .begin()
             .await
             .map_err(|_| AuthorError::Unavailable)?;
+        // Take the identity lock before Book/member, matching registration,
+        // titles and the existing source-link command.
+        if links.is_some() {
+            super::registration_links::lock_identity(&mut tx).await?;
+        }
         // Serialize with Book/member revocation and the old origin-only editor.
-        let revision: Option<i64> = sqlx::query_scalar(
-            "SELECT b.origin_metadata_revision FROM books b
+        let row = sqlx::query(
+            "SELECT b.origin_metadata_revision,b.original_language,b.release_year,
+                    b.catalog_section,b.author_name,b.genres,b.tags,b.fandoms
+             FROM books b
              WHERE b.id=$1 AND NOT b.is_deleted AND NOT b.admin_hold
                AND b.lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')
              FOR UPDATE OF b",
@@ -202,38 +233,82 @@ impl PgAuthoring {
         .fetch_optional(&mut *tx)
         .await
         .map_err(|_| AuthorError::Unavailable)?;
-        let revision = revision.ok_or(AuthorError::Missing)?;
+        let row = row.ok_or(AuthorError::Missing)?;
+        let revision: i64 = row
+            .try_get("origin_metadata_revision")
+            .map_err(|_| AuthorError::Unavailable)?;
         super::book_related::lock_manageable_member(&mut tx, actor, book_id).await?;
         if revision != expected_revision {
             return Err(AuthorError::Conflict);
         }
-        let next_revision = revision.checked_add(1).ok_or(AuthorError::Conflict)?;
-        let updated: Option<i64> = sqlx::query_scalar(
-            "UPDATE books
-             SET original_language=$2, release_year=$3, catalog_section=$4,
-                 origin_metadata_revision=$5,
-                 author_name=COALESCE($7::TEXT, author_name),
-                 genres=COALESCE($8::TEXT[], genres),
-                 tags=COALESCE($9::TEXT[], tags),
-                 fandoms=COALESCE($10::TEXT[], fandoms)
-             WHERE id=$1 AND origin_metadata_revision=$6
-             RETURNING origin_metadata_revision",
-        )
-        .bind(book_id)
-        .bind(&language)
-        .bind(year)
-        .bind(&section)
-        .bind(next_revision)
-        .bind(expected_revision)
-        .bind(author_name)
-        .bind(genres)
-        .bind(tags)
-        .bind(fandoms)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(|_| AuthorError::Unavailable)?;
-        if updated != Some(next_revision) {
-            return Err(AuthorError::Conflict);
+        // A link-only edit must not consume the origin revision.
+        let unchanged = if links.is_some() {
+            let previous_language: String = row
+                .try_get("original_language")
+                .map_err(|_| AuthorError::Unavailable)?;
+            let previous_year: Option<i32> = row
+                .try_get("release_year")
+                .map_err(|_| AuthorError::Unavailable)?;
+            let previous_section: String = row
+                .try_get("catalog_section")
+                .map_err(|_| AuthorError::Unavailable)?;
+            let previous_author: String = row
+                .try_get("author_name")
+                .map_err(|_| AuthorError::Unavailable)?;
+            let previous_genres: Vec<String> =
+                row.try_get("genres").map_err(|_| AuthorError::Unavailable)?;
+            let previous_tags: Vec<String> =
+                row.try_get("tags").map_err(|_| AuthorError::Unavailable)?;
+            let previous_fandoms: Vec<String> = row
+                .try_get("fandoms")
+                .map_err(|_| AuthorError::Unavailable)?;
+            previous_language == language
+                && previous_year == year
+                && previous_section == section
+                && author_name.as_ref() == Some(&previous_author)
+                && genres.as_ref() == Some(&previous_genres)
+                && tags.as_ref() == Some(&previous_tags)
+                && fandoms.as_ref() == Some(&previous_fandoms)
+        } else {
+            false
+        };
+        let next_revision = if unchanged {
+            revision
+        } else {
+            let next_revision = revision.checked_add(1).ok_or(AuthorError::Conflict)?;
+            let updated: Option<i64> = sqlx::query_scalar(
+                "UPDATE books
+                 SET original_language=$2, release_year=$3, catalog_section=$4,
+                     origin_metadata_revision=$5,
+                     author_name=COALESCE($7::TEXT, author_name),
+                     genres=COALESCE($8::TEXT[], genres),
+                     tags=COALESCE($9::TEXT[], tags),
+                     fandoms=COALESCE($10::TEXT[], fandoms)
+                 WHERE id=$1 AND origin_metadata_revision=$6
+                 RETURNING origin_metadata_revision",
+            )
+            .bind(book_id)
+            .bind(&language)
+            .bind(year)
+            .bind(&section)
+            .bind(next_revision)
+            .bind(expected_revision)
+            .bind(author_name)
+            .bind(genres)
+            .bind(tags)
+            .bind(fandoms)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(|_| AuthorError::Unavailable)?;
+            if updated != Some(next_revision) {
+                return Err(AuthorError::Conflict);
+            }
+            next_revision
+        };
+        if let Some((link_revision, raw_links)) = links {
+            // A stale or duplicate source rolls back the origin update above.
+            update_source_links_in_tx(&mut tx, actor, book_id, link_revision, raw_links, true)
+                .await?;
         }
         tx.commit().await.map_err(|_| AuthorError::Unavailable)?;
         Ok(next_revision)

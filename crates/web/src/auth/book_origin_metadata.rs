@@ -33,6 +33,10 @@ pub(super) struct OriginForm {
     fandoms: Option<String>,
     expected_revision: i64,
     csrf_token: Option<String>,
+    source_revision: Option<i64>,
+    source_url: Option<String>,
+    extra_source_1: Option<String>,
+    extra_source_2: Option<String>,
 }
 
 pub(super) fn router() -> Router<AuthState> {
@@ -51,7 +55,7 @@ pub(super) fn router() -> Router<AuthState> {
         .merge(guest_reading::router())
 }
 
-pub(super) fn form(book_id: i64, book: &ManagedOriginMetadata, csrf: &str) -> String {
+fn fields(book: &ManagedOriginMetadata) -> String {
     let year = book
         .release_year
         .map(|value| value.to_string())
@@ -79,10 +83,7 @@ pub(super) fn form(book_id: i64, book: &ManagedOriginMetadata, csrf: &str) -> St
         .expect("String");
     }
     format!(
-        r#"<form class="auth-form" method="post"
-          action="/me/books/{book_id}/settings/origin">
-        <input type="hidden" name="csrf_token" value="{}">
-        <input type="hidden" name="expected_revision" value="{}">
+        r#"<input type="hidden" name="expected_revision" value="{}">
         <label for="s020-language">Язык оригинала (например, zh, en)</label>
         <input id="s020-language" name="original_language" maxlength="32"
           pattern="[A-Za-z-]*" value="{}">
@@ -102,9 +103,7 @@ pub(super) fn form(book_id: i64, book: &ManagedOriginMetadata, csrf: &str) -> St
         <input id="s020-tags" name="tags" maxlength="3232" value="{}">
         <label for="s020-fandoms">Фэндомы</label>
         <input id="s020-fandoms" name="fandoms" maxlength="3232" value="{}">
-        <button class="button" type="submit">Сохранить сведения</button>
-        <button type="reset" class="ui-button ui-button--ghost">Отменить изменения</button></form>"#,
-        pages::escape_html(csrf),
+        "#,
         book.revision,
         language,
         year,
@@ -112,6 +111,17 @@ pub(super) fn form(book_id: i64, book: &ManagedOriginMetadata, csrf: &str) -> St
         pages::escape_html(&book.genres.join(", ")),
         pages::escape_html(&book.tags.join(", ")),
         pages::escape_html(&book.fandoms.join(", ")),
+    )
+}
+
+fn form(book_id: i64, book: &ManagedOriginMetadata, csrf: &str) -> String {
+    format!(
+        r#"<form class="auth-form" method="post" action="/me/books/{book_id}/settings/origin">
+        <input type="hidden" name="csrf_token" value="{}">{}
+        <button class="button" type="submit">Сохранить сведения</button>
+        <button type="reset" class="ui-button ui-button--ghost">Отменить изменения</button></form>"#,
+        pages::escape_html(csrf),
+        fields(book),
     )
 }
 
@@ -194,7 +204,39 @@ pub(super) async fn save(
         }),
         _ => return deny(StatusCode::BAD_REQUEST),
     };
-    let result = if let Some(discovery) = discovery {
+    let links = match (
+        form.source_revision,
+        form.source_url.as_deref(),
+        form.extra_source_1.as_deref(),
+        form.extra_source_2.as_deref(),
+    ) {
+        (None, None, None, None) => None,
+        (Some(revision), Some(primary), Some(extra1), Some(extra2)) => {
+            Some((revision, [primary, extra1, extra2]))
+        }
+        _ => return deny(StatusCode::BAD_REQUEST),
+    };
+    let combined = links.is_some();
+    let result = if let Some((revision, links)) = links {
+        let Some(discovery) = discovery else {
+            return deny(StatusCode::BAD_REQUEST);
+        };
+        state
+            .authoring
+            .update_origin_and_sources(
+                actor,
+                book_id,
+                (form.expected_revision, revision),
+                OriginFields {
+                    language: &form.original_language,
+                    year: &form.release_year,
+                    section: &form.catalog_section,
+                },
+                discovery,
+                links,
+            )
+            .await
+    } else if let Some(discovery) = discovery {
         state
             .authoring
             .update_origin_and_discovery(
@@ -223,10 +265,14 @@ pub(super) async fn save(
             .await
     };
     match result {
-        Ok(_) => private_response(
-            Redirect::to(&format!("/me/books/{book_id}/settings#bp-origin")),
-            &[],
-        ),
+        Ok(_) => {
+            let destination = if combined {
+                format!("/me/books/{book_id}/settings?tab=origin")
+            } else {
+                format!("/me/books/{book_id}/settings#bp-origin")
+            };
+            private_response(Redirect::to(&destination), &[])
+        }
         Err(AuthorError::Conflict) => deny(StatusCode::CONFLICT),
         Err(AuthorError::Invalid) => deny(StatusCode::BAD_REQUEST),
         Err(AuthorError::Missing | AuthorError::Forbidden) => deny(StatusCode::NOT_FOUND),
@@ -351,8 +397,12 @@ fn render_index(id: i64, title: &str, csrf: &str, data: Properties) -> Html<Stri
         <div class="ui-form-actions"><button class="ui-button" type="submit" data-property-save>Сохранить</button>
         <button class="ui-button ui-button--ghost" type="reset">Отменить изменения</button></div></form></section>
         <section id="bp-cover">{cover}</section>
-        <section id="bp-origin" class="book-section-card"><h2>Оригинал и источники</h2>
-        {origin}<div class="bp-source-fields"><h3>Ссылки на источники</h3>{sources}</div></section>
+        <section id="bp-origin" class="book-section-card" aria-label="Источники">
+        <form class="auth-form" data-property-save-form method="post" action="/me/books/{id}/settings/origin">
+        <input type="hidden" name="csrf_token" value="{csrf_value}">
+        {origin}<h3>Ссылки на источники</h3>{sources}
+        <div class="ui-form-actions"><button class="ui-button" type="submit" data-property-save>Сохранить</button>
+        <button class="ui-button ui-button--ghost" type="reset">Отменить изменения</button></div></form></section>
         <section id="bp-access" class="book-section-card" aria-label="Доступ и цены">{restricted}{access}</section>
         <section id="bp-release" class="book-section-card"><h2>Публикация</h2>
         <div class="bp-links"><a href="/me/books/{id}/settings/project-status">Состояние работы</a>
@@ -518,8 +568,8 @@ pub(super) async fn index(
     let data = Properties {
         titles,
         description,
-        origin: form(id, &book, &csrf),
-        sources: super::book_sources::form(id, &links, &csrf),
+        origin: fields(&book),
+        sources: super::book_sources::fields(&links, "source_revision"),
         cover,
         guest: guest_section,
         price: price_form,
