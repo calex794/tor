@@ -96,23 +96,47 @@
   font-size: 14px; font-weight: 650; white-space: nowrap; text-decoration: none;
 }
 .bp-tabs a:hover { background: color-mix(in srgb,var(--primary-color) 8%,var(--bg-surface)); }
-/* Without :has() all forms remain usable; modern browsers select the target
-   or the pane containing a legacy inner fragment such as book-paid-opening. */
+/* Keep the viewport width stable when moving between short and tall panes.
+   Legacy deep links still select their owning pane without JavaScript. */
+html:has(.bp-layout) { scrollbar-gutter: stable; overflow-anchor: none; }
 @supports selector(:has(:target)) {
   .bp-layout[data-bp-default] .bp-sections > section { display: none; }
-  .bp-layout[data-bp-default] .bp-sections > section:is(:target,:has(:target)),
-  .bp-layout:is([data-bp-default="main"],[data-bp-default="cover"]):not(:has(.bp-sections :target)) :is(#bp-main,#bp-cover),
-  .bp-layout:has(#bp-main:target,#bp-main :target,#bp-cover:target,#bp-cover :target) :is(#bp-main,#bp-cover),
-  .bp-layout:has(#bp-release:target,#bp-release :target,#bp-status:target,#bp-status :target) :is(#bp-release,#bp-status),
-  .bp-layout[data-bp-default="promo"]:not(:has(.bp-sections :target)) #bp-promo { display: block; }
-  .bp-layout:has(#bp-main:target,#bp-main :target,#bp-cover:target,#bp-cover :target) .bp-tabs [data-bp-tab="main"],
-  .bp-layout:has(#bp-origin:target,#bp-origin :target) .bp-tabs [data-bp-tab="origin"],
-  .bp-layout:has(#bp-access:target,#bp-access :target) .bp-tabs [data-bp-tab="access"],
-  .bp-layout:has(#bp-release:target,#bp-release :target,#bp-status:target,#bp-status :target) .bp-tabs [data-bp-tab="release"],
-  .bp-layout:has(#bp-team:target,#bp-team :target) .bp-tabs [data-bp-tab="team"],
-  .bp-layout:has(#bp-promo:target,#bp-promo :target) .bp-tabs [data-bp-tab="promo"],
-  .bp-layout:is([data-bp-default="main"],[data-bp-default="cover"]):not(:has(.bp-sections :target)) .bp-tabs [data-bp-tab="main"],
-  .bp-layout[data-bp-default="promo"]:not(:has(.bp-sections :target)) .bp-tabs [data-bp-tab="promo"] {
+  .bp-layout[data-bp-active="main"] :is(#bp-main,#bp-cover),
+  .bp-layout:not([data-bp-active]):is([data-bp-default="main"],[data-bp-default="cover"]):not(:has(.bp-sections :target)) :is(#bp-main,#bp-cover),
+  .bp-layout:not([data-bp-active]):has(#bp-main:target,#bp-main :target,#bp-cover:target,#bp-cover :target) :is(#bp-main,#bp-cover),
+  .bp-layout[data-bp-active="origin"] #bp-origin,
+  .bp-layout:not([data-bp-active])[data-bp-default="origin"]:not(:has(.bp-sections :target)) #bp-origin,
+  .bp-layout:not([data-bp-active]):has(#bp-origin:target,#bp-origin :target) #bp-origin,
+  .bp-layout[data-bp-active="access"] #bp-access,
+  .bp-layout:not([data-bp-active])[data-bp-default="access"]:not(:has(.bp-sections :target)) #bp-access,
+  .bp-layout:not([data-bp-active]):has(#bp-access:target,#bp-access :target) #bp-access,
+  .bp-layout[data-bp-active="release"] :is(#bp-release,#bp-status),
+  .bp-layout:not([data-bp-active])[data-bp-default="release"]:not(:has(.bp-sections :target)) :is(#bp-release,#bp-status),
+  .bp-layout:not([data-bp-active]):has(#bp-release:target,#bp-release :target,#bp-status:target,#bp-status :target) :is(#bp-release,#bp-status),
+  .bp-layout[data-bp-active="team"] #bp-team,
+  .bp-layout:not([data-bp-active])[data-bp-default="team"]:not(:has(.bp-sections :target)) #bp-team,
+  .bp-layout:not([data-bp-active]):has(#bp-team:target,#bp-team :target) #bp-team,
+  .bp-layout[data-bp-active="promo"] #bp-promo,
+  .bp-layout:not([data-bp-active])[data-bp-default="promo"]:not(:has(.bp-sections :target)) #bp-promo,
+  .bp-layout:not([data-bp-active]):has(#bp-promo:target,#bp-promo :target) #bp-promo { display: block; }
+  .bp-layout[data-bp-active="main"] .bp-tabs [data-bp-tab="main"],
+  .bp-layout:not([data-bp-active]):is([data-bp-default="main"],[data-bp-default="cover"]):not(:has(.bp-sections :target)) .bp-tabs [data-bp-tab="main"],
+  .bp-layout:not([data-bp-active]):has(#bp-main:target,#bp-main :target,#bp-cover:target,#bp-cover :target) .bp-tabs [data-bp-tab="main"],
+  .bp-layout[data-bp-active="origin"] .bp-tabs [data-bp-tab="origin"],
+  .bp-layout:not([data-bp-active])[data-bp-default="origin"]:not(:has(.bp-sections :target)) .bp-tabs [data-bp-tab="origin"],
+  .bp-layout:not([data-bp-active]):has(#bp-origin:target,#bp-origin :target) .bp-tabs [data-bp-tab="origin"],
+  .bp-layout[data-bp-active="access"] .bp-tabs [data-bp-tab="access"],
+  .bp-layout:not([data-bp-active])[data-bp-default="access"]:not(:has(.bp-sections :target)) .bp-tabs [data-bp-tab="access"],
+  .bp-layout:not([data-bp-active]):has(#bp-access:target,#bp-access :target) .bp-tabs [data-bp-tab="access"],
+  .bp-layout[data-bp-active="release"] .bp-tabs [data-bp-tab="release"],
+  .bp-layout:not([data-bp-active])[data-bp-default="release"]:not(:has(.bp-sections :target)) .bp-tabs [data-bp-tab="release"],
+  .bp-layout:not([data-bp-active]):has(#bp-release:target,#bp-release :target,#bp-status:target,#bp-status :target) .bp-tabs [data-bp-tab="release"],
+  .bp-layout[data-bp-active="team"] .bp-tabs [data-bp-tab="team"],
+  .bp-layout:not([data-bp-active])[data-bp-default="team"]:not(:has(.bp-sections :target)) .bp-tabs [data-bp-tab="team"],
+  .bp-layout:not([data-bp-active]):has(#bp-team:target,#bp-team :target) .bp-tabs [data-bp-tab="team"],
+  .bp-layout[data-bp-active="promo"] .bp-tabs [data-bp-tab="promo"],
+  .bp-layout:not([data-bp-active])[data-bp-default="promo"]:not(:has(.bp-sections :target)) .bp-tabs [data-bp-tab="promo"],
+  .bp-layout:not([data-bp-active]):has(#bp-promo:target,#bp-promo :target) .bp-tabs [data-bp-tab="promo"] {
     color: var(--primary-color);
     background: color-mix(in srgb,var(--primary-color) 12%,var(--bg-surface));
   }

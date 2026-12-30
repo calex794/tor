@@ -247,16 +247,23 @@ struct Properties {
     owner: bool,
     age_editor: bool,
     cover_default: bool,
+    selected_tab: Option<&'static str>,
 }
 
-/// Native fragment navigation: the properties page and the promo page share one
-/// horizontal bar; the existing account sidebar remains the only vertical menu.
+/// The same header is used on properties and Promo so the tabs never move.
+pub(super) fn properties_header(id: i64, title: &str) -> String {
+    format!(
+        r#"<header class="ui-page-header ui-page-header--stackable book-settings-header"><div class="ui-page-header__content">
+        <h1 class="ui-page-header__title">Свойства книги</h1>
+        <p class="ui-page-header__text">{} · №{id}</p></div>
+        <div class="ui-page-header__actions"><a class="ui-button ui-button--ghost" href="/me/books/{id}">К книге</a></div></header>"#,
+        pages::escape_html(title)
+    )
+}
+
+/// Normal links select a server-rendered pane without a scrolling fragment.
+/// Local navigation can enhance these links without reloading unsaved forms.
 pub(super) fn properties_tabs(id: i64, promo: bool) -> String {
-    let prefix = if promo {
-        format!("/me/books/{id}/settings")
-    } else {
-        String::new()
-    };
     let mut tabs = String::from(r#"<nav class="bp-tabs" aria-label="Разделы свойств книги">"#);
     for (pane, label) in [
         ("main", "Основное"),
@@ -267,7 +274,7 @@ pub(super) fn properties_tabs(id: i64, promo: bool) -> String {
     ] {
         write!(
             tabs,
-            r#"<a data-bp-tab="{pane}" href="{prefix}#bp-{pane}">{label}</a>"#
+            r#"<a data-bp-tab="{pane}" href="/me/books/{id}/settings?tab={pane}">{label}</a>"#
         )
         .expect("String");
     }
@@ -293,6 +300,7 @@ fn render_index(id: i64, title: &str, csrf: &str, data: Properties) -> Html<Stri
         owner,
         age_editor,
         cover_default,
+        selected_tab,
     } = data;
     let role = if owner {
         "Владелец"
@@ -333,10 +341,7 @@ fn render_index(id: i64, title: &str, csrf: &str, data: Properties) -> Html<Stri
     };
     let content = format!(
         r##"<section class="me-page author-workspace author-editor bp author-covers-page"><div class="container account-layout">{navigation}
-        <div class="account-main"><header class="ui-page-header ui-page-header--stackable book-settings-header"><div class="ui-page-header__content">
-        <h1 class="ui-page-header__title">Свойства книги</h1>
-        <p class="ui-page-header__text">{title} · №{id}</p><small>{role}</small></div>
-        <div class="ui-page-header__actions"><a class="ui-button ui-button--ghost" href="/me/books/{id}">К книге</a></div></header>
+        <div class="account-main">{header}
         <div class="bp-layout" data-bp-default="{default_pane}">{tabs}<div class="bp-sections">
         <section id="bp-main" class="book-section-card"><h2>Названия и описание</h2>
         <h3>Названия книги</h3>{titles}
@@ -344,7 +349,7 @@ fn render_index(id: i64, title: &str, csrf: &str, data: Properties) -> Html<Stri
         <section id="bp-cover">{cover}</section>
         <section id="bp-origin" class="book-section-card"><h2>Оригинал и источники</h2>
         {origin}<div class="bp-source-fields"><h3>Ссылки на источники</h3>{sources}</div></section>
-        <section id="bp-access" class="book-section-card"><h2>Доступ и цены</h2>{restricted}{age}{guest}{price}</section>
+        <section id="bp-access" class="book-section-card"><h2>Доступ и цены</h2><p>{role}</p>{restricted}{age}{guest}{price}</section>
         <section id="bp-release" class="book-section-card"><h2>Публикация</h2>
         <div class="bp-links"><a href="/me/books/{id}/settings/project-status">Состояние работы</a>
         <a href="/me/books/{id}/settings/delayed-publication">Отложенная публикация</a>{schedule}</div>{opening}</section>
@@ -355,13 +360,13 @@ fn render_index(id: i64, title: &str, csrf: &str, data: Properties) -> Html<Stri
         </div></div></div></div></section>"##,
         navigation = pages::account_navigation(&format!("/me/books/{id}/settings"), csrf),
         tabs = properties_tabs(id, false),
-        default_pane = if cover_default { "cover" } else { "main" },
+        default_pane = selected_tab.unwrap_or(if cover_default { "cover" } else { "main" }),
+        header = properties_header(id, title),
         registration = if owner {
             format!(r#"<a href="/me/books/{id}/registration-status">Статус регистрации</a>"#)
         } else {
             String::new()
         },
-        title = pages::escape_html(title)
     );
     pages::private_account_layout("Свойства книги", "Настройки книги", &content)
 }
@@ -507,6 +512,7 @@ pub(super) async fn index(
         owner,
         age_editor: state.age_editor_enabled,
         cover_default: cover_alias,
+        selected_tab: feedback.selected_tab(),
     };
     super::book_description::with_description_counter(
         private_response(render_index(id, &book.title, &csrf, data), &cookies),

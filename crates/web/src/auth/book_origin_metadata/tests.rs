@@ -90,6 +90,18 @@ fn s020_member_index_has_safe_links_and_escaped_title() {
     assert_eq!(enabled.matches("class=\"bp-tabs\"").count(), 1);
     assert_eq!(enabled.matches("data-bp-tab=").count(), 6);
     assert!(enabled.contains("data-bp-default=\"main\""));
+    assert!(enabled.contains(r#"href="/me/books/42/settings?tab=access""#));
+    let selected = render_index(
+        42,
+        "Safe title",
+        "csrf",
+        Properties {
+            selected_tab: Some("access"),
+            ..Properties::default()
+        },
+    )
+    .0;
+    assert!(selected.contains(r#"data-bp-default="access""#));
     assert!(enabled.contains(r#"data-bp-tab="promo" href="/me/books/42/settings/related">Промо"#));
     let origin = enabled
         .split("id=\"bp-origin\"")

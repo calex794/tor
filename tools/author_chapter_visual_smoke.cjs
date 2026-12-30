@@ -654,13 +654,63 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       assert(await bookPanels.locator(':scope > section:visible').count() === 2 &&
         await bookPanels.locator('#bp-main').isVisible() && await bookPanels.locator('#bp-cover').isVisible(),
         'main and cover must share the default tab');
+      const tabGeometry = () => page.evaluate(() => {
+        const rect = selector => {
+          const box = document.querySelector(selector).getBoundingClientRect();
+          return [box.x, box.y, box.width, box.height];
+        };
+        return {
+          header: rect('.book-settings-header'),
+          tabs: rect('.bp-tabs'),
+          scroll: window.scrollY,
+          width: document.documentElement.clientWidth
+        };
+      });
+      const stableGeometry = async (before, label) => {
+        await page.evaluate(() => new Promise(resolve =>
+          requestAnimationFrame(() => requestAnimationFrame(resolve))));
+        const after = await tabGeometry();
+        for (const key of ['header', 'tabs']) {
+          assert(before[key].every((value, i) => Math.abs(value - after[key][i]) <= 1),
+            label + ': ' + key + ' moved: ' + JSON.stringify({before, after}));
+        }
+        assert(Math.abs(before.scroll - after.scroll) <= 1 && before.width === after.width,
+          label + ': tab switch changed scroll position or page width');
+      };
+      await page.evaluate(() => window.scrollTo({top: 0, behavior: 'instant'}));
+      const fixedGeometry = await tabGeometry();
+      const savedDescription = await bookPanels.locator('#book-description').inputValue();
+      await bookPanels.locator('#book-description').fill('Несохранённое описание');
+      // Keep the viewport at the tabs after the form was edited.
+      await page.evaluate(() => window.scrollTo({top: 0, behavior: 'instant'}));
       for (const pane of ['origin', 'access', 'release', 'team', 'main']) {
         await propertyTabs.locator('[data-bp-tab="' + pane + '"]').click();
-        await page.waitForURL(bookSettings + '#bp-' + pane);
+        await page.waitForURL(bookSettings + '?tab=' + pane);
         const count = pane === 'main' || pane === 'release' ? 2 : 1;
         assert(await bookPanels.locator(':scope > section:visible').count() === count &&
           await bookPanels.locator('#bp-' + pane).isVisible(), 'wrong visible property pane: ' + pane);
+        if (width >= 1024) await stableGeometry(fixedGeometry, 'tab ' + pane);
       }
+      assert(await bookPanels.locator('#book-description').inputValue() === 'Несохранённое описание',
+        'switching local tabs discarded an unsaved description');
+      await bookPanels.locator('#book-description').fill(savedDescription);
+      await page.goBack();
+      assert(await bookPanels.locator('#bp-team').isVisible(), 'back did not restore property tab');
+      await page.goForward();
+      assert(await bookPanels.locator('#bp-main').isVisible(), 'forward did not restore property tab');
+      // Cross-route Promo uses the same header and a fragment-free native URL.
+      await page.evaluate(() => window.scrollTo({top: 0, behavior: 'instant'}));
+      const beforePromo = await tabGeometry();
+      await propertyTabs.locator('[data-bp-tab="promo"]').click();
+      await page.waitForURL(bookSettings + '/related');
+      if (width >= 1024) await stableGeometry(beforePromo, 'open Promo');
+      await propertyTabs.locator('[data-bp-tab="access"]').click();
+      await page.waitForURL(bookSettings + '?tab=access');
+      assert(await bookPanels.locator('#bp-access').isVisible(), 'Promo return selected wrong pane');
+      if (width >= 1024) await stableGeometry(beforePromo, 'return from Promo');
+      await propertyTabs.locator('[data-bp-tab="main"]').click();
+      await page.waitForURL(bookSettings + '?tab=main');
+      console.log('TOR_PROPERTIES_STABLE_TABS_OK ' + viewport);
       const sectionOrder = await bookPanels.locator(':scope > section').evaluateAll(nodes =>
         nodes.map(node => node.id).join(','));
       assert(sectionOrder === 'bp-main,bp-cover,bp-origin,bp-access,bp-release,bp-team,bp-status',
@@ -773,7 +823,7 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       assert(await linked().count() === 1, 'explicit ID selection not persisted');
       // Both navigation routes must lead to the same book, not a detached legacy editor.
       await page.locator('.bp-tabs [data-bp-tab="main"]').click();
-      await page.waitForURL(bookSettings + '#bp-main');
+      await page.waitForURL(bookSettings + '?tab=main');
       assert(await page.locator('#bp-main').isVisible(), viewport + ': Promo cannot return to Main');
       await page.locator('.bp-tabs [data-bp-tab="promo"]').click();
       await page.waitForURL(bookSettings + '/related');

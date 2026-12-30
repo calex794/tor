@@ -125,7 +125,7 @@ async function measureTarget(page, target, write) {
           panes.every(pane=>{
             const links=Array.from(tabs).filter(a=>a.dataset.bpTab===pane);
             return links.length===1&&Boolean(rect(links[0]))&&
-              links[0].getAttribute('href')===settings+'#bp-'+pane;
+              links[0].getAttribute('href')===settings+'?tab='+pane;
           });
       };
       const settingsReturn=screen==='GET /me/books/{id}/settings/related'

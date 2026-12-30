@@ -488,5 +488,58 @@ document.addEventListener("DOMContentLoaded", function () {
   window.addEventListener("pageshow", refresh);
   window.addEventListener("resize", refresh);
   window.addEventListener("hashchange", () => window.requestAnimationFrame(refresh));
+  document.addEventListener("bp:tabchange", refresh);
   refresh();
+});
+
+// Properties tabs change the pane, not the document's scroll destination.
+// Native query links remain usable without JS, including on the separate Promo route.
+document.addEventListener("DOMContentLoaded", function () {
+  const layout = document.querySelector(".bp-layout[data-bp-default]");
+  if (!layout?.dataset?.bpDefault || layout.dataset.bpDefault === "promo") return;
+  const tabs = layout.querySelector(".bp-tabs");
+  if (!tabs) return;
+  const allowed = new Set(["main", "origin", "access", "release", "team"]);
+  function currentPane() {
+    // Older cover, status and form-return fragments remain supported.
+    let target;
+    try {
+      target = document.getElementById(decodeURIComponent(window.location.hash.slice(1)));
+    } catch (_) { /* malformed fragments fall back to the tab query */ }
+    const section = target?.closest(".bp-sections > section");
+    if (section && layout.contains(section)) {
+      const key = section.id.slice(3);
+      if (key === "cover") return "main";
+      if (key === "status") return "release";
+      if (allowed.has(key)) return key;
+    }
+    const query = new URLSearchParams(window.location.search).get("tab");
+    return allowed.has(query) ? query : "main";
+  }
+  function select(pane) {
+    layout.dataset.bpActive = pane;
+    for (const link of tabs.querySelectorAll("a[data-bp-tab]")) {
+      if (link.dataset.bpTab === pane) link.setAttribute("aria-current", "page");
+      else link.removeAttribute("aria-current");
+    }
+    document.dispatchEvent(new Event("bp:tabchange"));
+  }
+  tabs.addEventListener("click", function (event) {
+    const link = event.target.closest("a[data-bp-tab]");
+    if (!link || !allowed.has(link.dataset.bpTab) || event.defaultPrevented ||
+        event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    const url = new URL(link.href);
+    if (url.origin !== window.location.origin ||
+        (url.pathname !== window.location.pathname &&
+         url.pathname + "/covers" !== window.location.pathname)) return;
+    event.preventDefault();
+    const previousY = window.scrollY;
+    if (url.href !== window.location.href) window.history.pushState(null, "", url.href);
+    select(link.dataset.bpTab);
+    if (window.scrollY !== previousY) window.scrollTo({ top: previousY, behavior: "instant" });
+  });
+  const restore = () => select(currentPane());
+  window.addEventListener("popstate", restore);
+  window.addEventListener("hashchange", restore);
+  restore();
 });
