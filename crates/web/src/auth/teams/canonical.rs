@@ -1,20 +1,22 @@
 //! TEAM-02B / TEAM-04A: canonical public Team entry and member preview.
 use super::{page, team_error, TeamState};
-use crate::{auth_cookies::private_response, pages::escape_html};
+use crate::auth_cookies::private_response;
 use axum::{
     extract::{OriginalUri, Path, Query, State},
     http::{header, HeaderMap, HeaderValue, StatusCode},
     response::Response,
 };
 use serde::Deserialize;
-use std::fmt::Write;
+use std::collections::HashSet;
 use tor_accounts::services::security::session_token_digest;
 use tor_books::repositories::{
-    translation_team_publication::{
-        PgTeamPublication, TeamBookSort, TeamStorefront, TeamStorefrontQuery,
-    },
-    translation_teams::{PgTranslationTeams, TeamError, VisibleTeamAddress},
+    cover_slots::PgCoverSlots,
+    translation_team_publication::{PgTeamPublication, TeamBookSort, TeamStorefrontQuery},
+    translation_teams::{PgTranslationTeams, TeamError},
 };
+
+mod presentation;
+use presentation::{BookMode, StorefrontTab, ViewOptions};
 
 const PAGE_SIZE: i64 = 24;
 
@@ -23,6 +25,9 @@ pub(super) struct StorefrontQuery {
     search: Option<String>,
     sort: Option<String>,
     page: Option<i64>,
+    tab: Option<String>,
+    view: Option<String>,
+    after: Option<i64>,
 }
 
 async fn viewer(s: &TeamState, headers: &HeaderMap) -> Result<Option<i64>, StatusCode> {
@@ -53,6 +58,22 @@ pub(super) async fn show(
         Ok(address) => address,
         Err(error) => return team_error(error),
     };
+    let tab = match query.tab.as_deref().unwrap_or("books") {
+        "books" => StorefrontTab::Books,
+        "members" => StorefrontTab::Members,
+        _ => return team_error(TeamError::Invalid),
+    };
+    let mode = match query.view.as_deref().unwrap_or("auto") {
+        "auto" => BookMode::Auto,
+        "grid" => BookMode::Grid,
+        "covers" => BookMode::Covers,
+        "list" => BookMode::List,
+        _ => return team_error(TeamError::Invalid),
+    };
+    let after = query.after.unwrap_or(0);
+    if after < 0 {
+        return team_error(TeamError::Invalid);
+    }
     let current_page = query.page.unwrap_or(1);
     let search = query.search.as_deref().unwrap_or("");
     let sort = match query.sort.as_deref().unwrap_or("recent") {
@@ -98,8 +119,8 @@ pub(super) async fn show(
                 TeamStorefrontQuery {
                     search,
                     sort,
-                    offset,
-                    limit: PAGE_SIZE,
+                    offset: if tab == StorefrontTab::Books { offset } else { 0 },
+                    limit: if tab == StorefrontTab::Books { PAGE_SIZE } else { 1 },
                 },
             )
             .await
@@ -110,114 +131,46 @@ pub(super) async fn show(
     } else {
         None
     };
+    let mut covers = HashSet::new();
+    let mut members = Vec::new();
+    if let Some(view) = &public {
+        match tab {
+            StorefrontTab::Books => {
+                let ids: Vec<u64> = view
+                    .books
+                    .iter()
+                    .filter_map(|book| u64::try_from(book.id).ok())
+                    .collect();
+                // Batch only the already authorized page. Restricted images
+                // keep their placeholder; no private media keys are exposed.
+                covers = PgCoverSlots::new(s.accounts.pool().clone())
+                    .public_card_ids(&ids)
+                    .await
+                    .unwrap_or_default();
+            }
+            StorefrontTab::Members => {
+                members = match PgTeamPublication::new(s.accounts.pool().clone())
+                    .public_members(address.team_id, after, PAGE_SIZE + 1)
+                    .await
+                {
+                    Ok(rows) => rows,
+                    Err(error) => return team_error(error),
+                };
+            }
+        }
+    }
+    let options = ViewOptions {
+        tab,
+        mode,
+        search,
+        sort,
+        current_page,
+        after,
+        page_size: PAGE_SIZE,
+    };
     page(
         &address.name,
-        &render(&address, public.as_ref(), search, sort, current_page),
+        &presentation::render(&address, public.as_ref(), &covers, &members, options),
         &[],
     )
-}
-
-fn render(
-    address: &VisibleTeamAddress,
-    public: Option<&TeamStorefront>,
-    search: &str,
-    sort: TeamBookSort,
-    current_page: i64,
-) -> String {
-    let slug = escape_html(&address.canonical_slug);
-    let name = public.map_or(address.name.as_str(), |view| view.name.as_str());
-    let description = public.map_or(address.description.as_str(), |view| view.description.as_str());
-    let mut html = format!(
-        r#"<section class="tor-public-page"><div class="container">
-<header class="ui-page-header"><div class="ui-page-header__content">
-<h1 class="ui-page-header__title">{}</h1>
-<p class="ui-page-header__text">{}</p></div></header>
-<section class="tor-public-panel" aria-label="Команда" data-team-storefront>"#,
-        escape_html(name),
-        escape_html(description)
-    );
-    if address.can_manage {
-        write!(
-            html,
-            r#"<p><a class="ui-button ui-button--ghost" href="/me/teams/{}">Управление командой</a></p>"#,
-            address.team_id
-        )
-        .expect("String");
-    }
-    if let Some(view) = public {
-        write!(
-            html,
-            r#"<dl><dt>Публичные участники</dt><dd>{}</dd><dt>Книги</dt><dd>{}</dd><dt>Лайки</dt><dd>{}</dd></dl>
-<h2>Книги команды</h2><form method="get" action="/teams/{slug}" class="auth-form">
-<label>Поиск по названию или ID<input class="ui-input" name="search" maxlength="200" value="{}"></label>
-<label>Сортировка<select class="ui-select" name="sort">"#,
-            view.public_members,
-            view.public_books,
-            view.public_likes,
-            escape_html(search)
-        )
-        .expect("String");
-        let choices = [
-            (TeamBookSort::Recent, "recent", "Новые"),
-            (TeamBookSort::Title, "title", "Название"),
-            (TeamBookSort::Likes, "likes", "Лайки"),
-        ];
-        for (choice, value, label) in choices {
-            let selected = if choice == sort { " selected" } else { "" };
-            write!(html, r#"<option value="{value}"{selected}>{label}</option>"#)
-                .expect("String");
-        }
-        html.push_str(r#"</select></label><button class="ui-button" type="submit">Найти</button></form>"#);
-        if view.books.is_empty() {
-            html.push_str("<p>Нет доступных книг по этому запросу.</p>");
-        } else {
-            html.push_str("<ul>");
-            for book in &view.books {
-                write!(
-                    html,
-                    r#"<li><a href="/books/{}">{}</a> · {} лайков</li>"#,
-                    book.id,
-                    escape_html(&book.title),
-                    book.likes
-                )
-                .expect("String");
-            }
-            html.push_str("</ul>");
-        }
-        let total_pages = (view.matching_books.saturating_add(PAGE_SIZE - 1) / PAGE_SIZE).max(1);
-        let sort_key = match sort {
-            TeamBookSort::Recent => "recent",
-            TeamBookSort::Likes => "likes",
-            TeamBookSort::Title => "title",
-        };
-        write!(
-            html,
-            r#"<form method="get" action="/teams/{slug}" class="ui-form-actions" aria-label="Страницы книг">
-<input type="hidden" name="search" value="{}"><input type="hidden" name="sort" value="{sort_key}">
-<p>Страница {current_page} из {total_pages}</p>"#,
-            escape_html(search)
-        )
-        .expect("String");
-        if current_page > 1 {
-            write!(
-                html,
-                r#"<button class="ui-button ui-button--ghost" name="page" value="{}" type="submit">Назад</button>"#,
-                current_page.saturating_sub(1).min(total_pages)
-            )
-            .expect("String");
-        }
-        if current_page < total_pages {
-            write!(
-                html,
-                r#"<button class="ui-button ui-button--ghost" name="page" value="{}" type="submit">Дальше</button>"#,
-                current_page + 1
-            )
-            .expect("String");
-        }
-        html.push_str("</form>");
-    } else {
-        html.push_str("<p>Команда пока не опубликована. Этот предварительный просмотр доступен её участникам.</p>");
-    }
-    html.push_str("</section></div></section>");
-    html
 }

@@ -320,6 +320,30 @@ async fn s026_team_slug_namespace_history_and_concurrent_claim() {
     let public = body(public).await;
     assert!(public.contains(&format!("Renamed {stamp}")));
     assert!(!public.contains("Управление командой"));
+    assert!(public.contains("team-storefront__hero"));
+    assert!(public.contains("team-storefront__tabs"));
+    let roster_path = format!("{current_path}?tab=members");
+    let hidden_roster = body(send(&app, "GET", &roster_path, "", "").await).await;
+    assert!(!hidden_roster.contains(&format!("data-team-member=\"{b_id}\"")));
+    publication
+        .set_member_visibility(a_id, &da, team_a, Some(b_id), true)
+        .await
+        .unwrap();
+    let roster = body(send(&app, "GET", &roster_path, "", "").await).await;
+    assert!(roster.contains(&format!("data-team-member=\"{b_id}\"")));
+    assert!(!roster.contains(&format!("data-team-member=\"{a_id}\"")));
+    assert!(!roster.contains("/me/teams/"));
+    assert_eq!(
+        send(&app, "GET", &format!("{current_path}?tab=unknown"), "", "")
+            .await
+            .status(),
+        StatusCode::BAD_REQUEST
+    );
+    let owner_view = body(send(&app, "GET", &current_path, &a, "").await).await;
+    assert!(owner_view.contains("Статистика команды"));
+    let member_view = body(send(&app, "GET", &current_path, &b, "").await).await;
+    assert!(member_view.contains("Управление книгами"));
+    assert!(!member_view.contains("Статистика команды"));
     publication
         .set_team_public(a_id, &da, team_a, false)
         .await
