@@ -815,7 +815,13 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       await inspect(page, viewport, 'description-editor');
       await page.getByRole('button', { name: 'Сохранить аннотацию', exact: true }).click();
       await page.waitForURL(base + '/me/books/' + bookId + '/settings');
-      await page.getByRole('link', { name: 'Аннотация книги', exact: true }).click();
+      assert(await page.locator('#bp-main').isVisible(), viewport + ': main properties pane hidden');
+      assert(await page.getByLabel('Аннотация (до 4000 символов)').inputValue() === description,
+        viewport + ': unified description did not survive save and reload');
+      await page.getByRole('link', { name: 'К книге', exact: true }).click();
+      await page.waitForURL(base + '/me/books/' + bookId);
+      await page.getByRole('link', { name: 'Редактировать аннотацию', exact: true }).click();
+      await page.waitForURL(base + '/me/books/' + bookId + '/description');
       assert(await page.getByLabel('Аннотация (до 4000 символов)').inputValue() === description,
         viewport + ': description did not survive save and reload');
       const propertiesLink = page.getByRole('link', { name: 'Свойства книги', exact: true });
