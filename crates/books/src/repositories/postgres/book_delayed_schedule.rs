@@ -18,11 +18,48 @@ macro_rules! first_waiting {
     };
 }
 
+// Exact retained edition proof for a previously published chapter. The
+// publication pointer is intentionally kept while new reader access is off.
+macro_rules! retained_ready {
+    () => {
+        "EXISTS (
+            SELECT 1 FROM chapter_versions v
+            WHERE v.chapter_id=c.id AND v.id=p.version_id
+              AND ((c.access_level='free' AND c.price_amount=0 AND (
+                   v.body_markdown IS NOT NULL OR EXISTS (
+                       SELECT 1 FROM free_chapter_storage_objects f
+                       WHERE f.chapter_id=c.id AND f.version_id=v.id
+                         AND f.sha256=v.content_sha256
+                   ) OR EXISTS (
+                       SELECT 1 FROM free_edition_active_storage a
+                       JOIN free_edition_storage_generations g
+                         ON g.chapter_id=a.chapter_id AND g.version_id=a.version_id
+                        AND g.generation=a.generation
+                       JOIN free_storage_packs pack ON pack.id=g.pack_id
+                       WHERE a.chapter_id=c.id AND a.version_id=v.id
+                         AND g.placement_kind='pack' AND g.content_sha256=v.content_sha256
+                   )
+              )) OR (c.access_level='paid' AND c.price_amount>0 AND EXISTS (
+                   SELECT 1 FROM storage_objects o
+                   JOIN chapter_reader_manifests m ON m.storage_object_id=o.id
+                     AND m.chapter_id=c.id AND m.version_id=v.id
+                   JOIN chapter_encrypted_release_events e ON e.storage_object_id=o.id
+                     AND e.chapter_id=c.id AND e.version_id=v.id
+                   WHERE o.id=v.storage_object_id AND o.state='attached'
+                     AND o.object_kind='chapter' AND o.codec='gzip'
+                     AND o.verified_at IS NOT NULL
+              )))
+        )"
+    };
+}
+
 mod frontier;
 mod manual;
 pub use manual::QueueHead;
 mod occurrences;
 mod release;
+mod republication;
+pub use republication::RepublicationState;
 use super::{author_delayed_template, book_guest_reading::lock_session, PgAuthoring};
 use crate::services::{
     authoring::AuthorError,
