@@ -35,7 +35,14 @@ pub(super) async fn load(
     csrf: &str,
 ) -> Result<String, TeamError> {
     let rows = TeamAssignmentService::new(state.books.clone())
-        .owned_picker(actor, digest, address.team_id, search, before, PAGE_SIZE as i64 + 1)
+        .owned_picker(
+            actor,
+            digest,
+            address.team_id,
+            search,
+            before,
+            PAGE_SIZE as i64 + 1,
+        )
         .await?;
     let ids: Vec<u64> = rows
         .iter()
@@ -92,11 +99,15 @@ fn render(
         let title = escape_html(&row.title);
         write!(
             html,
-            r#"<label class="team-book-picker__row">{cover}<span class="team-book-picker__book"><strong>{title}</strong><small>№{id} · {label}</small></span>"#
+            r#"<div class="team-book-picker__row">{cover}<label class="team-book-picker__book" for="team-pick-{id}"><strong>{title}</strong><small>№{id} · {label}</small></label>"#
         )
         .expect("String");
         if other {
-            html.push_str(r#"<input type="checkbox" disabled aria-label="Недоступно">"#);
+            write!(
+                html,
+                r#"<input id="team-pick-{id}" type="checkbox" disabled aria-label="Недоступно">"#
+            )
+            .expect("String");
         } else {
             editable = true;
             let old = if selected { 1 } else { 0 };
@@ -104,11 +115,11 @@ fn render(
             write!(
                 html,
                 r#"<input type="hidden" name="shown" value="{id}:{old}">
-<input type="checkbox" name="selected" value="{id}"{checked} aria-label="Выбрать: {title}">"#
+<input id="team-pick-{id}" type="checkbox" name="selected" value="{id}"{checked} aria-label="Выбрать: {title}">"#
             )
             .expect("String");
         }
-        html.push_str("</label>");
+        html.push_str("</div>");
     }
     if rows.is_empty() {
         html.push_str("<p>Нет собственных книг по этому запросу.</p>");
@@ -274,8 +285,16 @@ mod tests {
         assert_eq!(
             edits,
             vec![
-                TeamBookEdit { book_id: 3, was_selected: true, selected: false },
-                TeamBookEdit { book_id: 4, was_selected: false, selected: true },
+                TeamBookEdit {
+                    book_id: 3,
+                    was_selected: true,
+                    selected: false,
+                },
+                TeamBookEdit {
+                    book_id: 4,
+                    was_selected: false,
+                    selected: true,
+                },
             ]
         );
         assert_eq!(
@@ -283,7 +302,11 @@ mod tests {
             Err(TeamError::Invalid)
         );
         assert_eq!(
-            parse(fields(&[("csrf_token", "token"), ("shown", "3:0"), ("shown", "3:1")])),
+            parse(fields(&[
+                ("csrf_token", "token"),
+                ("shown", "3:0"),
+                ("shown", "3:1"),
+            ])),
             Err(TeamError::Invalid)
         );
     }
