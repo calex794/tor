@@ -576,6 +576,29 @@ async fn s058_queue_preview_tracks_duplicate_slots_and_private_reserve() {
     .unwrap();
     assert_eq!(forecast.next_moscow.as_deref(), Some(expected.0.as_str()));
     assert_eq!(forecast.last_moscow.as_deref(), Some(expected.1.as_str()));
+    // A paginated owner view ignores the public N-window and uses the same
+    // canonical rank even if the released first chapter occupies page one.
+    let first_page = author
+        .public_owner_toc_page(owner, book, &digest, None, 2)
+        .await
+        .unwrap();
+    assert_eq!(first_page.chapters.len(), 2);
+    assert!(!first_page.chapters[0].in_delayed_queue);
+    assert!(first_page.chapters[1].in_delayed_queue);
+    assert_eq!(
+        first_page.chapters[1].queue_date_moscow.as_deref(),
+        Some(expected.0.as_str())
+    );
+    let after = first_page.next.map(|cursor| (cursor, first_page.display_order_revision));
+    let second_page = author
+        .public_owner_toc_page(owner, book, &digest, after, 2)
+        .await
+        .unwrap();
+    assert_eq!(second_page.chapters.len(), 2);
+    assert_eq!(
+        second_page.chapters[1].queue_date_moscow.as_deref(),
+        Some(expected.1.as_str())
+    );
     let upcoming = author.public_delayed_preview(book, None, 0).await.unwrap().unwrap();
     assert_eq!(upcoming.chapters.len(), 2);
     assert_eq!(upcoming.chapters[0].release_moscow.as_deref(), Some(expected.0.as_str()));

@@ -68,6 +68,7 @@ use crate::services::{
         on_cadence_day, parse_publication_times, publication_time_text, BookDelayedSchedule,
     },
 };
+pub(super) use announcement::owner_queue_dates;
 pub use announcement::{DelayedPreviewPolicy, PublicDelayedChapter, PublicDelayedPage};
 pub use frontier::BookSlotFrontier;
 pub use occurrences::BookSlotClaim;

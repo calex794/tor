@@ -8,6 +8,7 @@ use super::{
 use crate::services::{authoring::AuthorError, book_delayed_schedule::parse_publication_times};
 use serde::Serialize;
 use sqlx::{Postgres, Transaction};
+use std::collections::BTreeMap;
 
 const PAGE_SIZE: usize = 100;
 
@@ -160,7 +161,7 @@ impl PgAuthoring {
         let Some(selected) = selected else {
             return Ok(None);
         };
-        let mut rows = ready_announcements(&mut tx, book, &selected, offset).await?;
+        let mut rows = ready_announcements(&mut tx, book, &selected, offset, None).await?;
         let more = rows.len() > PAGE_SIZE;
         rows.truncate(PAGE_SIZE);
         let dates = announcement_dates(&mut tx, book, &selected, &rows).await?;
@@ -188,6 +189,7 @@ async fn ready_announcements(
     book: i64,
     selected: &DelayedPreviewPolicy,
     offset: i64,
+    numbers: Option<&[i32]>,
 ) -> Result<Vec<AnnouncedRow>, AuthorError> {
     // Rank before eligibility filtering: a hidden/unprepared earlier chapter
     // must not allow the N-window to leak later titles. A saved working pointer
@@ -230,12 +232,14 @@ async fn ready_announcements(
          )
          SELECT chapter_no,title,position,all_ready FROM ranked
          WHERE ready AND ($2::boolean OR position<=$3::bigint)
+           AND ($5::integer[] IS NULL OR chapter_no=ANY($5))
          ORDER BY position OFFSET $4 LIMIT 101",
     ))
     .bind(book)
     .bind(selected.mode == "all")
     .bind(i64::from(selected.count))
     .bind(offset)
+    .bind(numbers)
     .fetch_all(&mut **tx)
     .await
     .map_err(|_| AuthorError::Unavailable)
@@ -299,4 +303,30 @@ async fn announcement_dates(
         return Err(AuthorError::Unavailable);
     }
     Ok(dates.into_iter().map(Some).collect())
+}
+
+/// Only called after the live owner/session page query in the same snapshot.
+/// Public visibility preferences do not restrict the author's own dates.
+/// Rank over the entire queue, then filter the bounded requested TOC page.
+pub(in crate::repositories::postgres) async fn owner_queue_dates(
+    tx: &mut Transaction<'_, Postgres>,
+    book: i64,
+    numbers: &[i32],
+) -> Result<BTreeMap<i32, Option<String>>, AuthorError> {
+    if numbers.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    let private = DelayedPreviewPolicy {
+        mode: "all".into(),
+        count: 1,
+        show_dates: true,
+        revision: 0,
+    };
+    let rows = ready_announcements(tx, book, &private, 0, Some(numbers)).await?;
+    let dates = announcement_dates(tx, book, &private, &rows).await?;
+    Ok(rows
+        .into_iter()
+        .zip(dates)
+        .map(|((number, _, _, _), date)| (number, date))
+        .collect())
 }

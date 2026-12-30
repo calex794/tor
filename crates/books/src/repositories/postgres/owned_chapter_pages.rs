@@ -255,6 +255,15 @@ impl PgAuthoring {
             }
             Some(_) => return Err(AuthorError::Invalid),
         };
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|_| AuthorError::Unavailable)?;
+        sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+            .execute(&mut *tx)
+            .await
+            .map_err(|_| AuthorError::Unavailable)?;
         let rows = sqlx::query(
             "SELECT c.id,c.chapter_no,c.title,c.access_level,c.visibility,
                     c.author_republication_pending,b.chapter_display_order_revision,
@@ -298,7 +307,7 @@ impl PgAuthoring {
         .bind(id)
         .bind(i64::from(page_size) + 1)
         .bind(revision)
-        .fetch_all(&self.pool)
+        .fetch_all(&mut *tx)
         .await
         .map_err(|_| AuthorError::Unavailable)?;
         let page_revision = rows
@@ -308,7 +317,7 @@ impl PgAuthoring {
             .map_err(|_| AuthorError::Unavailable)?
             .unwrap_or(revision);
         let has_more = rows.len() > usize::from(page_size);
-        let chapters = rows
+        let mut chapters = rows
             .into_iter()
             .take(usize::from(page_size))
             .map(|row| {
@@ -345,9 +354,25 @@ impl PgAuthoring {
                     schedule_claimed: row
                         .try_get("schedule_claimed")
                         .map_err(|_| AuthorError::Unavailable)?,
+                    in_delayed_queue: false,
+                    queue_date_moscow: None,
                 })
             })
             .collect::<Result<Vec<_>, AuthorError>>()?;
+        let numbers: Vec<_> = chapters
+            .iter()
+            .filter(|entry| !entry.chapter.published && entry.scheduled_utc.is_none())
+            .map(|entry| entry.chapter.number)
+            .collect();
+        let dates = super::book_delayed_schedule::owner_queue_dates(&mut tx, book, &numbers)
+            .await?;
+        for entry in &mut chapters {
+            if let Some(date) = dates.get(&entry.chapter.number) {
+                entry.in_delayed_queue = true;
+                entry.queue_date_moscow.clone_from(date);
+            }
+        }
+        tx.commit().await.map_err(|_| AuthorError::Unavailable)?;
         let next = if has_more {
             chapters.last().map(|entry| OwnedChapterCursor {
                 number: entry.chapter.number,
