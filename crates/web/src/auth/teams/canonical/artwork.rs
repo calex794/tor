@@ -54,10 +54,10 @@ impl Artwork {
             None
         };
         let content = match source {
-            Some(source) => format!(
-                r#"<img src="{source}" alt="{title} команды" decoding="async">"#
-            ),
-            None => format!("<span>{title} не задана</span>"),
+            Some(source) => {
+                format!(r#"<img src="{source}" alt="{title} команды" decoding="async">"#)
+            }
+            None => format!("<span>Нет изображения: {title}</span>"),
         };
         let class = format!("team-storefront__{kind}");
         let mut html = String::new();

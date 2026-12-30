@@ -280,7 +280,10 @@ impl PgTeamMedia {
     ) -> Result<Vec<TeamMediaSummary>, TeamError> {
         let mut tx = self.lock_owner(actor, session, team).await?;
         let rows = sqlx::query_as::<_, TeamMediaSummary>(
-            "SELECT id,kind,status,review_reason
+            "SELECT id,kind,
+                    CASE WHEN status='uploading' AND submitted_at<now()-interval '30 minutes'
+                         THEN 'failed' ELSE status END AS status,
+                    review_reason
              FROM translation_team_media_candidates
              WHERE team_id=$1 AND (status='approved' OR id IN (
                  SELECT max(id) FROM translation_team_media_candidates
