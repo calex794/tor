@@ -19,7 +19,7 @@ pub struct QueuePreview {
 
 // Relative position from the actual cursor, including duplicate slot times.
 // Dates are calculated from the Moscow calendar, not UTC day arithmetic.
-fn offset_slot(cursor: i32, position: i64, interval: i32, slots: usize) -> Option<(i32, usize)> {
+pub(super) fn offset_slot(cursor: i32, position: i64, interval: i32, slots: usize) -> Option<(i32, usize)> {
     let count = i64::try_from(slots).ok()?;
     if count == 0 || cursor < 0 || i64::from(cursor) >= count || position < 0 || interval < 1 {
         return None;
@@ -36,6 +36,23 @@ fn offset_slot(cursor: i32, position: i64, interval: i32, slots: usize) -> Optio
     ))
 }
 
+pub(super) async fn forecast_cursor(
+    tx: &mut Transaction<'_, Postgres>,
+    book: i64,
+    schedule: &BookDelayedSchedule,
+) -> Result<(String, i32), AuthorError> {
+    if let Some(recovered) = missed_cursor_target(tx, book).await? {
+        return Ok(recovered);
+    }
+    Ok((
+        schedule
+            .next_slot_utc
+            .clone()
+            .ok_or(AuthorError::Unavailable)?,
+        schedule.next_slot_index.ok_or(AuthorError::Unavailable)?,
+    ))
+}
+
 async fn forecast(
     tx: &mut Transaction<'_, Postgres>,
     book: i64,
@@ -44,20 +61,7 @@ async fn forecast(
     if !preview.schedule.enabled || preview.waiting == 0 || preview.blocked {
         return Ok(());
     }
-    let (target, cursor) = if let Some(recovered) = missed_cursor_target(tx, book).await? {
-        recovered
-    } else {
-        let target = preview
-            .schedule
-            .next_slot_utc
-            .clone()
-            .ok_or(AuthorError::Unavailable)?;
-        let cursor = preview
-            .schedule
-            .next_slot_index
-            .ok_or(AuthorError::Unavailable)?;
-        (target, cursor)
-    };
+    let (target, cursor) = forecast_cursor(tx, book, &preview.schedule).await?;
     let minutes = parse_publication_times(&preview.schedule.publication_times)?;
     let Some((days, index)) = offset_slot(
         cursor,

@@ -53,6 +53,7 @@ macro_rules! retained_ready {
     };
 }
 
+mod announcement;
 mod frontier;
 mod manual;
 pub use manual::QueueHead;
@@ -67,6 +68,7 @@ use crate::services::{
         on_cadence_day, parse_publication_times, publication_time_text, BookDelayedSchedule,
     },
 };
+pub use announcement::{DelayedPreviewPolicy, PublicDelayedPage};
 pub use frontier::BookSlotFrontier;
 pub use occurrences::BookSlotClaim;
 pub use preview::QueuePreview;
