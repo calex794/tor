@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 use crate::{
     auth_cookies::{deny, private_response, CookiePolicy},
-    author_chapter_http, author_chapter_pages, author_cover_http, author_pages, pages,
+    author_chapter_http, author_cover_http, author_pages, pages,
     password_jobs::PasswordJobs,
 };
 use axum::{
