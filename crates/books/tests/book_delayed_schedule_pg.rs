@@ -496,7 +496,10 @@ async fn s058_queue_preview_tracks_duplicate_slots_and_private_reserve() {
             .await
             .unwrap();
         } else {
-            author.create_pending_free_chapter(owner, &request).await.unwrap();
+            author
+                .create_pending_free_chapter(owner, &request)
+                .await
+                .unwrap();
         }
     }
     let paused = author.book_queue_preview(owner, book).await.unwrap();

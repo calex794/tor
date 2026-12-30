@@ -76,7 +76,9 @@ pub(super) fn schedule_fields(
     let back_link = if embedded {
         String::new()
     } else {
-        format!(r#"<a class="ui-button ui-button--ghost" href="/me/books/{id}">Вернуться к книге</a>"#)
+        format!(
+            r#"<a class="ui-button ui-button--ghost" href="/me/books/{id}">Вернуться к книге</a>"#
+        )
     };
     format!(
         r#"<form class="author-editor__form" method="post" action="/me/books/{id}/settings/delayed-publication">
@@ -107,7 +109,9 @@ pub(super) fn queue_summary(id: i64, preview: &QueuePreview) -> String {
         r#"<div class="author-editor__panel"><h3>Очередь выпуска</h3><p>Ожидают выпуска: <strong>{count}</strong></p>"#
     );
     if !preview.schedule.enabled {
-        html.push_str("<p>Автоматический выпуск выключен. Отложенные главы остаются закрытыми.</p>");
+        html.push_str(
+            "<p>Автоматический выпуск выключен. Отложенные главы остаются закрытыми.</p>",
+        );
     } else if preview.blocked {
         html.push_str("<p>Расчёт сроков приостановлен: в очереди есть ограничения или старые индивидуальные сроки.</p>");
     } else if let (Some(next), Some(last), Some(days)) = (

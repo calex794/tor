@@ -30,7 +30,10 @@ fn offset_slot(cursor: i32, position: i64, interval: i32, slots: usize) -> Optio
     if days > 365_000 {
         return None;
     }
-    Some((i32::try_from(days).ok()?, usize::try_from(index % count).ok()?))
+    Some((
+        i32::try_from(days).ok()?,
+        usize::try_from(index % count).ok()?,
+    ))
 }
 
 async fn forecast(

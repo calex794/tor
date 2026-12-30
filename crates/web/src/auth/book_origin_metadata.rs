@@ -315,9 +315,7 @@ fn render_index(id: i64, title: &str, csrf: &str, data: Properties) -> Html<Stri
     };
     let (schedule, rights, deletion) = if owner {
         (
-            format!(
-                r#"<a href="/me/books/{id}/settings/chapter-order">Порядок глав</a>"#
-            ),
+            format!(r#"<a href="/me/books/{id}/settings/chapter-order">Порядок глав</a>"#),
             format!(r#"<a href="/me/books/{id}/settings/ownership">Владелец и доли доходов</a>"#),
             format!(
                 r#"<a class="bp-danger" href="/me/books/{id}/settings/delete">Удаление книги</a>"#
@@ -509,7 +507,11 @@ pub(super) async fn index(
     let schedule_panel = match state.authoring.book_queue_preview(actor, id).await {
         Ok(preview) => {
             let template = if owner {
-                match state.authoring.author_delayed_publication_template(actor).await {
+                match state
+                    .authoring
+                    .author_delayed_publication_template(actor)
+                    .await
+                {
                     Ok(value) => value,
                     Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
                 }
