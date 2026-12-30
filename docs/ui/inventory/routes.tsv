@@ -514,3 +514,4 @@ GET	/me/teams/{id}/media/preview/{candidate_id}	crates/web/src/author_cover_http
 GET	/moderation/teams/media	crates/web/src/auth/team_media_moderation.rs	queue	screen	GET /moderation/teams/media
 GET	/moderation/teams/media/{id}/preview	crates/web/src/auth/team_media_moderation.rs	preview	image	
 POST	/moderation/teams/media/{id}/decision	crates/web/src/auth/team_media_moderation.rs	decide	action_review	
+POST	/me/teams/{id}/books/selection	crates/web/src/auth/teams.rs	picker::save	action_review	
