@@ -118,6 +118,7 @@ fn s058_next_release_form_pins_one_edition_and_respects_paid_runtime() {
         revision: 3,
         version_id: Some(44),
         paid: true,
+        republishing: false,
     };
     let form = |head: &_, paid| delayed_publication::release_form(42, "a&b", head, paid);
     assert!(!form(&first, false).contains("<form"));
