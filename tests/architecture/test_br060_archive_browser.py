@@ -33,7 +33,9 @@ class Br060ArchiveBrowserTests(unittest.TestCase):
             "name: 'Одобрить регистрацию', exact: true",
             "viewing the queue must not approve or publish",
             "assert.equal(decision.status(), 303",
-            "page.waitForURL(base + '/me')",
+            "require('./browser_auth_fixture.cjs')",
+            "await registerFixture(page, base, email, password)",
+            "await loginFixture(page, base, email, password)",
             "owner.locator('[name=action]').inputValue(), 'start'",
             "moderation/books/deletions",
             "input[type=checkbox][name=confirmed][value=yes]",
@@ -57,6 +59,11 @@ class Br060ArchiveBrowserTests(unittest.TestCase):
         ):
             with self.subTest(requirement=requirement):
                 self.assertIn(requirement, code)
+        auth = (ROOT / "tools/browser_auth_fixture.cjs").read_text()
+        self.assertIn("page.waitForURL(base + '/me')", auth)
+        self.assertIn("await page.goto(base + path)", auth)
+        self.assertIn("form.getByRole('button', { name, exact: true }).click()", auth)
+        self.assertNotIn(".route(", auth)
         self.assertNotIn("approvePendingBookForIsolatedCi", code)
         self.assertNotIn("INSERT INTO book_registration_decisions", code)
         self.assertNotIn(".route(", code, "network mocks are not an acceptance test")

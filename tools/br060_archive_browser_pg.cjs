@@ -1,4 +1,5 @@
 'use strict';
+const { registerFixture, loginFixture } = require('./browser_auth_fixture.cjs');
 const { manualVisualReviewEnabled } = require('./manual_visual_review.cjs');
 const { setFixtureDisplayName } = require('./browser_profile_fixture.cjs');
 // BR-060: actual Chromium + Rust HTTP + disposable PostgreSQL, no route mocks.
@@ -43,25 +44,12 @@ function id(value) {
 }
 
 async function register(page, email, name) {
-  await page.goto(base + '/register');
-  await page.getByLabel('Электронная почта').fill(email);
-  await page.getByLabel('Пароль (8–128 символов)').fill(password);
-  await page.getByLabel('Повторите пароль', { exact: true }).fill(await page.getByLabel('Пароль (8–128 символов)', { exact: true }).inputValue());
-  await Promise.all([
-    page.waitForURL(base + '/me'),
-    page.getByRole('button', { name: 'Создать учётную запись' }).click(),
-  ]);
+  await registerFixture(page, base, email, password);
   await setFixtureDisplayName(page, name);
 }
 
 async function login(page, email) {
-  await page.goto(base + '/login');
-  await page.locator('[name=email]').fill(email);
-  await page.locator('[name=password]').fill(password);
-  await Promise.all([
-    page.waitForURL(base + '/me'),
-    page.locator('form[action="/login"] button').click(),
-  ]);
+  await loginFixture(page, base, email, password);
 }
 
 async function approveRegistration(owner, reviewer, book, priorDecisions = 0) {

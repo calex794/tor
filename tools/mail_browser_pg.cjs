@@ -1,3 +1,4 @@
+const { registerFixture } = require('./browser_auth_fixture.cjs');
 const { manualVisualReviewEnabled } = require('./manual_visual_review.cjs');
 // E-08/S057: three real accounts, private mail, polling and blocking.
 const { randomBytes } = require('node:crypto');
@@ -80,12 +81,7 @@ module.exports = async (browser, base, out) => {
       for (const suffix of ['a', 'b', 'c', 'd']) {
         const context = await browser.newContext({ viewport: { width, height: 900 } });
         const page = await context.newPage();
-        await page.goto(base + '/register');
-        await page.getByLabel('Электронная почта').fill(`mail.${name}.${suffix}@example.test`);
-        await page.getByLabel('Пароль (8–128 символов)').fill(randomBytes(24).toString('hex'));
-        await page.getByLabel('Повторите пароль', { exact: true }).fill(await page.getByLabel('Пароль (8–128 символов)', { exact: true }).inputValue());
-        await page.getByRole('button', { name: 'Создать учётную запись' }).click();
-        await page.waitForURL('**/me');
+        await registerFixture(page, base, `mail.${name}.${suffix}@example.test`, randomBytes(24).toString('hex'));
         await setFixtureDisplayName(page, 'Почта ' + name + ' ' + suffix);
         const navigation = await openAccountNavigation(page);
         await navigation.getByRole('link', { name: 'Личная почта', exact: true }).click();
