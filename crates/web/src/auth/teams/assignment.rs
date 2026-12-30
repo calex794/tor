@@ -1,5 +1,5 @@
 //! S028 / TEAM-01: Book-owner assignment command; form UI follows TEAM-05.
-use super::{actor, session_failure, team_error, TeamState};
+use super::{session_failure, team_error, TeamState};
 use crate::auth_cookies::private_response;
 use axum::{
     extract::{Form, Path, State},
@@ -31,12 +31,14 @@ pub(super) async fn save(
     {
         return private_response(StatusCode::FORBIDDEN, &[]);
     }
-    let user_id = match actor(&state, &headers).await {
-        Ok(id) => id,
-        Err(status) => return session_failure(status),
-    };
     let Some(token) = state.cookies.session_token(&headers) else {
         return session_failure(StatusCode::UNAUTHORIZED);
+    };
+    let digest = session_token_digest(&token);
+    let user_id = match state.accounts.active_session_user(&digest).await {
+        Ok(Some(id)) => id,
+        Ok(None) => return session_failure(StatusCode::UNAUTHORIZED),
+        Err(_) => return session_failure(StatusCode::SERVICE_UNAVAILABLE),
     };
     let change = TeamAssignmentChange {
         expected_team_id: (form.expected_team_id != 0).then_some(form.expected_team_id),
@@ -44,7 +46,7 @@ pub(super) async fn save(
         confirm_transfer: form.confirm_transfer,
     };
     match TeamAssignmentService::new(state.books.clone())
-        .assign_owned(user_id, &session_token_digest(&token), book_id, change)
+        .assign_owned(user_id, &digest, book_id, change)
         .await
     {
         Ok(()) => private_response(

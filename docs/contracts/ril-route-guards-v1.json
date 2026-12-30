@@ -3536,6 +3536,13 @@
       "source": "crates/web/src/auth/admin_entry/users.rs",
       "handler": "save",
       "policy": "admin_book_creation"
+    },
+    {
+      "method": "POST",
+      "template": "/me/books/{id}/settings/team",
+      "source": "crates/web/src/auth/teams.rs",
+      "handler": "assignment::save",
+      "policy": "scoped"
     }
   ]
 }
