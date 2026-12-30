@@ -9,8 +9,12 @@ use tor_accounts::{
 };
 use tor_books::{
     repositories::{
-        book_members::PgBookMembers, postgres::PgAuthoring,
-        translation_team_invites::PgTeamInvites, PgCatalog,
+        book_members::PgBookMembers,
+        postgres::PgAuthoring,
+        translation_team_invites::PgTeamInvites,
+        translation_team_publication::{TeamBookSort, TeamStorefrontQuery},
+        translation_teams::TeamError,
+        PgCatalog,
     },
     services::authoring::new_book,
 };
@@ -425,6 +429,71 @@ async fn s028_team_book_association_requires_two_owners_and_member_removal_never
     // Roster visibility is independent of book placement and named credit.
     let visibility =
         tor_books::repositories::translation_team_publication::PgTeamPublication::new(pool.clone());
+    let query = TeamStorefrontQuery {
+        search: "",
+        sort: TeamBookSort::Recent,
+        offset: 0,
+        limit: 1,
+    };
+    let storefront = |query| visibility.public_storefront(team_id, None, query);
+    let initial = storefront(query).await.unwrap();
+    assert_eq!(initial.public_books, 1, "only named, consented projects");
+    assert_eq!(initial.public_members, 0);
+    assert_eq!(initial.books[0].id, member_book_id);
+    fixture_sql(&format!(
+        "INSERT INTO book_likes(user_id,book_id) VALUES
+         ({outsider_id},{member_book_id}),({owner_id},{owner_book_id}),
+         ({member_id},{owner_book_id}) ON CONFLICT DO NOTHING"
+    ));
+    visibility
+        .set_book_credit(owner_id, &id(&owner), team_id, owner_book_id, true)
+        .await
+        .unwrap();
+    let first = storefront(TeamStorefrontQuery {
+        sort: TeamBookSort::Likes,
+        ..query
+    })
+    .await
+    .unwrap();
+    assert_eq!(first.public_books, 2);
+    assert_eq!(first.public_likes, 3);
+    assert_eq!(first.matching_books, 2);
+    assert_eq!(first.books.len(), 1);
+    assert_eq!(first.books[0].id, owner_book_id);
+    assert_eq!(first.books[0].likes, 2);
+    let second = storefront(TeamStorefrontQuery {
+        sort: TeamBookSort::Likes,
+        offset: 1,
+        ..query
+    })
+    .await
+    .unwrap();
+    assert_eq!(second.public_likes, 3);
+    assert_eq!(second.books[0].id, member_book_id);
+    let search = storefront(TeamStorefrontQuery {
+        search: "member book",
+        sort: TeamBookSort::Title,
+        ..query
+    })
+    .await
+    .unwrap();
+    assert_eq!(search.public_books, 2);
+    assert_eq!(search.matching_books, 1);
+    assert_eq!(search.books[0].id, member_book_id);
+    let empty = storefront(TeamStorefrontQuery { offset: 2, ..query })
+        .await
+        .unwrap();
+    assert_eq!(empty.public_books, 2);
+    assert!(empty.books.is_empty());
+    assert_eq!(
+        storefront(TeamStorefrontQuery {
+            limit: 101,
+            ..query
+        })
+        .await,
+        Err(TeamError::Invalid)
+    );
+
     assert_eq!(visibility.public_member_count(team_id).await.unwrap(), 0);
     assert_eq!(
         send(
@@ -457,6 +526,10 @@ async fn s028_team_book_association_requires_two_owners_and_member_removal_never
         );
         let roster = visibility.public_members(team_id, 0, 100).await.unwrap();
         assert_eq!(roster.len(), count as usize);
+        let page = storefront(query).await.unwrap();
+        assert_eq!(page.public_members, count);
+        assert_eq!(page.public_books, 2);
+        assert_eq!(page.public_likes, 3);
     }
     assert_eq!(
         send(
@@ -532,6 +605,10 @@ async fn s028_team_book_association_requires_two_owners_and_member_removal_never
         );
         let profile = body(send(&app, "GET", &member_profile, "", "").await).await;
         assert_eq!(profile.contains(&book_marker), shown);
+        let page = storefront(query).await.unwrap();
+        assert_eq!(page.public_books, if shown { 2 } else { 1 });
+        assert_eq!(page.public_likes, if shown { 3 } else { 2 });
+        assert_eq!(page.public_members, 0);
         let private_team = body(send(&app, "GET", &book_path, &member, "").await).await;
         assert!(private_team.contains(&format!("Member Book {stamp}")));
     }
@@ -548,6 +625,18 @@ async fn s028_team_book_association_requires_two_owners_and_member_removal_never
     let restricted = body(send(&app, "GET", &member_profile, "", "").await).await;
     assert!(!restricted.contains(&team_marker));
     assert!(!restricted.contains(&book_marker));
+    let restricted_page = storefront(query).await.unwrap();
+    assert_eq!(restricted_page.public_books, 1);
+    assert_eq!(restricted_page.public_likes, 2);
+    fixture_sql(&format!(
+        "UPDATE users SET adult_enabled=true WHERE id={member_id}"
+    ));
+    let adult_page = visibility
+        .public_storefront(team_id, Some(&id(&member)), query)
+        .await
+        .unwrap();
+    assert_eq!(adult_page.public_books, 2);
+    assert_eq!(adult_page.public_likes, 3);
     fixture_sql(&format!(
         "UPDATE books SET access_level='basic' WHERE id={member_book_id}"
     ));
@@ -565,6 +654,7 @@ async fn s028_team_book_association_requires_two_owners_and_member_removal_never
     );
     let hidden = body(send(&app, "GET", &member_profile, "", "").await).await;
     assert!(!hidden.contains(&team_marker));
+    assert_eq!(storefront(query).await, Err(TeamError::Missing));
     assert_eq!(
         send(&app, "POST", &publish_path, &owner_cookies, &publish_team)
             .await
@@ -609,6 +699,9 @@ async fn s028_team_book_association_requires_two_owners_and_member_removal_never
     let detached = body(send(&app, "GET", &member_profile, "", "").await).await;
     assert!(!detached.contains(&team_marker));
     assert!(!detached.contains(&book_marker));
+    let detached_page = storefront(query).await.unwrap();
+    assert_eq!(detached_page.public_books, 1);
+    assert_eq!(detached_page.public_likes, 2);
     // Restore nonpublic visibility while retaining the immutable real approval.
     set_visibility("draft", "active");
 
