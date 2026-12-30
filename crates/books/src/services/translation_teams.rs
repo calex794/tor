@@ -1,7 +1,11 @@
 //! A-04: owner-scoped Team commands; membership never grants Book access.
 #![forbid(unsafe_code)]
-use crate::repositories::translation_teams::{validate_team, PgTranslationTeams};
+pub use crate::repositories::translation_team_books::TeamAssignmentChange;
 pub use crate::repositories::translation_teams::{TeamError, TranslationTeam};
+use crate::repositories::{
+    translation_team_books::PgTeamBooks,
+    translation_teams::{validate_team, PgTranslationTeams},
+};
 
 #[derive(Clone)]
 pub struct TeamService {
@@ -56,6 +60,35 @@ impl OwnedTeamService<'_> {
 
     pub async fn get(&self, id: i64) -> Result<TranslationTeam, TeamError> {
         self.repository.owned(self.actor, id).await
+    }
+}
+
+/// Shared Book-owner Team assignment use case for settings and bulk selection.
+#[derive(Clone)]
+pub struct TeamAssignmentService {
+    repository: PgTeamBooks,
+}
+
+impl TeamAssignmentService {
+    pub fn new(repository: PgTeamBooks) -> Self {
+        Self { repository }
+    }
+
+    pub async fn assign_owned(
+        &self,
+        actor: i64,
+        session_digest: &[u8; 32],
+        book_id: i64,
+        change: TeamAssignmentChange,
+    ) -> Result<(), TeamError> {
+        check_actor(actor)?;
+        if book_id <= 0 {
+            return Err(TeamError::Invalid);
+        }
+        change.validate()?;
+        self.repository
+            .assign_owned(actor, session_digest, book_id, change)
+            .await
     }
 }
 
