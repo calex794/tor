@@ -1,6 +1,7 @@
 'use strict';
 // HOME-FEED: real HTTP, native navigation and actor isolation on disposable PG18.
 // Runs last in the current REC browser lane; retains immutable fixture releases.
+const { registerFixture } = require('./browser_auth_fixture.cjs');
 const {chromium}=require('playwright');
 const {execFileSync}=require('node:child_process');
 const assert=require('node:assert/strict');
@@ -27,12 +28,7 @@ function number(value) {
 }
 
 async function register(page,email) {
-  assert.equal((await page.goto(base+'/register')).status(),200);
-  await page.getByLabel('Электронная почта').fill(email);
-  await page.getByLabel('Пароль (8–128 символов)').fill('HomeFeedBrowserSafe2026Password');
-  await page.getByLabel('Повторите пароль', { exact: true }).fill(await page.getByLabel('Пароль (8–128 символов)', { exact: true }).inputValue());
-  await page.getByRole('button',{name:'Создать учётную запись'}).click();
-  await page.waitForURL('**/me');
+  await registerFixture(page, base, email, 'HomeFeedBrowserSafe2026Password');
   return number(sql(`SELECT id FROM users WHERE email_normalized='${email}'`));
 }
 

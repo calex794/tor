@@ -1,4 +1,5 @@
 'use strict';
+const { registerFixture } = require('./browser_auth_fixture.cjs');
 const { captureManualReview } = require('./manual_visual_review.cjs');
 // Saved journal/probe UI acceptance, not a replacement for evaluator or real HEAD tests.
 // Only a disposable loopback tor_ci is accepted. Background leases are fenced while
@@ -143,13 +144,8 @@ function savedPages() {
     const context = await browser.newContext({javaScriptEnabled: false, viewport: {width: 1440, height: 900}});
     const page = await context.newPage();
     for (const route of ['/odmen/audience/signals', '/odmen/audience/pages']) await response(await page.goto(base + route), 401);
-    await page.goto(base + '/register');
     const email = marker.toLowerCase() + '@tor-ci.example';
-    await page.getByLabel('Электронная почта').fill(email);
-    await page.getByLabel('Пароль (8–128 символов)').fill('SignalsBrowserPassword2026');
-    await page.getByLabel('Повторите пароль', { exact: true }).fill(await page.getByLabel('Пароль (8–128 символов)', { exact: true }).inputValue());
-    await page.getByRole('button', {name: 'Создать учётную запись', exact: true}).click();
-    await page.waitForURL('**/me');
+    await registerFixture(page, base, email, 'SignalsBrowserPassword2026');
     actor = Number(sql('SELECT id FROM users WHERE email_normalized=' + quote(email)));
     for (const route of ['/odmen/audience/signals', '/odmen/audience/pages']) await response(await page.goto(base + route), 403);
     sql("INSERT INTO account_roles(user_id,role) VALUES(" + actor + ",'administrator')");

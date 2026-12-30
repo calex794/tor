@@ -1,3 +1,4 @@
+const { registerFixture } = require('./browser_auth_fixture.cjs');
 const { manualVisualReviewEnabled } = require('./manual_visual_review.cjs');
 // S050/S051: a guest asks, logs in, keeps the chat and gets an admin answer.
 const { randomBytes } = require('node:crypto');
@@ -16,12 +17,7 @@ function administrator(email) {
 }
 
 async function register(page, base, email, name) {
-  await page.goto(base + '/register');
-  await page.getByLabel('Электронная почта').fill(email);
-  await page.getByLabel('Пароль (8–128 символов)').fill(randomBytes(24).toString('hex'));
-  await page.getByLabel('Повторите пароль', { exact: true }).fill(await page.getByLabel('Пароль (8–128 символов)', { exact: true }).inputValue());
-  await page.getByRole('button',{name:'Создать учётную запись'}).click();
-  await page.waitForURL('**/me');
+  await registerFixture(page, base, email, randomBytes(24).toString('hex'));
   await setFixtureDisplayName(page, name);
 }
 

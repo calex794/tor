@@ -1,4 +1,5 @@
 'use strict';
+const { registerFixture } = require('./browser_auth_fixture.cjs');
 const { captureManualReview } = require('./manual_visual_review.cjs');
 const { assertShellGeometry } = require('./shared_shell_geometry.cjs');
 // Actual no-JS browser acceptance for REC/ATTN share controls and rollback.
@@ -61,12 +62,7 @@ async function submit(page, button) {
 
     const ctx = await browser.newContext({javaScriptEnabled: false, viewport: {width: 390, height: 900}});
     const page = await ctx.newPage();
-    await page.goto(base + '/register');
-    await page.getByLabel('Электронная почта').fill(email);
-    await page.getByLabel('Пароль (8–128 символов)').fill('RecommendationShareBrowser2026');
-    await page.getByLabel('Повторите пароль', { exact: true }).fill(await page.getByLabel('Пароль (8–128 символов)', { exact: true }).inputValue());
-    await page.getByRole('button', {name: 'Создать учётную запись'}).click();
-    await page.waitForURL('**/me');
+    await registerFixture(page, base, email, 'RecommendationShareBrowser2026');
     actor = Number(sql("SELECT id FROM users WHERE email_normalized='" + email + "'"));
     assert.ok(Number.isSafeInteger(actor) && actor > 0);
     await privateResponse(await page.goto(base + PAGE), 403);

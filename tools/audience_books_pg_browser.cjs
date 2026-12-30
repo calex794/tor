@@ -1,4 +1,5 @@
 'use strict';
+const { registerFixture } = require('./browser_auth_fixture.cjs');
 const { captureManualReview } = require('./manual_visual_review.cjs');
 // Historical book report fixtures, with real ordinary navigation and C progress.
 // Current activity must not populate the retired consent-based measurements.
@@ -18,12 +19,7 @@ const metrics = ['issued', 'impressions', 'clicks', 'book-opens', 'starts'];
 
 const {sql,scalar,csrf,privateResponse,chapter,read} = require('./audience_report_pg_helpers.cjs')({db,base});
 async function register(page, email) {
-  await page.goto(base+'/register');
-  await page.getByLabel('Электронная почта').fill(email);
-  await page.getByLabel('Пароль (8–128 символов)').fill('AudienceBooksPassword2026');
-  await page.getByLabel('Повторите пароль', { exact: true }).fill(await page.getByLabel('Пароль (8–128 символов)', { exact: true }).inputValue());
-  await page.getByRole('button', {name:'Создать учётную запись'}).click();
-  await page.waitForURL('**/me');
+  await registerFixture(page, base, email, 'AudienceBooksPassword2026');
   return scalar(`SELECT id FROM users WHERE email_normalized='${email}'`);
 }
 const retired = require('./audience_retired_pg_helpers.cjs')({sql,scalar,base});

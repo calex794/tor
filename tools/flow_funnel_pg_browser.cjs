@@ -1,4 +1,5 @@
 'use strict';
+const { registerFixture, loginFixture } = require('./browser_auth_fixture.cjs');
 const { captureManualReview } = require('./manual_visual_review.cjs');
 // FLOW-03 retirement: actual C reading/save/follow remains, individual linking stops.
 // Historical report rows are explicit old-installation fixtures, separate from C commands.
@@ -32,20 +33,11 @@ function scalar(statement) {
   return Number(value);
 }
 async function register(page, email) {
-  await page.goto(base+'/register');
-  await page.getByLabel('Электронная почта').fill(email);
-  await page.getByLabel('Пароль (8–128 символов)').fill('FlowFunnelBrowserPassword2026');
-    await page.getByLabel('Повторите пароль', { exact: true }).fill(await page.getByLabel('Пароль (8–128 символов)', { exact: true }).inputValue());
-  await page.getByRole('button', {name:'Создать учётную запись'}).click();
-  await page.waitForURL('**/me');
+  await registerFixture(page, base, email, 'FlowFunnelBrowserPassword2026');
   return scalar(`SELECT id FROM users WHERE email_normalized='${email}'`);
 }
 async function login(page, email) {
-  await page.goto(base+'/login');
-  await page.getByLabel('Электронная почта').fill(email);
-  await page.getByLabel('Пароль').fill('FlowFunnelBrowserPassword2026');
-  await page.getByRole('button', {name:'Войти', exact:true}).click();
-  await page.waitForURL('**/me');
+  await loginFixture(page, base, email, 'FlowFunnelBrowserPassword2026');
 }
 async function privateResponse(response, status=200) {
   assert.equal(response.status(), status);
