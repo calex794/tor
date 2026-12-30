@@ -1,7 +1,7 @@
 //! AUTH-READ: real PG persistence, owner CAS, and inactive rollout fence.
 use sqlx::PgPool;
 use tor_books::{
-    repositories::postgres::{ManagedGuestReading, PgAuthoring},
+    repositories::postgres::{BookAccessPreferences, ManagedGuestReading, PgAuthoring},
     services::authoring::AuthorError,
 };
 use tor_contracts::guest_reading::GuestReadingPolicy;
@@ -392,4 +392,132 @@ async fn auth_read_preparation_preserves_draft_seo_and_audit_invariants() {
             .await,
         Err(AuthorError::Missing)
     );
+}
+
+#[tokio::test]
+#[ignore = "requires disposable TEST_DATABASE_URL ending in /tor_ci"]
+async fn access_preferences_commit_all_or_roll_back() {
+    let url = std::env::var("TEST_DATABASE_URL").expect("PG CI URL");
+    assert!(url.ends_with("/tor_ci") && url.contains("127.0.0.1:5432"));
+    let pool = PgPool::connect(&url).await.unwrap();
+    let marker = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let (owner, digest) = user_session(&pool, "prepare", marker).await;
+    let (other, other_digest) = user_session(&pool, "other", marker).await;
+    let book: i64 = sqlx::query_scalar(
+        "INSERT INTO books(source_identity,target_language,title,owner_user_id,access_level)
+         VALUES($1,'ru',$2,$3,'basic') RETURNING id",
+    )
+    .bind(format!("access-pref:{marker}"))
+    .bind(format!("Access preferences {marker}"))
+    .bind(owner)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let repo = PgAuthoring::new(pool.clone());
+    let policy = GuestReadingPolicy::from_db("open", 17, 30).unwrap();
+    let input = BookAccessPreferences {
+        age: Some(("basic", "adult", true)),
+        guest: Some((0, policy, false)),
+        price: (0, Some(175)),
+        discount: Some((0, Some(15))),
+    };
+    assert_eq!(
+        repo.update_book_access_preferences(other, &other_digest, book, input)
+            .await,
+        Err(AuthorError::Missing)
+    );
+    let unconfirmed = BookAccessPreferences {
+        age: Some(("basic", "adult", false)),
+        ..input
+    };
+    assert_eq!(
+        repo.update_book_access_preferences(owner, &digest, book, unconfirmed)
+            .await,
+        Err(AuthorError::Invalid)
+    );
+    let stale = BookAccessPreferences {
+        price: (99, Some(175)),
+        ..input
+    };
+    assert_eq!(
+        repo.update_book_access_preferences(owner, &digest, book, stale)
+            .await,
+        Err(AuthorError::Conflict)
+    );
+    let no_grant = BookAccessPreferences {
+        age: Some(("basic", "pro_adult", true)),
+        ..input
+    };
+    assert_eq!(
+        repo.update_book_access_preferences(owner, &digest, book, no_grant)
+            .await,
+        Err(AuthorError::Forbidden)
+    );
+    let restricted = BookAccessPreferences {
+        guest: Some((
+            0,
+            GuestReadingPolicy::from_db("login_preview", 17, 30).unwrap(),
+            false,
+        )),
+        ..input
+    };
+    assert_eq!(
+        repo.update_book_access_preferences(owner, &digest, book, restricted)
+            .await,
+        Err(AuthorError::Forbidden)
+    );
+    let before: (String, i64, i64, i64) = sqlx::query_as(
+        "SELECT access_level,guest_policy_revision,chapter_price_revision,batch_discount_revision
+         FROM books WHERE id=$1",
+    )
+    .bind(book)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(before, ("basic".into(), 0, 0, 0));
+    let events: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM book_guest_read_policy_events WHERE book_id=$1")
+            .bind(book)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(events, 0);
+    repo.update_book_access_preferences(owner, &digest, book, input)
+        .await
+        .unwrap();
+    let after: (String, i32, i16, Option<i64>, Option<i16>, i64, i64, i64) = sqlx::query_as(
+        "SELECT access_level,guest_open_through_chapter_no,guest_preview_percent,
+                chapter_price_override_minor,batch_discount_override_percent,
+                guest_policy_revision,chapter_price_revision,batch_discount_revision
+         FROM books WHERE id=$1",
+    )
+    .bind(book)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        after,
+        ("adult".into(), 17, 30, Some(175), Some(15), 1, 1, 1)
+    );
+    let unchanged = BookAccessPreferences {
+        age: Some(("adult", "adult", false)),
+        guest: Some((1, policy, false)),
+        price: (1, Some(175)),
+        discount: Some((1, Some(15))),
+    };
+    repo.update_book_access_preferences(owner, &digest, book, unchanged)
+        .await
+        .unwrap();
+    let revisions: (i64, i64, i64) = sqlx::query_as(
+        "SELECT guest_policy_revision,chapter_price_revision,batch_discount_revision
+         FROM books WHERE id=$1",
+    )
+    .bind(book)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(revisions, (1, 1, 1));
 }

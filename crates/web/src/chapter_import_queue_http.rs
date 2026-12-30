@@ -42,6 +42,8 @@ struct QueueInput {
     csrf_token: String,
     command_key: String,
     fingerprint: String,
+    #[serde(default)]
+    publish_now: bool,
 }
 
 #[derive(Deserialize)]
@@ -183,11 +185,7 @@ async fn enqueue(
         Err(AuthorError::Missing) => return fail(StatusCode::NOT_FOUND, "Книга не найдена."),
         Err(_) => return fail(StatusCode::SERVICE_UNAVAILABLE, "База данных недоступна."),
     };
-    let mode = if published {
-        ChapterImportMode::PublishedAppend
-    } else {
-        ChapterImportMode::DraftBook
-    };
+    let mode = ChapterImportMode::for_book(published, input.publish_now);
 
     // The browser has already shown this exact canonical UTF-8 text to the
     // author. Archives are converted to the same editable text before enqueue.

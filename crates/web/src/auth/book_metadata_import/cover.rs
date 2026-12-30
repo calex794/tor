@@ -48,9 +48,21 @@ async fn saved_sources(
 pub(in crate::auth) struct ImportFeedback {
     rulate_error: Option<String>,
     cover_error: Option<String>,
+    tab: Option<String>,
 }
 
 impl ImportFeedback {
+    pub(in crate::auth) fn selected_tab(&self) -> Option<&'static str> {
+        match self.tab.as_deref() {
+            Some("main") => Some("main"),
+            Some("origin") => Some("origin"),
+            Some("access") => Some("access"),
+            Some("release") => Some("release"),
+            Some("team") => Some("team"),
+            _ => None,
+        }
+    }
+
     fn upload_message(&self) -> &'static str {
         match self.cover_error.as_deref() {
             Some("invalid-image") => "Не удалось обработать обложку. Выберите обычный JPG, PNG или WebP до 8 МиБ, без анимации, размером до 5000 пикселей по каждой стороне.",
@@ -142,7 +154,7 @@ pub(in crate::auth) async fn owner_panel(
         .await
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
     let current = slots
-        .public_variant(book.id, PublicCoverKind::Main)
+        .owner_view(actor, book.id, PublicCoverKind::Main)
         .await
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
         .is_some();
