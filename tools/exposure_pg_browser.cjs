@@ -1,4 +1,5 @@
 'use strict';
+const { registerFixture } = require('./browser_auth_fixture.cjs');
 const { captureManualReview } = require('./manual_visual_review.cjs');
 // Real HTML, production worker, actual Chromium viewport geometry and native forms.
 // Hidden-tab reset is separately exercised by exposure_client.test.cjs because
@@ -32,11 +33,10 @@ async function position(card,left){await card.evaluate((element,x)=>{Object.assi
     await until(()=>counts(nojsProof)!==null,'no-JS opportunity not committed');await pause(1200);assert.deepEqual(counts(nojsProof),[0,0,0]);assert.deepEqual(await nojs.cookies(),[]);
     const links=await nojsCard.locator('a[data-flow-link]').evaluateAll(nodes=>nodes.map(node=>node.getAttribute('href')));assert.deepEqual(links,[`/books/${book}`,`/books/${book}`]);await nojsCard.locator('h3 a[data-flow-link]').click();await np.waitForURL(base+`/books/${book}`);assert.deepEqual(counts(nojsProof),[0,0,0]);
     // Genuine admin role and native no-JS forms; no operator password fallback.
-    const admin=await browser.newContext({javaScriptEnabled:false,viewport:{width:1440,height:900}});const ap=await admin.newPage();await ap.goto(base+'/register');
+    const admin=await browser.newContext({javaScriptEnabled:false,viewport:{width:1440,height:900}});const ap=await admin.newPage();
     const email=`exposure-browser-${stamp}@tor-ci.example`;
-    await ap.getByLabel('Электронная почта').fill(email);await ap.getByLabel('Пароль (8–128 символов)').fill('ObservationBrowserPassword2026');
-    await ap.getByLabel('Повторите пароль', { exact: true }).fill(await ap.getByLabel('Пароль (8–128 символов)', { exact: true }).inputValue());
-    await ap.getByRole('button',{name:'Создать учётную запись',exact:true}).click();await ap.waitForURL('**/me');actor=num(`SELECT id FROM users WHERE email_normalized='${email}'`);
+    await registerFixture(ap, base, email, 'ObservationBrowserPassword2026');
+    actor=num(`SELECT id FROM users WHERE email_normalized='${email}'`);
     await privateResponse(await ap.goto(base+'/odmen/audience/exposure'),403);sql(`INSERT INTO account_roles(user_id,role) VALUES(${actor},'administrator')`);
     await privateResponse(await ap.goto(base+`/odmen/audience/exposure?group=genre&label=${label}`));
     const row=ap.locator(`[data-testid="exposure-row"][data-book-id="${book}"]`);assert.equal(await row.locator('[data-metric="views"]').innerText(),'неизвестно');

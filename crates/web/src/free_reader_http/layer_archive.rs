@@ -94,12 +94,13 @@ fn shell(chapter: i64, csrf: &str, origin: &str) -> Html<String> {
               Удалена с сайта · доступна вам в архиве Layer
             </p>
             <h1 class="reader-page__title">Бесплатная глава</h1>
-            <p data-layer-free-status role="status">Проверяем действующую подписку…</p>
+            <p data-layer-free-status role="status">{script_hint}</p>
             <article class="chapter-content reader-markdown reader-paid__content"
               data-layer-free-content aria-label="Архивный текст главы"></article>
           </div>
           <script type="module" src="/assets/layer-free-reader.mjs"></script>
         </section>"#,
+        script_hint = crate::pages::reader_shell::SCRIPT_HINT,
         csrf = crate::pages::escape_html(csrf),
         origin = crate::pages::escape_html(origin),
     );

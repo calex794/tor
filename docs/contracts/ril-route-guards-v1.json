@@ -3550,6 +3550,41 @@
       "source": "crates/web/src/auth/teams.rs",
       "handler": "canonical::show",
       "policy": "scoped"
+    },
+    {
+      "method": "GET",
+      "template": "/me/books/{id}/cover/{variant}",
+      "source": "crates/web/src/auth/book_cover_preview.rs",
+      "handler": "owner_preview",
+      "policy": "owner"
+    },
+    {
+      "method": "GET",
+      "template": "/moderation/books/{id}/cover/card.webp",
+      "source": "crates/web/src/auth/book_cover_preview.rs",
+      "handler": "registration_preview",
+      "policy": "scoped"
+    },
+    {
+      "method": "POST",
+      "template": "/me/teams/{id}/media/{kind}",
+      "source": "crates/web/src/author_cover_http.rs",
+      "handler": "team_media::upload",
+      "policy": "owner"
+    },
+    {
+      "method": "GET",
+      "template": "/covers/teams/{id}/{kind}",
+      "source": "crates/web/src/author_cover_http.rs",
+      "handler": "team_media::public_image",
+      "policy": "public"
+    },
+    {
+      "method": "GET",
+      "template": "/me/teams/{id}/media/preview/{candidate_id}",
+      "source": "crates/web/src/author_cover_http.rs",
+      "handler": "team_media::owner_preview",
+      "policy": "owner"
     }
   ]
 }

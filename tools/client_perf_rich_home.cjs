@@ -1,6 +1,7 @@
 'use strict';
 // H-02/H-11: joint authenticated HOME + real cover storage resource evidence.
 // All writes target the disposable CI database, worker and loopback MinIO.
+const { registerFixture } = require('./browser_auth_fixture.cjs');
 const assert=require('node:assert/strict');
 const {randomBytes,createHash}=require('node:crypto');
 const {execFileSync}=require('node:child_process');
@@ -33,12 +34,7 @@ async function account(browser,name,viewport){
   const context=await browser.newContext({viewport,deviceScaleFactor:1});
   const page=await context.newPage();
   const email='client-perf-rich-'+name+'-'+run+'@example.invalid';
-  await page.goto(base+'/register');
-  await page.getByLabel('Электронная почта').fill(email);
-  await page.getByLabel('Пароль (8–128 символов)').fill(randomBytes(24).toString('hex'));
-  await page.getByLabel('Повторите пароль', { exact: true }).fill(await page.getByLabel('Пароль (8–128 символов)', { exact: true }).inputValue());
-  await page.getByRole('button',{name:'Создать учётную запись'}).click();
-  await page.waitForURL('**/me');
+  await registerFixture(page, base, email, randomBytes(24).toString('hex'));
   await setFixtureDisplayName(page,'Rich HOME '+name+' '+run);
   return {context,page,user:id(pg("SELECT id FROM users WHERE email_normalized='"+email+"'"))};
 }

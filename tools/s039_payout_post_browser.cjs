@@ -1,3 +1,4 @@
+const { registerFixture } = require('./browser_auth_fixture.cjs');
 const { manualVisualReviewEnabled } = require('./manual_visual_review.cjs');
 // S039: native author/admin forms against the real Axum server and disposable PG18.
 // Internal wallet posting only; no provider, retained database or real funds.
@@ -42,12 +43,7 @@ function id(sql) {
 }
 async function register(page, device, role) {
   const email = 's039-browser-' + device + '-' + role + '-' + stamp + '@tor-ci.example';
-  await page.goto(base + '/register');
-  await page.getByLabel('Электронная почта').fill(email);
-  await page.getByLabel('Пароль (8–128 символов)').fill(password);
-  await page.getByLabel('Повторите пароль', { exact: true }).fill(password);
-  await page.getByRole('button', { name: 'Создать учётную запись' }).click();
-  await page.waitForURL(base + '/me');
+  await registerFixture(page, base, email, password);
   return id("SELECT id FROM users WHERE email_normalized='" + email + "'");
 }
 function balance(owner) {

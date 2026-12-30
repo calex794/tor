@@ -76,7 +76,7 @@ pub fn layer_reader_shell(
                  {archive_notice}
                  <h1 class="reader-page__title" id="reader-title">{chapter_label}</h1>
                  <p class="reader-page__subtitle" data-layer-status role="status">
-                   Проверяем подписку…
+                   {script_hint}
                  </p>
                </div>
                <article class="chapter-content reader-markdown reader-paid__content"
@@ -84,6 +84,7 @@ pub fn layer_reader_shell(
              </div>
              <script type="module" src="/assets/layer-reader.mjs"></script>
            </section>"#,
+        script_hint = crate::pages::reader_shell::SCRIPT_HINT,
         tab_scope = escape_html(tab_scope),
         csrf = escape_html(csrf),
         s3_origin = escape_html(s3_origin),
@@ -113,6 +114,7 @@ mod tests {
         let html = layer_reader_shell(&anchor, "csrf_test", origin, 0, "test-scope").0;
         assert!(html.contains("data-layer-tab=\"test-scope\""));
         assert!(html.contains("data-layer-chapter-reader"));
+        assert!(html.contains("Для чтения нужен JavaScript"));
         assert!(html.contains("data-chapter-id=\"42\""));
         assert!(html.contains(">Заголовок &lt;script&gt;alert(1)&lt;/script&gt;</h1>"));
         assert!(!html.contains("Глава 28."));

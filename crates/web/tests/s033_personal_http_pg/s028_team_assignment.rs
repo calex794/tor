@@ -290,8 +290,14 @@ async fn s028_team_assignment_cas_concurrency_and_credit_reset() {
         .await
         .unwrap();
     assert_eq!(options.current_team_id, None);
-    assert!(options.teams.iter().any(|team| team.id == a && team.eligible));
-    assert!(options.teams.iter().any(|team| team.id == b && team.eligible));
+    assert!(options
+        .teams
+        .iter()
+        .any(|team| team.id == a && team.eligible));
+    assert!(options
+        .teams
+        .iter()
+        .any(|team| team.id == b && team.eligible));
     assert!(!options.teams.iter().any(|team| team.id == c));
     assert_eq!(
         service
