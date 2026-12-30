@@ -45,6 +45,8 @@ fn non_document(request: &Request) -> bool {
         "/static",
         "/sitemaps",
         "/ops",
+        // Refund authorization and action handlers have status-only private replies.
+        "/odmen/finance/refunds",
         "/internal",
         "/_fallback",
         "/_tor-fallback",
@@ -184,7 +186,7 @@ fn copy(status: StatusCode, path: &str) -> (&'static str, &'static str) {
             "Внутренняя ошибка",
             "Не удалось завершить запрос. Попробуйте позже.",
         ),
-        502 | 503 | 504 => (
+        502..=504 => (
             "Сервис временно недоступен",
             "Один из сервисов не отвечает. Попробуйте открыть страницу позже.",
         ),
@@ -367,6 +369,10 @@ mod tests {
                 .route("/ops/test", get(|| async { StatusCode::UNAUTHORIZED }))
                 .route("/support/messages", get(|| async { StatusCode::FORBIDDEN }))
                 .route(
+                    "/odmen/finance/refunds",
+                    get(|| async { auth_cookies::private_response(StatusCode::FORBIDDEN, &[]) }),
+                )
+                .route(
                     "/special",
                     get(|| async { (StatusCode::CONFLICT, axum::response::Html("existing form")) }),
                 )
@@ -385,6 +391,14 @@ mod tests {
             assert!(response.status().is_client_error());
             assert!(html(response).await.is_empty());
         }
+        let denied = app
+            .clone()
+            .oneshot(browser("/odmen/finance/refunds"))
+            .await
+            .unwrap();
+        assert_eq!(denied.status(), StatusCode::FORBIDDEN);
+        assert_eq!(denied.headers()[header::CACHE_CONTROL], "no-store");
+        assert!(html(denied).await.is_empty());
         let response = app.clone().oneshot(browser("/special")).await.unwrap();
         assert_eq!(html(response).await, "existing form");
         let response = app.clone().oneshot(browser("/typed")).await.unwrap();

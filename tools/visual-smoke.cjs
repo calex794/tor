@@ -65,9 +65,7 @@ const { assertShellGeometry, assertStableVerticalScroll } = require('./shared_sh
           }
           if (await page.evaluate(() => document.documentElement.scrollWidth >
               document.documentElement.clientWidth + 1)) throw new Error('ERROR-QA overflow ' + label);
-          if (manualVisualReviewEnabled()) {
-            await page.screenshot({path:path.join(out, 'error-' + label + '-' + name + '-' + theme + '.png'),fullPage:true});
-          }
+          if (manualVisualReviewEnabled()) await page.screenshot({path:path.join(out, 'error-' + label + '-' + name + '-' + theme + '.png'),fullPage:true});
         }
       }
       await page.close();
