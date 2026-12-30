@@ -35,7 +35,7 @@ impl PgAuthoring {
              JOIN chapter_publications p ON p.chapter_id=c.id
              JOIN chapter_versions v ON v.id=p.version_id AND v.chapter_id=c.id
              WHERE c.id=$1 AND c.book_id=$2 AND b.owner_user_id=$3
-               AND b.visibility='public' AND c.visibility='public'
+               AND b.visibility='public' AND (c.visibility='public' OR (c.visibility='draft' AND c.author_republication_pending))
                AND c.access_level='free' AND c.price_amount=0
                AND NOT b.admin_hold AND NOT b.is_deleted
                AND NOT c.admin_hold AND NOT c.is_deleted
@@ -184,12 +184,12 @@ impl PgAuthoring {
         }
         let row = sqlx::query(
             "SELECT c.chapter_no,c.title,c.edit_revision,p.version_id,
-                    v.body_markdown
+                    v.body_markdown,c.author_republication_pending
              FROM chapters c
              JOIN chapter_publications p ON p.chapter_id=c.id
              JOIN chapter_versions v ON v.chapter_id=c.id AND v.id=p.version_id
              WHERE c.id=$1 AND c.book_id=$2
-               AND c.visibility='public' AND c.access_level='free'
+               AND (c.visibility='public' OR (c.visibility='draft' AND c.author_republication_pending)) AND c.access_level='free'
                AND c.price_amount=0 AND NOT c.admin_hold AND NOT c.is_deleted
                AND (c.reader_released_at IS NULL OR c.reader_released_at<=now())
                AND NOT EXISTS(
@@ -219,6 +219,9 @@ impl PgAuthoring {
             .map_err(|_| AuthorError::Unavailable)?;
         let old_version: i64 = row
             .try_get("version_id")
+            .map_err(|_| AuthorError::Unavailable)?;
+        let republishing: bool = row
+            .try_get("author_republication_pending")
             .map_err(|_| AuthorError::Unavailable)?;
         let same_body = old_body == input.body;
         let unchanged = old_title == input.title && same_body;
@@ -265,7 +268,8 @@ impl PgAuthoring {
         } else {
             let next: Option<i64> = sqlx::query_scalar(
                 "UPDATE chapters SET title=$2,edit_revision=edit_revision+1
-                 WHERE id=$1 AND edit_revision=$3 AND visibility='public'
+                 WHERE id=$1 AND edit_revision=$3
+                   AND (visibility='public' OR (visibility='draft' AND author_republication_pending))
                    AND access_level='free' AND price_amount=0
                  RETURNING edit_revision",
             )
@@ -294,7 +298,10 @@ impl PgAuthoring {
                 // The B-owned immutable edition, current reader pointer and
                 // durable V2 event commit atomically. Title-only, no-op,
                 // command replay and a losing CAS emit nothing.
-                enqueue_chapter_revision(&mut tx, input.book_id, chapter_id, version_id).await?;
+                if !republishing {
+                    enqueue_chapter_revision(&mut tx, input.book_id, chapter_id, version_id)
+                        .await?;
+                }
             }
             new_revision
         };
