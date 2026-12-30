@@ -51,7 +51,19 @@ async function measureTarget(page, target, write) {
   if (!viewport || viewport.width !== target.width) return;
   const spec = contract().get(target.screen);
   if (!spec) throw Error('No shell contract: '+target.screen);
-  const measure = width => page.evaluate(({spec,screen,width}) => {
+  const measure = (width, resetScroll = false) => page.evaluate(async ({spec,screen,width,resetScroll}) => {
+    if (resetScroll) {
+      // The resize has been acknowledged, but Chromium may still have pending
+      // layout and scroll anchoring. Establish the top-of-page measurement
+      // after that layout, then let the scroll settle before taking one sample.
+      // No retry or tolerance change: a subsequent displacement still fails.
+      const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+      await frame();
+      await frame();
+      window.scrollTo({top:0,left:0,behavior:'instant'});
+      await frame();
+      await frame();
+    }
     const rect = node => {
       if (!node || !node.getClientRects().length) return null;
       const {x, width, height} = node.getBoundingClientRect();
@@ -195,7 +207,7 @@ async function measureTarget(page, target, write) {
       scrollWidth: document.documentElement.scrollWidth,
       clientWidth: document.documentElement.clientWidth
     };
-  }, {spec, screen: target.screen, width});
+  }, {spec, screen: target.screen, width, resetScroll});
   const data=await measure(target.width);
   // Resize the same rendered document. No navigation or form resubmission.
   if (target.width===1440 && breakpointFamily(spec.family)) {
@@ -205,12 +217,14 @@ async function measureTarget(page, target, write) {
     try {
       for (const width of breakpointWidths) {
         await page.setViewportSize({width,height:original.height});
-        await page.evaluate(()=>window.scrollTo({top:0,left:0,behavior:'instant'}));
-        data.breakpoints.push(await measure(width));
+        data.breakpoints.push(await measure(width, true));
       }
     } finally {
       await page.setViewportSize(original);
-      await page.evaluate(({x,y})=>window.scrollTo({left:x,top:y,behavior:'instant'}),scroll);
+      await page.evaluate(async ({x,y}) => {
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        window.scrollTo({left:x,top:y,behavior:'instant'});
+      }, scroll);
     }
   }
   const issues=checkReceipt(target.screen,target.width,data);
