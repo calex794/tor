@@ -715,10 +715,34 @@ async fn s058_manual_release_pins_first_edition_and_preserves_next_slot() {
         .replace_book_delayed_schedule(owner, book, true, 1, &times)
         .await
         .unwrap();
+    // One deliberately reserved slot is consumed without publishing.
+    // The following occurrence uses the same edition and original history.
+    sqlx::query("UPDATE chapters SET author_delayed_gap_slots=1 WHERE id=$1")
+        .bind(three)
+        .execute(&pool)
+        .await
+        .unwrap();
+    due(&pool, book).await;
+    let token = "y".repeat(43);
+    let skipped = author.claim_due_book_slot(&token).await.unwrap().unwrap();
+    assert_eq!(skipped.book_id, book);
+    assert_eq!(
+        author.bind_book_slot_frontier(&skipped, &token).await,
+        Ok(BookSlotFrontier::Empty)
+    );
+    let waiting: (String, i32) = sqlx::query_as(
+        "SELECT visibility,author_delayed_gap_slots FROM chapters WHERE id=$1",
+    )
+    .bind(three)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(waiting, ("draft".to_owned(), 0));
     due(&pool, book).await;
     let token = "z".repeat(43);
     let claim = author.claim_due_book_slot(&token).await.unwrap().unwrap();
     assert_eq!(claim.book_id, book);
+    assert_ne!(claim.slot_index, skipped.slot_index);
     assert_eq!(
         author.bind_book_slot_frontier(&claim, &token).await,
         Ok(BookSlotFrontier::Ready(three))
