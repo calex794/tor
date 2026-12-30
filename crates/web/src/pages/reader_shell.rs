@@ -2,6 +2,31 @@
 use super::{escape_html, seo_head};
 use axum::response::Html;
 
+// Visible even if scripts are enabled but the reader bundle fails to start.
+// The reader replaces this status only after it has a result.
+pub(crate) const SCRIPT_HINT: &str =
+    "Для чтения нужен JavaScript. Если глава не открылась, проверьте настройки браузера и обновите страницу.";
+
+pub(super) fn current_source_hint(chapter: Option<u64>, pack: bool) -> String {
+    let source = if pack {
+        "free-source"
+    } else {
+        "free-grant?format=source"
+    };
+    let url = chapter.map(|id| format!("/api/v1/chapters/{id}/{source}"));
+    source_hint(url.as_deref())
+}
+
+pub(super) fn source_hint(url: Option<&str>) -> String {
+    match url {
+        Some(url) => format!(
+            r#"<p role="status">Если глава не открылась, используйте ссылку. <a href="{}">Открыть текст без JavaScript</a></p>"#,
+            escape_html(url)
+        ),
+        None => format!(r#"<p role="status">{SCRIPT_HINT}</p>"#),
+    }
+}
+
 pub(crate) fn render(title: &str, description: &str, content: &str) -> Html<String> {
     with_head(title, description, content, seo_head::default_head())
 }
@@ -208,5 +233,24 @@ mod tests {
         assert_eq!(render("bbb"), first.replace("v=aaa", "v=bbb"));
         assert_eq!(render("aaa"), first);
         assert_eq!(versioned(template.clone(), None), template);
+    }
+}
+
+#[cfg(test)]
+mod source_tests {
+    use super::*;
+
+    #[test]
+    fn source_links_require_an_allowed_chapter_and_preserve_the_transport() {
+        let protected = current_source_hint(None, false);
+        assert!(protected.contains("JavaScript"));
+        assert!(!protected.contains("href"));
+        for (pack, path) in [(true, "free-source"), (false, "free-grant?format=source")] {
+            let html = current_source_hint(Some(42), pack);
+            assert!(html.contains(&format!(r#"href="/api/v1/chapters/42/{path}""#)));
+            assert!(!html.contains("<noscript"));
+        }
+        let saved = source_hint(Some("/api/v1/chapters/42/free-source?mode=saved&version_id=9"));
+        assert!(saved.contains("mode=saved&amp;version_id=9"));
     }
 }
