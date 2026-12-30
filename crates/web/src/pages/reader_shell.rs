@@ -250,7 +250,9 @@ mod source_tests {
             assert!(html.contains(&format!(r#"href="/api/v1/chapters/42/{path}""#)));
             assert!(!html.contains("<noscript"));
         }
-        let saved = source_hint(Some("/api/v1/chapters/42/free-source?mode=saved&version_id=9"));
+        let saved = source_hint(Some(
+            "/api/v1/chapters/42/free-source?mode=saved&version_id=9",
+        ));
         assert!(saved.contains("mode=saved&amp;version_id=9"));
     }
 }
