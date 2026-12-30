@@ -2921,6 +2921,47 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
                 and "j.status='ready'" in cover_repo
                 and "metadata_revision=metadata_revision+1" in cover_repo
             )
+        elif (entry["source"] == "crates/web/src/author_cover_http.rs"
+              and admin_key in {
+                  ("POST", "/me/teams/{id}/media/{kind}", "team_media::upload"),
+                  ("GET", "/me/teams/{id}/media/preview/{candidate_id}", "team_media::owner_preview"),
+              }):
+            # TEAM-04C2: session-bound Team artwork, not a Book-owner permission.
+            repo = _strip_comments(_production(
+                (root / "crates/books/src/repositories/translation_team_media.rs")
+                .read_text(encoding="utf-8")))
+            compact = re.sub(r"\s+", "", body)
+            identity = functions.get("actor", "")
+            reader = functions.get("read_verified", "")
+            upload_route = entry["method"] == "POST"
+            operations = (
+                all(marker in compact for marker in (
+                    ".check_upload(actor,&digest,id).await",
+                    ".reserve(actor,&digest,id,kind,&upload).await",
+                    ".finish_upload(actor,&digest,id,candidate.id,ready)",
+                    ".put_verified(&candidate.storage_key,&image.bytes)",
+                    ".exists_verified(&candidate.storage_key,&sha256,size_bytes)",
+                    "read_verified(state.storage.as_ref(),&candidate)",
+                ))
+                if upload_route else (
+                    compact.count(".owner_current(actor,&digest,id).await") == 2
+                    and "row.id==candidate_id" in compact
+                    and 'matches!(row.status.as_str(),"pending"|"approved")' in compact
+                    and "read_verified(state.storage.as_ref(),&candidate)" in compact
+                    and "rows.contains(&candidate)" in compact
+                )
+            )
+            scoped = bool(
+                policy == "owner" and operations
+                and "actor(&state, &headers).await" in body
+                and ".session_token(headers)" in identity
+                and "active_session_user(&digest)" in identity
+                and "s.revoked_at IS NULL AND s.expires_at>now() FOR SHARE OF u,s" in repo
+                and "WHERE id=$1 AND owner_user_id=$2 FOR UPDATE" in repo
+                and "self.lock_owner(actor, session, team)" in repo
+                and "storage.get_bounded(&candidate.storage_key, size)" in reader
+                and "checksum.as_slice() != candidate.sha256.as_slice()" in reader
+            )
         elif (entry["source"] == "crates/web/src/auth/package_covers.rs"
               and entry["template"].startswith("/moderation/layers/covers")):
             # Reviewed H/UI-18: an independently verified A moderator/admin
@@ -3249,6 +3290,24 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
                 and "WHERE user_id=$1 AND revision=$2" in price_repo
                 and "chapter_price_revision=$3" in price_repo):
             errors.append(f"{label}: missing session-bound price preference CAS or owner guard")
+    if (entry["source"] == "crates/web/src/author_cover_http.rs"
+            and admin_key == ("GET", "/covers/teams/{id}/{kind}", "team_media::public_image")):
+        repo = _strip_comments(_production(
+            (root / "crates/books/src/repositories/translation_team_media.rs")
+            .read_text(encoding="utf-8")))
+        reader = functions.get("read_verified", "")
+        if not (
+            policy == "public"
+            and body.count("repo.public_current(id).await") == 2
+            and "read_verified(state.storage.as_ref(), &candidate)" in body
+            and "rows.contains(&candidate)" in body
+            and "t.id=c.team_id AND t.public_profile_enabled" in repo
+            and "owner.account_state='active'" in repo
+            and "c.status='approved'" in repo
+            and "storage.get_bounded(&candidate.storage_key, size)" in reader
+            and "checksum.as_slice() != candidate.sha256.as_slice()" in reader
+        ):
+            errors.append(f"{label}: public Team image lacks current publication and object proof")
     if entry["method"] in WRITES:
         if policy in {"deny", "public", "observation"}:
             pass
