@@ -372,7 +372,7 @@ mod tests {
         assert_eq!(html.matches("23.12.2026").count(), 1);
         assert!(html.contains(r#"name="before" value="1""#));
         assert!(html.contains(r#"value="&lt;search&gt;""#));
-        assert!(html.contains("/covers/3/card.webp"));
+        assert!(html.contains("/me/books/3/cover/card.webp"));
         assert_eq!(html.matches("class=\"owner-cover-action\"").count(), 4);
         for id in 1..=4 {
             assert!(html.contains(&format!(

@@ -256,7 +256,7 @@ async function verifyModeratorWorkbench(reviewer, owner, viewport, scheme, width
   }
 }
 
-async function approveReadyCover(reviewer, owner, bookId, viewport, scheme) {
+async function approveReadyCover(reviewer, owner, bookId, viewport, scheme, published = true) {
   const prefix = '/covers/' + bookId + '/main.webp';
   assert((await owner.context().request.get(base + prefix)).status() === 404,
     'unapproved processed cover leaked through public URL');
@@ -309,8 +309,8 @@ async function approveReadyCover(reviewer, owner, bookId, viewport, scheme) {
   // The queue URL is unchanged by the redirect. Wait for a new navigation,
   // armed before submission, rather than matching the already-loaded URL.
   assert(redirected && redirected.status() === 200, 'cover queue redirect did not complete');
-  assert((await owner.context().request.get(base + prefix)).status() === 200,
-    'approved cover was not published through its B-owned slot');
+  assert((await owner.context().request.get(base + prefix)).status() === (published ? 200 : 404),
+    'cover approval must respect book publication independently');
 
   // MOD-UI-01: historical decisions and reviewer identities are site-private.
   const bookHistory = '/moderation/books/' + bookId + '/history';
@@ -337,7 +337,7 @@ async function approveReadyCover(reviewer, owner, bookId, viewport, scheme) {
     base + '/moderation/books/reviews?kind=chapter')).status() === 400,
     'Unexpected moderation decision type was accepted');
   const publicBook = await owner.context().request.get(base + '/books/' + bookId);
-  assert(publicBook.status() === 200 &&
+  assert(publicBook.status() === (published ? 200 : 404) &&
     !(await publicBook.text()).includes('Независимый модератор обложек'),
     'Public Book page exposed the private reviewer identity');
 }
@@ -847,9 +847,14 @@ async function readyCover(page, bookId, viewport, scheme) {
             const img = document.querySelector('img[src="' + path + '"]');
             return img?.complete && img.naturalWidth > 0;
           }, reviewPath);
-          await approveReadyCover(moderator, page, draftId, viewport, scheme);
+          await approveReadyCover(moderator, page, draftId, viewport, scheme, false);
           assert((await context.request.get(base + privatePath)).status() === 200,
             'approved cover of still-private book disappeared');
+          await moderator.goto(base + '/moderation/books/registrations?q=' + draftId);
+          assert(await moderator.locator('img[src="' + reviewPath + '"]').count() === 1,
+            'approved cover disappeared from registration queue');
+          assert((await moderatorContext.request.get(base + reviewPath)).status() === 200,
+            'registration reviewer cannot read approved private cover');
           assert((await anon.request.get(base + '/covers/' + draftId + '/card.webp')).status() === 404,
             'cover approval accidentally exposed a book pending registration');
           console.log('S025_PRIVATE_COVER_PREVIEW_OK');

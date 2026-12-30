@@ -115,8 +115,7 @@ impl PgCoverSlots {
         rows.into_iter()
             .map(|row| {
                 let (id, _) = decode(row)?;
-                u64::try_from(id)
-                    .map_err(|_| sqlx::Error::Protocol("invalid book id".into()))
+                u64::try_from(id).map_err(|_| sqlx::Error::Protocol("invalid book id".into()))
             })
             .collect()
     }
