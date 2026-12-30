@@ -6,6 +6,14 @@ use tor_ads::services::home::HomeShelf;
 #[ignore = "requires disposable PostgreSQL 18 tor_ci"]
 async fn mixed_home_caps_sources_and_owners_with_live_hide_and_pause() {
     let mut fixture = Fixture::new().await;
+    let result = check_mixed_home(&mut fixture).await;
+    // A failed shelf read must not leave active promotions visible to later
+    // tests sharing this disposable database. Still fail the original test.
+    fixture.clean().await;
+    result.expect("mixed HOME shelf read");
+}
+
+async fn check_mixed_home(fixture: &mut Fixture) -> Result<(), (&'static str, EditorialError)> {
     for index in 0..4 {
         let owner = user(
             &fixture.pool,
@@ -63,7 +71,11 @@ async fn mixed_home_caps_sources_and_owners_with_live_hide_and_pause() {
         .unwrap();
 
     let shelf = HomeShelf::new(&fixture.store);
-    let cards = shelf.cards(Some(&viewer)).await.unwrap();
+    let started = std::time::Instant::now();
+    let cards = shelf.cards(Some(&viewer)).await.map_err(|error| {
+        eprintln!("HOME initial shelf unavailable after {:?}", started.elapsed());
+        ("initial", error)
+    })?;
     assert_eq!(cards.len(), 40);
     let mut unique = HashSet::new();
     let mut counts = BTreeMap::new();
@@ -92,10 +104,14 @@ async fn mixed_home_caps_sources_and_owners_with_live_hide_and_pause() {
 
     // Reserve already displayed canonical books, including a real promotion.
     let excluded = [*assigned.keys().next().unwrap(), organic[2]];
+    let started = std::time::Instant::now();
     let refilled = shelf
         .cards_excluding(Some(&viewer), None, None, &excluded)
         .await
-        .unwrap();
+        .map_err(|error| {
+            eprintln!("HOME excluded shelf unavailable after {:?}", started.elapsed());
+            ("excluded", error)
+        })?;
     assert_eq!(refilled.len(), 40);
     assert!(refilled.iter().all(|card| {
         let id = card.book_id();
@@ -200,7 +216,7 @@ async fn mixed_home_caps_sources_and_owners_with_live_hide_and_pause() {
         .await
         .unwrap();
     assert!(shelf.cards(Some(&viewer)).await.unwrap().is_empty());
-    fixture.clean().await;
+    Ok(())
 }
 
 #[tokio::test]
