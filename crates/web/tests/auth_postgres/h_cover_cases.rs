@@ -198,15 +198,29 @@ pub(super) async fn upload_and_show(
         .status(),
         StatusCode::FORBIDDEN
     );
-    assert_eq!(
-        send(
-            app,
-            upload_request(&path, csrf, cookies, ORIGIN, "image/png", b"<svg>bad</svg>")
-        )
+    let rejected = send(
+        app,
+        upload_request(&path, csrf, cookies, ORIGIN, "image/png", b"<svg>bad</svg>"),
+    )
+    .await;
+    assert_eq!(rejected.status(), StatusCode::SEE_OTHER);
+    let error_url = format!("/me/books/{book_id}/settings?cover_error=invalid-image#bp-cover");
+    assert_eq!(rejected.headers()[header::LOCATION], error_url);
+    let error_page = send(
+        app,
+        request(
+            "GET",
+            error_url.split('#').next().unwrap(),
+            "",
+            cookies,
+            ORIGIN,
+        ),
+    )
+    .await;
+    assert_eq!(error_page.status(), StatusCode::OK);
+    assert!(body_of(error_page)
         .await
-        .status(),
-        StatusCode::UNSUPPORTED_MEDIA_TYPE
-    );
+        .contains("Не удалось обработать обложку."));
     // The non-owner cannot alter a seeded book, even with their own valid session.
     let denied = "/me/books/901/cover";
     assert_eq!(
@@ -227,17 +241,27 @@ pub(super) async fn upload_and_show(
         .status(),
         StatusCode::NOT_FOUND
     );
+    // Ordinary metadata must not prevent a real owner upload from reaching
+    // the existing worker and independent moderation flow.
+    let mut tagged = source[..source.len() - 12].to_vec();
+    tagged.extend_from_slice(&[0, 0, 0, 0]);
+    tagged.extend_from_slice(b"eXIf");
+    tagged.extend_from_slice(&[0, 0, 0, 0]);
+    tagged.extend_from_slice(&source[source.len() - 12..]);
     let posted = send(
         app,
-        upload_request(&path, csrf, cookies, ORIGIN, "image/png", &source),
+        upload_request(&path, csrf, cookies, ORIGIN, "image/png", &tagged),
     )
     .await;
     assert_eq!(posted.status(), StatusCode::SEE_OTHER);
     assert_eq!(
         posted.headers()[header::LOCATION],
-        format!("/me/books/{book_id}/settings/covers")
+        format!("/me/books/{book_id}/settings#bp-cover")
     );
     assert_eq!(posted.headers()[header::CACHE_CONTROL], "no-store");
+    assert!(store.objects.lock().unwrap().iter().any(|(key, value)| {
+        key.starts_with(&format!("staging/covers/sources/{book_id}/")) && value == &source
+    }));
     let settings = send(
         app,
         request(
@@ -258,9 +282,40 @@ pub(super) async fn upload_and_show(
     assert!(csp.contains("frame-ancestors 'none'"));
     let settings_html = body_of(settings).await;
     assert!(settings_html.contains("book-cover-picker__frame"));
-    assert!(settings_html.contains("Основная обложка"));
-    assert!(settings_html.contains("Отправить на модерацию"));
-    assert!(settings_html.contains(r#"aria-current="page">Обложка</a>"#));
+    assert!(settings_html.contains(">Обложка</h2>"));
+    assert!(settings_html.contains(">Сохранить</button>"));
+    assert!(!settings_html.contains("class=\"bp-index\""));
+    assert_eq!(settings_html.matches("class=\"bp-tabs\"").count(), 1);
+    assert_eq!(settings_html.matches("data-bp-tab=").count(), 6);
+    assert!(settings_html.contains("data-bp-default=\"cover\""));
+    for section in ["bp-main", "bp-cover", "bp-origin", "bp-access"] {
+        assert!(settings_html.contains(&format!("id=\"{section}\"")));
+    }
+    assert!(
+        settings_html.find("id=\"bp-main\"").unwrap()
+            < settings_html.find("id=\"bp-cover\"").unwrap()
+    );
+    assert!(
+        settings_html.find("id=\"bp-cover\"").unwrap()
+            < settings_html.find("id=\"bp-origin\"").unwrap()
+    );
+    let unified = body_of(
+        send(
+            app,
+            request(
+                "GET",
+                &format!("/me/books/{book_id}/settings"),
+                "",
+                cookies,
+                ORIGIN,
+            ),
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(unified.matches("data-cover-picker-input").count(), 1);
+    assert!(unified.contains("data-bp-default=\"main\""));
+    assert!(unified.contains("id=\"source-original\""));
     assert_eq!(settings_html.matches("data-cover-picker-input").count(), 1);
     let public_image = format!(r#"src="/covers/{book_id}/main.webp""#);
     assert!(!settings_html.contains(&public_image));
@@ -287,7 +342,7 @@ pub(super) async fn upload_and_show(
     .await;
     assert_eq!(page.status(), StatusCode::OK);
     let workspace = body_of(page).await;
-    let cover_link = format!(r#"href="/me/books/{book_id}/settings/covers""#);
+    let cover_link = format!(r#"href="/me/books/{book_id}/settings#bp-cover""#);
     assert_eq!(workspace.matches(cover_link.as_str()).count(), 2);
     let cover_action = format!(r#"class="owner-cover-action" {cover_link}"#);
     assert!(workspace.contains(&cover_action));

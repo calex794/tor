@@ -35,14 +35,15 @@ async function guestConflict(page, settings) {
   const field = '#book-guest-cutoff';
   const save = tab => tab.getByRole('button', { name: 'Сохранить параметры гостевого чтения' });
   try {
-    await other.goto(settings);
+    await page.goto(settings + '#bp-access');
+    await other.goto(settings + '#bp-access');
     assert.equal(await other.locator('#book-guest-mode').inputValue(), 'open');
     assert(await other.locator('#book-guest-mode option[value="login_preview"]').isDisabled());
     await other.locator(field).fill('27');
     await other.locator('#book-guest-percent').selectOption('30');
     await page.locator(field).fill('15');
     await save(page).click();
-    await page.waitForURL(settings);
+    await page.waitForURL(settings + '#bp-access');
     const [conflict] = await Promise.all([
       other.waitForResponse(r => r.url() === settings + '/guest-reading' && r.request().method() === 'POST'),
       save(other).press('Enter'),
@@ -61,7 +62,7 @@ async function guestConflict(page, settings) {
     assert.equal(await page.locator(field).inputValue(), '15');
     await review.press('Space');
     await save(other).press('Enter');
-    await other.waitForURL(settings);
+    await other.waitForURL(settings + '#bp-access');
     await page.reload();
     assert.equal(await page.locator(field).inputValue(), '27');
     assert.equal(await page.locator('#book-guest-percent').inputValue(), '30');
@@ -74,6 +75,7 @@ async function guestConflict(page, settings) {
 
 async function book(page, settings, id) {
   await guestConflict(page, settings);
+  await page.goto(settings + '#bp-release');
   const form = page.locator('form[action="/me/books/' + id + '/settings/paid-opening"]');
   const mode = form.locator('[name="mode"]');
   const save = form.getByRole('button', { name: 'Сохранить автооткрытие книги' });
