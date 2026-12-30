@@ -1,5 +1,6 @@
 'use strict';
 // Actual server, native no-JS reports, real C progress; synthetic historical placement only.
+const { registerFixture } = require('./browser_auth_fixture.cjs');
 const {chromium} = require('playwright');
 const assert = require('node:assert/strict');
 const {Fixture, sql, scalar, owner, base} = require('./catalog_interest_pg_fixture.cjs');
@@ -11,12 +12,7 @@ async function privateResponse(response, expected = 200) {
   assert.match(headers['x-robots-tag'], /nofollow/);
 }
 async function register(page, email) {
-  await page.goto(base + '/register');
-  await page.getByLabel('Электронная почта').fill(email);
-  await page.getByLabel('Пароль (8–128 символов)').fill('CatalogueBrowserPassword2026');
-    await page.getByLabel('Повторите пароль', { exact: true }).fill(await page.getByLabel('Пароль (8–128 символов)', { exact: true }).inputValue());
-  await page.getByRole('button', {name: 'Создать учётную запись', exact: true}).click();
-  await page.waitForURL('**/me');
+  await registerFixture(page, base, email, 'CatalogueBrowserPassword2026');
   return scalar("SELECT id FROM users WHERE email_normalized='" + email + "'");
 }
 async function complete(context, page, pair) {

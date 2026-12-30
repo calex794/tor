@@ -1,3 +1,4 @@
+const { registerFixture } = require('./browser_auth_fixture.cjs');
 const { manualVisualReviewEnabled } = require('./manual_visual_review.cjs');
 // H-web-11: actual Chromium owner journey. No HTML fixture, bypassCSP or fake S3.
 const { randomBytes } = require('node:crypto');
@@ -426,12 +427,7 @@ async function readyCover(page, bookId, viewport, scheme) {
     const moderatorContext = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     const moderator = await moderatorContext.newPage();
     const moderatorMail = 'cover.site.reviewer.' + process.env.GITHUB_RUN_ID + '@example.invalid';
-    await moderator.goto(base + '/register');
-    await moderator.getByLabel('Электронная почта').fill(moderatorMail);
-    await moderator.getByLabel('Пароль (8–128 символов)').fill(randomBytes(24).toString('hex'));
-    await moderator.getByLabel('Повторите пароль', { exact: true }).fill(await moderator.getByLabel('Пароль (8–128 символов)', { exact: true }).inputValue());
-    await moderator.getByRole('button', { name: 'Создать учётную запись' }).click();
-    await moderator.waitForURL('**/me');
+    await registerFixture(moderator, base, moderatorMail, randomBytes(24).toString('hex'));
     await setFixtureDisplayName(moderator, 'Независимый модератор обложек');
     const reviewerId = pg("SELECT id FROM users WHERE email_normalized='" + moderatorMail + "'");
     assert(/^[1-9]\d*$/.test(reviewerId), 'moderator fixture must be newly registered');
@@ -443,13 +439,7 @@ async function readyCover(page, bookId, viewport, scheme) {
         });
         const page = await context.newPage();
         const title = 'Обложка из браузера ' + viewport + ' ' + scheme;
-        await page.goto(base + '/register');
-        await page.getByLabel('Электронная почта')
-          .fill('cover.browser.' + viewport + '.' + scheme + '@example.test');
-        await page.getByLabel('Пароль (8–128 символов)').fill(randomBytes(24).toString('hex'));
-        await page.getByLabel('Повторите пароль', { exact: true }).fill(await page.getByLabel('Пароль (8–128 символов)', { exact: true }).inputValue());
-        await page.getByRole('button', { name: 'Создать учётную запись' }).click();
-        await page.waitForURL('**/me');
+        await registerFixture(page, base, 'cover.browser.' + viewport + '.' + scheme + '@example.test', randomBytes(24).toString('hex'));
         await setFixtureDisplayName(page, 'Автор обложки ' + viewport + scheme);
         require('./book_creation_permission_ci.cjs').grantBookCreationForIsolatedCi('cover.browser.' + viewport + '.' + scheme + '@example.test');
 

@@ -150,3 +150,7 @@ module.exports=async function emailConfirmationBrowser(browser,base,alice,bob,al
 };
 
 module.exports.linkFromMail = linkFromMail;
+
+// Reuse the same disposable ownership fixture for the script-free journey.
+module.exports.seed = seed;
+module.exports.ownership = ownership;

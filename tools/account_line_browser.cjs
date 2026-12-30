@@ -17,6 +17,17 @@ const nonce=Date.now().toString();
 const email=`a-browser-${nonce}@example.invalid`;
 const shots=process.env.TOR_COVER_BROWSER_SHOTS;
 
+async function resetCode(email) {
+  const mailbox=path.join(process.env.TOR_RESET_TEST_MAIL_DIR,createHash('sha256').update(email).digest('hex'));
+  let message='';
+  for(let attempt=0;attempt<100;attempt++) {
+    try {message=await fs.readFile(mailbox,'utf8');if(message.includes('/reset-password#'))break;}catch(error){if(error.code!=='ENOENT')throw error;}
+    await new Promise(resolve=>setTimeout(resolve,100));
+  }
+  const match=message.match(/\/reset-password#([A-Za-z0-9_-]{43})/);assert(match,'test MTA must receive reset proof');
+  return match[1];
+}
+
 async function captureAccountState(page, name) {
   const original = page.viewportSize();
   for (const width of [390, 1440]) {
@@ -470,14 +481,7 @@ async function inspectTeamWorkspace(page, outsider, width, teamName) {
     const known=await alice.context.request.post(`${base}/forgot-password`,{headers:{Origin:base},form:{email,csrf_token:csrf}});
     const unknown=await alice.context.request.post(`${base}/forgot-password`,{headers:{Origin:base},form:{email:`missing-${nonce}@example.invalid`,csrf_token:csrf}});
     assert.equal(known.status(),200);assert.equal(unknown.status(),200);assert.equal(await known.text(),await unknown.text());
-    const mailbox=path.join(process.env.TOR_RESET_TEST_MAIL_DIR,createHash('sha256').update(email).digest('hex'));
-    let message='';
-    for(let attempt=0;attempt<100;attempt++) {
-      try {message=await fs.readFile(mailbox,'utf8');if(message.includes('/reset-password#'))break;}catch(error){if(error.code!=='ENOENT')throw error;}
-      await new Promise(resolve=>setTimeout(resolve,100));
-    }
-    const match=message.match(/\/reset-password#([A-Za-z0-9_-]{43})/);assert(match,'test MTA must receive reset proof');
-    const code=match[1];let leaked=false;
+    const code=await resetCode(email);let leaked=false;
     alice.page.on('request',request=>{if(request.url().includes(code))leaked=true;});
     await alice.page.goto(`${base}/reset-password#${code}`);
     assert.equal(new URL(alice.page.url()).hash,'');
@@ -499,6 +503,8 @@ async function inspectTeamWorkspace(page, outsider, width, teamName) {
     await require('./ui_shell_audit.cjs').measureRegisteredCapture(fresh.page, 'account-reset-complete.png');
     if (manualVisualReviewEnabled()) await fresh.page.screenshot({path:path.join(shots,'account-reset-complete.png'),fullPage:true});
     await captureAccountState(fresh.page, 'account-reset-complete');
+    await require('./native_account_forms.cjs').checkRecovery(browser, base,
+      `native-reset-${nonce}@example.invalid`, resetCode, emailConfirmationBrowser);
     // Blank auth forms only; no mail proof, password or reset fragment is captured.
     for (const width of [1440,390]) {
       await require('./enot_reader_audit.cjs')(guest, base, shots,

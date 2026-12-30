@@ -1,3 +1,4 @@
+const { registerFixture } = require('./browser_auth_fixture.cjs');
 const { manualVisualReviewEnabled } = require('./manual_visual_review.cjs');
 // H-09/S023: actual desktop+mobile owner file -> preview -> PG draft import.
 const { chromium } = require('playwright');
@@ -191,13 +192,7 @@ function makeDocxXml(xml) {
       const context = await browser.newContext({ viewport: { width, height } });
       try {
         const page = await context.newPage();
-        await page.goto(base + '/register');
-        await page.getByLabel('Электронная почта')
-          .fill('h09.import.' + name + '@example.test');
-        await page.getByLabel('Пароль (8–128 символов)').fill('H09ImportBrowser2026');
-    await page.getByLabel('Повторите пароль', { exact: true }).fill(await page.getByLabel('Пароль (8–128 символов)', { exact: true }).inputValue());
-        await page.getByRole('button', { name: 'Создать учётную запись' }).click();
-        await page.waitForURL('**/me');
+        await registerFixture(page, base, 'h09.import.' + name + '@example.test', 'H09ImportBrowser2026');
         assert((await page.request.get(base + '/me/books/new')).status() === 403,
           name + ': ungranted fixture unexpectedly allowed to create books');
         require('./book_creation_permission_ci.cjs').grantBookCreationForIsolatedCi('h09.import.' + name + '@example.test');
