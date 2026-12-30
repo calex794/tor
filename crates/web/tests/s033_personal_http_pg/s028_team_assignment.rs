@@ -221,7 +221,14 @@ async fn s028_team_assignment_cas_concurrency_and_credit_reset() {
                 "SELECT team_id FROM translation_team_books WHERE book_id={book} AND is_active"
             ),
         );
-        assert_eq!(active, if to == 0 { String::new() } else { to.to_string() });
+        assert_eq!(
+            active,
+            if to == 0 {
+                String::new()
+            } else {
+                to.to_string()
+            }
+        );
         let credits = book_creation_fixture::sql(
             &url,
             &format!(
@@ -233,7 +240,9 @@ async fn s028_team_assignment_cas_concurrency_and_credit_reset() {
     }
     let historical = book_creation_fixture::sql(
         &url,
-        &format!("SELECT count(*) FROM translation_team_books WHERE book_id={book} AND NOT is_active"),
+        &format!(
+            "SELECT count(*) FROM translation_team_books WHERE book_id={book} AND NOT is_active"
+        ),
     );
     assert_eq!(historical, "2");
 
@@ -248,9 +257,7 @@ async fn s028_team_assignment_cas_concurrency_and_credit_reset() {
     );
     let active_count = book_creation_fixture::sql(
         &url,
-        &format!(
-            "SELECT count(*) FROM translation_team_books WHERE book_id={raced} AND is_active"
-        ),
+        &format!("SELECT count(*) FROM translation_team_books WHERE book_id={raced} AND is_active"),
     );
     assert_eq!(active_count, "1");
     let members = PgBookMembers::new(pool.clone());
