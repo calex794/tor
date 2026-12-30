@@ -11,7 +11,7 @@ use axum::{
 use serde::Deserialize;
 use tor_accounts::services::security::session_token_digest;
 use tor_books::{
-    repositories::postgres::{book_delayed_schedule::QueueHead, AuthorDelayedTemplate},
+    repositories::postgres::{book_delayed_schedule::{QueueHead, QueuePreview}, AuthorDelayedTemplate},
     services::{authoring::AuthorError, book_delayed_schedule::BookDelayedSchedule},
 };
 
@@ -23,6 +23,7 @@ struct ScheduleForm {
     expected_revision: i64,
     publication_times: Option<String>,
     template_revision: Option<i64>,
+    return_to_properties: Option<String>,
     csrf_token: Option<String>,
 }
 
@@ -33,22 +34,21 @@ pub(super) fn router() -> Router<AuthState> {
     )
 }
 
-fn render(
+pub(super) fn schedule_fields(
     id: i64,
     schedule: &BookDelayedSchedule,
     template: Option<&AuthorDelayedTemplate>,
     csrf: &str,
-    stale: bool,
-) -> Html<String> {
+    embedded: bool,
+) -> String {
     let checked = if schedule.enabled { " checked" } else { "" };
     let times = if schedule.publication_times.is_empty() {
         "06:00".to_owned()
     } else {
         schedule.publication_times.join(", ")
     };
-    let navigation = pages::account_navigation(&format!("/me/books/{id}"), csrf);
-    let conflict = if stale {
-        r#"<p role="alert">Расписание уже изменилось. Проверьте текущие настройки перед повторным сохранением.</p>"#
+    let return_field = if embedded {
+        r#"<input type="hidden" name="return_to_properties" value="1">"#
     } else {
         ""
     };
@@ -57,10 +57,10 @@ fn render(
             r#"<form class="author-editor__form" method="post" action="/me/books/{id}/settings/delayed-publication">
 <fieldset class="author-editor__panel"><legend>Личный шаблон</legend>
 <p>Интервал: {days} дн. По Москве: {times}.</p>
-<p>Копирование заменит интервал и время только у этой книги. Не меняет, включена ли отложенная публикация. Последующие правки шаблона не меняют книгу.</p>
+<p>Копирование заменит интервал и время только у этой книги. Не меняет, включён ли автоматический выпуск. Последующие правки шаблона не меняют книгу.</p>
 <input type="hidden" name="expected_revision" value="{revision}">
 <input type="hidden" name="template_revision" value="{template_revision}">
-<input type="hidden" name="csrf_token" value="{csrf}">
+<input type="hidden" name="csrf_token" value="{csrf}">{return_field}
 <button class="ui-button" type="submit">Скопировать личный шаблон</button>
 <a href="/me/settings">Настройки шаблона</a></fieldset></form>"#,
             days = template.interval_days,
@@ -70,18 +70,16 @@ fn render(
             csrf = pages::escape_html(csrf),
         )
     });
-    let header = super::super::book_titles::settings_header(
-        id,
-        "Отложенная публикация",
-        "Расписание глав этой книги. Сохранение расписания не публикует книгу и не гарантирует работу фонового обработчика.",
-    );
-    let content = format!(
-        r#"<section class="me-page author-workspace author-editor"><div class="container account-layout">{navigation}
-<div class="account-main">{header}{conflict}
-<form class="author-editor__form" method="post" action="/me/books/{id}/settings/delayed-publication">
+    let back_link = if embedded {
+        String::new()
+    } else {
+        format!(r#"<a class="ui-button ui-button--ghost" href="/me/books/{id}">Вернуться к книге</a>"#)
+    };
+    format!(
+        r#"<form class="author-editor__form" method="post" action="/me/books/{id}/settings/delayed-publication">
 <fieldset class="author-editor__panel"><legend>Расписание по Москве</legend>
 <div class="author-editor__fields">
-<label class="author-editor__field is-wide author-editor__check"><input type="checkbox" name="enabled" value="on"{checked}> Включить отложенную публикацию глав</label>
+<label class="author-editor__field is-wide author-editor__check"><input type="checkbox" name="enabled" value="on"{checked}> Автоматический выпуск отложенных глав</label>
 <div class="author-editor__field"><label for="schedule-interval">Каждые (дней)</label>
 <input class="ui-input" type="number" id="schedule-interval" name="interval_days" value="{}" min="1" max="3650" step="1" required></div>
 <div class="author-editor__field is-wide"><label for="schedule-times">Время выпуска глав по Москве</label>
@@ -89,14 +87,73 @@ fn render(
 <p>Укажите от 1 до 100 времён ЧЧ:ММ через запятую в порядке возрастания. Например, 06:00, 06:00, 18:00 — две главы утром и одна вечером. Повтор одного времени означает несколько глав.</p></div>
 </div></fieldset><div class="author-editor__actions">
 <input type="hidden" name="expected_revision" value="{}">
-<input type="hidden" name="csrf_token" value="{}">
+<input type="hidden" name="csrf_token" value="{}">{return_field}
 <button class="ui-button" type="submit">Сохранить расписание</button>
-<a class="ui-button ui-button--ghost" href="/me/books/{id}">Вернуться к книге</a>
-</div></form>{copy_form}</div></div></section>"#,
+{back_link}
+</div></form>{copy_form}"#,
         schedule.interval_days,
         pages::escape_html(&times),
         schedule.schedule_revision,
         pages::escape_html(csrf)
+    )
+}
+
+pub(super) fn queue_summary(id: i64, preview: &QueuePreview) -> String {
+    let count = preview.waiting;
+    let mut html = format!(
+        r#"<div class="author-editor__panel"><h3>Очередь выпуска</h3><p>Ожидают выпуска: <strong>{count}</strong></p>"#
+    );
+    if !preview.schedule.enabled {
+        html.push_str("<p>Автоматический выпуск выключен. Отложенные главы остаются закрытыми.</p>");
+    } else if preview.blocked {
+        html.push_str("<p>Расчёт сроков приостановлен: в очереди есть ограничения или старые индивидуальные сроки.</p>");
+    } else if let (Some(next), Some(last), Some(days)) = (
+        &preview.next_moscow,
+        &preview.last_moscow,
+        preview.reserve_days,
+    ) {
+        let next = pages::escape_html(next);
+        let last = pages::escape_html(last);
+        html.push_str(&format!(
+            "<p>Ближайший выпуск: <strong>{next}</strong> МСК</p><p>Последний выпуск: <strong>{last}</strong> МСК</p><p>Запас: {days} дн. (календарные дни)</p><p>Сроки расчётные, при готовности глав.</p>"
+        ));
+    } else if count > 0 {
+        html.push_str("<p>Расчётные даты пока недоступны.</p>");
+    }
+    if preview.legacy_schedules > 0 {
+        html.push_str(&format!(
+            r#"<p>Старые индивидуальные сроки: {}. <a href="/me/books/{id}/settings/chapter-order#bulk-schedule-change">Проверить</a></p>"#,
+            preview.legacy_schedules
+        ));
+    }
+    html.push_str(&format!(
+        r#"<p><a href="/me/books/{id}#author-book-chapters">Перейти к оглавлению</a></p></div>"#
+    ));
+    html
+}
+
+fn render(
+    id: i64,
+    schedule: &BookDelayedSchedule,
+    template: Option<&AuthorDelayedTemplate>,
+    csrf: &str,
+    stale: bool,
+) -> Html<String> {
+    let navigation = pages::account_navigation(&format!("/me/books/{id}"), csrf);
+    let conflict = if stale {
+        r#"<p role="alert">Расписание уже изменилось. Проверьте текущие настройки перед повторным сохранением.</p>"#
+    } else {
+        ""
+    };
+    let header = super::super::book_titles::settings_header(
+        id,
+        "Отложенная публикация",
+        "Расписание глав этой книги. Сохранение расписания не публикует книгу и не гарантирует работу фонового обработчика.",
+    );
+    let fields = schedule_fields(id, schedule, template, csrf, false);
+    let content = format!(
+        r#"<section class="me-page author-workspace author-editor"><div class="container account-layout">{navigation}
+<div class="account-main">{header}{conflict}{fields}</div></div></section>"#
     );
     pages::private_account_layout("Отложенная публикация", "Расписание глав книги.", &content)
 }
@@ -171,6 +228,11 @@ async fn save(
         Ok(None) => return deny(StatusCode::UNAUTHORIZED),
         Err(status) => return deny(status),
     };
+    let embedded = match form.return_to_properties.as_deref() {
+        None => false,
+        Some("1") => true,
+        _ => return deny(StatusCode::BAD_REQUEST),
+    };
     let enabled = match form.enabled.as_deref() {
         None => false,
         Some("on") => true,
@@ -213,6 +275,10 @@ async fn save(
         _ => return deny(StatusCode::BAD_REQUEST),
     };
     match result {
+        Ok(_) if embedded => private_response(
+            Redirect::to(&format!("/me/books/{id}/settings#bp-release")),
+            &[],
+        ),
         Ok(_) => private_response(
             Redirect::to(&format!("/me/books/{id}/settings/delayed-publication")),
             &[],
