@@ -23,7 +23,7 @@
 }
 .bp-links a.bp-danger { color: var(--danger-color, #b52740); }
 .bp-sections { display: grid; grid-template-columns: minmax(0,1fr); gap: 12px; }
-.bp-sections > section { margin: 0; scroll-margin-block-start: 100px; }
+.bp-sections > section { margin: 0; scroll-margin-block-start: 160px; }
 .bp-sections > #bp-cover { padding: 0; min-width: 0; }
 .bp-source-fields { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--border-color); }
 .bp-sections > section h3 { margin: 12px 0 8px; font-size: 15px; line-height: 1.4; }
@@ -117,7 +117,6 @@
     background: color-mix(in srgb,var(--primary-color) 12%,var(--bg-surface));
   }
 }
-.bp-sections > section { scroll-margin-block-start: 160px; }
 .bp-promo-list { display: grid; gap: 8px; padding-inline-start: 20px; }
 .bp-promo-list li { overflow-wrap: anywhere; }
 .bp-cover-pane { display: grid; gap: 14px; min-width: 0; }

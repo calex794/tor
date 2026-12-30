@@ -90,9 +90,7 @@ fn s020_member_index_has_safe_links_and_escaped_title() {
     assert_eq!(enabled.matches("class=\"bp-tabs\"").count(), 1);
     assert_eq!(enabled.matches("data-bp-tab=").count(), 6);
     assert!(enabled.contains("data-bp-default=\"main\""));
-    assert!(
-        enabled.contains(r#"data-bp-tab="promo" href="/me/books/42/settings/related">Промо"#)
-    );
+    assert!(enabled.contains(r#"data-bp-tab="promo" href="/me/books/42/settings/related">Промо"#));
     let origin = enabled
         .split("id=\"bp-origin\"")
         .nth(1)
@@ -106,9 +104,7 @@ fn s020_member_index_has_safe_links_and_escaped_title() {
     assert!(enabled.contains(r#"for="cover-file""#));
     assert!(!html.contains("data-cover-picker-input"));
     assert!(enabled.find("id=\"bp-main\"").unwrap() < enabled.find("id=\"bp-cover\"").unwrap());
-    assert!(
-        enabled.find("id=\"bp-cover\"").unwrap() < enabled.find("id=\"bp-origin\"").unwrap()
-    );
+    assert!(enabled.find("id=\"bp-cover\"").unwrap() < enabled.find("id=\"bp-origin\"").unwrap());
     assert!(enabled.contains("/me/books/42/settings/delete"));
     assert!(enabled.contains("/me/books/42/settings/access-level"));
 }
