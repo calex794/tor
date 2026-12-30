@@ -567,16 +567,9 @@ pub(super) async fn index(
         String::new()
     };
     let has_cover_editor = !cover.is_empty();
-    let queue = if owner {
-        match state.authoring.owned_queue_head(actor, id).await {
-            Ok(Some(first)) => {
-                delayed_publication::release_form(id, &csrf, &first, state.paid_author_available)
-            }
-            Ok(None) => String::new(),
-            Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
-        }
-    } else {
-        String::new()
+    let queue = match delayed_publication::queue_form(&state, actor, id, &csrf, owner).await {
+        Ok(queue) => queue,
+        Err(status) => return deny(status),
     };
     let data = Properties {
         titles,
