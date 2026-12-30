@@ -41,7 +41,8 @@ function firstPaint(choice, protocol, initialCookie = "") {
       };
     },
     getElementById() { return null; },
-    querySelector() { return panel; },
+    querySelector(selector) { return selector === "[data-tor-appearance]" ? panel : null; },
+    querySelectorAll() { return []; },
     set cookie(value) {
       writes.push(value);
       const pair = value.split(";")[0];

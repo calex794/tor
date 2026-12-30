@@ -112,6 +112,31 @@ async fn s020_owner_titles_update_claims_atomically_across_languages() {
             .await,
         Err(AuthorError::Conflict)
     );
+    let description = repo
+        .manageable_book_description(owner, book)
+        .await
+        .unwrap()
+        .unwrap();
+    let fingerprint = description.fingerprint();
+    assert_eq!(
+        repo.update_book_main_properties(
+            owner,
+            book,
+            2,
+            ("Different", &old, ["", "", ""]),
+            (&fingerprint, "Must roll back"),
+        )
+        .await,
+        Err(AuthorError::Conflict)
+    );
+    assert_eq!(
+        repo.manageable_book_description(owner, book)
+            .await
+            .unwrap()
+            .unwrap()
+            .description,
+        description.description
+    );
     let title_after: String = sqlx::query_scalar("SELECT title FROM books WHERE id=$1")
         .bind(book)
         .fetch_one(&pool)
@@ -226,5 +251,73 @@ async fn s020_owner_titles_update_claims_atomically_across_languages() {
         .await
         .unwrap()
         .is_none());
+    pool.close().await;
+}
+
+#[tokio::test]
+#[ignore = "requires disposable TEST_DATABASE_URL ending in /tor_ci"]
+async fn s020_main_properties_save_names_and_description_together() {
+    let url = std::env::var("TEST_DATABASE_URL").expect("TEST_DATABASE_URL");
+    assert!(url.ends_with("/tor_ci"));
+    let pool = PgPool::connect(&url).await.unwrap();
+    let marker = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let owner: i64 = sqlx::query_scalar(
+        "INSERT INTO users(email_normalized,display_name,password_hash)
+         VALUES($1,'Main properties','$argon2id$test') RETURNING id",
+    )
+    .bind(format!("main-properties-{marker}@example.test"))
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let book: i64 = sqlx::query_scalar(
+        "INSERT INTO books(source_identity,target_language,title,owner_user_id,access_level)
+         VALUES($1,'ru',$2,$3,'basic') RETURNING id",
+    )
+    .bind(format!("main-properties:{marker}"))
+    .bind(format!("Original {marker}"))
+    .bind(owner)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let repo = PgAuthoring::new(pool.clone());
+    let initial = repo
+        .manageable_book_description(owner, book)
+        .await
+        .unwrap()
+        .unwrap();
+    let fingerprint = initial.fingerprint();
+    let title = format!("Renamed {marker}");
+    let names = (title.as_str(), "", ["", "", ""]);
+    assert_eq!(
+        repo.update_book_main_properties(owner, book, 1, names, (&fingerprint, "New description"))
+            .await,
+        Ok(2)
+    );
+    let saved = repo
+        .manageable_book_description(owner, book)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(saved.title, title);
+    assert_eq!(saved.description, "New description");
+    assert_eq!(
+        repo.update_book_main_properties(owner, book, 2, names, (&fingerprint, "Stale"))
+            .await,
+        Err(AuthorError::Conflict)
+    );
+    let fingerprint = saved.fingerprint();
+    assert_eq!(
+        repo.update_book_main_properties(owner, book, 2, names, (&fingerprint, "Only description"))
+            .await,
+        Ok(2)
+    );
+    assert_eq!(
+        repo.update_book_main_properties(owner, book, 2, names, (&fingerprint, "Stale again"))
+            .await,
+        Err(AuthorError::Conflict)
+    );
     pool.close().await;
 }

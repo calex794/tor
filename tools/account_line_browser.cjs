@@ -364,7 +364,18 @@ async function inspectTeamWorkspace(page, outsider, width, teamName) {
       assert.equal((await storefrontPage.goto(base+canonical)).status(),200);
       assert(await storefrontPage.getByRole('heading',{name:`Browser team ${nonce}`,exact:true}).isVisible());
       assert.equal(await storefrontPage.getByRole('link',{name:'Управление командой'}).count(),0);
+      assert.equal(await storefrontPage.locator('.team-storefront__cover').count(),1);
+      assert.equal(await storefrontPage.locator('.team-storefront__banner').count(),1);
       await captureAccountState(storefrontPage,'teams-storefront');
+      for(const width of [390,1440]) {
+        await storefrontPage.setViewportSize({width,height:900});
+        await storefrontPage.getByRole('link',{name:'Участники',exact:true}).click();
+        assert.equal(await storefrontPage.locator('.team-storefront__tabs [aria-current="page"]').innerText(),'Участники');
+        assert(await storefrontPage.getByRole('heading',{name:'Участники команды',exact:true}).isVisible());
+        assert(await storefrontPage.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+        await storefrontPage.getByRole('link',{name:'Книги',exact:true}).click();
+        assert(await storefrontPage.getByRole('heading',{name:'Книги команды',exact:true}).isVisible());
+      }
     } finally {await storefrontPage.close();}
     const unpublish=alice.page.locator('form[action="'+teamPath+'/publication"]').filter({has:alice.page.locator('[name=action][value=team_private]')});
     await Promise.all([alice.page.waitForNavigation(),unpublish.locator('button').click()]);

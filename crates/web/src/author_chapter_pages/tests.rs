@@ -374,7 +374,7 @@ fn author_book_draft_guidance_does_not_invent_metadata_readiness() {
     assert!(html.contains("Подготовка к публикации"));
     assert!(html.contains("Добавьте хотя бы одну бесплатную главу"));
     assert!(html.contains("Проверьте перед публикацией"));
-    assert_eq!(html.matches(">Редактировать аннотацию</a>").count(), 1);
+    assert_eq!(html.matches(">Редактировать описание</a>").count(), 1);
     assert!(html.contains(">Проверить описание</a>"));
     assert!(html.contains(">Создать главу</a>"));
     let import = "href=\"/me/books/42/chapters/import\"";
@@ -508,6 +508,7 @@ fn chapter_import_preserves_owner_shell_preview_and_explicit_confirmation() {
     assert!(page.contains("Книга и главы публикуются отдельно."));
     assert!(!page.contains("action=\"/me/books/42/publish\""));
     let public = import_chapters_for_book(42, "<csrf>", "<command>", true).0;
-    assert!(public.contains("как черновики"));
-    assert!(public.contains("Публикация выполняется отдельно."));
+    assert!(public.contains("id=\"chapter-import-delayed\" type=\"checkbox\""));
+    assert!(public.contains("Без галочки главы доступны сразу после импорта."));
+    assert!(!page.contains("id=\"chapter-import-delayed\""));
 }

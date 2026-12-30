@@ -127,7 +127,7 @@ pub(crate) fn new_book_with_guest_reading(
         )
         .replace(
             "<!--GUEST_READING_FIELDS-->",
-            &guest_fields(GuestReadingPolicy::default(), guest_reading, false),
+            &guest_fields(GuestReadingPolicy::default(), guest_reading, false, false),
         );
     layout("Создать книгу", "Новая книга в вашем кабинете.", &content)
 }
@@ -143,11 +143,17 @@ pub(crate) fn project_details_fields(details: &ProjectDetails) -> String {
 pub(crate) fn guest_reading_fields_for_policy(
     policy: GuestReadingPolicy,
     pilot_enabled: bool,
+    review: bool,
 ) -> String {
-    guest_fields(policy, pilot_enabled, true)
+    guest_fields(policy, pilot_enabled, true, review)
 }
 
-fn guest_fields(policy: GuestReadingPolicy, pilot_enabled: bool, editing: bool) -> String {
+fn guest_fields(
+    policy: GuestReadingPolicy,
+    pilot_enabled: bool,
+    editing: bool,
+    review: bool,
+) -> String {
     debug_assert!(pilot_enabled || policy.mode() == "open");
     let (open, restricted, label, hint) = if pilot_enabled {
         let restricted = policy.mode() == "login_preview";
@@ -162,7 +168,7 @@ fn guest_fields(policy: GuestReadingPolicy, pilot_enabled: bool, editing: bool) 
             " selected",
             " disabled",
             "Полный текст только зарегистрированным (пока недоступно)",
-            "Платность и возрастные ограничения глав остаются отдельными. Можно подготовить параметры предпросмотра, но до завершения системной приёмки доступен только открытый режим.",
+            "Ограничение гостевого чтения пока недоступно.",
         )
     };
     let mut options = String::new();
@@ -178,7 +184,34 @@ fn guest_fields(policy: GuestReadingPolicy, pilot_enabled: bool, editing: bool) 
         )
         .expect("String formatting");
     }
+    let (panel_start, panel_end, preview_start, preview_end, footer) = if editing {
+        let start = if review || policy.mode() == "login_preview" {
+            r#"<details class="guest-preview-details" data-guest-preview open><summary>Параметры предпросмотра</summary><div class="author-editor__fields">"#
+        } else {
+            r#"<details class="guest-preview-details" data-guest-preview><summary>Параметры предпросмотра</summary><div class="author-editor__fields">"#
+        };
+        (
+            r#"<div id="book-guest-reading-panel" class="bp-guest-fields">"#,
+            "</div>",
+            start,
+            "</div></details>",
+            "",
+        )
+    } else {
+        (
+            r#"<fieldset class="author-editor__panel" id="book-guest-reading-panel"><legend>Доступ к бесплатным главам</legend><p class="author-editor__hint"><!--GUEST_HINT--></p>"#,
+            "</fieldset>",
+            "",
+            "",
+            r#"<p class="author-editor__hint">Показ в поисковых системах регулирует администрация сайта. Ограничение для гостей не защищает текст от копирования.</p>"#,
+        )
+    };
     include_str!("../templates/author_guest_reading_fields.html")
+        .replace("<!--GUEST_PANEL_START-->", panel_start)
+        .replace("<!--GUEST_PANEL_END-->", panel_end)
+        .replace("<!--GUEST_PREVIEW_START-->", preview_start)
+        .replace("<!--GUEST_PREVIEW_END-->", preview_end)
+        .replace("<!--GUEST_FOOTER-->", footer)
         .replace("<!--GUEST_OPEN_ATTR-->", open)
         .replace("<!--GUEST_RESTRICTED_ATTR-->", restricted)
         .replace("<!--GUEST_RESTRICTED_LABEL-->", label)

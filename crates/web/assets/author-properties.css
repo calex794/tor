@@ -5,6 +5,20 @@
 }
 .bp .ui-page-header { align-items: flex-start; gap: 12px; flex-wrap: wrap; }
 .bp .ui-page-header small { color: var(--text-muted); }
+/* Same book-workspace destination as the chapter editor; keep the shared header
+   full-width and centered in every property pane, including Promo. */
+.bp .book-settings-header > .ui-page-header__content {
+  width: 100%; text-align: center;
+}
+.bp .book-settings-header .ui-page-header__title {
+  overflow-wrap: anywhere;
+}
+.bp .book-settings-header .bp-book-title {
+  color: inherit; text-decoration: none; overflow-wrap: anywhere;
+}
+.bp .book-settings-header .bp-book-title:is(:hover,:focus-visible) {
+  color: var(--primary-color); text-decoration: underline;
+}
 .bp-links { display: flex; flex-wrap: wrap; gap: 6px; }
 .bp-links a, .bp-sections > section > a {
   display: inline-flex;
@@ -96,23 +110,47 @@
   font-size: 14px; font-weight: 650; white-space: nowrap; text-decoration: none;
 }
 .bp-tabs a:hover { background: color-mix(in srgb,var(--primary-color) 8%,var(--bg-surface)); }
-/* Without :has() all forms remain usable; modern browsers select the target
-   or the pane containing a legacy inner fragment such as book-paid-opening. */
+/* Keep the viewport width stable when moving between short and tall panes.
+   Legacy deep links still select their owning pane without JavaScript. */
+html:has(.bp-layout) { scrollbar-gutter: stable; overflow-anchor: none; }
 @supports selector(:has(:target)) {
   .bp-layout[data-bp-default] .bp-sections > section { display: none; }
-  .bp-layout[data-bp-default] .bp-sections > section:is(:target,:has(:target)),
-  .bp-layout:is([data-bp-default="main"],[data-bp-default="cover"]):not(:has(.bp-sections :target)) :is(#bp-main,#bp-cover),
-  .bp-layout:has(#bp-main:target,#bp-main :target,#bp-cover:target,#bp-cover :target) :is(#bp-main,#bp-cover),
-  .bp-layout:has(#bp-release:target,#bp-release :target,#bp-status:target,#bp-status :target) :is(#bp-release,#bp-status),
-  .bp-layout[data-bp-default="promo"]:not(:has(.bp-sections :target)) #bp-promo { display: block; }
-  .bp-layout:has(#bp-main:target,#bp-main :target,#bp-cover:target,#bp-cover :target) .bp-tabs [data-bp-tab="main"],
-  .bp-layout:has(#bp-origin:target,#bp-origin :target) .bp-tabs [data-bp-tab="origin"],
-  .bp-layout:has(#bp-access:target,#bp-access :target) .bp-tabs [data-bp-tab="access"],
-  .bp-layout:has(#bp-release:target,#bp-release :target,#bp-status:target,#bp-status :target) .bp-tabs [data-bp-tab="release"],
-  .bp-layout:has(#bp-team:target,#bp-team :target) .bp-tabs [data-bp-tab="team"],
-  .bp-layout:has(#bp-promo:target,#bp-promo :target) .bp-tabs [data-bp-tab="promo"],
-  .bp-layout:is([data-bp-default="main"],[data-bp-default="cover"]):not(:has(.bp-sections :target)) .bp-tabs [data-bp-tab="main"],
-  .bp-layout[data-bp-default="promo"]:not(:has(.bp-sections :target)) .bp-tabs [data-bp-tab="promo"] {
+  .bp-layout[data-bp-active="main"] :is(#bp-main,#bp-cover),
+  .bp-layout:not([data-bp-active]):is([data-bp-default="main"],[data-bp-default="cover"]):not(:has(.bp-sections :target)) :is(#bp-main,#bp-cover),
+  .bp-layout:not([data-bp-active]):has(#bp-main:target,#bp-main :target,#bp-cover:target,#bp-cover :target) :is(#bp-main,#bp-cover),
+  .bp-layout[data-bp-active="origin"] #bp-origin,
+  .bp-layout:not([data-bp-active])[data-bp-default="origin"]:not(:has(.bp-sections :target)) #bp-origin,
+  .bp-layout:not([data-bp-active]):has(#bp-origin:target,#bp-origin :target) #bp-origin,
+  .bp-layout[data-bp-active="access"] #bp-access,
+  .bp-layout:not([data-bp-active])[data-bp-default="access"]:not(:has(.bp-sections :target)) #bp-access,
+  .bp-layout:not([data-bp-active]):has(#bp-access:target,#bp-access :target) #bp-access,
+  .bp-layout[data-bp-active="release"] :is(#bp-release,#bp-status),
+  .bp-layout:not([data-bp-active])[data-bp-default="release"]:not(:has(.bp-sections :target)) :is(#bp-release,#bp-status),
+  .bp-layout:not([data-bp-active]):has(#bp-release:target,#bp-release :target,#bp-status:target,#bp-status :target) :is(#bp-release,#bp-status),
+  .bp-layout[data-bp-active="team"] #bp-team,
+  .bp-layout:not([data-bp-active])[data-bp-default="team"]:not(:has(.bp-sections :target)) #bp-team,
+  .bp-layout:not([data-bp-active]):has(#bp-team:target,#bp-team :target) #bp-team,
+  .bp-layout[data-bp-active="promo"] #bp-promo,
+  .bp-layout:not([data-bp-active])[data-bp-default="promo"]:not(:has(.bp-sections :target)) #bp-promo,
+  .bp-layout:not([data-bp-active]):has(#bp-promo:target,#bp-promo :target) #bp-promo { display: block; }
+  .bp-layout[data-bp-active="main"] .bp-tabs [data-bp-tab="main"],
+  .bp-layout:not([data-bp-active]):is([data-bp-default="main"],[data-bp-default="cover"]):not(:has(.bp-sections :target)) .bp-tabs [data-bp-tab="main"],
+  .bp-layout:not([data-bp-active]):has(#bp-main:target,#bp-main :target,#bp-cover:target,#bp-cover :target) .bp-tabs [data-bp-tab="main"],
+  .bp-layout[data-bp-active="origin"] .bp-tabs [data-bp-tab="origin"],
+  .bp-layout:not([data-bp-active])[data-bp-default="origin"]:not(:has(.bp-sections :target)) .bp-tabs [data-bp-tab="origin"],
+  .bp-layout:not([data-bp-active]):has(#bp-origin:target,#bp-origin :target) .bp-tabs [data-bp-tab="origin"],
+  .bp-layout[data-bp-active="access"] .bp-tabs [data-bp-tab="access"],
+  .bp-layout:not([data-bp-active])[data-bp-default="access"]:not(:has(.bp-sections :target)) .bp-tabs [data-bp-tab="access"],
+  .bp-layout:not([data-bp-active]):has(#bp-access:target,#bp-access :target) .bp-tabs [data-bp-tab="access"],
+  .bp-layout[data-bp-active="release"] .bp-tabs [data-bp-tab="release"],
+  .bp-layout:not([data-bp-active])[data-bp-default="release"]:not(:has(.bp-sections :target)) .bp-tabs [data-bp-tab="release"],
+  .bp-layout:not([data-bp-active]):has(#bp-release:target,#bp-release :target,#bp-status:target,#bp-status :target) .bp-tabs [data-bp-tab="release"],
+  .bp-layout[data-bp-active="team"] .bp-tabs [data-bp-tab="team"],
+  .bp-layout:not([data-bp-active])[data-bp-default="team"]:not(:has(.bp-sections :target)) .bp-tabs [data-bp-tab="team"],
+  .bp-layout:not([data-bp-active]):has(#bp-team:target,#bp-team :target) .bp-tabs [data-bp-tab="team"],
+  .bp-layout[data-bp-active="promo"] .bp-tabs [data-bp-tab="promo"],
+  .bp-layout:not([data-bp-active])[data-bp-default="promo"]:not(:has(.bp-sections :target)) .bp-tabs [data-bp-tab="promo"],
+  .bp-layout:not([data-bp-active]):has(#bp-promo:target,#bp-promo :target) .bp-tabs [data-bp-tab="promo"] {
     color: var(--primary-color);
     background: color-mix(in srgb,var(--primary-color) 12%,var(--bg-surface));
   }
@@ -157,3 +195,60 @@
   .bp .bp-cover-grid { grid-template-columns: minmax(0,1fr); }
   .bp .bp-cover-grid .book-cover-picker__frame { max-width: 100px; }
 }
+
+/* Book descriptions: one label, local count, bounded growing editor. */
+.book-description-meta {
+  display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between;
+  gap: 4px 12px; min-width: 0;
+}
+.book-description-count {
+  color: var(--text-muted); font-size: 13px; font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.book-description-count[data-at-limit="true"] { color: var(--tor-danger-ink); }
+#book-description[aria-describedby="book-description-count"] {
+  display: block; box-sizing: border-box; width: 100%; max-width: 100%;
+  min-width: 0; min-height: clamp(220px, 30vh, 300px);
+  max-height: clamp(280px, 65vh, 640px);
+  resize: vertical; overflow-y: auto; overflow-wrap: anywhere;
+}
+
+/* Access: a single surface, independent protected forms, no nested cards. */
+.bp #bp-access > .bp-access-form {
+  display: grid; grid-template-columns: minmax(0, 1fr);
+  gap: 10px; max-width: none; margin: 0; padding: 0;
+}
+.bp #bp-access > .bp-access-form + .bp-access-form {
+  margin-top: 20px; padding-top: 20px; border-top: 1px solid var(--border-color);
+}
+.bp #bp-access .bp-access-form > label,
+.bp #bp-access .bp-guest-fields label {
+  font-size: 14px; font-weight: 650;
+}
+.bp #bp-access .bp-access-form > p {
+  margin: 0; font-size: 13px; color: var(--text-muted);
+}
+.bp #bp-access .bp-access-form > button { justify-self: start; }
+.bp-guest-fields { min-width: 0; }
+.guest-preview-details { grid-column: 1 / -1; min-width: 0; }
+.guest-preview-details summary {
+  cursor: pointer; color: var(--primary-color); font-size: 13px; padding-block: 8px;
+}
+.guest-preview-details[open] > .author-editor__fields { padding-block-start: 8px; }
+.guest-preview-details p { margin: 4px 0 0; font-size: 12px; }
+
+/* Atomic access settings: groups remain flat within one form. */
+.bp #bp-access .bp-access-group {
+  display: grid; gap: 8px; min-width: 0;
+}
+.bp #bp-access .bp-access-group + .bp-access-group {
+  padding-top: 16px; border-top: 1px solid var(--border-color);
+}
+.bp #bp-access .bp-access-group > label { font-size: 14px; font-weight: 650; }
+.bp #bp-access .bp-access-group > p {
+  margin: 0; font-size: 13px; color: var(--text-muted);
+}
+.bp #bp-access .bp-age-confirm { display: flex; align-items: flex-start; gap: 8px; }
+.bp #bp-access .bp-age-confirm[hidden] { display: none; }
+.bp #bp-access [data-access-save]:disabled { opacity: .5; cursor: default; }
+.bp #bp-access .ui-form-actions { margin-top: 6px; flex-wrap: wrap; }

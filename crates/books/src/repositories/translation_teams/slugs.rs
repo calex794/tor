@@ -181,6 +181,7 @@ pub struct VisibleTeamAddress {
     pub description: String,
     pub published: bool,
     pub can_manage: bool,
+    pub is_owner: bool,
 }
 
 impl PgTranslationTeams {
@@ -206,7 +207,8 @@ impl PgTranslationTeams {
                         (viewer.id IS NOT NULL AND (t.owner_user_id=viewer.id OR EXISTS (
                             SELECT 1 FROM translation_team_members m
                             WHERE m.team_id=t.id AND m.user_id=viewer.id
-                        ))) AS can_manage
+                        ))) AS can_manage,
+                        COALESCE(t.owner_user_id=viewer.id,FALSE) AS is_owner
                  FROM translation_team_slugs requested
                  JOIN translation_teams t ON t.id=requested.team_id
                  JOIN translation_team_slugs current_slug
@@ -215,7 +217,7 @@ impl PgTranslationTeams {
                  LEFT JOIN users viewer ON viewer.id=$1 AND viewer.account_state='active'
                  WHERE requested.slug=$2
              )
-             SELECT team_id,canonical_slug,name,description,published,can_manage
+             SELECT team_id,canonical_slug,name,description,published,can_manage,is_owner
              FROM address WHERE published OR can_manage",
         )
         .bind(actor)

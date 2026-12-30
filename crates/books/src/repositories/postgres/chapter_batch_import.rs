@@ -8,7 +8,7 @@ use crate::services::{
     },
 };
 use sha2::{Digest, Sha256};
-use sqlx::{PgConnection, Row};
+use sqlx::{Postgres, Row, Transaction};
 use std::collections::HashSet;
 
 pub(crate) fn validate_batch(
@@ -43,7 +43,7 @@ pub(crate) fn validate_batch(
 /// Caller owns the transaction. This is the only code path that creates the batch
 /// tombstone and every chapter/version/publication pointer.
 async fn import_batch_in_transaction(
-    connection: &mut PgConnection,
+    connection: &mut Transaction<'_, Postgres>,
     actor: i64,
     book_id: i64,
     command_key: &str,
@@ -60,7 +60,7 @@ async fn import_batch_in_transaction(
     )
     .bind(book_id)
     .bind(actor)
-    .fetch_optional(&mut *connection)
+    .fetch_optional(&mut **connection)
     .await
     .map_err(|_| AuthorError::Unavailable)?;
     let visibility = visibility.ok_or(AuthorError::Missing)?;
@@ -72,7 +72,7 @@ async fn import_batch_in_transaction(
     )
     .bind(actor)
     .bind(command_key)
-    .fetch_optional(&mut *connection)
+    .fetch_optional(&mut **connection)
     .await
     .map_err(|_| AuthorError::Unavailable)?;
     if let Some(old) = old {
@@ -95,14 +95,16 @@ async fn import_batch_in_transaction(
     }
     match mode {
         ChapterImportMode::DraftBook if visibility == "draft" => (),
-        ChapterImportMode::PublishedAppend if visibility == "public" => {
+        ChapterImportMode::PublishedAppend | ChapterImportMode::ImmediateAppend
+            if visibility == "public" =>
+        {
             // Include tombstones and pending chapters: chapter_no is never
             // reusable merely because a chapter is hidden from the TOC.
             let last: i32 = sqlx::query_scalar(
                 "SELECT COALESCE(MAX(chapter_no),0) FROM chapters WHERE book_id=$1",
             )
             .bind(book_id)
-            .fetch_one(&mut *connection)
+            .fetch_one(&mut **connection)
             .await
             .map_err(|_| AuthorError::Unavailable)?;
             if !is_append_after(last, chapters) {
@@ -122,14 +124,16 @@ async fn import_batch_in_transaction(
     .bind(book_id)
     .bind(digest.as_slice())
     .bind(i32::try_from(chapters.len()).map_err(|_| AuthorError::Invalid)?)
-    .execute(&mut *connection)
+    .execute(&mut **connection)
     .await
     .map_err(|_| AuthorError::Unavailable)?;
 
     let chapter_visibility = match mode {
-        ChapterImportMode::DraftBook => "public",
+        ChapterImportMode::DraftBook | ChapterImportMode::ImmediateAppend => "public",
         ChapterImportMode::PublishedAppend => "draft",
     };
+    let mut released = Vec::new();
+    let mut versions = Vec::new();
     for chapter in chapters {
         let chapter_id: i64 = sqlx::query_scalar(
             "INSERT INTO chapters
@@ -140,7 +144,7 @@ async fn import_batch_in_transaction(
         .bind(chapter.number)
         .bind(&chapter.title)
         .bind(chapter_visibility)
-        .fetch_one(&mut *connection)
+        .fetch_one(&mut **connection)
         .await
         .map_err(|error| match error {
             sqlx::Error::Database(ref db) if db.code().as_deref() == Some("23505") => {
@@ -156,13 +160,13 @@ async fn import_batch_in_transaction(
         .bind(chapter_id)
         .bind(&chapter.body)
         .bind(body_sha.as_slice())
-        .fetch_one(&mut *connection)
+        .fetch_one(&mut **connection)
         .await
         .map_err(|_| AuthorError::Unavailable)?;
-        // A public append creates working drafts, not publication pointers
-        // or release events. A separate existing owner release is required.
+        // Only a separately confirmed immediate append creates public
+        // pointers and first-release events for the already public book.
         let pointer_sql = match mode {
-            ChapterImportMode::DraftBook => {
+            ChapterImportMode::DraftBook | ChapterImportMode::ImmediateAppend => {
                 "INSERT INTO chapter_publications(chapter_id,version_id) VALUES ($1,$2)"
             }
             ChapterImportMode::PublishedAppend => {
@@ -172,9 +176,19 @@ async fn import_batch_in_transaction(
         sqlx::query(pointer_sql)
             .bind(chapter_id)
             .bind(version_id)
-            .execute(&mut *connection)
+            .execute(&mut **connection)
             .await
             .map_err(|_| AuthorError::Unavailable)?;
+        if mode == ChapterImportMode::ImmediateAppend {
+            released.push(chapter_id);
+            versions.push(version_id);
+        }
+    }
+    if mode == ChapterImportMode::ImmediateAppend {
+        super::chapter_outbox::enqueue_import_first_releases(
+            connection, book_id, actor, &released, &versions,
+        )
+        .await?;
     }
     Ok(chapters.len())
 }
@@ -234,21 +248,50 @@ impl PgAuthoring {
         command_key: &str,
         chapters: &[ImportedChapter],
     ) -> Result<usize, AuthorError> {
-        validate_batch(actor, book_id, command_key, chapters)?;
-        let mut tx = self
-            .pool
-            .begin()
-            .await
-            .map_err(|_| AuthorError::Unavailable)?;
-        let saved = import_batch_in_transaction(
-            &mut tx,
+        self.append_public_chapter_batch_mode(
             actor,
             book_id,
             command_key,
             chapters,
             ChapterImportMode::PublishedAppend,
         )
-        .await?;
+        .await
+    }
+
+    pub async fn publish_imported_chapter_batch(
+        &self,
+        actor: i64,
+        book_id: i64,
+        command_key: &str,
+        chapters: &[ImportedChapter],
+    ) -> Result<usize, AuthorError> {
+        self.append_public_chapter_batch_mode(
+            actor,
+            book_id,
+            command_key,
+            chapters,
+            ChapterImportMode::ImmediateAppend,
+        )
+        .await
+    }
+
+    async fn append_public_chapter_batch_mode(
+        &self,
+        actor: i64,
+        book_id: i64,
+        command_key: &str,
+        chapters: &[ImportedChapter],
+        mode: ChapterImportMode,
+    ) -> Result<usize, AuthorError> {
+        validate_batch(actor, book_id, command_key, chapters)?;
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|_| AuthorError::Unavailable)?;
+        let saved =
+            import_batch_in_transaction(&mut tx, actor, book_id, command_key, chapters, mode)
+                .await?;
         tx.commit().await.map_err(|_| AuthorError::Unavailable)?;
         Ok(saved)
     }

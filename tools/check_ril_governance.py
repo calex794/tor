@@ -2291,6 +2291,7 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
             errors.append(f"{label}: missing support requester capability boundary")
     if entry["template"].startswith("/moderation/"):
         allowed_moderation = {
+            ("GET", "/moderation/books/{id}/cover/card.webp", "registration_preview"): "crates/web/src/auth/book_cover_preview.rs",
             ("GET", "/moderation/books", "home"): "crates/web/src/auth/moderation_books.rs",
             ("GET", "/moderation/books/control", "page"): "crates/web/src/auth/moderation_books.rs",
             ("POST", "/moderation/books/{id}/hold", "submit"): "crates/web/src/auth/moderation_books.rs",

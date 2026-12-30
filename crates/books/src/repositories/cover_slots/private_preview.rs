@@ -15,7 +15,10 @@ pub struct PrivateBookCover {
 
 // Fixed SQL fragments only. Pending replacements take precedence; rejected,
 // superseded and withdrawn jobs cannot displace the still-approved slot.
-const SELECT: &str = "SELECT b.id AS book_id, c.*
+macro_rules! cover_query {
+    ($scope:literal) => {
+        concat!(
+            "SELECT b.id AS book_id, c.*
     FROM books b
     JOIN LATERAL (
         SELECT j.id AS job_id, v.storage_key, v.content_sha256, v.size_bytes,
@@ -31,10 +34,15 @@ const SELECT: &str = "SELECT b.id AS book_id, c.*
         ORDER BY COALESCE(r.state='pending',false) DESC,j.id DESC LIMIT 1
     ) c ON true
     WHERE b.id=ANY($1::bigint[]) AND NOT b.is_deleted
-      AND b.lifecycle_status<>'pending_deletion'";
+      AND b.lifecycle_status<>'pending_deletion'",
+            $scope
+        )
+    };
+}
 
-const OWNER: &str = " AND b.owner_user_id=$3";
-const REGISTRATION: &str = " AND b.registration_requires_review
+const OWNER: &str = cover_query!(" AND b.owner_user_id=$3");
+const REGISTRATION: &str = cover_query!(
+    " AND b.registration_requires_review
     AND b.visibility_status='pending_moderation'
     AND b.registration_approval_decision_id IS NULL
     AND EXISTS (
@@ -43,7 +51,8 @@ const REGISTRATION: &str = " AND b.registration_requires_review
         JOIN account_roles role ON role.user_id=u.id AND role.is_active
            AND role.role IN ('moderator','administrator')
         WHERE s.token_hash=$3 AND s.revoked_at IS NULL AND s.expires_at>now()
-    )";
+    )"
+);
 
 fn decode(row: PgRow) -> Result<(i64, PrivateBookCover), sqlx::Error> {
     let bad = || sqlx::Error::Protocol("invalid private cover metadata".into());
@@ -55,9 +64,9 @@ fn decode(row: PgRow) -> Result<(i64, PrivateBookCover), sqlx::Error> {
         || key.len() > 512
         || key.contains("..")
         || key.contains("//")
-        || !key.bytes().all(|byte| {
-            byte.is_ascii_alphanumeric() || matches!(byte, b'/' | b'.' | b'-' | b'_')
-        })
+        || !key
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'/' | b'.' | b'-' | b'_'))
     {
         return Err(bad());
     }
@@ -80,8 +89,7 @@ impl PgCoverSlots {
         book: i64,
         kind: PublicCoverKind,
     ) -> Result<Option<PrivateBookCover>, sqlx::Error> {
-        let sql = format!("{SELECT}{OWNER}");
-        sqlx::query(&sql)
+        sqlx::query(OWNER)
             .bind(vec![book])
             .bind(kind.as_str())
             .bind(actor)
@@ -98,15 +106,16 @@ impl PgCoverSlots {
         ids: &[u64],
     ) -> Result<HashSet<u64>, sqlx::Error> {
         if ids.len() > 100 {
-            return Err(sqlx::Error::Protocol("cover projection batch too large".into()));
+            return Err(sqlx::Error::Protocol(
+                "cover projection batch too large".into(),
+            ));
         }
         let ids = ids
             .iter()
             .map(|id| i64::try_from(*id))
             .collect::<Result<Vec<_>, _>>()
             .map_err(|_| sqlx::Error::Protocol("invalid book id".into()))?;
-        let sql = format!("{SELECT}{OWNER}");
-        let rows = sqlx::query(&sql)
+        let rows = sqlx::query(OWNER)
             .bind(ids)
             .bind("card")
             .bind(actor)
@@ -126,8 +135,7 @@ impl PgCoverSlots {
         session: &[u8; 32],
         book: i64,
     ) -> Result<Option<PrivateBookCover>, sqlx::Error> {
-        let sql = format!("{SELECT}{REGISTRATION}");
-        sqlx::query(&sql)
+        sqlx::query(REGISTRATION)
             .bind(vec![book])
             .bind("card")
             .bind(session.as_slice())
@@ -143,10 +151,11 @@ impl PgCoverSlots {
         ids: &[i64],
     ) -> Result<HashMap<i64, bool>, sqlx::Error> {
         if ids.len() > 40 {
-            return Err(sqlx::Error::Protocol("registration projection batch too large".into()));
+            return Err(sqlx::Error::Protocol(
+                "registration projection batch too large".into(),
+            ));
         }
-        let sql = format!("{SELECT}{REGISTRATION}");
-        let rows = sqlx::query(&sql)
+        let rows = sqlx::query(REGISTRATION)
             .bind(ids)
             .bind("card")
             .bind(session.as_slice())

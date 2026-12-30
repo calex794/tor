@@ -2,11 +2,22 @@
 //! Book, member and description are checked in one transaction for writes.
 use super::PgAuthoring;
 use crate::services::authoring::{normalize_book_description, AuthorError};
+use sha2::{Digest, Sha256};
 use sqlx::Row;
 
 pub struct ManagedBookDescription {
     pub title: String,
     pub description: String,
+}
+
+impl ManagedBookDescription {
+    pub fn fingerprint(&self) -> String {
+        description_fingerprint(&self.description)
+    }
+}
+
+pub(super) fn description_fingerprint(value: &str) -> String {
+    format!("{:x}", Sha256::digest(value.as_bytes()))
 }
 
 impl PgAuthoring {

@@ -662,5 +662,56 @@ async fn s023_queue_http_worker_status_and_cancel_are_owner_scoped() {
         [(1, true), (2, true), (3, false)]
     );
     assert!(store.0.lock().await.is_empty());
+
+    let source = "Глава 4: Немедленно\nДоступная глава";
+    let chapters = parse_text("now.txt", source).unwrap();
+    let immediate = json!({
+        "filename": "now.txt",
+        "text": source,
+        "csrf_token": csrf,
+        "command_key": generate_session_token(),
+        "publish_now": true,
+        "fingerprint": fingerprint_hex(&fingerprint_for_mode(ChapterImportMode::ImmediateAppend, book_id, &chapters)),
+    });
+    let mut changed = immediate.clone();
+    changed["publish_now"] = json!(false);
+    assert_eq!(
+        call(&app, &queue_path, "POST", &owner_cookie, Some(changed))
+            .await
+            .0,
+        StatusCode::CONFLICT
+    );
+    assert!(store.0.lock().await.is_empty());
+    assert_eq!(
+        call(
+            &app,
+            &queue_path,
+            "POST",
+            &owner_cookie,
+            Some(immediate.clone())
+        )
+        .await
+        .0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        worker.run_one().await.unwrap(),
+        ChapterImportWorkerResult::Completed
+    );
+    let (status, replay) = call(&app, &queue_path, "POST", &owner_cookie, Some(immediate)).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        serde_json::from_str::<Value>(&replay).unwrap()["status"],
+        "succeeded"
+    );
+    let chapters = authoring.list_owned_chapters(owner, book_id).await.unwrap();
+    assert_eq!(
+        chapters
+            .iter()
+            .map(|chapter| (chapter.number, chapter.published))
+            .collect::<Vec<_>>(),
+        [(1, true), (2, true), (3, false), (4, true)]
+    );
+    assert!(store.0.lock().await.is_empty());
     pool.close().await;
 }

@@ -222,6 +222,23 @@ async fn save(
     }
 }
 
+pub(super) async fn queue_form(
+    state: &AuthState,
+    actor: i64,
+    id: i64,
+    csrf: &str,
+    owner: bool,
+) -> Result<String, StatusCode> {
+    if !owner {
+        return Ok(String::new());
+    }
+    match state.authoring.owned_queue_head(actor, id).await {
+        Ok(Some(first)) => Ok(release_form(id, csrf, &first, state.paid_author_available)),
+        Ok(None) => Ok(String::new()),
+        Err(_) => Err(StatusCode::SERVICE_UNAVAILABLE),
+    }
+}
+
 pub(super) fn release_form(id: i64, csrf: &str, first: &QueueHead, allow_paid: bool) -> String {
     let title = pages::escape_html(&first.title);
     let access = if first.paid {
