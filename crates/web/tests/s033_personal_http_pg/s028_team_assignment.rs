@@ -255,6 +255,55 @@ async fn s028_team_assignment_cas_concurrency_and_credit_reset() {
             || (right == Ok(()) && left == Err(TeamError::Conflict)),
         "only one concurrent attach may commit: {left:?}, {right:?}"
     );
+    // TEAM-05: selection must show the caller's own books only and mark an
+    // existing other-Team association rather than silently moving it.
+    use tor_books::services::translation_teams::{TeamAssignmentService, TeamBookEdit};
+    let service = TeamAssignmentService::new(books.clone());
+    let session = digest(&owner);
+    let picker = service.owned_picker(owner_id, &session, a, "", None, 1)
+        .await.unwrap();
+    assert_eq!(picker.len(), 1);
+    assert_eq!(picker[0].id, raced);
+    assert!(picker[0].current_team_id.is_some());
+    let next = service.owned_picker(owner_id, &session, a, "", Some(raced), 1)
+        .await.unwrap();
+    assert_eq!(next[0].id, book);
+    assert_eq!(next[0].current_team_id, None);
+    let searched = service.owned_picker(owner_id, &session, a, &book.to_string(), None, 24)
+        .await.unwrap();
+    assert_eq!(searched.len(), 1);
+    assert_eq!(searched[0].id, book);
+    assert_eq!(
+        service.owned_picker(other_id, &digest(&other), a, "", None, 24).await,
+        Err(TeamError::Missing)
+    );
+    let options = service.owned_team_options(owner_id, &session, book).await.unwrap();
+    assert_eq!(options.current_team_id, None);
+    assert!(options.teams.iter().any(|team| team.id == a && team.eligible));
+    assert!(options.teams.iter().any(|team| team.id == b && team.eligible));
+    assert!(!options.teams.iter().any(|team| team.id == c));
+    assert_eq!(
+        service.owned_team_options(other_id, &digest(&other), book).await,
+        Err(TeamError::Missing)
+    );
+    let add = TeamBookEdit { book_id: book, was_selected: false, selected: true };
+    let stale = TeamBookEdit { book_id: raced, was_selected: false, selected: true };
+    // First row would succeed, second is stale. The entire batch rolls back.
+    assert_eq!(
+        service.save_owned_picker(owner_id, &session, a, &[stale, add]).await,
+        Err(TeamError::Conflict)
+    );
+    assert_eq!(service.owned_team_options(owner_id, &session, book).await.unwrap().current_team_id, None);
+    service.save_owned_picker(owner_id, &session, a, &[add]).await.unwrap();
+    assert_eq!(service.owned_team_options(owner_id, &session, book).await.unwrap().current_team_id, Some(a));
+    let remove = TeamBookEdit { book_id: book, was_selected: true, selected: false };
+    service.save_owned_picker(owner_id, &session, a, &[remove]).await.unwrap();
+    assert_eq!(service.owned_team_options(owner_id, &session, book).await.unwrap().current_team_id, None);
+    assert_eq!(
+        service.save_owned_picker(owner_id, &session, a, &[add, add]).await,
+        Err(TeamError::Invalid)
+    );
+
     let active_count = book_creation_fixture::sql(
         &url,
         &format!("SELECT count(*) FROM translation_team_books WHERE book_id={raced} AND is_active"),
