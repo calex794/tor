@@ -185,12 +185,8 @@ pub(crate) fn private_reader_with_transport(
     let s3 = cfg!(feature = "s3-free") && chapter.body_markdown.is_empty();
     let s3_attributes = if s3 {
         let pack_reader = std::env::var("TOR_FREE_PACK_READER_ENABLED").as_deref() == Ok("1");
-        let source = if pack_reader {
-            "free-source"
-        } else {
-            "free-grant?format=source"
-        };
-        sections=format!("<p role=\"status\">Загружаем текст главы…</p><noscript><a href=\"/api/v1/chapters/{chapter_id}/{source}\">Открыть текст без JavaScript</a></noscript><script defer src=\"/assets/free-s3-reader.js\"></script>");
+        sections = reader_shell::current_source_hint(Some(chapter_id), pack_reader);
+        sections.push_str(r#"<script defer src="/assets/free-s3-reader.js"></script>"#);
         let pack_attr = if pack_reader {
             " data-free-pack-reader=\"1\""
         } else {
