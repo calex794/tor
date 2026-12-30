@@ -87,3 +87,45 @@ module.exports = async function checkNativeAccount(page, base, password, nonce, 
   await submit(page, '/register', { email, password, confirm_password: password }, 303);
   assert.equal(await me(), 200);
 };
+
+// Runs in the separate cover/account job with its isolated sendmail mailbox.
+module.exports.checkRecovery = async function checkRecovery(browser, base, email, resetCode, proof) {
+  assert.equal(base, 'http://127.0.0.1:3098');
+  assert.ok(process.env.TOR_RESET_TEST_MAIL_DIR && email.endsWith('@example.invalid'));
+  const { randomBytes } = require('node:crypto');
+  const password = randomBytes(24).toString('hex');
+  const next = randomBytes(24).toString('hex');
+  const page = await browser.newPage({ javaScriptEnabled: false });
+  const secrets = [password, next];
+  let leaked = false;
+  page.on('request', request => {
+    const referer = request.headers().referer || '';
+    if (secrets.some(value => request.url().includes(value) || referer.includes(value))) leaked = true;
+  });
+  try {
+    await page.goto(base + '/register');
+    await submit(page, '/register', { email, password, confirm_password: password }, 303);
+    const token = proof.seed(email);
+    secrets.push(token);
+    await page.goto(base + '/confirm-email');
+    assert.equal(await page.locator('[name=mode]').inputValue(), 'manual');
+    await submit(page, '/confirm-email', { token }, 200);
+    assert.equal(proof.ownership(email), 'verified');
+    await page.goto(base + '/forgot-password');
+    await submit(page, '/forgot-password', { email }, 200);
+    const code = await resetCode(email);
+    secrets.push(code);
+    const fields = { token: code, new_password: next, confirm_password: next };
+    await page.goto(base + '/reset-password');
+    await submit(page, '/reset-password', fields, 303);
+    assert.equal((await page.request.get(base + '/api/v1/me')).status(), 401);
+    await page.goto(base + '/reset-password');
+    await submit(page, '/reset-password', fields, 422);
+    await page.goto(base + '/login');
+    await submit(page, '/login', { email, password: next }, 303);
+    assert.equal((await page.request.get(base + '/api/v1/me')).status(), 200);
+    assert.ok(!leaked, 'a password or proof appeared in a URL or Referer');
+  } finally {
+    await page.close();
+  }
+};
