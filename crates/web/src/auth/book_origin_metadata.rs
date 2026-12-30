@@ -254,9 +254,8 @@ struct Properties {
 pub(super) fn properties_header(id: i64, title: &str) -> String {
     format!(
         r#"<header class="ui-page-header ui-page-header--stackable book-settings-header"><div class="ui-page-header__content">
-        <h1 class="ui-page-header__title">Свойства книги</h1>
-        <p class="ui-page-header__text">{} · №{id}</p></div>
-        <div class="ui-page-header__actions"><a class="ui-button ui-button--ghost" href="/me/books/{id}">К книге</a></div></header>"#,
+        <h1 class="ui-page-header__title"><a class="bp-book-title" href="/me/books/{id}">{}</a></h1>
+        </div></header>"#,
         pages::escape_html(title)
     )
 }

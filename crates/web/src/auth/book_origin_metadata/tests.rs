@@ -45,6 +45,16 @@ fn s020_member_index_has_safe_links_and_escaped_title() {
     )
     .0;
     assert!(html.contains("Свойства книги"));
+    assert!(
+        html.contains(
+            r#"<a class="bp-book-title" href="/me/books/42">&lt;script&gt;unsafe&lt;/script&gt;</a>"#
+        )
+    );
+    let header = properties_header(42, "Книга & название");
+    assert!(header.contains(r#"href="/me/books/42">Книга &amp; название</a>"#));
+    assert!(!header.contains("Свойства книги"));
+    assert!(!header.contains("К книге"));
+    assert!(!header.contains("№42"));
     assert!(!html.contains("/me/books/42/settings/ownership"));
     assert!(!html.contains("/me/books/42/settings/delete"));
     assert!(!html.contains("/me/books/42/settings/covers"));

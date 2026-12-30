@@ -654,6 +654,24 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       assert(await bookPanels.locator(':scope > section:visible').count() === 2 &&
         await bookPanels.locator('#bp-main').isVisible() && await bookPanels.locator('#bp-cover').isVisible(),
         'main and cover must share the default tab');
+      const checkBookTitle = async label => {
+        const heading = page.locator('.book-settings-header h1');
+        const link = heading.locator('a.bp-book-title');
+        assert(await heading.count() === 1 && await link.isVisible(), label + ': linked book heading missing');
+        assert(await link.innerText() === 'Новая книга ' + viewport &&
+          await link.getAttribute('href') === '/me/books/' + bookId,
+          label + ': wrong book title or chapter workspace destination');
+        const centered = await heading.evaluate(node => {
+          const content = node.closest('.account-main').getBoundingClientRect();
+          const title = node.getBoundingClientRect();
+          return getComputedStyle(node).textAlign === 'center' &&
+            Math.abs(title.x + title.width / 2 - content.x - content.width / 2) <= 1;
+        });
+        assert(centered, label + ': book title is not centered in its workspace');
+        assert(await page.locator('.book-settings-header .ui-page-header__actions').count() === 0,
+          label + ': redundant return button');
+      };
+      await checkBookTitle('properties');
       const tabGeometry = () => page.evaluate(() => {
         const rect = selector => {
           const box = document.querySelector(selector).getBoundingClientRect();
@@ -703,6 +721,7 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       const beforePromo = await tabGeometry();
       await propertyTabs.locator('[data-bp-tab="promo"]').click();
       await page.waitForURL(bookSettings + '/related');
+      await checkBookTitle('Promo');
       if (width >= 1024) await stableGeometry(beforePromo, 'open Promo');
       await propertyTabs.locator('[data-bp-tab="access"]').click();
       await page.waitForURL(bookSettings + '?tab=access');
@@ -828,7 +847,7 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       await page.locator('.bp-tabs [data-bp-tab="promo"]').click();
       await page.waitForURL(bookSettings + '/related');
       assert(await linked().count() === 1, 'returning to Promo lost the saved link');
-      await page.locator('.book-settings-header .ui-page-header__actions').getByRole('link', {name:'К книге',exact:true}).click();
+      await page.locator('.book-settings-header a.bp-book-title').click();
       await page.waitForURL(base + '/me/books/' + bookId);
       const projectSettings = base + '/me/books/' + bookId + '/settings/project-status';
       await page.goto(projectSettings);
@@ -912,7 +931,7 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       assert(await page.locator('#bp-main').isVisible(), viewport + ': main properties pane hidden');
       assert(await page.getByLabel('Описание', { exact: true }).inputValue() === description,
         viewport + ': unified description did not survive save and reload');
-      await page.getByRole('link', { name: 'К книге', exact: true }).click();
+      await page.locator('.book-settings-header a.bp-book-title').click();
       await page.waitForURL(base + '/me/books/' + bookId);
       await page.getByRole('link', { name: 'Редактировать описание', exact: true }).click();
       await page.waitForURL(base + '/me/books/' + bookId + '/description');

@@ -343,6 +343,11 @@ mod tests {
         };
         let html = render(17, &example, "secret", &[], "", Some(&shelves)).0;
         assert!(html.contains("data-bp-default=\"promo\""));
+        assert!(
+            html.contains(
+                r#"<a class="bp-book-title" href="/me/books/17">&lt;script&gt;unsafe&lt;/script&gt;</a>"#
+            )
+        );
         assert_eq!(html.matches("data-bp-tab=").count(), 6);
         assert!(html.contains("Другие книги переводчика"));
         assert!(html.contains("Книги команды"));

@@ -5,6 +5,20 @@
 }
 .bp .ui-page-header { align-items: flex-start; gap: 12px; flex-wrap: wrap; }
 .bp .ui-page-header small { color: var(--text-muted); }
+/* Same book-workspace destination as the chapter editor; keep the shared header
+   full-width and centered in every property pane, including Promo. */
+.bp .book-settings-header > .ui-page-header__content {
+  width: 100%; text-align: center;
+}
+.bp .book-settings-header .ui-page-header__title {
+  overflow-wrap: anywhere;
+}
+.bp .book-settings-header .bp-book-title {
+  color: inherit; text-decoration: none; overflow-wrap: anywhere;
+}
+.bp .book-settings-header .bp-book-title:is(:hover,:focus-visible) {
+  color: var(--primary-color); text-decoration: underline;
+}
 .bp-links { display: flex; flex-wrap: wrap; gap: 6px; }
 .bp-links a, .bp-sections > section > a {
   display: inline-flex;

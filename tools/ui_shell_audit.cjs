@@ -119,7 +119,8 @@ async function measureTarget(page, target, write) {
         const tabs=content.querySelectorAll('.bp-tabs a[data-bp-tab]');
         const current=content.querySelectorAll('.bp-tabs a[aria-current="page"]');
         const panes=['main','origin','access','release','team'];
-        return back.length===1&&Boolean(rect(back[0]))&&back[0].getAttribute('href')===book&&
+        const bookTitle=content.querySelectorAll(':scope > .book-settings-header h1 > a.bp-book-title');
+        return bookTitle.length===1&&Boolean(rect(bookTitle[0]))&&bookTitle[0].getAttribute('href')===book&&
           tabs.length===6&&current.length===1&&current[0].dataset.bpTab==='promo'&&
           current[0].getAttribute('href')===location.pathname&&Boolean(rect(current[0]))&&
           panes.every(pane=>{

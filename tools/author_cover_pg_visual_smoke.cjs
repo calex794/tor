@@ -74,8 +74,12 @@ async function shot(page, viewport, scheme, state) {
     viewport + '/' + scheme + ': file control must be visually hidden ' + JSON.stringify(metrics));
   assert(await page.locator('.book-cover-picker').count() === 1,
     'TOR may show only its one functional slot, never three fake cover slots');
-  assert(await page.getByRole('heading', { name: 'Свойства книги', exact: true }).isVisible(),
-    'BOOK-PROPERTIES-V1 heading missing');
+  const bookHeading = page.locator('.book-settings-header h1 > a.bp-book-title');
+  assert(await bookHeading.count() === 1 && await bookHeading.isVisible() &&
+    (await bookHeading.innerText()).trim().length > 0,
+    'BOOK-PROPERTIES linked book heading missing');
+  assert(await bookHeading.getAttribute('href') === new URL(page.url()).pathname.replace(/\/settings(?:\/covers)?$/, ''),
+    'book heading must link to the current chapter workspace');
   await require('./enot_stackable_header.cjs').assertStackableHeader(
     page,'.bp-layout',viewport+'/cover/'+scheme+'/'+state);
   const {assertFormControl,assertFormPanel}=require('./enot_form_roles.cjs');
