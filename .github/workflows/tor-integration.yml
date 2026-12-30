@@ -581,7 +581,7 @@ jobs:
     needs: [select, preflight]
     if: ${{ !cancelled() && needs.preflight.result == 'success' && needs.preflight.outputs.mode == 'full' && (needs.select.result != 'success' || fromJSON(needs.select.outputs.suites || '{"rec_browser":true}').rec_browser) }}
     runs-on: ubuntu-26.04
-    timeout-minutes: 35
+    timeout-minutes: ${{ ((github.event_name == 'workflow_dispatch' && inputs.collect_coverage) || (github.event_name == 'pull_request' && contains(format('-{0}-', github.head_ref), '-test-coverage-'))) && 75 || 35 }}
     # Each matrix child runs on a separate runner with its own PostgreSQL service.
     strategy:
       fail-fast: false
@@ -616,7 +616,23 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: '1.100.1'
+      - name: Opt in to coverage before any Rust build
+        if: ${{ ((github.event_name == 'workflow_dispatch' && inputs.collect_coverage) || (github.event_name == 'pull_request' && contains(format('-{0}-', github.head_ref), '-test-coverage-'))) }}
+        env:
+          PREVIOUS_SHA: ${{ inputs.s061_previous_sha }}
+        run: |
+          set -euo pipefail
+          test -z "$PREVIOUS_SHA"
+          test ! -e target
+          rustup component add llvm-tools-preview --toolchain 1.100.1
+          mkdir -p "$RUNNER_TEMP/runtime-coverage/raw"
+          echo 'RUSTFLAGS=-C instrument-coverage' >> "$GITHUB_ENV"
+          echo 'CARGO_INCREMENTAL=0' >> "$GITHUB_ENV"
+          echo 'CARGO_PROFILE_DEV_DEBUG=0' >> "$GITHUB_ENV"
+          echo 'CARGO_PROFILE_TEST_DEBUG=0' >> "$GITHUB_ENV"
+          echo "LLVM_PROFILE_FILE=$RUNNER_TEMP/runtime-coverage/raw/%m-%p.profraw" >> "$GITHUB_ENV"
       - uses: Swatinem/rust-cache@v2
+        if: ${{ !((github.event_name == 'workflow_dispatch' && inputs.collect_coverage) || (github.event_name == 'pull_request' && contains(format('-{0}-', github.head_ref), '-test-coverage-'))) }}
         with:
           shared-key: postgres-runtime-no-debug-v1-ubuntu26-pg18
       - uses: actions/setup-node@v4
@@ -629,6 +645,21 @@ jobs:
       - name: Confirm committed source was tested
         if: always()
         run: git diff --exit-code
+      - name: Collect coverage after successful runtime acceptance
+        if: ${{ success() && ((github.event_name == 'workflow_dispatch' && inputs.collect_coverage) || (github.event_name == 'pull_request' && contains(format('-{0}-', github.head_ref), '-test-coverage-'))) }}
+        run: |
+          python3 tools/global_coverage_pg.py \
+            --profile "postgres:rec-${{ matrix.lane }}" \
+            --work "$RUNNER_TEMP/runtime-coverage" \
+            --output "$RUNNER_TEMP/runtime-coverage-evidence/postgres-rec-${{ matrix.lane }}.json"
+      - name: Retain successful runtime coverage evidence
+        if: ${{ success() && ((github.event_name == 'workflow_dispatch' && inputs.collect_coverage) || (github.event_name == 'pull_request' && contains(format('-{0}-', github.head_ref), '-test-coverage-'))) }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: tor-global-runtime-postgres-rec-${{ matrix.lane }}-${{ github.sha }}
+          path: ${{ runner.temp }}/runtime-coverage-evidence/
+          if-no-files-found: error
+          retention-days: 14
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -659,7 +690,7 @@ jobs:
     needs: [select, preflight]
     if: ${{ !cancelled() && needs.preflight.result == 'success' && needs.preflight.outputs.mode == 'full' && (needs.select.result != 'success' || fromJSON(needs.select.outputs.suites || '{"reading_analytics":true}').reading_analytics) }}
     runs-on: ubuntu-26.04
-    timeout-minutes: 35
+    timeout-minutes: ${{ ((github.event_name == 'workflow_dispatch' && inputs.collect_coverage) || (github.event_name == 'pull_request' && contains(format('-{0}-', github.head_ref), '-test-coverage-'))) && 75 || 35 }}
     env:
       PGHOST: 127.0.0.1
       PGPORT: 5432
@@ -688,7 +719,23 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: '1.100.1'
+      - name: Opt in to coverage before any Rust build
+        if: ${{ ((github.event_name == 'workflow_dispatch' && inputs.collect_coverage) || (github.event_name == 'pull_request' && contains(format('-{0}-', github.head_ref), '-test-coverage-'))) }}
+        env:
+          PREVIOUS_SHA: ${{ inputs.s061_previous_sha }}
+        run: |
+          set -euo pipefail
+          test -z "$PREVIOUS_SHA"
+          test ! -e target
+          rustup component add llvm-tools-preview --toolchain 1.100.1
+          mkdir -p "$RUNNER_TEMP/runtime-coverage/raw"
+          echo 'RUSTFLAGS=-C instrument-coverage' >> "$GITHUB_ENV"
+          echo 'CARGO_INCREMENTAL=0' >> "$GITHUB_ENV"
+          echo 'CARGO_PROFILE_DEV_DEBUG=0' >> "$GITHUB_ENV"
+          echo 'CARGO_PROFILE_TEST_DEBUG=0' >> "$GITHUB_ENV"
+          echo "LLVM_PROFILE_FILE=$RUNNER_TEMP/runtime-coverage/raw/%m-%p.profraw" >> "$GITHUB_ENV"
       - uses: Swatinem/rust-cache@v2
+        if: ${{ !((github.event_name == 'workflow_dispatch' && inputs.collect_coverage) || (github.event_name == 'pull_request' && contains(format('-{0}-', github.head_ref), '-test-coverage-'))) }}
         with:
           shared-key: postgres-runtime-no-debug-v1-ubuntu26-pg18
       - name: Run shared PostgreSQL reading analytics acceptance
@@ -696,6 +743,21 @@ jobs:
       - name: Confirm committed source was tested
         if: always()
         run: git diff --exit-code
+      - name: Collect coverage after successful runtime acceptance
+        if: ${{ success() && ((github.event_name == 'workflow_dispatch' && inputs.collect_coverage) || (github.event_name == 'pull_request' && contains(format('-{0}-', github.head_ref), '-test-coverage-'))) }}
+        run: |
+          python3 tools/global_coverage_pg.py \
+            --profile "postgres:analytics" \
+            --work "$RUNNER_TEMP/runtime-coverage" \
+            --output "$RUNNER_TEMP/runtime-coverage-evidence/postgres-analytics.json"
+      - name: Retain successful runtime coverage evidence
+        if: ${{ success() && ((github.event_name == 'workflow_dispatch' && inputs.collect_coverage) || (github.event_name == 'pull_request' && contains(format('-{0}-', github.head_ref), '-test-coverage-'))) }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: tor-global-runtime-postgres-analytics-${{ github.sha }}
+          path: ${{ runner.temp }}/runtime-coverage-evidence/
+          if-no-files-found: error
+          retention-days: 14
       - name: Stop disposable native PostgreSQL
         if: always()
         run: bash tools/ci_native_pg18.sh stop
@@ -730,8 +792,27 @@ jobs:
           persist-credentials: false
       - name: Start clean preinstalled PostgreSQL 18
         run: bash tools/ci_native_pg18.sh start
+      - name: Enable migration application evidence
+        if: ${{ ((github.event_name == 'workflow_dispatch' && inputs.collect_coverage) || (github.event_name == 'pull_request' && contains(format('-{0}-', github.head_ref), '-test-coverage-'))) }}
+        run: |
+          set -euo pipefail
+          mkdir -m 700 "$RUNNER_TEMP/global-sql-infra"
+          echo "TOR_SQL_COVERAGE_DIR=$RUNNER_TEMP/global-sql-infra" >> "$GITHUB_ENV"
       - name: Verify donor SQL blobs plus TOR cover schema, fresh and upgrade migrations
         run: bash tests/postgres/verify-migrations.sh
+      - name: Report SQL application and infrastructure syntax evidence
+        if: ${{ success() && ((github.event_name == 'workflow_dispatch' && inputs.collect_coverage) || (github.event_name == 'pull_request' && contains(format('-{0}-', github.head_ref), '-test-coverage-'))) }}
+        run: |
+          python3 tools/global_coverage_sql_infra.py \
+            --ledger-dir "$RUNNER_TEMP/global-sql-infra"
+      - name: Retain SQL and infrastructure evidence
+        if: ${{ success() && ((github.event_name == 'workflow_dispatch' && inputs.collect_coverage) || (github.event_name == 'pull_request' && contains(format('-{0}-', github.head_ref), '-test-coverage-'))) }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: tor-global-sql-infra-${{ github.sha }}
+          path: ${{ runner.temp }}/global-sql-infra/
+          if-no-files-found: error
+          retention-days: 14
       - name: Stop disposable native PostgreSQL
         if: always()
         run: bash tools/ci_native_pg18.sh stop
@@ -827,6 +908,12 @@ jobs:
           fi
           chromium_probe
           echo "CI_BROWSER_CHROMIUM_SETUP_SECONDS seconds=$((SECONDS-ci_chromium_setup_started))"
+      - name: Enable Chromium asset coverage
+        if: ${{ ((github.event_name == 'workflow_dispatch' && inputs.collect_coverage) || (github.event_name == 'pull_request' && contains(format('-{0}-', github.head_ref), '-test-coverage-'))) }}
+        run: |
+          node --test tools/global_browser_coverage.test.cjs
+          mkdir -p "$RUNNER_TEMP/browser-coverage/raw"
+          echo "TOR_BROWSER_COVERAGE_DIR=$RUNNER_TEMP/browser-coverage/raw" >> "$GITHUB_ENV"
       - name: Browse chapter, TOC, mobile layout and locked URLs
         env:
           CLIENT_PERF_PROFILE: ${{ inputs.client_perf_profile || 'ci' }}
@@ -906,6 +993,18 @@ jobs:
           fi
           node --test tools/client_perf_acceptance.test.cjs
           node tools/client_perf_acceptance.cjs
+      - name: Report executed JavaScript asset ranges
+        if: ${{ success() && ((github.event_name == 'workflow_dispatch' && inputs.collect_coverage) || (github.event_name == 'pull_request' && contains(format('-{0}-', github.head_ref), '-test-coverage-'))) }}
+        run: |
+          node tools/global_browser_coverage.cjs report "$RUNNER_TEMP/browser-coverage/raw" "$RUNNER_TEMP/browser-coverage/report.json"
+      - name: Retain successful Chromium coverage report
+        if: ${{ success() && ((github.event_name == 'workflow_dispatch' && inputs.collect_coverage) || (github.event_name == 'pull_request' && contains(format('-{0}-', github.head_ref), '-test-coverage-'))) }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: tor-global-browser-reader-browser-${{ github.sha }}
+          path: ${{ runner.temp }}/browser-coverage/report.json
+          if-no-files-found: error
+          retention-days: 14
       - name: S059 real SQL delay, operator diagnostics and writer recovery
         run: python3 tools/operator_trace_pg_smoke.py
       - name: Preserve S059 measured acceptance
@@ -975,6 +1074,12 @@ jobs:
           # Ubuntu 24.04 already has the runtime libraries. Optional fonts can
           # disappear from apt mirrors and are not a browser acceptance test.
           bash tools/ci_prepare_chromium.sh install-and-probe
+      - name: Enable Chromium asset coverage
+        if: ${{ ((github.event_name == 'workflow_dispatch' && inputs.collect_coverage) || (github.event_name == 'pull_request' && contains(format('-{0}-', github.head_ref), '-test-coverage-'))) }}
+        run: |
+          node --test tools/global_browser_coverage.test.cjs
+          mkdir -p "$RUNNER_TEMP/browser-coverage/raw"
+          echo "TOR_BROWSER_COVERAGE_DIR=$RUNNER_TEMP/browser-coverage/raw" >> "$GITHUB_ENV"
       - name: Browser layout checks and screenshots
         run: |
           set -euo pipefail
@@ -999,6 +1104,18 @@ jobs:
           TOR_SCREENSHOT_DIR="$RUNNER_TEMP/tor-shots" node tools/visual-smoke.cjs
           TOR_SCREENSHOT_DIR="$RUNNER_TEMP/tor-shots" node tools/operator_trace_visual_smoke.cjs
           TOR_SCREENSHOT_DIR="$RUNNER_TEMP/tor-shots" node tools/newboo_cover_visual_smoke.cjs
+      - name: Report executed JavaScript asset ranges
+        if: ${{ success() && ((github.event_name == 'workflow_dispatch' && inputs.collect_coverage) || (github.event_name == 'pull_request' && contains(format('-{0}-', github.head_ref), '-test-coverage-'))) }}
+        run: |
+          node tools/global_browser_coverage.cjs report "$RUNNER_TEMP/browser-coverage/raw" "$RUNNER_TEMP/browser-coverage/report.json"
+      - name: Retain successful Chromium coverage report
+        if: ${{ success() && ((github.event_name == 'workflow_dispatch' && inputs.collect_coverage) || (github.event_name == 'pull_request' && contains(format('-{0}-', github.head_ref), '-test-coverage-'))) }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: tor-global-browser-visual-${{ github.sha }}
+          path: ${{ runner.temp }}/browser-coverage/report.json
+          if-no-files-found: error
+          retention-days: 14
       - name: Upload browser proof
         if: always() && env.TOR_VISUAL_REVIEW == '1'
         uses: actions/upload-artifact@v4

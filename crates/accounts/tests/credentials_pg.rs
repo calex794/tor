@@ -846,3 +846,6 @@ async fn auth_03_login_alias_is_rechecked_under_account_lock() {
 
 #[path = "credentials_pg/login_budget.rs"]
 mod login_budget;
+
+#[path = "credentials_pg/session_reset_sequences.rs"]
+mod session_reset_sequences;

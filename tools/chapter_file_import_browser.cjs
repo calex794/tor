@@ -1,6 +1,7 @@
 const { manualVisualReviewEnabled } = require('./manual_visual_review.cjs');
 // H-09/S023: actual desktop+mobile owner file -> preview -> PG draft import.
 const { chromium } = require('playwright');
+const browserCoverage = require('./global_browser_coverage.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const { approvePendingBookForIsolatedCi } = require('./site_moderation_ci.cjs');
@@ -191,6 +192,7 @@ function makeDocxXml(xml) {
       const context = await browser.newContext({ viewport: { width, height } });
       try {
         const page = await context.newPage();
+        await browserCoverage.start(page);
         await page.goto(base + '/register');
         await page.getByLabel('Электронная почта')
           .fill('h09.import.' + name + '@example.test');
@@ -373,10 +375,12 @@ function makeDocxXml(xml) {
         const guest = await browser.newContext({ viewport: { width, height } });
         try {
           const guestPage = await guest.newPage();
+          await browserCoverage.start(guestPage);
           const hidden = await guestPage.goto(base + '/books/' + id);
           assert(hidden && hidden.status() === 404,
             name + ': guest can read imported unpublished chapters');
         } finally {
+          await browserCoverage.stopContext(guest);
           await guest.close();
         }
 
@@ -476,6 +480,7 @@ function makeDocxXml(xml) {
         const publicReader = await browser.newContext({ viewport: { width, height } });
         try {
           const publicPage = await publicReader.newPage();
+          await browserCoverage.start(publicPage);
           const published = await publicPage.goto(base + '/books/' + id);
           assert(published && published.status() === 200,
             name + ': imported book not publicly readable after approval');
@@ -509,14 +514,17 @@ function makeDocxXml(xml) {
             fullPage: true,
           });
         } finally {
+          await browserCoverage.stopContext(publicReader);
           await publicReader.close();
         }
       } finally {
+        await browserCoverage.stopContext(context);
         await context.close();
       }
     }
     console.log('TOR Loop 15 import-to-public-read browser PASS: TXT/MD/DOCX/ZIP, desktop/mobile, moderation, reader');
   } finally {
+    await browserCoverage.stopBrowser(browser);
     await browser.close();
   }
 })().catch((error) => { console.error(error); process.exitCode = 1; });

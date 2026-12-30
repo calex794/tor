@@ -27,12 +27,23 @@ class SharedRecBrowserActionTests(unittest.TestCase):
                 self.assertLess(job.index("ci_native_pg18.sh start"), job.index(REC_ACTION_CALL))
                 self.assertGreater(job.index("ci_native_pg18.sh stop"), job.index(REC_ACTION_CALL))
                 for required in (
-                    "    runs-on: ubuntu-26.04", "    timeout-minutes: 35",
+                    "    runs-on: ubuntu-26.04",
                     "lane: [current, historical]", "fail-fast: false",
                     "run: bash tools/ci_native_pg18.sh start", "persist-credentials: false",
                     "shared-key: postgres-runtime-no-debug-v1-ubuntu26-pg18", "node-version: '22'",
                 ):
                     self.assertIn(required, job)
+                gate = (
+                    "((github.event_name == 'workflow_dispatch' && inputs.collect_coverage) || "
+                    "(github.event_name == 'pull_request' && "
+                    "contains(format('-{0}-', github.head_ref), '-test-coverage-')))"
+                )
+                self.assertEqual(re.findall(r"^    timeout-minutes:.*$", job, re.MULTILINE),
+                                 ["    timeout-minutes: ${{ " + gate + " && 75 || 35 }}"])
+                self.assertIn("      - name: Opt in to coverage before any Rust build\n"
+                              "        if: ${{ " + gate + " }}\n", job)
+                self.assertIn("      - uses: Swatinem/rust-cache@v2\n"
+                              "        if: ${{ !" + gate + " }}\n", job)
                 self.assertLess(job.index("uses: actions/checkout@v4"), job.index(REC_ACTION_CALL))
                 self.assertLess(job.index("uses: actions/setup-node@v4"), job.index(REC_ACTION_CALL))
                 self.assertLess(job.index(REC_ACTION_CALL), job.index("Confirm committed source was tested"))

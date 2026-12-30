@@ -1,5 +1,6 @@
 const { manualVisualReviewEnabled } = require('./manual_visual_review.cjs');
 const { chromium } = require('playwright');
+const browserCoverage = require('./global_browser_coverage.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const { assertShellGeometry, assertStableVerticalScroll } = require('./shared_shell_geometry.cjs');
@@ -10,6 +11,7 @@ const { assertShellGeometry, assertStableVerticalScroll } = require('./shared_sh
   try {
     for (const [name, width, height] of [['desktop', 1440, 900], ['wide', 1920, 900], ['mobile', 390, 844]]) {
       const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1 });
+      await browserCoverage.start(page);
       let previousShell;
       for (const [label, url, shell] of [
         ['home','/','.home-hero > .container'],
@@ -68,9 +70,11 @@ const { assertShellGeometry, assertStableVerticalScroll } = require('./shared_sh
           if (manualVisualReviewEnabled()) await page.screenshot({path:path.join(out, 'error-' + label + '-' + name + '-' + theme + '.png'),fullPage:true});
         }
       }
+      await browserCoverage.stop(page);
       await page.close();
     }
     const page = await browser.newPage();
+    await browserCoverage.start(page);
     const css = await page.request.get('http://127.0.0.1:3099/assets/site-ui.css');
     if (!css.ok() || !(await css.text()).includes('--primary-color: #4f46e5'))
       throw new Error('NEwBOO design tokens not served');
@@ -79,6 +83,7 @@ const { assertShellGeometry, assertStableVerticalScroll } = require('./shared_sh
       throw new Error('NEwBOO original brand logo not served');
     await page.goto('http://127.0.0.1:3099/catalog');
     if (await page.getByText('Закрытый черновик').count()) throw new Error('Draft leaked');
+    await browserCoverage.stop(page);
     await page.close();
     await require('./shared_controls_visual.cjs').checkSharedControls(
       browser, 'http://127.0.0.1:3099', out
@@ -92,6 +97,7 @@ const { assertShellGeometry, assertStableVerticalScroll } = require('./shared_sh
     if (result.status !== 0) throw new Error('UI-01 Chromium appearance acceptance failed');
     console.log('Visual smoke PASS: desktop + mobile, no horizontal overflow');
   } finally {
+    await browserCoverage.stopBrowser(browser);
     await browser.close();
   }
 })().catch(err => { console.error(err); process.exitCode = 1; });
