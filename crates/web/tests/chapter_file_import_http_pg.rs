@@ -537,7 +537,7 @@ async fn h_09_cpu_import_keeps_http_responsive_under_pool_pressure() {
     );
     let book_id = author.create_owned_book(owner, &book).await.unwrap();
     let app = tor_web::router_with_postgres_reading_auth(
-        catalog,
+        catalog.clone(),
         PgReader::new(pool.clone()),
         accounts,
         false,
@@ -589,13 +589,56 @@ async fn h_09_cpu_import_keeps_http_responsive_under_pool_pressure() {
         Bytes::from(text_input.to_string()),
         Bytes::from(zip_input.to_string()),
     ];
+
+    // Repeat on the same router and pool. Every burst must pass independently.
+    for round in 1..=3 {
+        preview_burst(&app, &catalog, &preview_path, &cookie, &wire_inputs, round).await;
+
+        // Saturation must not leak a permit or cache an authorization decision.
+        // A later valid request must recover after the pressure consumers exit.
+        let started = Instant::now();
+        let (status, response, _) = call(
+            &app,
+            &preview_path,
+            "POST",
+            &cookie,
+            ORIGIN,
+            Some(text_input.clone()),
+        )
+        .await;
+        let recovery_ms = started.elapsed().as_millis();
+        assert_eq!(status, StatusCode::OK, "preview recovers after pressure");
+        let preview: Value = serde_json::from_str(&response).unwrap();
+        assert_eq!(preview["count"], 400);
+        assert_eq!(preview["fingerprint"].as_str().unwrap().len(), 64);
+        assert!(
+            author
+                .list_owned_chapters(owner, book_id)
+                .await
+                .unwrap()
+                .is_empty(),
+            "previews must not write chapters"
+        );
+        println!("TOR_AUTHOR_CPU_RECOVERY round={round} status=200 recovery_ms={recovery_ms}");
+    }
+    pool.close().await;
+}
+
+async fn preview_burst(
+    app: &Router,
+    catalog: &PgCatalog,
+    preview_path: &str,
+    cookie: &str,
+    wire_inputs: &[Bytes; 2],
+    round: usize,
+) {
     const REQUESTS: usize = 18;
     let gate = Arc::new(tokio::sync::Barrier::new(REQUESTS + 2));
     let mut requests = tokio::task::JoinSet::new();
     for index in 0..REQUESTS {
         let app = app.clone();
-        let path = preview_path.clone();
-        let cookie = cookie.clone();
+        let path = preview_path.to_owned();
+        let cookie = cookie.to_owned();
         let body = Body::from(wire_inputs[index % 2].clone());
         let gate = Arc::clone(&gate);
         requests.spawn(async move {
@@ -608,7 +651,7 @@ async fn h_09_cpu_import_keeps_http_responsive_under_pool_pressure() {
 
     // Simulate two background DB consumers holding connections. The same PgPool
     // serves author authentication, the readiness probe and other SQL traffic.
-    let pressure_pool = pool.clone();
+    let pressure_pool = catalog.pool();
     let pressure_gate = Arc::clone(&gate);
     let simulated_db_consumers = tokio::spawn(async move {
         pressure_gate.wait().await;
@@ -646,6 +689,7 @@ async fn h_09_cpu_import_keeps_http_responsive_under_pool_pressure() {
 
     let mut ok = 0_usize;
     let mut busy = 0_usize;
+    let mut slowest_ok_ms = 0_u128;
     let mut unexpected_statuses = Vec::new();
     let mut import_samples = Vec::with_capacity(REQUESTS);
     tokio::time::timeout(Duration::from_secs(15), async {
@@ -658,6 +702,7 @@ async fn h_09_cpu_import_keeps_http_responsive_under_pool_pressure() {
                     let preview: Value = serde_json::from_str(&response).unwrap();
                     assert_eq!(preview["count"], 400);
                     assert_eq!(preview["fingerprint"].as_str().unwrap().len(), 64);
+                    slowest_ok_ms = slowest_ok_ms.max(elapsed.as_millis());
                     ok += 1;
                 }
                 StatusCode::TOO_MANY_REQUESTS => {
@@ -704,7 +749,7 @@ async fn h_09_cpu_import_keeps_http_responsive_under_pool_pressure() {
     let ready_p95 = ready[ready.len() * 95 / 100];
     let import_p95 = import_samples[import_samples.len() * 95 / 100];
     println!(
-        "TOR_AUTHOR_CPU_CONTENTION requests={REQUESTS} imported_previews={ok} backpressure_429={busy} health_p95_ms={} health_p99_ms={} ready_p95_ms={} import_p95_ms={}",
+        "TOR_AUTHOR_CPU_CONTENTION requests={REQUESTS} imported_previews={ok} backpressure_429={busy} health_p95_ms={} health_p99_ms={} ready_p95_ms={} import_p95_ms={} round={round} slowest_ok_ms={slowest_ok_ms}",
         health_p95.as_millis(),
         health_p99.as_millis(),
         ready_p95.as_millis(),
@@ -728,28 +773,4 @@ async fn h_09_cpu_import_keeps_http_responsive_under_pool_pressure() {
         ready_p95 < Duration::from_secs(2),
         "three-connection shared pool became unresponsive"
     );
-    // Saturation must not leak a permit or cache an authorization decision.
-    // A later valid request must recover after the pressure consumers exit.
-    let (status, response, _) = call(
-        &app,
-        &preview_path,
-        "POST",
-        &cookie,
-        ORIGIN,
-        Some(text_input),
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK, "preview recovers after pressure");
-    let preview: Value = serde_json::from_str(&response).unwrap();
-    assert_eq!(preview["count"], 400);
-    assert_eq!(preview["fingerprint"].as_str().unwrap().len(), 64);
-    assert!(
-        author
-            .list_owned_chapters(owner, book_id)
-            .await
-            .unwrap()
-            .is_empty(),
-        "previews must not write chapters"
-    );
-    pool.close().await;
 }

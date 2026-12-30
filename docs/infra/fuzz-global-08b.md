@@ -77,3 +77,20 @@ it does not establish a throughput gain or prove the prior root cause.
 Current main also changes account transaction setup to fewer round
 trips; comparisons with earlier checkouts are not paired experiments.
 Require exact-head instrumented acceptance before merge.
+
+## GLOBAL-08F — paired H-09 test after #1768
+
+Use the same pre-encoded TXT and ZIP inputs in both coverage builds.
+#1756 now uses the main handler. #1824 holds the two-permit candidate.
+The earlier stacked candidate in #1756 is historical. Keep the two branches
+separate during measurement. Shared Git ancestry alone does not tell
+which handler is active. Check the source files against main.
+
+Run three bursts of 18 requests on one router and PostgreSQL pool.
+Each burst retains its own pressure task, health and readiness probes,
+deadlines, response assertions and follow-up preview with no writes.
+Report the slowest successful preview separately from all-response P95
+(which includes 429), and record recovery after each burst. A failed
+round fails the test. The follow-up requests are outside the 54 requests.
+CI runners vary, so use this comparison for rejection counts and
+recovery under this fixture, not a production capacity estimate.
