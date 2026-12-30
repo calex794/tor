@@ -4,7 +4,6 @@ const { captureManualReview } = require('./manual_visual_review.cjs');
 // FLOW-03 retirement: actual C reading/save/follow remains, individual linking stops.
 // Historical report rows are explicit old-installation fixtures, separate from C commands.
 const {chromium} = require('playwright');
-const {execFileSync} = require('node:child_process');
 const {randomBytes} = require('node:crypto');
 const assert = require('node:assert/strict');
 const path = require('node:path');
@@ -18,23 +17,13 @@ if (parsed.protocol !== 'postgresql:' || parsed.hostname !== '127.0.0.1'
   throw new Error('FLOW visit acceptance requires disposable loopback tor_ci');
 }
 const ordinaryUA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/132.0.0.0 Safari/537.36';
+const { sql, scalar, userId, publicBook, publishFreeChapter } = require('./browser_pg_fixture.cjs')(db);
 const {assertCurrentSchema,optionalSnapshot,assertNoControls,retiredConsent} =
   require('./collection_retirement_fixtures.cjs')(sql);
 
-function sql(statement) {
-  return execFileSync('psql', ['-X','-A','-t','-q','-v','ON_ERROR_STOP=1',
-    '--dbname',db,'--command',statement], {
-    encoding:'utf8', env:{...process.env, PGOPTIONS:'-c statement_timeout=5000 -c lock_timeout=2000'},
-  }).trim();
-}
-function scalar(statement) {
-  const value = sql(statement);
-  assert.match(value, /^\d+$/);
-  return Number(value);
-}
 async function register(page, email) {
   await registerFixture(page, base, email, 'FlowFunnelBrowserPassword2026');
-  return scalar(`SELECT id FROM users WHERE email_normalized='${email}'`);
+  return userId(email);
 }
 async function login(page, email) {
   await loginFixture(page, base, email, 'FlowFunnelBrowserPassword2026');
@@ -54,13 +43,8 @@ async function csrf(page) {
 }
 function fixture(name, run) {
   const title=`FLOW-FUNNEL-${name}-${run}`;
-  const book=scalar(`INSERT INTO books(source_identity,target_language,title,visibility,access_level)
-    VALUES('ci:flow-funnel:${name}:${run}','ru','${title}','public','basic') RETURNING id`);
-  const chapter=scalar(`INSERT INTO chapters(book_id,chapter_no,title,visibility,access_level)
-    VALUES(${book},1,'FLOW funnel chapter','public','free') RETURNING id`);
-  const version=scalar(`INSERT INTO chapter_versions(chapter_id,version_no,body_markdown)
-    VALUES(${chapter},1,'abcdefghij') RETURNING id`);
-  sql(`INSERT INTO chapter_publications(chapter_id,version_id) VALUES(${chapter},${version})`);
+  const book = publicBook(`ci:flow-funnel:${name}:${run}`, title);
+  const { chapter, version } = publishFreeChapter(book, 'FLOW funnel chapter', 'abcdefghij');
   return {book,chapter,version,title};
 }
 async function navigate(page,item,source) {
