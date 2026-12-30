@@ -28,6 +28,7 @@ APP = "tor-web.service"
 PG = "postgresql@18-main.service"
 TRACE = "tor-trace-store.service"
 OUTAGE_APPROVAL = Path("/etc/tor/tor-release-v2-outage.approval")
+AUTH_READ_COMPATIBLE_RELEASES = Path("/etc/tor/auth-read-compatible-releases")
 SAFE_ENV = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LANG": "C.UTF-8",
             "LC_ALL": "C.UTF-8", "HOME": "/root", "TOR_RELEASE_SIGNED_V2": "1"}
 
@@ -203,8 +204,70 @@ def rollback_policy_fence_closed():
     return result.returncode == 0 and result.stdout == b"t\n"
 
 
-def require_rollback_policy_fence():
+AUTH_READ_GENERAL_FENCE_SQL = """SELECT EXISTS (
+       SELECT 1 FROM pg_catalog.pg_constraint c
+       WHERE c.conrelid = pg_catalog.to_regclass('public.books')
+         AND c.conname = 'books_guest_read_general_scope'
+         AND c.contype = 'c' AND c.convalidated AND c.conenforced
+         AND NOT c.connoinherit
+         AND pg_catalog.pg_get_expr(c.conbin,c.conrelid) =
+             '((guest_read_mode = ''open''::text) OR (guest_read_mode = ''login_preview''::text))'
+         AND NOT EXISTS (
+             SELECT 1 FROM pg_catalog.pg_constraint other
+             WHERE other.conrelid = c.conrelid
+               AND other.conname IN ('books_guest_read_rollout_closed',
+                                     'books_guest_read_pilot_scope'))
+     )"""
+
+
+def rollback_policy_general_scope():
+    try:
+        result = command("runuser", "-u", "postgres", "--", "timeout", "8s",
+                         "psql", "-X", "-w", "-v", "ON_ERROR_STOP=1",
+                         "-h", "/var/run/postgresql", "-p", "5432", "-d", "tor",
+                         "-Atqc", AUTH_READ_GENERAL_FENCE_SQL, timeout=10, check=False)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return result.returncode == 0 and result.stdout == b"t\n"
+
+
+def approved_general_releases(path=None):
+    """Only explicit root approval, never candidate metadata or ancestry."""
+    path = AUTH_READ_COMPATIBLE_RELEASES if path is None else path
+    parent = edge.trusted(path.parent, directory=True)
+    info = edge.trusted(path)
+    if (parent.st_gid != os.getegid() or stat.S_IMODE(parent.st_mode) != 0o700
+            or info.st_gid != os.getegid() or stat.S_IMODE(info.st_mode) != 0o600
+            or info.st_nlink != 1):
+        raise ExecutorError("unsafe AUTH-READ compatibility approvals")
+    payload = edge.read_small(path, 4096)
+    if not re.fullmatch(rb"(?:[0-9a-f]{40}\n)+", payload):
+        raise ExecutorError("invalid AUTH-READ compatibility approvals")
+    releases = payload.decode("ascii").splitlines()
+    if len(releases) != len(set(releases)):
+        raise ExecutorError("duplicate AUTH-READ compatibility approvals")
+    return set(releases)
+
+
+def compatible_general_rollback(store, previous, signers):
+    try:
+        bundle.validate_sha(previous)
+        if previous not in approved_general_releases() or not rollback_policy_general_scope():
+            return False
+        path = store.release(previous)
+        edge.trusted(signers)
+        for name in bundle.FILES:
+            edge.trusted(path / name)
+        bundle.verify(path, previous, signers)
+    except (ValueError, OSError, subprocess.SubprocessError):
+        return False
+    return True
+
+
+def require_rollback_policy_fence(store, previous, signers):
     if rollback_policy_fence_closed():
+        return
+    if compatible_general_rollback(store, previous, signers):
         return
     # Even an outage pointer restore could start the old executable on reboot.
     # Preserve the pointer and the journal; do not report recovery as verified.
@@ -339,7 +402,7 @@ class Application:
         trace_inactive()
         if self.current() not in (previous, candidate):
             raise ExecutorError("application pointer changed outside outage transaction")
-        require_rollback_policy_fence()
+        require_rollback_policy_fence(self.store, previous, self.signers)
         command("systemctl", "stop", APP, timeout=210)
         require_stopped_web()
         self.store.switch(previous, candidate)
@@ -347,7 +410,7 @@ class Application:
 
     def restore(self, previous, candidate):
         trace_inactive()
-        require_rollback_policy_fence()
+        require_rollback_policy_fence(self.store, previous, self.signers)
         self.store.switch(previous, candidate)
         command("systemctl", "daemon-reload")
         # Clear a failed candidate start limit on the fixed web unit.

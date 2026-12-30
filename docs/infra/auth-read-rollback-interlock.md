@@ -44,3 +44,38 @@ unvalidated, validated and wrong constraints tested in an independent
 temporary DB with the actual SQL and shell. That database is dropped
 in finally. No constraint in the service DB is changed. All VM/CI
 results must be accepted before operational use.
+
+## Compatible general-scope recovery (AUTH-READ final admission)
+
+The v2 root coordinator now retains the original open-only predicate and
+adds a separate, narrow recovery path. It requires the exact validated,
+enforced general constraint (no closed or pilot marker), the exact previous
+40-character SHA in a root-owned 0600 single-link approval file
+`/etc/tor/auth-read-compatible-releases` inside the root-private 0700 /etc/tor
+directory, and a fresh verification of the full signed v2 bundle at the
+canonical retained release path. Each approved SHA is one newline-terminated
+line; duplicates, invalid syntax, symlinks, hardlinks and unsafe permissions
+refuse admission. Ancestry, a healthy HTTP response or a candidate assertion
+alone does not approve compatibility. No policy rows or history are changed.
+
+The signed go-live shell's open-only rollback remains unchanged; if it
+stops the service, the upgraded v2 coordinator independently checks the
+previous target before restoring the pointer and doing the existing unit,
+edge, process identity and readiness checks. The root-only outage recovery
+path uses the same approval, but never restarts its old stopped binary.
+
+Before the general SQL transition, install the independently reviewed new
+root module from the exact accepted immutable main SHA under the existing
+release lock, with no pending transaction. Do not use the incoming bundle
+or a mutable branch as the source of root helper code. Confirm the currently
+installed helper and new source hashes, retain the previous helper privately,
+and replace only `release_executor_v2.py` atomically; preserve all other
+trusted modules and the fixed one-SHA sudo wrapper. The normal application
+release does not perform this upgrade. Approve only the exact active,
+verified compatible signed SHA after its full main CI and live readiness.
+For subsequent deploys, review and add the exact newly installed compatible
+SHA under the release lock before relying on it as a rollback target. Do not
+approve the whole ancestry. Unapproved targets remain fail-closed. The
+operator may use the existing root recovery command after investigating a
+failed transaction; the original closed fence may be restored only when
+owners have explicitly returned all restricted books to open.

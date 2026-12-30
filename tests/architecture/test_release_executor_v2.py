@@ -247,6 +247,7 @@ class ExecutorTests(unittest.TestCase):
             with self.subTest(method=method.__name__):
                 with patch.object(executor, "trace_inactive"), \
                      patch.object(executor, "rollback_policy_fence_closed", return_value=False), \
+                     patch.object(executor, "compatible_general_rollback", return_value=False), \
                      patch.object(executor, "require_stopped_web") as stopped, \
                      patch.object(executor, "command") as cmd:
                     with self.assertRaisesRegex(executor.ExecutorError, "compatible recovery required"):
@@ -260,10 +261,77 @@ class ExecutorTests(unittest.TestCase):
         app = executor.Application(self.store, self.root / "signers", 9)
         with patch.object(executor, "trace_inactive"), \
              patch.object(executor, "rollback_policy_fence_closed", return_value=False), \
+             patch.object(executor, "compatible_general_rollback", return_value=False), \
              patch.object(executor, "command", side_effect=subprocess.CalledProcessError(1, "stop")):
             with self.assertRaisesRegex(executor.ExecutorError, "service stop not verified"):
                 app.restore(A, B)
         self.assertEqual(self.store.current(), B)
+
+    def test_general_approvals_require_exact_root_private_sha_list(self):
+        self.root.chmod(0o700)
+        path = self.root / "approvals"
+        path.write_text(A + "\n" + B + "\n")
+        path.chmod(0o600)
+        self.assertEqual(executor.approved_general_releases(path), {A, B})
+        for payload in (A, A.upper() + "\n", A + "\n" + A + "\n",
+                        A + " \n", "main\n"):
+            path.write_text(payload)
+            with self.assertRaises(ValueError):
+                executor.approved_general_releases(path)
+        path.write_text(A + "\n")
+        path.chmod(0o644)
+        with self.assertRaises(ValueError):
+            executor.approved_general_releases(path)
+        path.chmod(0o600)
+        linked = self.root / "hardlink"
+        linked.hardlink_to(path)
+        with self.assertRaises(ValueError):
+            executor.approved_general_releases(path)
+        linked.unlink()
+        linked.symlink_to(path)
+        with self.assertRaises(ValueError):
+            executor.approved_general_releases(linked)
+
+    def test_general_rollback_needs_exact_scope_pin_and_verified_signed_bundle(self):
+        signers = self.root / "signers"
+        signers.write_text("test")
+        with patch.object(executor, "approved_general_releases", return_value={A}), \
+             patch.object(executor, "rollback_policy_general_scope", return_value=True) as scope, \
+             patch.object(executor.edge, "trusted"), \
+             patch.object(executor.bundle, "verify") as verify:
+            self.assertTrue(executor.compatible_general_rollback(self.store, A, signers))
+            verify.assert_called_once_with(self.releases / A, A, signers)
+            self.assertFalse(executor.compatible_general_rollback(self.store, B, signers))
+            scope.return_value = False
+            self.assertFalse(executor.compatible_general_rollback(self.store, A, signers))
+            scope.return_value = True
+            verify.side_effect = ValueError("invalid signature")
+            self.assertFalse(executor.compatible_general_rollback(self.store, A, signers))
+
+    def test_general_scope_query_is_bounded_and_fail_closed(self):
+        for status, value, allowed in ((0, b"t\n", True), (0, b"f\n", False),
+                                       (0, b"t extra\n", False), (1, b"t\n", False)):
+            with patch.object(executor, "command",
+                              return_value=subprocess.CompletedProcess([], status, value)) as cmd:
+                self.assertEqual(executor.rollback_policy_general_scope(), allowed)
+                self.assertIn(executor.AUTH_READ_GENERAL_FENCE_SQL, cmd.call_args.args)
+                self.assertEqual(cmd.call_args.kwargs["timeout"], 10)
+        with patch.object(executor, "command", side_effect=OSError("unavailable")):
+            self.assertFalse(executor.rollback_policy_general_scope())
+
+    def test_general_approved_rollback_restores_both_paths_without_widening_policy(self):
+        for outage in (False, True):
+            with self.subTest(outage=outage):
+                self.store.switch(B, A)
+                app = executor.Application(self.store, self.root / "signers", 9)
+                with patch.object(executor, "trace_inactive"), \
+                     patch.object(executor, "rollback_policy_fence_closed", return_value=False), \
+                     patch.object(executor, "compatible_general_rollback", return_value=True) as proof, \
+                     patch.object(executor, "require_stopped_web"), \
+                     patch.object(executor, "command"), patch.object(app, "verify"):
+                    (app.restore_outage if outage else app.restore)(A, B)
+                    proof.assert_called_once_with(self.store, A, self.root / "signers")
+                    self.assertEqual(self.store.current(), A)
 
     def test_outage_activation_uses_signed_recovery_shell_and_lock(self):
         app = executor.Application(self.store, self.root / "signers", 9)
