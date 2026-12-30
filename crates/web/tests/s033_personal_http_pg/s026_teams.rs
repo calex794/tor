@@ -271,6 +271,11 @@ async fn s026_team_slug_namespace_history_and_concurrent_claim() {
         "another team cannot take a historical slug"
     );
     assert_eq!(repo.current_slug(b_id, team_b).await.unwrap(), second);
+    assert_eq!(
+        repo.set_slug(a_id, &da, team_a, &desired, &first).await,
+        Err(TeamError::Conflict),
+        "permanent redirect aliases cannot be reactivated"
+    );
 
     let race = format!("race-{stamp}");
     let (left, right) = tokio::join!(

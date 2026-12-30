@@ -145,7 +145,9 @@ impl PgTranslationTeams {
                 .fetch_optional(&mut *tx)
                 .await
                 .map_err(db_error)?;
-        if reserved.is_some_and(|id| id != team_id) {
+        // Even this Team's historical aliases remain retired: a cached
+        // permanent redirect must never become part of a redirect loop.
+        if reserved.is_some() {
             return Err(TeamError::Conflict);
         }
         let retired = sqlx::query(
@@ -162,8 +164,7 @@ impl PgTranslationTeams {
         }
         let claimed: Option<String> = sqlx::query_scalar(
             "INSERT INTO translation_team_slugs(slug,team_id) VALUES($1,$2)
-             ON CONFLICT (slug) DO UPDATE SET is_current=TRUE
-             WHERE translation_team_slugs.team_id=EXCLUDED.team_id
+             ON CONFLICT (slug) DO NOTHING
              RETURNING slug",
         )
         .bind(desired)
