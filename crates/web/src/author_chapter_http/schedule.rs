@@ -2,6 +2,14 @@
 use super::*;
 
 #[derive(Deserialize)]
+pub(super) struct ReleaseChapterForm {
+    pub(super) expected_revision: i64,
+    pub(super) version_id: i64,
+    pub(super) return_to_delay: Option<String>,
+    pub(super) csrf_token: Option<String>,
+}
+
+#[derive(Deserialize)]
 pub(super) struct ScheduleChapterForm {
     expected_revision: i64,
     version_id: i64,

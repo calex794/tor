@@ -656,5 +656,94 @@ async fn s058_manual_release_pins_first_edition_and_preserves_next_slot() {
         .await
         .unwrap()
         .is_none());
+    // Returning a released chapter to delay preserves its immutable release
+    // history and other public chapters. Both manual and cadence paths work.
+    let facts_sql = "SELECT row_to_json(p)::text,row_to_json(f)::text
+         FROM chapter_publications p JOIN chapter_first_release_events f
+         ON f.chapter_id=p.chapter_id WHERE p.chapter_id=$1";
+    let original: (String, String) = sqlx::query_as(facts_sql)
+        .bind(three)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        author
+            .redelay_published_chapter(reviewer, &digest, book, three, 1, v3)
+            .await,
+        Err(AuthorError::Forbidden)
+    );
+    author
+        .redelay_published_chapter(owner, &digest, book, three, 1, v3)
+        .await
+        .unwrap();
+    let first = author.owned_queue_head(owner, book).await.unwrap().unwrap();
+    assert!(first.republishing);
+    assert_eq!((first.chapter_id, first.revision, first.version_id), (three, 2, Some(v3)));
+    let state: (String, bool, i64) = sqlx::query_as(
+        "SELECT c.visibility,c.author_republication_pending,p.version_id
+         FROM chapters c JOIN chapter_publications p ON p.chapter_id=c.id WHERE c.id=$1",
+    )
+    .bind(three)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(state, ("draft".to_owned(), true, v3));
+    let other: String = sqlx::query_scalar("SELECT visibility FROM chapters WHERE id=$1")
+        .bind(two)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(other, "public");
+    assert_eq!(
+        author
+            .release_queue_head(owner, &digest, book, (three, 1, v3), false)
+            .await,
+        Err(AuthorError::Conflict)
+    );
+    author
+        .release_queue_head(owner, &digest, book, (three, 2, v3), false)
+        .await
+        .unwrap();
+    author
+        .redelay_published_chapter(owner, &digest, book, three, 3, v3)
+        .await
+        .unwrap();
+    author
+        .replace_book_delayed_schedule(owner, book, true, 1, &times)
+        .await
+        .unwrap();
+    due(&pool, book).await;
+    let token = "z".repeat(43);
+    let claim = author.claim_due_book_slot(&token).await.unwrap().unwrap();
+    assert_eq!(claim.book_id, book);
+    assert_eq!(
+        author.bind_book_slot_frontier(&claim, &token).await,
+        Ok(BookSlotFrontier::Ready(three))
+    );
+    assert_eq!(
+        author.release_bound_book_slot(&claim, &token).await,
+        Ok(BookSlotReleaseOutcome::Released {
+            chapter_id: three,
+            version_id: v3,
+        })
+    );
+    let current: (String, String) = sqlx::query_as(facts_sql)
+        .bind(three)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(original, current, "release history must not be rewritten");
+    let count: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM outbox_events WHERE dedupe_key=$1",
+    )
+    .bind(format!("chapter-published:{three}:{v3}"))
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(count, 1);
+    author
+        .replace_book_delayed_schedule(owner, book, false, 1, &times)
+        .await
+        .unwrap();
     pool.close().await;
 }

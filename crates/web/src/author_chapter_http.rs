@@ -24,6 +24,7 @@ mod paid_editor;
 mod publisher;
 pub(crate) mod reader_link;
 mod schedule;
+use schedule::ReleaseChapterForm;
 pub(crate) use publisher::{FreeChapterPublisher, FreeContent, PaidChapterPublisher};
 #[derive(Clone)]
 struct AuthorChapterState {
@@ -56,13 +57,6 @@ struct EditChapterForm {
     body: String,
     expected_revision: i64,
     command_key: String,
-    csrf_token: Option<String>,
-}
-#[derive(Deserialize)]
-struct ReleaseChapterForm {
-    expected_revision: i64,
-    version_id: i64,
-    return_to_delay: Option<String>,
     csrf_token: Option<String>,
 }
 #[derive(Deserialize)]

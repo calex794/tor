@@ -457,5 +457,53 @@ async fn s058_unprepared_paid_never_advances_past_frontier() {
     .await
     .unwrap();
     assert_eq!(metadata, ("public".to_owned(), "paid".to_owned(), 210));
+    // A repeat delay closes public discovery without changing the historical
+    // encrypted version. It must not bypass the paid runtime on release.
+    let original: (String, String) = sqlx::query_as(
+        "SELECT row_to_json(p)::text,row_to_json(f)::text
+         FROM chapter_publications p JOIN chapter_first_release_events f
+         ON f.chapter_id=p.chapter_id WHERE p.chapter_id=$1",
+    )
+    .bind(chapter)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    author
+        .redelay_published_chapter(owner, &digest, book, chapter, 1, version)
+        .await
+        .unwrap();
+    let first = author.owned_queue_head(owner, book).await.unwrap().unwrap();
+    assert!(first.paid && first.republishing);
+    assert_eq!(first.version_id, Some(version));
+    assert_eq!(first.revision, 2);
+    let hidden: (String, bool, i64) = sqlx::query_as(
+        "SELECT c.visibility,c.author_republication_pending,p.version_id
+         FROM chapters c JOIN chapter_publications p ON p.chapter_id=c.id WHERE c.id=$1",
+    )
+    .bind(chapter)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(hidden, ("draft".to_owned(), true, version));
+    assert_eq!(
+        author
+            .release_queue_head(owner, &digest, book, (chapter, 2, version), false)
+            .await,
+        Err(AuthorError::Unavailable)
+    );
+    author
+        .release_queue_head(owner, &digest, book, (chapter, 2, version), true)
+        .await
+        .unwrap();
+    let current: (String, String) = sqlx::query_as(
+        "SELECT row_to_json(p)::text,row_to_json(f)::text
+         FROM chapter_publications p JOIN chapter_first_release_events f
+         ON f.chapter_id=p.chapter_id WHERE p.chapter_id=$1",
+    )
+    .bind(chapter)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(original, current);
     pool.close().await;
 }
