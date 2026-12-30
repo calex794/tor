@@ -104,12 +104,12 @@
   display: flex; flex-wrap: nowrap; gap: 4px; min-width: 0; max-width: 100%;
   overflow-x: auto; padding: 4px 4px 7px; border-bottom: 1px solid var(--border-color);
 }
-.bp-tabs a {
+.bp-tabs :is(a,button) {
   display: inline-flex; align-items: center; flex: 0 0 auto; min-height: 42px;
   padding: 8px 12px; border-radius: 8px; color: var(--text-main);
   font-size: 14px; font-weight: 650; white-space: nowrap; text-decoration: none;
 }
-.bp-tabs a:hover { background: color-mix(in srgb,var(--primary-color) 8%,var(--bg-surface)); }
+.bp-tabs :is(a,button):hover { background: color-mix(in srgb,var(--primary-color) 8%,var(--bg-surface)); }
 /* Keep the viewport width stable when moving between short and tall panes.
    Legacy deep links still select their owning pane without JavaScript. */
 html:has(.bp-layout) { scrollbar-gutter: stable; overflow-anchor: none; }
@@ -252,3 +252,18 @@ html:has(.bp-layout) { scrollbar-gutter: stable; overflow-anchor: none; }
 .bp #bp-access .bp-age-confirm[hidden] { display: none; }
 .bp #bp-access [data-access-save]:disabled { opacity: .5; cursor: default; }
 .bp #bp-access .ui-form-actions { margin-top: 6px; flex-wrap: wrap; }
+
+/* Registration uses the same horizontal tab bar, but one native form.
+   Without JS the bar stays hidden and every field remains available. */
+html:has(.author-new-book-page) { scrollbar-gutter: stable; overflow-anchor: none; }
+.new-book-tabs button {
+  border: 0; background: transparent; font-family: inherit; cursor: pointer;
+}
+.new-book-tabs button[aria-selected="true"] {
+  color: var(--primary-color);
+  background: color-mix(in srgb,var(--primary-color) 12%,var(--bg-surface));
+}
+.new-book-tabs button:focus-visible { outline: 2px solid var(--primary-color); outline-offset: -2px; }
+.new-book-pane { display: grid; gap: 16px; min-width: 0; }
+.new-book-tabs[hidden], .new-book-pane[hidden] { display: none !important; }
+.author-new-book-page :is(#book-team-panel,#book-related-panel) { border-left: 3px solid #9784bc; }

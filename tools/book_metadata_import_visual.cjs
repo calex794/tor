@@ -23,6 +23,8 @@ async function verify(page, base, viewport) {
       await post('https://127.0.0.1/book/123456', csrf)];
   }, endpoint);
   assert.deepEqual(failed, [403, 400], viewport + ': server must refuse CSRF and invalid host');
+  const openTab = key => page.locator('[data-new-book-tab="' + key + '"]').click();
+  await openTab('origin');
   const author = fields('author_name');
   await author.fill('Автор введён вручную');
   const routeUrl = base + endpoint;
@@ -86,6 +88,7 @@ async function verify(page, base, viewport) {
     assert.equal(await fields('tags').inputValue(), [...data.tags.slice(1), 'Тег 17'].join(', '));
     assert.equal(requests, 2);
     // Switching to a different card must not populate even a currently empty field.
+    await openTab('main');
     await fields('alt_title_1').fill('');
     await panel.locator('#book-metadata-url').fill('https://tl.rulate.ru/book/123457');
     await panel.locator('#book-metadata-fetch').click();
@@ -101,9 +104,14 @@ async function verify(page, base, viewport) {
     assert.equal(requests, 4);
     // Keep imported synopsis and taxonomy for the real PG creation journey.
     // Clear only the synthetic shared identity and author fixture.
-    for (const name of ['title', 'alt_title_1', 'alt_title_2', 'extra_source_1', 'author_name']) {
+    for (const name of ['title', 'alt_title_1', 'alt_title_2']) {
       await fields(name).fill('');
     }
+    await openTab('origin');
+    for (const name of ['extra_source_1', 'author_name']) {
+      await fields(name).fill('');
+    }
+    await openTab('main');
     await panel.locator('#book-metadata-url').fill('');
     return {
       description: await fields('description').inputValue(),
