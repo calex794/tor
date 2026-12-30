@@ -2,6 +2,14 @@
 use super::*;
 
 #[derive(Deserialize)]
+pub(super) struct ReleaseChapterForm {
+    pub(super) expected_revision: i64,
+    pub(super) version_id: i64,
+    pub(super) return_to_delay: Option<String>,
+    pub(super) csrf_token: Option<String>,
+}
+
+#[derive(Deserialize)]
 pub(super) struct ScheduleChapterForm {
     expected_revision: i64,
     version_id: i64,
@@ -137,5 +145,38 @@ pub(super) async fn cancel_schedule(
         Err(AuthorError::Conflict) => deny(StatusCode::CONFLICT),
         Err(AuthorError::Forbidden) => deny(StatusCode::FORBIDDEN),
         Err(AuthorError::Unavailable) => deny(StatusCode::SERVICE_UNAVAILABLE),
+    }
+}
+
+/// Reuse the exact owner release endpoint and its live CSRF/session checks.
+/// A stale form cannot change a different chapter or a newer saved edition.
+pub(super) async fn redelay(
+    state: &AuthorChapterState,
+    actor: i64,
+    book: i64,
+    chapter: i64,
+    token: &str,
+    form: &ReleaseChapterForm,
+) -> Response {
+    if form.return_to_delay.as_deref() != Some("1") {
+        return deny(StatusCode::BAD_REQUEST);
+    }
+    match state
+        .authoring
+        .redelay_published_chapter(
+            actor,
+            &session_token_digest(token),
+            book,
+            chapter,
+            form.expected_revision,
+            form.version_id,
+        )
+        .await
+    {
+        Ok(()) => private_response(
+            Redirect::to(&format!("/me/books/{book}/chapters/{chapter}/edit")),
+            &[],
+        ),
+        Err(error) => super::free_editor::error(error),
     }
 }

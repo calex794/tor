@@ -2682,6 +2682,54 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
                 and "session_actor(&digest)" in evidence
             )
         elif (entry["source"] == "crates/web/src/auth/teams.rs"
+              and entry["handler"] == "assignment::save"
+              and entry["template"] == "/me/books/{id}/settings/team"):
+            assignment_repo = _strip_comments(_production(
+                (root / "crates/books/src/repositories/translation_team_books/assignment.rs")
+                .read_text(encoding="utf-8")))
+            assignment_service = _strip_comments(_production(
+                (root / "crates/books/src/services/translation_teams.rs")
+                .read_text(encoding="utf-8")))
+            compact_body = re.sub(r"\s+", "", body)
+            compact_repo = re.sub(r"\s+", "", assignment_repo)
+            compact_service = re.sub(r"\s+", "", assignment_service)
+            scoped = (
+                policy == "scoped" and entry["method"] == "POST"
+                and all(marker in compact_body for marker in (
+                    "state.cookies.session_token(&headers)",
+                    "session_token_digest(&token)",
+                    "state.accounts.active_session_user(&digest).await",
+                    "Ok(None)=>returnsession_failure(StatusCode::UNAUTHORIZED)",
+                    "TeamAssignmentService::new(state.books.clone())",
+                    ".assign_owned(user_id,&digest,book_id,change).await",
+                ))
+                and all(marker in compact_service for marker in (
+                    "check_actor(actor)?", "change.validate()?",
+                    ".assign_owned(actor,session_digest,book_id,change).await",
+                ))
+                and all(marker in assignment_repo for marker in (
+                    "u.id=$1 AND u.account_state='active' AND s.token_hash=$2::bytea",
+                    "s.revoked_at IS NULL AND s.expires_at>now() FOR SHARE OF u,s",
+                    "ORDER BY id FOR UPDATE",
+                    "b.owner_user_id=$2",
+                    "AND NOT b.is_deleted AND NOT b.admin_hold FOR UPDATE OF b",
+                    "m.user_id=$2 AND m.is_active AND m.role='owner'",
+                    "m.team_id=t.id AND m.user_id=$1",
+                    "WHERE book_id=$1 AND is_active",
+                    "UPDATE translation_team_books SET is_active=FALSE",
+                    "ON CONFLICT(team_id,book_id) DO UPDATE",
+                ))
+                and all(marker in compact_repo for marker in (
+                    "iflive.is_none(){returnErr(TeamError::Missing);}",
+                    "lock_teams(&muttx,&team_ids).await?",
+                    "lock_owned_book(&muttx,actor,book_id).await?",
+                    "ifactual!=change.expected_team_id{returnErr(TeamError::Conflict);}",
+                    "require_team_member(&muttx,actor,target).await?",
+                    "activate_link(&muttx,actor,target,book_id).await?",
+                    "tx.commit().await.map_err(db_error)",
+                ))
+            )
+        elif (entry["source"] == "crates/web/src/auth/teams.rs"
               and entry["handler"] == "publication::save"
               and entry["template"] == "/me/teams/{id}/publication"):
             publication_repo = _strip_comments(_production(

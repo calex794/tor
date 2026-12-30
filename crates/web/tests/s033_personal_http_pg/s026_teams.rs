@@ -1,10 +1,18 @@
 //! S026 end-to-end: Team creates a private owner-owned entity, not Book ACL.
 //! Reuse the existing registered S033 PostgreSQL HTTP test target.
+use super::book_creation_fixture;
 use super::{body, cookie, csrf_from_page, send, signup, ORIGIN};
 use axum::http::{header, StatusCode};
 use std::time::{SystemTime, UNIX_EPOCH};
-use tor_accounts::{repositories::PgAccounts, services::security::session_token_digest};
-use tor_books::{repositories::translation_teams::PgTranslationTeams, repositories::PgCatalog};
+use tor_accounts::{
+    repositories::PgAccounts,
+    services::security::{generate_session_token, session_token_digest},
+};
+use tor_books::repositories::{
+    translation_team_invites::PgTeamInvites,
+    translation_teams::{PgTranslationTeams, TeamError, TeamSlugMatch},
+    PgCatalog,
+};
 use tor_reading::repositories::PgReader;
 
 #[tokio::test]
@@ -147,4 +155,177 @@ async fn s026_team_creation_is_owner_only_and_never_grants_book_rights() {
         "revoked session must not open the Team cabinet"
     );
     // No production migrations, external HTTP or Book permissions were mutated.
+}
+
+#[tokio::test]
+#[ignore = "disposable, migrated PostgreSQL tor_ci"]
+async fn s026_team_slug_namespace_history_and_concurrent_claim() {
+    let url = std::env::var("TEST_DATABASE_URL").expect("isolated PostgreSQL");
+    assert!(url.ends_with("/tor_ci"), "never write to retained database");
+    let catalog = PgCatalog::connect(&url).await.unwrap();
+    let pool = catalog.pool();
+    let accounts = PgAccounts::from_pool(pool.clone());
+    let app = tor_web::router_with_postgres_reading_auth(
+        catalog,
+        PgReader::new(pool.clone()),
+        accounts.clone(),
+        false,
+        ORIGIN.to_owned(),
+    );
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let email_a = format!("team-slug-a-{stamp}@example.invalid");
+    let email_b = format!("team-slug-b-{stamp}@example.invalid");
+    let a = signup(&app, &email_a).await;
+    let b = signup(&app, &email_b).await;
+    let da = session_token_digest(a.split_once('=').unwrap().1);
+    let db = session_token_digest(b.split_once('=').unwrap().1);
+    let a_id = accounts.active_session_user(&da).await.unwrap().unwrap();
+    let b_id = accounts.active_session_user(&db).await.unwrap().unwrap();
+    let repo = PgTranslationTeams::new(pool.clone());
+    let name = format!("Чернильный дом {stamp}");
+    let team_a = repo.create(a_id, &name, "").await.unwrap().id;
+    let team_b = repo.create(b_id, &name, "").await.unwrap().id;
+    let first = repo.current_slug(a_id, team_a).await.unwrap();
+    let second = repo.current_slug(b_id, team_b).await.unwrap();
+    assert_eq!(first, format!("chernilnyy-dom-{stamp}"));
+    assert!(second.starts_with(&format!("{first}-")));
+    assert_ne!(first, second);
+
+    for (input, expected) in [
+        ("Moon Light", "moon-light"),
+        ("Ёж и щука", "yozh-i-shchuka"),
+        ("Settings", "team-settings"),
+        ("123", "team-123"),
+        ("中文", "team"),
+        ("---", "team"),
+    ] {
+        let slug = book_creation_fixture::sql(
+            &url,
+            &format!("SELECT tor_team_slug_base('{}')", input.replace('\'', "''")),
+        );
+        assert_eq!(slug, expected);
+    }
+    assert_eq!(
+        repo.resolve_member_slug(b_id, &first).await,
+        Err(TeamError::Missing)
+    );
+    assert_eq!(
+        repo.current_slug(b_id, team_a).await,
+        Err(TeamError::Missing)
+    );
+    let invite = generate_session_token();
+    let invites = PgTeamInvites::new(pool.clone());
+    invites
+        .invite(a_id, team_a, &email_b, &invite)
+        .await
+        .unwrap();
+    invites.decide(b_id, &invite, true).await.unwrap();
+    assert_eq!(
+        repo.resolve_member_slug(b_id, &first).await.unwrap(),
+        TeamSlugMatch {
+            team_id: team_a,
+            canonical_slug: first.clone(),
+        }
+    );
+
+    book_creation_fixture::sql(
+        &url,
+        &format!("UPDATE translation_teams SET name='Renamed {stamp}' WHERE id={team_a}"),
+    );
+    assert_eq!(repo.current_slug(a_id, team_a).await.unwrap(), first);
+    let desired = format!("ink-{stamp}");
+    assert_eq!(
+        repo.set_slug(b_id, &db, team_a, &first, &desired).await,
+        Err(TeamError::Missing)
+    );
+    for invalid in ["settings", "Upper", "../escape", "a--b", "123", ""] {
+        assert_eq!(
+            repo.set_slug(a_id, &da, team_a, &first, invalid).await,
+            Err(TeamError::Invalid)
+        );
+    }
+    repo.set_slug(a_id, &da, team_a, &first, &desired)
+        .await
+        .unwrap();
+    assert_eq!(
+        repo.resolve_member_slug(a_id, &first).await.unwrap(),
+        TeamSlugMatch {
+            team_id: team_a,
+            canonical_slug: desired.clone(),
+        }
+    );
+    assert_eq!(
+        repo.set_slug(a_id, &da, team_a, &first, "stale").await,
+        Err(TeamError::Conflict)
+    );
+    assert_eq!(
+        repo.set_slug(b_id, &db, team_b, &second, &first).await,
+        Err(TeamError::Conflict),
+        "another team cannot take a historical slug"
+    );
+    assert_eq!(repo.current_slug(b_id, team_b).await.unwrap(), second);
+    assert_eq!(
+        repo.set_slug(a_id, &da, team_a, &desired, &first).await,
+        Err(TeamError::Conflict),
+        "permanent redirect aliases cannot be reactivated"
+    );
+
+    let race = format!("race-{stamp}");
+    let (left, right) = tokio::join!(
+        repo.set_slug(a_id, &da, team_a, &desired, &race),
+        repo.set_slug(b_id, &db, team_b, &second, &race),
+    );
+    assert!(
+        (left == Ok(()) && right == Err(TeamError::Conflict))
+            || (right == Ok(()) && left == Err(TeamError::Conflict)),
+        "only one concurrent slug claim may commit: {left:?}, {right:?}"
+    );
+    let a_current = repo.current_slug(a_id, team_a).await.unwrap();
+    let b_current = repo.current_slug(b_id, team_b).await.unwrap();
+    assert_ne!(a_current, b_current);
+    assert_eq!(
+        repo.resolve_member_slug(a_id, &first)
+            .await
+            .unwrap()
+            .canonical_slug,
+        a_current
+    );
+    let count = book_creation_fixture::sql(
+        &url,
+        &format!(
+            "SELECT count(*) FROM translation_team_slugs
+             WHERE team_id IN ({team_a},{team_b}) AND is_current"
+        ),
+    );
+    assert_eq!(count, "2");
+
+    // Deleting an isolated Team must not block fixture cleanup or free its URL.
+    let deleted = repo
+        .create(a_id, &format!("Deleted {stamp}"), "")
+        .await
+        .unwrap()
+        .id;
+    let retired = repo.current_slug(a_id, deleted).await.unwrap();
+    book_creation_fixture::sql(
+        &url,
+        &format!("DELETE FROM translation_teams WHERE id={deleted}"),
+    );
+    assert_eq!(
+        repo.resolve_member_slug(a_id, &retired).await,
+        Err(TeamError::Missing)
+    );
+    assert_eq!(
+        repo.set_slug(a_id, &da, team_a, &a_current, &retired).await,
+        Err(TeamError::Conflict)
+    );
+
+    accounts.revoke_session(&da).await.unwrap();
+    assert_eq!(
+        repo.set_slug(a_id, &da, team_a, &a_current, "revoked")
+            .await,
+        Err(TeamError::Missing)
+    );
 }
