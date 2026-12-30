@@ -1,0 +1,184 @@
+//! TEAM-02B / TEAM-04A: canonical public Team entry and member preview.
+use super::{page, team_error, TeamState};
+use crate::auth_cookies::private_response;
+use axum::{
+    extract::{OriginalUri, Path, Query, State},
+    http::{header, HeaderMap, HeaderValue, StatusCode},
+    response::Response,
+};
+use serde::Deserialize;
+use std::collections::HashSet;
+use tor_accounts::services::security::session_token_digest;
+use tor_books::repositories::{
+    cover_slots::PgCoverSlots,
+    translation_team_publication::{PgTeamPublication, TeamBookSort, TeamStorefrontQuery},
+    translation_teams::{PgTranslationTeams, TeamError},
+};
+
+mod presentation;
+use presentation::{BookMode, StorefrontTab, ViewOptions};
+
+const PAGE_SIZE: i64 = 24;
+
+#[derive(Default, Deserialize)]
+pub(super) struct StorefrontQuery {
+    search: Option<String>,
+    sort: Option<String>,
+    page: Option<i64>,
+    tab: Option<String>,
+    view: Option<String>,
+    after: Option<i64>,
+}
+
+async fn viewer(s: &TeamState, headers: &HeaderMap) -> Result<Option<i64>, StatusCode> {
+    let Some(token) = s.cookies.session_token(headers) else {
+        return Ok(None);
+    };
+    s.accounts
+        .active_session_user(&session_token_digest(&token))
+        .await
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)
+}
+
+pub(super) async fn show(
+    State(s): State<TeamState>,
+    Path(slug): Path<String>,
+    OriginalUri(uri): OriginalUri,
+    Query(query): Query<StorefrontQuery>,
+    headers: HeaderMap,
+) -> Response {
+    let actor = match viewer(&s, &headers).await {
+        Ok(actor) => actor,
+        Err(status) => return private_response(status, &[]),
+    };
+    let address = match PgTranslationTeams::new(s.accounts.pool().clone())
+        .resolve_visible_slug(actor, &slug)
+        .await
+    {
+        Ok(address) => address,
+        Err(error) => return team_error(error),
+    };
+    let tab = match query.tab.as_deref().unwrap_or("books") {
+        "books" => StorefrontTab::Books,
+        "members" => StorefrontTab::Members,
+        _ => return team_error(TeamError::Invalid),
+    };
+    let mode = match query.view.as_deref().unwrap_or("auto") {
+        "auto" => BookMode::Auto,
+        "grid" => BookMode::Grid,
+        "covers" => BookMode::Covers,
+        "list" => BookMode::List,
+        _ => return team_error(TeamError::Invalid),
+    };
+    let after = query.after.unwrap_or(0);
+    if after < 0 {
+        return team_error(TeamError::Invalid);
+    }
+    let current_page = query.page.unwrap_or(1);
+    let search = query.search.as_deref().unwrap_or("");
+    let sort = match query.sort.as_deref().unwrap_or("recent") {
+        "recent" => TeamBookSort::Recent,
+        "likes" => TeamBookSort::Likes,
+        "title" => TeamBookSort::Title,
+        _ => return team_error(TeamError::Invalid),
+    };
+    let Some(offset) = current_page
+        .checked_sub(1)
+        .filter(|value| *value >= 0)
+        .and_then(|value| value.checked_mul(PAGE_SIZE))
+    else {
+        return team_error(TeamError::Invalid);
+    };
+    if search.chars().count() > 200 || search.chars().any(char::is_control) {
+        return team_error(TeamError::Invalid);
+    }
+    // Access is checked before redirecting. All redirects are same-origin.
+    if slug != address.canonical_slug {
+        let mut destination = format!("/teams/{}", address.canonical_slug);
+        if let Some(q) = uri.query() {
+            destination.push('?');
+            destination.push_str(q);
+        }
+        let Ok(location) = HeaderValue::from_str(&destination) else {
+            return team_error(TeamError::Invalid);
+        };
+        let mut response = private_response(StatusCode::MOVED_PERMANENTLY, &[]);
+        response.headers_mut().insert(header::LOCATION, location);
+        return response;
+    }
+
+    let digest = s
+        .cookies
+        .session_token(&headers)
+        .map(|token| session_token_digest(&token));
+    let public = if address.published {
+        match PgTeamPublication::new(s.accounts.pool().clone())
+            .public_storefront(
+                address.team_id,
+                digest.as_ref(),
+                TeamStorefrontQuery {
+                    search,
+                    sort,
+                    offset: if tab == StorefrontTab::Books {
+                        offset
+                    } else {
+                        0
+                    },
+                    limit: if tab == StorefrontTab::Books {
+                        PAGE_SIZE
+                    } else {
+                        1
+                    },
+                },
+            )
+            .await
+        {
+            Ok(view) => Some(view),
+            Err(error) => return team_error(error),
+        }
+    } else {
+        None
+    };
+    let mut covers = HashSet::new();
+    let mut members = Vec::new();
+    if let Some(view) = &public {
+        match tab {
+            StorefrontTab::Books => {
+                let ids: Vec<u64> = view
+                    .books
+                    .iter()
+                    .filter_map(|book| u64::try_from(book.id).ok())
+                    .collect();
+                // Batch only the already authorized page. Restricted images
+                // keep their placeholder; no private media keys are exposed.
+                covers = PgCoverSlots::new(s.accounts.pool().clone())
+                    .public_card_ids(&ids)
+                    .await
+                    .unwrap_or_default();
+            }
+            StorefrontTab::Members => {
+                members = match PgTeamPublication::new(s.accounts.pool().clone())
+                    .public_members(address.team_id, after, PAGE_SIZE + 1)
+                    .await
+                {
+                    Ok(rows) => rows,
+                    Err(error) => return team_error(error),
+                };
+            }
+        }
+    }
+    let options = ViewOptions {
+        tab,
+        mode,
+        search,
+        sort,
+        current_page,
+        after,
+        page_size: PAGE_SIZE,
+    };
+    page(
+        &address.name,
+        &presentation::render(&address, public.as_ref(), &covers, &members, options),
+        &[],
+    )
+}

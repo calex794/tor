@@ -168,11 +168,13 @@ impl PgAuthoring {
         let chapters = rows
             .into_iter()
             .zip(dates)
-            .map(|((number, title, _, _, _), release_moscow)| PublicDelayedChapter {
-                number,
-                title,
-                release_moscow,
-            })
+            .map(
+                |((number, title, _, _, _), release_moscow)| PublicDelayedChapter {
+                    number,
+                    title,
+                    release_moscow,
+                },
+            )
             .collect();
         tx.commit().await.map_err(|_| AuthorError::Unavailable)?;
         Ok(Some(PublicDelayedPage {

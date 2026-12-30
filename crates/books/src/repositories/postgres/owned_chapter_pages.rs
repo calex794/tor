@@ -364,8 +364,8 @@ impl PgAuthoring {
             .filter(|entry| !entry.chapter.published && entry.scheduled_utc.is_none())
             .map(|entry| entry.chapter.number)
             .collect();
-        let dates = super::book_delayed_schedule::owner_queue_dates(&mut tx, book, &numbers)
-            .await?;
+        let dates =
+            super::book_delayed_schedule::owner_queue_dates(&mut tx, book, &numbers).await?;
         for entry in &mut chapters {
             if let Some(date) = dates.get(&entry.chapter.number) {
                 entry.in_delayed_queue = true;

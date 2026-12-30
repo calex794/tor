@@ -9,6 +9,7 @@
   const fileInput = document.getElementById('chapter-import-file');
   const encodingInput = document.getElementById('chapter-import-encoding');
   const textInput = document.getElementById('chapter-import-text');
+  const delayedInput = document.getElementById('chapter-import-delayed');
   const previewButton = document.getElementById('chapter-import-preview');
   const confirmButton = document.getElementById('chapter-import-confirm');
   const cancelButton = document.getElementById('chapter-import-cancel');
@@ -127,6 +128,7 @@
     fileInput.disabled = true;
     encodingInput.disabled = true;
     textInput.disabled = true;
+    if (delayedInput) delayedInput.disabled = true;
 
     while (activeJob === watched) {
       let response;
@@ -245,6 +247,12 @@
   fileInput.addEventListener('change', readSelectedFile);
   encodingInput.addEventListener('change', readSelectedFile);
   textInput.addEventListener('input', invalidate);
+  if (delayedInput) {
+    delayedInput.addEventListener('change', () => {
+      invalidate();
+      message('Режим публикации изменён. Проверьте главы заново.');
+    });
+  }
 
   previewButton.addEventListener('click', async () => {
     if (!filename) {
@@ -253,11 +261,12 @@
     }
     invalidate();
     const serial = requestSerial;
+    const publishNow = delayedInput ? !delayedInput.checked : false;
     previewButton.disabled = true;
     message('Проверка границ глав…');
     try {
       const data = await send('import-preview', {
-        filename, text: textInput.value, csrf_token: csrfToken,
+        filename, text: textInput.value, csrf_token: csrfToken, publish_now: publishNow,
         ...(archiveBase64 ? {
           file_base64: archiveBase64,
           archive_encoding: encodingInput.value,
@@ -282,7 +291,9 @@
         filename = filename.replace(/\.(docx|zip)$/i, '.txt');
         archiveBase64 = '';
       }
-      accepted = { filename, text: textInput.value, fingerprint: data.fingerprint };
+      accepted = {
+        filename, text: textInput.value, fingerprint: data.fingerprint, publish_now: publishNow,
+      };
       confirmButton.disabled = false;
       message('Найдено глав: ' + data.count + '. После подтверждения весь пакет сохранится одной операцией.');
     } catch (error) {
@@ -330,6 +341,7 @@
     if (!accepted) return;
     confirmButton.disabled = true;
     previewButton.disabled = true;
+    if (delayedInput) delayedInput.disabled = true;
     message('Отправка задания в очередь…');
     const payload = {
       ...accepted, csrf_token: csrfToken, command_key: commandKey,
@@ -371,6 +383,7 @@
       }
       confirmButton.disabled = !accepted;
       previewButton.disabled = false;
+      if (delayedInput && !activeJob) delayedInput.disabled = false;
     }
   });
 

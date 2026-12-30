@@ -83,19 +83,31 @@ pub fn import_chapters_for_book(
     let nav_path = format!("/me/books/{book_id}/chapters/import");
     let navigation = crate::pages::account_navigation(&nav_path, csrf);
     let hint = if published {
-        "Новые главы будут добавлены в конец книги как черновики. Номера должны быть больше всех сохранённых номеров. Публикация выполняется отдельно."
+        "Новые главы будут добавлены в конец книги. Номера должны быть больше всех сохранённых номеров."
     } else {
         "Новые главы добавятся в конец черновика после подтверждения."
+    };
+    let publication_option = if published {
+        r#"<label class="author-import-page__field"><span><input id="chapter-import-delayed" type="checkbox"> Отложенная публикация</span><span>Без галочки главы доступны сразу после импорта. С галочкой главы ждут ручного выпуска или расписания книги.</span></label>"#
+    } else {
+        ""
+    };
+    let confirmation_hint = if published {
+        "Проверьте выбранный режим публикации перед подтверждением."
+    } else {
+        "Книга и главы публикуются отдельно."
     };
     let html = include_str!("../templates/author_import_chapters.html")
         .replace("<!--ACCOUNT_NAVIGATION-->", &navigation)
         .replace("<!--BOOK_ID-->", &book_id.to_string())
         .replace("<!--CSRF_TOKEN-->", &escape_html(csrf))
         .replace("<!--COMMAND_KEY-->", &escape_html(command_key))
-        .replace("<!--IMPORT_MODE_HINT-->", hint);
+        .replace("<!--IMPORT_MODE_HINT-->", hint)
+        .replace("<!--PUBLICATION_OPTION-->", publication_option)
+        .replace("<!--CONFIRMATION_HINT-->", confirmation_hint);
     layout(
         "Импорт глав из файла",
-        "Проверка файла и явное подтверждение без автоматической публикации.",
+        "Проверка файла и явное подтверждение режима публикации.",
         &html,
     )
 }

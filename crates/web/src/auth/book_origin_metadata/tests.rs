@@ -36,15 +36,53 @@ fn s020_member_index_has_safe_links_and_escaped_title() {
         "<script>unsafe</script>",
         "csrf",
         Properties {
-            titles: "<form action=\"/me/books/42/settings/titles\"></form>".into(),
-            description: "<form action=\"/me/books/42/description\"></form>".into(),
-            origin: "<form action=\"/me/books/42/settings/origin\"></form>".into(),
-            sources: "<form action=\"/me/books/42/settings/sources\"></form>".into(),
+            titles: super::super::book_titles::fields(
+                &tor_books::repositories::postgres::OwnedBookTitles {
+                    title: "Test title".into(),
+                    original_title: String::new(),
+                    alternatives: vec![],
+                    revision: 1,
+                },
+            ),
+            description: super::super::book_description::main_fields(
+                &tor_books::repositories::postgres::ManagedBookDescription {
+                    title: "Test title".into(),
+                    description: "Test description".into(),
+                },
+            ),
+            origin: fields(&ManagedOriginMetadata {
+                title: "Test title".into(),
+                original_language: "zh".into(),
+                release_year: None,
+                catalog_section: String::new(),
+                author_name: String::new(),
+                genres: vec![],
+                tags: vec![],
+                fandoms: vec![],
+                revision: 1,
+            }),
+            sources: super::super::book_sources::fields(
+                &tor_books::repositories::postgres::ManagedBookSourceLinks {
+                    title: "Test title".into(),
+                    primary: String::new(),
+                    extra: vec![],
+                    revision: 1,
+                },
+                "source_revision",
+            ),
             ..Properties::default()
         },
     )
     .0;
     assert!(html.contains("Свойства книги"));
+    assert!(html.contains(
+        r#"<a class="bp-book-title" href="/me/books/42">&lt;script&gt;unsafe&lt;/script&gt;</a>"#
+    ));
+    let header = properties_header(42, "Книга & название");
+    assert!(header.contains(r#"href="/me/books/42">Книга &amp; название</a>"#));
+    assert!(!header.contains("Свойства книги"));
+    assert!(!header.contains("К книге"));
+    assert!(!header.contains("№42"));
     assert!(!html.contains("/me/books/42/settings/ownership"));
     assert!(!html.contains("/me/books/42/settings/delete"));
     assert!(!html.contains("/me/books/42/settings/covers"));
@@ -52,8 +90,6 @@ fn s020_member_index_has_safe_links_and_escaped_title() {
     assert!(!html.contains("<script>"));
     for path in [
         "/me/books/42/settings/titles",
-        "/me/books/42/description",
-        "/me/books/42/settings/sources",
         "/me/books/42/settings/origin",
         "/me/books/42/settings/project-status",
         "/me/books/42/settings/related",
@@ -61,6 +97,30 @@ fn s020_member_index_has_safe_links_and_escaped_title() {
     ] {
         assert!(html.contains(path));
     }
+    let main = html
+        .split("id=\"bp-main\"")
+        .nth(1)
+        .unwrap()
+        .split("</section>")
+        .next()
+        .unwrap();
+    assert_eq!(main.matches("<form ").count(), 1);
+    assert_eq!(main.matches("type=\"submit\"").count(), 1);
+    assert!(main.contains("name=\"description_fingerprint\""));
+    assert!(main.contains("name=\"description\""));
+    assert!(!main.contains("Сохранить названия"));
+    let source_pane = html
+        .split("id=\"bp-origin\"")
+        .nth(1)
+        .unwrap()
+        .split("</section>")
+        .next()
+        .unwrap();
+    assert_eq!(source_pane.matches("<form ").count(), 1);
+    assert_eq!(source_pane.matches("type=\"submit\"").count(), 1);
+    assert!(source_pane.contains("name=\"source_revision\""));
+    assert!(source_pane.contains("name=\"original_language\""));
+    assert!(source_pane.contains("name=\"source_url\""));
     assert!(!html.contains("name=\"guest_read_mode\""));
     assert!(!html.contains("/me/books/42/publish"));
     assert!(!html.contains("/me/books/42/chapters"));
@@ -80,7 +140,16 @@ fn s020_member_index_has_safe_links_and_escaped_title() {
                 None,
                 false,
             ),
-            age_editor: true,
+            age: super::super::book_access_level::access_fields(
+                &tor_books::repositories::postgres::ManagedBookAccessLevel {
+                    title: "Safe title".into(),
+                    level: Some("basic".into()),
+                },
+            ),
+            price: super::super::author_price_defaults::book_fields(
+                tor_books::services::chapter_price_defaults::BookChapterPrice::default(),
+                None,
+            ),
             ..Properties::default()
         },
     )
@@ -90,6 +159,18 @@ fn s020_member_index_has_safe_links_and_escaped_title() {
     assert_eq!(enabled.matches("class=\"bp-tabs\"").count(), 1);
     assert_eq!(enabled.matches("data-bp-tab=").count(), 6);
     assert!(enabled.contains("data-bp-default=\"main\""));
+    assert!(enabled.contains(r#"href="/me/books/42/settings?tab=access""#));
+    let selected = render_index(
+        42,
+        "Safe title",
+        "csrf",
+        Properties {
+            selected_tab: Some("access"),
+            ..Properties::default()
+        },
+    )
+    .0;
+    assert!(selected.contains(r#"data-bp-default="access""#));
     assert!(enabled.contains(r#"data-bp-tab="promo" href="/me/books/42/settings/related">Промо"#));
     let origin = enabled
         .split("id=\"bp-origin\"")
@@ -106,7 +187,22 @@ fn s020_member_index_has_safe_links_and_escaped_title() {
     assert!(enabled.find("id=\"bp-main\"").unwrap() < enabled.find("id=\"bp-cover\"").unwrap());
     assert!(enabled.find("id=\"bp-cover\"").unwrap() < enabled.find("id=\"bp-origin\"").unwrap());
     assert!(enabled.contains("/me/books/42/settings/delete"));
-    assert!(enabled.contains("/me/books/42/settings/access-level"));
+    let access = enabled
+        .split("id=\"bp-access\"")
+        .nth(1)
+        .unwrap()
+        .split("</section>")
+        .next()
+        .unwrap();
+    assert_eq!(access.matches("<form ").count(), 1);
+    assert_eq!(access.matches("type=\"submit\"").count(), 1);
+    assert!(access.contains(r#"action="/me/books/42/settings/chapter-price""#));
+    assert!(access.contains(r#"name="access_save" value="true""#));
+    assert!(access.contains(r#"name="age_confirm" value="true""#));
+    assert!(access.contains(r#"name="requested_level""#));
+    assert!(access.contains(r#"name="price_pc""#));
+    assert!(!enabled.contains("<h2>Доступ и цены</h2>"));
+    assert!(!enabled.contains(r#"href="/me/books/42/settings/access-level""#));
 }
 
 #[test]

@@ -518,26 +518,46 @@ async fn s058_queue_preview_tracks_duplicate_slots_and_private_reserve() {
     .execute(&pool)
     .await
     .unwrap();
-    let mut policy = author.owned_delayed_preview_policy(owner, book).await.unwrap();
+    let mut policy = author
+        .owned_delayed_preview_policy(owner, book)
+        .await
+        .unwrap();
     assert_eq!(policy.mode, "hidden");
-    assert!(author.public_delayed_preview(book, None, 0).await.unwrap().is_none());
+    assert!(author
+        .public_delayed_preview(book, None, 0)
+        .await
+        .unwrap()
+        .is_none());
     policy.mode = "next".into();
     policy.count = 2;
     policy.show_dates = true;
     assert_eq!(
-        author.replace_delayed_preview_policy(reviewer, &digest, book, &policy).await,
+        author
+            .replace_delayed_preview_policy(reviewer, &digest, book, &policy)
+            .await,
         Err(AuthorError::Forbidden)
     );
     policy = author
         .replace_delayed_preview_policy(owner, &digest, book, &policy)
         .await
         .unwrap();
-    let upcoming = author.public_delayed_preview(book, None, 0).await.unwrap().unwrap();
+    let upcoming = author
+        .public_delayed_preview(book, None, 0)
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(
-        upcoming.chapters.iter().map(|chapter| chapter.number).collect::<Vec<_>>(),
+        upcoming
+            .chapters
+            .iter()
+            .map(|chapter| chapter.number)
+            .collect::<Vec<_>>(),
         [2, 3]
     );
-    assert!(upcoming.chapters.iter().all(|chapter| chapter.release_moscow.is_none()));
+    assert!(upcoming
+        .chapters
+        .iter()
+        .all(|chapter| chapter.release_moscow.is_none()));
     assert!(upcoming.next_offset.is_none());
     assert_eq!(
         author.book_queue_preview(reviewer, book).await,
@@ -589,7 +609,9 @@ async fn s058_queue_preview_tracks_duplicate_slots_and_private_reserve() {
         first_page.chapters[1].queue_date_moscow.as_deref(),
         Some(expected.0.as_str())
     );
-    let after = first_page.next.map(|cursor| (cursor, first_page.display_order_revision));
+    let after = first_page
+        .next
+        .map(|cursor| (cursor, first_page.display_order_revision));
     let second_page = author
         .public_owner_toc_page(owner, book, &digest, after, 2)
         .await
@@ -599,20 +621,43 @@ async fn s058_queue_preview_tracks_duplicate_slots_and_private_reserve() {
         second_page.chapters[1].queue_date_moscow.as_deref(),
         Some(expected.1.as_str())
     );
-    let upcoming = author.public_delayed_preview(book, None, 0).await.unwrap().unwrap();
+    let upcoming = author
+        .public_delayed_preview(book, None, 0)
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(upcoming.chapters.len(), 2);
-    assert_eq!(upcoming.chapters[0].release_moscow.as_deref(), Some(expected.0.as_str()));
-    assert!(upcoming.chapters[1].release_moscow.as_deref().unwrap().ends_with("18:00"));
+    assert_eq!(
+        upcoming.chapters[0].release_moscow.as_deref(),
+        Some(expected.0.as_str())
+    );
+    assert!(upcoming.chapters[1]
+        .release_moscow
+        .as_deref()
+        .unwrap()
+        .ends_with("18:00"));
     let stale = policy.clone();
     policy.mode = "all".into();
-    policy = author.replace_delayed_preview_policy(owner, &digest, book, &policy).await.unwrap();
+    policy = author
+        .replace_delayed_preview_policy(owner, &digest, book, &policy)
+        .await
+        .unwrap();
     assert_eq!(
-        author.replace_delayed_preview_policy(owner, &digest, book, &stale).await,
+        author
+            .replace_delayed_preview_policy(owner, &digest, book, &stale)
+            .await,
         Err(AuthorError::Conflict)
     );
-    let upcoming = author.public_delayed_preview(book, None, 0).await.unwrap().unwrap();
+    let upcoming = author
+        .public_delayed_preview(book, None, 0)
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(upcoming.chapters.len(), 3);
-    assert_eq!(upcoming.chapters[2].release_moscow.as_deref(), Some(expected.1.as_str()));
+    assert_eq!(
+        upcoming.chapters[2].release_moscow.as_deref(),
+        Some(expected.1.as_str())
+    );
     assert_eq!(
         author.get_book_delayed_schedule(owner, book).await.unwrap(),
         before
@@ -629,7 +674,14 @@ async fn s058_queue_preview_tracks_duplicate_slots_and_private_reserve() {
     .unwrap();
     assert_eq!(
         author
-            .move_delayed_queue_chapter(reviewer, &digest, book, 3, before.schedule_revision, &target)
+            .move_delayed_queue_chapter(
+                reviewer,
+                &digest,
+                book,
+                3,
+                before.schedule_revision,
+                &target
+            )
             .await,
         Err(AuthorError::Forbidden)
     );
@@ -637,10 +689,23 @@ async fn s058_queue_preview_tracks_duplicate_slots_and_private_reserve() {
         .move_delayed_queue_chapter(owner, &digest, book, 3, before.schedule_revision, &target)
         .await
         .unwrap();
-    let moved = author.public_delayed_preview(book, None, 0).await.unwrap().unwrap();
-    assert_eq!(moved.chapters[0].release_moscow.as_deref(), Some(expected.0.as_str()));
-    assert_eq!(moved.chapters[1].release_moscow.as_deref(), Some(expected.1.as_str()));
-    assert_eq!(moved.chapters[2].release_moscow.as_deref(), Some(expected.1.as_str()));
+    let moved = author
+        .public_delayed_preview(book, None, 0)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        moved.chapters[0].release_moscow.as_deref(),
+        Some(expected.0.as_str())
+    );
+    assert_eq!(
+        moved.chapters[1].release_moscow.as_deref(),
+        Some(expected.1.as_str())
+    );
+    assert_eq!(
+        moved.chapters[2].release_moscow.as_deref(),
+        Some(expected.1.as_str())
+    );
     let gap: i32 = sqlx::query_scalar(
         "SELECT author_delayed_gap_slots FROM chapters WHERE book_id=$1 AND chapter_no=3",
     )
@@ -650,7 +715,10 @@ async fn s058_queue_preview_tracks_duplicate_slots_and_private_reserve() {
     .unwrap();
     assert_eq!(gap, 1);
     let moved_schedule = author.get_book_delayed_schedule(owner, book).await.unwrap();
-    assert_eq!(moved_schedule.schedule_revision, before.schedule_revision + 1);
+    assert_eq!(
+        moved_schedule.schedule_revision,
+        before.schedule_revision + 1
+    );
     assert_eq!(moved_schedule.next_slot_utc, before.next_slot_utc);
     assert_eq!(
         author
@@ -667,10 +735,21 @@ async fn s058_queue_preview_tracks_duplicate_slots_and_private_reserve() {
     .await
     .unwrap();
     author
-        .move_delayed_queue_chapter(owner, &digest, book, 3, moved_schedule.schedule_revision, &back)
+        .move_delayed_queue_chapter(
+            owner,
+            &digest,
+            book,
+            3,
+            moved_schedule.schedule_revision,
+            &back,
+        )
         .await
         .unwrap();
-    let restored = author.public_delayed_preview(book, None, 0).await.unwrap().unwrap();
+    let restored = author
+        .public_delayed_preview(book, None, 0)
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(restored, upcoming);
     sqlx::query("UPDATE chapters SET admin_hold=TRUE WHERE book_id=$1 AND chapter_no=2")
         .bind(book)
@@ -679,15 +758,33 @@ async fn s058_queue_preview_tracks_duplicate_slots_and_private_reserve() {
         .unwrap();
     let blocked = author.book_queue_preview(owner, book).await.unwrap();
     assert!(blocked.blocked && blocked.next_moscow.is_none());
-    let upcoming = author.public_delayed_preview(book, None, 0).await.unwrap().unwrap();
+    let upcoming = author
+        .public_delayed_preview(book, None, 0)
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(
-        upcoming.chapters.iter().map(|chapter| chapter.number).collect::<Vec<_>>(),
+        upcoming
+            .chapters
+            .iter()
+            .map(|chapter| chapter.number)
+            .collect::<Vec<_>>(),
         [3, 4]
     );
-    assert!(upcoming.chapters.iter().all(|chapter| chapter.release_moscow.is_none()));
+    assert!(upcoming
+        .chapters
+        .iter()
+        .all(|chapter| chapter.release_moscow.is_none()));
     policy.mode = "hidden".into();
-    author.replace_delayed_preview_policy(owner, &digest, book, &policy).await.unwrap();
-    assert!(author.public_delayed_preview(book, None, 0).await.unwrap().is_none());
+    author
+        .replace_delayed_preview_policy(owner, &digest, book, &policy)
+        .await
+        .unwrap();
+    assert!(author
+        .public_delayed_preview(book, None, 0)
+        .await
+        .unwrap()
+        .is_none());
     author
         .replace_book_delayed_schedule(owner, book, false, 2, &slots)
         .await

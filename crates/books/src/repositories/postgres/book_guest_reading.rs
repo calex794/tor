@@ -223,49 +223,76 @@ impl PgAuthoring {
             .await
             .map_err(|_| AuthorError::Unavailable)?;
         let actor = lock_session(&mut tx, digest).await?;
-        if preparing_actor.is_some_and(|expected| expected != actor) {
-            return Err(AuthorError::Forbidden);
-        }
-        // B: Book before membership, matching owner transfer and revocation.
-        let row: Stored = sqlx::query_as(
-            "SELECT guest_read_mode,guest_open_through_chapter_no,
-                    guest_preview_percent,guest_policy_revision
-             FROM books WHERE id=$1 AND owner_user_id=$2
-               AND NOT admin_hold AND NOT is_deleted
-               AND (visibility_status='active' OR
-                    (visibility='draft' AND visibility_status='pending_moderation'))
-               AND ($3::bigint IS NULL OR guest_read_mode='open')
-               AND lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')
-             FOR UPDATE",
+        let saved = replace_guest_reading_in_tx(
+            &mut tx,
+            digest,
+            actor,
+            book_id,
+            expected_revision,
+            requested,
+            preparing_actor,
         )
-        .bind(book_id)
-        .bind(actor)
-        .bind(preparing_actor)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(|_| AuthorError::Unavailable)?
-        .ok_or(AuthorError::Missing)?;
-        let owner: Option<i64> = sqlx::query_scalar(
-            "SELECT user_id FROM book_members WHERE book_id=$1 AND user_id=$2
-               AND role='owner' AND is_active FOR SHARE",
-        )
-        .bind(book_id)
-        .bind(actor)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(|_| AuthorError::Unavailable)?;
-        if owner.is_none() {
-            return Err(AuthorError::Missing);
-        }
-        let current = decode(row)?;
-        if current.revision != expected_revision {
-            return Err(AuthorError::Conflict);
-        }
-        let saved =
-            write_policy_change(&mut tx, digest, actor, book_id, current, requested).await?;
+        .await?;
         tx.commit().await.map_err(|_| AuthorError::Unavailable)?;
         Ok(saved)
     }
+}
+
+/// The same guarded policy writer can participate in a larger owner transaction.
+pub(super) async fn replace_guest_reading_in_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    digest: &[u8; 32],
+    actor: i64,
+    book_id: i64,
+    expected_revision: i64,
+    requested: GuestReadingPolicy,
+    preparing_actor: Option<i64>,
+) -> Result<ManagedGuestReading, AuthorError> {
+    if book_id <= 0 || expected_revision < 0 {
+        return Err(AuthorError::Invalid);
+    }
+    if preparing_actor.is_some() && requested.mode() != "open" {
+        return Err(AuthorError::Forbidden);
+    }
+    if preparing_actor.is_some_and(|expected| expected != actor) {
+        return Err(AuthorError::Forbidden);
+    }
+    // B: Book before membership, matching owner transfer and revocation.
+    let row: Stored = sqlx::query_as(
+        "SELECT guest_read_mode,guest_open_through_chapter_no,
+                guest_preview_percent,guest_policy_revision
+         FROM books WHERE id=$1 AND owner_user_id=$2
+           AND NOT admin_hold AND NOT is_deleted
+           AND (visibility_status='active' OR
+                (visibility='draft' AND visibility_status='pending_moderation'))
+           AND ($3::bigint IS NULL OR guest_read_mode='open')
+           AND lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')
+         FOR UPDATE",
+    )
+    .bind(book_id)
+    .bind(actor)
+    .bind(preparing_actor)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(|_| AuthorError::Unavailable)?
+    .ok_or(AuthorError::Missing)?;
+    let owner: Option<i64> = sqlx::query_scalar(
+        "SELECT user_id FROM book_members WHERE book_id=$1 AND user_id=$2
+           AND role='owner' AND is_active FOR SHARE",
+    )
+    .bind(book_id)
+    .bind(actor)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(|_| AuthorError::Unavailable)?;
+    if owner.is_none() {
+        return Err(AuthorError::Missing);
+    }
+    let current = decode(row)?;
+    if current.revision != expected_revision {
+        return Err(AuthorError::Conflict);
+    }
+    write_policy_change(tx, digest, actor, book_id, current, requested).await
 }
 
 /// Both owner CAS and initial registration use one audited policy write.

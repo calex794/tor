@@ -75,7 +75,8 @@ async fn owner_prepares_guest_preferences_on_private_draft_without_seo_or_activa
     assert_eq!(page.headers()[header::CACHE_CONTROL], "no-store");
     let csrf_cookie = cookie(&page, "tor-dev-csrf=");
     let html = body(page).await;
-    assert!(html.contains("name=\"expected_revision\" value=\"1\""));
+    assert!(html.contains("name=\"guest_revision\" value=\"1\""));
+    assert!(html.contains("name=\"access_save\" value=\"true\""));
     assert!(html.contains("step=\"1\" value=\"10\""));
     assert!(html.contains("value=\"20\" selected"));
     assert!(html.contains("value=\"login_preview\" disabled"));
@@ -172,7 +173,7 @@ async fn owner_prepares_guest_preferences_on_private_draft_without_seo_or_activa
     let html = body(send(&app, "GET", &settings, &owner, "").await).await;
     assert!(html.contains("step=\"1\" value=\"15\""));
     assert!(html.contains("value=\"30\" selected"));
-    assert!(html.contains("name=\"expected_revision\" value=\"2\""));
+    assert!(html.contains("name=\"guest_revision\" value=\"2\""));
     let stored = PgAuthoring::new(pool)
         .preparable_guest_reading(owner_id, &owner_digest, id)
         .await

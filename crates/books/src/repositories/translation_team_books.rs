@@ -2,7 +2,10 @@
 //! Membership and book ownership are independent boundaries.
 #![forbid(unsafe_code)]
 use super::translation_teams::TeamError;
-use sqlx::{PgPool, Postgres, Row, Transaction};
+use sqlx::{PgPool, Row};
+
+mod assignment;
+pub use assignment::TeamAssignmentChange;
 
 #[derive(Clone, Debug)]
 pub struct TeamBookRow {
@@ -107,12 +110,11 @@ impl PgTeamBooks {
              WHERE b.owner_user_id=$1 AND NOT b.is_deleted AND NOT b.admin_hold
                AND NOT EXISTS (
                    SELECT 1 FROM translation_team_books tb
-                   WHERE tb.team_id=$2 AND tb.book_id=b.id AND tb.is_active
+                   WHERE tb.book_id=b.id AND tb.is_active
                )
              ORDER BY b.id DESC LIMIT 100",
         )
         .bind(actor)
-        .bind(team_id)
         .fetch_all(&self.pool)
         .await
         .map_err(db_error)?
@@ -151,77 +153,6 @@ impl PgTeamBooks {
                 })
             })
             .collect()
-    }
-
-    /// The actor must be both a Team member/owner AND the canonical active Book owner.
-    /// Lock Team then Book, and never mutate Book owner, collaborator or entitlement tables.
-    pub async fn attach(&self, actor: i64, team_id: i64, book_id: i64) -> Result<(), TeamError> {
-        if actor <= 0 || team_id <= 0 || book_id <= 0 {
-            return Err(TeamError::Invalid);
-        }
-        let mut tx = self.pool.begin().await.map_err(db_error)?;
-        Self::attach_in_transaction(&mut tx, actor, team_id, book_id).await?;
-        tx.commit().await.map_err(db_error)
-    }
-
-    /// Reuse the same S028 membership and ownership checks in atomic book creation.
-    pub(super) async fn attach_in_transaction(
-        tx: &mut Transaction<'_, Postgres>,
-        actor: i64,
-        team_id: i64,
-        book_id: i64,
-    ) -> Result<(), TeamError> {
-        if actor <= 0 || team_id <= 0 || book_id <= 0 {
-            return Err(TeamError::Invalid);
-        }
-        let team: Option<i64> = sqlx::query_scalar(
-            "SELECT t.id FROM translation_teams t
-             JOIN users owner ON owner.id=t.owner_user_id AND owner.account_state='active'
-             JOIN users actor ON actor.id=$1 AND actor.account_state='active'
-             WHERE t.id=$2 AND (t.owner_user_id=$1 OR EXISTS (
-                 SELECT 1 FROM translation_team_members m
-                 WHERE m.team_id=t.id AND m.user_id=$1
-             )) FOR UPDATE OF t",
-        )
-        .bind(actor)
-        .bind(team_id)
-        .fetch_optional(&mut **tx)
-        .await
-        .map_err(db_error)?;
-        if team.is_none() {
-            return Err(TeamError::Missing);
-        }
-        let owned_book: Option<i64> = sqlx::query_scalar(
-            "SELECT b.id FROM books b WHERE b.id=$1 AND b.owner_user_id=$2
-               AND NOT b.is_deleted AND NOT b.admin_hold
-               AND EXISTS (SELECT 1 FROM book_members m WHERE m.book_id=b.id
-                   AND m.user_id=$2 AND m.is_active AND m.role='owner')
-             FOR UPDATE OF b",
-        )
-        .bind(book_id)
-        .bind(actor)
-        .fetch_optional(&mut **tx)
-        .await
-        .map_err(db_error)?;
-        if owned_book.is_none() {
-            return Err(TeamError::Missing);
-        }
-        let inserted: Option<i64> = sqlx::query_scalar(
-            "INSERT INTO translation_team_books(team_id,book_id,added_by_user_id)
-             VALUES($1,$2,$3)
-             ON CONFLICT(team_id,book_id) DO UPDATE
-               SET is_active=TRUE,added_by_user_id=EXCLUDED.added_by_user_id,updated_at=now()
-               WHERE NOT translation_team_books.is_active
-             RETURNING book_id",
-        )
-        .bind(team_id)
-        .bind(book_id)
-        .bind(actor)
-        .fetch_optional(&mut **tx)
-        .await
-        .map_err(db_error)?;
-        inserted.ok_or(TeamError::Conflict)?;
-        Ok(())
     }
 
     /// Removing a book from the Team requires its Team owner, not Book ownership.

@@ -11,7 +11,7 @@ mod queue;
 mod scheduler;
 mod sweep;
 pub use checkpoint::GuestPrefixCheckpointOutcome;
-pub(crate) use queue::enqueue_published_guest_prefix;
+pub(crate) use queue::{enqueue_published_guest_prefix, enqueue_published_guest_prefixes};
 pub use queue::{
     GuestPrefixJob, GuestPrefixQueuedPage, GuestPrefixSource, GuestPrefixStoredSource,
     GUEST_PREFIX_CONSUMER, GUEST_PREFIX_EVENT,

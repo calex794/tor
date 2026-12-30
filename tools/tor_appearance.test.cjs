@@ -32,6 +32,7 @@ function boot(value, storageBroken = false) {
       };
     },
     getElementById() { return null; },
+    querySelectorAll() { return []; },
     querySelector() { return panel; }
   };
   const window = {

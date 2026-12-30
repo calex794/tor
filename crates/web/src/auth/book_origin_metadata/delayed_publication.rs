@@ -172,7 +172,8 @@ pub(super) fn legacy_transition_fields(id: i64, preview: &QueuePreview, csrf: &s
         return String::new();
     }
     if preview.schedule.enabled {
-        return "<p>Для перехода на единое расписание сначала выключите автоматический выпуск.</p>".to_owned();
+        return "<p>Для перехода на единое расписание сначала выключите автоматический выпуск.</p>"
+            .to_owned();
     }
     let csrf = pages::escape_html(csrf);
     let revision = preview.schedule.schedule_revision;
@@ -430,12 +431,7 @@ async fn save(
         };
         return match state
             .authoring
-            .replace_delayed_preview_policy(
-                actor,
-                &session_token_digest(&token),
-                id,
-                &requested,
-            )
+            .replace_delayed_preview_policy(actor, &session_token_digest(&token), id, &requested)
             .await
         {
             Ok(_) => private_response(
@@ -497,6 +493,67 @@ async fn save(
         ),
         Err(AuthorError::Conflict) => render_current(&state, actor, id, &headers, true).await,
         Err(err) => error(err),
+    }
+}
+
+pub(super) async fn panel(
+    state: &AuthState,
+    actor: i64,
+    id: i64,
+    csrf: &str,
+    owner: bool,
+) -> Result<String, StatusCode> {
+    let preview = match state.authoring.book_queue_preview(actor, id).await {
+        Ok(preview) => preview,
+        Err(AuthorError::Missing | AuthorError::Forbidden) => return Ok(String::new()),
+        Err(_) => return Err(StatusCode::SERVICE_UNAVAILABLE),
+    };
+    let template = if owner {
+        state
+            .authoring
+            .author_delayed_publication_template(actor)
+            .await
+            .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
+    } else {
+        None
+    };
+    let mut panel = String::from("<h3>Отложенная публикация</h3>");
+    panel.push_str(&schedule_fields(
+        id,
+        &preview.schedule,
+        template.as_ref(),
+        csrf,
+        true,
+    ));
+    if owner {
+        match state.authoring.owned_delayed_preview_policy(actor, id).await {
+            Ok(policy) => panel.push_str(&preview_fields(id, &policy, csrf)),
+            Err(AuthorError::Missing | AuthorError::Forbidden) => {}
+            Err(_) => return Err(StatusCode::SERVICE_UNAVAILABLE),
+        }
+    }
+    panel.push_str(&queue_summary(id, &preview));
+    if owner {
+        panel.push_str(&legacy_transition_fields(id, &preview, csrf));
+        panel.push_str(&queue_shift_fields(id, &preview, csrf));
+    }
+    Ok(panel)
+}
+
+pub(super) async fn queue_form(
+    state: &AuthState,
+    actor: i64,
+    id: i64,
+    csrf: &str,
+    owner: bool,
+) -> Result<String, StatusCode> {
+    if !owner {
+        return Ok(String::new());
+    }
+    match state.authoring.owned_queue_head(actor, id).await {
+        Ok(Some(first)) => Ok(release_form(id, csrf, &first, state.paid_author_available)),
+        Ok(None) => Ok(String::new()),
+        Err(_) => Err(StatusCode::SERVICE_UNAVAILABLE),
     }
 }
 

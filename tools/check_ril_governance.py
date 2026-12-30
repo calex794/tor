@@ -2352,6 +2352,41 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
             errors.append(f"{label}: collection private read lacks live session-bound owner gate")
         else:
             evidence += "\n" + reader
+    # TEAM-02B: public storefront with a verified member-only preview.
+    # Prove the exact optional-session and SQL authorization chain.
+    team_storefront = (
+        entry["source"] == "crates/web/src/auth/teams.rs"
+        and admin_key == ("GET", "/teams/{slug}", "canonical::show")
+    )
+    team_storefront_guarded = False
+    if team_storefront:
+        reader = functions.get("viewer", "")
+        repo = _strip_comments(_production(
+            (root / "crates/books/src/repositories/translation_teams/slugs.rs")
+            .read_text(encoding="utf-8")))
+        team_storefront_guarded = bool(
+            policy == "scoped"
+            and "viewer(&s, &headers).await" in body
+            and "let actor = match viewer" in body
+            and ".session_token(headers)" in reader
+            and "active_session_user(&session_token_digest(&token))" in reader
+            and ".resolve_visible_slug(actor, &slug)" in body
+            and "Err(error) => return team_error(error)" in body
+            and "if slug != address.canonical_slug" in body
+            and "if address.published" in body
+            and ".public_storefront(" in body
+            and "viewer.id=$1 AND viewer.account_state='active'" in repo
+            and "t.owner_user_id=viewer.id OR EXISTS" in repo
+            and "m.team_id=t.id AND m.user_id=viewer.id" in repo
+            and "FROM address WHERE published OR can_manage" in repo
+            and ".bind(actor)" in repo
+            and ".bind(slug)" in repo
+            and "result.ok_or(TeamError::Missing)" in repo
+        )
+        if not team_storefront_guarded:
+            errors.append(f"{label}: Team address lacks reviewed public/member gate")
+        else:
+            evidence += "\n" + reader
     if policy in PROTECTED:
         if not (re.search(r"\b(?:session_user|session_actor|active_session_user)\s*\(", evidence)
                 or (audited_s049 and "session_digest(&s, &headers)" in evidence
@@ -2399,6 +2434,7 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
             or 'Redirect::to("/login")' in evidence
             or fixed_book_create_return
             or collection_detail_guarded
+            or team_storefront_guarded
             or admin_entry_proof  # exact reviewed 404 for guest/nonadmin
         ):
             errors.append(f"{label}: session failure does not explicitly deny/redirect")
@@ -2682,6 +2718,54 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
                 and "session_actor(&digest)" in evidence
             )
         elif (entry["source"] == "crates/web/src/auth/teams.rs"
+              and entry["handler"] == "assignment::save"
+              and entry["template"] == "/me/books/{id}/settings/team"):
+            assignment_repo = _strip_comments(_production(
+                (root / "crates/books/src/repositories/translation_team_books/assignment.rs")
+                .read_text(encoding="utf-8")))
+            assignment_service = _strip_comments(_production(
+                (root / "crates/books/src/services/translation_teams.rs")
+                .read_text(encoding="utf-8")))
+            compact_body = re.sub(r"\s+", "", body)
+            compact_repo = re.sub(r"\s+", "", assignment_repo)
+            compact_service = re.sub(r"\s+", "", assignment_service)
+            scoped = (
+                policy == "scoped" and entry["method"] == "POST"
+                and all(marker in compact_body for marker in (
+                    "state.cookies.session_token(&headers)",
+                    "session_token_digest(&token)",
+                    "state.accounts.active_session_user(&digest).await",
+                    "Ok(None)=>returnsession_failure(StatusCode::UNAUTHORIZED)",
+                    "TeamAssignmentService::new(state.books.clone())",
+                    ".assign_owned(user_id,&digest,book_id,change).await",
+                ))
+                and all(marker in compact_service for marker in (
+                    "check_actor(actor)?", "change.validate()?",
+                    ".assign_owned(actor,session_digest,book_id,change).await",
+                ))
+                and all(marker in assignment_repo for marker in (
+                    "u.id=$1 AND u.account_state='active' AND s.token_hash=$2::bytea",
+                    "s.revoked_at IS NULL AND s.expires_at>now() FOR SHARE OF u,s",
+                    "ORDER BY id FOR UPDATE",
+                    "b.owner_user_id=$2",
+                    "AND NOT b.is_deleted AND NOT b.admin_hold FOR UPDATE OF b",
+                    "m.user_id=$2 AND m.is_active AND m.role='owner'",
+                    "m.team_id=t.id AND m.user_id=$1",
+                    "WHERE book_id=$1 AND is_active",
+                    "UPDATE translation_team_books SET is_active=FALSE",
+                    "ON CONFLICT(team_id,book_id) DO UPDATE",
+                ))
+                and all(marker in compact_repo for marker in (
+                    "iflive.is_none(){returnErr(TeamError::Missing);}",
+                    "lock_teams(&muttx,&team_ids).await?",
+                    "lock_owned_book(&muttx,actor,book_id).await?",
+                    "ifactual!=change.expected_team_id{returnErr(TeamError::Conflict);}",
+                    "require_team_member(&muttx,actor,target).await?",
+                    "activate_link(&muttx,actor,target,book_id).await?",
+                    "tx.commit().await.map_err(db_error)",
+                ))
+            )
+        elif (entry["source"] == "crates/web/src/auth/teams.rs"
               and entry["handler"] == "publication::save"
               and entry["template"] == "/me/teams/{id}/publication"):
             publication_repo = _strip_comments(_production(
@@ -2697,8 +2781,25 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
                     "s.accounts.active_session_user(&digest).await",
                     ".set_team_public(actor,&digest,team_id,public).await",
                     ".set_book_credit(actor,&digest,team_id,book,public).await",
+                    ".set_book_hidden(actor,&digest,team_id,book,hidden).await",
+                    ".set_member_visibility(actor,&digest,team_id,Some(member),public).await",
+                    ".set_member_visibility(actor,&digest,team_id,None,public).await",
                 ))
                 and compact_repo.count("self.live_transaction(actor,digest).await?") == 2
+                and all(marker in _strip_comments(_production(
+                    (root / "crates/books/src/repositories/translation_team_publication/visibility.rs")
+                    .read_text(encoding="utf-8"))) for marker in (
+                    "self.live_transaction(actor, digest).await?",
+                    "WHERE id=$2 AND owner_user_id=$1 FOR UPDATE",
+                    "UPDATE translation_team_members SET is_public=$3",
+                    "SELECT id FROM translation_teams WHERE id=$1 FOR UPDATE",
+                    "m.team_id=t.id AND m.user_id=$1",
+                    "WHERE b.id=$2 AND b.owner_user_id=$1",
+                    "m.user_id=$1 AND m.role='owner' AND m.is_active",
+                    "FOR UPDATE OF b",
+                    "UPDATE translation_team_books SET team_hidden=$3",
+                    "WHERE team_id=$1 AND book_id=$2 AND is_active",
+                ))
                 and all(marker in publication_repo for marker in (
                     "u.id=$1 AND u.account_state='active' AND s.token_hash=$2::bytea",
                     "s.revoked_at IS NULL AND s.expires_at>now() FOR SHARE OF u,s",
@@ -2712,6 +2813,8 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
                     ".bind(digest.as_slice())",
                 ))
             )
+        elif team_storefront:
+            scoped = team_storefront_guarded
         elif entry["source"] == "crates/web/src/auth/teams.rs":
             # A-04: the verified session actor is bound to one Team service.
             # Check the reviewed service source as well as each HTTP caller:

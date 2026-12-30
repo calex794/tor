@@ -507,7 +507,7 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
   await page.emulateMedia({colorScheme:'light'});
   await page.getByRole('link',{name:'Настройки',exact:true}).focus();
   await page.keyboard.press('Enter');
-  assert(await page.getByRole('link',{name:'Редактировать аннотацию',exact:true}).isVisible(),
+  assert(await page.getByRole('link',{name:'Редактировать описание',exact:true}).isVisible(),
     'keyboard must reach all book settings');
   await page.evaluate(()=>window.scrollTo({ top: 0, behavior: 'instant' }));
 }
@@ -599,7 +599,7 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       await source.fill('');
       const initialDescription = importedMetadata?.description || 'Первичная аннотация ' + viewport;
       if (!importedMetadata) {
-        await page.getByLabel('Аннотация книги (до 4000 символов)').fill(initialDescription);
+        await page.getByLabel('Описание', { exact: true }).fill(initialDescription);
         await page.getByLabel('Жанры через запятую (до 16)').fill('Фэнтези, Приключения');
         await page.getByLabel('Теги через запятую (до 16)').fill('Магия');
         await page.getByLabel('Фэндомы через запятую (до 16)').fill('Наруто');
@@ -654,13 +654,82 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       assert(await bookPanels.locator(':scope > section:visible').count() === 2 &&
         await bookPanels.locator('#bp-main').isVisible() && await bookPanels.locator('#bp-cover').isVisible(),
         'main and cover must share the default tab');
+      const checkBookTitle = async label => {
+        const heading = page.locator('.book-settings-header h1');
+        const link = heading.locator('a.bp-book-title');
+        assert(await heading.count() === 1 && await link.isVisible(), label + ': linked book heading missing');
+        assert(await link.innerText() === 'Новая книга ' + viewport &&
+          await link.getAttribute('href') === '/me/books/' + bookId,
+          label + ': wrong book title or chapter workspace destination');
+        const centered = await heading.evaluate(node => {
+          const content = node.closest('.account-main').getBoundingClientRect();
+          const title = node.getBoundingClientRect();
+          return getComputedStyle(node).textAlign === 'center' &&
+            Math.abs(title.x + title.width / 2 - content.x - content.width / 2) <= 1;
+        });
+        assert(centered, label + ': book title is not centered in its workspace');
+        assert(await page.locator('.book-settings-header .ui-page-header__actions').count() === 0,
+          label + ': redundant return button');
+      };
+      await checkBookTitle('properties');
+      const tabGeometry = () => page.evaluate(() => {
+        const rect = selector => {
+          const box = document.querySelector(selector).getBoundingClientRect();
+          return [box.x, box.y, box.width, box.height];
+        };
+        return {
+          header: rect('.book-settings-header'),
+          tabs: rect('.bp-tabs'),
+          scroll: window.scrollY,
+          width: document.documentElement.clientWidth
+        };
+      });
+      const stableGeometry = async (before, label) => {
+        await page.evaluate(() => new Promise(resolve =>
+          requestAnimationFrame(() => requestAnimationFrame(resolve))));
+        const after = await tabGeometry();
+        for (const key of ['header', 'tabs']) {
+          assert(before[key].every((value, i) => Math.abs(value - after[key][i]) <= 1),
+            label + ': ' + key + ' moved: ' + JSON.stringify({before, after}));
+        }
+        assert(Math.abs(before.scroll - after.scroll) <= 1 && before.width === after.width,
+          label + ': tab switch changed scroll position or page width');
+      };
+      await page.evaluate(() => window.scrollTo({top: 0, behavior: 'instant'}));
+      const fixedGeometry = await tabGeometry();
+      const savedDescription = await bookPanels.locator('#book-description').inputValue();
+      await bookPanels.locator('#book-description').fill('Несохранённое описание');
+      // Keep the viewport at the tabs after the form was edited.
+      await page.evaluate(() => window.scrollTo({top: 0, behavior: 'instant'}));
       for (const pane of ['origin', 'access', 'release', 'team', 'main']) {
         await propertyTabs.locator('[data-bp-tab="' + pane + '"]').click();
-        await page.waitForURL(bookSettings + '#bp-' + pane);
+        await page.waitForURL(bookSettings + '?tab=' + pane);
         const count = pane === 'main' || pane === 'release' ? 2 : 1;
         assert(await bookPanels.locator(':scope > section:visible').count() === count &&
           await bookPanels.locator('#bp-' + pane).isVisible(), 'wrong visible property pane: ' + pane);
+        if (width >= 1024) await stableGeometry(fixedGeometry, 'tab ' + pane);
       }
+      assert(await bookPanels.locator('#book-description').inputValue() === 'Несохранённое описание',
+        'switching local tabs discarded an unsaved description');
+      await bookPanels.locator('#book-description').fill(savedDescription);
+      await page.goBack();
+      assert(await bookPanels.locator('#bp-team').isVisible(), 'back did not restore property tab');
+      await page.goForward();
+      assert(await bookPanels.locator('#bp-main').isVisible(), 'forward did not restore property tab');
+      // Cross-route Promo uses the same header and a fragment-free native URL.
+      await page.evaluate(() => window.scrollTo({top: 0, behavior: 'instant'}));
+      const beforePromo = await tabGeometry();
+      await propertyTabs.locator('[data-bp-tab="promo"]').click();
+      await page.waitForURL(bookSettings + '/related');
+      await checkBookTitle('Promo');
+      if (width >= 1024) await stableGeometry(beforePromo, 'open Promo');
+      await propertyTabs.locator('[data-bp-tab="access"]').click();
+      await page.waitForURL(bookSettings + '?tab=access');
+      assert(await bookPanels.locator('#bp-access').isVisible(), 'Promo return selected wrong pane');
+      if (width >= 1024) await stableGeometry(beforePromo, 'return from Promo');
+      await propertyTabs.locator('[data-bp-tab="main"]').click();
+      await page.waitForURL(bookSettings + '?tab=main');
+      console.log('TOR_PROPERTIES_STABLE_TABS_OK ' + viewport);
       const sectionOrder = await bookPanels.locator(':scope > section').evaluateAll(nodes =>
         nodes.map(node => node.id).join(','));
       assert(sectionOrder === 'bp-main,bp-cover,bp-origin,bp-access,bp-release,bp-team,bp-status',
@@ -671,11 +740,24 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
         assert(await bookPanels.locator('#bp-' + section).count() === 1,
           'missing property section ' + section);
       }
-      for (const route of ['/settings/titles', '/description', '/settings/origin', '/settings/sources']) {
+      for (const route of ['/settings/titles', '/settings/origin']) {
         const form = bookPanels.locator('form[action="/me/books/' + bookId + route + '"]');
         assert(await form.count() === 1 && await form.locator('[name=csrf_token]').count() === 1,
           'missing protected form ' + route);
       }
+      const sourceForm = bookPanels.locator('#bp-origin form');
+      assert(await sourceForm.count() === 1 &&
+        await sourceForm.locator('button[type=submit]').count() === 1 &&
+        await sourceForm.locator('[name=source_revision]').count() === 1,
+        'sources must use one form with both revisions');
+      assert(await sourceForm.locator('[data-property-save]').isDisabled(),
+        'unchanged source settings must not be submitted');
+      const mainForm = bookPanels.locator('#bp-main form');
+      assert(await mainForm.count() === 1 &&
+        await mainForm.locator('button[type=submit]').count() === 1,
+        'main settings must have one save action');
+      assert(await mainForm.locator('[data-property-save]').isDisabled(),
+        'unchanged main properties must not be submitted');
       const annotation = bookPanels.locator('#book-description');
       const originalAnnotation = await annotation.inputValue();
       if (importedMetadata) {
@@ -689,9 +771,42 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
         }
         console.log('TOR_META_IMPORT_FORM_PG_OK ' + viewport);
       }
+      const count = page.locator('#book-description-count');
+      const countText = text => String(text.length).replace(/\B(?=(\d{3})+(?!\d))/g, ' ') + ' / 4 000';
+      const expectCount = async value => {
+        await page.waitForFunction(expected => document.getElementById('book-description-count')
+          .textContent === expected, countText(value));
+      };
+      await expectCount(originalAnnotation);
+      assert(await count.isVisible(), 'description character counter missing');
+      assert(await bookPanels.locator('h3').filter({ hasText: /^Аннотация книги$/ }).count() === 0,
+        'duplicate description heading returned');
+      await annotation.fill('Краткое описание');
+      await expectCount('Краткое описание');
+      const shortHeight = (await annotation.boundingBox()).height;
+      assert(shortHeight >= 219, 'description editor is too short');
+      const longer = ('Строка текста.\n').repeat(23);
+      await annotation.fill(longer);
+      await expectCount(longer);
+      const grown = (await annotation.boundingBox()).height;
+      assert(grown > shortHeight + 20, 'description editor did not grow with text');
+      const full = ('Строка текста.\n').repeat(300).slice(0, 4000);
+      await annotation.fill(full);
+      await expectCount(full);
+      const metrics = await annotation.evaluate(node => ({
+        height: node.getBoundingClientRect().height, maximum: parseFloat(getComputedStyle(node).maxHeight),
+        scroll: node.scrollHeight, client: node.clientHeight, overflow: getComputedStyle(node).overflowY,
+        atLimit: document.getElementById('book-description-count').dataset.atLimit
+      }));
+      assert(metrics.height <= metrics.maximum + 1 && metrics.height <= 641 &&
+        metrics.scroll > metrics.client && metrics.overflow === 'auto' && metrics.atLimit === 'true',
+        'description editor must stop growing at the height cap and scroll internally');
       await annotation.fill('Проверка отмены');
+      await expectCount('Проверка отмены');
+      assert((await annotation.boundingBox()).height <= shortHeight + 1, 'editor did not shrink');
       await bookPanels.locator('form:has(#book-description) button[type=reset]').click();
-      assert(await annotation.inputValue() === originalAnnotation, 'native reset lost annotation');
+      assert(await annotation.inputValue() === originalAnnotation, 'native reset lost description');
+      await expectCount(originalAnnotation);
       await reviewPrivateMatrix(page, { surface: 'author', variant: 'book-properties', width, out,
         check: async label => {
           assert(await page.locator('.bp-index').count() === 0, label + ': duplicate property navigation');
@@ -705,13 +820,13 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       assert(await bookPriceForm.locator('[name="price_pc"]').inputValue() === '1,75',
         viewport + ': creation override missing');
       await bookPriceForm.locator('[name="price_pc"]').fill('');
-      await bookPriceForm.getByRole('button', { name: 'Сохранить цену книги' }).click();
-      await page.waitForURL(bookSettings + '#bp-access');
+      await bookPriceForm.locator('[data-access-save]').click();
+      await page.waitForURL(bookSettings + '?tab=access');
       assert((await bookPriceForm.innerText()).includes('Действующее значение: 1,25 PC'),
         viewport + ': book did not return to account inheritance');
       await bookPriceForm.locator('[name="price_pc"]').fill('0');
-      await bookPriceForm.getByRole('button', { name: 'Сохранить цену книги' }).click();
-      await page.waitForURL(bookSettings + '#bp-access');
+      await bookPriceForm.locator('[data-access-save]').click();
+      await page.waitForURL(bookSettings + '?tab=access');
       assert((await bookPriceForm.innerText()).includes('Действующее значение: 0 PC'),
         viewport + ': explicit opt-out was treated as inheritance');
       await propertyTabs.locator('[data-bp-tab="promo"]').click();
@@ -740,12 +855,12 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       assert(await linked().count() === 1, 'explicit ID selection not persisted');
       // Both navigation routes must lead to the same book, not a detached legacy editor.
       await page.locator('.bp-tabs [data-bp-tab="main"]').click();
-      await page.waitForURL(bookSettings + '#bp-main');
+      await page.waitForURL(bookSettings + '?tab=main');
       assert(await page.locator('#bp-main').isVisible(), viewport + ': Promo cannot return to Main');
       await page.locator('.bp-tabs [data-bp-tab="promo"]').click();
       await page.waitForURL(bookSettings + '/related');
       assert(await linked().count() === 1, 'returning to Promo lost the saved link');
-      await page.locator('.book-settings-header .ui-page-header__actions').getByRole('link', {name:'К книге',exact:true}).click();
+      await page.locator('.book-settings-header a.bp-book-title').click();
       await page.waitForURL(base + '/me/books/' + bookId);
       const projectSettings = base + '/me/books/' + bookId + '/settings/project-status';
       await page.goto(projectSettings);
@@ -816,22 +931,24 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       await inspectBookWorkspace(page,viewport,width,height,'empty',0);
       await inspect(page, viewport, 'draft');
       const description = 'Аннотация ' + viewport + ': <script>window.seoInjected=true</script> & текст';
-      await page.getByRole('link', { name: 'Редактировать аннотацию', exact: true }).click();
+      await page.getByRole('link', { name: 'Редактировать описание', exact: true }).click();
       await page.waitForURL(base + '/me/books/' + bookId + '/description');
-      assert(await page.getByLabel('Аннотация (до 4000 символов)').inputValue() === initialDescription,
+      assert(await page.getByLabel('Описание', { exact: true }).inputValue() === initialDescription,
         viewport + ': metadata submitted from the unified form was lost');
-      await page.getByLabel('Аннотация (до 4000 символов)').fill(description);
+      await page.waitForFunction(expected => document.getElementById('book-description-count')
+        .textContent === expected, countText(initialDescription));
+      await page.getByLabel('Описание', { exact: true }).fill(description);
       await inspect(page, viewport, 'description-editor');
-      await page.getByRole('button', { name: 'Сохранить аннотацию', exact: true }).click();
+      await page.getByRole('button', { name: 'Сохранить описание', exact: true }).click();
       await page.waitForURL(base + '/me/books/' + bookId + '/settings');
       assert(await page.locator('#bp-main').isVisible(), viewport + ': main properties pane hidden');
-      assert(await page.getByLabel('Аннотация (до 4000 символов)').inputValue() === description,
+      assert(await page.getByLabel('Описание', { exact: true }).inputValue() === description,
         viewport + ': unified description did not survive save and reload');
-      await page.getByRole('link', { name: 'К книге', exact: true }).click();
+      await page.locator('.book-settings-header a.bp-book-title').click();
       await page.waitForURL(base + '/me/books/' + bookId);
-      await page.getByRole('link', { name: 'Редактировать аннотацию', exact: true }).click();
+      await page.getByRole('link', { name: 'Редактировать описание', exact: true }).click();
       await page.waitForURL(base + '/me/books/' + bookId + '/description');
-      assert(await page.getByLabel('Аннотация (до 4000 символов)').inputValue() === description,
+      assert(await page.getByLabel('Описание', { exact: true }).inputValue() === description,
         viewport + ': description did not survive save and reload');
       const propertiesLink = page.getByRole('link', { name: 'Свойства книги', exact: true });
       assert(await propertiesLink.getAttribute('href') === '/me/books/' + bookId + '/settings',

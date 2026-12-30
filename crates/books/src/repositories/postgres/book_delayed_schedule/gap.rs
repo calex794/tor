@@ -6,9 +6,7 @@ use super::{
     preview::{forecast_cursor, offset_slot},
     PgAuthoring,
 };
-use crate::services::{
-    authoring::AuthorError, book_delayed_schedule::parse_publication_times,
-};
+use crate::services::{authoring::AuthorError, book_delayed_schedule::parse_publication_times};
 
 /// First slot at or after the requested local date and time, never before
 /// the cursor or the previous chapter. Duplicate minutes retain their order.
@@ -97,7 +95,10 @@ impl PgAuthoring {
             revision: 0,
         };
         let rows = ready_announcements(&mut tx, book, &private, 0, Some(&[number])).await?;
-        let row = rows.first().filter(|row| row.3).ok_or(AuthorError::Conflict)?;
+        let row = rows
+            .first()
+            .filter(|row| row.3)
+            .ok_or(AuthorError::Conflict)?;
         let (target, cursor) = forecast_cursor(&mut tx, book, &schedule).await?;
         let minutes = parse_publication_times(&schedule.publication_times)?;
         // Validate the calendar value before any timestamp cast. Use the
@@ -123,13 +124,25 @@ impl PgAuthoring {
         let (day, minute) = requested.ok_or(AuthorError::Invalid)?;
         let current_offset = row.2 - 1;
         let earliest = current_offset - i64::from(row.4);
-        let same = offset_slot(cursor, current_offset, schedule.interval_days, minutes.len())
-            .is_some_and(|(days, index)| days == day && minutes[index] == minute);
+        let same = offset_slot(
+            cursor,
+            current_offset,
+            schedule.interval_days,
+            minutes.len(),
+        )
+        .is_some_and(|(days, index)| days == day && minutes[index] == minute);
         let desired = if same {
             current_offset
         } else {
-            requested_offset(day, minute, schedule.interval_days, cursor, &minutes, earliest)
-                .ok_or(AuthorError::Invalid)?
+            requested_offset(
+                day,
+                minute,
+                schedule.interval_days,
+                cursor,
+                &minutes,
+                earliest,
+            )
+            .ok_or(AuthorError::Invalid)?
         };
         // Apply the same range guard as the public and owner projections.
         offset_slot(cursor, desired, schedule.interval_days, minutes.len())

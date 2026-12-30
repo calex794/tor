@@ -730,13 +730,12 @@ async fn s058_manual_release_pins_first_edition_and_preserves_next_slot() {
         author.bind_book_slot_frontier(&skipped, &token).await,
         Ok(BookSlotFrontier::Empty)
     );
-    let waiting: (String, i32) = sqlx::query_as(
-        "SELECT visibility,author_delayed_gap_slots FROM chapters WHERE id=$1",
-    )
-    .bind(three)
-    .fetch_one(&pool)
-    .await
-    .unwrap();
+    let waiting: (String, i32) =
+        sqlx::query_as("SELECT visibility,author_delayed_gap_slots FROM chapters WHERE id=$1")
+            .bind(three)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
     assert_eq!(waiting, ("draft".to_owned(), 0));
     due(&pool, book).await;
     let token = "z".repeat(43);
