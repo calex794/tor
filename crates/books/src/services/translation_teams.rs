@@ -98,7 +98,9 @@ impl TeamAssignmentService {
         book: i64,
     ) -> Result<OwnedBookTeamOptions, TeamError> {
         check_actor(actor)?;
-        self.repository.owned_team_options(actor, session_digest, book).await
+        self.repository
+            .owned_team_options(actor, session_digest, book)
+            .await
     }
 
     pub async fn save_owned_picker(
@@ -109,7 +111,9 @@ impl TeamAssignmentService {
         edits: &[TeamBookEdit],
     ) -> Result<(), TeamError> {
         check_actor(actor)?;
-        self.repository.save_owned_picker(actor, session_digest, team, edits).await
+        self.repository
+            .save_owned_picker(actor, session_digest, team, edits)
+            .await
     }
 
     pub async fn assign_owned(

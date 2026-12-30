@@ -36,9 +36,7 @@ pub struct TeamBookEdit {
 }
 
 fn validated_edits(edits: &[TeamBookEdit]) -> Result<Vec<TeamBookEdit>, TeamError> {
-    if edits.len() > MAX_TEAM_BOOK_EDITS
-        || edits.iter().any(|edit| edit.book_id <= 0)
-    {
+    if edits.len() > MAX_TEAM_BOOK_EDITS || edits.iter().any(|edit| edit.book_id <= 0) {
         return Err(TeamError::Invalid);
     }
     let mut sorted = edits.to_vec();
@@ -73,7 +71,9 @@ impl PgTeamBooks {
         before: Option<i64>,
         limit: i64,
     ) -> Result<Vec<TeamBookChoice>, TeamError> {
-        if actor <= 0 || team <= 0 || !(1..=41).contains(&limit)
+        if actor <= 0
+            || team <= 0
+            || !(1..=41).contains(&limit)
             || before.is_some_and(|id| id <= 0)
             || search.chars().count() > 200
             || search.chars().any(char::is_control)
@@ -149,7 +149,10 @@ impl PgTeamBooks {
         .await
         .map_err(db_error)?;
         tx.commit().await.map_err(db_error)?;
-        Ok(OwnedBookTeamOptions { current_team_id, teams })
+        Ok(OwnedBookTeamOptions {
+            current_team_id,
+            teams,
+        })
     }
 
     /// Save only submitted rows. The caller cannot request a transfer:
@@ -199,10 +202,17 @@ mod tests {
 
     #[test]
     fn rejects_duplicate_or_unbounded_edits() {
-        let edit = TeamBookEdit { book_id: 3, was_selected: false, selected: true };
+        let edit = TeamBookEdit {
+            book_id: 3,
+            was_selected: false,
+            selected: true,
+        };
         assert_eq!(validated_edits(&[edit, edit]), Err(TeamError::Invalid));
-        assert_eq!(validated_edits(&[TeamBookEdit { book_id: 0, ..edit }]), Err(TeamError::Invalid));
-        assert_eq!(validated_edits(&vec![edit; 41]), Err(TeamError::Invalid));
+        assert_eq!(
+            validated_edits(&[TeamBookEdit { book_id: 0, ..edit }]),
+            Err(TeamError::Invalid)
+        );
+        assert_eq!(validated_edits(&[edit; 41]), Err(TeamError::Invalid));
         assert_eq!(
             validated_edits(&[edit, TeamBookEdit { book_id: 2, ..edit }]).unwrap()[0].book_id,
             2
