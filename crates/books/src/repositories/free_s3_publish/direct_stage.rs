@@ -125,7 +125,7 @@ impl PgFreeS3Publication {
         }
         let visibility = match mode {
             ChapterImportMode::DraftBook => "draft",
-            ChapterImportMode::PublishedAppend => "public",
+            ChapterImportMode::PublishedAppend | ChapterImportMode::ImmediateAppend => "public",
         };
         let owner: Option<i64> = sqlx::query_scalar(
             "SELECT b.id FROM books b JOIN users u ON u.id=b.owner_user_id
@@ -142,7 +142,7 @@ impl PgFreeS3Publication {
         if owner.is_none() {
             return Err(AuthorError::Conflict);
         }
-        if mode == ChapterImportMode::PublishedAppend {
+        if mode.is_public_append() {
             let last: i32 = sqlx::query_scalar(
                 "SELECT COALESCE(MAX(chapter_no),0) FROM chapters WHERE book_id=$1",
             )
