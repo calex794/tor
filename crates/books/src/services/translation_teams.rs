@@ -1,11 +1,11 @@
 //! A-04: owner-scoped Team commands; membership never grants Book access.
 #![forbid(unsafe_code)]
+pub use crate::repositories::translation_team_books::TeamAssignmentChange;
+pub use crate::repositories::translation_teams::{TeamError, TranslationTeam};
 use crate::repositories::{
     translation_team_books::PgTeamBooks,
     translation_teams::{validate_team, PgTranslationTeams},
 };
-pub use crate::repositories::translation_team_books::TeamAssignmentChange;
-pub use crate::repositories::translation_teams::{TeamError, TranslationTeam};
 
 #[derive(Clone)]
 pub struct TeamService {

@@ -27,8 +27,7 @@ pub(super) async fn save(
     headers: HeaderMap,
     Form(form): Form<AssignmentForm>,
 ) -> Response {
-    if !state.cookies.same_origin(&headers)
-        || !state.cookies.valid_csrf(&headers, &form.csrf_token)
+    if !state.cookies.same_origin(&headers) || !state.cookies.valid_csrf(&headers, &form.csrf_token)
     {
         return private_response(StatusCode::FORBIDDEN, &[]);
     }

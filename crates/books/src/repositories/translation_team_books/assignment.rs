@@ -26,10 +26,7 @@ impl TeamAssignmentChange {
 
 /// All Team mutations lock Team rows before a Book row. For a transfer,
 /// acquire both Team locks in ID order, never in the direction of the move.
-async fn lock_teams(
-    tx: &mut Transaction<'_, Postgres>,
-    ids: &[i64],
-) -> Result<(), TeamError> {
+async fn lock_teams(tx: &mut Transaction<'_, Postgres>, ids: &[i64]) -> Result<(), TeamError> {
     if ids.is_empty() {
         return Ok(());
     }

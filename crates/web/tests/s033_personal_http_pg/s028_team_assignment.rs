@@ -9,10 +9,9 @@ use tor_accounts::{
 };
 use tor_books::{
     repositories::{
-        book_members::PgBookMembers, postgres::PgAuthoring,
-        translation_team_books::PgTeamBooks, translation_team_invites::PgTeamInvites,
-        translation_team_publication::PgTeamPublication, translation_teams::PgTranslationTeams,
-        PgCatalog,
+        book_members::PgBookMembers, postgres::PgAuthoring, translation_team_books::PgTeamBooks,
+        translation_team_invites::PgTeamInvites, translation_team_publication::PgTeamPublication,
+        translation_teams::PgTranslationTeams, PgCatalog,
     },
     services::{authoring::new_book, translation_teams::TeamError},
 };
@@ -23,7 +22,10 @@ use tor_reading::repositories::PgReader;
 #[ignore = "isolated, migrated PostgreSQL tor_ci"]
 async fn s028_team_assignment_cas_concurrency_and_credit_reset() {
     let url = std::env::var("TEST_DATABASE_URL").expect("isolated test database");
-    assert!(url.ends_with("/tor_ci"), "never write outside disposable PG");
+    assert!(
+        url.ends_with("/tor_ci"),
+        "never write outside disposable PG"
+    );
     let catalog = PgCatalog::connect(&url).await.unwrap();
     let pool = catalog.pool();
     let accounts = PgAccounts::from_pool(pool.clone());
@@ -74,7 +76,10 @@ async fn s028_team_assignment_cas_concurrency_and_credit_reset() {
         .id;
     let invites = PgTeamInvites::new(pool.clone());
     let invitation = generate_session_token();
-    invites.invite(other_id, b, &email, &invitation).await.unwrap();
+    invites
+        .invite(other_id, b, &email, &invitation)
+        .await
+        .unwrap();
     invites.decide(owner_id, &invitation, true).await.unwrap();
 
     let authoring = PgAuthoring::new(pool.clone());
@@ -152,15 +157,9 @@ async fn s028_team_assignment_cas_concurrency_and_credit_reset() {
         );
     }
     assert_eq!(
-        send(
-            &app,
-            "POST",
-            &path,
-            &owner,
-            &form(a, b, true, &csrf),
-        )
-        .await
-        .status(),
+        send(&app, "POST", &path, &owner, &form(a, b, true, &csrf),)
+            .await
+            .status(),
         StatusCode::FORBIDDEN
     );
     assert_eq!(
