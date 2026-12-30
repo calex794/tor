@@ -59,7 +59,7 @@ pub fn detail_with_covers_with_demand_page(
     );
     let cover_link = if uploads_enabled {
         format!(
-            r#"<a href="/me/books/{}/settings/covers">Обложка</a>"#,
+            r#"<a href="/me/books/{}/settings#bp-cover">Обложка</a>"#,
             book.id
         )
     } else {

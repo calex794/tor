@@ -1,4 +1,4 @@
-//! S020: bidirectional related-book links; one canonical SQL edge per pair.
+//! S020: directed promotional related-book links; one SQL edge per direction.
 //! A source is controlled by an active Book member. Search and display expose only live
 //! public target books, never private names or hidden administration holds.
 use super::{PgAuthoring, PgCatalog};
@@ -78,11 +78,11 @@ pub(super) async fn insert_link(
     target_id: i64,
 ) -> Result<(), AuthorError> {
     sqlx::query(
-        "INSERT INTO book_related_links(smaller_book_id,larger_book_id)
+        "INSERT INTO book_related_directed_links(source_book_id,target_book_id)
          VALUES($1,$2) ON CONFLICT DO NOTHING",
     )
-    .bind(book_id.min(target_id))
-    .bind(book_id.max(target_id))
+    .bind(book_id)
+    .bind(target_id)
     .execute(&mut **tx)
     .await
     .map_err(|_| AuthorError::Unavailable)?;
@@ -119,11 +119,9 @@ impl PgAuthoring {
         };
         let rows = sqlx::query(
             "SELECT target.id, target.title
-             FROM book_related_links AS link
-             JOIN books AS target ON target.id =
-               CASE WHEN link.smaller_book_id=$1
-                 THEN link.larger_book_id ELSE link.smaller_book_id END
-             WHERE $1 IN (link.smaller_book_id, link.larger_book_id)
+             FROM book_related_directed_links AS link
+             JOIN books AS target ON target.id=link.target_book_id
+             WHERE link.source_book_id=$1
                AND target.visibility='public' AND target.visibility_status='active'
                AND target.lifecycle_status<>'ordinary_deleted'
                AND NOT target.admin_hold AND NOT target.is_deleted
@@ -145,7 +143,7 @@ impl PgAuthoring {
         Ok(Some(ManagedRelatedBooks { title, linked }))
     }
 
-    /// Exact main-title match only, as in NEwBOO; never suggest private books.
+    /// Exact main-title or numeric ID match; never suggest private books.
     pub async fn find_related_candidates(
         &self,
         actor: i64,
@@ -163,17 +161,19 @@ impl PgAuthoring {
         if needle.is_empty() || needle.chars().count() > 200 {
             return Err(AuthorError::Invalid);
         }
+        let target_id = title.trim().parse::<i64>().ok().filter(|id| *id > 0);
         let rows = sqlx::query(
             "SELECT id, title FROM books
              WHERE id<>$1
                AND visibility='public' AND visibility_status='active'
                AND lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')
                AND NOT admin_hold AND NOT is_deleted
-               AND book_registration_legacy_title_key(title)=$2
+               AND (book_registration_legacy_title_key(title)=$2 OR id=$3)
              ORDER BY id LIMIT 20",
         )
         .bind(book_id)
         .bind(needle)
+        .bind(target_id)
         .fetch_all(&self.pool)
         .await
         .map_err(|_| AuthorError::Unavailable)?;
@@ -285,11 +285,11 @@ impl PgAuthoring {
         }
         lock_manageable_member(&mut tx, actor, book_id).await?;
         let deleted = sqlx::query(
-            "DELETE FROM book_related_links
-             WHERE smaller_book_id=$1 AND larger_book_id=$2",
+            "DELETE FROM book_related_directed_links
+             WHERE source_book_id=$1 AND target_book_id=$2",
         )
-        .bind(book_id.min(target_id))
-        .bind(book_id.max(target_id))
+        .bind(book_id)
+        .bind(target_id)
         .execute(&mut *tx)
         .await
         .map_err(|_| AuthorError::Unavailable)?
@@ -314,11 +314,9 @@ impl PgCatalog {
         let rows = sqlx::query(
             "SELECT target.id, target.title
              FROM books AS source
-             JOIN book_related_links AS link
-               ON source.id IN (link.smaller_book_id, link.larger_book_id)
-             JOIN books AS target
-               ON target.id = CASE WHEN source.id=link.smaller_book_id
-                 THEN link.larger_book_id ELSE link.smaller_book_id END
+             JOIN book_related_directed_links AS link
+               ON source.id=link.source_book_id
+             JOIN books AS target ON target.id=link.target_book_id
              WHERE source.id=$1
                AND source.visibility='public' AND source.visibility_status='active'
                AND source.lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')

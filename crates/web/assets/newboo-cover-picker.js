@@ -15,6 +15,7 @@
     const filename = picker.querySelector("[data-cover-picker-filename]");
     const error = picker.querySelector("[data-cover-picker-error]");
     if (!input || !image || !placeholder || !filename || !error) continue;
+    const link = input.form?.querySelector("[data-cover-import-url]");
     const initial = {
       src: image.getAttribute("src"),
       imageHidden: image.hidden,
@@ -50,6 +51,7 @@
         error.textContent = invalidMessage;
         return;
       }
+      if (link) link.value = "";
       releasePreview();
       preview = URL.createObjectURL(file);
       image.src = preview;
@@ -76,6 +78,22 @@
       }
       input.dispatchEvent(new Event("change", { bubbles: true }));
     }
+
+    // One source per save. A URL is fetched only by the authenticated server
+    // on submit; never hotlink it or silently send requests while typing.
+    if (link) link.addEventListener("input", () => {
+      if (link.value.trim()) {
+        input.value = "";
+        restoreInitial();
+      }
+      error.textContent = "";
+    });
+    if (input.form) input.form.addEventListener("submit", event => {
+      if (!input.files?.length && !link?.value.trim()) {
+        event.preventDefault();
+        error.textContent = "Выберите файл или вставьте ссылку на изображение.";
+      }
+    });
 
     // The properties pane offers a native form reset; restore the initial
     // approved image (or empty state) without contacting storage.

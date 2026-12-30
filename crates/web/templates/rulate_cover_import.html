@@ -1,13 +1,7 @@
-<form class="book-settings-card book-settings-card--wide" method="post" action="/me/books/<!--BOOK_ID-->/cover" enctype="multipart/form-data" id="rulate-cover-import">
-  <input type="hidden" name="csrf_token" value="<!--CSRF_TOKEN-->">
-  <div class="book-settings-card__head">
-    <h2>Импорт обложки с Rulate</h2>
-    <p>Обложка будет скачана с сохранённой страницы книги и отправлена на обычную обработку и модерацию.</p>
-  </div>
+<div class="bp-cover-link" id="cover-link-import">
+  <label for="cover-url">По ссылке</label>
+  <input id="cover-url" class="ui-input" name="cover_url" type="url" maxlength="2048"
+         list="cover-source-suggestions" placeholder="Ссылка на изображение" data-cover-import-url>
+  <datalist id="cover-source-suggestions"><!--RULATE_SOURCES--></datalist>
   <!--RULATE_ERROR-->
-  <label for="rulate-cover-source">Книга-источник</label>
-  <select id="rulate-cover-source" name="rulate_book" class="ui-select"><!--RULATE_SOURCES--></select>
-  <div class="book-settings-actions">
-    <button type="submit" class="ui-button ui-button--secondary">Загрузить с Rulate</button>
-  </div>
-</form>
+</div>

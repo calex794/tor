@@ -115,6 +115,28 @@ test('paid reader bundle maps shared TOC and module sources', () => {
   assert.equal(result.files.reduce((sum, row) => sum + row.ranges[0][1], 0), 21);
 });
 
+test('reader appearance uses the exact server query and never substitutes the site script', () => {
+  const tracked = trackedSources({ 'tor-appearance.js': 'site', 'newboo-free-reader.js': 'reader' });
+  const base = 'http://127.0.0.1:3098/assets/appearance.js?';
+  const version = 'aB09'.repeat(10);
+  for (const query of ['reader=1', 'reader=1&v=' + version]) {
+    const entry = { url: base + query, source: 'reader', functions: [fn([0, 6, 1])] };
+    const result = pageEvidence([entry], tracked);
+    assert.deepEqual(result.files.map(row => [row.path, row.ranges]),
+      [['crates/web/assets/newboo-free-reader.js', [[0, 6]]]]);
+    assert.deepEqual(pageEvidence([{ url: entry.url }], tracked).unresolved,
+      ['crates/web/assets/newboo-free-reader.js']);
+    assert.throws(() => pageEvidence([{ ...entry, source: 'site' }], tracked), /differs/);
+    assert.ok(!JSON.stringify(result).includes(version));
+  }
+  for (const query of ['reader=0', 'reader=%31', 'reader=1&v=abc', 'v=' + version + '&reader=1',
+    'reader=1&v=' + 'g'.repeat(40), 'reader=1&extra=1']) {
+    const entry = { url: base + query, source: 'site', functions: [fn([0, 4, 1])] };
+    assert.equal(pageEvidence([entry], tracked).files[0].path, 'crates/web/assets/tor-appearance.js');
+    assert.throws(() => pageEvidence([{ ...entry, source: 'reader' }], tracked), /differs/);
+  }
+});
+
 test('current public aliases attribute only the exact tracked source', () => {
   const tracked = trackedSources({
     'tor-appearance.js': 'appearance',

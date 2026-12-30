@@ -376,14 +376,14 @@ mod tests {
         assert_eq!(html.matches("class=\"owner-cover-action\"").count(), 4);
         for id in 1..=4 {
             assert!(html.contains(&format!(
-                r#"class="owner-cover-action" href="/me/books/{id}/settings/covers""#
+                r#"class="owner-cover-action" href="/me/books/{id}/settings#bp-cover""#
             )));
         }
         assert_eq!(html.matches("aria-label=\"Добавить обложку").count(), 3);
         assert_eq!(html.matches("aria-label=\"Изменить обложку").count(), 1);
         let disabled = index(&page, &HashSet::new(), "csrf", false).0;
         assert!(!disabled.contains("owner-cover-action"));
-        assert!(!disabled.contains("/settings/covers"));
+        assert!(!disabled.contains("/settings#bp-cover"));
         assert!(html.contains("/me/books/3/settings/delete"));
         assert!(html.contains("&lt;script&gt;alert(1)&lt;/script&gt;"));
         assert!(!html.contains("<script>alert(1)</script>"));

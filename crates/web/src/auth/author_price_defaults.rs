@@ -271,7 +271,10 @@ async fn save_book(
             .map(|_| ()),
     };
     match saved {
-        Ok(_) => private_response(Redirect::to(&format!("/me/books/{id}/settings")), &[]),
+        Ok(_) => private_response(
+            Redirect::to(&format!("/me/books/{id}/settings#bp-access")),
+            &[],
+        ),
         Err(err) => error(err),
     }
 }

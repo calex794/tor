@@ -155,7 +155,11 @@ function pageEvidence(entries, assets) {
     let url;
     try { url = new URL(entry.url); } catch { continue; }
     if (!origins.has(url.origin)) continue;
-    const mapped = publicFiles.get(url.pathname);
+    // Mirror appearance_script's RawQuery policy, including the release suffix.
+    // Parsing searchParams would also accept reordered or encoded lookalikes.
+    const readerAppearance = url.pathname === '/assets/appearance.js'
+      && /^\?reader=1(?:&v=[0-9a-fA-F]{40})?$/.test(url.search);
+    const mapped = readerAppearance ? 'newboo-free-reader.js' : publicFiles.get(url.pathname);
     const name = mapped ? assetPath(mapped) : 'crates/web' + url.pathname;
     const asset = assets.get(name), parts = bundles.get(url.pathname);
     if (!asset && !parts) continue;
