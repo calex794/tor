@@ -10,11 +10,7 @@ pub struct TeamSlugMatch {
 
 impl PgTranslationTeams {
     /// Resolve a current URL only for an active owner or joined member.
-    pub async fn current_slug(
-        &self,
-        actor: i64,
-        team_id: i64,
-    ) -> Result<String, TeamError> {
+    pub async fn current_slug(&self, actor: i64, team_id: i64) -> Result<String, TeamError> {
         if actor <= 0 || team_id <= 0 {
             return Err(TeamError::Missing);
         }
@@ -139,13 +135,12 @@ impl PgTranslationTeams {
         }
         // Reject foreign reservations before taking the old slug row lock.
         // The unique key still arbitrates a concurrent claim of a new slug.
-        let reserved: bool = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT 1 FROM translation_team_slugs WHERE slug=$1)",
-        )
-        .bind(desired)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(db_error)?;
+        let reserved: bool =
+            sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM translation_team_slugs WHERE slug=$1)")
+                .bind(desired)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(db_error)?;
         // Even this Team's historical aliases remain retired: a cached
         // permanent redirect must never become part of a redirect loop.
         if reserved {
