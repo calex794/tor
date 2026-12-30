@@ -7,7 +7,7 @@ use tor_books::{
         DirectPackFinalize, DirectPackStageRequest, FreeImportTransport, ImportTransportRequest,
     },
     services::chapter_file_import::{
-        mode_for_fingerprint, ChapterImportMode, ImportedChapter, MAX_IMPORT_CHAPTERS,
+        mode_for_fingerprint, ImportedChapter, MAX_IMPORT_CHAPTERS,
     },
 };
 use tor_contracts::drop_pack::PackPlacementReceipt;
@@ -97,23 +97,16 @@ impl<S: FreeChapterStore> PgFreeAuthorPublisher<S> {
         // chapters. Failed/expired uploads leave only inert reservations.
         let mode = mode_for_fingerprint(claim.book_id, chapters, &claim.approved_fingerprint)
             .ok_or(AuthorError::Conflict)?;
-        let pending = match mode {
-            ChapterImportMode::DraftBook => {
-                self.repository
-                    .prepare_import(claim.actor_id, claim.book_id, &claim.command_key, chapters)
-                    .await?
-            }
-            ChapterImportMode::PublishedAppend => {
-                self.repository
-                    .prepare_public_append(
-                        claim.actor_id,
-                        claim.book_id,
-                        &claim.command_key,
-                        chapters,
-                    )
-                    .await?
-            }
-        };
+        let pending = self
+            .repository
+            .prepare_import_mode(
+                claim.actor_id,
+                claim.book_id,
+                &claim.command_key,
+                chapters,
+                mode,
+            )
+            .await?;
         if pending.len() != chapters.len() || pending.iter().any(|p| p.verified) {
             // Never mix a partially uploaded SINGLE import with direct PACK.
             return Err(AuthorError::Conflict);
