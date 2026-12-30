@@ -50,7 +50,13 @@ def review(raw: str) -> dict:
                     and words[2] in FALLBACK_DOCUMENTS
                     and directives(entry.children, "internal") == [()]
                 )
-                visit(entry.children, exact_internal)
+                # Nginx named locations cannot be requested by URL. The only
+                # approved addition is this fixed autonomous error document.
+                exact_named = (
+                    words == ("location", "@tor_fallback_document")
+                    and not directives(entry.children, "proxy_pass")
+                )
+                visit(entry.children, exact_internal or exact_named)
                 continue
             if command == "add_header" and args:
                 if args[0].lower() == HEADER:
@@ -92,9 +98,9 @@ def review(raw: str) -> dict:
 def check_candidate(root: Path = ROOT) -> dict:
     raw = "\n".join((root / path).read_text(encoding="utf-8") for path in CANDIDATE)
     report = review(raw)
-    if report["fallback_documents"] != 2:
+    if report["fallback_documents"] != 3:
         report["result"] = "REVIEW_REQUIRED"
-        report["findings"].append("EXPECTED_TWO_INTERNAL_FALLBACK_ROBOTS_HEADERS")
+        report["findings"].append("EXPECTED_THREE_INTERNAL_FALLBACK_ROBOTS_HEADERS")
         report["findings"].sort()
     return report
 

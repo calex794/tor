@@ -24,7 +24,7 @@ use tor_observability::services::auth::LoginOutcome;
 
 mod login_admission;
 mod return_target;
-use return_target::auth_return_target;
+pub(crate) use return_target::auth_return_target;
 
 pub(super) fn router() -> Router<AuthState> {
     Router::new()

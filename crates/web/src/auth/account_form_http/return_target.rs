@@ -1,6 +1,6 @@
 //! Explicit post-auth destinations, never an arbitrary local or external URL.
 
-pub(super) fn auth_return_target(raw: Option<&str>) -> Option<String> {
+pub(crate) fn auth_return_target(raw: Option<&str>) -> Option<String> {
     let raw = raw?;
     if matches!(raw, "/me/library" | "/me/books/new") {
         return Some(raw.to_owned());

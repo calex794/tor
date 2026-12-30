@@ -9,7 +9,7 @@ use axum::{
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum Theme {
+pub(crate) enum Theme {
     System,
     Light,
     Dark,
@@ -29,7 +29,7 @@ tokio::task_local! {
     static SITE_THEME: Option<Theme>;
 }
 
-fn cookie_theme(headers: &HeaderMap) -> Option<Theme> {
+pub(crate) fn cookie_theme(headers: &HeaderMap) -> Option<Theme> {
     for raw in headers.get_all(header::COOKIE) {
         let Ok(raw) = raw.to_str() else {
             continue;
@@ -49,7 +49,7 @@ fn cookie_theme(headers: &HeaderMap) -> Option<Theme> {
     None
 }
 
-fn apply(html: &mut String, theme: Theme) {
+pub(crate) fn apply(html: &mut String, theme: Theme) {
     // Match only the root of our server-owned shell, never user content.
     let prefix = "<html lang=\"ru\"";
     let offset = if html.starts_with("<!doctype html>\n") {
