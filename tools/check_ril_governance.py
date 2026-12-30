@@ -2782,11 +2782,13 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
                 ))
                 and all(marker in compact_repo for marker in (
                     "iflive.is_none(){returnErr(TeamError::Missing);}",
+                    "require_live(&muttx,actor,session_digest).await?",
                     "lock_teams(&muttx,&team_ids).await?",
                     "lock_owned_book(&muttx,actor,book_id).await?",
+                    "apply_owned_change(&muttx,actor,book_id,change).await?",
                     "ifactual!=change.expected_team_id{returnErr(TeamError::Conflict);}",
-                    "require_team_member(&muttx,actor,target).await?",
-                    "activate_link(&muttx,actor,target,book_id).await?",
+                    "require_team_member(tx,actor,target).await?",
+                    "activate_link(tx,actor,target,book_id).await?",
                     "tx.commit().await.map_err(db_error)",
                 ))
             )
