@@ -22,6 +22,7 @@ mod frontier;
 mod manual;
 pub use manual::QueueHead;
 mod occurrences;
+mod preview;
 mod release;
 use super::{author_delayed_template, book_guest_reading::lock_session, PgAuthoring};
 use crate::services::{
@@ -32,6 +33,7 @@ use crate::services::{
 };
 pub use frontier::BookSlotFrontier;
 pub use occurrences::BookSlotClaim;
+pub use preview::QueuePreview;
 pub use release::BookSlotReleaseOutcome;
 use sqlx::{Postgres, Row, Transaction};
 
@@ -498,6 +500,3 @@ async fn replace_with_expected_revision(
     let (saved, _) = load_schedule(tx, book).await?;
     Ok(saved)
 }
-
-mod preview;
-pub use preview::QueuePreview;

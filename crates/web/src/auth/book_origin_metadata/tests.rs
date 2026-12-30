@@ -132,3 +132,60 @@ fn s058_next_release_form_pins_one_edition_and_respects_paid_runtime() {
     first.version_id = None;
     assert!(!form(&first, true).contains("<form"));
 }
+
+#[test]
+fn s058_publication_panel_preserves_schedule_and_shows_only_calculated_dates() {
+    use tor_books::{
+        repositories::postgres::book_delayed_schedule::QueuePreview,
+        services::book_delayed_schedule::BookDelayedSchedule,
+    };
+    let mut preview = QueuePreview {
+        schedule: BookDelayedSchedule {
+            enabled: true,
+            interval_days: 2,
+            publication_times: vec!["09:00".into(), "09:00".into(), "18:00".into()],
+            schedule_revision: 7,
+            ..BookDelayedSchedule::default()
+        },
+        waiting: 12,
+        legacy_schedules: 0,
+        blocked: false,
+        next_moscow: Some("01.01.2027 09:00".into()),
+        last_moscow: Some("07.01.2027 18:00".into()),
+        reserve_days: Some(7),
+    };
+    let fields = delayed_publication::schedule_fields(42, &preview.schedule, None, "a&b", true);
+    assert!(fields.contains("09:00, 09:00, 18:00"));
+    assert!(fields.contains(r#"name="return_to_properties" value="1""#));
+    assert!(fields.contains(r#"name="expected_revision" value="7""#));
+    assert!(fields.contains("a&amp;b"));
+    let summary = delayed_publication::queue_summary(42, &preview);
+    assert!(summary.contains("01.01.2027 09:00"));
+    assert!(summary.contains("07.01.2027 18:00"));
+    assert!(summary.contains("Запас: 7"));
+    preview.schedule.enabled = false;
+    let paused = delayed_publication::queue_summary(42, &preview);
+    assert!(!paused.contains("01.01.2027"));
+    assert!(!paused.contains("07.01.2027"));
+    assert!(paused.contains("Автоматический выпуск выключен"));
+    preview.schedule.enabled = true;
+    preview.blocked = true;
+    preview.legacy_schedules = 2;
+    let blocked = delayed_publication::queue_summary(42, &preview);
+    assert!(!blocked.contains("01.01.2027"));
+    assert!(blocked.contains("Старые индивидуальные сроки: 2"));
+    let page = render_index(
+        42,
+        "Book",
+        "csrf",
+        Properties {
+            owner: true,
+            schedule_panel: fields,
+            ..Properties::default()
+        },
+    )
+    .0;
+    let publication = page.split("id=\"bp-release\"").nth(1).unwrap();
+    assert!(publication.contains("name=\"publication_times\""));
+    assert!(!publication.contains("Отложить несколько глав"));
+}

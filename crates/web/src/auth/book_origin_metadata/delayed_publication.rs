@@ -11,7 +11,10 @@ use axum::{
 use serde::Deserialize;
 use tor_accounts::services::security::session_token_digest;
 use tor_books::{
-    repositories::postgres::{book_delayed_schedule::{QueueHead, QueuePreview}, AuthorDelayedTemplate},
+    repositories::postgres::{
+        book_delayed_schedule::{QueueHead, QueuePreview},
+        AuthorDelayedTemplate,
+    },
     services::{authoring::AuthorError, book_delayed_schedule::BookDelayedSchedule},
 };
 
