@@ -738,6 +738,15 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       await page.getByRole('button', {name:'Добавить книгу',exact:true}).click();
       await page.waitForURL(bookSettings + '/related');
       assert(await linked().count() === 1, 'explicit ID selection not persisted');
+      // Both navigation routes must lead to the same book, not a detached legacy editor.
+      await page.locator('.bp-tabs [data-bp-tab="main"]').click();
+      await page.waitForURL(bookSettings + '#bp-main');
+      assert(await page.locator('#bp-main').isVisible(), viewport + ': Promo cannot return to Main');
+      await page.locator('.bp-tabs [data-bp-tab="promo"]').click();
+      await page.waitForURL(bookSettings + '/related');
+      assert(await linked().count() === 1, 'returning to Promo lost the saved link');
+      await page.locator('.book-settings-header .ui-page-header__actions').getByRole('link', {name:'К книге',exact:true}).click();
+      await page.waitForURL(base + '/me/books/' + bookId);
       const projectSettings = base + '/me/books/' + bookId + '/settings/project-status';
       await page.goto(projectSettings);
       assert(await page.getByLabel('Ссылка на проект ВК').inputValue() === 'https://vk.com/club123',
