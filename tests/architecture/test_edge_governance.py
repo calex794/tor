@@ -26,7 +26,7 @@ class Dispatch(unittest.TestCase):
         self.assertEqual(report["findings"], [])
         self.assertEqual((report["pairs"], report["bindings"], report["admitted"]), (503, 506, 499))
         self.assertEqual(sum(report["costs"].values()), 503)
-        self.assertEqual(report["families"], 65)
+        self.assertEqual(report["families"], 66)  # Includes the public /teams/ family.
         self.assertNotIn("/books/", json.dumps(report))
         self.assertNotIn("ssl_certificate", json.dumps(report))
 
