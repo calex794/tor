@@ -65,6 +65,11 @@ allowlisting the path or redirecting the scanner logs. API, assets, probes,
 health and operator contracts remain unchanged. The game retains its original
 public scope; other explicit browser document navigations during a gateway
 outage use the compact named error document (no game or automatic form replay).
+The author's book preview is a document, while moderation cover previews and
+refund operations retain their original non-document handling. Explicit
+background requests (including the game's catalog check), range requests and
+clients rejecting HTML with q=0 get no branded page. Legacy clients without
+Fetch Metadata can still open the game on the reviewed public GET/HEAD paths.
 The signed deployment preserves live HSTS for the new named location and still
 accepts old immutable fallback releases. Native Nginx parser, request-size and
 rate-limit errors (e.g. 413/429) need a separate live logging/inheritance review

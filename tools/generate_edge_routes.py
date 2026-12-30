@@ -68,13 +68,27 @@ map $uri $tor_edge_error_resource {
     ~*^/(?:api|assets|covers|static|sitemaps|ops|internal|_fallback|_tor-fallback|__bp_honeypot|healthz|readyz|metrics)(?:/|$) 1;
     ~*[.][^/]+$ 1;
     ~^/(?:support/(?:messages|widget)|me/books/(?:title-suggestions|metadata-preview))$ 1;
-    ~/(?:messages|preview)$ 1;
+    ~^/odmen/finance/refunds(?:/|$) 1;
+    ~^/moderation/(?:layers/)?covers/[^/]+/preview$ 1;
+    ~/messages$ 1;
     ~/(?:import-jobs|cover)/ 1;
 }
 
-map "$tor_edge_allowed:$tor_edge_scan:$tor_edge_error_resource:$request_method:$http_sec_fetch_dest:$http_accept" $tor_edge_browser_miss {
+# Match a complete HTML media range. A zero quality excludes that range.
+map $http_accept $tor_edge_accepts_html {
     default 0;
-    ~*^0:0:0:(?:GET|HEAD):document:.*text/html 1;
+    "~*(?:^|,)[[:blank:]]*text/html[[:blank:]]*(?=;|,|$)(?![^,]*;[[:blank:]]*q[[:blank:]]*=[[:blank:]]*0(?:[.]0*)?[[:blank:]]*(?:;|,|$))" 1;
+}
+
+# Fetch metadata and partial/async headers can rule out a navigation.
+map "$http_sec_fetch_dest:$http_sec_fetch_mode:$http_x_requested_with:$http_hx_request:$http_x_tor_auth_dialog:$http_range" $tor_edge_navigation {
+    default 0;
+    ~^document:(?:navigate)?::::$ 1;
+}
+
+map "$tor_edge_allowed:$tor_edge_scan:$tor_edge_error_resource:$request_method:$tor_edge_navigation:$tor_edge_accepts_html" $tor_edge_browser_miss {
+    default 0;
+    ~^0:0:0:(?:GET|HEAD):1:1$ 1;
 }
 
 map $tor_edge_browser_miss $tor_edge_missing_html {

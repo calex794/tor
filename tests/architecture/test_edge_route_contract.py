@@ -71,7 +71,12 @@ class EdgeRouteContract(unittest.TestCase):
         text = (ROOT / "ops/edge/nginx-proxy.conf").read_text(encoding="utf-8")
         self.assertIn("if ($tor_edge_allowed = 0) { return 404; }", text)
         self.assertIn("if ($tor_edge_browser_miss = 1) { return 404 $tor_edge_missing_html; }", text)
-        self.assertIn("~*^0:0:0:(?:GET|HEAD):document:.*text/html 1;", render_http(route_pairs()))
+        http = render_http(route_pairs())
+        self.assertIn('map "$tor_edge_allowed:$tor_edge_scan:$tor_edge_error_resource:'
+                      '$request_method:$tor_edge_navigation:$tor_edge_accepts_html" '
+                      '$tor_edge_browser_miss {', http)
+        self.assertIn("~^0:0:0:(?:GET|HEAD):1:1$ 1;", http)
+        self.assertIn("~^document:(?:navigate)?::::$ 1;", http)
         self.assertIn("limit_req_dry_run on;", text)
         self.assertNotIn("proxy_pass", text)
         self.assertNotIn("limit_req_dry_run off;", text)
