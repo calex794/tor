@@ -134,6 +134,70 @@ pub(super) async fn attach(
     )
 }
 
+/// Optional public metadata uses its own snapshot and live reader gate.
+/// A failure hides announcements without affecting the released TOC.
+pub(super) async fn upcoming_page(
+    state: &AppState,
+    book: u64,
+    digest: Option<&[u8; 32]>,
+    offset: i64,
+) -> Option<tor_books::repositories::postgres::book_delayed_schedule::PublicDelayedPage> {
+    let catalog = state.postgres.as_ref()?;
+    let book = i64::try_from(book).ok()?;
+    tor_books::repositories::postgres::PgAuthoring::new(catalog.pool().clone())
+        .public_delayed_preview(book, digest, offset)
+        .await
+        .ok()
+        .flatten()
+}
+
+pub(super) fn attach_upcoming(
+    mut html: Html<String>,
+    book: u64,
+    offset: i64,
+    page: Option<&tor_books::repositories::postgres::book_delayed_schedule::PublicDelayedPage>,
+) -> Html<String> {
+    use std::fmt::Write as _;
+    let mut content = String::new();
+    if let Some(page) = page {
+        if !page.chapters.is_empty() || offset > 0 {
+            content.push_str(r#"<section id="delayed-chapters" class="book-section-card" aria-label="Отложенные главы"><h2>Отложенные главы</h2><p>До выпуска доступны только названия. Указанные сроки расчётные.</p><ol>"#);
+            for chapter in &page.chapters {
+                let title = crate::pages::escape_html(&chapter.title);
+                write!(
+                    content,
+                    "<li><span>№{} · {title}</span> <small>В отложке",
+                    chapter.number
+                )
+                .expect("String");
+                if let Some(date) = &chapter.release_moscow {
+                    write!(content, " · {} МСК", crate::pages::escape_html(date)).expect("String");
+                }
+                content.push_str("</small></li>");
+            }
+            content.push_str("</ol>");
+            if offset > 0 {
+                write!(
+                    content,
+                    r#"<a class="ui-button ui-button--ghost" href="/books/{book}?upcoming_after={}#delayed-chapters">Предыдущие</a>"#,
+                    offset.saturating_sub(100).max(0),
+                )
+                .expect("String");
+            }
+            if let Some(next) = page.next_offset {
+                write!(
+                    content,
+                    r#"<a class="ui-button ui-button--ghost" href="/books/{book}?upcoming_after={next}#delayed-chapters">Следующие</a>"#,
+                )
+                .expect("String");
+            }
+            content.push_str("</section>");
+        }
+    }
+    html.0 = html.0.replace("<!--DELAYED_CHAPTERS-->", &content);
+    html
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

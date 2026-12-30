@@ -12,7 +12,7 @@ use serde::Deserialize;
 use tor_accounts::services::security::session_token_digest;
 use tor_books::{
     repositories::postgres::{
-        book_delayed_schedule::{QueueHead, QueuePreview},
+        book_delayed_schedule::{DelayedPreviewPolicy, QueueHead, QueuePreview},
         AuthorDelayedTemplate,
     },
     services::{authoring::AuthorError, book_delayed_schedule::BookDelayedSchedule},
@@ -27,6 +27,9 @@ struct ScheduleForm {
     publication_times: Option<String>,
     template_revision: Option<i64>,
     return_to_properties: Option<String>,
+    preview_mode: Option<String>,
+    preview_count: Option<i32>,
+    preview_dates: Option<String>,
     csrf_token: Option<String>,
 }
 
@@ -100,6 +103,40 @@ pub(super) fn schedule_fields(
         pages::escape_html(&times),
         schedule.schedule_revision,
         pages::escape_html(csrf)
+    )
+}
+
+pub(super) fn preview_fields(id: i64, policy: &DelayedPreviewPolicy, csrf: &str) -> String {
+    let mut options = String::new();
+    for (mode, label) in [
+        ("hidden", "Скрывать"),
+        ("next", "Показывать ближайшие N"),
+        ("all", "Показывать все"),
+    ] {
+        let selected = if policy.mode == mode { " selected" } else { "" };
+        options.push_str(&format!(
+            r#"<option value="{mode}"{selected}>{label}</option>"#
+        ));
+    }
+    let count = policy.count;
+    let revision = policy.revision;
+    let csrf = pages::escape_html(csrf);
+    let checked = if policy.show_dates { " checked" } else { "" };
+    format!(
+        r#"<form class="author-editor__form" method="post" action="/me/books/{id}/settings/delayed-publication">
+<fieldset class="author-editor__panel"><legend>Видимость отложенных глав</legend>
+<div class="author-editor__fields">
+<div class="author-editor__field is-wide"><label for="delay-preview-mode">Показывать читателям</label>
+<select id="delay-preview-mode" class="ui-input" name="preview_mode">{options}</select></div>
+<div class="author-editor__field"><label for="delay-preview-count">Количество ближайших глав (N)</label>
+<input id="delay-preview-count" class="ui-input" type="number" name="preview_count" min="1" max="10000" value="{count}" required></div>
+<label class="author-editor__field is-wide author-editor__check"><input type="checkbox" name="preview_dates" value="on"{checked}> Показывать расчётное время выпуска по Москве</label>
+<p>Показываются только названия сохранённых подготовленных глав очереди, в том числе ранее сохранённых. Архивные, заблокированные и главы со старыми индивидуальными сроками остаются скрытыми. Чтение и покупка до выпуска недоступны; при выключенном расписании даты отсутствуют.</p>
+</div></fieldset><div class="author-editor__actions">
+<input type="hidden" name="return_to_properties" value="1">
+<input type="hidden" name="expected_revision" value="{revision}">
+<input type="hidden" name="csrf_token" value="{csrf}">
+<button class="ui-button" type="submit">Сохранить видимость</button></div></form>"#
     )
 }
 
@@ -240,6 +277,44 @@ async fn save(
         Some("1") => true,
         _ => return deny(StatusCode::BAD_REQUEST),
     };
+    if form.preview_mode.is_some() || form.preview_count.is_some() || form.preview_dates.is_some() {
+        if form.enabled.is_some()
+            || form.interval_days.is_some()
+            || form.publication_times.is_some()
+            || form.template_revision.is_some()
+            || !embedded
+        {
+            return deny(StatusCode::BAD_REQUEST);
+        }
+        let (Some(mode), Some(count)) = (form.preview_mode, form.preview_count) else {
+            return deny(StatusCode::BAD_REQUEST);
+        };
+        let show_dates = match form.preview_dates.as_deref() {
+            None => false,
+            Some("on") => true,
+            _ => return deny(StatusCode::BAD_REQUEST),
+        };
+        let Some(token) = state.cookies.session_token(&headers) else {
+            return deny(StatusCode::UNAUTHORIZED);
+        };
+        let requested = DelayedPreviewPolicy {
+            mode,
+            count,
+            show_dates,
+            revision: form.expected_revision,
+        };
+        return match state
+            .authoring
+            .replace_delayed_preview_policy(actor, &session_token_digest(&token), id, &requested)
+            .await
+        {
+            Ok(_) => private_response(
+                Redirect::to(&format!("/me/books/{id}/settings#bp-release")),
+                &[],
+            ),
+            Err(err) => error(err),
+        };
+    }
     let enabled = match form.enabled.as_deref() {
         None => false,
         Some("on") => true,
