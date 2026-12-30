@@ -104,6 +104,7 @@ mod notification_proof_delivery;
 mod notification_settings;
 mod notifications;
 mod package_covers;
+mod team_media_moderation;
 mod paid_completion;
 mod password_change;
 mod password_reset;
@@ -269,6 +270,7 @@ fn router_inner(
         .merge(surprise_admin::router())
         .merge(layer_routes::routes())
         .merge(package_covers::routes())
+        .merge(team_media_moderation::routes())
         .merge(layer_storefront::router())
         .merge(support_bundle::router())
         .merge(referral_routes::router())

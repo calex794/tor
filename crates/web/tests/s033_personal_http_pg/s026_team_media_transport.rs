@@ -231,7 +231,55 @@ async fn s026_team_media_upload_and_verified_delivery() {
     assert!(!guest.contains(&public));
     assert!(!guest.contains(&preview));
     assert!(!guest.contains("team-storefront__art-form"));
-    repo.review(&db, candidate.id, true, "").await.unwrap();
+    let queue_path = "/moderation/teams/media";
+    assert_eq!(
+        send(&app, "GET", queue_path, &a, "").await.status(),
+        StatusCode::FORBIDDEN
+    );
+    let review_page = send(&app, "GET", queue_path, &b, "").await;
+    assert_eq!(review_page.status(), StatusCode::OK);
+    let review_cookie = cookie(&review_page, "tor-dev-csrf=");
+    let review_html = body(review_page).await;
+    let review_csrf = csrf_from_page(&review_html);
+    let review_cookies = format!("{b}; {review_cookie}");
+    let review_preview = format!("{queue_path}/{}/preview", candidate.id);
+    let decision = format!("{queue_path}/{}/decision", candidate.id);
+    assert!(review_html.contains(&review_preview));
+    assert!(!review_html.contains(&candidate.storage_key));
+    assert_eq!(
+        send(&app, "GET", &review_preview, &b, "").await.status(),
+        StatusCode::OK
+    );
+    assert_eq!(
+        send(&app, "GET", &review_preview, &a, "").await.status(),
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        send(&app, "POST", &decision, &review_cookies, "csrf_token=bad&action=approve")
+            .await
+            .status(),
+        StatusCode::FORBIDDEN
+    );
+    let reject = format!("csrf_token={review_csrf}&action=reject&reason=");
+    assert_eq!(
+        send(&app, "POST", &decision, &review_cookies, &reject).await.status(),
+        StatusCode::BAD_REQUEST
+    );
+    let approve = format!("csrf_token={review_csrf}&action=approve");
+    objects.objects.lock().unwrap().get_mut(&candidate.storage_key).unwrap()[0] ^= 1;
+    assert_eq!(
+        send(&app, "POST", &decision, &review_cookies, &approve).await.status(),
+        StatusCode::SERVICE_UNAVAILABLE
+    );
+    objects.objects.lock().unwrap().get_mut(&candidate.storage_key).unwrap()[0] ^= 1;
+    assert_eq!(
+        send(&app, "POST", &decision, &review_cookies, &approve).await.status(),
+        StatusCode::SEE_OTHER
+    );
+    assert_eq!(
+        send(&app, "GET", &review_preview, &b, "").await.status(),
+        StatusCode::NOT_FOUND
+    );
     let guest = body(send(&app, "GET", &storefront, "", "").await).await;
     assert!(guest.contains(&format!(r#"src="{public}""#)));
     assert!(!guest.contains("team-storefront__art-form"));

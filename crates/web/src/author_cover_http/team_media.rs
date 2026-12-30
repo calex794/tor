@@ -55,7 +55,7 @@ async fn actor(
 }
 
 /// Verify actual downloaded bytes, not just S3 HEAD metadata.
-pub(super) async fn read_verified(
+pub(crate) async fn read_verified(
     storage: &dyn CoverObjectStore,
     candidate: &TeamMediaCandidate,
 ) -> Result<Vec<u8>, StatusCode> {
@@ -81,7 +81,7 @@ pub(super) async fn read_verified(
     Ok(bytes)
 }
 
-fn image_response(bytes: Vec<u8>) -> Response {
+pub(crate) fn image_response(bytes: Vec<u8>) -> Response {
     // No browser/proxy caching of images that can subsequently be hidden.
     private_response(
         (

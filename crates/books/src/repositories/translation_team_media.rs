@@ -4,6 +4,9 @@
 use super::translation_teams::TeamError;
 use sqlx::{PgPool, Postgres, Transaction};
 
+mod moderation;
+pub use moderation::TeamMediaReviewItem;
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum TeamMediaKind {
     Cover,
@@ -317,20 +320,7 @@ impl PgTeamMedia {
             .execute(&mut *tx)
             .await
             .map_err(unavailable)?;
-        let reviewer: i64 = sqlx::query_scalar(
-            "SELECT u.id FROM users u
-             JOIN sessions s ON s.user_id=u.id AND s.token_hash=$1
-               AND s.revoked_at IS NULL AND s.expires_at>now()
-             JOIN account_roles role ON role.user_id=u.id
-               AND role.role IN ('moderator','administrator') AND role.is_active
-             WHERE u.account_state='active'
-             ORDER BY (role.role='administrator') DESC LIMIT 1 FOR SHARE OF u,s,role",
-        )
-        .bind(session.as_slice())
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(unavailable)?
-        .ok_or(TeamError::Missing)?;
+        let reviewer = moderation::reviewer(&mut tx, session).await?;
         let team: i64 =
             sqlx::query_scalar("SELECT team_id FROM translation_team_media_candidates WHERE id=$1")
                 .bind(candidate)
