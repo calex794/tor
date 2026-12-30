@@ -247,7 +247,7 @@ async fn finish_transaction(
         return Err(AuthorError::Conflict);
     }
     verify_and_materialize(
-        &mut **connection,
+        connection,
         ImportBatch {
             actor,
             book,
