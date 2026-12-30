@@ -651,6 +651,10 @@ async fn s058_manual_release_pins_first_edition_and_preserves_next_slot() {
         .release_queue_head(owner, &digest, book, (two, 1, v2), false)
         .await
         .unwrap();
-    assert!(author.owned_queue_head(owner, book).await.unwrap().is_none());
+    assert!(author
+        .owned_queue_head(owner, book)
+        .await
+        .unwrap()
+        .is_none());
     pool.close().await;
 }
