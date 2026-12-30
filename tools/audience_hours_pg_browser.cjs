@@ -1,4 +1,5 @@
 'use strict';
+const { privateResponse } = require('./browser_private_response.cjs');
 // FLOW-04: actual browser requests reach RIL, then the private bounded report.
 // Historical aggregate fixtures exercise comparison only; they are not visits.
 const { registerFixture } = require('./browser_auth_fixture.cjs');
@@ -47,13 +48,6 @@ async function waitFor(check, label) {
 async function register(page, email) {
   await registerFixture(page, base, email, 'AudienceHoursPassword2026');
   return scalar(`SELECT id FROM users WHERE email_normalized='${email}'`);
-}
-async function privateResponse(response, status=200) {
-  assert.equal(response.status(), status);
-  const headers = await response.allHeaders();
-  assert.equal(headers['cache-control'], 'no-store');
-  assert.match(headers['x-robots-tag'], /noindex/);
-  assert.match(headers['x-robots-tag'], /nofollow/);
 }
 
 function installHistory(anchor) {

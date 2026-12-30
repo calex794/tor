@@ -262,6 +262,7 @@ async function run() {
         // figures, never as visible Markdown or public image URLs. This
         // synthetic shell verifies the text layer; S034's live PG/MinIO
         // browser separately proves the private PNG grant and decryption.
+        if (device === "desktop") await require("./reader_script_failure.cjs")(browser, response, "paid");
         const sourceBlocks = fixture.expected_markdown.split("\n\n");
         const privateMarker =
           /^!\[[^\]\r\n]{0,160}\]\(asset:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\)$/;

@@ -1,4 +1,5 @@
 'use strict';
+const { privateResponse, csrf } = require('./browser_private_response.cjs');
 // Shared historical book/group/source browser fixtures. Callers retain their own
 // disposable loopback checks, report journeys, assertions and cleanup.
 const {execFileSync} = require('node:child_process');
@@ -15,18 +16,6 @@ module.exports = function reportHelpers({db,base}) {
     const raw = sql(statement);
     assert.match(raw, /^\d+$/, 'expected numeric database evidence');
     return Number(raw);
-  }
-  async function csrf(page) {
-    const value = (await page.context().cookies()).find(cookie => cookie.name === 'tor-dev-csrf')?.value;
-    assert.ok(value, 'account forms must issue the normal CSRF cookie');
-    return value;
-  }
-  async function privateResponse(response, status=200) {
-    assert.equal(response.status(), status);
-    const headers = await response.allHeaders();
-    assert.equal(headers['cache-control'], 'no-store');
-    assert.match(headers['x-robots-tag'], /noindex/);
-    assert.match(headers['x-robots-tag'], /nofollow/);
   }
   function chapter(book, number) {
     const id = scalar(`INSERT INTO chapters(book_id,chapter_no,title,visibility,access_level,price_amount)

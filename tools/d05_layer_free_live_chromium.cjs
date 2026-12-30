@@ -77,6 +77,7 @@ async function verifyBuyer(browser, label, viewport) {
     await page.locator("[data-layer-free-status]").filter({
       hasText: "Архивная редакция",
     }).waitFor({ timeout: 30000 });
+    if (label === "desktop") await require("./reader_script_failure.cjs")(browser, reply, "layer-free");
     const article = page.locator("[data-layer-free-content]");
     if (fixture.asset) {
       const expected = fixture.expected_text.split("\n")

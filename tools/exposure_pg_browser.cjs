@@ -1,4 +1,5 @@
 'use strict';
+const { noIndexResponse: privateResponse } = require('./browser_private_response.cjs');
 const { registerFixture } = require('./browser_auth_fixture.cjs');
 const { captureManualReview } = require('./manual_visual_review.cjs');
 // Real HTML, production worker, actual Chromium viewport geometry and native forms.
@@ -19,7 +20,6 @@ const pause=ms=>new Promise(r=>setTimeout(r,ms));
 async function until(predicate,message){const end=Date.now()+7000;while(Date.now()<end){if(await predicate())return;await pause(40);}throw new Error(message);}
 function digest(proof){assert.match(proof,/^[A-Za-z0-9_-]{43}$/);return createHash('sha256').update(Buffer.from(proof,'base64url')).digest('hex');}
 function counts(proof){const raw=sql(`SELECT rendered::int||','||viewed::int||','||clicked::int FROM flow_observation_proofs WHERE digest=decode('${digest(proof)}','hex')`);return raw?raw.split(',').map(Number):null;}
-async function privateResponse(response,status=200){assert.equal(response.status(),status);const h=await response.allHeaders();assert.equal(h['cache-control'],'no-store');assert.match(h['x-robots-tag'],/noindex/);}
 async function position(card,left){await card.evaluate((element,x)=>{Object.assign(element.style,{position:'fixed',left:`${x}px`,top:'200px',width:'100px',height:'100px',overflow:'hidden',margin:'0',padding:'0',border:'0',transform:'none',zIndex:'9999'});},left);}
 (async()=>{
   const stamp=Date.now(),label=`FlowObservation${stamp}`;let browser,actor,book;

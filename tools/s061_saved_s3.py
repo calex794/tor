@@ -65,7 +65,7 @@ class SavedChapterS3:
             "origin": f"http://127.0.0.1:{port}", "endpoint": ENDPOINT,
             "objectPath": f"/{BUCKET}/{self.key}", "chapter": str(self.chapter),
             "saved": str(self.saved), "current": str(self.current), "token": self.token,
-            "markdown": MARKDOWN, "sha256": self.sha256,
+            "markdown": MARKDOWN, "sha256": self.sha256, "stage": stage,
         }
         script = Path(__file__).with_name("s061_saved_s3_chromium.cjs")
         subprocess.run(["node", str(script)], input=json.dumps(values), text=True,

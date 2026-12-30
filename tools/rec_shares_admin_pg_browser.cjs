@@ -1,4 +1,5 @@
 'use strict';
+const { noIndexResponse: privateResponse } = require('./browser_private_response.cjs');
 const { registerFixture } = require('./browser_auth_fixture.cjs');
 const { captureManualReview } = require('./manual_visual_review.cjs');
 const { assertShellGeometry } = require('./shared_shell_geometry.cjs');
@@ -30,12 +31,6 @@ function snapshot() {
   assert.equal(parts.length, 6);
   assert.ok(parts.every(Number.isSafeInteger));
   return {revision: parts[0], shares: parts.slice(1)};
-}
-async function privateResponse(response, status = 200) {
-  assert.equal(response.status(), status);
-  const headers = await response.allHeaders();
-  assert.equal(headers['cache-control'], 'no-store');
-  assert.match(headers['x-robots-tag'], /noindex/);
 }
 async function submit(page, button) {
   const [response] = await Promise.all([
