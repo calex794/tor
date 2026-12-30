@@ -139,15 +139,16 @@ impl PgTranslationTeams {
         }
         // Reject foreign reservations before taking the old slug row lock.
         // The unique key still arbitrates a concurrent claim of a new slug.
-        let reserved: Option<i64> =
-            sqlx::query_scalar("SELECT team_id FROM translation_team_slugs WHERE slug=$1")
-                .bind(desired)
-                .fetch_optional(&mut *tx)
-                .await
-                .map_err(db_error)?;
+        let reserved: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM translation_team_slugs WHERE slug=$1)",
+        )
+        .bind(desired)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db_error)?;
         // Even this Team's historical aliases remain retired: a cached
         // permanent redirect must never become part of a redirect loop.
-        if reserved.is_some() {
+        if reserved {
             return Err(TeamError::Conflict);
         }
         let retired = sqlx::query(

@@ -307,6 +307,27 @@ async fn s026_team_slug_namespace_history_and_concurrent_claim() {
     .unwrap();
     assert_eq!(count, 2);
 
+    // Deleting an isolated Team must not block fixture cleanup or free its URL.
+    let deleted = repo
+        .create(a_id, &format!("Deleted {stamp}"), "")
+        .await
+        .unwrap()
+        .id;
+    let retired = repo.current_slug(a_id, deleted).await.unwrap();
+    sqlx::query("DELETE FROM translation_teams WHERE id=$1")
+        .bind(deleted)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        repo.resolve_member_slug(a_id, &retired).await,
+        Err(TeamError::Missing)
+    );
+    assert_eq!(
+        repo.set_slug(a_id, &da, team_a, &a_current, &retired).await,
+        Err(TeamError::Conflict)
+    );
+
     accounts.revoke_session(&da).await.unwrap();
     assert_eq!(
         repo.set_slug(a_id, &da, team_a, &a_current, "revoked").await,

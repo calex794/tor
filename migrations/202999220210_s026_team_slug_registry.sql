@@ -12,9 +12,10 @@ $$;
 
 CREATE TABLE translation_team_slugs (
     slug text PRIMARY KEY CHECK (tor_team_slug_valid(slug)),
-    team_id bigint NOT NULL REFERENCES translation_teams(id) ON DELETE RESTRICT,
+    team_id bigint REFERENCES translation_teams(id) ON DELETE SET NULL,
     is_current boolean NOT NULL DEFAULT true,
-    created_at timestamptz NOT NULL DEFAULT now()
+    created_at timestamptz NOT NULL DEFAULT now(),
+    CHECK (team_id IS NOT NULL OR NOT is_current)
 );
 CREATE UNIQUE INDEX translation_team_slugs_one_current
     ON translation_team_slugs(team_id) WHERE is_current;
@@ -85,6 +86,19 @@ $$;
 CREATE TRIGGER translation_team_slug_on_create
     AFTER INSERT ON translation_teams FOR EACH ROW
     EXECUTE FUNCTION tor_team_create_slug();
+
+-- Preserve reservations even if an existing fixture/administrative data
+-- cleanup deletes a Team. This adds no user-facing deletion operation.
+CREATE FUNCTION tor_team_retire_slugs() RETURNS trigger
+LANGUAGE plpgsql AS $
+BEGIN
+    UPDATE translation_team_slugs SET is_current=false WHERE team_id=OLD.id;
+    RETURN OLD;
+END;
+$;
+CREATE TRIGGER translation_team_slug_on_delete
+    BEFORE DELETE ON translation_teams FOR EACH ROW
+    EXECUTE FUNCTION tor_team_retire_slugs();
 
 -- Deterministic backfill; leave names, ownership and existing consent intact.
 DO $$
