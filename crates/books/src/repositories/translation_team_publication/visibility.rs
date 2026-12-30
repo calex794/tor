@@ -119,13 +119,12 @@ impl PgTeamPublication {
         let mut tx = self.live_transaction(actor, digest).await?;
         // Acquire the Team lock first, then re-read membership in a fresh
         // statement. Book ownership is verified after acquiring the Book lock.
-        let locked: Option<i64> = sqlx::query_scalar(
-            "SELECT id FROM translation_teams WHERE id=$1 FOR UPDATE",
-        )
-        .bind(team)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(unavailable)?;
+        let locked: Option<i64> =
+            sqlx::query_scalar("SELECT id FROM translation_teams WHERE id=$1 FOR UPDATE")
+                .bind(team)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(unavailable)?;
         if locked.is_none() {
             return Err(TeamError::Missing);
         }
