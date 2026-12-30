@@ -1,5 +1,6 @@
 //! S026 end-to-end: Team creates a private owner-owned entity, not Book ACL.
 //! Reuse the existing registered S033 PostgreSQL HTTP test target.
+use super::book_creation_fixture;
 use super::{body, cookie, csrf_from_page, send, signup, ORIGIN};
 use axum::http::{header, StatusCode};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -7,13 +8,11 @@ use tor_accounts::{
     repositories::PgAccounts,
     services::security::{generate_session_token, session_token_digest},
 };
-use tor_books::{
-    repositories::{
-        translation_team_invites::PgTeamInvites,
-        translation_team_publication::PgTeamPublication,
-        translation_teams::{PgTranslationTeams, TeamError, TeamSlugMatch},
-        PgCatalog,
-    },
+use tor_books::repositories::{
+    translation_team_invites::PgTeamInvites,
+    translation_team_publication::PgTeamPublication,
+    translation_teams::{PgTranslationTeams, TeamError, TeamSlugMatch},
+    PgCatalog,
 };
 use tor_reading::repositories::PgReader;
 
@@ -215,11 +214,10 @@ async fn s026_team_slug_namespace_history_and_concurrent_claim() {
         ("中文", "team"),
         ("---", "team"),
     ] {
-        let slug: String = sqlx::query_scalar("SELECT tor_team_slug_base($1)")
-            .bind(input)
-            .fetch_one(&pool)
-            .await
-            .unwrap();
+        let slug = book_creation_fixture::sql(
+            &url,
+            &format!("SELECT tor_team_slug_base('{}')", input.replace('\'', "''")),
+        );
         assert_eq!(slug, expected);
     }
     assert_eq!(
@@ -245,12 +243,10 @@ async fn s026_team_slug_namespace_history_and_concurrent_claim() {
         }
     );
 
-    sqlx::query("UPDATE translation_teams SET name=$1 WHERE id=$2")
-        .bind(format!("Renamed {stamp}"))
-        .bind(team_a)
-        .execute(&pool)
-        .await
-        .unwrap();
+    book_creation_fixture::sql(
+        &url,
+        &format!("UPDATE translation_teams SET name='Renamed {stamp}' WHERE id={team_a}"),
+    );
     assert_eq!(repo.current_slug(a_id, team_a).await.unwrap(), first);
     let desired = format!("ink-{stamp}");
     assert_eq!(
@@ -353,15 +349,14 @@ async fn s026_team_slug_namespace_history_and_concurrent_claim() {
             .canonical_slug,
         a_current
     );
-    let count: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM translation_team_slugs
-         WHERE team_id=ANY($1::bigint[]) AND is_current",
-    )
-    .bind(vec![team_a, team_b])
-    .fetch_one(&pool)
-    .await
-    .unwrap();
-    assert_eq!(count, 2);
+    let count = book_creation_fixture::sql(
+        &url,
+        &format!(
+            "SELECT count(*) FROM translation_team_slugs
+             WHERE team_id IN ({team_a},{team_b}) AND is_current"
+        ),
+    );
+    assert_eq!(count, "2");
 
     // Deleting an isolated Team must not block fixture cleanup or free its URL.
     let deleted = repo
@@ -370,11 +365,10 @@ async fn s026_team_slug_namespace_history_and_concurrent_claim() {
         .unwrap()
         .id;
     let retired = repo.current_slug(a_id, deleted).await.unwrap();
-    sqlx::query("DELETE FROM translation_teams WHERE id=$1")
-        .bind(deleted)
-        .execute(&pool)
-        .await
-        .unwrap();
+    book_creation_fixture::sql(
+        &url,
+        &format!("DELETE FROM translation_teams WHERE id={deleted}"),
+    );
     assert_eq!(
         repo.resolve_member_slug(a_id, &retired).await,
         Err(TeamError::Missing)
@@ -386,7 +380,8 @@ async fn s026_team_slug_namespace_history_and_concurrent_claim() {
 
     accounts.revoke_session(&da).await.unwrap();
     assert_eq!(
-        repo.set_slug(a_id, &da, team_a, &a_current, "revoked").await,
+        repo.set_slug(a_id, &da, team_a, &a_current, "revoked")
+            .await,
         Err(TeamError::Missing)
     );
 }
