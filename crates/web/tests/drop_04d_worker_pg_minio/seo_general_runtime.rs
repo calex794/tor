@@ -56,7 +56,10 @@ fn command(f: &Fixture, seo: &str, pack: bool, prefix: bool) -> (Command, String
 async fn ready(server: &mut Server, client: &Client, origin: &str) {
     tokio::time::timeout(Duration::from_secs(30), async {
         loop {
-            assert!(server.0.try_wait().unwrap().is_none(), "general runtime exited");
+            assert!(
+                server.0.try_wait().unwrap().is_none(),
+                "general runtime exited"
+            );
             if client
                 .get(format!("{origin}/readyz"))
                 .send()
@@ -103,7 +106,8 @@ pub(super) async fn check(f: &Fixture, editor: &OwnerEditor, id: u64, tail: Stri
                 .contains("value=\"login_preview\">"));
         }
 
-        for (requested, expected_revision) in [("login_preview", revision), ("open", revision + 1)] {
+        for (requested, expected_revision) in [("login_preview", revision), ("open", revision + 1)]
+        {
             let form = format!(
                 "guest_read_mode={requested}&guest_open_through_chapter_no=10&guest_preview_percent=20&expected_revision={expected_revision}&csrf_token={}",
                 editor.csrf
