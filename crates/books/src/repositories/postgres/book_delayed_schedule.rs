@@ -19,6 +19,8 @@ macro_rules! first_waiting {
 }
 
 mod frontier;
+mod manual;
+pub use manual::QueueHead;
 mod occurrences;
 mod release;
 use super::{author_delayed_template, book_guest_reading::lock_session, PgAuthoring};

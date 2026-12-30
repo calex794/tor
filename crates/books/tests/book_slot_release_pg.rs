@@ -553,3 +553,108 @@ async fn s058_reorder_after_binding_reuses_slot_with_a_fresh_lease() {
         .unwrap();
     pool.close().await;
 }
+
+#[tokio::test]
+#[ignore = "requires disposable TEST_DATABASE_URL ending in /tor_ci"]
+async fn s058_manual_release_pins_first_edition_and_preserves_next_slot() {
+    let (pool, _lock) = slot_test_pool().await;
+    let (author, owner, book) = fixture(&pool, "manual").await;
+    let reviewer: i64 = sqlx::query_scalar(
+        "INSERT INTO users(email_normalized,display_name,password_hash)
+         VALUES($1,'Independent test reviewer','$argon2id$test') RETURNING id",
+    )
+    .bind(format!("s058-manual-reviewer-{book}@tor-ci.example"))
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "WITH approval AS (
+             INSERT INTO book_registration_decisions
+                (book_id,reviewer_user_id,outcome,expected_visibility_revision,
+                 resulting_visibility_revision)
+             SELECT id,$2,'approved',visibility_status_revision,visibility_status_revision+1
+             FROM books WHERE id=$1 AND visibility_status='pending_moderation'
+             RETURNING id,book_id,resulting_visibility_revision
+         )
+         UPDATE books b SET visibility_status='active',
+             visibility_status_revision=approval.resulting_visibility_revision,
+             registration_approval_decision_id=approval.id
+         FROM approval WHERE b.id=approval.book_id",
+    )
+    .bind(book)
+    .bind(reviewer)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let mut digest = [0x73; 32];
+    digest[..8].copy_from_slice(&book.to_be_bytes());
+    sqlx::query(
+        "INSERT INTO sessions(user_id,token_hash,expires_at)
+         VALUES($1,$2,clock_timestamp()+interval '1 hour')",
+    )
+    .bind(owner)
+    .bind(digest.as_slice())
+    .execute(&pool)
+    .await
+    .unwrap();
+    let (two, v2) = pending(&author, owner, book, 2).await;
+    let (three, v3) = pending(&author, owner, book, 3).await;
+    let first = author.owned_queue_head(owner, book).await.unwrap().unwrap();
+    assert_eq!((first.chapter_id, first.version_id), (two, Some(v2)));
+    assert_eq!(
+        author
+            .release_queue_head(owner, &digest, book, (three, 1, v3), true)
+            .await,
+        Err(AuthorError::Conflict)
+    );
+    let times = ["09:00".to_owned(), "09:00".to_owned()];
+    let before = author
+        .replace_book_delayed_schedule(owner, book, true, 1, &times)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE chapters SET display_order_key=6442450944 WHERE id=$1")
+        .bind(three)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        author
+            .release_queue_head(owner, &digest, book, (two, 1, v2), true)
+            .await,
+        Err(AuthorError::Conflict)
+    );
+    assert_eq!(
+        author
+            .release_queue_head(reviewer, &digest, book, (three, 1, v3), true)
+            .await,
+        Err(AuthorError::Forbidden)
+    );
+    author
+        .release_queue_head(owner, &digest, book, (three, 1, v3), false)
+        .await
+        .unwrap();
+    assert_eq!(
+        author
+            .release_queue_head(owner, &digest, book, (three, 1, v3), false)
+            .await,
+        Err(AuthorError::Conflict)
+    );
+    let after = author.get_book_delayed_schedule(owner, book).await.unwrap();
+    assert_eq!(before, after);
+    let next = author.owned_queue_head(owner, book).await.unwrap().unwrap();
+    assert_eq!(next.chapter_id, two);
+    author
+        .replace_book_delayed_schedule(owner, book, false, 1, &times)
+        .await
+        .unwrap();
+    author
+        .release_queue_head(owner, &digest, book, (two, 1, v2), false)
+        .await
+        .unwrap();
+    assert!(author
+        .owned_queue_head(owner, book)
+        .await
+        .unwrap()
+        .is_none());
+    pool.close().await;
+}

@@ -526,15 +526,17 @@ async fn publish_chapter(
         Ok(None) => return deny(StatusCode::UNAUTHORIZED),
         Err(status) => return deny(status),
     };
-    // B releases the exact verified working edition, including bodyless S3.
+    let Some(token) = state.cookies.session_token(&headers) else {
+        return deny(StatusCode::UNAUTHORIZED);
+    };
     match state
         .authoring
-        .release_pending_free_chapter(
+        .release_queue_head(
             actor,
+            &session_token_digest(&token),
             id,
-            chapter_id,
-            form.expected_revision,
-            form.version_id,
+            (chapter_id, form.expected_revision, form.version_id),
+            state.paid_author.is_some(),
         )
         .await
     {
@@ -543,7 +545,7 @@ async fn publish_chapter(
         Err(AuthorError::Conflict) => private_response(
             (
                 StatusCode::CONFLICT,
-                "Глава изменилась после открытия подтверждения. Перезагрузите страницу.",
+                "Проверьте очередь и редакцию. Выпустить можно только первую подготовленную главу в порядке оглавления.",
             ),
             &[],
         ),

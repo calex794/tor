@@ -116,7 +116,7 @@ OWNER_CALLS = {
     "ordinary_deletion_view", "advance_ordinary_deletion",
     "owned_book_is_public", "list_owned_chapters",
     "owned_unpublished_free_chapter", "pending_free_chapter",
-    "edit_unpublished_free_chapter", "release_pending_free_chapter",
+    "edit_unpublished_free_chapter", "release_queue_head",
     "schedule_pending_free_chapter", "cancel_scheduled_free_chapter",
     "release_book",
     "list_books", "book", "list_chapters", "chapter", "create_book", "update_book", "create_chapter", "update_chapter",
