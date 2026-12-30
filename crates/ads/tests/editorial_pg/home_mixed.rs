@@ -73,7 +73,10 @@ async fn check_mixed_home(fixture: &mut Fixture) -> Result<(), (&'static str, Ed
     let shelf = HomeShelf::new(&fixture.store);
     let started = std::time::Instant::now();
     let cards = shelf.cards(Some(&viewer)).await.map_err(|error| {
-        eprintln!("HOME initial shelf unavailable after {:?}", started.elapsed());
+        eprintln!(
+            "HOME initial shelf unavailable after {:?}",
+            started.elapsed()
+        );
         ("initial", error)
     })?;
     assert_eq!(cards.len(), 40);
@@ -109,7 +112,10 @@ async fn check_mixed_home(fixture: &mut Fixture) -> Result<(), (&'static str, Ed
         .cards_excluding(Some(&viewer), None, None, &excluded)
         .await
         .map_err(|error| {
-            eprintln!("HOME excluded shelf unavailable after {:?}", started.elapsed());
+            eprintln!(
+                "HOME excluded shelf unavailable after {:?}",
+                started.elapsed()
+            );
             ("excluded", error)
         })?;
     assert_eq!(refilled.len(), 40);

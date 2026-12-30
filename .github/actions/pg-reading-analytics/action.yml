@@ -82,7 +82,20 @@ runs:
         cargo test -p tor-reading --test audience_closed_pg -- --ignored --test-threads=1
         cargo test -p tor-web --test exposure_report_http_pg -- --ignored --test-threads=1
         cargo test -p tor-web --test flow_signals_http_pg -- --ignored --test-threads=1
+        # Preserve the exact acceptance command and its failure status.
+        editorial_pg_failure() {
+          local status="$1"
+          trap - ERR
+          log="$RUNNER_TEMP/tor-ci-pg18-native/server.log"
+          if [[ -f "$log" ]]; then
+            echo "CI_EDITORIAL_PG_SQLSTATES (last 40 errors)"
+            sed -nE 's/^([0-9-]+ [0-9:.]+ [^ ]+ \[[0-9]+\] ERROR:  [[:alnum:]]{5}):.*$/\1/p' "$log" | tail -n 40
+          fi
+          exit "$status"
+        }
+        trap 'editorial_pg_failure "$?"' ERR
         cargo test -p tor-ads --test editorial_pg -- --ignored --test-threads=1
+        trap - ERR
         cargo test -p tor-web --test editorial_http_pg -- --ignored --test-threads=1
         cargo test -p tor-web --test recommendation_share_admin_pg -- --ignored --test-threads=1
         cargo test -p tor-web --test recommendations_admin_policy_http_pg -- --ignored --test-threads=1
@@ -93,15 +106,3 @@ runs:
         cargo test -p tor-web --test flow_funnel_http_pg -- --ignored --test-threads=1
         cargo test -p tor-search --test seo_pg -- --ignored --test-threads=1
         echo "CI_PG_ANALYTICS_TEST_SECONDS seconds=$((SECONDS-started))"
-
-    - name: Record disposable PostgreSQL SQLSTATE on analytics failure
-      if: failure()
-      shell: bash -e {0}
-      run: |
-        # Capture only the native CI cluster error timestamp, PID and SQLSTATE.
-        # Do not publish SQL, bind values or error message text.
-        log="$RUNNER_TEMP/tor-ci-pg18-native/server.log"
-        if [[ -f "$log" ]]; then
-          echo "CI_ANALYTICS_PG_SQLSTATES (last 40 errors)"
-          sed -nE 's/^([0-9-]+ [0-9:.]+ [^ ]+ \[[0-9]+\] ERROR:  [[:alnum:]]{5}):.*$/\1/p' "$log" | tail -n 40
-        fi
