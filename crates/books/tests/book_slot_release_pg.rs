@@ -485,3 +485,71 @@ async fn s058_schedule_diagnostics_separate_due_age_future_and_terminal() {
     assert!((expected.0 - 60..=expected.0).contains(&actual.oldest_manual_due_seconds.unwrap()));
     assert!((expected.1 - 60..=expected.1).contains(&actual.oldest_cadence_due_seconds.unwrap()));
 }
+
+#[tokio::test]
+#[ignore = "requires disposable TEST_DATABASE_URL ending in /tor_ci"]
+async fn s058_reorder_after_binding_reuses_slot_with_a_fresh_lease() {
+    let (pool, _lock) = slot_test_pool().await;
+    let (author, owner, book) = fixture(&pool, "reorder").await;
+    let (two, _) = pending(&author, owner, book, 2).await;
+    let (three, version) = pending(&author, owner, book, 3).await;
+    let times = ["09:00".to_owned()];
+    author
+        .replace_book_delayed_schedule(owner, book, true, 1, &times)
+        .await
+        .unwrap();
+    due(&pool, book).await;
+    let token = "t".repeat(43);
+    let old = author.claim_due_book_slot(&token).await.unwrap().unwrap();
+    assert_eq!(old.book_id, book);
+    assert_eq!(
+        author.bind_book_slot_frontier(&old, &token).await,
+        Ok(BookSlotFrontier::Ready(two))
+    );
+    sqlx::query("UPDATE chapters SET display_order_key=6442450944 WHERE id=$1")
+        .bind(three)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        author.release_bound_book_slot(&old, &token).await,
+        Ok(BookSlotReleaseOutcome::Blocked {
+            chapter_id: two,
+            reason: "frontier_changed",
+        })
+    );
+    let next = author.claim_due_book_slot(&token).await.unwrap().unwrap();
+    assert_eq!(next.book_id, book);
+    assert_eq!(next.target_utc, old.target_utc);
+    assert_eq!(next.slot_index, old.slot_index);
+    assert_eq!(next.attempt_count, old.attempt_count + 1);
+    assert_eq!(
+        author.bind_book_slot_frontier(&next, &token).await,
+        Ok(BookSlotFrontier::Ready(three))
+    );
+    assert_eq!(
+        author.release_bound_book_slot(&old, &token).await,
+        Err(AuthorError::Conflict)
+    );
+    assert_eq!(
+        author.release_bound_book_slot(&next, &token).await,
+        Ok(BookSlotReleaseOutcome::Released {
+            chapter_id: three,
+            version_id: version,
+        })
+    );
+    let emitted: Vec<i64> = sqlx::query_scalar(
+        "SELECT chapter_id FROM chapter_first_release_events WHERE chapter_id IN ($1,$2)",
+    )
+    .bind(two)
+    .bind(three)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(emitted, [three]);
+    author
+        .replace_book_delayed_schedule(owner, book, false, 1, &times)
+        .await
+        .unwrap();
+    pool.close().await;
+}
