@@ -1,4 +1,5 @@
 'use strict';
+const { privateResponse } = require('./browser_private_response.cjs');
 const { registerFixture, loginFixture } = require('./browser_auth_fixture.cjs');
 const { captureManualReview } = require('./manual_visual_review.cjs');
 // P2a: explicit hide/restore survives retirement of individual REC/FLOW collection.
@@ -37,13 +38,6 @@ function command(user, key) {
     'kind',command_type,'created_at',created_at::text)
     FROM rec_user_preference_commands
     WHERE user_id=${user} AND command_key=decode('${digest}','hex')`));
-}
-async function privateResponse(response, status=200) {
-  assert.equal(response.status(),status);
-  const headers=await response.allHeaders();
-  assert.equal(headers['cache-control'],'no-store');
-  assert.match(headers['x-robots-tag'],/noindex/);
-  assert.match(headers['x-robots-tag'],/nofollow/);
 }
 async function register(page,email) {
   await registerFixture(page, base, email, 'PreferenceBrowserPassword2026');

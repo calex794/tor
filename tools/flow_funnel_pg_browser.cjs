@@ -1,4 +1,5 @@
 'use strict';
+const { privateResponse, csrf } = require('./browser_private_response.cjs');
 const { registerFixture, loginFixture } = require('./browser_auth_fixture.cjs');
 const { captureManualReview } = require('./manual_visual_review.cjs');
 // FLOW-03 retirement: actual C reading/save/follow remains, individual linking stops.
@@ -28,19 +29,7 @@ async function register(page, email) {
 async function login(page, email) {
   await loginFixture(page, base, email, 'FlowFunnelBrowserPassword2026');
 }
-async function privateResponse(response, status=200) {
-  assert.equal(response.status(), status);
-  const headers = await response.allHeaders();
-  assert.equal(headers['cache-control'], 'no-store');
-  assert.match(headers['x-robots-tag'], /noindex/);
-  assert.match(headers['x-robots-tag'], /nofollow/);
-}
 
-async function csrf(page) {
-  const cookie = (await page.context().cookies()).find(item => item.name === 'tor-dev-csrf');
-  assert.ok(cookie);
-  return cookie.value;
-}
 function fixture(name, run) {
   const title=`FLOW-FUNNEL-${name}-${run}`;
   const book = publicBook(`ci:flow-funnel:${name}:${run}`, title);

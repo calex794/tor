@@ -1,4 +1,5 @@
 'use strict';
+const { privateResponse } = require('./browser_private_response.cjs');
 const { registerFixture, loginFixture } = require('./browser_auth_fixture.cjs');
 const { captureManualReview } = require('./manual_visual_review.cjs');
 // FLOW-02 retirement: native navigation stays usable, historical reports stay labeled.
@@ -30,13 +31,6 @@ async function register(page, email) {
 }
 async function login(page, email) {
   await loginFixture(page, base, email, 'FlowVisitsBrowserPassword2026');
-}
-async function privateResponse(response, status=200) {
-  assert.equal(response.status(), status);
-  const headers = await response.allHeaders();
-  assert.equal(headers['cache-control'], 'no-store');
-  assert.match(headers['x-robots-tag'], /noindex/);
-  assert.match(headers['x-robots-tag'], /nofollow/);
 }
 async function assertReport(page, days) {
   const day = sql("SELECT (now() AT TIME ZONE 'UTC')::date::text");
