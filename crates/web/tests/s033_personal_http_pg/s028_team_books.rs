@@ -425,9 +425,8 @@ async fn s028_team_book_association_requires_two_owners_and_member_removal_never
         assert!(!public.contains(&format!("TeamDraft{stamp}")));
     }
     // Roster visibility is independent of book placement and named credit.
-    let visibility = tor_books::repositories::translation_team_publication::PgTeamPublication::new(
-        pool.clone(),
-    );
+    let visibility =
+        tor_books::repositories::translation_team_publication::PgTeamPublication::new(pool.clone());
     let query = TeamStorefrontQuery {
         search: "",
         sort: TeamBookSort::Recent,
@@ -515,7 +514,10 @@ async fn s028_team_book_association_requires_two_owners_and_member_removal_never
             .status(),
             StatusCode::SEE_OTHER
         );
-        assert_eq!(visibility.public_member_count(team_id).await.unwrap(), count);
+        assert_eq!(
+            visibility.public_member_count(team_id).await.unwrap(),
+            count
+        );
         let roster = visibility.public_members(team_id, 0, 100).await.unwrap();
         assert_eq!(roster.len(), count as usize);
         let page = storefront(query).await.unwrap();
@@ -591,7 +593,10 @@ async fn s028_team_book_association_requires_two_owners_and_member_removal_never
             StatusCode::SEE_OTHER
         );
         let shelf = rec.book_page_shelves(None, owner_book_id).await.unwrap();
-        assert_eq!(shelf.team.iter().any(|card| card.id == member_book_id), shown);
+        assert_eq!(
+            shelf.team.iter().any(|card| card.id == member_book_id),
+            shown
+        );
         let profile = body(send(&app, "GET", &member_profile, "", "").await).await;
         assert_eq!(profile.contains(&book_marker), shown);
         let page = storefront(query).await.unwrap();
@@ -602,7 +607,10 @@ async fn s028_team_book_association_requires_two_owners_and_member_removal_never
         assert!(private_team.contains(&format!("Member Book {stamp}")));
     }
     assert_eq!(
-        book_members.active_role(member_id, member_book_id).await.unwrap(),
+        book_members
+            .active_role(member_id, member_book_id)
+            .await
+            .unwrap(),
         Some(BookRole::Owner)
     );
     fixture_sql(&format!(
