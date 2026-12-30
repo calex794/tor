@@ -157,3 +157,20 @@
   .bp .bp-cover-grid { grid-template-columns: minmax(0,1fr); }
   .bp .bp-cover-grid .book-cover-picker__frame { max-width: 100px; }
 }
+
+/* Book descriptions: one label, local count, bounded growing editor. */
+.book-description-meta {
+  display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between;
+  gap: 4px 12px; min-width: 0;
+}
+.book-description-count {
+  color: var(--text-muted); font-size: 13px; font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.book-description-count[data-at-limit="true"] { color: var(--tor-danger-ink); }
+#book-description[aria-describedby="book-description-count"] {
+  display: block; box-sizing: border-box; width: 100%; max-width: 100%;
+  min-width: 0; min-height: clamp(220px, 30vh, 300px);
+  max-height: clamp(280px, 65vh, 640px);
+  resize: vertical; overflow-y: auto; overflow-wrap: anywhere;
+}

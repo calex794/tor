@@ -3,7 +3,7 @@ use super::{deny, session_user, AuthState};
 use crate::{auth_cookies::private_response, pages};
 use axum::{
     extract::{Form, Path, State},
-    http::{HeaderMap, StatusCode},
+    http::{HeaderMap, HeaderValue, StatusCode},
     response::{Html, Redirect, Response},
 };
 use serde::Deserialize;
@@ -19,9 +19,10 @@ pub(super) fn form(book_id: i64, book: &ManagedBookDescription, csrf: &str) -> S
     format!(
         r#"<form class="auth-form" method="post" action="/me/books/{book_id}/description">
         <input type="hidden" name="csrf_token" value="{}">
-        <label for="book-description">Аннотация (до 4000 символов)</label>
-        <textarea class="ui-textarea" id="book-description" name="description" rows="9" maxlength="4000">{}</textarea>
-        <div class="ui-form-actions"><button class="ui-button ui-button--primary" type="submit">Сохранить аннотацию</button>
+        <div class="book-description-meta"><label for="book-description">Описание</label>
+        <span id="book-description-count" class="book-description-count">до 4 000 символов</span></div>
+        <textarea class="ui-textarea" id="book-description" name="description" rows="12" maxlength="4000" aria-describedby="book-description-count">{}</textarea>
+        <div class="ui-form-actions"><button class="ui-button ui-button--primary" type="submit">Сохранить описание</button>
         <button type="reset" class="ui-button ui-button--ghost">Отменить изменения</button></div></form>"#,
         pages::escape_html(csrf),
         pages::escape_html(&book.description),
@@ -32,14 +33,14 @@ fn render(book_id: i64, book: &ManagedBookDescription, csrf: &str) -> Html<Strin
     let fields = form(book_id, book, csrf);
     let content = format!(
         r#"<header class="ui-page-header"><div class="ui-page-header__content">
-        <h1 class="ui-page-header__title">Аннотация</h1><p class="ui-page-header__text">{}</p></div>
+        <h1 class="ui-page-header__title">Описание книги</h1><p class="ui-page-header__text">{}</p></div>
         <a class="ui-button ui-button--ghost" href="/me/books/{book_id}/settings">Свойства книги</a></header>
         <div class="author-editor__panel">{fields}</div>"#,
         pages::escape_html(&book.title),
     );
     pages::private_account_layout(
-        "Аннотация книги",
-        "Редактирование аннотации.",
+        "Описание книги",
+        "Редактирование описания.",
         &pages::account_workspace(
             &format!("/me/books/{book_id}/description"),
             csrf,
@@ -47,6 +48,20 @@ fn render(book_id: i64, book: &ManagedBookDescription, csrf: &str) -> Html<Strin
             &content,
         ),
     )
+}
+
+/// Enable the existing local UI script on the description editors only.
+/// Blob previews remain restricted to pages with the active cover editor.
+pub(super) fn with_description_counter(mut response: Response, has_cover: bool) -> Response {
+    let policy = if has_cover {
+        "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+    } else {
+        "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+    };
+    response
+        .headers_mut()
+        .insert("content-security-policy", HeaderValue::from_static(policy));
+    response
 }
 
 pub(super) async fn edit(
@@ -69,7 +84,10 @@ pub(super) async fn edit(
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
     };
     let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
-    private_response(render(book_id, &book, &csrf), &cookies)
+    with_description_counter(
+        private_response(render(book_id, &book, &csrf), &cookies),
+        false,
+    )
 }
 
 pub(super) async fn save(
@@ -123,5 +141,17 @@ mod tests {
         assert!(!html.contains("name=\"visibility\""));
         assert!(html.contains("class=\"ui-textarea\" id=\"book-description\""));
         assert!(html.contains("class=\"ui-form-actions\""));
+        assert!(html.contains(r#"for="book-description">Описание</label>"#));
+        assert!(html.contains(r#"aria-describedby="book-description-count""#));
+        assert!(html.contains("Сохранить описание"));
+        assert!(!html.contains("Аннотация"));
+        let response = with_description_counter(private_response(StatusCode::OK, &[]), false);
+        let csp = response.headers()["content-security-policy"]
+            .to_str()
+            .unwrap();
+        assert!(csp.contains("script-src 'self'"));
+        assert!(csp.contains("frame-ancestors 'none'"));
+        assert!(!csp.contains("blob:"));
+        assert!(!csp.contains("unsafe-inline"));
     }
 }

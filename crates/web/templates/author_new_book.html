@@ -40,11 +40,12 @@
           </div>
         </fieldset>
         <section id="book-title-suggestions" role="status" aria-live="polite" aria-label="Похожие книги"></section>
-        <fieldset class="author-editor__panel" id="book-description-panel"><legend>Описание</legend>
+        <fieldset class="author-editor__panel" id="book-description-panel"><legend>Описание и автор</legend>
           <div class="author-editor__fields">
             <div class="author-editor__field is-wide">
-              <label for="book-description">Аннотация книги (до 4000 символов)</label>
-              <textarea class="ui-textarea" id="book-description" name="description" rows="6" maxlength="4000" placeholder="О чём эта книга?"></textarea>
+              <div class="book-description-meta"><label for="book-description">Описание</label>
+                <span id="book-description-count" class="book-description-count">до 4 000 символов</span></div>
+              <textarea class="ui-textarea" id="book-description" name="description" rows="12" maxlength="4000" aria-describedby="book-description-count" placeholder="О чём эта книга?"></textarea>
             </div>
             <div class="author-editor__field">
               <label for="book-author">Автор произведения (необязательно)</label>

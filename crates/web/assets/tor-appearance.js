@@ -464,3 +464,29 @@ document.addEventListener("DOMContentLoaded", function () {
   });
   window.addEventListener("pageshow", refresh);
 });
+
+// Book description UI: keep the native maxlength, count its UTF-16 units,
+// and size the textarea locally. No network, storage or new asset route.
+document.addEventListener("DOMContentLoaded", function () {
+  const field = document.getElementById("book-description");
+  const count = document.getElementById("book-description-count");
+  if (!field || !count || !field.form || field.maxLength !== 4000) return;
+  const format = value => String(value).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
+  function refresh() {
+    count.textContent = format(field.value.length) + " / " + format(field.maxLength);
+    count.dataset.atLimit = String(field.value.length >= field.maxLength);
+    if (!field.getClientRects().length) return;
+    const previousScroll = field.scrollTop;
+    field.style.height = "auto";
+    const borders = field.offsetHeight - field.clientHeight;
+    field.style.height = (field.scrollHeight + borders) + "px";
+    field.scrollTop = previousScroll;
+  }
+  field.addEventListener("input", refresh);
+  field.addEventListener("change", refresh);
+  field.form.addEventListener("reset", () => window.requestAnimationFrame(refresh));
+  window.addEventListener("pageshow", refresh);
+  window.addEventListener("resize", refresh);
+  window.addEventListener("hashchange", () => window.requestAnimationFrame(refresh));
+  refresh();
+});

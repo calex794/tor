@@ -3,7 +3,7 @@ use super::{book_metadata_import::cover::ImportFeedback, deny, session_user, Aut
 use crate::{auth_cookies::private_response, guest_reading_pilot::GuestReadingPilot, pages};
 use axum::{
     extract::{DefaultBodyLimit, Form, OriginalUri, Path, Query, State},
-    http::{HeaderMap, HeaderValue, StatusCode},
+    http::{HeaderMap, StatusCode},
     response::{Html, Redirect, Response},
     routing::get,
     Router,
@@ -338,9 +338,9 @@ fn render_index(id: i64, title: &str, csrf: &str, data: Properties) -> Html<Stri
         <p class="ui-page-header__text">{title} · №{id}</p><small>{role}</small></div>
         <div class="ui-page-header__actions"><a class="ui-button ui-button--ghost" href="/me/books/{id}">К книге</a></div></header>
         <div class="bp-layout" data-bp-default="{default_pane}">{tabs}<div class="bp-sections">
-        <section id="bp-main" class="book-section-card"><h2>Названия и аннотация</h2>
+        <section id="bp-main" class="book-section-card"><h2>Названия и описание</h2>
         <h3>Названия книги</h3>{titles}
-        <h3>Аннотация книги</h3>{description}</section>
+        {description}</section>
         <section id="bp-cover">{cover}</section>
         <section id="bp-origin" class="book-section-card"><h2>Оригинал и источники</h2>
         {origin}<div class="bp-source-fields"><h3>Ссылки на источники</h3>{sources}</div></section>
@@ -508,16 +508,10 @@ pub(super) async fn index(
         age_editor: state.age_editor_enabled,
         cover_default: cover_alias,
     };
-    let mut response = private_response(render_index(id, &book.title, &csrf, data), &cookies);
-    if has_cover_editor {
-        response.headers_mut().insert(
-            "content-security-policy",
-            HeaderValue::from_static(
-                "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
-            ),
-        );
-    }
-    response
+    super::book_description::with_description_counter(
+        private_response(render_index(id, &book.title, &csrf, data), &cookies),
+        has_cover_editor,
+    )
 }
 
 #[cfg(test)]

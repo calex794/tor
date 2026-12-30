@@ -507,7 +507,7 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
   await page.emulateMedia({colorScheme:'light'});
   await page.getByRole('link',{name:'Настройки',exact:true}).focus();
   await page.keyboard.press('Enter');
-  assert(await page.getByRole('link',{name:'Редактировать аннотацию',exact:true}).isVisible(),
+  assert(await page.getByRole('link',{name:'Редактировать описание',exact:true}).isVisible(),
     'keyboard must reach all book settings');
   await page.evaluate(()=>window.scrollTo({ top: 0, behavior: 'instant' }));
 }
@@ -599,7 +599,7 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       await source.fill('');
       const initialDescription = importedMetadata?.description || 'Первичная аннотация ' + viewport;
       if (!importedMetadata) {
-        await page.getByLabel('Аннотация книги (до 4000 символов)').fill(initialDescription);
+        await page.getByLabel('Описание', { exact: true }).fill(initialDescription);
         await page.getByLabel('Жанры через запятую (до 16)').fill('Фэнтези, Приключения');
         await page.getByLabel('Теги через запятую (до 16)').fill('Магия');
         await page.getByLabel('Фэндомы через запятую (до 16)').fill('Наруто');
@@ -689,9 +689,42 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
         }
         console.log('TOR_META_IMPORT_FORM_PG_OK ' + viewport);
       }
+      const count = page.locator('#book-description-count');
+      const countText = text => String(text.length).replace(/\B(?=(\d{3})+(?!\d))/g, ' ') + ' / 4 000';
+      const expectCount = async value => {
+        await page.waitForFunction(expected => document.getElementById('book-description-count')
+          .textContent === expected, countText(value));
+      };
+      await expectCount(originalAnnotation);
+      assert(await count.isVisible(), 'description character counter missing');
+      assert(await bookPanels.locator('h3').filter({ hasText: /^Аннотация книги$/ }).count() === 0,
+        'duplicate description heading returned');
+      await annotation.fill('Краткое описание');
+      await expectCount('Краткое описание');
+      const shortHeight = (await annotation.boundingBox()).height;
+      assert(shortHeight >= 219, 'description editor is too short');
+      const longer = ('Строка текста.\n').repeat(23);
+      await annotation.fill(longer);
+      await expectCount(longer);
+      const grown = (await annotation.boundingBox()).height;
+      assert(grown > shortHeight + 20, 'description editor did not grow with text');
+      const full = ('Строка текста.\n').repeat(300).slice(0, 4000);
+      await annotation.fill(full);
+      await expectCount(full);
+      const metrics = await annotation.evaluate(node => ({
+        height: node.getBoundingClientRect().height, maximum: parseFloat(getComputedStyle(node).maxHeight),
+        scroll: node.scrollHeight, client: node.clientHeight, overflow: getComputedStyle(node).overflowY,
+        atLimit: document.getElementById('book-description-count').dataset.atLimit
+      }));
+      assert(metrics.height <= metrics.maximum + 1 && metrics.height <= 641 &&
+        metrics.scroll > metrics.client && metrics.overflow === 'auto' && metrics.atLimit === 'true',
+        'description editor must stop growing at the height cap and scroll internally');
       await annotation.fill('Проверка отмены');
+      await expectCount('Проверка отмены');
+      assert((await annotation.boundingBox()).height <= shortHeight + 1, 'editor did not shrink');
       await bookPanels.locator('form:has(#book-description) button[type=reset]').click();
-      assert(await annotation.inputValue() === originalAnnotation, 'native reset lost annotation');
+      assert(await annotation.inputValue() === originalAnnotation, 'native reset lost description');
+      await expectCount(originalAnnotation);
       await reviewPrivateMatrix(page, { surface: 'author', variant: 'book-properties', width, out,
         check: async label => {
           assert(await page.locator('.bp-index').count() === 0, label + ': duplicate property navigation');
@@ -816,22 +849,24 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       await inspectBookWorkspace(page,viewport,width,height,'empty',0);
       await inspect(page, viewport, 'draft');
       const description = 'Аннотация ' + viewport + ': <script>window.seoInjected=true</script> & текст';
-      await page.getByRole('link', { name: 'Редактировать аннотацию', exact: true }).click();
+      await page.getByRole('link', { name: 'Редактировать описание', exact: true }).click();
       await page.waitForURL(base + '/me/books/' + bookId + '/description');
-      assert(await page.getByLabel('Аннотация (до 4000 символов)').inputValue() === initialDescription,
+      assert(await page.getByLabel('Описание', { exact: true }).inputValue() === initialDescription,
         viewport + ': metadata submitted from the unified form was lost');
-      await page.getByLabel('Аннотация (до 4000 символов)').fill(description);
+      await page.waitForFunction(expected => document.getElementById('book-description-count')
+        .textContent === expected, countText(initialDescription));
+      await page.getByLabel('Описание', { exact: true }).fill(description);
       await inspect(page, viewport, 'description-editor');
-      await page.getByRole('button', { name: 'Сохранить аннотацию', exact: true }).click();
+      await page.getByRole('button', { name: 'Сохранить описание', exact: true }).click();
       await page.waitForURL(base + '/me/books/' + bookId + '/settings');
       assert(await page.locator('#bp-main').isVisible(), viewport + ': main properties pane hidden');
-      assert(await page.getByLabel('Аннотация (до 4000 символов)').inputValue() === description,
+      assert(await page.getByLabel('Описание', { exact: true }).inputValue() === description,
         viewport + ': unified description did not survive save and reload');
       await page.getByRole('link', { name: 'К книге', exact: true }).click();
       await page.waitForURL(base + '/me/books/' + bookId);
-      await page.getByRole('link', { name: 'Редактировать аннотацию', exact: true }).click();
+      await page.getByRole('link', { name: 'Редактировать описание', exact: true }).click();
       await page.waitForURL(base + '/me/books/' + bookId + '/description');
-      assert(await page.getByLabel('Аннотация (до 4000 символов)').inputValue() === description,
+      assert(await page.getByLabel('Описание', { exact: true }).inputValue() === description,
         viewport + ': description did not survive save and reload');
       const propertiesLink = page.getByRole('link', { name: 'Свойства книги', exact: true });
       assert(await propertiesLink.getAttribute('href') === '/me/books/' + bookId + '/settings',
