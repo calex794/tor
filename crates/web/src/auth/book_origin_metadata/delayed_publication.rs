@@ -30,6 +30,8 @@ struct ScheduleForm {
     preview_mode: Option<String>,
     preview_count: Option<i32>,
     preview_dates: Option<String>,
+    queue_chapter_no: Option<i32>,
+    queue_target_moscow: Option<String>,
     csrf_token: Option<String>,
 }
 
@@ -137,6 +139,28 @@ pub(super) fn preview_fields(id: i64, policy: &DelayedPreviewPolicy, csrf: &str)
 <input type="hidden" name="expected_revision" value="{revision}">
 <input type="hidden" name="csrf_token" value="{csrf}">
 <button class="ui-button" type="submit">Сохранить видимость</button></div></form>"#
+    )
+}
+
+pub(super) fn queue_shift_fields(id: i64, preview: &QueuePreview, csrf: &str) -> String {
+    if !preview.schedule.enabled || preview.blocked || preview.waiting == 0 {
+        return String::new();
+    }
+    let csrf = pages::escape_html(csrf);
+    let revision = preview.schedule.schedule_revision;
+    format!(
+        r#"<form class="author-editor__form" method="post" action="/me/books/{id}/settings/delayed-publication">
+<fieldset class="author-editor__panel"><legend>Перенос срока главы</legend>
+<div class="author-editor__fields">
+<div class="author-editor__field"><label for="queue-shift-chapter">Номер главы в отложке</label>
+<input id="queue-shift-chapter" class="ui-input" type="number" name="queue_chapter_no" min="1" required></div>
+<div class="author-editor__field"><label for="queue-shift-time">Новое время, не раньше (МСК)</label>
+<input id="queue-shift-time" class="ui-input" type="datetime-local" name="queue_target_moscow" required></div>
+<p>Выбирается ближайший свободный слот по расписанию, не раньше предыдущей главы. Остальные ожидающие главы после выбранной сдвигаются. Предыдущие главы не меняются.</p></div></fieldset>
+<div class="author-editor__actions"><input type="hidden" name="return_to_properties" value="1">
+<input type="hidden" name="expected_revision" value="{revision}">
+<input type="hidden" name="csrf_token" value="{csrf}">
+<button class="ui-button" type="submit">Перенести срок</button></div></form>"#
     )
 }
 
@@ -277,6 +301,43 @@ async fn save(
         Some("1") => true,
         _ => return deny(StatusCode::BAD_REQUEST),
     };
+    if form.queue_chapter_no.is_some() || form.queue_target_moscow.is_some() {
+        if form.enabled.is_some()
+            || form.interval_days.is_some()
+            || form.publication_times.is_some()
+            || form.template_revision.is_some()
+            || form.preview_mode.is_some()
+            || form.preview_count.is_some()
+            || form.preview_dates.is_some()
+            || !embedded
+        {
+            return deny(StatusCode::BAD_REQUEST);
+        }
+        let (Some(number), Some(target)) = (form.queue_chapter_no, form.queue_target_moscow) else {
+            return deny(StatusCode::BAD_REQUEST);
+        };
+        let Some(token) = state.cookies.session_token(&headers) else {
+            return deny(StatusCode::UNAUTHORIZED);
+        };
+        return match state
+            .authoring
+            .move_delayed_queue_chapter(
+                actor,
+                &session_token_digest(&token),
+                id,
+                number,
+                form.expected_revision,
+                &target,
+            )
+            .await
+        {
+            Ok(()) => private_response(
+                Redirect::to(&format!("/me/books/{id}/settings#bp-release")),
+                &[],
+            ),
+            Err(err) => error(err),
+        };
+    }
     if form.preview_mode.is_some() || form.preview_count.is_some() || form.preview_dates.is_some() {
         if form.enabled.is_some()
             || form.interval_days.is_some()

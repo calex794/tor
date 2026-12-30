@@ -160,11 +160,18 @@ fn s058_publication_panel_preserves_schedule_and_shows_only_calculated_dates() {
     assert!(fields.contains(r#"name="return_to_properties" value="1""#));
     assert!(fields.contains(r#"name="expected_revision" value="7""#));
     assert!(fields.contains("a&amp;b"));
+    let shift = delayed_publication::queue_shift_fields(42, &preview, "a&b");
+    assert!(shift.contains("name=\"queue_chapter_no\""));
+    assert!(shift.contains("type=\"datetime-local\""));
+    assert!(shift.contains("name=\"queue_target_moscow\""));
+    assert!(shift.contains("name=\"expected_revision\" value=\"7\""));
+    assert!(shift.contains("a&amp;b"));
     let summary = delayed_publication::queue_summary(42, &preview);
     assert!(summary.contains("01.01.2027 09:00"));
     assert!(summary.contains("07.01.2027 18:00"));
     assert!(summary.contains("Запас: 7"));
     preview.schedule.enabled = false;
+    assert!(delayed_publication::queue_shift_fields(42, &preview, "csrf").is_empty());
     let paused = delayed_publication::queue_summary(42, &preview);
     assert!(!paused.contains("01.01.2027"));
     assert!(!paused.contains("07.01.2027"));

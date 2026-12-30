@@ -617,6 +617,61 @@ async fn s058_queue_preview_tracks_duplicate_slots_and_private_reserve() {
         author.get_book_delayed_schedule(owner, book).await.unwrap(),
         before
     );
+    // Move the middle waiting chapter: the preceding slot is unchanged,
+    // the selected chapter and the suffix move together across a cadence day.
+    let target: String = sqlx::query_scalar(
+        "SELECT to_char(anchor_date+2+TIME '09:00','YYYY-MM-DD\"T\"HH24:MI')
+         FROM book_delayed_publication_settings WHERE book_id=$1",
+    )
+    .bind(book)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        author
+            .move_delayed_queue_chapter(reviewer, &digest, book, 3, before.schedule_revision, &target)
+            .await,
+        Err(AuthorError::Forbidden)
+    );
+    author
+        .move_delayed_queue_chapter(owner, &digest, book, 3, before.schedule_revision, &target)
+        .await
+        .unwrap();
+    let moved = author.public_delayed_preview(book, None, 0).await.unwrap().unwrap();
+    assert_eq!(moved.chapters[0].release_moscow.as_deref(), Some(expected.0.as_str()));
+    assert_eq!(moved.chapters[1].release_moscow.as_deref(), Some(expected.1.as_str()));
+    assert_eq!(moved.chapters[2].release_moscow.as_deref(), Some(expected.1.as_str()));
+    let gap: i32 = sqlx::query_scalar(
+        "SELECT author_delayed_gap_slots FROM chapters WHERE book_id=$1 AND chapter_no=3",
+    )
+    .bind(book)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(gap, 1);
+    let moved_schedule = author.get_book_delayed_schedule(owner, book).await.unwrap();
+    assert_eq!(moved_schedule.schedule_revision, before.schedule_revision + 1);
+    assert_eq!(moved_schedule.next_slot_utc, before.next_slot_utc);
+    assert_eq!(
+        author
+            .move_delayed_queue_chapter(owner, &digest, book, 3, before.schedule_revision, &target)
+            .await,
+        Err(AuthorError::Conflict)
+    );
+    let back: String = sqlx::query_scalar(
+        "SELECT to_char(anchor_date+TIME '18:00','YYYY-MM-DD\"T\"HH24:MI')
+         FROM book_delayed_publication_settings WHERE book_id=$1",
+    )
+    .bind(book)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    author
+        .move_delayed_queue_chapter(owner, &digest, book, 3, moved_schedule.schedule_revision, &back)
+        .await
+        .unwrap();
+    let restored = author.public_delayed_preview(book, None, 0).await.unwrap().unwrap();
+    assert_eq!(restored, upcoming);
     sqlx::query("UPDATE chapters SET admin_hold=TRUE WHERE book_id=$1 AND chapter_no=2")
         .bind(book)
         .execute(&pool)

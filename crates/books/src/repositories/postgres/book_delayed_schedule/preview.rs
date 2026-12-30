@@ -19,7 +19,12 @@ pub struct QueuePreview {
 
 // Relative position from the actual cursor, including duplicate slot times.
 // Dates are calculated from the Moscow calendar, not UTC day arithmetic.
-pub(super) fn offset_slot(cursor: i32, position: i64, interval: i32, slots: usize) -> Option<(i32, usize)> {
+pub(super) fn offset_slot(
+    cursor: i32,
+    position: i64,
+    interval: i32,
+    slots: usize,
+) -> Option<(i32, usize)> {
     let count = i64::try_from(slots).ok()?;
     if count == 0 || cursor < 0 || i64::from(cursor) >= count || position < 0 || interval < 1 {
         return None;
