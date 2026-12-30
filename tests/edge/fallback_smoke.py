@@ -164,6 +164,34 @@ http {{
                 status, headers, body = request(port, url, method, accept)
                 assert status == 502 and "text/plain" in headers["content-type"], (url, status, headers)
                 assert b"service temporarily unavailable" in body
+            # A real document navigation to a private page is not a game
+            # and not a bare browser error. API and background requests stay plain.
+            document = {"Accept": "text/html", "Sec-Fetch-Dest": "document"}
+            game_response(request(port, "/catalog", headers=document), 502)
+            for url, method in (("/me", "GET"), ("/odmen", "GET"), ("/login", "POST"),
+                                ("/me/books/42/preview", "GET")):
+                status, headers, body = request(port, url, method=method, headers=document)
+                assert status == 502 and "text/html" in headers["content-type"]
+                assert headers["cache-control"] == "no-store"
+                assert headers["x-robots-tag"] == "noindex, nofollow"
+                assert b'class="panel edge-error-card"' in body and b">502</p>" in body
+                assert b'id="board"' not in body
+            for extra in (
+                {"Sec-Fetch-Dest": "empty"}, {"Sec-Fetch-Mode": "cors"},
+                {"X-Requested-With": "XMLHttpRequest"}, {"HX-Request": "true"},
+                {"X-Tor-Auth-Dialog": "1"}, {"Range": "bytes=0-8"},
+                {"Accept": "text/html;q=0"}, {"Accept": "application/json, text/html; q=0.00"},
+                {"Accept": "text/html-extra"},
+            ):
+                for url in ("/catalog", "/me"):
+                    status, headers, body = request(port, url, headers={**document, **extra})
+                    assert status == 502 and "text/plain" in headers["content-type"], (url, extra)
+                    assert b"service temporarily unavailable" in body
+            for url in ("/api/v1/books", "/support/messages", "/layers/42/cover/main.webp",
+                        "/odmen/finance/refunds", "/moderation/covers/42/preview",
+                        "/moderation/layers/covers/42/preview"):
+                status, headers, body = request(port, url, headers=document)
+                assert status == 502 and "text/plain" in headers["content-type"]
             for asset in ("index.html", "plain.txt", "missing", "../config.json"):
                 if asset.startswith(".."):
                     continue  # Not within the reserved prefix after URI normalization.

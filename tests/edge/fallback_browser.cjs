@@ -44,7 +44,12 @@ async function main() {
       assert.ok(Number(best) >= 1);
       await page.reload();
       assert.equal(await page.locator("#best").textContent(), best);
-      await page.locator("#check").click();
+      const [probe] = await Promise.all([
+        page.waitForResponse(r => r.url() === origin + "/catalog" && r.request().resourceType() === "fetch"),
+        page.locator("#check").click(),
+      ]);
+      assert.equal(probe.status(), 502);
+      assert.match(probe.headers()["content-type"], /^text\/plain/);
       await page.waitForFunction(() => document.getElementById("connection").textContent.includes("Каталог пока недоступен"));
       assert.equal(page.url(), origin + "/books/123");
       fs.writeFileSync(configPath, JSON.stringify({telegram_url:"javascript:alert(1)"}));
@@ -68,6 +73,17 @@ async function main() {
       await phone.locator("#pause").tap();
       assert.equal(await phone.locator("#pause").textContent(), "Продолжить");
       if (manualVisualReviewEnabled() && (shots)) await phone.screenshot({path:path.join(shots,"mobile.png"),fullPage:true});
+      for (const [view, theme] of [[page, "light"], [phone, "dark"]]) {
+        await view.emulateMedia({colorScheme:theme});
+        const outage = await view.goto(origin + "/me/books/42/preview");
+        assert.equal(outage.status(), 502);
+        assert.equal(outage.headers()["cache-control"], "no-store");
+        const card = view.locator(".edge-error-card");
+        assert.equal(await card.locator(".eyebrow").textContent(), "502");
+        assert.ok(await card.locator('a[href="/catalog"]').isVisible());
+        assert.equal(await view.locator("#board, form, script").count(), 0);
+        assert.ok(await view.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      }
       await mobile.close();
     }
     assert.deepEqual(errors, []);

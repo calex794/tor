@@ -55,6 +55,7 @@ pub mod guest_reading_pilot;
 mod header_nav;
 mod header_search;
 mod homepage_updates;
+mod http_error_pages;
 mod layer_reader_assets;
 mod layer_reader_pages;
 pub mod package_cover_cleanup;

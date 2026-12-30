@@ -1034,7 +1034,7 @@ img.home-spotlight-card__cover {
 }
 .book-mini-card__cover { position: relative; }
 /* H-11: original NEwBOO not_found/service_unavailable error layout. */
-.not-found-page { padding: 40px 0 64px; }
+.not-found-page { padding-block: var(--tor-workspace-top) var(--tor-workspace-bottom); }
 .not-found-card { max-width: 680px; margin: 0 auto; padding: 40px; border: 1px solid var(--border-color); border-radius: var(--radius-xl); background: var(--bg-surface); text-align: center; }
 .not-found-card__code { margin: 0 0 10px; color: var(--primary-color); font-size: 34px; line-height: 1; font-weight: 900; }
 .not-found-card__title { margin: 0 0 12px; color: var(--text-main); font-size: var(--tor-type-card); line-height: var(--tor-type-heading-leading); }
@@ -1043,7 +1043,17 @@ img.home-spotlight-card__cover {
 .not-found-card__button { display: inline-flex; align-items: center; justify-content: center; min-height: 42px; padding: 0 14px; border-radius: var(--radius-sm); background: var(--text-main); color: var(--bg-surface); font-weight: 800; text-decoration: none; }
 .not-found-card__button--ghost { background: var(--bg-surface); color: var(--text-main); border: 1px solid var(--border-dark); }
 .not-found-card__button:focus-visible { outline: 3px solid var(--primary-color); outline-offset: 3px; }
-@media (max-width: 560px) { .not-found-card { padding: 26px 18px; } }
+.not-found-card__support, .not-found-card__request {
+  margin: var(--tor-space-4) 0 0; color: var(--text-muted);
+  font-size: var(--tor-type-hint); overflow-wrap: anywhere;
+}
+.not-found-card__support a { color: var(--primary-color); text-underline-offset: 3px; }
+.not-found-card__request code { font-size: inherit; }
+.not-found-card__button { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+@media (max-width: 560px) {
+  .not-found-card { padding: 26px 18px; }
+  .not-found-card__actions { flex-direction: column; align-items: stretch; }
+}
 /* H-11: internal public-book discovery, only for a missing book (404). */
 .book-error-promos { max-width: 940px; margin: 28px auto 0; }
 .book-error-promos h2 { margin: 0 0 14px; color: var(--text-main); font-size: var(--tor-type-section); }

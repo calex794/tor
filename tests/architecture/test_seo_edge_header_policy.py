@@ -13,7 +13,7 @@ class SeoEdgeHeaderPolicy(unittest.TestCase):
     def test_candidate_retains_only_internal_error_document_headers(self):
         report = check_candidate(ROOT)
         self.assertEqual(report["result"], "NO_UNREVIEWED_OVERRIDE_FOUND")
-        self.assertEqual(report["fallback_documents"], 2)
+        self.assertEqual(report["fallback_documents"], 3)
 
     def test_unscoped_header_in_any_context_requires_review(self):
         header = 'add_header X-Robots-Tag "noindex, nofollow" always;'
