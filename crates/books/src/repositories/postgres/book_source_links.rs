@@ -87,15 +87,9 @@ impl PgAuthoring {
             .await
             .map_err(|_| AuthorError::Unavailable)?;
         super::registration_links::lock_identity(&mut tx).await?;
-        let new_revision = update_source_links_in_tx(
-            &mut tx,
-            actor,
-            book_id,
-            expected_revision,
-            raw_links,
-            false,
-        )
-        .await?;
+        let new_revision =
+            update_source_links_in_tx(&mut tx, actor, book_id, expected_revision, raw_links, false)
+                .await?;
         tx.commit().await.map_err(|_| AuthorError::Unavailable)?;
         Ok(new_revision)
     }

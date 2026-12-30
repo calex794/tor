@@ -255,8 +255,9 @@ impl PgAuthoring {
             let previous_author: String = row
                 .try_get("author_name")
                 .map_err(|_| AuthorError::Unavailable)?;
-            let previous_genres: Vec<String> =
-                row.try_get("genres").map_err(|_| AuthorError::Unavailable)?;
+            let previous_genres: Vec<String> = row
+                .try_get("genres")
+                .map_err(|_| AuthorError::Unavailable)?;
             let previous_tags: Vec<String> =
                 row.try_get("tags").map_err(|_| AuthorError::Unavailable)?;
             let previous_fandoms: Vec<String> = row
