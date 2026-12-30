@@ -25,6 +25,7 @@ mod publisher;
 pub(crate) mod reader_link;
 mod schedule;
 pub(crate) use publisher::{FreeChapterPublisher, FreeContent, PaidChapterPublisher};
+use schedule::ReleaseChapterForm;
 #[derive(Clone)]
 struct AuthorChapterState {
     accounts: PgAccounts,
@@ -56,12 +57,6 @@ struct EditChapterForm {
     body: String,
     expected_revision: i64,
     command_key: String,
-    csrf_token: Option<String>,
-}
-#[derive(Deserialize)]
-struct ReleaseChapterForm {
-    expected_revision: i64,
-    version_id: i64,
     csrf_token: Option<String>,
 }
 #[derive(Deserialize)]
@@ -409,7 +404,16 @@ async fn edit_chapter(
     } else {
         crate::author_chapter_pages::edit_chapter(id, chapter_id, &chapter, &csrf, &command_key)
     };
-    let page = editor_navigation::decorate(&state, actor, id, chapter_id, &headers, page).await;
+    let page = editor_navigation::decorate(
+        &state,
+        actor,
+        id,
+        chapter_id,
+        &headers,
+        page,
+        (&csrf, chapter.revision),
+    )
+    .await;
     private_response(page, &cookies)
 }
 /// Two tabs can open the same revision, but only one may save it.
@@ -529,6 +533,9 @@ async fn publish_chapter(
     let Some(token) = state.cookies.session_token(&headers) else {
         return deny(StatusCode::UNAUTHORIZED);
     };
+    if form.return_to_delay.is_some() {
+        return schedule::redelay(&state, actor, id, chapter_id, &token, &form).await;
+    }
     match state
         .authoring
         .release_queue_head(

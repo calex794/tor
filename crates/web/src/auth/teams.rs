@@ -26,6 +26,7 @@ use tor_books::{
 };
 
 mod analytics;
+mod assignment;
 mod canonical;
 mod publication;
 mod views;
@@ -77,6 +78,7 @@ pub(super) fn router(accounts: PgAccounts, cookies: CookiePolicy) -> Router {
     Router::new()
         .route("/teams/{slug}", get(canonical::show))
         .route("/me/teams", get(index).post(create))
+        .route("/me/books/{id}/settings/team", post(assignment::save))
         .route("/me/teams/{id}", get(detail))
         .route("/me/teams/{id}/analytics", get(analytics::page))
         .route("/me/teams/{id}/analytics.csv", get(analytics::export))
