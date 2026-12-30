@@ -12,7 +12,7 @@ use std::time::Duration;
 use tor_accounts::services::security::{generate_session_token, session_token_digest};
 use tor_books::repositories::{
     translation_team_media::{PgTeamMedia, TeamMediaCandidate, TeamMediaKind, TeamMediaUpload},
-    translation_teams::TeamError,
+    translation_teams::{PgTranslationTeams, TeamError},
 };
 use tor_ingest::services::{
     cover_jobs::CoverObjectStore,
@@ -55,7 +55,7 @@ async fn actor(
 }
 
 /// Verify actual downloaded bytes, not just S3 HEAD metadata.
-pub(super) async fn read_verified(
+pub(crate) async fn read_verified(
     storage: &dyn CoverObjectStore,
     candidate: &TeamMediaCandidate,
 ) -> Result<Vec<u8>, StatusCode> {
@@ -81,7 +81,7 @@ pub(super) async fn read_verified(
     Ok(bytes)
 }
 
-fn image_response(bytes: Vec<u8>) -> Response {
+pub(crate) fn image_response(bytes: Vec<u8>) -> Response {
     // No browser/proxy caching of images that can subsequently be hidden.
     private_response(
         (
@@ -224,7 +224,14 @@ pub(super) async fn upload(
     if !ready {
         return deny(StatusCode::SERVICE_UNAVAILABLE);
     }
-    private_response(Redirect::to(&format!("/me/teams/{id}?media=queued")), &[])
+    let destination = match PgTranslationTeams::new(state.accounts.pool().clone())
+        .current_slug(actor, id)
+        .await
+    {
+        Ok(slug) => format!("/teams/{slug}"),
+        Err(_) => format!("/me/teams/{id}"),
+    };
+    private_response(Redirect::to(&destination), &[])
 }
 
 pub(super) async fn public_image(

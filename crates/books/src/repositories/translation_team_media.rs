@@ -4,6 +4,9 @@
 use super::translation_teams::TeamError;
 use sqlx::{PgPool, Postgres, Transaction};
 
+mod moderation;
+pub use moderation::TeamMediaReviewItem;
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum TeamMediaKind {
     Cover,
@@ -28,6 +31,15 @@ pub struct TeamMediaCandidate {
     pub sha256: Vec<u8>,
     pub size_bytes: i64,
     pub status: String,
+}
+
+/// Safe owner-facing metadata; no object path or digest is needed by HTML.
+#[derive(Clone, Debug, Eq, PartialEq, sqlx::FromRow)]
+pub struct TeamMediaSummary {
+    pub id: i64,
+    pub kind: String,
+    pub status: String,
+    pub review_reason: String,
 }
 
 pub struct TeamMediaUpload<'a> {
@@ -261,6 +273,34 @@ impl PgTeamMedia {
         Ok(rows)
     }
 
+    /// Current approval and newest attempt per kind, even after rejection or
+    /// failure. Only an authenticated owner can see these review details.
+    pub async fn owner_summary(
+        &self,
+        actor: i64,
+        session: &[u8; 32],
+        team: i64,
+    ) -> Result<Vec<TeamMediaSummary>, TeamError> {
+        let mut tx = self.lock_owner(actor, session, team).await?;
+        let rows = sqlx::query_as::<_, TeamMediaSummary>(
+            "SELECT id,kind,
+                    CASE WHEN status='uploading' AND submitted_at<now()-interval '30 minutes'
+                         THEN 'failed' ELSE status END AS status,
+                    review_reason
+             FROM translation_team_media_candidates
+             WHERE team_id=$1 AND (status='approved' OR id IN (
+                 SELECT max(id) FROM translation_team_media_candidates
+                 WHERE team_id=$1 GROUP BY kind))
+             ORDER BY kind,id DESC",
+        )
+        .bind(team)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(unavailable)?;
+        tx.commit().await.map_err(unavailable)?;
+        Ok(rows)
+    }
+
     /// The caller must reverify the selected object's digest before approval.
     /// The database independently checks a live site role and forbids
     /// self-review. An old approved image remains visible until commit.
@@ -280,20 +320,7 @@ impl PgTeamMedia {
             .execute(&mut *tx)
             .await
             .map_err(unavailable)?;
-        let reviewer: i64 = sqlx::query_scalar(
-            "SELECT u.id FROM users u
-             JOIN sessions s ON s.user_id=u.id AND s.token_hash=$1
-               AND s.revoked_at IS NULL AND s.expires_at>now()
-             JOIN account_roles role ON role.user_id=u.id
-               AND role.role IN ('moderator','administrator') AND role.is_active
-             WHERE u.account_state='active'
-             ORDER BY (role.role='administrator') DESC LIMIT 1 FOR SHARE OF u,s,role",
-        )
-        .bind(session.as_slice())
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(unavailable)?
-        .ok_or(TeamError::Missing)?;
+        let reviewer = moderation::reviewer(&mut tx, session).await?;
         let team: i64 =
             sqlx::query_scalar("SELECT team_id FROM translation_team_media_candidates WHERE id=$1")
                 .bind(candidate)

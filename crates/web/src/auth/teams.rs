@@ -38,6 +38,7 @@ struct TeamState {
     invites: PgTeamInvites,
     books: PgTeamBooks,
     cookies: CookiePolicy,
+    media_enabled: bool,
 }
 
 #[derive(Deserialize)]
@@ -67,13 +68,14 @@ struct TeamBookForm {
     csrf_token: Option<String>,
 }
 
-pub(super) fn router(accounts: PgAccounts, cookies: CookiePolicy) -> Router {
+pub(super) fn router(accounts: PgAccounts, cookies: CookiePolicy, media_enabled: bool) -> Router {
     let state = TeamState {
         teams: TeamService::new(PgTranslationTeams::new(accounts.pool().clone())),
         invites: PgTeamInvites::new(accounts.pool().clone()),
         books: PgTeamBooks::new(accounts.pool().clone()),
         accounts,
         cookies,
+        media_enabled,
     };
     Router::new()
         .route("/teams/{slug}", get(canonical::show))

@@ -11,11 +11,14 @@ use std::collections::HashSet;
 use tor_accounts::services::security::session_token_digest;
 use tor_books::repositories::{
     cover_slots::PgCoverSlots,
+    translation_team_media::PgTeamMedia,
     translation_team_publication::{PgTeamPublication, TeamBookSort, TeamStorefrontQuery},
     translation_teams::{PgTranslationTeams, TeamError},
 };
 
+mod artwork;
 mod presentation;
+use artwork::Artwork;
 use presentation::{BookMode, StorefrontTab, ViewOptions};
 
 const PAGE_SIZE: i64 = 24;
@@ -167,6 +170,28 @@ pub(super) async fn show(
             }
         }
     }
+    let (artwork, cookies) = if s.media_enabled && address.is_owner {
+        let (Some(actor), Some(digest)) = (actor, digest.as_ref()) else {
+            return private_response(StatusCode::UNAUTHORIZED, &[]);
+        };
+        let rows = match PgTeamMedia::new(s.accounts.pool().clone())
+            .owner_summary(actor, digest, address.team_id)
+            .await
+        {
+            Ok(rows) => rows,
+            Err(error) => return team_error(error),
+        };
+        let (csrf, cookies) = s.cookies.csrf_for_page(&headers);
+        (Artwork::owner(rows, csrf), cookies)
+    } else if s.media_enabled && address.published {
+        let rows = PgTeamMedia::new(s.accounts.pool().clone())
+            .public_current(address.team_id)
+            .await
+            .unwrap_or_default();
+        (Artwork::public(&rows), Vec::new())
+    } else {
+        (Artwork::default(), Vec::new())
+    };
     let options = ViewOptions {
         tab,
         mode,
@@ -178,7 +203,14 @@ pub(super) async fn show(
     };
     page(
         &address.name,
-        &presentation::render(&address, public.as_ref(), &covers, &members, options),
-        &[],
+        &presentation::render(
+            &address,
+            public.as_ref(),
+            &covers,
+            &members,
+            &artwork,
+            options,
+        ),
+        &cookies,
     )
 }

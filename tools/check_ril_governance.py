@@ -2299,6 +2299,9 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
             ("GET", "/moderation/books/deletions", "deletion_queue"): "crates/web/src/auth/moderation_books.rs",
             ("POST", "/moderation/books/{id}/deletion", "review_deletion"): "crates/web/src/auth/moderation_books.rs",
             ("GET", "/moderation/layers/covers", "queue"): "crates/web/src/auth/package_covers.rs",
+            ("GET", "/moderation/teams/media", "queue"): "crates/web/src/auth/team_media_moderation.rs",
+            ("GET", "/moderation/teams/media/{id}/preview", "preview"): "crates/web/src/auth/team_media_moderation.rs",
+            ("POST", "/moderation/teams/media/{id}/decision", "decide"): "crates/web/src/auth/team_media_moderation.rs",
             ("GET", "/moderation/layers/covers/{id}/preview", "moderator_preview"): "crates/web/src/auth/package_covers.rs",
             ("POST", "/moderation/layers/covers/{id}/decision", "decide"): "crates/web/src/auth/package_covers.rs",
             ("GET", "/moderation/covers", "page"): "crates/web/src/auth/moderation_covers.rs",
@@ -2961,6 +2964,49 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
                 and "self.lock_owner(actor, session, team)" in repo
                 and "storage.get_bounded(&candidate.storage_key, size)" in reader
                 and "checksum.as_slice() != candidate.sha256.as_slice()" in reader
+            )
+        elif (entry["source"] == "crates/web/src/auth/team_media_moderation.rs"
+              and entry["template"].startswith("/moderation/teams/media")):
+            # TEAM-04C3B: only the exact independently reviewed Team art routes.
+            read_repo = _strip_comments(_production(
+                (root / "crates/books/src/repositories/translation_team_media/moderation.rs")
+                .read_text(encoding="utf-8")))
+            write_repo = _strip_comments(_production(
+                (root / "crates/books/src/repositories/translation_team_media.rs")
+                .read_text(encoding="utf-8")))
+            verified_reader = _strip_comments(_production(
+                (root / "crates/web/src/author_cover_http/team_media.rs")
+                .read_text(encoding="utf-8")))
+            compact = re.sub(r"\s+", "", body)
+            operation = {
+                ("GET", "/moderation/teams/media", "queue"): (
+                    ".review_queue(&digest,after,41)" in compact),
+                ("GET", "/moderation/teams/media/{id}/preview", "preview"): (
+                    compact.count(".review_candidate(&digest,id).await") == 2
+                    and "read_verified(storage.as_ref(),&pending)" in compact
+                    and "current==pending" in compact),
+                ("POST", "/moderation/teams/media/{id}/decision", "decide"): (
+                    ".review_candidate(&digest,id).await" in compact
+                    and "ifapprove{" in compact
+                    and "read_verified(storage.as_ref(),&pending)" in compact
+                    and ".review(&digest,id,approve,reason).await" in compact),
+            }.get(admin_key, False)
+            scoped = bool(
+                policy == "scoped" and operation
+                and "actor(&state, &headers).await" in body
+                and "session_actor(&digest)" in evidence
+                and "actor.moderator || actor.administrator" in evidence
+                and "StatusCode::UNAUTHORIZED" in evidence
+                and "StatusCode::FORBIDDEN" in evidence
+                and "role.role IN ('moderator','administrator') AND role.is_active" in read_repo
+                and "s.revoked_at IS NULL AND s.expires_at>now()" in read_repo
+                and read_repo.count("reviewer(&mut tx, session).await?") == 2
+                and read_repo.count("t.owner_user_id<>$1 AND c.uploaded_by_user_id<>$1") == 2
+                and "c.status='pending'" in read_repo
+                and "moderation::reviewer(&mut tx, session).await?" in write_repo
+                and "reviewer == owner || reviewer == uploader || uploader != owner" in write_repo
+                and 'if status != "pending"' in write_repo
+                and "checksum.as_slice() != candidate.sha256.as_slice()" in verified_reader
             )
         elif (entry["source"] == "crates/web/src/auth/package_covers.rs"
               and entry["template"].startswith("/moderation/layers/covers")):
