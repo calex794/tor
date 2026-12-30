@@ -149,8 +149,7 @@ impl PgAuthoring {
         if expected_revision <= 0 {
             return Err(AuthorError::Invalid);
         }
-        let (title, original, alternatives, claims) =
-            checked_titles(names.0, names.1, names.2)?;
+        let (title, original, alternatives, claims) = checked_titles(names.0, names.1, names.2)?;
         let description = description
             .map(|(expected, raw)| {
                 if expected.len() != 64 || !expected.bytes().all(|b| b.is_ascii_hexdigit()) {
@@ -202,7 +201,9 @@ impl PgAuthoring {
                     .await
                     .map_err(|_| AuthorError::Unavailable)?;
             }
-            let prior: String = book.try_get("title").map_err(|_| AuthorError::Unavailable)?;
+            let prior: String = book
+                .try_get("title")
+                .map_err(|_| AuthorError::Unavailable)?;
             let prior_original: String = book
                 .try_get("original_title")
                 .map_err(|_| AuthorError::Unavailable)?;
