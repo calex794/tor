@@ -21,7 +21,16 @@ pub(super) async fn page(
     let html = crate::author_chapter_pages::edit_published_paid_chapter(
         book, chapter, &owned, &csrf, &key,
     );
-    let html = super::editor_navigation::decorate(state, actor, book, chapter, headers, html).await;
+    let html = super::editor_navigation::decorate(
+        state,
+        actor,
+        book,
+        chapter,
+        headers,
+        html,
+        (&csrf, owned.revision),
+    )
+    .await;
     Ok(Some(private_response(html, &cookies)))
 }
 

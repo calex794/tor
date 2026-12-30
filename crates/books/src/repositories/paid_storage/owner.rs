@@ -46,7 +46,7 @@ impl PgPaidStorage {
               AND m.content_sha256=v.content_sha256
              WHERE b.id=$1 AND b.owner_user_id=$2 AND c.id=$3
                AND b.visibility='public' AND b.visibility_status='active'
-               AND c.visibility='public'
+               AND (c.visibility='public' OR (c.visibility='draft' AND c.author_republication_pending))
                AND NOT b.admin_hold AND NOT b.is_deleted
                AND NOT c.admin_hold AND NOT c.is_deleted
                AND c.access_level='paid' AND c.price_amount>0

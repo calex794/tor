@@ -58,10 +58,10 @@ impl PgAuthoring {
         sqlx::query_as(
             "SELECT b.title,
                     CASE WHEN prev.access_level='free' OR
-                         ($5 AND prev.access_level='paid' AND prev.visibility='public')
+                         ($5 AND prev.access_level='paid' AND (prev.visibility='public' OR prev.author_republication_pending))
                          THEN prev.id END,
                     CASE WHEN nxt.access_level='free' OR
-                         ($5 AND nxt.access_level='paid' AND nxt.visibility='public')
+                         ($5 AND nxt.access_level='paid' AND (nxt.visibility='public' OR nxt.author_republication_pending))
                          THEN nxt.id END,
                     nxt.id IS NOT NULL
              FROM books b
@@ -70,7 +70,7 @@ impl PgAuthoring {
                  AND s.revoked_at IS NULL AND s.expires_at>now()
              JOIN chapters c ON c.book_id=b.id AND c.id=$3
              LEFT JOIN LATERAL (
-                 SELECT n.id,n.access_level,n.visibility FROM chapters n
+                 SELECT n.id,n.access_level,n.visibility,n.author_republication_pending FROM chapters n
                  WHERE n.book_id=b.id AND NOT n.is_deleted AND NOT n.admin_hold
                    AND n.author_draft_archived_at IS NULL
                    AND n.visibility IN ('draft','public')
@@ -80,7 +80,7 @@ impl PgAuthoring {
                  LIMIT 1
              ) prev ON true
              LEFT JOIN LATERAL (
-                 SELECT n.id,n.access_level,n.visibility FROM chapters n
+                 SELECT n.id,n.access_level,n.visibility,n.author_republication_pending FROM chapters n
                  WHERE n.book_id=b.id AND NOT n.is_deleted AND NOT n.admin_hold
                    AND n.author_draft_archived_at IS NULL
                    AND n.visibility IN ('draft','public')
@@ -257,7 +257,7 @@ impl PgAuthoring {
         };
         let rows = sqlx::query(
             "SELECT c.id,c.chapter_no,c.title,c.access_level,c.visibility,
-                    b.chapter_display_order_revision,
+                    c.author_republication_pending,b.chapter_display_order_revision,
                     (c.visibility='public' AND p.chapter_id IS NOT NULL AND
                      (c.reader_released_at IS NULL OR c.reader_released_at<=now())) AS reader_visible,
                     to_char(COALESCE(s.scheduled_at,
@@ -333,6 +333,9 @@ impl PgAuthoring {
                         access,
                         published: visibility == "public",
                     },
+                    republishing: row
+                        .try_get("author_republication_pending")
+                        .map_err(|_| AuthorError::Unavailable)?,
                     reader_visible: row
                         .try_get("reader_visible")
                         .map_err(|_| AuthorError::Unavailable)?,

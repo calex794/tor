@@ -265,6 +265,9 @@ impl PgAuthoring {
                           AND o.verified_at IS NOT NULL
                     )) AS paid_ready,
                     (p.version_id IS NOT NULL) AS has_publication,
+                    c.author_republication_pending AS republishing,",
+            retained_ready!(),
+            " AS retained_ready,
                     (scheduled.chapter_id IS NOT NULL) AS manually_scheduled
              FROM chapters c
              LEFT JOIN chapter_publications p ON p.chapter_id=c.id
@@ -317,6 +320,12 @@ impl PgAuthoring {
         let published: bool = row
             .try_get("has_publication")
             .map_err(|_| AuthorError::Unavailable)?;
+        let republishing: bool = row
+            .try_get("republishing")
+            .map_err(|_| AuthorError::Unavailable)?;
+        let retained: bool = row
+            .try_get("retained_ready")
+            .map_err(|_| AuthorError::Unavailable)?;
         let manual: bool = row
             .try_get("manually_scheduled")
             .map_err(|_| AuthorError::Unavailable)?;
@@ -324,10 +333,16 @@ impl PgAuthoring {
             Some("chapter_admin_hold")
         } else if !time_allowed {
             Some("future_reader_release")
-        } else if chapter_visibility != "draft" || published {
+        } else if chapter_visibility != "draft" || (published && !republishing) {
             Some("chapter_not_pending")
         } else if manual {
             Some("manual_schedule_active")
+        } else if republishing {
+            if retained {
+                None
+            } else {
+                Some("retained_version_not_prepared")
+            }
         } else if access == "paid" && price > 0 {
             if !paid_ready || paid_version.is_none() {
                 Some("paid_version_not_prepared")

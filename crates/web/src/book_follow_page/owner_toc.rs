@@ -125,15 +125,16 @@ fn render(
             } else {
                 "chapter-toc__item"
             };
-            let editable = !paid || (chapter.published && paid_editor);
-            let read_href = if !entry.reader_visible {
-                None
-            } else if paid {
+            let editable = !paid || ((chapter.published || entry.republishing) && paid_editor);
+            let read_href = if paid {
                 read_state
                     .purchase_id(id)
+                    .filter(|_| entry.reader_visible || entry.republishing)
                     .map(|purchase| format!("/read/paid/{id}?purchase_id={purchase}"))
-            } else {
+            } else if entry.reader_visible {
                 Some(format!("/reader/{id}"))
+            } else {
+                None
             };
             write!(out, r#"<li class="{row_class} owner-toc-row""#).expect("String");
             if entry.reader_visible {
@@ -164,7 +165,9 @@ fn render(
             }
             // Only draft, scheduling and visibility information is displayed.
             // No redundant free/paid badges, lock icon or implied entitlement.
-            if let Some(utc) = &entry.scheduled_utc {
+            if entry.republishing {
+                out.push_str(r#"<span class="owner-toc-status">В отложке</span>"#);
+            } else if let Some(utc) = &entry.scheduled_utc {
                 let status = if entry.schedule_claimed {
                     "Выпускается"
                 } else {
@@ -204,7 +207,7 @@ fn render(
                 )
                 .expect("String");
             }
-            if !paid && !chapter.published {
+            if !paid && !chapter.published && !entry.republishing {
                 let label = if entry.scheduled_utc.is_some() {
                     "Управлять отложкой"
                 } else {
@@ -265,6 +268,7 @@ mod tests {
                 published,
             },
             reader_visible: published,
+            republishing: false,
             scheduled_utc: None,
             schedule_claimed: false,
         })
