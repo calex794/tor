@@ -1,4 +1,5 @@
 //! S027 Team invite HTTP + isolated PostgreSQL acceptance; never production.
+use super::book_creation_fixture;
 use super::{body, cookie, csrf_from_page, send, signup, ORIGIN};
 use axum::http::{header, StatusCode};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -325,16 +326,14 @@ async fn s027_applications_owner_review_and_invitation_race() {
         repo.detail(applicant_id, &token).await.unwrap().state,
         "superseded"
     );
-    let origin: (Option<i64>, bool) = sqlx::query_as(
-        "SELECT application_id,invite_digest IS NOT NULL FROM translation_team_members
-         WHERE team_id=$1 AND user_id=$2",
-    )
-    .bind(team)
-    .bind(applicant_id)
-    .fetch_one(&pool)
-    .await
-    .unwrap();
-    assert_eq!(origin, (Some(third), false));
+    let origin = book_creation_fixture::sql(
+        &url,
+        &format!(
+            "SELECT application_id,invite_digest IS NOT NULL FROM translation_team_members
+             WHERE team_id={team} AND user_id={applicant_id}"
+        ),
+    );
+    assert_eq!(origin, format!("{third}|f"));
 
     let race_team = teams
         .create(owner_id, &format!("Race applications {stamp}"), "")
@@ -362,33 +361,28 @@ async fn s027_applications_owner_review_and_invitation_race() {
             || (request == Err(TeamError::Conflict) && invitation == Ok(race_team)),
         "only one admission wins: {request:?}, {invitation:?}"
     );
-    let count: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM translation_team_members WHERE team_id=$1 AND user_id=$2",
-    )
-    .bind(race_team)
-    .bind(applicant_id)
-    .fetch_one(&pool)
-    .await
-    .unwrap();
-    assert_eq!(count, 1);
-    let pending_count: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM translation_team_applications
-         WHERE team_id=$1 AND applicant_user_id=$2 AND status='pending'",
-    )
-    .bind(race_team)
-    .bind(applicant_id)
-    .fetch_one(&pool)
-    .await
-    .unwrap();
-    assert_eq!(pending_count, 0);
+    let count = book_creation_fixture::sql(
+        &url,
+        &format!(
+            "SELECT count(*) FROM translation_team_members
+             WHERE team_id={race_team} AND user_id={applicant_id}"
+        ),
+    );
+    assert_eq!(count, "1");
+    let pending_count = book_creation_fixture::sql(
+        &url,
+        &format!(
+            "SELECT count(*) FROM translation_team_applications
+             WHERE team_id={race_team} AND applicant_user_id={applicant_id} AND status='pending'"
+        ),
+    );
+    assert_eq!(pending_count, "0");
     assert_eq!(repo.joined(applicant_id).await.unwrap().len(), 2);
-    let book_permissions: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM book_members WHERE user_id=$1 AND is_active")
-            .bind(applicant_id)
-            .fetch_one(&pool)
-            .await
-            .unwrap();
-    assert_eq!(book_permissions, 0);
+    let book_permissions = book_creation_fixture::sql(
+        &url,
+        &format!("SELECT count(*) FROM book_members WHERE user_id={applicant_id} AND is_active"),
+    );
+    assert_eq!(book_permissions, "0");
     accounts.revoke_session(&od).await.unwrap();
     assert_eq!(
         repo.set_applications_enabled(owner_id, &od, team, false)
