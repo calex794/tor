@@ -174,3 +174,6 @@ async fn s026_team_media_reservation_review_and_replacement() {
         Err(TeamError::Missing)
     );
 }
+
+#[path = "s026_team_media_transport.rs"]
+mod transport;
