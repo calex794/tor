@@ -324,3 +324,54 @@ fn imported_webp_discards_exif_and_clears_only_its_feature_flag() {
         Err(Error::AnimationForbidden)
     );
 }
+
+#[test]
+fn team_art_has_independent_fixed_recipes_and_rejects_bad_sources() {
+    use tor_ingest::services::image_pipeline::{
+        process_team_image, TeamImageKind, TEAM_IMAGE_RECIPE,
+    };
+
+    let image = colored_landscape();
+    let source = encode(&image, ImageFormat::Png);
+    assert_eq!(TEAM_IMAGE_RECIPE, "tor-team-art-webp-q85-v1");
+    for (kind, name, width, height) in [
+        (TeamImageKind::Cover, "cover", 380, 570),
+        (TeamImageKind::Banner, "banner", 1200, 300),
+    ] {
+        let output = process_team_image(&source, "image/png", kind).unwrap();
+        assert_eq!((output.name, output.width, output.height), (name, width, height));
+        assert_eq!(output.content_type, "image/webp");
+        assert_eq!(output.encoding, "webp-lossy-q85");
+        let decoded = image::load_from_memory_with_format(&output.bytes, ImageFormat::WebP)
+            .expect("real WebP");
+        assert_eq!((decoded.width(), decoded.height()), (width, height));
+        assert_eq!(
+            process_team_image(&source, "image/jpeg", kind).unwrap_err(),
+            Error::ContentTypeMismatch
+        );
+        assert_eq!(
+            process_team_image(b"<svg></svg>", "image/svg+xml", kind).unwrap_err(),
+            Error::UnsupportedFormat
+        );
+        let mut trailing = source.clone();
+        trailing.extend_from_slice(b"trailing");
+        assert!(process_team_image(&trailing, "image/png", kind).is_err());
+    }
+    let transparent = encode(
+        &DynamicImage::ImageRgba8(RgbaImage::from_pixel(120, 60, Rgba([15, 120, 200, 78]))),
+        ImageFormat::Png,
+    );
+    let banner = process_team_image(&transparent, "image/png", TeamImageKind::Banner).unwrap();
+    assert_eq!(banner.encoding, "webp-lossless");
+    let rgba = image::load_from_memory_with_format(&banner.bytes, ImageFormat::WebP)
+        .unwrap()
+        .to_rgba8();
+    assert_eq!(rgba.get_pixel(600, 150).0[3], 78);
+    assert_eq!(
+        process_team_image(&vec![0; MAX_SOURCE_BYTES + 1], "image/png", TeamImageKind::Cover)
+            .unwrap_err(),
+        Error::SourceTooLarge
+    );
+    // The existing Book recipe is not changed by introducing Team art.
+    assert_eq!(process_cover(&source, "image/png").unwrap()[0].height, 570);
+}

@@ -275,5 +275,8 @@ mod s028_team_books;
 #[path = "s033_personal_http_pg/s029_team_analytics.rs"]
 mod s029_team_analytics;
 
+#[path = "s033_personal_http_pg/s026_team_media.rs"]
+mod s026_team_media;
+
 #[path = "s033_personal_http_pg/guest_reading_settings.rs"]
 mod guest_reading_settings;
