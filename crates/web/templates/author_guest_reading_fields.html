@@ -1,5 +1,4 @@
-        <fieldset class="author-editor__panel" id="book-guest-reading-panel"><legend>Доступ к бесплатным главам</legend>
-          <p class="author-editor__hint"><!--GUEST_HINT--></p>
+        <!--GUEST_PANEL_START-->
           <div class="author-editor__fields">
             <div class="author-editor__field is-wide">
               <label for="book-guest-mode">Чтение без регистрации</label>
@@ -8,18 +7,19 @@
                 <option value="login_preview"<!--GUEST_RESTRICTED_ATTR-->><!--GUEST_RESTRICTED_LABEL--></option>
               </select>
             </div>
+            <!--GUEST_PREVIEW_START-->
             <div class="author-editor__field">
-              <label for="book-guest-cutoff">Открывать полностью главы до номера (включительно)</label>
+              <label for="book-guest-cutoff">Полностью открытые главы до №</label>
               <input class="ui-input" id="book-guest-cutoff" name="guest_open_through_chapter_no" type="number" min="0" max="2147483647" step="1" value="<!--GUEST_CUTOFF-->"<!--GUEST_REQUIRED--> aria-describedby="book-guest-cutoff-help">
-              <p id="book-guest-cutoff-help">В режиме предпросмотра 0 означает, что гость видит только начало каждой бесплатной главы. Учитывается номер главы, даже если в оглавлении есть пропуски.</p>
+              <p id="book-guest-cutoff-help">0 — только фрагмент каждой бесплатной главы. Номер включительно.</p>
             </div>
             <div class="author-editor__field">
-              <label for="book-guest-percent">Размер гостевого предпросмотра</label>
+              <label for="book-guest-percent">Размер предпросмотра</label>
               <select class="ui-select" id="book-guest-percent" name="guest_preview_percent">
                 <!--GUEST_PERCENTS-->
               </select>
-              <p>Пока режим открыт, этот параметр не ограничивает чтение.</p>
             </div>
+            <!--GUEST_PREVIEW_END-->
           </div>
-          <p class="author-editor__hint">Показ в поисковых системах регулирует администрация сайта. Ограничение для гостей не защищает текст от копирования.</p>
-        </fieldset>
+          <!--GUEST_FOOTER-->
+        <!--GUEST_PANEL_END-->

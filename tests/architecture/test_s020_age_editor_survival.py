@@ -35,7 +35,8 @@ class S020GatedEditorSurvival(unittest.TestCase):
         self.assertIn('crate::product_defaults::enabled("TOR_S020_ACCESS_EDITOR_ENABLED")', source)
         self.assertIn("age_editor_enabled: bool", state)
         self.assertIn("super::book_access_level::router()", settings)
-        self.assertIn(ROUTE, settings)
+        self.assertIn("super::book_access_level::form(", settings)
+        self.assertIn("state.authoring.manageable_access_level(actor, id)", settings)
         self.assertEqual(contract.count(f'"template": "{ROUTE}"'), 2)
 
     def test_ordinary_deleted_book_stays_read_only(self):

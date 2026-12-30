@@ -49,6 +49,7 @@ mod batch_checkout_browser;
 pub(crate) mod behavior_consent;
 mod book_access_level;
 mod book_comments;
+mod book_cover_preview;
 mod book_description;
 mod book_follow_actions;
 mod book_lifecycle;
@@ -265,6 +266,7 @@ fn router_inner(
         .merge(surprise_admin::router())
         .merge(layer_routes::routes())
         .merge(package_covers::routes())
+        .merge(book_cover_preview::routes())
         .merge(layer_storefront::router())
         .merge(support_bundle::router())
         .merge(referral_routes::router())

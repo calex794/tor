@@ -9,7 +9,7 @@ use axum::{
     Router,
 };
 use serde::Deserialize;
-use std::fmt::Write as _;
+use std::{collections::HashMap, fmt::Write as _};
 use tor_accounts::{
     repositories::{
         moderation_books::ModerationBooksError, moderation_queue_age::ModerationQueueAgeSummary,
@@ -58,6 +58,7 @@ struct RegistrationQueueFilters<'a> {
     search: Option<&'a str>,
     level: Option<&'a str>,
     wait: Option<&'a str>,
+    covers: &'a HashMap<i64, bool>,
 }
 
 fn render_age_summary(summary: &ModerationQueueAgeSummary) -> String {
@@ -120,13 +121,22 @@ fn render(
         let owner = item
             .owner_user_id
             .map_or_else(|| "—".to_owned(), |id| id.to_string());
+        let cover = match filters.covers.get(&item.book_id) {
+            Some(pending) => format!(
+                r#"<figure class="registration-cover"><img src="/moderation/books/{}/cover/card.webp" alt="Обложка книги" loading="lazy"><figcaption>{}</figcaption></figure>"#,
+                item.book_id,
+                if *pending { "На модерации" } else { "Одобрена" }
+            ),
+            None => r#"<div class="registration-cover registration-cover--empty"><span>Нет обложки</span></div>"#.to_owned(),
+        };
         write!(
             cards,
             r#"<article class="admin-record">
+            <div class="registration-card-head">{cover}<div class="registration-card-copy">
             <h2>{title}</h2>
             <div class="admin-record__meta"><p>Ожидает проверки регистрации</p>
             <p>Книга #{book} · Владелец #{owner} · Ревизия {rev}</p></div>
-            <p><a href="/moderation/books/{book}/history">Все решения модерации</a></p>"#,
+            <p><a href="/moderation/books/{book}/history">Все решения модерации</a></p></div></div>"#,
             book = item.book_id,
             rev = item.revision,
         )
@@ -276,6 +286,15 @@ pub(super) async fn queue(
         Ok(rows) => rows,
         Err(e) => return deny(error_code(e)),
     };
+    let covers = if state.cover_preview_storage.is_some() {
+        let ids: Vec<_> = rows.iter().map(|row| row.book_id).collect();
+        tor_books::repositories::cover_slots::PgCoverSlots::new(state.accounts.pool().clone())
+            .registration_cover_ids(&digest, &ids)
+            .await
+            .unwrap_or_default()
+    } else {
+        HashMap::new()
+    };
     let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
     let content = render(
         &rows,
@@ -287,6 +306,7 @@ pub(super) async fn queue(
             search: query.q.as_deref(),
             level: query.level.as_deref(),
             wait: query.wait.as_deref(),
+            covers: &covers,
         },
         &age_summary,
     );
@@ -431,12 +451,15 @@ mod tests {
                 search: None,
                 level: None,
                 wait: None,
+                covers: &HashMap::from([(51, true)]),
             },
             &ModerationQueueAgeSummary::default(),
         );
         assert!(body.contains("&lt;script&gt;private&lt;/script&gt;"));
         assert!(!body.contains("<script>"));
         assert!(body.contains("Регистрация (1)"));
+        assert!(body.contains("/moderation/books/51/cover/card.webp"));
+        assert!(body.contains("На модерации"));
         assert!(body.contains("moderation-review-confirm"));
         assert!(body.contains("name=\"confirmed\" value=\"yes\""));
         assert!(body.contains("formnovalidate>Одобрить регистрацию"));

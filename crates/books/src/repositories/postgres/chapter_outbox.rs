@@ -1,7 +1,10 @@
 //! B/G-06: write first-release facts and their durable notification envelope
 //! in the same owning PostgreSQL transaction. No external delivery here.
 use crate::{
-    repositories::guest_prefix::enqueue_published_guest_prefix, services::authoring::AuthorError,
+    repositories::guest_prefix::{
+        enqueue_published_guest_prefix, enqueue_published_guest_prefixes,
+    },
+    services::authoring::AuthorError,
 };
 use sqlx::{Postgres, Transaction};
 
@@ -32,6 +35,55 @@ pub(crate) async fn enqueue_chapter_first_release(
     .await
     .map_err(|_| AuthorError::Unavailable)?;
     enqueue_published_guest_prefix(tx, book_id, chapter_id, version_id).await
+}
+
+/// Exactly the newly imported, already materialized editions. The import
+/// command and its first-release facts, fanout and guest preparation commit
+/// together. No older chapter is released or repaired by this operation.
+pub(crate) async fn enqueue_import_first_releases(
+    tx: &mut Transaction<'_, Postgres>,
+    book_id: i64,
+    actor: i64,
+    chapters: &[i64],
+    versions: &[i64],
+) -> Result<(), AuthorError> {
+    if chapters.is_empty() || chapters.len() != versions.len() {
+        return Err(AuthorError::Invalid);
+    }
+    let inserted = sqlx::query(
+        "WITH first_releases AS (
+           INSERT INTO chapter_first_release_events
+             (chapter_id,version_id,creator_user_id)
+           SELECT c.id,p.version_id,$2 FROM unnest($3::bigint[],$4::bigint[]) t(chapter_id,version_id)
+           JOIN chapters c ON c.id=t.chapter_id AND c.book_id=$1
+           JOIN chapter_publications p ON p.chapter_id=c.id AND p.version_id=t.version_id
+           WHERE c.visibility='public' AND c.access_level='free' AND c.price_amount=0
+             AND NOT c.admin_hold AND NOT c.is_deleted
+             AND (c.reader_released_at IS NULL OR c.reader_released_at<=now())
+           RETURNING chapter_id,version_id
+         )
+         INSERT INTO outbox_events
+           (event_type,schema_version,aggregate_kind,aggregate_id,
+            dedupe_key,payload,required_consumers)
+         SELECT 'ChapterPublished',1,'chapter',r.chapter_id,
+                'chapter-published:' || r.chapter_id::text || ':' || r.version_id::text,
+                jsonb_build_object(
+                    'chapter_id',r.chapter_id,'book_id',$1::bigint,
+                    'version_id',r.version_id,'published_at',clock_timestamp(),'first_release',true),
+                ARRAY['chapter_release_fanout_v1']::text[]
+         FROM first_releases r",
+    )
+    .bind(book_id)
+    .bind(actor)
+    .bind(chapters)
+    .bind(versions)
+    .execute(&mut **tx)
+    .await
+    .map_err(|_| AuthorError::Unavailable)?;
+    if inserted.rows_affected() != chapters.len() as u64 {
+        return Err(AuthorError::Conflict);
+    }
+    enqueue_published_guest_prefixes(tx, book_id, chapters, versions).await
 }
 
 /// A new immutable version of an already public FREE chapter is not a first
