@@ -2550,6 +2550,27 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
                     "AND (author_user_id=$3 OR $3=$4)",
                 ))
             )
+        elif (entry["source"] == "crates/web/src/auth/book_cover_preview.rs"
+              and entry["template"] == "/moderation/books/{id}/cover/card.webp"):
+            repo = _production((root / "crates/books/src/repositories/cover_slots/private_preview.rs")
+                               .read_text(encoding="utf-8"))
+            scoped = (
+                policy == "scoped"
+                and entry["method"] == "GET" and entry["handler"] == "registration_preview"
+                and "state.cookies.session_token(&headers)" in body
+                and "state.accounts.session_actor(&digest)" in body
+                and "actor.moderator || actor.administrator" in body
+                and body.count(".registration_preview(&digest, id)") == 2
+                and body.index(".registration_preview(&digest, id)") < body.index("read(&state, &candidate)")
+                < body.rindex(".registration_preview(&digest, id)")
+                and all(marker in repo for marker in (
+                    "b.registration_requires_review",
+                    "b.visibility_status='pending_moderation'",
+                    "b.registration_approval_decision_id IS NULL",
+                    "s.token_hash=$3 AND s.revoked_at IS NULL AND s.expires_at>now()",
+                    "role.role IN ('moderator','administrator')",
+                ))
+            )
         elif collection_detail:
             scoped = collection_detail_guarded
         elif _layer_asset_binding(entry):

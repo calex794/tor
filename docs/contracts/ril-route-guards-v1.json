@@ -3550,6 +3550,20 @@
       "source": "crates/web/src/auth/teams.rs",
       "handler": "canonical::show",
       "policy": "scoped"
+    },
+    {
+      "method": "GET",
+      "template": "/me/books/{id}/cover/{variant}",
+      "source": "crates/web/src/auth/book_cover_preview.rs",
+      "handler": "owner_preview",
+      "policy": "owner"
+    },
+    {
+      "method": "GET",
+      "template": "/moderation/books/{id}/cover/card.webp",
+      "source": "crates/web/src/auth/book_cover_preview.rs",
+      "handler": "registration_preview",
+      "policy": "scoped"
     }
   ]
 }

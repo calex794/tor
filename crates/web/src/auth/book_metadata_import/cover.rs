@@ -142,7 +142,7 @@ pub(in crate::auth) async fn owner_panel(
         .await
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
     let current = slots
-        .public_variant(book.id, PublicCoverKind::Main)
+        .owner_view(actor, book.id, PublicCoverKind::Main)
         .await
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
         .is_some();
