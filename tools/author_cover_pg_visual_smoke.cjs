@@ -541,14 +541,24 @@ async function readyCover(page, bookId, viewport, scheme) {
           'S020: catalog section persists');
         // S020: a real member-scoped settings index, annotation and status roundtrip.
         await page.goto(base + '/me/books/' + bookId + '/settings');
-        assert(await page.getByLabel('Аннотация (до 4000 символов)').isVisible(),
-          'S020: main tab embeds the actual annotation editor');
-        const annotation = 'Редакторская аннотация ' + viewport + ' ' + scheme;
-        await page.getByLabel('Аннотация (до 4000 символов)').fill(annotation);
-        await page.getByRole('button', { name: 'Сохранить аннотацию' }).click();
+        const mainForm = page.locator('#bp-main form');
+        const descriptionField = mainForm.getByLabel('Описание', { exact: true });
+        assert(await descriptionField.isVisible(),
+          'S020: main tab embeds the actual description editor');
+        const titleBefore = await mainForm.getByLabel('Основное название', { exact: true }).inputValue();
+        const annotation = 'Редакторское описание ' + viewport + ' ' + scheme;
+        await descriptionField.fill(annotation);
+        const [descriptionSaved] = await Promise.all([
+          page.waitForResponse(r => r.url() === base + '/me/books/' + bookId +
+            '/settings/titles' && r.request().method() === 'POST'),
+          mainForm.locator('[data-property-save]').click(),
+        ]);
+        assert(descriptionSaved.status() === 303, 'S020: unified main form saves the description');
         await page.waitForURL(base + '/me/books/' + bookId + '/settings');
-        assert(await page.getByLabel('Аннотация (до 4000 символов)').inputValue() === annotation,
-          'S020: annotation persists and scoped redirect works');
+        assert(await descriptionField.inputValue() === annotation,
+          'S020: description persists and scoped redirect works');
+        assert(await mainForm.getByLabel('Основное название', { exact: true }).inputValue() === titleBefore,
+          'S020: description-only save preserves the title');
         await page.goto(base + '/me/books/' + bookId + '/settings#bp-release');
         await page.getByRole('link', { name: 'Состояние работы' }).click();
         await page.getByLabel('Состояние работы').selectOption('paused');

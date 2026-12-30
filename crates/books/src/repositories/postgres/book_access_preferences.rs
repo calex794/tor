@@ -96,24 +96,24 @@ impl PgAuthoring {
                 return Err(AuthorError::Conflict);
             }
         }
-        if let Some((revision, percent)) = input.discount {
-            if current.2 != percent {
-                let count = sqlx::query(
-                    "UPDATE books
-                     SET batch_discount_override_percent=$4,batch_discount_revision=batch_discount_revision+1
-                     WHERE id=$1 AND owner_user_id=$2 AND batch_discount_revision=$3",
-                )
-                .bind(book)
-                .bind(actor)
-                .bind(revision)
-                .bind(percent)
-                .execute(&mut *tx)
-                .await
-                .map_err(|_| AuthorError::Unavailable)?
-                .rows_affected();
-                if count != 1 {
-                    return Err(AuthorError::Conflict);
-                }
+        if let Some((revision, percent)) = input.discount
+            && current.2 != percent
+        {
+            let count = sqlx::query(
+                "UPDATE books
+                 SET batch_discount_override_percent=$4,batch_discount_revision=batch_discount_revision+1
+                 WHERE id=$1 AND owner_user_id=$2 AND batch_discount_revision=$3",
+            )
+            .bind(book)
+            .bind(actor)
+            .bind(revision)
+            .bind(percent)
+            .execute(&mut *tx)
+            .await
+            .map_err(|_| AuthorError::Unavailable)?
+            .rows_affected();
+            if count != 1 {
+                return Err(AuthorError::Conflict);
             }
         }
         tx.commit().await.map_err(|_| AuthorError::Unavailable)

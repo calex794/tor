@@ -939,7 +939,7 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
         .textContent === expected, countText(initialDescription));
       await page.getByLabel('Описание', { exact: true }).fill(description);
       await inspect(page, viewport, 'description-editor');
-      await page.locator('#bp-main [data-property-save]').click();
+      await page.getByRole('button', { name: 'Сохранить описание', exact: true }).click();
       await page.waitForURL(base + '/me/books/' + bookId + '/settings');
       assert(await page.locator('#bp-main').isVisible(), viewport + ': main properties pane hidden');
       assert(await page.getByLabel('Описание', { exact: true }).inputValue() === description,
